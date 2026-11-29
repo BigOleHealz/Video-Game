@@ -1,8 +1,12 @@
 import { Buttons, stepPlayer, type PlayerState } from './movement';
 import type { InputCommand } from './input';
+import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
-import { CHEETAH, createVehicle, exitPoint, stepVehicle, type VehicleState } from './vehicle';
+import { CHEETAH, createVehicle, exitPoint, stepVehicle, type ImpactHandler, type VehicleState } from './vehicle';
 import type { BlockLayout } from './world/block';
+
+/** Impact speed (m/s, into the wall) that breaks a wall panel. A parked-speed nudge doesn't. */
+export const BREAK_SPEED = 6;
 
 export interface SimPlayer extends PlayerState {
   /** Vehicle id being driven, 0 on foot. */
@@ -18,9 +22,36 @@ export class Simulation {
   readonly physics: PhysicsWorld;
   readonly players = new Map<number, SimPlayer>();
   readonly vehicles = new Map<number, VehicleState>();
+  readonly destruction: Destruction;
 
   constructor(readonly layout: BlockLayout) {
     this.physics = new PhysicsWorld(layout);
+    this.destruction = new Destruction(layout);
+    for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
+  }
+
+  /** A car hitting a wall fast enough breaks the panels around the impact (and whatever they held up). */
+  private impact: ImpactHandler = (v, hit, incoming) => {
+    if (incoming < BREAK_SPEED) return false;
+    const reach = CHEETAH.halfLength * 0.9;
+    const radius = 0.8 + incoming * 0.06;
+    const near = this.destruction.near(v.x - hit.nx * reach, 0.9, v.z - hit.nz * reach, radius);
+    this.breakChunks([hit.chunk, ...near]);
+    return true;
+  };
+
+  /** Breaks chunks (with collapse) and removes their collision. Returns every chunk that fell. */
+  breakChunks(ids: readonly number[]): number[] {
+    const fallen = this.destruction.destroy(ids);
+    for (const id of fallen) this.physics.removeChunk(id);
+    return fallen;
+  }
+
+  /** Applies chunk losses the server already resolved. Returns the ones that were still standing here. */
+  applyDestroyed(ids: readonly number[]): number[] {
+    const fallen = this.destruction.apply(ids);
+    for (const id of fallen) this.physics.removeChunk(id);
+    return fallen;
   }
 
   spawnVehicles(): void {
@@ -65,7 +96,7 @@ export class Simulation {
     if (input.buttons & Buttons.Use) this.toggleVehicle(id, p);
     const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
     if (v && v.driver === id) {
-      stepVehicle(v, -input.moveZ, input.moveX, dt, this.physics);
+      stepVehicle(v, -input.moveZ, input.moveX, dt, this.physics, this.impact);
       p.x = v.x;
       p.y = v.y;
       p.z = v.z;
@@ -88,7 +119,7 @@ export class Simulation {
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */
   stepUnoccupied(dt: number): void {
     for (const v of this.vehicles.values()) {
-      if (v.driver === 0 && (v.speed !== 0 || v.lateral !== 0)) stepVehicle(v, 0, 0, dt, this.physics);
+      if (v.driver === 0 && (v.speed !== 0 || v.lateral !== 0)) stepVehicle(v, 0, 0, dt, this.physics, this.impact);
     }
   }
 

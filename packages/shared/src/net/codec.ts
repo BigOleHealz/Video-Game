@@ -52,6 +52,11 @@ export interface SnapshotMessage {
   ack: number;
   players: PlayerSnapshot[];
   vehicles: VehicleSnapshot[];
+  /**
+   * Destroyed chunk ids this client hasn't been sent yet, in the order they fell. The server
+   * tracks what each client has received, so a skipped snapshot never loses one.
+   */
+  chunks: number[];
 }
 
 export type Message = HelloMessage | InputMessage | SnapshotMessage;
@@ -62,6 +67,8 @@ const INPUT_BYTES = 4 + 1 + 1 + 2 + 1;
 const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2;
 const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 1 + 2 + 1;
 const TWO_PI = Math.PI * 2;
+/** The server sends a long backlog (a late joiner after a lot of damage) over several snapshots. */
+export const MAX_CHUNKS_PER_SNAPSHOT = 1024;
 
 const quantAxis = (v: number): number => Math.round(Math.max(-1, Math.min(1, v)) * 127);
 const quantYaw = (yaw: number): number => Math.round((((yaw % TWO_PI) + TWO_PI) % TWO_PI) / TWO_PI * 65536) & 0xffff;
@@ -77,7 +84,7 @@ export function encode(message: Message): ArrayBuffer {
   let size = HEADER;
   if (message.type === MessageType.Hello) size += 4 + 4;
   else if (message.type === MessageType.Input) size += 1 + message.inputs.length * INPUT_BYTES;
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -123,6 +130,11 @@ export function encode(message: Message): ArrayBuffer {
       view.setInt8(o++, quantAxis(v.steer));
       view.setUint16(o, v.driver); o += 2;
       view.setUint8(o++, Math.min(255, Math.round(v.shift * 100)));
+    }
+    if (message.chunks.length > MAX_CHUNKS_PER_SNAPSHOT) throw new ProtocolError('too many chunks in one snapshot');
+    view.setUint16(o, message.chunks.length); o += 2;
+    for (const id of message.chunks) {
+      view.setUint16(o, id); o += 2;
     }
   }
   return buffer;
@@ -193,7 +205,15 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const shift = view.getUint8(o++) / 100;
       vehicles.push({ id, x, y, z, yaw, speed, lateral, steer, driver, shift });
     }
-    return { type, tick, ack, players, vehicles };
+    need(2);
+    const chunkCount = view.getUint16(o); o += 2;
+    if (chunkCount > MAX_CHUNKS_PER_SNAPSHOT) throw new ProtocolError('too many chunks in one snapshot');
+    need(chunkCount * 2);
+    const chunks: number[] = [];
+    for (let i = 0; i < chunkCount; i++) {
+      chunks.push(view.getUint16(o)); o += 2;
+    }
+    return { type, tick, ack, players, vehicles, chunks };
   }
   throw new ProtocolError(`unknown message type ${type}`);
 }

@@ -13,6 +13,8 @@ export interface Footprint {
   d: number;
   /** Roof height. */
   h: number;
+  /** Pre-fractured into chunks that vehicles (and later weapons) can break. */
+  destructible?: boolean;
 }
 
 export interface Road {
@@ -86,7 +88,7 @@ export const SLICE_BLOCK: BlockLayout = {
   sidewalk: SIDEWALK,
   buildings: [
     // The central block: café corner (low), two mid-rises, one tower, an alley between.
-    { id: 'cafe', x: IX - 7, z: -IZ + 6, w: 14, d: 12, h: 6 },
+    { id: 'cafe', x: IX - 7, z: -IZ + 6, w: 14, d: 12, h: 6, destructible: true },
     { id: 'midrise-ne', x: IX - 9, z: 2, w: 18, d: 22, h: 21 },
     { id: 'tower', x: IX - 9, z: IZ - 7, w: 18, d: 14, h: 42 },
     { id: 'midrise-w', x: -IX + 9, z: -IZ + 9, w: 18, d: 18, h: 15 },
