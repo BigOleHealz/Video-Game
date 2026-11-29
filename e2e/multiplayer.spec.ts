@@ -315,6 +315,8 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
   // too slow at CI's frame rate, and the carbine reaches 250 m).
   // Aim at the body over the right shoulder, the same solve as the duel test. Hold fire while
   // another car is in the line (traffic passes; shooting it would leave wrecks in the way).
+  /** What the shooter saw each poll, printed if the car never goes down. */
+  const trail: string[] = [];
   const aim = async () => {
     const me = (await game(a, (g) => g.self))!;
     const all = await game(a, (g) => (g as unknown as Debug).vehicles);
@@ -335,11 +337,15 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
       g.setPitch(p!);
     }, [yaw, pitch]);
     await a.evaluate((down) => (window as unknown as { __game: Debug }).__game.press('Mouse0', down), !blocked);
+    trail.push(`me ${me.x.toFixed(1)},${me.z.toFixed(1)} car ${c.x.toFixed(1)},${c.z.toFixed(1)} hp ${c.health} ${blocked ? 'blocked' : 'firing'}`);
   };
   await expect.poll(async () => {
     await aim();
     return (await car()).health;
-  }, { timeout: 30_000, intervals: [250] }).toBe(0);
+  }, { timeout: 30_000, intervals: [250] }).toBe(0).catch((e: unknown) => {
+    console.log(trail.filter((_, i) => i % 8 === 0).join('\n'));
+    throw e;
+  });
   await game(a, (g) => g.press('Mouse0', false));
 
   // It burns for four seconds, then goes up. Both players see the wreck and the blast.
