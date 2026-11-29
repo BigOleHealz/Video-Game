@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_DT } from './constants';
-import { Destruction, fracture } from './destruction';
+import { Destruction, fracture, RUBBLE_HEIGHT } from './destruction';
 import { initPhysics } from './physics';
 import { Predictor } from './prediction';
 import { Simulation } from './sim';
@@ -104,5 +104,49 @@ describe('cars and buildings', () => {
     const s = server.vehicles.get(1)!;
     const c = client.vehicles.get(1)!;
     expect(Math.hypot(s.x - c.x, s.z - c.z)).toBeLessThan(1e-4);
+  });
+});
+
+describe('rubble', () => {
+  /** The ground-row panel in the middle of the café's east wall. */
+  const eastPanel = (sim: Simulation) =>
+    sim.destruction.chunks.find((c) => c.hx < c.hz && c.x > cafe.x && c.y - c.hy < 0.1 && Math.abs(c.z - cafe.z) < c.hz)!;
+  const walkWest = (seq: number): InputCommand => ({ seq, moveX: 0, moveZ: -1, yaw: Math.PI / 2, buttons: 0 });
+
+  it('a player walks up onto the rubble a fallen wall leaves', () => {
+    const sim = new Simulation(SLICE_BLOCK);
+    const panel = eastPanel(sim);
+    // The panel and the one above it, as a car's impact breaks them: the gap is then full height.
+    const above = sim.destruction.chunks.find((c) => c.x === panel.x && c.z === panel.z && c.y > panel.y)!;
+    sim.breakChunks([panel.id, above.id]);
+    sim.setPlayer(1, { x: panel.x + 4, y: 0, z: panel.z, vx: 0, vz: 0, yaw: Math.PI / 2, vehicle: 0 });
+    let peak = 0;
+    for (let seq = 1; seq <= 75; seq++) {
+      sim.applyInput(1, walkWest(seq), TICK_DT);
+      peak = Math.max(peak, sim.players.get(1)!.y);
+    }
+    const p = sim.players.get(1)!;
+    expect(peak).toBeCloseTo(RUBBLE_HEIGHT, 1);
+    // Through the gap and into the café.
+    expect(p.x).toBeLessThan(panel.x - 1);
+  });
+
+  it('a standing wall still blocks, so the rubble is what lets the player through', () => {
+    const sim = new Simulation(SLICE_BLOCK);
+    const panel = eastPanel(sim);
+    sim.setPlayer(1, { x: panel.x + 4, y: 0, z: panel.z, vx: 0, vz: 0, yaw: Math.PI / 2, vehicle: 0 });
+    for (let seq = 1; seq <= 75; seq++) sim.applyInput(1, walkWest(seq), TICK_DT);
+    expect(sim.players.get(1)!.x).toBeGreaterThan(panel.x);
+  });
+
+  it('cars roll over rubble without stopping', () => {
+    const sim = new Simulation(SLICE_BLOCK);
+    carAtCafe(sim, 15);
+    for (let seq = 1; seq <= 20; seq++) sim.applyInput(1, throttle(seq), TICK_DT);
+    // Back out east over the rubble the crash left, then drive in again: rubble never stops the car.
+    const v = sim.vehicles.get(1)!;
+    sim.setVehicle({ ...v, x: cafe.x + cafe.w / 2 + 3, z: cafe.z, yaw: Math.PI / 2, speed: 4 });
+    for (let seq = 21; seq <= 40; seq++) sim.applyInput(1, throttle(seq), TICK_DT);
+    expect(sim.vehicles.get(1)!.x).toBeLessThan(cafe.x + cafe.w / 2 - 2);
   });
 });

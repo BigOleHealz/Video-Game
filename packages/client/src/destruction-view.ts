@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { createRng, type Chunk, type Destruction } from '@game/shared';
+import { createRng, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type RubbleBox } from '@game/shared';
 
 const GRAVITY = 9.81;
 /** Debris that has moved less than this for SETTLE seconds stops simulating. */
@@ -36,6 +36,11 @@ export class DestructionView {
   private geometry = new THREE.BoxGeometry(1, 1, 1);
   private material = new THREE.MeshStandardNodeMaterial({ color: 0xb9b2a6, roughness: 0.85 });
   private pieces: Piece[] = [];
+  /** The heaps fallen chunks leave, the same shapes the simulation collides with. */
+  private rubble: THREE.Mesh;
+  private heaps: RubbleBox[] = [];
+  private heapKeys = new Set<string>();
+  private heapsDirty = false;
   private cursor = 0;
   private clock = 0;
   private m = new THREE.Matrix4();
@@ -51,7 +56,10 @@ export class DestructionView {
     this.debris.count = 0;
     this.debris.castShadow = this.debris.receiveShadow = true;
     this.debris.frustumCulled = false;
-    this.group.add(this.intact, this.debris);
+    this.rubble = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
+    this.rubble.receiveShadow = true;
+    this.rubble.visible = false;
+    this.group.add(this.intact, this.debris, this.rubble);
   }
 
   get debrisCount(): number {
@@ -66,6 +74,7 @@ export class DestructionView {
       for (; this.cursor < order.length; this.cursor++) this.shatter(this.destruction.chunks[order[this.cursor]!]!, movers);
       this.intact.instanceMatrix.needsUpdate = true;
     }
+    if (this.heapsDirty) this.rebuildRubble();
     if (this.pieces.length === 0) return;
     // Two substeps keep fast pieces from sinking through the ground at low frame rates.
     const h = Math.min(dt, 0.1) / 2;
@@ -77,6 +86,13 @@ export class DestructionView {
 
   private shatter(c: Chunk, movers: readonly Mover[]): void {
     this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(0, 0, 0));
+    const heap = rubbleBox(c);
+    const key = `${heap.x},${heap.z},${heap.hx},${heap.hz}`;
+    if (!this.heapKeys.has(key)) {
+      this.heapKeys.add(key);
+      this.heaps.push(heap);
+      this.heapsDirty = true;
+    }
     if (this.capacity === 0) return;
     const rng = createRng(0x9e3779b1 ^ (c.id * 2654435761));
     // A car that just hit it throws the pieces along its path; otherwise they slump outward.
@@ -134,7 +150,7 @@ export class DestructionView {
     // Lowest point of the rotated box.
     const e = new THREE.Matrix4().makeRotationFromQuaternion(p.quat).elements;
     const reach = Math.abs(e[1]!) * p.half.x + Math.abs(e[5]!) * p.half.y + Math.abs(e[9]!) * p.half.z;
-    const floor = reach;
+    const floor = reach + this.rubbleHeight(p.pos.x, p.pos.z);
     if (p.pos.y < floor) {
       p.pos.y = floor;
       if (p.vel.y < 0) p.vel.y *= -0.2;
@@ -147,6 +163,35 @@ export class DestructionView {
     if (p.still > SETTLE && p.pos.y <= floor + 0.01) p.asleep = true;
   }
 
+  /** Height of the rubble surface at a point: the heaps' sloped sides, flat on top. */
+  private rubbleHeight(x: number, z: number): number {
+    let top = 0;
+    for (const r of this.heaps) {
+      const inset = Math.min(r.hx - Math.abs(x - r.x), r.hz - Math.abs(z - r.z));
+      if (inset > 0) top = Math.max(top, Math.min(RUBBLE_HEIGHT, (RUBBLE_HEIGHT * inset) / (r.hx - rubbleHull(r)[18]!)));
+    }
+    return top;
+  }
+
+  /** One mesh for all heaps, rebuilt when a heap is added (a few times per collapse at most). */
+  private rebuildRubble(): void {
+    this.heapsDirty = false;
+    // Faces of the eight-corner heap: four sloped sides and the top (the base is never seen).
+    const faces = [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]];
+    const positions: number[] = [];
+    for (const r of this.heaps) {
+      const v = rubbleHull(r);
+      const at = (i: number): number[] => [v[i * 3]! + r.x, v[i * 3 + 1]!, v[i * 3 + 2]! + r.z];
+      for (const [a, b, c, d] of faces) positions.push(...at(a!), ...at(c!), ...at(b!), ...at(a!), ...at(d!), ...at(c!));
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.computeVertexNormals();
+    this.rubble.geometry.dispose();
+    this.rubble.geometry = geometry;
+    this.rubble.visible = this.heaps.length > 0;
+  }
+
   private place(mesh: THREE.InstancedMesh, i: number, pos: THREE.Vector3, quat: THREE.Quaternion, size: THREE.Vector3): void {
     mesh.setMatrixAt(i, this.m.compose(pos, quat, size));
   }
@@ -156,5 +201,6 @@ export class DestructionView {
     this.material.dispose();
     this.intact.dispose();
     this.debris.dispose();
+    this.rubble.geometry.dispose();
   }
 }
