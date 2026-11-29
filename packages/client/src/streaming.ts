@@ -18,6 +18,7 @@ export type CellBuilder = (cx: number, cz: number) => CellContent | null;
 export class CellStreamer {
   readonly group = new THREE.Group();
   private cells = new Map<string, { cx: number; cz: number; content: CellContent | null }>();
+  private at: { x: number; z: number } | null = null;
 
   constructor(
     private build: CellBuilder,
@@ -30,6 +31,7 @@ export class CellStreamer {
 
   /** Brings the loaded set in line with the radius around (x, z). Returns how many cells changed. */
   update(x: number, z: number): number {
+    this.at = { x, z };
     let changed = 0;
     for (const [key, cell] of this.cells) {
       if (cellDistance(cell.cx, cell.cz, x, z) <= this.radius + this.slack && this.radius >= 0) continue;
@@ -51,6 +53,12 @@ export class CellStreamer {
       changed++;
     }
     return changed;
+  }
+
+  /** Loads and unloads everything at once around the last update position, ignoring the per-update budget. */
+  settle(): void {
+    if (!this.at) return;
+    while (this.update(this.at.x, this.at.z));
   }
 
   /** Keys of the cells currently loaded (empty cells included). */

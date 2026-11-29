@@ -61,4 +61,17 @@ describe('CellStreamer', () => {
     s.dispose();
     expect(live.size).toBe(0);
   });
+
+  it('settles everything at once around the last position, ignoring the per-update budget', () => {
+    const { build } = counting();
+    const s = new CellStreamer(build, 20, 32, 1);
+    s.settle(); // no position yet: nothing
+    expect(s.loaded).toEqual([]);
+    s.update(10, 10);
+    s.settle();
+    expect(s.loaded.length).toBe(4);
+    s.radius = -1;
+    s.settle();
+    expect(s.loaded).toEqual([]);
+  });
 });

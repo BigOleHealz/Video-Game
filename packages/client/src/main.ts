@@ -88,7 +88,8 @@ async function main(): Promise<void> {
       return buildings?.length ? buildCity(kit, { ...MAINLAND, buildings }) : null;
     }, profile.drawDistance);
     // Everything in range of the spawn is built before the first frame, so nothing pops in.
-    while (streamer.update(MAINLAND.spawn.x, MAINLAND.spawn.z));
+    streamer.update(MAINLAND.spawn.x, MAINLAND.spawn.z);
+    streamer.settle();
     world.scene.add(streamer.group);
     const streets = buildStreets(MAINLAND, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
     skin = new ChunkSkin(kit, MAINLAND, sim.destruction);
@@ -225,9 +226,9 @@ async function main(): Promise<void> {
     remotes: [] as PlayerSnapshot[],
     press: (code: string, down: boolean) => input.press(code, down),
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
-    /** Loaded streaming cells, and a way to change the radius (a negative radius unloads them all). */
+    /** Loaded streaming cells, and a way to change the radius that loads or unloads at once (a negative radius unloads them all). */
     get cells() { return streamer?.loaded ?? []; },
-    setStreamRadius: (r: number) => { if (streamer) streamer.radius = r; },
+    setStreamRadius: (r: number) => { if (!streamer) return; streamer.radius = r; streamer.settle(); },
     setTime: (h: number) => { hour = h; world.setTimeOfDay(h); },
     setYaw: (yaw: number) => { input.yaw = yaw; },
     setPitch: (pitch: number) => { input.pitch = pitch; },

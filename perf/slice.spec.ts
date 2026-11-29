@@ -133,30 +133,25 @@ test('low: unloading every streaming cell returns GPU resources to baseline, eve
   await open(page, 'low');
   const memory = () => game<RenderInfo>(page, 'return g.renderInfo()');
   const cells = () => game<string[]>(page, 'return g.cells');
-  const settle = async (radius: number, loaded: (n: number) => boolean) => {
+  const settle = async (radius: number) => {
+    // Loads or unloads at once, so the check doesn't depend on CI's frame rate.
     await game(page, `g.setStreamRadius(${radius})`);
-    await expect.poll(async () => { const n = (await cells()).length; return loaded(n); }, { timeout: 20_000 }).toBe(true);
-    await page.waitForTimeout(500);
+    // Two rendered frames, so new geometry is uploaded and counted.
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    return (await cells()).length;
   };
-  // The player stands a little off the spawn the cells were first built around; let the set settle.
-  let previous = -1;
-  await expect.poll(async () => {
-    const n = (await cells()).length;
-    const same = n === previous;
-    previous = n;
-    return same;
-  }, { timeout: 20_000, intervals: [500] }).toBe(true);
-  const full = previous;
+  // The player stands a little off the spawn the cells were first built around; settle there.
+  const full = await settle(180);
   expect(full, 'cells loaded around the spawn').toBeGreaterThan(3);
   const loadedGeometries = (await memory()).geometries;
-  await settle(-1, (n) => n === 0);
+  expect(await settle(-1)).toBe(0);
   const baseline = await memory();
   expect(baseline.geometries, 'unloading the cells frees their geometry').toBeLessThan(loadedGeometries);
   const cycles: number[] = [];
   for (let i = 0; i < 3; i++) {
-    await settle(180, (n) => n === full);
+    expect(await settle(180)).toBe(full);
     cycles.push((await memory()).geometries);
-    await settle(-1, (n) => n === 0);
+    expect(await settle(-1)).toBe(0);
     const after = await memory();
     expect(after.geometries, `geometries after unload ${i + 1}`).toBe(baseline.geometries);
     expect(after.textures, `textures after unload ${i + 1}`).toBe(baseline.textures);
