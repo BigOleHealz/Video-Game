@@ -12,8 +12,10 @@ export function initPhysics(): Promise<void> {
 
 export const PLAYER_RADIUS = 0.3;
 export const PLAYER_HALF_HEIGHT = 0.6;
+/** The controller keeps this gap to every surface. The capsule rides that high above the feet. */
+const CONTROLLER_OFFSET = 0.02;
 /** Capsule centre above the feet. */
-const CAPSULE_LIFT = PLAYER_HALF_HEIGHT + PLAYER_RADIUS;
+const CAPSULE_LIFT = PLAYER_HALF_HEIGHT + PLAYER_RADIUS + CONTROLLER_OFFSET;
 
 export interface BoxShape {
   halfWidth: number;
@@ -61,7 +63,7 @@ export class PhysicsWorld {
       if (b.destructible) continue; // built from chunks by addChunk
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z));
     }
-    this.controller = this.world.createCharacterController(0.02);
+    this.controller = this.world.createCharacterController(CONTROLLER_OFFSET);
     this.controller.setSlideEnabled(true);
     this.controller.enableAutostep(0.3, 0.2, false);
     this.controller.enableSnapToGround(0.3);
@@ -111,9 +113,11 @@ export class PhysicsWorld {
     const collider = this.characters.get(id);
     if (!collider) throw new Error(`no character ${id}`);
     this.flush();
-    // A slight downward push keeps the controller grounded; snap-to-ground does the rest when
-    // stepping off rubble. A bigger one fights the slope solver and stalls players on rubble.
-    this.controller.computeColliderMovement(collider, { x: dx, y: -0.01, z: dz }, undefined, undefined, (other) => !this.isCharacter(other));
+    // No downward push: the capsule rides CONTROLLER_OFFSET above the feet, and snap-to-ground
+    // brings players down off rubble. Pushing down into the offset made the controller return
+    // zero movement for a tick every second or so, a stall that differed between server and
+    // client and showed as 10 to 30 cm corrections.
+    this.controller.computeColliderMovement(collider, { x: dx, y: 0, z: dz }, undefined, undefined, (other) => !this.isCharacter(other));
     const move = this.controller.computedMovement();
     const t = collider.translation();
     // Store the collider at exactly the returned feet height. The client's
