@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { color, fract, mix, uniform, vertexColor } from 'three/tsl';
+import { abs, attribute, color, float, floor, fract, hash, mix, normalWorld, step, uniform, uv, vertexColor } from 'three/tsl';
 import type { BlockLayout, Destruction } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import type { QualityProfile } from '../quality';
 import { assemble, hexToLinear, type KitPieces, type MergedPart, type PiecePart } from './assemble';
 import { buildCaps, chunkPart, compactIndex, VERTEX_STRIDE, type Caps, type ChunkedPart } from './chunk-skin';
 import { planBuilding, storeys } from './plan';
+import { lodLevel, shellGeometry } from './shell';
 
 export const KIT_MODEL = 'kit/building-kit';
 /** Interior light strength at full night, in candela. */
@@ -97,6 +98,48 @@ export class Kit {
     this.materials.set('shopglass', shop);
   }
 
+  private shell?: THREE.MeshStandardNodeMaterial;
+
+  /**
+   * The far-LOD material: stucco tinted per building, with windows, floor lines and a storefront
+   * band painted from the shell's per-vertex storeys, and a hashed share of windows lit at night.
+   */
+  shellMaterial(): THREE.Material {
+    if (this.shell) return this.shell;
+    const info = attribute<'vec4'>('shell', 'vec4');
+    const [ground, floorH, roofH] = [info.x, info.y, info.z];
+    const glass = step(float(1), info.w);
+    const seed = fract(info.w);
+    const t = uv();
+    const along = t.x.div(3);
+    const level = t.y.sub(ground).div(floorH);
+    const upper = step(ground, t.y).mul(step(t.y, roofH));
+    // Punched windows take about half a module; curtain walls nearly all of it.
+    const halfW = mix(float(0.24), float(0.46), glass);
+    const halfH = mix(float(0.25), float(0.38), glass);
+    const upperWin = step(abs(fract(along).sub(0.5)), halfW).mul(step(abs(fract(level).sub(0.55)), halfH)).mul(upper);
+    // Ground floor: a storefront or lobby band of glass between the bulkhead and the sign band.
+    const groundWin = step(abs(fract(along).sub(0.5)), float(0.43)).mul(step(ground.mul(0.11), t.y)).mul(step(t.y, ground.mul(0.71)));
+    const win = upperWin.add(groundWin).min(1);
+    const roof = step(float(0.5), normalWorld.y);
+    const wall = vertexColor().mul(0.74);
+    const glassColor = color(0x4d6873);
+    const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
+    m.colorNode = mix(mix(wall, glassColor, win), color(0x8b8a86), roof);
+    m.roughnessNode = mix(float(0.85), float(0.15), win);
+    // Same rule as the kit's glass: a share of windows lit, each at its own brightness (0.55 to 1,
+    // squared) and mostly warm bulbs with some cool LED or TV light.
+    const id = floor(along).add(floor(level).mul(57.3)).add(seed.mul(911));
+    const lit = step(hash(id), mix(float(0.4), float(0.55), glass));
+    const brightness = hash(id.add(17.1)).mul(0.45).add(0.55);
+    const bulb = mix(color(0xffb566), color(0xcfe0ff), hash(id.add(3.7)).pow(3));
+    m.emissiveNode = bulb.mul(brightness.mul(brightness)).mul(upperWin).mul(lit).mul(this.night).mul(1.1).mul(float(1).sub(roof));
+    m.name = 'shell';
+    this.shell = m;
+    this.materials.set('shell', m);
+    return m;
+  }
+
   material(name: string): THREE.Material {
     const m = this.materials.get(name);
     if (!m) throw new Error(`no kit material "${name}"`);
@@ -170,16 +213,47 @@ function meshes(group: THREE.Group, kit: Kit, parts: Map<string, MergedPart>, ge
  * Every non-destructible building in the layout, merged into one mesh per kit material
  * (about ten draw calls for the whole block, plus shadows).
  */
-export function buildCity(kit: Kit, layout: BlockLayout): { group: THREE.Group; triangles: number; dispose(): void } {
+export function buildCity(kit: Kit, layout: BlockLayout, lod: { distance: number } = { distance: Infinity }): { group: THREE.Group; triangles: number; dispose(): void; update(distance: number): void } {
   const group = new THREE.Group();
   group.name = 'kit-city';
-  const placements = layout.buildings.filter((b) => !b.destructible).flatMap((b) => planBuilding(b, layout));
+  const buildings = layout.buildings.filter((b) => !b.destructible);
+  const placements = buildings.flatMap((b) => planBuilding(b, layout));
   const parts = assemble(kit.pieces, placements);
   const geometries: THREE.BufferGeometry[] = [];
-  meshes(group, kit, parts, geometries);
+  const full = new THREE.Group();
+  full.name = 'kit-city:full';
+  meshes(full, kit, parts, geometries);
+  group.add(full);
   let triangles = 0;
   for (const p of parts.values()) triangles += p.index.length / 3;
-  return { group, triangles, dispose: () => geometries.forEach((g) => g.dispose()) };
+  // The far level: one box per building, built up front (it is tiny) and swapped in by distance.
+  const sg = shellGeometry(layout, buildings);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(sg.position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(sg.normal, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(sg.uv, 2));
+  g.setAttribute('color', new THREE.BufferAttribute(sg.color, 3));
+  g.setAttribute('shell', new THREE.BufferAttribute(sg.shell, 4));
+  g.setIndex(new THREE.BufferAttribute(sg.index, 1));
+  g.computeBoundingSphere();
+  geometries.push(g);
+  const shell = new THREE.Mesh(g, kit.shellMaterial());
+  shell.name = 'kit-city:shell';
+  shell.castShadow = true;
+  shell.receiveShadow = true;
+  shell.visible = false;
+  group.add(shell);
+  let level: 0 | 1 = 0;
+  return {
+    group,
+    triangles,
+    dispose: () => geometries.forEach((x) => x.dispose()),
+    update(distance: number) {
+      level = lodLevel(level, distance, lod.distance);
+      full.visible = level === 0;
+      shell.visible = level === 1;
+    },
+  };
 }
 
 interface SkinPart {
