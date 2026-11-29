@@ -5,3 +5,7 @@ export * from './input';
 export * from './movement';
 export * from './prediction';
 export * from './net/codec';
+export * from './physics';
+export * from './vehicle';
+export * from './sim';
+export * from './world/block';

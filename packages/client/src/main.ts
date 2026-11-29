@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { Predictor, TICK_DT, createPlayerState, quantizeInput, type PlayerSnapshot } from '@game/shared';
+import { CHEETAH, Predictor, SLICE_BLOCK, Simulation, TICK_DT, initPhysics, quantizeInput, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { buildBlockGreybox } from './block-view';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl } from './connection';
 import { InputSampler } from './input';
@@ -10,6 +11,7 @@ import { World } from './world';
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
 const INTERP_DELAY_TICKS = 3;
 const PLAYER_MODEL = 'civilians/civilian-1';
+const CAR_MODEL = 'cheetah-supercar';
 
 function deviceHints(): DeviceHints {
   const nav = navigator as Navigator & { deviceMemory?: number };
@@ -35,6 +37,10 @@ async function main(): Promise<void> {
 
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, profile.drawDistance * 4);
   const world = new World(renderer, profile);
+  const block = buildBlockGreybox(SLICE_BLOCK);
+  world.scene.add(block.group);
+  await initPhysics();
+  const sim = new Simulation(SLICE_BLOCK);
   let hour = Number(params.get('time') ?? 17.5);
   world.setTimeOfDay(hour);
 
@@ -71,6 +77,36 @@ async function main(): Promise<void> {
     avatars.delete(id);
   };
 
+  /** Car views by vehicle id. The scanned supercar model when built, otherwise a dev-only box. */
+  const cars = new Map<number, THREE.Object3D>();
+  const carBox = new THREE.BoxGeometry(CHEETAH.halfWidth * 2, 1.2, CHEETAH.halfLength * 2).translate(0, 0.6, 0);
+  const carFor = (id: number): THREE.Object3D => {
+    let car = cars.get(id);
+    if (car) return car;
+    car = new THREE.Group();
+    cars.set(id, car);
+    world.scene.add(car);
+    const holder = car;
+    if (haveAssets && assets.has(CAR_MODEL)) {
+      void assets.instantiate(CAR_MODEL).then((model) => {
+        // Fit the model to the collision footprint (the old game scaled it the same way).
+        const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+        const longest = Math.max(size.x, size.z);
+        model.scale.setScalar((CHEETAH.halfLength * 2) / longest);
+        if (size.x > size.z) model.rotation.y = Math.PI / 2;
+        const fitted = new THREE.Box3().setFromObject(model);
+        model.position.y -= fitted.min.y;
+        model.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
+        holder.add(model);
+      });
+    } else {
+      const box = new THREE.Mesh(carBox, placeholderMaterial);
+      box.castShadow = true;
+      holder.add(box);
+    }
+    return holder;
+  };
+
   const input = new InputSampler(renderer.domElement);
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
@@ -87,12 +123,11 @@ async function main(): Promise<void> {
     onSnapshot(snapshot) {
       snapshotCount++;
       lastSnapshotAt = performance.now();
-      buffer.push(snapshot.tick, snapshot.players);
+      buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
-      const state = { x: self.x, y: self.y, z: self.z, vx: self.vx, vz: self.vz, yaw: self.yaw };
-      if (!predictor) predictor = new Predictor(state);
-      else predictor.reconcile(state, snapshot.ack);
+      predictor ??= new Predictor(sim, playerId);
+      predictor.reconcile({ ...self }, snapshot.vehicles, snapshot.ack);
     },
     onClose(reason) {
       status = `disconnected: ${reason}`;
@@ -104,7 +139,9 @@ async function main(): Promise<void> {
     get status() { return status; },
     get snapshots() { return snapshotCount; },
     get pending() { return predictor?.pendingCount ?? 0; },
-    get self() { return predictor ? { ...predictor.state } : null; },
+    get self() { return predictor?.state ? { ...predictor.state } : null; },
+    get driving() { return predictor?.state?.vehicle ?? 0; },
+    vehicles: [] as VehicleSnapshot[],
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },
@@ -112,6 +149,7 @@ async function main(): Promise<void> {
     press: (code: string, down: boolean) => input.press(code, down),
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
     setTime: (h: number) => { hour = h; world.setTimeOfDay(h); },
+    setYaw: (yaw: number) => { input.yaw = yaw; },
   };
   (window as unknown as { __game: typeof debug }).__game = debug;
 
@@ -121,7 +159,8 @@ async function main(): Promise<void> {
 
   renderer.setAnimationLoop(() => {
     const now = performance.now();
-    const frameDt = Math.min(0.1, (now - last) / 1000);
+    // Allow catching up a few input samples after a slow frame, but not a long stall (tab in background).
+    const frameDt = Math.min(0.25, (now - last) / 1000);
     last = now;
 
     // Fixed-rate input: each sample is one simulation step on both client and server.
@@ -147,19 +186,43 @@ async function main(): Promise<void> {
     }
     for (const id of [...avatars.keys()]) if (id !== playerId && !seen.has(id)) removeAvatar(id);
 
+    // Vehicles: the one we drive comes from prediction, the rest are interpolated.
+    const driving = predictor?.state?.vehicle ?? 0;
+    const vehicles = buffer.sampleVehicles(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
+    debug.vehicles = vehicles;
+    for (const v of vehicles) {
+      if (v.id === driving) continue;
+      const car = carFor(v.id);
+      car.position.set(v.x, v.y, v.z);
+      car.rotation.y = v.yaw;
+    }
+    // Remote drivers sit inside their car, so hide their avatar.
+    for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0;
+
     // Local player: prediction plus smoothed correction.
-    const self = predictor?.state ?? createPlayerState();
-    if (predictor) {
+    const self = predictor?.state;
+    if (predictor && self) {
       predictor.decay(frameDt);
       const visual = predictor.visual;
       const avatar = avatarFor(playerId);
+      avatar.visible = !driving;
       avatar.position.set(visual.x, self.y, visual.z);
-      avatar.rotation.y = self.yaw;
-      target.set(visual.x, self.y + 1.5, visual.z);
+      avatar.rotation.y = visual.yaw;
+      if (driving) {
+        const car = carFor(driving);
+        car.position.set(visual.x, 0, visual.z);
+        car.rotation.y = visual.yaw;
+      }
+      target.set(visual.x, self.y + (driving ? 1.2 : 1.5), visual.z);
+      // In a car the camera swings round behind it unless the mouse is moving it.
+      if (driving) {
+        const behind = Math.atan2(Math.sin(visual.yaw - input.yaw), Math.cos(visual.yaw - input.yaw));
+        input.yaw += behind * (1 - Math.exp(-2.5 * frameDt));
+      }
     }
 
-    // Third-person orbit camera.
-    const distance = 5;
+    // Third-person orbit camera, further back in a car.
+    const distance = driving ? 7.5 : 5;
     camera.position.set(
       target.x + Math.sin(input.yaw) * Math.cos(input.pitch) * distance,
       Math.max(0.3, target.y - Math.sin(input.pitch) * distance),
@@ -186,6 +249,9 @@ async function main(): Promise<void> {
     input.dispose();
     for (const id of [...avatars.keys()]) removeAvatar(id);
     placeholder.dispose();
+    carBox.dispose();
+    block.dispose();
+    sim.dispose();
     placeholderMaterial.dispose();
     void assets.dispose();
     world.scene.traverse(disposeObject);

@@ -19,6 +19,8 @@ const ACCELERATION = 12;
 export const Buttons = {
   Sprint: 1 << 0,
   Walk: 1 << 1,
+  /** Edge event: set only on the sample where the use key went down. */
+  Use: 1 << 2,
 } as const;
 
 export function createPlayerState(x = 0, z = 0): PlayerState {

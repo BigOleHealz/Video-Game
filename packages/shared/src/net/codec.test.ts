@@ -23,8 +23,9 @@ describe('codec', () => {
   });
 
   it('round-trips a snapshot within wire precision', () => {
-    const players = [{ id: 3, x: 250.123, y: 1.5, z: -299.87, vx: 3.21, vz: -5.6, yaw: 0.75 }];
-    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players }));
+    const players = [{ id: 3, x: 250.123, y: 1.5, z: -299.87, vx: 3.21, vz: -5.6, yaw: 0.75, vehicle: 1 }];
+    const vehicles = [{ id: 1, x: 28.4, y: 0, z: 4.25, yaw: -1.2, speed: 22.31, lateral: -1.5, steer: 0.5, driver: 3, shift: 0.3 }];
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     expect(decoded.tick).toBe(99);
     expect(decoded.ack).toBe(41);
@@ -33,6 +34,13 @@ describe('codec', () => {
     expect(p?.z).toBeCloseTo(-299.87, 3);
     expect(p?.vx).toBeCloseTo(3.21, 2);
     expect(p?.yaw).toBeCloseTo(0.75, 3);
+    expect(p?.vehicle).toBe(1);
+    const [v] = decoded.vehicles;
+    expect(v).toMatchObject({ id: 1, driver: 3 });
+    expect(v?.speed).toBeCloseTo(22.31, 2);
+    expect(v?.yaw).toBeCloseTo(-1.2, 3);
+    expect(v?.steer).toBeCloseTo(0.5, 2);
+    expect(v?.shift).toBeCloseTo(0.3, 2);
   });
 
   it('rejects another protocol version', () => {

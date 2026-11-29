@@ -43,7 +43,7 @@ describe('game server', () => {
     const hello = a.messages.find((m) => m.type === MessageType.Hello);
     if (hello?.type !== MessageType.Hello) throw new Error('no hello');
 
-    const startZ = server.room.players.get(hello.playerId)!.state.z;
+    const startZ = server.room.state(hello.playerId)!.z;
     const inputs = Array.from({ length: 30 }, (_, i) => ({ seq: i + 1, moveX: 0, moveZ: -1, yaw: 0, buttons: 0 }));
     a.ws.send(encode({ type: MessageType.Input, inputs }));
 

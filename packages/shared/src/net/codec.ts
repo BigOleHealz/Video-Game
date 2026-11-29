@@ -28,6 +28,21 @@ export interface PlayerSnapshot {
   vx: number;
   vz: number;
   yaw: number;
+  /** Vehicle being driven, 0 on foot. */
+  vehicle: number;
+}
+
+export interface VehicleSnapshot {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  lateral: number;
+  steer: number;
+  driver: number;
+  shift: number;
 }
 
 /** Server → client. `ack` is the last input seq the server applied for the receiving player. */
@@ -36,6 +51,7 @@ export interface SnapshotMessage {
   tick: number;
   ack: number;
   players: PlayerSnapshot[];
+  vehicles: VehicleSnapshot[];
 }
 
 export type Message = HelloMessage | InputMessage | SnapshotMessage;
@@ -43,7 +59,8 @@ export type Message = HelloMessage | InputMessage | SnapshotMessage;
 const HEADER = 2;
 const INPUT_BYTES = 4 + 1 + 1 + 2 + 1;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
-const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2;
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2;
+const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 1 + 2 + 1;
 const TWO_PI = Math.PI * 2;
 
 const quantAxis = (v: number): number => Math.round(Math.max(-1, Math.min(1, v)) * 127);
@@ -60,7 +77,7 @@ export function encode(message: Message): ArrayBuffer {
   let size = HEADER;
   if (message.type === MessageType.Hello) size += 4 + 4;
   else if (message.type === MessageType.Input) size += 1 + message.inputs.length * INPUT_BYTES;
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -91,6 +108,21 @@ export function encode(message: Message): ArrayBuffer {
       view.setInt16(o, quantVel(p.vx)); o += 2;
       view.setInt16(o, quantVel(p.vz)); o += 2;
       view.setUint16(o, quantYaw(p.yaw)); o += 2;
+      view.setUint16(o, p.vehicle); o += 2;
+    }
+    if (message.vehicles.length > 255) throw new ProtocolError('too many vehicles in one snapshot');
+    view.setUint8(o++, message.vehicles.length);
+    for (const v of message.vehicles) {
+      view.setUint16(o, v.id); o += 2;
+      view.setFloat32(o, v.x); o += 4;
+      view.setFloat32(o, v.y); o += 4;
+      view.setFloat32(o, v.z); o += 4;
+      view.setUint16(o, quantYaw(v.yaw)); o += 2;
+      view.setInt16(o, quantVel(v.speed)); o += 2;
+      view.setInt16(o, quantVel(v.lateral)); o += 2;
+      view.setInt8(o++, quantAxis(v.steer));
+      view.setUint16(o, v.driver); o += 2;
+      view.setUint8(o++, Math.min(255, Math.round(v.shift * 100)));
     }
   }
   return buffer;
@@ -141,9 +173,27 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const vx = view.getInt16(o) / 100; o += 2;
       const vz = view.getInt16(o) / 100; o += 2;
       const yaw = yawFrom(view.getUint16(o)); o += 2;
-      players.push({ id, x, y, z, vx, vz, yaw });
+      const vehicle = view.getUint16(o); o += 2;
+      players.push({ id, x, y, z, vx, vz, yaw, vehicle });
     }
-    return { type, tick, ack, players };
+    need(1);
+    const vehicleCount = view.getUint8(o++);
+    need(vehicleCount * VEHICLE_BYTES);
+    const vehicles: VehicleSnapshot[] = [];
+    for (let i = 0; i < vehicleCount; i++) {
+      const id = view.getUint16(o); o += 2;
+      const x = view.getFloat32(o); o += 4;
+      const y = view.getFloat32(o); o += 4;
+      const z = view.getFloat32(o); o += 4;
+      const yaw = yawFrom(view.getUint16(o)); o += 2;
+      const speed = view.getInt16(o) / 100; o += 2;
+      const lateral = view.getInt16(o) / 100; o += 2;
+      const steer = view.getInt8(o++) / 127;
+      const driver = view.getUint16(o); o += 2;
+      const shift = view.getUint8(o++) / 100;
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, steer, driver, shift });
+    }
+    return { type, tick, ack, players, vehicles };
   }
   throw new ProtocolError(`unknown message type ${type}`);
 }
