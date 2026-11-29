@@ -12,7 +12,7 @@ export const PARAPET = 1.2;
 const MIN_FLOOR = 3.1;
 const MAX_FLOOR = 3.9;
 
-export type Style = 'cafe' | 'deco' | 'balcony' | 'glass' | 'shops';
+export type Style = 'cafe' | 'deco' | 'balcony' | 'glass' | 'shops' | 'hotel' | 'bank' | 'club' | 'casino' | 'garage';
 
 export interface Placement {
   piece: string;
@@ -47,15 +47,47 @@ function hash(s: string): number {
   return h >>> 0;
 }
 
+/** The look of each landmark kind; ordinary buildings pick by height and a hash of their id. */
 export function styleFor(b: Footprint): Style {
-  if (b.id === 'cafe') return 'cafe';
-  if (b.id.startsWith('tower') || b.h >= 33) return 'glass';
-  if (b.id.startsWith('apartments')) return 'balcony';
-  if (b.id.startsWith('shops') || b.h <= 10) return 'shops';
-  return (['deco', 'balcony', 'deco'] as const)[hash(b.id) % 3]!;
+  switch (b.kind) {
+    case 'cafe':
+      return 'cafe';
+    case 'bank':
+      return 'bank';
+    case 'club':
+      return 'club';
+    case 'casino':
+      return 'casino';
+    case 'garage':
+      return 'garage';
+    case 'storefront':
+      return 'shops';
+    case 'apartments':
+      return 'balcony';
+    case 'hero':
+      // One hero is a Deco hotel, the rest are glass; the hotel is the one with a name that says so.
+      return b.name?.startsWith('Hotel') ? 'hotel' : 'glass';
+    case 'tower':
+      return b.h >= 26 ? 'glass' : (['deco', 'balcony'] as const)[hash(b.id) % 2]!;
+  }
+  return b.h <= 10 ? 'shops' : (['deco', 'balcony', 'deco'] as const)[hash(b.id) % 3]!;
 }
 
-interface Side {
+/** Fixed colours for the landmarks (sRGB stucco tint, accent for awnings and trim metal). */
+const LANDMARK: Partial<Record<Style, { tint: number; accent: number; lit: number }>> = {
+  cafe: { tint: 0xf4c9c4, accent: 0x2f7f73, lit: 0.4 },
+  glass: { tint: 0xe9e6df, accent: 0x2b2d2f, lit: 0.55 },
+  hotel: { tint: 0xf3eee2, accent: 0x2f7f73, lit: 0.5 },
+  // Limestone-coloured stucco, bronze trim.
+  bank: { tint: 0xe6dfcc, accent: 0x6b4f2a, lit: 0.25 },
+  // Dark plum box: the neon sign does the talking.
+  club: { tint: 0x4a3a52, accent: 0x18141c, lit: 0.15 },
+  // Gold-washed Art Deco with teal trim.
+  casino: { tint: 0xe8c983, accent: 0x1d5c57, lit: 0.6 },
+  garage: { tint: 0xd8d3c6, accent: 0x7a2b22, lit: 0.2 },
+};
+
+export interface Side {
   /** Facade start corner, direction along it, outward normal. */
   ox: number;
   oz: number;
@@ -66,7 +98,7 @@ interface Side {
 }
 
 /** The four facades, each running so that direction x up = outward normal (a proper rotation). */
-function sides(b: Footprint, layout: BlockLayout): Side[] {
+export function sides(b: Footprint, layout: BlockLayout): Side[] {
   const [x0, x1, z0, z1] = [b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2];
   const faces = (nx: number, nz: number): boolean =>
     layout.roads.some((r) => {
@@ -90,29 +122,53 @@ export interface Storeys {
   roof: number;
 }
 
-/** Splits a roof height into a ground floor, upper floors on the grid, and a parapet that takes the rest. */
+/** The ground floor may grow this tall (taller on single-storey buildings), and the parapet may vary by this much, to soak up the remainder. */
+const MAX_GROUND = 6;
+const MAX_GROUND_SINGLE = 6.8;
+const MIN_PARAPET = 0.9;
+const MAX_PARAPET = 1.7;
+
+/**
+ * Splits a roof height into a ground floor, upper floors on the grid, and a parapet. Floor heights
+ * stay within 3.1 to 3.9 m; whatever the floors can't take goes first to a taller ground floor
+ * (lobbies run high anyway), then to the parapet, so no height gets a giant parapet.
+ */
 export function storeys(h: number): Storeys {
-  const ground = Math.min(GROUND, h - 1);
-  const avail = h - ground - PARAPET;
-  let floors = Math.max(0, Math.round(avail / FLOOR));
-  let floorHeight = floors ? Math.min(MAX_FLOOR, Math.max(MIN_FLOOR, avail / floors)) : FLOOR;
-  if (floors && ground + floors * floorHeight > h - 0.6) {
-    floors -= 1;
-    floorHeight = floors ? Math.min(MAX_FLOOR, Math.max(MIN_FLOOR, avail / floors)) : FLOOR;
+  const minGround = Math.min(GROUND, h - 1);
+  let best: Storeys | undefined;
+  let bestCost = Infinity;
+  for (let floors = 0; floors * MIN_FLOOR <= h; floors++) {
+    const maxGround = floors ? MAX_GROUND : MAX_GROUND_SINGLE;
+    for (let k = 0; minGround + k * 0.05 <= maxGround + 1e-9; k++) {
+      const ground = minGround + k * 0.05;
+      const floorHeight = floors ? Math.min(MAX_FLOOR, Math.max(MIN_FLOOR, (h - ground - PARAPET) / floors)) : FLOOR;
+      const upper = floors * floorHeight;
+      const parapet = h - upper - ground;
+      if (parapet < 0.3) continue;
+      const off = parapet < MIN_PARAPET ? MIN_PARAPET - parapet : parapet > MAX_PARAPET ? parapet - MAX_PARAPET : 0;
+      const cost = off * 100 + Math.abs(parapet - PARAPET) * 0.5 + (ground - minGround) + floors * Math.abs(floorHeight - FLOOR) * 0.3;
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = { ground, floors, floorHeight, parapet, roof: ground + upper };
+      }
+    }
   }
-  const roof = ground + floors * floorHeight;
-  return { ground, floors, floorHeight, parapet: h - roof, roof };
+  return best ?? { ground: minGround, floors: 0, floorHeight: FLOOR, parapet: h - minGround, roof: minGround };
 }
 
 export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
   const style = styleFor(b);
   const rng = createRng(hash(b.id));
-  const tint = style === 'glass' ? 0xe9e6df : style === 'cafe' ? 0xf4c9c4 : PASTELS[hash(b.id) % PASTELS.length]!;
-  const accent = style === 'cafe' ? 0x2f7f73 : ACCENTS[hash(b.id + 'a') % ACCENTS.length]!;
+  const fixed = LANDMARK[style];
+  const tint = fixed?.tint ?? PASTELS[hash(b.id) % PASTELS.length]!;
+  const accent = fixed?.accent ?? ACCENTS[hash(b.id + 'a') % ACCENTS.length]!;
   const s = storeys(b.h);
   const out: Placement[] = [];
-  const litChance = style === 'glass' ? 0.55 : 0.4;
+  const litChance = fixed?.lit ?? 0.4;
   const lit = () => (rng.next() < litChance ? 0.55 + rng.next() * 0.45 : 0);
+  /** Styles with Deco fins up the middle of their street fronts, and those with stepped parapets. */
+  const finned = style === 'deco' || style === 'hotel' || style === 'casino';
+  const stepped = style === 'deco' || style === 'shops' || style === 'cafe' || style === 'bank';
 
   for (const side of sides(b, layout)) {
     const yaw = Math.atan2(-side.dz, side.dx);
@@ -128,25 +184,61 @@ export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
     const gsy = s.ground / GROUND;
     for (let i = 0; i < n; i++) {
       let piece: string;
-      if (side.street && (style === 'cafe' || style === 'shops' || style === 'glass' || style === 'deco')) {
-        const door = style === 'cafe' ? i === 0 : i % 3 === 1;
-        piece = door ? 'ground-storefront-door' : 'ground-storefront';
-      } else if (side.street) {
-        piece = i === mid ? 'ground-door' : 'ground-window';
+      let shade: 'awning' | 'canopy' | undefined;
+      if (!side.street) {
+        piece = style === 'garage' && i % 2 === 0 ? 'ground-garage-door' : i % 2 ? 'ground-window' : 'ground-wall';
       } else {
-        piece = i % 2 ? 'ground-window' : 'ground-wall';
+        switch (style) {
+          case 'cafe':
+            piece = i === 0 ? 'ground-storefront-door' : 'ground-storefront';
+            shade = 'awning';
+            break;
+          case 'shops':
+            piece = i % 3 === 1 ? 'ground-storefront-door' : 'ground-storefront';
+            shade = 'awning';
+            break;
+          case 'glass':
+          case 'deco':
+            piece = i % 3 === 1 ? 'ground-storefront-door' : 'ground-storefront';
+            break;
+          case 'hotel':
+            // A glazed lobby with the entrance under a canopy in the middle.
+            piece = i === mid ? 'ground-storefront-door' : 'ground-storefront';
+            if (Math.abs(i - mid) <= 1) shade = 'canopy';
+            break;
+          case 'casino':
+            // Glass the whole way along, under one continuous porte-cochère canopy.
+            piece = i % 3 === 1 ? 'ground-storefront-door' : 'ground-storefront';
+            shade = 'canopy';
+            break;
+          case 'bank':
+            piece = i === mid ? 'ground-door' : 'ground-window';
+            break;
+          case 'club':
+            // Blank walls and one guarded door.
+            piece = i === mid ? 'ground-door' : 'ground-wall';
+            break;
+          case 'garage':
+            piece = i === 0 ? 'ground-storefront-door' : i === 1 ? 'ground-storefront' : 'ground-garage-door';
+            break;
+          default:
+            piece = i === mid ? 'ground-door' : 'ground-window';
+        }
       }
-      put(piece, i, 0, gsy, { lit: piece === 'ground-wall' ? 0 : lit() });
-      if (side.street && (style === 'cafe' || style === 'shops') && piece.startsWith('ground-storefront')) put('awning', i, 3.45 * gsy, 1, { lit: 0 });
+      put(piece, i, 0, gsy, { lit: piece === 'ground-wall' || piece === 'ground-garage-door' ? 0 : lit() });
+      if (shade === 'awning' && piece.startsWith('ground-storefront')) put('awning', i, 3.45 * gsy, 1);
+      if (shade === 'canopy') put('canopy', i, 3.3 * gsy, 1);
+      if (style === 'bank' && i > 0) put('pilaster', i, 0, gsy * (GROUND / FLOOR));
     }
     put('corner-ground', 0, 0, gsy, {}, 0);
     for (let i = 0; i < n; i++) put('band', i, s.ground, 1);
 
     // Upper floors.
     const fsy = s.floorHeight / FLOOR;
-    const fin = style === 'deco' && side.street && n >= 3;
+    const fin = finned && side.street && n >= 3;
     for (let f = 0; f < s.floors; f++) {
       const y = s.ground + f * s.floorHeight;
+      const top = f === s.floors - 1;
       for (let i = 0; i < n; i++) {
         let piece: string;
         switch (style) {
@@ -157,7 +249,21 @@ export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
             piece = i % 2 === 1 ? 'wall-balcony' : 'wall-window';
             break;
           case 'shops':
+          case 'garage':
             piece = 'wall-window-wide';
+            break;
+          case 'bank':
+            piece = 'wall-window';
+            break;
+          case 'club':
+            piece = i % 2 === 1 ? 'wall-porthole' : 'wall-plain';
+            break;
+          case 'hotel':
+            // Balconies on the end bays, eyebrowed windows between, the top floor ringed in portholes.
+            if (fin && i === mid) piece = 'wall-plain';
+            else if (top) piece = 'wall-porthole';
+            else if (i === 0 || i === n - 1) piece = 'wall-balcony';
+            else piece = 'wall-window-eyebrow';
             break;
           default:
             if (fin && i === mid) piece = 'wall-plain';
@@ -165,20 +271,23 @@ export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
             else piece = 'wall-window-eyebrow';
         }
         put(piece, i, y, fsy, { lit: piece === 'wall-plain' ? 0 : lit() });
-        if (style === 'glass' && i > 0) put('pilaster', i, y, fsy, {}, i * MODULE * sx);
-        if (f > 0 && style !== 'glass') put('band', i, y, 1);
+        if ((style === 'glass' || style === 'bank') && i > 0) put('pilaster', i, y, fsy, {}, i * MODULE * sx);
+        if (f > 0 && style !== 'glass' && style !== 'bank') put('band', i, y, 1);
       }
       if (fin) put('fin', mid, y, fsy, { lit: 0 }, (mid + 0.5) * MODULE * sx);
+      // The casino runs a pair of extra fins up its street fronts, a third of the way in from each end.
+      if (fin && style === 'casino' && n >= 7) for (const k of [Math.floor(n / 4), n - 1 - Math.floor(n / 4)]) put('fin', k, y, fsy, { lit: 0 }, (k + 0.5) * MODULE * sx);
       put('corner', 0, y, fsy, {}, 0);
     }
 
     // Parapet.
     const psy = s.parapet / PARAPET;
-    for (let i = 0; i < n; i++) {
-      const deco = side.street && i === mid && (style === 'deco' || style === 'shops' || style === 'cafe') && !fin;
-      put(deco ? 'parapet-deco' : 'parapet', i, s.roof, psy);
+    const crowns = new Set<number>(fin ? [] : side.street && stepped ? [mid] : []);
+    for (let i = 0; i < n; i++) put(crowns.has(i) ? 'parapet-deco' : 'parapet', i, s.roof, psy);
+    if (fin) {
+      put('fin-top', mid, s.roof, psy, {}, (mid + 0.5) * MODULE * sx);
+      if (style === 'casino' && n >= 7) for (const k of [Math.floor(n / 4), n - 1 - Math.floor(n / 4)]) put('fin-top', k, s.roof, psy, {}, (k + 0.5) * MODULE * sx);
     }
-    if (fin) put('fin-top', mid, s.roof, psy, {}, (mid + 0.5) * MODULE * sx);
   }
 
   // Roof slab on the grid, then rooftop units clear of the parapet.

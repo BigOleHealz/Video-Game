@@ -31,6 +31,21 @@ describe('storeys', () => {
     }
     expect(storeys(6)).toMatchObject({ ground: 4.5, floors: 0 });
   });
+
+  it('never leaves a tall parapet: the ground floor soaks up the remainder', () => {
+    for (let h = 6; h <= 60; h += 0.25) {
+      const s = storeys(h);
+      expect(s.roof + s.parapet, `h=${h}`).toBeCloseTo(h, 6);
+      expect(s.parapet, `h=${h}`).toBeGreaterThan(0.9 - 1e-6);
+      expect(s.parapet, `h=${h}`).toBeLessThan(1.7 + 1e-6);
+      expect(s.ground, `h=${h}`).toBeGreaterThanOrEqual(4.5);
+      expect(s.ground, `h=${h}`).toBeLessThanOrEqual(s.floors ? 6 : 6.8);
+      if (s.floors) {
+        expect(s.floorHeight, `h=${h}`).toBeGreaterThanOrEqual(3.1);
+        expect(s.floorHeight, `h=${h}`).toBeLessThanOrEqual(3.9);
+      }
+    }
+  });
 });
 
 describe('planBuilding', () => {
@@ -65,8 +80,21 @@ describe('planBuilding', () => {
     const plan = planBuilding(cafe, MAINLAND);
     expect(plan.filter((p) => p.piece.startsWith('ground-storefront')).length).toBeGreaterThanOrEqual(8);
     expect(plan.some((p) => p.piece === 'awning')).toBe(true);
-    const tower = MAINLAND.buildings.find((b) => b.id === 'hero-maravela')!;
+    const tower = MAINLAND.buildings.find((b) => b.id === 'hero-810')!;
     expect(planBuilding(tower, MAINLAND).some((p) => p.piece === 'wall-curtain')).toBe(true);
+  });
+
+  it('gives each landmark its own look', () => {
+    const find = (id: string) => MAINLAND.buildings.find((b) => b.id === id)!;
+    const pieces = (id: string) => new Set(planBuilding(find(id), MAINLAND).map((p) => p.piece));
+    expect(styleFor(find('hero-maravela'))).toBe('hotel');
+    expect(pieces('hero-maravela').has('fin-top')).toBe(true);
+    expect(pieces('garage').has('ground-garage-door')).toBe(true);
+    expect(pieces('casino').has('canopy')).toBe(true);
+    expect(pieces('bank').has('pilaster')).toBe(true);
+    expect(pieces('club').has('ground-storefront')).toBe(false);
+    const tints = new Set(['bank', 'club', 'casino', 'garage', 'hero-maravela'].map((id) => planBuilding(find(id), MAINLAND)[0]!.tint));
+    expect(tints.size).toBe(5);
   });
 
   it('keeps the whole block inside the triangle budget', () => {
