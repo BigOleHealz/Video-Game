@@ -59,6 +59,43 @@ export function fracture(b: Footprint, firstId: number): Chunk[] {
   return chunks;
 }
 
+/** Rubble is a low heap with sloped sides, so a player walks up onto it without catching an edge. */
+export const RUBBLE_HEIGHT = 0.25;
+const RUBBLE_SPREAD = 0.6;
+/** How far each side slopes in from the base to the top: about 35 degrees. */
+const RUBBLE_SLOPE = 0.35;
+
+/** A ground footprint, centred at (x, z) with half extents (hx, hz). */
+export interface RubbleBox {
+  x: number;
+  z: number;
+  hx: number;
+  hz: number;
+}
+
+/**
+ * The coarse rubble a fallen chunk leaves: a slab RUBBLE_HEIGHT tall under the chunk's footprint,
+ * spread outward so a thin wall panel leaves a strip a player can stand on. Shared, so the server's
+ * collision, the client's prediction and the drawn rubble all agree.
+ */
+export function rubbleBox(c: Chunk): RubbleBox {
+  return { x: c.x, z: c.z, hx: Math.max(c.hx, RUBBLE_SPREAD), hz: Math.max(c.hz, RUBBLE_SPREAD) };
+}
+
+/**
+ * The heap's eight corners, relative to (r.x, 0, r.z), as flat xyz triples: the base rectangle
+ * on the ground and a smaller top. Physics builds its convex hull from these and the client
+ * draws the same shape.
+ */
+export function rubbleHull(r: RubbleBox): number[] {
+  const tx = r.hx - RUBBLE_SLOPE;
+  const tz = r.hz - RUBBLE_SLOPE;
+  return [
+    -r.hx, 0, -r.hz, r.hx, 0, -r.hz, r.hx, 0, r.hz, -r.hx, 0, r.hz,
+    -tx, RUBBLE_HEIGHT, -tz, tx, RUBBLE_HEIGHT, -tz, tx, RUBBLE_HEIGHT, tz, -tx, RUBBLE_HEIGHT, tz,
+  ];
+}
+
 function touching(a: Chunk, b: Chunk): boolean {
   return Math.abs(a.x - b.x) <= a.hx + b.hx + TOUCH && Math.abs(a.y - b.y) <= a.hy + b.hy + TOUCH && Math.abs(a.z - b.z) <= a.hz + b.hz + TOUCH;
 }

@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
-import type { Chunk } from './destruction';
+import { rubbleBox, rubbleHull, type Chunk } from './destruction';
 import type { BlockLayout } from './world/block';
 
 let ready: Promise<void> | null = null;
@@ -42,7 +42,11 @@ export class PhysicsWorld {
   private characterHandles = new Set<number>();
   private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid }>();
   private chunks = new Map<number, RAPIER.Collider>();
+  private chunkData = new Map<number, Chunk>();
   private chunkByHandle = new Map<number, number>();
+  /** Rubble slabs, by handle. Players stand on them; cars drive through (they are below the bumper). */
+  private rubble = new Set<number>();
+  private rubbleKeys = new Set<string>();
   private dirty = true;
 
   constructor(layout: BlockLayout) {
@@ -107,7 +111,9 @@ export class PhysicsWorld {
     const collider = this.characters.get(id);
     if (!collider) throw new Error(`no character ${id}`);
     this.flush();
-    this.controller.computeColliderMovement(collider, { x: dx, y: -0.05, z: dz }, undefined, undefined, (other) => !this.isCharacter(other));
+    // A slight downward push keeps the controller grounded; snap-to-ground does the rest when
+    // stepping off rubble. A bigger one fights the slope solver and stalls players on rubble.
+    this.controller.computeColliderMovement(collider, { x: dx, y: -0.01, z: dz }, undefined, undefined, (other) => !this.isCharacter(other));
     const move = this.controller.computedMovement();
     const t = collider.translation();
     // Store the collider at exactly the returned feet height. The client's
@@ -122,6 +128,7 @@ export class PhysicsWorld {
   addChunk(chunk: Chunk): void {
     const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(chunk.hx, chunk.hy, chunk.hz).setTranslation(chunk.x, chunk.y, chunk.z));
     this.chunks.set(chunk.id, collider);
+    this.chunkData.set(chunk.id, chunk);
     this.chunkByHandle.set(collider.handle, chunk.id);
     this.dirty = true;
   }
@@ -129,9 +136,19 @@ export class PhysicsWorld {
   removeChunk(id: number): void {
     const collider = this.chunks.get(id);
     if (!collider) return;
+    const chunk = this.chunkData.get(id);
+    const r = chunk && rubbleBox(chunk);
+    const key = r && `${r.x},${r.z},${r.hx},${r.hz}`;
+    // A column of panels leaves one slab: stacked identical heaps would be wasted contacts.
+    if (r && key && !this.rubbleKeys.has(key)) {
+      this.rubbleKeys.add(key);
+      const slab = this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(rubbleHull(r)))!.setTranslation(r.x, 0, r.z));
+      this.rubble.add(slab.handle);
+    }
     this.chunkByHandle.delete(collider.handle);
     this.world.removeCollider(collider, false);
     this.chunks.delete(id);
+    this.chunkData.delete(id);
     this.dirty = true;
   }
 
@@ -164,7 +181,7 @@ export class PhysicsWorld {
     const hit = this.world.castShape(
       { x, y: box.shape.halfExtents.y + 0.05, z },
       yawQuat(yaw),
-      { x: dx, y: 0, z: dz },
+      { x: dx, y: -0.05, z: dz },
       box.shape,
       0.01,
       1,
@@ -173,7 +190,7 @@ export class PhysicsWorld {
       undefined,
       own,
       undefined,
-      (other) => other.handle !== own.handle && !isGround(other) && !this.isCharacter(other),
+      (other) => other.handle !== own.handle && !isGround(other) && !this.isCharacter(other) && !this.rubble.has(other.handle),
     );
     if (!hit) return null;
     let nx = -hit.normal1.x;
