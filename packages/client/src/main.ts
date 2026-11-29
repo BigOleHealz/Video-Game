@@ -9,6 +9,7 @@ import { CellStreamer } from './streaming';
 import { Hud } from './hud';
 import { Tracers } from './tracers';
 import { Effects, WreckLook } from './fx';
+import { CARBINE_MODEL, Weapons } from './weapons';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl } from './connection';
 import { InputSampler } from './input';
@@ -123,6 +124,13 @@ async function main(): Promise<void> {
 
   /** Avatars by player id. Built from the scanned model when the asset build exists, otherwise a dev-only capsule. */
   const avatars = new Map<number, THREE.Object3D>();
+  // Guns in hand. The muzzle-flash light costs a light in every lit shader, so Low goes without it.
+  const weapons = new Weapons({ light: profile.tier !== 'low' });
+  if (weapons.light) world.scene.add(weapons.light);
+  if (haveAssets && assets.has(CARBINE_MODEL)) void assets.instantiate(CARBINE_MODEL).then((m) => weapons.setCarbine(m)).catch((e: unknown) => console.warn('carbine failed to load', e));
+  const muzzle = new THREE.Vector3();
+  /** Where a player's tracer starts: their gun's muzzle once it is posed, else the old shoulder point. */
+  const tracerFrom = (id: number, fallback: [number, number, number]): [number, number, number] => (weapons.muzzle(id, muzzle) ? [muzzle.x, muzzle.y, muzzle.z] : fallback);
   const avatarFor = (id: number): THREE.Object3D => {
     let avatar = avatars.get(id);
     if (avatar) return avatar;
@@ -151,6 +159,7 @@ async function main(): Promise<void> {
     avatars.delete(id);
     locomotion.get(id)?.dispose();
     locomotion.delete(id);
+    weapons.remove(id);
   };
 
   /** Car views by vehicle id. The scanned supercar model when built, otherwise a dev-only box. */
@@ -220,7 +229,10 @@ async function main(): Promise<void> {
         // Our own tracers were drawn when we fired; the server's word only adds the hit marker.
         if (shot.shooter === playerId) {
           if (shot.target) hud.marker(shot.head);
-        } else tracers.add(shot.from, shot.to);
+        } else {
+          weapons.fire(shot.shooter);
+          tracers.add(tracerFrom(shot.shooter, shot.from), shot.to);
+        }
       }
       for (const b of snapshot.blasts) fx.blast(b.x, b.y, b.z, camera);
       const self = snapshot.players.find((p) => p.id === playerId);
@@ -321,7 +333,8 @@ async function main(): Promise<void> {
         nextLocalShot = localTick + weapon.interval;
         const ray = aimRay(me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0);
         const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range)?.t ?? weapon.range;
-        tracers.add([me.x + Math.cos(cmd.yaw) * 0.25, me.y + 1.35, me.z - Math.sin(cmd.yaw) * 0.25], [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
+        weapons.fire(playerId);
+        tracers.add(tracerFrom(playerId, [me.x + Math.cos(cmd.yaw) * 0.25, me.y + 1.35, me.z - Math.sin(cmd.yaw) * 0.25]), [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
       }
     }
     const remotes = buffer.sample(estimatedTick - INTERP_DELAY_TICKS, TICK_DT).filter((p) => p.id !== playerId);
@@ -403,6 +416,14 @@ async function main(): Promise<void> {
       if (!avatar?.visible) loco.reset();
       else loco.update(frameDt, avatar.position);
     }
+    // Guns go on after the clips, so the arm IK overrides the clip's arms and nothing else.
+    for (const p of remotes) {
+      const avatar = avatars.get(p.id);
+      if (avatar && locomotion.has(p.id)) weapons.pose(p.id, avatar, p.weapon, 0, p.reloading, frameDt);
+    }
+    const mine = avatars.get(playerId);
+    if (mine && locomotion.has(playerId)) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt);
+    weapons.update(frameDt);
     const movers = vehicles.map((v) => ({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed }));
     const own = driving ? sim.vehicles.get(driving) : undefined;
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
@@ -441,6 +462,7 @@ async function main(): Promise<void> {
     tracers.dispose();
     fx.dispose();
     wreckLook.dispose();
+    weapons.dispose();
     for (const id of [...avatars.keys()]) removeAvatar(id);
     placeholder.dispose();
     carBox.dispose();
