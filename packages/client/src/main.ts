@@ -12,7 +12,7 @@ import { World } from './world';
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
 const INTERP_DELAY_TICKS = 3;
 const PLAYER_MODEL = 'characters/civilian-1';
-/** Clips for the player model's skeleton (Rocketbox female Bip01). */
+/** Clips for the player model's skeleton: every female Rocketbox avatar shares rocketbox/female, every male rocketbox/male. */
 const PLAYER_CLIPS = 'rocketbox/female';
 const CAR_MODEL = 'cheetah-supercar';
 

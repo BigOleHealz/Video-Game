@@ -1,14 +1,16 @@
 # Character animations
 
-Raw source clips. Nothing here is retargeted or built yet; the asset pipeline owns that.
+Source clips, plus the built Rocketbox clip sets (`rocketbox/female.glb`, `rocketbox/male.glb`
+with `.json` ground speeds) that `tools/rig/rocketbox.py clips` writes.
 
-## Important: our characters use a 14-bone rig, not the Rocketbox skeleton
+## Our characters use the Rocketbox `Bip01` rig
 
-`assets/models/civilians/*` and the other kept characters were fitted to the old game's
-procedural player rig: `body, spine, upper, head, {Left,Right}{arm,forearm,leg,knee,ankle}`.
-There are no hand, foot, clavicle, neck or finger bones, and limbs are two segments of
-straight-down bones. So **every clip here must be retargeted**, including the Rocketbox ones
-(they are `Bip01` skeletons with 121 bones).
+`assets/models/characters/*` are Rocketbox avatars on their original 80-bone `Bip01` rig
+(rebuilt 2026-11-29; the earlier 14-bone fitted copies looked wrong in motion and were removed).
+All female avatars share one skeleton and all males another, so one clip set per gender fits
+every character exactly. Rocketbox clips play natively. Quaternius clips (65-bone UE skeleton)
+still need retargeting onto `Bip01` before use. Other kept characters such as `army-man-fitted`
+are still on the 14-bone rig.
 
 ## Sets
 
@@ -36,21 +38,5 @@ Quaternius clip to need:
   with a door-side offset, or author two short clips later.
 - **Rifle aim and shoot:** the pack only has pistol clips. Use the pistol aim with a two-hand
   grip offset in the pose system, or source Quaternius UAL 2 (rifle clips).
-
-## Retarget check (2026-11-29)
-
-A throwaway test retargeted `walk`, `jog-fwd` and `sprint` onto `civilian-2.glb` by copying
-each limb's world direction onto the 14-bone rig (swing only, no twist; foot and head by world
-rotation delta). Results:
-
-- The rig carries the motion: ankle height stays at or above rest (no floor penetration) and the
-  foot arcs match the source (walk 0.18 to 0.40 m against 0.11 to 0.36 m).
-- Stride length comes out about 8 to 9% shorter than the source, because the 14-bone legs have
-  a different length ratio. Scale playback speed by about 1.09 so foot speed on the ground
-  matches travel speed, or feet slide.
-- Twist is lost (forearm and thigh roll), and there are no fingers, so grips need a pose-system
-  offset.
-- Not tested: the Rocketbox `Bip01` files (same mapping applies, but untested), and any other
-  character than `civilian-2`.
 
 Sources, licenses and hashes are in `CREDITS.md`.

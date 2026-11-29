@@ -8,12 +8,13 @@ for the game.
 ```
 python3 -m venv .venv && .venv/bin/pip install bpy        # Blender as a Python module (~430 MB)
 curl -LO https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/master/Assets/Avatars/Adults/Female_Adult_03/Export/Female_Adult_03.fbx
-.venv/bin/python -I tools/rig/rocketbox.py avatar Female_Adult_03.fbx assets/models/civilians/civilian-1.glb assets/models/characters/civilian-1.glb
+.venv/bin/python -I tools/rig/rocketbox.py avatar Female_Adult_03.fbx assets/models/characters/civilian-1.glb assets/models/characters/civilian-1.glb
 R=assets/animations/rocketbox
 .venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female.glb \
   idle=$R/f_idle_neutral_01.max.fbx walk=$R/f_walk_neutral.max.fbx jog=$R/f_run_neutral.max.fbx sprint=$R/f_run_fast_01.max.fbx
 ```
 
+The second argument supplies materials by name; the committed character itself works.
 Use `-I` so the script's folder can't shadow Python's standard library. Every female avatar
 shares the female Bip01 proportions, and every male avatar shares the male ones, so one clip set
 per gender serves all characters of that gender. Record each new character in `CREDITS.md`.

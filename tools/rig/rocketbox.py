@@ -38,12 +38,14 @@ def avatar(fbx, material_glb, out):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     arm, mesh = load_avatar(fbx)
     gl = imported(lambda: bpy.ops.import_scene.gltf(filepath=material_glb))
-    src = next(o for o in gl if o.type == 'MESH')
-    by_name = {m.name.split('.')[0]: m for m in src.data.materials}
+    by_name = {m.name.split('.')[0]: m for o in gl if o.type == 'MESH' for m in o.data.materials if m}
     for slot in mesh.material_slots:
-        m = by_name.get(slot.material.name.split('.')[0])
-        if m:
-            slot.material = m
+        base = slot.material.name.split('.')[0]
+        if base not in by_name:
+            sys.exit(f'{material_glb} has no material {base}')
+        old, slot.material = slot.material, by_name[base]
+        bpy.data.materials.remove(old)
+        slot.material.name = base
     for o in gl:
         bpy.data.objects.remove(o)
     # Rocketbox faces -Y in Blender (+Z in glTF); the game's characters face -Z.

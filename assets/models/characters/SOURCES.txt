@@ -3,7 +3,10 @@ Pinewatch street pedestrians
 These rigged characters are from the Microsoft Rocketbox Avatar Library.
 Copyright (c) 2020 Microsoft. The original MIT license is included in LICENSE.txt.
 Original library: https://github.com/microsoft/Microsoft-Rocketbox
-GLB conversion: https://huggingface.co/datasets/codepawl/rocketbox-avatars-glb/tree/0df5f539f8a243eca03e3eff5ef0e0297059e381
+Rig, mesh and skin weights: the library's FBX files (Assets/Avatars/<group>/<Name>/Export/<Name>.fbx),
+rebuilt with tools/rig/rocketbox.py (original 80-bone Bip01 rig, facing -Z).
+Materials and textures: from the earlier GLB conversion,
+https://huggingface.co/datasets/codepawl/rocketbox-avatars-glb/tree/0df5f539f8a243eca03e3eff5ef0e0297059e381
 
 Game file        Source model
 civilian-1.glb   female-adult-03
@@ -32,4 +35,3 @@ civilian-23.glb  female-adult-15     (beach club bartender)
 civilian-24.glb  female-party-01     (Vera, Club Lucero VIP)
 civilian-25.glb  security-male-01    (rural county deputies)
 
-Pinewatch fitted these assets to its pedestrian animation rig for real-time rendering.
