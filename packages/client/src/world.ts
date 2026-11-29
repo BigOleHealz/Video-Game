@@ -16,6 +16,8 @@ export class World {
   private pmrem: THREE.PMREMGenerator;
   private envTarget: THREE.RenderTarget | null = null;
   private envHour = -1;
+  /** 0 by day, 1 at full dark. Street lamps and window lights follow it. */
+  night = 0;
 
   constructor(private readonly renderer: THREE.WebGPURenderer, profile: QualityProfile) {
     this.sky.scale.setScalar(4500);
@@ -54,12 +56,23 @@ export class World {
     this.sunDirection.setFromSphericalCoords(1, Math.PI / 2 - elevation, azimuth);
     this.sky.sunPosition.value.copy(this.sunDirection);
     const up = Math.max(0, this.sunDirection.y);
-    this.sun.intensity = 3.2 * Math.min(1, up * 3);
-    this.sun.color.setHSL(0.09 + 0.04 * Math.min(1, up * 2), 0.8, 0.5 + 0.45 * Math.min(1, up * 2));
+    const t = Math.min(1, Math.max(0, (this.sunDirection.y + 0.05) / 0.2));
+    this.night = 1 - t * t * (3 - 2 * t);
+    if (this.sunDirection.y > -0.02) {
+      this.sun.intensity = 3.2 * Math.min(1, up * 3);
+      this.sun.color.setHSL(0.09 + 0.04 * Math.min(1, up * 2), 0.8, 0.5 + 0.45 * Math.min(1, up * 2));
+    } else {
+      // Moonlight: the same shadowed light, cool and dim, from high in the opposite sky.
+      this.sunDirection.set(-this.sunDirection.x, 0.8, -this.sunDirection.z).normalize();
+      this.sun.intensity = 0.25 * this.night;
+      this.sun.color.setHSL(0.6, 0.35, 0.75);
+    }
     // The physical sky is very bright as an environment; scale it so the sun stays the key light.
     this.scene.environmentIntensity = 0.04 + 0.22 * Math.min(1, up * 2.5);
-    this.hemi.intensity = 0.04;
-    this.renderer.toneMappingExposure = 0.75;
+    this.hemi.intensity = 0.04 + 0.06 * this.night;
+    this.hemi.color.setHSL(0.6, 0.5, 0.7);
+    // Open the exposure at night, as an eye or a camera would.
+    this.renderer.toneMappingExposure = 0.75 + 0.35 * this.night;
     // Re-baking the sky into image lighting costs a few ms, so do it per in-game quarter hour, not per frame.
     const bucket = Math.round(hour * 4);
     if (bucket !== this.envHour) {

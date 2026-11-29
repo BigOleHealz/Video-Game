@@ -8,6 +8,8 @@ import { GAITS, Locomotion } from './locomotion';
 import { SnapshotBuffer } from './interpolation';
 import { loadQualitySetting, resolveQuality, type DeviceHints } from './quality';
 import { World } from './world';
+import { createFrame } from './post';
+import { StreetLights } from './street-lights';
 
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
 const INTERP_DELAY_TICKS = 3;
@@ -50,6 +52,9 @@ async function main(): Promise<void> {
   const world = new World(renderer, profile);
   const block = buildBlockGreybox(SLICE_BLOCK);
   world.scene.add(block.group);
+  const lamps = new StreetLights(SLICE_BLOCK.lamps, profile.streetLights, profile.shadowsSoft);
+  world.scene.add(lamps.group);
+  const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
   const sim = new Simulation(SLICE_BLOCK);
   let hour = Number(params.get('time') ?? 17.5);
@@ -264,7 +269,9 @@ async function main(): Promise<void> {
       if (!avatar?.visible) loco.reset();
       else loco.update(frameDt, avatar.position);
     }
-    renderer.render(world.scene, camera);
+    lamps.setNight(world.night);
+    lamps.update(target);
+    frame.render();
   });
 
   addEventListener('resize', () => {
@@ -281,6 +288,8 @@ async function main(): Promise<void> {
     placeholder.dispose();
     carBox.dispose();
     block.dispose();
+    lamps.dispose();
+    frame.dispose();
     sim.dispose();
     placeholderMaterial.dispose();
     void assets.dispose();
