@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import { PROTOCOL_VERSION } from '../constants';
+import { decode, encode, MessageType, ProtocolError, quantizeInput } from './codec';
+
+describe('codec', () => {
+  it('round-trips a hello', () => {
+    expect(decode(encode({ type: MessageType.Hello, playerId: 7, tick: 12345 }))).toEqual({ type: MessageType.Hello, playerId: 7, tick: 12345 });
+  });
+
+  it('round-trips inputs to their quantised values', () => {
+    const inputs = [
+      { seq: 1, moveX: 0.5, moveZ: -1, yaw: 1.2, buttons: 3 },
+      { seq: 0xffffffff, moveX: 0, moveZ: 0.25, yaw: -3, buttons: 0 },
+    ];
+    const decoded = decode(encode({ type: MessageType.Input, inputs }));
+    expect(decoded).toEqual({ type: MessageType.Input, inputs: inputs.map(quantizeInput) });
+  });
+
+  it('quantising is stable: a quantised input survives the wire unchanged', () => {
+    const q = quantizeInput({ seq: 9, moveX: 0.333, moveZ: 0.9, yaw: 2.5, buttons: 1 });
+    const decoded = decode(encode({ type: MessageType.Input, inputs: [q] }));
+    expect(decoded.type === MessageType.Input && decoded.inputs[0]).toEqual(q);
+  });
+
+  it('round-trips a snapshot within wire precision', () => {
+    const players = [{ id: 3, x: 250.123, y: 1.5, z: -299.87, vx: 3.21, vz: -5.6, yaw: 0.75 }];
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.tick).toBe(99);
+    expect(decoded.ack).toBe(41);
+    const [p] = decoded.players;
+    expect(p?.x).toBeCloseTo(250.123, 3);
+    expect(p?.z).toBeCloseTo(-299.87, 3);
+    expect(p?.vx).toBeCloseTo(3.21, 2);
+    expect(p?.yaw).toBeCloseTo(0.75, 3);
+  });
+
+  it('rejects another protocol version', () => {
+    const bytes = new Uint8Array(encode({ type: MessageType.Hello, playerId: 1, tick: 1 }));
+    bytes[0] = PROTOCOL_VERSION + 1;
+    expect(() => decode(bytes)).toThrow(ProtocolError);
+  });
+
+  it('rejects truncated and unknown messages', () => {
+    const bytes = new Uint8Array(encode({ type: MessageType.Input, inputs: [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }] }));
+    expect(() => decode(bytes.slice(0, bytes.length - 1))).toThrow(ProtocolError);
+    expect(() => decode(new Uint8Array([PROTOCOL_VERSION, 200]))).toThrow(ProtocolError);
+    expect(() => decode(new Uint8Array([PROTOCOL_VERSION]))).toThrow(ProtocolError);
+  });
+});

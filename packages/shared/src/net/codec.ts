@@ -1,0 +1,160 @@
+import { PROTOCOL_VERSION } from '../constants';
+import type { InputCommand } from '../input';
+
+export const MessageType = {
+  Hello: 1,
+  Input: 2,
+  Snapshot: 3,
+} as const;
+
+/** Server → client on connect: who you are and where the world clock is. */
+export interface HelloMessage {
+  type: typeof MessageType.Hello;
+  playerId: number;
+  tick: number;
+}
+
+/** Client → server: a batch of the most recent inputs (redundant, so a lost packet costs nothing). */
+export interface InputMessage {
+  type: typeof MessageType.Input;
+  inputs: InputCommand[];
+}
+
+export interface PlayerSnapshot {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  yaw: number;
+}
+
+/** Server → client. `ack` is the last input seq the server applied for the receiving player. */
+export interface SnapshotMessage {
+  type: typeof MessageType.Snapshot;
+  tick: number;
+  ack: number;
+  players: PlayerSnapshot[];
+}
+
+export type Message = HelloMessage | InputMessage | SnapshotMessage;
+
+const HEADER = 2;
+const INPUT_BYTES = 4 + 1 + 1 + 2 + 1;
+// Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2;
+const TWO_PI = Math.PI * 2;
+
+const quantAxis = (v: number): number => Math.round(Math.max(-1, Math.min(1, v)) * 127);
+const quantYaw = (yaw: number): number => Math.round((((yaw % TWO_PI) + TWO_PI) % TWO_PI) / TWO_PI * 65536) & 0xffff;
+const yawFrom = (q: number): number => {
+  const yaw = (q / 65536) * TWO_PI;
+  return yaw > Math.PI ? yaw - TWO_PI : yaw;
+};
+const quantVel = (v: number): number => Math.max(-32768, Math.min(32767, Math.round(v * 100)));
+
+export class ProtocolError extends Error {}
+
+export function encode(message: Message): ArrayBuffer {
+  let size = HEADER;
+  if (message.type === MessageType.Hello) size += 4 + 4;
+  else if (message.type === MessageType.Input) size += 1 + message.inputs.length * INPUT_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES;
+  const buffer = new ArrayBuffer(size);
+  const view = new DataView(buffer);
+  view.setUint8(0, PROTOCOL_VERSION);
+  view.setUint8(1, message.type);
+  let o = HEADER;
+  if (message.type === MessageType.Hello) {
+    view.setUint32(o, message.playerId); o += 4;
+    view.setUint32(o, message.tick);
+  } else if (message.type === MessageType.Input) {
+    if (message.inputs.length > 255) throw new ProtocolError('too many inputs in one message');
+    view.setUint8(o++, message.inputs.length);
+    for (const input of message.inputs) {
+      view.setUint32(o, input.seq >>> 0); o += 4;
+      view.setInt8(o++, quantAxis(input.moveX));
+      view.setInt8(o++, quantAxis(input.moveZ));
+      view.setUint16(o, quantYaw(input.yaw)); o += 2;
+      view.setUint8(o++, input.buttons & 0xff);
+    }
+  } else {
+    view.setUint32(o, message.tick); o += 4;
+    view.setUint32(o, message.ack >>> 0); o += 4;
+    view.setUint16(o, message.players.length); o += 2;
+    for (const p of message.players) {
+      view.setUint16(o, p.id); o += 2;
+      view.setFloat32(o, p.x); o += 4;
+      view.setFloat32(o, p.y); o += 4;
+      view.setFloat32(o, p.z); o += 4;
+      view.setInt16(o, quantVel(p.vx)); o += 2;
+      view.setInt16(o, quantVel(p.vz)); o += 2;
+      view.setUint16(o, quantYaw(p.yaw)); o += 2;
+    }
+  }
+  return buffer;
+}
+
+/** Throws ProtocolError on a version mismatch or a malformed message. Never trust client bytes. */
+export function decode(data: ArrayBuffer | Uint8Array): Message {
+  const view = data instanceof Uint8Array ? new DataView(data.buffer, data.byteOffset, data.byteLength) : new DataView(data);
+  if (view.byteLength < HEADER) throw new ProtocolError('message too short');
+  const version = view.getUint8(0);
+  if (version !== PROTOCOL_VERSION) throw new ProtocolError(`protocol version ${version}, expected ${PROTOCOL_VERSION}`);
+  const type = view.getUint8(1);
+  let o = HEADER;
+  const need = (bytes: number): void => {
+    if (o + bytes > view.byteLength) throw new ProtocolError('message truncated');
+  };
+  if (type === MessageType.Hello) {
+    need(8);
+    return { type, playerId: view.getUint32(o), tick: view.getUint32(o + 4) };
+  }
+  if (type === MessageType.Input) {
+    need(1);
+    const count = view.getUint8(o++);
+    need(count * INPUT_BYTES);
+    const inputs: InputCommand[] = [];
+    for (let i = 0; i < count; i++) {
+      const seq = view.getUint32(o); o += 4;
+      const moveX = view.getInt8(o++) / 127;
+      const moveZ = view.getInt8(o++) / 127;
+      const yaw = yawFrom(view.getUint16(o)); o += 2;
+      const buttons = view.getUint8(o++);
+      inputs.push({ seq, moveX, moveZ, yaw, buttons });
+    }
+    return { type, inputs };
+  }
+  if (type === MessageType.Snapshot) {
+    need(10);
+    const tick = view.getUint32(o); o += 4;
+    const ack = view.getUint32(o); o += 4;
+    const count = view.getUint16(o); o += 2;
+    need(count * PLAYER_BYTES);
+    const players: PlayerSnapshot[] = [];
+    for (let i = 0; i < count; i++) {
+      const id = view.getUint16(o); o += 2;
+      const x = view.getFloat32(o); o += 4;
+      const y = view.getFloat32(o); o += 4;
+      const z = view.getFloat32(o); o += 4;
+      const vx = view.getInt16(o) / 100; o += 2;
+      const vz = view.getInt16(o) / 100; o += 2;
+      const yaw = yawFrom(view.getUint16(o)); o += 2;
+      players.push({ id, x, y, z, vx, vz, yaw });
+    }
+    return { type, tick, ack, players };
+  }
+  throw new ProtocolError(`unknown message type ${type}`);
+}
+
+/** Wire-quantises an input, so the client predicts with exactly what the server will apply. */
+export function quantizeInput(input: InputCommand): InputCommand {
+  return {
+    seq: input.seq >>> 0,
+    moveX: quantAxis(input.moveX) / 127,
+    moveZ: quantAxis(input.moveZ) / 127,
+    yaw: yawFrom(quantYaw(input.yaw)),
+    buttons: input.buttons & 0xff,
+  };
+}

@@ -9,13 +9,19 @@
   "scripts": {
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev": "pnpm --parallel --filter @game/server --filter @game/client dev",
+    "build": "pnpm assets && pnpm --filter @game/client build && pnpm --filter @game/server build",
+    "assets": "pnpm --filter @game/assets build",
+    "assets:audit": "pnpm --filter @game/assets audit",
+    "e2e": "playwright test"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "@playwright/test": "1.63.0"
   }
 }

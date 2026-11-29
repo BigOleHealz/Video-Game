@@ -1,0 +1,72 @@
+export type QualityTier = 'low' | 'medium' | 'high';
+export type QualitySetting = QualityTier | 'auto';
+
+/** Everything that varies by tier lives here. Nothing else in the client may branch on device type. */
+export interface QualityProfile {
+  tier: QualityTier;
+  /** Cap on devicePixelRatio. */
+  maxPixelRatio: number;
+  shadowMapSize: number;
+  shadowsSoft: boolean;
+  antialias: boolean;
+  /** Post-processing switches (wired up in M1). */
+  ssao: boolean;
+  bloom: boolean;
+  /** Largest texture side the asset loader picks. */
+  maxTextureSize: 1024 | 2048;
+  /** Metres beyond which world cells unload. */
+  drawDistance: number;
+  /** Active rigid-body debris pieces from collapses. */
+  maxDebris: number;
+}
+
+export const PROFILES: Record<QualityTier, QualityProfile> = {
+  low: { tier: 'low', maxPixelRatio: 1, shadowMapSize: 1024, shadowsSoft: false, antialias: false, ssao: false, bloom: false, maxTextureSize: 1024, drawDistance: 180, maxDebris: 80 },
+  medium: { tier: 'medium', maxPixelRatio: 1.5, shadowMapSize: 2048, shadowsSoft: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, drawDistance: 320, maxDebris: 300 },
+  high: { tier: 'high', maxPixelRatio: 2, shadowMapSize: 4096, shadowsSoft: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, drawDistance: 500, maxDebris: 600 },
+};
+
+export interface DeviceHints {
+  /** True on phones and tablets (coarse pointer, small screen). */
+  mobile: boolean;
+  /** navigator.deviceMemory in GB, when the browser reports it. */
+  memoryGb?: number | undefined;
+  cores?: number | undefined;
+  webgpu: boolean;
+  /** UNMASKED_RENDERER string, when available. */
+  gpu?: string | undefined;
+}
+
+const DISCRETE_GPU = /nvidia|geforce|rtx|radeon rx|apple m\d (pro|max|ultra)/i;
+
+/** A conservative first guess. The frame-time governor (M1) adjusts it during play. */
+export function pickAutoTier(hints: DeviceHints): QualityTier {
+  if (hints.mobile) return 'low';
+  if (hints.memoryGb !== undefined && hints.memoryGb < 4) return 'low';
+  if (hints.gpu && DISCRETE_GPU.test(hints.gpu) && (hints.cores ?? 4) >= 8) return 'high';
+  return 'medium';
+}
+
+export function resolveQuality(setting: QualitySetting, hints: DeviceHints): QualityProfile {
+  return PROFILES[setting === 'auto' ? pickAutoTier(hints) : setting];
+}
+
+const STORAGE_KEY = 'quality';
+
+export function loadQualitySetting(): QualitySetting {
+  try {
+    const value = localStorage.getItem(STORAGE_KEY);
+    if (value === 'low' || value === 'medium' || value === 'high' || value === 'auto') return value;
+  } catch {
+    // Storage can be blocked (private mode); fall through to auto.
+  }
+  return 'auto';
+}
+
+export function saveQualitySetting(setting: QualitySetting): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, setting);
+  } catch {
+    // Not fatal: the setting just won't persist.
+  }
+}

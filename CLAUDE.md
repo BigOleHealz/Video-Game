@@ -8,7 +8,7 @@ A browser-based, open-world multiplayer crime sandbox in a fictional Miami bay, 
 
 ## Status
 
-Planning. No game code exists yet. The workspace, `packages/shared`, typecheck, lint, unit tests and CI exist; the other commands below are planned. Update this file when M0 lands.
+M0 (foundation) is done: two players can join a test scene, walk with prediction, and see each other. Next is M1, the one-block vertical slice in `docs/PLAN.md`.
 
 ## Commands
 
@@ -18,13 +18,22 @@ pnpm typecheck         # tsc in every package that has a typecheck script
 pnpm lint              # ESLint, including the determinism rules for shared
 pnpm test              # Vitest: shared + server
 pnpm test -- <file>    # one test file
+pnpm assets            # build assets/models into dist-assets/ (meshopt, LODs, WebP or KTX2 textures, manifest). Cached; ~30 s cold.
+pnpm assets:audit      # size, triangles and textures per source model
+pnpm dev               # server on :8787 and client on :5173 (Vite proxies /ws). Run `pnpm assets` first or players are dev capsules.
+pnpm e2e --trace off   # Playwright: two real browser clients join and move
+pnpm build             # assets, client bundle, server bundle (packages/server/dist/server.mjs, no node_modules needed)
 # planned:
-pnpm dev               # client (Vite) and server with reload
-pnpm e2e -- --trace off   # Playwright, two real clients
-pnpm perf              # frame-time and memory check for the slice
-pnpm assets            # build /assets into compressed, LOD'd, per-district outputs
-pnpm assets:audit      # size, triangles and textures per model
+pnpm perf              # frame-time and memory check for the slice (M1)
 ```
+
+Client URL flags: `?quality=low|medium|high`, `?webgl` (force the WebGL2 backend), `?time=18.5` (hour of day), `?cycle` (run the day cycle), `?server=host` (another game server). `window.__game` exposes debug state for tests.
+
+KTX2 textures need `toktx` from KTX-Software on the build machine; without it the pipeline writes WebP and warns.
+
+## Deploy
+
+`render.yaml` defines `game-server` (Docker, starter plan = 0.5 CPU / 512 MB, health check `/healthz`) and `game-client` (static site on Render's CDN, which runs `pnpm assets` and builds the client with `VITE_SERVER_URL` from the server's host). Set `ALLOWED_ORIGINS` on the server to the client's URL.
 
 ## CI
 
@@ -36,7 +45,7 @@ pnpm assets:audit      # size, triangles and textures per model
 packages/shared   simulation and rules. Pure TS, no DOM, no Three.js. Runs on the server; the client runs it only to predict itself.
 packages/server   rooms, 30 Hz tick, ws networking, persistence
 packages/client   Three.js WebGPURenderer (WebGL2 fallback), audio, input, UI, prediction
-packages/assets   gltf-transform pipeline: KTX2, meshopt, LODs, per-cell manifests
+tools/assets      gltf-transform pipeline: meshopt, LODs, textures, manifest (per-cell manifests in M2)
 assets/           source assets (models, audio). Never edit in place; the pipeline writes built copies.
 ```
 

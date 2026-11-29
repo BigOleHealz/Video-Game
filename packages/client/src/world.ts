@@ -1,0 +1,96 @@
+import * as THREE from 'three/webgpu';
+import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
+import type { QualityProfile } from './quality';
+
+/**
+ * M0 test world: a sky driven by the time of day, a sun with soft shadows,
+ * sky-based image lighting and a ground plane. Real district art arrives in M1.
+ */
+export class World {
+  readonly scene = new THREE.Scene();
+  private sky = new SkyMesh();
+  private sun = new THREE.DirectionalLight(0xffffff, 3);
+  private hemi = new THREE.HemisphereLight(0xbfd8ff, 0x6b5a45, 0.6);
+  private ground: THREE.Mesh;
+  private sunDirection = new THREE.Vector3();
+  private pmrem: THREE.PMREMGenerator;
+  private envTarget: THREE.RenderTarget | null = null;
+  private envHour = -1;
+
+  constructor(private readonly renderer: THREE.WebGPURenderer, profile: QualityProfile) {
+    this.sky.scale.setScalar(4500);
+    this.sky.turbidity.value = 6;
+    this.sky.rayleigh.value = 1.6;
+    this.scene.add(this.sky);
+
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.setScalar(profile.shadowMapSize);
+    const s = this.sun.shadow.camera;
+    s.left = s.bottom = -40;
+    s.right = s.top = 40;
+    s.near = 1;
+    s.far = 300;
+    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.02;
+    this.scene.add(this.sun, this.sun.target, this.hemi);
+
+    this.ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(600, 600),
+      new THREE.MeshStandardNodeMaterial({ color: 0x77756f, roughness: 0.92, metalness: 0 }),
+    );
+    this.ground.rotation.x = -Math.PI / 2;
+    this.ground.receiveShadow = true;
+    this.scene.add(this.ground);
+
+    this.pmrem = new THREE.PMREMGenerator(renderer);
+  }
+
+  /** hour: 0..24. Moves the sun, sets light colour and strength, and refreshes image lighting when it has changed enough. */
+  setTimeOfDay(hour: number): void {
+    // Sun rises at 6, peaks at 13, sets at 20 (Miami-ish).
+    const dayAngle = ((hour - 6) / 14) * Math.PI;
+    const elevation = Math.sin(dayAngle) * 1.25;
+    const azimuth = Math.PI * 0.75 - ((hour - 6) / 14) * Math.PI;
+    this.sunDirection.setFromSphericalCoords(1, Math.PI / 2 - elevation, azimuth);
+    this.sky.sunPosition.value.copy(this.sunDirection);
+    const up = Math.max(0, this.sunDirection.y);
+    this.sun.intensity = 3.2 * Math.min(1, up * 3);
+    this.sun.color.setHSL(0.09 + 0.04 * Math.min(1, up * 2), 0.8, 0.5 + 0.45 * Math.min(1, up * 2));
+    // The physical sky is very bright as an environment; scale it so the sun stays the key light.
+    this.scene.environmentIntensity = 0.04 + 0.22 * Math.min(1, up * 2.5);
+    this.hemi.intensity = 0.04;
+    this.renderer.toneMappingExposure = 0.75;
+    // Re-baking the sky into image lighting costs a few ms, so do it per in-game quarter hour, not per frame.
+    const bucket = Math.round(hour * 4);
+    if (bucket !== this.envHour) {
+      this.envHour = bucket;
+      this.refreshEnvironment();
+    }
+  }
+
+  /** Keeps the shadow frustum centred on whatever the camera follows. */
+  follow(target: THREE.Vector3): void {
+    this.sun.target.position.copy(target);
+    this.sun.position.copy(target).addScaledVector(this.sunDirection, 120);
+  }
+
+  private refreshEnvironment(): void {
+    const skyOnly = new THREE.Scene();
+    const clone = this.sky.clone();
+    skyOnly.add(clone);
+    const previous = this.envTarget;
+    this.envTarget = this.pmrem.fromScene(skyOnly);
+    this.scene.environment = this.envTarget.texture;
+    previous?.dispose();
+  }
+
+  dispose(): void {
+    this.envTarget?.dispose();
+    this.pmrem.dispose();
+    this.ground.geometry.dispose();
+    (this.ground.material as THREE.Material).dispose();
+    this.sky.geometry.dispose();
+    (this.sky.material as THREE.Material).dispose();
+    this.sun.dispose();
+  }
+}

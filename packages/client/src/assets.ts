@@ -1,0 +1,82 @@
+import * as THREE from 'three/webgpu';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+
+/** Written by tools/assets (`pnpm assets`). Assets are referenced by id, never by path. */
+export interface AssetManifest {
+  version: number;
+  models: Record<string, ModelEntry>;
+}
+
+export interface ModelEntry {
+  /** LOD0 first, then progressively simpler. Paths relative to the manifest. */
+  lods: { file: string; triangles: number; bytes: number }[];
+}
+
+const BASE = `${import.meta.env.BASE_URL}game-assets/`;
+
+export class AssetLibrary {
+  private loader: GLTFLoader;
+  private ktx2: KTX2Loader;
+  private manifest: AssetManifest | null = null;
+  private cache = new Map<string, Promise<GLTF>>();
+
+  constructor(renderer: THREE.WebGPURenderer) {
+    this.ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
+    this.ktx2.detectSupport(renderer);
+    this.loader = new GLTFLoader().setKTX2Loader(this.ktx2).setMeshoptDecoder(MeshoptDecoder);
+  }
+
+  /** Loads the manifest. Resolves false when the asset build hasn't been run (dev without `pnpm assets`). */
+  async init(): Promise<boolean> {
+    try {
+      const res = await fetch(`${BASE}manifest.json`);
+      if (!res.ok) return false;
+      this.manifest = (await res.json()) as AssetManifest;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  has(id: string): boolean {
+    return !!this.manifest?.models[id];
+  }
+
+  /** Loads a model's chosen LOD once and returns a fresh clone of its scene. */
+  async instantiate(id: string, lod = 0): Promise<THREE.Object3D> {
+    const entry = this.manifest?.models[id];
+    const file = entry?.lods[Math.min(lod, entry.lods.length - 1)]?.file;
+    if (!file) throw new Error(`asset ${id} is not in the manifest`);
+    let gltf = this.cache.get(file);
+    if (!gltf) {
+      gltf = this.loader.loadAsync(BASE + file);
+      this.cache.set(file, gltf);
+    }
+    const { scene } = await gltf;
+    return clone(scene);
+  }
+
+  /** Frees every loaded geometry and texture. Clones share them, so call this only when nothing uses them. */
+  async dispose(): Promise<void> {
+    for (const pending of this.cache.values()) {
+      const gltf = await pending.catch(() => null);
+      gltf?.scene.traverse((object) => disposeObject(object));
+    }
+    this.cache.clear();
+    this.ktx2.dispose();
+  }
+}
+
+export function disposeObject(object: THREE.Object3D): void {
+  const mesh = object as THREE.Mesh;
+  if (!mesh.isMesh) return;
+  mesh.geometry.dispose();
+  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  for (const material of materials) {
+    for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();
+    material.dispose();
+  }
+}

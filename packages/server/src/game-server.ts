@@ -1,0 +1,121 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { WebSocketServer, WebSocket, type RawData } from 'ws';
+import { decode, encode, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT } from '@game/shared';
+import { FixedLoop, systemClock, type Clock } from './loop';
+import { Room } from './room';
+
+export interface GameServerOptions {
+  port: number;
+  host?: string;
+  clock?: Clock;
+  /** Origins allowed to open a socket. Empty allows any (dev). */
+  allowedOrigins?: string[];
+  maxPlayers?: number;
+}
+
+export interface GameServer {
+  http: Server;
+  room: Room;
+  loop: FixedLoop;
+  url: string;
+  close(): Promise<void>;
+}
+
+/** A send queue this deep means the client can't keep up; skip its snapshot rather than buffer forever. */
+const MAX_BUFFERED = 64 * 1024;
+
+export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
+  const room = new Room();
+  const sockets = new Map<number, WebSocket>();
+  const maxPlayers = options.maxPlayers ?? 16;
+  let ticksSinceSnapshot = 0;
+
+  const publish = (): void => {
+    const players = room.snapshotPlayers();
+    for (const [id, ws] of sockets) {
+      if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_BUFFERED) continue;
+      const ack = room.players.get(id)?.ack ?? 0;
+      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players }));
+    }
+  };
+
+  const loop = new FixedLoop(TICK_DT * 1000, () => room.step(), (ran) => {
+    ticksSinceSnapshot += ran;
+    if (ticksSinceSnapshot >= SNAPSHOT_EVERY_TICKS) {
+      ticksSinceSnapshot = 0;
+      publish();
+    }
+  }, options.clock ?? systemClock);
+
+  const http = createServer((req: IncomingMessage, res: ServerResponse) => {
+    if (req.url === '/healthz' || req.url === '/') {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ ok: true, players: room.players.size, tick: room.tick, meanTickMs: +loop.stats.meanTickMs.toFixed(3), maxTickMs: +loop.stats.maxTickMs.toFixed(3) }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
+  http.on('upgrade', (req, socket, head) => {
+    const origin = req.headers.origin;
+    const allowed = options.allowedOrigins ?? [];
+    if (req.url !== '/ws' || (allowed.length > 0 && (!origin || !allowed.includes(origin))) || room.players.size >= maxPlayers) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  });
+
+  wss.on('connection', (ws: WebSocket) => {
+    ws.binaryType = 'arraybuffer';
+    const player = room.addPlayer();
+    sockets.set(player.id, ws);
+    if (!loop.running) loop.start();
+    ws.send(encode({ type: MessageType.Hello, playerId: player.id, tick: room.tick }));
+    // Send a baseline at once so the joiner doesn't wait for the next snapshot.
+    ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack: 0, players: room.snapshotPlayers() }));
+    let alive = true;
+    ws.on('pong', () => { alive = true; });
+    const ping = setInterval(() => {
+      if (!alive) return ws.terminate();
+      alive = false;
+      ws.ping();
+    }, 20_000).unref();
+
+    ws.on('message', (data: RawData, isBinary: boolean) => {
+      if (!isBinary) return ws.close(1003, 'binary only');
+      try {
+        const message = decode(data instanceof ArrayBuffer ? data : new Uint8Array(data as Buffer));
+        if (message.type === MessageType.Input) room.receiveInputs(player.id, message.inputs);
+      } catch (error) {
+        if (error instanceof ProtocolError) ws.close(1002, error.message.slice(0, 100));
+        else throw error;
+      }
+    });
+    ws.on('close', () => {
+      clearInterval(ping);
+      sockets.delete(player.id);
+      room.removePlayer(player.id);
+      // An empty room costs no CPU.
+      if (room.players.size === 0) loop.stop();
+    });
+  });
+
+  await new Promise<void>((resolve) => http.listen(options.port, options.host ?? '0.0.0.0', resolve));
+  const address = http.address();
+  const port = typeof address === 'object' && address ? address.port : options.port;
+
+  return {
+    http,
+    room,
+    loop,
+    url: `http://127.0.0.1:${port}`,
+    close: async () => {
+      loop.stop();
+      for (const ws of wss.clients) ws.terminate();
+      wss.close();
+      await new Promise<void>((resolve) => http.close(() => resolve()));
+    },
+  };
+}
