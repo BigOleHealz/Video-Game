@@ -12,6 +12,7 @@ import {
   type Lane,
   type Rng,
   type Simulation,
+  type Target,
   type VehicleState,
 } from '@game/shared';
 
@@ -77,6 +78,7 @@ export class Traffic {
     private wrecks: Map<number, number>,
     seed = 1,
     readonly count = TRAFFIC_COUNT,
+    private peds?: { targets(): readonly Target[] },
   ) {
     this.lanes = buildLanes(sim.layout);
     this.entries = this.lanes.filter((l) => l.entry);
@@ -301,6 +303,7 @@ export class Traffic {
       if (p.vehicle || isDead(p)) continue;
       consider(p.x, p.z, 0.4, 0.5, 0);
     }
+    for (const p of this.peds?.targets() ?? []) consider(p.x, p.z, 0.4, 0.5, 0);
     return { gap: best, id };
   }
 

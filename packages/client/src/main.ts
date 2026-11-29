@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, Buttons, buildingsByCell, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, Buttons, buildingsByCell, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
@@ -10,6 +10,7 @@ import { Hud } from './hud';
 import { Tracers } from './tracers';
 import { Effects } from './fx';
 import { CarFleet, type CarPose } from './car-fleet';
+import { PedestrianView } from './pedestrians-view';
 import { CARBINE_MODEL, Weapons } from './weapons';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl } from './connection';
@@ -168,6 +169,11 @@ async function main(): Promise<void> {
   world.scene.add(fleet.group);
   if (haveAssets && assets.has(CAR_MODEL)) void assets.instantiate(CAR_MODEL, profile.tier === 'high' ? 0 : 1).then((model) => fleet.setModel(model)).catch((e: unknown) => console.warn('car failed to load', e));
   const carPoses: CarPose[] = [];
+  /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
+  const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
+  const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
+  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange);
+  world.scene.add(pedView.group);
   const fxSeen = new Set<number>();
 
   const input = new InputSampler(renderer.domElement);
@@ -198,7 +204,7 @@ async function main(): Promise<void> {
     onSnapshot(snapshot) {
       snapshotCount++;
       lastSnapshotAt = performance.now();
-      buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles);
+      buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles, snapshot.peds);
       // Traffic that left the map (or a cleared wreck) leaves our prediction's world too.
       if (sim.vehicles.size > snapshot.vehicles.length || snapshot.vehicles.some((v) => !sim.vehicles.has(v.id))) {
         const live = new Set(snapshot.vehicles.map((v) => v.id));
@@ -247,6 +253,8 @@ async function main(): Promise<void> {
     /** Slows effects down (e.g. 0.05) so a slow headless renderer can catch a fireball. */
     fxSpeed: 1,
     vehicles: [] as VehicleSnapshot[],
+    peds: [] as PedSnapshot[],
+    get pedsDrawn() { return pedView.drawn; },
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },
@@ -418,6 +426,9 @@ async function main(): Promise<void> {
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
     if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined });
     fleet.update(carPoses);
+    const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
+    debug.peds = peds;
+    pedView.update(peds, camera, frameDt);
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night));
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
@@ -449,6 +460,7 @@ async function main(): Promise<void> {
     tracers.dispose();
     fx.dispose();
     fleet.dispose();
+    pedView.dispose();
     weapons.dispose();
     for (const id of [...avatars.keys()]) removeAvatar(id);
     placeholder.dispose();

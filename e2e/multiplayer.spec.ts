@@ -270,6 +270,34 @@ test('traffic drives the grid and both players see the same cars', async ({ brow
   await b.context().close();
 });
 
+test('pedestrians walk the sidewalks and both players see the same people', async ({ browser }) => {
+  type Ped = { id: number; x: number; z: number; health: number };
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  const errors: string[] = [];
+  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  await join(a);
+  await join(b);
+  const peds = (page: Page) => game(page, (g) => (g as unknown as { peds: Ped[] }).peds.filter((p) => p.health > 0));
+  await expect.poll(async () => (await peds(a)).length, { timeout: 15_000 }).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => game(a, (g) => (g as unknown as { pedsDrawn: number }).pedsDrawn), { timeout: 15_000 }).toBeGreaterThan(0);
+  const before = await peds(a);
+  // People walk: within several seconds most have moved (some wait at crosswalks).
+  await expect.poll(async () => {
+    const now = await peds(a);
+    return now.filter((p) => {
+      const was = before.find((o) => o.id === p.id);
+      return !was || Math.hypot(p.x - was.x, p.z - was.z) > 2;
+    }).length;
+  }, { timeout: 20_000 }).toBeGreaterThanOrEqual(5);
+  const [pa, pb] = [await peds(a), await peds(b)];
+  const shared = pa.filter((p) => pb.some((o) => o.id === p.id && Math.hypot(o.x - p.x, o.z - p.z) < 6));
+  expect(shared.length).toBeGreaterThanOrEqual(Math.min(pa.length, pb.length) - 2);
+  expect(errors).toEqual([]);
+  await a.context().close();
+  await b.context().close();
+});
+
 // Runs last: it leaves the Cheetah a wreck for 30 s on the shared test server.
 test('a player shoots the Cheetah until it burns and explodes, and both players see the blast', async ({ browser }) => {
   type Car = { x: number; z: number; health: number; wrecked: boolean };
