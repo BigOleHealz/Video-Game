@@ -3,6 +3,7 @@ import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { Room } from './room';
+import { createStaticHandler } from './static';
 
 export interface GameServerOptions {
   port: number;
@@ -11,6 +12,8 @@ export interface GameServerOptions {
   /** Origins allowed to open a socket. Empty allows any (dev). */
   allowedOrigins?: string[];
   maxPlayers?: number;
+  /** Directory holding the built client. When set, the server also serves the page and assets. */
+  staticDir?: string | undefined;
 }
 
 export interface GameServer {
@@ -49,13 +52,17 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     }
   }, options.clock ?? systemClock);
 
+  const serveStatic = options.staticDir ? createStaticHandler(options.staticDir) : undefined;
   const http = createServer((req: IncomingMessage, res: ServerResponse) => {
-    if (req.url === '/healthz' || req.url === '/') {
+    const path = req.url?.split('?')[0];
+    if (path === '/healthz' || (path === '/' && !serveStatic)) {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       res.end(JSON.stringify({ ok: true, players: room.players.size, tick: room.tick, meanTickMs: +loop.stats.meanTickMs.toFixed(3), maxTickMs: +loop.stats.maxTickMs.toFixed(3) }));
       return;
     }
-    res.writeHead(404).end();
+    const respond404 = (): void => { if (!res.headersSent) res.writeHead(404).end(); else res.end(); };
+    if (!serveStatic) return respond404();
+    serveStatic(req, res).then((handled) => { if (!handled) respond404(); }, () => respond404());
   });
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
