@@ -1,0 +1,85 @@
+import { Buttons } from '@game/shared';
+
+/** Stick travel (px) that counts as fully pushed. */
+export const STICK_RADIUS = 56;
+/** Fraction of the radius ignored around the centre. */
+const DEADZONE = 0.12;
+/** Below this fraction of full push the character walks; above it, runs. */
+const WALK_BELOW = 0.45;
+/** Dragging this far past the radius sprints. */
+const SPRINT_ABOVE = 1.35;
+/** Radians of camera turn per pixel dragged. */
+export const LOOK_SENSITIVITY = 0.005;
+
+export interface TouchAxes {
+  moveX: number;
+  moveZ: number;
+  buttons: number;
+}
+
+/**
+ * Maps a stick displacement (px, screen y down) to input axes and gait buttons.
+ * On foot, direction is full length and push distance picks walk, run or sprint.
+ * Driving keeps the analog value: horizontal is steering, vertical is throttle (up) or brake and reverse (down).
+ */
+export function stickToAxes(dx: number, dy: number, driving: boolean, radius = STICK_RADIUS): TouchAxes {
+  const dist = Math.hypot(dx, dy);
+  const fraction = dist / radius;
+  if (fraction < DEADZONE) return { moveX: 0, moveZ: 0, buttons: 0 };
+  const dirX = dx / dist;
+  const dirY = dy / dist;
+  if (driving) {
+    const m = Math.min(1, (fraction - DEADZONE) / (1 - DEADZONE));
+    return { moveX: dirX * m, moveZ: dirY * m, buttons: 0 };
+  }
+  const buttons = fraction >= SPRINT_ABOVE ? Buttons.Sprint : fraction < WALK_BELOW ? Buttons.Walk : 0;
+  return { moveX: dirX, moveZ: dirY, buttons };
+}
+
+/** Touch state written by the on-screen controls and read by InputSampler each tick. */
+export class TouchState {
+  stickX = 0;
+  stickY = 0;
+  sprint = false;
+  gas = false;
+  brake = false;
+  /** True while the local player is in a car; set by the game each frame. */
+  driving = false;
+  usePressed = false;
+  /** Look deltas accumulated since the last read, in pixels. */
+  lookDx = 0;
+  lookDy = 0;
+
+  axes(): TouchAxes {
+    const a = stickToAxes(this.stickX, this.stickY, this.driving);
+    let { moveZ } = a;
+    let buttons = a.buttons;
+    if (this.driving) {
+      if (this.gas) moveZ = -1;
+      if (this.brake) moveZ = 1;
+    } else if (this.sprint) {
+      buttons = (buttons & ~Buttons.Walk) | Buttons.Sprint;
+    }
+    return { moveX: a.moveX, moveZ, buttons };
+  }
+
+  takeLook(): { dx: number; dy: number } {
+    const out = { dx: this.lookDx, dy: this.lookDy };
+    this.lookDx = 0;
+    this.lookDy = 0;
+    return out;
+  }
+
+  reset(): void {
+    this.stickX = this.stickY = 0;
+    this.sprint = this.gas = this.brake = false;
+  }
+}
+
+/** Phones and tablets: a touchscreen as the primary pointer. `?touch` and `?notouch` override for testing. */
+export function detectTouch(search: string): boolean {
+  const params = new URLSearchParams(search);
+  if (params.has('notouch')) return false;
+  if (params.has('touch')) return true;
+  return matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0;
+}
