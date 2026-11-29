@@ -1,0 +1,163 @@
+# Rebuild plan
+
+As of 2026-11-29. Status: draft for review. No game code has been written.
+
+Read `docs/HANDOFF.md` first. This plan covers how to build the game it describes, in what order, and what could stop us.
+
+## Decisions already made
+
+- **Destruction:** buildings are pre-fractured into structural chunks. The server owns which chunks are intact, damaged or down. Falling debris is simulated on each client from a seed, not synced over the network.
+- **Buildings:** made from a modular kit of real PBR pieces (facades, windows, floor slabs, columns, roofs) and assembled from layout data. This is allowed under the "no procedural boxes" rule because every piece is a real model with real materials.
+- **Assets:** keep everything in `assets/`. For anything we lack, use free and open assets from online (CC0 first, CC BY next) and record each one in `CREDITS.md`.
+- **Name:** the game will be renamed. Keep the name out of code identifiers, package names and URLs, and put it in a single config string.
+
+## Stack
+
+| Layer | Choice | Why | Rejected alternative |
+| --- | --- | --- | --- |
+| Language | TypeScript everywhere (client, server, shared) | One simulation codebase runs on both sides. Types catch sync bugs between snapshot writer and reader. | Plain JS, like the old game. It's faster to start but harder to keep client and server in step. |
+| Renderer | Three.js `WebGPURenderer` with its built-in WebGL2 fallback, using TSL node materials and node post-processing | Largest ecosystem, glTF, KTX2 and meshopt loaders are first-class, and the old game is Three.js so its gameplay ports cleanly. WebGPU covers recent Chrome, Edge and Safari (macOS and iOS 26); the same node materials fall back to WebGL2 elsewhere. | **Babylon.js.** It has more built in (rendering pipeline, Havok physics, a scene inspector) and is a fair choice. We reject it for the bigger bundle, the fact that we would port 50k lines of Three.js-shaped gameplay code, and our existing Three.js knowledge. **Plain `WebGLRenderer` plus the pmndrs `postprocessing` library** is the fallback plan if the WebGPU path fails the slice (see Risks). |
+| Build | Vite (client), `tsx` or `esbuild` for the server, pnpm workspaces | Fast dev server, good asset hashing, simple code splitting by district. | Webpack. Slower and more configuration for no gain here. |
+| Physics | Rapier (`@dimforge/rapier3d-compat`, WASM) on the client and server | Character controller, ray and shape casts against the static city, vehicle colliders, and rigid bodies for client debris. Fast and maintained. | Cannon-es (slower, unmaintained). Ammo.js (heavy, awkward API). Havok WASM (good, but its license and size suit Babylon better). |
+| Vehicle handling | Port the old game's hand-tuned handling functions (`rover.js`, `airframe.js`, `jet.js`, `tank.js`, boat code), using Rapier only for contacts and ground queries | Its handling is proven and cheap on the server. A full Rapier raycast-vehicle per car per tick costs more CPU. | Rapier `DynamicRayCastVehicleController` for everything. We may use it on the client for suspension feel only. |
+| Networking | Node 22 + `ws` WebSockets; binary snapshots with quantised fields, delta against the last acknowledged snapshot, and interest culling by distance | The old game sends full JSON snapshots at 15 Hz through deflate. Binary deltas cut both bytes and the CPU cost of `JSON.stringify` plus deflate, which matters on 0.5 CPU. | WebRTC data channels or WebTransport. Lower latency on lossy links, but much more server setup, and WebTransport isn't on Render. Revisit after the slice if needed. |
+| Server sim rate | 30 Hz simulation, 20 Hz snapshots, one fixed-step loop on a deadline timer (not 8 ms polling) | Matches the proven old timing, and fixes HANDOFF issues #469 to #475 by design. | 60 Hz. It doubles CPU for little visible gain with prediction in place. |
+| Asset pipeline | `gltf-transform` script: KTX2 (UASTC for normals, ETC1S for colour), meshopt geometry, generated LODs (`meshoptimizer` simplify), texture size caps per quality tier, and per-district manifests | Cuts download size and GPU memory. Our models are PNG and JPEG today, which unpack to full-size RGBA on the GPU. | Draco. Meshopt decodes faster and supports animation and morph compression. |
+| Lighting | Physical sky (Three.js `SkyMesh`) driving the sun, an HDRI-based environment blended across the day, cascaded shadow maps, baked light probes and lightmaps for static interiors, and pooled practical lights at night | This is the realistic look the browser can afford. | Fully dynamic GI. Not reachable in a browser at our frame-rate target. |
+| Post-processing | Filmic (AgX or ACES) tone mapping, GTAO, bloom, colour grading LUT, TAA or SMAA by tier | Matches the HANDOFF targets. | |
+| Hosting | Render: the game server as a web service (0.5 CPU / 512 MB). Client build and all assets as a Render static site on Render's CDN, with long-lived hashed URLs | The old server streamed every asset through the same 0.5 CPU process that ran the game. A CDN takes that load off it completely. | Serving assets from the game server, as before. |
+| Tests | Vitest for shared and server logic, Playwright for end-to-end with two real browser clients, and a Playwright performance check that records frame time and memory | Fits the rules in KICKOFF. | |
+
+## Architecture
+
+```
+packages/
+  shared/    simulation: movement, vehicles, weapons, damage, destruction state, rules. Pure TS, no DOM, no Three.js.
+  server/    rooms, the tick loop, networking, persistence. Imports shared.
+  client/    rendering, audio, input, UI, prediction. Imports shared.
+  assets/    pipeline scripts, source-to-built manifests. Raw assets stay in /assets.
+tools/       perf harness, bot clients, asset audit
+```
+
+**Shared simulation.** Every rule that affects gameplay lives in `packages/shared` and runs on the server. The client runs the same code only to predict the local player and the vehicle they're driving. Anything else on the client is presentation.
+
+**State sync** (ported from the old game, which works):
+
+1. The client samples input at a fixed 30 Hz, stamps each command with a sequence number, applies it locally, and sends it.
+2. The server applies inputs in order and catches up on a backlog instead of dropping it (HANDOFF #470). It acknowledges the last applied sequence in each snapshot.
+3. On each snapshot, the client resets to the server's state for itself, replays the unacknowledged inputs, and blends any remaining error out over about 100 ms, so it never visibly snaps.
+4. Other players, NPCs and vehicles render about 100 ms in the past, interpolated between snapshots, with short extrapolation if a snapshot is late.
+5. Late joiners get a full baseline: world state, destruction state, fires and wreck positions. After that they receive deltas.
+6. Interest culling: each player gets full detail within about 150 m, a reduced rate beyond that, and nothing for interiors they aren't in.
+
+**Destruction model.** Each building is a set of chunks with health and support links, authored once per kit piece.
+- The server tracks chunk health, applies damage from shots, explosions and vehicles, and runs a cheap support check (a chunk with no path to the ground falls). It broadcasts events such as `{building, chunks lost, seed, tick}`.
+- Each client turns an event into a collapse. It swaps the intact building mesh for its pre-fractured pieces, simulates them in Rapier from the seed, then settles them into static rubble that players can walk on. This copies the old game's approach (`tower-collapse-sim.js` is seeded so every client sees the same fall), but Rapier isn't bit-exact across machines, so different players may see small differences in where bricks land.
+- Rubble collision for gameplay comes from a coarse server-side shape per collapsed chunk group, so players stand on the same ground everywhere.
+- Small props (glass, posts, hydrants, trees) are cheap state flags with client effects.
+- Fire is a server-side grid over burnable chunks, as in the old `district-fire.js`.
+
+**Asset loading and unloading.**
+- The world is split into cells (about 64 m). Each cell has a manifest of models, LODs and texture sets.
+- Cells stream in by distance and direction of travel, with three LOD levels plus an impostor for distant buildings. The skyline beyond the bay is a baked backdrop.
+- Every loaded object is owned by a cell. Unloading a cell disposes its geometry, textures, materials, audio buffers and listeners through one `dispose()` path, and a debug counter checks that GPU resources return to baseline.
+- Repeated items (palms, street lamps, cars, pedestrians, kit pieces) use instanced or batched meshes to keep draw calls under budget.
+
+## Budgets
+
+| Budget | Medium (laptop, integrated GPU) | Low (phone) |
+| --- | --- | --- |
+| Frame time | 16.7 ms (60 fps), p95 under 20 ms | 33 ms (30 fps) |
+| Draw calls | under 800 | under 300 |
+| Triangles on screen | under 3 M | under 800 k |
+| Texture memory | under 600 MB | under 250 MB |
+| Slice first download | under 15 MB (about 10 s at 25 Mbit/s with parsing) | same, with Low textures |
+| Memory over 30 min | flat: JS heap and GPU resources within 5 % of the 5-minute mark | same |
+
+Server: at 0.5 CPU a 30 Hz tick has 33 ms of wall time but only about 16 ms of CPU. Target a mean tick under 4 ms and p99 under 8 ms with 16 bot players, leaving room for snapshots, GC and Node itself. Memory: one Node process for all rooms, using worker threads for extra rooms instead of forking (each fork costs about 50 MB of the 512 MB).
+
+### What the kept assets cost today
+
+Audited from `assets/models` (49 GLB files, 70 MB):
+
+- Characters are 7k to 10k triangles and about 0.8 MB each. That's fine for LOD0. The three player scans (21k to 56k triangles) need LODs.
+- `ss-minnow-iii.glb` (186k triangles, 30 textures, 11 MB) and `simple-tank.glb` (56k triangles, 30 textures, 13 MB) need simplification and texture atlasing. They are the worst offenders.
+- Every texture is PNG, JPEG or WebP. KTX2 should cut GPU memory several times over.
+- **No character has a locomotion set.** Only `nathan-animated-003.glb` carries one clip. We need walk, run, sprint, crouch, prone, swim, drive and climb animations, retargeted to the Rocketbox skeleton. First choice is the animations in Microsoft's Rocketbox repository (MIT). The next option is Quaternius' Universal Animation Library (CC0). Mixamo is free to use in games, but its terms forbid redistributing the raw files, which matters if this repository is public.
+- `marina-palm.glb` has no recorded source or license. We will keep using it as the rules say, but it must be confirmed before the game is public.
+
+## Free asset sources for what we lack
+
+| Need | First source | License | Notes |
+| --- | --- | --- | --- |
+| PBR materials (concrete, stucco, glass, asphalt, sand, wood, metal) | ambientCG, Poly Haven | CC0 | These texture the building kit and the ground. |
+| HDRI skies (day, dusk, night) | Poly Haven | CC0 | |
+| Props (benches, lamps, bins, furniture, plants) | Poly Haven models, then Sketchfab CC BY | CC0 / CC BY | Realism bar: no stylised low-poly packs (Kenney and Quaternius models are stylised, so use them only as placeholders). |
+| Building kit pieces | Sketchfab CC BY modular facade kits, otherwise authored in Blender from simple shapes with ambientCG materials | CC BY / ours | The hardest gap. See Risks. |
+| Traffic cars, police car, van, fire engine | Sketchfab CC BY | CC BY | We keep the Cheetah supercar. |
+| Animations | Rocketbox repository, Quaternius UAL | MIT / CC0 | See above. |
+| Water | Three.js water shader, or a WebGPU FFT ocean | MIT | Code, not an asset. |
+
+Quixel Megascans and Fab assets are licensed for engine use only (Unreal), so they can't ship in a web game. Avoid them.
+
+## Milestones
+
+Each milestone ends with tests passing, the performance check run, and a playable build on Render.
+
+**M0. Foundation** (no gameplay yet)
+Workspace, TypeScript, Vite, Vitest, Playwright, CI on GitHub Actions, the asset pipeline with an audit report, a Render web service and static site with deploys, and the quality-tier framework.
+
+**M1. Vertical slice: one Brickell block**
+- One block of the mainland grid: the Mangle Café corner, two avenues, sidewalks, about six kit-built buildings, street lamps, palms and traffic lights.
+- Walking with a scanned character and blended locomotion (no foot sliding), plus the Cheetah supercar with suspension, weight transfer and engine audio.
+- A day-to-night cycle with sky, IBL, soft shadows, lit windows and street lights at night. Post-processing on Medium.
+- Two players in sync with prediction and reconciliation, tested at 150 ms simulated latency.
+- **One destructible building:** shoot or ram a corner until it gives way, it collapses, and both players see it and can walk on the rubble.
+- The performance check on a mid-range laptop and a phone (see the go or no-go check below).
+
+**M2. Brickell mainland**
+The whole downtown grid with streaming, towers with LOD and impostors, interiors for the hero towers, pedestrians with scanned bodies and routines, traffic on signals, weapons (carbine, sidearm, rifle, melee), health, ragdolls, gore, explosions, vehicle damage, police heat, the economy, and the bank robbery.
+
+**M3. Water, the causeway and Harbor Key**
+The bay water, swimming and diving, boats with wakes, the causeway drawbridge, the Harbor Key avenue and beach, the market and fuel station, the beach club, and the sports and skate mini games. Marine life.
+
+**M4. Lantern Point and East Quay**
+The estates with safes, the marina and yacht club, the superyacht, the jetty and high dive, the reef dive and spearfishing, and pier fishing.
+
+**M5. The military island and carrier**
+The base, guards, the tank, helicopters with the cargo hook, jets with energy-based flight, the carrier deck, the rocket launcher and flamethrower, and fire spreading.
+
+**M6. Modes and venues**
+Team modes, Zombie Survival, Marina Sprint, the casino with blackjack, Club Lucero, accounts and stats, and direct arrival links.
+
+**M7. Polish**
+A credits screen (required by CC BY), Safari audio checks, phone controls, quality tuning, and a 30-minute soak test with 16 bot players.
+
+The rural Outpost map is out of scope unless you ask for it.
+
+## Risks
+
+| Risk | Why it matters | What we do |
+| --- | --- | --- |
+| **Realistic buildings don't exist for free** | Every old building was made in code. Free realistic modular facade kits are scarce and uneven in style. | Build a small in-house kit (about 30 pieces) in Blender, textured with ambientCG materials, and fill gaps from Sketchfab CC BY. Prove the look in M1 before scaling. |
+| **Destruction versus performance** | Intact buildings want merged, batched, lightmapped meshes. Damaged ones need separate pieces. Swapping on collapse can spike frame time and memory. | Pre-fractured pieces load only when nearby. Cap the number of active debris bodies (for example 300 on Medium, 80 on Low) and settle them to static quickly. Bake lightmaps per kit piece, not per building, so damage doesn't break the lighting. |
+| **Server CPU at 0.5** | The old game's lag was CPU starvation. Destruction, NPCs, traffic and 16 players all compete for 16 ms per tick. | Budget per system, measure with 16 bots from M1 onward, simulate distant NPCs at lower rates, and keep debris off the server. If we can't fit, the honest fix is a bigger Render plan (HANDOFF #476). |
+| **WebGPU renderer maturity** | Three.js `WebGPURenderer` and its post-processing are newer than the classic path. Bugs or slow WebGL2 fallback would hurt phones. | The slice tests both paths. If the fallback fails the phone target, move to `WebGLRenderer` plus pmndrs `postprocessing`. That costs about a week of rewrite, so we decide early. |
+| **Phones** | Thermal throttling, memory limits on iOS Safari (tabs can be killed around 1 to 1.5 GB) and weak GPUs. | Low tier: no SSAO, half-resolution post-processing, 1k textures, short draw distance, fewer debris bodies. Test on a real phone in M1. |
+| **Download size** | The kept assets are 106 MB before the city exists. | KTX2 and meshopt, per-district manifests, a CDN, and a first-download cap for the slice. |
+| **Animation retargeting** | No locomotion set exists, and retargeting badly gives sliding feet. | Settle the animation source in M0 and test retargeting on one Rocketbox body first. |
+| **Licensing** | CC BY needs attribution in the game. One model has no known license. | Credits screen in M7, `CREDITS.md` kept current, and the palm license confirmed. |
+
+### Go or no-go check after the slice
+
+We go on to M2 only if all of these hold:
+
+1. **Laptop (integrated GPU, Medium):** p95 frame time under 20 ms while driving through the block at dusk, and through a collapse.
+2. **Phone (Low):** 30 fps or better, with no tab crash over 10 minutes.
+3. **Load:** playable in under 10 s on 25 Mbit/s, first download under 15 MB.
+4. **Memory:** flat over 30 minutes of scripted play (heap and GPU resources within 5 %).
+5. **Sync:** no visible snapback at 150 ms latency with two players, checked in the Playwright test and by eye.
+6. **Server:** mean tick under 4 ms with 16 bots, measured at 0.5 CPU.
+7. **Look:** you sign off on screenshots at noon, dusk and night against the realism targets.
+
+If 1 or 2 fail, we cut post-processing and texture size before changing the stack. If they still fail, we switch the renderer path as described above. If 7 fails, the building kit is the problem, not the engine.

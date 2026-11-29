@@ -1,0 +1,57 @@
+# CLAUDE.md
+
+A browser-based, open-world multiplayer crime sandbox in a fictional Miami bay, rebuilt from scratch for realistic visuals. The working title will change: keep the game's name out of code identifiers, package names and URLs.
+
+- **Design and features:** `docs/HANDOFF.md`
+- **Stack, architecture, milestones, budgets and risks:** `docs/PLAN.md`
+- **Old game (reference implementation):** https://github.com/BigOleHealz/crowd-sourced-game. Read it for exact gameplay and sync behaviour. Don't copy its rendering. Its Claude-made systems are copied to `reference/claude-systems/`, and the map sketch is in `reference/map/`.
+
+## Status
+
+Planning. No game code exists yet. The commands below are the planned ones. Update this file when M0 lands.
+
+## Commands (planned)
+
+```
+pnpm install
+pnpm dev               # client (Vite) and server with reload
+pnpm test              # Vitest: shared + server
+pnpm test -- <file>    # one test file
+pnpm e2e -- --trace off   # Playwright, two real clients
+pnpm perf              # frame-time and memory check for the slice
+pnpm assets            # build /assets into compressed, LOD'd, per-district outputs
+pnpm assets:audit      # size, triangles and textures per model
+```
+
+## Architecture
+
+```
+packages/shared   simulation and rules. Pure TS, no DOM, no Three.js. Runs on the server; the client runs it only to predict itself.
+packages/server   rooms, 30 Hz tick, ws networking, persistence
+packages/client   Three.js WebGPURenderer (WebGL2 fallback), audio, input, UI, prediction
+packages/assets   gltf-transform pipeline: KTX2, meshopt, LODs, per-cell manifests
+assets/           source assets (models, audio). Never edit in place; the pipeline writes built copies.
+```
+
+- **The server is authoritative.** The client predicts the local player and their vehicle, replays unacknowledged inputs on each snapshot, and blends out errors. Everything else renders interpolated about 100 ms in the past.
+- **Destruction:** the server tracks chunk state and broadcasts seeded events. Debris is client-only and never synced. Rubble collision comes from coarse server shapes.
+- **Streaming:** the world is split into cells. Each loaded object belongs to a cell, and the cell's `dispose()` frees geometry, textures, materials, audio and listeners.
+
+## Rules
+
+1. **Reuse the existing assets** in `assets/`. Don't swap in new versions of things we have (palms, cars, characters) unless asked. For anything missing, prefer free assets from online (CC0, then CC BY). Record each new asset's source and license in `CREDITS.md`. No Megascans or Fab assets (engine-only licenses). No stylised low-poly packs in shipped art.
+2. **The server is authoritative.** No rubber-banding or visible snapbacks. Port the old game's sync closely. Its heists, mini games, police heat and economy rules are the starting point.
+3. **Performance is a feature.** Hit the budgets in `docs/PLAN.md` with quality tiers. No memory leaks: everything that loads must unload. The production server is 0.5 CPU / 512 MB, so per-tick server cost is a hard budget. Measure it, don't guess.
+4. **Tests.** Simulation and server logic get Vitest tests. Multiplayer sync gets a Playwright test with real clients. Every bug fix comes with a regression test. The slice has a frame-time and memory check.
+5. **Keep tokens lean.** Read code before reaching for screenshots or video. Re-run only failing tests while fixing. Keep replies short and lead with the result.
+6. **Be honest about the browser ceiling.** When a realism target isn't reachable, say so and propose the closest thing that is.
+
+## Conventions
+
+- TypeScript strict mode. ES modules. No default exports in `shared`.
+- Units are metres, seconds and radians. +Y is up. The world origin is the mainland spawn.
+- Shared simulation code is deterministic for a given input: no `Math.random()` (use the seeded RNG) and no wall-clock time (use the tick).
+- Network messages are binary and versioned. Change the schema in one place in `shared/net`, with a round-trip test.
+- Quality tiers (Low, Medium, High, Auto) are read from one settings object. Don't branch on device type anywhere else.
+- Assets are referenced by manifest id, never by raw path.
+- Branches: `claude/<topic>`. Small PRs, one milestone step each.

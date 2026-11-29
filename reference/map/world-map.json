@@ -1,0 +1,227 @@
+{
+ "axes": "x east, z south (north is negative z), metres",
+ "areas": [
+  {
+   "name": "Brickell mainland",
+   "kind": "land",
+   "west": -76,
+   "east": 43,
+   "north": -60,
+   "south": 76
+  },
+  {
+   "name": "Harbor Key",
+   "kind": "land",
+   "west": -61,
+   "east": 38,
+   "north": -280,
+   "south": -152
+  },
+  {
+   "name": "Harbor Key beach (east)",
+   "kind": "sand",
+   "west": 38,
+   "east": 76,
+   "north": -280,
+   "south": -152
+  },
+  {
+   "name": "Lantern Point",
+   "kind": "land",
+   "west": -70,
+   "east": 67,
+   "north": -481,
+   "south": -352
+  },
+  {
+   "name": "Military island",
+   "kind": "land",
+   "west": -250,
+   "east": -133,
+   "north": -309,
+   "south": -151
+  },
+  {
+   "name": "Causeway",
+   "kind": "bridge",
+   "west": -10,
+   "east": 10,
+   "north": -152,
+   "south": -60
+  },
+  {
+   "name": "Lantern Bridge",
+   "kind": "bridge",
+   "west": -10,
+   "east": 10,
+   "north": -352,
+   "south": -280
+  },
+  {
+   "name": "Military bridge",
+   "kind": "bridge",
+   "west": -133,
+   "east": -61,
+   "north": -239,
+   "south": -221
+  },
+  {
+   "name": "Aircraft carrier",
+   "kind": "ship",
+   "west": -336,
+   "east": -280,
+   "north": -367,
+   "south": -93
+  },
+  {
+   "name": "Runway",
+   "kind": "road",
+   "west": -234,
+   "east": -216,
+   "north": -297,
+   "south": -163
+  }
+ ],
+ "mangroveKeys": [
+  [
+   94,
+   -56
+  ],
+  [
+   109,
+   -151
+  ],
+  [
+   108,
+   62
+  ],
+  [
+   -98,
+   -126
+  ]
+ ],
+ "landmarks": [
+  {
+   "name": "Hotel Maravela",
+   "x": -16,
+   "z": -45
+  },
+  {
+   "name": "Mangle Café",
+   "x": 0,
+   "z": 14
+  },
+  {
+   "name": "Biscayne Mutual Bank",
+   "x": -19,
+   "z": 38
+  },
+  {
+   "name": "Club Lucero",
+   "x": -71,
+   "z": 10
+  },
+  {
+   "name": "Casino resort valet",
+   "x": -64,
+   "z": 44
+  },
+  {
+   "name": "Bayfront Motor Works",
+   "x": 32,
+   "z": 67
+  },
+  {
+   "name": "Pelican Fuel",
+   "x": -28,
+   "z": -273
+  },
+  {
+   "name": "Harbor Key Market",
+   "x": 19,
+   "z": -205
+  },
+  {
+   "name": "Beach Club",
+   "x": 41,
+   "z": -202
+  },
+  {
+   "name": "Skate park",
+   "x": 39,
+   "z": -156
+  },
+  {
+   "name": "Basketball",
+   "x": 48,
+   "z": -258
+  },
+  {
+   "name": "Lantern Point Marina",
+   "x": 49,
+   "z": -377
+  },
+  {
+   "name": "Lantern Yacht Club Service",
+   "x": 54,
+   "z": -370
+  },
+  {
+   "name": "Lantern Point Estates",
+   "x": -49,
+   "z": -419
+  },
+  {
+   "name": "Palazzo Mare (villa)",
+   "x": -25,
+   "z": -400
+  },
+  {
+   "name": "East Quay Guest Docks",
+   "x": 66,
+   "z": -419
+  },
+  {
+   "name": "East Quay Jetty",
+   "x": 87,
+   "z": -409
+  },
+  {
+   "name": "Coral Reef dive site",
+   "x": 81,
+   "z": -401
+  },
+  {
+   "name": "Hangars",
+   "x": -174,
+   "z": -266
+  },
+  {
+   "name": "Helipads",
+   "x": -169,
+   "z": -192
+  },
+  {
+   "name": "Base dock",
+   "x": -118,
+   "z": -252
+  }
+ ],
+ "mainlandAvenuesX": [
+  -38,
+  0,
+  32
+ ],
+ "mainlandStreetsZ": [
+  -45,
+  -9,
+  27,
+  61
+ ],
+ "worldBounds": {
+  "west": -405,
+  "east": 118,
+  "north": -518,
+  "south": 118
+ }
+}
