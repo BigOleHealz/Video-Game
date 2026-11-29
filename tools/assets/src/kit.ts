@@ -18,7 +18,7 @@ export const GROUND = 4.5;
 export const WALL = 0.3;
 export const PARAPET = 1.2;
 
-export const KIT_MATERIALS = ['stucco', 'plaster', 'concrete', 'roof', 'tile', 'metal', 'glass', 'shopglass'] as const;
+export const KIT_MATERIALS = ['stucco', 'plaster', 'concrete', 'roof', 'tile', 'metal', 'glass', 'shopglass', 'signal-red', 'signal-amber', 'signal-green'] as const;
 export type KitMaterial = (typeof KIT_MATERIALS)[number];
 
 export type PieceKind = 'wall' | 'ground' | 'corner' | 'trim' | 'roof' | 'prop' | 'interior';
@@ -414,6 +414,31 @@ const DEFS: Record<string, Def> = {
         b.box('metal', [Math.min(back, back + side * 0.03), 0.47, -0.2], [Math.max(back, back + side * 0.03), 0.9, 0.2], ['ny']);
         for (const lx of [cx - 0.17, cx + 0.15]) for (const lz of [-0.17, 0.15]) b.box('metal', [lx, 0, lz], [lx + 0.02, 0.44, lz + 0.02], ['ny', 'py']);
       }
+    },
+  },
+  'traffic-signal': {
+    info: { kind: 'prop', w: 5.5, h: 6.4, windows: 0 },
+    make: (b) => {
+      // A mast-arm traffic signal: octagonal pole at the corner, an arm reaching out over the road
+      // along +x, and two three-lamp heads facing oncoming traffic (+z). Housings take the accent tint.
+      const N = 8;
+      const oct = (r: number, y: number, i: number): V3 => [Math.cos((i / N) * Math.PI * 2) * r, y, Math.sin((i / N) * Math.PI * 2) * r];
+      for (let i = 0; i < N; i++) b.poly('metal', [oct(0.11, 0, i + 1), oct(0.11, 0, i), oct(0.08, 6.0, i), oct(0.08, 6.0, i + 1)]);
+      b.box('metal', [-0.2, 0, -0.2], [0.2, 0.25, 0.2], ['ny']);
+      b.box('metal', [0, 5.6, -0.06], [5.4, 5.72, 0.06]);
+      b.box('metal', [0, 5.3, -0.03], [1.6, 5.36, 0.03]);
+      const head = (x: number, top: number) => {
+        b.box('metal', [x - 0.18, top - 1.0, -0.15], [x + 0.18, top, 0.15]);
+        const lenses: [KitMaterial, number][] = [['signal-red', top - 0.18], ['signal-amber', top - 0.5], ['signal-green', top - 0.82]];
+        for (const [m, y] of lenses) {
+          b.poly(m, Array.from({ length: N }, (_, i) => [x + Math.cos((i / N) * Math.PI * 2) * 0.12, y + Math.sin((i / N) * Math.PI * 2) * 0.12, 0.151] as V3));
+          // Visor over each lamp.
+          b.box('metal', [x - 0.14, y + 0.12, 0.15], [x + 0.14, y + 0.14, 0.27], []);
+        }
+      };
+      head(3.0, 5.6);
+      head(4.9, 5.6);
+      head(0.34, 3.9);
     },
   },
   'interior-pendant': {

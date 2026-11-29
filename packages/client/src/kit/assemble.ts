@@ -19,7 +19,8 @@ export interface MergedPart {
   index: Uint32Array;
 }
 
-const GLASS = new Set(['glass', 'shopglass']);
+/** Materials whose vertex colour carries a per-placement value (window glow, or a signal's phase group) instead of a tint. */
+const GLASS = new Set(['glass', 'shopglass', 'signal-red', 'signal-amber', 'signal-green']);
 
 function srgbToLinear(c: number): number {
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -32,7 +33,7 @@ export function hexToLinear(hex: number): [number, number, number] {
 function vertexColor(material: string, piece: string, p: Placement): [number, number, number] {
   if (GLASS.has(material)) return [p.lit, p.lit, p.lit];
   if (material === 'stucco') return hexToLinear(p.tint);
-  if (material === 'metal' && piece === 'awning') return hexToLinear(p.accent);
+  if (material === 'metal' && (piece === 'awning' || piece === 'traffic-signal')) return hexToLinear(p.accent);
   return [1, 1, 1];
 }
 
