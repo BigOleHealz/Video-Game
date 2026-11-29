@@ -540,6 +540,21 @@ Original recording: PDSounds record 770, a hand striking a cardboard box.
 License: public domain, released by the author; free to use and redistribute, including commercially.
 The game uses the Wikimedia Commons Ogg Vorbis copy without modification.
 
+## animations/quaternius
+
+Universal Animation Library by Quaternius
+https://quaternius.com, store page https://quaternius.itch.io/universal-animation-library
+Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+These are single-clip splits of the library's `UAL1.glb` (sha256 d1cb4537efa4c06a953ca951e5935062f88c2580ac68e45045592d587bddb43d), unmodified, in place (no root motion).
+Taken from the third-party mirror https://github.com/sprited-ai/sprute (`motions/quaternius`), not from Quaternius directly. Re-download from the store page to confirm the license before the game is public.
+
+## animations/rocketbox
+
+Microsoft Rocketbox Avatar Library animations (male and female idle, walk, run, fast run)
+https://github.com/microsoft/Microsoft-Rocketbox, `Assets/Animations`
+Copyright (c) 2020 Microsoft. MIT License, see `assets/animations/rocketbox/LICENSE.md`.
+Files are unmodified FBX.
+
 ## Not credited
 
 marina-palm.glb has no recorded source. Confirm its license before shipping it.
