@@ -13,6 +13,7 @@ import { World } from './world';
 import { createFrame } from './post';
 import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
+import { FrameStats, mountStatsOverlay } from './frame-stats';
 
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
 const INTERP_DELAY_TICKS = 3;
@@ -195,8 +196,18 @@ async function main(): Promise<void> {
   let previous: { x: number; z: number; yaw: number } | null = null;
   let last = performance.now();
 
+  // `?stats`: frame-time readout for checking the budget on a real device.
+  const frameStats = new FrameStats();
+  const unmountStats = params.has('stats')
+    ? mountStatsOverlay(frameStats, () => {
+        const i = renderer.info.render;
+        return `${profile.tier} ${debug.backend}  ${i.drawCalls} draws  ${(i.triangles / 1000).toFixed(0)}k tris`;
+      })
+    : undefined;
+
   renderer.setAnimationLoop(() => {
     const now = performance.now();
+    frameStats.push(now, now - last);
     // Allow catching up a few input samples after a slow frame, but not a long stall (tab in background).
     const frameDt = Math.min(0.25, (now - last) / 1000);
     last = now;
@@ -301,6 +312,7 @@ async function main(): Promise<void> {
     connection.dispose();
     input.dispose();
     unmountTouch?.();
+    unmountStats?.();
     for (const id of [...avatars.keys()]) removeAvatar(id);
     placeholder.dispose();
     carBox.dispose();
