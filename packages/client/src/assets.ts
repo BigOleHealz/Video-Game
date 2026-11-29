@@ -8,6 +8,8 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 export interface AssetManifest {
   version: number;
   models: Record<string, ModelEntry>;
+  /** Retargeted character clips, all in one file (see tools/assets/src/animations.ts). */
+  animations?: { file: string; clips: Record<string, { duration: number; groundSpeed: number }> };
 }
 
 export interface ModelEntry {
@@ -57,6 +59,19 @@ export class AssetLibrary {
     }
     const { scene } = await gltf;
     return clone(scene);
+  }
+
+  /** Loads the baked character clips. Resolves null when the build has none. */
+  async animations(): Promise<{ clips: Map<string, THREE.AnimationClip>; info: Record<string, { duration: number; groundSpeed: number }> } | null> {
+    const entry = this.manifest?.animations;
+    if (!entry) return null;
+    let gltf = this.cache.get(entry.file);
+    if (!gltf) {
+      gltf = this.loader.loadAsync(BASE + entry.file);
+      this.cache.set(entry.file, gltf);
+    }
+    const { animations } = await gltf;
+    return { clips: new Map(animations.map((clip) => [clip.name, clip])), info: entry.clips };
   }
 
   /** Frees every loaded geometry and texture. Clones share them, so call this only when nothing uses them. */
