@@ -8,6 +8,10 @@ export interface InputCommand {
   moveZ: number;
   /** Camera yaw, radians. Quantised to 2π/65536 on the wire. */
   yaw: number;
+  /** Camera pitch, radians (up is +), for aiming. Quantised to 1/10000 rad. Defaults to 0. */
+  pitch?: number;
+  /** The server tick this client was drawing other players at, for lag-compensated hits. Defaults to 0 (no rewind). */
+  view?: number;
   buttons: number;
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SnapshotBuffer } from './interpolation';
 
-const p = (x: number, yaw = 0) => ({ id: 1, x, y: 0, z: 0, vx: 3, vz: 0, yaw, vehicle: 0 });
+const p = (x: number, yaw = 0) => ({ id: 1, x, y: 0, z: 0, vx: 3, vz: 0, yaw, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false });
 
 describe('SnapshotBuffer', () => {
   it('interpolates between snapshots', () => {

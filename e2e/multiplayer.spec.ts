@@ -108,6 +108,53 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   await b.context().close();
 });
 
+test('a player shoots another: the target loses health and both see the shots', async ({ browser }) => {
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  const errors: string[] = [];
+  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  await join(a);
+  await join(b);
+  await expect.poll(() => game(a, (g) => g.remotes.length)).toBe(1);
+
+  // B walks a few metres up the sidewalk, away from A.
+  await game(b, (g) => g.press('KeyW', true));
+  await b.waitForTimeout(1200);
+  await game(b, (g) => g.press('KeyW', false));
+  await b.waitForTimeout(600);
+
+  // A aims at B's chest as A sees B. The aim ray starts over A's right shoulder, so solve for yaw twice.
+  const aim = async () => {
+    const me = (await game(a, (g) => g.self))!;
+    const them = await game(a, (g) => g.remotes[0]!);
+    let yaw = Math.atan2(-(them.x - me.x), -(them.z - me.z));
+    for (let i = 0; i < 3; i++) {
+      const ox = me.x + Math.cos(yaw) * 0.55;
+      const oz = me.z - Math.sin(yaw) * 0.55;
+      yaw = Math.atan2(-(them.x - ox), -(them.z - oz));
+    }
+    const ox = me.x + Math.cos(yaw) * 0.55;
+    const oz = me.z - Math.sin(yaw) * 0.55;
+    const pitch = Math.atan2(1.0 - 1.5, Math.hypot(them.x - ox, them.z - oz));
+    await a.evaluate(([y, p]) => {
+      const g = (window as unknown as { __game: { setYaw(v: number): void; setPitch(v: number): void } }).__game;
+      g.setYaw(y!);
+      g.setPitch(p!);
+    }, [yaw, pitch]);
+  };
+  await aim();
+  await game(a, (g) => g.press('Mouse0', true));
+  await a.waitForTimeout(400);
+  await game(a, (g) => g.press('Mouse0', false));
+
+  await expect.poll(() => game(b, (g) => (g as unknown as { health: number }).health), { timeout: 10_000 }).toBeLessThan(100);
+  await expect.poll(() => game(b, (g) => (g as unknown as { shots: number }).shots)).toBeGreaterThan(0);
+  expect(await game(a, (g) => (g as unknown as { ammo: number }).ammo)).toBeLessThan(30);
+  expect(errors).toEqual([]);
+  await a.context().close();
+  await b.context().close();
+});
+
 /**
  * A TCP relay to the game server that holds every chunk for `oneWayMs` in each direction, so a
  * client behind it sees a round trip of twice that. Works for WebSockets because it never parses.

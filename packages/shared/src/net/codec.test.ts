@@ -9,7 +9,7 @@ describe('codec', () => {
 
   it('round-trips inputs to their quantised values', () => {
     const inputs = [
-      { seq: 1, moveX: 0.5, moveZ: -1, yaw: 1.2, buttons: 3 },
+      { seq: 1, moveX: 0.5, moveZ: -1, yaw: 1.2, pitch: -0.3333, view: 123456, buttons: 3 },
       { seq: 0xffffffff, moveX: 0, moveZ: 0.25, yaw: -3, buttons: 0 },
     ];
     const decoded = decode(encode({ type: MessageType.Input, inputs }));
@@ -23,9 +23,10 @@ describe('codec', () => {
   });
 
   it('round-trips a snapshot within wire precision', () => {
-    const players = [{ id: 3, x: 250.123, y: 1.5, z: -299.87, vx: 3.21, vz: -5.6, yaw: 0.75, vehicle: 1 }];
+    const players = [{ id: 3, x: 250.123, y: 1.5, z: -299.87, vx: 3.21, vz: -5.6, yaw: 0.75, vehicle: 1, health: 37.2, weapon: 1, ammo: 11, reloading: true }];
+    const shots = [{ shooter: 3, from: [1, 2, 3] as [number, number, number], to: [-40.5, 0.25, 60.125] as [number, number, number], target: 9, head: true }];
     const vehicles = [{ id: 1, x: 28.4, y: 0, z: 4.25, yaw: -1.2, speed: 22.31, lateral: -1.5, steer: 0.5, driver: 3, shift: 0.3 }];
-    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535] }));
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     expect(decoded.chunks).toEqual([0, 7, 65535]);
     expect(decoded.tick).toBe(99);
@@ -36,6 +37,9 @@ describe('codec', () => {
     expect(p?.vx).toBeCloseTo(3.21, 2);
     expect(p?.yaw).toBeCloseTo(0.75, 3);
     expect(p?.vehicle).toBe(1);
+    // Health rounds up on the wire, so a sliver of health never reads as dead.
+    expect(p).toMatchObject({ health: 38, weapon: 1, ammo: 11, reloading: true });
+    expect(decoded.shots).toEqual(shots);
     const [v] = decoded.vehicles;
     expect(v).toMatchObject({ id: 1, driver: 3 });
     expect(v?.speed).toBeCloseTo(22.31, 2);

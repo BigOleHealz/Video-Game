@@ -11,7 +11,11 @@ export const BREAK_SPEED = 6;
 export interface SimPlayer extends PlayerState {
   /** Vehicle id being driven, 0 on foot. */
   vehicle: number;
+  /** 0 while dead (the server owns damage and respawn). Missing means full health. */
+  health?: number;
 }
+
+export const isDead = (p: SimPlayer): boolean => p.health !== undefined && p.health <= 0;
 
 /**
  * The shared gameplay simulation: players on foot or driving, vehicles, and
@@ -93,6 +97,12 @@ export class Simulation {
   applyInput(id: number, input: InputCommand, dt: number): void {
     const p = this.players.get(id);
     if (!p) return;
+    // The dead don't move or drive; both sides know from the health in the snapshot.
+    if (isDead(p)) {
+      p.vx = 0;
+      p.vz = 0;
+      return;
+    }
     if (input.buttons & Buttons.Use) this.toggleVehicle(id, p);
     const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
     if (v && v.driver === id) {
@@ -121,6 +131,12 @@ export class Simulation {
     for (const v of this.vehicles.values()) {
       if (v.driver === 0 && (v.speed !== 0 || v.lateral !== 0)) stepVehicle(v, 0, 0, dt, this.physics, this.impact);
     }
+  }
+
+  /** Puts a driver out beside their car (the dead can't drive). */
+  exitVehicle(id: number): void {
+    const p = this.players.get(id);
+    if (p?.vehicle) this.toggleVehicle(id, p);
   }
 
   private toggleVehicle(id: number, p: SimPlayer): void {

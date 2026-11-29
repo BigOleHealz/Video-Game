@@ -30,6 +30,22 @@ export interface PlayerSnapshot {
   yaw: number;
   /** Vehicle being driven, 0 on foot. */
   vehicle: number;
+  /** 0..100; 0 is dead. */
+  health: number;
+  /** Index into WEAPONS. */
+  weapon: number;
+  /** Rounds in the magazine. */
+  ammo: number;
+  reloading: boolean;
+}
+
+/** A shot fired since the last snapshot, for tracers and hit effects. `target` is the player hit, 0 for none. */
+export interface ShotEvent {
+  shooter: number;
+  from: [number, number, number];
+  to: [number, number, number];
+  target: number;
+  head: boolean;
 }
 
 export interface VehicleSnapshot {
@@ -57,14 +73,17 @@ export interface SnapshotMessage {
    * tracks what each client has received, so a skipped snapshot never loses one.
    */
   chunks: number[];
+  shots: ShotEvent[];
 }
 
 export type Message = HelloMessage | InputMessage | SnapshotMessage;
 
 const HEADER = 2;
-const INPUT_BYTES = 4 + 1 + 1 + 2 + 1;
+const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 1;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
-const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2;
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1;
+const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
+export const MAX_SHOTS_PER_SNAPSHOT = 255;
 const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 1 + 2 + 1;
 const TWO_PI = Math.PI * 2;
 /** The server sends a long backlog (a late joiner after a lot of damage) over several snapshots. */
@@ -76,6 +95,7 @@ const yawFrom = (q: number): number => {
   const yaw = (q / 65536) * TWO_PI;
   return yaw > Math.PI ? yaw - TWO_PI : yaw;
 };
+const quantPitch = (p: number): number => Math.max(-15708, Math.min(15708, Math.round(p * 10000)));
 const quantVel = (v: number): number => Math.max(-32768, Math.min(32767, Math.round(v * 100)));
 
 export class ProtocolError extends Error {}
@@ -84,7 +104,7 @@ export function encode(message: Message): ArrayBuffer {
   let size = HEADER;
   if (message.type === MessageType.Hello) size += 4 + 4;
   else if (message.type === MessageType.Input) size += 1 + message.inputs.length * INPUT_BYTES;
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -101,6 +121,8 @@ export function encode(message: Message): ArrayBuffer {
       view.setInt8(o++, quantAxis(input.moveX));
       view.setInt8(o++, quantAxis(input.moveZ));
       view.setUint16(o, quantYaw(input.yaw)); o += 2;
+      view.setInt16(o, quantPitch(input.pitch ?? 0)); o += 2;
+      view.setUint32(o, (input.view ?? 0) >>> 0); o += 4;
       view.setUint8(o++, input.buttons & 0xff);
     }
   } else {
@@ -116,6 +138,9 @@ export function encode(message: Message): ArrayBuffer {
       view.setInt16(o, quantVel(p.vz)); o += 2;
       view.setUint16(o, quantYaw(p.yaw)); o += 2;
       view.setUint16(o, p.vehicle); o += 2;
+      view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(p.health))));
+      view.setUint8(o++, (p.weapon & 0x7f) | (p.reloading ? 0x80 : 0));
+      view.setUint8(o++, Math.max(0, Math.min(255, p.ammo)));
     }
     if (message.vehicles.length > 255) throw new ProtocolError('too many vehicles in one snapshot');
     view.setUint8(o++, message.vehicles.length);
@@ -135,6 +160,16 @@ export function encode(message: Message): ArrayBuffer {
     view.setUint16(o, message.chunks.length); o += 2;
     for (const id of message.chunks) {
       view.setUint16(o, id); o += 2;
+    }
+    if (message.shots.length > MAX_SHOTS_PER_SNAPSHOT) throw new ProtocolError('too many shots in one snapshot');
+    view.setUint8(o++, message.shots.length);
+    for (const shot of message.shots) {
+      view.setUint16(o, shot.shooter); o += 2;
+      for (const v of [...shot.from, ...shot.to]) {
+        view.setFloat32(o, v); o += 4;
+      }
+      view.setUint16(o, shot.target); o += 2;
+      view.setUint8(o++, shot.head ? 1 : 0);
     }
   }
   return buffer;
@@ -165,8 +200,10 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const moveX = view.getInt8(o++) / 127;
       const moveZ = view.getInt8(o++) / 127;
       const yaw = yawFrom(view.getUint16(o)); o += 2;
+      const pitch = view.getInt16(o) / 10000; o += 2;
+      const viewTick = view.getUint32(o); o += 4;
       const buttons = view.getUint8(o++);
-      inputs.push({ seq, moveX, moveZ, yaw, buttons });
+      inputs.push({ seq, moveX, moveZ, yaw, pitch, view: viewTick, buttons });
     }
     return { type, inputs };
   }
@@ -186,7 +223,10 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const vz = view.getInt16(o) / 100; o += 2;
       const yaw = yawFrom(view.getUint16(o)); o += 2;
       const vehicle = view.getUint16(o); o += 2;
-      players.push({ id, x, y, z, vx, vz, yaw, vehicle });
+      const health = view.getUint8(o++);
+      const flags = view.getUint8(o++);
+      const ammo = view.getUint8(o++);
+      players.push({ id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x7f, ammo, reloading: (flags & 0x80) !== 0 });
     }
     need(1);
     const vehicleCount = view.getUint8(o++);
@@ -213,7 +253,21 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
     for (let i = 0; i < chunkCount; i++) {
       chunks.push(view.getUint16(o)); o += 2;
     }
-    return { type, tick, ack, players, vehicles, chunks };
+    need(1);
+    const shotCount = view.getUint8(o++);
+    need(shotCount * SHOT_BYTES);
+    const shots: ShotEvent[] = [];
+    for (let i = 0; i < shotCount; i++) {
+      const shooter = view.getUint16(o); o += 2;
+      const v: number[] = [];
+      for (let k = 0; k < 6; k++) {
+        v.push(view.getFloat32(o)); o += 4;
+      }
+      const target = view.getUint16(o); o += 2;
+      const head = view.getUint8(o++) === 1;
+      shots.push({ shooter, from: [v[0]!, v[1]!, v[2]!], to: [v[3]!, v[4]!, v[5]!], target, head });
+    }
+    return { type, tick, ack, players, vehicles, chunks, shots };
   }
   throw new ProtocolError(`unknown message type ${type}`);
 }
@@ -225,6 +279,8 @@ export function quantizeInput(input: InputCommand): InputCommand {
     moveX: quantAxis(input.moveX) / 127,
     moveZ: quantAxis(input.moveZ) / 127,
     yaw: yawFrom(quantYaw(input.yaw)),
+    pitch: quantPitch(input.pitch ?? 0) / 10000,
+    view: (input.view ?? 0) >>> 0,
     buttons: input.buttons & 0xff,
   };
 }

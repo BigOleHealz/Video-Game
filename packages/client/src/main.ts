@@ -1,11 +1,13 @@
 import * as THREE from 'three/webgpu';
-import { buildingsByCell, cellKey, CHEETAH, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, Buttons, buildingsByCell, cellKey, CHEETAH, SHOULDER_OFFSET, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
+import { Hud } from './hud';
+import { Tracers } from './tracers';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl } from './connection';
 import { InputSampler } from './input';
@@ -182,6 +184,15 @@ async function main(): Promise<void> {
   const unmountTouch = detectTouch(location.search) ? mountTouchControls(input.touch) : null;
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
+  const hud = new Hud();
+  const tracers = new Tracers();
+  world.scene.add(tracers.mesh);
+  /** Our last snapshot entry: health, weapon and ammo for the HUD. */
+  let selfSnap: PlayerSnapshot | null = null;
+  /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
+  let nextLocalShot = 0;
+  let localTick = 0;
+  let shotsSeen = 0;
   let playerId = 0;
   let status = 'connecting';
   let lastSnapshotAt = 0;
@@ -198,8 +209,16 @@ async function main(): Promise<void> {
       buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles);
       // Chunk losses first, so replaying our inputs sees the same walls the server did.
       sim.applyDestroyed(snapshot.chunks);
+      for (const shot of snapshot.shots) {
+        shotsSeen++;
+        // Our own tracers were drawn when we fired; the server's word only adds the hit marker.
+        if (shot.shooter === playerId) {
+          if (shot.target) hud.marker(shot.head);
+        } else tracers.add(shot.from, shot.to);
+      }
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
+      selfSnap = self;
       predictor ??= new Predictor(sim, playerId);
       predictor.reconcile({ ...self }, snapshot.vehicles, snapshot.ack);
     },
@@ -217,6 +236,9 @@ async function main(): Promise<void> {
     /** The local player's drawn position: the prediction plus the reconcile error still being blended out. */
     get visual() { return predictor?.state ? predictor.visual : null; },
     get driving() { return predictor?.state?.vehicle ?? 0; },
+    get health() { return selfSnap?.health ?? 0; },
+    get ammo() { return selfSnap?.ammo ?? 0; },
+    get shots() { return shotsSeen; },
     vehicles: [] as VehicleSnapshot[],
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
@@ -263,6 +285,10 @@ async function main(): Promise<void> {
     const frameDt = Math.min(0.25, (now - last) / 1000);
     last = now;
 
+    // Remote players are drawn in the past; the server rewinds them to this tick when our shots arrive.
+    const estimatedTick = buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT;
+    input.viewTick = Math.max(0, Math.round(estimatedTick - INTERP_DELAY_TICKS));
+
     // Fixed-rate input: each sample is one simulation step on both client and server.
     accumulator += frameDt;
     input.touch.driving = (predictor?.state?.vehicle ?? 0) !== 0;
@@ -273,10 +299,16 @@ async function main(): Promise<void> {
       previous = predictor.visual;
       predictor.apply(cmd);
       connection.sendInput(cmd);
+      localTick++;
+      const me = predictor.state;
+      const weapon = WEAPONS[selfSnap?.weapon ?? 0]!;
+      if (cmd.buttons & Buttons.Fire && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !selfSnap.reloading && selfSnap.ammo > 0 && localTick >= nextLocalShot) {
+        nextLocalShot = localTick + weapon.interval;
+        const ray = aimRay(me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0);
+        const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range)?.t ?? weapon.range;
+        tracers.add([me.x + Math.cos(cmd.yaw) * 0.25, me.y + 1.35, me.z - Math.sin(cmd.yaw) * 0.25], [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
+      }
     }
-
-    // Remote players: interpolate in the past.
-    const estimatedTick = buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT;
     const remotes = buffer.sample(estimatedTick - INTERP_DELAY_TICKS, TICK_DT).filter((p) => p.id !== playerId);
     debug.remotes = remotes;
     const seen = new Set<number>();
@@ -298,8 +330,8 @@ async function main(): Promise<void> {
       car.position.set(v.x, v.y, v.z);
       car.rotation.y = v.yaw;
     }
-    // Remote drivers sit inside their car, so hide their avatar.
-    for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0;
+    // Remote drivers sit inside their car, so hide their avatar; the dead vanish until ragdolls arrive.
+    for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0 && p.health > 0;
 
     // Local player: prediction plus smoothed correction.
     const self = predictor?.state;
@@ -308,7 +340,7 @@ async function main(): Promise<void> {
       // Prediction steps at 30 Hz; blend between the last two steps so motion is smooth at any refresh rate.
       const visual = blendPose(previous, predictor.visual, accumulator / TICK_DT);
       const avatar = avatarFor(playerId);
-      avatar.visible = !driving;
+      avatar.visible = !driving && (selfSnap?.health ?? 1) > 0;
       avatar.position.set(visual.x, self.y, visual.z);
       avatar.rotation.y = visual.yaw;
       if (driving) {
@@ -317,6 +349,11 @@ async function main(): Promise<void> {
         car.rotation.y = visual.yaw;
       }
       target.set(visual.x, self.y + (driving ? 1.2 : 1.5), visual.z);
+      // On foot the camera orbits a point over the right shoulder, matching the server's aim ray.
+      if (!driving) {
+        target.x += Math.cos(input.yaw) * SHOULDER_OFFSET;
+        target.z -= Math.sin(input.yaw) * SHOULDER_OFFSET;
+      }
       // In a car the camera swings round behind it unless the mouse is moving it.
       if (driving) {
         const behind = Math.atan2(Math.sin(visual.yaw - input.yaw), Math.cos(visual.yaw - input.yaw));
@@ -351,6 +388,8 @@ async function main(): Promise<void> {
     const own = driving ? sim.vehicles.get(driving) : undefined;
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
     destructionView.update(frameDt, movers);
+    tracers.update(frameDt);
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0 });
     lamps.setNight(world.night);
     kit?.setNight(world.night);
     skin?.setNight(world.night);
@@ -376,6 +415,8 @@ async function main(): Promise<void> {
     input.dispose();
     unmountTouch?.();
     unmountStats?.();
+    hud.dispose();
+    tracers.dispose();
     for (const id of [...avatars.keys()]) removeAvatar(id);
     placeholder.dispose();
     carBox.dispose();

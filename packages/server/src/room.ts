@@ -3,6 +3,7 @@ import {
   MAX_INPUTS_PER_TICK,
   MAX_QUEUED_INPUTS,
   MAINLAND,
+  MAX_HEALTH,
   Simulation,
   TICK_DT,
   type BlockLayout,
@@ -10,6 +11,7 @@ import {
   type PlayerSnapshot,
   type VehicleSnapshot,
 } from '@game/shared';
+import { Combat } from './combat';
 
 export interface RoomPlayer {
   id: number;
@@ -27,20 +29,27 @@ export interface RoomPlayer {
 export class Room {
   readonly players = new Map<number, RoomPlayer>();
   readonly sim: Simulation;
+  readonly combat: Combat;
   tick = 0;
   private nextId = 1;
 
   constructor(layout: BlockLayout = MAINLAND) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
+    this.combat = new Combat(this.sim, (id) => this.spawnPoint(id));
+  }
+
+  /** Spawns spread along the sidewalk so two joiners don't stand inside each other. */
+  spawnPoint(id: number): { x: number; z: number; yaw: number } {
+    const { spawn } = this.sim.layout;
+    return { x: spawn.x, z: spawn.z + ((id - 1) % 8) * 1.2, yaw: spawn.yaw };
   }
 
   addPlayer(): RoomPlayer {
     const id = this.nextId++;
-    // Spread spawns along the sidewalk so two joiners don't stand inside each other.
-    const { spawn } = this.sim.layout;
-    const offset = ((id - 1) % 8) * 1.2;
-    this.sim.setPlayer(id, { x: spawn.x, y: 0, z: spawn.z + offset, vx: 0, vz: 0, yaw: spawn.yaw, vehicle: 0 });
+    const at = this.spawnPoint(id);
+    this.sim.setPlayer(id, { x: at.x, y: 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0 });
+    this.combat.add(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
     return player;
@@ -48,6 +57,7 @@ export class Room {
 
   removePlayer(id: number): void {
     this.players.delete(id);
+    this.combat.remove(id);
     this.sim.removePlayer(id);
   }
 
@@ -81,10 +91,12 @@ export class Room {
       for (let i = 0; i < count; i++) {
         const input = player.queue.shift()!;
         this.sim.applyInput(player.id, input, TICK_DT);
+        this.combat.input(player.id, input, this.tick);
         player.ack = input.seq;
       }
     }
     this.sim.stepUnoccupied(TICK_DT);
+    this.combat.step(this.tick);
   }
 
   /** Destroyed chunks this player hasn't been sent yet (a joiner gets the whole log, in pieces). Marks them sent. */
@@ -98,7 +110,11 @@ export class Room {
   }
 
   snapshotPlayers(): PlayerSnapshot[] {
-    return [...this.sim.players.entries()].map(([id, s]) => ({ id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle }));
+    return [...this.sim.players.entries()].map(([id, s]) => {
+      const arms = this.combat.arms.get(id);
+      const weapon = arms?.weapon ?? 0;
+      return { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil };
+    });
   }
 
   snapshotVehicles(): VehicleSnapshot[] {
