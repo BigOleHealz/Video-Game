@@ -37,10 +37,12 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   const publish = (): void => {
     const players = room.snapshotPlayers();
     const vehicles = room.snapshotVehicles();
+    // Shots are cosmetic (tracers, hit markers): a client that skips this snapshot misses them.
+    const shots = room.combat.takeShots();
     for (const [id, ws] of sockets) {
       if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_BUFFERED) continue;
       const ack = room.players.get(id)?.ack ?? 0;
-      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles, chunks: room.takeChunks(id) }));
+      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles, chunks: room.takeChunks(id), shots }));
     }
   };
 
@@ -83,7 +85,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     if (!loop.running) loop.start();
     ws.send(encode({ type: MessageType.Hello, playerId: player.id, tick: room.tick }));
     // Send a baseline at once so the joiner doesn't wait for the next snapshot.
-    ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack: 0, players: room.snapshotPlayers(), vehicles: room.snapshotVehicles(), chunks: room.takeChunks(player.id) }));
+    ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack: 0, players: room.snapshotPlayers(), vehicles: room.snapshotVehicles(), chunks: room.takeChunks(player.id), shots: [] }));
     let alive = true;
     ws.on('pong', () => { alive = true; });
     const ping = setInterval(() => {

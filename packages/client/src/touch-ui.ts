@@ -9,9 +9,10 @@ const CSS = `
 .tc-knob{width:56px;height:56px;margin:-28px 0 0 -28px;background:rgba(255,255,255,.4)}
 .tc-btn{position:absolute;width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(20,24,30,.45);color:#fff;font:600 13px system-ui,sans-serif;display:none;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}
 .tc-btn.on{background:rgba(255,255,255,.4)}
-.tc-foot .tc-sprint{display:flex}.tc-car .tc-gas,.tc-car .tc-brake{display:flex}
+.tc-foot .tc-sprint,.tc-foot .tc-fire{display:flex}.tc-car .tc-gas,.tc-car .tc-brake{display:flex}
 .tc-use,.tc-fs{display:flex}
 .tc-sprint{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
+.tc-fire{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 108px);width:76px;height:76px}
 .tc-use{right:calc(env(safe-area-inset-right) + 104px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
 .tc-gas{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 108px);width:76px;height:76px}
 .tc-brake{right:calc(env(safe-area-inset-right) + 104px);bottom:calc(env(safe-area-inset-bottom) + 108px)}
@@ -37,10 +38,11 @@ export function mountTouchControls(state: TouchState): () => void {
   layer.append(left, right, base, knob);
   const sprint = button('tc-sprint', 'SPRINT');
   const use = button('tc-use', 'ENTER');
+  const fire = button('tc-fire', 'FIRE');
   const gas = button('tc-gas', 'GAS');
   const brake = button('tc-brake', 'BRAKE');
   const fs = button('tc-fs', '⛶');
-  layer.append(sprint, use, gas, brake);
+  layer.append(sprint, use, fire, gas, brake);
   const rotate = el('div', 'tc-rotate');
   rotate.textContent = 'Rotate your phone to landscape to play';
   document.body.append(layer, rotate);
@@ -120,6 +122,7 @@ export function mountTouchControls(state: TouchState): () => void {
     });
   };
   hold(sprint, (d) => { state.sprint = d; });
+  hold(fire, (d) => { state.fire = d; });
   hold(gas, (d) => { state.gas = d; });
   hold(brake, (d) => { state.brake = d; });
   hold(use, (d) => { if (d) state.usePressed = true; });

@@ -21,6 +21,12 @@ export const Buttons = {
   Walk: 1 << 1,
   /** Edge event: set only on the sample where the use key went down. */
   Use: 1 << 2,
+  /** Held while the trigger is down. */
+  Fire: 1 << 3,
+  /** Edge event, like Use. */
+  Reload: 1 << 4,
+  /** Edge event: switch to the next weapon. */
+  Switch: 1 << 5,
 } as const;
 
 export function createPlayerState(x = 0, z = 0): PlayerState {

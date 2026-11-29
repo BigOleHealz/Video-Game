@@ -41,6 +41,7 @@ export class TouchState {
   stickX = 0;
   stickY = 0;
   sprint = false;
+  fire = false;
   gas = false;
   brake = false;
   /** True while the local player is in a car; set by the game each frame. */
@@ -57,8 +58,9 @@ export class TouchState {
     if (this.driving) {
       if (this.gas) moveZ = -1;
       if (this.brake) moveZ = 1;
-    } else if (this.sprint) {
-      buttons = (buttons & ~Buttons.Walk) | Buttons.Sprint;
+    } else {
+      if (this.sprint) buttons = (buttons & ~Buttons.Walk) | Buttons.Sprint;
+      if (this.fire) buttons |= Buttons.Fire;
     }
     return { moveX: a.moveX, moveZ, buttons };
   }
@@ -72,7 +74,7 @@ export class TouchState {
 
   reset(): void {
     this.stickX = this.stickY = 0;
-    this.sprint = this.gas = this.brake = false;
+    this.sprint = this.fire = this.gas = this.brake = false;
   }
 }
 

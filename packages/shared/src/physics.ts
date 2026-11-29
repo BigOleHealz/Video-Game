@@ -32,6 +32,11 @@ export interface SweepHit {
   chunk?: number;
 }
 
+export interface RayHit {
+  t: number;
+  chunk?: number;
+}
+
 /**
  * Collision for the shared simulation. Uses the deterministic Rapier build so
  * the server and the client's prediction agree. Only queries are used: nothing
@@ -210,6 +215,18 @@ export class PhysicsWorld {
     }
     const chunk = this.chunkByHandle.get(hit.collider.handle);
     return chunk === undefined ? { fraction: Math.max(0, hit.time_of_impact), nx, nz } : { fraction: Math.max(0, hit.time_of_impact), nx, nz, chunk };
+  }
+
+  /**
+   * The first static thing (ground, building, wall chunk, rubble or vehicle) along a unit ray,
+   * ignoring characters. Bullets use it to stop at walls; players are traced separately.
+   */
+  raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): RayHit | null {
+    this.flush();
+    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c));
+    if (!hit) return null;
+    const chunk = this.chunkByHandle.get(hit.collider.handle);
+    return chunk === undefined ? { t: hit.timeOfImpact } : { t: hit.timeOfImpact, chunk };
   }
 
   /** Brings the query structures up to date. Cheap when nothing moved. */
