@@ -70,13 +70,15 @@ async function main(): Promise<void> {
   // Kit-built buildings and textured streets when the asset build has the kit; the greybox otherwise (dev without `pnpm assets`).
   const kit = haveAssets ? await Kit.load(assets, profile).catch((e: unknown) => { console.warn('building kit failed to load', e); return null; }) : null;
   const disposers: (() => void)[] = [];
+  let skin: ChunkSkin | null = null;
   if (kit) {
     const city = buildCity(kit, SLICE_BLOCK);
     const streets = buildStreets(SLICE_BLOCK, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
-    const skin = new ChunkSkin(kit, SLICE_BLOCK, sim.destruction);
+    skin = new ChunkSkin(kit, SLICE_BLOCK, sim.destruction);
     world.scene.add(city.group, streets.group, skin.group);
+    world.setGroundVisible(false);
     destructionView.useSkin(skin);
-    disposers.push(() => city.dispose(), () => streets.dispose(), () => skin.dispose(), () => kit.dispose());
+    disposers.push(() => city.dispose(), () => streets.dispose(), () => skin?.dispose(), () => kit.dispose());
   } else {
     const block = buildBlockGreybox(SLICE_BLOCK);
     world.scene.add(block.group);
@@ -320,6 +322,7 @@ async function main(): Promise<void> {
     destructionView.update(frameDt, movers);
     lamps.setNight(world.night);
     kit?.setNight(world.night);
+    skin?.setNight(world.night);
     frame.setNight(world.night);
     lamps.update(target);
     frame.render();

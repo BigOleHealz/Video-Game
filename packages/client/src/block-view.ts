@@ -70,11 +70,14 @@ function groundRect(x0: number, x1: number, z0: number, z1: number, y: number): 
  * markings (double yellow centre lines, white edge lines, stop lines and zebra crossings).
  * Flat, as the collision is; curbs are paint until terrain arrives.
  */
+const FAR_GROUND = 300;
+
 export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Material; sidewalk: THREE.Material }): { group: THREE.Group; dispose(): void } {
   const group = new THREE.Group();
   group.name = 'streets';
   const geometries: THREE.BufferGeometry[] = [];
-  const e = layout.extent;
+  // Streets and ground run on past the playable edge to the horizon, so no flat grey shows beyond the block.
+  const e = FAR_GROUND;
   const add = (parts: THREE.BufferGeometry[], material: THREE.Material, name: string) => {
     const merged = mergeGeometries(parts);
     for (const p of parts) p.dispose();
@@ -126,8 +129,9 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
       }
     }
   }
-  add(paint, new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75 }), 'road-paint');
-  const paintMaterial = (group.children.at(-1) as THREE.Mesh).material as THREE.Material;
+  // Paint and asphalt sit a centimetre or two over the ground; polygon offset keeps them from flickering far away.
+  const paintMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+  add(paint, paintMaterial, 'road-paint');
   return {
     group,
     dispose() {

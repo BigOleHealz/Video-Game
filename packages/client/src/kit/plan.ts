@@ -198,7 +198,19 @@ export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
   }
   if (style === 'cafe') {
     // A counter along the back of the café, facing the street corner.
-    out.push({ piece: 'interior-counter', x: x0 + 4, y: 0, z: z0 + b.d - 3.2, yaw: 0, sx: 2, sy: 1, sz: 1, u: 0, v: 0, tint, accent, lit: 0, interior: true });
+    const base = { sx: 1, sy: 1, sz: 1, u: 0, v: 0, tint, accent, lit: 0 };
+    // Counter along the back wall (turned to face the street), shelving behind it.
+    out.push({ ...base, piece: 'interior-counter', x: x0 + b.w - 4, y: 0, z: z0 + b.d - 2.5, yaw: Math.PI, sx: 2, interior: true });
+    // Bistro tables along the street windows on the two street sides.
+    const streetZ = sides(b, layout)[0]!.street;
+    const streetX = sides(b, layout)[1]!.street;
+    const tables: [number, number][] = [];
+    if (streetZ) for (let x = x0 + 2.5; x < x0 + b.w - 4; x += 3) tables.push([x, z0 + 1.8]);
+    if (streetX) for (let z = z0 + 4.5; z < z0 + b.d - 4; z += 3) tables.push([x0 + b.w - 1.8, z]);
+    tables.forEach(([x, z], i) => out.push({ ...base, piece: 'interior-table', x, y: 0, z, yaw: (i % 2) * (Math.PI / 2), interior: true }));
+    // Pendants over the counter and the tables. They hang from the roof, so they fall with it.
+    for (let x = x0 + b.w - 9.5; x < x0 + b.w - 3; x += 2.5) out.push({ ...base, piece: 'interior-pendant', x, y: s.roof - 0.25, z: z0 + b.d - 3.4, yaw: 0, lit: 1 });
+    for (const [x, z] of tables.filter((_, i) => i % 2 === 0)) out.push({ ...base, piece: 'interior-pendant', x, y: s.roof - 0.25, z, yaw: 0, lit: 0.85 });
   }
   const props = style === 'cafe' ? ['roof-hvac'] : b.h > 20 ? ['roof-stair', 'roof-hvac', 'roof-hvac', 'roof-tank'] : ['roof-hvac', 'roof-hvac', 'roof-stair'];
   props.forEach((piece, i) => {

@@ -81,6 +81,11 @@ export class World {
     }
   }
 
+  /** The plain test ground, hidden once real streets and ground are built. */
+  setGroundVisible(visible: boolean): void {
+    this.ground.visible = visible;
+  }
+
   /** Keeps the shadow frustum centred on whatever the camera follows. */
   follow(target: THREE.Vector3): void {
     this.sun.target.position.copy(target);
