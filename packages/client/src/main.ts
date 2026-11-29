@@ -24,6 +24,14 @@ function deviceHints(): DeviceHints {
   };
 }
 
+/** Interpolates a drawn pose; a jump over 4 m (teleport, getting in or out) snaps. */
+function blendPose(from: { x: number; z: number; yaw: number } | null, to: { x: number; z: number; yaw: number }, t: number): { x: number; z: number; yaw: number } {
+  if (!from || Math.hypot(to.x - from.x, to.z - from.z) > 4) return to;
+  const a = Math.min(1, Math.max(0, t));
+  const dyaw = Math.atan2(Math.sin(to.yaw - from.yaw), Math.cos(to.yaw - from.yaw));
+  return { x: from.x + (to.x - from.x) * a, z: from.z + (to.z - from.z) * a, yaw: from.yaw + dyaw * a };
+}
+
 async function main(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const profile = resolveQuality((params.get('quality') as ReturnType<typeof loadQualitySetting> | null) ?? loadQualitySetting(), deviceHints());
@@ -166,6 +174,8 @@ async function main(): Promise<void> {
 
   const target = new THREE.Vector3();
   let accumulator = 0;
+  /** The local player's drawn pose before the latest tick; frames between ticks blend from it. */
+  let previous: { x: number; z: number; yaw: number } | null = null;
   let last = performance.now();
 
   renderer.setAnimationLoop(() => {
@@ -180,6 +190,7 @@ async function main(): Promise<void> {
       accumulator -= TICK_DT;
       if (!predictor || !connection.open) continue;
       const cmd = quantizeInput(input.sample());
+      previous = predictor.visual;
       predictor.apply(cmd);
       connection.sendInput(cmd);
     }
@@ -214,7 +225,8 @@ async function main(): Promise<void> {
     const self = predictor?.state;
     if (predictor && self) {
       predictor.decay(frameDt);
-      const visual = predictor.visual;
+      // Prediction steps at 30 Hz; blend between the last two steps so motion is smooth at any refresh rate.
+      const visual = blendPose(previous, predictor.visual, accumulator / TICK_DT);
       const avatar = avatarFor(playerId);
       avatar.visible = !driving;
       avatar.position.set(visual.x, self.y, visual.z);
