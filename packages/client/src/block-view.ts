@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { cos, normalize, positionWorld, sin, time, transformNormalToView, vec3 } from 'three/tsl';
 import type { BlockLayout } from '@game/shared';
 
 /**
@@ -71,14 +72,39 @@ function groundRect(x0: number, x1: number, z0: number, z1: number, y: number): 
  * markings (double yellow centre lines, white edge lines, stop lines and zebra crossings).
  * Flat, as the collision is; curbs are paint until terrain arrives.
  */
-const FAR_GROUND = 300;
+/** The water runs this far out from the origin, past the skyline ring, so no edge ever shows. */
+const FAR_WATER = 1500;
 
-export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Material; sidewalk: THREE.Material }): { group: THREE.Group; dispose(): void } {
+/** Planar UVs in metres (by face direction), so tiled textures keep their scale on long boxes. */
+function metreUvs(box: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = box.toNonIndexed();
+  box.dispose();
+  const pos = g.getAttribute('position');
+  const nrm = g.getAttribute('normal');
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+    const [nx, ny] = [Math.abs(nrm.getX(i)), Math.abs(nrm.getY(i))];
+    uv[i * 2] = ny > 0.5 ? x : nx > 0.5 ? z : x;
+    uv[i * 2 + 1] = ny > 0.5 ? z : y;
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+/** Water level below the street, and the seawall's height above the street (a low wall you can see over). */
+export const WATER_LEVEL = -0.9;
+const SEAWALL_TOP = 0.55;
+
+/**
+ * The mainland's ground: sidewalk paving over the land, asphalt along each road's own span, paint,
+ * a concrete seawall round the edge, and the bay beyond it out to the horizon. The bay is a simple
+ * stand-in (a glossy surface with moving ripples in its normals) until the water work lands.
+ */
+export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Material; sidewalk: THREE.Material; concrete: THREE.Material }): { group: THREE.Group; dispose(): void } {
   const group = new THREE.Group();
   group.name = 'streets';
   const geometries: THREE.BufferGeometry[] = [];
-  // Streets and ground run on past the playable edge to the horizon, so no flat grey shows beyond the block.
-  const e = FAR_GROUND;
+  const { west, east, north, south } = layout.bounds;
   const add = (parts: THREE.BufferGeometry[], material: THREE.Material, name: string) => {
     const merged = mergeGeometries(parts);
     for (const p of parts) p.dispose();
@@ -88,8 +114,12 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     mesh.receiveShadow = true;
     group.add(mesh);
   };
-  add([groundRect(-e, e, -e, e, 0.01)], materials.sidewalk, 'sidewalk');
-  add(layout.roads.map((r) => (r.axis === 'ns' ? groundRect(r.at - r.width / 2, r.at + r.width / 2, -e, e, 0.02) : groundRect(-e, e, r.at - r.width / 2, r.at + r.width / 2, 0.021))), materials.asphalt, 'roads');
+  add([groundRect(west, east, north, south, 0.01)], materials.sidewalk, 'sidewalk');
+  add(layout.roads.map((r) => (r.axis === 'ns' ? groundRect(r.at - r.width / 2, r.at + r.width / 2, r.from, r.to, 0.02) : groundRect(r.from, r.to, r.at - r.width / 2, r.at + r.width / 2, 0.021))), materials.asphalt, 'roads');
+  // Seawall: a concrete wall just outside the land's edge, from below the water up to a low parapet.
+  const t = 0.5;
+  const wall = (x0: number, x1: number, z0: number, z1: number) => new THREE.BoxGeometry(x1 - x0, SEAWALL_TOP - WATER_LEVEL + 0.8, z1 - z0).translate((x0 + x1) / 2, (SEAWALL_TOP + WATER_LEVEL - 0.8) / 2, (z0 + z1) / 2);
+  add([wall(west - t, east + t, north - t, north), wall(west - t, east + t, south, south + t), wall(west - t, west, north, south), wall(east, east + t, north, south)].map(metreUvs), materials.concrete, 'seawall');
 
   // Paint: per-vertex colour so white and yellow share one draw call.
   const paint: THREE.BufferGeometry[] = [];
@@ -104,22 +134,23 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     const cross = layout.roads.filter((r) => r.axis !== road.axis).map((r) => [r.at - r.width / 2, r.at + r.width / 2] as const).sort((a, b) => a[0] - b[0]);
     // Runs of road between intersections.
     const runs: [number, number][] = [];
-    let from = -e;
+    let from = road.from;
     for (const [a, b] of cross) {
-      runs.push([from, a]);
-      from = b;
+      if (b <= road.from || a >= road.to) continue;
+      runs.push([from, Math.max(from, a)]);
+      from = Math.min(road.to, b);
     }
-    runs.push([from, e]);
+    runs.push([from, road.to]);
     const half = road.width / 2;
     for (const [a0, a1] of runs) {
       if (a1 - a0 < 4) continue;
-      const s0 = a0 + (a0 > -e ? 3.5 : 0);
-      const s1 = a1 - (a1 < e ? 3.5 : 0);
+      const s0 = a0 + (a0 > road.from ? 3.5 : 0);
+      const s1 = a1 - (a1 < road.to ? 3.5 : 0);
       for (const off of [-0.18, 0.08]) stripe(s0, s1, road.at + off, road.at + off + 0.1, road.axis, yellow);
       for (const side of [-1, 1]) stripe(s0, s1, road.at + side * (half - 0.45) - 0.06, road.at + side * (half - 0.45) + 0.06, road.axis, white);
       // Zebra crossing and a stop line at each intersection end of the run.
       for (const [end, dir] of [[a0, 1], [a1, -1]] as const) {
-        if (Math.abs(end) >= e) continue;
+        if (end <= road.from || end >= road.to) continue;
         for (let k = 0; k < 8; k++) {
           const b = road.at - half + 0.5 + k * ((road.width - 1) / 8);
           stripe(Math.min(end + dir * 0.6, end + dir * 3.0), Math.max(end + dir * 0.6, end + dir * 3.0), b, b + 0.55, road.axis, white);
@@ -133,11 +164,27 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
   // Paint and asphalt sit a centimetre or two over the ground; polygon offset keeps them from flickering far away.
   const paintMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
   add(paint, paintMaterial, 'road-paint');
+
+  // The bay: three crossing ripple trains (one long swell breaks up the tiling) drift through the normals, which is what sells water at a glance.
+  const p = positionWorld;
+  const tilt = vec3(
+    sin(p.x.mul(0.31).add(p.z.mul(0.12)).add(time.mul(1.1))).mul(0.035).add(sin(p.x.mul(1.3).sub(p.z.mul(0.7)).sub(time.mul(2.3))).mul(0.025)).add(sin(p.x.mul(0.083).add(p.z.mul(0.057)).add(time.mul(0.4))).mul(0.03)),
+    1,
+    cos(p.z.mul(0.27).sub(p.x.mul(0.09)).add(time.mul(0.9))).mul(0.035).add(cos(p.z.mul(1.1).add(p.x.mul(0.8)).add(time.mul(1.9))).mul(0.025)).add(cos(p.z.mul(0.071).sub(p.x.mul(0.049)).add(time.mul(0.33))).mul(0.03)),
+  );
+  const waterMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x1d4a55, roughness: 0.07, metalness: 0 });
+  waterMaterial.normalNode = transformNormalToView(normalize(tilt));
+  const water = new THREE.Mesh(groundRect(-FAR_WATER, FAR_WATER, -FAR_WATER, FAR_WATER, WATER_LEVEL), waterMaterial);
+  water.name = 'bay';
+  water.receiveShadow = true;
+  geometries.push(water.geometry);
+  group.add(water);
   return {
     group,
     dispose() {
       for (const g of geometries) g.dispose();
       paintMaterial.dispose();
+      waterMaterial.dispose();
     },
   };
 }

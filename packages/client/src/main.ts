@@ -82,7 +82,7 @@ async function main(): Promise<void> {
   disposers.push(() => skyline.dispose());
   if (kit) {
     const city = buildCity(kit, MAINLAND);
-    const streets = buildStreets(MAINLAND, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
+    const streets = buildStreets(MAINLAND, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete') });
     skin = new ChunkSkin(kit, MAINLAND, sim.destruction);
     world.scene.add(city.group, streets.group, skin.group);
     world.setGroundVisible(false);
