@@ -90,17 +90,9 @@ async function main(): Promise<void> {
   const skyline = new Skyline({ inner: profile.drawDistance * 2.2, outer: profile.drawDistance * 3.4, count: 110 });
   world.scene.add(skyline.mesh);
   disposers.push(() => skyline.dispose());
-  // The bay, and the causeway out of it toward Harbor Key (it needs the kit's materials).
-  const { lands, shelf } = bayLands(MAINLAND.bounds, SEAWALL_THICKNESS, kit ? causewayFootprints() : []);
-  const bay = new BayWater({ level: WATER_LEVEL, lands, shelf, quality: profile.water });
-  world.scene.add(bay.group);
-  disposers.push(() => bay.dispose());
-  const causeway = kit ? new Causeway({ concrete: kit.material('concrete'), asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL)) : null;
-  if (causeway) {
-    world.scene.add(causeway.group);
-    disposers.push(() => causeway.dispose());
-  }
   let streamer: CellStreamer | null = null;
+  let bay: BayWater | null = null;
+  let causeway: Causeway | null = null;
   /** Shared by every cell, so the debug hook (and later a settings change) can move the switch. */
   const lod = { distance: profile.lodDistance };
   if (kit) {
@@ -118,6 +110,14 @@ async function main(): Promise<void> {
     skin = new ChunkSkin(kit, MAINLAND, sim.destruction);
     world.scene.add(streets.group, skin.group);
     world.setGroundVisible(false);
+    // The bay (with the kit's streets, as before; the dev grey box has none) and the causeway out of it.
+    const { lands, shelf } = bayLands(MAINLAND.bounds, SEAWALL_THICKNESS, causewayFootprints());
+    bay = new BayWater({ level: WATER_LEVEL, lands, shelf, quality: profile.water });
+    world.scene.add(bay.group);
+    disposers.push(() => bay?.dispose());
+    causeway = new Causeway({ concrete: kit.material('concrete'), asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL));
+    world.scene.add(causeway.group);
+    disposers.push(() => causeway?.dispose());
     props = new StreetProps(kit, MAINLAND, profile);
     world.scene.add(props.group);
     signs = new Signs(signPoses(MAINLAND));
@@ -450,7 +450,7 @@ async function main(): Promise<void> {
     kit?.setNight(world.night);
     skin?.setNight(world.night);
     skyline.setNight(world.night);
-    bay.update(camera);
+    bay?.update(camera);
     causeway?.setNight(world.night);
     signs?.setNight(world.night);
     // Signals run on game time from the server tick, so every player sees the same phase.

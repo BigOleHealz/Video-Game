@@ -315,10 +315,13 @@ export class BayWater {
     this.surface = new THREE.Mesh(geometry, material);
     this.surface.name = 'bay-surface';
     this.surface.position.y = level;
-    this.surface.receiveShadow = true;
+    // Building shadows on the water cost a shadow-map lookup on every water pixel; Low goes without.
+    this.surface.receiveShadow = quality.grid > 0;
     this.surface.frustumCulled = false;
-    // First among transparent things, so smoke and tracers over the water blend on top of it.
-    this.surface.renderOrder = -1;
+    // Transparent (refraction): first among transparent things, so smoke and tracers over the water
+    // blend on top of it. Opaque: after the other opaque things, so the depth test rejects water
+    // hidden behind land and buildings before it is shaded.
+    this.surface.renderOrder = material.transparent ? -1 : 1;
     this.group.add(this.surface);
 
     if (quality.reflection > 0) {
