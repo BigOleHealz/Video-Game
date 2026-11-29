@@ -206,6 +206,8 @@ async function main(): Promise<void> {
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },
+    /** True when buildings are drawn from the kit, false when they fell back to grey boxes. */
+    get kit() { return !!kit; },
     get destroyed() { return sim.destruction.destroyedCount; },
     get debris() { return destructionView.debrisCount; },
     /** Local avatar's animated speed (m/s), or null without baked animations. */

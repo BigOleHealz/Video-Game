@@ -41,6 +41,8 @@ async function open(page: Page, tier: 'low' | 'medium'): Promise<{ cdp: CDPSessi
   await page.goto(`${ORIGIN}/?quality=${tier}`);
   await expect.poll(() => game<number>(page, 'return g?.snapshots ?? 0'), { timeout: 60_000 }).toBeGreaterThan(2);
   expect(await game<boolean>(page, 'return g.assets')).toBe(true);
+  // Buildings must come from the kit, never the grey-box fallback.
+  expect(await game<boolean>(page, 'return g.kit'), 'buildings drawn from the kit').toBe(true);
   // Let late loads (textures, clips) land before counting.
   await page.waitForTimeout(3000);
   return { cdp, bytes: () => bytes, loadMs: Date.now() - started };

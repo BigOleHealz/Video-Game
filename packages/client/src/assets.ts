@@ -41,7 +41,9 @@ export class AssetLibrary {
   /** Loads the manifest. Resolves false when the asset build hasn't been run (dev without `pnpm assets`). */
   async init(): Promise<boolean> {
     try {
-      const res = await fetch(`${BASE}manifest.json`);
+      // Always revalidate: the manifest keeps its name across builds, and older servers sent it as
+      // immutable, so a phone could hold a year-old copy that predates the building kit.
+      const res = await fetch(`${BASE}manifest.json`, { cache: 'no-cache' });
       if (!res.ok) return false;
       this.manifest = (await res.json()) as AssetManifest;
       return true;
