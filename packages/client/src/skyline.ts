@@ -39,6 +39,8 @@ export class Skyline {
         boxes.push(crown);
       }
     }
+    // The far shore the towers stand on, so they rise from land across the bay rather than from the water.
+    boxes.push(new THREE.RingGeometry(options.inner - 40, options.outer + 120, 128, 1).rotateX(-Math.PI / 2).translate(0, 0.05, 0));
     const geometry = mergeAll(boxes);
     this.material = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
     // Window grid from world position: along the face horizontally, floors vertically.

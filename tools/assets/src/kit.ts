@@ -297,6 +297,22 @@ const DEFS: Record<string, Def> = {
     },
   },
 
+  'ground-garage-door': {
+    info: { kind: 'ground', w: W, h: G, windows: 0 },
+    make: (b) => {
+      // A service bay: a roll-up door of ribbed metal slats, recessed in the opening, under a steel lintel.
+      const hole = { x0: 0.15, x1: W - 0.15, y0: 0, y1: 3.6 };
+      b.wall('stucco', 0, W, 0, G, hole);
+      const z = -0.18;
+      b.rectZ('metal', hole.x0, hole.x1, 0, hole.y1, z, 1);
+      for (let y = 0.3; y < hole.y1 - 0.1; y += 0.3) b.box('metal', [hole.x0, y - 0.02, z], [hole.x1, y + 0.02, z + 0.025], ['nz', 'nx', 'px']);
+      // Guide rails, a hood box and a bump guard post on each side.
+      for (const x of [hole.x0, hole.x1 - 0.06]) b.box('metal', [x, 0, z], [x + 0.06, hole.y1, z + 0.05], ['nz', 'ny']);
+      b.box('metal', [0, hole.y1, -0.02], [W, hole.y1 + 0.3, 0.06], ['nz']);
+      for (const x of [0.02, W - 0.22]) b.box('concrete', [x, 0, 0], [x + 0.2, 0.9, 0.2], ['ny']);
+    },
+  },
+
   // ---- Corners, pilasters (placed at the facade's x = 0 edge, wrapping the corner) ----
   corner: { info: { kind: 'corner', w: 0.5, h: F, windows: 0 }, make: (b) => b.box('plaster', [-0.1, 0, -0.4], [0.4, F, 0.1], ['ny', 'py']) },
   'corner-ground': { info: { kind: 'corner', w: 0.5, h: G, windows: 0 }, make: (b) => b.box('plaster', [-0.1, 0, -0.4], [0.4, G, 0.1], ['ny', 'py']) },
