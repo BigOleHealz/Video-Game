@@ -13,3 +13,4 @@ export * from './world/block';
 export * from './world/mainland';
 export * from './world/cells';
 export * from './combat';
+export * from './world/lanes';

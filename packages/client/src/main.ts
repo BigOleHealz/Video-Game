@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, Buttons, buildingsByCell, cellKey, CHEETAH, SHOULDER_OFFSET, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, Buttons, buildingsByCell, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
@@ -8,7 +8,8 @@ import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
 import { Hud } from './hud';
 import { Tracers } from './tracers';
-import { Effects, WreckLook } from './fx';
+import { Effects } from './fx';
+import { CarFleet, type CarPose } from './car-fleet';
 import { CARBINE_MODEL, Weapons } from './weapons';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl } from './connection';
@@ -162,35 +163,12 @@ async function main(): Promise<void> {
     weapons.remove(id);
   };
 
-  /** Car views by vehicle id. The scanned supercar model when built, otherwise a dev-only box. */
-  const cars = new Map<number, THREE.Object3D>();
-  const carBox = new THREE.BoxGeometry(CHEETAH.halfWidth * 2, 1.2, CHEETAH.halfLength * 2).translate(0, 0.6, 0);
-  const carFor = (id: number): THREE.Object3D => {
-    let car = cars.get(id);
-    if (car) return car;
-    car = new THREE.Group();
-    cars.set(id, car);
-    world.scene.add(car);
-    const holder = car;
-    if (haveAssets && assets.has(CAR_MODEL)) {
-      void assets.instantiate(CAR_MODEL).then((model) => {
-        // Fit the model to the collision footprint (the old game scaled it the same way).
-        const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
-        const longest = Math.max(size.x, size.z);
-        model.scale.setScalar((CHEETAH.halfLength * 2) / longest);
-        if (size.x > size.z) model.rotation.y = Math.PI / 2;
-        const fitted = new THREE.Box3().setFromObject(model);
-        model.position.y -= fitted.min.y;
-        model.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
-        holder.add(model);
-      });
-    } else {
-      const box = new THREE.Mesh(carBox, placeholderMaterial);
-      box.castShadow = true;
-      holder.add(box);
-    }
-    return holder;
-  };
+  /** Every car (traffic and parked) in one instanced set of draws: the scanned supercar once loaded, a dev box until then. */
+  const fleet = new CarFleet(48, placeholderMaterial);
+  world.scene.add(fleet.group);
+  if (haveAssets && assets.has(CAR_MODEL)) void assets.instantiate(CAR_MODEL, profile.tier === 'high' ? 0 : 1).then((model) => fleet.setModel(model)).catch((e: unknown) => console.warn('car failed to load', e));
+  const carPoses: CarPose[] = [];
+  const fxSeen = new Set<number>();
 
   const input = new InputSampler(renderer.domElement);
   const unmountTouch = detectTouch(location.search) ? mountTouchControls(input.touch) : null;
@@ -201,7 +179,6 @@ async function main(): Promise<void> {
   world.scene.add(tracers.mesh);
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low');
   world.scene.add(fx.group);
-  const wreckLook = new WreckLook();
   /** Our last snapshot entry: health, weapon and ammo for the HUD. */
   let selfSnap: PlayerSnapshot | null = null;
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
@@ -222,6 +199,11 @@ async function main(): Promise<void> {
       snapshotCount++;
       lastSnapshotAt = performance.now();
       buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles);
+      // Traffic that left the map (or a cleared wreck) leaves our prediction's world too.
+      if (sim.vehicles.size > snapshot.vehicles.length || snapshot.vehicles.some((v) => !sim.vehicles.has(v.id))) {
+        const live = new Set(snapshot.vehicles.map((v) => v.id));
+        for (const id of [...sim.vehicles.keys()]) if (!live.has(id)) sim.removeVehicle(id);
+      }
       // Chunk losses first, so replaying our inputs sees the same walls the server did.
       sim.applyDestroyed(snapshot.chunks);
       for (const shot of snapshot.shots) {
@@ -352,16 +334,18 @@ async function main(): Promise<void> {
     const driving = predictor?.state?.vehicle ?? 0;
     const vehicles = buffer.sampleVehicles(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.vehicles = vehicles;
+    carPoses.length = 0;
+    const seenCars = new Set<number>();
     for (const v of vehicles) {
-      const car = carFor(v.id);
-      wreckLook.apply(car, v.wrecked);
+      seenCars.add(v.id);
       const predicted = v.id === driving ? sim.vehicles.get(driving) : undefined;
-      // Our own car is drawn where prediction puts it, so its smoke starts there too.
+      // Our own car is drawn where prediction puts it (set below), and its smoke starts there too.
       fx.car(predicted ? { ...v, x: predicted.x, z: predicted.z, yaw: predicted.yaw } : v, frameDt);
-      if (predicted) continue;
-      car.position.set(v.x, v.y, v.z);
-      car.rotation.y = v.yaw;
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, wrecked: v.wrecked });
     }
+    for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
+    fxSeen.clear();
+    for (const id of seenCars) fxSeen.add(id);
     // Remote drivers sit inside their car, so hide their avatar; the dead vanish until ragdolls arrive.
     for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0 && p.health > 0;
 
@@ -375,10 +359,12 @@ async function main(): Promise<void> {
       avatar.visible = !driving && (selfSnap?.health ?? 1) > 0;
       avatar.position.set(visual.x, self.y, visual.z);
       avatar.rotation.y = visual.yaw;
-      if (driving) {
-        const car = carFor(driving);
-        car.position.set(visual.x, 0, visual.z);
-        car.rotation.y = visual.yaw;
+      const own = driving ? carPoses.find((c) => c.id === driving) : undefined;
+      if (own) {
+        own.x = visual.x;
+        own.y = 0;
+        own.z = visual.z;
+        own.yaw = visual.yaw;
       }
       target.set(visual.x, self.y + (driving ? 1.2 : 1.5), visual.z);
       // On foot the camera orbits a point over the right shoulder, matching the server's aim ray.
@@ -430,7 +416,8 @@ async function main(): Promise<void> {
     destructionView.update(frameDt, movers);
     tracers.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
-    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? WreckLook.fraction(ownSnap.health) : undefined });
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined });
+    fleet.update(carPoses);
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night));
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
@@ -461,11 +448,10 @@ async function main(): Promise<void> {
     hud.dispose();
     tracers.dispose();
     fx.dispose();
-    wreckLook.dispose();
+    fleet.dispose();
     weapons.dispose();
     for (const id of [...avatars.keys()]) removeAvatar(id);
     placeholder.dispose();
-    carBox.dispose();
     for (const d of disposers) d();
     lamps.dispose();
     destructionView.dispose();

@@ -12,6 +12,8 @@ export interface GameServerOptions {
   /** Origins allowed to open a socket. Empty allows any (dev). */
   allowedOrigins?: string[];
   maxPlayers?: number;
+  /** AI cars on the grid (default none, which keeps tests deterministic; main.ts turns them on). */
+  traffic?: number;
   /** Directory holding the built client. When set, the server also serves the page and assets. */
   staticDir?: string | undefined;
 }
@@ -29,7 +31,7 @@ const MAX_BUFFERED = 64 * 1024;
 
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
-  const room = new Room();
+  const room = new Room(undefined, { traffic: options.traffic ?? 0 });
   const sockets = new Map<number, WebSocket>();
   const maxPlayers = options.maxPlayers ?? 16;
   let ticksSinceSnapshot = 0;

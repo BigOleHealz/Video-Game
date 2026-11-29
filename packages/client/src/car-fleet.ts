@@ -1,0 +1,142 @@
+import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CHEETAH } from '@game/shared';
+
+export interface CarPose {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  wrecked: boolean;
+}
+
+/** Real-world car paints. Traffic picks one by id; the layout's own car (id 1) keeps the model's blue. */
+const PAINTS = [0xf2f2ef, 0xb9bcc0, 0x1b1c1e, 0x8f1d1d, 0x5a5f66, 0x2b3a4f, 0x2f4a3a, 0xc9b99a, 0x7a1f2b, 0x3c6e9e, 0xe8e2d0, 0x4b4f54];
+const ORIGINAL = -1;
+const BODY_MATERIAL = 'Cheetah_Body';
+/** Wrecks: every part darkened to burnt metal. */
+const BURNT = new THREE.Color(0x161412);
+
+export function paintFor(id: number): number {
+  if (id === 1) return ORIGINAL;
+  // Integer hash so neighbouring ids don't get neighbouring paints.
+  let h = Math.imul(id ^ 0x9e3779b9, 0x85ebca6b);
+  h ^= h >>> 13;
+  return PAINTS[(h >>> 0) % PAINTS.length]!;
+}
+
+interface Part {
+  mesh: THREE.InstancedMesh;
+  body: boolean;
+}
+
+/**
+ * Every car in a handful of draw calls. The car model is merged into one geometry per material at
+ * load, and each of those is an InstancedMesh over all cars, so ten cars cost the same draws as
+ * one. Paint is the instance colour on the body material; wrecks darken every part. Until the
+ * model loads (or without assets) a dev-only box stands in.
+ */
+export class CarFleet {
+  readonly group = new THREE.Group();
+  private parts: Part[] = [];
+  private placeholder: THREE.InstancedMesh;
+  private placeholderGeometry = new THREE.BoxGeometry(CHEETAH.halfWidth * 2, 1.2, CHEETAH.halfLength * 2).translate(0, 0.6, 0);
+  private owned: { dispose(): void }[] = [];
+  private bodyBase = new THREE.Color(1, 1, 1);
+  private m = new THREE.Matrix4();
+  private q = new THREE.Quaternion();
+  private p = new THREE.Vector3();
+  private one = new THREE.Vector3(1, 1, 1);
+  private up = new THREE.Vector3(0, 1, 0);
+  private c = new THREE.Color();
+
+  constructor(readonly capacity: number, placeholderMaterial: THREE.Material) {
+    this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
+    this.placeholder.count = 0;
+    this.placeholder.castShadow = true;
+    this.placeholder.frustumCulled = false;
+    this.group.add(this.placeholder);
+    this.group.name = 'cars';
+  }
+
+  get loaded(): boolean {
+    return this.parts.length > 0;
+  }
+
+  /** Builds the instanced parts from the loaded car model (fitted to the collision box, as the old game did). */
+  setModel(model: THREE.Object3D): void {
+    const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+    const root = new THREE.Group();
+    root.add(model);
+    model.scale.setScalar((CHEETAH.halfLength * 2) / Math.max(size.x, size.z));
+    if (size.x > size.z) model.rotation.y = Math.PI / 2;
+    root.updateMatrixWorld(true);
+    model.position.y -= new THREE.Box3().setFromObject(model).min.y;
+    root.updateMatrixWorld(true);
+    const groups = new Map<string, { material: THREE.Material; geometries: THREE.BufferGeometry[] }>();
+    model.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+      let g = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+      if (g.index) g = g.toNonIndexed();
+      for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+      const key = `${mesh.material.uuid}:${Object.keys(g.attributes).sort().join(',')}`;
+      const entry = groups.get(key) ?? { material: mesh.material, geometries: [] };
+      entry.geometries.push(g);
+      groups.set(key, entry);
+    });
+    for (const { material, geometries } of groups.values()) {
+      const merged = mergeGeometries(geometries);
+      for (const g of geometries) g.dispose();
+      if (!merged) continue;
+      const body = material.name === BODY_MATERIAL;
+      const mat = material.clone() as THREE.MeshStandardMaterial;
+      if (body && mat.color) {
+        this.bodyBase.copy(mat.color);
+        mat.color.set(0xffffff);
+      }
+      const mesh = new THREE.InstancedMesh(merged, mat, this.capacity);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
+      mesh.count = 0;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+      this.parts.push({ mesh, body });
+      this.owned.push(merged, mat);
+    }
+    this.placeholder.count = 0;
+  }
+
+  update(cars: readonly CarPose[]): void {
+    const n = Math.min(cars.length, this.capacity);
+    const meshes = this.parts.length ? this.parts : [{ mesh: this.placeholder, body: true }];
+    for (let i = 0; i < n; i++) {
+      const car = cars[i]!;
+      this.m.compose(this.p.set(car.x, car.y, car.z), this.q.setFromAxisAngle(this.up, car.yaw), this.one);
+      const paint = paintFor(car.id);
+      for (const part of meshes) {
+        part.mesh.setMatrixAt(i, this.m);
+        if (car.wrecked) this.c.copy(BURNT);
+        else if (part.body && this.parts.length) this.c.set(paint === ORIGINAL ? this.bodyBase : paint);
+        else if (part.body) this.c.set(paint === ORIGINAL ? 0xffffff : paint);
+        else this.c.setRGB(1, 1, 1);
+        part.mesh.setColorAt(i, this.c);
+      }
+    }
+    for (const part of meshes) {
+      part.mesh.count = n;
+      part.mesh.instanceMatrix.needsUpdate = true;
+      if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  dispose(): void {
+    for (const part of this.parts) part.mesh.dispose();
+    for (const o of this.owned) o.dispose();
+    this.placeholder.dispose();
+    this.placeholderGeometry.dispose();
+  }
+}

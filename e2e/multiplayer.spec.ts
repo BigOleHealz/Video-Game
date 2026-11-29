@@ -242,6 +242,34 @@ test('at 150 ms round trip the mover never snaps back and the other player still
   server.close();
 });
 
+test('traffic drives the grid and both players see the same cars', async ({ browser }) => {
+  type Car = { id: number; x: number; z: number };
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  const errors: string[] = [];
+  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  await join(a);
+  await join(b);
+  const traffic = (page: Page) => game(page, (g) => (g as unknown as { vehicles: Car[] }).vehicles.filter((v) => v.id >= 100));
+  await expect.poll(async () => (await traffic(a)).length, { timeout: 15_000 }).toBeGreaterThanOrEqual(5);
+  const before = await traffic(a);
+  // Cars move: within a few seconds most have gone somewhere (some wait at red lights).
+  await expect.poll(async () => {
+    const now = await traffic(a);
+    return now.filter((v) => {
+      const was = before.find((o) => o.id === v.id);
+      return !was || Math.hypot(v.x - was.x, v.z - was.z) > 3;
+    }).length;
+  }, { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
+  // Both clients draw the same cars in the same places (within interpolation slack).
+  const [ca, cb] = [await traffic(a), await traffic(b)];
+  const shared = ca.filter((v) => cb.some((o) => o.id === v.id && Math.hypot(o.x - v.x, o.z - v.z) < 25));
+  expect(shared.length).toBeGreaterThanOrEqual(Math.min(ca.length, cb.length) - 2);
+  expect(errors).toEqual([]);
+  await a.context().close();
+  await b.context().close();
+});
+
 // Runs last: it leaves the Cheetah a wreck for 30 s on the shared test server.
 test('a player shoots the Cheetah until it burns and explodes, and both players see the blast', async ({ browser }) => {
   type Car = { x: number; z: number; health: number; wrecked: boolean };

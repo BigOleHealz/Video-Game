@@ -1,0 +1,331 @@
+import {
+  buildLanes,
+  CHEETAH,
+  createRng,
+  createVehicle,
+  isDead,
+  signalLight,
+  TICK_DT,
+  turnPose,
+  VEHICLE_HEALTH,
+  WRECK_RESPAWN_TICKS,
+  type Lane,
+  type Rng,
+  type Simulation,
+  type VehicleState,
+} from '@game/shared';
+
+/** Traffic vehicle ids start here, clear of the layout's parked cars. */
+export const TRAFFIC_ID_BASE = 100;
+/** Cars on the mainland grid at once. */
+export const TRAFFIC_COUNT = 10;
+export const CRUISE_SPEED = 11;
+export const TURN_SPEED = 6;
+const ACCELERATION = 2.6;
+const COMFORT_BRAKE = 3.5;
+const MAX_BRAKE = 8;
+/** Bumper-to-bumper gap a car keeps when queued. */
+const STANDING_GAP = 2.2;
+/** A car stopped this long behind other traffic (gridlock in a box) ignores traffic briefly. */
+const STUCK_TICKS = 300;
+const UNSTICK_TICKS = 45;
+/** Cars a player took and left are cleared after this long with nobody near. */
+const ABANDONED_TICKS = 60 * 30;
+const ABANDONED_CLEAR_RADIUS = 40;
+/** New traffic enters only where no player is this close (it would pop in under their nose). */
+const SPAWN_CLEAR_OF_PLAYERS = 30;
+const SPAWN_CLEAR_OF_CARS = 12;
+
+interface Driver {
+  lane: number;
+  /** Distance along the lane, or along the turn when `turn` >= 0. */
+  s: number;
+  /** Index into the lane's turns while crossing an intersection, else -1. */
+  turn: number;
+  /** The turn already picked for the end of this lane. */
+  next: number;
+  stopped: number;
+  unstick: number;
+  /** Sideways shift to the left of the lane centre, for passing a stopped car. */
+  offset: number;
+  /** The stopped vehicle being passed, 0 when not passing. */
+  passing: number;
+}
+
+/** How far left a car moves to pass a parked or stopped car: into the oncoming lane. */
+const PASS_OFFSET = 3.3;
+/** Oncoming lane that must be clear ahead before pulling out. */
+const PASS_CLEAR = 35;
+
+/**
+ * Server-side traffic: cars that follow the lane graph, stop at red and amber lights, queue
+ * behind whatever is ahead (cars, people, wrecks), and turn at random. They are ordinary
+ * vehicles in the simulation, so players collide with them, shoot them, and can take one by
+ * getting in (that ends its AI for good). Kinematic and cheap: no physics stepping, one
+ * O(cars × (cars + players)) look-ahead per tick.
+ */
+export class Traffic {
+  readonly lanes: Lane[];
+  readonly drivers = new Map<number, Driver>();
+  private entries: Lane[];
+  private rng: Rng;
+  private nextId = TRAFFIC_ID_BASE;
+  private abandonedSince = new Map<number, number>();
+
+  constructor(
+    private sim: Simulation,
+    private wrecks: Map<number, number>,
+    seed = 1,
+    readonly count = TRAFFIC_COUNT,
+  ) {
+    this.lanes = buildLanes(sim.layout);
+    this.entries = this.lanes.filter((l) => l.entry);
+    this.rng = createRng(seed);
+  }
+
+  /** Fills the grid at start-up: cars spread along random lanes, clear of each other. */
+  populate(): void {
+    for (let tries = 0; this.drivers.size < this.count && tries < this.count * 20; tries++) {
+      const lane = this.lanes[this.rng.int(0, this.lanes.length)]!;
+      if (lane.length < 10) continue;
+      this.spawn(lane, 4 + this.rng.next() * (lane.length - 8), false);
+    }
+  }
+
+  /** Traffic vehicles still in the world, AI or not. */
+  isTraffic(id: number): boolean {
+    return id >= TRAFFIC_ID_BASE;
+  }
+
+  /** Puts a traffic car on `lane`, `s` metres along. Returns its id, or 0 when the spot isn't clear (`force` skips that check). */
+  spawn(lane: Lane, s: number, force: boolean): number {
+    const x = lane.ax + lane.dx * s;
+    const z = lane.az + lane.dz * s;
+    if (!force) for (const v of this.sim.vehicles.values()) if (Math.hypot(v.x - x, v.z - z) < SPAWN_CLEAR_OF_CARS) return 0;
+    if (!force) for (const p of this.sim.players.values()) if (Math.hypot(p.x - x, p.z - z) < SPAWN_CLEAR_OF_PLAYERS) return 0;
+    const id = this.nextId++;
+    if (this.nextId > 0xfff0) this.nextId = TRAFFIC_ID_BASE;
+    this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), speed: CRUISE_SPEED * 0.6, health: VEHICLE_HEALTH, ai: true });
+    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, passing: 0 });
+    return id;
+  }
+
+  private pickTurn(lane: Lane): number {
+    if (!lane.turns.length) return -1;
+    // Mostly straight on, like real traffic.
+    const straight = lane.turns.findIndex((t) => t.kind === 'straight');
+    if (straight >= 0 && this.rng.next() < 0.55) return straight;
+    return this.rng.int(0, lane.turns.length);
+  }
+
+  private remove(id: number): void {
+    this.drivers.delete(id);
+    this.abandonedSince.delete(id);
+    this.wrecks.delete(id);
+    this.sim.removeVehicle(id);
+  }
+
+  step(tick: number): void {
+    const seconds = tick * TICK_DT;
+    for (const [id, d] of this.drivers) {
+      const v = this.sim.vehicles.get(id);
+      // Taken by a player, burning or blown up: no longer traffic's to drive.
+      if (!v || !v.ai || v.wrecked || (v.health ?? VEHICLE_HEALTH) <= 0) {
+        this.drivers.delete(id);
+        // A burning car rolls to a stop under the normal coasting physics.
+        if (v) v.ai = false;
+        continue;
+      }
+      this.drive(v, d, seconds);
+    }
+    this.clearUp(tick);
+    // Keep the grid topped up from the map edges.
+    if (this.drivers.size < this.count && this.entries.length && tick % 15 === 0) {
+      this.spawn(this.entries[this.rng.int(0, this.entries.length)]!, 0, false);
+    }
+  }
+
+  private drive(v: VehicleState, d: Driver, seconds: number): void {
+    const lane = this.lanes[d.lane]!;
+    const turn = d.turn >= 0 ? lane.turns[d.turn]! : null;
+    let target = turn ? (turn.kind === 'straight' ? CRUISE_SPEED : TURN_SPEED) : CRUISE_SPEED;
+    // Slow for the coming turn, and stop for the light.
+    if (!turn && lane.turns.length) {
+      const toStop = lane.length - d.s;
+      const next = lane.turns[d.next];
+      if (next && next.kind !== 'straight') target = Math.min(target, Math.sqrt(TURN_SPEED * TURN_SPEED + 2 * COMFORT_BRAKE * toStop));
+      const light = signalLight(lane.group, seconds);
+      const canStop = v.speed * v.speed <= 2 * MAX_BRAKE * 0.6 * Math.max(0, toStop);
+      if (light === 'red' || (light === 'amber' && canStop)) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, toStop - 0.3)));
+      // Turning left across oncoming traffic: wait at the line until the other side is clear.
+      else if (next?.kind === 'left' && toStop < 6 && this.oncoming(v)) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, toStop - 0.3)));
+    }
+    // Whatever is ahead: cars, wrecks, people in the road.
+    const ahead = this.ahead(v.x, v.z, v.yaw, v.id, d.unstick > 0, d.passing);
+    const gap = this.overtake(v, d, lane, !!turn, ahead);
+    if (gap < Infinity) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, gap - STANDING_GAP)));
+    const dv = target - v.speed;
+    v.speed = Math.max(0, v.speed + Math.max(-MAX_BRAKE * TICK_DT, Math.min(ACCELERATION * TICK_DT, dv)));
+    if (v.speed < 0.1) d.stopped++;
+    else d.stopped = 0;
+    if (d.unstick > 0) d.unstick--;
+    else if (d.stopped > STUCK_TICKS && gap < Infinity) d.unstick = UNSTICK_TICKS;
+    this.advance(v, d, v.speed * TICK_DT);
+  }
+
+  /**
+   * Pulls out round a stopped car that isn't traffic (a parked car, a wreck, a player's car left in
+   * the road) when the oncoming lane is clear, and back in once past it. Returns the gap to use.
+   */
+  private overtake(v: VehicleState, d: Driver, lane: Lane, turning: boolean, ahead: { gap: number; id: number }): number {
+    const toStop = turning ? 0 : lane.length - d.s;
+    const along = (o: VehicleState) => (o.x - v.x) * -Math.sin(v.yaw) + (o.z - v.z) * -Math.cos(v.yaw);
+    if (!d.passing && !turning && ahead.id && !this.drivers.has(ahead.id) && ahead.gap < 10 && toStop > 12) {
+      const blocker = this.sim.vehicles.get(ahead.id);
+      const lx = lane.dz * PASS_OFFSET;
+      const lz = -lane.dx * PASS_OFFSET;
+      if (blocker && Math.abs(blocker.speed) < 0.5 && this.ahead(v.x + lx, v.z + lz, v.yaw, v.id, false, ahead.id, PASS_CLEAR).gap === Infinity) d.passing = ahead.id;
+    }
+    if (d.passing) {
+      const blocker = this.sim.vehicles.get(d.passing);
+      const past = !blocker || along(blocker) < -(CHEETAH.halfLength * 2 + 1.5);
+      // Too close to the junction, or something coming the other way: wait behind it instead
+      // (only while it's still ahead, so we never swing back into its side).
+      const stillAhead = !!blocker && along(blocker) > CHEETAH.halfLength * 2;
+      const headOn = ahead.id !== 0 && ahead.id !== d.passing && ahead.gap < 14;
+      if (past || (stillAhead && ((toStop < 8 && !turning) || headOn))) d.passing = 0;
+    }
+    let want = d.passing ? PASS_OFFSET : 0;
+    // Pull back in only where our own lane is free beside us.
+    if (!d.passing && d.offset > 0.01 && !this.laneFree(v, d.offset)) want = d.offset;
+    const rate = (0.8 + 0.3 * v.speed) * TICK_DT;
+    d.offset += Math.max(-rate, Math.min(rate, want - d.offset));
+    // Creep while pulling out, so the car doesn't nose into what it's passing.
+    if (d.passing && d.offset < PASS_OFFSET * 0.7) return Math.min(ahead.gap, STANDING_GAP + 0.6);
+    return ahead.gap;
+  }
+
+  /** No other vehicle overlapping the spot in our lane that we'd move back into. */
+  private laneFree(v: VehicleState, offset: number): boolean {
+    const x = v.x + Math.cos(v.yaw) * offset;
+    const z = v.z - Math.sin(v.yaw) * offset;
+    for (const o of this.sim.vehicles.values()) if (o.id !== v.id && Math.hypot(o.x - x, o.z - z) < CHEETAH.halfLength * 2 + 0.6) return false;
+    return true;
+  }
+
+  /** A car coming the other way within reach of the junction ahead (in the oncoming lane, not yet past us). */
+  private oncoming(v: VehicleState): boolean {
+    const fx = -Math.sin(v.yaw);
+    const fz = -Math.cos(v.yaw);
+    for (const o of this.sim.vehicles.values()) {
+      if (o.id === v.id || o.speed < 1 || Math.cos(o.yaw - v.yaw) > -0.9) continue;
+      const dx = o.x - v.x;
+      const dz = o.z - v.z;
+      const along = dx * fx + dz * fz;
+      const left = -(dx * -fz + dz * fx);
+      if (along > 0 && along < 34 && left > 2 && left < 8) return true;
+    }
+    return false;
+  }
+
+  /** Moves a car `step` metres along its lane or turn, handing over to the next piece at the end. */
+  private advance(v: VehicleState, d: Driver, step: number): void {
+    d.s += step;
+    for (let guard = 0; guard < 3; guard++) {
+      const lane = this.lanes[d.lane]!;
+      if (d.turn < 0) {
+        if (d.s < lane.length) break;
+        if (d.next < 0) {
+          // Off the edge of the map: gone (a new car will enter elsewhere).
+          this.remove(v.id);
+          return;
+        }
+        d.s -= lane.length;
+        d.turn = d.next;
+        continue;
+      }
+      const turn = lane.turns[d.turn]!;
+      if (d.s < turn.length) break;
+      d.s -= turn.length;
+      d.lane = turn.to;
+      d.turn = -1;
+      d.next = this.pickTurn(this.lanes[d.lane]!);
+    }
+    const lane = this.lanes[d.lane]!;
+    if (d.turn >= 0) {
+      const pose = turnPose(lane.turns[d.turn]!, d.s);
+      // A pass that ran into the junction eases back in through the turn; left of yaw is (-cos, sin).
+      v.x = pose.x - Math.cos(pose.yaw) * d.offset;
+      v.z = pose.z + Math.sin(pose.yaw) * d.offset;
+      v.yaw = pose.yaw;
+    } else {
+      // The lane's left is (dz, -dx) in this frame.
+      v.x = lane.ax + lane.dx * d.s + lane.dz * d.offset;
+      v.z = lane.az + lane.dz * d.s - lane.dx * d.offset;
+      v.yaw = lane.yaw;
+    }
+    v.lateral = 0;
+    v.steer = 0;
+    this.sim.physics.placeBox(v.id, v.x, v.z, v.yaw);
+  }
+
+  /**
+   * The nearest thing in a car-wide corridor ahead of a pose: its bumper-to-bumper gap and vehicle
+   * id (0 for a person), or Infinity. `skip` leaves out one vehicle (the one being passed).
+   */
+  private ahead(x: number, z: number, yaw: number, self: number, ignoreTraffic: boolean, skip: number, reach?: number): { gap: number; id: number } {
+    const v = this.sim.vehicles.get(self)!;
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const range = reach ?? 6 + v.speed * 2.2 + CHEETAH.halfLength;
+    let best = Infinity;
+    let id = 0;
+    const consider = (ox: number, oz: number, halfLength: number, halfWidth: number, oid: number) => {
+      const dx = ox - x;
+      const dz = oz - z;
+      const along = dx * fx + dz * fz;
+      if (along <= 0 || along > range + halfLength) return;
+      const side = Math.abs(dx * -fz + dz * fx);
+      if (side > CHEETAH.halfWidth + halfWidth + 0.3) return;
+      const gap = along - CHEETAH.halfLength - halfLength;
+      if (gap < best) {
+        best = gap;
+        id = oid;
+      }
+    };
+    for (const o of this.sim.vehicles.values()) {
+      if (o.id === self || o.id === skip || (ignoreTraffic && this.drivers.has(o.id))) continue;
+      consider(o.x, o.z, CHEETAH.halfLength, CHEETAH.halfWidth, o.id);
+    }
+    for (const p of this.sim.players.values()) {
+      if (p.vehicle || isDead(p)) continue;
+      consider(p.x, p.z, 0.4, 0.5, 0);
+    }
+    return { gap: best, id };
+  }
+
+  /** Clears traffic wrecks after the usual wreck time, and cars players took and left far behind. */
+  private clearUp(tick: number): void {
+    for (const v of [...this.sim.vehicles.values()]) {
+      if (!this.isTraffic(v.id) || this.drivers.has(v.id)) continue;
+      const wreckedAt = this.wrecks.get(v.id);
+      if (wreckedAt !== undefined) {
+        if (tick - wreckedAt >= WRECK_RESPAWN_TICKS) this.remove(v.id);
+        continue;
+      }
+      if (v.driver) {
+        this.abandonedSince.delete(v.id);
+        continue;
+      }
+      let near = false;
+      for (const p of this.sim.players.values()) if (Math.hypot(p.x - v.x, p.z - v.z) < ABANDONED_CLEAR_RADIUS) near = true;
+      if (near) {
+        this.abandonedSince.set(v.id, tick);
+        continue;
+      }
+      const since = this.abandonedSince.get(v.id) ?? tick;
+      this.abandonedSince.set(v.id, since);
+      if (tick - since >= ABANDONED_TICKS) this.remove(v.id);
+    }
+  }
+}
