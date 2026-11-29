@@ -130,6 +130,8 @@ function laggyRelay(oneWayMs: number): Promise<{ port: number; server: Server }>
 }
 
 test('at 150 ms round trip the mover never snaps back and the other player still sees them arrive', async ({ browser }) => {
+  // Two clients behind a relay on a CPU-rendered CI runner: give it room.
+  test.setTimeout(120_000);
   const { port, server } = await laggyRelay(75);
   const via = `http://127.0.0.1:${port}`;
   const a = await (await browser.newContext()).newPage();
@@ -145,16 +147,21 @@ test('at 150 ms round trip the mover never snaps back and the other player still
   await game(a, (g) => g.press('KeyW', true));
   const track: { x: number; z: number }[] = [];
   let maxPending = 0;
+  // One evaluate per sample: the drawn pose and the unacknowledged input count together.
+  const sample = async (): Promise<void> => {
+    const s = await game(a, (g) => ({ v: (g as unknown as { visual: { x: number; z: number } }).visual, p: g.pending }));
+    track.push(s.v);
+    maxPending = Math.max(maxPending, s.p);
+  };
   for (let i = 0; i < 30; i++) {
     if (i === 15) await game(a, (g) => (g as unknown as { setYaw(y: number): void }).setYaw(Math.PI / 2));
     await a.waitForTimeout(50);
-    track.push((await game(a, (g) => (g as unknown as { visual: { x: number; z: number } }).visual))!);
-    maxPending = Math.max(maxPending, await game(a, (g) => g.pending));
+    await sample();
   }
   await game(a, (g) => g.press('KeyW', false));
   for (let i = 0; i < 10; i++) {
     await a.waitForTimeout(50);
-    track.push((await game(a, (g) => (g as unknown as { visual: { x: number; z: number } }).visual))!);
+    await sample();
   }
 
   // The relay really delayed the inputs: at 30 Hz, 150 ms is about 4 or 5 unacknowledged inputs.
