@@ -17,6 +17,13 @@ interface Piece {
   born: number;
 }
 
+/** Kit geometry drawn over the chunks (kit/kit-view.ts ChunkSkin). */
+export interface Skin {
+  readonly debris: THREE.Material;
+  readonly rubble: THREE.Material;
+  refresh(): void;
+}
+
 export interface Mover {
   x: number;
   z: number;
@@ -45,6 +52,7 @@ export class DestructionView {
   private clock = 0;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
+  private skin: Skin | null = null;
 
   constructor(private destruction: Destruction, private capacity: number) {
     const chunks = destruction.chunks;
@@ -62,6 +70,15 @@ export class DestructionView {
     this.group.add(this.intact, this.debris, this.rubble);
   }
 
+  /** Draws the chunks with kit geometry instead of plain boxes; debris takes the building's material. */
+  useSkin(skin: Skin): void {
+    this.skin = skin;
+    this.intact.visible = false;
+    this.debris.material = skin.debris;
+    this.rubble.material = skin.rubble;
+    skin.refresh();
+  }
+
   get debrisCount(): number {
     return this.pieces.length;
   }
@@ -73,6 +90,7 @@ export class DestructionView {
     if (this.cursor < order.length) {
       for (; this.cursor < order.length; this.cursor++) this.shatter(this.destruction.chunks[order[this.cursor]!]!, movers);
       this.intact.instanceMatrix.needsUpdate = true;
+      this.skin?.refresh();
     }
     if (this.heapsDirty) this.rebuildRubble();
     if (this.pieces.length === 0) return;
@@ -186,6 +204,8 @@ export class DestructionView {
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    // Planar UVs in metres, for the kit's tiled concrete.
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(positions.filter((_, i) => i % 3 !== 1).map((v, i) => (i % 2 ? -v : v)), 2));
     geometry.computeVertexNormals();
     this.rubble.geometry.dispose();
     this.rubble.geometry = geometry;

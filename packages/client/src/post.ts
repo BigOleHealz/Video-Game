@@ -7,9 +7,13 @@ import type { QualityProfile } from './quality';
 
 /** How much of the ambient occlusion term reaches the image. Full strength also darkens direct sun. */
 const AO_STRENGTH = 0.75;
+const DAY_BLOOM_THRESHOLD = 20;
+const NIGHT_BLOOM_THRESHOLD = 1.2;
 
 export interface Frame {
   render(): void;
+  /** 0 by day, 1 at night: moves the bloom threshold so only lights bloom. */
+  setNight(night: number): void;
   dispose(): void;
 }
 
@@ -19,7 +23,7 @@ export interface Frame {
  */
 export function createFrame(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, profile: QualityProfile): Frame {
   if (!profile.ssao && !profile.bloom && !profile.antialias) {
-    return { render: () => renderer.render(scene, camera), dispose: () => {} };
+    return { render: () => renderer.render(scene, camera), setNight: () => {}, dispose: () => {} };
   }
   const pipeline = new THREE.RenderPipeline(renderer);
   const scenePass = pass(scene, camera);
@@ -35,9 +39,11 @@ export function createFrame(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
     const occlusion = mix(1, aoPass.getTextureNode().r, AO_STRENGTH);
     image = vec4(color.rgb.mul(occlusion), color.a);
   }
+  let glow: ReturnType<typeof bloom> | null = null;
   if (profile.bloom) {
-    // Threshold above 1 in linear HDR: only lamps, the sun's glints and emissives bloom.
-    const glow = bloom(image, 0.25, 0.4, 1.2);
+    // Threshold in linear HDR. At night only lamps and lit windows pass 1.2. By day the sky and
+    // sunlit walls are far brighter than that, and a low threshold veils the whole frame in haze.
+    glow = bloom(image, 0.25, 0.4, DAY_BLOOM_THRESHOLD);
     disposables.push(glow);
     image = vec4(image.rgb.add(glow.rgb), image.a);
   }
@@ -52,6 +58,9 @@ export function createFrame(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
   }
   return {
     render: () => pipeline.render(),
+    setNight: (night: number) => {
+      if (glow) glow.threshold.value = NIGHT_BLOOM_THRESHOLD + (DAY_BLOOM_THRESHOLD - NIGHT_BLOOM_THRESHOLD) * (1 - night);
+    },
     dispose: () => {
       for (const d of disposables) d.dispose();
       pipeline.dispose();

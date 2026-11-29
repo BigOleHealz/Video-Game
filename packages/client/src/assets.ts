@@ -10,6 +10,13 @@ export interface AssetManifest {
   models: Record<string, ModelEntry>;
   /** Clip sets by id, e.g. "rocketbox/female": in-place clips for one skeleton (see tools/rig). */
   clips?: Record<string, { file: string; clips: Record<string, { duration: number; groundSpeed: number }> }>;
+  /** PBR texture sets by name; `tile` is the metres one repeat covers. */
+  materials?: Record<string, MaterialEntry>;
+}
+
+export interface MaterialEntry {
+  tile: number;
+  sizes: Record<512 | 1024, { color: string; normal: string; orm: string }>;
 }
 
 export interface ModelEntry {
@@ -45,6 +52,28 @@ export class AssetLibrary {
 
   has(id: string): boolean {
     return !!this.manifest?.models[id];
+  }
+
+  material(name: string): MaterialEntry | null {
+    return this.manifest?.materials?.[name] ?? null;
+  }
+
+  /** URL of a built file named in the manifest. */
+  url(file: string): string {
+    return BASE + file;
+  }
+
+  /** The loaded glTF itself (shared, not cloned), for assets read as data such as the building kit. */
+  gltf(id: string, lod = 0): Promise<GLTF> {
+    const entry = this.manifest?.models[id];
+    const file = entry?.lods[Math.min(lod, entry.lods.length - 1)]?.file;
+    if (!file) return Promise.reject(new Error(`asset ${id} is not in the manifest`));
+    let gltf = this.cache.get(file);
+    if (!gltf) {
+      gltf = this.loader.loadAsync(BASE + file);
+      this.cache.set(file, gltf);
+    }
+    return gltf;
   }
 
   /** Loads a model's chosen LOD once and returns a fresh clone of its scene. */

@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { buildKit, KIT_MATERIALS, MODULE, WALL } from './kit';
+import { kitDocument } from './kit-gltf';
+
+const kit = buildKit();
+
+describe('building kit', () => {
+  it('has the planned range of pieces', () => {
+    expect(kit.size).toBeGreaterThanOrEqual(20);
+    expect(kit.size).toBeLessThanOrEqual(32);
+    for (const id of ['wall-window', 'wall-balcony', 'wall-porthole', 'ground-storefront', 'corner', 'parapet-deco', 'fin-top', 'awning', 'roof', 'roof-hvac']) expect(kit.has(id)).toBe(true);
+  });
+
+  it('gives every piece real textured geometry: matching attribute counts, unit normals, UVs and valid indices', () => {
+    for (const [id, piece] of kit) {
+      expect(piece.parts.size, id).toBeGreaterThan(0);
+      for (const [m, p] of piece.parts) {
+        expect(KIT_MATERIALS, `${id}/${m}`).toContain(m);
+        const n = p.position.length / 3;
+        expect(p.normal.length, `${id}/${m}`).toBe(n * 3);
+        expect(p.uv.length, `${id}/${m}`).toBe(n * 2);
+        expect(p.index.length % 3).toBe(0);
+        expect(Math.max(...p.index)).toBeLessThan(n);
+        for (let i = 0; i < n; i++) expect(Math.hypot(p.normal[i * 3]!, p.normal[i * 3 + 1]!, p.normal[i * 3 + 2]!)).toBeCloseTo(1, 4);
+        expect(p.position.every(Number.isFinite) && p.uv.every(Number.isFinite)).toBe(true);
+      }
+    }
+  });
+
+  it('keeps triangles front-facing: every triangle winds the same way as its stored normal', () => {
+    for (const [id, piece] of kit) {
+      for (const p of piece.parts.values()) {
+        for (let t = 0; t < p.index.length; t += 3) {
+          const [a, b, c] = [p.index[t]!, p.index[t + 1]!, p.index[t + 2]!].map((i) => [p.position[i * 3]!, p.position[i * 3 + 1]!, p.position[i * 3 + 2]!]) as [number[], number[], number[]];
+          const u = [b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!];
+          const v = [c[0]! - a[0]!, c[1]! - a[1]!, c[2]! - a[2]!];
+          const face = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+          const i = p.index[t]!;
+          const dot = face[0]! * p.normal[i * 3]! + face[1]! * p.normal[i * 3 + 1]! + face[2]! * p.normal[i * 3 + 2]!;
+          expect(dot, id).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it('keeps wall pieces on the grid: one module wide, flush with the wall plane', () => {
+    for (const [id, piece] of kit) {
+      if (piece.info.kind !== 'wall' && piece.info.kind !== 'ground') continue;
+      const xs: number[] = [];
+      const zs: number[] = [];
+      for (const p of piece.parts.values()) for (let i = 0; i < p.position.length; i += 3) { xs.push(p.position[i]!); zs.push(p.position[i + 2]!); }
+      expect(Math.min(...xs), id).toBeCloseTo(0, 5);
+      expect(Math.max(...xs), id).toBeCloseTo(MODULE, 5);
+      expect(Math.min(...zs), id).toBeGreaterThanOrEqual(-WALL - 1e-6);
+    }
+  });
+
+  it('stays cheap enough to tile a city: no piece over 400 triangles', () => {
+    for (const [id, piece] of kit) {
+      let tris = 0;
+      for (const p of piece.parts.values()) tris += p.index.length / 3;
+      expect(tris, id).toBeLessThanOrEqual(400);
+    }
+  });
+
+  it('writes one named node per piece with its grid info', () => {
+    const nodes = kitDocument().getRoot().listNodes();
+    expect(nodes.map((n) => n.getName()).sort()).toEqual([...kit.keys()].sort());
+    expect(nodes.find((n) => n.getName() === 'wall-window')!.getExtras()).toMatchObject({ kind: 'wall', w: MODULE });
+  });
+});

@@ -1,0 +1,201 @@
+import type { Chunk } from '@game/shared';
+import type { MergedPart } from './assemble';
+
+/**
+ * Pre-fractures kit geometry along a destructible building's chunk boxes (from shared
+ * `fracture()`, the same boxes the server simulates), so each chunk owns the kit triangles
+ * inside it. Triangles are cut at every chunk boundary, then given to the nearest chunk.
+ * Chunk ids, sizes and the server are untouched: this only decides what each chunk looks like.
+ */
+
+/** Interleaved vertex: position 3, normal 3, uv 2, color 3. */
+const STRIDE = 11;
+
+type Poly = number[][];
+
+function lerp(a: number[], b: number[], t: number): number[] {
+  const out = new Array<number>(STRIDE);
+  for (let i = 0; i < STRIDE; i++) out[i] = a[i]! + (b[i]! - a[i]!) * t;
+  return out;
+}
+
+/** Splits a convex polygon by the plane `axis = value`, returning the non-empty sides. */
+function split(poly: Poly, axis: number, value: number): Poly[] {
+  let below = false;
+  let above = false;
+  for (const v of poly) {
+    if (v[axis]! < value - 1e-5) below = true;
+    else if (v[axis]! > value + 1e-5) above = true;
+  }
+  if (!below || !above) return [poly];
+  const lo: Poly = [];
+  const hi: Poly = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!;
+    const b = poly[(i + 1) % poly.length]!;
+    const da = a[axis]! - value;
+    const db = b[axis]! - value;
+    if (da <= 1e-5) lo.push(a);
+    if (da >= -1e-5) hi.push(a);
+    if ((da < -1e-5 && db > 1e-5) || (da > 1e-5 && db < -1e-5)) {
+      const cut = lerp(a, b, da / (da - db));
+      lo.push(cut);
+      hi.push(cut);
+    }
+  }
+  return [lo, hi].filter((p) => p.length >= 3);
+}
+
+/** Squared distance from a point to a chunk's box. */
+function boxDistance(c: Chunk, x: number, y: number, z: number): number {
+  const dx = Math.max(0, Math.abs(x - c.x) - c.hx);
+  const dy = Math.max(0, Math.abs(y - c.y) - c.hy);
+  const dz = Math.max(0, Math.abs(z - c.z) - c.hz);
+  return dx * dx + dy * dy + dz * dz;
+}
+
+/** Triangles of one material sorted by owning chunk, with each chunk's range. */
+export interface ChunkedPart {
+  vertices: Float32Array;
+  /** keys[i] owns triangles [start[i], start[i] + count[i]). */
+  keys: number[];
+  start: number[];
+  count: number[];
+}
+
+export function chunkPart(part: MergedPart, chunks: readonly Chunk[]): ChunkedPart {
+  const planes: [number, number[]][] = [0, 1, 2].map((axis) => {
+    const values = new Set<number>();
+    for (const c of chunks) {
+      const [centre, half] = axis === 0 ? [c.x, c.hx] : axis === 1 ? [c.y, c.hy] : [c.z, c.hz];
+      values.add(+(centre - half).toFixed(4));
+      values.add(+(centre + half).toFixed(4));
+    }
+    return [axis, [...values].sort((a, b) => a - b)];
+  });
+  const byChunk = new Map<number, number[]>();
+  const vert = (i: number): number[] => [
+    part.position[i * 3]!, part.position[i * 3 + 1]!, part.position[i * 3 + 2]!,
+    part.normal[i * 3]!, part.normal[i * 3 + 1]!, part.normal[i * 3 + 2]!,
+    part.uv[i * 2]!, part.uv[i * 2 + 1]!,
+    part.color[i * 3]!, part.color[i * 3 + 1]!, part.color[i * 3 + 2]!,
+  ];
+  for (let t = 0; t < part.index.length; t += 3) {
+    let polys: Poly[] = [[vert(part.index[t]!), vert(part.index[t + 1]!), vert(part.index[t + 2]!)]];
+    for (const [axis, values] of planes) {
+      for (const value of values) {
+        if (polys.every((p) => p.every((v) => v[axis]! <= value + 1e-5) || p.every((v) => v[axis]! >= value - 1e-5))) continue;
+        polys = polys.flatMap((p) => split(p, axis, value));
+      }
+    }
+    for (const p of polys) {
+      let cx = 0, cy = 0, cz = 0;
+      for (const v of p) { cx += v[0]!; cy += v[1]!; cz += v[2]!; }
+      cx /= p.length; cy /= p.length; cz /= p.length;
+      let best = chunks[0]!;
+      let bestD = Infinity;
+      for (const c of chunks) {
+        const d = boxDistance(c, cx, cy, cz);
+        if (d < bestD) { bestD = d; best = c; }
+      }
+      let list = byChunk.get(best.id);
+      if (!list) byChunk.set(best.id, (list = []));
+      for (let i = 1; i < p.length - 1; i++) list.push(...p[0]!, ...p[i]!, ...p[i + 1]!);
+    }
+  }
+  const keys = [...byChunk.keys()].sort((a, b) => a - b);
+  const total = keys.reduce((n, k) => n + byChunk.get(k)!.length, 0);
+  const vertices = new Float32Array(total);
+  const start: number[] = [];
+  const count: number[] = [];
+  let o = 0;
+  for (const k of keys) {
+    const list = byChunk.get(k)!;
+    vertices.set(list, o);
+    start.push(o / STRIDE / 3);
+    count.push(list.length / STRIDE / 3);
+    o += list.length;
+  }
+  return { vertices, keys, start, count };
+}
+
+/**
+ * Caps for the faces of each chunk that run through the wall (its cut edges), so a broken wall
+ * shows a solid core instead of a hollow shell. A cap is keyed chunk * 6 + face and drawn only
+ * while its chunk stands and nothing stands across that face.
+ */
+export interface Caps {
+  part: ChunkedPart;
+  /** For each cap key, the chunks touching across that face. */
+  across: Map<number, number[]>;
+}
+
+const FACES: [number, number][] = [[0, -1], [0, 1], [1, -1], [1, 1], [2, -1], [2, 1]];
+
+export function buildCaps(chunks: readonly Chunk[]): Caps {
+  const across = new Map<number, number[]>();
+  const keys: number[] = [];
+  const start: number[] = [];
+  const count: number[] = [];
+  const data: number[] = [];
+  const centre = (c: Chunk) => [c.x, c.y, c.z];
+  const half = (c: Chunk) => [c.hx, c.hy, c.hz];
+  for (const c of chunks) {
+    const h = half(c);
+    const thin = h.indexOf(Math.min(...h));
+    FACES.forEach(([axis, sign], f) => {
+      if (axis === thin) return;
+      if (axis === 1 && sign < 0 && c.y - c.hy <= 0.05) return; // on the ground
+      const key = c.id * 6 + f;
+      const p = centre(c);
+      const touching = chunks.filter((o) => {
+        if (o === c || o.building !== c.building) return false;
+        const oc = centre(o);
+        const oh = half(o);
+        if (Math.abs(oc[axis]! - (p[axis]! + sign * (h[axis]! + oh[axis]!))) > 0.06) return false;
+        return [0, 1, 2].every((a) => a === axis || Math.abs(oc[a]! - p[a]!) < oh[a]! + h[a]! - 0.01);
+      });
+      across.set(key, touching.map((o) => o.id));
+      // A quad on that face, a hair inside the box.
+      const inset = 0.004;
+      const [u, v] = [0, 1, 2].filter((a) => a !== axis) as [number, number];
+      const corner = (su: number, sv: number): number[] => {
+        const q = [0, 0, 0];
+        q[axis] = p[axis]! + sign * (h[axis]! - inset);
+        q[u] = p[u]! + su * (h[u]! - inset);
+        q[v] = p[v]! + sv * (h[v]! - inset);
+        const n = [0, 0, 0];
+        n[axis] = sign;
+        // UVs in metres along the two in-face axes.
+        return [q[0]!, q[1]!, q[2]!, n[0]!, n[1]!, n[2]!, q[u]!, q[v]!, 1, 1, 1];
+      };
+      const quad = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
+      // Wind so the face points along +sign on its axis: (u x v) has the sign of the axis permutation.
+      const even = (axis === 0 && u === 1) || (axis === 1 && u === 2) || (axis === 2 && u === 0);
+      const flip = (sign > 0) !== even;
+      const tri = flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3];
+      keys.push(key);
+      start.push(data.length / STRIDE / 3);
+      count.push(2);
+      for (const i of tri) data.push(...quad[i]!);
+    });
+  }
+  return { part: { vertices: new Float32Array(data), keys, start, count }, across };
+}
+
+/**
+ * Writes the visible triangles' indices to the front of `index` and returns how many indices
+ * to draw. Called only when chunks fall, so it runs a few times per collapse, not per frame.
+ */
+export function compactIndex(part: ChunkedPart, visible: (key: number) => boolean, index: Uint32Array): number {
+  let o = 0;
+  for (let i = 0; i < part.keys.length; i++) {
+    if (!visible(part.keys[i]!)) continue;
+    const first = part.start[i]! * 3;
+    const n = part.count[i]! * 3;
+    for (let k = 0; k < n; k++) index[o++] = first + k;
+  }
+  return o;
+}
+
+export const VERTEX_STRIDE = STRIDE;

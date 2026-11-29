@@ -1,0 +1,265 @@
+import * as THREE from 'three/webgpu';
+import { color, fract, mix, uniform, vertexColor } from 'three/tsl';
+import type { BlockLayout, Destruction } from '@game/shared';
+import type { AssetLibrary } from '../assets';
+import type { QualityProfile } from '../quality';
+import { assemble, hexToLinear, type KitPieces, type MergedPart, type PiecePart } from './assemble';
+import { buildCaps, chunkPart, compactIndex, VERTEX_STRIDE, type Caps, type ChunkedPart } from './chunk-skin';
+import { planBuilding } from './plan';
+
+export const KIT_MODEL = 'kit/building-kit';
+
+/** Base settings per kit material; texture sets come from the manifest by the same name. */
+const SURFACES: Record<string, { tinted?: boolean; metal?: boolean; roughness?: number; textured?: string }> = {
+  stucco: { tinted: true },
+  plaster: {},
+  concrete: {},
+  roof: {},
+  tile: { roughness: 0.6 },
+  metal: { tinted: true, metal: true, roughness: 0.5 },
+  sidewalk: {},
+  asphalt: {},
+};
+
+/** The loaded kit: piece geometry and one shared material per kit surface. */
+export class Kit {
+  readonly materials = new Map<string, THREE.Material>();
+  private textures: THREE.Texture[] = [];
+  /** 0 by day, 1 at night: drives the window glow. */
+  readonly night = uniform(0);
+
+  private constructor(readonly pieces: KitPieces) {}
+
+  /** Resolves null when the asset build has no kit (dev without `pnpm assets`). */
+  static async load(assets: AssetLibrary, profile: QualityProfile): Promise<Kit | null> {
+    if (!assets.has(KIT_MODEL)) return null;
+    const gltf = await assets.gltf(KIT_MODEL);
+    gltf.scene.updateMatrixWorld(true);
+    const pieces: KitPieces = new Map();
+    for (const node of gltf.scene.children) {
+      const parts = new Map<string, PiecePart>();
+      node.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        parts.set((mesh.material as THREE.Material).name, toFloat(mesh.geometry, mesh.matrixWorld));
+      });
+      pieces.set(node.name, parts);
+    }
+    const kit = new Kit(pieces);
+    await kit.loadMaterials(assets, profile);
+    return kit;
+  }
+
+  private async loadMaterials(assets: AssetLibrary, profile: QualityProfile): Promise<void> {
+    const loader = new THREE.TextureLoader();
+    const size = profile.kitTextureSize;
+    await Promise.all(
+      Object.entries(SURFACES).map(async ([name, s]) => {
+        const set = assets.material(name);
+        const material = new THREE.MeshStandardNodeMaterial({ roughness: s.roughness ?? 1, metalness: s.metal ? 1 : 0, vertexColors: !!s.tinted });
+        material.name = name;
+        if (set) {
+          const maps = set.sizes[size];
+          const load = async (file: string, srgb: boolean) => {
+            const t = await loader.loadAsync(assets.url(file));
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.repeat.setScalar(1 / set.tile);
+            t.anisotropy = profile.tier === 'low' ? 2 : 8;
+            if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+            this.textures.push(t);
+            return t;
+          };
+          const [map, normalMap, orm] = await Promise.all([load(maps.color, true), load(maps.normal, false), load(maps.orm, false)]);
+          material.map = map;
+          material.normalMap = normalMap;
+          material.roughnessMap = orm;
+          material.aoMap = orm;
+          if (s.metal) material.metalnessMap = orm;
+        }
+        this.materials.set(name, material);
+      }),
+    );
+    // Opaque glass reflects the sky; at night some windows glow (vertex colour red = how bright).
+    // The brightness also picks the bulb: mostly warm tungsten, some cool LED or TV light.
+    const lit = vertexColor().r;
+    const bulb = mix(color(0xffb566), color(0xcfe0ff), fract(lit.mul(13.7)).pow(3));
+    const glow = bulb.mul(lit.mul(lit)).mul(this.night).mul(1.1);
+    const glass = new THREE.MeshStandardNodeMaterial({ color: 0x55707c, roughness: 0.06, metalness: 0.35 });
+    glass.emissiveNode = glow;
+    glass.name = 'glass';
+    this.materials.set('glass', glass);
+    const shop = new THREE.MeshStandardNodeMaterial({ color: 0x9fb6bd, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.28, depthWrite: false });
+    shop.emissiveNode = glow.mul(0.35);
+    shop.name = 'shopglass';
+    this.materials.set('shopglass', shop);
+  }
+
+  material(name: string): THREE.Material {
+    const m = this.materials.get(name);
+    if (!m) throw new Error(`no kit material "${name}"`);
+    return m;
+  }
+
+  /** Stucco tinted to a building's colour, for debris and rubble from it. */
+  debrisMaterial(tint: number): THREE.Material {
+    const base = this.materials.get('stucco') as THREE.MeshStandardNodeMaterial;
+    const m = new THREE.MeshStandardNodeMaterial({ map: base.map, normalMap: base.normalMap, roughnessMap: base.roughnessMap, roughness: 1 });
+    m.color.setRGB(...hexToLinear(tint), THREE.LinearSRGBColorSpace);
+    return m;
+  }
+
+  setNight(night: number): void {
+    this.night.value = night;
+  }
+
+  dispose(): void {
+    for (const t of this.textures) t.dispose();
+    for (const m of this.materials.values()) m.dispose();
+  }
+}
+
+/** Kit glTF geometry is quantized by meshopt; bake its node transform into plain float arrays. */
+function toFloat(geometry: THREE.BufferGeometry, matrix: THREE.Matrix4): PiecePart {
+  const pos = geometry.getAttribute('position');
+  const nrm = geometry.getAttribute('normal');
+  const uv = geometry.getAttribute('uv');
+  const normalMatrix = new THREE.Matrix3().getNormalMatrix(matrix);
+  const v = new THREE.Vector3();
+  const position = new Float32Array(pos.count * 3);
+  const normal = new Float32Array(pos.count * 3);
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(matrix).toArray(position, i * 3);
+    v.fromBufferAttribute(nrm, i).applyMatrix3(normalMatrix).normalize().toArray(normal, i * 3);
+    uvs[i * 2] = uv.getX(i);
+    uvs[i * 2 + 1] = uv.getY(i);
+  }
+  const index = geometry.index ? Array.from(geometry.index.array) : Array.from({ length: pos.count }, (_, i) => i);
+  return { position, normal, uv: uvs, index };
+}
+
+function geometryFrom(part: MergedPart): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(part.position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(part.normal, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(part.uv, 2));
+  g.setAttribute('color', new THREE.BufferAttribute(part.color, 3));
+  g.setIndex(new THREE.BufferAttribute(part.index, 1));
+  g.computeBoundingSphere();
+  return g;
+}
+
+function meshes(group: THREE.Group, kit: Kit, parts: Map<string, MergedPart>, geometries: THREE.BufferGeometry[]): void {
+  for (const [name, part] of parts) {
+    const g = geometryFrom(part);
+    geometries.push(g);
+    const mesh = new THREE.Mesh(g, kit.material(name));
+    mesh.name = `kit:${name}`;
+    // Glass casts no shadow (it would black out rooms), and transparent shop glass draws last.
+    mesh.castShadow = name !== 'shopglass' && name !== 'glass';
+    mesh.receiveShadow = true;
+    if (name === 'shopglass') mesh.renderOrder = 1;
+    group.add(mesh);
+  }
+}
+
+/**
+ * Every non-destructible building in the layout, merged into one mesh per kit material
+ * (about ten draw calls for the whole block, plus shadows).
+ */
+export function buildCity(kit: Kit, layout: BlockLayout): { group: THREE.Group; triangles: number; dispose(): void } {
+  const group = new THREE.Group();
+  group.name = 'kit-city';
+  const placements = layout.buildings.filter((b) => !b.destructible).flatMap((b) => planBuilding(b, layout));
+  const parts = assemble(kit.pieces, placements);
+  const geometries: THREE.BufferGeometry[] = [];
+  meshes(group, kit, parts, geometries);
+  let triangles = 0;
+  for (const p of parts.values()) triangles += p.index.length / 3;
+  return { group, triangles, dispose: () => geometries.forEach((g) => g.dispose()) };
+}
+
+interface SkinPart {
+  part: ChunkedPart;
+  geometry: THREE.BufferGeometry;
+  index: THREE.BufferAttribute;
+}
+
+/**
+ * The destructible buildings drawn from kit pieces, cut along their destruction chunks.
+ * When chunks fall, their triangles drop out of the index buffer and cut faces get a concrete core.
+ */
+export class ChunkSkin {
+  readonly group = new THREE.Group();
+  private parts: SkinPart[] = [];
+  private caps: Caps;
+  private capPart: SkinPart;
+  private geometries: THREE.BufferGeometry[] = [];
+  readonly debris: THREE.Material;
+  readonly rubble: THREE.Material;
+
+  constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction) {
+    this.group.name = 'kit-destructible';
+    const buildings = layout.buildings.filter((b) => b.destructible);
+    const placements = buildings.flatMap((b) => planBuilding(b, layout));
+    const shell = assemble(kit.pieces, placements.filter((p) => !p.interior));
+    const chunks = destruction.chunks;
+    for (const [name, merged] of shell) this.parts.push(this.add(kit.material(name), chunkPart(merged, chunks), name));
+    // Interior dressing never falls.
+    const inside = assemble(kit.pieces, placements.filter((p) => p.interior));
+    meshes(this.group, kit, inside, this.geometries);
+    this.caps = buildCaps(chunks);
+    // Only faces that are real cuts (something touches across them) need a core cap.
+    const keep = this.caps.part.keys.map((k) => (this.caps.across.get(k)?.length ?? 0) > 0);
+    const filtered: ChunkedPart = { vertices: this.caps.part.vertices, keys: [], start: [], count: [] };
+    keep.forEach((ok, i) => {
+      if (!ok) return;
+      filtered.keys.push(this.caps.part.keys[i]!);
+      filtered.start.push(this.caps.part.start[i]!);
+      filtered.count.push(this.caps.part.count[i]!);
+    });
+    this.capPart = this.add(kit.material('concrete'), filtered, 'cap');
+    const tint = buildings[0] ? planBuilding(buildings[0], layout)[0]?.tint ?? 0xffffff : 0xffffff;
+    this.debris = kit.debrisMaterial(tint);
+    this.rubble = kit.material('concrete');
+    this.refresh();
+  }
+
+  private add(material: THREE.Material, part: ChunkedPart, name: string): SkinPart {
+    const geometry = new THREE.BufferGeometry();
+    const buffer = new THREE.InterleavedBuffer(part.vertices, VERTEX_STRIDE);
+    geometry.setAttribute('position', new THREE.InterleavedBufferAttribute(buffer, 3, 0));
+    geometry.setAttribute('normal', new THREE.InterleavedBufferAttribute(buffer, 3, 3));
+    geometry.setAttribute('uv', new THREE.InterleavedBufferAttribute(buffer, 2, 6));
+    geometry.setAttribute('color', new THREE.InterleavedBufferAttribute(buffer, 3, 8));
+    const index = new THREE.BufferAttribute(new Uint32Array(part.vertices.length / VERTEX_STRIDE), 1);
+    geometry.setIndex(index);
+    geometry.computeBoundingSphere();
+    this.geometries.push(geometry);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = `kit-chunks:${name}`;
+    mesh.castShadow = name !== 'shopglass' && name !== 'glass';
+    mesh.receiveShadow = true;
+    if (name === 'shopglass') mesh.renderOrder = 1;
+    this.group.add(mesh);
+    return { part, geometry, index };
+  }
+
+  /** Re-derives what is drawn from the destruction state. Call after chunks fall. */
+  refresh(): void {
+    const alive = (id: number) => this.destruction.isAlive(id);
+    for (const p of this.parts) this.write(p, alive);
+    this.write(this.capPart, (key) => alive(Math.floor(key / 6)) && (this.caps.across.get(key) ?? []).every((o) => !alive(o)));
+  }
+
+  private write(p: SkinPart, visible: (key: number) => boolean): void {
+    const n = compactIndex(p.part, visible, p.index.array as Uint32Array);
+    p.index.needsUpdate = true;
+    p.geometry.setDrawRange(0, n);
+  }
+
+  dispose(): void {
+    for (const g of this.geometries) g.dispose();
+    this.debris.dispose();
+  }
+}

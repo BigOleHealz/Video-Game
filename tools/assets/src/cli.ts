@@ -7,7 +7,8 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune, simplify, textureCompress, weld } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
-import { assetId, lodRatios, outputName, type Manifest } from './manifest';
+import { assetId, lodRatios, MATERIAL_SIZES, outputName, type Manifest, type MaterialEntry, type MaterialMaps } from './manifest';
+import { kitDocument } from './kit-gltf';
 import { buildClipSet, clipSetKey, listClipSets } from './animations';
 
 const repo = resolve(import.meta.dirname, '../../..');
@@ -111,10 +112,70 @@ async function build(): Promise<void> {
     clipCache[`clips:${set.id}`] = { key, entry: manifest.clips[set.id]! };
     console.log(`clips ${set.id}: ${(bytes.byteLength / 1e3).toFixed(0)} KB, ${Object.entries(set.clips).map(([n, c]) => `${n} ${c.groundSpeed} m/s`).join(', ')}`);
   }
+  // The building kit, generated from code (kit.ts) rather than read from a source GLB.
+  const kitKey = createHash('sha256')
+    .update(readFileSync(join(import.meta.dirname, 'kit.ts')))
+    .update(readFileSync(join(import.meta.dirname, 'kit-gltf.ts')))
+    .update(`v${PIPELINE_VERSION}`)
+    .digest('hex');
+  const cachedKit = cache[KIT_ID];
+  if (cachedKit?.key === kitKey && cachedKit.entry.lods.every((l) => existsSync(join(outRoot, l.file)))) {
+    manifest.models[KIT_ID] = cachedKit.entry;
+  } else {
+    const doc = kitDocument();
+    await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+    const bytes = await nodeIO.writeBinary(doc);
+    const name = outputName(KIT_ID, 0, bytes);
+    mkdirSync(dirname(join(outRoot, name)), { recursive: true });
+    writeFileSync(join(outRoot, name), bytes);
+    manifest.models[KIT_ID] = { lods: [{ file: name, triangles: triangles(doc), bytes: bytes.byteLength }] };
+    cache[KIT_ID] = { key: kitKey, entry: manifest.models[KIT_ID] };
+    console.log(`${KIT_ID}: ${(bytes.byteLength / 1e3).toFixed(0)} KB / ${triangles(doc)} tris, ${doc.getRoot().listNodes().length} pieces`);
+  }
+  manifest.materials = await buildMaterials(cache as unknown as Record<string, { key: string; entry: MaterialEntry }>);
   writeFileSync(join(outRoot, 'manifest.json'), JSON.stringify(manifest, null, 2));
   writeFileSync(cacheFile, JSON.stringify(cache));
   const total = Object.values(manifest.models).reduce((sum, m) => sum + (m.lods[0]?.bytes ?? 0), 0);
   console.log(`${files.length} models (${built} rebuilt), LOD0 total ${(total / 1e6).toFixed(1)} MB`);
+}
+
+const KIT_ID = 'kit/building-kit';
+const materialsRoot = join(repo, 'assets/materials');
+
+/** Resizes each material's color, normal and ORM maps to every tier size, as WebP. */
+async function buildMaterials(cache: Record<string, { key: string; entry: MaterialEntry }>): Promise<Record<string, MaterialEntry>> {
+  const config = JSON.parse(readFileSync(join(materialsRoot, 'materials.json'), 'utf8')) as Record<string, { tile: number }>;
+  const out: Record<string, MaterialEntry> = {};
+  for (const [id, { tile }] of Object.entries(config)) {
+    const maps = ['color', 'normal', 'orm'] as const;
+    const hash = createHash('sha256').update(`v${PIPELINE_VERSION} tile=${tile}`);
+    for (const m of maps) hash.update(readFileSync(join(materialsRoot, id, `${m}.jpg`)));
+    const key = hash.digest('hex');
+    const cached = cache[`material:${id}`];
+    if (cached?.key === key && Object.values(cached.entry.sizes).every((s) => Object.values(s).every((f) => existsSync(join(outRoot, f))))) {
+      out[id] = cached.entry;
+      continue;
+    }
+    const sizes = {} as MaterialEntry['sizes'];
+    let bytes = 0;
+    for (const size of MATERIAL_SIZES) {
+      const files = {} as MaterialMaps;
+      for (const m of maps) {
+        // Normals and ORM hold data, not colour: encode them at higher quality so lighting stays smooth.
+        const webp = await sharp(join(materialsRoot, id, `${m}.jpg`)).resize(size, size).webp({ quality: m === 'color' ? 80 : 88, effort: 5 }).toBuffer();
+        const file = `materials/${id}.${m}.${size}.${createHash('sha256').update(webp).digest('hex').slice(0, 10)}.webp`;
+        mkdirSync(join(outRoot, 'materials'), { recursive: true });
+        writeFileSync(join(outRoot, file), webp);
+        files[m] = file;
+        bytes += webp.byteLength;
+      }
+      sizes[size] = files;
+    }
+    out[id] = { tile, sizes };
+    cache[`material:${id}`] = { key, entry: out[id] };
+    console.log(`material ${id}: ${(bytes / 1e3).toFixed(0)} KB across ${MATERIAL_SIZES.join(' and ')} px`);
+  }
+  return out;
 }
 
 async function audit(): Promise<void> {
