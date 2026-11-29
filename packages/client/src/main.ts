@@ -84,12 +84,14 @@ async function main(): Promise<void> {
   world.scene.add(skyline.mesh);
   disposers.push(() => skyline.dispose());
   let streamer: CellStreamer | null = null;
+  /** Shared by every cell, so the debug hook (and later a settings change) can move the switch. */
+  const lod = { distance: profile.lodDistance };
   if (kit) {
     // Non-destructible buildings stream by cell; each cell's merged meshes go through its own dispose().
     const byCell = buildingsByCell(MAINLAND);
     streamer = new CellStreamer((cx, cz) => {
       const buildings = byCell.get(cellKey(cx, cz))?.filter((b) => !b.destructible);
-      return buildings?.length ? buildCity(kit, { ...MAINLAND, buildings }) : null;
+      return buildings?.length ? buildCity(kit, { ...MAINLAND, buildings }, lod) : null;
     }, profile.drawDistance);
     // Everything in range of the spawn is built before the first frame, so nothing pops in.
     streamer.update(MAINLAND.spawn.x, MAINLAND.spawn.z);
@@ -255,6 +257,8 @@ async function main(): Promise<void> {
     /** Loaded streaming cells, and a way to change the radius that loads or unloads at once (a negative radius unloads them all). */
     get cells() { return streamer?.loaded ?? []; },
     setStreamRadius: (r: number) => { if (!streamer) return; streamer.radius = r; streamer.settle(); },
+    /** Moves the kit/shell switch distance (metres), e.g. 0 to see every cell as shells. */
+    setLodDistance: (d: number) => { lod.distance = d; },
     setTime: (h: number) => { hour = h; world.setTimeOfDay(h); },
     setYaw: (yaw: number) => { input.yaw = yaw; },
     setPitch: (pitch: number) => { input.pitch = pitch; },

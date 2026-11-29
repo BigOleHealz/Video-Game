@@ -74,4 +74,16 @@ describe('CellStreamer', () => {
     s.settle();
     expect(s.loaded).toEqual([]);
   });
+  it('tells each loaded cell its distance every update, for level of detail', () => {
+    const seen = new Map<string, number>();
+    const s = new CellStreamer((cx, cz) => ({ group: new THREE.Group(), dispose: () => {}, update: (d: number) => seen.set(`${cx},${cz}`, d) }), 100, 32, 10);
+    s.update(32, 32);
+    s.settle();
+    expect(seen.get('0,0')).toBe(0);
+    expect(seen.get('1,0')).toBe(32);
+    s.update(32, 32 + 64);
+    expect(seen.get('0,1')).toBe(0);
+    expect(seen.get('0,0')).toBe(32);
+    expect(seen.get('0,-1')).toBe(96);
+  });
 });
