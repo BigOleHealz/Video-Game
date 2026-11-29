@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { decode, encode, MessageType, type Message } from '@game/shared';
@@ -32,6 +35,24 @@ describe('game server', () => {
     const res = await fetch(server.url + '/healthz');
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, players: 0 });
+  });
+
+  it('serves the built client and keeps the health check when given a static dir', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'client-'));
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>game</title>');
+    writeFileSync(join(dir, 'assets', 'app-abc.js'), 'console.log(1)');
+    server = await startGameServer({ port: 0, host: '127.0.0.1', staticDir: dir });
+    const page = await fetch(server.url + '/');
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toContain('text/html');
+    expect(await page.text()).toContain('<title>game</title>');
+    const js = await fetch(server.url + '/assets/app-abc.js');
+    expect(js.headers.get('cache-control')).toContain('immutable');
+    expect(await js.text()).toBe('console.log(1)');
+    expect((await fetch(server.url + '/healthz')).status).toBe(200);
+    expect((await fetch(server.url + '/missing.js')).status).toBe(404);
+    expect((await fetch(server.url + '/..%2f..%2fetc/passwd')).status).toBe(404);
   });
 
   it('greets two clients and moves them by their inputs', async () => {

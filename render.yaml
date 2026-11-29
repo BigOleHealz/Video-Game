@@ -1,7 +1,6 @@
-# Render Blueprint. Two services:
-#  - game-server: the authoritative multiplayer server (Docker, 0.5 CPU / 512 MB).
-#  - game-client: the browser client and all models on Render's CDN, so the
-#    0.5 CPU server never spends time sending asset files.
+# Render Blueprint. One service: the authoritative multiplayer server (Docker,
+# 0.5 CPU / 512 MB) that also serves the built client and models, so the game
+# lives on a single URL. Cache headers on hashed files keep repeat asset traffic low.
 services:
   - type: web
     name: game-server
@@ -10,26 +9,4 @@ services:
     dockerfilePath: ./Dockerfile
     healthCheckPath: /healthz
     autoDeploy: true
-    envVars:
-      - key: ALLOWED_ORIGINS
-        sync: false
-
-  - type: web
-    name: game-client
-    runtime: static
-    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm assets && pnpm --filter @game/client build
-    staticPublishPath: packages/client/dist
-    autoDeploy: true
-    envVars:
-      - key: VITE_SERVER_URL
-        fromService:
-          type: web
-          name: game-server
-          property: host
-    headers:
-      - path: /game-assets/models/*
-        name: Cache-Control
-        value: public, max-age=31536000, immutable
-      - path: /assets/*
-        name: Cache-Control
-        value: public, max-age=31536000, immutable
+    autoDeployTrigger: checksPass
