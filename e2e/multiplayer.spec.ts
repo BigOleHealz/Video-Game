@@ -148,17 +148,19 @@ test('at 150 ms round trip the mover never snaps back and the other player still
   for (let i = 0; i < 30; i++) {
     if (i === 15) await game(a, (g) => (g as unknown as { setYaw(y: number): void }).setYaw(Math.PI / 2));
     await a.waitForTimeout(50);
-    track.push((await game(a, (g) => g.self))!);
+    track.push((await game(a, (g) => (g as unknown as { visual: { x: number; z: number } }).visual))!);
     maxPending = Math.max(maxPending, await game(a, (g) => g.pending));
   }
   await game(a, (g) => g.press('KeyW', false));
   for (let i = 0; i < 10; i++) {
     await a.waitForTimeout(50);
-    track.push((await game(a, (g) => g.self))!);
+    track.push((await game(a, (g) => (g as unknown as { visual: { x: number; z: number } }).visual))!);
   }
 
   // The relay really delayed the inputs: at 30 Hz, 150 ms is about 4 or 5 unacknowledged inputs.
   expect(maxPending).toBeGreaterThanOrEqual(4);
+  // What the player sees is the drawn pose: a reconcile may shift the raw prediction by a few
+  // millimetres (quantized velocity and yaw in snapshots), but the drawn pose must ease, never jump.
   // Before the turn A walks -Z, after it -X. Neither leg ever moves backwards.
   for (let i = 1; i < 15; i++) expect(track[i]!.z).toBeLessThanOrEqual(track[i - 1]!.z + 1e-3);
   for (let i = 17; i < track.length; i++) expect(track[i]!.x).toBeLessThanOrEqual(track[i - 1]!.x + 1e-3);

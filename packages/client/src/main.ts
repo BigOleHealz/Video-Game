@@ -172,6 +172,8 @@ async function main(): Promise<void> {
     get snapshots() { return snapshotCount; },
     get pending() { return predictor?.pendingCount ?? 0; },
     get self() { return predictor?.state ? { ...predictor.state } : null; },
+    /** The local player's drawn position: the prediction plus the reconcile error still being blended out. */
+    get visual() { return predictor?.state ? predictor.visual : null; },
     get driving() { return predictor?.state?.vehicle ?? 0; },
     vehicles: [] as VehicleSnapshot[],
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
