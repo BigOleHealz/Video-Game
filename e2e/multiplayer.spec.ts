@@ -255,19 +255,8 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
   const car = () => game(a, (g) => (g as unknown as Debug).vehicles[0]!);
   await expect.poll(async () => (await car())?.wrecked).toBe(false);
 
-  // Earlier tests may have driven the car anywhere: walk towards it until it's in comfortable range.
-  const faceCar = async () => {
-    const s = (await game(a, (g) => g.self))!;
-    const c = await car();
-    await a.evaluate(([dx, dz]) => (window as unknown as { __game: Debug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [c.x - s.x, c.z - s.z]);
-    return Math.hypot(s.x - c.x, s.z - c.z);
-  };
-  if ((await faceCar()) > 15) {
-    await game(a, (g) => g.press('KeyW', true));
-    await expect.poll(faceCar, { timeout: 30_000, intervals: [200] }).toBeLessThan(15);
-    await game(a, (g) => g.press('KeyW', false));
-  }
-
+  // Earlier tests drove the car up the open avenue; shoot it from where we stand (walking there is
+  // too slow at CI's frame rate, and the carbine reaches 250 m).
   // Aim at the body over the right shoulder, the same solve as the duel test.
   const aim = async () => {
     const me = (await game(a, (g) => g.self))!;
