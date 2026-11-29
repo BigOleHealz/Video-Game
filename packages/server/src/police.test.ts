@@ -1,0 +1,156 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  Buttons,
+  ESCAPE_TICKS,
+  initPhysics,
+  MAINLAND,
+  MAX_HEALTH,
+  OFFICER_HEALTH,
+  POLICE_LOOK,
+  signalLight,
+  starsFor,
+  TICK_DT,
+  wantedView,
+  addHeat,
+  coolHeat,
+} from '@game/shared';
+import { Room } from './room';
+
+beforeAll(() => initPhysics());
+
+const run = (room: Room, ticks: number, each?: () => void) => {
+  for (let i = 0; i < ticks; i++) {
+    room.step();
+    each?.();
+  }
+};
+
+/** A room with police on, one player at the spawn and one pedestrian beside them. */
+const scene = () => {
+  const room = new Room(MAINLAND, { police: true });
+  const a = room.addPlayer();
+  const ped = room.peds.spawn(room.peds.nodes[0]!.id, true);
+  return { room, a, ped };
+};
+
+describe('heat rules', () => {
+  it('stars follow the old thresholds, crimes add up to five stars, and escaping drops one star', () => {
+    expect([0, 1, 2, 3, 5, 6, 9, 10, 14, 15, 99].map(starsFor)).toEqual([0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
+    expect(addHeat(0, 'defeat')).toBe(2);
+    expect(addHeat(14, 'bank')).toBe(15);
+    expect(starsFor(coolHeat(12))).toBe(3);
+    expect(coolHeat(2)).toBe(0);
+    expect(wantedView(true, 3, 10)).toEqual({ stars: 2, phase: 'pursuit', escape: 10 });
+    expect(wantedView(true, 3, 200)).toEqual({ stars: 2, phase: 'search', escape: 4 });
+    expect(wantedView(false, 9, 0).phase).toBe('off');
+  });
+});
+
+describe('police', () => {
+  it('killing someone brings a star and an officer who closes in and opens fire', () => {
+    const { room, a, ped } = scene();
+    room.combat.hurt(ped, 999, room.tick, a.id);
+    expect(room.police.view(a.id, room.tick).stars).toBe(1);
+    expect(room.snapshotPlayers()[0]!.wanted).toMatchObject({ stars: 1, phase: 'pursuit' });
+    room.step();
+    const [officer] = room.police.officers.values();
+    expect(officer).toBeDefined();
+    expect(room.snapshotPeds().find((p) => p.id === officer!.id)!.look).toBeGreaterThanOrEqual(POLICE_LOOK);
+    const me = room.state(a.id)!;
+    const start = Math.hypot(officer!.x - me.x, officer!.z - me.z);
+    let shots = 0;
+    run(room, 30 * 15, () => {
+      shots += room.combat.takeShots().filter((s) => s.shooter === officer!.id).length;
+    });
+    expect(Math.hypot(officer!.x - me.x, officer!.z - me.z)).toBeLessThan(Math.min(start, 19));
+    expect(shots).toBeGreaterThan(0);
+    expect(room.state(a.id)!.health).toBeLessThan(MAX_HEALTH);
+  });
+
+  it('with heat switched off, crimes add nothing; switching it off mid-chase recalls the police', () => {
+    const { room, a, ped } = scene();
+    room.receiveInputs(a.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Police }]);
+    room.step();
+    room.combat.hurt(ped, 999, room.tick, a.id);
+    expect(room.police.view(a.id, room.tick)).toEqual({ stars: 0, phase: 'off', escape: 0 });
+    room.receiveInputs(a.id, [{ seq: 2, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Police }]);
+    room.step();
+    room.police.record(a.id, 'officer', room.tick);
+    run(room, 3);
+    expect(room.police.officers.size).toBeGreaterThan(0);
+    room.receiveInputs(a.id, [{ seq: 3, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Police }]);
+    room.step();
+    expect(room.police.officers.size).toBe(0);
+  });
+
+  it('out of sight for long enough, a star drops and the police stand down', () => {
+    const { room, a } = scene();
+    room.police.record(a.id, 'defeat', room.tick);
+    run(room, 2);
+    expect(room.police.officers.size).toBe(1);
+    // Hide far across the map, out of every officer's sight.
+    const hide = { x: MAINLAND.bounds.west + 8, z: MAINLAND.bounds.north + 8 };
+    run(room, ESCAPE_TICKS + 30, () => room.sim.setPlayer(a.id, { ...room.state(a.id)!, x: hide.x, z: hide.z, vx: 0, vz: 0 }));
+    expect(room.police.view(a.id, room.tick).stars).toBe(0);
+    expect(room.police.officers.size).toBe(0);
+  });
+
+  it('killing an officer is worth more heat; dying clears your record', () => {
+    const { room, a } = scene();
+    room.police.record(a.id, 'theft', room.tick);
+    run(room, 2);
+    const [officer] = room.police.officers.values();
+    room.combat.hurt(officer!.id, OFFICER_HEALTH, room.tick, a.id);
+    expect(room.police.heat(a.id)).toBe(1 + 3);
+    room.combat.hurt(a.id, MAX_HEALTH, room.tick);
+    room.step();
+    expect(room.police.heat(a.id)).toBe(0);
+    expect([...room.police.officers.values()].filter((o) => o.health > 0)).toHaveLength(0);
+  });
+
+  it('taking a traffic car is theft, and blowing a car up is a wreck', () => {
+    const room = new Room(MAINLAND, { police: true });
+    const lane = room.traffic.lanes.find((l) => l.dz === -1 && l.ax === 2.5 && l.turns.length && l.length > 20)!;
+    for (let i = 0; i < 1000 && signalLight(lane.group, room.tick * TICK_DT) !== 'red'; i++) room.step();
+    const id = room.traffic.spawn(lane, 4, true);
+    run(room, 30 * 6);
+    const v = room.sim.vehicles.get(id)!;
+    const p = room.addPlayer();
+    room.sim.setPlayer(p.id, { x: v.x - 2.2, y: 0, z: v.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.step();
+    room.receiveInputs(p.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
+    room.step();
+    expect(room.state(p.id)!.vehicle).toBe(id);
+    expect(room.police.heat(p.id)).toBe(1);
+    // Shoot up the parked Cheetah until it blows.
+    room.combat.damageVehicle(1, 9999, room.tick, p.id);
+    run(room, 30 * 5);
+    expect(room.sim.vehicles.get(1)!.wrecked).toBe(true);
+    expect(room.police.heat(p.id)).toBe(1 + 2);
+  });
+
+  it('officers walk the sidewalks round the buildings to where the suspect was seen', () => {
+    const { room, a } = scene();
+    // Enough heat that the chase outlasts the escape timer while the officer walks round.
+    room.police.record(a.id, 'bank', room.tick);
+    run(room, 2);
+    const [officer] = room.police.officers.values();
+    // Start the officer on a corner with a building between them and the suspect.
+    const seen = { ...room.state(a.id)! };
+    const blocked = room.peds.nodes.find((n) => {
+      const d = Math.hypot(seen.x - n.x, seen.z - n.z);
+      if (d < 25 || d > 60) return false;
+      return !!room.sim.physics.raycast(n.x, 0.6, n.z, (seen.x - n.x) / d, 0, (seen.z - n.z) / d, d - 0.5);
+    })!;
+    expect(blocked).toBeDefined();
+    officer!.x = blocked.x;
+    officer!.z = blocked.z;
+    officer!.nextSense = room.tick;
+    let closest = Infinity;
+    run(room, 30 * 25, () => {
+      closest = Math.min(closest, Math.hypot(officer!.x - seen.x, officer!.z - seen.z));
+      for (const b of MAINLAND.buildings) expect(Math.abs(officer!.x - b.x) < b.w / 2 - 0.3 && Math.abs(officer!.z - b.z) < b.d / 2 - 0.3).toBe(false);
+    });
+    expect(closest).toBeLessThan(7);
+  });
+});

@@ -1,0 +1,371 @@
+import {
+  addHeat,
+  coolHeat,
+  DISPATCH_TICKS,
+  ESCAPE_TICKS,
+  isDead,
+  MAX_OFFICERS,
+  OFFICER_BODY_TICKS,
+  OFFICER_FIRE_RANGE,
+  OFFICER_FIRST_SHOT_TICKS,
+  OFFICER_HEALTH,
+  OFFICER_ID_BASE,
+  OFFICER_RUN_SPEED,
+  OFFICER_WALK_SPEED,
+  officersFor,
+  officerShotCooldown,
+  officerShotDamage,
+  POLICE_LOOK,
+  PURSUIT_TICKS,
+  SENSE_TICKS,
+  SIGHT_RANGE,
+  starsFor,
+  TICK_DT,
+  wantedView,
+  type Crime,
+  type PedSnapshot,
+  type Rng,
+  type ShotEvent,
+  type Simulation,
+  type Target,
+  type WalkNode,
+  type WantedView,
+} from '@game/shared';
+
+/** How many bodies the client's police cast has. */
+export const POLICE_LOOKS = 2;
+/** Eye height for sight checks, chest height of the suspect. */
+const EYE = 1.4;
+const CHEST = 1.0;
+/** Officers try to stand this far from a suspect they can see, and close in on a last-known spot. */
+const KEEP_DISTANCE = 5.5;
+const ARRIVE = 1.2;
+/** Where new officers come from: a sidewalk corner this far from the suspect. */
+const ARRIVE_MIN = 14;
+const ARRIVE_MAX = 40;
+
+interface Session {
+  enabled: boolean;
+  heat: number;
+  lastContact: number;
+  lastX: number;
+  lastZ: number;
+  nextDispatch: number;
+}
+
+interface Officer {
+  id: number;
+  x: number;
+  /** Always 0: officers stand on the street, so an Officer serves as a hit Target directly. */
+  y: 0;
+  z: number;
+  yaw: number;
+  health: number;
+  target: number;
+  look: number;
+  speed: number;
+  visible: boolean;
+  nextSense: number;
+  nextShot: number;
+  diedAt: number;
+  /** Sidewalk nodes still to walk when the suspect isn't in a straight line. */
+  route: number[];
+}
+
+/**
+ * Police heat and the officers who answer it, ported from the old game's wanted rules. Crimes add
+ * heat; stars bring officers on foot from a nearby corner while the police have recent contact.
+ * They walk the sidewalk graph to the last place the suspect was seen (straight at them once in
+ * line of sight), keep their distance, and shoot on a cooldown. A while with no contact drops a
+ * star; death clears it all. Each player can switch heat off.
+ */
+export class Police {
+  readonly sessions = new Map<number, Session>();
+  readonly officers = new Map<number, Officer>();
+  private alive: Officer[] = [];
+  private nextId = OFFICER_ID_BASE;
+  /** Fires an officer's shot at `player` (who may be in a car): the room damages them or the car and shows the tracer. */
+  shoot?: (officer: number, player: number, shot: ShotEvent, damage: number, tick: number) => void;
+
+  constructor(
+    private sim: Simulation,
+    private nodes: readonly WalkNode[],
+    private rng: Rng,
+  ) {}
+
+  join(id: number, enabled = true): void {
+    this.sessions.set(id, { enabled, heat: 0, lastContact: 0, lastX: 0, lastZ: 0, nextDispatch: 0 });
+  }
+
+  leave(id: number): void {
+    this.sessions.delete(id);
+    this.recall(id);
+  }
+
+  setEnabled(id: number, enabled: boolean): void {
+    const s = this.sessions.get(id);
+    if (!s || s.enabled === enabled) return;
+    s.enabled = enabled;
+    s.heat = 0;
+    this.recall(id);
+  }
+
+  toggle(id: number): void {
+    const s = this.sessions.get(id);
+    if (s) this.setEnabled(id, !s.enabled);
+  }
+
+  record(id: number, crime: Crime, tick: number): void {
+    const s = this.sessions.get(id);
+    const p = this.sim.players.get(id);
+    if (!s?.enabled || !p || isDead(p)) return;
+    s.heat = addHeat(s.heat, crime);
+    this.contact(s, p.x, p.z, tick);
+  }
+
+  heat(id: number): number {
+    return this.sessions.get(id)?.heat ?? 0;
+  }
+
+  view(id: number, tick: number): WantedView {
+    const s = this.sessions.get(id);
+    return s ? wantedView(s.enabled, s.heat, tick - s.lastContact) : wantedView(false, 0, 0);
+  }
+
+  /** Living officers as hit targets (live objects; someone killed this tick stays until the next step). */
+  targets(): readonly Target[] {
+    return this.alive;
+  }
+
+  isOfficer(id: number): boolean {
+    return this.officers.has(id);
+  }
+
+  /** Returns true when it killed them. */
+  damage(id: number, amount: number, tick: number): boolean {
+    const o = this.officers.get(id);
+    if (!o || o.health <= 0) return false;
+    o.health = Math.max(0, o.health - amount);
+    if (o.health > 0) return false;
+    o.diedAt = tick;
+    return true;
+  }
+
+  step(tick: number): void {
+    for (const o of [...this.officers.values()]) {
+      if (o.health <= 0) {
+        if (tick - o.diedAt >= OFFICER_BODY_TICKS) this.officers.delete(o.id);
+        continue;
+      }
+      const s = this.sessions.get(o.target);
+      const p = this.sim.players.get(o.target);
+      if (!s || !p) {
+        this.officers.delete(o.id);
+        continue;
+      }
+      this.act(o, s, tick);
+    }
+    for (const [id, s] of this.sessions) {
+      const p = this.sim.players.get(id);
+      if (!p || !s.enabled) continue;
+      // Dying clears your record, and the police stand down.
+      if (isDead(p)) {
+        if (s.heat) {
+          s.heat = 0;
+          this.recall(id);
+        }
+        continue;
+      }
+      let stars = starsFor(s.heat);
+      if (!stars) continue;
+      const crew = this.crew(id);
+      if (tick - s.lastContact >= ESCAPE_TICKS) {
+        s.heat = coolHeat(s.heat);
+        stars = starsFor(s.heat);
+        s.lastContact = tick - ESCAPE_TICKS / 2;
+        if (!stars) {
+          this.recall(id);
+          continue;
+        }
+        while (crew.length > officersFor(stars)) this.officers.delete(crew.pop()!.id);
+      }
+      if (crew.length < officersFor(stars) && this.living() < MAX_OFFICERS && tick >= s.nextDispatch && tick - s.lastContact < PURSUIT_TICKS) {
+        s.nextDispatch = tick + DISPATCH_TICKS;
+        this.dispatch(id, p.x, p.z, tick);
+      }
+    }
+    this.alive.length = 0;
+    for (const o of this.officers.values()) if (o.health > 0) this.alive.push(o);
+  }
+
+  snapshot(): PedSnapshot[] {
+    const out: PedSnapshot[] = [];
+    for (const o of this.officers.values()) {
+      out.push({ id: o.id, x: o.x, y: 0, z: o.z, yaw: o.yaw, health: o.health, running: o.health > 0 && o.speed > OFFICER_WALK_SPEED * 1.5, look: POLICE_LOOK + o.look });
+    }
+    return out;
+  }
+
+  private act(o: Officer, s: Session, tick: number): void {
+    const p = this.sim.players.get(o.target)!;
+    const stars = starsFor(s.heat);
+    const dist = Math.hypot(p.x - o.x, p.z - o.z);
+    if (tick >= o.nextSense) {
+      o.nextSense = tick + SENSE_TICKS;
+      o.visible = !isDead(p) && dist < SIGHT_RANGE && this.clear(o.x, EYE, o.z, p.x, p.y + CHEST, p.z);
+      if (o.visible) this.contact(s, p.x, p.z, tick);
+      if (o.visible) o.route = [];
+      // Keep walking a route that still ends at the same corner; replanning from the nearest node
+      // every look would send an officer back and forth between two corners.
+      else if (!o.route.length || o.route.at(-1) !== this.nearest(s.lastX, s.lastZ)) o.route = this.routeTo(o, s.lastX, s.lastZ);
+    }
+    // Head for the suspect when seen, else the last place anyone saw them.
+    const goalX = o.visible ? p.x : s.lastX;
+    const goalZ = o.visible ? p.z : s.lastZ;
+    while (o.route.length) {
+      const n = this.nodes[o.route[0]!]!;
+      if (Math.hypot(n.x - o.x, n.z - o.z) > 0.6) break;
+      o.route.shift();
+    }
+    const next = o.route.length ? this.nodes[o.route[0]!]! : null;
+    const tx = next ? next.x : goalX;
+    const tz = next ? next.z : goalZ;
+    const gap = Math.hypot(tx - o.x, tz - o.z) - (next ? 0 : o.visible ? KEEP_DISTANCE : ARRIVE);
+    if (gap > 0.1) {
+      const want = gap > 6 || o.route.length > 1 ? OFFICER_RUN_SPEED : OFFICER_WALK_SPEED;
+      o.speed += Math.max(-8 * TICK_DT, Math.min(8 * TICK_DT, want - o.speed));
+      const len = Math.hypot(tx - o.x, tz - o.z) || 1;
+      const step = Math.min(gap, o.speed * TICK_DT);
+      o.x += ((tx - o.x) / len) * step;
+      o.z += ((tz - o.z) / len) * step;
+      o.yaw = Math.atan2(-(tx - o.x), -(tz - o.z));
+    } else {
+      o.speed = 0;
+      if (o.visible) o.yaw = Math.atan2(-(p.x - o.x), -(p.z - o.z));
+    }
+    if (o.visible && dist <= OFFICER_FIRE_RANGE && tick >= o.nextShot && !isDead(p)) {
+      o.nextShot = tick + officerShotCooldown(stars);
+      const from: [number, number, number] = [o.x, EYE, o.z];
+      const to: [number, number, number] = [p.x, p.y + CHEST, p.z];
+      this.shoot?.(o.id, o.target, { shooter: o.id, from, to, target: p.vehicle ? 0 : o.target, head: false }, officerShotDamage(stars), tick);
+    }
+  }
+
+  private contact(s: Session, x: number, z: number, tick: number): void {
+    s.lastContact = tick;
+    s.lastX = x;
+    s.lastZ = z;
+  }
+
+  /** Nothing solid (walls, cars) between two points. */
+  private clear(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 0.05) return true;
+    return !this.sim.physics.raycast(ax, ay, az, dx / len, dy / len, dz / len, len - 0.3);
+  }
+
+  /** The sidewalk nodes to walk to reach (x, z), or none when it's in a straight, clear line. */
+  private routeTo(o: Officer, x: number, z: number): number[] {
+    if (this.clear(o.x, 0.6, o.z, x, 0.6, z)) return [];
+    const start = this.nearest(o.x, o.z);
+    const goal = this.nearest(x, z);
+    if (start < 0 || goal < 0 || start === goal) return start < 0 ? [] : [start];
+    // A* over the sidewalk graph (about a hundred nodes).
+    const g = new Map<number, number>([[start, 0]]);
+    const from = new Map<number, number>();
+    const open = new Set([start]);
+    const h = (i: number) => Math.hypot(this.nodes[i]!.x - x, this.nodes[i]!.z - z);
+    while (open.size) {
+      let best = -1;
+      let score = Infinity;
+      for (const i of open) {
+        const f = g.get(i)! + h(i);
+        if (f < score) {
+          score = f;
+          best = i;
+        }
+      }
+      if (best === goal) break;
+      open.delete(best);
+      const a = this.nodes[best]!;
+      for (const e of a.edges) {
+        const b = this.nodes[e.to]!;
+        const cost = g.get(best)! + Math.hypot(b.x - a.x, b.z - a.z);
+        if (cost < (g.get(e.to) ?? Infinity)) {
+          g.set(e.to, cost);
+          from.set(e.to, best);
+          open.add(e.to);
+        }
+      }
+    }
+    if (!from.has(goal)) return [start];
+    const path = [goal];
+    for (let at = goal; at !== start; ) {
+      at = from.get(at)!;
+      path.unshift(at);
+    }
+    // Already past the first corner, on the way to the second: don't turn back for it.
+    const [a, b] = [this.nodes[path[0]!]!, this.nodes[path[1]!]!];
+    if (Math.hypot(b.x - o.x, b.z - o.z) < Math.hypot(b.x - a.x, b.z - a.z)) path.shift();
+    return path;
+  }
+
+  private nearest(x: number, z: number): number {
+    let best = -1;
+    let far = Infinity;
+    for (const n of this.nodes) {
+      const d = Math.hypot(n.x - x, n.z - z);
+      if (d < far) {
+        far = d;
+        best = n.id;
+      }
+    }
+    return best;
+  }
+
+  private dispatch(target: number, x: number, z: number, tick: number): void {
+    // A corner in range, preferring one with a view of the suspect (they arrive on the scene).
+    let pick = -1;
+    let seen = false;
+    const order = this.nodes
+      .map((n) => ({ n, d: Math.hypot(n.x - x, n.z - z) }))
+      .filter((e) => e.d >= ARRIVE_MIN && e.d <= ARRIVE_MAX)
+      .sort((a, b) => a.d - b.d);
+    for (const { n } of order) {
+      const view = this.clear(n.x, EYE, n.z, x, CHEST, z);
+      if (pick < 0 || (view && !seen)) {
+        pick = n.id;
+        seen = view;
+      }
+      if (seen) break;
+    }
+    if (pick < 0) return;
+    const n = this.nodes[pick]!;
+    const id = this.nextId++;
+    if (this.nextId > 0xfff0) this.nextId = OFFICER_ID_BASE;
+    this.officers.set(id, {
+      id, x: n.x, y: 0, z: n.z, yaw: Math.atan2(-(x - n.x), -(z - n.z)), health: OFFICER_HEALTH, target, look: this.rng.int(0, POLICE_LOOKS),
+      speed: 0, visible: false, nextSense: tick, nextShot: tick + OFFICER_FIRST_SHOT_TICKS, diedAt: 0, route: [],
+    });
+  }
+
+  private crew(target: number): Officer[] {
+    const out: Officer[] = [];
+    for (const o of this.officers.values()) if (o.target === target && o.health > 0) out.push(o);
+    return out;
+  }
+
+  private living(): number {
+    let n = 0;
+    for (const o of this.officers.values()) if (o.health > 0) n++;
+    return n;
+  }
+
+  /** Living officers after a suspect go home (bodies stay until cleared). */
+  private recall(target: number): void {
+    for (const o of [...this.officers.values()]) if (o.target === target && o.health > 0) this.officers.delete(o.id);
+  }
+}

@@ -1,5 +1,6 @@
 import { PROTOCOL_VERSION } from '../constants';
 import type { InputCommand } from '../input';
+import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
 
 export const MessageType = {
   Hello: 1,
@@ -37,6 +38,8 @@ export interface PlayerSnapshot {
   /** Rounds in the magazine. */
   ammo: number;
   reloading: boolean;
+  /** Police heat as this player's HUD shows it. Left out when sending means off. */
+  wanted?: WantedView;
 }
 
 /** A shot fired since the last snapshot, for tracers and hit effects. `target` is the player hit, 0 for none. */
@@ -65,6 +68,9 @@ export interface VehicleSnapshot {
 }
 
 /** A pedestrian (server NPC). `y` is always 0 on the wire. */
+/** Officers ride in the pedestrian list with `look` from here up (an index into the police cast above it). */
+export const POLICE_LOOK = 128;
+
 export interface PedSnapshot {
   id: number;
   x: number;
@@ -74,7 +80,7 @@ export interface PedSnapshot {
   /** 0..PED_HEALTH; 0 is dead (the body stays a while). */
   health: number;
   running: boolean;
-  /** Which body (an index into the client's cast). */
+  /** Which body: an index into the client's street cast, or POLICE_LOOK and up for officers. */
   look: number;
 }
 
@@ -107,7 +113,8 @@ export type Message = HelloMessage | InputMessage | SnapshotMessage;
 const HEADER = 2;
 const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 1;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
-const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1;
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1;
+const HEAT_PHASES: readonly HeatPhase[] = ['off', 'clear', 'pursuit', 'search'];
 const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
 export const MAX_SHOTS_PER_SNAPSHOT = 255;
 const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 1 + 2 + 1 + 1 + 1;
@@ -171,6 +178,9 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(p.health))));
       view.setUint8(o++, (p.weapon & 0x7f) | (p.reloading ? 0x80 : 0));
       view.setUint8(o++, Math.max(0, Math.min(255, p.ammo)));
+      const wanted = p.wanted ?? WANTED_OFF;
+      view.setUint8(o++, (Math.max(0, Math.min(7, wanted.stars)) & 7) | (HEAT_PHASES.indexOf(wanted.phase) << 3));
+      view.setUint8(o++, Math.max(0, Math.min(255, wanted.escape)));
     }
     if (message.vehicles.length > 255) throw new ProtocolError('too many vehicles in one snapshot');
     view.setUint8(o++, message.vehicles.length);
@@ -276,7 +286,10 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const health = view.getUint8(o++);
       const flags = view.getUint8(o++);
       const ammo = view.getUint8(o++);
-      players.push({ id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x7f, ammo, reloading: (flags & 0x80) !== 0 });
+      const heat = view.getUint8(o++);
+      const escape = view.getUint8(o++);
+      const wanted: WantedView = { stars: heat & 7, phase: HEAT_PHASES[(heat >> 3) & 3]!, escape };
+      players.push({ id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x7f, ammo, reloading: (flags & 0x80) !== 0, wanted });
     }
     need(1);
     const vehicleCount = view.getUint8(o++);

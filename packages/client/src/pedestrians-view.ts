@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import type { PedSnapshot } from '@game/shared';
+import { POLICE_LOOK, type PedSnapshot } from '@game/shared';
 import { GAITS, Locomotion } from './locomotion';
 import type { AssetLibrary } from './assets';
 
@@ -29,6 +29,12 @@ export const PED_CAST: readonly { model: string; clips: 'rocketbox/female' | 'ro
   { model: 'characters/civilian-18', clips: 'rocketbox/male' },
 ];
 
+/** Officers: the patrol and security scans. The server's officer `look` (from POLICE_LOOK up) indexes this; keep its length in step with POLICE_LOOKS on the server. */
+export const POLICE_CAST: readonly { model: string; clips: 'rocketbox/female' | 'rocketbox/male' }[] = [
+  { model: 'characters/civilian-6', clips: 'rocketbox/male' },
+  { model: 'characters/civilian-7', clips: 'rocketbox/female' },
+];
+
 interface View {
   root: THREE.Group;
   loco: Locomotion | null;
@@ -54,6 +60,8 @@ export class PedestrianView {
   private camPos = new THREE.Vector3();
   drawn = 0;
   private disposed = false;
+  /** Puts a sidearm in officers' hands (the players' gun poser); removed with the officer. */
+  armed?: { pose(id: number, avatar: THREE.Object3D, dt: number): void; remove(id: number): void };
 
   constructor(
     private assets: AssetLibrary | null,
@@ -71,7 +79,7 @@ export class PedestrianView {
   async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
     const assets = this.assets;
     if (!assets) return;
-    const cast = PED_CAST.slice(0, this.castSize).filter((c) => assets.has(c.model));
+    const cast = [...PED_CAST.slice(0, this.castSize), ...POLICE_CAST].filter((c) => assets.has(c.model));
     const holder = new THREE.Group();
     const models = await Promise.all(cast.map((c) => assets.instantiate(c.model, this.lod).catch(() => null)));
     await Promise.all([...new Set(cast.map((c) => c.clips))].map((id) => this.clips(id)));
@@ -102,7 +110,7 @@ export class PedestrianView {
     const view: View = { root, loco: null, look, loading: true };
     this.views.set(id, view);
     this.group.add(root);
-    const cast = PED_CAST[look % this.castSize]!;
+    const cast = look >= POLICE_LOOK ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : PED_CAST[look % this.castSize]!;
     if (this.assets?.has(cast.model)) {
       void Promise.all([this.assets.instantiate(cast.model, this.lod), this.clips(cast.clips)])
         .then(([model, set]) => {
@@ -126,6 +134,7 @@ export class PedestrianView {
     const view = this.views.get(id);
     if (!view) return;
     this.group.remove(view.root);
+    if (view.look >= POLICE_LOOK) this.armed?.remove(id);
     view.loco?.dispose();
     view.root.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
     this.views.delete(id);
@@ -152,6 +161,7 @@ export class PedestrianView {
         continue;
       }
       view.loco?.update(dt, view.root.position);
+      if (view.loco && view.look >= POLICE_LOOK) this.armed?.pose(p.id, view.root, dt);
     }
     this.drawn = near.length;
   }
