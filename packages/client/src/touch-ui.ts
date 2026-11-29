@@ -1,0 +1,164 @@
+import { LOOK_SENSITIVITY, STICK_RADIUS, type TouchState } from './touch-controls';
+
+const CSS = `
+.tc-layer{position:fixed;inset:0;z-index:10;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.tc-zone{position:absolute;top:0;bottom:0;touch-action:none}
+.tc-left{left:0;width:50%}.tc-right{right:0;width:50%}
+.tc-base,.tc-knob{position:absolute;border-radius:50%;pointer-events:none;display:none}
+.tc-base{width:${STICK_RADIUS * 2}px;height:${STICK_RADIUS * 2}px;margin:-${STICK_RADIUS}px 0 0 -${STICK_RADIUS}px;background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.35)}
+.tc-knob{width:56px;height:56px;margin:-28px 0 0 -28px;background:rgba(255,255,255,.4)}
+.tc-btn{position:absolute;width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(20,24,30,.45);color:#fff;font:600 13px system-ui,sans-serif;display:none;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}
+.tc-btn.on{background:rgba(255,255,255,.4)}
+.tc-foot .tc-sprint{display:flex}.tc-car .tc-gas,.tc-car .tc-brake{display:flex}
+.tc-use,.tc-fs{display:flex}
+.tc-sprint{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
+.tc-use{right:calc(env(safe-area-inset-right) + 104px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
+.tc-gas{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 108px);width:76px;height:76px}
+.tc-brake{right:calc(env(safe-area-inset-right) + 104px);bottom:calc(env(safe-area-inset-bottom) + 108px)}
+.tc-fs{top:calc(env(safe-area-inset-top) + 12px);right:calc(env(safe-area-inset-right) + 12px);width:44px;height:44px;font-size:18px}
+.tc-rotate{position:fixed;inset:0;z-index:20;background:#0b0d10;color:#fff;font:600 18px system-ui,sans-serif;display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
+@media (orientation:portrait){.tc-rotate{display:flex}}
+`;
+
+type LockableOrientation = ScreenOrientation & { lock?: (o: string) => Promise<void> };
+
+/** Builds the on-screen controls. Returns a dispose function that removes every listener and element. */
+export function mountTouchControls(state: TouchState): () => void {
+  const style = document.createElement('style');
+  style.textContent = CSS;
+  document.head.appendChild(style);
+
+  const layer = document.createElement('div');
+  layer.className = 'tc-layer tc-foot';
+  const left = el('div', 'tc-zone tc-left');
+  const right = el('div', 'tc-zone tc-right');
+  const base = el('div', 'tc-base');
+  const knob = el('div', 'tc-knob');
+  layer.append(left, right, base, knob);
+  const sprint = button('tc-sprint', 'SPRINT');
+  const use = button('tc-use', 'ENTER');
+  const gas = button('tc-gas', 'GAS');
+  const brake = button('tc-brake', 'BRAKE');
+  const fs = button('tc-fs', '⛶');
+  layer.append(sprint, use, gas, brake);
+  const rotate = el('div', 'tc-rotate');
+  rotate.textContent = 'Rotate your phone to landscape to play';
+  document.body.append(layer, rotate);
+  if (document.fullscreenEnabled) layer.append(fs);
+
+  const cleanups: (() => void)[] = [];
+  const on = <K extends keyof HTMLElementEventMap>(t: EventTarget, type: K | string, fn: (e: never) => void, opts?: AddEventListenerOptions): void => {
+    t.addEventListener(type, fn as EventListener, opts);
+    cleanups.push(() => t.removeEventListener(type, fn as EventListener, opts));
+  };
+
+  // Floating joystick on the left half.
+  let stickId = -1;
+  let ox = 0;
+  let oy = 0;
+  const place = (node: HTMLElement, x: number, y: number): void => { node.style.left = `${x}px`; node.style.top = `${y}px`; };
+  const endStick = (): void => {
+    stickId = -1;
+    state.stickX = state.stickY = 0;
+    base.style.display = knob.style.display = 'none';
+  };
+  on(left, 'pointerdown', (e: PointerEvent) => {
+    if (stickId !== -1) return;
+    stickId = e.pointerId;
+    left.setPointerCapture(e.pointerId);
+    ox = e.clientX;
+    oy = e.clientY;
+    place(base, ox, oy);
+    place(knob, ox, oy);
+    base.style.display = knob.style.display = 'block';
+  });
+  on(left, 'pointermove', (e: PointerEvent) => {
+    if (e.pointerId !== stickId) return;
+    state.stickX = e.clientX - ox;
+    state.stickY = e.clientY - oy;
+    const d = Math.hypot(state.stickX, state.stickY) || 1;
+    const k = Math.min(1, STICK_RADIUS / d);
+    place(knob, ox + state.stickX * k, oy + state.stickY * k);
+  });
+  for (const t of ['pointerup', 'pointercancel']) on(left, t, (e: PointerEvent) => { if (e.pointerId === stickId) endStick(); });
+
+  // Drag to look on the right half.
+  let lookId = -1;
+  let lx = 0;
+  let ly = 0;
+  on(right, 'pointerdown', (e: PointerEvent) => {
+    if (lookId !== -1) return;
+    lookId = e.pointerId;
+    right.setPointerCapture(e.pointerId);
+    lx = e.clientX;
+    ly = e.clientY;
+  });
+  on(right, 'pointermove', (e: PointerEvent) => {
+    if (e.pointerId !== lookId) return;
+    state.lookDx += (e.clientX - lx) * LOOK_SENSITIVITY;
+    state.lookDy += (e.clientY - ly) * LOOK_SENSITIVITY;
+    lx = e.clientX;
+    ly = e.clientY;
+  });
+  for (const t of ['pointerup', 'pointercancel']) on(right, t, (e: PointerEvent) => { if (e.pointerId === lookId) lookId = -1; });
+
+  // Buttons. Hold buttons track their own pointer.
+  const hold = (node: HTMLElement, set: (down: boolean) => void): void => {
+    let id = -1;
+    on(node, 'pointerdown', (e: PointerEvent) => {
+      e.stopPropagation();
+      id = e.pointerId;
+      node.setPointerCapture(id);
+      node.classList.add('on');
+      set(true);
+    });
+    for (const t of ['pointerup', 'pointercancel']) on(node, t, (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      id = -1;
+      node.classList.remove('on');
+      set(false);
+    });
+  };
+  hold(sprint, (d) => { state.sprint = d; });
+  hold(gas, (d) => { state.gas = d; });
+  hold(brake, (d) => { state.brake = d; });
+  hold(use, (d) => { if (d) state.usePressed = true; });
+  on(fs, 'pointerdown', (e: PointerEvent) => {
+    e.stopPropagation();
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen?.().then(() => (screen.orientation as LockableOrientation).lock?.('landscape')).catch(() => undefined);
+  });
+
+  // Keep the car/foot button sets in step with the game.
+  const sync = window.setInterval(() => {
+    layer.classList.toggle('tc-car', state.driving);
+    layer.classList.toggle('tc-foot', !state.driving);
+    use.textContent = state.driving ? 'EXIT' : 'ENTER';
+  }, 100);
+  cleanups.push(() => clearInterval(sync));
+
+  // iOS Safari: stop pinch, double-tap zoom and the rubber-band scroll.
+  for (const t of ['gesturestart', 'gesturechange', 'dblclick']) on(document, t, (e: Event) => e.preventDefault());
+  on(document, 'touchmove', (e: Event) => e.preventDefault(), { passive: false });
+  on(document, 'contextmenu', (e: Event) => e.preventDefault());
+  on(window, 'blur', () => { endStick(); state.reset(); });
+
+  return () => {
+    for (const c of cleanups) c();
+    layer.remove();
+    rotate.remove();
+    style.remove();
+  };
+}
+
+function el(tag: string, cls: string): HTMLElement {
+  const n = document.createElement(tag);
+  n.className = cls;
+  return n;
+}
+
+function button(cls: string, label: string): HTMLElement {
+  const n = el('div', `tc-btn ${cls}`);
+  n.textContent = label;
+  return n;
+}
