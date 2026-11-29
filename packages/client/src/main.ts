@@ -84,9 +84,9 @@ async function main(): Promise<void> {
     skin = new ChunkSkin(kit, MAINLAND, sim.destruction);
     world.scene.add(city.group, streets.group, skin.group);
     world.setGroundVisible(false);
-    props = new StreetProps(kit, SLICE_BLOCK, profile);
+    props = new StreetProps(kit, MAINLAND, profile);
     world.scene.add(props.group);
-    void props.addPalms(assets, SLICE_BLOCK).catch((e: unknown) => console.warn('palms failed to load', e));
+    void props.addPalms(assets, MAINLAND).catch((e: unknown) => console.warn('palms failed to load', e));
     destructionView.useSkin(skin);
     disposers.push(() => city.dispose(), () => streets.dispose(), () => skin?.dispose(), () => props?.dispose(), () => kit.dispose());
   } else {

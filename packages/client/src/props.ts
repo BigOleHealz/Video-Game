@@ -37,7 +37,8 @@ export function signalPoses(layout: BlockLayout): SignalPose[] {
         for (const sz of [-1, 1]) {
           const x = a.at + sx * (a.width / 2 + 0.7);
           const z = b.at + sz * (b.width / 2 + 0.7);
-          if (Math.abs(x) > layout.extent || Math.abs(z) > layout.extent || inBuilding(layout, x, z, 0.3)) continue;
+          const { west, east, north, south } = layout.bounds;
+          if (x < west || x > east || z < north || z > south || inBuilding(layout, x, z, 0.3)) continue;
           const overEw = sx === sz;
           // Arm direction (local +x): towards the road it spans.
           const dx = overEw ? 0 : -sx;
@@ -58,7 +59,7 @@ export function palmPoses(layout: BlockLayout, spacing = 20): (PropPose & { scal
     const crossings = layout.roads.filter((r) => r.axis !== road.axis).map((r) => [r.at - r.width / 2 - 5, r.at + r.width / 2 + 5] as const);
     for (const side of [-1, 1]) {
       const offset = road.at + side * (road.width / 2 + 1.6);
-      for (let t = -layout.extent + 20; t <= layout.extent - 10; t += spacing) {
+      for (let t = road.from + 20; t <= road.to - 10; t += spacing) {
         if (crossings.some(([a, b]) => t > a && t < b)) continue;
         const x = road.axis === 'ns' ? offset : t;
         const z = road.axis === 'ns' ? t : offset;
