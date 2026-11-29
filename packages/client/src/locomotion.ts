@@ -45,15 +45,65 @@ export function gaitBlend(speed: number, clips: Record<(typeof GAITS)[number], C
   return { idle: 0, gaits, cycle: stride / speed };
 }
 
+/** A jump bigger than this between two samples is a teleport (respawn, getting out of a car), not movement. */
+const TELEPORT = 3;
+/**
+ * Speed is measured over a sliding window of this many seconds. It is a whole number of 30 Hz
+ * ticks, because the local avatar's position can step once per tick: on a 120 Hz screen most
+ * frames see no movement and every fourth frame sees a big jump.
+ */
+const WINDOW = 0.2;
+
+/** Smoothed horizontal speed from positions sampled once per rendered frame, at any frame rate. */
+export class SpeedEstimator {
+  speed = 0;
+  private last: { x: number; z: number } | null = null;
+  private samples: { dt: number; step: number }[] = [];
+  private distance = 0;
+  private elapsed = 0;
+
+  update(dt: number, x: number, z: number): number {
+    if (dt <= 0) return this.speed;
+    let step = 0;
+    if (this.last) {
+      step = Math.hypot(x - this.last.x, z - this.last.z);
+      if (step >= TELEPORT) step = 0;
+    }
+    this.last = { x, z };
+    this.samples.push({ dt, step });
+    this.distance += step;
+    this.elapsed += dt;
+    while (this.samples.length > 1 && this.elapsed - this.samples[0]!.dt >= WINDOW) {
+      const old = this.samples.shift()!;
+      this.distance -= old.step;
+      this.elapsed -= old.dt;
+    }
+    const raw = this.distance / this.elapsed;
+    this.speed += (raw - this.speed) * (1 - Math.exp(-dt / 0.08));
+    return this.speed;
+  }
+
+  reset(): void {
+    this.last = null;
+    this.speed = 0;
+    this.samples = [];
+    this.distance = 0;
+    this.elapsed = 0;
+  }
+}
+
 /** Plays idle and blended gaits on one avatar, driven by how fast it actually moves. */
 export class Locomotion {
   private mixer: THREE.AnimationMixer;
   private idle: THREE.AnimationAction;
   private gaits: THREE.AnimationAction[];
   private phase = 0;
-  private last: THREE.Vector3 | null = null;
+  private estimator = new SpeedEstimator();
+
   /** Smoothed horizontal speed, m/s. */
-  speed = 0;
+  get speed(): number {
+    return this.estimator.speed;
+  }
 
   constructor(
     root: THREE.Object3D,
@@ -79,15 +129,7 @@ export class Locomotion {
   /** Call once per frame with the avatar's current world position. */
   update(dt: number, position: THREE.Vector3): void {
     if (dt <= 0) return;
-    let raw = 0;
-    if (this.last) {
-      const dx = position.x - this.last.x;
-      const dz = position.z - this.last.z;
-      raw = Math.hypot(dx, dz) / dt;
-      if (raw > 12) raw = this.speed; // teleport or getting out of a car
-    }
-    this.last = (this.last ?? new THREE.Vector3()).copy(position);
-    this.speed += (raw - this.speed) * (1 - Math.exp(-dt / 0.12));
+    this.estimator.update(dt, position.x, position.z);
 
     const blend = gaitBlend(this.speed, this.info);
     this.phase = (this.phase + dt / blend.cycle) % 1;
@@ -101,8 +143,7 @@ export class Locomotion {
 
   /** Forget the last position, e.g. after the avatar was hidden in a car. */
   reset(): void {
-    this.last = null;
-    this.speed = 0;
+    this.estimator.reset();
   }
 
   dispose(): void {
