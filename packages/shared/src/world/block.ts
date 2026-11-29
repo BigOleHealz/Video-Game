@@ -37,6 +37,8 @@ export interface BlockLayout {
   buildings: Footprint[];
   spawn: Pose;
   vehicles: Pose[];
+  /** Street lamps on the curbs; yaw points the arm over the road. Visual only until props get collision. */
+  lamps: Pose[];
 }
 
 const ROAD = 10;
@@ -48,14 +50,39 @@ const STREET_Z = 35;
 const IX = AVENUE_X - ROAD / 2 - SIDEWALK;
 const IZ = STREET_Z - ROAD / 2 - SIDEWALK;
 
+const LAMP_SPACING = 20;
+
+/** Lamps along both curbs of every road, kept clear of intersections. */
+function curbLamps(roads: Road[], buildings: Footprint[], extent: number): Pose[] {
+  const lamps: Pose[] = [];
+  for (const road of roads) {
+    const crossings = roads.filter((r) => r.axis !== road.axis).map((r) => [r.at - r.width / 2 - 2, r.at + r.width / 2 + 2] as const);
+    for (const side of [-1, 1]) {
+      const offset = road.at + side * (road.width / 2 + 0.6);
+      for (let t = -extent + 10; t <= extent - 10; t += LAMP_SPACING) {
+        if (crossings.some(([a, b]) => t > a && t < b)) continue;
+        // Yaw turns the arm (local -Z) towards the road centre.
+        const x = road.axis === 'ns' ? offset : t;
+        const z = road.axis === 'ns' ? t : offset;
+        if (buildings.some((b) => Math.abs(x - b.x) < b.w / 2 + 0.5 && Math.abs(z - b.z) < b.d / 2 + 0.5)) continue;
+        if (road.axis === 'ns') lamps.push({ x: offset, z: t, yaw: side > 0 ? Math.PI / 2 : -Math.PI / 2 });
+        else lamps.push({ x: t, z: offset, yaw: side > 0 ? 0 : Math.PI });
+      }
+    }
+  }
+  return lamps;
+}
+
+const ROADS: Road[] = [
+  { axis: 'ns', at: -AVENUE_X, width: ROAD },
+  { axis: 'ns', at: AVENUE_X, width: ROAD },
+  { axis: 'ew', at: -STREET_Z, width: ROAD },
+  { axis: 'ew', at: STREET_Z, width: ROAD },
+];
+
 export const SLICE_BLOCK: BlockLayout = {
   extent: 90,
-  roads: [
-    { axis: 'ns', at: -AVENUE_X, width: ROAD },
-    { axis: 'ns', at: AVENUE_X, width: ROAD },
-    { axis: 'ew', at: -STREET_Z, width: ROAD },
-    { axis: 'ew', at: STREET_Z, width: ROAD },
-  ],
+  roads: ROADS,
   sidewalk: SIDEWALK,
   buildings: [
     // The central block: café corner (low), two mid-rises, one tower, an alley between.
@@ -77,4 +104,7 @@ export const SLICE_BLOCK: BlockLayout = {
   spawn: { x: AVENUE_X - ROAD / 2 - 1.5, z: -6, yaw: 0 },
   // The Cheetah, parked at the east avenue curb, nose north.
   vehicles: [{ x: AVENUE_X - 2.5, z: 4, yaw: 0 }],
+  lamps: [],
 };
+
+SLICE_BLOCK.lamps = curbLamps(SLICE_BLOCK.roads, SLICE_BLOCK.buildings, SLICE_BLOCK.extent);

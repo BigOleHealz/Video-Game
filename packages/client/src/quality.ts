@@ -9,7 +9,7 @@ export interface QualityProfile {
   shadowMapSize: number;
   shadowsSoft: boolean;
   antialias: boolean;
-  /** Post-processing switches (wired up in M1). */
+  /** Post-processing switches. */
   ssao: boolean;
   bloom: boolean;
   /** Largest texture side the asset loader picks. */
@@ -18,12 +18,14 @@ export interface QualityProfile {
   drawDistance: number;
   /** Active rigid-body debris pieces from collapses. */
   maxDebris: number;
+  /** Real spot lights shared among the street lamps nearest the camera at night. */
+  streetLights: number;
 }
 
 export const PROFILES: Record<QualityTier, QualityProfile> = {
-  low: { tier: 'low', maxPixelRatio: 1, shadowMapSize: 1024, shadowsSoft: false, antialias: false, ssao: false, bloom: false, maxTextureSize: 1024, drawDistance: 180, maxDebris: 80 },
-  medium: { tier: 'medium', maxPixelRatio: 1.5, shadowMapSize: 2048, shadowsSoft: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, drawDistance: 320, maxDebris: 300 },
-  high: { tier: 'high', maxPixelRatio: 2, shadowMapSize: 4096, shadowsSoft: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, drawDistance: 500, maxDebris: 600 },
+  low: { tier: 'low', maxPixelRatio: 1, shadowMapSize: 1024, shadowsSoft: false, antialias: false, ssao: false, bloom: false, maxTextureSize: 1024, drawDistance: 180, maxDebris: 80, streetLights: 4 },
+  medium: { tier: 'medium', maxPixelRatio: 1.5, shadowMapSize: 2048, shadowsSoft: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, drawDistance: 320, maxDebris: 300, streetLights: 8 },
+  high: { tier: 'high', maxPixelRatio: 2, shadowMapSize: 4096, shadowsSoft: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, drawDistance: 500, maxDebris: 600, streetLights: 12 },
 };
 
 export interface DeviceHints {
