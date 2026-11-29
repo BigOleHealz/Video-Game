@@ -1,0 +1,181 @@
+import { spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { expect, test, type CDPSession, type Page } from '@playwright/test';
+
+/**
+ * The slice's client budgets (docs/PLAN.md, Budgets): first download, draw calls, triangles and
+ * texture memory per tier, and no growth in JS heap or GPU resources over a soak that includes
+ * a car crash, a collapse and debris. Frame time is reported, not gated: CI renders with
+ * SwiftShader on the CPU, so its frame time says nothing about a laptop GPU.
+ */
+const ORIGIN = 'http://127.0.0.1:8788';
+const MB = 1e6;
+const BUDGETS = {
+  medium: { drawCalls: 800, triangles: 3_000_000, textureMb: 600 },
+  low: { drawCalls: 300, triangles: 800_000, textureMb: 250 },
+} as const;
+const FIRST_DOWNLOAD_MB = 15;
+/** Heap may settle a little (caches, JIT); a leak grows with every chunk and lap. */
+const HEAP_GROWTH_MB = 5;
+
+interface RenderInfo {
+  drawCalls: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
+  texturesSize: number;
+  renderTargets: number;
+  programs: number;
+}
+
+const results: Record<string, unknown> = {};
+const game = <T>(page: Page, body: string) => page.evaluate(`(() => { const g = window.__game; ${body} })()`) as Promise<T>;
+
+async function open(page: Page, tier: 'low' | 'medium'): Promise<{ cdp: CDPSession; bytes: () => number; loadMs: number }> {
+  const cdp = await page.context().newCDPSession(page);
+  let bytes = 0;
+  await cdp.send('Network.enable');
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+  cdp.on('Network.loadingFinished', (e: { encodedDataLength: number }) => { bytes += e.encodedDataLength; });
+  const started = Date.now();
+  await page.goto(`${ORIGIN}/?quality=${tier}`);
+  await expect.poll(() => game<number>(page, 'return g?.snapshots ?? 0'), { timeout: 60_000 }).toBeGreaterThan(2);
+  expect(await game<boolean>(page, 'return g.assets')).toBe(true);
+  // Let late loads (textures, clips) land before counting.
+  await page.waitForTimeout(3000);
+  return { cdp, bytes: () => bytes, loadMs: Date.now() - started };
+}
+
+/** The worst frame's counts over a short window, since shadow and post passes vary by frame. */
+async function worstFrame(page: Page, ms = 1500): Promise<RenderInfo> {
+  return page.evaluate(async (ms) => {
+    const g = (window as unknown as { __game: { renderInfo(): RenderInfo } }).__game;
+    let worst = g.renderInfo();
+    const end = performance.now() + ms;
+    while (performance.now() < end) {
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+      const i = g.renderInfo();
+      if (i.drawCalls > worst.drawCalls) worst = { ...i, triangles: Math.max(i.triangles, worst.triangles) };
+      else worst = { ...worst, triangles: Math.max(i.triangles, worst.triangles) };
+    }
+    return worst;
+  }, ms);
+}
+
+async function frameTimes(page: Page, ms = 4000): Promise<{ p50: number; p95: number; fps: number }> {
+  return page.evaluate(async (ms) => {
+    const deltas: number[] = [];
+    let last = performance.now();
+    const end = last + ms;
+    while (performance.now() < end) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const now = performance.now();
+      deltas.push(now - last);
+      last = now;
+    }
+    deltas.sort((a, b) => a - b);
+    const at = (p: number) => +deltas[Math.min(deltas.length - 1, Math.floor(deltas.length * p))]!.toFixed(1);
+    return { p50: at(0.5), p95: at(0.95), fps: +(1000 / (deltas.reduce((a, b) => a + b, 0) / deltas.length)).toFixed(1) };
+  }, ms);
+}
+
+async function heapMb(cdp: CDPSession): Promise<number> {
+  await cdp.send('HeapProfiler.collectGarbage');
+  const { usedSize } = (await cdp.send('Runtime.getHeapUsage')) as { usedSize: number };
+  return +(usedSize / MB).toFixed(2);
+}
+
+test.describe.configure({ mode: 'serial' });
+
+test.afterAll(() => {
+  mkdirSync('perf-results', { recursive: true });
+  writeFileSync('perf-results/client.json', JSON.stringify(results, null, 2));
+  console.log(JSON.stringify(results, null, 2));
+});
+
+for (const tier of ['low', 'medium'] as const) {
+  test(`${tier}: first download, draw calls, triangles and texture memory`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const { bytes, loadMs } = await open(page, tier);
+    const budget = BUDGETS[tier];
+    const frames: Record<string, RenderInfo> = {};
+    // Noon (sun shadows) and night (street lights on) are the two expensive looks.
+    for (const hour of [12, 21]) {
+      await game(page, `g.setTime(${hour})`);
+      await page.waitForTimeout(300);
+      frames[hour] = await worstFrame(page);
+    }
+    const worst = Object.values(frames).reduce((a, b) => (b.drawCalls > a.drawCalls ? b : a));
+    const result = {
+      backend: await game<string>(page, 'return g.backend'),
+      firstDownloadMb: +(bytes() / MB).toFixed(2),
+      loadMs,
+      noon: frames[12],
+      night: frames[21],
+      textureMb: +(Math.max(frames[12]!.texturesSize, frames[21]!.texturesSize) / MB).toFixed(1),
+      frameMs: await frameTimes(page),
+    };
+    results[tier] = result;
+    expect(errors).toEqual([]);
+    expect(result.firstDownloadMb, 'first download (MB)').toBeLessThan(FIRST_DOWNLOAD_MB);
+    expect(worst.drawCalls, 'draw calls').toBeLessThan(budget.drawCalls);
+    expect(Math.max(frames[12]!.triangles, frames[21]!.triangles), 'triangles').toBeLessThan(budget.triangles);
+    expect(result.textureMb, 'texture memory (MB)').toBeLessThan(budget.textureMb);
+  });
+}
+
+test('medium: no growth in heap or GPU resources over repeated laps after a crash and collapse', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  // SwiftShader renders Medium at about 1 fps at 720p; a small canvas keeps the soak to a few minutes
+  // without changing what gets created or freed.
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 480, height: 270 });
+  const { cdp } = await open(page, 'medium');
+  const heapStart = await heapMb(cdp);
+
+  // A bot on its own socket drives the Cheetah into the café while this page watches and walks.
+  const crash = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'perf/crash.ts', ORIGIN.replace('http', 'ws') + '/ws', '60'], { stdio: 'pipe' });
+  const crashed = new Promise<number>((resolve) => crash.on('exit', (code) => resolve(code ?? 1)));
+  let peakDebris = 0;
+  /** Walks a fixed pattern of turns through noon and night. The first lap creates whatever GPU resources the views need; later laps must add none. */
+  const lap = async (): Promise<void> => {
+    await game(page, `g.press('KeyW', true)`);
+    for (let i = 0; i < 12; i++) {
+      // Out and back: the same views and looks every lap.
+      await game(page, `g.setYaw(${(i < 6 ? i : 11 - i) * (Math.PI / 3)}); g.setTime(${i % 2 ? 20.5 : 13})`);
+      await page.waitForTimeout(1500);
+      peakDebris = Math.max(peakDebris, await game<number>(page, 'return g.debris'));
+    }
+    await game(page, `g.press('KeyW', false); g.setTime(12)`);
+    await page.waitForTimeout(1000);
+  };
+  await lap();
+  expect(await crashed, 'the crash bot hit the café').toBe(0);
+  const before = await worstFrame(page, 300);
+  const heapBefore = await heapMb(cdp);
+  await lap();
+  await lap();
+  const destroyed = await game<number>(page, 'return g.destroyed');
+  const after = await worstFrame(page, 300);
+  const heapAfter = await heapMb(cdp);
+
+  // GPU resources are created on first use, so compare the end of lap 1 with the end of lap 3.
+  results.soak = {
+    destroyed,
+    peakDebris,
+    heapMb: { start: heapStart, before: heapBefore, after: heapAfter, growth: +(heapAfter - heapBefore).toFixed(2) },
+    gpu: {
+      before: { geometries: before.geometries, textures: before.textures, renderTargets: before.renderTargets, programs: before.programs },
+      after: { geometries: after.geometries, textures: after.textures, renderTargets: after.renderTargets, programs: after.programs },
+    },
+  };
+  expect(errors).toEqual([]);
+  expect(destroyed, 'chunks destroyed seen by the client').toBeGreaterThan(0);
+  expect(peakDebris, 'debris pieces').toBeGreaterThan(0);
+  expect(heapAfter - heapBefore, 'JS heap growth (MB)').toBeLessThan(HEAP_GROWTH_MB);
+  expect(after.geometries, 'geometries').toBeLessThanOrEqual(before.geometries);
+  expect(after.textures, 'textures').toBeLessThanOrEqual(before.textures);
+  expect(after.renderTargets, 'render targets').toBeLessThanOrEqual(before.renderTargets);
+});
