@@ -22,4 +22,6 @@ export function lodRatios(triangles: number): number[] {
 export interface Manifest {
   version: 1;
   models: Record<string, { lods: { file: string; triangles: number; bytes: number }[] }>;
+  /** Character clips baked onto the 14-bone rig, with ground speed for foot-locked playback. */
+  animations?: { file: string; clips: Record<string, { duration: number; groundSpeed: number }> };
 }

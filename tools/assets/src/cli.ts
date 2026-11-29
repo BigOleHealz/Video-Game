@@ -8,6 +8,7 @@ import { dedup, meshopt, prune, simplify, textureCompress, weld } from '@gltf-tr
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 import { assetId, lodRatios, outputName, type Manifest } from './manifest';
+import { animationSourceHash, bakeAnimations } from './animations';
 
 const repo = resolve(import.meta.dirname, '../../..');
 const modelsRoot = join(repo, 'assets/models');
@@ -91,6 +92,21 @@ async function build(): Promise<void> {
     cache[id] = { key, entry: manifest.models[id] };
     built++;
     console.log(`${id}: ${lods.map((l) => `${(l.bytes / 1e6).toFixed(2)} MB / ${l.triangles} tris`).join(' → ')}`);
+  }
+  // Character clips, retargeted onto the 14-bone rig.
+  const animRoot = join(repo, 'assets/animations/quaternius');
+  const animKey = animationSourceHash(animRoot);
+  const cachedAnim = (cache as unknown as Record<string, { key: string; entry: Manifest['animations'] }>)['__animations'];
+  if (cachedAnim?.key === animKey && cachedAnim.entry && existsSync(join(outRoot, cachedAnim.entry.file))) {
+    manifest.animations = cachedAnim.entry;
+  } else {
+    const { bytes, clips } = await bakeAnimations(nodeIO, animRoot);
+    const file = `animations/character.${createHash('sha256').update(bytes).digest('hex').slice(0, 10)}.glb`;
+    mkdirSync(join(outRoot, 'animations'), { recursive: true });
+    writeFileSync(join(outRoot, file), bytes);
+    manifest.animations = { file, clips };
+    (cache as unknown as Record<string, unknown>)['__animations'] = { key: animKey, entry: manifest.animations };
+    console.log(`animations: ${Object.entries(clips).map(([n, c]) => `${n} ${c.duration.toFixed(2)} s, ground ${c.groundSpeed} m/s`).join('; ')}`);
   }
   writeFileSync(join(outRoot, 'manifest.json'), JSON.stringify(manifest, null, 2));
   writeFileSync(cacheFile, JSON.stringify(cache));

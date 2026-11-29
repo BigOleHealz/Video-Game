@@ -4,6 +4,7 @@ import { buildBlockGreybox } from './block-view';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl } from './connection';
 import { InputSampler } from './input';
+import { GAITS, Locomotion } from './locomotion';
 import { SnapshotBuffer } from './interpolation';
 import { loadQualitySetting, resolveQuality, type DeviceHints } from './quality';
 import { World } from './world';
@@ -49,6 +50,10 @@ async function main(): Promise<void> {
   const placeholder = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8).translate(0, 0.9, 0);
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
+  const anims = haveAssets ? await assets.animations().catch(() => null) : null;
+  const gaitInfo = anims && GAITS.every((g) => anims.info[g]) && anims.clips.has('idle') ? (anims.info as Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>) : null;
+  const locomotion = new Map<number, Locomotion>();
+
   /** Avatars by player id. Built from the scanned model when the asset build exists, otherwise a dev-only capsule. */
   const avatars = new Map<number, THREE.Object3D>();
   const avatarFor = (id: number): THREE.Object3D => {
@@ -61,7 +66,9 @@ async function main(): Promise<void> {
     if (haveAssets && assets.has(PLAYER_MODEL)) {
       void assets.instantiate(PLAYER_MODEL).then((model) => {
         model.traverse((o) => { o.castShadow = true; });
-        if (avatars.get(id) === holder) holder.add(model);
+        if (avatars.get(id) !== holder) return;
+        holder.add(model);
+        if (anims && gaitInfo) locomotion.set(id, new Locomotion(model, anims.clips, gaitInfo));
       });
     } else {
       const capsule = new THREE.Mesh(placeholder, placeholderMaterial);
@@ -75,6 +82,8 @@ async function main(): Promise<void> {
     if (!avatar) return;
     world.scene.remove(avatar);
     avatars.delete(id);
+    locomotion.get(id)?.dispose();
+    locomotion.delete(id);
   };
 
   /** Car views by vehicle id. The scanned supercar model when built, otherwise a dev-only box. */
@@ -145,6 +154,8 @@ async function main(): Promise<void> {
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },
+    /** Local avatar's animated speed (m/s), or null without baked animations. */
+    get gaitSpeed() { return locomotion.get(playerId)?.speed ?? null; },
     remotes: [] as PlayerSnapshot[],
     press: (code: string, down: boolean) => input.press(code, down),
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
@@ -233,6 +244,11 @@ async function main(): Promise<void> {
     if (params.has('cycle')) {
       hour = (hour + frameDt / 10) % 24;
       world.setTimeOfDay(hour);
+    }
+    for (const [id, loco] of locomotion) {
+      const avatar = avatars.get(id);
+      if (!avatar?.visible) loco.reset();
+      else loco.update(frameDt, avatar.position);
     }
     renderer.render(world.scene, camera);
   });
