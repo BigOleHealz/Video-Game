@@ -1,0 +1,375 @@
+import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/**
+ * Guns in the avatars' hands. Each avatar gets a gun root in its own frame (forward -Z, right +X,
+ * up +Y), placed at a high-ready hold and pitched with the aim. The arms are posed onto the gun with
+ * two-bone IK after the locomotion clips run, so the walk cycle keeps its legs and body while the
+ * hands stay on the grip and handguard. Shots flash at the muzzle.
+ *
+ * The carbine is our existing Colt M4A1 model. The sidearm is authored here in code (we have no
+ * pistol asset): a compact polymer-frame pistol of about 200 triangles, sized from a real one.
+ */
+
+export const CARBINE_MODEL = 'low-poly-colt-m4a1';
+
+type Vec3 = [number, number, number];
+
+/** Where things sit in the avatar's frame for one weapon. Points are metres. */
+export interface Hold {
+  /** Pivot the gun pitches about (near the right shoulder). */
+  pivot: [number, number, number];
+  /** Right hand on the grip, left hand on the support point, the muzzle, in the gun root's frame (before pitch, relative to pivot). */
+  right: [number, number, number];
+  left: [number, number, number];
+  muzzle: [number, number, number];
+  /**
+   * How each hand turns onto the gun, in the gun root's frame: the way the fingers point, and the
+   * side the thumb is on. Right hand first, then left.
+   */
+  grip: [Vec3, Vec3, Vec3, Vec3];
+  /** How big the muzzle flash is. */
+  flash: number;
+  /** How far each finger joint closes round the gun (radians per joint), right then left. */
+  curl: [number, number];
+}
+
+export const HOLDS: readonly Hold[] = [
+  // Carbine: stock in the right shoulder pocket, barrel level, left hand forward on the handguard.
+  // Right hand on the pistol grip, palm left, fingers forward and down; left hand under the handguard, palm up.
+  { pivot: [0.13, 1.4, 0.02], right: [0, -0.06, -0.28], left: [-0.01, -0.02, -0.46], muzzle: [0, 0.0, -0.86], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.22 },
+  // Sidearm: both hands together, arms out in front of the chest.
+  // The wrists sit behind and either side of the grip; the left hand wraps over the right's fingers.
+  { pivot: [0.13, 1.4, 0.02], right: [-0.08, -0.12, -0.38], left: [-0.15, -0.14, -0.38], muzzle: [-0.11, -0.04, -0.62], grip: [[-0.35, -0.35, -0.87], [0, 1, 0], [0.45, -0.3, -0.84], [0, 0.9, -0.3]], curl: [0.95, 0.85], flash: 0.12 },
+];
+
+/** Offset that puts the carbine model (barrel along +X, muzzle at x = 0) into the hold: muzzle forward, stock at the pivot. */
+const CARBINE_OFFSET = new THREE.Matrix4().compose(new THREE.Vector3(0, 0.0, -0.86), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), new THREE.Vector3(1, 1, 1));
+
+/** Analytic two-bone IK: the elbow position for a shoulder, a target and bone lengths, bent toward `pole`. Exported for tests. */
+export function solveElbow(shoulder: THREE.Vector3, target: THREE.Vector3, upper: number, lower: number, pole: THREE.Vector3, out = new THREE.Vector3()): { elbow: THREE.Vector3; reach: THREE.Vector3 } {
+  const d = new THREE.Vector3().subVectors(target, shoulder);
+  const len = d.length() || 1e-6;
+  const dir = d.divideScalar(len);
+  const c = Math.min(Math.max(len, Math.abs(upper - lower) + 1e-4), upper + lower - 1e-4);
+  const cosA = THREE.MathUtils.clamp((upper * upper + c * c - lower * lower) / (2 * upper * c), -1, 1);
+  const sinA = Math.sqrt(1 - cosA * cosA);
+  const perp = pole.clone().addScaledVector(dir, -pole.dot(dir));
+  if (perp.lengthSq() < 1e-8) perp.set(0, -1, 0).addScaledVector(dir, dir.y);
+  perp.normalize();
+  out.copy(shoulder).addScaledVector(dir, upper * cosA).addScaledVector(perp, upper * sinA);
+  return { elbow: out, reach: shoulder.clone().addScaledVector(dir, c) };
+}
+
+/** A compact polymer pistol, barrel along -Z, grip below the origin, origin at the bore line over the grip. */
+function sidearmGeometry(): { frame: THREE.BufferGeometry; slide: THREE.BufferGeometry } {
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, rx = 0) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    if (rx) g.rotateX(rx);
+    return g.translate(x, y, z);
+  };
+  // Real-world sizes for a compact pistol: 186 mm long, 138 mm tall, 26 mm across the slide.
+  const slide = mergeGeometries([
+    box(0.026, 0.03, 0.186, 0, 0.008, -0.07),
+    // Sights, and the barrel crown showing at the muzzle.
+    box(0.006, 0.006, 0.008, 0, 0.026, -0.155),
+    box(0.02, 0.006, 0.008, 0, 0.026, 0.012),
+    box(0.012, 0.012, 0.004, 0, 0.006, -0.165),
+  ])!;
+  const frame = mergeGeometries([
+    // Dust cover under the slide, the grip raked back about 18 degrees, the trigger guard and trigger.
+    box(0.024, 0.016, 0.14, 0, -0.014, -0.085),
+    box(0.03, 0.1, 0.05, 0, -0.062, 0.004, 0.31),
+    box(0.024, 0.006, 0.05, 0, -0.054, -0.055),
+    box(0.024, 0.032, 0.005, 0, -0.04, -0.08),
+    box(0.006, 0.02, 0.006, 0, -0.035, -0.045),
+    // Magazine base plate.
+    box(0.032, 0.008, 0.052, 0, -0.112, 0.02, 0.31),
+  ])!;
+  return { frame, slide };
+}
+
+interface Arm {
+  upper: THREE.Bone;
+  fore: THREE.Bone;
+  hand: THREE.Bone;
+  /** Middle finger and thumb roots, which give the hand's own frame (fingers, thumb side). */
+  finger: THREE.Bone | null;
+  thumb: THREE.Bone | null;
+  /** Finger chains, root first: four fingers, then the thumb. */
+  digits: THREE.Bone[][];
+  /** The fingers' bind rotations: the curl starts from these each frame, so it never accumulates when the clips leave the fingers alone. */
+  rest: THREE.Quaternion[][];
+  side: 1 | -1;
+}
+
+interface View {
+  avatar: THREE.Object3D;
+  root: THREE.Group;
+  guns: THREE.Object3D[];
+  flash: THREE.Mesh;
+  flashAge: number;
+  arms: Arm[] | null;
+  weapon: number;
+}
+
+const tmp = {
+  s: new THREE.Vector3(),
+  e: new THREE.Vector3(),
+  h: new THREE.Vector3(),
+  t: new THREE.Vector3(),
+  pole: new THREE.Vector3(),
+  v0: new THREE.Vector3(),
+  v1: new THREE.Vector3(),
+  q: new THREE.Quaternion(),
+  pq: new THREE.Quaternion(),
+  wq: new THREE.Quaternion(),
+};
+
+/** Turns `bone` so the direction from it to `childPos` points at `goal` instead (all world space). */
+function aimBone(bone: THREE.Bone, childPos: THREE.Vector3, goal: THREE.Vector3): void {
+  bone.getWorldPosition(tmp.s);
+  tmp.v0.subVectors(childPos, tmp.s).normalize();
+  tmp.v1.subVectors(goal, tmp.s).normalize();
+  tmp.q.setFromUnitVectors(tmp.v0, tmp.v1);
+  bone.getWorldQuaternion(tmp.wq);
+  tmp.wq.premultiply(tmp.q);
+  bone.parent!.getWorldQuaternion(tmp.pq);
+  bone.quaternion.copy(tmp.pq.invert().multiply(tmp.wq));
+  bone.updateMatrixWorld(true);
+}
+
+const hv = { g: new THREE.Vector3(), a: new THREE.Vector3(), f: new THREE.Vector3(), t: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Quaternion(), p: new THREE.Quaternion() };
+
+/** Turns a hand so its fingers point along `fingers` and its thumb lies toward `thumb` (world directions, unit). */
+function turnHand(arm: Arm, fingers: THREE.Vector3, thumb: THREE.Vector3): void {
+  arm.hand.getWorldPosition(hv.a);
+  arm.finger!.getWorldPosition(hv.f).sub(hv.a).normalize();
+  arm.thumb!.getWorldPosition(hv.t).sub(hv.a);
+  // Swing the finger axis onto the goal, then twist about it so the thumb side matches.
+  hv.q.setFromUnitVectors(hv.f, fingers);
+  hv.t.applyQuaternion(hv.q).addScaledVector(fingers, -hv.t.dot(fingers));
+  const goal = hv.g.copy(thumb).addScaledVector(fingers, -thumb.dot(fingers));
+  if (hv.t.lengthSq() > 1e-10 && goal.lengthSq() > 1e-10) {
+    hv.t.normalize();
+    goal.normalize();
+    const angle = Math.atan2(hv.f.crossVectors(hv.t, goal).dot(fingers), hv.t.dot(goal));
+    hv.q.premultiply(hv.w.setFromAxisAngle(fingers, angle));
+  }
+  arm.hand.getWorldQuaternion(hv.w).premultiply(hv.q);
+  arm.hand.parent!.getWorldQuaternion(hv.p);
+  arm.hand.quaternion.copy(hv.p.invert().multiply(hv.w));
+  arm.hand.updateMatrixWorld(true);
+}
+
+/**
+ * Closes the fingers round the gun. Each finger's joints turn about the axis across its own curl
+ * plane, toward the palm; the thumb closes half as far. Works in world space, so it needs no
+ * knowledge of the rig's local bone axes and suits either hand.
+ */
+function curlFingers(arm: Arm, angle: number): void {
+  arm.digits.forEach((chain, n) => chain.forEach((b, j) => b.quaternion.copy(arm.rest[n]![j]!)));
+  arm.hand.updateMatrixWorld(true);
+  // The palm side: the hand's normal, signed toward where the relaxed middle finger already bends.
+  arm.hand.getWorldPosition(hv.a);
+  arm.finger!.getWorldPosition(hv.f).sub(hv.a).normalize();
+  arm.thumb!.getWorldPosition(hv.t).sub(hv.a);
+  const palm = hv.g.crossVectors(hv.f, hv.t).normalize();
+  const tip = arm.digits[1]?.[2];
+  if (tip) {
+    tip.getWorldPosition(tmp.v1).sub(hv.a);
+    if (tmp.v1.dot(palm) < 0) palm.negate();
+  }
+  arm.digits.forEach((chain, n) => {
+    if (chain.length < 2) return;
+    const a = n === 4 ? angle * 0.5 : angle;
+    chain[0]!.getWorldPosition(hv.a);
+    chain[1]!.getWorldPosition(hv.t).sub(hv.a);
+    const axis = tmp.v1.crossVectors(hv.t, palm);
+    if (axis.lengthSq() < 1e-10) return;
+    axis.normalize();
+    hv.q.setFromAxisAngle(axis, a);
+    // The thumb's root only turns a little; its outer joints do the closing.
+    chain.forEach((bone, j) => {
+      const q = n === 4 && j === 0 ? hv.p.setFromAxisAngle(axis, a * 0.4) : hv.q;
+      bone.getWorldQuaternion(hv.w).premultiply(q);
+      bone.parent!.getWorldQuaternion(tmp.wq);
+      bone.quaternion.copy(tmp.wq.invert().multiply(hv.w));
+      bone.updateMatrixWorld(true);
+    });
+  });
+}
+
+const FLASH_LIFE = 0.05;
+
+export class Weapons {
+  private views = new Map<number, View>();
+  private carbine: THREE.Object3D | null = null;
+  private pistol = sidearmGeometry();
+  private polymer = new THREE.MeshStandardNodeMaterial({ color: 0x1d1e20, roughness: 0.65, metalness: 0 });
+  private steel = new THREE.MeshStandardNodeMaterial({ color: 0x2a2c2f, roughness: 0.38, metalness: 0.8 });
+  private flashGeometry: THREE.BufferGeometry;
+  private flashMaterial = new THREE.MeshBasicNodeMaterial({ color: 0xffd28a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  /** One light shared by every flash, always in the scene so the light count never changes (no shader rebuilds). */
+  readonly light: THREE.PointLight | null;
+
+  constructor(options: { light: boolean }) {
+    // Three crossed quads make a star from any side.
+    const quad = () => new THREE.PlaneGeometry(1, 1).translate(0, 0, -0.5);
+    const a = quad().rotateZ(Math.PI / 4);
+    const b = quad().rotateX(Math.PI / 2).rotateZ(Math.PI / 4);
+    const c = new THREE.PlaneGeometry(0.7, 0.7);
+    this.flashGeometry = mergeGeometries([a, b, c])!;
+    a.dispose();
+    b.dispose();
+    c.dispose();
+    this.light = options.light ? new THREE.PointLight(0xffc57a, 0, 9, 2) : null;
+    if (this.light) this.light.castShadow = false;
+  }
+
+  /** The carbine model, once loaded (shared geometry from the asset cache). */
+  setCarbine(model: THREE.Object3D): void {
+    this.carbine = model;
+  }
+
+  private view(id: number, avatar: THREE.Object3D): View {
+    let v = this.views.get(id);
+    if (v && v.avatar === avatar) return v;
+    if (v) this.remove(id);
+    const root = new THREE.Group();
+    root.name = 'gun-root';
+    const pistol = new THREE.Group();
+    const frame = new THREE.Mesh(this.pistol.frame, this.polymer);
+    const slide = new THREE.Mesh(this.pistol.slide, this.steel);
+    for (const m of [frame, slide]) m.castShadow = true;
+    pistol.add(frame, slide);
+    const hold = HOLDS[1]!;
+    // The grip sits in the palm: left of the right wrist, ahead of it, its top above it.
+    pistol.position.set(hold.right[0] - 0.03, hold.right[1] + 0.05, hold.right[2] - 0.05);
+    const carbine = new THREE.Group();
+    const flash = new THREE.Mesh(this.flashGeometry, this.flashMaterial);
+    flash.visible = false;
+    flash.frustumCulled = false;
+    root.add(carbine, pistol, flash);
+    avatar.add(root);
+    v = { avatar, root, guns: [carbine, pistol], flash, flashAge: FLASH_LIFE, arms: null, weapon: -1 };
+    this.views.set(id, v);
+    return v;
+  }
+
+  private findArms(avatar: THREE.Object3D): Arm[] | null {
+    const get = (n: string) => avatar.getObjectByName(n) as THREE.Bone | undefined;
+    const arms: Arm[] = [];
+    for (const [s, side] of [['R', 1], ['L', -1]] as const) {
+      const upper = get(`Bip01_${s}_UpperArm`);
+      const fore = get(`Bip01_${s}_Forearm`);
+      const hand = get(`Bip01_${s}_Hand`);
+      if (!upper || !fore || !hand) return null;
+      const digits = [1, 2, 3, 4, 0].map((n) => [get(`Bip01_${s}_Finger${n}`), get(`Bip01_${s}_Finger${n}1`), get(`Bip01_${s}_Finger${n}2`)].filter((b): b is THREE.Bone => !!b));
+      const rest = digits.map((chain) => chain.map((b) => b.quaternion.clone()));
+      arms.push({ upper, fore, hand, side, finger: get(`Bip01_${s}_Finger2`) ?? null, thumb: get(`Bip01_${s}_Finger0`) ?? null, digits, rest });
+    }
+    return arms;
+  }
+
+  /**
+   * Places one avatar's gun for this frame and poses its arms onto it. Call after the avatar's
+   * transform and animation are set. `pitch` is the aim, up positive; `reloading` dips the gun.
+   */
+  pose(id: number, avatar: THREE.Object3D, weapon: number, pitch: number, reloading: boolean, dt: number): void {
+    const v = this.view(id, avatar);
+    const hold = HOLDS[weapon] ?? HOLDS[0]!;
+    if (v.weapon !== weapon) {
+      v.weapon = weapon;
+      v.guns.forEach((g, i) => (g.visible = i === weapon));
+    }
+    if (this.carbine && v.guns[0]!.children.length === 0) {
+      const m = this.carbine.clone();
+      m.applyMatrix4(CARBINE_OFFSET);
+      m.traverse((o) => { o.castShadow = true; });
+      v.guns[0]!.add(m);
+    }
+    v.root.position.set(...hold.pivot);
+    // Reloading tips the muzzle down and in, like a magazine change.
+    v.root.rotation.set(reloading ? -0.7 : pitch, reloading ? 0.35 : 0, 0, 'YXZ');
+    v.flash.position.set(...hold.muzzle);
+    v.flashAge += dt;
+    v.flash.visible = v.flashAge < FLASH_LIFE && avatar.visible;
+    if (v.flash.visible) {
+      const k = hold.flash * (1 - v.flashAge / FLASH_LIFE * 0.5);
+      v.flash.scale.set(k, k, k * 1.4);
+    }
+    if (!avatar.visible) return;
+    v.arms ??= this.findArms(avatar);
+    if (!v.arms) return;
+    avatar.updateMatrixWorld(true);
+    for (const arm of v.arms) {
+      const local = arm.side === 1 ? hold.right : hold.left;
+      tmp.t.set(...local);
+      v.root.localToWorld(tmp.t);
+      arm.upper.getWorldPosition(tmp.s);
+      arm.fore.getWorldPosition(tmp.e);
+      arm.hand.getWorldPosition(tmp.h);
+      const a = tmp.s.distanceTo(tmp.e);
+      const b = tmp.e.distanceTo(tmp.h);
+      // Elbows hang down and out to their own side, a little back.
+      tmp.pole.set(arm.side * 0.7, -1, 0.35).transformDirection(avatar.matrixWorld);
+      const { elbow, reach } = solveElbow(tmp.s, tmp.t, a, b, tmp.pole, new THREE.Vector3());
+      aimBone(arm.upper, tmp.e, elbow);
+      arm.hand.getWorldPosition(tmp.h);
+      arm.fore.getWorldPosition(tmp.e);
+      aimBone(arm.fore, tmp.h, reach);
+      if (arm.finger && arm.thumb) {
+        const [rf, rt, lf, lt] = hold.grip;
+        v.root.getWorldQuaternion(tmp.pq);
+        tmp.v0.set(...(arm.side === 1 ? rf : lf)).normalize().applyQuaternion(tmp.pq);
+        tmp.v1.set(...(arm.side === 1 ? rt : lt)).normalize().applyQuaternion(tmp.pq);
+        turnHand(arm, tmp.v0, tmp.v1);
+        curlFingers(arm, hold.curl[arm.side === 1 ? 0 : 1]);
+      }
+    }
+  }
+
+  /** The muzzle's world position for a player's gun, or null before the avatar has one. */
+  muzzle(id: number, out = new THREE.Vector3()): THREE.Vector3 | null {
+    const v = this.views.get(id);
+    if (!v) return null;
+    v.root.updateMatrixWorld(true);
+    return v.root.localToWorld(out.set(...(HOLDS[v.weapon] ?? HOLDS[0]!).muzzle));
+  }
+
+  /** A shot from this player's gun: flash at the muzzle, and the shared light if this tier has it. */
+  fire(id: number): void {
+    const v = this.views.get(id);
+    if (!v) return;
+    v.flashAge = 0;
+    v.flash.rotation.z = Math.random() * Math.PI;
+    if (this.light && v.avatar.visible) {
+      this.muzzle(id, this.light.position);
+      this.light.intensity = 6;
+    }
+  }
+
+  /** Fades the shared light; call once a frame. */
+  update(dt: number): void {
+    if (this.light) this.light.intensity = Math.max(0, this.light.intensity - dt * 120);
+  }
+
+  remove(id: number): void {
+    const v = this.views.get(id);
+    if (!v) return;
+    v.avatar.remove(v.root);
+    this.views.delete(id);
+  }
+
+  dispose(): void {
+    for (const id of [...this.views.keys()]) this.remove(id);
+    this.pistol.frame.dispose();
+    this.pistol.slide.dispose();
+    this.polymer.dispose();
+    this.steel.dispose();
+    this.flashGeometry.dispose();
+    this.flashMaterial.dispose();
+    this.light?.dispose();
+  }
+}
