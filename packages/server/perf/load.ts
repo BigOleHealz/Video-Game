@@ -14,6 +14,7 @@ import { performance } from 'node:perf_hooks';
 import { startBot } from './bots';
 import { startGameServer } from '../src/game-server';
 import { TRAFFIC_COUNT } from '../src/traffic';
+import { PED_COUNT } from '../src/pedestrians';
 
 const SECONDS = Number(process.env.PERF_SECONDS ?? 20);
 const BOTS = 16;
@@ -21,7 +22,7 @@ const MEAN_BUDGET_MS = Number(process.env.PERF_MEAN_MS ?? 2);
 const HEAP_GROWTH_MB = 5;
 const P99_BUDGET_MS = Number(process.env.PERF_P99_MS ?? 4);
 
-const server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: TRAFFIC_COUNT });
+const server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: TRAFFIC_COUNT, peds: Number(process.env.PEDS ?? PED_COUNT) });
 const samples: number[] = [];
 const step = server.room.step.bind(server.room);
 server.room.step = () => {

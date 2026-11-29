@@ -14,6 +14,7 @@ import {
 } from '@game/shared';
 import { Combat } from './combat';
 import { Traffic } from './traffic';
+import { Pedestrians } from './pedestrians';
 
 export interface RoomPlayer {
   id: number;
@@ -33,15 +34,18 @@ export class Room {
   readonly sim: Simulation;
   readonly combat: Combat;
   readonly traffic: Traffic;
+  readonly peds: Pedestrians;
   tick = 0;
   private nextId = 1;
 
-  /** `traffic` is how many AI cars drive the grid; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = MAINLAND, options: { traffic?: number; seed?: number } = {}) {
+  /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
+  constructor(layout: BlockLayout = MAINLAND, options: { traffic?: number; peds?: number; seed?: number } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
-    this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick);
-    this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0);
+    this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
+    this.peds.populate();
+    this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
+    this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds);
     this.traffic.populate();
   }
 
@@ -103,6 +107,7 @@ export class Room {
     }
     this.sim.stepUnoccupied(TICK_DT);
     this.traffic.step(this.tick);
+    this.peds.step(this.tick);
     this.combat.step(this.tick);
   }
 
