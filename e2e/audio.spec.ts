@@ -9,28 +9,28 @@ interface AudioStats {
 }
 interface GameDebug {
   snapshots: number;
-  assets: boolean;
   press(code: string, down: boolean): void;
 }
 
 const audio = (page: Page): Promise<AudioStats | undefined> => page.evaluate(() => (window as unknown as { __audio?: AudioStats }).__audio);
 
-async function join(page: Page): Promise<boolean> {
+async function join(page: Page): Promise<void> {
   await page.goto('http://127.0.0.1:5173/?quality=low');
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 60_000 }).toBeGreaterThan(2);
-  return page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.assets);
 }
 
-test('a second player\'s gunfire is heard after the first tap', async ({ browser }) => {
+test('a second player\'s gunfire is heard after the first tap', async ({ browser, request }) => {
   test.setTimeout(150_000);
+  // The sounds come from the asset build, which CI's e2e job does not run. Check before loading any page,
+  // so a skipped run adds no cold page loads to the other specs.
+  const manifest = await request.get('http://127.0.0.1:5173/game-assets/manifest.json').then((r) => r.json()).catch(() => null) as { audio?: unknown } | null;
+  test.skip(!manifest?.audio, 'needs `pnpm assets`');
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  const haveAssets = await join(a);
+  await join(a);
   await join(b);
-  // The sounds come from the asset build, which CI's e2e job does not run.
-  test.skip(!haveAssets, 'needs `pnpm assets`');
 
   await expect.poll(async () => (await audio(b))?.loaded.length ?? 0, { timeout: 60_000 }).toBeGreaterThanOrEqual(15);
   // Tap to unlock (a click on the page, as on a phone). Real browsers keep the context suspended until then.
