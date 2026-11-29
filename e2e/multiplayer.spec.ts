@@ -300,7 +300,7 @@ test('pedestrians walk the sidewalks and both players see the same people', asyn
 
 // Runs last: it leaves the Cheetah a wreck for 30 s on the shared test server.
 test('a player shoots the Cheetah until it burns and explodes, and both players see the blast', async ({ browser }) => {
-  type Car = { x: number; z: number; health: number; wrecked: boolean };
+  type Car = { id: number; x: number; z: number; health: number; wrecked: boolean };
   type Debug = GameDebug & { vehicles: Car[]; blasts: number; puffs: number; ammo: number; setYaw(v: number): void; setPitch(v: number): void };
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
@@ -308,15 +308,24 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   await join(a);
   await join(b);
-  const car = () => game(a, (g) => (g as unknown as Debug).vehicles[0]!);
+  const car = () => game(a, (g) => (g as unknown as Debug).vehicles.find((v) => v.id === 1)!);
   await expect.poll(async () => (await car())?.wrecked).toBe(false);
 
   // Earlier tests drove the car up the open avenue; shoot it from where we stand (walking there is
   // too slow at CI's frame rate, and the carbine reaches 250 m).
-  // Aim at the body over the right shoulder, the same solve as the duel test.
+  // Aim at the body over the right shoulder, the same solve as the duel test. Hold fire while
+  // another car is in the line (traffic passes; shooting it would leave wrecks in the way).
   const aim = async () => {
     const me = (await game(a, (g) => g.self))!;
-    const c = await car();
+    const all = await game(a, (g) => (g as unknown as Debug).vehicles);
+    const c = all.find((v) => v.id === 1)!;
+    const len = Math.hypot(c.x - me.x, c.z - me.z);
+    const blocked = all.some((v) => {
+      if (v.id === 1) return false;
+      const along = ((v.x - me.x) * (c.x - me.x) + (v.z - me.z) * (c.z - me.z)) / len;
+      const side = Math.abs((v.x - me.x) * (c.z - me.z) - (v.z - me.z) * (c.x - me.x)) / len;
+      return along > 0 && along < len - 3 && side < 2.6;
+    });
     let yaw = Math.atan2(-(c.x - me.x), -(c.z - me.z));
     for (let i = 0; i < 3; i++) yaw = Math.atan2(-(c.x - (me.x + Math.cos(yaw) * 0.55)), -(c.z - (me.z - Math.sin(yaw) * 0.55)));
     const pitch = Math.atan2(0.6 - 1.5, Math.hypot(c.x - me.x, c.z - me.z) - 1);
@@ -325,9 +334,8 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
       g.setYaw(y!);
       g.setPitch(p!);
     }, [yaw, pitch]);
+    await a.evaluate((down) => (window as unknown as { __game: Debug }).__game.press('Mouse0', down), !blocked);
   };
-  await aim();
-  await game(a, (g) => g.press('Mouse0', true));
   await expect.poll(async () => {
     await aim();
     return (await car()).health;

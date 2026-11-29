@@ -10,6 +10,7 @@ import {
   VEHICLE_HEALTH,
   WRECK_RESPAWN_TICKS,
   type Lane,
+  type TurnPath,
   type Rng,
   type Simulation,
   type Target,
@@ -29,6 +30,8 @@ const MAX_BRAKE = 8;
 const STANDING_GAP = 2.2;
 /** A car stopped this long behind other traffic (gridlock in a box) ignores traffic briefly. */
 const STUCK_TICKS = 300;
+/** Stopped this long behind a parked car near a junction, a car goes round it anyway. */
+const WAIT_TO_PASS_TICKS = 90;
 const UNSTICK_TICKS = 45;
 /** Cars a player took and left are cleared after this long with nobody near. */
 const ABANDONED_TICKS = 60 * 30;
@@ -51,6 +54,8 @@ interface Driver {
   offset: number;
   /** The stopped vehicle being passed, 0 when not passing. */
   passing: number;
+  /** This pass started after waiting behind the car near a junction: see it through. */
+  committed: boolean;
 }
 
 /** How far left a car moves to pass a parked or stopped car: into the oncoming lane. */
@@ -108,7 +113,7 @@ export class Traffic {
     const id = this.nextId++;
     if (this.nextId > 0xfff0) this.nextId = TRAFFIC_ID_BASE;
     this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), speed: CRUISE_SPEED * 0.6, health: VEHICLE_HEALTH, ai: true });
-    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, passing: 0 });
+    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, passing: 0, committed: false });
     return id;
   }
 
@@ -164,7 +169,7 @@ export class Traffic {
     }
     // Whatever is ahead: cars, wrecks, people in the road.
     const ahead = this.ahead(v.x, v.z, v.yaw, v.id, d.unstick > 0, d.passing);
-    const gap = this.overtake(v, d, lane, !!turn, ahead);
+    const gap = this.overtake(v, d, lane, turn, ahead);
     if (gap < Infinity) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, gap - STANDING_GAP)));
     const dv = target - v.speed;
     v.speed = Math.max(0, v.speed + Math.max(-MAX_BRAKE * TICK_DT, Math.min(ACCELERATION * TICK_DT, dv)));
@@ -179,14 +184,23 @@ export class Traffic {
    * Pulls out round a stopped car that isn't traffic (a parked car, a wreck, a player's car left in
    * the road) when the oncoming lane is clear, and back in once past it. Returns the gap to use.
    */
-  private overtake(v: VehicleState, d: Driver, lane: Lane, turning: boolean, ahead: { gap: number; id: number }): number {
+  private overtake(v: VehicleState, d: Driver, lane: Lane, turn: TurnPath | null, ahead: { gap: number; id: number }): number {
+    const turning = !!turn;
     const toStop = turning ? 0 : lane.length - d.s;
     const along = (o: VehicleState) => (o.x - v.x) * -Math.sin(v.yaw) + (o.z - v.z) * -Math.cos(v.yaw);
-    if (!d.passing && !turning && ahead.id && !this.drivers.has(ahead.id) && ahead.gap < 10 && toStop > 12) {
+    // Room to get round before the next stop line, or going straight through a junction with the
+    // car parked just beyond it (waiting there would block the junction for good).
+    // After waiting a while, go round anyway: a car left by the stop line would jam the lane for good.
+    const waited = d.stopped > WAIT_TO_PASS_TICKS;
+    const room = turn ? turn.kind === 'straight' : toStop > 12 || waited;
+    if (!d.passing && room && ahead.id && !this.drivers.has(ahead.id) && ahead.gap < 10) {
       const blocker = this.sim.vehicles.get(ahead.id);
       const lx = lane.dz * PASS_OFFSET;
       const lz = -lane.dx * PASS_OFFSET;
-      if (blocker && Math.abs(blocker.speed) < 0.5 && this.ahead(v.x + lx, v.z + lz, v.yaw, v.id, false, ahead.id, PASS_CLEAR).gap === Infinity) d.passing = ahead.id;
+      if (blocker && Math.abs(blocker.speed) < 0.5 && this.ahead(v.x + lx, v.z + lz, v.yaw, v.id, false, ahead.id, PASS_CLEAR).gap === Infinity) {
+        d.passing = ahead.id;
+        d.committed = !turning && toStop <= 12;
+      }
     }
     if (d.passing) {
       const blocker = this.sim.vehicles.get(d.passing);
@@ -195,7 +209,7 @@ export class Traffic {
       // (only while it's still ahead, so we never swing back into its side).
       const stillAhead = !!blocker && along(blocker) > CHEETAH.halfLength * 2;
       const headOn = ahead.id !== 0 && ahead.id !== d.passing && ahead.gap < 14;
-      if (past || (stillAhead && ((toStop < 8 && !turning) || headOn))) d.passing = 0;
+      if (past || (stillAhead && ((toStop < 8 && !turning && !d.committed) || headOn))) d.passing = 0;
     }
     let want = d.passing ? PASS_OFFSET : 0;
     // Pull back in only where our own lane is free beside us.

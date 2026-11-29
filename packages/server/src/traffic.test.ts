@@ -96,6 +96,28 @@ describe('traffic', () => {
     expect(room.sim.vehicles.get(1)!.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
   });
 
+  it('gets round a car parked just past a junction instead of queueing in the junction for good', () => {
+    // Regression: passing never started mid-junction, so a car left just past one stopped the
+    // next car inside the junction for good, and the queue behind it blocked shots along the avenue.
+    const room = new Room();
+    const lane = northbound(room);
+    const before = room.traffic.lanes.find((l) => l.turns.some((t) => t.to === lane.id && t.kind === 'straight'))!;
+    const parked = room.sim.vehicles.get(1)!;
+    room.sim.setVehicle({ ...parked, x: lane.ax, z: lane.az + lane.dz * 2.5, yaw: lane.yaw, speed: 0 });
+    until(room, lane.group, 'green');
+    const id = room.traffic.spawn(before, before.length - 4, true);
+    room.traffic.drivers.get(id)!.next = before.turns.findIndex((t) => t.to === lane.id);
+    let pulledOut = false;
+    run(room, 30 * 40, () => {
+      const d = room.traffic.drivers.get(id);
+      if (d && d.offset > 3) pulledOut = true;
+    });
+    expect(pulledOut).toBe(true);
+    const d = room.traffic.drivers.get(id);
+    expect(!d || (d.lane !== lane.id && d.lane !== before.id) || (d.lane === lane.id && d.offset < 0.01)).toBe(true);
+    expect(room.sim.vehicles.get(1)!.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+  });
+
   it('a player who gets in takes the car over from traffic for good', () => {
     const room = new Room();
     const lane = northbound(room);
