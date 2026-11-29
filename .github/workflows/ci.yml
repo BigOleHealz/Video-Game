@@ -1,0 +1,111 @@
+name: CI
+
+# Runs on every PR and on every push to main. Branch protection on main requires
+# the "CI passed" job, which only succeeds when every job below succeeded.
+# To add a check: add a job and list it under `needs` in `ci-passed`.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Typecheck, lint, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+
+  # Multiplayer end-to-end test with real browser clients. Skips until a
+  # Playwright config and an `e2e` script exist, then runs automatically.
+  e2e:
+    name: End-to-end (Playwright)
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - id: detect
+        run: node -e "const s=require('./package.json').scripts||{};console.log('enabled='+(!!s.e2e))" >> "$GITHUB_OUTPUT"
+      - if: steps.detect.outputs.enabled == 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.detect.outputs.enabled == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.detect.outputs.enabled == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.detect.outputs.enabled == 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - if: steps.detect.outputs.enabled == 'true'
+        run: pnpm e2e --trace off
+      - if: failure() && steps.detect.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+      - if: steps.detect.outputs.enabled != 'true'
+        run: echo "No e2e script yet. Skipping."
+
+  # Frame-time, memory and server tick budget check. Skips until a `perf`
+  # script exists, then runs automatically and fails the build over budget.
+  perf:
+    name: Performance budget
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - id: detect
+        run: node -e "const s=require('./package.json').scripts||{};console.log('enabled='+(!!s.perf))" >> "$GITHUB_OUTPUT"
+      - if: steps.detect.outputs.enabled == 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.detect.outputs.enabled == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.detect.outputs.enabled == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.detect.outputs.enabled == 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - if: steps.detect.outputs.enabled == 'true'
+        run: pnpm perf
+      - if: steps.detect.outputs.enabled != 'true'
+        run: echo "No perf script yet. Skipping."
+
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [check, e2e, perf]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Fail unless every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then exit 1; fi
+          done

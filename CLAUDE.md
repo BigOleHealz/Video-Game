@@ -8,20 +8,27 @@ A browser-based, open-world multiplayer crime sandbox in a fictional Miami bay, 
 
 ## Status
 
-Planning. No game code exists yet. The commands below are the planned ones. Update this file when M0 lands.
+Planning. No game code exists yet. The workspace, `packages/shared`, typecheck, lint, unit tests and CI exist; the other commands below are planned. Update this file when M0 lands.
 
-## Commands (planned)
+## Commands
 
 ```
 pnpm install
-pnpm dev               # client (Vite) and server with reload
+pnpm typecheck         # tsc in every package that has a typecheck script
+pnpm lint              # ESLint, including the determinism rules for shared
 pnpm test              # Vitest: shared + server
 pnpm test -- <file>    # one test file
+# planned:
+pnpm dev               # client (Vite) and server with reload
 pnpm e2e -- --trace off   # Playwright, two real clients
 pnpm perf              # frame-time and memory check for the slice
 pnpm assets            # build /assets into compressed, LOD'd, per-district outputs
 pnpm assets:audit      # size, triangles and textures per model
 ```
+
+## CI
+
+`.github/workflows/ci.yml` runs on every PR and every push to `main`: typecheck, lint and unit tests, then the e2e and perf jobs. Those two skip until a root `e2e` or `perf` script exists, then run automatically. Branch protection on `main` requires the single `CI passed` job, so a new check only needs adding to that job's `needs` list. Never merge with CI red, and never skip, disable or loosen a test to get it green.
 
 ## Architecture
 

@@ -1,0 +1,9 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`createRng > is pinned to known values so a change to the algorithm is caught 1`] = `
+[
+  0.7872516233474016,
+  0.1785435655619949,
+  0.49531551403924823,
+]
+`;
