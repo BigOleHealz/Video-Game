@@ -6,12 +6,15 @@ import {
   MAX_QUEUED_INPUTS,
   MAINLAND,
   MAX_HEALTH,
+  createRng,
+  PED_ID_BASE,
   VEHICLE_HEALTH,
   Simulation,
   TICK_DT,
   type BlockLayout,
   type Wallet,
   type InputCommand,
+  type PedSnapshot,
   type PlayerSnapshot,
   type VehicleSnapshot,
 } from '@game/shared';
@@ -19,6 +22,8 @@ import { Casino, type CasinoOptions } from './casino';
 import { Combat } from './combat';
 import { Traffic } from './traffic';
 import { Pedestrians } from './pedestrians';
+import { Police } from './police';
+import { TRAFFIC_ID_BASE } from './traffic';
 
 /** Until the real economy exists, everyone starts with enough to try the tables. */
 const PLACEHOLDER_STARTING_CASH = 500;
@@ -45,11 +50,12 @@ export class Room {
   readonly casino: Casino;
   /** Cash. A placeholder in-memory wallet until the economy lands; the casino only sees the Wallet interface. */
   readonly wallet: Wallet;
+  readonly police: Police;
   tick = 0;
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = MAINLAND, options: { traffic?: number; peds?: number; seed?: number; wallet?: Wallet; casino?: CasinoOptions } = {}) {
+  constructor(layout: BlockLayout = MAINLAND, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; wallet?: Wallet; casino?: CasinoOptions } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
@@ -57,9 +63,24 @@ export class Room {
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
     this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds);
     this.traffic.populate();
+    this.police = new Police(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 11));
+    this.policeDefault = options.police ?? false;
+    this.combat.police = this.police;
+    this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
+    this.police.shoot = (_officer, target, shot, damage, tick) => {
+      this.combat.addShot(shot);
+      const p = this.sim.players.get(target);
+      if (!p) return;
+      // In a car, the car takes the bullets.
+      if (p.vehicle) this.combat.damageVehicle(p.vehicle, damage, tick);
+      else this.combat.hurt(target, damage, tick);
+    };
     this.wallet = options.wallet ?? new InMemoryWallet(PLACEHOLDER_STARTING_CASH);
     this.casino = new Casino(this.sim, this.wallet, options.casino);
   }
+
+  /** Whether new players start with police heat on (off in tests unless asked for, like traffic). */
+  private policeDefault: boolean;
 
   /** Spawns spread along the sidewalk so two joiners don't stand inside each other. */
   spawnPoint(id: number): { x: number; z: number; yaw: number } {
@@ -72,6 +93,7 @@ export class Room {
     const at = this.spawnPoint(id);
     this.sim.setPlayer(id, { x: at.x, y: 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0 });
     this.combat.add(id);
+    this.police.join(id, this.policeDefault);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
     return player;
@@ -81,6 +103,7 @@ export class Room {
     this.players.delete(id);
     this.casino.remove(id, this.tick);
     this.combat.remove(id);
+    this.police.leave(id);
     this.sim.removePlayer(id);
   }
 
@@ -113,16 +136,22 @@ export class Room {
       const count = backlog === 0 ? 0 : Math.min(backlog > 2 ? MAX_INPUTS_PER_TICK : 1, backlog);
       for (let i = 0; i < count; i++) {
         const input = player.queue.shift()!;
+        const was = this.sim.players.get(player.id)?.vehicle ?? 0;
         this.sim.applyInput(player.id, input, TICK_DT);
         if (input.buttons & Buttons.Use) this.casino.use(player.id, this.tick);
         // Nobody fires guns on the gaming floor.
         this.combat.input(player.id, this.casino.isInside(player.id) ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
+        if (input.buttons & Buttons.Police) this.police.toggle(player.id);
+        // Taking a traffic car from its driver is theft.
+        const now = this.sim.players.get(player.id)?.vehicle ?? 0;
+        if (now && now !== was && now >= TRAFFIC_ID_BASE && now < PED_ID_BASE) this.police.record(player.id, 'theft', this.tick);
         player.ack = input.seq;
       }
     }
     this.sim.stepUnoccupied(TICK_DT);
     this.traffic.step(this.tick);
     this.peds.step(this.tick);
+    this.police.step(this.tick);
     this.combat.step(this.tick);
     this.casino.step(this.tick);
   }
@@ -141,8 +170,13 @@ export class Room {
     return [...this.sim.players.entries()].map(([id, s]) => {
       const arms = this.combat.arms.get(id);
       const weapon = arms?.weapon ?? 0;
-      return { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil };
+      return { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, wanted: this.police.view(id, this.tick) };
     });
+  }
+
+  /** Pedestrians and police officers: both are people walking the streets on the client. */
+  snapshotPeds(): PedSnapshot[] {
+    return [...this.peds.snapshot(), ...this.police.snapshot()];
   }
 
   snapshotVehicles(): VehicleSnapshot[] {

@@ -1,4 +1,4 @@
-import { MAX_HEALTH, WEAPONS } from '@game/shared';
+import { MAX_HEALTH, MAX_STARS, WEAPONS, type WantedView } from '@game/shared';
 
 const CSS = `
 .hud{position:fixed;inset:0;pointer-events:none;z-index:5;font:600 14px system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7)}
@@ -20,6 +20,11 @@ const CSS = `
 .hud-hurt.on{opacity:1;transition:none}
 .hud-dead{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(40,0,0,.35);font-size:28px;letter-spacing:.08em}
 .hud-dead.on{display:flex}
+.hud-wanted{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 16px);text-align:right;font-size:12px;letter-spacing:.06em}
+.hud-wanted .stars{font-size:26px;letter-spacing:2px;color:rgba(255,255,255,.28)}.hud-wanted .stars b{color:#fff;font-weight:inherit}
+.hud-wanted.pursuit .stars b{color:#ffd23a;animation:hud-blink .5s steps(2) infinite}
+@keyframes hud-blink{50%{color:#4aa3ff}}
+.hud-wanted.off{opacity:.55}
 @media (pointer:coarse){.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}}
 `;
 
@@ -31,6 +36,7 @@ export interface HudState {
   driving: boolean;
   /** Health of the car being driven, 0..1. */
   car?: number | undefined;
+  wanted?: WantedView | undefined;
 }
 
 /** Crosshair, health, ammo, hit markers, a damage flash and the death screen. DOM only; one dispose(). */
@@ -46,6 +52,8 @@ export class Hud {
   private carBar: HTMLElement;
   private hurt: HTMLElement;
   private dead: HTMLElement;
+  private wanted: HTMLElement;
+  private wantedKey = '';
   private lastHealth = MAX_HEALTH;
   private timers: number[] = [];
 
@@ -55,7 +63,7 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML =
       '<div class="hud-hurt"></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-car"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div>';
+      '<div class="hud-ammo"></div><div class="hud-car"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-wanted"></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
@@ -66,6 +74,7 @@ export class Hud {
     this.carBar = q('.hud-car b');
     this.hurt = q('.hud-hurt');
     this.dead = q('.hud-dead');
+    this.wanted = q('.hud-wanted');
     document.body.appendChild(this.root);
   }
 
@@ -84,8 +93,27 @@ export class Hud {
     }
     const w = WEAPONS[s.weapon];
     this.ammo.innerHTML = s.reloading ? `<span>…</span>RELOADING` : `<span>${s.ammo}</span>/ ${w?.magazine ?? 0} ${(w?.name ?? '').toUpperCase()}`;
+    this.showWanted(s.wanted);
     if (s.health < this.lastHealth - 0.5 && !dead) this.flash(this.hurt, 'on', 120);
     this.lastHealth = s.health;
+  }
+
+  /** Stars top right while wanted: flashing in a pursuit, steady with a countdown while the police search. */
+  private showWanted(w: WantedView | undefined): void {
+    const key = w ? `${w.phase}:${w.stars}:${w.escape}` : '';
+    if (key === this.wantedKey) return;
+    this.wantedKey = key;
+    this.wanted.className = `hud-wanted ${w?.phase ?? 'off'}`;
+    if (!w || w.phase === 'off') {
+      this.wanted.innerHTML = matchMedia('(pointer:coarse)').matches ? '' : 'POLICE OFF · P';
+      return;
+    }
+    if (!w.stars) {
+      this.wanted.innerHTML = '';
+      return;
+    }
+    const label = w.phase === 'pursuit' ? 'WANTED' : `SEARCHING · ${w.escape}s`;
+    this.wanted.innerHTML = `<div class="stars"><b>${'★'.repeat(w.stars)}</b>${'★'.repeat(MAX_STARS - w.stars)}</div>${label}`;
   }
 
   /** A hit marker when one of our shots lands; red for a headshot. */
