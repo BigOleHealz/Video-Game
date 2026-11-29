@@ -6,6 +6,12 @@ export default defineConfig({
   retries: 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { ...devices['Desktop Chrome'], viewport: { width: 960, height: 540 } },
+  // The casino test walks across the map for minutes with a game server of its own. Run alone, after the rest,
+  // so it doesn't starve the timing-sensitive specs that share the default server.
+  projects: [
+    { name: 'default', testIgnore: /casino\.spec/ },
+    { name: 'casino', testMatch: /casino\.spec/, dependencies: ['default'] },
+  ],
   webServer: [
     {
       command: 'pnpm --filter @game/server exec tsx src/main.ts',
