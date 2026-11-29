@@ -4,18 +4,18 @@ import { Buttons } from './movement';
 import { initPhysics } from './physics';
 import { Predictor } from './prediction';
 import { Simulation, type SimPlayer } from './sim';
-import { SLICE_BLOCK } from './world/block';
+import { MAINLAND } from './world/mainland';
 import type { InputCommand } from './input';
 
 beforeAll(() => initPhysics());
 
 const walk = (seq: number, buttons = 0): InputCommand => ({ seq, moveX: 0.3, moveZ: -1, yaw: 0.2, buttons });
-const start = (): SimPlayer => ({ x: SLICE_BLOCK.spawn.x, y: 0, z: SLICE_BLOCK.spawn.z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+const start = (): SimPlayer => ({ x: MAINLAND.spawn.x, y: 0, z: MAINLAND.spawn.z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
 
 /** A server and a client simulation of the same world. */
 function pair() {
-  const server = new Simulation(SLICE_BLOCK);
-  const client = new Simulation(SLICE_BLOCK);
+  const server = new Simulation(MAINLAND);
+  const client = new Simulation(MAINLAND);
   server.spawnVehicles();
   server.setPlayer(1, start());
   const predictor = new Predictor(client, 1);
@@ -42,12 +42,12 @@ describe('Predictor', () => {
 
   it('predicts getting into the car and driving, in step with the server', () => {
     const { server, predictor, sync } = pair();
-    // Walk to the car (it is a few metres up the avenue from the spawn), then get in and drive.
-    const car = SLICE_BLOCK.vehicles[0]!;
+    // Walk to the car (it is parked a few metres behind the spawn), then get in and drive.
+    const car = MAINLAND.vehicles[0]!;
     const inputs: InputCommand[] = [];
     let seq = 0;
     // Face the car and walk toward it.
-    const yaw = Math.atan2(-(car.x - SLICE_BLOCK.spawn.x), -(car.z - SLICE_BLOCK.spawn.z));
+    const yaw = Math.atan2(-(car.x - MAINLAND.spawn.x), -(car.z - MAINLAND.spawn.z));
     for (let i = 0; i < 60; i++) inputs.push({ seq: ++seq, moveX: 0, moveZ: -1, yaw, buttons: 0 });
     inputs.push({ seq: ++seq, moveX: 0, moveZ: 0, yaw, buttons: Buttons.Use });
     for (let i = 0; i < 60; i++) inputs.push({ seq: ++seq, moveX: i > 30 ? 0.5 : 0, moveZ: -1, yaw, buttons: 0 });

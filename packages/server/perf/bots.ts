@@ -1,11 +1,11 @@
 import { performance } from 'node:perf_hooks';
 import { WebSocket } from 'ws';
-import { Buttons, decode, encode, MessageType, SLICE_BLOCK, type InputCommand, type SnapshotMessage } from '@game/shared';
+import { Buttons, decode, encode, MessageType, MAINLAND, type InputCommand, type SnapshotMessage } from '@game/shared';
 
-const cafe = SLICE_BLOCK.buildings.find((b) => b.id === 'cafe')!;
-const car = SLICE_BLOCK.vehicles[0]!;
-/** Swing out into the avenue first, so the run-up to the café clears the midrise's corner. */
-const SWING = { x: cafe.x + cafe.w / 2 + 12, z: -4 };
+const cafe = MAINLAND.buildings.find((b) => b.id === 'cafe')!;
+const car = MAINLAND.vehicles[0]!;
+/** Drive up the avenue to the cross street first, then turn in at the café's south face. */
+const SWING = { x: car.x, z: cafe.z + cafe.d / 2 + 11 };
 
 export interface Bot {
   stop(): void;

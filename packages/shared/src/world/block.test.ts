@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { SLICE_BLOCK } from './block';
+import type { Footprint } from './block';
+import { MAINLAND } from './mainland';
 
-describe('slice street lamps', () => {
+describe('mainland street lamps', () => {
   it('stand on a sidewalk with the arm reaching over the road', () => {
-    expect(SLICE_BLOCK.lamps.length).toBeGreaterThan(20);
-    for (const lamp of SLICE_BLOCK.lamps) {
+    expect(MAINLAND.lamps.length).toBeGreaterThan(20);
+    for (const lamp of MAINLAND.lamps) {
       // The arm points along local -Z, turned by yaw.
       const armX = -Math.sin(lamp.yaw);
       const armZ = -Math.cos(lamp.yaw);
-      const road = SLICE_BLOCK.roads.find((r) => {
+      const road = MAINLAND.roads.find((r) => {
         const off = r.axis === 'ns' ? lamp.x - r.at : lamp.z - r.at;
-        return Math.abs(off) > r.width / 2 && Math.abs(off) < r.width / 2 + SLICE_BLOCK.sidewalk;
+        return Math.abs(off) > r.width / 2 && Math.abs(off) < r.width / 2 + MAINLAND.sidewalk;
       });
       expect(road).toBeDefined();
       const toCentre = road!.axis === 'ns' ? Math.sign(road!.at - lamp.x) * armX : Math.sign(road!.at - lamp.z) * armZ;
@@ -19,11 +20,57 @@ describe('slice street lamps', () => {
   });
 
   it('keep out of building footprints', () => {
-    for (const lamp of SLICE_BLOCK.lamps) {
-      for (const b of SLICE_BLOCK.buildings) {
+    for (const lamp of MAINLAND.lamps) {
+      for (const b of MAINLAND.buildings) {
         const inside = Math.abs(lamp.x - b.x) < b.w / 2 && Math.abs(lamp.z - b.z) < b.d / 2;
         expect(inside, `lamp at ${lamp.x},${lamp.z} inside ${b.id}`).toBe(false);
       }
+    }
+  });
+});
+
+describe('mainland layout', () => {
+  const { bounds, roads, sidewalk, buildings, spawn, vehicles } = MAINLAND;
+  const inside = (b: Footprint, x: number, z: number, pad = 0) => Math.abs(x - b.x) < b.w / 2 + pad && Math.abs(z - b.z) < b.d / 2 + pad;
+  const onRoad = (x: number, z: number, margin = 0) =>
+    roads.some((r) => (r.axis === 'ns' ? Math.abs(x - r.at) < r.width / 2 + margin && z >= r.from && z <= r.to : Math.abs(z - r.at) < r.width / 2 + margin && x >= r.from && x <= r.to));
+
+  it('keeps every building inside the bounds, off the roads and sidewalks, and apart from the others', () => {
+    for (const b of buildings) {
+      expect(b.h, b.id).toBeGreaterThanOrEqual(6);
+      expect(b.x - b.w / 2, b.id).toBeGreaterThanOrEqual(bounds.west);
+      expect(b.x + b.w / 2, b.id).toBeLessThanOrEqual(bounds.east);
+      expect(b.z - b.d / 2, b.id).toBeGreaterThanOrEqual(bounds.north);
+      expect(b.z + b.d / 2, b.id).toBeLessThanOrEqual(bounds.south);
+      for (const r of roads) {
+        const clear = r.width / 2 + sidewalk;
+        const gap = r.axis === 'ns' ? Math.abs(b.x - r.at) - b.w / 2 : Math.abs(b.z - r.at) - b.d / 2;
+        expect(gap, `${b.id} on road ${r.axis} ${r.at}`).toBeGreaterThanOrEqual(clear - 1e-9);
+      }
+      for (const o of buildings) {
+        if (o === b) continue;
+        const overlap = Math.abs(b.x - o.x) < (b.w + o.w) / 2 && Math.abs(b.z - o.z) < (b.d + o.d) / 2;
+        expect(overlap, `${b.id} overlaps ${o.id}`).toBe(false);
+      }
+    }
+    expect(new Set(buildings.map((b) => b.id)).size).toBe(buildings.length);
+  });
+
+  it('has the landmarks from the map, and only the café is destructible for now', () => {
+    for (const kind of ['hero', 'bank', 'club', 'casino', 'garage', 'cafe'] as const) expect(buildings.some((b) => b.kind === kind), kind).toBe(true);
+    expect(buildings.filter((b) => b.destructible).map((b) => b.id)).toEqual(['cafe']);
+  });
+
+  it('spawns players on a sidewalk and parks the car on a road, both clear of buildings', () => {
+    for (let i = 0; i < 8; i++) {
+      const z = spawn.z + i * 1.2; // Room spreads joiners along the sidewalk.
+      expect(onRoad(spawn.x, z)).toBe(false);
+      expect(onRoad(spawn.x, z, sidewalk)).toBe(true);
+      expect(buildings.some((b) => inside(b, spawn.x, z, 0.5))).toBe(false);
+    }
+    for (const v of vehicles) {
+      expect(onRoad(v.x, v.z)).toBe(true);
+      expect(buildings.some((b) => inside(b, v.x, v.z, 2))).toBe(false);
     }
   });
 });

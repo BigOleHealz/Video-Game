@@ -3,7 +3,7 @@ import { TICK_DT } from './constants';
 import { initPhysics } from './physics';
 import { Simulation } from './sim';
 import { CHEETAH, coastSpeed, createVehicle, stepVehicle } from './vehicle';
-import { SLICE_BLOCK } from './world/block';
+import { MAINLAND } from './world/mainland';
 
 beforeAll(() => initPhysics());
 
@@ -60,15 +60,16 @@ describe('vehicle handling (ported Cheetah tuning)', () => {
   });
 
   it('stops at a building instead of driving through it', () => {
-    const sim = new Simulation(SLICE_BLOCK);
-    // Aim the car east, straight at the east-1 building across the avenue.
-    const v = createVehicle(9, 30, -12, -Math.PI / 2);
+    const sim = new Simulation(MAINLAND);
+    // Aim the car west from avenue 32, straight at 810 Brickell's east face.
+    const tower = MAINLAND.buildings.find((b) => b.id === 'hero-810')!;
+    const wall = tower.x + tower.w / 2;
+    const v = createVehicle(9, 32, tower.z, Math.PI / 2);
     sim.setVehicle(v);
     const car = sim.vehicles.get(9)!;
     for (let i = 0; i < 30 * 5; i++) stepVehicle(car, 1, 0, TICK_DT, sim.physics);
-    const wall = 30 + 22 - 12; // east-1 west face
-    expect(car.x + CHEETAH.halfLength).toBeLessThanOrEqual(wall + 0.05);
-    expect(car.x).toBeGreaterThan(wall - 5);
+    expect(car.x - CHEETAH.halfLength).toBeGreaterThanOrEqual(wall - 0.05);
+    expect(car.x).toBeLessThan(wall + 5);
   });
 
   it('is deterministic', () => {

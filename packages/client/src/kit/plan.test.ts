@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Destruction, SLICE_BLOCK } from '@game/shared';
+import { Destruction, MAINLAND } from '@game/shared';
 import { assemble, type KitPieces } from './assemble';
 import { buildCaps, chunkPart, compactIndex } from './chunk-skin';
 import { planBuilding, storeys, styleFor } from './plan';
@@ -35,16 +35,16 @@ describe('storeys', () => {
 
 describe('planBuilding', () => {
   it('only uses pieces the kit has, and is deterministic', () => {
-    for (const b of SLICE_BLOCK.buildings) {
-      const plan = planBuilding(b, SLICE_BLOCK);
+    for (const b of MAINLAND.buildings) {
+      const plan = planBuilding(b, MAINLAND);
       for (const p of plan) expect(kit.has(p.piece), p.piece).toBe(true);
-      expect(planBuilding(b, SLICE_BLOCK)).toEqual(plan);
+      expect(planBuilding(b, MAINLAND)).toEqual(plan);
     }
   });
 
   it('builds each building inside its collision box (plus trim that sticks out) and up to its roof', () => {
-    for (const b of SLICE_BLOCK.buildings) {
-      const parts = assemble(kit, planBuilding(b, SLICE_BLOCK));
+    for (const b of MAINLAND.buildings) {
+      const parts = assemble(kit, planBuilding(b, MAINLAND));
       const all = new Float32Array([...parts.values()].flatMap((p) => [...p.position]));
       const { min, max } = bounds(all);
       // Awnings and balconies reach 1.6 m out; nothing should stray further.
@@ -60,17 +60,17 @@ describe('planBuilding', () => {
   });
 
   it('puts storefronts on the street sides of the café and gives the tower a glass curtain wall', () => {
-    const cafe = SLICE_BLOCK.buildings.find((b) => b.id === 'cafe')!;
+    const cafe = MAINLAND.buildings.find((b) => b.id === 'cafe')!;
     expect(styleFor(cafe)).toBe('cafe');
-    const plan = planBuilding(cafe, SLICE_BLOCK);
+    const plan = planBuilding(cafe, MAINLAND);
     expect(plan.filter((p) => p.piece.startsWith('ground-storefront')).length).toBeGreaterThanOrEqual(8);
     expect(plan.some((p) => p.piece === 'awning')).toBe(true);
-    const tower = SLICE_BLOCK.buildings.find((b) => b.id === 'tower')!;
-    expect(planBuilding(tower, SLICE_BLOCK).some((p) => p.piece === 'wall-curtain')).toBe(true);
+    const tower = MAINLAND.buildings.find((b) => b.id === 'hero-maravela')!;
+    expect(planBuilding(tower, MAINLAND).some((p) => p.piece === 'wall-curtain')).toBe(true);
   });
 
   it('keeps the whole block inside the triangle budget', () => {
-    const parts = assemble(kit, SLICE_BLOCK.buildings.flatMap((b) => planBuilding(b, SLICE_BLOCK)));
+    const parts = assemble(kit, MAINLAND.buildings.flatMap((b) => planBuilding(b, MAINLAND)));
     let tris = 0;
     for (const p of parts.values()) tris += p.index.length / 3;
     // Low tier allows 800k triangles on screen, shadow passes included.
@@ -79,9 +79,9 @@ describe('planBuilding', () => {
 });
 
 describe('café chunk skin', () => {
-  const destruction = new Destruction(SLICE_BLOCK);
-  const cafe = SLICE_BLOCK.buildings.find((b) => b.id === 'cafe')!;
-  const shell = assemble(kit, planBuilding(cafe, SLICE_BLOCK).filter((p) => !p.interior));
+  const destruction = new Destruction(MAINLAND);
+  const cafe = MAINLAND.buildings.find((b) => b.id === 'cafe')!;
+  const shell = assemble(kit, planBuilding(cafe, MAINLAND).filter((p) => !p.interior));
   const stucco = chunkPart(shell.get('stucco')!, destruction.chunks);
 
   it('gives the kit triangles to the server chunks without losing area', () => {

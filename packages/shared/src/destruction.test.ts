@@ -4,12 +4,12 @@ import { Destruction, fracture, RUBBLE_HEIGHT } from './destruction';
 import { initPhysics } from './physics';
 import { Predictor } from './prediction';
 import { Simulation } from './sim';
-import { SLICE_BLOCK } from './world/block';
+import { MAINLAND } from './world/mainland';
 import type { InputCommand } from './input';
 
 beforeAll(() => initPhysics());
 
-const cafe = SLICE_BLOCK.buildings.find((b) => b.id === 'cafe')!;
+const cafe = MAINLAND.buildings.find((b) => b.id === 'cafe')!;
 
 describe('fracture', () => {
   it('splits the café into wall panels and roof tiles that stay inside its footprint', () => {
@@ -29,14 +29,14 @@ describe('fracture', () => {
 
 describe('Destruction', () => {
   it('keeps panels that are still held up from the side', () => {
-    const d = new Destruction(SLICE_BLOCK);
+    const d = new Destruction(MAINLAND);
     const ground = d.chunks.filter((c) => c.y - c.hy < 0.01 && c.hz < 0.2);
     const fallen = d.destroy([ground[0]!.id]);
     expect(fallen).toEqual([ground[0]!.id]);
   });
 
   it('collapses everything once nothing touches the ground', () => {
-    const d = new Destruction(SLICE_BLOCK);
+    const d = new Destruction(MAINLAND);
     const ground = d.chunks.filter((c) => c.y - c.hy < 0.01).map((c) => c.id);
     const fallen = d.destroy(ground);
     expect(fallen.length).toBe(d.chunks.length);
@@ -44,7 +44,7 @@ describe('Destruction', () => {
   });
 
   it('applies a server list idempotently', () => {
-    const d = new Destruction(SLICE_BLOCK);
+    const d = new Destruction(MAINLAND);
     expect(d.apply([3, 4, 3])).toEqual([3, 4]);
     expect(d.apply([4, 9999])).toEqual([]);
     expect(d.order).toEqual([3, 4]);
@@ -62,7 +62,7 @@ const throttle = (seq: number): InputCommand => ({ seq, moveX: 0, moveZ: -1, yaw
 
 describe('cars and buildings', () => {
   it('a fast car smashes through the wall and keeps going', () => {
-    const sim = new Simulation(SLICE_BLOCK);
+    const sim = new Simulation(MAINLAND);
     carAtCafe(sim, 15);
     for (let seq = 1; seq <= 20; seq++) sim.applyInput(1, throttle(seq), TICK_DT);
     const v = sim.vehicles.get(1)!;
@@ -73,15 +73,15 @@ describe('cars and buildings', () => {
   });
 
   it('a slow nudge breaks nothing', () => {
-    const sim = new Simulation(SLICE_BLOCK);
+    const sim = new Simulation(MAINLAND);
     carAtCafe(sim, 3);
     for (let seq = 1; seq <= 40; seq++) sim.applyInput(1, { ...throttle(seq), moveZ: 0 }, TICK_DT);
     expect(sim.destruction.destroyedCount).toBe(0);
   });
 
   it('the client predicts the crash in step with the server', () => {
-    const server = new Simulation(SLICE_BLOCK);
-    const client = new Simulation(SLICE_BLOCK);
+    const server = new Simulation(MAINLAND);
+    const client = new Simulation(MAINLAND);
     carAtCafe(server, 15);
     const predictor = new Predictor(client, 1);
     let sent = 0;
@@ -114,7 +114,7 @@ describe('rubble', () => {
   const walkWest = (seq: number): InputCommand => ({ seq, moveX: 0, moveZ: -1, yaw: Math.PI / 2, buttons: 0 });
 
   it('a player walks up onto the rubble a fallen wall leaves', () => {
-    const sim = new Simulation(SLICE_BLOCK);
+    const sim = new Simulation(MAINLAND);
     const panel = eastPanel(sim);
     // The panel and the one above it, as a car's impact breaks them: the gap is then full height.
     const above = sim.destruction.chunks.find((c) => c.x === panel.x && c.z === panel.z && c.y > panel.y)!;
@@ -132,7 +132,7 @@ describe('rubble', () => {
   });
 
   it('a standing wall still blocks, so the rubble is what lets the player through', () => {
-    const sim = new Simulation(SLICE_BLOCK);
+    const sim = new Simulation(MAINLAND);
     const panel = eastPanel(sim);
     sim.setPlayer(1, { x: panel.x + 4, y: 0, z: panel.z, vx: 0, vz: 0, yaw: Math.PI / 2, vehicle: 0 });
     for (let seq = 1; seq <= 75; seq++) sim.applyInput(1, walkWest(seq), TICK_DT);
@@ -140,7 +140,7 @@ describe('rubble', () => {
   });
 
   it('cars roll over rubble without stopping', () => {
-    const sim = new Simulation(SLICE_BLOCK);
+    const sim = new Simulation(MAINLAND);
     carAtCafe(sim, 15);
     for (let seq = 1; seq <= 20; seq++) sim.applyInput(1, throttle(seq), TICK_DT);
     // Back out east over the rubble the crash left, then drive in again: rubble never stops the car.

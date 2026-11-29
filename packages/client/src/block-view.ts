@@ -28,20 +28,21 @@ export function buildBlockGreybox(layout: BlockLayout): { group: THREE.Group; di
   const buildings = layout.buildings.filter((b) => !b.destructible).map((b) => new THREE.BoxGeometry(b.w, b.h, b.d).translate(b.x, b.h / 2, b.z));
   add(buildings, new THREE.MeshStandardNodeMaterial({ color: 0xb9b2a6, roughness: 0.85 }), true);
 
-  const span = layout.extent * 2;
-  const roads = layout.roads.map((r) =>
-    r.axis === 'ns'
-      ? new THREE.PlaneGeometry(r.width, span).rotateX(-Math.PI / 2).translate(r.at, 0.005, 0)
-      : new THREE.PlaneGeometry(span, r.width).rotateX(-Math.PI / 2).translate(0, 0.006, r.at),
-  );
+  const roads = layout.roads.map((r) => {
+    const [span, mid] = [r.to - r.from, (r.from + r.to) / 2];
+    return r.axis === 'ns'
+      ? new THREE.PlaneGeometry(r.width, span).rotateX(-Math.PI / 2).translate(r.at, 0.005, mid)
+      : new THREE.PlaneGeometry(span, r.width).rotateX(-Math.PI / 2).translate(mid, 0.006, r.at);
+  });
   add(roads, new THREE.MeshStandardNodeMaterial({ color: 0x2b2c2e, roughness: 0.95 }), false);
 
   const walks = layout.roads.flatMap((r) => {
     const off = r.width / 2 + layout.sidewalk / 2;
+    const [span, mid] = [r.to - r.from, (r.from + r.to) / 2];
     return [-1, 1].map((side) =>
       r.axis === 'ns'
-        ? new THREE.PlaneGeometry(layout.sidewalk, span).rotateX(-Math.PI / 2).translate(r.at + side * off, 0.003, 0)
-        : new THREE.PlaneGeometry(span, layout.sidewalk).rotateX(-Math.PI / 2).translate(0, 0.004, r.at + side * off),
+        ? new THREE.PlaneGeometry(layout.sidewalk, span).rotateX(-Math.PI / 2).translate(r.at + side * off, 0.003, mid)
+        : new THREE.PlaneGeometry(span, layout.sidewalk).rotateX(-Math.PI / 2).translate(mid, 0.004, r.at + side * off),
     );
   });
   add(walks, new THREE.MeshStandardNodeMaterial({ color: 0x9a968d, roughness: 0.9 }), false);

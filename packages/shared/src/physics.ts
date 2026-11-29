@@ -54,10 +54,11 @@ export class PhysicsWorld {
   constructor(layout: BlockLayout) {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     // Ground slab and the four edge walls.
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(layout.extent + 5, 0.5, layout.extent + 5).setTranslation(0, -0.5, 0));
-    const e = layout.extent;
-    for (const [x, z, hx, hz] of [[e, 0, 0.5, e], [-e, 0, 0.5, e], [0, e, e, 0.5], [0, -e, e, 0.5]] as const) {
-      this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 10, hz).setTranslation(x, 10, z));
+    const { west, east, north, south } = layout.bounds;
+    const [cx, cz, hx, hz] = [(west + east) / 2, (north + south) / 2, (east - west) / 2, (south - north) / 2];
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx + 5, 0.5, hz + 5).setTranslation(cx, -0.5, cz));
+    for (const [x, z, wx, wz] of [[east, cz, 0.5, hz], [west, cz, 0.5, hz], [cx, south, hx, 0.5], [cx, north, hx, 0.5]] as const) {
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(wx, 10, wz).setTranslation(x, 10, z));
     }
     for (const b of layout.buildings) {
       if (b.destructible) continue; // built from chunks by addChunk
