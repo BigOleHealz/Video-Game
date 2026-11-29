@@ -1,0 +1,106 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { Buttons, initPhysics, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH } from '@game/shared';
+import { Room } from './room';
+
+beforeAll(() => initPhysics());
+
+const run = (room: Room, ticks: number, each?: () => void) => {
+  for (let i = 0; i < ticks; i++) {
+    room.step();
+    each?.();
+  }
+};
+
+describe('pedestrians', () => {
+  it('walk the sidewalks at walking pace and stay off the buildings', () => {
+    const room = new Room(MAINLAND, { peds: 16 });
+    expect(room.peds.peds.size).toBe(16);
+    const start = new Map([...room.peds.peds.values()].map((p) => [p.id, { x: p.x, z: p.z }]));
+    run(room, 30 * 60, () => {
+      for (const p of room.peds.peds.values()) {
+        for (const b of MAINLAND.buildings) expect(Math.abs(p.x - b.x) < b.w / 2 - 0.2 && Math.abs(p.z - b.z) < b.d / 2 - 0.2).toBe(false);
+      }
+    });
+    const moved = [...room.peds.peds.values()].filter((p) => {
+      const s = start.get(p.id);
+      return s && Math.hypot(p.x - s.x, p.z - s.z) > 5;
+    });
+    expect(moved.length).toBeGreaterThan(10);
+    for (const p of room.peds.peds.values()) expect(p.speed).toBeLessThan(PED_WALK_SPEED * 1.2);
+  });
+
+  it('wait at the kerb until the traffic they cross has a red light', () => {
+    const room = new Room();
+    // A crosswalk over an east-west road: walk only while group 1 is red.
+    const node = room.peds.nodes.find((n) => n.edges.some((e) => e.cross === 1))!;
+    const edge = node.edges.find((e) => e.cross === 1)!;
+    for (let i = 0; i < 1000 && signalLight(1, room.tick * TICK_DT) !== 'green'; i++) room.step();
+    const id = room.peds.spawn(node.id, true);
+    const ped = room.peds.peds.get(id)!;
+    ped.to = edge.to;
+    ped.s = 0;
+    run(room, 30 * 5);
+    expect(ped.s).toBe(0);
+    for (let i = 0; i < 1000 && signalLight(1, room.tick * TICK_DT) !== 'red'; i++) room.step();
+    run(room, 30 * 2);
+    expect(ped.s > 0 || ped.from === edge.to).toBe(true);
+  });
+
+  it('can be shot, run from gunfire, and the body is cleared later', () => {
+    const room = new Room(MAINLAND, { peds: 16 });
+    const a = room.addPlayer();
+    const [victim, bystander] = [...room.peds.peds.values()];
+    // Stand A 8 m behind the victim, facing them, and fire at the chest.
+    room.sim.setPlayer(a.id, { x: victim!.x, y: 0, z: victim!.z + 8, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    bystander!.x = victim!.x + 6;
+    bystander!.z = victim!.z;
+    victim!.speed = 0;
+    const yaw = Math.atan2(-(victim!.x - (victim!.x + 0.55)), -(victim!.z - (victim!.z + 8)));
+    let seq = 0;
+    for (let i = 0; i < 6 && victim!.health > 0; i++) {
+      victim!.speed = 0;
+      room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw, pitch: Math.atan2(1 - 1.5, 8), view: room.tick, buttons: Buttons.Fire }]);
+      room.step();
+      run(room, 3);
+    }
+    expect(victim!.health).toBe(0);
+    expect(room.peds.snapshot().find((p) => p.id === victim!.id)!.health).toBe(0);
+    // Others nearby were frightened and run.
+    expect(bystander!.fleeUntil).toBeGreaterThan(room.tick);
+    expect(room.peds.snapshot().find((p) => p.id === bystander!.id)!.running).toBe(true);
+    run(room, 30 * 21);
+    expect(room.peds.peds.has(victim!.id)).toBe(false);
+  });
+
+  it('a car running someone over hurts them, an explosion kills them', () => {
+    const room = new Room();
+    const node = room.peds.nodes[0]!;
+    const id = room.peds.spawn(node.id, true);
+    const ped = room.peds.peds.get(id)!;
+    ped.speed = 0;
+    const car = room.sim.vehicles.get(1)!;
+    room.sim.setVehicle({ ...car, x: ped.x, z: ped.z + 6, yaw: 0, speed: 12 });
+    run(room, 20, () => (ped.speed = 0));
+    expect(ped.health).toBeLessThan(PED_HEALTH);
+    const other = room.peds.peds.get(room.peds.spawn(room.peds.nodes[5]!.id, true))!;
+    room.combat.blast(other.x + 2, 0.7, other.z, room.tick);
+    expect(other.health).toBe(0);
+    expect(room.sim.vehicles.get(1)!.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+  });
+
+  it('traffic brakes for a pedestrian in the road', () => {
+    const room = new Room();
+    const lane = room.traffic.lanes.find((l) => l.dz === -1 && l.ax === 2.5 && l.turns.length && l.length > 20)!;
+    for (let i = 0; i < 1000 && signalLight(lane.group, room.tick * TICK_DT) !== 'green'; i++) room.step();
+    const ped = room.peds.peds.get(room.peds.spawn(room.peds.nodes[0]!.id, true))!;
+    const at = { x: lane.ax, z: lane.az + lane.dz * (lane.length - 2) };
+    const car = room.traffic.spawn(lane, 1, true);
+    run(room, 30 * 6, () => {
+      ped.x = at.x;
+      ped.z = at.z;
+      ped.speed = 0;
+    });
+    expect(room.sim.vehicles.get(car)!.speed).toBeLessThan(0.1);
+    expect(ped.health).toBe(PED_HEALTH);
+  });
+});
