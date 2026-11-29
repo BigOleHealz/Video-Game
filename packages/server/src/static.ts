@@ -26,6 +26,16 @@ const TYPES: Record<string, string> = {
 const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.txt', '.wasm']);
 /** Files under these prefixes are content-hashed or versioned by the build, so browsers may keep them. */
 const IMMUTABLE_PREFIXES = ['/assets/', '/game-assets/', '/basis/'];
+/**
+ * Files under those prefixes that keep one name across builds. The asset manifest is the index of
+ * every hashed file, so it must be revalidated each load: cached as immutable, phones kept a manifest
+ * from before the building kit existed and drew grey boxes.
+ */
+const UNHASHED = /\/manifest\.json$/;
+
+export function cacheControl(pathname: string): string {
+  return IMMUTABLE_PREFIXES.some((p) => pathname.startsWith(p)) && !UNHASHED.test(pathname) ? 'public, max-age=31536000, immutable' : 'no-cache';
+}
 
 /**
  * Serves the built client from a directory. Text files are gzipped once and kept in memory
@@ -51,7 +61,7 @@ export function createStaticHandler(dir: string): (req: IncomingMessage, res: Se
     const ext = extname(file);
     const headers: Record<string, string | number> = {
       'content-type': TYPES[ext] ?? 'application/octet-stream',
-      'cache-control': IMMUTABLE_PREFIXES.some((p) => pathname.startsWith(p)) ? 'public, max-age=31536000, immutable' : 'no-cache',
+      'cache-control': cacheControl(pathname),
     };
     const wantsGzip = COMPRESSIBLE.has(ext) && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
     if (wantsGzip) {
