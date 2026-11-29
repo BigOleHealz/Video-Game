@@ -1,6 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, Buttons, buildingsByCell, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
-import { buildBlockGreybox, buildStreets } from './block-view';
+import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
+import { BayWater } from './water/water';
+import { bayLands } from './water/lands';
+import { Causeway, causewayFootprints } from './water/causeway';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
@@ -86,6 +89,16 @@ async function main(): Promise<void> {
   const skyline = new Skyline({ inner: profile.drawDistance * 2.2, outer: profile.drawDistance * 3.4, count: 110 });
   world.scene.add(skyline.mesh);
   disposers.push(() => skyline.dispose());
+  // The bay, and the causeway out of it toward Harbor Key (it needs the kit's materials).
+  const { lands, shelf } = bayLands(MAINLAND.bounds, SEAWALL_THICKNESS, kit ? causewayFootprints() : []);
+  const bay = new BayWater({ level: WATER_LEVEL, lands, shelf, quality: profile.water });
+  world.scene.add(bay.group);
+  disposers.push(() => bay.dispose());
+  const causeway = kit ? new Causeway({ concrete: kit.material('concrete'), asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL)) : null;
+  if (causeway) {
+    world.scene.add(causeway.group);
+    disposers.push(() => causeway.dispose());
+  }
   let streamer: CellStreamer | null = null;
   /** Shared by every cell, so the debug hook (and later a settings change) can move the switch. */
   const lod = { distance: profile.lodDistance };
@@ -424,6 +437,8 @@ async function main(): Promise<void> {
     kit?.setNight(world.night);
     skin?.setNight(world.night);
     skyline.setNight(world.night);
+    bay.update(camera);
+    causeway?.setNight(world.night);
     signs?.setNight(world.night);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);
