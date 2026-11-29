@@ -8,6 +8,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  merge_group:
   workflow_dispatch:
 
 concurrency:
@@ -94,10 +95,43 @@ jobs:
       - if: steps.detect.outputs.enabled != 'true'
         run: echo "No perf script yet. Skipping."
 
+  # Ported from the old game's CI: build the production Docker image, start it
+  # with Render's limits (0.5 CPU, 512 MB) and check it serves. Skips until a
+  # Dockerfile exists. Once the server has a multiplayer smoke script, run it
+  # against this container (the old game ran test/multiplayer.mjs here).
+  image:
+    name: Production image
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PORT: 4173
+    steps:
+      - uses: actions/checkout@v5
+      - id: detect
+        run: |
+          if [ -f Dockerfile ]; then echo enabled=true; else echo enabled=false; fi >> "$GITHUB_OUTPUT"
+      - if: steps.detect.outputs.enabled == 'true'
+        name: Build production image
+        run: docker build --progress=plain -t game-under-test .
+      - if: steps.detect.outputs.enabled == 'true'
+        name: Start it with Render's CPU and memory limits
+        run: |
+          docker run -d --name game --cpus=0.5 --memory=512m -e PORT="$PORT" -p 127.0.0.1:$PORT:$PORT game-under-test
+          curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 "http://127.0.0.1:$PORT/" -o /dev/null
+      - if: steps.detect.outputs.enabled == 'true'
+        name: Check the container is still up
+        run: test "$(docker inspect -f '{{.State.Running}}' game)" = true
+      - if: failure() && steps.detect.outputs.enabled == 'true'
+        name: Show game logs on failure
+        run: docker logs game || true
+      - if: steps.detect.outputs.enabled != 'true'
+        run: echo "No Dockerfile yet. Skipping."
+
   ci-passed:
     name: CI passed
     if: always()
-    needs: [check, e2e, perf]
+    needs: [check, e2e, perf, image]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
