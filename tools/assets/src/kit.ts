@@ -397,6 +397,36 @@ const DEFS: Record<string, Def> = {
       b.box('metal', [0, 2.1, -2.2], [W, 2.14, -1.9], []);
     },
   },
+  'interior-table': {
+    info: { kind: 'interior', w: 1.6, h: 0.9, windows: 0 },
+    make: (b) => {
+      // A round bistro table on a pedestal, with a chair either side. Origin at the table's centre.
+      const N = 10;
+      const ring = (r: number, y: number, i: number): V3 => [Math.cos((i / N) * Math.PI * 2) * r, y, Math.sin((i / N) * Math.PI * 2) * r];
+      b.poly('concrete', Array.from({ length: N }, (_, i) => ring(0.38, 0.75, N - i)));
+      for (let i = 0; i < N; i++) b.poly('metal', [ring(0.38, 0.72, i + 1), ring(0.38, 0.72, i), ring(0.38, 0.75, i), ring(0.38, 0.75, i + 1)]);
+      b.box('metal', [-0.03, 0, -0.03], [0.03, 0.72, 0.03], ['ny', 'py']);
+      b.box('metal', [-0.22, 0, -0.22], [0.22, 0.03, 0.22], ['ny']);
+      for (const side of [-1, 1]) {
+        const cx = side * 0.62;
+        b.box('metal', [cx - 0.2, 0.44, -0.2], [cx + 0.2, 0.47, 0.2], []);
+        const back = cx + side * 0.2;
+        b.box('metal', [Math.min(back, back + side * 0.03), 0.47, -0.2], [Math.max(back, back + side * 0.03), 0.9, 0.2], ['ny']);
+        for (const lx of [cx - 0.17, cx + 0.15]) for (const lz of [-0.17, 0.15]) b.box('metal', [lx, 0, lz], [lx + 0.02, 0.44, lz + 0.02], ['ny', 'py']);
+      }
+    },
+  },
+  'interior-pendant': {
+    info: { kind: 'interior', w: 0.5, h: 1.3, windows: 1 },
+    make: (b) => {
+      // A ceiling pendant hanging 1.3 m: a thin rod and a glass shade that glows at night. Origin at the ceiling.
+      b.box('metal', [-0.01, -1.0, -0.01], [0.01, 0, 0.01], ['ny', 'py']);
+      const N = 10;
+      const ring = (r: number, y: number, i: number): V3 => [Math.cos((i / N) * Math.PI * 2) * r, y, Math.sin((i / N) * Math.PI * 2) * r];
+      for (let i = 0; i < N; i++) b.poly('glass', [ring(0.25, -1.3, i + 1), ring(0.25, -1.3, i), ring(0.06, -1.0, i), ring(0.06, -1.0, i + 1)]);
+      b.poly('glass', Array.from({ length: N }, (_, i) => ring(0.25, -1.3, i)));
+    },
+  },
 };
 
 export const PIECE_IDS = Object.keys(DEFS);

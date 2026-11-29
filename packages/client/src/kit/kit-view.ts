@@ -5,12 +5,14 @@ import type { AssetLibrary } from '../assets';
 import type { QualityProfile } from '../quality';
 import { assemble, hexToLinear, type KitPieces, type MergedPart, type PiecePart } from './assemble';
 import { buildCaps, chunkPart, compactIndex, VERTEX_STRIDE, type Caps, type ChunkedPart } from './chunk-skin';
-import { planBuilding } from './plan';
+import { planBuilding, storeys } from './plan';
 
 export const KIT_MODEL = 'kit/building-kit';
+/** Interior light strength at full night, in candela. */
+const CAFE_CANDELA = 120;
 
 /** Base settings per kit material; texture sets come from the manifest by the same name. */
-const SURFACES: Record<string, { tinted?: boolean; metal?: boolean; roughness?: number; textured?: string }> = {
+const SURFACES: Record<string, { tinted?: boolean; metal?: boolean; roughness?: number; offset?: boolean }> = {
   stucco: { tinted: true },
   plaster: {},
   concrete: {},
@@ -18,7 +20,7 @@ const SURFACES: Record<string, { tinted?: boolean; metal?: boolean; roughness?: 
   tile: { roughness: 0.6 },
   metal: { tinted: true, metal: true, roughness: 0.5 },
   sidewalk: {},
-  asphalt: {},
+  asphalt: { offset: true },
 };
 
 /** The loaded kit: piece geometry and one shared material per kit surface. */
@@ -58,6 +60,7 @@ export class Kit {
         const set = assets.material(name);
         const material = new THREE.MeshStandardNodeMaterial({ roughness: s.roughness ?? 1, metalness: s.metal ? 1 : 0, vertexColors: !!s.tinted });
         material.name = name;
+        if (s.offset) Object.assign(material, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
         if (set) {
           const maps = set.sizes[size];
           const load = async (file: string, srgb: boolean) => {
@@ -197,6 +200,9 @@ export class ChunkSkin {
   private geometries: THREE.BufferGeometry[] = [];
   readonly debris: THREE.Material;
   readonly rubble: THREE.Material;
+  /** A warm light inside each destructible building at night; it dims as the building comes down. */
+  private lights: { light: THREE.PointLight; chunks: number[] }[] = [];
+  private night = 0;
 
   constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction) {
     this.group.name = 'kit-destructible';
@@ -222,6 +228,13 @@ export class ChunkSkin {
     const tint = buildings[0] ? planBuilding(buildings[0], layout)[0]?.tint ?? 0xffffff : 0xffffff;
     this.debris = kit.debrisMaterial(tint);
     this.rubble = kit.material('concrete');
+    for (const b of buildings) {
+      const light = new THREE.PointLight(0xffc690, 0, Math.max(b.w, b.d) * 1.2, 2);
+      light.position.set(b.x, storeys(b.h).roof - 1.3, b.z);
+      // Always in the scene so the light count (and so every shader) never changes; only intensity moves.
+      this.group.add(light);
+      this.lights.push({ light, chunks: destruction.chunks.filter((c) => c.building === b.id).map((c) => c.id) });
+    }
     this.refresh();
   }
 
@@ -245,8 +258,22 @@ export class ChunkSkin {
     return { part, geometry, index };
   }
 
+  setNight(night: number): void {
+    if (Math.abs(night - this.night) < 0.01) return;
+    this.night = night;
+    this.updateLights();
+  }
+
+  private updateLights(): void {
+    for (const { light, chunks } of this.lights) {
+      const standing = chunks.filter((id) => this.destruction.isAlive(id)).length / Math.max(1, chunks.length);
+      light.intensity = CAFE_CANDELA * this.night * Math.max(0, standing * 2 - 1);
+    }
+  }
+
   /** Re-derives what is drawn from the destruction state. Call after chunks fall. */
   refresh(): void {
+    this.updateLights();
     const alive = (id: number) => this.destruction.isAlive(id);
     for (const p of this.parts) this.write(p, alive);
     this.write(this.capPart, (key) => alive(Math.floor(key / 6)) && (this.caps.across.get(key) ?? []).every((o) => !alive(o)));
