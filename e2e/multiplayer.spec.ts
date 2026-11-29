@@ -241,3 +241,61 @@ test('at 150 ms round trip the mover never snaps back and the other player still
   await b.context().close();
   server.close();
 });
+
+// Runs last: it leaves the Cheetah a wreck for 30 s on the shared test server.
+test('a player shoots the Cheetah until it burns and explodes, and both players see the blast', async ({ browser }) => {
+  type Car = { x: number; z: number; health: number; wrecked: boolean };
+  type Debug = GameDebug & { vehicles: Car[]; blasts: number; puffs: number; ammo: number; setYaw(v: number): void; setPitch(v: number): void };
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  const errors: string[] = [];
+  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  await join(a);
+  await join(b);
+  const car = () => game(a, (g) => (g as unknown as Debug).vehicles[0]!);
+  await expect.poll(async () => (await car())?.wrecked).toBe(false);
+
+  // Earlier tests may have driven the car anywhere: walk towards it until it's in comfortable range.
+  const faceCar = async () => {
+    const s = (await game(a, (g) => g.self))!;
+    const c = await car();
+    await a.evaluate(([dx, dz]) => (window as unknown as { __game: Debug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [c.x - s.x, c.z - s.z]);
+    return Math.hypot(s.x - c.x, s.z - c.z);
+  };
+  if ((await faceCar()) > 15) {
+    await game(a, (g) => g.press('KeyW', true));
+    await expect.poll(faceCar, { timeout: 30_000, intervals: [200] }).toBeLessThan(15);
+    await game(a, (g) => g.press('KeyW', false));
+  }
+
+  // Aim at the body over the right shoulder, the same solve as the duel test.
+  const aim = async () => {
+    const me = (await game(a, (g) => g.self))!;
+    const c = await car();
+    let yaw = Math.atan2(-(c.x - me.x), -(c.z - me.z));
+    for (let i = 0; i < 3; i++) yaw = Math.atan2(-(c.x - (me.x + Math.cos(yaw) * 0.55)), -(c.z - (me.z - Math.sin(yaw) * 0.55)));
+    const pitch = Math.atan2(0.6 - 1.5, Math.hypot(c.x - me.x, c.z - me.z) - 1);
+    await a.evaluate(([y, p]) => {
+      const g = (window as unknown as { __game: Debug }).__game;
+      g.setYaw(y!);
+      g.setPitch(p!);
+    }, [yaw, pitch]);
+  };
+  await aim();
+  await game(a, (g) => g.press('Mouse0', true));
+  await expect.poll(async () => {
+    await aim();
+    return (await car()).health;
+  }, { timeout: 30_000, intervals: [250] }).toBe(0);
+  await game(a, (g) => g.press('Mouse0', false));
+
+  // It burns for four seconds, then goes up. Both players see the wreck and the blast.
+  for (const page of [a, b]) {
+    await expect.poll(() => game(page, (g) => (g as unknown as Debug).vehicles[0]!.wrecked), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => game(page, (g) => (g as unknown as Debug).blasts), { timeout: 5_000 }).toBeGreaterThan(0);
+  }
+  expect(await game(b, (g) => (g as unknown as Debug).puffs)).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+  await a.context().close();
+  await b.context().close();
+});

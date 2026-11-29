@@ -4,6 +4,7 @@ import {
   MAX_QUEUED_INPUTS,
   MAINLAND,
   MAX_HEALTH,
+  VEHICLE_HEALTH,
   Simulation,
   TICK_DT,
   type BlockLayout,
@@ -36,7 +37,7 @@ export class Room {
   constructor(layout: BlockLayout = MAINLAND) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
-    this.combat = new Combat(this.sim, (id) => this.spawnPoint(id));
+    this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick);
   }
 
   /** Spawns spread along the sidewalk so two joiners don't stand inside each other. */
@@ -118,6 +119,6 @@ export class Room {
   }
 
   snapshotVehicles(): VehicleSnapshot[] {
-    return [...this.sim.vehicles.values()].map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, steer: v.steer, driver: v.driver, shift: v.shift }));
+    return [...this.sim.vehicles.values()].map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, steer: v.steer, driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked }));
   }
 }

@@ -2,7 +2,7 @@ import { Buttons, stepPlayer, type PlayerState } from './movement';
 import type { InputCommand } from './input';
 import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
-import { CHEETAH, createVehicle, exitPoint, stepVehicle, type ImpactHandler, type VehicleState } from './vehicle';
+import { CHEETAH, createVehicle, exitPoint, stepVehicle, type CrashHandler, type ImpactHandler, type VehicleState } from './vehicle';
 import type { BlockLayout } from './world/block';
 
 /** Impact speed (m/s, into the wall) that breaks a wall panel. A parked-speed nudge doesn't. */
@@ -27,6 +27,8 @@ export class Simulation {
   readonly players = new Map<number, SimPlayer>();
   readonly vehicles = new Map<number, VehicleState>();
   readonly destruction: Destruction;
+  /** Server only: vehicle crash impacts, for damage. The client's prediction leaves it unset. */
+  onCrash?: CrashHandler;
 
   constructor(readonly layout: BlockLayout) {
     this.physics = new PhysicsWorld(layout);
@@ -106,7 +108,7 @@ export class Simulation {
     if (input.buttons & Buttons.Use) this.toggleVehicle(id, p);
     const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
     if (v && v.driver === id) {
-      stepVehicle(v, -input.moveZ, input.moveX, dt, this.physics, this.impact);
+      stepVehicle(v, -input.moveZ, input.moveX, dt, this.physics, this.impact, this.onCrash);
       p.x = v.x;
       p.y = v.y;
       p.z = v.z;
@@ -129,7 +131,7 @@ export class Simulation {
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */
   stepUnoccupied(dt: number): void {
     for (const v of this.vehicles.values()) {
-      if (v.driver === 0 && (v.speed !== 0 || v.lateral !== 0)) stepVehicle(v, 0, 0, dt, this.physics, this.impact);
+      if (v.driver === 0 && !v.wrecked && (v.speed !== 0 || v.lateral !== 0)) stepVehicle(v, 0, 0, dt, this.physics, this.impact, this.onCrash);
     }
   }
 
@@ -158,7 +160,7 @@ export class Simulation {
     let best: VehicleState | null = null;
     let bestDistance: number = CHEETAH.boardRange + CHEETAH.halfLength;
     for (const v of this.vehicles.values()) {
-      if (v.driver !== 0) continue;
+      if (v.driver !== 0 || v.wrecked) continue;
       const d = Math.hypot(v.x - p.x, v.z - p.z);
       if (d < bestDistance) {
         best = v;

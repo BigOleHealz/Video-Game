@@ -59,6 +59,16 @@ export interface VehicleSnapshot {
   steer: number;
   driver: number;
   shift: number;
+  /** 0..VEHICLE_HEALTH (250). */
+  health: number;
+  wrecked: boolean;
+}
+
+/** An explosion since the last snapshot, for the fireball, flash and shake. */
+export interface BlastEvent {
+  x: number;
+  y: number;
+  z: number;
 }
 
 /** Server → client. `ack` is the last input seq the server applied for the receiving player. */
@@ -74,6 +84,7 @@ export interface SnapshotMessage {
    */
   chunks: number[];
   shots: ShotEvent[];
+  blasts: BlastEvent[];
 }
 
 export type Message = HelloMessage | InputMessage | SnapshotMessage;
@@ -84,7 +95,9 @@ const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 1;
 const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1;
 const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
 export const MAX_SHOTS_PER_SNAPSHOT = 255;
-const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 1 + 2 + 1;
+const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 1 + 2 + 1 + 1 + 1;
+const BLAST_BYTES = 4 * 3;
+export const MAX_BLASTS_PER_SNAPSHOT = 255;
 const TWO_PI = Math.PI * 2;
 /** The server sends a long backlog (a late joiner after a lot of damage) over several snapshots. */
 export const MAX_CHUNKS_PER_SNAPSHOT = 1024;
@@ -104,7 +117,7 @@ export function encode(message: Message): ArrayBuffer {
   let size = HEADER;
   if (message.type === MessageType.Hello) size += 4 + 4;
   else if (message.type === MessageType.Input) size += 1 + message.inputs.length * INPUT_BYTES;
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -155,6 +168,8 @@ export function encode(message: Message): ArrayBuffer {
       view.setInt8(o++, quantAxis(v.steer));
       view.setUint16(o, v.driver); o += 2;
       view.setUint8(o++, Math.min(255, Math.round(v.shift * 100)));
+      view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(v.health))));
+      view.setUint8(o++, v.wrecked ? 1 : 0);
     }
     if (message.chunks.length > MAX_CHUNKS_PER_SNAPSHOT) throw new ProtocolError('too many chunks in one snapshot');
     view.setUint16(o, message.chunks.length); o += 2;
@@ -170,6 +185,13 @@ export function encode(message: Message): ArrayBuffer {
       }
       view.setUint16(o, shot.target); o += 2;
       view.setUint8(o++, shot.head ? 1 : 0);
+    }
+    if (message.blasts.length > MAX_BLASTS_PER_SNAPSHOT) throw new ProtocolError('too many blasts in one snapshot');
+    view.setUint8(o++, message.blasts.length);
+    for (const b of message.blasts) {
+      view.setFloat32(o, b.x); o += 4;
+      view.setFloat32(o, b.y); o += 4;
+      view.setFloat32(o, b.z); o += 4;
     }
   }
   return buffer;
@@ -243,7 +265,9 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const steer = view.getInt8(o++) / 127;
       const driver = view.getUint16(o); o += 2;
       const shift = view.getUint8(o++) / 100;
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, steer, driver, shift });
+      const health = view.getUint8(o++);
+      const wrecked = view.getUint8(o++) === 1;
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, steer, driver, shift, health, wrecked });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;
@@ -267,7 +291,17 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const head = view.getUint8(o++) === 1;
       shots.push({ shooter, from: [v[0]!, v[1]!, v[2]!], to: [v[3]!, v[4]!, v[5]!], target, head });
     }
-    return { type, tick, ack, players, vehicles, chunks, shots };
+    need(1);
+    const blastCount = view.getUint8(o++);
+    need(blastCount * BLAST_BYTES);
+    const blasts: BlastEvent[] = [];
+    for (let i = 0; i < blastCount; i++) {
+      const x = view.getFloat32(o); o += 4;
+      const y = view.getFloat32(o); o += 4;
+      const z = view.getFloat32(o); o += 4;
+      blasts.push({ x, y, z });
+    }
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts };
   }
   throw new ProtocolError(`unknown message type ${type}`);
 }

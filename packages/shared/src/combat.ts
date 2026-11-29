@@ -30,6 +30,17 @@ export const MAX_REWIND_TICKS = 12;
 /** Damage that breaks a destructible wall chunk (about 14 carbine hits). */
 export const CHUNK_HEALTH = 300;
 
+/** Explosions: damage falls off linearly to zero at BLAST_RADIUS from the centre. */
+export const BLAST_RADIUS = 9;
+/** Damage to a person at the centre. Lethal within about 3.5 m. */
+export const BLAST_PLAYER_DAMAGE = 165;
+/** Damage to a vehicle at the centre, enough to set a neighbouring car alight. */
+export const BLAST_VEHICLE_DAMAGE = 330;
+/** Wall chunks within this distance of the centre are blown out. */
+export const BLAST_CHUNK_RADIUS = 3.2;
+/** A burning car caught in a blast goes up this many ticks later, so a row of cars ripples. */
+export const CHAIN_DELAY_TICKS = 8;
+
 /** The camera orbits a point over the right shoulder on foot, so the crosshair isn't hidden behind the head. */
 export const AIM_HEIGHT = 1.5;
 export const SHOULDER_OFFSET = 0.55;

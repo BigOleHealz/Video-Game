@@ -8,6 +8,7 @@ import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
 import { Hud } from './hud';
 import { Tracers } from './tracers';
+import { Effects, WreckLook } from './fx';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl } from './connection';
 import { InputSampler } from './input';
@@ -189,6 +190,9 @@ async function main(): Promise<void> {
   const hud = new Hud();
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
+  const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low');
+  world.scene.add(fx.group);
+  const wreckLook = new WreckLook();
   /** Our last snapshot entry: health, weapon and ammo for the HUD. */
   let selfSnap: PlayerSnapshot | null = null;
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
@@ -218,6 +222,7 @@ async function main(): Promise<void> {
           if (shot.target) hud.marker(shot.head);
         } else tracers.add(shot.from, shot.to);
       }
+      for (const b of snapshot.blasts) fx.blast(b.x, b.y, b.z, camera);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
       selfSnap = self;
@@ -241,6 +246,12 @@ async function main(): Promise<void> {
     get health() { return selfSnap?.health ?? 0; },
     get ammo() { return selfSnap?.ammo ?? 0; },
     get shots() { return shotsSeen; },
+    get blasts() { return fx.blasts; },
+    get puffs() { return fx.puffs; },
+    /** Plays an explosion effect locally (no damage): for screenshots and tuning. */
+    blastFx: (x: number, y: number, z: number) => fx.blast(x, y, z, camera),
+    /** Slows effects down (e.g. 0.05) so a slow headless renderer can catch a fireball. */
+    fxSpeed: 1,
     vehicles: [] as VehicleSnapshot[],
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
@@ -329,8 +340,12 @@ async function main(): Promise<void> {
     const vehicles = buffer.sampleVehicles(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.vehicles = vehicles;
     for (const v of vehicles) {
-      if (v.id === driving) continue;
       const car = carFor(v.id);
+      wreckLook.apply(car, v.wrecked);
+      const predicted = v.id === driving ? sim.vehicles.get(driving) : undefined;
+      // Our own car is drawn where prediction puts it, so its smoke starts there too.
+      fx.car(predicted ? { ...v, x: predicted.x, z: predicted.z, yaw: predicted.yaw } : v, frameDt);
+      if (predicted) continue;
       car.position.set(v.x, v.y, v.z);
       car.rotation.y = v.yaw;
     }
@@ -393,7 +408,10 @@ async function main(): Promise<void> {
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
     destructionView.update(frameDt, movers);
     tracers.update(frameDt);
-    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0 });
+    const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? WreckLook.fraction(ownSnap.health) : undefined });
+    fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night));
+    fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
     kit?.setNight(world.night);
     skin?.setNight(world.night);
@@ -421,6 +439,8 @@ async function main(): Promise<void> {
     unmountStats?.();
     hud.dispose();
     tracers.dispose();
+    fx.dispose();
+    wreckLook.dispose();
     for (const id of [...avatars.keys()]) removeAvatar(id);
     placeholder.dispose();
     carBox.dispose();

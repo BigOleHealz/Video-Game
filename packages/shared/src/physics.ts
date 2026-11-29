@@ -35,6 +35,8 @@ export interface SweepHit {
 export interface RayHit {
   t: number;
   chunk?: number;
+  /** The vehicle that was hit, if any. */
+  vehicle?: number;
 }
 
 /**
@@ -48,6 +50,7 @@ export class PhysicsWorld {
   private characters = new Map<number, RAPIER.Collider>();
   private characterHandles = new Set<number>();
   private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid }>();
+  private boxByHandle = new Map<number, number>();
   private chunks = new Map<number, RAPIER.Collider>();
   private chunkData = new Map<number, Chunk>();
   private chunkByHandle = new Map<number, number>();
@@ -166,6 +169,7 @@ export class PhysicsWorld {
     const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
     const collider = this.world.createCollider(desc);
     this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid });
+    this.boxByHandle.set(collider.handle, id);
     this.placeBox(id, x, z, yaw, shape.halfHeight);
   }
 
@@ -226,7 +230,9 @@ export class PhysicsWorld {
     const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c));
     if (!hit) return null;
     const chunk = this.chunkByHandle.get(hit.collider.handle);
-    return chunk === undefined ? { t: hit.timeOfImpact } : { t: hit.timeOfImpact, chunk };
+    if (chunk !== undefined) return { t: hit.timeOfImpact, chunk };
+    const vehicle = this.boxByHandle.get(hit.collider.handle);
+    return vehicle === undefined ? { t: hit.timeOfImpact } : { t: hit.timeOfImpact, vehicle };
   }
 
   /** Brings the query structures up to date. Cheap when nothing moved. */
