@@ -1,0 +1,18 @@
+{
+  "idle": {
+    "duration": 15.5333,
+    "groundSpeed": 0.0
+  },
+  "walk": {
+    "duration": 1.2333,
+    "groundSpeed": 1.295
+  },
+  "jog": {
+    "duration": 0.8333,
+    "groundSpeed": 3.157
+  },
+  "sprint": {
+    "duration": 0.7,
+    "groundSpeed": 5.379
+  }
+}

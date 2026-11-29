@@ -553,7 +553,17 @@ Taken from the third-party mirror https://github.com/sprited-ai/sprute (`motions
 Microsoft Rocketbox Avatar Library animations (male and female idle, walk, run, fast run)
 https://github.com/microsoft/Microsoft-Rocketbox, `Assets/Animations`
 Copyright (c) 2020 Microsoft. MIT License, see `assets/animations/rocketbox/LICENSE.md`.
-Files are unmodified FBX.
+Files are unmodified FBX. `female.glb` is built from them by `tools/rig/rocketbox.py clips`: the clips are made in place (forward travel removed, hip sway and bob kept) and rebaked onto the Female_Adult_03 rig.
+
+## models/characters (Microsoft Rocketbox, MIT)
+
+The same Rocketbox avatars as `models/civilians`, with their original 80-bone Bip01 rig and skin weights instead of the 14-bone pedestrian rig.
+Rig and mesh: https://github.com/microsoft/Microsoft-Rocketbox, `Assets/Avatars/<group>/<name>/Export/<name>.fbx`. Copyright (c) 2020 Microsoft, MIT.
+Materials come from the matching `models/civilians` file. Built by `tools/rig/rocketbox.py avatar`.
+
+| File | Rocketbox avatar |
+| --- | --- |
+| civilian-1.glb | Adults/Female_Adult_03 |
 
 ## Not credited
 

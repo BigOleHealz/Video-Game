@@ -88,16 +88,10 @@ importers:
       sharp:
         specifier: ^0.35.6
         version: 0.35.6(@types/node@22.20.7)
-      three:
-        specifier: 0.187.0
-        version: 0.187.0
     devDependencies:
       '@types/node':
         specifier: ^22.19.0
         version: 22.20.7
-      '@types/three':
-        specifier: 0.187.0
-        version: 0.187.0
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
