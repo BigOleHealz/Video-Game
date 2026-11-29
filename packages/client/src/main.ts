@@ -4,6 +4,7 @@ import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
+import { Signs, signPoses } from './signs';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl } from './connection';
 import { InputSampler } from './input';
@@ -74,21 +75,24 @@ async function main(): Promise<void> {
   const disposers: (() => void)[] = [];
   let skin: ChunkSkin | null = null;
   let props: StreetProps | null = null;
+  let signs: Signs | null = null;
   // Distant tower silhouettes ring the map, inside the Low tier's far plane.
   const skyline = new Skyline({ inner: profile.drawDistance * 2.2, outer: profile.drawDistance * 3.4, count: 110 });
   world.scene.add(skyline.mesh);
   disposers.push(() => skyline.dispose());
   if (kit) {
     const city = buildCity(kit, MAINLAND);
-    const streets = buildStreets(MAINLAND, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
+    const streets = buildStreets(MAINLAND, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete') });
     skin = new ChunkSkin(kit, MAINLAND, sim.destruction);
     world.scene.add(city.group, streets.group, skin.group);
     world.setGroundVisible(false);
     props = new StreetProps(kit, MAINLAND, profile);
     world.scene.add(props.group);
+    signs = new Signs(signPoses(MAINLAND));
+    world.scene.add(signs.group);
     void props.addPalms(assets, MAINLAND).catch((e: unknown) => console.warn('palms failed to load', e));
     destructionView.useSkin(skin);
-    disposers.push(() => city.dispose(), () => streets.dispose(), () => skin?.dispose(), () => props?.dispose(), () => kit.dispose());
+    disposers.push(() => city.dispose(), () => streets.dispose(), () => skin?.dispose(), () => props?.dispose(), () => signs?.dispose(), () => kit.dispose());
   } else {
     const block = buildBlockGreybox(MAINLAND);
     world.scene.add(block.group);
@@ -336,6 +340,7 @@ async function main(): Promise<void> {
     kit?.setNight(world.night);
     skin?.setNight(world.night);
     skyline.setNight(world.night);
+    signs?.setNight(world.night);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);
     frame.setNight(world.night);
