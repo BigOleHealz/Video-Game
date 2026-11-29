@@ -1,0 +1,205 @@
+# Recorded sound effects
+
+Every recording in this folder comes from [Freesound](https://freesound.org) and carries the [CC0 1.0 public domain dedication](https://creativecommons.org/publicdomain/zero/1.0/), so attribution is not required. We credit the recordists anyway. Files were fetched through the LAION Freesound mirror, then trimmed, mixed to mono, high-passed, level-matched, looped with crossfades where they repeat, and encoded as Opus. The `*-far` gunshot and explosion takes are derived from the close takes listed here (air-absorption filtering plus a long outdoor tail); they add no new source material.
+
+`public/sound-manifest.js` maps each game sound to its files. Categories load lazily the first time a sound in them plays, and the synthesized sound plays until then or if a file fails to load.
+
+## Weapons and explosions (`weapons/`)
+
+| Recording | Recordist |
+| --- | --- |
+| [ZM 014A S01](https://freesound.org/people/_Linus_Sebastian/sounds/493628/) | _Linus_Sebastian |
+| [ZM 014A S02](https://freesound.org/people/_Linus_Sebastian/sounds/493627/) | _Linus_Sebastian |
+| [ZM 014A S03](https://freesound.org/people/_Linus_Sebastian/sounds/493626/) | _Linus_Sebastian |
+| [ZM 014A S04](https://freesound.org/people/_Linus_Sebastian/sounds/493625/) | _Linus_Sebastian |
+| [ZM 014A S05](https://freesound.org/people/_Linus_Sebastian/sounds/493632/) | _Linus_Sebastian |
+| [ZM 014A S06](https://freesound.org/people/_Linus_Sebastian/sounds/493631/) | _Linus_Sebastian |
+| [ZM 017A S01](https://freesound.org/people/_Linus_Sebastian/sounds/492312/) | _Linus_Sebastian |
+| [ZM 017A S02](https://freesound.org/people/_Linus_Sebastian/sounds/492311/) | _Linus_Sebastian |
+| [ZM 017A S03](https://freesound.org/people/_Linus_Sebastian/sounds/492310/) | _Linus_Sebastian |
+| [ZM 017A S04](https://freesound.org/people/_Linus_Sebastian/sounds/492309/) | _Linus_Sebastian |
+| [ZM 017A S05](https://freesound.org/people/_Linus_Sebastian/sounds/492316/) | _Linus_Sebastian |
+| [ZM 017A S06](https://freesound.org/people/_Linus_Sebastian/sounds/492315/) | _Linus_Sebastian |
+| [Sniper Rifle Firing Shot (1)](https://freesound.org/people/FilmmakersManual/sounds/522429/) | FilmmakersManual |
+| [Sniper Rifle Firing (3)](https://freesound.org/people/FilmmakersManual/sounds/522259/) | FilmmakersManual |
+| [Sniper Rifle Firing (2)](https://freesound.org/people/FilmmakersManual/sounds/522260/) | FilmmakersManual |
+| [Sniper Rifle Firing Shot (4)](https://freesound.org/people/FilmmakersManual/sounds/522359/) | FilmmakersManual |
+| [Heavy Machine Gun (](https://freesound.org/people/FilmmakersManual/sounds/522464/) | FilmmakersManual |
+| [Heavy Machine Gun (](https://freesound.org/people/FilmmakersManual/sounds/522465/) | FilmmakersManual |
+| [Heavy Machine Gun (](https://freesound.org/people/FilmmakersManual/sounds/522441/) | FilmmakersManual |
+| [MiniGun Shooting (Awesome Sound)](https://freesound.org/people/Steelskull/sounds/153492/) | Steelskull |
+| [rpg launcher  three shots](https://freesound.org/people/klangfabrik/sounds/249298/) | klangfabrik |
+| [BGM 71 TOW Missile Launch 1 (less echo)](https://freesound.org/people/qubodup/sounds/67542/) | qubodup |
+| [Launching/Shooting Propelled Grenade](https://freesound.org/people/qubodup/sounds/162361/) | qubodup |
+
+## Bullet impacts, ricochets and metal hits (`impacts/`, explosions in `weapons/`)
+
+| Recording | Recordist |
+| --- | --- |
+| [Grenade Explosion SFX (medium-sized, meaty, realistic)](https://freesound.org/people/unfa/sounds/609587/) | unfa |
+| [Cannon explosion sound 2](https://freesound.org/people/SamsterBirdies/sounds/621001/) | SamsterBirdies |
+| [large explosion 2](https://freesound.org/people/V-ktor/sounds/482992/) | V-ktor |
+| [explosion07](https://freesound.org/people/V-ktor/sounds/434428/) | V-ktor |
+| [m67 fragmentation grenade explosion 4](https://freesound.org/people/qubodup/sounds/67474/) | qubodup |
+| [Explosion gMPnaYlErS0](https://freesound.org/people/qubodup/sounds/174281/) | qubodup |
+| [Huge explosion](https://freesound.org/people/SamsterBirdies/sounds/591998/) | SamsterBirdies |
+| [Explosion&Debris Short Stereo](https://freesound.org/people/Nox_Sound/sounds/560510/) | Nox_Sound |
+| [R30-01-Large Explosions with Debris](https://freesound.org/people/craigsmith/sounds/483292/) | craigsmith |
+| [Bullet - Concrete Hit (3)](https://freesound.org/people/FilmmakersManual/sounds/522402/) | FilmmakersManual |
+| [Bullet - Concrete Hit (4)](https://freesound.org/people/FilmmakersManual/sounds/522401/) | FilmmakersManual |
+| [Bullet - Concrete Hit (1)](https://freesound.org/people/FilmmakersManual/sounds/522400/) | FilmmakersManual |
+| [Bullet - Dirt Hit (6)](https://freesound.org/people/FilmmakersManual/sounds/522389/) | FilmmakersManual |
+| [Bullet - Dirt Hit (5)](https://freesound.org/people/FilmmakersManual/sounds/522390/) | FilmmakersManual |
+| [Bullet Hit - Dirt (8)](https://freesound.org/people/FilmmakersManual/sounds/522277/) | FilmmakersManual |
+| [Bullet - Metal Hit (1)](https://freesound.org/people/FilmmakersManual/sounds/522510/) | FilmmakersManual |
+| [Bullet - Metal Hit (3)](https://freesound.org/people/FilmmakersManual/sounds/522507/) | FilmmakersManual |
+| [Bullet - Metal Hit (2)](https://freesound.org/people/FilmmakersManual/sounds/522506/) | FilmmakersManual |
+| [Bullet - Metal Hit (4)](https://freesound.org/people/FilmmakersManual/sounds/522509/) | FilmmakersManual |
+| [Bullet Hit - Body (2)](https://freesound.org/people/FilmmakersManual/sounds/522316/) | FilmmakersManual |
+| [Bullet Hit - Body - 4](https://freesound.org/people/FilmmakersManual/sounds/522308/) | FilmmakersManual |
+| [Bullet - Hit Body  (1)](https://freesound.org/people/FilmmakersManual/sounds/522505/) | FilmmakersManual |
+| [Bullet - Hit Body (7)](https://freesound.org/people/FilmmakersManual/sounds/522502/) | FilmmakersManual |
+| [Bullet Hit - Glass (4)](https://freesound.org/people/FilmmakersManual/sounds/522310/) | FilmmakersManual |
+| [Bullet Hit - Glass (2)](https://freesound.org/people/FilmmakersManual/sounds/522268/) | FilmmakersManual |
+| [Bullet Hit - Glass (3)](https://freesound.org/people/FilmmakersManual/sounds/522269/) | FilmmakersManual |
+| [Bullet - Ricochet (2)](https://freesound.org/people/FilmmakersManual/sounds/522553/) | FilmmakersManual |
+| [Bullet - Ricochet (1)](https://freesound.org/people/FilmmakersManual/sounds/522551/) | FilmmakersManual |
+| [Bullet - Ricochet (3)](https://freesound.org/people/FilmmakersManual/sounds/522552/) | FilmmakersManual |
+| [Bullet Ricochet 1 2](https://freesound.org/people/Joao_Janz/sounds/478340/) | Joao_Janz |
+| [Bullet Ricochet 1 4](https://freesound.org/people/Joao_Janz/sounds/478344/) | Joao_Janz |
+| [Metal Pipe Hit 1 2](https://freesound.org/people/Joao_Janz/sounds/478676/) | Joao_Janz |
+| [Metal Pipe Hit 1 3](https://freesound.org/people/Joao_Janz/sounds/478675/) | Joao_Janz |
+| [Metal Pipe Hit 1 1](https://freesound.org/people/Joao_Janz/sounds/478677/) | Joao_Janz |
+| [Metal Pipe Hit 1 4](https://freesound.org/people/Joao_Janz/sounds/478680/) | Joao_Janz |
+| [Metal Pipe Hit 1 5](https://freesound.org/people/Joao_Janz/sounds/478679/) | Joao_Janz |
+| [006](https://freesound.org/people/gevaroy/sounds/173576/) | gevaroy |
+| [027](https://freesound.org/people/gevaroy/sounds/173618/) | gevaroy |
+| [030-01](https://freesound.org/people/gevaroy/sounds/173623/) | gevaroy |
+| [020](https://freesound.org/people/gevaroy/sounds/173592/) | gevaroy |
+
+## Footsteps (`footsteps/`)
+
+| Recording | Recordist |
+| --- | --- |
+| [ESE - Foot Step - Concrete 8](https://freesound.org/people/EpicSoundEffects/sounds/475864/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 2](https://freesound.org/people/EpicSoundEffects/sounds/475859/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 17](https://freesound.org/people/EpicSoundEffects/sounds/475860/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 16](https://freesound.org/people/EpicSoundEffects/sounds/475855/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 7](https://freesound.org/people/EpicSoundEffects/sounds/475866/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 11](https://freesound.org/people/EpicSoundEffects/sounds/475852/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 1](https://freesound.org/people/EpicSoundEffects/sounds/475854/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 14](https://freesound.org/people/EpicSoundEffects/sounds/475857/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 15](https://freesound.org/people/EpicSoundEffects/sounds/475856/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 12](https://freesound.org/people/EpicSoundEffects/sounds/475851/) | EpicSoundEffects |
+| [Footsteps Sand 1](https://freesound.org/people/Joao_Janz/sounds/571945/) | Joao_Janz |
+| [Footsteps Sand 2](https://freesound.org/people/Joao_Janz/sounds/571950/) | Joao_Janz |
+| [Footsteps Sand 3](https://freesound.org/people/Joao_Janz/sounds/571951/) | Joao_Janz |
+| [Footsteps Sand 4](https://freesound.org/people/Joao_Janz/sounds/571948/) | Joao_Janz |
+| [Footsteps Grass 2](https://freesound.org/people/Joao_Janz/sounds/571936/) | Joao_Janz |
+| [Footsteps Grass 3](https://freesound.org/people/Joao_Janz/sounds/571941/) | Joao_Janz |
+| [Footsteps Grass+Dirt 2](https://freesound.org/people/Joao_Janz/sounds/571932/) | Joao_Janz |
+| [Footsteps Grass+Dirt 3](https://freesound.org/people/Joao_Janz/sounds/571939/) | Joao_Janz |
+| [Boots Gravel Footstep 1 25](https://freesound.org/people/Joao_Janz/sounds/504332/) | Joao_Janz |
+| [Boots Gravel Footstep 1 13](https://freesound.org/people/Joao_Janz/sounds/504374/) | Joao_Janz |
+| [Boots Gravel Footstep 1 20](https://freesound.org/people/Joao_Janz/sounds/504305/) | Joao_Janz |
+| [Boots Gravel Footstep 1 1](https://freesound.org/people/Joao_Janz/sounds/504378/) | Joao_Janz |
+| [Boots Gravel Footstep 1 7](https://freesound.org/people/Joao_Janz/sounds/504327/) | Joao_Janz |
+| [Boots Gravel Footstep 1 24](https://freesound.org/people/Joao_Janz/sounds/504329/) | Joao_Janz |
+| [Boots Gravel Footstep 1 17](https://freesound.org/people/Joao_Janz/sounds/504309/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 11](https://freesound.org/people/Joao_Janz/sounds/504019/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 1](https://freesound.org/people/Joao_Janz/sounds/503999/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 2](https://freesound.org/people/Joao_Janz/sounds/504015/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 5](https://freesound.org/people/Joao_Janz/sounds/504012/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 14](https://freesound.org/people/Joao_Janz/sounds/504016/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 4](https://freesound.org/people/Joao_Janz/sounds/504013/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 6](https://freesound.org/people/Joao_Janz/sounds/504011/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 12](https://freesound.org/people/Joao_Janz/sounds/504018/) | Joao_Janz |
+| [Ceramic Floor Rubber Shoe Footstep 1 2](https://freesound.org/people/Joao_Janz/sounds/483935/) | Joao_Janz |
+| [Ceramic Floor Rubber Shoe Footstep 1 4](https://freesound.org/people/Joao_Janz/sounds/483933/) | Joao_Janz |
+| [Ceramic Floor Rubber Shoe Footstep 1 3](https://freesound.org/people/Joao_Janz/sounds/483934/) | Joao_Janz |
+| [Ceramic Floor Rubber Shoe Footstep 1 5](https://freesound.org/people/Joao_Janz/sounds/483940/) | Joao_Janz |
+| [Ceramic Floor Rubber Shoe Footstep 1 1](https://freesound.org/people/Joao_Janz/sounds/483936/) | Joao_Janz |
+| [footsteps in the water](https://freesound.org/people/waweee/sounds/370968/) | waweee |
+| [Footstep Metal 1](https://freesound.org/people/GiocoSound/sounds/421134/) | GiocoSound |
+| [Footstep Metal 2](https://freesound.org/people/GiocoSound/sounds/421133/) | GiocoSound |
+| [Footstep Metal 3](https://freesound.org/people/GiocoSound/sounds/421132/) | GiocoSound |
+| [Footstep Metal 4](https://freesound.org/people/GiocoSound/sounds/421137/) | GiocoSound |
+| [Footstep Metal 5](https://freesound.org/people/GiocoSound/sounds/421136/) | GiocoSound |
+
+## Vehicles and ambience (`vehicles/`, `ambience/`)
+
+| Recording | Recordist |
+| --- | --- |
+| [SFX Car Engine Outside Idle](https://freesound.org/people/GiocoSound/sounds/401552/) | GiocoSound |
+| [SFX Car Engine Outside RPMHigh](https://freesound.org/people/GiocoSound/sounds/401551/) | GiocoSound |
+| [Muscle Idle](https://freesound.org/people/FreeCarSoundsGaming/sounds/535038/) | FreeCarSoundsGaming |
+| [SFX Car Engine Outside RPMMed](https://freesound.org/people/GiocoSound/sounds/401555/) | GiocoSound |
+| [Car Idle Exterior Loop 02](https://freesound.org/people/Nox_Sound/sounds/522225/) | Nox_Sound |
+| [Truck Idle](https://freesound.org/people/FreeCarSoundsGaming/sounds/535044/) | FreeCarSoundsGaming |
+| [Helicopter Loop](https://freesound.org/people/qubodup/sounds/187678/) | qubodup |
+| [Blue Angels 1](https://freesound.org/people/Stereo Surgeon/sounds/412541/) | Stereo Surgeon |
+| [Jet Plane Wind Noise Loop of a KC-135 Stratotanker 3](https://freesound.org/people/qubodup/sounds/162415/) | qubodup |
+| [210314 0042 outboard](https://freesound.org/people/titi2/sounds/564422/) | titi2 |
+| [Ambiance River Flow Medium Loop](https://freesound.org/people/Nox_Sound/sounds/479322/) | Nox_Sound |
+| [MISC Police Siren Various Stationary 001](https://freesound.org/people/conleec/sounds/159754/) | conleec |
+| [2013 Dodge Charger Car Horn ](https://freesound.org/people/jmpeeples/sounds/331542/) | jmpeeples |
+| [Car Door Open](https://freesound.org/people/Nox_Sound/sounds/522219/) | Nox_Sound |
+| [Car Door Close](https://freesound.org/people/Nox_Sound/sounds/522220/) | Nox_Sound |
+| [Ambiance Traffic Distance100M WetRoad Loop Stereo](https://freesound.org/people/Nox_Sound/sounds/537775/) | Nox_Sound |
+| [Ambiance Wind Forest Moderate Loop](https://freesound.org/people/Nox_Sound/sounds/506911/) | Nox_Sound |
+| [Ambience Night Loop](https://freesound.org/people/Nox_Sound/sounds/482118/) | Nox_Sound |
+| [Ambiance Stream Calm Short Loop DR05 01](https://freesound.org/people/Nox_Sound/sounds/548373/) | Nox_Sound |
+| [Waves on a sand bar](https://freesound.org/people/plantmonkey/sounds/459813/) | plantmonkey |
+| [Ambiance Fire Loop](https://freesound.org/people/Nox_Sound/sounds/472591/) | Nox_Sound |
+| [Foley Object FlameThrower Loop Stereo](https://freesound.org/people/Nox_Sound/sounds/563138/) | Nox_Sound |
+
+## Round 2 additions
+
+The molotov takes layer a bottle smash with a slice of the flamethrower loop credited above. Every file also has an AAC (`.m4a`) copy for browsers that cannot decode Opus.
+
+### Melee (`melee/`)
+
+| Recording | Recordist |
+| --- | --- |
+| [Wooden Stick Swing 1 1](https://freesound.org/people/Joao_Janz/sounds/485274/) | Joao_Janz |
+| [Swing 1 9](https://freesound.org/people/Joao_Janz/sounds/485275/) | Joao_Janz |
+| [Wooden Stick Swing 1 7](https://freesound.org/people/Joao_Janz/sounds/485270/) | Joao_Janz |
+| [Swing 1 2](https://freesound.org/people/Joao_Janz/sounds/485259/) | Joao_Janz |
+| [Punch 1 5](https://freesound.org/people/Joao_Janz/sounds/483985/) | Joao_Janz |
+| [Punch 1 4](https://freesound.org/people/Joao_Janz/sounds/483978/) | Joao_Janz |
+| [Punch 1 6](https://freesound.org/people/Joao_Janz/sounds/483984/) | Joao_Janz |
+| [Punch 1 2](https://freesound.org/people/Joao_Janz/sounds/483980/) | Joao_Janz |
+| [Bat Hit 7 FF097](https://freesound.org/people/martinimeniscus/sounds/162883/) | martinimeniscus |
+| [Bat Hit 9 FF095](https://freesound.org/people/martinimeniscus/sounds/162886/) | martinimeniscus |
+| [Bat Hit 18 FF086](https://freesound.org/people/martinimeniscus/sounds/162885/) | martinimeniscus |
+| [Bat Hit 4 FF100](https://freesound.org/people/martinimeniscus/sounds/162867/) | martinimeniscus |
+| [Bullet Hit - Body (3)](https://freesound.org/people/FilmmakersManual/sounds/522315/) | FilmmakersManual |
+| [Bullet Hit - Body (10)](https://freesound.org/people/FilmmakersManual/sounds/522313/) | FilmmakersManual |
+| [Bullet - Hit Body (6)](https://freesound.org/people/FilmmakersManual/sounds/522501/) | FilmmakersManual |
+| [Bullet - Hit Body (8)](https://freesound.org/people/FilmmakersManual/sounds/522503/) | FilmmakersManual |
+
+### Molotov, splashes and bullet whiz-bys (`impacts/`)
+
+| Recording | Recordist |
+| --- | --- |
+| [Bottle Smash FF165](https://freesound.org/people/martinimeniscus/sounds/163051/) | martinimeniscus |
+| [Bottle Smash FF184](https://freesound.org/people/martinimeniscus/sounds/163137/) | martinimeniscus |
+| [Bottle Smash FF168](https://freesound.org/people/martinimeniscus/sounds/163056/) | martinimeniscus |
+| [Water Splash 01](https://freesound.org/people/aglinder/sounds/264483/) | aglinder |
+| [Water 1](https://freesound.org/people/timgormly/sounds/151278/) | timgormly |
+| [Big Water Splash](https://freesound.org/people/qubodup/sounds/442773/) | qubodup |
+| [Large Splash](https://freesound.org/people/roboroo/sounds/436792/) | roboroo |
+| [Bullet Flyby (2)](https://freesound.org/people/FilmmakersManual/sounds/522275/) | FilmmakersManual |
+| [Bullet Flyby (5)](https://freesound.org/people/FilmmakersManual/sounds/522278/) | FilmmakersManual |
+| [Bullet Flyby (1)](https://freesound.org/people/FilmmakersManual/sounds/522279/) | FilmmakersManual |
+| [Bullet Flyby (3)](https://freesound.org/people/FilmmakersManual/sounds/522280/) | FilmmakersManual |
+| [Bullet Flyby (4)](https://freesound.org/people/FilmmakersManual/sounds/522281/) | FilmmakersManual |
+| [Whizzby](https://freesound.org/people/Daleonfire/sounds/505238/) | Daleonfire |
+
+### Vehicle crashes (`vehicles/`)
+
+| Recording | Recordist |
+| --- | --- |
+| [Clank Car Crash Collision](https://freesound.org/people/qubodup/sounds/151624/) | qubodup |
+| [Fast Collision Reverb](https://freesound.org/people/qubodup/sounds/332057/) | qubodup |
+| [Collision](https://freesound.org/people/qubodup/sounds/332058/) | qubodup |

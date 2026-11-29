@@ -1,0 +1,545 @@
+# Credits
+
+CC BY 4.0 and CC BY 3.0 assets need visible attribution in the game.
+
+## chainlink-fence
+
+chainlink fence (tileable) by ChoboiAssets
+https://sketchfab.com/3d-models/chainlink-fence-tileable-397735ac4f5b4ac9a4b582576315d065
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+Used as instanced perimeter fence sections, scaled to the military island layout.
+
+## cheetah
+
+"Generic Supercar \"Cheetah\"" by mk2design
+https://sketchfab.com/3d-models/generic-supercar-cheetah-f5420af7b30c4e8c874be33cc58724f2
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The model was scaled, its wheels animated, and its paint colors changed for Goy Theft Auto.
+
+## colt-m4a1
+
+Low Poly Colt M4A1 by puresaltt
+https://sketchfab.com/3d-models/low-poly-colt-m4a1-de142447b4d047bbb0311c2974520f1e
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The model is used as the Field carbine in Goy Theft Auto. Its in-game orientation and size are adjusted at load time.
+
+## coral-fish
+
+"coral fish" by polyplant3d
+https://sketchfab.com/3d-models/coral-fish-ea8d002da75a4dd09658b962722279c5
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Goy Theft Auto scales and rotates the model, uses it for reef schools and catches,
+and animates swimming in the game shader.
+
+## dog
+
+"Animated Dog, Shiba Inu" by quander
+https://sketchfab.com/3d-models/animated-dog-shiba-inu-9abfce885a834399b2c3ccaed51cd474
+
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 9abfce885a834399b2c3ccaed51cd474)
+
+For Goy Theft Auto (public/dog-scan.glb, built by tools/bake-dog-scan.mjs) the model is
+reduced to 8,000 triangles and 43 body joints, its animation clips and roughness map are
+removed, its colour map is re-encoded as WebP, and it is scaled, oriented and posed
+procedurally in game. The spaniel and shepherd coats recolour the original red and cream
+fur in a shader.
+
+## dolphin
+
+"Common Dolphin" animation by kenchoo
+https://sketchfab.com/3d-models/common-dolphin-12c27d41204f4b92895e36072b0ba8a6
+
+Based on the "Common Dolphin" mesh by CGreature (Modbuff)
+https://sketchfab.com/3d-models/common-dolphin-26f38bee544346918d432cc54fe9678d
+
+Both are licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+For Goy Theft Auto the model is scaled, oriented, and displayed with a gray coastal
+dolphin material in place of the original cream and white side markings.
+
+## eisenhower-carrier
+
+"USS DWIGHT D.EISENHOWER CVN-69 AIRCRAFT CARRIER" by Muhamad Mirza Arrafi
+https://sketchfab.com/3d-models/uss-dwight-deisenhower-cvn-69-aircraft-carrier-f22c344e834f4c3781f676b372a94b2d
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The downloaded GLB is unchanged. The game rotates and scales it at runtime and places it as stationary offshore scenery.
+
+## hangar
+
+"j type hanger" by ElectricLeo
+https://sketchfab.com/3d-models/j-type-hanger-d86713d61b4941378a6ad21569e0cbac
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The model is scaled and oriented to replace the military island aircraft hangar in Goy Theft Auto.
+
+## humvee
+
+"Low poly Humvee" by SIpriv (S1Priv)
+https://sketchfab.com/3d-models/low-poly-humvee-1183335985d34497a5b4be723758c0ba
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The model was scaled and positioned for Goy Theft Auto. Its wheel groups are animated by the game.
+
+## jet
+
+"Low poly 1:1 USAF F35A" by Yi Tsung Lee (WTigerTw)
+https://sketchfab.com/3d-models/low-poly-11-usaf-f35a-dc727cb5c1404f26b3a29a7e2d50bb2b
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The model is scaled and oriented for Goy Theft Auto. Its fixed landing gear and open weapon bay are hidden. The game supplies retracting gear, flight controls, weapons, and effects.
+
+## little-bird
+
+"MH-6 Little Bird [Low Poly]" by Muhamad Mirza Arrafi
+https://sketchfab.com/3d-models/mh-6-little-bird-low-poly-d7068144bfeb4d91bde5d30755657d97
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The model was scaled and rotated for Goy Theft Auto. The game adds animated rotor and gameplay effects.
+
+## marina-lifebuoy
+
+East Quay Marina lifebuoys
+
+Lifebuoy by Hank Kaamura for Poly Haven
+https://polyhaven.com/a/lifebuoy
+
+CC0 1.0 Universal Public Domain Dedication
+https://polyhaven.com/license
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Source package: Poly Haven Lifebuoy, 1K glTF.
+The game adaptation simplifies the model, bakes ambient occlusion into its
+reduced color texture, and shares one model between the three dock brackets.
+
+## player
+
+Rigged T-Pose Human Male w 50 Face Blendshapes by Mike Alger
+Scan by Doob. Original optimization and rig by High Fidelity.
+https://sketchfab.com/3d-models/rigged-t-pose-human-male-w-50-face-blendshapes-cc7e4596bcd145208a6992c757854c07
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Source conversion: Taz33m/FlyFireFighter, public/actors/occupant.glb
+https://github.com/Taz33m/FlyFireFighter/blob/e440c9f384cb97f30b1d7196dceb504aeb0a0dbd/public/actors/occupant.provenance.json
+Goy Theft Auto modifications: removed animation clips, fitted the scanned mesh to the
+existing player skeleton and repacked the skin weights. Original color texture retained.
+
+Pink Girl by samsikua
+https://sketchfab.com/3d-models/pink-girl-8580d3949b374493b6f34416f315efca
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Goy Theft Auto modifications: fitted all seven skinned meshes to the existing player
+skeleton, repacked skin weights, scaled to player height, and converted the
+source specular/glossiness material to a glTF metallic/roughness material.
+
+Nathan Animated 003 - Walking 3D Man by Renderpeople
+https://sketchfab.com/3d-models/nathan-animated-003-walking-3d-man-143a2b1ea5eb4385ae90a73657aca3bc
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Goy Theft Auto adaptation: the original skinned mesh and texture are kept; the game
+drives its skeleton from the existing player pose system. The supplied walking
+animation remains in the source GLB but is not used at runtime.
+
+Army Man by Darksider Crood
+https://sketchfab.com/3d-models/army-man-01600c5a02ce4b13a7e2f02bfa70ef6a
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Goy Theft Auto adaptation: the source mesh and textures were fitted to the existing
+character skeleton so military island guards can patrol and react to damage.
+
+Coconut Palm by vinish.dev
+https://vinish.dev/free-3d-models/jungle
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Pinewatch modifications: adapted the model to the existing marina plantings,
+simplified the trunk, fronds and fruit, packed the materials into one texture,
+and added two levels of detail with wind animation.
+
+Street pedestrians: Microsoft Rocketbox Avatar Library (MIT).
+See /civilians/SOURCES.txt and /civilians/LICENSE.txt for credits and license.
+
+## scuba-diver
+
+Scuba Diver by turelljc
+https://sketchfab.com/3d-models/scuba-diver-3cffae9b572d4506b3025e29d6ff068c
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Goy Theft Auto modifications: attached the unrigged T-pose mesh to the existing
+player skeleton with generated skin weights for swimming and movement poses.
+
+## shark
+
+"Great White Shark" by Sealife Fan 3 (Sketchfab display name)
+https://sketchfab.com/3d-models/great-white-shark-bf81b64f0121443da38112f706b7356f
+The downloaded GLB's embedded author metadata names charliegodofsharks:
+https://sketchfab.com/charliegodofsharks
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Goy Theft Auto rotates and scales the model and uses its Swim and Bite animations.
+
+## ss-minnow
+
+SS Minnow III by gogiart
+https://sketchfab.com/3d-models/ss-minnow-iii-a2aa3f9dc66446a4b2c275b9380fc41e
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The model is displayed as Paloma at Lantern Point Marina. Its scale, placement,
+and collision and helm integration were adapted for Goy Theft Auto Brickell.
+
+## statue
+
+Palma de Sal fountain sculpture
+
+Young Centaur (Smiling Centaur), inventory ZKWawel 1770
+Collection of Wawel Royal Castle, Poland
+3D model by Virtual Museums of Małopolska. Digitisation by the Regional
+Digitalisation Lab, Małopolska Institute of Culture (RDW MIC), for the Virtual
+Museums of Małopolska Plus project.
+
+Museum release under the CC0 1.0 Universal Public Domain Dedication
+https://sketchfab.com/3d-models/sculpture-young-centaur-smiling-centaur-fd4e493639f84a6db992ed56d0be5ef4
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Source file fd4e493639f84a6db992ed56d0be5ef4.glb from the public Zenodo archive
+https://doi.org/10.5281/zenodo.21370453
+
+The game adaptation removes the museum display base, fits the figure to the
+fountain plinth, and adds the Tide Bearer’s gilded palmetto. The close model
+uses reduced bronze color and normal maps. The distant model uses vertex colors.
+
+## tank
+
+Simple Tank by Haider Al_Asady (@haiderhabbeb313)
+https://sketchfab.com/3d-models/simple-tank-db0f1bde8e1648d2963f16b372d069ed
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Goy Theft Auto changes: reduced color maps to 1024 pixels and normal and material
+maps to 512 pixels, separated the turret and cannon for the game's aiming
+controls, added moving links over the source tracks, and fitted the model to
+the existing vehicle scale and collision.
+
+## Lounge chair
+
+The penthouse lounge chair uses Kuutti Siitonen’s [Mid Century Lounge Chair](https://polyhaven.com/a/mid_century_lounge_chair) under [CC0](https://polyhaven.com/license). This local preview uses 512 px textures from the 1K glTF. The footstool reuses the original seat cushion and metal pedestal. The chair and footstool share one mesh primitive and one material.
+
+## Pedestrians (Microsoft Rocketbox, MIT)
+
+Pinewatch street pedestrians
+
+These rigged characters are from the Microsoft Rocketbox Avatar Library.
+Copyright (c) 2020 Microsoft. The original MIT license is included in LICENSE.txt.
+Original library: https://github.com/microsoft/Microsoft-Rocketbox
+GLB conversion: https://huggingface.co/datasets/codepawl/rocketbox-avatars-glb/tree/0df5f539f8a243eca03e3eff5ef0e0297059e381
+
+Game file        Source model
+civilian-1.glb   female-adult-03
+civilian-2.glb   male-adult-09
+civilian-3.glb   business-female-04
+civilian-4.glb   male-adult-05
+civilian-5.glb   female-adult-11
+civilian-6.glb   police-male-03      (city patrol officers)
+civilian-7.glb   security-female-01  (city and county officers)
+civilian-8.glb   business-female-01  (bank teller, casino dealer)
+civilian-9.glb   business-male-01    (bank customer)
+civilian-10.glb  female-adult-05     (bank customer)
+civilian-11.glb  female-adult-07     (Marisol)
+civilian-12.glb  female-adult-13     (Della)
+civilian-13.glb  male-adult-02       (resort guest Mateus)
+civilian-14.glb  business-female-02  (resort guest Simone)
+civilian-15.glb  female-adult-02     (resort guest Lucia)
+civilian-16.glb  female-adult-09     (resort guest Adele)
+civilian-17.glb  business-male-03    (resort guest Kenji)
+civilian-18.glb  male-adult-12       (resort guest Victor)
+civilian-19.glb  sports-male-01      (beach volleyball)
+civilian-20.glb  sports-female-01    (beach volleyball, Luz at Club Lucero)
+civilian-21.glb  sports-female-02    (basketball, Maya)
+civilian-22.glb  sports-male-03      (basketball, Nico)
+civilian-23.glb  female-adult-15     (beach club bartender)
+civilian-24.glb  female-party-01     (Vera, Club Lucero VIP)
+civilian-25.glb  security-male-01    (rural county deputies)
+
+Pinewatch fitted these assets to its pedestrian animation rig for real-time rendering.
+
+# Recorded sound credits
+
+The tank engine uses [Engine-loop heavy vehicle/tank by Nayckron, with qubodup](https://opengameart.org/content/engine-loop-heavy-vehicletank), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The game uses the supplied `engine_heavy_loop.ogg` recording, renamed `tank-engine-heavy.ogg`, and changes its playback speed and volume as the tank moves. No audio samples were edited. The synthesized engine remains as a fallback if the recording fails to load.
+
+Club Lucero and the Harbor Key beach DJ play these artist-supplied tracks on shuffle:
+
+- Big Ole Healz Greatest Rhymes Ever
+- Crawdaddy Healz Alligator Chedda
+- Leaky Garbage Drip — TrashThug Healz x Yung Katsu
+- Country Healy Trap
+- Scoopin Dung (Poppin) — Trash Thug Healz
+
+The sound effects listed below use edited mono recordings. Their source recordings carry the [CC0 1.0 public domain dedication](https://creativecommons.org/publicdomain/zero/1.0/).
+
+| Game sound | Recording and artist | Edit |
+| --- | --- | --- |
+| Basketball net | [Outdoor Basketball Shot.wav by fattirewhitey](https://freesound.org/people/fattirewhitey/sounds/381410/) | Isolated the opening nylon-net swish before the first bounce, rolled off road rumble, and faded the tail. |
+| Plate glass | [Glass.ogg by egomassive](https://freesound.org/people/egomassive/sounds/536763/), based on Craig Smith’s CC0 recording “G26-07 Windows Breaking” | Trimmed the onset, retained the falling shards, and normalized the level. |
+| Helicopter rotor (current) | [Helicopter Sounds by aquinn](https://lpc.opengameart.org/content/helicopter-sounds), CC0, from the user-supplied `helicopter.mp3` | Selected the third audible clip, 11.55–14.05 seconds; mixed to mono and crossfaded the final 0.32 seconds into the start to make a 2.18-second loop. The synthesized rotor remains the fallback if the file cannot load. |
+| Falling and settling masonry | [Concrete Breaks Several Denoised by loganzsound](https://freesound.org/people/loganzsound/sounds/843339/) | Selected two separate impacts, removed the quiet lead-ins, and trimmed their tails. |
+| Building collapse | [Bricks/Stones/Rocks/Gravel Falling by iwanPlays](https://freesound.org/people/iwanPlays/sounds/567249/) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) | Public high-quality MP3 preview of the creator's 4.2-second CC0 mix, saved as `building-collapse-567249.mp3`. The creator mixed three CC0 rock and masonry recordings. No samples edited; game gain balances it below nearby impacts. Attribution is not required. |
+| Tank through wood | [35 wooden cracks/hits/destructions by Independent.nu](https://opengameart.org/content/35-wooden-crackshitsdestructions) (CC0) | `crack04.mp3.flac` from the pack, renamed `wood-crack.flac`; no audio samples edited. |
+| Vehicle through house walls | [35 wooden cracks/hits/destructions by Independent.nu](https://opengameart.org/content/35-wooden-crackshitsdestructions) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) | `crack02.mp3.flac`, `crack03.mp3.flac`, and `crack06.mp3.flac` from the same pack, renamed `wood-crack-02.flac`, `wood-crack-03.flac`, and `wood-crack-06.flac`; no samples edited. Attribution is not required. |
+| Breaking trees | [35 wooden cracks/hits/destructions by Independent.nu](https://opengameart.org/content/35-wooden-crackshitsdestructions) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) | `crack09.mp3.flac` from the pack, renamed `tree-crack-09.flac`; no samples edited. Attribution is not required. |
+| Fatal shark bite | [Screaming “Help” by Fabrizio84](https://freesound.org/people/Fabrizio84/sounds/457961/) (CC0 1.0). | Mixed the call and intake of breath with the [Male_Scream_6.wav by tonsil5](https://freesound.org/people/tonsil5/sounds/416540/), then filtered the cry into submerged bubbles. |
+| Crowd warnings | [Kenney’s Voiceover Pack](https://kenney.nl/assets/voiceover-pack), [My Voice Overs by pyro13djt](https://freesound.org/people/pyro13djt/packs/18677/), and [Screaming “Help” by Fabrizio84](https://freesound.org/people/Fabrizio84/sounds/457961/) | Selected male and female warnings and separate spoken takes of six street reactions. |
+| Crowd cries | [Screaming, Shouting, Yelling by tonsil5](https://freesound.org/people/tonsil5/packs/23509/), [Woman Screaming by DanJFilms](https://freesound.org/people/DanJFilms/sounds/845164/), [Female RPG Voice Starter Pack by cicifyre](https://opengameart.org/content/female-rpg-voice-starter-pack), and [Male Adventurer by Brandon Song](https://opengameart.org/content/voice-clip-pack-male-adventurer-rpg) | Trimmed individual performances, level-matched and faded them, then packed the cries and warnings into one mono Opus track. |
+
+# Recorded sound effects
+
+Every recording in this folder comes from [Freesound](https://freesound.org) and carries the [CC0 1.0 public domain dedication](https://creativecommons.org/publicdomain/zero/1.0/), so attribution is not required. We credit the recordists anyway. Files were fetched through the LAION Freesound mirror, then trimmed, mixed to mono, high-passed, level-matched, looped with crossfades where they repeat, and encoded as Opus. The `*-far` gunshot and explosion takes are derived from the close takes listed here (air-absorption filtering plus a long outdoor tail); they add no new source material.
+
+`public/sound-manifest.js` maps each game sound to its files. Categories load lazily the first time a sound in them plays, and the synthesized sound plays until then or if a file fails to load.
+
+## Weapons and explosions (`weapons/`)
+
+| Recording | Recordist |
+| --- | --- |
+| [ZM 014A S01](https://freesound.org/people/_Linus_Sebastian/sounds/493628/) | _Linus_Sebastian |
+| [ZM 014A S02](https://freesound.org/people/_Linus_Sebastian/sounds/493627/) | _Linus_Sebastian |
+| [ZM 014A S03](https://freesound.org/people/_Linus_Sebastian/sounds/493626/) | _Linus_Sebastian |
+| [ZM 014A S04](https://freesound.org/people/_Linus_Sebastian/sounds/493625/) | _Linus_Sebastian |
+| [ZM 014A S05](https://freesound.org/people/_Linus_Sebastian/sounds/493632/) | _Linus_Sebastian |
+| [ZM 014A S06](https://freesound.org/people/_Linus_Sebastian/sounds/493631/) | _Linus_Sebastian |
+| [ZM 017A S01](https://freesound.org/people/_Linus_Sebastian/sounds/492312/) | _Linus_Sebastian |
+| [ZM 017A S02](https://freesound.org/people/_Linus_Sebastian/sounds/492311/) | _Linus_Sebastian |
+| [ZM 017A S03](https://freesound.org/people/_Linus_Sebastian/sounds/492310/) | _Linus_Sebastian |
+| [ZM 017A S04](https://freesound.org/people/_Linus_Sebastian/sounds/492309/) | _Linus_Sebastian |
+| [ZM 017A S05](https://freesound.org/people/_Linus_Sebastian/sounds/492316/) | _Linus_Sebastian |
+| [ZM 017A S06](https://freesound.org/people/_Linus_Sebastian/sounds/492315/) | _Linus_Sebastian |
+| [Sniper Rifle Firing Shot (1)](https://freesound.org/people/FilmmakersManual/sounds/522429/) | FilmmakersManual |
+| [Sniper Rifle Firing (3)](https://freesound.org/people/FilmmakersManual/sounds/522259/) | FilmmakersManual |
+| [Sniper Rifle Firing (2)](https://freesound.org/people/FilmmakersManual/sounds/522260/) | FilmmakersManual |
+| [Sniper Rifle Firing Shot (4)](https://freesound.org/people/FilmmakersManual/sounds/522359/) | FilmmakersManual |
+| [Heavy Machine Gun (](https://freesound.org/people/FilmmakersManual/sounds/522464/) | FilmmakersManual |
+| [Heavy Machine Gun (](https://freesound.org/people/FilmmakersManual/sounds/522465/) | FilmmakersManual |
+| [Heavy Machine Gun (](https://freesound.org/people/FilmmakersManual/sounds/522441/) | FilmmakersManual |
+| [MiniGun Shooting (Awesome Sound)](https://freesound.org/people/Steelskull/sounds/153492/) | Steelskull |
+| [rpg launcher  three shots](https://freesound.org/people/klangfabrik/sounds/249298/) | klangfabrik |
+| [BGM 71 TOW Missile Launch 1 (less echo)](https://freesound.org/people/qubodup/sounds/67542/) | qubodup |
+| [Launching/Shooting Propelled Grenade](https://freesound.org/people/qubodup/sounds/162361/) | qubodup |
+
+## Bullet impacts, ricochets and metal hits (`impacts/`, explosions in `weapons/`)
+
+| Recording | Recordist |
+| --- | --- |
+| [Grenade Explosion SFX (medium-sized, meaty, realistic)](https://freesound.org/people/unfa/sounds/609587/) | unfa |
+| [Cannon explosion sound 2](https://freesound.org/people/SamsterBirdies/sounds/621001/) | SamsterBirdies |
+| [large explosion 2](https://freesound.org/people/V-ktor/sounds/482992/) | V-ktor |
+| [explosion07](https://freesound.org/people/V-ktor/sounds/434428/) | V-ktor |
+| [m67 fragmentation grenade explosion 4](https://freesound.org/people/qubodup/sounds/67474/) | qubodup |
+| [Explosion gMPnaYlErS0](https://freesound.org/people/qubodup/sounds/174281/) | qubodup |
+| [Huge explosion](https://freesound.org/people/SamsterBirdies/sounds/591998/) | SamsterBirdies |
+| [Explosion&Debris Short Stereo](https://freesound.org/people/Nox_Sound/sounds/560510/) | Nox_Sound |
+| [R30-01-Large Explosions with Debris](https://freesound.org/people/craigsmith/sounds/483292/) | craigsmith |
+| [Bullet - Concrete Hit (3)](https://freesound.org/people/FilmmakersManual/sounds/522402/) | FilmmakersManual |
+| [Bullet - Concrete Hit (4)](https://freesound.org/people/FilmmakersManual/sounds/522401/) | FilmmakersManual |
+| [Bullet - Concrete Hit (1)](https://freesound.org/people/FilmmakersManual/sounds/522400/) | FilmmakersManual |
+| [Bullet - Dirt Hit (6)](https://freesound.org/people/FilmmakersManual/sounds/522389/) | FilmmakersManual |
+| [Bullet - Dirt Hit (5)](https://freesound.org/people/FilmmakersManual/sounds/522390/) | FilmmakersManual |
+| [Bullet Hit - Dirt (8)](https://freesound.org/people/FilmmakersManual/sounds/522277/) | FilmmakersManual |
+| [Bullet - Metal Hit (1)](https://freesound.org/people/FilmmakersManual/sounds/522510/) | FilmmakersManual |
+| [Bullet - Metal Hit (3)](https://freesound.org/people/FilmmakersManual/sounds/522507/) | FilmmakersManual |
+| [Bullet - Metal Hit (2)](https://freesound.org/people/FilmmakersManual/sounds/522506/) | FilmmakersManual |
+| [Bullet - Metal Hit (4)](https://freesound.org/people/FilmmakersManual/sounds/522509/) | FilmmakersManual |
+| [Bullet Hit - Body (2)](https://freesound.org/people/FilmmakersManual/sounds/522316/) | FilmmakersManual |
+| [Bullet Hit - Body - 4](https://freesound.org/people/FilmmakersManual/sounds/522308/) | FilmmakersManual |
+| [Bullet - Hit Body  (1)](https://freesound.org/people/FilmmakersManual/sounds/522505/) | FilmmakersManual |
+| [Bullet - Hit Body (7)](https://freesound.org/people/FilmmakersManual/sounds/522502/) | FilmmakersManual |
+| [Bullet Hit - Glass (4)](https://freesound.org/people/FilmmakersManual/sounds/522310/) | FilmmakersManual |
+| [Bullet Hit - Glass (2)](https://freesound.org/people/FilmmakersManual/sounds/522268/) | FilmmakersManual |
+| [Bullet Hit - Glass (3)](https://freesound.org/people/FilmmakersManual/sounds/522269/) | FilmmakersManual |
+| [Bullet - Ricochet (2)](https://freesound.org/people/FilmmakersManual/sounds/522553/) | FilmmakersManual |
+| [Bullet - Ricochet (1)](https://freesound.org/people/FilmmakersManual/sounds/522551/) | FilmmakersManual |
+| [Bullet - Ricochet (3)](https://freesound.org/people/FilmmakersManual/sounds/522552/) | FilmmakersManual |
+| [Bullet Ricochet 1 2](https://freesound.org/people/Joao_Janz/sounds/478340/) | Joao_Janz |
+| [Bullet Ricochet 1 4](https://freesound.org/people/Joao_Janz/sounds/478344/) | Joao_Janz |
+| [Metal Pipe Hit 1 2](https://freesound.org/people/Joao_Janz/sounds/478676/) | Joao_Janz |
+| [Metal Pipe Hit 1 3](https://freesound.org/people/Joao_Janz/sounds/478675/) | Joao_Janz |
+| [Metal Pipe Hit 1 1](https://freesound.org/people/Joao_Janz/sounds/478677/) | Joao_Janz |
+| [Metal Pipe Hit 1 4](https://freesound.org/people/Joao_Janz/sounds/478680/) | Joao_Janz |
+| [Metal Pipe Hit 1 5](https://freesound.org/people/Joao_Janz/sounds/478679/) | Joao_Janz |
+| [006](https://freesound.org/people/gevaroy/sounds/173576/) | gevaroy |
+| [027](https://freesound.org/people/gevaroy/sounds/173618/) | gevaroy |
+| [030-01](https://freesound.org/people/gevaroy/sounds/173623/) | gevaroy |
+| [020](https://freesound.org/people/gevaroy/sounds/173592/) | gevaroy |
+
+## Footsteps (`footsteps/`)
+
+| Recording | Recordist |
+| --- | --- |
+| [ESE - Foot Step - Concrete 8](https://freesound.org/people/EpicSoundEffects/sounds/475864/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 2](https://freesound.org/people/EpicSoundEffects/sounds/475859/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 17](https://freesound.org/people/EpicSoundEffects/sounds/475860/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 16](https://freesound.org/people/EpicSoundEffects/sounds/475855/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 7](https://freesound.org/people/EpicSoundEffects/sounds/475866/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 11](https://freesound.org/people/EpicSoundEffects/sounds/475852/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 1](https://freesound.org/people/EpicSoundEffects/sounds/475854/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 14](https://freesound.org/people/EpicSoundEffects/sounds/475857/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 15](https://freesound.org/people/EpicSoundEffects/sounds/475856/) | EpicSoundEffects |
+| [ESE - Foot Step - Concrete 12](https://freesound.org/people/EpicSoundEffects/sounds/475851/) | EpicSoundEffects |
+| [Footsteps Sand 1](https://freesound.org/people/Joao_Janz/sounds/571945/) | Joao_Janz |
+| [Footsteps Sand 2](https://freesound.org/people/Joao_Janz/sounds/571950/) | Joao_Janz |
+| [Footsteps Sand 3](https://freesound.org/people/Joao_Janz/sounds/571951/) | Joao_Janz |
+| [Footsteps Sand 4](https://freesound.org/people/Joao_Janz/sounds/571948/) | Joao_Janz |
+| [Footsteps Grass 2](https://freesound.org/people/Joao_Janz/sounds/571936/) | Joao_Janz |
+| [Footsteps Grass 3](https://freesound.org/people/Joao_Janz/sounds/571941/) | Joao_Janz |
+| [Footsteps Grass+Dirt 2](https://freesound.org/people/Joao_Janz/sounds/571932/) | Joao_Janz |
+| [Footsteps Grass+Dirt 3](https://freesound.org/people/Joao_Janz/sounds/571939/) | Joao_Janz |
+| [Boots Gravel Footstep 1 25](https://freesound.org/people/Joao_Janz/sounds/504332/) | Joao_Janz |
+| [Boots Gravel Footstep 1 13](https://freesound.org/people/Joao_Janz/sounds/504374/) | Joao_Janz |
+| [Boots Gravel Footstep 1 20](https://freesound.org/people/Joao_Janz/sounds/504305/) | Joao_Janz |
+| [Boots Gravel Footstep 1 1](https://freesound.org/people/Joao_Janz/sounds/504378/) | Joao_Janz |
+| [Boots Gravel Footstep 1 7](https://freesound.org/people/Joao_Janz/sounds/504327/) | Joao_Janz |
+| [Boots Gravel Footstep 1 24](https://freesound.org/people/Joao_Janz/sounds/504329/) | Joao_Janz |
+| [Boots Gravel Footstep 1 17](https://freesound.org/people/Joao_Janz/sounds/504309/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 11](https://freesound.org/people/Joao_Janz/sounds/504019/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 1](https://freesound.org/people/Joao_Janz/sounds/503999/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 2](https://freesound.org/people/Joao_Janz/sounds/504015/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 5](https://freesound.org/people/Joao_Janz/sounds/504012/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 14](https://freesound.org/people/Joao_Janz/sounds/504016/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 4](https://freesound.org/people/Joao_Janz/sounds/504013/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 6](https://freesound.org/people/Joao_Janz/sounds/504011/) | Joao_Janz |
+| [Wood Floor Classic Shoe Footstep 1 12](https://freesound.org/people/Joao_Janz/sounds/504018/) | Joao_Janz |
+| [Ceramic Floor Rubber Shoe Footstep 1 2](https://freesound.org/people/Joao_Janz/sounds/483935/) | Joao_Janz |
+| [Ceramic Floor Rubber Shoe Footstep 1 4](https://freesound.org/people/Joao_Janz/sounds/483933/) | Joao_Janz |
+| [Ceramic Floor Rubber Shoe Footstep 1 3](https://freesound.org/people/Joao_Janz/sounds/483934/) | Joao_Janz |
+| [Ceramic Floor Rubber Shoe Footstep 1 5](https://freesound.org/people/Joao_Janz/sounds/483940/) | Joao_Janz |
+| [Ceramic Floor Rubber Shoe Footstep 1 1](https://freesound.org/people/Joao_Janz/sounds/483936/) | Joao_Janz |
+| [footsteps in the water](https://freesound.org/people/waweee/sounds/370968/) | waweee |
+| [Footstep Metal 1](https://freesound.org/people/GiocoSound/sounds/421134/) | GiocoSound |
+| [Footstep Metal 2](https://freesound.org/people/GiocoSound/sounds/421133/) | GiocoSound |
+| [Footstep Metal 3](https://freesound.org/people/GiocoSound/sounds/421132/) | GiocoSound |
+| [Footstep Metal 4](https://freesound.org/people/GiocoSound/sounds/421137/) | GiocoSound |
+| [Footstep Metal 5](https://freesound.org/people/GiocoSound/sounds/421136/) | GiocoSound |
+
+## Vehicles and ambience (`vehicles/`, `ambience/`)
+
+| Recording | Recordist |
+| --- | --- |
+| [SFX Car Engine Outside Idle](https://freesound.org/people/GiocoSound/sounds/401552/) | GiocoSound |
+| [SFX Car Engine Outside RPMHigh](https://freesound.org/people/GiocoSound/sounds/401551/) | GiocoSound |
+| [Muscle Idle](https://freesound.org/people/FreeCarSoundsGaming/sounds/535038/) | FreeCarSoundsGaming |
+| [SFX Car Engine Outside RPMMed](https://freesound.org/people/GiocoSound/sounds/401555/) | GiocoSound |
+| [Car Idle Exterior Loop 02](https://freesound.org/people/Nox_Sound/sounds/522225/) | Nox_Sound |
+| [Truck Idle](https://freesound.org/people/FreeCarSoundsGaming/sounds/535044/) | FreeCarSoundsGaming |
+| [Helicopter Loop](https://freesound.org/people/qubodup/sounds/187678/) | qubodup |
+| [Blue Angels 1](https://freesound.org/people/Stereo Surgeon/sounds/412541/) | Stereo Surgeon |
+| [Jet Plane Wind Noise Loop of a KC-135 Stratotanker 3](https://freesound.org/people/qubodup/sounds/162415/) | qubodup |
+| [210314 0042 outboard](https://freesound.org/people/titi2/sounds/564422/) | titi2 |
+| [Ambiance River Flow Medium Loop](https://freesound.org/people/Nox_Sound/sounds/479322/) | Nox_Sound |
+| [MISC Police Siren Various Stationary 001](https://freesound.org/people/conleec/sounds/159754/) | conleec |
+| [2013 Dodge Charger Car Horn ](https://freesound.org/people/jmpeeples/sounds/331542/) | jmpeeples |
+| [Car Door Open](https://freesound.org/people/Nox_Sound/sounds/522219/) | Nox_Sound |
+| [Car Door Close](https://freesound.org/people/Nox_Sound/sounds/522220/) | Nox_Sound |
+| [Ambiance Traffic Distance100M WetRoad Loop Stereo](https://freesound.org/people/Nox_Sound/sounds/537775/) | Nox_Sound |
+| [Ambiance Wind Forest Moderate Loop](https://freesound.org/people/Nox_Sound/sounds/506911/) | Nox_Sound |
+| [Ambience Night Loop](https://freesound.org/people/Nox_Sound/sounds/482118/) | Nox_Sound |
+| [Ambiance Stream Calm Short Loop DR05 01](https://freesound.org/people/Nox_Sound/sounds/548373/) | Nox_Sound |
+| [Waves on a sand bar](https://freesound.org/people/plantmonkey/sounds/459813/) | plantmonkey |
+| [Ambiance Fire Loop](https://freesound.org/people/Nox_Sound/sounds/472591/) | Nox_Sound |
+| [Foley Object FlameThrower Loop Stereo](https://freesound.org/people/Nox_Sound/sounds/563138/) | Nox_Sound |
+
+## Round 2 additions
+
+The molotov takes layer a bottle smash with a slice of the flamethrower loop credited above. Every file also has an AAC (`.m4a`) copy for browsers that cannot decode Opus.
+
+### Melee (`melee/`)
+
+| Recording | Recordist |
+| --- | --- |
+| [Wooden Stick Swing 1 1](https://freesound.org/people/Joao_Janz/sounds/485274/) | Joao_Janz |
+| [Swing 1 9](https://freesound.org/people/Joao_Janz/sounds/485275/) | Joao_Janz |
+| [Wooden Stick Swing 1 7](https://freesound.org/people/Joao_Janz/sounds/485270/) | Joao_Janz |
+| [Swing 1 2](https://freesound.org/people/Joao_Janz/sounds/485259/) | Joao_Janz |
+| [Punch 1 5](https://freesound.org/people/Joao_Janz/sounds/483985/) | Joao_Janz |
+| [Punch 1 4](https://freesound.org/people/Joao_Janz/sounds/483978/) | Joao_Janz |
+| [Punch 1 6](https://freesound.org/people/Joao_Janz/sounds/483984/) | Joao_Janz |
+| [Punch 1 2](https://freesound.org/people/Joao_Janz/sounds/483980/) | Joao_Janz |
+| [Bat Hit 7 FF097](https://freesound.org/people/martinimeniscus/sounds/162883/) | martinimeniscus |
+| [Bat Hit 9 FF095](https://freesound.org/people/martinimeniscus/sounds/162886/) | martinimeniscus |
+| [Bat Hit 18 FF086](https://freesound.org/people/martinimeniscus/sounds/162885/) | martinimeniscus |
+| [Bat Hit 4 FF100](https://freesound.org/people/martinimeniscus/sounds/162867/) | martinimeniscus |
+| [Bullet Hit - Body (3)](https://freesound.org/people/FilmmakersManual/sounds/522315/) | FilmmakersManual |
+| [Bullet Hit - Body (10)](https://freesound.org/people/FilmmakersManual/sounds/522313/) | FilmmakersManual |
+| [Bullet - Hit Body (6)](https://freesound.org/people/FilmmakersManual/sounds/522501/) | FilmmakersManual |
+| [Bullet - Hit Body (8)](https://freesound.org/people/FilmmakersManual/sounds/522503/) | FilmmakersManual |
+
+### Molotov, splashes and bullet whiz-bys (`impacts/`)
+
+| Recording | Recordist |
+| --- | --- |
+| [Bottle Smash FF165](https://freesound.org/people/martinimeniscus/sounds/163051/) | martinimeniscus |
+| [Bottle Smash FF184](https://freesound.org/people/martinimeniscus/sounds/163137/) | martinimeniscus |
+| [Bottle Smash FF168](https://freesound.org/people/martinimeniscus/sounds/163056/) | martinimeniscus |
+| [Water Splash 01](https://freesound.org/people/aglinder/sounds/264483/) | aglinder |
+| [Water 1](https://freesound.org/people/timgormly/sounds/151278/) | timgormly |
+| [Big Water Splash](https://freesound.org/people/qubodup/sounds/442773/) | qubodup |
+| [Large Splash](https://freesound.org/people/roboroo/sounds/436792/) | roboroo |
+| [Bullet Flyby (2)](https://freesound.org/people/FilmmakersManual/sounds/522275/) | FilmmakersManual |
+| [Bullet Flyby (5)](https://freesound.org/people/FilmmakersManual/sounds/522278/) | FilmmakersManual |
+| [Bullet Flyby (1)](https://freesound.org/people/FilmmakersManual/sounds/522279/) | FilmmakersManual |
+| [Bullet Flyby (3)](https://freesound.org/people/FilmmakersManual/sounds/522280/) | FilmmakersManual |
+| [Bullet Flyby (4)](https://freesound.org/people/FilmmakersManual/sounds/522281/) | FilmmakersManual |
+| [Whizzby](https://freesound.org/people/Daleonfire/sounds/505238/) | Daleonfire |
+
+### Vehicle crashes (`vehicles/`)
+
+| Recording | Recordist |
+| --- | --- |
+| [Clank Car Crash Collision](https://freesound.org/people/qubodup/sounds/151624/) | qubodup |
+| [Fast Collision Reverb](https://freesound.org/people/qubodup/sounds/332057/) | qubodup |
+| [Collision](https://freesound.org/people/qubodup/sounds/332058/) | qubodup |
+
+## tank-car-crush
+
+Metal smash recording: "QUICK_SMASH_003.wav"
+Creator: JoelAudio
+Source: https://freesound.org/people/JoelAudio/sounds/135463/
+License: Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+Asset: Freesound's high-quality MP3 preview of the same recording, unmodified.
+
+## tire-squeal
+
+Tire squeal recording: "Chrysler LHS tire squeal 04 (04-25-2009).wav"
+Creator: audible-edge
+Source: https://freesound.org/people/audible-edge/sounds/71739/
+License: Creative Commons Zero 1.0 (CC0), https://creativecommons.org/publicdomain/zero/1.0/
+Asset: Freesound's high-quality MP3 preview of the same recording, unmodified.
+
+## vehicle-person-hit
+
+Vehicle-person impact sound: "Dull thud" by gregoryweir (Gregory Weir).
+Source: https://commons.wikimedia.org/wiki/File:Dull_thud.ogg
+Original recording: PDSounds record 770, a hand striking a cardboard box.
+License: public domain, released by the author; free to use and redistribute, including commercially.
+The game uses the Wikimedia Commons Ogg Vorbis copy without modification.
+
+## Not credited
+
+marina-palm.glb has no recorded source. Confirm its license before shipping it.

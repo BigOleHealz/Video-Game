@@ -1,0 +1,14 @@
+"Animated Dog, Shiba Inu" by quander
+https://sketchfab.com/3d-models/animated-dog-shiba-inu-9abfce885a834399b2c3ccaed51cd474
+
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 9abfce885a834399b2c3ccaed51cd474)
+
+For Goy Theft Auto (public/dog-scan.glb, built by tools/bake-dog-scan.mjs) the model is
+reduced to 8,000 triangles and 43 body joints, its animation clips and roughness map are
+removed, its colour map is re-encoded as WebP, and it is scaled, oriented and posed
+procedurally in game. The spaniel and shepherd coats recolour the original red and cream
+fur in a shader.

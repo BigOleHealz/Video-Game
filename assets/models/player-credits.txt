@@ -1,0 +1,45 @@
+Rigged T-Pose Human Male w 50 Face Blendshapes by Mike Alger
+Scan by Doob. Original optimization and rig by High Fidelity.
+https://sketchfab.com/3d-models/rigged-t-pose-human-male-w-50-face-blendshapes-cc7e4596bcd145208a6992c757854c07
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Source conversion: Taz33m/FlyFireFighter, public/actors/occupant.glb
+https://github.com/Taz33m/FlyFireFighter/blob/e440c9f384cb97f30b1d7196dceb504aeb0a0dbd/public/actors/occupant.provenance.json
+Goy Theft Auto modifications: removed animation clips, fitted the scanned mesh to the
+existing player skeleton and repacked the skin weights. Original color texture retained.
+
+Pink Girl by samsikua
+https://sketchfab.com/3d-models/pink-girl-8580d3949b374493b6f34416f315efca
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Goy Theft Auto modifications: fitted all seven skinned meshes to the existing player
+skeleton, repacked skin weights, scaled to player height, and converted the
+source specular/glossiness material to a glTF metallic/roughness material.
+
+Nathan Animated 003 - Walking 3D Man by Renderpeople
+https://sketchfab.com/3d-models/nathan-animated-003-walking-3d-man-143a2b1ea5eb4385ae90a73657aca3bc
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Goy Theft Auto adaptation: the original skinned mesh and texture are kept; the game
+drives its skeleton from the existing player pose system. The supplied walking
+animation remains in the source GLB but is not used at runtime.
+
+Army Man by Darksider Crood
+https://sketchfab.com/3d-models/army-man-01600c5a02ce4b13a7e2f02bfa70ef6a
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Goy Theft Auto adaptation: the source mesh and textures were fitted to the existing
+character skeleton so military island guards can patrol and react to damage.
+
+Coconut Palm by vinish.dev
+https://vinish.dev/free-3d-models/jungle
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Pinewatch modifications: adapted the model to the existing marina plantings,
+simplified the trunk, fronds and fruit, packed the materials into one texture,
+and added two levels of detail with wind animation.
+
+Street pedestrians: Microsoft Rocketbox Avatar Library (MIT).
+See /civilians/SOURCES.txt and /civilians/LICENSE.txt for credits and license.

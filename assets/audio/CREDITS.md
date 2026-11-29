@@ -1,0 +1,27 @@
+# Recorded sound credits
+
+The tank engine uses [Engine-loop heavy vehicle/tank by Nayckron, with qubodup](https://opengameart.org/content/engine-loop-heavy-vehicletank), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The game uses the supplied `engine_heavy_loop.ogg` recording, renamed `tank-engine-heavy.ogg`, and changes its playback speed and volume as the tank moves. No audio samples were edited. The synthesized engine remains as a fallback if the recording fails to load.
+
+Club Lucero and the Harbor Key beach DJ play these artist-supplied tracks on shuffle:
+
+- Big Ole Healz Greatest Rhymes Ever
+- Crawdaddy Healz Alligator Chedda
+- Leaky Garbage Drip — TrashThug Healz x Yung Katsu
+- Country Healy Trap
+- Scoopin Dung (Poppin) — Trash Thug Healz
+
+The sound effects listed below use edited mono recordings. Their source recordings carry the [CC0 1.0 public domain dedication](https://creativecommons.org/publicdomain/zero/1.0/).
+
+| Game sound | Recording and artist | Edit |
+| --- | --- | --- |
+| Basketball net | [Outdoor Basketball Shot.wav by fattirewhitey](https://freesound.org/people/fattirewhitey/sounds/381410/) | Isolated the opening nylon-net swish before the first bounce, rolled off road rumble, and faded the tail. |
+| Plate glass | [Glass.ogg by egomassive](https://freesound.org/people/egomassive/sounds/536763/), based on Craig Smith’s CC0 recording “G26-07 Windows Breaking” | Trimmed the onset, retained the falling shards, and normalized the level. |
+| Helicopter rotor (current) | [Helicopter Sounds by aquinn](https://lpc.opengameart.org/content/helicopter-sounds), CC0, from the user-supplied `helicopter.mp3` | Selected the third audible clip, 11.55–14.05 seconds; mixed to mono and crossfaded the final 0.32 seconds into the start to make a 2.18-second loop. The synthesized rotor remains the fallback if the file cannot load. |
+| Falling and settling masonry | [Concrete Breaks Several Denoised by loganzsound](https://freesound.org/people/loganzsound/sounds/843339/) | Selected two separate impacts, removed the quiet lead-ins, and trimmed their tails. |
+| Building collapse | [Bricks/Stones/Rocks/Gravel Falling by iwanPlays](https://freesound.org/people/iwanPlays/sounds/567249/) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) | Public high-quality MP3 preview of the creator's 4.2-second CC0 mix, saved as `building-collapse-567249.mp3`. The creator mixed three CC0 rock and masonry recordings. No samples edited; game gain balances it below nearby impacts. Attribution is not required. |
+| Tank through wood | [35 wooden cracks/hits/destructions by Independent.nu](https://opengameart.org/content/35-wooden-crackshitsdestructions) (CC0) | `crack04.mp3.flac` from the pack, renamed `wood-crack.flac`; no audio samples edited. |
+| Vehicle through house walls | [35 wooden cracks/hits/destructions by Independent.nu](https://opengameart.org/content/35-wooden-crackshitsdestructions) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) | `crack02.mp3.flac`, `crack03.mp3.flac`, and `crack06.mp3.flac` from the same pack, renamed `wood-crack-02.flac`, `wood-crack-03.flac`, and `wood-crack-06.flac`; no samples edited. Attribution is not required. |
+| Breaking trees | [35 wooden cracks/hits/destructions by Independent.nu](https://opengameart.org/content/35-wooden-crackshitsdestructions) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) | `crack09.mp3.flac` from the pack, renamed `tree-crack-09.flac`; no samples edited. Attribution is not required. |
+| Fatal shark bite | [Screaming “Help” by Fabrizio84](https://freesound.org/people/Fabrizio84/sounds/457961/) (CC0 1.0). | Mixed the call and intake of breath with the [Male_Scream_6.wav by tonsil5](https://freesound.org/people/tonsil5/sounds/416540/), then filtered the cry into submerged bubbles. |
+| Crowd warnings | [Kenney’s Voiceover Pack](https://kenney.nl/assets/voiceover-pack), [My Voice Overs by pyro13djt](https://freesound.org/people/pyro13djt/packs/18677/), and [Screaming “Help” by Fabrizio84](https://freesound.org/people/Fabrizio84/sounds/457961/) | Selected male and female warnings and separate spoken takes of six street reactions. |
+| Crowd cries | [Screaming, Shouting, Yelling by tonsil5](https://freesound.org/people/tonsil5/packs/23509/), [Woman Screaming by DanJFilms](https://freesound.org/people/DanJFilms/sounds/845164/), [Female RPG Voice Starter Pack by cicifyre](https://opengameart.org/content/female-rpg-voice-starter-pack), and [Male Adventurer by Brandon Song](https://opengameart.org/content/voice-clip-pack-male-adventurer-rpg) | Trimmed individual performances, level-matched and faded them, then packed the cries and warnings into one mono Opus track. |
