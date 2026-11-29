@@ -45,7 +45,8 @@ KTX2 textures need `toktx` from KTX-Software on the build machine; without it th
 packages/shared   simulation and rules. Pure TS, no DOM, no Three.js. Runs on the server; the client runs it only to predict itself.
 packages/server   rooms, 30 Hz tick, ws networking, persistence
 packages/client   Three.js WebGPURenderer (WebGL2 fallback), audio, input, UI, prediction
-tools/assets      gltf-transform pipeline: meshopt, LODs, textures, manifest (per-cell manifests in M2)
+tools/assets      gltf-transform pipeline: meshopt, LODs, textures, clip sets, manifest (per-cell manifests in M2)
+tools/rig         Blender (bpy) authoring scripts: Rocketbox characters on their full rig, in-place mocap clip sets
 assets/           source assets (models, audio). Never edit in place; the pipeline writes built copies.
 ```
 

@@ -8,8 +8,8 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 export interface AssetManifest {
   version: number;
   models: Record<string, ModelEntry>;
-  /** Retargeted character clips, all in one file (see tools/assets/src/animations.ts). */
-  animations?: { file: string; clips: Record<string, { duration: number; groundSpeed: number }> };
+  /** Clip sets by id, e.g. "rocketbox/female": in-place clips for one skeleton (see tools/rig). */
+  clips?: Record<string, { file: string; clips: Record<string, { duration: number; groundSpeed: number }> }>;
 }
 
 export interface ModelEntry {
@@ -61,9 +61,9 @@ export class AssetLibrary {
     return clone(scene);
   }
 
-  /** Loads the baked character clips. Resolves null when the build has none. */
-  async animations(): Promise<{ clips: Map<string, THREE.AnimationClip>; info: Record<string, { duration: number; groundSpeed: number }> } | null> {
-    const entry = this.manifest?.animations;
+  /** Loads a clip set. Resolves null when the build doesn't have it. */
+  async clipSet(id: string): Promise<{ clips: Map<string, THREE.AnimationClip>; info: Record<string, { duration: number; groundSpeed: number }> } | null> {
+    const entry = this.manifest?.clips?.[id];
     if (!entry) return null;
     let gltf = this.cache.get(entry.file);
     if (!gltf) {

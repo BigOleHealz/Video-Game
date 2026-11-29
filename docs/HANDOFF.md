@@ -194,7 +194,7 @@ This is the game as it stands on main, described as players experience it. It is
 
 | Asset | File (old repo public/) | Author and source | License |
 | --- | --- | --- | --- |
-| 25 pedestrians, police, staff, guests, athletes, dancers | civilians/civilian-1 to 25.glb | Microsoft Rocketbox Avatar Library, via a Hugging Face GLB conversion (mapping in civilians/SOURCES.txt) | MIT |
+| 25 pedestrians, police, staff, guests, athletes, dancers | characters/civilian-1 to 25.glb | Microsoft Rocketbox Avatar Library, via a Hugging Face GLB conversion (mapping in characters/SOURCES.txt), on their original 80-bone rig | MIT |
 | Player: Mike Alger scan | mike-alger.glb | Doob scan, rig by High Fidelity, via Sketchfab | CC BY 4.0 |
 | Player: Pink Girl | pink-girl.glb | samsikua, Sketchfab | CC BY 4.0 |
 | Player: Nathan | nathan-animated-003.glb | Renderpeople, Sketchfab | CC BY 4.0 |
@@ -246,7 +246,7 @@ These are code-built assets and systems. Use them as a reference for behaviour a
 | Audio | Sample bank, spatial audio engine, footsteps, manifest | sound-bank.js, spatial-audio.js, footstep-audio.js, sound-manifest.js |
 | Dog | Shiba scan rigged to the existing gait | dog-scan.js, tools/bake-dog-scan.mjs |
 | Venues | Club Lucero rebuild and dancers, casino floors, lobby, waterfall, Palma tower and penthouse, Solana dressing, estates, Palazzo Mare, beach club, military base, tower floor plans | club-lucero-*.js, casino-floor-view.js, palma-*-view.js, casino-waterfall-view.js, solana-dressing.js, estate-dressing.js, military-base-*.js, tower-floor-layout.js |
-| Casting | Assigned Rocketbox bodies 6 to 25 to police, staff and venue casts | civilians/ |
+| Casting | Assigned Rocketbox bodies 6 to 25 to police, staff and venue casts | characters/ |
 | Previews | Before-and-after screenshots of every reimagined area | docs/screenshots/ (copied to reference/screenshots/) |
 
 The 50 `.webp` textures in the old `public/` have no recorded source. Treat them as replaceable.

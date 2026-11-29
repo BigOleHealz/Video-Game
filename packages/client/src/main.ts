@@ -11,7 +11,9 @@ import { World } from './world';
 
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
 const INTERP_DELAY_TICKS = 3;
-const PLAYER_MODEL = 'civilians/civilian-1';
+const PLAYER_MODEL = 'characters/civilian-1';
+/** Clips for the player model's skeleton: every female Rocketbox avatar shares rocketbox/female, every male rocketbox/male. */
+const PLAYER_CLIPS = 'rocketbox/female';
 const CAR_MODEL = 'cheetah-supercar';
 
 function deviceHints(): DeviceHints {
@@ -58,7 +60,7 @@ async function main(): Promise<void> {
   const placeholder = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8).translate(0, 0.9, 0);
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
-  const anims = haveAssets ? await assets.animations().catch(() => null) : null;
+  const anims = haveAssets ? await assets.clipSet(PLAYER_CLIPS).catch(() => null) : null;
   const gaitInfo = anims && GAITS.every((g) => anims.info[g]) && anims.clips.has('idle') ? (anims.info as Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>) : null;
   const locomotion = new Map<number, Locomotion>();
 

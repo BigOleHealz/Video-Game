@@ -174,7 +174,7 @@ simplified the trunk, fronds and fruit, packed the materials into one texture,
 and added two levels of detail with wind animation.
 
 Street pedestrians: Microsoft Rocketbox Avatar Library (MIT).
-See /civilians/SOURCES.txt and /civilians/LICENSE.txt for credits and license.
+See /characters/SOURCES.txt and /characters/LICENSE.txt for credits and license.
 
 ## scuba-diver
 
@@ -553,7 +553,13 @@ Taken from the third-party mirror https://github.com/sprited-ai/sprute (`motions
 Microsoft Rocketbox Avatar Library animations (male and female idle, walk, run, fast run)
 https://github.com/microsoft/Microsoft-Rocketbox, `Assets/Animations`
 Copyright (c) 2020 Microsoft. MIT License, see `assets/animations/rocketbox/LICENSE.md`.
-Files are unmodified FBX.
+Files are unmodified FBX. `female.glb` is built from them by `tools/rig/rocketbox.py clips`: the clips are made in place (forward travel removed, hip sway and bob kept) and rebaked onto the Female_Adult_03 rig.
+
+## models/characters (Microsoft Rocketbox, MIT)
+
+The Rocketbox pedestrians (formerly `models/civilians`, fitted to a 14-bone rig), rebuilt with their original 80-bone Bip01 rig and skin weights.
+Rig and mesh: https://github.com/microsoft/Microsoft-Rocketbox, `Assets/Avatars/<group>/<name>/Export/<name>.fbx`. Copyright (c) 2020 Microsoft, MIT.
+Materials come from the earlier GLB conversion of the same avatar. Built by `tools/rig/rocketbox.py avatar`. The file-to-avatar mapping is in `assets/models/characters/SOURCES.txt`.
 
 ## Not credited
 
