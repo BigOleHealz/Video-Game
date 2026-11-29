@@ -1,0 +1,133 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  BURN_TICKS,
+  Buttons,
+  CHAIN_DELAY_TICKS,
+  createVehicle,
+  initPhysics,
+  isDead,
+  MAINLAND,
+  MAX_HEALTH,
+  RUNOVER_DAMAGE_PER_MS,
+  VEHICLE_HEALTH,
+  WEAPONS,
+  WRECK_RESPAWN_TICKS,
+  type InputCommand,
+} from '@game/shared';
+import { Room } from './room';
+
+beforeAll(() => initPhysics());
+
+const CAR = MAINLAND.vehicles[0]!;
+const stand = (room: Room, id: number, x: number, z: number) => room.sim.setPlayer(id, { x, y: 0, z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+
+function scene() {
+  const room = new Room();
+  const a = room.addPlayer();
+  const b = room.addPlayer();
+  room.step();
+  let seq = 0;
+  const send = (id: number, input: Omit<InputCommand, 'seq'>, ticks = 1) => {
+    for (let i = 0; i < ticks; i++) {
+      room.receiveInputs(id, [{ ...input, seq: ++seq, view: room.tick }]);
+      room.step();
+    }
+  };
+  const run = (ticks: number) => {
+    for (let i = 0; i < ticks; i++) room.step();
+  };
+  const car = (id = 1) => room.sim.vehicles.get(id)!;
+  return { room, a, b, send, run, car };
+}
+
+describe('vehicle damage', () => {
+  it('bullets wear a car down; at zero it burns, then explodes and kills a bystander but not the shooter', () => {
+    const { room, a, b, send, run, car } = scene();
+    // A stands 12 m behind the parked car (it faces -Z), B close beside it.
+    stand(room, a.id, CAR.x - 0.55, CAR.z + 12);
+    stand(room, b.id, CAR.x + 3, CAR.z);
+    room.step();
+    const fire = { moveX: 0, moveZ: 0, yaw: 0, pitch: Math.atan2(0.6 - 1.5, 12 - 2.3), buttons: Buttons.Fire };
+    send(a.id, fire);
+    expect(car().health).toBeCloseTo(VEHICLE_HEALTH - WEAPONS[0]!.damage);
+    send(a.id, fire, WEAPONS[0]!.interval * 12);
+    expect(car().health).toBe(0);
+    expect(room.combat.burning.has(1)).toBe(true);
+    expect(car().wrecked).toBeFalsy();
+    run(BURN_TICKS);
+    expect(car().wrecked).toBe(true);
+    expect(room.combat.takeBlasts()).toHaveLength(1);
+    expect(isDead(room.state(b.id)!)).toBe(true);
+    expect(room.state(a.id)!.health).toBe(MAX_HEALTH);
+    expect(room.snapshotVehicles()[0]).toMatchObject({ id: 1, health: 0, wrecked: true });
+  });
+
+  it('kills whoever is still inside, and nobody can get into the wreck', () => {
+    const { room, a, b, send, run, car } = scene();
+    stand(room, a.id, CAR.x - 2, CAR.z);
+    room.step();
+    send(a.id, { moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use });
+    expect(car().driver).toBe(a.id);
+    room.combat.damageVehicle(1, VEHICLE_HEALTH, room.tick);
+    run(BURN_TICKS + 1);
+    expect(isDead(room.state(a.id)!)).toBe(true);
+    expect(room.state(a.id)!.vehicle).toBe(0);
+    expect(car()).toMatchObject({ wrecked: true, driver: 0 });
+    // B arrives after the blast and tries the door.
+    stand(room, b.id, CAR.x - 2, CAR.z);
+    room.step();
+    send(b.id, { moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use });
+    expect(room.state(b.id)!.vehicle).toBe(0);
+  });
+
+  it('a damaged car next to a blast catches and goes up straight after (chain reaction)', () => {
+    const { room, run, car } = scene();
+    room.sim.setVehicle({ ...createVehicle(2, CAR.x - 5, CAR.z, 0), health: 100 });
+    room.combat.damageVehicle(1, VEHICLE_HEALTH, room.tick);
+    run(BURN_TICKS + 1);
+    expect(car(1).wrecked).toBe(true);
+    expect(car(2).health).toBe(0);
+    expect(car(2).wrecked).toBeFalsy();
+    run(CHAIN_DELAY_TICKS);
+    expect(car(2).wrecked).toBe(true);
+    expect(room.combat.takeBlasts()).toHaveLength(2);
+  });
+
+  it('hard crashes damage the car; a slow nudge does not', () => {
+    const { room, run, car } = scene();
+    const tower = MAINLAND.buildings.find((x) => x.id === 'hero-810')!;
+    // Facing east (+X) at the tower's west face from the avenue.
+    const at = (speed: number) => room.sim.setVehicle({ ...createVehicle(1, tower.x - tower.w / 2 - 4, tower.z, -Math.PI / 2), speed, health: VEHICLE_HEALTH });
+    at(4);
+    run(45);
+    expect(car().health).toBe(VEHICLE_HEALTH);
+    at(25);
+    run(15);
+    expect(car().health).toBeLessThan(VEHICLE_HEALTH - 50);
+    expect(car().health).toBeGreaterThan(0);
+  });
+
+  it('a fast car hurts a person it drives through, once per pass', () => {
+    const { room, b, run, car } = scene();
+    stand(room, b.id, CAR.x, CAR.z - 6);
+    room.sim.setVehicle({ ...car(), speed: 15 });
+    run(25);
+    const health = room.state(b.id)!.health!;
+    expect(health).toBeLessThan(MAX_HEALTH - 13 * RUNOVER_DAMAGE_PER_MS);
+    expect(health).toBeGreaterThan(MAX_HEALTH - 15 * RUNOVER_DAMAGE_PER_MS - 1);
+  });
+
+  it('a wreck respawns at its spawn with full health once nobody stands there', () => {
+    const { room, a, run, car } = scene();
+    room.combat.damageVehicle(1, VEHICLE_HEALTH, room.tick);
+    run(BURN_TICKS + 1);
+    // Push the wreck aside, then block the spawn spot.
+    room.sim.setVehicle({ ...car(), x: CAR.x - 6 });
+    stand(room, a.id, CAR.x, CAR.z);
+    run(WRECK_RESPAWN_TICKS + 5);
+    expect(car().wrecked).toBe(true);
+    stand(room, a.id, CAR.x + 8, CAR.z);
+    run(2);
+    expect(car()).toMatchObject({ wrecked: false, health: VEHICLE_HEALTH, x: CAR.x, z: CAR.z });
+  });
+});

@@ -27,7 +27,7 @@ function largestCorrection(frameInterval: number, oneWay = 0.075): number {
   let accumulator = 0;
   let worst = 0;
   const publish = (): void => {
-    const m = encode({ type: MessageType.Snapshot, tick: room.tick, ack: a.ack, players: room.snapshotPlayers(), vehicles: room.snapshotVehicles(), chunks: [], shots: [] });
+    const m = encode({ type: MessageType.Snapshot, tick: room.tick, ack: a.ack, players: room.snapshotPlayers(), vehicles: room.snapshotVehicles(), chunks: [], shots: [], blasts: [] });
     toClient.push({ at: t + oneWay, m: decode(m) as SnapshotMessage });
   };
   publish();

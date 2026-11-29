@@ -6,6 +6,9 @@ import type { PhysicsWorld, SweepHit } from './physics';
  */
 export type ImpactHandler = (v: VehicleState, hit: SweepHit & { chunk: number }, incoming: number) => boolean;
 
+/** Told the hardest impact speed (m/s into the obstacle) of a step that hit something. The server turns it into damage. */
+export type CrashHandler = (v: VehicleState, incoming: number) => void;
+
 /** Share of its speed a car keeps when it smashes through a wall panel. */
 export const BREAK_THROUGH_KEEP = 0.8;
 
@@ -32,7 +35,26 @@ export interface VehicleState {
   driver: number;
   /** Seconds left before a change of direction engages (brakes must stop the wheels first). */
   shift: number;
+  /** 0..VEHICLE_HEALTH; 0 is on fire. Missing means full. The server owns damage. */
+  health?: number;
+  /** Blown up: nobody can get in, and it doesn't move until the server respawns it. */
+  wrecked?: boolean;
 }
+
+export const VEHICLE_HEALTH = 250;
+/** Below this the engine smokes (client only). */
+export const SMOKE_HEALTH = 110;
+/** Impacts slower than this (m/s into the obstacle) do no damage: parking nudges and scrapes. */
+export const CRASH_DAMAGE_SPEED = 7;
+/** Damage per m/s of impact over CRASH_DAMAGE_SPEED. A head-on wall hit at full speed costs about half the car. */
+export const CRASH_DAMAGE_PER_MS = 5.5;
+/** A car at zero health burns this long, then explodes (4 s). */
+export const BURN_TICKS = 120;
+/** A wreck is replaced at its spawn after this long (30 s). */
+export const WRECK_RESPAWN_TICKS = 900;
+/** A car moving faster than this hurts people it drives through. */
+export const RUNOVER_SPEED = 4;
+export const RUNOVER_DAMAGE_PER_MS = 4.5;
 
 /** Cheetah: a Ferrari 296 GTB-sized footprint, from the old supercarLayout. */
 export const CHEETAH = {
@@ -80,7 +102,7 @@ export function steerWheels(v: VehicleState, input: number, dt: number): number 
  * One step of driving. `throttle` is -1..1 (W is +1), `steer` -1..1 (D is +1).
  * Mutates and returns `v`. With `physics`, the car sweeps against the world.
  */
-export function stepVehicle(v: VehicleState, throttle: number, steer: number, dt: number, physics?: PhysicsWorld, impact?: ImpactHandler): VehicleState {
+export function stepVehicle(v: VehicleState, throttle: number, steer: number, dt: number, physics?: PhysicsWorld, impact?: ImpactHandler, crash?: CrashHandler): VehicleState {
   const top = CHEETAH.maxSpeed;
   const drive = (CHEETAH.driveForce / CHEETAH.mass) * (1 - 0.52 * clamp(Math.abs(v.speed) / top, 0, 1));
   const brake = CHEETAH.brakeForce / CHEETAH.mass;
@@ -115,6 +137,7 @@ export function stepVehicle(v: VehicleState, throttle: number, steer: number, dt
   let remaining = dt;
   let contacted = false;
   let breaks = 0;
+  let hardest = 0;
   for (let pass = 0; pass < 2 + breaks && remaining > 1e-7; pass++) {
     const dx = vx * remaining;
     const dz = vz * remaining;
@@ -125,17 +148,20 @@ export function stepVehicle(v: VehicleState, throttle: number, steer: number, dt
     if (!hit) break;
     contacted = true;
     remaining *= 1 - fraction;
+    const into = Math.max(0, -(vx * hit.nx + vz * hit.nz));
     if (hit.chunk !== undefined && impact && breaks < 3) {
-      const incoming = Math.max(0, -(vx * hit.nx + vz * hit.nz));
-      if (impact(v, hit as SweepHit & { chunk: number }, incoming)) {
+      if (impact(v, hit as SweepHit & { chunk: number }, into)) {
+        // Smashing through a panel still hurts, but less than stopping dead against it.
+        hardest = Math.max(hardest, into * 0.6);
         breaks++;
         vx *= BREAK_THROUGH_KEEP;
         vz *= BREAK_THROUGH_KEEP;
         continue;
       }
     }
+    hardest = Math.max(hardest, into);
     // Keep the tangential part, scrub speed by impact strength, bounce a little off hard hits.
-    const incoming = Math.max(0, -(vx * hit.nx + vz * hit.nz));
+    const incoming = into;
     const rebound = incoming > 3.5 ? Math.min(1.35, (incoming - 3.5) * 0.12) : 0;
     const scrub = Math.max(0.77, 1 - incoming * 0.017);
     vx = (vx + incoming * hit.nx) * scrub + rebound * hit.nx;
@@ -148,6 +174,7 @@ export function stepVehicle(v: VehicleState, throttle: number, steer: number, dt
   if (contacted) {
     v.speed = vx * fx + vz * fz;
     v.lateral = vx * rx + vz * rz;
+    if (crash && hardest > 0) crash(v, hardest);
   }
   physics?.placeBox(v.id, v.x, v.z, v.yaw);
   return v;
