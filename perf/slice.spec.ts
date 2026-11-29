@@ -127,6 +127,42 @@ for (const tier of ['low', 'medium'] as const) {
   });
 }
 
+test('low: unloading every streaming cell returns GPU resources to baseline, every cycle', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await open(page, 'low');
+  const memory = () => game<RenderInfo>(page, 'return g.renderInfo()');
+  const cells = () => game<string[]>(page, 'return g.cells');
+  const settle = async (radius: number) => {
+    // Loads or unloads at once, so the check doesn't depend on CI's frame rate.
+    await game(page, `g.setStreamRadius(${radius})`);
+    // Two rendered frames, so new geometry is uploaded and counted.
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    return (await cells()).length;
+  };
+  // Start from nothing: cells kept inside the unload slack would otherwise make the first count differ.
+  expect(await settle(-1)).toBe(0);
+  const full = await settle(180);
+  expect(full, 'cells loaded around the spawn').toBeGreaterThan(3);
+  const loadedGeometries = (await memory()).geometries;
+  expect(await settle(-1)).toBe(0);
+  const baseline = await memory();
+  expect(baseline.geometries, 'unloading the cells frees their geometry').toBeLessThan(loadedGeometries);
+  const cycles: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    expect(await settle(180)).toBe(full);
+    cycles.push((await memory()).geometries);
+    expect(await settle(-1)).toBe(0);
+    const after = await memory();
+    expect(after.geometries, `geometries after unload ${i + 1}`).toBe(baseline.geometries);
+    expect(after.textures, `textures after unload ${i + 1}`).toBe(baseline.textures);
+  }
+  // Every reload builds the same set.
+  expect(new Set(cycles).size).toBe(1);
+  results.streaming = { cells: full, geometriesLoaded: cycles[0], geometriesUnloaded: baseline.geometries, textures: baseline.textures };
+  expect(errors).toEqual([]);
+});
+
 test('medium: no growth in heap or GPU resources over repeated laps after a crash and collapse', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

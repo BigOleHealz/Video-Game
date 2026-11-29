@@ -1,10 +1,11 @@
 import * as THREE from 'three/webgpu';
-import { CHEETAH, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { buildingsByCell, cellKey, CHEETAH, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
+import { CellStreamer } from './streaming';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl } from './connection';
 import { InputSampler } from './input';
@@ -80,11 +81,21 @@ async function main(): Promise<void> {
   const skyline = new Skyline({ inner: profile.drawDistance * 2.2, outer: profile.drawDistance * 3.4, count: 110 });
   world.scene.add(skyline.mesh);
   disposers.push(() => skyline.dispose());
+  let streamer: CellStreamer | null = null;
   if (kit) {
-    const city = buildCity(kit, MAINLAND);
+    // Non-destructible buildings stream by cell; each cell's merged meshes go through its own dispose().
+    const byCell = buildingsByCell(MAINLAND);
+    streamer = new CellStreamer((cx, cz) => {
+      const buildings = byCell.get(cellKey(cx, cz))?.filter((b) => !b.destructible);
+      return buildings?.length ? buildCity(kit, { ...MAINLAND, buildings }) : null;
+    }, profile.drawDistance);
+    // Everything in range of the spawn is built before the first frame, so nothing pops in.
+    streamer.update(MAINLAND.spawn.x, MAINLAND.spawn.z);
+    streamer.settle();
+    world.scene.add(streamer.group);
     const streets = buildStreets(MAINLAND, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete') });
     skin = new ChunkSkin(kit, MAINLAND, sim.destruction);
-    world.scene.add(city.group, streets.group, skin.group);
+    world.scene.add(streets.group, skin.group);
     world.setGroundVisible(false);
     props = new StreetProps(kit, MAINLAND, profile);
     world.scene.add(props.group);
@@ -92,7 +103,7 @@ async function main(): Promise<void> {
     world.scene.add(signs.group);
     void props.addPalms(assets, MAINLAND).catch((e: unknown) => console.warn('palms failed to load', e));
     destructionView.useSkin(skin);
-    disposers.push(() => city.dispose(), () => streets.dispose(), () => skin?.dispose(), () => props?.dispose(), () => signs?.dispose(), () => kit.dispose());
+    disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => skin?.dispose(), () => props?.dispose(), () => signs?.dispose(), () => kit.dispose());
   } else {
     const block = buildBlockGreybox(MAINLAND);
     world.scene.add(block.group);
@@ -219,6 +230,9 @@ async function main(): Promise<void> {
     remotes: [] as PlayerSnapshot[],
     press: (code: string, down: boolean) => input.press(code, down),
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
+    /** Loaded streaming cells, and a way to change the radius that loads or unloads at once (a negative radius unloads them all). */
+    get cells() { return streamer?.loaded ?? []; },
+    setStreamRadius: (r: number) => { if (!streamer) return; streamer.radius = r; streamer.settle(); },
     setTime: (h: number) => { hour = h; world.setTimeOfDay(h); },
     setYaw: (yaw: number) => { input.yaw = yaw; },
     setPitch: (pitch: number) => { input.pitch = pitch; },
@@ -323,6 +337,7 @@ async function main(): Promise<void> {
       camera.lookAt(debug.view[3]!, debug.view[4]!, debug.view[5]!);
     }
     world.follow(target);
+    streamer?.update(target.x, target.z);
     if (params.has('cycle')) {
       hour = (hour + frameDt / 10) % 24;
       world.setTimeOfDay(hour);
