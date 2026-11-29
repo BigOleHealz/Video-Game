@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, initPhysics, Simulation, SLICE_BLOCK, TICK_DT, type InputCommand } from '@game/shared';
+import { Buttons, initPhysics, Simulation, MAINLAND, TICK_DT, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -42,7 +42,7 @@ describe('Room', () => {
     expect(p.ack).toBe(20);
     expect(ticks).toBeLessThan(20);
     // Every input was applied once, in order: the result equals a fresh simulation of the same inputs.
-    const check = new Simulation(SLICE_BLOCK);
+    const check = new Simulation(MAINLAND);
     check.spawnVehicles();
     check.setPlayer(1, start);
     for (const i of inputs) check.applyInput(1, i, TICK_DT);

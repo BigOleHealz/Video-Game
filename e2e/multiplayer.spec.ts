@@ -73,7 +73,7 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   await join(a);
   await join(b);
 
-  // Walk A to the car: it is parked up the avenue, ahead and to the right of the spawn.
+  // Walk A to the car: it is parked up the avenue, ahead and across the road from the spawn.
   const car = await game(b, (g) => (g as unknown as { vehicles: { x: number; z: number }[] }).vehicles[0]!);
   const self = (await game(a, (g) => g.self))!;
   await a.evaluate(([dx, dz]) => {

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { decode, encode, initPhysics, MessageType, Predictor, quantizeInput, Simulation, SLICE_BLOCK, TICK_DT, type InputCommand, type SnapshotMessage } from '@game/shared';
+import { decode, encode, initPhysics, MessageType, Predictor, quantizeInput, Simulation, MAINLAND, TICK_DT, type InputCommand, type SnapshotMessage } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -14,7 +14,7 @@ function largestCorrection(frameInterval: number, oneWay = 0.075): number {
   const room = new Room();
   const a = room.addPlayer();
   room.addPlayer();
-  const client = new Simulation(SLICE_BLOCK);
+  const client = new Simulation(MAINLAND);
   const toServer: { at: number; inputs: InputCommand[] }[] = [];
   const toClient: { at: number; m: SnapshotMessage }[] = [];
   const recent: InputCommand[] = [];

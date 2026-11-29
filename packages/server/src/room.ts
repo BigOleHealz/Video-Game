@@ -2,7 +2,7 @@ import {
   MAX_CHUNKS_PER_SNAPSHOT,
   MAX_INPUTS_PER_TICK,
   MAX_QUEUED_INPUTS,
-  SLICE_BLOCK,
+  MAINLAND,
   Simulation,
   TICK_DT,
   type BlockLayout,
@@ -30,7 +30,7 @@ export class Room {
   tick = 0;
   private nextId = 1;
 
-  constructor(layout: BlockLayout = SLICE_BLOCK) {
+  constructor(layout: BlockLayout = MAINLAND) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
   }

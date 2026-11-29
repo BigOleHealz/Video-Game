@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { CHEETAH, Predictor, SLICE_BLOCK, Simulation, TICK_DT, initPhysics, quantizeInput, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { CHEETAH, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
@@ -57,11 +57,11 @@ async function main(): Promise<void> {
 
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, profile.drawDistance * 4);
   const world = new World(renderer, profile);
-  const lamps = new StreetLights(SLICE_BLOCK.lamps, profile.streetLights, profile.shadowsSoft);
+  const lamps = new StreetLights(MAINLAND.lamps, profile.streetLights, profile.shadowsSoft);
   world.scene.add(lamps.group);
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
-  const sim = new Simulation(SLICE_BLOCK);
+  const sim = new Simulation(MAINLAND);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   world.scene.add(destructionView.group);
   let hour = Number(params.get('time') ?? 17.5);
@@ -79,9 +79,9 @@ async function main(): Promise<void> {
   world.scene.add(skyline.mesh);
   disposers.push(() => skyline.dispose());
   if (kit) {
-    const city = buildCity(kit, SLICE_BLOCK);
-    const streets = buildStreets(SLICE_BLOCK, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
-    skin = new ChunkSkin(kit, SLICE_BLOCK, sim.destruction);
+    const city = buildCity(kit, MAINLAND);
+    const streets = buildStreets(MAINLAND, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
+    skin = new ChunkSkin(kit, MAINLAND, sim.destruction);
     world.scene.add(city.group, streets.group, skin.group);
     world.setGroundVisible(false);
     props = new StreetProps(kit, SLICE_BLOCK, profile);
@@ -90,7 +90,7 @@ async function main(): Promise<void> {
     destructionView.useSkin(skin);
     disposers.push(() => city.dispose(), () => streets.dispose(), () => skin?.dispose(), () => props?.dispose(), () => kit.dispose());
   } else {
-    const block = buildBlockGreybox(SLICE_BLOCK);
+    const block = buildBlockGreybox(MAINLAND);
     world.scene.add(block.group);
     disposers.push(() => block.dispose());
   }
