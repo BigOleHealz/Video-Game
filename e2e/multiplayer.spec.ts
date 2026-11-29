@@ -65,44 +65,62 @@ test('two players see each other move, with no snapback for the mover', async ({
   await b.context().close();
 });
 
-test('a player gets into the Cheetah and the other player sees it drive off', async ({ browser }) => {
+// Runs while the Cheetah is still parked behind the spawn, so the shot is short and the line of fire
+// crosses one lane instead of running up a busy avenue. It leaves a wreck for 30 s; the drive test
+// runs last, long after the car is back.
+test('a player shoots the Cheetah until it burns and explodes, and both players see the blast', async ({ browser }) => {
+  type Car = { id: number; x: number; z: number; health: number; wrecked: boolean };
+  type Debug = GameDebug & { vehicles: Car[]; blasts: number; puffs: number; ammo: number; setYaw(v: number): void; setPitch(v: number): void };
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   await join(a);
   await join(b);
+  const car = () => game(a, (g) => (g as unknown as Debug).vehicles.find((v) => v.id === 1)!);
+  await expect.poll(async () => (await car())?.wrecked).toBe(false);
 
-  // Walk A to the car: it is parked up the avenue, ahead and across the road from the spawn.
-  const car = await game(b, (g) => (g as unknown as { vehicles: { x: number; z: number }[] }).vehicles[0]!);
-  const self = (await game(a, (g) => g.self))!;
-  await a.evaluate(([dx, dz]) => {
-    const g = (window as unknown as { __game: { setYaw?: (y: number) => void } }).__game;
-    g.setYaw?.(Math.atan2(-dx!, -dz!));
-  }, [car.x - self.x, car.z - self.z]);
-  await game(a, (g) => g.press('KeyW', true));
-  // Re-aim at the car while walking, so we round the car's corner instead of pushing into it.
+  // Aim at the body over the right shoulder, the same solve as the duel test. Hold fire while
+  // another car is in the line (traffic passes; shooting it would leave wrecks in the way).
+  /** What the shooter saw each poll, printed if the car never goes down. */
+  const trail: string[] = [];
+  const aim = async () => {
+    const me = (await game(a, (g) => g.self))!;
+    const all = await game(a, (g) => (g as unknown as Debug).vehicles);
+    const c = all.find((v) => v.id === 1)!;
+    const len = Math.hypot(c.x - me.x, c.z - me.z);
+    const blocked = all.some((v) => {
+      if (v.id === 1) return false;
+      const along = ((v.x - me.x) * (c.x - me.x) + (v.z - me.z) * (c.z - me.z)) / len;
+      const side = Math.abs((v.x - me.x) * (c.z - me.z) - (v.z - me.z) * (c.x - me.x)) / len;
+      return along > 0 && along < len - 3 && side < 2.6;
+    });
+    let yaw = Math.atan2(-(c.x - me.x), -(c.z - me.z));
+    for (let i = 0; i < 3; i++) yaw = Math.atan2(-(c.x - (me.x + Math.cos(yaw) * 0.55)), -(c.z - (me.z - Math.sin(yaw) * 0.55)));
+    const pitch = Math.atan2(0.6 - 1.5, Math.hypot(c.x - me.x, c.z - me.z) - 1);
+    await a.evaluate(([y, p]) => {
+      const g = (window as unknown as { __game: Debug }).__game;
+      g.setYaw(y!);
+      g.setPitch(p!);
+    }, [yaw, pitch]);
+    await a.evaluate((down) => (window as unknown as { __game: Debug }).__game.press('Mouse0', down), !blocked);
+    trail.push(`me ${me.x.toFixed(1)},${me.z.toFixed(1)} car ${c.x.toFixed(1)},${c.z.toFixed(1)} hp ${c.health} ${blocked ? 'blocked' : 'firing'}`);
+  };
   await expect.poll(async () => {
-    const s = (await game(a, (g) => g.self))!;
-    await a.evaluate(([dx, dz]) => (window as unknown as { __game: { setYaw(y: number): void } }).__game.setYaw(Math.atan2(-dx!, -dz!)), [car.x - s.x, car.z - s.z]);
-    return Math.hypot(s.x - car.x, s.z - car.z);
-  }, { timeout: 20_000, intervals: [200] }).toBeLessThan(4);
-  await game(a, (g) => g.press('KeyW', false));
+    await aim();
+    return (await car()).health;
+  }, { timeout: 30_000, intervals: [250] }).toBe(0).catch((e: unknown) => {
+    console.log(trail.filter((_, i) => i % 8 === 0).join('\n'));
+    throw e;
+  });
+  await game(a, (g) => g.press('Mouse0', false));
 
-  await game(a, (g) => g.press('KeyE', true));
-  await a.waitForTimeout(100);
-  await game(a, (g) => g.press('KeyE', false));
-  await expect.poll(() => game(a, (g) => (g as unknown as { driving: number }).driving)).toBe(1);
-
-  await game(a, (g) => g.press('KeyW', true));
-  await a.waitForTimeout(2000);
-  await game(a, (g) => g.press('KeyW', false));
-
-  // B sees the car well away from where it was parked.
-  await expect.poll(async () => {
-    const v = await game(b, (g) => (g as unknown as { vehicles: { x: number; z: number }[] }).vehicles[0]!);
-    return Math.hypot(v.x - car.x, v.z - car.z);
-  }).toBeGreaterThan(8);
+  // It burns for four seconds, then goes up. Both players see the wreck and the blast.
+  for (const page of [a, b]) {
+    await expect.poll(() => game(page, (g) => (g as unknown as Debug).vehicles.find((v) => v.id === 1)!.wrecked), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => game(page, (g) => (g as unknown as Debug).blasts), { timeout: 5_000 }).toBeGreaterThan(0);
+  }
+  expect(await game(b, (g) => (g as unknown as Debug).puffs)).toBeGreaterThan(0);
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
@@ -298,62 +316,48 @@ test('pedestrians walk the sidewalks and both players see the same people', asyn
   await b.context().close();
 });
 
-// Runs last: it leaves the Cheetah a wreck for 30 s on the shared test server.
-test('a player shoots the Cheetah until it burns and explodes, and both players see the blast', async ({ browser }) => {
-  type Car = { id: number; x: number; z: number; health: number; wrecked: boolean };
-  type Debug = GameDebug & { vehicles: Car[]; blasts: number; puffs: number; ammo: number; setYaw(v: number): void; setPitch(v: number): void };
+// Runs last: it drives the Cheetah away up the avenue.
+test('a player gets into the Cheetah and the other player sees it drive off', async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   await join(a);
   await join(b);
-  const car = () => game(a, (g) => (g as unknown as Debug).vehicles.find((v) => v.id === 1)!);
-  await expect.poll(async () => (await car())?.wrecked).toBe(false);
 
-  // Earlier tests drove the car up the open avenue; shoot it from where we stand (walking there is
-  // too slow at CI's frame rate, and the carbine reaches 250 m).
-  // Aim at the body over the right shoulder, the same solve as the duel test. Hold fire while
-  // another car is in the line (traffic passes; shooting it would leave wrecks in the way).
-  /** What the shooter saw each poll, printed if the car never goes down. */
-  const trail: string[] = [];
-  const aim = async () => {
-    const me = (await game(a, (g) => g.self))!;
-    const all = await game(a, (g) => (g as unknown as Debug).vehicles);
-    const c = all.find((v) => v.id === 1)!;
-    const len = Math.hypot(c.x - me.x, c.z - me.z);
-    const blocked = all.some((v) => {
-      if (v.id === 1) return false;
-      const along = ((v.x - me.x) * (c.x - me.x) + (v.z - me.z) * (c.z - me.z)) / len;
-      const side = Math.abs((v.x - me.x) * (c.z - me.z) - (v.z - me.z) * (c.x - me.x)) / len;
-      return along > 0 && along < len - 3 && side < 2.6;
-    });
-    let yaw = Math.atan2(-(c.x - me.x), -(c.z - me.z));
-    for (let i = 0; i < 3; i++) yaw = Math.atan2(-(c.x - (me.x + Math.cos(yaw) * 0.55)), -(c.z - (me.z - Math.sin(yaw) * 0.55)));
-    const pitch = Math.atan2(0.6 - 1.5, Math.hypot(c.x - me.x, c.z - me.z) - 1);
-    await a.evaluate(([y, p]) => {
-      const g = (window as unknown as { __game: Debug }).__game;
-      g.setYaw(y!);
-      g.setPitch(p!);
-    }, [yaw, pitch]);
-    await a.evaluate((down) => (window as unknown as { __game: Debug }).__game.press('Mouse0', down), !blocked);
-    trail.push(`me ${me.x.toFixed(1)},${me.z.toFixed(1)} car ${c.x.toFixed(1)},${c.z.toFixed(1)} hp ${c.health} ${blocked ? 'blocked' : 'firing'}`);
-  };
+  // Walk A to the car, parked behind the spawn (back from its wreck by now; wait if not).
+  type Car = { id: number; x: number; z: number; wrecked: boolean };
+  const cheetah = () => game(b, (g) => (g as unknown as { vehicles: Car[] }).vehicles.find((v) => v.id === 1));
+  await expect.poll(async () => (await cheetah())?.wrecked, { timeout: 45_000 }).toBe(false);
+  const car = (await cheetah())!;
+  const self = (await game(a, (g) => g.self))!;
+  await a.evaluate(([dx, dz]) => {
+    const g = (window as unknown as { __game: { setYaw?: (y: number) => void } }).__game;
+    g.setYaw?.(Math.atan2(-dx!, -dz!));
+  }, [car.x - self.x, car.z - self.z]);
+  await game(a, (g) => g.press('KeyW', true));
+  // Re-aim at the car while walking, so we round the car's corner instead of pushing into it.
   await expect.poll(async () => {
-    await aim();
-    return (await car()).health;
-  }, { timeout: 30_000, intervals: [250] }).toBe(0).catch((e: unknown) => {
-    console.log(trail.filter((_, i) => i % 8 === 0).join('\n'));
-    throw e;
-  });
-  await game(a, (g) => g.press('Mouse0', false));
+    const s = (await game(a, (g) => g.self))!;
+    await a.evaluate(([dx, dz]) => (window as unknown as { __game: { setYaw(y: number): void } }).__game.setYaw(Math.atan2(-dx!, -dz!)), [car.x - s.x, car.z - s.z]);
+    return Math.hypot(s.x - car.x, s.z - car.z);
+  }, { timeout: 20_000, intervals: [200] }).toBeLessThan(4);
+  await game(a, (g) => g.press('KeyW', false));
 
-  // It burns for four seconds, then goes up. Both players see the wreck and the blast.
-  for (const page of [a, b]) {
-    await expect.poll(() => game(page, (g) => (g as unknown as Debug).vehicles[0]!.wrecked), { timeout: 15_000 }).toBe(true);
-    await expect.poll(() => game(page, (g) => (g as unknown as Debug).blasts), { timeout: 5_000 }).toBeGreaterThan(0);
-  }
-  expect(await game(b, (g) => (g as unknown as Debug).puffs)).toBeGreaterThan(0);
+  await game(a, (g) => g.press('KeyE', true));
+  await a.waitForTimeout(100);
+  await game(a, (g) => g.press('KeyE', false));
+  await expect.poll(() => game(a, (g) => (g as unknown as { driving: number }).driving)).toBe(1);
+
+  await game(a, (g) => g.press('KeyW', true));
+  await a.waitForTimeout(2000);
+  await game(a, (g) => g.press('KeyW', false));
+
+  // B sees the car well away from where it was parked.
+  await expect.poll(async () => {
+    const v = await game(b, (g) => (g as unknown as { vehicles: Car[] }).vehicles.find((v) => v.id === 1)!);
+    return Math.hypot(v.x - car.x, v.z - car.z);
+  }).toBeGreaterThan(8);
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
