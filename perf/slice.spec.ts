@@ -131,8 +131,11 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // SwiftShader renders Medium at about 1 fps at 720p; a small canvas keeps the soak to a few minutes
-  // without changing what gets created or freed.
-  test.setTimeout(300_000);
+  // without changing what gets created or freed. The soak's length is set by its steps, and every
+  // step waits on a frame, so its wall time follows the runner's CPU: the same commit has taken 3.4
+  // and over 5 minutes on different runners. Frame time is reported, not gated (see the top of this
+  // file), so the timeout only guards against a hang and leaves room for a slow runner.
+  test.setTimeout(600_000);
   await page.setViewportSize({ width: 480, height: 270 });
   const { cdp } = await open(page, 'medium');
   const heapStart = await heapMb(cdp);
