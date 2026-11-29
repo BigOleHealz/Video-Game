@@ -140,7 +140,8 @@ test('low: unloading every streaming cell returns GPU resources to baseline, eve
     await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
     return (await cells()).length;
   };
-  // The player stands a little off the spawn the cells were first built around; settle there.
+  // Start from nothing: cells kept inside the unload slack would otherwise make the first count differ.
+  expect(await settle(-1)).toBe(0);
   const full = await settle(180);
   expect(full, 'cells loaded around the spawn').toBeGreaterThan(3);
   const loadedGeometries = (await memory()).geometries;
