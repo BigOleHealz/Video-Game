@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { CHEETAH, Predictor, SLICE_BLOCK, Simulation, TICK_DT, initPhysics, quantizeInput, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
-import { buildBlockGreybox } from './block-view';
+import { buildBlockGreybox, buildStreets } from './block-view';
+import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl } from './connection';
 import { InputSampler } from './input';
@@ -54,8 +55,6 @@ async function main(): Promise<void> {
 
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, profile.drawDistance * 4);
   const world = new World(renderer, profile);
-  const block = buildBlockGreybox(SLICE_BLOCK);
-  world.scene.add(block.group);
   const lamps = new StreetLights(SLICE_BLOCK.lamps, profile.streetLights, profile.shadowsSoft);
   world.scene.add(lamps.group);
   const frame = createFrame(renderer, world.scene, camera, profile);
@@ -68,6 +67,21 @@ async function main(): Promise<void> {
 
   const assets = new AssetLibrary(renderer);
   const haveAssets = await assets.init();
+  // Kit-built buildings and textured streets when the asset build has the kit; the greybox otherwise (dev without `pnpm assets`).
+  const kit = haveAssets ? await Kit.load(assets, profile).catch((e: unknown) => { console.warn('building kit failed to load', e); return null; }) : null;
+  const disposers: (() => void)[] = [];
+  if (kit) {
+    const city = buildCity(kit, SLICE_BLOCK);
+    const streets = buildStreets(SLICE_BLOCK, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
+    const skin = new ChunkSkin(kit, SLICE_BLOCK, sim.destruction);
+    world.scene.add(city.group, streets.group, skin.group);
+    destructionView.useSkin(skin);
+    disposers.push(() => city.dispose(), () => streets.dispose(), () => skin.dispose(), () => kit.dispose());
+  } else {
+    const block = buildBlockGreybox(SLICE_BLOCK);
+    world.scene.add(block.group);
+    disposers.push(() => block.dispose());
+  }
   const placeholder = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8).translate(0, 0.9, 0);
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
@@ -189,6 +203,9 @@ async function main(): Promise<void> {
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
     setTime: (h: number) => { hour = h; world.setTimeOfDay(h); },
     setYaw: (yaw: number) => { input.yaw = yaw; },
+    setPitch: (pitch: number) => { input.pitch = pitch; },
+    /** Screenshot camera: [x, y, z, targetX, targetY, targetZ], or null to follow the player again. */
+    view: null as number[] | null,
   };
   (window as unknown as { __game: typeof debug }).__game = debug;
 
@@ -283,6 +300,10 @@ async function main(): Promise<void> {
       target.z + Math.cos(input.yaw) * Math.cos(input.pitch) * distance,
     );
     camera.lookAt(target);
+    if (debug.view) {
+      camera.position.fromArray(debug.view);
+      camera.lookAt(debug.view[3]!, debug.view[4]!, debug.view[5]!);
+    }
     world.follow(target);
     if (params.has('cycle')) {
       hour = (hour + frameDt / 10) % 24;
@@ -298,6 +319,8 @@ async function main(): Promise<void> {
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
     destructionView.update(frameDt, movers);
     lamps.setNight(world.night);
+    kit?.setNight(world.night);
+    frame.setNight(world.night);
     lamps.update(target);
     frame.render();
   });
@@ -318,7 +341,7 @@ async function main(): Promise<void> {
     for (const id of [...avatars.keys()]) removeAvatar(id);
     placeholder.dispose();
     carBox.dispose();
-    block.dispose();
+    for (const d of disposers) d();
     lamps.dispose();
     destructionView.dispose();
     frame.dispose();

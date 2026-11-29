@@ -45,13 +45,14 @@ KTX2 textures need `toktx` from KTX-Software on the build machine; without it th
 packages/shared   simulation and rules. Pure TS, no DOM, no Three.js. Runs on the server; the client runs it only to predict itself.
 packages/server   rooms, 30 Hz tick, ws networking, persistence
 packages/client   Three.js WebGPURenderer (WebGL2 fallback), audio, input, UI, prediction
-tools/assets      gltf-transform pipeline: meshopt, LODs, textures, clip sets, manifest (per-cell manifests in M2)
+tools/assets      gltf-transform pipeline: meshopt, LODs, textures, clip sets, PBR material sets, the building kit (kit.ts, authored in code), manifest (per-cell manifests in M2)
 tools/rig         Blender (bpy) authoring scripts: Rocketbox characters on their full rig, in-place mocap clip sets
-assets/           source assets (models, audio). Never edit in place; the pipeline writes built copies.
+assets/           source assets (models, audio, materials). Never edit in place; the pipeline writes built copies.
 ```
 
 - **The server is authoritative.** The client predicts the local player and their vehicle, replays unacknowledged inputs on each snapshot, and blends out errors. Everything else renders interpolated about 100 ms in the past.
 - **Destruction:** the server tracks chunk state and broadcasts seeded events. Debris is client-only and never synced. Rubble collision comes from coarse server shapes.
+- **Buildings:** `packages/client/src/kit/` plans each layout footprint into kit pieces (seeded by building id), merges them per material, and cuts destructible buildings along their shared `fracture()` chunks so the server's chunk ids drive what disappears.
 - **Streaming:** the world is split into cells. Each loaded object belongs to a cell, and the cell's `dispose()` frees geometry, textures, materials, audio and listeners.
 
 ## Rules

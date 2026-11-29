@@ -24,4 +24,14 @@ export interface Manifest {
   models: Record<string, { lods: { file: string; triangles: number; bytes: number }[] }>;
   /** Clip sets by id (e.g. "rocketbox/female"): in-place clips with ground speed for foot-locked playback. */
   clips?: Record<string, { file: string; clips: Record<string, { duration: number; groundSpeed: number }> }>;
+  /** PBR texture sets by name (assets/materials). `tile` is the metres one texture repeat covers. */
+  materials?: Record<string, MaterialEntry>;
+}
+
+export const MATERIAL_SIZES = [1024, 512] as const;
+export type MaterialMaps = { color: string; normal: string; orm: string };
+export interface MaterialEntry {
+  tile: number;
+  /** Map files by texture size, so each quality tier downloads only the size it draws. */
+  sizes: Record<(typeof MATERIAL_SIZES)[number], MaterialMaps>;
 }

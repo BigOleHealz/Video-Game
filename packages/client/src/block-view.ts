@@ -54,3 +54,85 @@ export function buildBlockGreybox(layout: BlockLayout): { group: THREE.Group; di
     },
   };
 }
+
+/** A flat rectangle on the ground with UVs in world metres, so tiled materials line up everywhere. */
+function groundRect(x0: number, x1: number, z0: number, z1: number, y: number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([x0, y, z1, x1, y, z1, x1, y, z0, x0, y, z0], 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([x0, -z1, x1, -z1, x1, -z0, x0, -z0], 2));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  return g;
+}
+
+/**
+ * Streets for the kit-built block: asphalt roads, concrete sidewalks and open ground, and painted
+ * markings (double yellow centre lines, white edge lines, stop lines and zebra crossings).
+ * Flat, as the collision is; curbs are paint until terrain arrives.
+ */
+export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Material; sidewalk: THREE.Material }): { group: THREE.Group; dispose(): void } {
+  const group = new THREE.Group();
+  group.name = 'streets';
+  const geometries: THREE.BufferGeometry[] = [];
+  const e = layout.extent;
+  const add = (parts: THREE.BufferGeometry[], material: THREE.Material, name: string) => {
+    const merged = mergeGeometries(parts);
+    for (const p of parts) p.dispose();
+    geometries.push(merged);
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.name = name;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  };
+  add([groundRect(-e, e, -e, e, 0.01)], materials.sidewalk, 'sidewalk');
+  add(layout.roads.map((r) => (r.axis === 'ns' ? groundRect(r.at - r.width / 2, r.at + r.width / 2, -e, e, 0.02) : groundRect(-e, e, r.at - r.width / 2, r.at + r.width / 2, 0.021))), materials.asphalt, 'roads');
+
+  // Paint: per-vertex colour so white and yellow share one draw call.
+  const paint: THREE.BufferGeometry[] = [];
+  const white = new THREE.Color(0xe8e6df);
+  const yellow = new THREE.Color(0xe0b13a);
+  const stripe = (a0: number, a1: number, b0: number, b1: number, axis: 'ns' | 'ew', c: THREE.Color) => {
+    const g = axis === 'ns' ? groundRect(b0, b1, a0, a1, 0.03) : groundRect(a0, a1, b0, b1, 0.03);
+    g.setAttribute('color', new THREE.Float32BufferAttribute([...c.toArray(), ...c.toArray(), ...c.toArray(), ...c.toArray()], 3));
+    paint.push(g);
+  };
+  for (const road of layout.roads) {
+    const cross = layout.roads.filter((r) => r.axis !== road.axis).map((r) => [r.at - r.width / 2, r.at + r.width / 2] as const).sort((a, b) => a[0] - b[0]);
+    // Runs of road between intersections.
+    const runs: [number, number][] = [];
+    let from = -e;
+    for (const [a, b] of cross) {
+      runs.push([from, a]);
+      from = b;
+    }
+    runs.push([from, e]);
+    const half = road.width / 2;
+    for (const [a0, a1] of runs) {
+      if (a1 - a0 < 4) continue;
+      const s0 = a0 + (a0 > -e ? 3.5 : 0);
+      const s1 = a1 - (a1 < e ? 3.5 : 0);
+      for (const off of [-0.18, 0.08]) stripe(s0, s1, road.at + off, road.at + off + 0.1, road.axis, yellow);
+      for (const side of [-1, 1]) stripe(s0, s1, road.at + side * (half - 0.45) - 0.06, road.at + side * (half - 0.45) + 0.06, road.axis, white);
+      // Zebra crossing and a stop line at each intersection end of the run.
+      for (const [end, dir] of [[a0, 1], [a1, -1]] as const) {
+        if (Math.abs(end) >= e) continue;
+        for (let k = 0; k < 8; k++) {
+          const b = road.at - half + 0.5 + k * ((road.width - 1) / 8);
+          stripe(Math.min(end + dir * 0.6, end + dir * 3.0), Math.max(end + dir * 0.6, end + dir * 3.0), b, b + 0.55, road.axis, white);
+        }
+        // Stop line across the inbound half only.
+        const inbound = dir > 0 ? [road.at - half + 0.3, road.at - 0.3] : [road.at + 0.3, road.at + half - 0.3];
+        stripe(Math.min(end + dir * 3.3, end + dir * 3.7), Math.max(end + dir * 3.3, end + dir * 3.7), inbound[0]!, inbound[1]!, road.axis, white);
+      }
+    }
+  }
+  add(paint, new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75 }), 'road-paint');
+  const paintMaterial = (group.children.at(-1) as THREE.Mesh).material as THREE.Material;
+  return {
+    group,
+    dispose() {
+      for (const g of geometries) g.dispose();
+      paintMaterial.dispose();
+    },
+  };
+}

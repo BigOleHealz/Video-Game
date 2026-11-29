@@ -1,0 +1,10 @@
+{
+  "stucco": { "source": "ambientCG", "asset": "Plaster003", "tile": 2.5, "note": "Rough exterior stucco. Tinted per building by vertex colour." },
+  "plaster": { "source": "ambientCG", "asset": "PaintedPlaster017", "tile": 2.0, "note": "Smooth painted plaster for trim, bands and fins." },
+  "concrete": { "source": "ambientCG", "asset": "Concrete034", "tile": 3.0, "note": "Slabs, balconies, columns, broken wall cores." },
+  "roof": { "source": "ambientCG", "asset": "Concrete044C", "tile": 4.0, "note": "Weathered flat roofs." },
+  "sidewalk": { "source": "ambientCG", "asset": "Concrete031", "tile": 3.0, "note": "Sidewalks and open ground." },
+  "asphalt": { "source": "ambientCG", "asset": "Asphalt031", "tile": 5.0, "note": "Roads." },
+  "tile": { "source": "ambientCG", "asset": "Tiles107", "tile": 1.2, "note": "Shopfront bulkheads and café floor." },
+  "metal": { "source": "ambientCG", "asset": "Metal049A", "tile": 1.0, "note": "Painted metal: frames, railings, awnings, rooftop units." }
+}
