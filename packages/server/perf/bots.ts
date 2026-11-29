@@ -9,6 +9,8 @@ const SWING = { x: car.x, z: cafe.z + cafe.d / 2 + 11 };
 
 export interface Bot {
   stop(): void;
+  /** Where the bot is and the cars around it, for a failed run's log. */
+  describe(): string;
 }
 
 /**
@@ -63,6 +65,14 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
   }, 1000 / 30);
   return new Promise((resolve, reject) => {
     ws.once('error', reject);
-    ws.once('open', () => resolve({ stop: () => { clearInterval(timer); ws.close(); } }));
+    ws.once('open', () => resolve({
+      stop: () => { clearInterval(timer); ws.close(); },
+      describe: () => {
+        const snap = last as SnapshotMessage | null;
+        const me = snap?.players.find((p) => p.id === id);
+        const cars = (snap?.vehicles ?? []).filter((v) => !me || Math.hypot(v.x - me.x, v.z - me.z) < 20);
+        return JSON.stringify({ phase, leg, me: me && { x: +me.x.toFixed(1), z: +me.z.toFixed(1), vehicle: me.vehicle }, cars: cars.map((v) => ({ id: v.id, x: +v.x.toFixed(1), z: +v.z.toFixed(1), speed: +v.speed.toFixed(1), driver: v.driver, wrecked: v.wrecked })) });
+      },
+    }));
   });
 }
