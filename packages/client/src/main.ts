@@ -175,6 +175,8 @@ async function main(): Promise<void> {
   const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
   const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, profile.tier === 'high' ? 0 : 1);
   world.scene.add(pedView.group);
+  // Officers carry the sidearm, posed like a player's.
+  pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
   if (haveAssets) void pedView.warm(renderer, world.scene, camera);
   const fxSeen = new Set<number>();
 
@@ -246,6 +248,7 @@ async function main(): Promise<void> {
     get visual() { return predictor?.state ? predictor.visual : null; },
     get driving() { return predictor?.state?.vehicle ?? 0; },
     get health() { return selfSnap?.health ?? 0; },
+    get wanted() { return selfSnap?.wanted ?? null; },
     get ammo() { return selfSnap?.ammo ?? 0; },
     get shots() { return shotsSeen; },
     get blasts() { return fx.blasts; },
@@ -426,7 +429,7 @@ async function main(): Promise<void> {
     destructionView.update(frameDt, movers);
     tracers.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
-    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined });
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted });
     fleet.update(carPoses);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.peds = peds;

@@ -1,6 +1,7 @@
 import {
   buildSidewalks,
   createRng,
+  OFFICER_ID_BASE,
   PED_HEALTH,
   PED_ID_BASE,
   PED_RUN_SPEED,
@@ -83,7 +84,7 @@ export class Pedestrians {
     if (!node || !node.edges.length) return 0;
     if (!force) for (const p of this.sim.players.values()) if (Math.hypot(p.x - node.x, p.z - node.z) < SPAWN_CLEAR) return 0;
     const id = this.nextId++;
-    if (this.nextId > 0xfff0) this.nextId = PED_ID_BASE;
+    if (this.nextId >= OFFICER_ID_BASE) this.nextId = PED_ID_BASE;
     const to = node.edges[this.rng.int(0, node.edges.length)]!.to;
     const ped: Ped = {
       id, x: node.x, y: 0, z: node.z, yaw: 0, from: at, to, s: force ? 0 : this.rng.next() * this.edgeLength(at, to) * 0.8,
@@ -124,12 +125,17 @@ export class Pedestrians {
     return this.peds.has(id);
   }
 
-  damage(id: number, amount: number, tick: number): void {
+  /** Returns true when it killed them. */
+  damage(id: number, amount: number, tick: number): boolean {
     const p = this.peds.get(id);
-    if (!p || p.health <= 0) return;
+    if (!p || p.health <= 0) return false;
     p.health = Math.max(0, p.health - amount);
-    if (p.health === 0) p.diedAt = tick;
-    else this.scare(p, p.x, p.z, tick);
+    if (p.health === 0) {
+      p.diedAt = tick;
+      return true;
+    }
+    this.scare(p, p.x, p.z, tick);
+    return false;
   }
 
   /** Everyone within `radius` of (x, z) runs away from it. */

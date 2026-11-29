@@ -31,6 +31,7 @@ import {
   type VehicleState,
   type ShotEvent,
   type Simulation,
+  type Crime,
   type Target,
 } from '@game/shared';
 
@@ -46,6 +47,7 @@ export interface Arms {
 }
 
 import type { Pedestrians } from './pedestrians';
+import type { Police } from './police';
 import { GUNFIRE_SCARE } from './pedestrians';
 
 const HISTORY = MAX_REWIND_TICKS + 4;
@@ -72,6 +74,12 @@ export class Combat {
   readonly wrecks = new Map<number, number>();
   /** The last tick each player was run over, so one pass is one hit. */
   private runover = new Map<number, number>();
+  /** Who last damaged each vehicle: blowing it up, and what its blast kills, are theirs. */
+  private vehicleAttacker = new Map<number, number>();
+  /** Police officers, once the room has them: shootable, and their hits come through here. */
+  police?: Police;
+  /** A player committed a crime (police heat). */
+  onCrime?: (player: number, crime: Crime, tick: number) => void;
 
   constructor(
     private sim: Simulation,
@@ -128,6 +136,7 @@ export class Combat {
     const targets = this.rewound(view).filter((t) => t.id !== id);
     // Pedestrians walk slowly enough to trace where they are now.
     if (this.peds) targets.push(...this.peds.targets());
+    if (this.police) targets.push(...this.police.targets());
     const hit = traceTargets(ray, targets, reach);
     const t = hit ? hit.t : reach;
     const to: [number, number, number] = [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t];
@@ -136,9 +145,8 @@ export class Combat {
       this.peds.alarm(ray.ox, ray.oz, GUNFIRE_SCARE, tick);
       this.peds.alarm(to[0], to[2], GUNFIRE_SCARE * 0.5, tick);
     }
-    if (hit && this.peds?.isPed(hit.id)) this.peds.damage(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick);
-    else if (hit) this.damage(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick);
-    else if (wall?.vehicle !== undefined) this.damageVehicle(wall.vehicle, weapon.damage, tick);
+    if (hit) this.hurt(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick, id);
+    else if (wall?.vehicle !== undefined) this.damageVehicle(wall.vehicle, weapon.damage, tick, id);
     else if (wall?.chunk !== undefined) {
       const total = (this.chunkDamage.get(wall.chunk) ?? 0) + weapon.damage;
       if (total >= CHUNK_HEALTH) {
@@ -148,23 +156,38 @@ export class Combat {
     }
   }
 
-  damage(id: number, amount: number, tick: number): void {
+  /** Damage to anyone by id (player, pedestrian or officer), credited to `attacker` (a player id, or 0). */
+  hurt(id: number, amount: number, tick: number, attacker = 0): void {
+    let killed: boolean;
+    let crime: Crime = 'defeat';
+    if (this.peds?.isPed(id)) killed = this.peds.damage(id, amount, tick);
+    else if (this.police?.isOfficer(id)) {
+      killed = this.police.damage(id, amount, tick);
+      crime = 'officer';
+    } else killed = this.damage(id, amount, tick);
+    if (killed && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
+  }
+
+  /** Damage to a player. Returns true when it killed them. */
+  damage(id: number, amount: number, tick: number): boolean {
     const p = this.sim.players.get(id);
     const arms = this.arms.get(id);
-    if (!p || !arms || isDead(p)) return;
+    if (!p || !arms || isDead(p)) return false;
     p.health = Math.max(0, (p.health ?? MAX_HEALTH) - amount);
     arms.lastHit = tick;
-    if (p.health > 0) return;
+    if (p.health > 0) return false;
     arms.diedAt = tick;
     arms.reloadUntil = 0;
     this.sim.exitVehicle(id);
     p.vx = p.vz = 0;
+    return true;
   }
 
   /** Vehicle damage from any source. At zero the car catches fire, then explodes BURN_TICKS later. */
-  damageVehicle(id: number, amount: number, tick: number): void {
+  damageVehicle(id: number, amount: number, tick: number, attacker = 0): void {
     const v = this.sim.vehicles.get(id);
     if (!v || v.wrecked || amount <= 0) return;
+    if (attacker && attacker !== v.driver) this.vehicleAttacker.set(id, attacker);
     v.health = Math.max(0, (v.health ?? VEHICLE_HEALTH) - amount);
     if (v.health === 0 && !this.burning.has(id)) this.burning.set(id, tick + BURN_TICKS);
   }
@@ -173,25 +196,25 @@ export class Combat {
    * An explosion: people, vehicles and walls near it take damage that falls off with distance.
    * People inside a car are shielded by it (the car takes the hit instead).
    */
-  blast(x: number, y: number, z: number, tick: number, source = 0): void {
+  blast(x: number, y: number, z: number, tick: number, source = 0, attacker = 0): void {
     if (this.blasts.length < 255) this.blasts.push({ x, y, z });
     for (const [id, p] of this.sim.players) {
       if (isDead(p) || p.vehicle) continue;
       const d = Math.hypot(p.x - x, p.y + 0.9 - y, p.z - z);
-      if (d < BLAST_RADIUS) this.damage(id, BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS), tick);
+      if (d < BLAST_RADIUS) this.hurt(id, BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS), tick, attacker);
     }
-    if (this.peds) {
-      for (const t of this.peds.targets()) {
-        const d = Math.hypot(t.x - x, 0.9 - y, t.z - z);
-        if (d < BLAST_RADIUS) this.peds.damage(t.id, BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS), tick);
-      }
-      this.peds.alarm(x, z, BLAST_RADIUS * 5, tick);
+    // Copied first: a death changes the live lists.
+    const people = [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? [])];
+    for (const t of people) {
+      const d = Math.hypot(t.x - x, 0.9 - y, t.z - z);
+      if (d < BLAST_RADIUS) this.hurt(t.id, BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS), tick, attacker);
     }
+    this.peds?.alarm(x, z, BLAST_RADIUS * 5, tick);
     for (const v of this.sim.vehicles.values()) {
       if (v.id === source || v.wrecked) continue;
       const d = Math.hypot(v.x - x, BLAST_HEIGHT - y, v.z - z);
       if (d >= BLAST_RADIUS) continue;
-      this.damageVehicle(v.id, BLAST_VEHICLE_DAMAGE * (1 - d / BLAST_RADIUS), tick);
+      this.damageVehicle(v.id, BLAST_VEHICLE_DAMAGE * (1 - d / BLAST_RADIUS), tick, attacker);
       // A car already burning goes up straight after: chain reactions.
       const at = this.burning.get(v.id);
       if (at !== undefined) this.burning.set(v.id, Math.min(at, tick + CHAIN_DELAY_TICKS));
@@ -203,13 +226,16 @@ export class Combat {
   private explode(v: VehicleState, tick: number): void {
     this.burning.delete(v.id);
     this.wrecks.set(v.id, tick);
+    const attacker = this.vehicleAttacker.get(v.id) ?? 0;
+    this.vehicleAttacker.delete(v.id);
+    if (attacker && this.sim.players.has(attacker)) this.onCrime?.(attacker, 'wreck', tick);
     // Whoever is still inside dies with it.
-    if (v.driver) this.damage(v.driver, MAX_HEALTH * 10, tick);
+    if (v.driver) this.hurt(v.driver, MAX_HEALTH * 10, tick, attacker);
     v.wrecked = true;
     v.health = 0;
     v.speed = v.lateral = v.steer = 0;
     v.driver = 0;
-    this.blast(v.x, BLAST_HEIGHT, v.z, tick, v.id);
+    this.blast(v.x, BLAST_HEIGHT, v.z, tick, v.id, attacker);
   }
 
   /** Fast cars hurt the people they drive through (collision ignores characters, so they pass on). */
@@ -227,11 +253,10 @@ export class Combat {
         if (Math.abs(along) > CHEETAH.halfLength + 0.35 || Math.abs(side) > CHEETAH.halfWidth + 0.35) return;
         if (tick - (this.runover.get(id) ?? -Infinity) < RUNOVER_COOLDOWN_TICKS) return;
         this.runover.set(id, tick);
-        if (this.peds?.isPed(id)) this.peds.damage(id, pace * RUNOVER_DAMAGE_PER_MS, tick);
-        else this.damage(id, pace * RUNOVER_DAMAGE_PER_MS, tick);
+        this.hurt(id, pace * RUNOVER_DAMAGE_PER_MS, tick, v.driver);
       };
       for (const [id, p] of this.sim.players) if (!p.vehicle && !isDead(p)) hit(id, p.x, p.z);
-      for (const p of this.peds?.targets() ?? []) hit(p.id, p.x, p.z);
+      for (const p of [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? [])]) hit(p.id, p.x, p.z);
     }
   }
 
@@ -289,6 +314,11 @@ export class Combat {
   private rewound(tick: number): Target[] {
     for (let i = this.history.length - 1; i >= 0; i--) if (this.history[i]!.tick <= tick) return this.history[i]!.players;
     return this.history[0]?.players ?? [];
+  }
+
+  /** A shot fired by someone other than a player (an officer), for tracers. */
+  addShot(shot: ShotEvent): void {
+    if (this.shots.length < MAX_SHOTS_PER_SNAPSHOT) this.shots.push(shot);
   }
 
   /** Explosions since the last call, for the next snapshot. */
