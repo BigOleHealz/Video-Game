@@ -5,6 +5,8 @@ import { cellDistance, cellKey, cellsInRadius } from '@game/shared';
 export interface CellContent {
   group: THREE.Object3D;
   dispose(): void;
+  /** Called every update with the distance from the player to the cell, so the cell can pick its level of detail. */
+  update?(distance: number): void;
 }
 
 /** Builds a cell's content, or null for an empty cell. Called once per load; the result is disposed on unload. */
@@ -52,6 +54,7 @@ export class CellStreamer {
       this.cells.set(key, { cx, cz, content });
       changed++;
     }
+    for (const cell of this.cells.values()) cell.content?.update?.(cellDistance(cell.cx, cell.cz, x, z));
     return changed;
   }
 
