@@ -1,3 +1,4 @@
+import { createConnection, createServer, type Server } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 
 interface GameDebug {
@@ -14,8 +15,8 @@ interface GameDebug {
 const game = <T>(page: Page, fn: (g: GameDebug) => T) =>
   page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
 
-async function join(page: Page): Promise<number> {
-  await page.goto('http://127.0.0.1:5173/?quality=low');
+async function join(page: Page, server?: string): Promise<number> {
+  await page.goto(`http://127.0.0.1:5173/?quality=low${server ? `&server=${server}` : ''}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
   return game(page, (g) => g.playerId);
 }
@@ -105,4 +106,87 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
+});
+
+/**
+ * A TCP relay to the game server that holds every chunk for `oneWayMs` in each direction, so a
+ * client behind it sees a round trip of twice that. Works for WebSockets because it never parses.
+ */
+function laggyRelay(oneWayMs: number): Promise<{ port: number; server: Server }> {
+  const server = createServer((client) => {
+    const upstream = createConnection(8787, '127.0.0.1');
+    const relay = (from: typeof client, to: typeof client) => {
+      from.on('data', (chunk) => setTimeout(() => to.writable && to.write(chunk), oneWayMs));
+      from.on('close', () => setTimeout(() => to.destroy(), oneWayMs));
+      from.on('error', () => to.destroy());
+    };
+    relay(client, upstream);
+    relay(upstream, client);
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => {
+    const address = server.address();
+    resolve({ port: typeof address === 'object' && address ? address.port : 0, server });
+  }));
+}
+
+test('at 150 ms round trip the mover never snaps back and the other player still sees them arrive', async ({ browser }) => {
+  // Two clients behind a relay on a CPU-rendered CI runner: give it room.
+  test.setTimeout(120_000);
+  const { port, server } = await laggyRelay(75);
+  const via = `http://127.0.0.1:${port}`;
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  const errors: string[] = [];
+  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  await join(a, via);
+  await join(b, via);
+  await expect.poll(() => game(b, (g) => g.remotes.length)).toBe(1);
+
+  // Walk, turn mid-walk, then stop: the moments a bad reconcile shows as a jump back.
+  const startSelf = (await game(a, (g) => g.self))!;
+  await game(a, (g) => g.press('KeyW', true));
+  const track: { x: number; z: number }[] = [];
+  let maxPending = 0;
+  // One evaluate per sample: the drawn pose and the unacknowledged input count together.
+  const sample = async (): Promise<void> => {
+    const s = await game(a, (g) => ({ v: (g as unknown as { visual: { x: number; z: number } }).visual, p: g.pending }));
+    track.push(s.v);
+    maxPending = Math.max(maxPending, s.p);
+  };
+  for (let i = 0; i < 30; i++) {
+    if (i === 15) await game(a, (g) => (g as unknown as { setYaw(y: number): void }).setYaw(Math.PI / 2));
+    await a.waitForTimeout(50);
+    await sample();
+  }
+  await game(a, (g) => g.press('KeyW', false));
+  for (let i = 0; i < 10; i++) {
+    await a.waitForTimeout(50);
+    await sample();
+  }
+
+  // The relay really delayed the inputs: at 30 Hz, 150 ms is about 4 or 5 unacknowledged inputs.
+  expect(maxPending).toBeGreaterThanOrEqual(4);
+  // What the player sees is the drawn pose: a reconcile may shift the raw prediction by a few
+  // millimetres (quantized velocity and yaw in snapshots), but the drawn pose must ease, never jump.
+  // Before the turn A walks -Z, after it -X. Neither leg moves backwards by more than a centimetre:
+  // a snapback a player would notice is at least one tick of walking (about 11 cm). CI has shown
+  // 2 to 3 mm of easing right after the turn, which nobody can see.
+  const VISIBLE = 0.01;
+  for (let i = 1; i < 15; i++) expect(track[i]!.z).toBeLessThanOrEqual(track[i - 1]!.z + VISIBLE);
+  for (let i = 17; i < track.length; i++) expect(track[i]!.x).toBeLessThanOrEqual(track[i - 1]!.x + VISIBLE);
+  expect(startSelf.z - track[14]!.z).toBeGreaterThan(1);
+
+  // After stopping, A's prediction holds still (no late correction), and B converges on it.
+  const settled = (await game(a, (g) => g.self))!;
+  await a.waitForTimeout(600);
+  const later = (await game(a, (g) => g.self))!;
+  expect(Math.hypot(later.x - settled.x, later.z - settled.z)).toBeLessThan(0.05);
+  await expect.poll(async () => {
+    const r = await game(b, (g) => g.remotes[0]!);
+    return Math.hypot(r.x - later.x, r.z - later.z);
+  }).toBeLessThan(0.5);
+  expect(errors).toEqual([]);
+  await a.context().close();
+  await b.context().close();
+  server.close();
 });
