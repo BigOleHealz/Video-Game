@@ -173,6 +173,15 @@ export class PhysicsWorld {
     this.placeBox(id, x, z, yaw, shape.halfHeight);
   }
 
+  removeBox(id: number): void {
+    const box = this.boxes.get(id);
+    if (!box) return;
+    this.boxByHandle.delete(box.collider.handle);
+    this.world.removeCollider(box.collider, false);
+    this.boxes.delete(id);
+    this.dirty = true;
+  }
+
   placeBox(id: number, x: number, z: number, yaw: number, lift?: number): void {
     const box = this.boxes.get(id);
     if (!box) return;

@@ -39,6 +39,8 @@ export interface VehicleState {
   health?: number;
   /** Blown up: nobody can get in, and it doesn't move until the server respawns it. */
   wrecked?: boolean;
+  /** Server only: driven by traffic. Not sent; cleared for good when a player takes the car. */
+  ai?: boolean;
 }
 
 export const VEHICLE_HEALTH = 250;

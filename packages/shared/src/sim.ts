@@ -75,6 +75,15 @@ export class Simulation {
     this.physics.placeBox(v.id, v.x, v.z, v.yaw);
   }
 
+  /** Removes a vehicle (traffic leaving the map, a cleared wreck). Its driver, if any, is put out first. */
+  removeVehicle(id: number): void {
+    const v = this.vehicles.get(id);
+    if (!v) return;
+    if (v.driver) this.exitVehicle(v.driver);
+    this.vehicles.delete(id);
+    this.physics.removeBox(id);
+  }
+
   /** Adds or overwrites a player (join, or a snapshot on the client). */
   setPlayer(id: number, state: SimPlayer): void {
     const existing = this.players.get(id);
@@ -131,7 +140,7 @@ export class Simulation {
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */
   stepUnoccupied(dt: number): void {
     for (const v of this.vehicles.values()) {
-      if (v.driver === 0 && !v.wrecked && (v.speed !== 0 || v.lateral !== 0)) stepVehicle(v, 0, 0, dt, this.physics, this.impact, this.onCrash);
+      if (v.driver === 0 && !v.wrecked && !v.ai && (v.speed !== 0 || v.lateral !== 0)) stepVehicle(v, 0, 0, dt, this.physics, this.impact, this.onCrash);
     }
   }
 
@@ -169,6 +178,7 @@ export class Simulation {
     }
     if (!best) return;
     best.driver = id;
+    best.ai = false;
     p.vehicle = best.id;
     this.physics.setCharacterEnabled(id, false);
   }

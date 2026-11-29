@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { instancedDynamicBufferAttribute, texture } from 'three/tsl';
-import { createRng, SMOKE_HEALTH, VEHICLE_HEALTH } from '@game/shared';
+import { createRng, SMOKE_HEALTH } from '@game/shared';
 
 /**
  * Client-only fire and smoke: camera-facing puffs in two instanced draws (flames over
@@ -304,41 +304,5 @@ export class Effects {
     this.geometry.dispose();
     this.map.dispose();
     this.light?.dispose();
-  }
-}
-
-/** Wrecks draw with a burnt material in place of the paint; the original materials come back on respawn. */
-export class WreckLook {
-  private burnt = new THREE.MeshStandardNodeMaterial({ color: 0x141210, roughness: 0.95, metalness: 0.2 });
-  private originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
-
-  /** Cheap to call every frame: it only walks the car when the state or its children (a model finishing loading) change. */
-  apply(car: THREE.Object3D, wrecked: boolean): void {
-    const key = `${wrecked}:${car.children.length}`;
-    if (car.userData.wreckKey === key) return;
-    car.userData.wreckKey = key;
-    car.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      if (wrecked) {
-        if (mesh.material === this.burnt) return;
-        this.originals.set(mesh, mesh.material);
-        mesh.material = this.burnt;
-      } else {
-        const m = this.originals.get(mesh);
-        if (m) mesh.material = m;
-        this.originals.delete(mesh);
-      }
-    });
-  }
-
-  /** Health fraction for the car HUD (0..1). */
-  static fraction(health: number): number {
-    return Math.max(0, Math.min(1, health / VEHICLE_HEALTH));
-  }
-
-  dispose(): void {
-    this.burnt.dispose();
-    this.originals.clear();
   }
 }

@@ -1,0 +1,146 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { Buttons, CHEETAH, initPhysics, MAINLAND, MAX_HEALTH, signalLight, TICK_DT, VEHICLE_HEALTH, WRECK_RESPAWN_TICKS, type Lane } from '@game/shared';
+import { Room } from './room';
+import { CRUISE_SPEED, TRAFFIC_ID_BASE } from './traffic';
+
+beforeAll(() => initPhysics());
+
+const run = (room: Room, ticks: number, each?: () => void) => {
+  for (let i = 0; i < ticks; i++) {
+    room.step();
+    each?.();
+  }
+};
+
+/** A lane on the middle avenue heading north (-Z) that ends at a stop line, long enough to test on. */
+const northbound = (room: Room): Lane => room.traffic.lanes.find((l) => l.dz === -1 && l.ax === 2.5 && l.turns.length && l.length > 20)!;
+
+/** Steps until `group`'s light turns `light` (at most one cycle). */
+const until = (room: Room, group: 0 | 1, light: string) => {
+  for (let i = 0; i < 1000 && signalLight(group, room.tick * TICK_DT) !== light; i++) room.step();
+};
+
+describe('traffic', () => {
+  it('fills the grid with AI cars that stay on the roads and never stack on each other in a lane', () => {
+    const room = new Room(MAINLAND, { traffic: 10 });
+    expect(room.traffic.drivers.size).toBe(10);
+    const onRoad = (x: number, z: number) => MAINLAND.roads.some((r) => Math.abs((r.axis === 'ns' ? x : z) - r.at) <= r.width / 2 + 0.5);
+    let checked = 0;
+    run(room, 30 * 90, () => {
+      const cars = [...room.sim.vehicles.values()].filter((v) => v.id >= TRAFFIC_ID_BASE);
+      for (const v of cars) {
+        expect(onRoad(v.x, v.z)).toBe(true);
+        for (const o of cars) {
+          // Same heading and nose to tail: queued cars keep a gap.
+          if (o.id <= v.id || Math.abs(Math.cos(o.yaw - v.yaw)) < 0.99) continue;
+          const along = Math.abs((o.x - v.x) * -Math.sin(v.yaw) + (o.z - v.z) * -Math.cos(v.yaw));
+          const side = Math.abs((o.x - v.x) * Math.cos(v.yaw) - (o.z - v.z) * Math.sin(v.yaw));
+          if (side < 1) expect(along).toBeGreaterThan(CHEETAH.halfLength * 2);
+          checked++;
+        }
+      }
+    });
+    expect(checked).toBeGreaterThan(0);
+    // Cars come and go at the edges but the grid stays topped up.
+    expect(room.traffic.drivers.size).toBeGreaterThanOrEqual(8);
+  });
+
+  it('stops at the stop line on red and goes again on green', () => {
+    const room = new Room();
+    const lane = northbound(room);
+    until(room, lane.group, 'red');
+    const id = room.traffic.spawn(lane, 1, true);
+    run(room, 30 * 8);
+    const d = room.traffic.drivers.get(id)!;
+    expect(d.turn).toBe(-1);
+    expect(d.s).toBeLessThan(lane.length);
+    expect(d.s).toBeGreaterThan(lane.length - 4);
+    expect(room.sim.vehicles.get(id)!.speed).toBeLessThan(0.1);
+    until(room, lane.group, 'green');
+    run(room, 30 * 4);
+    expect(room.traffic.drivers.get(id)?.lane !== lane.id || room.traffic.drivers.get(id)!.turn >= 0).toBe(true);
+  });
+
+  it('brakes for a person standing in the lane', () => {
+    const room = new Room();
+    const lane = northbound(room);
+    until(room, lane.group, 'green');
+    const p = room.addPlayer();
+    const at = { x: lane.ax, z: lane.az + lane.dz * (lane.length - 2) };
+    room.sim.setPlayer(p.id, { x: at.x, y: 0, z: at.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    const id = room.traffic.spawn(lane, 2, true);
+    run(room, 30 * 6);
+    const v = room.sim.vehicles.get(id)!;
+    expect(v.speed).toBeLessThan(0.1);
+    expect(Math.hypot(v.x - at.x, v.z - at.z)).toBeGreaterThan(CHEETAH.halfLength + 0.8);
+    expect(room.state(p.id)!.health).toBe(MAX_HEALTH);
+  });
+
+  it('pulls out round a parked car and back into its lane', () => {
+    const room = new Room();
+    const lane = northbound(room);
+    // The layout's Cheetah sits in this lane; put it mid-lane, then start a car behind it.
+    const parked = room.sim.vehicles.get(1)!;
+    room.sim.setVehicle({ ...parked, x: lane.ax, z: lane.az + lane.dz * (lane.length / 2), yaw: lane.yaw });
+    until(room, lane.group, 'green');
+    const id = room.traffic.spawn(lane, 1, true);
+    let pulledOut = false;
+    run(room, 30 * 12, () => {
+      const d = room.traffic.drivers.get(id);
+      if (d && d.offset > 3) pulledOut = true;
+    });
+    expect(pulledOut).toBe(true);
+    const d = room.traffic.drivers.get(id);
+    // Past it and back in lane (or already through the next intersection).
+    expect(!d || d.lane !== lane.id || d.offset < 0.01).toBe(true);
+    expect(room.sim.vehicles.get(1)!.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+  });
+
+  it('a player who gets in takes the car over from traffic for good', () => {
+    const room = new Room();
+    const lane = northbound(room);
+    until(room, lane.group, 'red');
+    const id = room.traffic.spawn(lane, 4, true);
+    run(room, 30 * 6);
+    const v = room.sim.vehicles.get(id)!;
+    const p = room.addPlayer();
+    room.sim.setPlayer(p.id, { x: v.x - 2.2, y: 0, z: v.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.step();
+    room.receiveInputs(p.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
+    room.step();
+    expect(room.state(p.id)!.vehicle).toBe(id);
+    expect(room.traffic.drivers.has(id)).toBe(false);
+    expect(v.ai).toBe(false);
+    // And it drives like any car: W moves it.
+    const z = v.z;
+    for (let i = 0; i < 30; i++) {
+      room.receiveInputs(p.id, [{ seq: 2 + i, moveX: 0, moveZ: -1, yaw: 0, buttons: 0 }]);
+      room.step();
+    }
+    expect(v.z).toBeLessThan(z - 1);
+  });
+
+  it('cars leave at the map edge, and blown-up traffic is cleared after the wreck time', () => {
+    const room = new Room();
+    const exit = room.traffic.lanes.find((l) => !l.turns.length && l.length > 6)!;
+    const gone = room.traffic.spawn(exit, exit.length - 3, true);
+    run(room, 30 * 3);
+    expect(room.sim.vehicles.has(gone)).toBe(false);
+    const lane = northbound(room);
+    const id = room.traffic.spawn(lane, 2, true);
+    room.combat.damageVehicle(id, VEHICLE_HEALTH, room.tick);
+    run(room, 30 * 5);
+    expect(room.sim.vehicles.get(id)!.wrecked).toBe(true);
+    run(room, WRECK_RESPAWN_TICKS);
+    expect(room.sim.vehicles.has(id)).toBe(false);
+  });
+
+  it('cruises at town speed on an open road', () => {
+    const room = new Room();
+    const lane = northbound(room);
+    until(room, lane.group, 'green');
+    const id = room.traffic.spawn(lane, 0, true);
+    run(room, 30 * 4);
+    expect(room.sim.vehicles.get(id)!.speed).toBeGreaterThan(CRUISE_SPEED * 0.8);
+  });
+});

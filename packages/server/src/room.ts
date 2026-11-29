@@ -13,6 +13,7 @@ import {
   type VehicleSnapshot,
 } from '@game/shared';
 import { Combat } from './combat';
+import { Traffic } from './traffic';
 
 export interface RoomPlayer {
   id: number;
@@ -31,13 +32,17 @@ export class Room {
   readonly players = new Map<number, RoomPlayer>();
   readonly sim: Simulation;
   readonly combat: Combat;
+  readonly traffic: Traffic;
   tick = 0;
   private nextId = 1;
 
-  constructor(layout: BlockLayout = MAINLAND) {
+  /** `traffic` is how many AI cars drive the grid; tests default to none so nothing wanders into them. */
+  constructor(layout: BlockLayout = MAINLAND, options: { traffic?: number; seed?: number } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick);
+    this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0);
+    this.traffic.populate();
   }
 
   /** Spawns spread along the sidewalk so two joiners don't stand inside each other. */
@@ -97,6 +102,7 @@ export class Room {
       }
     }
     this.sim.stepUnoccupied(TICK_DT);
+    this.traffic.step(this.tick);
     this.combat.step(this.tick);
   }
 

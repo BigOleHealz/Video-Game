@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { color, mix, uniform, vertexColor } from 'three/tsl';
-import { createRng, type BlockLayout } from '@game/shared';
+import { createRng, signalLight, type BlockLayout } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { assemble } from './kit/assemble';
 import type { Kit } from './kit/kit-view';
@@ -74,8 +74,6 @@ export function palmPoses(layout: BlockLayout, spacing = 20): (PropPose & { scal
 }
 
 export const PALM_MODEL = 'marina-palm';
-/** One full signal cycle in seconds: green 12, amber 3, red 15, the other group offset by half. */
-const CYCLE = 30;
 
 /**
  * Street props drawn from the kit and our existing palm: traffic signals (merged, one draw call
@@ -153,8 +151,9 @@ export class StreetProps {
   /** Signal phases from shared game time (seconds), so every client shows the same lights. */
   update(seconds: number): void {
     for (const group of [0, 1] as const) {
-      const t = (((seconds + group * (CYCLE / 2)) % CYCLE) + CYCLE) % CYCLE;
-      this.phase[group]!.value.set(t >= 15 ? 1 : 0, t >= 12 && t < 15 ? 1 : 0, t < 12 ? 1 : 0);
+      // The same lights the server's traffic obeys.
+      const light = signalLight(group, seconds);
+      this.phase[group]!.value.set(light === 'red' ? 1 : 0, light === 'amber' ? 1 : 0, light === 'green' ? 1 : 0);
     }
   }
 
