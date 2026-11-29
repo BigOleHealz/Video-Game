@@ -1,0 +1,26 @@
+import { resolve } from 'node:path';
+import { defineConfig, devices } from '@playwright/test';
+
+/**
+ * Client perf check against the production build, served by the game server the way Render
+ * serves it (same origin). `pnpm perf` builds first. Separate from `pnpm e2e` because it needs
+ * the built client and assets, and because it destroys the café for the rest of the server's life.
+ */
+export const PERF_PORT = 8788;
+
+export default defineConfig({
+  testDir: 'perf',
+  timeout: 180_000,
+  retries: 0,
+  workers: 1,
+  reporter: 'list',
+  use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 720 } },
+  webServer: {
+    command: 'pnpm --filter @game/server exec tsx src/main.ts',
+    url: `http://127.0.0.1:${PERF_PORT}/healthz`,
+    env: { PORT: String(PERF_PORT), STATIC_DIR: resolve(import.meta.dirname, 'packages/client/dist') },
+    reuseExistingServer: false,
+    stdout: 'pipe',
+    timeout: 120_000,
+  },
+});
