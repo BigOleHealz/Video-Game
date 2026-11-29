@@ -127,6 +127,46 @@ for (const tier of ['low', 'medium'] as const) {
   });
 }
 
+test('low: unloading every streaming cell returns GPU resources to baseline, every cycle', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await open(page, 'low');
+  const memory = () => game<RenderInfo>(page, 'return g.renderInfo()');
+  const cells = () => game<string[]>(page, 'return g.cells');
+  const settle = async (radius: number, loaded: (n: number) => boolean) => {
+    await game(page, `g.setStreamRadius(${radius})`);
+    await expect.poll(async () => { const n = (await cells()).length; return loaded(n); }, { timeout: 20_000 }).toBe(true);
+    await page.waitForTimeout(500);
+  };
+  // The player stands a little off the spawn the cells were first built around; let the set settle.
+  let previous = -1;
+  await expect.poll(async () => {
+    const n = (await cells()).length;
+    const same = n === previous;
+    previous = n;
+    return same;
+  }, { timeout: 20_000, intervals: [500] }).toBe(true);
+  const full = previous;
+  expect(full, 'cells loaded around the spawn').toBeGreaterThan(3);
+  const loadedGeometries = (await memory()).geometries;
+  await settle(-1, (n) => n === 0);
+  const baseline = await memory();
+  expect(baseline.geometries, 'unloading the cells frees their geometry').toBeLessThan(loadedGeometries);
+  const cycles: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    await settle(180, (n) => n === full);
+    cycles.push((await memory()).geometries);
+    await settle(-1, (n) => n === 0);
+    const after = await memory();
+    expect(after.geometries, `geometries after unload ${i + 1}`).toBe(baseline.geometries);
+    expect(after.textures, `textures after unload ${i + 1}`).toBe(baseline.textures);
+  }
+  // Every reload builds the same set.
+  expect(new Set(cycles).size).toBe(1);
+  results.streaming = { cells: full, geometriesLoaded: cycles[0], geometriesUnloaded: baseline.geometries, textures: baseline.textures };
+  expect(errors).toEqual([]);
+});
+
 test('medium: no growth in heap or GPU resources over repeated laps after a crash and collapse', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
