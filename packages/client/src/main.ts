@@ -4,6 +4,8 @@ import { buildBlockGreybox } from './block-view';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl } from './connection';
 import { InputSampler } from './input';
+import { detectTouch } from './touch-controls';
+import { mountTouchControls } from './touch-ui';
 import { GAITS, Locomotion } from './locomotion';
 import { SnapshotBuffer } from './interpolation';
 import { loadQualitySetting, resolveQuality, type DeviceHints } from './quality';
@@ -135,6 +137,7 @@ async function main(): Promise<void> {
   };
 
   const input = new InputSampler(renderer.domElement);
+  const unmountTouch = detectTouch(location.search) ? mountTouchControls(input.touch) : null;
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
   let playerId = 0;
@@ -200,6 +203,7 @@ async function main(): Promise<void> {
 
     // Fixed-rate input: each sample is one simulation step on both client and server.
     accumulator += frameDt;
+    input.touch.driving = (predictor?.state?.vehicle ?? 0) !== 0;
     while (accumulator >= TICK_DT) {
       accumulator -= TICK_DT;
       if (!predictor || !connection.open) continue;
@@ -285,6 +289,7 @@ async function main(): Promise<void> {
     frame.render();
   });
 
+  addEventListener('orientationchange', () => setTimeout(() => dispatchEvent(new Event('resize')), 200));
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
@@ -295,6 +300,7 @@ async function main(): Promise<void> {
     renderer.setAnimationLoop(null);
     connection.dispose();
     input.dispose();
+    unmountTouch?.();
     for (const id of [...avatars.keys()]) removeAvatar(id);
     placeholder.dispose();
     carBox.dispose();
