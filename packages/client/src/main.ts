@@ -172,8 +172,10 @@ async function main(): Promise<void> {
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
   const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
-  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange);
+  const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
+  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, profile.tier === 'high' ? 0 : 1);
   world.scene.add(pedView.group);
+  if (haveAssets) void pedView.warm(renderer, world.scene, camera);
   const fxSeen = new Set<number>();
 
   const input = new InputSampler(renderer.domElement);

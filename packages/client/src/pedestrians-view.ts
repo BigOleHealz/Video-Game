@@ -40,6 +40,11 @@ interface View {
  * Draws the server's pedestrians with the scanned bodies and the shared locomotion clips. Only the
  * nearest `limit` within `range` are drawn (a quality setting); the rest are dropped, freeing their
  * mixers. The dead lie flat until ragdolls arrive.
+ *
+ * Lower tiers use the first `castSize` bodies of the cast at a lower LOD, so a phone holds fewer
+ * scans (a person may wear a different body there than on a desktop: cosmetic only). `warm()` loads
+ * and compiles that whole cast up front, so a new person walking into view never stalls a frame on a
+ * download or a shader, and GPU memory stays flat while people come and go.
  */
 export class PedestrianView {
   readonly group = new THREE.Group();
@@ -48,14 +53,37 @@ export class PedestrianView {
   private capsule = new THREE.CapsuleGeometry(0.28, 1.15, 4, 8).translate(0, 0.86, 0);
   private camPos = new THREE.Vector3();
   drawn = 0;
+  private disposed = false;
 
   constructor(
     private assets: AssetLibrary | null,
     private placeholderMaterial: THREE.Material,
     private limit: number,
     private range: number,
+    private castSize = PED_CAST.length,
+    private lod = 0,
   ) {
     this.group.name = 'pedestrians';
+    this.castSize = Math.max(1, Math.min(PED_CAST.length, castSize));
+  }
+
+  /** Loads the tier's cast and clip sets and compiles them against `scene`, ahead of the first person. */
+  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+    const assets = this.assets;
+    if (!assets) return;
+    const cast = PED_CAST.slice(0, this.castSize).filter((c) => assets.has(c.model));
+    const holder = new THREE.Group();
+    const models = await Promise.all(cast.map((c) => assets.instantiate(c.model, this.lod).catch(() => null)));
+    await Promise.all([...new Set(cast.map((c) => c.clips))].map((id) => this.clips(id)));
+    for (const model of models) {
+      if (!model) continue;
+      model.traverse((o) => { o.frustumCulled = false; });
+      holder.add(model);
+    }
+    if (this.disposed) return;
+    await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('pedestrian warm-up failed', e));
+    holder.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
+    holder.clear();
   }
 
   private clips(id: string): Promise<{ clips: ClipSet; info: GaitInfo } | null> {
@@ -74,9 +102,9 @@ export class PedestrianView {
     const view: View = { root, loco: null, look, loading: true };
     this.views.set(id, view);
     this.group.add(root);
-    const cast = PED_CAST[look % PED_CAST.length]!;
+    const cast = PED_CAST[look % this.castSize]!;
     if (this.assets?.has(cast.model)) {
-      void Promise.all([this.assets.instantiate(cast.model), this.clips(cast.clips)])
+      void Promise.all([this.assets.instantiate(cast.model, this.lod), this.clips(cast.clips)])
         .then(([model, set]) => {
           if (this.views.get(id) !== view) return;
           model.traverse((o) => { o.castShadow = true; });
@@ -99,6 +127,7 @@ export class PedestrianView {
     if (!view) return;
     this.group.remove(view.root);
     view.loco?.dispose();
+    view.root.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
     this.views.delete(id);
   }
 
@@ -128,6 +157,7 @@ export class PedestrianView {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const id of [...this.views.keys()]) this.remove(id);
     this.capsule.dispose();
   }
