@@ -2,6 +2,8 @@ import * as THREE from 'three/webgpu';
 import { CHEETAH, Predictor, SLICE_BLOCK, Simulation, TICK_DT, initPhysics, quantizeInput, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
+import { StreetProps } from './props';
+import { Skyline } from './skyline';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl } from './connection';
 import { InputSampler } from './input';
@@ -71,14 +73,22 @@ async function main(): Promise<void> {
   const kit = haveAssets ? await Kit.load(assets, profile).catch((e: unknown) => { console.warn('building kit failed to load', e); return null; }) : null;
   const disposers: (() => void)[] = [];
   let skin: ChunkSkin | null = null;
+  let props: StreetProps | null = null;
+  // Distant tower silhouettes ring the map, inside the Low tier's far plane.
+  const skyline = new Skyline({ inner: profile.drawDistance * 2.2, outer: profile.drawDistance * 3.4, count: 110 });
+  world.scene.add(skyline.mesh);
+  disposers.push(() => skyline.dispose());
   if (kit) {
     const city = buildCity(kit, SLICE_BLOCK);
     const streets = buildStreets(SLICE_BLOCK, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
     skin = new ChunkSkin(kit, SLICE_BLOCK, sim.destruction);
     world.scene.add(city.group, streets.group, skin.group);
     world.setGroundVisible(false);
+    props = new StreetProps(kit, SLICE_BLOCK, profile);
+    world.scene.add(props.group);
+    void props.addPalms(assets, SLICE_BLOCK).catch((e: unknown) => console.warn('palms failed to load', e));
     destructionView.useSkin(skin);
-    disposers.push(() => city.dispose(), () => streets.dispose(), () => skin?.dispose(), () => kit.dispose());
+    disposers.push(() => city.dispose(), () => streets.dispose(), () => skin?.dispose(), () => props?.dispose(), () => kit.dispose());
   } else {
     const block = buildBlockGreybox(SLICE_BLOCK);
     world.scene.add(block.group);
@@ -323,6 +333,9 @@ async function main(): Promise<void> {
     lamps.setNight(world.night);
     kit?.setNight(world.night);
     skin?.setNight(world.night);
+    skyline.setNight(world.night);
+    // Signals run on game time from the server tick, so every player sees the same phase.
+    props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);
     frame.setNight(world.night);
     lamps.update(target);
     frame.render();
