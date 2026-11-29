@@ -1,0 +1,164 @@
+import * as THREE from 'three/webgpu';
+import type { PedSnapshot } from '@game/shared';
+import { GAITS, Locomotion } from './locomotion';
+import type { AssetLibrary } from './assets';
+
+type ClipSet = NonNullable<Awaited<ReturnType<AssetLibrary['clipSet']>>>;
+type GaitInfo = Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>;
+
+/**
+ * The street cast: everyday Rocketbox bodies (not the police, staff or sports casts), with the clip
+ * set for their skeleton. The server's `look` indexes this list, so keep its length in step with
+ * PED_LOOKS on the server.
+ */
+export const PED_CAST: readonly { model: string; clips: 'rocketbox/female' | 'rocketbox/male' }[] = [
+  { model: 'characters/civilian-1', clips: 'rocketbox/female' },
+  { model: 'characters/civilian-2', clips: 'rocketbox/male' },
+  { model: 'characters/civilian-3', clips: 'rocketbox/female' },
+  { model: 'characters/civilian-4', clips: 'rocketbox/male' },
+  { model: 'characters/civilian-5', clips: 'rocketbox/female' },
+  { model: 'characters/civilian-9', clips: 'rocketbox/male' },
+  { model: 'characters/civilian-10', clips: 'rocketbox/female' },
+  { model: 'characters/civilian-11', clips: 'rocketbox/female' },
+  { model: 'characters/civilian-12', clips: 'rocketbox/female' },
+  { model: 'characters/civilian-13', clips: 'rocketbox/male' },
+  { model: 'characters/civilian-14', clips: 'rocketbox/female' },
+  { model: 'characters/civilian-15', clips: 'rocketbox/female' },
+  { model: 'characters/civilian-16', clips: 'rocketbox/female' },
+  { model: 'characters/civilian-17', clips: 'rocketbox/male' },
+  { model: 'characters/civilian-18', clips: 'rocketbox/male' },
+];
+
+interface View {
+  root: THREE.Group;
+  loco: Locomotion | null;
+  look: number;
+  loading: boolean;
+}
+
+/**
+ * Draws the server's pedestrians with the scanned bodies and the shared locomotion clips. Only the
+ * nearest `limit` within `range` are drawn (a quality setting); the rest are dropped, freeing their
+ * mixers. The dead lie flat until ragdolls arrive.
+ *
+ * Lower tiers use the first `castSize` bodies of the cast at a lower LOD, so a phone holds fewer
+ * scans (a person may wear a different body there than on a desktop: cosmetic only). `warm()` loads
+ * and compiles that whole cast up front, so a new person walking into view never stalls a frame on a
+ * download or a shader, and GPU memory stays flat while people come and go.
+ */
+export class PedestrianView {
+  readonly group = new THREE.Group();
+  private views = new Map<number, View>();
+  private clipSets = new Map<string, Promise<{ clips: ClipSet; info: GaitInfo } | null>>();
+  private capsule = new THREE.CapsuleGeometry(0.28, 1.15, 4, 8).translate(0, 0.86, 0);
+  private camPos = new THREE.Vector3();
+  drawn = 0;
+  private disposed = false;
+
+  constructor(
+    private assets: AssetLibrary | null,
+    private placeholderMaterial: THREE.Material,
+    private limit: number,
+    private range: number,
+    private castSize = PED_CAST.length,
+    private lod = 0,
+  ) {
+    this.group.name = 'pedestrians';
+    this.castSize = Math.max(1, Math.min(PED_CAST.length, castSize));
+  }
+
+  /** Loads the tier's cast and clip sets and compiles them against `scene`, ahead of the first person. */
+  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+    const assets = this.assets;
+    if (!assets) return;
+    const cast = PED_CAST.slice(0, this.castSize).filter((c) => assets.has(c.model));
+    const holder = new THREE.Group();
+    const models = await Promise.all(cast.map((c) => assets.instantiate(c.model, this.lod).catch(() => null)));
+    await Promise.all([...new Set(cast.map((c) => c.clips))].map((id) => this.clips(id)));
+    for (const model of models) {
+      if (!model) continue;
+      model.traverse((o) => { o.frustumCulled = false; });
+      holder.add(model);
+    }
+    if (this.disposed) return;
+    await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('pedestrian warm-up failed', e));
+    holder.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
+    holder.clear();
+  }
+
+  private clips(id: string): Promise<{ clips: ClipSet; info: GaitInfo } | null> {
+    let p = this.clipSets.get(id);
+    if (!p) {
+      p = (this.assets?.clipSet(id) ?? Promise.resolve(null))
+        .then((set) => (set && GAITS.every((g) => set.info[g]) && set.clips.has('idle') ? { clips: set, info: set.info as GaitInfo } : null))
+        .catch(() => null);
+      this.clipSets.set(id, p);
+    }
+    return p;
+  }
+
+  private create(id: number, look: number): View {
+    const root = new THREE.Group();
+    const view: View = { root, loco: null, look, loading: true };
+    this.views.set(id, view);
+    this.group.add(root);
+    const cast = PED_CAST[look % this.castSize]!;
+    if (this.assets?.has(cast.model)) {
+      void Promise.all([this.assets.instantiate(cast.model, this.lod), this.clips(cast.clips)])
+        .then(([model, set]) => {
+          if (this.views.get(id) !== view) return;
+          model.traverse((o) => { o.castShadow = true; });
+          root.add(model);
+          if (set) view.loco = new Locomotion(model, set.clips.clips, set.info);
+        })
+        .catch((e: unknown) => console.warn('pedestrian failed to load', e))
+        .finally(() => { view.loading = false; });
+    } else {
+      const mesh = new THREE.Mesh(this.capsule, this.placeholderMaterial);
+      mesh.castShadow = true;
+      root.add(mesh);
+      view.loading = false;
+    }
+    return view;
+  }
+
+  private remove(id: number): void {
+    const view = this.views.get(id);
+    if (!view) return;
+    this.group.remove(view.root);
+    view.loco?.dispose();
+    view.root.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
+    this.views.delete(id);
+  }
+
+  update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number): void {
+    camera.getWorldPosition(this.camPos);
+    const near = peds
+      .map((p) => ({ p, d: Math.hypot(p.x - this.camPos.x, p.z - this.camPos.z) }))
+      .filter((e) => e.d < this.range)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, this.limit);
+    const keep = new Set(near.map((e) => e.p.id));
+    for (const id of [...this.views.keys()]) if (!keep.has(id)) this.remove(id);
+    for (const { p } of near) {
+      const view = this.views.get(p.id) ?? this.create(p.id, p.look);
+      view.root.position.set(p.x, 0, p.z);
+      view.root.rotation.set(0, p.yaw, 0);
+      if (p.health <= 0) {
+        // Lying on their back until ragdolls: pivot about the feet, body along the old facing.
+        view.root.rotation.set(-Math.PI / 2, p.yaw, 0, 'YXZ');
+        view.root.position.y = 0.12;
+        view.loco?.reset();
+        continue;
+      }
+      view.loco?.update(dt, view.root.position);
+    }
+    this.drawn = near.length;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const id of [...this.views.keys()]) this.remove(id);
+    this.capsule.dispose();
+  }
+}

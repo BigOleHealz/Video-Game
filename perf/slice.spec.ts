@@ -178,7 +178,12 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
 
   // A bot on its own socket drives the Cheetah into the café while this page watches and walks.
   const crash = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'perf/crash.ts', ORIGIN.replace('http', 'ws') + '/ws', '60'], { stdio: 'pipe' });
-  const crashed = new Promise<number>((resolve) => crash.on('exit', (code) => resolve(code ?? 1)));
+  let crashLog = '';
+  crash.stdout.on('data', (d: Buffer) => { crashLog += d.toString(); });
+  const crashed = new Promise<number>((resolve) => crash.on('exit', (code) => {
+    if (code !== 0) console.log(`crash bot: ${crashLog.trim()}`);
+    resolve(code ?? 1);
+  }));
   let peakDebris = 0;
   /** Walks a fixed pattern of turns through noon and night. The first lap creates whatever GPU resources the views need; later laps must add none. */
   const lap = async (): Promise<void> => {

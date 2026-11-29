@@ -64,6 +64,20 @@ export interface VehicleSnapshot {
   wrecked: boolean;
 }
 
+/** A pedestrian (server NPC). `y` is always 0 on the wire. */
+export interface PedSnapshot {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  /** 0..PED_HEALTH; 0 is dead (the body stays a while). */
+  health: number;
+  running: boolean;
+  /** Which body (an index into the client's cast). */
+  look: number;
+}
+
 /** An explosion since the last snapshot, for the fireball, flash and shake. */
 export interface BlastEvent {
   x: number;
@@ -85,6 +99,7 @@ export interface SnapshotMessage {
   chunks: number[];
   shots: ShotEvent[];
   blasts: BlastEvent[];
+  peds: PedSnapshot[];
 }
 
 export type Message = HelloMessage | InputMessage | SnapshotMessage;
@@ -97,6 +112,8 @@ const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
 export const MAX_SHOTS_PER_SNAPSHOT = 255;
 const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 1 + 2 + 1 + 1 + 1;
 const BLAST_BYTES = 4 * 3;
+const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1;
+export const MAX_PEDS_PER_SNAPSHOT = 255;
 export const MAX_BLASTS_PER_SNAPSHOT = 255;
 const TWO_PI = Math.PI * 2;
 /** The server sends a long backlog (a late joiner after a lot of damage) over several snapshots. */
@@ -117,7 +134,7 @@ export function encode(message: Message): ArrayBuffer {
   let size = HEADER;
   if (message.type === MessageType.Hello) size += 4 + 4;
   else if (message.type === MessageType.Input) size += 1 + message.inputs.length * INPUT_BYTES;
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -192,6 +209,17 @@ export function encode(message: Message): ArrayBuffer {
       view.setFloat32(o, b.x); o += 4;
       view.setFloat32(o, b.y); o += 4;
       view.setFloat32(o, b.z); o += 4;
+    }
+    if (message.peds.length > MAX_PEDS_PER_SNAPSHOT) throw new ProtocolError('too many pedestrians in one snapshot');
+    view.setUint8(o++, message.peds.length);
+    for (const p of message.peds) {
+      view.setUint16(o, p.id); o += 2;
+      view.setFloat32(o, p.x); o += 4;
+      view.setFloat32(o, p.z); o += 4;
+      view.setUint16(o, quantYaw(p.yaw)); o += 2;
+      // Health in the low 7 bits (rounded up, so a sliver never reads as dead), running in the top bit.
+      view.setUint8(o++, Math.max(0, Math.min(127, Math.ceil(p.health))) | (p.running ? 0x80 : 0));
+      view.setUint8(o++, p.look & 0xff);
     }
   }
   return buffer;
@@ -301,7 +329,20 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const z = view.getFloat32(o); o += 4;
       blasts.push({ x, y, z });
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts };
+    need(1);
+    const pedCount = view.getUint8(o++);
+    need(pedCount * PED_BYTES);
+    const peds: PedSnapshot[] = [];
+    for (let i = 0; i < pedCount; i++) {
+      const id = view.getUint16(o); o += 2;
+      const x = view.getFloat32(o); o += 4;
+      const z = view.getFloat32(o); o += 4;
+      const yaw = yawFrom(view.getUint16(o)); o += 2;
+      const bits = view.getUint8(o++);
+      const look = view.getUint8(o++);
+      peds.push({ id, x, y: 0, z, yaw, health: bits & 0x7f, running: (bits & 0x80) !== 0, look });
+    }
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds };
   }
   throw new ProtocolError(`unknown message type ${type}`);
 }

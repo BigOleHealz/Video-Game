@@ -1,0 +1,212 @@
+import {
+  buildSidewalks,
+  createRng,
+  PED_HEALTH,
+  PED_ID_BASE,
+  PED_RUN_SPEED,
+  PED_WALK_SPEED,
+  signalLight,
+  TICK_DT,
+  type PedSnapshot,
+  type Rng,
+  type Simulation,
+  type Target,
+  type WalkNode,
+} from '@game/shared';
+
+/** People on the mainland sidewalks at once. */
+export const PED_COUNT = 16;
+/** How many bodies the client's cast has; `look` indexes it. */
+export const PED_LOOKS = 15;
+/** Seconds a frightened pedestrian keeps running. */
+const FLEE_TICKS = 8 * 30;
+/** A body lies this long before it's cleared (ragdolls come later). */
+const BODY_TICKS = 20 * 30;
+/** New people appear only this far from every player. */
+const SPAWN_CLEAR = 35;
+/** Gunfire within this distance of someone scares them. */
+export const GUNFIRE_SCARE = 26;
+
+interface Ped {
+  id: number;
+  x: number;
+  /** Always 0 (people stand on the street); lets a Ped serve as a hit Target directly. */
+  y: 0;
+  z: number;
+  yaw: number;
+  from: number;
+  to: number;
+  /** Metres along the current edge. */
+  s: number;
+  speed: number;
+  health: number;
+  look: number;
+  /** Sideways offset from the centre line so people don't walk single file. */
+  lane: number;
+  /** Tick fleeing ends, 0 when calm. */
+  fleeUntil: number;
+  fleeX: number;
+  fleeZ: number;
+  diedAt: number;
+}
+
+/**
+ * Server-side pedestrians: people walking the sidewalk graph, waiting at crosswalks for the traffic
+ * they cross to get a red light, and running from gunfire and explosions. They can be shot and run
+ * over. Positions are kinematic along the graph (no physics), so the cost is a few multiplies per
+ * person per tick.
+ */
+export class Pedestrians {
+  readonly nodes: WalkNode[];
+  readonly peds = new Map<number, Ped>();
+  private rng: Rng;
+  private nextId = PED_ID_BASE;
+  /** The living, rebuilt once per step: traffic and combat read it every tick, so it isn't allocated per caller. */
+  private alive: Ped[] = [];
+
+  constructor(
+    private sim: Simulation,
+    seed = 7,
+    readonly count = PED_COUNT,
+  ) {
+    this.nodes = buildSidewalks(sim.layout);
+    this.rng = createRng(seed);
+  }
+
+  populate(): void {
+    for (let tries = 0; this.peds.size < this.count && tries < this.count * 20; tries++) this.spawn(this.rng.int(0, this.nodes.length), false);
+  }
+
+  /** Puts a person on node `at`, heading to a random neighbour. Returns the id, or 0 when a player is too close (unless `force`). */
+  spawn(at: number, force: boolean): number {
+    const node = this.nodes[at];
+    if (!node || !node.edges.length) return 0;
+    if (!force) for (const p of this.sim.players.values()) if (Math.hypot(p.x - node.x, p.z - node.z) < SPAWN_CLEAR) return 0;
+    const id = this.nextId++;
+    if (this.nextId > 0xfff0) this.nextId = PED_ID_BASE;
+    const to = node.edges[this.rng.int(0, node.edges.length)]!.to;
+    const ped: Ped = {
+      id, x: node.x, y: 0, z: node.z, yaw: 0, from: at, to, s: force ? 0 : this.rng.next() * this.edgeLength(at, to) * 0.8,
+      speed: PED_WALK_SPEED * (0.85 + this.rng.next() * 0.3), health: PED_HEALTH, look: this.rng.int(0, PED_LOOKS),
+      lane: (this.rng.next() - 0.5) * 1.4, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0,
+    };
+    this.peds.set(id, ped);
+    this.place(ped);
+    this.alive.push(ped);
+    return id;
+  }
+
+  private edgeLength(a: number, b: number): number {
+    const na = this.nodes[a]!;
+    const nb = this.nodes[b]!;
+    return Math.hypot(nb.x - na.x, nb.z - na.z);
+  }
+
+  private place(p: Ped): void {
+    const a = this.nodes[p.from]!;
+    const b = this.nodes[p.to]!;
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const dx = (b.x - a.x) / len;
+    const dz = (b.z - a.z) / len;
+    const t = Math.min(1, p.s / len);
+    // The driver's-right convention: (-dz, dx) is to the walker's right.
+    p.x = a.x + (b.x - a.x) * t - dz * p.lane;
+    p.z = a.z + (b.z - a.z) * t + dx * p.lane;
+    p.yaw = Math.atan2(-dx, -dz);
+  }
+
+  /** Living people as hit targets (live objects, not copies: read them, don't keep them). Someone killed this tick stays listed until the next step; damage ignores the dead. */
+  targets(): readonly Target[] {
+    return this.alive;
+  }
+
+  isPed(id: number): boolean {
+    return this.peds.has(id);
+  }
+
+  damage(id: number, amount: number, tick: number): void {
+    const p = this.peds.get(id);
+    if (!p || p.health <= 0) return;
+    p.health = Math.max(0, p.health - amount);
+    if (p.health === 0) p.diedAt = tick;
+    else this.scare(p, p.x, p.z, tick);
+  }
+
+  /** Everyone within `radius` of (x, z) runs away from it. */
+  alarm(x: number, z: number, radius: number, tick: number): void {
+    for (const p of this.peds.values()) if (p.health > 0 && Math.hypot(p.x - x, p.z - z) < radius) this.scare(p, x, z, tick);
+  }
+
+  private scare(p: Ped, x: number, z: number, tick: number): void {
+    const calm = p.fleeUntil <= tick;
+    p.fleeUntil = tick + FLEE_TICKS;
+    p.fleeX = x;
+    p.fleeZ = z;
+    p.speed = PED_RUN_SPEED * (0.9 + this.rng.next() * 0.2);
+    // Turn round at once if the danger is ahead.
+    const b = this.nodes[p.to]!;
+    if (calm && Math.hypot(b.x - x, b.z - z) < Math.hypot(p.x - x, p.z - z)) {
+      const len = this.edgeLength(p.from, p.to);
+      [p.from, p.to] = [p.to, p.from];
+      p.s = Math.max(0, len - p.s);
+      p.lane = -p.lane;
+    }
+  }
+
+  step(tick: number): void {
+    const seconds = tick * TICK_DT;
+    for (const p of this.peds.values()) {
+      if (p.health <= 0) {
+        if (tick - p.diedAt >= BODY_TICKS) this.peds.delete(p.id);
+        continue;
+      }
+      const fleeing = p.fleeUntil > tick;
+      if (!fleeing && p.speed > PED_WALK_SPEED * 1.2) p.speed = PED_WALK_SPEED * (0.85 + this.rng.next() * 0.3);
+      const len = this.edgeLength(p.from, p.to);
+      const edge = this.nodes[p.from]!.edges.find((e) => e.to === p.to);
+      // Wait at the kerb for the walk signal (the crossed traffic on red); the frightened just run.
+      if (edge?.cross !== undefined && p.s < 0.05 && !fleeing && signalLight(edge.cross, seconds) !== 'red') continue;
+      p.s += p.speed * TICK_DT;
+      if (p.s >= len) {
+        p.s -= len;
+        const prev = p.from;
+        p.from = p.to;
+        p.to = this.choose(p, prev, fleeing);
+        // Arriving at a crosswalk kerb: stop on it rather than carrying the overshoot across.
+        const next = this.nodes[p.from]!.edges.find((e) => e.to === p.to);
+        if (next?.cross !== undefined && !fleeing) p.s = 0;
+      }
+      this.place(p);
+    }
+    this.alive.length = 0;
+    for (const p of this.peds.values()) if (p.health > 0) this.alive.push(p);
+    if (this.peds.size < this.count && tick % 20 === 0) this.spawn(this.rng.int(0, this.nodes.length), false);
+  }
+
+  /** Next node: calm people wander (not straight back unless it's a dead end); frightened ones go away from the danger. */
+  private choose(p: Ped, prev: number, fleeing: boolean): number {
+    const edges = this.nodes[p.from]!.edges;
+    if (fleeing) {
+      let best = edges[0]!.to;
+      let far = -Infinity;
+      for (const e of edges) {
+        const n = this.nodes[e.to]!;
+        const d = Math.hypot(n.x - p.fleeX, n.z - p.fleeZ);
+        if (d > far) {
+          far = d;
+          best = e.to;
+        }
+      }
+      return best;
+    }
+    const options = edges.filter((e) => e.to !== prev);
+    const pick = options.length ? options : edges;
+    return pick[this.rng.int(0, pick.length)]!.to;
+  }
+
+  snapshot(): PedSnapshot[] {
+    const out: PedSnapshot[] = [];
+    for (const p of this.peds.values()) out.push({ id: p.id, x: p.x, y: 0, z: p.z, yaw: p.yaw, health: p.health, running: p.health > 0 && p.speed > PED_WALK_SPEED * 1.5, look: p.look });
+    return out;
+  }
+}
