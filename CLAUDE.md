@@ -8,20 +8,27 @@ A browser-based, open-world multiplayer crime sandbox in a fictional Miami bay, 
 
 ## Status
 
-Planning. No game code exists yet. The commands below are the planned ones. Update this file when M0 lands.
+Planning. No game code exists yet. The workspace, `packages/shared`, typecheck, lint, unit tests and CI exist; the other commands below are planned. Update this file when M0 lands.
 
-## Commands (planned)
+## Commands
 
 ```
 pnpm install
-pnpm dev               # client (Vite) and server with reload
+pnpm typecheck         # tsc in every package that has a typecheck script
+pnpm lint              # ESLint, including the determinism rules for shared
 pnpm test              # Vitest: shared + server
 pnpm test -- <file>    # one test file
+# planned:
+pnpm dev               # client (Vite) and server with reload
 pnpm e2e -- --trace off   # Playwright, two real clients
 pnpm perf              # frame-time and memory check for the slice
 pnpm assets            # build /assets into compressed, LOD'd, per-district outputs
 pnpm assets:audit      # size, triangles and textures per model
 ```
+
+## CI
+
+`.github/workflows/ci.yml` runs on every PR and every push to `main`: typecheck, lint and unit tests, then the e2e, perf and production-image jobs. Those skip until a root `e2e` or `perf` script, or a `Dockerfile`, exists, then run automatically. The image job runs the container at Render's 0.5 CPU / 512 MB. Branch protection on `main` requires the single `CI passed` job, so a new check only needs adding to that job's `needs` list. Never merge with CI red, and never skip, disable or loosen a test to get it green.
 
 ## Architecture
 
@@ -54,4 +61,5 @@ assets/           source assets (models, audio). Never edit in place; the pipeli
 - Network messages are binary and versioned. Change the schema in one place in `shared/net`, with a round-trip test.
 - Quality tiers (Low, Medium, High, Auto) are read from one settings object. Don't branch on device type anywhere else.
 - Assets are referenced by manifest id, never by raw path.
-- Branches: `claude/<topic>`. Small PRs, one milestone step each.
+- Branches: short descriptive names for what the branch does, like `ci-pipeline` or `vehicle-handling`. No `claude/` prefix or session ids. Small PRs, one milestone step each.
+- Claude may merge its own PRs without asking once CI is green.
