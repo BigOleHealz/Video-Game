@@ -1,4 +1,20 @@
+import { spawn, type ChildProcess } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
+
+// The casino test walks across the map for minutes and fills a room, so it gets a world of its own:
+// no traffic or pedestrians in the way, and no extra players for the other specs to count.
+const PORT = 8788;
+const SERVER = `http://127.0.0.1:${PORT}`;
+let server: ChildProcess | undefined;
+
+test.beforeAll(async () => {
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0' }, stdio: 'ignore' });
+  await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
+});
+
+test.afterAll(() => {
+  server?.kill('SIGTERM');
+});
 
 interface CasinoView {
   inside: boolean;
@@ -23,7 +39,7 @@ interface GameDebug {
 const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
 
 async function join(page: Page): Promise<void> {
-  await page.goto('http://127.0.0.1:5173/?quality=low');
+  await page.goto(`http://127.0.0.1:5173/?quality=low&server=${encodeURIComponent(SERVER)}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
 }
 
