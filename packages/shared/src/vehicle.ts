@@ -1,4 +1,13 @@
-import type { PhysicsWorld } from './physics';
+import type { PhysicsWorld, SweepHit } from './physics';
+
+/**
+ * Called when the car hits a destructible chunk. Returns true when the obstacle broke, so the
+ * car carries on through it (minus some speed) instead of stopping.
+ */
+export type ImpactHandler = (v: VehicleState, hit: SweepHit & { chunk: number }, incoming: number) => boolean;
+
+/** Share of its speed a car keeps when it smashes through a wall panel. */
+export const BREAK_THROUGH_KEEP = 0.8;
 
 /**
  * Car handling, ported from the old game's rover.js and road-steering.js
@@ -71,7 +80,7 @@ export function steerWheels(v: VehicleState, input: number, dt: number): number 
  * One step of driving. `throttle` is -1..1 (W is +1), `steer` -1..1 (D is +1).
  * Mutates and returns `v`. With `physics`, the car sweeps against the world.
  */
-export function stepVehicle(v: VehicleState, throttle: number, steer: number, dt: number, physics?: PhysicsWorld): VehicleState {
+export function stepVehicle(v: VehicleState, throttle: number, steer: number, dt: number, physics?: PhysicsWorld, impact?: ImpactHandler): VehicleState {
   const top = CHEETAH.maxSpeed;
   const drive = (CHEETAH.driveForce / CHEETAH.mass) * (1 - 0.52 * clamp(Math.abs(v.speed) / top, 0, 1));
   const brake = CHEETAH.brakeForce / CHEETAH.mass;
@@ -105,7 +114,8 @@ export function stepVehicle(v: VehicleState, throttle: number, steer: number, dt
   let vz = fz * v.speed + rz * v.lateral;
   let remaining = dt;
   let contacted = false;
-  for (let pass = 0; pass < 2 && remaining > 1e-7; pass++) {
+  let breaks = 0;
+  for (let pass = 0; pass < 2 + breaks && remaining > 1e-7; pass++) {
     const dx = vx * remaining;
     const dz = vz * remaining;
     const hit = physics?.sweepBox(v.id, v.x, v.z, v.yaw, dx, dz) ?? null;
@@ -114,6 +124,16 @@ export function stepVehicle(v: VehicleState, throttle: number, steer: number, dt
     v.z += dz * fraction;
     if (!hit) break;
     contacted = true;
+    remaining *= 1 - fraction;
+    if (hit.chunk !== undefined && impact && breaks < 3) {
+      const incoming = Math.max(0, -(vx * hit.nx + vz * hit.nz));
+      if (impact(v, hit as SweepHit & { chunk: number }, incoming)) {
+        breaks++;
+        vx *= BREAK_THROUGH_KEEP;
+        vz *= BREAK_THROUGH_KEEP;
+        continue;
+      }
+    }
     // Keep the tangential part, scrub speed by impact strength, bounce a little off hard hits.
     const incoming = Math.max(0, -(vx * hit.nx + vz * hit.nz));
     const rebound = incoming > 3.5 ? Math.min(1.35, (incoming - 3.5) * 0.12) : 0;
@@ -124,7 +144,6 @@ export function stepVehicle(v: VehicleState, throttle: number, steer: number, dt
       vx = vz = 0;
       break;
     }
-    remaining *= 1 - fraction;
   }
   if (contacted) {
     v.speed = vx * fx + vz * fz;

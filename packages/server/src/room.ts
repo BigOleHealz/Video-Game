@@ -1,4 +1,5 @@
 import {
+  MAX_CHUNKS_PER_SNAPSHOT,
   MAX_INPUTS_PER_TICK,
   MAX_QUEUED_INPUTS,
   SLICE_BLOCK,
@@ -15,6 +16,8 @@ export interface RoomPlayer {
   /** Last input seq applied. Sent back as `ack`. */
   ack: number;
   queue: InputCommand[];
+  /** How much of the destroyed-chunk log this player has been sent. */
+  chunksSent: number;
 }
 
 /**
@@ -38,7 +41,7 @@ export class Room {
     const { spawn } = this.sim.layout;
     const offset = ((id - 1) % 8) * 1.2;
     this.sim.setPlayer(id, { x: spawn.x, y: 0, z: spawn.z + offset, vx: 0, vz: 0, yaw: spawn.yaw, vehicle: 0 });
-    const player: RoomPlayer = { id, ack: 0, queue: [] };
+    const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
     return player;
   }
@@ -82,6 +85,16 @@ export class Room {
       }
     }
     this.sim.stepUnoccupied(TICK_DT);
+  }
+
+  /** Destroyed chunks this player hasn't been sent yet (a joiner gets the whole log, in pieces). Marks them sent. */
+  takeChunks(id: number): number[] {
+    const player = this.players.get(id);
+    if (!player) return [];
+    const order = this.sim.destruction.order;
+    const next = order.slice(player.chunksSent, player.chunksSent + MAX_CHUNKS_PER_SNAPSHOT);
+    player.chunksSent += next.length;
+    return next;
   }
 
   snapshotPlayers(): PlayerSnapshot[] {

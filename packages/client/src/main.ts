@@ -9,6 +9,7 @@ import { SnapshotBuffer } from './interpolation';
 import { loadQualitySetting, resolveQuality, type DeviceHints } from './quality';
 import { World } from './world';
 import { createFrame } from './post';
+import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
@@ -57,6 +58,8 @@ async function main(): Promise<void> {
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
   const sim = new Simulation(SLICE_BLOCK);
+  const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
+  world.scene.add(destructionView.group);
   let hour = Number(params.get('time') ?? 17.5);
   world.setTimeOfDay(hour);
 
@@ -148,6 +151,8 @@ async function main(): Promise<void> {
       snapshotCount++;
       lastSnapshotAt = performance.now();
       buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles);
+      // Chunk losses first, so replaying our inputs sees the same walls the server did.
+      sim.applyDestroyed(snapshot.chunks);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
       predictor ??= new Predictor(sim, playerId);
@@ -169,6 +174,8 @@ async function main(): Promise<void> {
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },
+    get destroyed() { return sim.destruction.destroyedCount; },
+    get debris() { return destructionView.debrisCount; },
     /** Local avatar's animated speed (m/s), or null without baked animations. */
     get gaitSpeed() { return locomotion.get(playerId)?.speed ?? null; },
     remotes: [] as PlayerSnapshot[],
@@ -269,6 +276,10 @@ async function main(): Promise<void> {
       if (!avatar?.visible) loco.reset();
       else loco.update(frameDt, avatar.position);
     }
+    const movers = vehicles.map((v) => ({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed }));
+    const own = driving ? sim.vehicles.get(driving) : undefined;
+    if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
+    destructionView.update(frameDt, movers);
     lamps.setNight(world.night);
     lamps.update(target);
     frame.render();
@@ -289,6 +300,7 @@ async function main(): Promise<void> {
     carBox.dispose();
     block.dispose();
     lamps.dispose();
+    destructionView.dispose();
     frame.dispose();
     sim.dispose();
     placeholderMaterial.dispose();

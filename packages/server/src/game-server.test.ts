@@ -101,4 +101,24 @@ describe('game server', () => {
     a.ws.close();
     await waitFor(() => !server!.loop.running);
   });
+
+  it('streams destroyed chunks to every client, and the whole log to a late joiner', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1' });
+    const a = connect(server.url);
+    await a.opened;
+    await waitFor(() => a.messages.some((m) => m.type === MessageType.Snapshot));
+    const fallen = server.room.sim.breakChunks([0, 1, 2]);
+    const chunksOf = (messages: Message[]) => messages.flatMap((m) => (m.type === MessageType.Snapshot ? m.chunks : []));
+    await waitFor(() => chunksOf(a.messages).length >= fallen.length);
+    expect(chunksOf(a.messages)).toEqual(fallen);
+    const b = connect(server.url);
+    await b.opened;
+    await waitFor(() => chunksOf(b.messages).length >= fallen.length);
+    expect(chunksOf(b.messages)).toEqual(fallen);
+    // Nothing is sent twice.
+    await new Promise((r) => setTimeout(r, 200));
+    expect(chunksOf(a.messages)).toEqual(fallen);
+    a.ws.close();
+    b.ws.close();
+  });
 });

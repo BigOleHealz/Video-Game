@@ -1,4 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
+import type { Chunk } from './destruction';
 import type { BlockLayout } from './world/block';
 
 let ready: Promise<void> | null = null;
@@ -25,6 +26,8 @@ export interface SweepHit {
   fraction: number;
   nx: number;
   nz: number;
+  /** The destructible chunk that was hit, if any. */
+  chunk?: number;
 }
 
 /**
@@ -38,6 +41,8 @@ export class PhysicsWorld {
   private characters = new Map<number, RAPIER.Collider>();
   private characterHandles = new Set<number>();
   private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid }>();
+  private chunks = new Map<number, RAPIER.Collider>();
+  private chunkByHandle = new Map<number, number>();
   private dirty = true;
 
   constructor(layout: BlockLayout) {
@@ -49,6 +54,7 @@ export class PhysicsWorld {
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 10, hz).setTranslation(x, 10, z));
     }
     for (const b of layout.buildings) {
+      if (b.destructible) continue; // built from chunks by addChunk
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z));
     }
     this.controller = this.world.createCharacterController(0.02);
@@ -113,6 +119,22 @@ export class PhysicsWorld {
     return { x: next.x, y: feet, z: next.z };
   }
 
+  addChunk(chunk: Chunk): void {
+    const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(chunk.hx, chunk.hy, chunk.hz).setTranslation(chunk.x, chunk.y, chunk.z));
+    this.chunks.set(chunk.id, collider);
+    this.chunkByHandle.set(collider.handle, chunk.id);
+    this.dirty = true;
+  }
+
+  removeChunk(id: number): void {
+    const collider = this.chunks.get(id);
+    if (!collider) return;
+    this.chunkByHandle.delete(collider.handle);
+    this.world.removeCollider(collider, false);
+    this.chunks.delete(id);
+    this.dirty = true;
+  }
+
   addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number): void {
     const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
     const collider = this.world.createCollider(desc);
@@ -164,7 +186,8 @@ export class PhysicsWorld {
       nx = -nx;
       nz = -nz;
     }
-    return { fraction: Math.max(0, hit.time_of_impact), nx, nz };
+    const chunk = this.chunkByHandle.get(hit.collider.handle);
+    return chunk === undefined ? { fraction: Math.max(0, hit.time_of_impact), nx, nz } : { fraction: Math.max(0, hit.time_of_impact), nx, nz, chunk };
   }
 
   /** Brings the query structures up to date. Cheap when nothing moved. */
