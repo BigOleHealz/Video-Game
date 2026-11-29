@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
-import { decode, encode, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT } from '@game/shared';
+import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { Room } from './room';
 
@@ -25,6 +25,7 @@ export interface GameServer {
 const MAX_BUFFERED = 64 * 1024;
 
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
+  await initPhysics();
   const room = new Room();
   const sockets = new Map<number, WebSocket>();
   const maxPlayers = options.maxPlayers ?? 16;
@@ -32,10 +33,11 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
 
   const publish = (): void => {
     const players = room.snapshotPlayers();
+    const vehicles = room.snapshotVehicles();
     for (const [id, ws] of sockets) {
       if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_BUFFERED) continue;
       const ack = room.players.get(id)?.ack ?? 0;
-      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players }));
+      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles }));
     }
   };
 
@@ -74,7 +76,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     if (!loop.running) loop.start();
     ws.send(encode({ type: MessageType.Hello, playerId: player.id, tick: room.tick }));
     // Send a baseline at once so the joiner doesn't wait for the next snapshot.
-    ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack: 0, players: room.snapshotPlayers() }));
+    ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack: 0, players: room.snapshotPlayers(), vehicles: room.snapshotVehicles() }));
     let alive = true;
     ws.on('pong', () => { alive = true; });
     const ping = setInterval(() => {

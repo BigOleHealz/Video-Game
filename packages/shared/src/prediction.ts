@@ -1,53 +1,65 @@
 import type { InputCommand } from './input';
-import { stepPlayer, type PlayerState } from './movement';
 import { TICK_DT } from './constants';
+import type { SimPlayer, Simulation } from './sim';
+import type { VehicleState } from './vehicle';
 
 /**
- * Client-side prediction for the local player. Inputs are applied immediately
- * and kept until the server acknowledges them. On each snapshot the predicted
- * state is rebuilt from the authoritative one plus the unacknowledged inputs,
- * and the visible error is blended away over a short time instead of snapping.
+ * Client-side prediction for the local player (and the car they drive).
+ * Inputs run through a local copy of the shared Simulation immediately and are
+ * kept until the server acknowledges them. On each snapshot the local state is
+ * reset to the server's and the unacknowledged inputs are replayed; any visible
+ * difference is blended away over a short time instead of snapping.
  */
 export class Predictor {
   private pending: InputCommand[] = [];
-  private predicted: PlayerState;
-  /** Visual offset from the predicted position; decays to zero. */
   private errorX = 0;
   private errorZ = 0;
+  private errorYaw = 0;
 
-  constructor(initial: PlayerState, private readonly correctionHalfLife = 0.05) {
-    this.predicted = { ...initial };
+  constructor(private readonly sim: Simulation, readonly localId: number, private readonly correctionHalfLife = 0.06) {}
+
+  get state(): SimPlayer | undefined {
+    return this.sim.players.get(this.localId);
   }
 
-  get state(): PlayerState {
-    return this.predicted;
+  get vehicle(): VehicleState | undefined {
+    const id = this.state?.vehicle;
+    return id ? this.sim.vehicles.get(id) : undefined;
   }
 
   get pendingCount(): number {
     return this.pending.length;
   }
 
-  /** Where to draw the player: prediction plus the decaying correction. */
-  get visual(): { x: number; z: number } {
-    return { x: this.predicted.x + this.errorX, z: this.predicted.z + this.errorZ };
+  /** Where to draw the local player (or their car): prediction plus the decaying correction. */
+  get visual(): { x: number; z: number; yaw: number } {
+    const s = this.state;
+    if (!s) return { x: 0, z: 0, yaw: 0 };
+    return { x: s.x + this.errorX, z: s.z + this.errorZ, yaw: s.yaw + this.errorYaw };
   }
 
   apply(input: InputCommand): void {
+    if (!this.state) return;
     this.pending.push(input);
-    this.predicted = stepPlayer(this.predicted, input, TICK_DT);
+    this.sim.applyInput(this.localId, input, TICK_DT);
   }
 
-  reconcile(authoritative: PlayerState, ack: number): void {
+  reconcile(self: SimPlayer, vehicles: readonly VehicleState[], ack: number): void {
+    const hadState = !!this.state;
+    const before = this.visual;
+    const wasDriving = this.state?.vehicle ?? 0;
+    for (const v of vehicles) this.sim.setVehicle(v);
+    this.sim.setPlayer(this.localId, self);
     // seq wraps at 2^32; compare with a signed difference.
     this.pending = this.pending.filter((cmd) => ((cmd.seq - ack) | 0) > 0);
-    let state: PlayerState = { ...authoritative };
-    for (const cmd of this.pending) state = stepPlayer(state, cmd, TICK_DT);
-    const before = this.visual;
-    this.predicted = state;
-    this.errorX = before.x - state.x;
-    this.errorZ = before.z - state.z;
-    // A big error means a teleport (respawn, admin move): snap instead of sliding across the map.
-    if (Math.hypot(this.errorX, this.errorZ) > 4) this.errorX = this.errorZ = 0;
+    for (const cmd of this.pending) this.sim.applyInput(this.localId, cmd, TICK_DT);
+    const now = this.state!;
+    if (!hadState) return;
+    this.errorX = before.x - now.x;
+    this.errorZ = before.z - now.z;
+    this.errorYaw = wrapAngle(before.yaw - now.yaw);
+    // A big error (teleport, getting in or out) snaps instead of sliding across the map.
+    if (Math.hypot(this.errorX, this.errorZ) > 4 || now.vehicle !== wasDriving) this.errorX = this.errorZ = this.errorYaw = 0;
   }
 
   /** Call once per rendered frame. */
@@ -55,5 +67,10 @@ export class Predictor {
     const keep = Math.pow(0.5, frameDt / this.correctionHalfLife);
     this.errorX *= keep;
     this.errorZ *= keep;
+    this.errorYaw *= keep;
   }
+}
+
+function wrapAngle(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
 }

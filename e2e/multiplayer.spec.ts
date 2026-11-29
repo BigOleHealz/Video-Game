@@ -60,4 +60,49 @@ test('two players see each other move, with no snapback for the mover', async ({
   expect((await game(b, (g) => g.remotes[0]!)).z).toBeLessThan(startOnB.z - 3);
   expect(await game(a, (g) => g.pending)).toBeLessThan(15);
   expect(errors).toEqual([]);
+  await a.context().close();
+  await b.context().close();
+});
+
+test('a player gets into the Cheetah and the other player sees it drive off', async ({ browser }) => {
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  const errors: string[] = [];
+  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  await join(a);
+  await join(b);
+
+  // Walk A to the car: it is parked up the avenue, ahead and to the right of the spawn.
+  const car = await game(b, (g) => (g as unknown as { vehicles: { x: number; z: number }[] }).vehicles[0]!);
+  const self = (await game(a, (g) => g.self))!;
+  await a.evaluate(([dx, dz]) => {
+    const g = (window as unknown as { __game: { setYaw?: (y: number) => void } }).__game;
+    g.setYaw?.(Math.atan2(-dx!, -dz!));
+  }, [car.x - self.x, car.z - self.z]);
+  await game(a, (g) => g.press('KeyW', true));
+  // Re-aim at the car while walking, so we round the car's corner instead of pushing into it.
+  await expect.poll(async () => {
+    const s = (await game(a, (g) => g.self))!;
+    await a.evaluate(([dx, dz]) => (window as unknown as { __game: { setYaw(y: number): void } }).__game.setYaw(Math.atan2(-dx!, -dz!)), [car.x - s.x, car.z - s.z]);
+    return Math.hypot(s.x - car.x, s.z - car.z);
+  }, { timeout: 20_000, intervals: [200] }).toBeLessThan(4);
+  await game(a, (g) => g.press('KeyW', false));
+
+  await game(a, (g) => g.press('KeyE', true));
+  await a.waitForTimeout(100);
+  await game(a, (g) => g.press('KeyE', false));
+  await expect.poll(() => game(a, (g) => (g as unknown as { driving: number }).driving)).toBe(1);
+
+  await game(a, (g) => g.press('KeyW', true));
+  await a.waitForTimeout(2000);
+  await game(a, (g) => g.press('KeyW', false));
+
+  // B sees the car well away from where it was parked.
+  await expect.poll(async () => {
+    const v = await game(b, (g) => (g as unknown as { vehicles: { x: number; z: number }[] }).vehicles[0]!);
+    return Math.hypot(v.x - car.x, v.z - car.z);
+  }).toBeGreaterThan(8);
+  expect(errors).toEqual([]);
+  await a.context().close();
+  await b.context().close();
 });

@@ -1,0 +1,196 @@
+import RAPIER from '@dimforge/rapier3d-deterministic-compat';
+import type { BlockLayout } from './world/block';
+
+let ready: Promise<void> | null = null;
+
+/** Loads the Rapier WASM once. Await before creating a PhysicsWorld. */
+export function initPhysics(): Promise<void> {
+  ready ??= RAPIER.init();
+  return ready;
+}
+
+export const PLAYER_RADIUS = 0.3;
+export const PLAYER_HALF_HEIGHT = 0.6;
+/** Capsule centre above the feet. */
+const CAPSULE_LIFT = PLAYER_HALF_HEIGHT + PLAYER_RADIUS;
+
+export interface BoxShape {
+  halfWidth: number;
+  halfLength: number;
+  halfHeight: number;
+}
+
+export interface SweepHit {
+  /** 0..1 along the requested move. */
+  fraction: number;
+  nx: number;
+  nz: number;
+}
+
+/**
+ * Collision for the shared simulation. Uses the deterministic Rapier build so
+ * the server and the client's prediction agree. Only queries are used: nothing
+ * here is stepped as a dynamic body, which keeps the server's per-tick cost low.
+ */
+export class PhysicsWorld {
+  readonly world: RAPIER.World;
+  private controller: RAPIER.KinematicCharacterController;
+  private characters = new Map<number, RAPIER.Collider>();
+  private characterHandles = new Set<number>();
+  private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid }>();
+  private dirty = true;
+
+  constructor(layout: BlockLayout) {
+    this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    // Ground slab and the four edge walls.
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(layout.extent + 5, 0.5, layout.extent + 5).setTranslation(0, -0.5, 0));
+    const e = layout.extent;
+    for (const [x, z, hx, hz] of [[e, 0, 0.5, e], [-e, 0, 0.5, e], [0, e, e, 0.5], [0, -e, e, 0.5]] as const) {
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 10, hz).setTranslation(x, 10, z));
+    }
+    for (const b of layout.buildings) {
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z));
+    }
+    this.controller = this.world.createCharacterController(0.02);
+    this.controller.setSlideEnabled(true);
+    this.controller.enableAutostep(0.3, 0.2, false);
+    this.controller.enableSnapToGround(0.3);
+    this.controller.setMaxSlopeClimbAngle((45 * Math.PI) / 180);
+    this.refresh();
+  }
+
+  addCharacter(id: number, x: number, y: number, z: number): void {
+    const collider = this.world.createCollider(RAPIER.ColliderDesc.capsule(PLAYER_HALF_HEIGHT, PLAYER_RADIUS).setTranslation(x, y + CAPSULE_LIFT, z));
+    this.characters.set(id, collider);
+    this.characterHandles.add(collider.handle);
+    this.dirty = true;
+  }
+
+  removeCharacter(id: number): void {
+    const collider = this.characters.get(id);
+    if (collider) {
+      this.characterHandles.delete(collider.handle);
+      this.world.removeCollider(collider, false);
+    }
+    this.characters.delete(id);
+    this.dirty = true;
+  }
+
+  hasCharacter(id: number): boolean {
+    return this.characters.has(id);
+  }
+
+  /** Teleports a character collider (spawn, reconcile, leaving a car). */
+  placeCharacter(id: number, x: number, y: number, z: number): void {
+    this.characters.get(id)?.setTranslation({ x, y: y + CAPSULE_LIFT, z });
+    this.dirty = true;
+  }
+
+  /** Disables a character while it sits in a vehicle. */
+  setCharacterEnabled(id: number, enabled: boolean): void {
+    this.characters.get(id)?.setEnabled(enabled);
+    this.dirty = true;
+  }
+
+  /**
+   * Moves a character by `dx, dz`, sliding along walls. Other characters are
+   * ignored so the client's prediction (which can't know where others are
+   * exactly) matches the server. Returns the resolved feet position.
+   */
+  moveCharacter(id: number, dx: number, dz: number): { x: number; y: number; z: number } {
+    const collider = this.characters.get(id);
+    if (!collider) throw new Error(`no character ${id}`);
+    this.flush();
+    this.controller.computeColliderMovement(collider, { x: dx, y: -0.05, z: dz }, undefined, undefined, (other) => !this.isCharacter(other));
+    const move = this.controller.computedMovement();
+    const t = collider.translation();
+    // Store the collider at exactly the returned feet height. The client's
+    // prediction re-places colliders from snapshots, so any hidden offset here
+    // (the controller's skin, ground snapping) would make the two sides diverge.
+    const feet = Math.max(0, t.y + move.y - CAPSULE_LIFT);
+    const next = { x: t.x + move.x, y: feet + CAPSULE_LIFT, z: t.z + move.z };
+    collider.setTranslation(next);
+    return { x: next.x, y: feet, z: next.z };
+  }
+
+  addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number): void {
+    const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
+    const collider = this.world.createCollider(desc);
+    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid });
+    this.placeBox(id, x, z, yaw, shape.halfHeight);
+  }
+
+  placeBox(id: number, x: number, z: number, yaw: number, lift?: number): void {
+    const box = this.boxes.get(id);
+    if (!box) return;
+    box.collider.setTranslation({ x, y: lift ?? box.shape.halfExtents.y, z });
+    box.collider.setRotation(yawQuat(yaw));
+    this.dirty = true;
+  }
+
+  /**
+   * Sweeps a vehicle box by `dx, dz`. Hits only the static world and other
+   * vehicles, never characters (running people over is gameplay, not collision).
+   */
+  sweepBox(id: number, x: number, z: number, yaw: number, dx: number, dz: number): SweepHit | null {
+    const box = this.boxes.get(id);
+    if (!box) return null;
+    this.flush();
+    const length = Math.hypot(dx, dz);
+    if (length < 1e-6) return null;
+    const own = box.collider;
+    const hit = this.world.castShape(
+      { x, y: box.shape.halfExtents.y + 0.05, z },
+      yawQuat(yaw),
+      { x: dx, y: 0, z: dz },
+      box.shape,
+      0.01,
+      1,
+      true,
+      undefined,
+      undefined,
+      own,
+      undefined,
+      (other) => other.handle !== own.handle && !isGround(other) && !this.isCharacter(other),
+    );
+    if (!hit) return null;
+    let nx = -hit.normal1.x;
+    let nz = -hit.normal1.z;
+    const n = Math.hypot(nx, nz) || 1;
+    nx /= n;
+    nz /= n;
+    // normal1 points out of the moving shape; flip so the normal faces back toward us.
+    if (nx * dx + nz * dz > 0) {
+      nx = -nx;
+      nz = -nz;
+    }
+    return { fraction: Math.max(0, hit.time_of_impact), nx, nz };
+  }
+
+  /** Brings the query structures up to date. Cheap when nothing moved. */
+  refresh(): void {
+    this.world.step();
+    this.dirty = false;
+  }
+
+  private flush(): void {
+    if (this.dirty) this.refresh();
+  }
+
+  private isCharacter(collider: RAPIER.Collider): boolean {
+    return this.characterHandles.has(collider.handle);
+  }
+
+  dispose(): void {
+    this.world.free();
+  }
+}
+
+function isGround(collider: RAPIER.Collider): boolean {
+  return collider.translation().y < 0;
+}
+
+function yawQuat(yaw: number): { x: number; y: number; z: number; w: number } {
+  // Rotation about +Y. Our yaw is 0 facing -Z, positive turning toward -X (counter-clockwise from above).
+  return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+}

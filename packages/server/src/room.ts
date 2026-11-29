@@ -1,44 +1,55 @@
 import {
-  createPlayerState,
   MAX_INPUTS_PER_TICK,
   MAX_QUEUED_INPUTS,
-  stepPlayer,
+  SLICE_BLOCK,
+  Simulation,
   TICK_DT,
+  type BlockLayout,
   type InputCommand,
   type PlayerSnapshot,
-  type PlayerState,
+  type VehicleSnapshot,
 } from '@game/shared';
 
 export interface RoomPlayer {
   id: number;
-  state: PlayerState;
   /** Last input seq applied. Sent back as `ack`. */
   ack: number;
   queue: InputCommand[];
 }
 
-/** One authoritative world. Pure state and rules, no sockets or timers, so it is easy to test. */
+/**
+ * One authoritative world: the shared Simulation plus per-player input queues.
+ * No sockets or timers, so it is easy to test. Call `await initPhysics()` first.
+ */
 export class Room {
   readonly players = new Map<number, RoomPlayer>();
+  readonly sim: Simulation;
   tick = 0;
   private nextId = 1;
 
+  constructor(layout: BlockLayout = SLICE_BLOCK) {
+    this.sim = new Simulation(layout);
+    this.sim.spawnVehicles();
+  }
+
   addPlayer(): RoomPlayer {
     const id = this.nextId++;
-    // Spread spawns so two joiners don't stand inside each other.
-    const angle = id * 2.399963;
-    const player: RoomPlayer = {
-      id,
-      state: createPlayerState(Math.cos(angle) * 2, Math.sin(angle) * 2),
-      ack: 0,
-      queue: [],
-    };
+    // Spread spawns along the sidewalk so two joiners don't stand inside each other.
+    const { spawn } = this.sim.layout;
+    const offset = ((id - 1) % 8) * 1.2;
+    this.sim.setPlayer(id, { x: spawn.x, y: 0, z: spawn.z + offset, vx: 0, vz: 0, yaw: spawn.yaw, vehicle: 0 });
+    const player: RoomPlayer = { id, ack: 0, queue: [] };
     this.players.set(id, player);
     return player;
   }
 
   removePlayer(id: number): void {
     this.players.delete(id);
+    this.sim.removePlayer(id);
+  }
+
+  state(id: number) {
+    return this.sim.players.get(id);
   }
 
   /** Queues inputs newer than anything already applied or queued. Duplicates from redundant sends are ignored. */
@@ -60,20 +71,24 @@ export class Room {
     for (const player of this.players.values()) {
       // Normally one input per tick. After a stall, catch up on the backlog a few at a
       // time rather than dropping it (old game issue #470: dropping caused snapbacks).
+      // Each input is applied exactly once, whenever it arrives, so the server
+      // replays precisely what the client predicted.
       const backlog = player.queue.length;
       const count = backlog === 0 ? 0 : Math.min(backlog > 2 ? MAX_INPUTS_PER_TICK : 1, backlog);
-      // Each input is applied exactly once, whenever it arrives, so the server
-      // replays precisely what the client predicted. No input this tick: the
-      // player waits for it rather than the server guessing and correcting later.
       for (let i = 0; i < count; i++) {
         const input = player.queue.shift()!;
-        player.state = stepPlayer(player.state, input, TICK_DT);
+        this.sim.applyInput(player.id, input, TICK_DT);
         player.ack = input.seq;
       }
     }
+    this.sim.stepUnoccupied(TICK_DT);
   }
 
   snapshotPlayers(): PlayerSnapshot[] {
-    return [...this.players.values()].map(({ id, state }) => ({ id, x: state.x, y: state.y, z: state.z, vx: state.vx, vz: state.vz, yaw: state.yaw }));
+    return [...this.sim.players.entries()].map(([id, s]) => ({ id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle }));
+  }
+
+  snapshotVehicles(): VehicleSnapshot[] {
+    return [...this.sim.vehicles.values()].map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, steer: v.steer, driver: v.driver, shift: v.shift }));
   }
 }

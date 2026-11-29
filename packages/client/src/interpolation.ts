@@ -1,9 +1,18 @@
-import type { PlayerSnapshot } from '@game/shared';
+import type { PlayerSnapshot, VehicleSnapshot } from '@game/shared';
 
 interface Frame {
   /** Server tick of the snapshot. */
   tick: number;
   players: Map<number, PlayerSnapshot>;
+  vehicles: Map<number, VehicleSnapshot>;
+}
+
+interface Pose {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
 }
 
 /**
@@ -15,10 +24,10 @@ export class SnapshotBuffer {
 
   constructor(private readonly capacity = 32) {}
 
-  push(tick: number, players: readonly PlayerSnapshot[]): void {
+  push(tick: number, players: readonly PlayerSnapshot[], vehicles: readonly VehicleSnapshot[] = []): void {
     const last = this.frames.at(-1);
     if (last && tick <= last.tick) return;
-    this.frames.push({ tick, players: new Map(players.map((p) => [p.id, p])) });
+    this.frames.push({ tick, players: new Map(players.map((p) => [p.id, p])), vehicles: new Map(vehicles.map((v) => [v.id, v])) });
     if (this.frames.length > this.capacity) this.frames.shift();
   }
 
@@ -28,28 +37,42 @@ export class SnapshotBuffer {
 
   /** Player poses at a fractional server tick. Extrapolates briefly (max ~0.25 s) when the next snapshot is late. */
   sample(renderTick: number, tickDt: number): PlayerSnapshot[] {
+    return this.sampleOf('players', renderTick, tickDt, (p) => ({ x: p.vx, z: p.vz }));
+  }
+
+  sampleVehicles(renderTick: number, tickDt: number): VehicleSnapshot[] {
+    return this.sampleOf('vehicles', renderTick, tickDt, (v) => ({ x: -Math.sin(v.yaw) * v.speed, z: -Math.cos(v.yaw) * v.speed }));
+  }
+
+  clear(): void {
+    this.frames = [];
+  }
+
+  private sampleOf<K extends 'players' | 'vehicles', T extends Pose = Frame[K] extends Map<number, infer V> ? V & Pose : never>(
+    key: K,
+    renderTick: number,
+    tickDt: number,
+    velocity: (entity: T) => { x: number; z: number },
+  ): T[] {
     const frames = this.frames;
     if (frames.length === 0) return [];
     let i = frames.length - 1;
     while (i > 0 && frames[i]!.tick > renderTick) i--;
     const a = frames[i]!;
     const b = frames[i + 1];
-    const out: PlayerSnapshot[] = [];
-    for (const [id, pa] of a.players) {
-      const pb = b?.players.get(id);
-      if (pb && b) {
+    const out: T[] = [];
+    for (const [id, ea] of a[key] as unknown as Map<number, T>) {
+      const eb = b ? (b[key] as unknown as Map<number, T>).get(id) : undefined;
+      if (eb && b) {
         const t = Math.min(1, Math.max(0, (renderTick - a.tick) / (b.tick - a.tick)));
-        out.push({ id, x: lerp(pa.x, pb.x, t), y: lerp(pa.y, pb.y, t), z: lerp(pa.z, pb.z, t), vx: pb.vx, vz: pb.vz, yaw: lerpAngle(pa.yaw, pb.yaw, t) });
+        out.push({ ...eb, x: lerp(ea.x, eb.x, t), y: lerp(ea.y, eb.y, t), z: lerp(ea.z, eb.z, t), yaw: lerpAngle(ea.yaw, eb.yaw, t) });
       } else {
         const ahead = Math.min(0.25, Math.max(0, (renderTick - a.tick) * tickDt));
-        out.push({ ...pa, x: pa.x + pa.vx * ahead, z: pa.z + pa.vz * ahead });
+        const v = velocity(ea);
+        out.push({ ...ea, x: ea.x + v.x * ahead, z: ea.z + v.z * ahead });
       }
     }
     return out;
-  }
-
-  clear(): void {
-    this.frames = [];
   }
 }
 

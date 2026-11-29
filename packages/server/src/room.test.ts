@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { createPlayerState, stepPlayer, TICK_DT, type InputCommand } from '@game/shared';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { Buttons, initPhysics, Simulation, SLICE_BLOCK, TICK_DT, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
-const input = (seq: number): InputCommand => ({ seq, moveX: 0, moveZ: -1, yaw: 0, buttons: 0 });
+beforeAll(() => initPhysics());
+
+const input = (seq: number, buttons = 0): InputCommand => ({ seq, moveX: 0, moveZ: -1, yaw: 0, buttons });
 
 describe('Room', () => {
   it('applies one input per tick and acknowledges it', () => {
@@ -29,7 +31,7 @@ describe('Room', () => {
   it('catches up on a backlog instead of dropping it (regression for old #470)', () => {
     const room = new Room();
     const p = room.addPlayer();
-    const start = { ...p.state };
+    const start = { ...room.state(p.id)! };
     const inputs = Array.from({ length: 20 }, (_, i) => input(i + 1));
     room.receiveInputs(p.id, inputs);
     let ticks = 0;
@@ -39,26 +41,30 @@ describe('Room', () => {
     }
     expect(p.ack).toBe(20);
     expect(ticks).toBeLessThan(20);
-    // Every input was applied once, in order: the result equals the client's own prediction.
-    let expected = start;
-    for (const i of inputs) expected = stepPlayer(expected, i, TICK_DT);
-    expect(p.state).toEqual(expected);
+    // Every input was applied once, in order: the result equals a fresh simulation of the same inputs.
+    const check = new Simulation(SLICE_BLOCK);
+    check.spawnVehicles();
+    check.setPlayer(1, start);
+    for (const i of inputs) check.applyInput(1, i, TICK_DT);
+    expect(room.state(p.id)).toEqual(check.players.get(1));
   });
 
   it('does not move a player whose input is late', () => {
     const room = new Room();
     const p = room.addPlayer();
-    const before = { ...p.state };
+    const before = { ...room.state(p.id)! };
     room.step();
     room.step();
-    expect(p.state).toEqual(before);
+    expect(room.state(p.id)).toEqual(before);
   });
 
   it('spawns players apart and removes them', () => {
     const room = new Room();
     const a = room.addPlayer();
     const b = room.addPlayer();
-    expect(Math.hypot(a.state.x - b.state.x, a.state.z - b.state.z)).toBeGreaterThan(1);
+    const sa = room.state(a.id)!;
+    const sb = room.state(b.id)!;
+    expect(Math.hypot(sa.x - sb.x, sa.z - sb.z)).toBeGreaterThan(1);
     room.removePlayer(a.id);
     expect(room.snapshotPlayers().map((s) => s.id)).toEqual([b.id]);
   });
@@ -71,7 +77,33 @@ describe('Room', () => {
     expect(p.queue.at(-1)?.seq).toBe(500);
   });
 
-  it('starts players on the ground', () => {
-    expect(new Room().addPlayer().state.y).toBe(createPlayerState().y);
+  it('lets a player get into the parked car and frees it when they leave the room', () => {
+    const room = new Room();
+    const p = room.addPlayer();
+    const car = room.sim.vehicles.get(1)!;
+    const s = room.state(p.id)!;
+    // Stand next to the car and press use.
+    room.sim.setPlayer(p.id, { ...s, x: car.x - 2, z: car.z });
+    room.receiveInputs(p.id, [input(1, Buttons.Use)]);
+    room.step();
+    expect(room.state(p.id)!.vehicle).toBe(car.id);
+    expect(car.driver).toBe(p.id);
+    room.removePlayer(p.id);
+    expect(car.driver).toBe(0);
+  });
+
+  it('keeps a mean tick under budget with 16 players walking (0.5 CPU target: < 4 ms)', () => {
+    const room = new Room();
+    const players = Array.from({ length: 16 }, () => room.addPlayer());
+    let seq = 0;
+    const started = performance.now();
+    for (let t = 0; t < 300; t++) {
+      seq++;
+      for (const p of players) room.receiveInputs(p.id, [{ seq, moveX: Math.sin(t / 20), moveZ: -1, yaw: p.id, buttons: 0 }]);
+      room.step();
+    }
+    const mean = (performance.now() - started) / 300;
+    // Full-speed CPU here; Render's 0.5 CPU roughly doubles it. Keep a 2x margin on the 4 ms target.
+    expect(mean).toBeLessThan(2);
   });
 });
