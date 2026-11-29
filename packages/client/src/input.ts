@@ -13,6 +13,8 @@ export class InputSampler {
   private usePressed = false;
   private reloadPressed = false;
   private switchPressed = false;
+  /** P: switch police heat on or off for yourself. */
+  private policePressed = false;
   /** The server tick other players are drawn at; sent so the server can rewind them for hits. Set by the game each frame. */
   viewTick = 0;
 
@@ -38,9 +40,10 @@ export class InputSampler {
       (k.has('Mouse0') ? Buttons.Fire : 0) |
       (this.reloadPressed ? Buttons.Reload : 0) |
       (this.switchPressed ? Buttons.Switch : 0) |
+      (this.policePressed ? Buttons.Police : 0) |
       t.buttons |
       (this.usePressed || this.touch.usePressed ? Buttons.Use : 0);
-    this.usePressed = this.reloadPressed = this.switchPressed = false;
+    this.usePressed = this.reloadPressed = this.switchPressed = this.policePressed = false;
     this.touch.usePressed = false;
     const look = this.touch.takeLook();
     this.yaw -= look.dx;
@@ -55,6 +58,7 @@ export class InputSampler {
       if (code === 'KeyE') this.usePressed = true;
       if (code === 'KeyR') this.reloadPressed = true;
       if (code === 'KeyQ') this.switchPressed = true;
+      if (code === 'KeyP') this.policePressed = true;
     }
     if (down) this.keys.add(code);
     else this.keys.delete(code);

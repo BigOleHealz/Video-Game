@@ -27,6 +27,8 @@ export const Buttons = {
   Reload: 1 << 4,
   /** Edge event: switch to the next weapon. */
   Switch: 1 << 5,
+  /** Edge event: switch police heat on or off for yourself. */
+  Police: 1 << 6,
 } as const;
 
 export function createPlayerState(x = 0, z = 0): PlayerState {
