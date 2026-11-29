@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
-import { decode, encode, MessageType, ProtocolError, quantizeInput } from './codec';
+import { CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput } from './codec';
 
 describe('codec', () => {
   it('round-trips a hello', () => {
@@ -63,5 +63,43 @@ describe('codec', () => {
     expect(() => decode(bytes.slice(0, bytes.length - 1))).toThrow(ProtocolError);
     expect(() => decode(new Uint8Array([PROTOCOL_VERSION, 200]))).toThrow(ProtocolError);
     expect(() => decode(new Uint8Array([PROTOCOL_VERSION]))).toThrow(ProtocolError);
+  });
+
+  it('round-trips casino actions', () => {
+    for (const msg of [{ type: MessageType.CasinoAction, action: CasinoActionCode.Bet, arg: 50 }, { type: MessageType.CasinoAction, action: CasinoActionCode.Sit, arg: 3 }] as const) {
+      expect(decode(encode(msg))).toEqual(msg);
+    }
+  });
+
+  it('round-trips the casino table state, hole card and all', () => {
+    const state = {
+      type: MessageType.CasinoState,
+      inside: true,
+      revision: 4_000_000_001,
+      phase: 'playing' as const,
+      deadline: 123456,
+      active: 1,
+      dealer: [9, -1],
+      seats: [
+        { player: 7, bet: 20, state: 'stand' as const, outcome: 'none' as const, payout: 0, doubled: true, cards: [0, 12, 30] },
+        { player: 9, bet: 50, state: 'playing' as const, outcome: 'none' as const, payout: 0, doubled: false, cards: [4, 17] },
+        { player: 0, bet: 0, state: 'empty' as const, outcome: 'none' as const, payout: 0, doubled: false, cards: [] },
+        { player: 12, bet: 10, state: 'blackjack' as const, outcome: 'blackjack' as const, payout: 25, doubled: false, cards: [0, 9] },
+      ],
+      you: { seat: 1, cash: 1234, notice: CasinoNotice.NoFunds, record: { wins: 5, losses: 3, pushes: 1, streak: 2, net: -140 } },
+    };
+    expect(decode(encode(state))).toEqual(state);
+    const out = { ...state, inside: false, phase: 'idle' as const, dealer: [], seats: state.seats.map((s) => ({ ...s, player: 0, state: 'empty' as const, cards: [] })), you: { ...state.you, seat: -1 } };
+    expect(decode(encode(out))).toEqual(out);
+  });
+
+  it('rejects truncated and malformed casino messages', () => {
+    const bytes = new Uint8Array(encode({ type: MessageType.CasinoAction, action: 2, arg: 0 }));
+    expect(() => decode(bytes.slice(0, 3))).toThrow(ProtocolError);
+    const state = new Uint8Array(encode({ type: MessageType.CasinoState, inside: true, revision: 1, phase: 'idle', deadline: 0, active: -1, dealer: [], seats: Array.from({ length: 4 }, () => ({ player: 0, bet: 0, state: 'empty' as const, outcome: 'none' as const, payout: 0, doubled: false, cards: [] })), you: { seat: -1, cash: 0, notice: 0, record: { wins: 0, losses: 0, pushes: 0, streak: 0, net: 0 } } }));
+    expect(() => decode(state.slice(0, state.length - 3))).toThrow(ProtocolError);
+    const bad = state.slice();
+    bad[2 + 5] = 99; // phase
+    expect(() => decode(bad)).toThrow(ProtocolError);
   });
 });

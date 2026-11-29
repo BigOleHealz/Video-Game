@@ -1,0 +1,152 @@
+import { expect, test, type Page } from '@playwright/test';
+
+interface CasinoView {
+  inside: boolean;
+  phase: string;
+  active: number;
+  dealer: number[];
+  seats: { player: number; state: string; cards: number[]; outcome: string }[];
+  you: { seat: number; cash: number };
+}
+interface GameDebug {
+  playerId: number;
+  snapshots: number;
+  self: { x: number; z: number } | null;
+  casino: CasinoView | null;
+  casinoRoom: boolean;
+  press(code: string, down: boolean): void;
+  setYaw(yaw: number): void;
+  casinoAction(action: number, arg?: number): void;
+}
+
+// Action codes are CasinoActionCode in shared/net/casino-codec.ts: Bet 1, Hit 2, Stand 3, Double 4, Leave 5, Sit 6.
+const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
+
+async function join(page: Page): Promise<void> {
+  await page.goto('http://127.0.0.1:5173/?quality=low');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
+}
+
+/** Walks to within `reach` metres of a point, steering at it as it goes. */
+async function walkTo(page: Page, x: number, z: number, reach = 1, sprint = false): Promise<void> {
+  if (sprint) await game(page, (g) => g.press('ShiftLeft', true));
+  await game(page, (g) => g.press('KeyW', true));
+  await expect
+    .poll(
+      async () => {
+        const s = (await game(page, (g) => g.self))!;
+        await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
+        return Math.hypot(s.x - x, s.z - z);
+      },
+      { timeout: 90_000, intervals: [100] },
+    )
+    .toBeLessThan(reach);
+  await game(page, (g) => g.press('KeyW', false));
+  if (sprint) await game(page, (g) => g.press('ShiftLeft', false));
+}
+
+const tapUse = async (page: Page): Promise<void> => {
+  await game(page, (g) => g.press('KeyE', true));
+  await page.waitForTimeout(120);
+  await game(page, (g) => g.press('KeyE', false));
+};
+
+test('two players walk into the casino, sit at the blackjack table and play a hand together', async ({ browser }) => {
+  test.setTimeout(300_000);
+  // A small viewport keeps two software-rendered pages fast enough to walk in.
+  const viewport = { width: 480, height: 270 };
+  const a = await (await browser.newContext({ viewport })).newPage();
+  const b = await (await browser.newContext({ viewport })).newPage();
+  const errors: string[] = [];
+  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  await join(a);
+  await join(b);
+
+  // Down the avenue to the street along the south side of the block, then west to Palma de Sal's door.
+  for (const page of [a, b]) {
+    await walkTo(page, 6.5, 54.5, 3, true);
+    await walkTo(page, -48, 54.5, 4, true);
+    await page.waitForTimeout(500);
+    await walkTo(page, -62, 54.5, 1.8);
+    await page.waitForTimeout(600);
+  }
+  for (const page of [a, b]) {
+    await tapUse(page);
+    await expect.poll(() => game(page, (g) => g.casino?.inside ?? false), { timeout: 20_000 }).toBe(true);
+    await expect.poll(() => game(page, (g) => g.casinoRoom), { timeout: 20_000 }).toBe(true);
+    await expect.poll(() => game(page, (g) => g.casinoRoom)).toBe(true);
+  }
+
+  // Up to the table, then take seats.
+  for (const page of [a, b]) {
+    await walkTo(page, -62, 150.6, 1.5);
+    await page.waitForTimeout(600);
+    await game(page, (g) => g.setYaw(0));
+  }
+  await game(a, (g) => g.casinoAction(6, 0));
+  await game(b, (g) => g.casinoAction(6, 1));
+  await expect.poll(() => game(a, (g) => g.casino?.you.seat)).toBe(0);
+  await expect.poll(() => game(b, (g) => g.casino?.you.seat)).toBe(1);
+  // Each sees both of them in their seats.
+  for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.casino?.seats.filter((s) => s.player !== 0).length)).toBe(2);
+
+  // The seated player holds still.
+  const seatedAt = (await game(a, (g) => g.self))!;
+  await game(a, (g) => g.press('KeyW', true));
+  await a.waitForTimeout(500);
+  await game(a, (g) => g.press('KeyW', false));
+  const after = (await game(a, (g) => g.self))!;
+  expect(Math.hypot(after.x - seatedAt.x, after.z - seatedAt.z)).toBeLessThan(0.3);
+
+  // Practice hands cost nothing; the deal waits for both.
+  await game(a, (g) => g.casinoAction(1, 0));
+  await a.waitForTimeout(300);
+  expect(await game(a, (g) => g.casino?.phase)).toBe('betting');
+  await game(b, (g) => g.casinoAction(1, 10));
+  await expect.poll(() => game(a, (g) => g.casino?.phase)).toBe('playing');
+  await expect.poll(() => game(b, (g) => g.casino?.you.cash)).toBe(490);
+
+  // Both clients see the same table, with the dealer's hole card hidden.
+  for (const page of [a, b]) {
+    const view = (await game(page, (g) => g.casino))!;
+    expect(view.dealer).toHaveLength(2);
+    expect(view.dealer[1]).toBe(-1);
+    expect(view.seats[0]!.cards.length).toBeGreaterThanOrEqual(2);
+  }
+  const viewA = (await game(a, (g) => g.casino))!;
+  const viewB = (await game(b, (g) => g.casino))!;
+  expect(viewB.seats.map((s) => s.cards)).toEqual(viewA.seats.map((s) => s.cards));
+
+  // Play it through: whoever's turn it is stands, until the dealer has played.
+  await expect
+    .poll(
+      async () => {
+        const v = (await game(a, (g) => g.casino))!;
+        if (v.phase === 'playing') await game(v.active === 0 ? a : b, (g) => g.casinoAction(3));
+        return v.phase;
+      },
+      { timeout: 30_000, intervals: [250] },
+    )
+    .toBe('result');
+  for (const page of [a, b]) {
+    const v = (await game(page, (g) => g.casino))!;
+    expect(v.dealer.every((c) => c >= 0)).toBe(true);
+    expect(v.seats[0]!.outcome).not.toBe('none');
+  }
+
+  // Stand up and walk out the back door.
+  await game(a, (g) => g.casinoAction(5));
+  await game(b, (g) => g.casinoAction(5));
+  for (const page of [a, b]) {
+    await expect.poll(() => game(page, (g) => g.casino?.you.seat)).toBe(-1);
+    await walkTo(page, -62, 156.6, 0.9);
+    await page.waitForTimeout(600);
+    await tapUse(page);
+    await expect.poll(() => game(page, (g) => g.casino === null), { timeout: 30_000 }).toBe(true);
+    const out = (await game(page, (g) => g.self))!;
+    expect(out.z).toBeLessThan(80);
+  }
+  expect(errors).toEqual([]);
+  await a.context().close();
+  await b.context().close();
+});

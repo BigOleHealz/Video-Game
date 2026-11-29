@@ -1,4 +1,6 @@
 import {
+  Buttons,
+  InMemoryWallet,
   MAX_CHUNKS_PER_SNAPSHOT,
   MAX_INPUTS_PER_TICK,
   MAX_QUEUED_INPUTS,
@@ -8,12 +10,17 @@ import {
   Simulation,
   TICK_DT,
   type BlockLayout,
+  type Wallet,
   type InputCommand,
   type PlayerSnapshot,
   type VehicleSnapshot,
 } from '@game/shared';
+import { Casino, type CasinoOptions } from './casino';
 import { Combat } from './combat';
 import { Traffic } from './traffic';
+
+/** Until the real economy exists, everyone starts with enough to try the tables. */
+const PLACEHOLDER_STARTING_CASH = 500;
 
 export interface RoomPlayer {
   id: number;
@@ -33,16 +40,21 @@ export class Room {
   readonly sim: Simulation;
   readonly combat: Combat;
   readonly traffic: Traffic;
+  readonly casino: Casino;
+  /** Cash. A placeholder in-memory wallet until the economy lands; the casino only sees the Wallet interface. */
+  readonly wallet: Wallet;
   tick = 0;
   private nextId = 1;
 
   /** `traffic` is how many AI cars drive the grid; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = MAINLAND, options: { traffic?: number; seed?: number } = {}) {
+  constructor(layout: BlockLayout = MAINLAND, options: { traffic?: number; seed?: number; wallet?: Wallet; casino?: CasinoOptions } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick);
     this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0);
     this.traffic.populate();
+    this.wallet = options.wallet ?? new InMemoryWallet(PLACEHOLDER_STARTING_CASH);
+    this.casino = new Casino(this.sim, this.wallet, options.casino);
   }
 
   /** Spawns spread along the sidewalk so two joiners don't stand inside each other. */
@@ -63,6 +75,7 @@ export class Room {
 
   removePlayer(id: number): void {
     this.players.delete(id);
+    this.casino.remove(id, this.tick);
     this.combat.remove(id);
     this.sim.removePlayer(id);
   }
@@ -97,13 +110,16 @@ export class Room {
       for (let i = 0; i < count; i++) {
         const input = player.queue.shift()!;
         this.sim.applyInput(player.id, input, TICK_DT);
-        this.combat.input(player.id, input, this.tick);
+        if (input.buttons & Buttons.Use) this.casino.use(player.id, this.tick);
+        // Nobody fires guns on the gaming floor.
+        this.combat.input(player.id, this.casino.isInside(player.id) ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
         player.ack = input.seq;
       }
     }
     this.sim.stepUnoccupied(TICK_DT);
     this.traffic.step(this.tick);
     this.combat.step(this.tick);
+    this.casino.step(this.tick);
   }
 
   /** Destroyed chunks this player hasn't been sent yet (a joiner gets the whole log, in pieces). Marks them sent. */
