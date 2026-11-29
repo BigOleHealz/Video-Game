@@ -27,7 +27,8 @@ describe('codec', () => {
     const shots = [{ shooter: 3, from: [1, 2, 3] as [number, number, number], to: [-40.5, 0.25, 60.125] as [number, number, number], target: 9, head: true }];
     const vehicles = [{ id: 1, x: 28.4, y: 0, z: 4.25, yaw: -1.2, speed: 22.31, lateral: -1.5, steer: 0.5, driver: 3, shift: 0.3, health: 120.4, wrecked: false }, { id: 2, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, steer: 0, driver: 0, shift: 0, health: 0, wrecked: true }];
     const blasts = [{ x: -12.5, y: 0.75, z: 44.125 }];
-    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts }));
+    const peds = [{ id: 1003, x: 6.5, y: 0, z: -2.25, yaw: 1.25, health: 39.5, running: true, look: 7 }, { id: 1004, x: -6.5, y: 0, z: 20, yaw: 0, health: 0, running: false, look: 0 }];
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     expect(decoded.chunks).toEqual([0, 7, 65535]);
     expect(decoded.tick).toBe(99);
@@ -50,6 +51,9 @@ describe('codec', () => {
     expect(v).toMatchObject({ health: 121, wrecked: false });
     expect(decoded.vehicles[1]).toMatchObject({ id: 2, health: 0, wrecked: true });
     expect(decoded.blasts).toEqual(blasts);
+    expect(decoded.peds[0]).toMatchObject({ id: 1003, x: 6.5, z: -2.25, health: 40, running: true, look: 7 });
+    expect(decoded.peds[0]!.yaw).toBeCloseTo(1.25, 3);
+    expect(decoded.peds[1]).toMatchObject({ id: 1004, health: 0, running: false });
   });
 
   it('rejects another protocol version', () => {

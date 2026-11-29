@@ -45,6 +45,9 @@ export interface Arms {
   diedAt: number;
 }
 
+import type { Pedestrians } from './pedestrians';
+import { GUNFIRE_SCARE } from './pedestrians';
+
 const HISTORY = MAX_REWIND_TICKS + 4;
 /** A person a car just hit isn't hit again by the same pass for this long. */
 const RUNOVER_COOLDOWN_TICKS = 15;
@@ -74,6 +77,7 @@ export class Combat {
     private sim: Simulation,
     private respawn: (id: number) => { x: number; z: number; yaw: number },
     private clock: () => number = () => 0,
+    private peds?: Pedestrians,
   ) {
     sim.onCrash = (v, incoming) => {
       if (incoming > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, (incoming - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.clock());
@@ -122,11 +126,18 @@ export class Combat {
     // Others as this shooter saw them: rewound to the tick their client was drawing.
     const view = input.view ? Math.max(tick - MAX_REWIND_TICKS, Math.min(tick, input.view)) : tick;
     const targets = this.rewound(view).filter((t) => t.id !== id);
+    // Pedestrians walk slowly enough to trace where they are now.
+    if (this.peds) targets.push(...this.peds.targets());
     const hit = traceTargets(ray, targets, reach);
     const t = hit ? hit.t : reach;
     const to: [number, number, number] = [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t];
     if (this.shots.length < MAX_SHOTS_PER_SNAPSHOT) this.shots.push({ shooter: id, from: [ray.ox, ray.oy, ray.oz], to, target: hit?.id ?? 0, head: hit?.head ?? false });
-    if (hit) this.damage(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick);
+    if (this.peds) {
+      this.peds.alarm(ray.ox, ray.oz, GUNFIRE_SCARE, tick);
+      this.peds.alarm(to[0], to[2], GUNFIRE_SCARE * 0.5, tick);
+    }
+    if (hit && this.peds?.isPed(hit.id)) this.peds.damage(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick);
+    else if (hit) this.damage(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick);
     else if (wall?.vehicle !== undefined) this.damageVehicle(wall.vehicle, weapon.damage, tick);
     else if (wall?.chunk !== undefined) {
       const total = (this.chunkDamage.get(wall.chunk) ?? 0) + weapon.damage;
@@ -169,6 +180,13 @@ export class Combat {
       const d = Math.hypot(p.x - x, p.y + 0.9 - y, p.z - z);
       if (d < BLAST_RADIUS) this.damage(id, BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS), tick);
     }
+    if (this.peds) {
+      for (const t of this.peds.targets()) {
+        const d = Math.hypot(t.x - x, 0.9 - y, t.z - z);
+        if (d < BLAST_RADIUS) this.peds.damage(t.id, BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS), tick);
+      }
+      this.peds.alarm(x, z, BLAST_RADIUS * 5, tick);
+    }
     for (const v of this.sim.vehicles.values()) {
       if (v.id === source || v.wrecked) continue;
       const d = Math.hypot(v.x - x, BLAST_HEIGHT - y, v.z - z);
@@ -201,17 +219,19 @@ export class Combat {
       if (v.wrecked || pace < RUNOVER_SPEED) continue;
       const fx = -Math.sin(v.yaw);
       const fz = -Math.cos(v.yaw);
-      for (const [id, p] of this.sim.players) {
-        if (p.vehicle || isDead(p)) continue;
-        const dx = p.x - v.x;
-        const dz = p.z - v.z;
+      const hit = (id: number, x: number, z: number): void => {
+        const dx = x - v.x;
+        const dz = z - v.z;
         const along = dx * fx + dz * fz;
         const side = dx * -fz + dz * fx;
-        if (Math.abs(along) > CHEETAH.halfLength + 0.35 || Math.abs(side) > CHEETAH.halfWidth + 0.35) continue;
-        if (tick - (this.runover.get(id) ?? -Infinity) < RUNOVER_COOLDOWN_TICKS) continue;
+        if (Math.abs(along) > CHEETAH.halfLength + 0.35 || Math.abs(side) > CHEETAH.halfWidth + 0.35) return;
+        if (tick - (this.runover.get(id) ?? -Infinity) < RUNOVER_COOLDOWN_TICKS) return;
         this.runover.set(id, tick);
-        this.damage(id, pace * RUNOVER_DAMAGE_PER_MS, tick);
-      }
+        if (this.peds?.isPed(id)) this.peds.damage(id, pace * RUNOVER_DAMAGE_PER_MS, tick);
+        else this.damage(id, pace * RUNOVER_DAMAGE_PER_MS, tick);
+      };
+      for (const [id, p] of this.sim.players) if (!p.vehicle && !isDead(p)) hit(id, p.x, p.z);
+      for (const p of this.peds?.targets() ?? []) hit(p.id, p.x, p.z);
     }
   }
 
@@ -233,6 +253,8 @@ export class Combat {
   /** Once per tick, after movement: reloads, regeneration, respawns, vehicles, and the rewind history. */
   step(tick: number): void {
     this.runOver(tick);
+    // Run-over cooldowns for people who have long gone (pedestrian ids keep coming).
+    if (tick % 300 === 0) for (const [id, at] of this.runover) if (tick - at > RUNOVER_COOLDOWN_TICKS) this.runover.delete(id);
     for (const [id, at] of this.burning) {
       const v = this.sim.vehicles.get(id);
       if (!v) this.burning.delete(id);

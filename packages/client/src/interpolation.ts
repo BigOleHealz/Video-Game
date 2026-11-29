@@ -1,10 +1,11 @@
-import type { PlayerSnapshot, VehicleSnapshot } from '@game/shared';
+import type { PedSnapshot, PlayerSnapshot, VehicleSnapshot } from '@game/shared';
 
 interface Frame {
   /** Server tick of the snapshot. */
   tick: number;
   players: Map<number, PlayerSnapshot>;
   vehicles: Map<number, VehicleSnapshot>;
+  peds: Map<number, PedSnapshot>;
 }
 
 interface Pose {
@@ -24,10 +25,10 @@ export class SnapshotBuffer {
 
   constructor(private readonly capacity = 32) {}
 
-  push(tick: number, players: readonly PlayerSnapshot[], vehicles: readonly VehicleSnapshot[] = []): void {
+  push(tick: number, players: readonly PlayerSnapshot[], vehicles: readonly VehicleSnapshot[] = [], peds: readonly PedSnapshot[] = []): void {
     const last = this.frames.at(-1);
     if (last && tick <= last.tick) return;
-    this.frames.push({ tick, players: new Map(players.map((p) => [p.id, p])), vehicles: new Map(vehicles.map((v) => [v.id, v])) });
+    this.frames.push({ tick, players: new Map(players.map((p) => [p.id, p])), vehicles: new Map(vehicles.map((v) => [v.id, v])), peds: new Map(peds.map((p) => [p.id, p])) });
     if (this.frames.length > this.capacity) this.frames.shift();
   }
 
@@ -44,11 +45,16 @@ export class SnapshotBuffer {
     return this.sampleOf('vehicles', renderTick, tickDt, (v) => ({ x: -Math.sin(v.yaw) * v.speed, z: -Math.cos(v.yaw) * v.speed }));
   }
 
+  /** Pedestrians at a fractional server tick (no extrapolation: they walk slowly). */
+  samplePeds(renderTick: number, tickDt: number): PedSnapshot[] {
+    return this.sampleOf('peds', renderTick, tickDt, () => ({ x: 0, z: 0 }));
+  }
+
   clear(): void {
     this.frames = [];
   }
 
-  private sampleOf<K extends 'players' | 'vehicles', T extends Pose = Frame[K] extends Map<number, infer V> ? V & Pose : never>(
+  private sampleOf<K extends 'players' | 'vehicles' | 'peds', T extends Pose = Frame[K] extends Map<number, infer V> ? V & Pose : never>(
     key: K,
     renderTick: number,
     tickDt: number,
