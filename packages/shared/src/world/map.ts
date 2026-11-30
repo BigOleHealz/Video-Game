@@ -7,6 +7,8 @@ import { ZOMBIE_ZONE } from '../zombies/rules';
 import { BANK_DOOR } from '../bank/geometry';
 import { CASINO_DOOR } from '../casino/geometry';
 import { FUEL_SITES } from '../fuel';
+import { DIVE_TOWER } from '../dive';
+import { REEF } from '../reef';
 import type { BlockLayout, Land } from './block';
 import { RENTAL_DESK } from './city';
 
@@ -45,10 +47,6 @@ export interface MapPoi {
   sea?: boolean;
 }
 
-/**
- * Places from features whose own code is still on an open pull request (the high dive and the reef). They are placed by an offset from a named land instead of by world coordinates, so a shifted island
- * takes them along; when each feature merges, replace its entry with its own constants.
- */
 const spine = (lands: readonly Land[]): Land | undefined => lands.find((l) => l.name === 'East Quay spine');
 
 export function mapPois(layout: BlockLayout): MapPoi[] {
@@ -84,8 +82,8 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   const quay = spine(lands);
   if (quay) {
     out.push({ id: 'marina', kind: PoiKind.Marina, name: 'East Quay Marina', ...centre(quay) });
-    out.push({ id: 'high-dive', kind: PoiKind.Dive, name: 'High dive', note: 'jump from the tower', x: quay.west + 2, z: quay.north + 1.6 });
-    out.push({ id: 'reef', kind: PoiKind.Reef, name: 'Reef treasure', note: 'dive for caches', x: quay.west + 45, z: quay.north + 20, sea: true });
+    out.push({ id: 'high-dive', kind: PoiKind.Dive, name: 'High dive', note: 'jump from the tower', x: DIVE_TOWER.x, z: DIVE_TOWER.z });
+    out.push({ id: 'reef', kind: PoiKind.Reef, name: 'Reef treasure', note: 'dive for caches', x: REEF.x, z: REEF.z, sea: true });
   }
   const jetty = land('East Quay jetty');
   if (jetty) {
