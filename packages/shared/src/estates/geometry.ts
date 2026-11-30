@@ -1,5 +1,6 @@
 import type { StaticBox } from '../casino/geometry';
 import type { BlockLayout } from '../world/block';
+import type { LocalBox } from '../towers/geometry';
 
 /**
  * Lantern Point's estates: Palazzo Mare and Casa Luma, each with a wall safe to crack. Like the casino and the
@@ -9,15 +10,6 @@ import type { BlockLayout } from '../world/block';
  */
 
 export type EstateId = 'palazzo' | 'casa';
-
-export interface LocalBox {
-  x: number;
-  z: number;
-  hx: number;
-  hz: number;
-  /** Height of the top (from the floor). */
-  h: number;
-}
 
 export interface Estate {
   id: EstateId;
