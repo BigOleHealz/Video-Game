@@ -131,6 +131,9 @@ test('low: unloading every streaming cell returns GPU resources to baseline, eve
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await open(page, 'low');
+  // Sea life isn't owned by a cell: each species' geometry goes on the GPU once, when its models warm up after the
+  // first animal comes in range (manatees by the spawn's seawalls). Count after that, or the warm-up reads as a leak.
+  await expect.poll(() => game<boolean>(page, 'return g.seaWarm'), { timeout: 60_000 }).toBe(true);
   const memory = () => game<RenderInfo>(page, 'return g.renderInfo()');
   const cells = () => game<string[]>(page, 'return g.cells');
   const settle = async (radius: number) => {

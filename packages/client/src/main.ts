@@ -341,6 +341,8 @@ async function main(): Promise<void> {
   seaLife.onBlood = (x, y, z, amount) => fx.blood(x, y, z, amount);
   // Sea life downloads when the first animal comes within range (the bay's edge), not with the first load.
   let seaWarmed = !haveAssets;
+  /** Sea life's models are loaded and on the GPU (set once warm-up finishes, or at once without assets). */
+  let seaWarm = !haveAssets;
   /** Bodies a shark has hold of, by ragdoll key, so they're let go when it does. */
   const jawHeld = new Set<string>();
   const jaw = new THREE.Vector3();
@@ -523,6 +525,7 @@ async function main(): Promise<void> {
     marine: [] as MarineSnapshot[],
     get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
+    get seaWarm() { return seaWarm; },
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },
@@ -829,7 +832,7 @@ async function main(): Promise<void> {
     debug.marine = animals;
     if (!seaWarmed && animals.length > 0) {
       seaWarmed = true;
-      void seaLife.warm(renderer, world.scene, camera);
+      void seaLife.warm(renderer, world.scene, camera).finally(() => { seaWarm = true; });
     }
     seaLife.update(animals, camera, frameDt);
     const holding = new Set<string>();
