@@ -81,6 +81,8 @@ import {
   type Target,
   aimHeight,
   stanceBusy,
+  pelletRays,
+  roundDamage,
 } from '@game/shared';
 
 export interface Arms {
@@ -308,8 +310,17 @@ export class Combat {
     } else if (wall) this.glass?.hitAt(p.x + fx * wall.t, y, p.z + fz * wall.t);
   }
 
-  /** A round along `ray`; `own` is the vehicle it's fired from, which it leaves through the window. */
+  /** A shot along `ray`: one round, or a shotgun's spread of pellets. `own` is the vehicle it's fired from, which it leaves through the window. */
   private fire(id: number, input: InputCommand, tick: number, weapon: WeaponDef, ray: Ray, own?: number): void {
+    if (!weapon.pellets) return this.round(id, input, tick, weapon, ray, own, true);
+    // Each pellet is its own round, with its own shot event saying what it hit and where (for tracers, hit markers
+    // and gore). Only the first raises the alarm: it's one bang.
+    const rays = pelletRays(ray, weapon.pellets, weapon.spread ?? 0, tick * 131 + id);
+    for (let i = 0; i < rays.length; i++) this.round(id, input, tick, weapon, rays[i]!, own, i === 0);
+  }
+
+  /** One round along `ray`. `loud` raises the alarm (pedestrians, witnesses, birds) for it. */
+  private round(id: number, input: InputCommand, tick: number, weapon: WeaponDef, ray: Ray, own: number | undefined, loud: boolean): void {
     const p = this.sim.players.get(id)!;
     const wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, own);
     const reach = wall ? wall.t : weapon.range;
@@ -334,7 +345,7 @@ export class Combat {
     const zone = struck ? hitZone(struck, to[0], to[1], to[2], hit!.head, ray) : HitZone.Torso;
     if (zone !== HitZone.Torso) shot.zone = zone;
     if (this.shots.length < MAX_SHOTS_PER_SNAPSHOT) this.shots.push(shot);
-    if (this.peds) {
+    if (this.peds && loud) {
       this.peds.alarm(ray.ox, ray.oz, GUNFIRE_SCARE, tick);
       this.peds.alarm(to[0], to[2], GUNFIRE_SCARE * 0.5, tick);
       // Nobody phones the police about someone fighting off the infected: a round into one of them, or one that hits
@@ -342,23 +353,24 @@ export class Combat {
       const fightingInfected = hit ? !!this.zombies?.isZombie(hit.id) : !!this.zombies?.near(p.x, p.z, ZOMBIE_CALM_RANGE);
       if (!fightingInfected) this.peds.witness(id, p.x, p.z, tick);
     }
-    if (this.birds) {
+    if (this.birds && loud) {
       this.birds.alarm(ray.ox, ray.oz, tick);
       this.birds.alarm(to[0], to[2], tick);
     }
+    const damage = roundDamage(weapon, t);
     if (bird) this.birds!.hit(bird.key, tick);
-    else if (air) this.aircraft!.damage(air.id, weapon.damage, tick, id);
-    else if (animal) this.marine!.damage(animal.id, weapon.damage, tick);
+    else if (air) this.aircraft!.damage(air.id, damage, tick, id);
+    else if (animal) this.marine!.damage(animal.id, damage, tick);
     else if (hit) {
-      if (this.hurt(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick, id) && severs(zone)) shot.sever = true;
+      if (this.hurt(hit.id, damage * (hit.head ? weapon.headshot : 1), tick, id) && severs(zone)) shot.sever = true;
     }
     else if (wall?.vehicle !== undefined) {
-      this.damageVehicle(wall.vehicle, weapon.damage, tick, id);
+      this.damageVehicle(wall.vehicle, damage, tick, id);
       this.shootTyre(wall.vehicle, to);
     } else if (wall && this.glass?.hitAt(...to)) {
       // Through the glass: the pane takes the round.
     } else if (wall?.chunk !== undefined) {
-      const total = (this.chunkDamage.get(wall.chunk) ?? 0) + weapon.damage;
+      const total = (this.chunkDamage.get(wall.chunk) ?? 0) + damage;
       if (total >= CHUNK_HEALTH) {
         this.chunkDamage.delete(wall.chunk);
         this.sim.breakChunks([wall.chunk]);
