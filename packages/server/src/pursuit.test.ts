@@ -1,0 +1,172 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { Buttons, CASINO_ARRIVE, CHEETAH, ESCAPE_TICKS, initPhysics, MAINLAND, MAX_HEALTH, POLICE_LOOK, type VehicleState } from '@game/shared';
+import { Room } from './room';
+import { CHASE_SPEED, CRUISER_ID_BASE, ROADBLOCK_STARS } from './pursuit';
+
+beforeAll(() => initPhysics());
+
+let seq = 1;
+const run = (room: Room, ticks: number, each?: () => void) => {
+  for (let i = 0; i < ticks; i++) {
+    room.step();
+    each?.();
+  }
+};
+
+/** A wanted player at the wheel of the layout's car (id 1, on the middle avenue facing north). */
+function suspect(heat: 'theft' | 'defeat' = 'theft', times = 1) {
+  const room = new Room(MAINLAND, { police: true });
+  const p = room.addPlayer();
+  const car = room.sim.vehicles.get(1)!;
+  room.sim.setPlayer(p.id, { x: car.x - 2, y: 0, z: car.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+  room.step();
+  room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
+  room.step();
+  expect(room.state(p.id)!.vehicle).toBe(1);
+  for (let i = 0; i < times; i++) room.police.record(p.id, heat, room.tick);
+  return { room, p, car };
+}
+
+/** Holds the suspect's car near `speed` (m/s) going straight, steering by `steer`. */
+const drive = (room: Room, id: number, car: VehicleState, speed: number, steer = 0) => {
+  room.receiveInputs(id, [{ seq: seq++, moveX: steer, moveZ: car.speed < speed ? -1 : car.speed > speed + 1 ? 1 : 0, yaw: 0, buttons: 0 }]);
+};
+
+const cruisers = (room: Room) => [...room.sim.vehicles.values()].filter((v) => v.id >= CRUISER_ID_BASE && v.police);
+const onRoad = (x: number, z: number, slack = 3) => MAINLAND.roads.some((r) => Math.abs((r.axis === 'ns' ? x : z) - r.at) <= r.width / 2 + slack && (r.axis === 'ns' ? z : x) >= r.from - 2 && (r.axis === 'ns' ? z : x) <= r.to + 2);
+
+describe('police pursuit', () => {
+  it('sends a cruiser with lights, siren and an officer at the wheel, from out of sight, and it closes in on the roads', () => {
+    const { room, p } = suspect();
+    let first: VehicleState | undefined;
+    for (let i = 0; i < 30 * 2 && !first; i++) {
+      room.step();
+      first = cruisers(room)[0];
+    }
+    expect(first).toBeDefined();
+    const me = room.state(p.id)!;
+    expect(Math.hypot(first!.x - me.x, first!.z - me.z)).toBeGreaterThanOrEqual(44);
+    const snap = room.snapshotVehicles().find((v) => v.id === first!.id)!;
+    expect(snap).toMatchObject({ police: true, siren: true });
+    expect(snap.occupant).toBeGreaterThan(POLICE_LOOK);
+    // It finds the (stationary) suspect on the road network.
+    let closest = Infinity;
+    let offRoad = 0;
+    run(room, 30 * 15, () => {
+      const v = room.sim.vehicles.get(first!.id);
+      if (!v) return;
+      closest = Math.min(closest, Math.hypot(v.x - me.x, v.z - me.z));
+      if (!onRoad(v.x, v.z)) offRoad++;
+    });
+    expect(closest).toBeLessThan(15);
+    expect(offRoad).toBe(0);
+  });
+
+  it('pulls up by a stopped suspect and the officers get out; they get back in when the suspect drives off', () => {
+    const { room, p, car } = suspect();
+    let parked = false;
+    run(room, 30 * 25, () => {
+      if (!parked) parked = [...room.pursuit.cruisers.values()].some((c) => c.mode === 'parked');
+    });
+    expect(parked).toBe(true);
+    const c = [...room.pursuit.cruisers.values()].find((x) => x.mode === 'parked')!;
+    expect(c.out.length).toBe(2);
+    const v = room.sim.vehicles.get(c.id)!;
+    expect(v.occupant).toBe(0);
+    for (const id of c.out) {
+      const o = room.police.officer(id)!;
+      expect(Math.hypot(o.x - v.x, o.z - v.z)).toBeLessThan(4);
+    }
+    // Drive away north at speed: the officers run back and climb in, and the chase resumes.
+    let resumed = false;
+    run(room, 30 * 8, () => {
+      drive(room, p.id, car, 18);
+      if (room.pursuit.cruisers.get(c.id)?.mode === 'chase') resumed = true;
+    });
+    expect(resumed).toBe(true);
+  });
+
+  it('at two stars, a cruiser catches a fleeing car and rams it', () => {
+    const { room, p, car } = suspect('defeat', 2);
+    expect(room.police.view(p.id, room.tick).stars).toBe(2);
+    // North up the middle avenue at a steady 9 m/s, stopping before its end.
+    let rammed = 0;
+    const prev = room.sim.onBump;
+    room.sim.onBump = (v, other, closing) => {
+      prev?.(v, other, closing);
+      if ((v.id === 1 && other.police) || (other.id === 1 && v.police)) rammed++;
+    };
+    run(room, 30 * 14, () => drive(room, p.id, car, car.z < -40 ? 0 : 9));
+    expect(rammed).toBeGreaterThan(0);
+  });
+
+  it('loses the suspect once they are out of sight long enough: a star drops and the cruisers leave', () => {
+    const { room, p } = suspect();
+    run(room, 30 * 6);
+    expect(cruisers(room).length).toBeGreaterThan(0);
+    // Out of the car and into the walled gaming room: no cruiser can see in.
+    room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
+    room.step();
+    run(room, ESCAPE_TICKS + 60, () => room.sim.setPlayer(p.id, { ...room.state(p.id)!, x: CASINO_ARRIVE.x, z: CASINO_ARRIVE.z, vx: 0, vz: 0 }));
+    expect(room.police.view(p.id, room.tick).stars).toBe(0);
+    // Unwanted, they drive off and are gone once nobody can see them.
+    run(room, 30 * 30, () => room.sim.setPlayer(p.id, { ...room.state(p.id)!, x: CASINO_ARRIVE.x, z: CASINO_ARRIVE.z, vx: 0, vz: 0 }));
+    expect(cruisers(room).length).toBe(0);
+  });
+
+  it(`sets a roadblock across the road ahead of a fleeing car at ${ROADBLOCK_STARS} stars`, () => {
+    const { room, p, car } = suspect('defeat', 5);
+    expect(room.police.view(p.id, room.tick).stars).toBeGreaterThanOrEqual(ROADBLOCK_STARS);
+    // Flee north up the middle avenue, the longest straight road.
+    let block: VehicleState[] = [];
+    run(room, 30 * 8, () => {
+      drive(room, p.id, car, car.z < -45 ? 0 : 16);
+      if (!block.length) block = [...room.pursuit.cruisers.values()].filter((c) => c.mode === 'roadblock').map((c) => room.sim.vehicles.get(c.id)!);
+    });
+    expect(block.length).toBe(2);
+    for (const v of block) {
+      // Across the road, not along it.
+      expect(onRoad(v.x, v.z, 0)).toBe(true);
+      expect(v.siren).toBe(true);
+    }
+    expect(room.police.crewSize(p.id)).toBeGreaterThanOrEqual(2);
+  });
+
+  it('taking a cruiser pulls its officers out onto the ground, and it is theft', () => {
+    const room = new Room(MAINLAND, { police: true });
+    const p = room.addPlayer();
+    room.police.record(p.id, 'theft', room.tick);
+    let c: VehicleState | undefined;
+    // Wait for a cruiser with its crew aboard, then step up to its driver's door.
+    for (let i = 0; i < 30 * 20 && !c; i++) {
+      room.step();
+      c = cruisers(room).find((v) => (v.occupant ?? 0) > 0);
+    }
+    room.sim.setPlayer(p.id, { ...room.state(p.id)!, x: c!.x + Math.cos(c!.yaw) * -(CHEETAH.halfWidth + 1), z: c!.z + Math.sin(c!.yaw) * (CHEETAH.halfWidth + 1), vx: 0, vz: 0 });
+    expect(c).toBeDefined();
+    const before = room.police.heat(p.id);
+    room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
+    room.step();
+    expect(room.state(p.id)!.vehicle).toBe(c!.id);
+    expect(room.police.heat(p.id)).toBeGreaterThan(before);
+    room.step();
+    const down = room.snapshotPeds().filter((o) => o.look >= POLICE_LOOK && o.down && Math.hypot(o.x - c!.x, o.z - c!.z) < 5);
+    expect(down.length).toBe(2);
+    expect(room.snapshotVehicles().find((v) => v.id === c!.id)).toMatchObject({ siren: false, occupant: 0 });
+  });
+
+  it('keeps chase speed sane and a tick of three cruisers cheap', () => {
+    const { room, p, car } = suspect('defeat', 2);
+    let fastest = 0;
+    const t0 = performance.now();
+    run(room, 30 * 20, () => {
+      drive(room, p.id, car, car.z < -40 ? 0 : 8);
+      for (const v of cruisers(room)) fastest = Math.max(fastest, v.speed);
+    });
+    const perTick = (performance.now() - t0) / (30 * 20);
+    expect(cruisers(room).length).toBeGreaterThanOrEqual(2);
+    expect(fastest).toBeLessThanOrEqual(CHASE_SPEED * 1.1);
+    // The whole room tick, on a dev machine: well inside the 33 ms tick at 0.5 CPU.
+    expect(perTick).toBeLessThan(4);
+  });
+});

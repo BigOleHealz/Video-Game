@@ -26,8 +26,8 @@ describe('codec', () => {
     const players = [{ id: 3, x: 250.123, y: 1.5, z: -299.87, vx: 3.21, vz: -5.6, yaw: 0.75, vehicle: 1, health: 37.2, weapon: 1, ammo: 11, reloading: true, down: true, wanted: { stars: 3, phase: 'search' as const, escape: 7 } }, { id: 4, x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false }];
     const shots = [{ shooter: 3, from: [1, 2, 3] as [number, number, number], to: [-40.5, 0.25, 60.125] as [number, number, number], target: 9, head: true }];
     const vehicles = [
-      { id: 1, x: 28.4, y: 0, z: 4.25, yaw: -1.2, speed: 22.31, lateral: -1.5, spin: -0.731, steer: 0.5, pitch: 0.0412, pitchRate: -0.35, roll: -0.0633, rollRate: 1.25, driver: 3, shift: 0.3, health: 120.4, wrecked: false, occupant: 0 },
-      { id: 2, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 0, wrecked: true, occupant: 7 },
+      { id: 1, x: 28.4, y: 0, z: 4.25, yaw: -1.2, speed: 22.31, lateral: -1.5, spin: -0.731, steer: 0.5, pitch: 0.0412, pitchRate: -0.35, roll: -0.0633, rollRate: 1.25, driver: 3, shift: 0.3, health: 120.4, wrecked: false, occupant: 0, police: false, siren: false },
+      { id: 2, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 0, wrecked: true, occupant: 7, police: true, siren: true },
     ];
     const blasts = [{ x: -12.5, y: 0.75, z: 44.125 }];
     const peds = [{ id: 1003, x: 6.5, y: 0, z: -2.25, yaw: 1.25, health: 39.5, running: true, down: true, look: 7 }, { id: 1004, x: -6.5, y: 0, z: 20, yaw: 0, health: 0, running: false, down: false, look: 0 }];
@@ -60,7 +60,7 @@ describe('codec', () => {
     expect(v?.rollRate).toBeCloseTo(1.25, 3);
     expect(v?.shift).toBeCloseTo(0.3, 2);
     expect(v).toMatchObject({ health: 121, wrecked: false });
-    expect(decoded.vehicles[1]).toMatchObject({ id: 2, health: 0, wrecked: true, occupant: 7 });
+    expect(decoded.vehicles[1]).toMatchObject({ id: 2, health: 0, wrecked: true, occupant: 7, police: true, siren: true });
     expect(decoded.blasts).toEqual(blasts);
     expect(decoded.peds[0]).toMatchObject({ id: 1003, x: 6.5, z: -2.25, health: 40, running: true, down: true, look: 7 });
     expect(decoded.peds[0]!.yaw).toBeCloseTo(1.25, 3);

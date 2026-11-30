@@ -9,7 +9,6 @@ import {
   MAINLAND,
   MAX_HEALTH,
   createRng,
-  PED_ID_BASE,
   VEHICLE_HEALTH,
   CRASH_DAMAGE_PER_MS,
   CRASH_DAMAGE_SPEED,
@@ -28,7 +27,7 @@ import { Combat } from './combat';
 import { Traffic } from './traffic';
 import { Pedestrians, PUNCH_DAMAGE } from './pedestrians';
 import { Police } from './police';
-import { TRAFFIC_ID_BASE } from './traffic';
+import { Pursuit } from './pursuit';
 
 /** Sideways speed (m/s) a driver is thrown from their door at. */
 const EJECT_SHOVE = 3.2;
@@ -58,6 +57,7 @@ export class Room {
   readonly sim: Simulation;
   readonly combat: Combat;
   readonly traffic: Traffic;
+  readonly pursuit: Pursuit;
   readonly peds: Pedestrians;
   readonly casino: Casino;
   /** Cash. A placeholder in-memory wallet until the economy lands; the casino only sees the Wallet interface. */
@@ -67,7 +67,7 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = MAINLAND, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; wallet?: Wallet; casino?: CasinoOptions } = {}) {
+  constructor(layout: BlockLayout = MAINLAND, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; wallet?: Wallet; casino?: CasinoOptions } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
@@ -78,12 +78,15 @@ export class Room {
     this.police = new Police(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 11));
     this.policeDefault = options.police ?? false;
     this.combat.police = this.police;
+    this.pursuit = new Pursuit(this.sim, this.police, this.traffic.lanes, (options.seed ?? 1) + 17);
+    this.pursuit.enabled = options.cruisers ?? true;
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
     // A car rammed by another takes damage too (credited to the rammer), and traffic knocked hard
     // stops being driven: it slides and spins off under the physics, then coasts to a stop.
     this.sim.onBump = (v, other, closing) => {
       if (closing > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (closing - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver);
-      if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED) other.ai = false;
+      // Police cruisers keep driving through contact (ramming is the point); roadblock cars get shunted.
+      if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED && (!other.police || this.pursuit.isRoadblock(other.id))) other.ai = false;
     };
     this.police.shoot = (_officer, target, shot, damage, tick) => {
       this.combat.addShot(shot);
@@ -162,9 +165,8 @@ export class Room {
         // Nobody fires guns on the gaming floor.
         this.combat.input(player.id, this.casino.isInside(player.id) ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
-        // Taking a traffic car from its driver is theft.
+        // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
-        if (now && now !== was && now >= TRAFFIC_ID_BASE && now < PED_ID_BASE) this.police.record(player.id, 'theft', this.tick);
         if (now && now !== was) this.pullOutDriver(now, player.id);
         player.ack = input.seq;
       }
@@ -173,6 +175,7 @@ export class Room {
     this.traffic.step(this.tick);
     this.bailOut();
     this.peds.step(this.tick);
+    this.pursuit.step(this.tick);
     this.police.step(this.tick);
     this.combat.step(this.tick);
     this.casino.step(this.tick);
@@ -195,7 +198,21 @@ export class Room {
    */
   private pullOutDriver(id: number, thief: number): void {
     const v = this.sim.vehicles.get(id);
-    if (!v?.occupant) return;
+    if (!v) return;
+    if (v.occupant || (v.police && this.pursuit.cruisers.has(id))) this.police.record(thief, 'theft', this.tick);
+    if (v.police) {
+      // A cruiser's officers come out fighting: knocked down by the door, then after the thief.
+      const crew = this.pursuit.takeCrew(id);
+      v.occupant = 0;
+      v.siren = false;
+      const door = this.driverDoor(v);
+      crew.forEach((look, i) => {
+        const officer = this.police.deploy(thief, door.x + door.lx * i * 0.8, door.z + door.lz * i * 0.8, v.yaw, this.tick, look);
+        this.police.knockDown(officer, this.tick, door.lx * EJECT_SHOVE, door.lz * EJECT_SHOVE, 45);
+      });
+      return;
+    }
+    if (!v.occupant) return;
     const door = this.driverDoor(v);
     const look = v.occupant - 1;
     v.occupant = 0;
@@ -212,6 +229,13 @@ export class Room {
       const door = this.driverDoor(v);
       const look = v.occupant - 1;
       v.occupant = 0;
+      if (v.police) {
+        // Officers bail out of a burning cruiser and carry on on foot.
+        const target = this.pursuit.cruisers.get(v.id)?.target ?? 0;
+        const crew = this.pursuit.takeCrew(v.id);
+        if (target) crew.forEach((l, i) => this.police.deploy(target, door.x + door.lx * i, door.z + door.lz * i, v.yaw, this.tick, l));
+        continue;
+      }
       this.peds.eject(door.x, door.z, v.yaw + Math.PI / 2, look, this.tick, null);
     }
   }
@@ -243,7 +267,7 @@ export class Room {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
-      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0,
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren,
     }));
   }
 }
