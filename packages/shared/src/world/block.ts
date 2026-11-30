@@ -61,6 +61,8 @@ export interface Bounds {
 export interface Land extends Bounds {
   name: string;
   kind: 'land' | 'sand' | 'bridge';
+  /** A timber deck on piles (the marina's piers): walkable land, but the water runs under it, so no surf foams along it. */
+  piled?: boolean;
 }
 
 export interface Pose {
