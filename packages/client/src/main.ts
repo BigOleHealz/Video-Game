@@ -25,6 +25,7 @@ import { createFrame } from './post';
 import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
+import { GameAudio } from './audio/game-audio';
 
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
 const INTERP_DELAY_TICKS = 3;
@@ -187,6 +188,7 @@ async function main(): Promise<void> {
   const hud = new Hud();
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
+  const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28 });
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low');
   world.scene.add(fx.group);
   /** Our last snapshot entry: health, weapon and ammo for the HUD. */
@@ -227,6 +229,7 @@ async function main(): Promise<void> {
         }
       }
       for (const b of snapshot.blasts) fx.blast(b.x, b.y, b.z, camera);
+      audio.snapshot(snapshot, playerId);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
       selfSnap = self;
@@ -329,6 +332,7 @@ async function main(): Promise<void> {
         const ray = aimRay(me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0);
         const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range)?.t ?? weapon.range;
         weapons.fire(playerId);
+        audio.localShot(selfSnap.weapon);
         tracers.add(tracerFrom(playerId, [me.x + Math.cos(cmd.yaw) * 0.25, me.y + 1.35, me.z - Math.sin(cmd.yaw) * 0.25]), [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
       }
     }
@@ -430,6 +434,14 @@ async function main(): Promise<void> {
     tracers.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
     if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted });
+    audio.update({
+      dt: frameDt,
+      listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
+      walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: driving }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 })),
+      cars: vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, driver: v.driver, wrecked: v.wrecked, health: v.health })),
+      driving,
+      own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
+    });
     fleet.update(carPoses);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.peds = peds;
@@ -467,6 +479,7 @@ async function main(): Promise<void> {
     fleet.dispose();
     pedView.dispose();
     weapons.dispose();
+    audio.dispose();
     for (const id of [...avatars.keys()]) removeAvatar(id);
     placeholder.dispose();
     for (const d of disposers) d();
