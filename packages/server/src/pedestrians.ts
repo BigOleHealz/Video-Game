@@ -24,8 +24,12 @@ import { slide } from './knockback';
 /** A car's half width, for reaching its door. */
 const CAR_HALF_WIDTH = CHEETAH.halfWidth;
 
-/** People on the mainland sidewalks at once. */
-export const PED_COUNT = 16;
+/**
+ * People on the sidewalks at once. They start anywhere on the network, so this grows with it: 16 for the mainland
+ * and Harbor Key (130 sidewalk nodes), 22 once Lantern Point added 58 more, which keeps the crowd round the spawn as
+ * thick as it was.
+ */
+export const PED_COUNT = 22;
 /** How many bodies the client's cast has; `look` indexes it. */
 export const PED_LOOKS = 15;
 /** Seconds a frightened pedestrian keeps running. */

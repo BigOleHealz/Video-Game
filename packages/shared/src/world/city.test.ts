@@ -4,7 +4,7 @@ import { Simulation } from '../sim';
 import { TICK_DT } from '../constants';
 import { Buttons, MoveMode } from '../movement';
 import { onLand, shoreEdges, type Footprint } from './block';
-import { CAUSEWAY, CITY, HARBOR_BEACH, HARBOR_KEY } from './city';
+import { CAUSEWAY, CITY, EAST_QUAY, HARBOR_BEACH, HARBOR_KEY, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_STREETS_Z } from './city';
 import { MAINLAND_LAND } from './mainland';
 import { buildSidewalks } from './sidewalks';
 
@@ -35,7 +35,7 @@ describe('city layout', () => {
     }
   });
 
-  it('runs every road and lamp over land, with avenue 0 unbroken from Harbor Key to the mainland', () => {
+  it('runs every road and lamp over land, with avenue 0 unbroken from Lantern Point to the mainland', () => {
     for (const r of roads) {
       for (let t = r.from; t <= r.to; t += 2) {
         for (const side of [-1, 1]) {
@@ -48,7 +48,7 @@ describe('city layout', () => {
     for (const lamp of lamps) expect(onLand(CITY, lamp.x, lamp.z)).toBe(true);
     const avenue = roads.filter((r) => r.axis === 'ns' && r.at === 0);
     expect(avenue).toHaveLength(1);
-    expect(avenue[0]!.from).toBe(HARBOR_KEY.north);
+    expect(avenue[0]!.from).toBe(LANTERN_STREETS_Z[0]! - avenue[0]!.width / 2);
     expect(avenue[0]!.to).toBe(MAINLAND_LAND.south);
   });
 
@@ -85,6 +85,53 @@ describe('city layout', () => {
     }
     expect(nodes.some((n, i) => n.z < HARBOR_KEY.south && seen.has(i))).toBe(true);
     expect(seen.size).toBe(nodes.length);
+  });
+
+  it('puts the two estates the safe heists hook into on Lantern Point, by their exact ids', () => {
+    for (const id of ['estate-palazzo-mare', 'estate-casa-luma']) {
+      const b = buildings.find((o) => o.id === id);
+      expect(b, id).toBeDefined();
+      expect(b!.kind).toBe('hero');
+      expect(b!.x - b!.w / 2).toBeGreaterThanOrEqual(LANTERN_POINT.west);
+      expect(b!.x + b!.w / 2).toBeLessThanOrEqual(LANTERN_POINT.east);
+      expect(b!.z - b!.d / 2).toBeGreaterThanOrEqual(LANTERN_POINT.north);
+      expect(b!.z + b!.d / 2).toBeLessThanOrEqual(LANTERN_POINT.south);
+    }
+  });
+
+  it('joins Harbor Key to Lantern Point over the Lantern Bridge, and East Quay to the island', () => {
+    const edges = shoreEdges(lands);
+    const covers = (axis: 'x' | 'z', at: number, p: number) => edges.some((e) => e.axis === axis && Math.abs(e.at - at) < 1e-9 && p > e.from && p < e.to);
+    expect(covers('x', HARBOR_KEY.north, 0)).toBe(false);
+    expect(covers('x', HARBOR_KEY.north, -30)).toBe(true);
+    expect(covers('z', LANTERN_BRIDGE.east, -316)).toBe(true);
+    expect(onLand(CITY, 0, -316)).toBe(true);
+    expect(onLand(CITY, 25, -316)).toBe(false);
+    // Every quay piece touches the island or another piece, and the water runs between the jetty and the marina.
+    const touches = (a: (typeof lands)[number], b: (typeof lands)[number]) => a !== b && a.west <= b.east && b.west <= a.east && a.north <= b.south && b.north <= a.south;
+    for (const q of EAST_QUAY) expect(lands.some((l) => touches(q, l)), q.name).toBe(true);
+    expect(onLand(CITY, 80, -411)).toBe(false);
+    expect(onLand(CITY, 88, -407.5)).toBe(true);
+  });
+
+  it('lets a player walk from Harbor Key over the Lantern Bridge onto Lantern Point and out to the end of the jetty', () => {
+    const sim = new Simulation(CITY);
+    sim.setPlayer(1, { x: 0, y: 0, z: -260, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    let seq = 0;
+    for (let i = 0; i < 25 * 30; i++) sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: 0, buttons: Buttons.Sprint }, TICK_DT);
+    expect(sim.players.get(1)!.z).toBeLessThan(LANTERN_POINT.south - 20);
+    // East along the jetty (yaw -pi/2 faces +X) from the quay's edge to its head.
+    sim.setPlayer(1, { x: 60, y: 0, z: -408, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    sim.physics.placeCharacter(1, 60, 0, -408);
+    // Sprint until past x 87, near the head's end (x 90): pressing on would vault its parapet into the bay.
+    for (let i = 0; i < 8 * 30 && sim.players.get(1)!.x < 87; i++) {
+      sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: -Math.PI / 2, buttons: Buttons.Sprint }, TICK_DT);
+      expect(sim.players.get(1)!.mode ?? 0).toBe(0);
+    }
+    const p = sim.players.get(1)!;
+    expect(p.x).toBeGreaterThan(87);
+    expect(onLand(CITY, p.x, p.z)).toBe(true);
+    sim.dispose();
   });
 
   it('lets a player walk from the mainland over the causeway to Harbor Key, but not walk off its side', () => {
