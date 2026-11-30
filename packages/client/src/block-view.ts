@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { EAST_QUAY, edgeOf, shoreEdges, type BlockLayout, type ShoreEdge } from '@game/shared';
+import { bridgesOf, deckAt, deckStations, EAST_QUAY, edgeOf, shoreEdges, type BlockLayout, type Bridge, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { sandParts, shoreMaterial } from './beach-shore';
 
@@ -59,12 +59,44 @@ export function buildBlockGreybox(layout: BlockLayout): { group: THREE.Group; di
 }
 
 /** A flat rectangle on the ground with UVs in world metres, so tiled materials line up everywhere. */
-function groundRect(x0: number, x1: number, z0: number, z1: number, y: number): THREE.BufferGeometry {
+function groundRect(x0: number, x1: number, z0: number, z1: number, y: number, bridges: readonly Bridge[] = []): THREE.BufferGeometry {
+  const b = bridges.find((k) => x1 > k.x - k.width / 2 && x0 < k.x + k.width / 2 && z1 > k.north && z0 < k.south);
+  if (b) return deckRect(b, x0, x1, z0, z1, y);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([x0, y, z1, x1, y, z1, x1, y, z0, x0, y, z0], 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute([x0, -z1, x1, -z1, x1, -z0, x0, -z0], 2));
   g.setIndex([0, 1, 2, 0, 2, 3]);
+  return g;
+}
+
+/**
+ * A ground rectangle over a raised bridge: cut at the deck's stations and lifted onto its profile (bridge.ts), so the
+ * road, sidewalks and paint ride up the ramps and over the crest. Off the bridge's ends it stays at street level.
+ */
+function deckRect(b: Bridge, x0: number, x1: number, z0: number, z1: number, y: number): THREE.BufferGeometry {
+  const zs = [z1, ...deckStations(b).filter((z) => z < z1 && z > z0), z0];
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const index: number[] = [];
+  zs.forEach((z, i) => {
+    const d = z <= b.south && z >= b.north ? deckAt(b, z)! : { h: 0, grade: 0 };
+    const n = 1 / Math.hypot(1, d.grade);
+    positions.push(x0, y + d.h, z, x1, y + d.h, z);
+    normals.push(0, n, d.grade * n, 0, n, d.grade * n);
+    uvs.push(x0, -z, x1, -z);
+    if (i > 0) {
+      const k = (i - 1) * 2;
+      // Same winding as groundRect: (x0, z1), (x1, z1), (x1, z0) faces up.
+      index.push(k, k + 1, k + 3, k, k + 3, k + 2);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(index);
   return g;
 }
 
@@ -104,6 +136,9 @@ const SEAWALL_FOOT = WATER_LEVEL - 2.6;
 export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Material; sidewalk: THREE.Material; concrete: THREE.Material; sand: THREE.Material }): { group: THREE.Group; dispose(): void } {
   const group = new THREE.Group();
   group.name = 'streets';
+  // Over a bridge the road, sidewalks and paint ride its raised deck.
+  const decks = bridgesOf(layout.lands);
+  const rect = (x0: number, x1: number, z0: number, z1: number, y: number) => groundRect(x0, x1, z0, z1, y, decks);
   const geometries: THREE.BufferGeometry[] = [];
   const add = (parts: THREE.BufferGeometry[], material: THREE.Material, name: string) => {
     const merged = mergeGeometries(parts);
@@ -115,12 +150,12 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     group.add(mesh);
   };
   // The East Quay's decking is dock-view.ts's, not paving.
-  add(layout.lands.filter((l) => l.kind !== 'sand' && !EAST_QUAY.includes(l)).map((l) => groundRect(l.west, l.east, l.north, l.south, 0.01)), materials.sidewalk, 'sidewalk');
+  add(layout.lands.filter((l) => l.kind !== 'sand' && !EAST_QUAY.includes(l)).map((l) => rect(l.west, l.east, l.north, l.south, 0.01)), materials.sidewalk, 'sidewalk');
   // Beaches: sand, and the slope walkers wade down into the water (beach-shore.ts).
   const sands = layout.lands.filter((l) => l.kind === 'sand');
   const shore = sands.length ? shoreMaterial(materials.sand) : null;
   if (shore) add(sandParts(layout.lands), shore, 'sand');
-  add(layout.roads.map((r) => (r.axis === 'ns' ? groundRect(r.at - r.width / 2, r.at + r.width / 2, r.from, r.to, 0.02) : groundRect(r.from, r.to, r.at - r.width / 2, r.at + r.width / 2, 0.021))), materials.asphalt, 'roads');
+  add(layout.roads.map((r) => (r.axis === 'ns' ? rect(r.at - r.width / 2, r.at + r.width / 2, r.from, r.to, 0.02) : rect(r.from, r.to, r.at - r.width / 2, r.at + r.width / 2, 0.021))), materials.asphalt, 'roads');
   // Seawall: a concrete wall just outside the land's edge, from below the water up to a low parapet.
   const t = SEAWALL_THICKNESS;
   const wall = (x0: number, x1: number, z0: number, z1: number) => new THREE.BoxGeometry(x1 - x0, SEAWALL_TOP - SEAWALL_FOOT, z1 - z0).translate((x0 + x1) / 2, (SEAWALL_TOP + SEAWALL_FOOT) / 2, (z0 + z1) / 2);
@@ -140,8 +175,8 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
   const white = new THREE.Color(0xe8e6df);
   const yellow = new THREE.Color(0xe0b13a);
   const stripe = (a0: number, a1: number, b0: number, b1: number, axis: 'ns' | 'ew', c: THREE.Color) => {
-    const g = axis === 'ns' ? groundRect(b0, b1, a0, a1, 0.03) : groundRect(a0, a1, b0, b1, 0.03);
-    g.setAttribute('color', new THREE.Float32BufferAttribute([...c.toArray(), ...c.toArray(), ...c.toArray(), ...c.toArray()], 3));
+    const g = axis === 'ns' ? rect(b0, b1, a0, a1, 0.03) : rect(a0, a1, b0, b1, 0.03);
+    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.getAttribute('position').count }, () => c.toArray()).flat(), 3));
     paint.push(g);
   };
   for (const road of layout.roads) {

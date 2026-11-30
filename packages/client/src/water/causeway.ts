@@ -1,57 +1,28 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAUSEWAY as CAUSEWAY_LAND, LANTERN_BRIDGE, type Land } from '@game/shared';
+import { bentPositions as sharedBents, bridgeFootprints, bridgeOn as sharedBridgeOn, BRIDGE_PARAPET, CAUSEWAY as CAUSEWAY_LAND, DECK_DEPTH, deckAt, deckStations, LANTERN_BRIDGE, PARAPET_HEIGHT, type Bridge, type Land } from '@game/shared';
 import { metreUvs } from '../block-view';
 import type { LandRect } from './shore';
 
 /**
  * The causeway's structure under and beside the deck that the street view draws: the shared
- * CAUSEWAY land (x -10..10, z -60..-152) at street level, which the physics walks and drives on.
- * A shallow concrete deck on pier bents, parapets with a handrail, lamp posts, and the bascule
+ * CAUSEWAY land (x -10..10, z -60..-152), whose road climbs from street level to the raised crest (bridge.ts) that
+ * the physics walks and drives on. A concrete deck on pier bents, parapets with a handrail, lamp posts, and the bascule
  * drawbridge at mid-span with its leaves down (it opens once there is a yacht to let through):
  * two leaf piers, the tender's house on the east pier, and steel leaves in the deck.
  * Visual only. Everything merges into one mesh per material. The Lantern Bridge, Harbor Key to Lantern Point,
  * is the same design on its own (shorter) land.
  */
 
-/** Where a bridge runs and how it is laid out, so the water's foam and the tests can share it. */
-export interface BridgeSpec {
-  x: number;
-  width: number;
-  /** South end and north end. */
-  south: number;
-  north: number;
-  /** The bascule span between the two leaf piers. */
-  openSouth: number;
-  openNorth: number;
-  /** The deck stands at street level, so its soffit has to clear the water (level -0.9). */
+/** Where a bridge runs and how it is laid out (the shared deck, bridge.ts), and how deep its deck structure is. */
+export type BridgeSpec = Bridge & {
+  /** Deck structure under the road: its soffit is the clearance boats pass under. */
   deckDepth: number;
-  /** Leaf piers run this far back from the opening, and stand this wide. */
-  pierLength: number;
-  pierWidth: number;
-  /** Pier bents along the approach spans, and the half-spacing of their two columns. */
-  bentSpacing: number;
-  columnOffset: number;
-  column: number;
-}
+};
 
 /** A bascule bridge on a north-south bridge land, with its 18 m opening at mid-span. */
 export function bridgeOn(land: Land): BridgeSpec {
-  const mid = (land.south + land.north) / 2;
-  return {
-    x: (land.west + land.east) / 2,
-    width: land.east - land.west,
-    south: land.south,
-    north: land.north,
-    openSouth: mid + 9,
-    openNorth: mid - 9,
-    deckDepth: 0.55,
-    pierLength: 8,
-    pierWidth: 25,
-    bentSpacing: 12,
-    columnOffset: 6,
-    column: 1.4,
-  };
+  return { ...sharedBridgeOn(land), deckDepth: DECK_DEPTH };
 }
 
 /** Mainland to Harbor Key. */
@@ -62,10 +33,7 @@ export const BRIDGES: readonly BridgeSpec[] = [CAUSEWAY, LANTERN_SPAN];
 
 /** Z of each pier bent along both approach spans (not under the leaf piers). */
 export function bentPositions(c: BridgeSpec = CAUSEWAY): number[] {
-  const out: number[] = [];
-  for (let z = c.south - c.bentSpacing; z > c.openSouth + c.pierLength + 2; z -= c.bentSpacing) out.push(z);
-  for (let z = c.north + c.bentSpacing; z < c.openNorth - c.pierLength - 2; z += c.bentSpacing) out.push(z);
-  return out;
+  return sharedBents(c);
 }
 
 /** Everything that stands in the water: the bents' columns and the two leaf piers, of one bridge or (by default) all of them. */
@@ -73,25 +41,14 @@ export function causewayFootprints(bridges: readonly BridgeSpec[] = BRIDGES): La
   return bridges.flatMap(bridgeFootprints);
 }
 
-function bridgeFootprints(c: BridgeSpec): LandRect[] {
-  const out: LandRect[] = [];
-  const h = c.column / 2;
-  for (const z of bentPositions(c)) {
-    for (const side of [-1, 1]) out.push({ x0: c.x + side * c.columnOffset - h, x1: c.x + side * c.columnOffset + h, z0: z - h, z1: z + h });
-  }
-  out.push({ x0: c.x - c.pierWidth / 2, x1: c.x + c.pierWidth / 2, z0: c.openSouth, z1: c.openSouth + c.pierLength });
-  out.push({ x0: c.x - c.pierWidth / 2, x1: c.x + c.pierWidth / 2, z0: c.openNorth - c.pierLength, z1: c.openNorth });
-  return out;
-}
-
 /**
- * Sweeps a cross-section (x, y pairs, relative to street level) along the deck from z0 to z1.
+ * Sweeps a cross-section (x, y pairs, relative to the road) along the deck from z0 to z1 (south to north), lifted onto
+ * the deck's profile.
  * UVs are metres along the section and along the deck.
  */
-function sweep(cx: number, section: [number, number][], closed: boolean, z0: number, z1: number, step = 2): THREE.BufferGeometry {
-  const stations: number[] = [];
-  const count = Math.max(1, Math.ceil(Math.abs(z1 - z0) / step));
-  for (let i = 0; i <= count; i++) stations.push(z0 + ((z1 - z0) * i) / count);
+function sweep(cx: number, section: [number, number][], closed: boolean, z0: number, z1: number, lift: (z: number) => number, cuts: readonly number[]): THREE.BufferGeometry {
+  // The deck's own stations between z0 and z1 (south to north), so every part follows the same chords as the road.
+  const stations = [z0, ...cuts.filter((z) => z < z0 && z > z1), z1];
   const edges = closed ? section.length : section.length - 1;
   const along: number[] = [0];
   for (let i = 1; i <= section.length; i++) {
@@ -102,7 +59,7 @@ function sweep(cx: number, section: [number, number][], closed: boolean, z0: num
   const uvs: number[] = [];
   for (let s = 0; s < stations.length - 1; s++) {
     const [za, zb] = [stations[s]!, stations[s + 1]!];
-    const [ya, yb] = [0, 0];
+    const [ya, yb] = [lift(za), lift(zb)];
     for (let e = 0; e < edges; e++) {
       const [p, q] = [section[e]!, section[(e + 1) % section.length]!];
       const quad = [
@@ -167,47 +124,52 @@ export class Causeway {
   /** One bridge's concrete, steel, stucco and lamp heads, added to `parts`. */
   private build(c: BridgeSpec, parts: Record<keyof CausewayMaterials | 'lamps', THREE.BufferGeometry[]>, seabed: number): void {
     const half = c.width / 2;
-    const parapet = 0.4;
+    const parapet = BRIDGE_PARAPET;
+    const top = PARAPET_HEIGHT;
+    // Road height over the street along the deck, closed, and the deck's stations (the road's own chords).
+    const lift = (z: number) => deckAt(c, z)?.h ?? 0;
+    const cuts = deckStations(c);
+    const rise = lift((c.openSouth + c.openNorth) / 2);
     const d = c.deckDepth;
     const spans: [number, number][] = [[c.south, c.openSouth], [c.openNorth, c.north]];
 
     // Deck slab with a chamfered soffit under the street's own surface, on the approach spans.
     // Sections run so that each edge's outward side is on its right (looking along -z, the build direction).
-    for (const [z0, z1] of spans) parts.concrete.push(sweep(c.x, [[half, 0], [half, -0.3], [half - 0.8, -d], [-half + 0.8, -d], [-half, -0.3], [-half, 0]], false, z0, z1));
+    for (const [z0, z1] of spans) parts.concrete.push(sweep(c.x, [[half, 0], [half, -0.3], [half - 0.8, -d], [-half + 0.8, -d], [-half, -0.3], [-half, 0]], false, z0, z1, lift, cuts));
     // Parapets and the steel handrail along the whole length, the bascule included.
     for (const side of [-1, 1]) {
       const [o, i] = [side * half, side * (half - parapet)];
-      parts.concrete.push(sweep(c.x, side < 0 ? [[o, -0.3], [o, 1.05], [i, 1.05], [i, 0.01]] : [[i, 0.01], [i, 1.05], [o, 1.05], [o, -0.3]], false, c.south, c.north));
-      parts.metal.push(sweep(c.x, side < 0 ? [[o + 0.12, 1.05], [o + 0.12, 1.2], [o + 0.28, 1.2], [o + 0.28, 1.05]] : [[o - 0.28, 1.05], [o - 0.28, 1.2], [o - 0.12, 1.2], [o - 0.12, 1.05]], false, c.south, c.north, 4));
+      parts.concrete.push(sweep(c.x, side < 0 ? [[o, -0.3], [o, top], [i, top], [i, 0.01]] : [[i, 0.01], [i, top], [o, top], [o, -0.3]], false, c.south, c.north, lift, cuts));
+      parts.metal.push(sweep(c.x, side < 0 ? [[o + 0.12, top], [o + 0.12, top + 0.15], [o + 0.28, top + 0.15], [o + 0.28, top]] : [[o - 0.28, top], [o - 0.28, top + 0.15], [o - 0.12, top + 0.15], [o - 0.12, top]], false, c.south, c.north, lift, cuts));
     }
 
     // Pier bents: two square columns from the seabed and a cap beam under the deck.
     for (const z of bentPositions(c)) {
-      const top = -d;
+      const cap = lift(z) - d;
       for (const side of [-1, 1]) {
         const x = c.x + side * c.columnOffset;
-        parts.concrete.push(box(x - c.column / 2, x + c.column / 2, seabed, top - 0.3, z - c.column / 2, z + c.column / 2));
+        parts.concrete.push(box(x - c.column / 2, x + c.column / 2, seabed, cap - 0.3, z - c.column / 2, z + c.column / 2));
       }
-      parts.concrete.push(box(c.x - half + 1.5, c.x + half - 1.5, top - 0.35, top, z - 0.9, z + 0.9));
+      parts.concrete.push(box(c.x - half + 1.5, c.x + half - 1.5, cap - 0.35, cap, z - 0.9, z + 0.9));
     }
 
     // Leaf piers: massive blocks up to the deck, with the tender's house on the east pier beside the road.
     const piers = [[c.openSouth, c.openSouth + c.pierLength], [c.openNorth - c.pierLength, c.openNorth]] as const;
     for (const [z0, z1] of piers) {
-      parts.concrete.push(box(c.x - c.pierWidth / 2, c.x + c.pierWidth / 2, seabed, -0.02, z0, z1));
-      parts.concrete.push(box(c.x + half, c.x + c.pierWidth / 2, -0.02, 0.17, z0, z1));
-      parts.concrete.push(box(c.x - c.pierWidth / 2, c.x - half, -0.02, 0.17, z0, z1));
+      parts.concrete.push(box(c.x - c.pierWidth / 2, c.x + c.pierWidth / 2, seabed, rise - 0.02, z0, z1));
+      parts.concrete.push(box(c.x + half, c.x + c.pierWidth / 2, rise - 0.02, rise + 0.17, z0, z1));
+      parts.concrete.push(box(c.x - c.pierWidth / 2, c.x - half, rise - 0.02, rise + 0.17, z0, z1));
     }
     const [h0, h1] = piers[0];
-    parts.stucco.push(box(c.x + half + 0.4, c.x + c.pierWidth / 2 - 0.3, 0.17, 3.4, h0 + 1.2, h1 - 1.2));
-    parts.concrete.push(box(c.x + half + 0.1, c.x + c.pierWidth / 2, 3.4, 3.7, h0 + 0.8, h1 - 0.8));
+    parts.stucco.push(box(c.x + half + 0.4, c.x + c.pierWidth / 2 - 0.3, rise + 0.17, rise + 3.4, h0 + 1.2, h1 - 1.2));
+    parts.concrete.push(box(c.x + half + 0.1, c.x + c.pierWidth / 2, rise + 3.4, rise + 3.7, h0 + 0.8, h1 - 0.8));
     // A band of dark glazing round the house.
-    parts.metal.push(box(c.x + half + 0.35, c.x + c.pierWidth / 2 - 0.25, 1.4, 2.6, h0 + 1.6, h1 - 1.6));
+    parts.metal.push(box(c.x + half + 0.35, c.x + c.pierWidth / 2 - 0.25, rise + 1.4, rise + 2.6, h0 + 1.6, h1 - 1.6));
 
     // The two bascule leaves, down: steel girders under the street with a gap at the hinges and the meeting point.
     for (const [a, b] of [[c.openSouth, (c.openSouth + c.openNorth) / 2 + 0.05], [(c.openSouth + c.openNorth) / 2 - 0.05, c.openNorth]] as const) {
-      parts.metal.push(box(c.x - half + 0.5, c.x + half - 0.5, -d, -0.03, b, a));
-      for (const x of [-6, -2, 2, 6]) parts.metal.push(box(c.x + x - 0.2, c.x + x + 0.2, -d - 0.35, -d, b, a));
+      parts.metal.push(box(c.x - half + 0.5, c.x + half - 0.5, rise - d, rise - 0.03, b, a));
+      for (const x of [-6, -2, 2, 6]) parts.metal.push(box(c.x + x - 0.2, c.x + x + 0.2, rise - d - 0.35, rise - d, b, a));
     }
 
     // Lamp posts along both parapets, heads lit at night.
@@ -215,7 +177,7 @@ export class Causeway {
       if (z < c.openSouth + c.pierLength && z > c.openNorth - c.pierLength) continue;
       for (const side of [-1, 1]) {
         const x = c.x + side * (half - 0.2);
-        const y = 1.05;
+        const y = lift(z) + top;
         parts.metal.push(box(x - 0.09, x + 0.09, y, y + 7, z - 0.09, z + 0.09));
         parts.metal.push(box(Math.min(x, x - side * 1.6), Math.max(x, x - side * 1.6), y + 6.85, y + 7, z - 0.07, z + 0.07));
         parts.lamps.push(box(x - side * 1.6 - 0.25, x - side * 1.6 + 0.25, y + 6.7, y + 6.85, z - 0.14, z + 0.14));
