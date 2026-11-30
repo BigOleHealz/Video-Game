@@ -71,6 +71,16 @@ describe('police', () => {
     expect(room.state(a.id)!.health).toBeLessThan(MAX_HEALTH);
   });
 
+  it('officers who can see the suspect fan out instead of stacking on one spot', () => {
+    const { room, a } = scene();
+    const me = room.state(a.id)!;
+    const ids = [0, 1, 2].map((i) => room.police.deploy(a.id, me.x + 14 + i * 0.3, me.z + 0.4 * i, 0, room.tick, i));
+    run(room, 30 * 10);
+    const crew = ids.map((id) => room.police.officers.get(id)!).filter((o) => o.health > 0);
+    expect(crew.length).toBeGreaterThan(1);
+    for (const o of crew) for (const m of crew) if (o !== m) expect(Math.hypot(o.x - m.x, o.z - m.z)).toBeGreaterThan(1);
+  });
+
   it('with heat switched off, crimes add nothing; switching it off mid-chase recalls the police', () => {
     const { room, a, ped } = scene();
     room.receiveInputs(a.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Police }]);
