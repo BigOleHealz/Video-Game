@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, bailVelocity, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
-import { COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
+import { poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { BirdsView } from './birds-view';
@@ -75,7 +75,8 @@ import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { CloseCode, PropKind, isGameMode, type GameMode } from '@game/shared';
+import { CloseCode, PropKind, STREET_MODEL, isGameMode, type GameMode } from '@game/shared';
+import { StreetFurnitureView } from './street-furniture';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
@@ -610,9 +611,17 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
    * prediction, and each knocked prop's tumble or bend, drawn by whichever view owns it.
    */
   const firstLamp = sim.props.props.findIndex((p) => p.kind === PropKind.LampPost);
+  /** Bins, hydrants, meters, benches and café tables on the sidewalks (sourced models, loaded after the first download). */
+  const streetFurniture = new StreetFurnitureView(sim.props.props);
+  // Into the scene once its models are in and its pipelines built (StreetFurnitureView.load).
+  const showFurniture = async (group: THREE.Group): Promise<void> => {
+    await renderer.compileAsync(group, camera, world.scene).catch((e: unknown) => console.warn('street furniture warm-up failed', e));
+    world.scene.add(group);
+  };
   const propsView = new PropsView(sim, CITY.lands, (id, pose) => {
     const prop = sim.props.props[id]!;
-    if (prop.kind === PropKind.LampPost) lamps.place(id - firstLamp, pose);
+    if (STREET_MODEL[prop.kind]) streetFurniture.place(id, pose);
+    else if (prop.kind === PropKind.LampPost) lamps.place(id - firstLamp, pose);
     else if (prop.kind === PropKind.Hoop) placeRig(courtView.hoop, prop, pose);
     else if (prop.kind === PropKind.VolleyNet) placeRig(volleyView.rig, prop, pose);
     else if (prop.kind >= PropKind.Stool) beachClubView.placeProp(id, pose);
@@ -1091,7 +1100,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get seaLife() { return { drawn: seaLife.drawn, bites: seaLife.bites }; },
     /** The reef: fish drawn, its last state, the speargun's line and the last catch banner. */
     get birds() { return { drawn: birds.drawn, state: birds.latest, feathers: birds.feathersFlying }; },
-    get props() { return { ...propsView.counts, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
+    get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
     get reef() { return { drawn: reefFish.drawn, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
@@ -1507,7 +1516,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const distance = scoped ? 0.05 : onBoat ? 13 : driving ? 7.5 : seatedNow ? 3.2 : casino || bankRoom || indoors ? 3.6 : 5;
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
-    const lowest = swimmer ? seabedY(CITY.lands, target.x, target.z) + 0.4 : 0.3;
+    const inPool = poolSurfaceAt(target.x, target.z) !== undefined;
+    const lowest = swimmer ? (inPool ? poolFloor(target.z) : seabedY(CITY.lands, target.x, target.z)) + 0.4 : 0.3;
     // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
     const ceiling = casino ? CASINO_ROOM.height - 0.4 : bankRoom ? BANK_ROOM.height - 0.4 : indoors ? indoors.room.ceiling - 0.35 : Infinity;
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
@@ -1647,6 +1657,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     }
     // The jump clips: on the first jump anyone makes, or once the first download is well over.
     playSeconds += frameDt;
+    // The street furniture's models, once the first download is well over (they'd push it over budget).
+    if (haveAssets && playSeconds > JUMP_CLIPS_AFTER) void streetFurniture.load(assets, showFurniture).catch((e: unknown) => console.warn('street furniture failed to load', e));
     if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || isFalling(predictor?.state ?? {}) || remotes.some((p) => isJumping(p) || isFalling(p)))) {
       jumpAnimsRequested = true;
       void assets.clipSet(JUMP_CLIPS).then((set) => {
@@ -1984,6 +1996,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     beachClubView.dispose();
     beachView.dispose();
     propsView.dispose();
+    streetFurniture.dispose();
     skateParkView.dispose();
     ridesView.dispose();
     skateUi.dispose();
