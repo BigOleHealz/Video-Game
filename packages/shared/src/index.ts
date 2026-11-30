@@ -12,6 +12,7 @@ export * from './destruction';
 export * from './world/block';
 export * from './world/mainland';
 export * from './world/city';
+export * from './world/resort';
 export * from './world/estates';
 export * from './world/cells';
 export * from './world/map';
