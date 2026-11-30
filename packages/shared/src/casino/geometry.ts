@@ -41,11 +41,36 @@ export const FORECOURT_STATUES: readonly { x: number; z: number }[] = [
   { x: -104, z: 37 },
   { x: -104, z: 67 },
 ];
+/**
+ * The courtyard's landscaping. Clipped boxwood hedges run along the slab's north and south edges (solid, but clear of the
+ * z 70 walk in from the street); two small reflecting pools flank the marble walk to the door; rose beds are low enough to
+ * step through. The valet loop around the great pool is untouched.
+ */
+export const COURTYARD_HEDGES: readonly StaticBox[] = [
+  { x: -95, y: 0.55, z: 31.8, hx: 17.5, hy: 0.55, hz: 0.6 },
+  { x: -95, y: 0.55, z: 72.2, hx: 17.5, hy: 0.55, hz: 0.6 },
+];
+export const COURTYARD_POOLS: readonly StaticBox[] = [
+  { x: -108.5, y: 0.15, z: 41, hx: 2, hy: 0.15, hz: 3 },
+  { x: -108.5, y: 0.15, z: 63, hx: 2, hy: 0.15, hz: 3 },
+];
+/** Rose beds (walkable): centre and half sizes. */
+export const COURTYARD_BEDS: readonly { x: number; z: number; hx: number; hz: number }[] = [-106, -96, -86].flatMap((x) => [
+  { x, z: 34, hx: 4, hz: 0.8 },
+  { x, z: 70.2, hx: 4, hz: 0.8 },
+]);
+/** Topiary spheres either side of the marble walk and at the pool's corners. */
+export const COURTYARD_TOPIARY: readonly { x: number; z: number }[] = [
+  { x: -113, z: 48 }, { x: -113, z: 56 }, { x: -106.6, z: 48 }, { x: -106.6, z: 56 },
+];
+
 /** Collision for the forecourt: the fountain's pool (a box inside the circle), the canopy's column and the valet booth. */
 export const FORECOURT_STATICS: readonly StaticBox[] = [
   { x: FOUNTAIN.x, y: 0.25, z: FOUNTAIN.z, hx: 5.6, hy: 0.25, hz: 5.6 },
   { x: CANOPY_COLUMN.x, y: CANOPY_COLUMN.height / 2, z: CANOPY_COLUMN.z, hx: CANOPY_COLUMN.radius * 0.8, hy: CANOPY_COLUMN.height / 2, hz: CANOPY_COLUMN.radius * 0.8 },
   ...FORECOURT_STATUES.map((p): StaticBox => ({ x: p.x, y: 1.2, z: p.z, hx: 0.65, hy: 1.2, hz: 0.65 })),
+  ...COURTYARD_HEDGES,
+  ...COURTYARD_POOLS,
   { x: VALET_STAND.x, y: VALET_STAND.height / 2, z: VALET_STAND.z, hx: VALET_STAND.hx, hy: VALET_STAND.height / 2, hz: VALET_STAND.hz },
 ];
 
