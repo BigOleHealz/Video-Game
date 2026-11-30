@@ -30,6 +30,7 @@ export const SOUNDS: Record<string, SoundSource> = {
   'engine-supercar-high': { files: ['vehicles/supercar-engine-high'], gain: 1.6 },
   'step/concrete': { files: n('footsteps', 'concrete', 8) },
   'amb/neighborhood': { files: ['ambience/neighborhood'] },
+  fire: { files: ['ambience/fire'], gain: 3 },
 };
 
 /** Recordings that exist in one format only (MP3 plays everywhere). Paths under assets/audio. */
