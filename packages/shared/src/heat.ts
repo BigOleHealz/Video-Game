@@ -33,7 +33,7 @@ export const PURSUIT_TICKS = 45;
 /** No contact for this long (ticks) drops a star. */
 export const ESCAPE_TICKS = 300;
 /** Officers dispatched at once per star level, and in the whole city. */
-export const officersFor = (stars: number): number => (stars >= 4 ? 3 : stars >= 2 ? 2 : stars >= 1 ? 1 : 0);
+export const officersFor = (stars: number): number => (stars >= 5 ? 5 : stars >= 4 ? 3 : stars >= 2 ? 2 : stars >= 1 ? 1 : 0);
 export const MAX_OFFICERS = 8;
 /** Ticks between dispatches for one suspect. */
 export const DISPATCH_TICKS = 60;
@@ -46,6 +46,8 @@ export const OFFICER_FIRST_SHOT_TICKS = 65;
 export const officerShotCooldown = (stars: number): number => Math.max(35, 90 - 10 * stars);
 export const officerShotDamage = (stars: number): number => 2 + stars;
 export const OFFICER_HEALTH = 100;
+/** At five stars the response is armoured (body armour and a heavier load-out): this much more health. */
+export const ARMOURED_HEALTH_FACTOR = 1.5;
 /** A downed officer is cleared after this long. */
 export const OFFICER_BODY_TICKS = 20 * 30;
 /** Officer ids, clear of players, traffic and pedestrians. */

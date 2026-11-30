@@ -61,6 +61,7 @@ assets/           source assets (models, audio, materials). Never edit in place;
 - **The server is authoritative.** The client predicts the local player and their vehicle, replays unacknowledged inputs on each snapshot, and blends out errors. Everything else renders interpolated about 100 ms in the past.
 - **Destruction:** the server tracks chunk state and broadcasts seeded events. Debris is client-only and never synced. Rubble collision comes from coarse server shapes.
 - **Buildings:** `packages/client/src/kit/` plans each layout footprint into kit pieces (seeded by building id), merges them per material, and cuts destructible buildings along their shared `fracture()` chunks so the server's chunk ids drive what disappears.
+- **Map:** the minimap (top-left, turns with the camera), the full map (M, or MAP on touch) and waypoints are client-only (`client/src/map-ui.ts`), drawn from the layout. A new place worth finding (a venue, dock, shop) goes in `mapPois` in `shared/world/map.ts`, placed from its own constants or the layout's lands so it follows the world; routes follow `layout.roads`.
 - **Streaming:** the world is split into cells. Each loaded object belongs to a cell, and the cell's `dispose()` frees geometry, textures, materials, audio and listeners.
 
 ## Rules

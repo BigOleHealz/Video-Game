@@ -20,6 +20,23 @@ export interface PlayerState {
   side?: number;
   /** Ticks spent pressing into a seawall: a short push vaults it, or climbs out over it. */
   push?: number;
+  /** On a skateboard or bicycle (ride.ts): the ride's id. Missing on foot. The rest are missing unless riding. */
+  ride?: number;
+  /** Rolling speed along the travel heading, m/s (never negative), and the bars or the lean, -1..1. */
+  speed?: number;
+  steer?: number;
+  /** Off the ground: rising or falling at `vy` m/s. */
+  airborne?: boolean;
+  vy?: number;
+  /** Rolling tail first (a board's fakie): travelling opposite the way the rider faces. */
+  fakie?: boolean;
+  /** Grinding a rail: 1 + its index in PARK_RAILS. */
+  grind?: number;
+  /** A board trick in the air (Trick) and the ticks it has been going. */
+  trick?: number;
+  trickTicks?: number;
+  /** Facing when an ollie popped: the turn in the air is measured from it (at most a half-turn either way). */
+  takeoff?: number;
 }
 
 export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5 } as const;

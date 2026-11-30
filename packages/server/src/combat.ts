@@ -288,6 +288,11 @@ export class Combat {
     if (killed && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
   }
 
+  /** A fall (thrown off a skateboard or bicycle): damage, and knocked down with a shove if they survive it. */
+  knockDown(id: number, amount: number, tick: number, kvx: number, kvz: number): void {
+    this.hurtKnock(id, amount, tick, 0, kvx, kvz);
+  }
+
   /** Damage from a car or blast: the victim, if they survive on foot, is knocked down. */
   private hurtKnock(id: number, amount: number, tick: number, attacker: number, kvx: number, kvz: number): void {
     this.hurt(id, amount, tick, attacker);
