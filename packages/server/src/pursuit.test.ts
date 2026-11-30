@@ -155,6 +155,45 @@ describe('police pursuit', () => {
     expect(room.snapshotVehicles().find((v) => v.id === c!.id)).toMatchObject({ siren: false, occupant: 0 });
   });
 
+  it('has police patrols in the traffic, and the nearest answers a call first', () => {
+    const room = new Room(MAINLAND, { police: true, traffic: 10 });
+    const patrols = () => room.traffic.patrolCars();
+    expect(patrols().length).toBe(2);
+    for (const v of patrols()) expect(v).toMatchObject({ police: true });
+    for (const v of patrols()) expect(v.siren).toBeFalsy();
+    for (const v of patrols()) expect(v.occupant).toBeGreaterThan(POLICE_LOOK);
+    const p = room.addPlayer();
+    run(room, 30 * 5);
+    room.police.record(p.id, 'theft', room.tick);
+    let called: number | undefined;
+    for (let i = 0; i < 30 * 3 && called === undefined; i++) {
+      room.step();
+      called = [...room.pursuit.cruisers.keys()][0];
+    }
+    // The responding unit is a patrol from the traffic (a traffic id), lights and siren on.
+    expect(called).toBeDefined();
+    expect(called!).toBeLessThan(CRUISER_ID_BASE);
+    expect(room.sim.vehicles.get(called!)).toMatchObject({ police: true, siren: true });
+    expect(room.traffic.drivers.has(called!)).toBe(false);
+    // Traffic tops its patrols back up.
+    run(room, 30 * 20);
+    expect(patrols().length).toBe(2);
+  });
+
+  it('taking a patrol car pulls its two officers out, and it is theft', () => {
+    const room = new Room(MAINLAND, { police: true, traffic: 10 });
+    const p = room.addPlayer();
+    const v = room.traffic.patrolCars()[0]!;
+    room.sim.setPlayer(p.id, { ...room.state(p.id)!, x: v.x + Math.cos(v.yaw) * -(CHEETAH.halfWidth + 1), z: v.z + Math.sin(v.yaw) * (CHEETAH.halfWidth + 1), vx: 0, vz: 0 });
+    room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
+    room.step();
+    expect(room.state(p.id)!.vehicle).toBe(v.id);
+    expect(room.police.heat(p.id)).toBeGreaterThan(0);
+    room.step();
+    const down = room.snapshotPeds().filter((o) => o.look >= POLICE_LOOK && o.down && Math.hypot(o.x - v.x, o.z - v.z) < 6);
+    expect(down.length).toBe(2);
+  });
+
   it('keeps chase speed sane and a tick of three cruisers cheap', () => {
     const { room, p, car } = suspect('defeat', 2);
     let fastest = 0;

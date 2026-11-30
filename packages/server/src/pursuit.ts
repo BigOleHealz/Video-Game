@@ -58,6 +58,8 @@ const REBOARD_RANGE = 30;
 const REBOARD_REACH = 10;
 /** Stuck (pushing at nothing) this long, a cruiser backs off for REVERSE_TICKS. */
 const STUCK_TICKS = 45;
+/** With the siren on, cruisers drive this far left of the lane centre: near the middle of the road, clear of traffic pulled over at the kerb. */
+const SIREN_LANE_SHIFT = 1.7;
 const REVERSE_TICKS = 36;
 /** New cruisers appear on a road at least this far from every player, out of their sight when possible. */
 const SPAWN_MIN = 45;
@@ -116,6 +118,8 @@ export class Pursuit {
   readonly cruisers = new Map<number, Cruiser>();
   /** Off, no cruisers are dispatched (tests of the officers on foot alone). */
   enabled = true;
+  /** Patrol cars driving with the traffic: they keep an eye out, and the nearest is called to a chase first. */
+  patrols?: { patrolCars(): VehicleState[]; release(id: number): void };
   private lanes: Lane[];
   private routable: boolean[];
   private next = new Map<number, { lane: number; turn: number; cost: number }[]>();
@@ -142,8 +146,9 @@ export class Pursuit {
     return this.cruisers.get(id)?.mode === 'roadblock';
   }
 
+  /** A police car the pursuit is driving (a dispatched unit, or a patrol it called in). */
   isCruiser(id: number): boolean {
-    return id >= CRUISER_ID_BASE && id < CRUISER_ID_END;
+    return this.cruisers.has(id);
   }
 
   step(tick: number): void {
@@ -170,7 +175,44 @@ export class Pursuit {
       }
       this.think(c, v, tick);
     }
+    this.watch(tick);
     this.dispatch(tick);
+  }
+
+  /** Patrol cars see a wanted suspect the way cruisers do, which keeps the police in contact. */
+  private watch(tick: number): void {
+    if (!this.enabled || !this.patrols || tick % SIGHT_TICKS !== 0) return;
+    const cars = this.patrols.patrolCars();
+    if (!cars.length) return;
+    for (const [id, s] of this.police.sessions) {
+      const p = this.sim.players.get(id);
+      if (!p || !s.enabled || !starsFor(s.heat) || isDead(p)) continue;
+      for (const v of cars) {
+        const d = Math.hypot(p.x - v.x, p.z - v.z);
+        if (d < HEAR_RANGE || (d < CRUISER_SIGHT && this.clearLine(v.x, EYE, v.z, p.x, p.y + CHEST, p.z, v.id, p.vehicle))) {
+          this.police.spot(id, p.x, p.z, tick);
+          break;
+        }
+      }
+    }
+  }
+
+  /** Calls the nearest patrol car within SPAWN_MAX of (x, z) to the chase. True when one answered. */
+  private callPatrol(target: number, x: number, z: number, role: number, tick: number): boolean {
+    if (!this.patrols) return false;
+    let best: VehicleState | null = null;
+    for (const v of this.patrols.patrolCars()) {
+      const d = Math.hypot(v.x - x, v.z - z);
+      if (d < SPAWN_MAX && (!best || d < Math.hypot(best.x - x, best.z - z))) best = v;
+    }
+    if (!best) return false;
+    this.patrols.release(best.id);
+    // Lights and siren on; the officer at the wheel and a partner are the crew.
+    best.siren = true;
+    best.ai = true;
+    const look = (best.occupant ?? 0) > POLICE_LOOK ? best.occupant! - 1 - POLICE_LOOK : 0;
+    this.cruisers.set(best.id, { id: best.id, target, mode: 'chase', role, crew: [look, (look + 1) % 2], out: [], path: [], pathAt: 0, nextRoute: tick, nextSight: tick, seen: false, stopped: 0, stuck: 0, reverse: 0, held: tick });
+    return true;
   }
 
   /** Bodies (police looks) that were in a cruiser when a player took it, for pulling out. Empties the cruiser. */
@@ -395,16 +437,23 @@ export class Pursuit {
       from = p.lane;
     }
     const path: { x: number; z: number }[] = [];
+    // With the siren on, run down the middle of the road: traffic pulls over to the kerb to make room.
+    const shift = v.siren ? SIREN_LANE_SHIFT : 0;
+    const onLane = (l: Lane, s: number) => ({ x: l.ax + l.dx * s + l.dz * shift, z: l.az + l.dz * s - l.dx * shift });
     const startLane = this.lanes[from]!;
     // Join the first lane where the car is along it.
     const along = Math.max(0, Math.min(startLane.length, (v.x - startLane.ax) * startLane.dx + (v.z - startLane.az) * startLane.dz));
-    for (let s = along + 4; s < startLane.length; s += 5) path.push({ x: startLane.ax + startLane.dx * s, z: startLane.az + startLane.dz * s });
+    for (let s = along + 4; s < startLane.length; s += 5) path.push(onLane(startLane, s));
     for (const step of chain) {
       const lane = this.lanes[step.lane]!;
       const turn = lane.turns[step.turn]!;
-      for (let s = 2; s < turn.length; s += 3) path.push(turnPose(turn, s));
+      for (let s = 2; s < turn.length; s += 3) {
+        const pose = turnPose(turn, s);
+        // Left of a heading is (-cos, sin).
+        path.push({ x: pose.x - Math.cos(pose.yaw) * shift, z: pose.z + Math.sin(pose.yaw) * shift });
+      }
       const out = this.lanes[turn.to]!;
-      for (let s = 0; s <= out.length; s += 5) path.push({ x: out.ax + out.dx * s, z: out.az + out.dz * s });
+      for (let s = 0; s <= out.length; s += 5) path.push(onLane(out, s));
     }
     path.push({ x, z });
     c.path = path;
@@ -477,7 +526,10 @@ export class Pursuit {
         const car = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
         const lead = car ? Math.min(4, 40 / Math.max(4, Math.abs(car.speed))) : 0;
         const [fx, fz] = car ? forward(car.yaw) : [0, 0];
-        this.spawnCruiser(id, p.x + fx * (car?.speed ?? 0) * lead, p.z + fz * (car?.speed ?? 0) * lead, role, tick);
+        const ax = p.x + fx * (car?.speed ?? 0) * lead;
+        const az = p.z + fz * (car?.speed ?? 0) * lead;
+        // A patrol nearby answers first; otherwise a unit comes in from out of sight.
+        if (!this.callPatrol(id, ax, az, role, tick)) this.spawnCruiser(id, ax, az, role, tick);
       }
       const car = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
       const blocks = [...this.cruisers.values()].filter((c) => c.target === id && c.mode === 'roadblock');
