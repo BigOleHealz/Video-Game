@@ -221,6 +221,25 @@ describe('ragdolls', () => {
     r.dispose();
   });
 
+  it('with a stand-up clip, the body blends into it and stays out of its gun until the clip ends', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root } = avatar(12);
+    run(r, root, person(), 0.05);
+    run(r, root, person({ down: true }), 0.5);
+    let calls = 0;
+    const getUp = () => { calls++; return { blend: 0.4, total: 1.6 }; };
+    const frame = (s: PersonState) => { r.step(1 / 60); root.position.set(s.x, 0, s.z); return r.track('p7', root, s, 1 / 60, getUp); };
+    let mode = '';
+    let t = 0;
+    for (; mode !== 'blend'; t += 1 / 60) mode = frame(person({ down: true }));
+    expect(calls).toBe(1);
+    for (let k = 0; k < 1.5 * 60; k++) expect(frame(person({ down: k < 30 }))).toBe('blend');
+    for (let k = 0; k < 10; k++) mode = frame(person());
+    expect(mode).toBe('anim');
+    expect(calls).toBe(1);
+    r.dispose();
+  });
+
   it('respawning drops the body at once', () => {
     const r = new Ragdolls(physics, 8);
     const { root, bones } = avatar(13);

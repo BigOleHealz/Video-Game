@@ -7,8 +7,13 @@ import { chooseImpact, type BlastRecord, type CarPoseLite, type Impact, type Sho
 /** The ragdoll world steps at a fixed 60 Hz, at most this many steps a frame (a long stall drops time instead of piling up work). */
 export const RAGDOLL_STEP = 1 / 60;
 const MAX_STEPS = 4;
-/** Seconds to blend a knocked-down body back into its animation. */
+/** Seconds to blend a knocked-down body back into its animation, when its clips have no stand-up. */
 export const GETUP_SECONDS = 1.1;
+/** Getting up starts this long before the server lets them go. */
+const GETUP_EARLY = 0.66;
+
+/** Starts a person's stand-up clip; returns its blend-in and total seconds, or null to blend straight into the clips. */
+export type GetUp = () => { blend: number; total: number } | null;
 /** Seconds a fresh ragdoll ignores cars: the server lets cars drive through people, so the one that hit them is usually overlapping. */
 const CAR_GRACE = 0.3;
 /** Static world copied in around each active ragdoll (half extents) and how often that is refreshed. */
@@ -80,7 +85,8 @@ interface Person {
   vz: number;
   mode: Mode;
   limp: Limp | null;
-  blend: { t: number; from: Pose[]; offX: number; offZ: number } | null;
+  /** Getting up: blending from the lying pose into the clips over `into` seconds; the whole get-up lasts `total`. */
+  blend: { t: number; from: Pose[]; offX: number; offZ: number; into: number; total: number } | null;
   /** True when the fallback (no rig) tipped the root over. */
   tipped: boolean;
   /** Already getting (or got) up from this knockdown while the server still says down. */
@@ -276,7 +282,7 @@ export class Ragdolls {
    * Call each frame for each drawn person, after placing `root` where the snapshot says and
    * before their animation runs. Starts, holds and ends their ragdoll.
    */
-  track(key: string, root: THREE.Object3D, s: PersonState, dt: number): Mode {
+  track(key: string, root: THREE.Object3D, s: PersonState, dt: number, getUp?: GetUp): Mode {
     let p = this.people.get(key);
     const fresh = !p;
     if (!p) {
@@ -338,10 +344,10 @@ export class Ragdolls {
       }
     } else if (!falls && p.limp) {
       if (respawned) this.release(p);
-      else this.startGetUp(p, s);
-    } else if (p.limp && s.down && p.limp.age > KNOCKDOWN_TICKS * TICK_DT - GETUP_SECONDS * 0.6) {
+      else this.startGetUp(p, s, getUp);
+    } else if (p.limp && s.down && p.limp.age > KNOCKDOWN_TICKS * TICK_DT - GETUP_EARLY) {
       // Start getting up a little before the server lets them go, so they're on their feet when it does.
-      this.startGetUp(p, s);
+      this.startGetUp(p, s, getUp);
     }
     if (p.limp) {
       p.mode = 'limp';
@@ -372,10 +378,10 @@ export class Ragdolls {
       // Lying put the pelvis bone near the ground; the clips (which only rotate it) blend from its standing height.
       const pelvis = p.rig.parts[0]!;
       pelvis.bone.position.copy(pelvis.local);
-      const a = smooth(p.blend.t / GETUP_SECONDS);
+      const a = smooth(p.blend.t / p.blend.into);
       root.position.x += p.blend.offX * (1 - a);
       root.position.z += p.blend.offZ * (1 - a);
-      if (p.blend.t >= GETUP_SECONDS) {
+      if (p.blend.t >= p.blend.total) {
         p.blend = null;
         p.mode = 'anim';
       }
@@ -386,8 +392,8 @@ export class Ragdolls {
   /** Call after the person's clips have run this frame: blends a body getting up into the clip's pose. */
   afterAnimation(key: string): void {
     const p = this.people.get(key);
-    if (!p?.blend || !p.rig) return;
-    const a = smooth(p.blend.t / GETUP_SECONDS);
+    if (!p?.blend || !p.rig || p.blend.t >= p.blend.into) return;
+    const a = smooth(p.blend.t / p.blend.into);
     p.root.updateWorldMatrix(true, false);
     for (const part of p.rig.parts) {
       const bone = part.bone;
@@ -482,13 +488,14 @@ export class Ragdolls {
     this.cache.delete(p.key);
   }
 
-  private startGetUp(p: Person, s: PersonState): void {
+  private startGetUp(p: Person, s: PersonState, getUp?: GetUp): void {
     const limp = p.limp;
     if (!limp || !p.rig) return;
     // Bone world poses as they lie, to blend from.
     const from = p.rig.parts.map((part, i) => ({ p: limp.poses[i]!.p.clone(), q: limp.poses[i]!.q.clone().multiply(part.rest) }));
     const pelvis = limp.poses[0]!.p;
-    p.blend = { t: 0, from, offX: pelvis.x - s.x, offZ: pelvis.z - s.z };
+    const clip = getUp?.() ?? null;
+    p.blend = { t: 0, from, offX: pelvis.x - s.x, offZ: pelvis.z - s.z, into: clip?.blend ?? GETUP_SECONDS, total: clip?.total ?? GETUP_SECONDS };
     // Too far to walk off smoothly (shouldn't happen with the server's slide): snap.
     if (Math.hypot(p.blend.offX, p.blend.offZ) > 4) p.blend.offX = p.blend.offZ = 0;
     this.dropBodies(p);
