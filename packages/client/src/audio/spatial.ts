@@ -27,6 +27,7 @@ export const PROFILES = {
   blast: { ref: 60, echo: 1.3, delay: true },
   impact: { ref: 11, echo: 0.35, delay: true },
   step: { ref: 3.6, echo: 0.08, delay: false },
+  melee: { ref: 6, echo: 0.15, delay: true },
   engine: { ref: 13, echo: 0.22, delay: false },
   flyby: { ref: 8, echo: 0.1, delay: false },
   fire: { ref: 14, echo: 0.3, delay: false },

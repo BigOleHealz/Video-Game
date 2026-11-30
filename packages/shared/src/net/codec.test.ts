@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
+import { STARTING_WEAPONS } from '../combat';
 import { CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput } from './codec';
 
 describe('codec', () => {
@@ -11,9 +12,17 @@ describe('codec', () => {
     const inputs = [
       { seq: 1, moveX: 0.5, moveZ: -1, yaw: 1.2, pitch: -0.3333, view: 123456, buttons: 3 },
       { seq: 0xffffffff, moveX: 0, moveZ: 0.25, yaw: -3, buttons: 0 },
+      { seq: 2, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, select: 4 },
     ];
     const decoded = decode(encode({ type: MessageType.Input, inputs }));
     expect(decoded).toEqual({ type: MessageType.Input, inputs: inputs.map(quantizeInput) });
+  });
+
+  it('carries a weapon select, including weapon 0, and drops a nonsense one', () => {
+    const decoded = decode(encode({ type: MessageType.Input, inputs: [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, select: 0 }, { seq: 2, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, select: -3 }] }));
+    if (decoded.type !== MessageType.Input) throw new Error('wrong type');
+    expect(decoded.inputs[0]!.select).toBe(0);
+    expect(decoded.inputs[1]!.select).toBeUndefined();
   });
 
   it('quantising is stable: a quantised input survives the wire unchanged', () => {
@@ -23,7 +32,7 @@ describe('codec', () => {
   });
 
   it('round-trips a snapshot within wire precision', () => {
-    const players = [{ id: 3, x: 250.123, y: 1.5, z: -299.87, vx: 3.21, vz: -5.6, yaw: 0.75, vehicle: 1, health: 37.2, weapon: 1, ammo: 11, reloading: true, wanted: { stars: 3, phase: 'search' as const, escape: 7 } }, { id: 4, x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false }];
+    const players = [{ id: 3, x: 250.123, y: 1.5, z: -299.87, vx: 3.21, vz: -5.6, yaw: 0.75, vehicle: 1, health: 37.2, weapon: 1, ammo: 11, reloading: true, wanted: { stars: 3, phase: 'search' as const, escape: 7 }, owned: 0b10101 }, { id: 4, x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false }];
     const shots = [{ shooter: 3, from: [1, 2, 3] as [number, number, number], to: [-40.5, 0.25, 60.125] as [number, number, number], target: 9, head: true }];
     const vehicles = [
       { id: 1, x: 28.4, y: 0, z: 4.25, yaw: -1.2, speed: 22.31, lateral: -1.5, spin: -0.731, steer: 0.5, pitch: 0.0412, pitchRate: -0.35, roll: -0.0633, rollRate: 1.25, driver: 3, shift: 0.3, health: 120.4, wrecked: false },
@@ -31,7 +40,9 @@ describe('codec', () => {
     ];
     const blasts = [{ x: -12.5, y: 0.75, z: 44.125 }];
     const peds = [{ id: 1003, x: 6.5, y: 0, z: -2.25, yaw: 1.25, health: 39.5, running: true, look: 7 }, { id: 1004, x: -6.5, y: 0, z: 20, yaw: 0, health: 0, running: false, look: 0 }];
-    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds }));
+    const swings = [{ attacker: 3, kind: 'swing' as const, target: 0 }, { attacker: 3, kind: 'person' as const, target: 1003 }, { attacker: 4, kind: 'vehicle' as const, target: 2 }];
+    const pickups = [{ id: 1, weapon: 3, x: 6.5, y: 0, z: 44 }, { id: 1001, weapon: 2, x: -12.25, y: 0.5, z: 7.75 }];
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds, swings, pickups }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     expect(decoded.chunks).toEqual([0, 7, 65535]);
     expect(decoded.tick).toBe(99);
@@ -46,6 +57,11 @@ describe('codec', () => {
     expect(p).toMatchObject({ health: 38, weapon: 1, ammo: 11, reloading: true, wanted: { stars: 3, phase: 'search', escape: 7 } });
     // No heat sent reads as police off.
     expect(decoded.players[1]?.wanted).toEqual({ stars: 0, phase: 'off', escape: 0 });
+    expect(p?.owned).toBe(0b10101);
+    // No inventory sent reads as the starting pair.
+    expect(decoded.players[1]?.owned).toBe(STARTING_WEAPONS);
+    expect(decoded.swings).toEqual(swings);
+    expect(decoded.pickups).toEqual(pickups);
     expect(decoded.shots).toEqual(shots);
     const [v] = decoded.vehicles;
     expect(v).toMatchObject({ id: 1, driver: 3 });

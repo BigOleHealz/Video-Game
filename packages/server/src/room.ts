@@ -6,6 +6,7 @@ import {
   MAX_QUEUED_INPUTS,
   MAINLAND,
   MAX_HEALTH,
+  STARTING_WEAPONS,
   createRng,
   PED_ID_BASE,
   VEHICLE_HEALTH,
@@ -22,6 +23,7 @@ import {
 } from '@game/shared';
 import { Casino, type CasinoOptions } from './casino';
 import { Combat } from './combat';
+import { WeaponPickups } from './pickups';
 import { Traffic } from './traffic';
 import { Pedestrians } from './pedestrians';
 import { Police } from './police';
@@ -50,6 +52,7 @@ export class Room {
   readonly players = new Map<number, RoomPlayer>();
   readonly sim: Simulation;
   readonly combat: Combat;
+  readonly pickups: WeaponPickups;
   readonly traffic: Traffic;
   readonly peds: Pedestrians;
   readonly casino: Casino;
@@ -66,6 +69,7 @@ export class Room {
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
     this.peds.populate();
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
+    this.pickups = new WeaponPickups(this.sim, this.combat);
     this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds);
     this.traffic.populate();
     this.police = new Police(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 11));
@@ -164,6 +168,7 @@ export class Room {
     this.peds.step(this.tick);
     this.police.step(this.tick);
     this.combat.step(this.tick);
+    this.pickups.step(this.tick);
     this.casino.step(this.tick);
   }
 
@@ -181,7 +186,7 @@ export class Room {
     return [...this.sim.players.entries()].map(([id, s]) => {
       const arms = this.combat.arms.get(id);
       const weapon = arms?.weapon ?? 0;
-      return { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, wanted: this.police.view(id, this.tick) };
+      return { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, wanted: this.police.view(id, this.tick), owned: arms?.owned ?? STARTING_WEAPONS };
     });
   }
 

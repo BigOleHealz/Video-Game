@@ -1,0 +1,86 @@
+import { expect, test, type Page } from '@playwright/test';
+
+interface GameDebug {
+  playerId: number;
+  snapshots: number;
+  self: { x: number; z: number } | null;
+  remotes: { id: number; x: number; z: number; weapon: number }[];
+  weapon: number;
+  owned: number;
+  health: number;
+  pickups: number[];
+  press(code: string, down: boolean): void;
+  setYaw(yaw: number): void;
+}
+
+const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
+
+async function join(page: Page): Promise<void> {
+  await page.goto('http://127.0.0.1:5173/?quality=low');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
+}
+
+/** Walks to a point, steering each step (CI renders a frame or two a second, so no fixed timings). */
+async function walkTo(page: Page, x: number, z: number, within = 0.5): Promise<void> {
+  const deadline = Date.now() + 40_000;
+  while (Date.now() < deadline) {
+    const me = (await game(page, (g) => g.self))!;
+    const d = Math.hypot(x - me.x, z - me.z);
+    if (d < within) break;
+    await page.evaluate(([yaw, walk]) => {
+      const g = (window as unknown as { __game: GameDebug }).__game;
+      g.setYaw(yaw!);
+      g.press('KeyW', true);
+      g.press('AltLeft', walk === 1);
+    }, [Math.atan2(-(x - me.x), -(z - me.z)), d < 2 ? 1 : 0]);
+    await page.waitForTimeout(d < 2 ? 80 : 200);
+  }
+  await game(page, (g) => { g.press('KeyW', false); g.press('AltLeft', false); });
+}
+
+// The bat lies on the sidewalk a few steps south of the spawn (PICKUP_SPOTS in shared/pickups.ts).
+const BAT = { x: 6.5, z: 47.5 };
+const BAT_BIT = 1 << 3;
+
+test('a player picks up the bat, switches weapons, and a swing hurts another player', async ({ browser }) => {
+  // Two walks across the sidewalk at a frame or two a second on CI, and maybe a wait for the bat to come back.
+  test.setTimeout(180_000);
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  const errors: string[] = [];
+  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  await join(a);
+  await join(b);
+  await expect.poll(() => game(a, (g) => g.remotes.length)).toBeGreaterThan(0);
+
+  // Another test may have taken the bat in the last 30 s: wait on the spot until it's back.
+  await walkTo(a, BAT.x, BAT.z);
+  await expect.poll(() => game(a, (g) => g.owned & (1 << 3)), { timeout: 40_000 }).toBe(BAT_BIT);
+  expect(await game(a, (g) => g.weapon)).toBe(3);
+
+  // B comes and stands just north of A; A faces them and swings until one lands.
+  await walkTo(b, BAT.x, BAT.z - 1.4);
+  await b.waitForTimeout(500);
+  const idB = await game(b, (g) => g.playerId);
+  await expect.poll(() => game(b, (g) => g.remotes.find((r) => r.weapon === 3) !== undefined), { timeout: 10_000 }).toBe(true);
+  await expect.poll(async () => {
+    const me = (await game(a, (g) => g.self))!;
+    const them = (await a.evaluate((id) => (window as unknown as { __game: GameDebug }).__game.remotes.find((r) => r.id === id), idB))!;
+    await a.evaluate((yaw) => {
+      const g = (window as unknown as { __game: GameDebug }).__game;
+      g.setYaw(yaw);
+      g.press('Mouse0', true);
+    }, Math.atan2(-(them.x - me.x), -(them.z - me.z)));
+    return game(b, (g) => g.health);
+  }, { timeout: 20_000, intervals: [300] }).toBeLessThan(100);
+  await game(a, (g) => g.press('Mouse0', false));
+
+  // Number keys switch straight to a weapon you carry.
+  await game(a, (g) => { g.press('Digit1', true); g.press('Digit1', false); });
+  await expect.poll(() => game(a, (g) => g.weapon)).toBe(0);
+  await game(a, (g) => { g.press('Digit4', true); g.press('Digit4', false); });
+  await expect.poll(() => game(a, (g) => g.weapon)).toBe(3);
+  expect(errors).toEqual([]);
+  await a.context().close();
+  await b.context().close();
+});
