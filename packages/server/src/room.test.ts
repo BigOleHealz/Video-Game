@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Buttons, initPhysics, Simulation, MAINLAND, TICK_DT, type InputCommand } from '@game/shared';
+import { relativeCost } from './cpu-calibration';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -113,14 +114,17 @@ describe('Room', () => {
     const room = new Room();
     const players = Array.from({ length: 16 }, () => room.addPlayer());
     let seq = 0;
-    const started = performance.now();
-    for (let t = 0; t < 300; t++) {
+    const tick = (t: number) => {
       seq++;
       for (const p of players) room.receiveInputs(p.id, [{ seq, moveX: Math.sin(t / 20), moveZ: -1, yaw: p.id, buttons: 0 }]);
       room.step();
-    }
-    const mean = (performance.now() - started) / 300;
-    // Full-speed CPU here; Render's 0.5 CPU roughly doubles it. Keep a 2x margin on the 4 ms target.
-    expect(mean).toBeLessThan(2);
+    };
+    for (let t = 0; t < 60; t++) tick(t); // warm up the JIT
+    // Timed against a fixed workload run beside it, not the wall clock, so a busy runner (other test files, typecheck
+    // and lint on the same cores) slows both sides and doesn't fail the test. A tick costs about 1.4 calibration runs
+    // (1.2 to 2.0 with every core busy); 4 runs is about 1 ms on a fast machine and 2 ms on a CI runner, the old
+    // wall-clock limit, which keeps a 2x margin on the 4 ms target at Render's 0.5 CPU. The perf job's server check
+    // measures the real tick at production limits.
+    expect(relativeCost(tick)).toBeLessThan(4);
   });
 });

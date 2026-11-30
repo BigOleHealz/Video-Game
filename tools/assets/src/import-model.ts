@@ -6,11 +6,14 @@
  * result.
  *
  *   tsx src/import-model.ts <in.glb> <out.glb> [--tris 12000] [--tex 1024] [--length 5.8] [--rx 0] [--ry 0] [--rz 0]
- *                           [--ground] [--no-join]
+ *                           [--ground] [--no-join] [--car]
  *
  * --rx/--ry/--rz: rotations in degrees (applied X, then Y, then Z) to put the model's nose on -Z (or -X for the
  * reef fish: see packages/client/src/reef-fish.ts) and its up on +Y. --length scales the longest axis to that many
  * metres. --ground sits the lowest point at y = 0; without it the model is centred on its bounding box.
+ * --car: the layout of packages/client/src/car-fleet.ts. The four wheels (nodes named Wheel_FL, _FR, _RL, _RR, tyre
+ * and rim meshes alike) move under a `Wheel_XX` pivot at the hub, as `Wh_XX`; parts nobody sees from the street (the
+ * engine, underbody gear, door cards, plates, badges) are dropped to save draws and textures.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Logger, NodeIO, type Document, type Node, type Primitive } from '@gltf-transform/core';
@@ -100,7 +103,23 @@ function bake(node: Node, prim: Primitive, extra: Mat): void {
   }
 }
 
-export async function importModel(input: Uint8Array, opts: { tris: number; tex: number; length: number; rx: number; ry: number; rz: number; ground: boolean; join: boolean }): Promise<Uint8Array> {
+/** Parts of a car nobody sees from the street. */
+const CAR_HIDDEN = /^(Door_?inner|Door_.*_Inner|Doorcard|Hood_?inner|Trunk_?(door|lid)?_?inner|Trunkdoor_(inner|card)|Engine|Transfer|Sweepers|pusher|Exhaust|Suspension|Brakes?_|Numberplate|Front_plate|Rear_plate|Badge|.*badges?_|Body_badge|Grill_badge|gearknob|Steering_column|Rarview|Rearview|Front_Splitter)/i;
+const WHEEL = /^Wheel_(FL|FR|RL|RR)(_|$)/;
+
+export interface ImportOptions {
+  tris: number;
+  tex: number;
+  length: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  ground: boolean;
+  join: boolean;
+  car?: boolean;
+}
+
+export async function importModel(input: Uint8Array, opts: ImportOptions): Promise<Uint8Array> {
   await MeshoptSimplifier.ready;
   const io = new NodeIO().setLogger(new Logger(Logger.Verbosity.WARN)).registerExtensions(ALL_EXTENSIONS);
   const doc: Document = await io.readBinary(input);
@@ -109,7 +128,9 @@ export async function importModel(input: Uint8Array, opts: { tris: number; tex: 
 
   // Orientation first, so the bounds are measured in the final axes.
   const orient = mul(rotation(2, opts.rz), mul(rotation(1, opts.ry), rotation(0, opts.rx)));
-  const nodes = root.listNodes().filter((n) => n.getMesh());
+  const nodes = root.listNodes().filter((n) => n.getMesh() && !(opts.car && CAR_HIDDEN.test(n.getName())));
+  // Nodes dropped from a car go with their meshes.
+  if (opts.car) for (const n of root.listNodes()) if (n.getMesh() && CAR_HIDDEN.test(n.getName())) n.setMesh(null);
   // Give every mesh node its own copy of the mesh, so shared meshes bake once per use.
   for (const node of nodes) {
     const mesh = node.getMesh()!;
@@ -156,6 +177,15 @@ export async function importModel(input: Uint8Array, opts: { tris: number; tex: 
     }
   }
 
+  // Wheels: positions are in model space now; each corner gets a hub pivot with its meshes in the hub's frame.
+  const wheels = new Map<string, Node[]>();
+  if (opts.car) {
+    for (const node of nodes) {
+      const m = WHEEL.exec(node.getName());
+      if (m) wheels.set(m[1]!, [...(wheels.get(m[1]!) ?? []), node]);
+    }
+  }
+
   // Flatten: one node per mesh at the scene root with an identity transform; drop skins, animations and everything else.
   for (const a of root.listAnimations()) a.dispose();
   for (const s of root.listSkins()) s.dispose();
@@ -168,8 +198,75 @@ export async function importModel(input: Uint8Array, opts: { tris: number; tex: 
   }
   for (const node of root.listNodes()) if (!node.getMesh()) node.dispose();
   for (const c of scene.listChildren()) if (!c.getMesh()) scene.removeChild(c);
+  for (const [corner, group] of wheels) {
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (const node of group) {
+      for (const prim of node.getMesh()!.listPrimitives()) {
+        const position = prim.getAttribute('POSITION')!;
+        for (let i = 0; i < position.getCount(); i++) {
+          position.getElement(i, v);
+          for (let a = 0; a < 3; a++) {
+            lo[a] = Math.min(lo[a]!, v[a]!);
+            hi[a] = Math.max(hi[a]!, v[a]!);
+          }
+        }
+      }
+    }
+    const hub = [(lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2];
+    for (const node of group) {
+      for (const prim of node.getMesh()!.listPrimitives()) {
+        const position = prim.getAttribute('POSITION')!;
+        for (let i = 0; i < position.getCount(); i++) {
+          position.getElement(i, v);
+          position.setElement(i, [v[0]! - hub[0]!, v[1]! - hub[1]!, v[2]! - hub[2]!]);
+        }
+      }
+    }
+    const pivot = doc.createNode(`Wheel_${corner}`).setTranslation(hub as [number, number, number]);
+    const holder = doc.createNode(`Wh_${corner}`);
+    pivot.addChild(holder);
+    scene.addChild(pivot);
+    for (const node of group) {
+      scene.removeChild(node);
+      holder.addChild(node);
+    }
+  }
 
-  const steps = [dedup(), prune(), weld()];
+  if (opts.car) {
+    // Where the driver sits (the left seat, behind the wheel), for the fleet's seated drivers: logged, not stored.
+    for (const part of ['Steering_wheel', 'Seat']) {
+      const lo = [Infinity, Infinity, Infinity];
+      const hi = [-Infinity, -Infinity, -Infinity];
+      for (const node of nodes) {
+        if (!node.getName().startsWith(part) || !node.getMesh()) continue;
+        for (const prim of node.getMesh()!.listPrimitives()) {
+          const position = prim.getAttribute('POSITION')!;
+          for (let i = 0; i < position.getCount(); i++) {
+            position.getElement(i, v);
+            for (let a = 0; a < 3; a++) {
+              lo[a] = Math.min(lo[a]!, v[a]!);
+              hi[a] = Math.max(hi[a]!, v[a]!);
+            }
+          }
+        }
+      }
+      console.error(`${part} bounds (final frame): min ${lo.map((n) => n.toFixed(2)).join(',')} max ${hi.map((n) => n.toFixed(2)).join(',')}`);
+    }
+  }
+  if (opts.car) {
+    // Colour maps only: the normal, roughness and occlusion maps would triple a car's texture memory, and a phone
+    // draws a car at a few dozen pixels. Plain factors stand in for them.
+    for (const material of root.listMaterials()) {
+      const name = material.getName();
+      material.setNormalTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null).setEmissiveTexture(null);
+      if (/glass/i.test(name)) material.setMetallicFactor(0).setRoughnessFactor(0.05);
+      else if (/body|bodycolo/i.test(name)) material.setMetallicFactor(0.3).setRoughnessFactor(0.35);
+      else if (/rim|tire|tyre/i.test(name)) material.setMetallicFactor(0.3).setRoughnessFactor(0.6);
+      else material.setMetallicFactor(0).setRoughnessFactor(0.6);
+    }
+  }
+  const steps = [dedup(), prune({ keepLeaves: true }), weld()];
   if (opts.join) steps.push(join({ keepMeshes: false, keepNamed: false }));
   await doc.transform(...steps);
   const total = (): number => root.listMeshes().flatMap((m) => m.listPrimitives()).reduce((n, p) => n + Math.floor((p.getIndices()?.getCount() ?? p.getAttribute('POSITION')!.getCount()) / 3), 0);
@@ -177,7 +274,7 @@ export async function importModel(input: Uint8Array, opts: { tris: number; tex: 
   if (before > opts.tris) {
     await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: opts.tris / before, error: 0.02, lockBorder: false }));
   }
-  await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [opts.tex, opts.tex] }), prune());
+  await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [opts.tex, opts.tex] }), prune({ keepLeaves: true }));
   console.error(`${before} -> ${total()} triangles, ${root.listMaterials().length} materials, ${root.listTextures().length} textures`);
   return io.writeBinary(doc);
 }
@@ -199,6 +296,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     rz: flag(args, 'rz', 0),
     ground: args.includes('--ground'),
     join: !args.includes('--no-join'),
+    car: args.includes('--car'),
   });
   writeFileSync(output, bytes);
   console.error(`${output}: ${(bytes.byteLength / 1024).toFixed(0)} KB`);

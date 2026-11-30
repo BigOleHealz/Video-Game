@@ -219,7 +219,7 @@ const HEADER = 2;
 const SWIM_BYTES = 1 + 1 + 1 + 2;
 /** Riders only, after the swim fields: ride, bits, speed, vy, bars, trick ticks, takeoff. */
 const RIDE_BYTES = 1 + 1 + 2 + 2 + 1 + 1 + 2;
-const RIDING = 0x20;
+const RIDING = 0x40;
 const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 2 + 1;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
 /** Carjack: the car being pulled open (u16) and ticks left (u8). */
@@ -286,7 +286,9 @@ const AIR_SCALE = 1200;
 const AIR_FULL = 0xffff;
 
 function writeSwim(view: DataView, o: number, p: PlayerSnapshot): number {
-  view.setUint8(o++, ((p.mode ?? 0) & 3) | (p.surfacing ? 4 : 0) | (((p.side ?? 0) & 3) << 3) | (p.ride ? RIDING : 0));
+  // Mode in bits 0-1 and 5 (0..7), surfacing in bit 2, side (or the dive's phase) in bits 3-4, riding in bit 6.
+  const mode = p.mode ?? 0;
+  view.setUint8(o++, (mode & 3) | ((mode & 4) << 3) | (p.surfacing ? 4 : 0) | (((p.side ?? 0) & 3) << 3) | (p.ride ? RIDING : 0));
   view.setUint8(o++, Math.max(0, Math.min(255, p.move ?? 0)));
   view.setUint8(o++, Math.max(0, Math.min(255, p.push ?? 0)));
   view.setUint16(o, p.air === undefined ? AIR_FULL : Math.max(0, Math.min(AIR_FULL - 1, Math.round(p.air * AIR_SCALE)))); o += 2;
@@ -325,9 +327,10 @@ function readSwim(view: DataView, o: number, p: PlayerSnapshot): [number, boolea
   const move = view.getUint8(o++);
   const push = view.getUint8(o++);
   const air = view.getUint16(o); o += 2;
-  if (bits & 3) p.mode = bits & 3;
+  const mode = (bits & 3) | ((bits >> 3) & 4);
+  if (mode) p.mode = mode;
   if (bits & 4) p.surfacing = true;
-  if ((bits & 3) >= 2) p.side = (bits >> 3) & 3;
+  if (mode >= 2) p.side = (bits >> 3) & 3;
   if (move) p.move = move;
   if (push) p.push = push;
   if (air !== AIR_FULL) p.air = air / AIR_SCALE;

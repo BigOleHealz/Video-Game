@@ -177,6 +177,26 @@ export function pullStep(s: PullState, progress: number | null, dt: number, seco
  * Street-fight punches (Quaternius jab and cross, CC0, retargeted onto Bip01 by tools/rig), with each clip's contact
  * moment: the hand is furthest out at 0.2 s in the jab and 0.27 s in the cross (sampled from the built clips).
  */
+/** Jumping: the take-off from jumpStart, the air loop, and the first moments of the landing. */
+export const JUMP_TAKEOFF = 0.15;
+export const JUMP_LANDING = 0.3;
+/** The part of jumpStart that shows at take-off (fractions of the clip): its crouch is skipped, as the sim leaves the ground at once. */
+const JUMP_START_FROM = 0.33;
+const JUMP_START_TO = 0.55;
+
+/**
+ * Which jump clip shows and at what weight, `air` seconds after take-off (null on the ground) and `landed`
+ * seconds after touching down (null when no landing is playing). Pure, for tests.
+ */
+export function jumpWeights(air: number | null, landed: number | null): { start: number; air: number; land: number } {
+  if (air !== null) {
+    const k = Math.min(1, Math.max(0, (air - JUMP_TAKEOFF) / JUMP_TAKEOFF));
+    return { start: 1 - k, air: k, land: 0 };
+  }
+  if (landed !== null && landed < JUMP_LANDING) return { start: 0, air: 0, land: 1 - landed / JUMP_LANDING };
+  return { start: 0, air: 0, land: 0 };
+}
+
 export const PUNCH_CLIPS = [
   { name: 'punchJab', contact: 0.2 },
   { name: 'punchCross', contact: 0.27 },
@@ -245,6 +265,12 @@ export class Locomotion {
   doorPull: number | null = null;
   /** How long a door pull lasts, s (the shared sim's JACK_TICKS). */
   pullSeconds = 1.5;
+  /** Seconds since take-off while in the air, else null. Ignored without the jump clips. */
+  jump: number | null = null;
+  private jumpClips: { start: THREE.AnimationAction; air: THREE.AnimationAction; land: THREE.AnimationAction } | null = null;
+  /** Seconds since the last landing while its clip plays, else null. */
+  private landed: number | null = null;
+  private wasJumping = false;
   /**
    * A one-shot over locomotion (a punch or a flinch): its action, seconds since it started, clip time (negative while
    * holding the start), its fades, and whether it plays from the waist up only.
@@ -255,6 +281,23 @@ export class Locomotion {
   private hitCount = 0;
   /** Players punch from the waist up, so their legs keep walking; pedestrians plant their feet to fight. */
   upperBodyPunches = false;
+
+  /** The jump clips (jumpStart, jump, land), from their own small set fetched after the first download; a set without them is ignored. */
+  addJumpClips(clips: Map<string, THREE.AnimationClip>): void {
+    if (this.jumpClips) return;
+    const start = clips.get('jumpStart');
+    const air = clips.get('jump');
+    const land = clips.get('land');
+    if (!start || !air || !land) return;
+    const play = (clip: THREE.AnimationClip): THREE.AnimationAction => {
+      const a = this.mixer.clipAction(clip);
+      a.play();
+      a.timeScale = 0; // timed by hand from the jump's ticks
+      a.setEffectiveWeight(0);
+      return a;
+    };
+    this.jumpClips = { start: play(start), air: play(air), land: play(land) };
+  }
 
   /** Smoothed horizontal speed, m/s. */
   get speed(): number {
@@ -448,7 +491,27 @@ export class Locomotion {
       this.overlay.action.setEffectiveWeight(0);
       this.overlay = null;
     }
-    const stand = (1 - crouched) * (1 - pulling) * (1 - punched);
+    // A jump: the push off, the air, and the first moments of the landing over whatever the legs were doing.
+    let jumping = 0;
+    if (this.jump !== null) this.landed = null;
+    else if (this.wasJumping) this.landed = 0;
+    else if (this.landed !== null) this.landed = this.landed + dt < JUMP_LANDING ? this.landed + dt : null;
+    this.wasJumping = this.jump !== null;
+    if (this.jumpClips) {
+      const w = jumpWeights(this.jump, this.landed);
+      const c = this.jumpClips;
+      c.start.setEffectiveWeight(w.start);
+      c.air.setEffectiveWeight(w.air);
+      c.land.setEffectiveWeight(w.land);
+      jumping = Math.min(1, w.start + w.air + w.land);
+      if (this.jump !== null) {
+        const start = c.start.getClip().duration;
+        c.start.time = start * (JUMP_START_FROM + (JUMP_START_TO - JUMP_START_FROM) * Math.min(1, this.jump / JUMP_TAKEOFF));
+        c.air.time = Math.max(0, this.jump - JUMP_TAKEOFF) % c.air.getClip().duration;
+      }
+      if (this.landed !== null) c.land.time = Math.min(c.land.getClip().duration, this.landed);
+    }
+    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - jumping);
     this.idle.setEffectiveWeight(blend.idle * gait * land * stand);
     this.gaits.forEach((a, i) => {
       a.setEffectiveWeight(blend.gaits[i]! * gait * land * stand);

@@ -1,5 +1,6 @@
 import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
+import { isJumping, stepJump, tryJump } from './jump';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, stepClimb, stepSwim, stepVault, tryVault, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall } from './water';
 import { onLand } from './world/block';
@@ -252,6 +253,12 @@ export class Simulation {
     }
     // Knocked down: no control, just the knockback slide (same on the server and in prediction).
     if (p.down) {
+      // Knocked out of the air: on the ground from here (the slide below snaps to it).
+      if (isJumping(p)) {
+        delete p.mode;
+        delete p.move;
+        delete p.side;
+      }
       const speed = Math.hypot(p.vx, p.vz);
       if (speed === 0) return;
       const k = Math.max(0, speed - KNOCKBACK_DECEL * dt) / speed;
@@ -269,6 +276,8 @@ export class Simulation {
       return;
     }
     if (p.jack) return this.stepJack(id, p);
+    // In the air: no getting into cars, no new jumps, until the landing.
+    if (isJumping(p)) return stepJump(id, p, this.layout.lands, this.physics, dt);
     if (input.buttons & Buttons.Use) {
       if (isRiding(p)) {
         // Off only with the wheels on the ground (not in the air, not on a rail).
@@ -317,6 +326,7 @@ export class Simulation {
     if (p.mode === MoveMode.Vault) return stepVault(id, p, this.water, dt);
     if (p.mode === MoveMode.Climb) return stepClimb(id, p, this.water, dt);
     if (isSwimming(p)) return stepSwim(id, p, input, this.water, dt);
+    if (tryJump(p, input, this.layout.lands)) return isJumping(p) ? stepJump(id, p, this.layout.lands, this.physics, dt) : stepVault(id, p, this.water, dt);
     if (tryVault(p, input, this.water)) return stepVault(id, p, this.water, dt);
     breathe(p, dt);
     const next = stepPlayer(p, input, dt);
