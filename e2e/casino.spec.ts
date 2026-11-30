@@ -29,7 +29,7 @@ interface CasinoView {
   active: number;
   dealer: number[];
   seats: { player: number; state: string; cards: number[]; outcome: string }[];
-  you: { seat: number; cash: number; notice?: number };
+  you: { seat: number; cash: number; notice?: number; slot: { seq: number; reels: number[]; stake: number; payout: number } };
 }
 interface GameDebug {
   playerId: number;
@@ -42,7 +42,7 @@ interface GameDebug {
   casinoAction(action: number, arg?: number): void;
 }
 
-// Action codes are CasinoActionCode in shared/net/casino-codec.ts: Bet 1, Hit 2, Stand 3, Double 4, Leave 5, Sit 6.
+// Action codes are CasinoActionCode in shared/net/casino-codec.ts: Bet 1, Hit 2, Stand 3, Double 4, Leave 5, Sit 6, Spin 7.
 const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
 
 async function join(page: Page): Promise<void> {
@@ -178,8 +178,29 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   // Stand up and walk out the back door.
   await game(a, (g) => g.casinoAction(5));
   await game(b, (g) => g.casinoAction(5));
+  for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.casino?.you.seat)).toBe(-1);
+
+  // Slots: player A walks to a machine on the north bank (SLOT_MACHINES[2] in shared: x -64.2, front at z 143.45) and spins.
+  // The reels are the server's roll, so the test checks the books rather than a particular result.
+  await expect.poll(() => game(a, (g) => g.casino?.you.seat)).toBe(-1);
+  await walkTo(a, -64.2, 143.45, 0.7);
+  await a.waitForTimeout(600);
+  const before = (await game(a, (g) => g.casino!.you))!;
+  await game(a, (g) => g.casinoAction(7, 10));
+  await expect.poll(() => game(a, (g) => g.casino?.you.slot.seq), { timeout: 15_000 }).toBe(before.slot.seq + 1);
+  const spun = (await game(a, (g) => g.casino!.you))!;
+  expect(spun.slot.stake).toBe(10);
+  expect(spun.slot.reels).toHaveLength(3);
+  expect(spun.cash).toBe(before.cash - 10 + spun.slot.payout);
+  // Spinning again at once is refused: the cooldown holds until the reels stop.
+  await game(a, (g) => g.casinoAction(7, 10));
+  await a.waitForTimeout(400);
+  expect((await game(a, (g) => g.casino!.you.slot.seq))!).toBe(spun.slot.seq);
+
+  // Player A comes back round the west end of the blackjack table.
+  await walkTo(a, -66.5, 145, 1);
+  await walkTo(a, -66.5, 152, 1);
   for (const page of [a, b]) {
-    await expect.poll(() => game(page, (g) => g.casino?.you.seat)).toBe(-1);
     await walkTo(page, -62, 170.8, 0.9);
     await page.waitForTimeout(600);
     await tapUse(page);

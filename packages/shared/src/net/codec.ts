@@ -113,6 +113,8 @@ export interface VehicleSnapshot {
   /** A police cruiser, and whether its lights and siren are on. */
   police: boolean;
   siren: boolean;
+  /** Its horn is sounding. */
+  horn?: boolean;
   /** Tank, 0..100 in tenths (fuel.ts). */
   fuel: number;
 }
@@ -132,6 +134,8 @@ export interface PedSnapshot {
   running: boolean;
   /** Knocked down: alive but on the ground (the client plays a ragdoll). */
   down: boolean;
+  /** Cowering from danger: crouched where they stand, hands over their head. */
+  cower?: boolean;
   /** Which body: an index into the client's street cast, or POLICE_LOOK and up for officers. */
   look: number;
 }
@@ -341,7 +345,7 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, v.driver); o += 2;
       view.setUint8(o++, Math.min(255, Math.round(v.shift * 100)));
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(v.health))));
-      view.setUint8(o++, (v.wrecked ? 1 : 0) | (v.police ? 2 : 0) | (v.siren ? 4 : 0));
+      view.setUint8(o++, (v.wrecked ? 1 : 0) | (v.police ? 2 : 0) | (v.siren ? 4 : 0) | (v.horn ? 8 : 0));
       view.setUint8(o++, (v.model ?? 0) & 0xff);
       view.setUint8(o++, Math.max(0, Math.min(255, v.occupant)));
       view.setUint16(o, fuelTenths(v)); o += 2;
@@ -378,7 +382,7 @@ export function encode(message: Message): ArrayBuffer {
       // Health in the low 7 bits (rounded up, so a sliver never reads as dead), running in the top bit.
       view.setUint8(o++, Math.max(0, Math.min(127, Math.ceil(p.health))) | (p.running ? 0x80 : 0));
       view.setUint8(o++, p.look & 0xff);
-      view.setUint8(o++, p.down ? 1 : 0);
+      view.setUint8(o++, (p.down ? 1 : 0) | (p.cower ? 2 : 0));
     }
     const drops = message.drops ?? [];
     if (drops.length > MAX_DROPS_PER_SNAPSHOT) throw new ProtocolError('too many cash drops in one snapshot');
@@ -505,10 +509,11 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const wrecked = (flags & 1) !== 0;
       const police = (flags & 2) !== 0;
       const siren = (flags & 4) !== 0;
+      const horn = (flags & 8) !== 0;
       const model = view.getUint8(o++);
       const occupant = view.getUint8(o++);
       const fuel = Math.min(1000, view.getUint16(o)) / 10; o += 2;
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, fuel, ...(model ? { model } : {}) });
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(model ? { model } : {}) });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;
@@ -553,8 +558,9 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const yaw = yawFrom(view.getUint16(o)); o += 2;
       const bits = view.getUint8(o++);
       const look = view.getUint8(o++);
-      const down = (view.getUint8(o++) & 1) !== 0;
-      peds.push({ id, x, y: 0, z, yaw, health: bits & 0x7f, running: (bits & 0x80) !== 0, down, look });
+      const state = view.getUint8(o++);
+      const down = (state & 1) !== 0;
+      peds.push({ id, x, y: 0, z, yaw, health: bits & 0x7f, running: (bits & 0x80) !== 0, down, look, cower: (state & 2) !== 0 });
     }
     need(1);
     const dropCount = view.getUint8(o++);
