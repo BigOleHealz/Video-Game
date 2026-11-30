@@ -39,6 +39,7 @@ import {
   type VehicleSnapshot,
   type VehicleState,
   HARBOR_BEACH,
+  knockDamage,
   ZOMBIE_ZONE,
   type GameMode,
   dentVehicle,
@@ -75,6 +76,9 @@ import { ReefTreasure } from './treasure';
 import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
+
+/** Dent (shared/dents.ts) per point of damage a heavy knockable prop does to the car that knocks it over. */
+const KNOCK_DENT_PER_DAMAGE = 9;
 
 /** Sideways speed (m/s) a driver is thrown from their door at. */
 const EJECT_SHOVE = 3.2;
@@ -214,6 +218,15 @@ export class Room {
       if (hard > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (hard - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver);
       // Police cruisers keep driving through contact (ramming is the point); roadblock cars get shunted.
       if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED && (!other.police || this.pursuit.isRoadblock(other.id))) other.ai = false;
+    };
+    // Knocking over a lamp post or the hoop dents the car a little (sunbeds and umbrellas don't).
+    this.sim.onKnock = (id, _knock, v, incoming) => {
+      const prop = this.sim.props.props[id]!;
+      const damage = knockDamage(prop.kind, incoming);
+      if (damage <= 0) return;
+      this.combat.damageVehicle(v.id, damage, this.tick);
+      // And a visible dent where it hit (shared/dents.ts), about a 10 m/s wall hit's for a lamp at speed.
+      if (!isBoat(v)) dentVehicle(v, prop.x - v.x, prop.z - v.z, damage * KNOCK_DENT_PER_DAMAGE);
     };
     this.police.shoot = (_officer, target, shot, damage, tick) => {
       this.combat.addShot(shot);

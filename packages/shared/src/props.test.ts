@@ -6,7 +6,7 @@ import { createVehicle } from './vehicle';
 import { CITY } from './world/city';
 import { MAINLAND } from './world/mainland';
 import { BEACH_SETS } from './leisure/beach';
-import { knockableProps, knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PropField, PropKind, propGround, simulateTumble, tumbleLength, tumblePose, type KnockableProp, type PropPose } from './props';
+import { knockableProps, knockDamage, knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PropField, PropKind, propGround, simulateKnock, simulateTumble, tumbleLength, tumblePose, type KnockableProp, type PropPose } from './props';
 
 beforeAll(() => initPhysics());
 
@@ -22,14 +22,20 @@ const ground = (x: number, z: number) => propGround(CITY.lands, x, z);
 const pose = (): PropPose => ({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 });
 /** The prop's up axis in the world for a rotation. */
 const upY = (p: PropPose) => 1 - 2 * (p.qx * p.qx + p.qz * p.qz);
+/** Where the point `h` up the prop's axis is, for a pose. */
+const topOf = (p: PropPose, h: number) => ({ x: p.x + h * 2 * (p.qx * p.qy - p.qw * p.qz), y: p.y + h * upY(p), z: p.z + h * 2 * (p.qy * p.qz + p.qw * p.qx) });
 
 describe('knockable props', () => {
-  it('are the beach sunbeds: two loungers and an umbrella a set, ids in order, none off the beach map', () => {
+  it('are the beach sunbeds (two loungers and an umbrella a set), the hoop, the net and every street lamp, ids in order', () => {
     const props = knockableProps(CITY);
-    expect(props).toHaveLength(BEACH_SETS.length * 3);
+    expect(props).toHaveLength(BEACH_SETS.length * 3 + 2 + CITY.lamps.length);
     props.forEach((p, i) => expect(p.id).toBe(i));
     expect(props.filter((p) => p.kind === PropKind.Umbrella)).toHaveLength(BEACH_SETS.length);
-    expect(knockableProps(MAINLAND)).toHaveLength(0);
+    expect(props.filter((p) => p.kind === PropKind.Hoop)).toHaveLength(1);
+    expect(props.filter((p) => p.kind === PropKind.VolleyNet)).toHaveLength(1);
+    // The mainland has lamps but no beach.
+    expect(knockableProps(MAINLAND).every((p) => p.kind === PropKind.LampPost)).toBe(true);
+    expect(knockableProps(MAINLAND)).toHaveLength(MAINLAND.lamps.length);
   });
 
   it('a car drives through a sunbed set, knocks it flying and keeps most of its speed', () => {
@@ -73,12 +79,12 @@ describe('knockable props', () => {
     const lounger = sim.props.props[0]!;
     sim.props.knock(0, { at: 1, vx: 5, vz: 0 });
     sim.physics.setPropStanding(0, false);
-    const k = PROP_KINDS[PropKind.Lounger];
-    const hit = sim.physics.raycast(lounger.x - 3, k.cy, lounger.z - 0.85 * 0 + 0, 1, 0, 0, 6);
+    const k = PROP_KINDS[PropKind.Lounger].colliders[0]!;
+    const hit = sim.physics.raycast(lounger.x - 3, k.y, lounger.z, 1, 0, 0, 6);
     // Nothing at the lounger now (the ray may still reach the umbrella pole or the other lounger beyond it).
     expect(!hit || hit.t > 3 + k.hx).toBe(true);
     expect(sim.restoreProp(0)).toBe(true);
-    const back = sim.physics.raycast(lounger.x - 3, k.cy, lounger.z, 1, 0, 0, 6);
+    const back = sim.physics.raycast(lounger.x - 3, k.y, lounger.z, 1, 0, 0, 6);
     expect(back!.t).toBeLessThan(3);
   });
 
@@ -86,6 +92,95 @@ describe('knockable props', () => {
     const p = knockPush(PropKind.Umbrella, 30, 0, -1, 0, 30);
     expect(Math.hypot(p.vx, p.vz)).toBeLessThanOrEqual(PROP_MAX_LAUNCH + 0.01);
     expect(p.vx * 100).toBeCloseTo(Math.round(p.vx * 100), 6);
+  });
+});
+
+/** A car on the road `back` metres out from a street lamp, driving straight at it (against its arm) at `speed`. */
+function carAtLamp(sim: Simulation, lamp: KnockableProp, back: number, speed: number) {
+  const [ax, az] = [-Math.sin(lamp.yaw), -Math.cos(lamp.yaw)]; // the arm, over the road
+  const v = createVehicle(1, lamp.x + ax * back, lamp.z + az * back, lamp.yaw + Math.PI);
+  v.speed = speed;
+  sim.setVehicle(v);
+  return sim.vehicles.get(1)!;
+}
+
+describe('heavy props', () => {
+  const lampOf = (sim: Simulation) => sim.props.props.find((p) => p.kind === PropKind.LampPost)!;
+
+  it('a car hitting a lamp post properly bends it over, losing a good share of its speed', () => {
+    const sim = new Simulation(CITY);
+    const knocks: { id: number; incoming: number }[] = [];
+    sim.onKnock = (id, _k, _v, incoming) => knocks.push({ id, incoming });
+    const lamp = lampOf(sim);
+    const v = carAtLamp(sim, lamp, 4, 14);
+    let before = v.speed;
+    for (let i = 0; i < 15 && sim.props.isStanding(lamp.id); i++) {
+      before = v.speed;
+      sim.driveAI(v, { throttle: 0, steer: 0 }, TICK_DT);
+    }
+    expect(sim.props.isStanding(lamp.id)).toBe(false);
+    expect(knocks.map((k) => k.id)).toEqual([lamp.id]);
+    // A lamp post costs far more than a sunbed's tenth, and dents the car (the server applies it).
+    expect(v.speed / before).toBeLessThan(0.75);
+    expect(v.speed).toBeGreaterThan(0);
+    expect(knockDamage(PropKind.LampPost, knocks[0]!.incoming)).toBeGreaterThan(3);
+    expect(knockDamage(PropKind.Lounger, 20)).toBe(0);
+  });
+
+  it('a car creeping into a lamp post just stops against it', () => {
+    const sim = new Simulation(CITY);
+    const lamp = lampOf(sim);
+    const v = carAtLamp(sim, lamp, 3.2, 3);
+    let closest = Infinity;
+    for (let i = 0; i < 45; i++) {
+      sim.driveAI(v, { throttle: 0, steer: 0 }, TICK_DT);
+      closest = Math.min(closest, Math.hypot(v.x - lamp.x, v.z - lamp.z));
+    }
+    expect(sim.props.isStanding(lamp.id)).toBe(true);
+    // It got there (nose against the pole) and no further.
+    expect(closest).toBeLessThan(2.6);
+    expect(closest).toBeGreaterThan(1.5);
+    expect(Math.abs(v.speed)).toBeLessThan(0.5);
+  });
+
+  it('a gentle knock bends a lamp over at its foot; a hard one snaps it off and it tumbles away', () => {
+    const lamp = knockableProps(CITY).find((p) => p.kind === PropKind.LampPost)!;
+    const bent = simulateKnock(lamp, { at: 9, vx: 6, vz: 0 }, ground);
+    const rest = tumblePose(bent, 99, pose());
+    // The foot stays put and the pole leans over towards the push, well short of lying flat.
+    expect(Math.hypot(rest.x - lamp.x, rest.z - lamp.z)).toBeLessThan(1e-4);
+    expect(Math.acos(upY(rest))).toBeCloseTo(Math.min(1.3, 0.25 + 0.6), 1);
+    const top = topOf(rest, PROP_KINDS[PropKind.LampPost].colliders[0]!.hy * 2);
+    expect(top.x).toBeGreaterThan(lamp.x + 3);
+    expect(tumbleLength(bent)).toBeLessThan(5);
+    // On the way over it never swings past where it ends.
+    for (let t = 0; t < tumbleLength(bent); t += 1 / 30) expect(upY(tumblePose(bent, t, pose()))).toBeGreaterThan(upY(rest) - 0.05);
+    const snapped = tumblePose(simulateKnock(lamp, { at: 9, vx: 11, vz: 0 }, ground), 99, pose());
+    expect(snapped.x).toBeGreaterThan(lamp.x + 1);
+    expect(upY(snapped)).toBeLessThan(0.5);
+  });
+
+  it('the volleyball net folds over to whichever side it was hit from, along the net', () => {
+    const net = knockableProps(CITY).find((p) => p.kind === PropKind.VolleyNet)!;
+    for (const side of [-1, 1]) {
+      const rest = tumblePose(simulateKnock(net, { at: 3, vx: 2, vz: side * 4 }, ground), 99, pose());
+      expect(upY(rest)).toBeLessThan(0.35);
+      expect(Math.sign(topOf(rest, 2).z - net.z)).toBe(side);
+      expect(Math.abs(topOf(rest, 2).x - net.x)).toBeLessThan(1e-3);
+    }
+  });
+
+  it('the hoop and the net stand up again for the next point, unless a car is parked on the spot', () => {
+    const sim = new Simulation(CITY);
+    const hoop = sim.props.props.find((p) => p.kind === PropKind.Hoop)!;
+    sim.props.knock(hoop.id, { at: 1, vx: 4, vz: 0 });
+    sim.physics.setPropStanding(hoop.id, false);
+    const v = createVehicle(1, hoop.x + 1, hoop.z, 0);
+    sim.setVehicle(v);
+    expect(sim.restoreKind(PropKind.Hoop)).toEqual([]);
+    sim.vehicles.get(1)!.x += 10;
+    expect(sim.restoreKind(PropKind.Hoop)).toEqual([hoop.id]);
+    expect(sim.props.isStanding(hoop.id)).toBe(true);
   });
 });
 

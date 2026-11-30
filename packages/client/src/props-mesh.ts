@@ -105,3 +105,23 @@ export class PropMeshes {
     }
   }
 }
+
+const RIG_UP = new THREE.Vector3(0, 1, 0);
+const rigScratch = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), one: new THREE.Vector3(1, 1, 1), back: new THREE.Matrix4() };
+
+/**
+ * A prop drawn as a group of meshes built where it stands in the world (the basketball hoop, the volleyball net):
+ * moves the group so the prop's foot follows `pose` (shared/props.ts), or back to standing with null. Only the
+ * group's matrix changes, so it adds no draws.
+ */
+export function placeRig(rig: THREE.Object3D, prop: KnockableProp, pose: PropPose | null): void {
+  rig.matrixAutoUpdate = false;
+  if (!pose) rig.matrix.identity();
+  else {
+    const { at, turn, one, back } = rigScratch;
+    // world = pose · (standing pose)⁻¹: undo the prop's own spot and turn, then apply the pose.
+    back.compose(at.set(prop.x, 0, prop.z), turn.setFromAxisAngle(RIG_UP, prop.yaw), one).invert();
+    rig.matrix.compose(at.set(pose.x, pose.y, pose.z), turn.set(pose.qx, pose.qy, pose.qz, pose.qw), one).multiply(back);
+  }
+  rig.matrixWorldNeedsUpdate = true;
+}

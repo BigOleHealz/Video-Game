@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { Pose } from '@game/shared';
+import type { Pose, PropPose } from '@game/shared';
 
 const POLE_HEIGHT = 7;
 const ARM = 1.6;
@@ -20,9 +20,14 @@ export class StreetLights {
   private pool: THREE.SpotLight[] = [];
   /** World position of each lamp's bulb. */
   private bulbs: THREE.Vector3[];
+  /** Each lamp's standing matrix, and the ones a car knocked over (their light is out of the pool). */
+  private rest: THREE.Matrix4[] = [];
+  private down = new Set<number>();
+  private readonly lamps: Pose[];
   private night = 0;
 
   constructor(lamps: Pose[], poolSize: number, castShadows: boolean) {
+    this.lamps = lamps;
     const pole = new THREE.CylinderGeometry(0.07, 0.1, POLE_HEIGHT, 8).translate(0, POLE_HEIGHT / 2, 0);
     const arm = new THREE.BoxGeometry(0.08, 0.08, ARM).translate(0, POLE_HEIGHT - 0.1, -ARM / 2);
     const postGeometry = mergeGeometries([pole, arm])!;
@@ -43,6 +48,7 @@ export class StreetLights {
       m.compose(new THREE.Vector3(lamp.x, 0, lamp.z), q, one);
       this.posts.setMatrixAt(i, m);
       this.heads.setMatrixAt(i, m);
+      this.rest.push(m.clone());
       return new THREE.Vector3(0, POLE_HEIGHT - 0.3, -ARM + 0.1).applyQuaternion(q).add(new THREE.Vector3(lamp.x, 0, lamp.z));
     });
     this.group.add(this.posts, this.heads);
@@ -55,6 +61,32 @@ export class StreetLights {
       this.pool.push(light);
     }
   }
+
+  /**
+   * Lamp `i` knocked over by a car: drawn at `pose` (its foot and rotation, shared/props.ts), or standing again
+   * with null. A lamp that's down drops out of the light pool.
+   */
+  place(i: number, pose: PropPose | null): void {
+    const lamp = this.lamps[i];
+    if (!lamp) return;
+    let m = this.rest[i]!;
+    if (pose) {
+      m = this.scratch.compose(this.at.set(pose.x, pose.y, pose.z), this.turn.set(pose.qx, pose.qy, pose.qz, pose.qw), this.one);
+      this.down.add(i);
+    } else this.down.delete(i);
+    this.posts.setMatrixAt(i, m);
+    this.heads.setMatrixAt(i, m);
+    this.posts.instanceMatrix.needsUpdate = true;
+    this.heads.instanceMatrix.needsUpdate = true;
+    // A fallen pole can lie outside the instances' old bounds.
+    this.posts.boundingSphere = null;
+    this.heads.boundingSphere = null;
+  }
+
+  private readonly scratch = new THREE.Matrix4();
+  private readonly at = new THREE.Vector3();
+  private readonly turn = new THREE.Quaternion();
+  private readonly one = new THREE.Vector3(1, 1, 1);
 
   /** night: 0 by day, 1 at full dark. Lamps fade in at dusk. */
   setNight(night: number): void {
@@ -71,7 +103,7 @@ export class StreetLights {
     for (const light of this.pool) light.visible = on;
     if (!on) return;
     const order = this.bulbs
-      .map((b, i) => ({ i, d: (b.x - focus.x) ** 2 + (b.z - focus.z) ** 2 }))
+      .map((b, i) => ({ i, d: this.down.has(i) ? Infinity : (b.x - focus.x) ** 2 + (b.z - focus.z) ** 2 }))
       .sort((a, b) => a.d - b.d);
     // The first lamp outside the pool sets the edge; pool lights fade out as they near it, so handoffs don't pop.
     const edge = Math.sqrt(order[this.pool.length]?.d ?? Infinity);
@@ -80,7 +112,7 @@ export class StreetLights {
       const bulb = this.bulbs[i]!;
       light.position.copy(bulb);
       light.target.position.set(bulb.x, 0, bulb.z);
-      light.intensity = intensity * Math.min(1, Math.max(0, (edge - Math.sqrt(d)) / 8));
+      light.intensity = Number.isFinite(d) ? intensity * Math.min(1, Math.max(0, (edge - Math.sqrt(d)) / 8)) : 0;
     });
   }
 
