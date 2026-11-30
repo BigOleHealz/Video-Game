@@ -254,6 +254,27 @@ export class Effects {
     }
   }
 
+  /**
+   * A bullet hitting someone: a burst of dark droplets thrown on along the shot (`dx`, `dz`, unit) that falls and
+   * splashes out at the ground. `amount` 1 is a body hit; a headshot is bigger.
+   */
+  spray(x: number, y: number, z: number, dx: number, dz: number, amount = 1): void {
+    for (let i = 0, n = this.count(8 * amount); i < n; i++) {
+      const speed = 1.5 + this.r() * 3;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y, z, vx: dx * speed + (this.r() - 0.5) * 1.6, vy: 0.4 + this.r() * 1.6, vz: dz * speed + (this.r() - 0.5) * 1.6, life: 0.35 + this.r() * 0.35, s0: 0.05 + this.r() * 0.06, s1: 0.12 + this.r() * 0.12, alpha: 0.95, lift: -9.8, drag: 1.5, spin: 0, floor: y - 1.3 });
+      s.c0.set(0x6a0508);
+      s.c1.set(0x3a0204);
+    }
+    // A fine mist that hangs a moment where the round came out.
+    for (let i = 0, n = this.count(3 * amount); i < n; i++) {
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: x + dx * 0.15, y, z: z + dz * 0.15, vx: dx * (0.6 + this.r()), vy: (this.r() - 0.3) * 0.4, vz: dz * (0.6 + this.r()), life: 0.4 + this.r() * 0.3, s0: 0.12, s1: 0.45 * Math.sqrt(amount), alpha: 0.55, lift: -0.5, drag: 3, spin: (this.r() - 0.5) * 2, floor: y - 1.3 });
+      s.c0.set(0x7a0a0c);
+      s.c1.set(0x4a1210);
+    }
+  }
+
   /** A bird hit in the air: a small red mist that drops and thins out in a second (the feathers are the birds' own). */
   spatter(x: number, y: number, z: number): void {
     for (let i = 0, n = this.count(6); i < n; i++) {
@@ -261,7 +282,7 @@ export class Effects {
       const speed = 0.6 + this.r() * 1.4;
       const s = this.smoke.spawn();
       Object.assign(s, { x, y, z, vx: Math.cos(a) * speed, vy: (this.r() - 0.3) * 1.2, vz: Math.sin(a) * speed, life: 0.7 + this.r() * 0.6, s0: 0.12, s1: 0.45 + this.r() * 0.3, alpha: 0.75, lift: -3, drag: 2.5, spin: (this.r() - 0.5) * 2, floor: -30 });
-      s.c0.set(i % 2 ? 0x8a0a0c : 0x6a0608);
+      s.c0.set(i % 2 ? 0x7a0a0c : 0x6a0508);
       s.c1.set(0x4a1210);
     }
   }

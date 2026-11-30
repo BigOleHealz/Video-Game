@@ -8,7 +8,7 @@ export interface PlayerState {
   vz: number;
   /** Facing, radians. 0 looks down -Z. */
   yaw: number;
-  /** On foot, swimming, partway over a seawall, or in the air (MoveMode). Missing means walking. */
+  /** On foot, swimming, partway over a seawall, in the air, or on the high-dive (MoveMode). Missing means walking. */
   mode?: number;
   /** Seconds of breath left (swim.ts). Missing means full. */
   air?: number;
@@ -16,9 +16,9 @@ export interface PlayerState {
   surfacing?: boolean;
   /** Wearing a scuba set (gear.ts): under water the tank breathes, so air never runs down. */
   scuba?: boolean;
-  /** Ticks left in a vault into the water or a climb out of it. */
+  /** Ticks left in a vault into the water or a climb out of it; ticks into the phase on the high-dive. */
   move?: number;
-  /** Which side of its land the shore being vaulted or climbed faces (0 north, 1 south, 2 west, 3 east). */
+  /** Which side of its land the shore being vaulted or climbed faces (0 north, 1 south, 2 west, 3 east); the high-dive's DivePhase. */
   side?: number;
   /** Ticks spent pressing into a seawall: a short push vaults it, or climbs out over it. */
   push?: number;
@@ -41,7 +41,7 @@ export interface PlayerState {
   takeoff?: number;
 }
 
-export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4 } as const;
+export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5 } as const;
 
 export const WALK_SPEED = 1.6;
 export const RUN_SPEED = 3.4;

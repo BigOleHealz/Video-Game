@@ -10,6 +10,7 @@ import {
   boatSpec,
   isBoat,
   inWater,
+  isDiving,
   SWIM_HEIGHT,
   CRASH_DAMAGE_PER_MS,
   CRASH_DAMAGE_SPEED,
@@ -317,8 +318,9 @@ export class Combat {
     else if (this.police?.isOfficer(id)) this.police.knockDown(id, tick, kvx, kvz);
     else {
       const p = this.sim.players.get(id)!;
-      // Swimmers aren't knocked off their feet: the water takes the shove.
-      if (inWater(p)) return;
+      // Swimmers aren't knocked off their feet (the water takes the shove), nor is anyone on the high-dive's
+      // ladder or board, where the move is scripted: a blast hurts them but doesn't knock them off it.
+      if (inWater(p) || isDiving(p)) return;
       p.down = true;
       p.vx = kvx;
       p.vz = kvz;
