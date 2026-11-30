@@ -139,6 +139,11 @@ export class Simulation {
   }
 
   /** Removes a vehicle (traffic leaving the map, a cleared wreck). Its driver, if any, is put out first. */
+  /** Server only: one driving step for a car an AI controls (police cruisers), with the same physics and contacts as a player's. */
+  driveAI(v: VehicleState, input: { throttle: number; steer: number; handbrake?: boolean }, dt: number): void {
+    stepVehicle(v, { throttle: input.throttle, steer: input.steer, handbrake: !!input.handbrake }, dt, this.physics, this.hooks);
+  }
+
   removeVehicle(id: number): void {
     const v = this.vehicles.get(id);
     if (!v) return;

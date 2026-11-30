@@ -107,6 +107,9 @@ export interface VehicleSnapshot {
   model?: number;
   /** Who sits at the wheel when no player does (a traffic driver): 0 nobody, else 1 + a street-cast look. */
   occupant: number;
+  /** A police cruiser, and whether its lights and siren are on. */
+  police: boolean;
+  siren: boolean;
   /** Tank, 0..100 in tenths (fuel.ts). */
   fuel: number;
 }
@@ -333,7 +336,7 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, v.driver); o += 2;
       view.setUint8(o++, Math.min(255, Math.round(v.shift * 100)));
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(v.health))));
-      view.setUint8(o++, v.wrecked ? 1 : 0);
+      view.setUint8(o++, (v.wrecked ? 1 : 0) | (v.police ? 2 : 0) | (v.siren ? 4 : 0));
       view.setUint8(o++, (v.model ?? 0) & 0xff);
       view.setUint8(o++, Math.max(0, Math.min(255, v.occupant)));
       view.setUint16(o, fuelTenths(v)); o += 2;
@@ -487,11 +490,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const driver = view.getUint16(o); o += 2;
       const shift = view.getUint8(o++) / 100;
       const health = view.getUint8(o++);
-      const wrecked = view.getUint8(o++) === 1;
+      const flags = view.getUint8(o++);
+      const wrecked = (flags & 1) !== 0;
+      const police = (flags & 2) !== 0;
+      const siren = (flags & 4) !== 0;
       const model = view.getUint8(o++);
       const occupant = view.getUint8(o++);
       const fuel = Math.min(1000, view.getUint16(o)) / 10; o += 2;
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, fuel, ...(model ? { model } : {}) });
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, fuel, ...(model ? { model } : {}) });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;

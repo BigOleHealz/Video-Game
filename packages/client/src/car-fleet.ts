@@ -17,7 +17,13 @@ export interface CarPose {
   wrecked: boolean;
   /** Who sits at the wheel when no player does: 0 nobody, else 1 + an index into the street cast. */
   occupant?: number;
+  /** A police cruiser, and whether its lights and siren are on. */
+  police?: boolean;
+  siren?: boolean;
 }
+
+/** Police cruisers: a near-black livery so they read as police at a glance among the traffic paints. */
+const POLICE_PAINT = 0x0e1117;
 
 /**
  * The driver's hip point in the fitted car frame (forward -Z, road at y = 0): the left seat, low and
@@ -49,6 +55,27 @@ export function carBounds(model: THREE.Object3D): THREE.Box3 {
     box.expandByObject(mesh, true);
   });
   return box.isEmpty() ? box.setFromObject(model) : box;
+}
+
+/**
+ * The top of the car's roof in the frame the model sits in (its world matrices): the highest point
+ * within `halfX` of the centreline and between `zMin` and `zMax` along it, which keeps a rear wing
+ * out of it. A roof light bar sits there. Null if nothing is there.
+ */
+export function roofTop(model: THREE.Object3D, zMin = -1.2, zMax = 1, halfX = 0.3): { y: number; z: number } | null {
+  let top: { y: number; z: number } | null = null;
+  const v = new THREE.Vector3();
+  model.updateMatrixWorld(true);
+  model.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || (!Array.isArray(mesh.material) && mesh.material.name === SHADOW_MATERIAL)) return;
+    const pos = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      if (Math.abs(v.x) <= halfX && v.z >= zMin && v.z <= zMax && (!top || v.y > top.y)) top = { y: v.y, z: v.z };
+    }
+  });
+  return top;
 }
 
 export function paintFor(id: number): number {
@@ -135,6 +162,8 @@ export class CarFleet {
   private one = new THREE.Vector3(1, 1, 1);
   private e = new THREE.Euler();
   /** Pivot the body about a point near its centre of mass, not the road. */
+  /** The fitted car's roof top (height above the road and place along the car, m): police light bars sit there. */
+  roof = { y: 1.1, z: 0.12 };
   private drop = new THREE.Matrix4().makeTranslation(0, -BODY_PIVOT, 0);
   private c = new THREE.Color();
   private hubs = new Map<Corner, Hub>();
@@ -173,6 +202,7 @@ export class CarFleet {
     root.updateMatrixWorld(true);
     model.position.y -= carBounds(model).min.y;
     root.updateMatrixWorld(true);
+    this.roof = roofTop(root) ?? this.roof;
     // Hubs: the Wheel_XX pivots, in the fitted car frame.
     const hubAt = new Map<Corner, THREE.Vector3>();
     model.traverse((o) => {
@@ -268,7 +298,7 @@ export class CarFleet {
       this.base.compose(this.p.set(car.x, car.y, car.z), this.q.setFromAxisAngle(this.up, car.yaw), this.one);
       this.bodyMatrix(car, this.m);
       const turns = this.roll(car, dt);
-      const paint = paintFor(car.id);
+      const paint = car.police ? POLICE_PAINT : paintFor(car.id);
       for (const part of meshes) {
         if (part.mount.kind === 'body') part.mesh.setMatrixAt(i, this.m);
         else part.mesh.setMatrixAt(i, this.wheelMatrix(part.mount.kind, part.mount.corner, car, turns));
