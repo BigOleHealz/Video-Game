@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CHEETAH, createVehicle, initPhysics, MAINLAND, MAX_HEALTH, signalLight, TICK_DT, VEHICLE_HEALTH, WRECK_RESPAWN_TICKS, type Lane } from '@game/shared';
+import { Buttons, CHEETAH, createVehicle, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, signalLight, TICK_DT, VEHICLE_HEALTH, WRECK_RESPAWN_TICKS, type Lane } from '@game/shared';
 import { Room } from './room';
 import { CRUISE_SPEED, TRAFFIC_ID_BASE, TURN_LATERAL, turnSpeed, YIELD_SHIFT } from './traffic';
 
@@ -169,13 +169,17 @@ describe('traffic', () => {
     room.step();
     room.receiveInputs(p.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
     room.step();
+    for (let i = 0; i < JACK_TICKS + JACK_APPROACH_TICKS && !room.state(p.id)!.vehicle; i++) {
+      room.receiveInputs(p.id, [{ seq: 2 + i, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }]);
+      room.step();
+    }
     expect(room.state(p.id)!.vehicle).toBe(id);
     expect(room.traffic.drivers.has(id)).toBe(false);
     expect(v.ai).toBe(false);
     // And it drives like any car: W moves it.
     const z = v.z;
     for (let i = 0; i < 30; i++) {
-      room.receiveInputs(p.id, [{ seq: 2 + i, moveX: 0, moveZ: -1, yaw: 0, buttons: 0 }]);
+      room.receiveInputs(p.id, [{ seq: 100 + i, moveX: 0, moveZ: -1, yaw: 0, buttons: 0 }]);
       room.step();
     }
     expect(v.z).toBeLessThan(z - 1);

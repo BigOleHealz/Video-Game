@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CASINO_ARRIVE, CHEETAH, ESCAPE_TICKS, initPhysics, MAINLAND, MAX_HEALTH, POLICE_LOOK, type VehicleState } from '@game/shared';
+import { Buttons, CASINO_ARRIVE, CHEETAH, ESCAPE_TICKS, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, POLICE_LOOK, type VehicleState } from '@game/shared';
 import { Room } from './room';
 import { CHASE_SPEED, CRUISER_ID_BASE, ROADBLOCK_STARS } from './pursuit';
 
@@ -151,11 +151,19 @@ describe('police pursuit', () => {
     const before = room.police.heat(p.id);
     room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
     room.step();
+    // While the door is pulled the crew may send one out to deal with it; whoever is still aboard gets dragged out.
+    let aboard = 0;
+    for (let i = 0; i < JACK_TICKS + JACK_APPROACH_TICKS && !room.state(p.id)!.vehicle; i++) {
+      aboard = room.pursuit.cruisers.get(c!.id)?.crew.length ?? 0;
+      room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }]);
+      room.step();
+    }
     expect(room.state(p.id)!.vehicle).toBe(c!.id);
     expect(room.police.heat(p.id)).toBeGreaterThan(before);
+    expect(aboard).toBeGreaterThanOrEqual(1);
     room.step();
     const down = room.snapshotPeds().filter((o) => o.look >= POLICE_LOOK && o.down && Math.hypot(o.x - c!.x, o.z - c!.z) < 5);
-    expect(down.length).toBe(2);
+    expect(down.length).toBe(aboard);
     expect(room.snapshotVehicles().find((v) => v.id === c!.id)).toMatchObject({ siren: false, occupant: 0 });
   });
 
@@ -191,6 +199,10 @@ describe('police pursuit', () => {
     room.sim.setPlayer(p.id, { ...room.state(p.id)!, x: v.x + Math.cos(v.yaw) * -(CHEETAH.halfWidth + 1), z: v.z + Math.sin(v.yaw) * (CHEETAH.halfWidth + 1), vx: 0, vz: 0 });
     room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
     room.step();
+    for (let i = 0; i < JACK_TICKS + JACK_APPROACH_TICKS && !room.state(p.id)!.vehicle; i++) {
+      room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }]);
+      room.step();
+    }
     expect(room.state(p.id)!.vehicle).toBe(v.id);
     expect(room.police.heat(p.id)).toBeGreaterThan(0);
     room.step();
