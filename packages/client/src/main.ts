@@ -264,6 +264,7 @@ async function main(): Promise<void> {
     profile.propShadows,
   );
   world.scene.add(marine.group);
+  marine.drawDistance = profile.drawDistance;
   // Hulls and wakes ride the swell the water draws (it only lifts the surface on tiers with a grid).
   // Its clock is the renderer's node time, the same one the water shader animates on.
   if (bay && profile.water.grid > 0) {
@@ -360,6 +361,8 @@ async function main(): Promise<void> {
   let nextLocalShot = 0;
   let localTick = 0;
   let shotsSeen = 0;
+  /** The server's trace of our latest shot, for test diagnostics. */
+  let lastOwnShot: { tick: number; from: number[]; to: number[]; target: number } | null = null;
   let playerId = 0;
   let status = 'connecting';
   let lastSnapshotAt = 0;
@@ -386,6 +389,7 @@ async function main(): Promise<void> {
         ragdolls.shot({ tick: snapshot.tick, target: shot.target, from: shot.from, to: shot.to, head: shot.head });
         // Our own tracers were drawn when we fired; the server's word only adds the hit marker.
         if (shot.shooter === playerId) {
+          lastOwnShot = { tick: snapshot.tick, from: shot.from, to: shot.to, target: shot.target };
           if (shot.target) hud.marker(shot.head);
         } else {
           weapons.fire(shot.shooter);
@@ -539,6 +543,8 @@ async function main(): Promise<void> {
     get bags() { return bags.count; },
     get drops() { return bags.list; },
     get ammo() { return selfSnap?.ammo ?? 0; },
+    /** For test diagnostics: what the server says we hold, and the local fire-rate gate. */
+    get arms() { return selfSnap ? { weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, health: selfSnap.health, owned: selfSnap.owned, localTick, nextLocalShot } : null; },
     get weapon() { return selfSnap?.weapon ?? 0; },
     get owned() { return selfSnap?.owned ?? 0; },
     /** Weapon pickups drawn on the ground, by id. */
@@ -549,6 +555,7 @@ async function main(): Promise<void> {
     /** Holds the scope up, as the right mouse button does. */
     set aiming(on: boolean) { input.aiming = on; },
     get shots() { return shotsSeen; },
+    get lastOwnShot() { return lastOwnShot; },
     get blasts() { return fx.blasts; },
     get puffs() { return fx.puffs; },
     /** Plays an explosion effect locally (no damage): for screenshots and tuning. */
