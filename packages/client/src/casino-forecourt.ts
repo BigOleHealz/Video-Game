@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CASINO_DOOR, FOUNTAIN, VALET_STAND } from '@game/shared';
+import { CASINO_DOOR, FORECOURT_SLAB, FOUNTAIN, VALET_STAND } from '@game/shared';
 import type { AssetLibrary } from './assets';
 
 /** The museum scan of the Young Centaur (CC0, Wawel Royal Castle): a bronze-toned figure on the fountain's top. */
@@ -64,7 +64,7 @@ export class CasinoForecourtView {
     const awning: THREE.BufferGeometry[] = [];
 
     // The forecourt slab from the tower to the sidewalk, with the loop paved darker and edged in gold.
-    stone.push(box(24, 0.02, 8, CASINO_DOOR.x, 0.01, 49));
+    stone.push(box(FORECOURT_SLAB.hx * 2, 0.02, FORECOURT_SLAB.hz * 2, FORECOURT_SLAB.x, 0.01, FORECOURT_SLAB.z));
     paving.push(flatRing(FOUNTAIN.loopInner, FOUNTAIN.loopOuter, 0.025));
     gold.push(flatRing(FOUNTAIN.loopOuter, FOUNTAIN.loopOuter + 0.12, 0.03), flatRing(FOUNTAIN.loopInner - 0.12, FOUNTAIN.loopInner, 0.03));
 
@@ -79,7 +79,7 @@ export class CasinoForecourtView {
       const a = Math.PI / 2 + ((i + 0.5) / 8) * Math.PI * 2;
       const x = fx + Math.cos(a) * (FOUNTAIN.loopOuter + 0.45);
       const z = fz + Math.sin(a) * (FOUNTAIN.loopOuter + 0.45);
-      if (z < 45.6 || z > 53.4 || Math.hypot(x - VALET_STAND.x, z - VALET_STAND.z) < 1.4) continue;
+      if (z < CASINO_DOOR.z - 0.4 || z > FORECOURT_SLAB.z + FORECOURT_SLAB.hz - 0.4 || Math.hypot(x - VALET_STAND.x, z - VALET_STAND.z) < 1.4) continue;
       gold.push(cylinder(0.07, 0.09, 0.9, x, 0, z, 10));
       dark.push(box(0.2, 0.2, 0.2, x, 0.95, z));
     }

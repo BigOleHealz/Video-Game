@@ -21,6 +21,8 @@ export interface AudioOptions {
   debug?: boolean;
   /** Touch screens get no key hint on the button. */
   touch?: boolean;
+  /** Footstep sounds, for everyone walking. Off unless asked for (`?footsteps`): the owner found them annoying. */
+  footsteps?: boolean;
 }
 
 /** The key that mutes and unmutes. Not M: that's the map, and sharing it muted the game every time the map opened. */
@@ -405,7 +407,7 @@ export class GameAudio {
     this.listener = frame.listener;
     if (!this.running || !this.bank) return;
     this.startAmbience();
-    for (const s of this.steps.update(frame.walkers, frame.listener, frame.dt)) {
+    for (const s of this.options.footsteps ? this.steps.update(frame.walkers, frame.listener, frame.dt) : []) {
       const own = Math.hypot(s.x - frame.listener.x, s.z - frame.listener.z) < 0.5;
       this.play('step/concrete', s, PROFILES.step, { level: s.gain * 0.8, own });
     }
