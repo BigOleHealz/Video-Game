@@ -71,6 +71,8 @@ export interface VehicleState {
   wrecked?: boolean;
   /** Server only: driven by traffic. Not sent; cleared for good when a player takes the car. */
   ai?: boolean;
+  /** What it is (VehicleModel in boat.ts). Missing means the Cheetah. */
+  model?: number;
 }
 
 export const VEHICLE_HEALTH = 250;

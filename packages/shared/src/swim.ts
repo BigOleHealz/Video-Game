@@ -1,0 +1,284 @@
+import type { InputCommand } from './input';
+import { Buttons, MoveMode, type PlayerState } from './movement';
+import type { PhysicsWorld } from './physics';
+import { nearestShore, seabedY, SEAWALL_THICKNESS, sideNormal, WATER_LEVEL, type ShoreSide } from './water';
+import type { Land } from './world/block';
+
+/**
+ * Swimming and diving, from the old game's world.js and scuba.js: a swimmer floats with the head
+ * out, dives and rises at a steady rate, holds 25 s of breath, gets it back five times as fast at
+ * the surface, and once it runs out is carried up whatever they press (nobody drowns). Getting in
+ * and out goes over the seawall: push into it for a moment (or press Space) to vault in from the
+ * promenade, or to climb out from the water.
+ *
+ * `y` stays the feet height, so the physics capsule is placed the same way as on land: floating, the
+ * feet hang SWIM_DRAFT below the surface and the chest is at the waterline.
+ */
+
+/** Feet below the surface when floating. */
+export const SWIM_DRAFT = 1.25;
+/** Feet height of a swimmer at the surface. */
+export const SWIM_REST_Y = WATER_LEVEL - SWIM_DRAFT;
+/** Breast stroke, and a hard crawl (Sprint), m/s. The old game swam at 3.05; real swimmers manage 1 to 2. */
+export const SWIM_SPEED = 1.9;
+export const SWIM_SPRINT = 3;
+/** Rising and diving, m/s. */
+export const DIVE_SPEED = 1.8;
+/** Seconds of breath, and how many seconds of it come back per second at the surface. */
+export const BREATH = 25;
+export const BREATH_RECOVERY = 5;
+/** Breath needed back before an out-of-breath swimmer may dive again. */
+const BREATH_TO_DIVE = 4;
+/** Deeper than this (m below floating) is under water: breath runs down. */
+export const UNDERWATER = 0.15;
+/** The chest stays this far above the seabed. */
+const SEABED_CLEARANCE = 0.4;
+/** Swimmers turn and get up to speed more slowly than walkers. */
+const SWIM_ACCELERATION = 3.5;
+
+/** Ticks pressing into the seawall before it is vaulted or climbed, and the moves' lengths (30 Hz ticks). */
+export const PUSH_TICKS = 8;
+export const VAULT_TICKS = 21;
+export const CLIMB_TICKS = 30;
+/** How far into the water a vault lands (from the shore edge), and how far onto land a climb ends. */
+const VAULT_LANDING = SEAWALL_THICKNESS + 0.9;
+const CLIMB_LANDING = 0.6;
+/** Walkers this close to the edge (m) can vault; swimmers this close to it can climb out. */
+const VAULT_REACH = 0.7;
+const CLIMB_REACH = 1.4;
+/** Height a vault clears, and the top of the haul out (just over the parapet). */
+const VAULT_HEIGHT = 1;
+const CLIMB_TOP = 0.6;
+
+export interface SwimWorld {
+  physics: PhysicsWorld;
+  lands: readonly Land[];
+  /** Hulls a swimmer must stay out from under at the surface (boats). */
+  hulls: () => Iterable<Hull>;
+}
+
+/** A boat's footprint as a swimmer meets it. */
+export interface Hull {
+  x: number;
+  z: number;
+  yaw: number;
+  halfWidth: number;
+  halfLength: number;
+  /** Lowest point of the hull. */
+  keel: number;
+}
+
+export const isSwimming = (p: PlayerState): boolean => p.mode === MoveMode.Swim;
+/** In the water, or on the way in or out: not walking. */
+export const inWater = (p: PlayerState): boolean => !!p.mode && p.mode !== MoveMode.Walk;
+
+/** Metres below floating (0 at the surface). */
+export const swimDepth = (p: PlayerState): number => Math.max(0, SWIM_REST_Y - p.y);
+
+/** Clears every swim field: back on foot. */
+export function resetSwim(p: PlayerState): void {
+  delete p.mode;
+  delete p.air;
+  delete p.surfacing;
+  delete p.move;
+  delete p.side;
+  delete p.push;
+}
+
+/** Puts a player in the water, floating at (x, z) (out of a boat, or the end of a vault). */
+export function startSwimming(p: PlayerState, x: number, z: number): void {
+  const air = p.air;
+  resetSwim(p);
+  p.mode = MoveMode.Swim;
+  if (air !== undefined && air < BREATH) p.air = air;
+  p.x = x;
+  p.z = z;
+  p.y = SWIM_REST_Y;
+}
+
+/** The camera-relative stick as a world direction and its strength (0..1). */
+function stick(input: InputCommand): { dx: number; dz: number; amount: number } {
+  const length = Math.hypot(input.moveX, input.moveZ);
+  if (length < 1e-6) return { dx: 0, dz: 0, amount: 0 };
+  const scale = 1 / Math.max(1, length);
+  const sin = Math.sin(input.yaw);
+  const cos = Math.cos(input.yaw);
+  const lx = input.moveX * scale;
+  const lz = input.moveZ * scale;
+  const dx = lx * cos + lz * sin;
+  const dz = -lx * sin + lz * cos;
+  const amount = Math.hypot(dx, dz);
+  return { dx: dx / amount, dz: dz / amount, amount };
+}
+
+/**
+ * On foot: counts a push into the seawall and starts the vault once it's long enough (or on Space).
+ * Returns true when the player is vaulting (the caller then skips ordinary walking).
+ */
+export function tryVault(p: PlayerState, input: InputCommand, world: SwimWorld): boolean {
+  const s = stick(input);
+  const shore = s.amount > 0.5 ? nearestShore(world.lands, p.x, p.z, VAULT_REACH) : null;
+  const pressing = !!shore && shore.distance <= 0 && s.dx * shore.nx + s.dz * shore.nz > 0.7;
+  if (!pressing) {
+    delete p.push;
+    return false;
+  }
+  const push = (p.push ?? 0) + 1;
+  if (push < PUSH_TICKS && !(input.buttons & Buttons.Rise)) {
+    p.push = push;
+    return false;
+  }
+  delete p.push;
+  p.mode = MoveMode.Vault;
+  p.move = VAULT_TICKS;
+  p.side = shore.side;
+  p.vx = p.vz = 0;
+  p.yaw = Math.atan2(-shore.nx, -shore.nz);
+  return true;
+}
+
+/** The shore being vaulted or climbed, found again from where the player is now. */
+function shoreFor(p: PlayerState, world: SwimWorld): ShoreSide | null {
+  const found = nearestShore(world.lands, p.x, p.z, 3);
+  if (found && found.side === p.side) return found;
+  // At a corner the nearest side can change partway: keep moving along the side we started on.
+  const { nx, nz } = sideNormal(p.side ?? 0);
+  return { land: world.lands[0]!, side: p.side ?? 0, nx, nz, distance: found?.distance ?? 0 };
+}
+
+const smooth = (t: number): number => {
+  const c = Math.min(1, Math.max(0, t));
+  return c * c * (3 - 2 * c);
+};
+
+/** One tick of a vault: up over the parapet and down into the water, moving out from the shore. */
+export function stepVault(pid: number, p: PlayerState, world: SwimWorld, dt: number): void {
+  const shore = shoreFor(p, world);
+  const left = p.move ?? 1;
+  const remaining = shore ? VAULT_LANDING - shore.distance : 0;
+  const step = remaining / left;
+  const { nx, nz } = sideNormal(p.side ?? 0);
+  p.x += nx * step;
+  p.z += nz * step;
+  const t = 1 - (left - 1) / VAULT_TICKS;
+  p.y = t < 0.6 ? VAULT_HEIGHT * Math.sin((Math.PI * t) / 0.6) : SWIM_REST_Y * ((t - 0.6) / 0.4) ** 2;
+  p.vx = (nx * step) / dt;
+  p.vz = (nz * step) / dt;
+  p.move = left - 1;
+  if (p.move <= 0) {
+    startSwimming(p, p.x, p.z);
+    // Carried on by the jump.
+    p.vx = nx * 0.8;
+    p.vz = nz * 0.8;
+  }
+  world.physics.placeCharacter(pid, p.x, p.y, p.z);
+}
+
+/** One tick of a climb out: haul up the seawall face, then step onto the promenade. */
+export function stepClimb(pid: number, p: PlayerState, world: SwimWorld, dt: number): void {
+  const shore = shoreFor(p, world);
+  const left = p.move ?? 1;
+  const t = 1 - (left - 1) / CLIMB_TICKS;
+  const { nx, nz } = sideNormal(p.side ?? 0);
+  // Hands on the parapet first; the step over comes in the second half.
+  let step = 0;
+  if (t > 0.5 && shore) {
+    const remaining = shore.distance + CLIMB_LANDING;
+    const ticksLeft = Math.max(1, Math.round(left));
+    step = remaining / ticksLeft;
+  }
+  p.x -= nx * step;
+  p.z -= nz * step;
+  p.y = t < 0.65 ? SWIM_REST_Y + (CLIMB_TOP - SWIM_REST_Y) * smooth(t / 0.65) : CLIMB_TOP * (1 - (t - 0.65) / 0.35);
+  p.vx = (-nx * step) / dt;
+  p.vz = (-nz * step) / dt;
+  p.move = left - 1;
+  if (p.move <= 0) {
+    const air = p.air;
+    resetSwim(p);
+    if (air !== undefined && air < BREATH) p.air = air;
+    p.y = 0;
+    p.vx = p.vz = 0;
+  }
+  world.physics.placeCharacter(pid, p.x, p.y, p.z);
+}
+
+/**
+ * One tick of swimming: stroke across the surface or under it, rise and dive, breathe. Pressing
+ * into a seawall at the surface climbs out. Returns nothing; mutates `p`.
+ */
+export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world: SwimWorld, dt: number): void {
+  const s = stick(input);
+  const depth = swimDepth(p);
+  const atSurface = depth <= UNDERWATER;
+
+  // Climbing out: at the surface, pressing toward a shore that has a promenade behind its wall.
+  if (atSurface && s.amount > 0.5) {
+    const shore = nearestShore(world.lands, p.x, p.z, CLIMB_REACH);
+    const toward = !!shore && shore.distance > 0 && shore.land.kind !== 'bridge' && -(s.dx * shore.nx + s.dz * shore.nz) > 0.7;
+    if (toward) {
+      const push = (p.push ?? 0) + 1;
+      if (push >= PUSH_TICKS || input.buttons & Buttons.Rise) {
+        delete p.push;
+        p.mode = MoveMode.Climb;
+        p.move = CLIMB_TICKS;
+        p.side = shore.side;
+        p.vx = p.vz = 0;
+        p.yaw = Math.atan2(shore.nx, shore.nz);
+        stepClimb(pid, p, world, dt);
+        return;
+      }
+      p.push = push;
+    } else delete p.push;
+  } else delete p.push;
+
+  // Breath.
+  let air = p.air ?? BREATH;
+  let surfacing = !!p.surfacing;
+  if (atSurface && air >= BREATH_TO_DIVE) surfacing = false;
+  const rise = surfacing ? 1 : (input.buttons & Buttons.Rise ? 1 : 0) - (input.buttons & Buttons.Dive ? 1 : 0);
+
+  // Vertical: the swimmer holds whatever depth they leave it at, between the surface and the seabed.
+  const floor = seabedY(world.lands, p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT;
+  let y = Math.min(SWIM_REST_Y, Math.max(floor, p.y + rise * DIVE_SPEED * dt));
+  // Never up into a hull: at a boat, the head stops under its keel.
+  for (const h of world.hulls()) {
+    if (!underHull(h, p.x, p.z)) continue;
+    const ceiling = h.keel - SWIM_HEAD - 0.05;
+    if (p.y <= ceiling + 1e-6 && y > ceiling) y = Math.max(p.y, ceiling);
+  }
+  if (Math.abs(SWIM_REST_Y - y) < 1e-4) y = SWIM_REST_Y;
+  const under = SWIM_REST_Y - y > UNDERWATER;
+  air = under ? Math.max(0, air - dt) : Math.min(BREATH, air + BREATH_RECOVERY * dt);
+  if (air === 0) surfacing = true;
+
+  // Horizontal: like walking, but slower to respond.
+  const speed = input.buttons & Buttons.Sprint ? SWIM_SPRINT : SWIM_SPEED;
+  const blend = 1 - Math.exp(-SWIM_ACCELERATION * dt);
+  const vx = p.vx + (s.dx * s.amount * speed - p.vx) * blend;
+  const vz = p.vz + (s.dz * s.amount * speed - p.vz) * blend;
+  const resolved = world.physics.moveSwimmer(pid, vx * dt, vz * dt, y);
+  p.vx = (resolved.x - p.x) / dt;
+  p.vz = (resolved.z - p.z) / dt;
+  p.x = resolved.x;
+  p.z = resolved.z;
+  p.y = y;
+  if (Math.hypot(vx, vz) > 0.05) p.yaw = Math.atan2(-vx, -vz);
+  if (air < BREATH) p.air = air;
+  else delete p.air;
+  if (surfacing) p.surfacing = true;
+  else delete p.surfacing;
+}
+
+/** Top of a swimmer above the feet: the physics capsule's height. */
+const SWIM_HEAD = 1.84;
+
+function underHull(h: Hull, x: number, z: number): boolean {
+  const dx = x - h.x;
+  const dz = z - h.z;
+  const c = Math.cos(h.yaw);
+  const s = Math.sin(h.yaw);
+  const right = dx * c - dz * s;
+  const back = dx * s + dz * c;
+  return Math.abs(right) < h.halfWidth + 0.3 && Math.abs(back) < h.halfLength + 0.3;
+}

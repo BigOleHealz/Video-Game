@@ -2,6 +2,7 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { rubbleBox, rubbleHull, type Chunk } from './destruction';
 import { CASINO_STATICS } from './casino/geometry';
 import { shoreEdges, type BlockLayout } from './world/block';
+import { BAY_BOUNDS, FLOOR_DEPTH, SEAWALL_THICKNESS, SEAWALL_TOP, WATER_LEVEL } from './water';
 
 let ready: Promise<void> | null = null;
 
@@ -55,7 +56,8 @@ export class PhysicsWorld {
   private controller: RAPIER.KinematicCharacterController;
   private characters = new Map<number, RAPIER.Collider>();
   private characterHandles = new Set<number>();
-  private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid }>();
+  /** `centre` is the box's height: a car's sits on the street, a boat's straddles the waterline. */
+  private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid; centre: number }>();
   private boxByHandle = new Map<number, number>();
   private chunks = new Map<number, RAPIER.Collider>();
   private chunkData = new Map<number, Chunk>();
@@ -63,22 +65,39 @@ export class PhysicsWorld {
   /** Rubble slabs, by handle. Players stand on them; cars drive through (they are below the bumper). */
   private rubble = new Set<number>();
   private rubbleKeys = new Set<string>();
+  /** Ground slabs, by handle: vehicles ride on them, so their sweeps ignore them. */
+  private ground = new Set<number>();
+  /** Swimmers move with their own controller: no stepping up or snapping down, and the bay has no floor collider. */
+  private swimController: RAPIER.KinematicCharacterController;
   private dirty = true;
 
   constructor(layout: BlockLayout) {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-    // A ground slab under each land, and an invisible wall along every shore (not where lands join, so the
-    // causeway connects). The walls go when swimming arrives.
+    // A ground slab under each land, and a seawall along every shore (not where lands join, so the
+    // causeway connects): from the bay floor up to a parapet people can't step over and cars can't
+    // drive through. Swimmers climb out over it and walkers vault it (swim.ts).
     for (const l of layout.lands) {
       const [cx, cz, hx, hz] = [(l.west + l.east) / 2, (l.north + l.south) / 2, (l.east - l.west) / 2, (l.south - l.north) / 2];
-      this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz));
+      this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz)).handle);
     }
+    const foot = WATER_LEVEL - FLOOR_DEPTH - 0.5;
+    const wallHalf = (SEAWALL_TOP - foot) / 2;
+    const wallMid = (SEAWALL_TOP + foot) / 2;
+    const t = SEAWALL_THICKNESS / 2;
     for (const e of shoreEdges(layout.lands)) {
       const mid = (e.from + e.to) / 2;
-      const half = (e.to - e.from) / 2 + (e.axis === 'x' ? 0.5 : 0.5);
-      const at = e.at + e.out * 0.5;
-      if (e.axis === 'x') this.world.createCollider(RAPIER.ColliderDesc.cuboid(half, 10, 0.5).setTranslation(mid, 10, at));
-      else this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.5, 10, half).setTranslation(at, 10, mid));
+      const half = (e.to - e.from) / 2 + SEAWALL_THICKNESS;
+      const at = e.at + e.out * t;
+      if (e.axis === 'x') this.world.createCollider(RAPIER.ColliderDesc.cuboid(half, wallHalf, t).setTranslation(mid, wallMid, at));
+      else this.world.createCollider(RAPIER.ColliderDesc.cuboid(t, wallHalf, half).setTranslation(at, wallMid, mid));
+    }
+    // The edge of the bay: invisible walls far out on the water, for swimmers and boats.
+    {
+      const { west, east, north, south } = BAY_BOUNDS;
+      const [cx, cz, hx, hz] = [(west + east) / 2, (north + south) / 2, (east - west) / 2, (south - north) / 2];
+      for (const [x, z, wx, wz] of [[east + 1, cz, 1, hz + 2], [west - 1, cz, 1, hz + 2], [cx, south + 1, hx + 2, 1], [cx, north - 1, hx + 2, 1]] as const) {
+        this.world.createCollider(RAPIER.ColliderDesc.cuboid(wx, 16, wz).setTranslation(x, 0, z));
+      }
     }
     for (const b of layout.buildings) {
       if (b.destructible) continue; // built from chunks by addChunk
@@ -91,6 +110,8 @@ export class PhysicsWorld {
     this.controller.enableAutostep(0.3, 0.2, false);
     this.controller.enableSnapToGround(0.3);
     this.controller.setMaxSlopeClimbAngle((45 * Math.PI) / 180);
+    this.swimController = this.world.createCharacterController(CONTROLLER_OFFSET);
+    this.swimController.setSlideEnabled(true);
     this.refresh();
   }
 
@@ -152,6 +173,27 @@ export class PhysicsWorld {
     return { x: next.x, y: feet, z: next.z };
   }
 
+  /**
+   * Moves a swimmer by `dx, dz` at feet height `y` (set by the swim model, not by the ground),
+   * sliding along seawalls. Other characters and vehicles are ignored here: swimmers are pushed
+   * off hulls by the simulation, which knows where the boats are. Returns the resolved position.
+   */
+  moveSwimmer(id: number, dx: number, dz: number, y: number): { x: number; z: number } {
+    const collider = this.characters.get(id);
+    if (!collider) throw new Error(`no character ${id}`);
+    const t0 = collider.translation();
+    if (Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4) {
+      collider.setTranslation({ x: t0.x, y: y + CAPSULE_LIFT, z: t0.z });
+      this.dirty = true;
+    }
+    this.flush();
+    this.swimController.computeColliderMovement(collider, { x: dx, y: 0, z: dz }, undefined, undefined, (other) => !this.isCharacter(other) && !this.boxByHandle.has(other.handle));
+    const move = this.swimController.computedMovement();
+    const next = { x: t0.x + move.x, y: y + CAPSULE_LIFT, z: t0.z + move.z };
+    collider.setTranslation(next);
+    return { x: next.x, z: next.z };
+  }
+
   addChunk(chunk: Chunk): void {
     const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(chunk.hx, chunk.hy, chunk.hz).setTranslation(chunk.x, chunk.y, chunk.z));
     this.chunks.set(chunk.id, collider);
@@ -179,12 +221,13 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number): void {
+  /** `centre` defaults to resting on the street (y = halfHeight). */
+  addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre = shape.halfHeight): void {
     const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
     const collider = this.world.createCollider(desc);
-    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid });
+    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre });
     this.boxByHandle.set(collider.handle, id);
-    this.placeBox(id, x, z, yaw, shape.halfHeight);
+    this.placeBox(id, x, z, yaw);
   }
 
   removeBox(id: number): void {
@@ -196,10 +239,18 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  placeBox(id: number, x: number, z: number, yaw: number, lift?: number): void {
+  /** Takes a box out of collision (a sinking wreck) or puts it back. */
+  setBoxEnabled(id: number, enabled: boolean): void {
+    const box = this.boxes.get(id);
+    if (!box || box.collider.isEnabled() === enabled) return;
+    box.collider.setEnabled(enabled);
+    this.dirty = true;
+  }
+
+  placeBox(id: number, x: number, z: number, yaw: number): void {
     const box = this.boxes.get(id);
     if (!box) return;
-    box.collider.setTranslation({ x, y: lift ?? box.shape.halfExtents.y, z });
+    box.collider.setTranslation({ x, y: box.centre, z });
     box.collider.setRotation(yawQuat(yaw));
     this.dirty = true;
   }
@@ -224,7 +275,7 @@ export class PhysicsWorld {
     let nz = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       hit = this.world.castShape(
-        { x, y: box.shape.halfExtents.y + 0.05, z },
+        { x, y: box.centre + 0.05, z },
         yawQuat(yaw),
         { x: dx, y: -0.05, z: dz },
         box.shape,
@@ -235,7 +286,7 @@ export class PhysicsWorld {
         undefined,
         own,
         undefined,
-        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !isGround(other) && !this.isCharacter(other) && !this.rubble.has(other.handle),
+        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle),
       );
       if (!hit) return null;
       // World.castShape gives normal1 on the hit collider, in world space: it faces back at us.
@@ -279,7 +330,7 @@ export class PhysicsWorld {
       const lz = b * e.z;
       const px = x + lx * c + lz * s;
       const pz = z - lx * s + lz * c;
-      const hit = this.world.projectPoint({ x: px, y: e.y + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !isGround(other) && !this.isCharacter(other) && !this.rubble.has(other.handle));
+      const hit = this.world.projectPoint({ x: px, y: box.centre + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle));
       if (!hit || !hit.isInside) continue;
       const dx = hit.point.x - px;
       const dz = hit.point.z - pz;
@@ -306,14 +357,14 @@ export class PhysicsWorld {
     const e = box.shape.halfExtents;
     const shape = inset > 0 ? new RAPIER.Cuboid(e.x - inset, e.y - inset, e.z - inset) : box.shape;
     const found = this.world.intersectionWithShape(
-      { x, y: e.y + 0.05, z },
+      { x, y: box.centre + 0.05, z },
       yawQuat(yaw),
       shape,
       undefined,
       undefined,
       own,
       undefined,
-      (other) => other.handle !== own.handle && !isGround(other) && !this.isCharacter(other) && !this.rubble.has(other.handle),
+      (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle),
     );
     return found !== null;
   }
@@ -349,10 +400,6 @@ export class PhysicsWorld {
   dispose(): void {
     this.world.free();
   }
-}
-
-function isGround(collider: RAPIER.Collider): boolean {
-  return collider.translation().y < 0;
 }
 
 function yawQuat(yaw: number): { x: number; y: number; z: number; w: number } {
