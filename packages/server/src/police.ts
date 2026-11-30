@@ -141,6 +141,10 @@ export class Police {
     return this.officers.has(id);
   }
 
+  isAlive(id: number): boolean {
+    return (this.officers.get(id)?.health ?? 0) > 0;
+  }
+
   /** Returns true when it killed them. */
   damage(id: number, amount: number, tick: number): boolean {
     const o = this.officers.get(id);
