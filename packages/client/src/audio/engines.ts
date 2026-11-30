@@ -17,6 +17,8 @@ export interface CarSound {
   health?: number;
   /** A police car with its lights and siren on. */
   siren?: boolean;
+  /** Its horn is sounding. */
+  horn?: boolean;
 }
 
 /** Engine loops, and tyre squeal, for the nearest cars. */
