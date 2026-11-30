@@ -454,6 +454,21 @@ export class Pedestrians {
     return false;
   }
 
+  /**
+   * Takes a living person off the street for good (bitten by one of the infected, who rises in their place with their
+   * id): where they stood and the body they wore, or null if there's nobody living by that id. Walkers are topped up as usual.
+   */
+  take(id: number): { x: number; y: number; z: number; yaw: number; look: number } | null {
+    const p = this.peds.get(id);
+    if (!p || p.health <= 0) return null;
+    this.peds.delete(id);
+    if (p.posted) this.posts--;
+    const i = this.alive.indexOf(p);
+    if (i >= 0) this.alive.splice(i, 1);
+    if (p.calling) this.reported.delete(p.calling.shooter);
+    return { x: p.x, y: p.y, z: p.z, yaw: p.yaw, look: p.look };
+  }
+
   /** Knocks a living person to the ground for `ticks` (hit again, it restarts), sliding at (vx, vz) until friction stops them. They run when they get up. */
   knockDown(id: number, tick: number, vx = 0, vz = 0, ticks = KNOCKDOWN_TICKS): void {
     const p = this.peds.get(id);

@@ -818,7 +818,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       // A new player starts with the police off again: the saved choice is carried over once more.
       policeSynced = false;
       policeOn = false;
-      hud.police = hello.mode !== 'zombies';
       // Zombie notices belong to zombie rooms; a Free Roam room's (an idle game nobody plays) would sit on screen for good.
       zombieRoom = hello.mode === 'zombies';
       if (!zombieRoom) zombieUi.update(null);

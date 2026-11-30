@@ -93,8 +93,8 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   const clock = options.clock ?? systemClock;
   const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.armory ? { armory: options.armory } : {}) };
   const rooms = new RoomManager(
-    // Zombie Survival clears the streets: no pedestrians, traffic or police, just the infected.
-    (_index, mode) => new Room(mode === 'military' ? CITY_WITH_BASE : undefined, { ...roomOptions, ...(mode === 'zombies' ? { traffic: 0, peds: 0, police: false, policeOn: false } : {}), mode, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),
+    // Zombie Survival is the same living city (pedestrians, traffic, police) with an outbreak on top.
+    (_index, mode) => new Room(mode === 'military' ? CITY_WITH_BASE : undefined, { ...roomOptions, mode, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),
     {
       capacity: options.roomCapacity ?? DEFAULT_ROOM_OPTIONS.capacity,
       maxRooms: options.maxRooms ?? DEFAULT_ROOM_OPTIONS.maxRooms,

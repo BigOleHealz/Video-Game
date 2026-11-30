@@ -42,6 +42,8 @@ import {
   HARBOR_BEACH,
   knockDamage,
   ZOMBIE_ZONE,
+  ZOMBIE_ALLY_DAMAGE,
+  ZOMBIE_THREAT_RANGE,
   type GameMode,
   dentVehicle,
   carHitSeverity,
@@ -120,7 +122,7 @@ export class Room {
   readonly treasure: ReefTreasure;
   readonly peds: Pedestrians;
   readonly casino: Casino;
-  /** What this room plays: free roam, or Zombie Survival (waves for everyone in the room, no police). */
+  /** What this room plays: free roam, or Zombie Survival (free roam with waves of the infected for everyone in the room). */
   readonly mode: GameMode;
   /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
   private readonly spawn: { x: number; z: number; yaw: number } | undefined;
@@ -174,7 +176,7 @@ export class Room {
     this.props = new Props(this.sim);
     this.sim.spawnVehicles();
     if (options.carAt) this.sim.parkVehicle(options.carAt);
-    this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0, options.police && options.mode !== 'zombies' ? BEAT_SHARE : 0);
+    this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0, options.police ? BEAT_SHARE : 0);
     this.peds.populate();
     this.mode = options.mode ?? 'free';
     // Zombie Survival starts everyone at the plaza its waves were laid out around.
@@ -268,12 +270,28 @@ export class Room {
     this.estates = new Estates(this.sim, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.sprint = new Sprint(this.sim);
     // Only a Zombie Survival room runs waves, and everyone in it plays.
+    // The infected go for anyone near them: a pedestrian or officer they bite rises as one of them.
     this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
       hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick),
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
       shot: (shot) => this.combat.addShot(shot),
+      people: (out) => {
+        for (const p of this.peds.targets()) out.push({ id: p.id, x: p.x, y: p.y, z: p.z, vehicle: false, kind: 'npc' });
+        for (const o of this.police.targets()) out.push({ id: o.id, x: o.x, y: o.y, z: o.z, vehicle: false, kind: 'npc' });
+      },
+      take: (id) => this.peds.take(id) ?? this.police.take(id),
+      maul: (id, amount, tick) => this.combat.hurt(id, amount, tick),
+      scare: (x, z, radius, tick) => this.peds.alarm(x, z, radius, tick),
     }, this.mode === 'zombies');
     this.combat.zombies = this.zombies;
+    if (this.mode === 'zombies') {
+      // Any officer on the street turns their gun on one of the infected that comes close, before their suspect.
+      this.police.threat = (x, y, z) => this.zombies.threat(x, y, z, ZOMBIE_THREAT_RANGE);
+      this.police.shootThreat = (_officer, target, shot, hit, tick) => {
+        this.combat.addShot(shot);
+        if (hit) this.combat.hurt(target, ZOMBIE_ALLY_DAMAGE, tick);
+      };
+    }
     this.bank = new Bank(this.sim, {
       record: (id, crime, tick) => this.police.record(id, crime, tick),
       hold: (id, tick) => this.police.hold(id, tick),
