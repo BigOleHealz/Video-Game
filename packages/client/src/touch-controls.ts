@@ -44,6 +44,8 @@ export class TouchState {
   fire = false;
   gas = false;
   brake = false;
+  /** The handbrake (DRIFT button), held. */
+  handbrake = false;
   /** True while the local player is in a car; set by the game each frame. */
   driving = false;
   usePressed = false;
@@ -58,6 +60,7 @@ export class TouchState {
     if (this.driving) {
       if (this.gas) moveZ = -1;
       if (this.brake) moveZ = 1;
+      if (this.handbrake) buttons |= Buttons.Handbrake;
     } else {
       if (this.sprint) buttons = (buttons & ~Buttons.Walk) | Buttons.Sprint;
       if (this.fire) buttons |= Buttons.Fire;
@@ -74,7 +77,7 @@ export class TouchState {
 
   reset(): void {
     this.stickX = this.stickY = 0;
-    this.sprint = this.fire = this.gas = this.brake = false;
+    this.sprint = this.fire = this.gas = this.brake = this.handbrake = false;
   }
 }
 
