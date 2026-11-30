@@ -38,6 +38,8 @@ test('phone: left stick walks, right drag looks, buttons show', async ({ browser
   const b = (await self(page))!;
   expect(Math.hypot(b.x - a.x, b.z - a.z)).toBeLessThan(0.05);
   expect(errors).toEqual([]);
+  // The shard's later tests share this browser: a phone page left rendering starves their clients.
+  await context.close();
 });
 
 test('phone: the WEAPON button switches weapons and RELOAD shows for guns', async ({ browser }) => {
