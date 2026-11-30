@@ -360,7 +360,13 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
       g.press('Mouse0', !!shot);
       // Walk only at someone in plain sight: a straight line at anyone else runs into the building between.
       const prey = shot ? undefined : living.find((q) => away(q) < 50 && g.aim(q.x, 1.2, q.z));
-      if (shot || !prey) {
+      // Someone right on top of A (#74: walked into the prey and stood 0 m from them for the full 45 s): step back out.
+      const crowd = shot ? undefined : living.find((q) => away(q) <= 3);
+      if (crowd) {
+        g.setYaw(Math.atan2(crowd.x - me.x, crowd.z - me.z));
+        g.press('ShiftLeft', false);
+        g.press('KeyW', true);
+      } else if (shot || !prey) {
         g.press('KeyW', false);
         g.press('ShiftLeft', false);
       } else {
@@ -368,7 +374,7 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
         g.press('ShiftLeft', away(prey) > 20);
         g.press('KeyW', true);
       }
-      return JSON.stringify({ me: [me.x, me.z], shot: shot?.id, prey: prey && [prey.id, Math.round(away(prey))], peds: g.peds.map((q) => [q.id, Math.round(away(q)), q.health, q.look]) });
+      return JSON.stringify({ me: [me.x, me.z], shot: shot?.id, crowd: crowd?.id, prey: prey && [prey.id, Math.round(away(prey))], peds: g.peds.map((q) => [q.id, Math.round(away(q)), q.health, q.look]) });
     });
     return game(a, (g) => (g as unknown as Debug).wanted?.stars ?? 0);
   }, { timeout: 45_000, intervals: [250] }).toBeGreaterThan(0).catch((e: Error) => {
