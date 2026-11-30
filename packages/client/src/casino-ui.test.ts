@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLACKJACK_SEATS, CASINO_DOOR, CASINO_EXIT_PAD } from '@game/shared';
+import { BLACKJACK_SEATS, CASINO_DOOR, CASINO_EXIT_PAD, SLOT_MACHINES } from '@game/shared';
 import { casinoPrompt } from './casino-ui';
 
 const free = [false, false, false, false];
@@ -24,5 +24,11 @@ describe('casinoPrompt', () => {
 
   it('offers the exit at the back door', () => {
     expect(casinoPrompt({ x: CASINO_EXIT_PAD.x, z: CASINO_EXIT_PAD.z, inside: true, seated: false, taken: free, touch: false })).toBe('Press E to leave the casino');
+  });
+
+  it('offers the slots at a machine and nowhere else on the floor', () => {
+    const front = SLOT_MACHINES[0]!.front;
+    expect(casinoPrompt({ x: front.x, z: front.z, inside: true, seated: false, taken: free, touch: false })).toBe('Pick a stake to spin the slots');
+    expect(casinoPrompt({ x: front.x, z: front.z + 1.7, inside: true, seated: false, taken: free, touch: false })).toBeNull();
   });
 });
