@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { CHEETAH } from '@game/shared';
-import { CarFleet, mountOf, nearestCars, roofTop, toFloatGeometry, wheelToe, type CarPose } from './car-fleet';
+import { CarFleet, CRUMPLE, crumplePush, CRUSHED_TOE, mountOf, nearestCars, roofTop, toFloatGeometry, wheelToe, type CarPose } from './car-fleet';
 
 /** A box mesh stored the way the asset pipeline writes it: int16 normalized positions, int8 normals, the node scale undoing the quantization. */
 function quantizedBox(name: string, w: number, h: number, d: number, at: THREE.Vector3): THREE.Mesh {
@@ -213,6 +213,54 @@ describe('car fleet', () => {
     // The body's middle sits lower.
     expect(flat.bodyTop).toBeLessThan(whole.bodyTop - 0.01);
     fleet.dispose();
+  });
+
+  it('carries the wheels back with a crushed nose or tail, so the tyres stay inside the folded arches', () => {
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    fleet.setModel(wheeledCar());
+    const yawless = new THREE.Matrix4().makeRotationY(-0.4);
+    const hubs = (car: CarPose) => {
+      fleet.update([car]);
+      const out: Record<string, THREE.Vector3> = {};
+      const fwd: Record<string, THREE.Vector3> = {};
+      for (const child of fleet.group.children) {
+        const mesh = child as THREE.InstancedMesh;
+        if (!mesh.name.startsWith('wheel:')) continue;
+        const m = new THREE.Matrix4();
+        mesh.getMatrixAt(0, m);
+        const local = new THREE.Matrix4().multiplyMatrices(yawless, m);
+        out[mesh.name.slice(6)] = new THREE.Vector3().setFromMatrixPosition(local);
+        fwd[mesh.name.slice(6)] = new THREE.Vector3(0, 0, -1).transformDirection(local);
+      }
+      return { at: out, fwd };
+    };
+    const whole = hubs(pose());
+    const nose = hubs(pose({ dents: [255, 0, 0, 0, 0] }));
+    for (const c of ['FL', 'FR']) {
+      const back = nose.at[c]!.z - whole.at[c]!.z;
+      expect(back).toBeGreaterThan(0.1);
+      expect(back).toBeLessThan(CRUMPLE.front);
+    }
+    for (const c of ['RL', 'RR']) expect(nose.at[c]!.distanceTo(whole.at[c]!)).toBeLessThan(1e-6);
+    // Splayed out on bent suspension: the left wheel's nose turns left, the right one's right.
+    expect(nose.fwd.FL!.x).toBeCloseTo(-Math.sin(CRUSHED_TOE), 2);
+    expect(nose.fwd.FR!.x).toBeCloseTo(Math.sin(CRUSHED_TOE), 2);
+    // A crushed tail pushes the rears forward; a light knock barely moves anything.
+    const tail = hubs(pose({ dents: [0, 255, 0, 0, 0] }));
+    for (const c of ['RL', 'RR']) expect(tail.at[c]!.z).toBeLessThan(whole.at[c]!.z - 0.05);
+    const knock = hubs(pose({ dents: [30, 0, 0, 0, 0] }));
+    expect(knock.fwd.FL!.x).toBeCloseTo(0, 5);
+    fleet.dispose();
+  });
+
+  it('pushes a point by the crumple zones as the body stage does', () => {
+    const box = { length: 2.2, width: 0.9, height: 1.2 };
+    const out = { x: 0, z: 0 };
+    expect(crumplePush([1, 0, 0, 0], 0, -2.2, box, out)).toEqual({ x: 0, z: CRUMPLE.front });
+    expect(crumplePush([1, 0, 0, 0], 0, 0, box, out).z).toBe(0);
+    expect(crumplePush([0, 1, 0, 0], 0, 2.2, box, out).z).toBeCloseTo(-CRUMPLE.rear, 6);
+    expect(crumplePush([0, 0, 1, 0], -0.9, 0, box, out).x).toBeCloseTo(CRUMPLE.side, 6);
+    expect(crumplePush([0, 0, 0, 1], 0.9, 0, box, out).x).toBeCloseTo(-CRUMPLE.side, 6);
   });
 
   it('steers the front wheels and calipers, and spins every wheel with road speed', () => {
