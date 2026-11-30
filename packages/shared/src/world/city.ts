@@ -95,8 +95,8 @@ export const LANTERN_AVENUES_X = [-49, 49];
 // A closed loop: the outer avenues end at the outer streets' far kerbs and the streets at the avenues', so no
 // road runs into the bay or onto the beach.
 const HARBOR_ROADS: Road[] = [
-  ...HARBOR_AVENUES_X.map((at): Road => ({ axis: 'ns', at, width: ROAD_WIDTH, from: HARBOR_STREETS_Z[0]! - ROAD_WIDTH / 2, to: HARBOR_STREETS_Z[2]! + ROAD_WIDTH / 2 })),
-  ...HARBOR_STREETS_Z.map((at): Road => ({ axis: 'ew', at, width: ROAD_WIDTH, from: HARBOR_AVENUES_X[0]! - ROAD_WIDTH / 2, to: HARBOR_AVENUES_X[1]! + ROAD_WIDTH / 2 })),
+  ...HARBOR_AVENUES_X.map((at): Road => ({ axis: 'ns', at, width: ROAD_WIDTH, from: HARBOR_STREETS_Z[0]! - ROAD_WIDTH / 2, to: HARBOR_STREETS_Z[2]! + ROAD_WIDTH / 2, lampAnchor: HARBOR_KEY.north + 10 })),
+  ...HARBOR_STREETS_Z.map((at): Road => ({ axis: 'ew', at, width: ROAD_WIDTH, from: HARBOR_AVENUES_X[0]! - ROAD_WIDTH / 2, to: HARBOR_AVENUES_X[1]! + ROAD_WIDTH / 2, lampAnchor: HARBOR_KEY.west + 10 })),
 ];
 
 /**

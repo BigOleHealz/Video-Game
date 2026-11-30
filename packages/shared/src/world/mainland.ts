@@ -24,10 +24,11 @@ const AVENUE_FOOT = STREETS_Z[STREETS_Z.length - 1]! + HALF;
 const STREET_END = AVENUES_X[AVENUES_X.length - 1]! + HALF;
 /** Where the west cul-de-sacs stop: 2 m of pavement to the seawall. */
 const CUL_DE_SAC_END = west + 2;
+// Lamps keep the spacing they had when the roads ran shore to shore (lampAnchor).
 export const MAINLAND_ROADS: Road[] = [
-  ...AVENUES_X.map((at): Road => ({ axis: 'ns', at, width: ROAD_WIDTH, from: at === 0 ? north : AVENUE_TOP, to: AVENUE_FOOT })),
+  ...AVENUES_X.map((at): Road => ({ axis: 'ns', at, width: ROAD_WIDTH, from: at === 0 ? north : AVENUE_TOP, to: AVENUE_FOOT, lampAnchor: north + 10 })),
   ...STREETS_Z.map((at, i): Road => (i < 2
-    ? { axis: 'ew', at, width: ROAD_WIDTH, from: CUL_DE_SAC_END, to: STREET_END, culDeSac: 'from' }
+    ? { axis: 'ew', at, width: ROAD_WIDTH, from: CUL_DE_SAC_END, to: STREET_END, culDeSac: 'from', lampAnchor: west + 10 }
     : { axis: 'ew', at, width: ROAD_WIDTH, from: west, to: STREET_END })),
 ];
 

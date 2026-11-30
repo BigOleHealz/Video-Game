@@ -42,6 +42,8 @@ export interface Road {
    * centre stands CUL_DE_SAC_RADIUS back from the end, on the centre line.
    */
   culDeSac?: 'from' | 'to';
+  /** Where its lamp spacing counts from (a road cut back from the shore keeps its lamps where they stood). */
+  lampAnchor?: number;
 }
 
 /** Radius of a cul-de-sac's turning circle, to its kerb. */
@@ -98,7 +100,8 @@ export function curbLamps(roads: Road[], buildings: Footprint[]): Pose[] {
     for (const side of [-1, 1]) {
       const offset = road.at + side * (road.width / 2 + 0.6);
       // Not inside a cul-de-sac's turning circle.
-      const first = road.from + (road.culDeSac === 'from' ? 2 * CUL_DE_SAC_RADIUS + 1 : 10);
+      let first = road.from + (road.culDeSac === 'from' ? 2 * CUL_DE_SAC_RADIUS + 1 : 10);
+      if (road.lampAnchor !== undefined) first = road.lampAnchor + Math.ceil((first - road.lampAnchor) / LAMP_SPACING - 1e-9) * LAMP_SPACING;
       const last = road.to - (road.culDeSac === 'to' ? 2 * CUL_DE_SAC_RADIUS + 1 : 6);
       for (let t = first; t <= last; t += LAMP_SPACING) {
         if (crossings.some(([a, b]) => t > a && t < b)) continue;
