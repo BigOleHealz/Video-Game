@@ -10,8 +10,8 @@ export default defineConfig({
   // one too, which starts everyone on the court). Run them after the rest, so they don't starve the timing-sensitive specs
   // that share the default server.
   projects: [
-    { name: 'default', testIgnore: /(casino|bank|market|towers|basketball)\.spec/ },
-    { name: 'casino', testMatch: /(casino|bank|market|towers|basketball)\.spec/, dependencies: ['default'] },
+    { name: 'default', testIgnore: /(casino|bank|market|towers|basketball|volleyball)\.spec/ },
+    { name: 'casino', testMatch: /(casino|bank|market|towers|basketball|volleyball)\.spec/, dependencies: ['default'] },
   ],
   webServer: [
     {

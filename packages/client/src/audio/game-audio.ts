@@ -234,6 +234,13 @@ export class GameAudio {
     else this.play('step/concrete', at, PROFILES.step, { level: contact === 'backboard' ? 1.2 : 1.6, rate: 0.8 });
   }
 
+  /** A volleyball being hit, spiked or landing in the sand. Placeholders from the existing bank until a recording. */
+  volley(kind: 'hit' | 'spike' | 'land', at: { x: number; y: number; z: number }): void {
+    if (!this.listener) return;
+    if (kind === 'land') this.play('step/concrete', at, PROFILES.step, { level: 1.3, rate: 0.6 });
+    else this.play('bat-hit', at, PROFILES.melee, { level: kind === 'spike' ? 0.8 : 0.4, rate: kind === 'spike' ? 1.25 : 1.6 });
+  }
+
   meleeHit(weapon: number, at: { x: number; y: number; z: number }, vehicle: boolean): void {
     const name = WEAPONS[weapon]?.name;
     if (!name || !this.listener) return;
