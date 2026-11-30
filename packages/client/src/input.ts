@@ -20,6 +20,9 @@ export const READY_TICKS = 18;
 /** The ready hold's ticks left after this sample: refilled while firing, else counting down. */
 export const readyHold = (left: number, firing: boolean): number => (firing ? READY_TICKS : Math.max(0, left - 1));
 
+/** Keys that never take the mouse back after leaving the window: letting go, the map, and the modifiers themselves. */
+const NO_RELOCK = new Set(['Escape', 'KeyM', 'MetaLeft', 'MetaRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'Tab']);
+
 /** Keyboard and mouse state. Sampled into an InputCommand at the fixed tick rate. */
 export class InputSampler {
   private keys = new Set<string>();
@@ -52,11 +55,31 @@ export class InputSampler {
   viewTick = 0;
   /** The player moved the view (mouse or touch drag) since takeLooked() was last called. */
   private looked = false;
+  /**
+   * The mouse was captured when the window lost focus (switching apps, a screenshot), so the game takes it back on the
+   * first click or key press after the player returns. Not set when the player let go on purpose (Esc, the map, a seat).
+   */
+  private relock = false;
+  /** When the pointer was last released (ms, performance.now()), to tell a release caused by leaving the window. */
+  private unlockedAt = -Infinity;
+  /** The window lost focus with the pointer held: the release that follows is the browser's, not the player's. */
+  private leftLocked = false;
+  /**
+   * Set by the game while the mouse should stay free (the map, a casino seat): coming back then doesn't take it.
+   */
+  freeMouse = false;
+  /** The click that brings the window back to the front can't capture the pointer (Chrome refuses it): retry once. */
+  private retryTimer = 0;
+  /** When a click or key press last asked for the pointer (ms), so a refusal right after it is retried once. */
+  private askedAt = -Infinity;
 
   constructor(private readonly target: HTMLElement) {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    document.addEventListener('visibilitychange', this.onVisibility);
+    document.addEventListener('pointerlockchange', this.onLockChange);
+    document.addEventListener('pointerlockerror', this.onLockError);
     target.addEventListener('click', this.onClick);
     target.addEventListener('mousedown', this.onMouseDown);
     window.addEventListener('mouseup', this.onMouseUp);
@@ -83,7 +106,8 @@ export class InputSampler {
       t.buttons |
       (this.usePressed || this.touch.usePressed ? Buttons.Use : 0) |
       (this.jumpPressed || this.touch.jumpPressed ? Buttons.Jump : 0);
-    this.ready = readyHold(this.ready, (buttons & Buttons.Fire) !== 0);
+    // On foot only: at the wheel Aim brings the sidearm out of the window, so a click there must not hold it out.
+    this.ready = this.touch.driving ? 0 : readyHold(this.ready, (buttons & Buttons.Fire) !== 0);
     if (this.ready > 0) buttons |= Buttons.Aim;
     const select = this.select;
     this.usePressed = this.reloadPressed = this.switchPressed = this.policePressed = this.jumpPressed = false;
@@ -130,6 +154,10 @@ export class InputSampler {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    document.removeEventListener('pointerlockchange', this.onLockChange);
+    document.removeEventListener('pointerlockerror', this.onLockError);
+    clearTimeout(this.retryTimer);
     this.target.removeEventListener('click', this.onClick);
     this.target.removeEventListener('mousedown', this.onMouseDown);
     window.removeEventListener('mouseup', this.onMouseUp);
@@ -137,34 +165,92 @@ export class InputSampler {
     this.target.removeEventListener('contextmenu', this.onContextMenu);
   }
 
+  private get locked(): boolean {
+    return document.pointerLockElement === this.target;
+  }
+
+  /** Asks for the pointer. Needs a user gesture; a refusal (no focus yet, too soon after Esc) is not an error. */
+  private lock(retry = false): void {
+    if (!retry) this.askedAt = performance.now();
+    try {
+      const pending = this.target.requestPointerLock?.() as Promise<void> | undefined;
+      void pending?.catch?.(() => undefined);
+    } catch { /* older browsers throw instead of rejecting */ }
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
     // Space is the handbrake: don't let it scroll the page or press a focused button.
     if (e.code === 'Space') e.preventDefault();
+    // Back from another window: the first key press takes the mouse back too, so look and fire work again at once.
+    // Not on Esc or M (letting go, the map) or a shortcut with a modifier (Cmd+Tab back in).
+    if (this.relock && !this.freeMouse && !this.locked && !NO_RELOCK.has(e.code) && !e.metaKey && !e.ctrlKey && !e.altKey) this.lock();
     if (e.repeat) return;
     this.press(e.code, true);
   };
   /** The right button aims a scope, so it never opens the browser's menu over the game. */
   private onContextMenu = (e: Event): void => e.preventDefault();
-  private onKeyUp = (e: KeyboardEvent): void => { this.keys.delete(e.code); };
-  private onBlur = (): void => {
+  private onKeyUp = (e: KeyboardEvent): void => {
+    this.keys.delete(e.code);
+    // macOS sends no keyup for keys released while Cmd is down (Cmd+Shift+4, Cmd+Tab): drop everything with it, or
+    // a key the browser never saw come up stays held for good.
+    if (e.code === 'MetaLeft' || e.code === 'MetaRight') this.releaseAll();
+  };
+  /** Lets go of every held key and button. */
+  private releaseAll(): void {
     this.keys.clear();
     this.aiming = false;
+  }
+  private onBlur = (): void => {
+    this.releaseAll();
+    // Leaving the window drops the pointer (just before or after this event): take it back on return.
+    if (this.locked) this.leftLocked = true;
+    if (this.locked || performance.now() - this.unlockedAt < 500) this.relock = true;
+  };
+  private onVisibility = (): void => {
+    if (document.hidden) this.releaseAll();
+  };
+  private onLockChange = (): void => {
+    if (this.locked) {
+      this.relock = this.leftLocked = false;
+      clearTimeout(this.retryTimer);
+      return;
+    }
+    this.unlockedAt = performance.now();
+    // Let go while the window still has focus: on purpose (Esc, the map, the casino seat), so leave it free.
+    // A release from leaving the window comes with the focus gone, or after a blur that found the pointer held (on a
+    // busy page this event can trail the blur by a while), or just before a blur (see onBlur).
+    this.relock = !document.hasFocus() || this.leftLocked;
+    this.leftLocked = false;
+    // Whatever was held when the pointer went is released (its mouseup may never come).
+    this.keys.delete('Mouse0');
+    this.aiming = false;
+  };
+  private onLockError = (): void => {
+    // Typically the click that brought the window back: focus arrives a moment later, and the click still counts as a
+    // gesture for a few seconds, so ask again shortly.
+    clearTimeout(this.retryTimer);
+    if (performance.now() - this.askedAt > 1000) return;
+    this.askedAt = -Infinity; // once: a second refusal stands
+    this.retryTimer = window.setTimeout(() => {
+      if (!this.locked && !this.freeMouse && document.hasFocus()) this.lock(true);
+    }, 150);
   };
   private onClick = (e: MouseEvent): void => {
     // Touch screens have no pointer lock (and iOS Safari lacks the API).
     if ((e as PointerEvent).pointerType === 'touch') return;
-    void this.target.requestPointerLock?.(); };
+    this.lock();
+  };
   /** The trigger only works with the pointer locked, so the click that locks it doesn't also fire. */
   private onMouseDown = (e: MouseEvent): void => {
-    if (e.button === 0 && document.pointerLockElement === this.target) this.keys.add('Mouse0');
-    if (e.button === 2 && document.pointerLockElement === this.target) this.aiming = true;
+    if (e.button === 0 && this.locked) this.keys.add('Mouse0');
+    if (e.button === 2 && this.locked) this.aiming = true;
   };
   private onMouseUp = (e: MouseEvent): void => {
     if (e.button === 0) this.keys.delete('Mouse0');
     if (e.button === 2) this.aiming = false;
   };
   private onMouseMove = (e: MouseEvent): void => {
-    if (document.pointerLockElement !== this.target) return;
+    if (!this.locked) return;
     if (e.movementX !== 0 || e.movementY !== 0) this.looked = true;
     this.yaw -= e.movementX * 0.0025 * this.lookScale;
     this.pitch = clampPitch(this.pitch - e.movementY * 0.0025 * this.lookScale);

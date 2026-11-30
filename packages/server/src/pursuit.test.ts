@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CASINO_ARRIVE, CHEETAH, ESCAPE_TICKS, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, POLICE_LOOK, type VehicleState } from '@game/shared';
+import { Buttons, CASINO_ARRIVE, CHEETAH, ESCAPE_TICKS, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, POLICE_LOOK, TICK_DT, CAR_CLASSES, createVehicle, stepVehicle, type VehicleState } from '@game/shared';
 import { Room } from './room';
 import { CHASE_SPEED, CRUISER_ID_BASE, ROADBLOCK_STARS } from './pursuit';
 
@@ -96,8 +96,8 @@ describe('police pursuit', () => {
     // North up the middle avenue at a steady 9 m/s, stopping before its end.
     let rammed = 0;
     const prev = room.sim.onBump;
-    room.sim.onBump = (v, other, closing, nx, nz) => {
-      prev?.(v, other, closing, nx, nz);
+    room.sim.onBump = (v, other, closing, nx, nz, contact) => {
+      prev?.(v, other, closing, nx, nz, contact);
       if ((v.id === 1 && other.police) || (other.id === 1 && v.police)) rammed++;
     };
     run(room, 30 * 14, () => drive(room, p.id, car, car.z < -40 ? 0 : 9));
@@ -230,6 +230,19 @@ describe('police pursuit', () => {
     physics.raycast = cast;
     expect(spawnRays).toBeGreaterThanOrEqual(0);
     expect(spawnRays).toBeLessThan(10);
+  });
+
+  it('on an open road a cruiser runs down a family car flat out, but not a supercar', () => {
+    // The cruiser's pedal law (steerAt) on its own interceptor, straight down an empty road.
+    const v = { ...createVehicle(CRUISER_ID_BASE, 0, 0, 0), police: true };
+    let at30 = Infinity;
+    for (let i = 0; i < 30 * 20; i++) {
+      stepVehicle(v, { throttle: Math.max(-1, Math.min(1, (CHASE_SPEED - v.speed) * 0.35)), steer: 0 }, TICK_DT);
+      if (v.speed > 30 && at30 === Infinity) at30 = i * TICK_DT;
+    }
+    expect(at30).toBeLessThan(10);
+    expect(v.speed).toBeGreaterThan(Math.max(...CAR_CLASSES.slice(1).map((c) => c.maxSpeed)) * 0.97);
+    expect(v.speed).toBeLessThan(CHEETAH.maxSpeed * 0.7);
   });
 
   it('keeps chase speed sane and a tick of three cruisers cheap', () => {

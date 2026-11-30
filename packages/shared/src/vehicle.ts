@@ -8,17 +8,35 @@ import { carTilt, WATER_LEVEL } from './water';
  */
 export type ImpactHandler = (v: VehicleState, hit: SweepHit & { chunk: number }, incoming: number) => boolean;
 
-/**
- * Told the hardest impact speed (m/s into the obstacle) of a step that hit something, and that
- * contact's normal (pointing at the car, so the hit came from -nx, -nz). The server turns it into damage.
- */
-export type CrashHandler = (v: VehicleState, incoming: number, nx: number, nz: number) => void;
+/** Where a car touched something and how hard: the world point (m) and the impulse (N·s, normal and friction together) it took. */
+export interface CarContact {
+  x: number;
+  z: number;
+  impulse: number;
+}
 
 /**
- * Told when a car hits another car, with the closing speed (m/s) and the contact normal (pointing at
- * `v`, so `other` was hit from +nx, +nz). The server dents and damages it, and lets go of traffic it knocks hard.
+ * Told the hardest impact of a step that hit something: its speed (m/s into the obstacle; against another car,
+ * scaled by the two masses so a light car takes a heavy one's hit harder, and equal cars match the closing speed),
+ * that contact's normal (pointing at the car, so the hit came from -nx, -nz), and the contact. The server turns it
+ * into damage and dents.
  */
-export type BumpHandler = (v: VehicleState, other: VehicleState, closing: number, nx: number, nz: number) => void;
+export type CrashHandler = (v: VehicleState, incoming: number, nx: number, nz: number, contact: CarContact) => void;
+
+/**
+ * Told when a car hits another car, with the closing speed (m/s), the contact normal (pointing at `v`, so `other`
+ * was hit from +nx, +nz) and the contact. The server dents and damages it, and lets go of traffic it knocks hard.
+ */
+export type BumpHandler = (v: VehicleState, other: VehicleState, closing: number, nx: number, nz: number, contact: CarContact) => void;
+
+/**
+ * How hard a hit lands on a car of `mass` from one of `otherMass` at `closing` m/s, in m/s of equal-car closing
+ * speed: the change in its velocity, relative to what two equal cars would each get. A pickup ramming a compact
+ * lands about 1.3 times as hard on the compact as on itself.
+ */
+export function carHitSeverity(closing: number, mass: number, otherMass: number): number {
+  return (closing * 2 * otherMass) / (mass + otherMass);
+}
 
 /**
  * Called when the car runs into a knockable prop (a sunbed, a bin), with the car's velocity and how fast it closes on
@@ -121,6 +139,21 @@ export const WRECK_RESPAWN_TICKS = 900;
 /** A car moving faster than this hurts people it drives through. */
 export const RUNOVER_SPEED = 4;
 export const RUNOVER_DAMAGE_PER_MS = 4.5;
+/** A person's mass (kg) for a car hitting them: the car gives up that much momentum, and a bit more as the body folds onto the bonnet. */
+export const PERSON_MASS = 80;
+/** Car damage per m/s of the hit over RUNOVER_SPEED: a person at 15 m/s costs a car about 2% of its health. */
+export const PERSON_HIT_DAMAGE_PER_MS = 0.45;
+
+/**
+ * A car hitting a person at `pace` (m/s along its heading): the car slows by the momentum it hands over (the person
+ * leaves at about the car's speed, plus a little bounce), a heavier car less than a light one. Returns the speed lost.
+ */
+export function hitPerson(v: VehicleState, pace: number): number {
+  const mass = carSpec(v).mass;
+  const lost = Math.min(Math.abs(v.speed), (PERSON_MASS * 1.2 * pace) / (mass + PERSON_MASS));
+  v.speed -= Math.sign(v.speed) * lost;
+  return lost;
+}
 
 /** Cheetah: a Ferrari 296 GTB-sized footprint, from the old supercarLayout. */
 export const CHEETAH = {
@@ -582,6 +615,7 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
   let hardest = 0;
   let hardestX = 0;
   let hardestZ = 0;
+  let hardestAt: CarContact = { x: v.x, z: v.z, impulse: 0 };
   for (let pass = 0; pass < 2 + breaks + knocks && remaining > 1e-7; pass++) {
     const hit = physics.sweepBox(v.id, v.x, v.z, v.yaw, mx * remaining, mz * remaining);
     const fraction = hit ? hit.fraction : 1;
@@ -606,7 +640,7 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
     if (hit.chunk !== undefined && hooks?.impact && breaks < 3) {
       if (hooks.impact(v, hit as SweepHit & { chunk: number }, into)) {
         // Smashing through a panel still hurts, but less than stopping dead against it.
-        if (into * 0.6 > hardest) [hardest, hardestX, hardestZ] = [into * 0.6, hit.nx, hit.nz];
+        if (into * 0.6 > hardest) [hardest, hardestX, hardestZ, hardestAt] = [into * 0.6, hit.nx, hit.nz, { x: hit.px, z: hit.pz, impulse: 0 }];
         breaks++;
         vx *= BREAK_THROUGH_KEEP;
         vz *= BREAK_THROUGH_KEEP;
@@ -618,9 +652,11 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
     setWorldVelocity(v, vx, vz);
     const other = hit.vehicle !== undefined ? hooks?.vehicle?.(hit.vehicle) : undefined;
     const car = other && !other.wrecked ? other : undefined;
-    const closing = contactImpulse(v, hit, car);
-    if (closing > hardest) [hardest, hardestX, hardestZ] = [closing, hit.nx, hit.nz];
-    if (car && closing > 0) hooks?.bump?.(v, car, closing, hit.nx, hit.nz);
+    const contact = contactImpulse(v, hit, car);
+    const closing = contact ? contact.closing : 0;
+    const severity = car ? carHitSeverity(closing, carSpec(v).mass, carSpec(car).mass) : closing;
+    if (contact && severity > hardest) [hardest, hardestX, hardestZ, hardestAt] = [severity, hit.nx, hit.nz, contact];
+    if (car && contact) hooks?.bump?.(v, car, closing, hit.nx, hit.nz, contact);
     vx = -Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.lateral;
     vz = -Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.lateral;
     // The impulse stops the touching corner; the centre must not keep pressing into a wall either,
@@ -641,7 +677,7 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
   }
   if (contacted) {
     setWorldVelocity(v, vx, vz);
-    if (hooks?.crash && hardest > 0) hooks.crash(v, hardest, hardestX, hardestZ);
+    if (hooks?.crash && hardest > 0) hooks.crash(v, hardest, hardestX, hardestZ, hardestAt);
   }
   physics.placeBox(v.id, v.x, v.z, v.yaw);
 }
@@ -710,9 +746,10 @@ function contactPoint(v: VehicleState, nx: number, nz: number, px: number, pz: n
 /**
  * Resolves a contact with a normal (nx, nz) pointing at `v`, against a wall or another car: a normal
  * impulse with a little bounce and a friction impulse, both at the touching corner, so glancing
- * hits turn the car and a clipped rear corner spins it. Returns the closing speed (m/s).
+ * hits turn the car and a clipped rear corner spins it. Returns the closing speed (m/s), the contact point and the
+ * impulse, or null when the two weren't closing.
  */
-function contactImpulse(v: VehicleState, hit: SweepHit, other?: VehicleState): number {
+function contactImpulse(v: VehicleState, hit: SweepHit, other?: VehicleState): (CarContact & { closing: number }) | null {
   const { nx, nz } = hit;
   const specA = carSpec(v);
   const specB = other ? carSpec(other) : specA;
@@ -736,7 +773,7 @@ function contactImpulse(v: VehicleState, hit: SweepHit, other?: VehicleState): n
   const rvx = va.x - vb.x;
   const rvz = va.z - vb.z;
   const vn = rvx * nx + rvz * nz;
-  if (vn >= 0) return 0;
+  if (vn >= 0) return null;
   const tx = -nz;
   const tz = nx;
   const vt = rvx * tx + rvz * tz;
@@ -751,7 +788,7 @@ function contactImpulse(v: VehicleState, hit: SweepHit, other?: VehicleState): n
   const jz = jn * nz + jt * tz;
   push(v, specA, pa, jx, jz);
   if (other) push(other, specB, pb, -jx, -jz);
-  return -vn;
+  return { closing: -vn, x: at.x, z: at.z, impulse: Math.hypot(jn, jt) };
 
   function push(car: VehicleState, spec: CarSpec, p: { x: number; z: number }, ix: number, iz: number): void {
     const vx = -Math.sin(car.yaw) * car.speed + Math.cos(car.yaw) * car.lateral + ix / spec.mass;

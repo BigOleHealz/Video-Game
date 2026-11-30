@@ -22,3 +22,17 @@ describe('resort lights', () => {
     expect(lamps.length).toBeLessThan(80);
   });
 });
+
+describe('casino front door', () => {
+  it('is drawn on the tower face, within reach of the enter trigger', async () => {
+    const { casinoDoorLamps } = await import('./resort-lights');
+    const { CASINO_DOOR, RESORT_TOWER } = await import('@game/shared');
+    const lamps = casinoDoorLamps();
+    expect(lamps.length).toBeGreaterThan(3);
+    for (const l of lamps) {
+      expect(Math.abs(l.z - CASINO_DOOR.z)).toBeLessThan(5);
+      expect(l.x).toBeGreaterThan(RESORT_TOWER.x + RESORT_TOWER.baseSize / 2);
+      expect(Math.hypot(l.x - CASINO_DOOR.x, l.z - CASINO_DOOR.z)).toBeLessThan(CASINO_DOOR.radius + 4);
+    }
+  });
+});

@@ -36,6 +36,8 @@ import {
   type VehicleState,
   HARBOR_BEACH,
   dentVehicle,
+  carHitSeverity,
+  carSpec,
   DENT_PER_MS,
   DENT_SPEED,
   isBoat,
@@ -73,7 +75,7 @@ const EJECT_SHOVE = 3.2;
 /** The driver's seat sits this far ahead of the car's centre (the client draws them there too). */
 const DRIVER_SEAT_FORWARD = 0.22;
 /** Closing speed (m/s) at which a rammed traffic car loses its driver's control and is left to the physics. */
-export const TRAFFIC_KNOCKOUT_SPEED = 4;
+export const TRAFFIC_KNOCKOUT_SPEED = 2;
 
 export interface RoomPlayer {
   id: number;
@@ -193,9 +195,11 @@ export class Room {
     // A car rammed by another takes damage too (credited to the rammer), and traffic knocked hard
     // stops being driven: it slides and spins off under the physics, then coasts to a stop.
     this.sim.onBump = (v, other, closing, nx, nz) => {
+      // How hard it lands on the struck car: harder from a heavier car (equal cars take the closing speed).
+      const hard = carHitSeverity(closing, carSpec(other).mass, carSpec(v).mass);
       // The car that was hit dents where it was struck (the hitter dents through its own crash hook).
-      if (closing > DENT_SPEED && !isBoat(other)) dentVehicle(other, nx, nz, (closing - DENT_SPEED) * DENT_PER_MS);
-      if (closing > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (closing - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver);
+      if (hard > DENT_SPEED && !isBoat(other)) dentVehicle(other, nx, nz, (hard - DENT_SPEED) * DENT_PER_MS);
+      if (hard > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (hard - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver);
       // Police cruisers keep driving through contact (ramming is the point); roadblock cars get shunted.
       if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED && (!other.police || this.pursuit.isRoadblock(other.id))) other.ai = false;
     };
@@ -227,7 +231,7 @@ export class Room {
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
     this.towers = new Towers(this.sim);
-    this.estates = new Estates(this.sim, layout, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
+    this.estates = new Estates(this.sim, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.sprint = new Sprint(this.sim);
     this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
       hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick),
@@ -289,7 +293,7 @@ export class Room {
       : null;
     this.sim.onRide = (id, event) => this.skatePark?.onRide(id, event, this.tick);
     // Officers can't follow anyone into a pocket room; they go by the street door.
-    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : (this.towers.doorOf(id) ?? this.estates.doorOf(id)));
+    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : this.towers.doorOf(id));
   }
 
   /** Whether new players start with police heat on (off in tests unless asked for, like traffic). */
