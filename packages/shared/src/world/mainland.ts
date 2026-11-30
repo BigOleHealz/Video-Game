@@ -27,8 +27,6 @@ export const MAINLAND_BUILDINGS: Footprint[] = [
   { id: 'tower-w2', kind: 'tower', x: -52, z: -27, w: 12, d: 18, h: 28 },
   { id: 'club', kind: 'club', name: 'Club Lucero', x: -67, z: 10, w: 14, d: 16, h: 10 },
   { id: 'apartments-w', kind: 'apartments', x: -52, z: 9, w: 12, d: 18, h: 18 },
-  // The tower stands back from the street (z 36..45) to leave the valet forecourt in front of it (z 45..53).
-  { id: 'casino', kind: 'casino', name: 'Palma de Sal', x: -62, z: 40.5, w: 24, d: 9, h: 40 },
   // Between avenues -38 and 0.
   { id: 'hero-maravela', kind: 'hero', name: 'Hotel Maravela', x: -19, z: -27, w: 20, d: 18, h: 42 },
   { id: 'apartments-c1', kind: 'apartments', x: -25, z: 9, w: 10, d: 18, h: 24 },

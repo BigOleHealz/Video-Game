@@ -15,13 +15,13 @@ function walk(tracker: StepTracker, speed: number, seconds: number, over: Partia
 describe('StepTracker', () => {
   it('lands one step per stride, faster when running', () => {
     const walking = walk(new StepTracker(), 1.6, 10);
-    // Four seconds only: a sprinter covers 22 m, and leaves earshot after about 26.
-    const sprinting = walk(new StepTracker(), 5.6, 4) * 2.5;
+    // Three seconds only: a sprinter covers 25 m, and leaves earshot after about 26.
+    const sprinting = (walk(new StepTracker(), 8.4, 3) * 10) / 3;
     expect(walking).toBeGreaterThanOrEqual(Math.floor(16 / strideFor(1.6)) - 2);
     expect(walking).toBeLessThanOrEqual(Math.ceil(16 / strideFor(1.6)) + 1);
-    // A sprint covers 3.5x the ground, with longer strides: more steps a second, but not 3.5x.
+    // A sprint covers 5x the ground, with longer strides: more steps a second, but not 5x.
     expect(sprinting).toBeGreaterThan(walking);
-    expect(sprinting).toBeLessThan(walking * 3.5);
+    expect(sprinting).toBeLessThan(walking * 5.25);
   });
 
   it('is silent when standing, in a car or dead', () => {
@@ -53,6 +53,6 @@ describe('StepTracker', () => {
       for (let i = 0; i < 120 && !g; i++) g = t.update([walker(1, 2 + speed * i * dt)], listener, dt)[0]?.gain ?? 0;
       return g;
     };
-    expect(gains(5.6)).toBeGreaterThan(gains(1.6));
+    expect(gains(8.4)).toBeGreaterThan(gains(1.6));
   });
 });

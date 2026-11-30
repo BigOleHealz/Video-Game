@@ -86,7 +86,7 @@ const LANDMARK: Partial<Record<Style, { tint: number; accent: number; lit: numbe
   // Dark plum box: the neon sign does the talking.
   club: { tint: 0x4a3a52, accent: 0x18141c, lit: 0.15 },
   // Gold-washed Art Deco with teal trim.
-  casino: { tint: 0xe8c983, accent: 0x1d5c57, lit: 0.6 },
+  casino: { tint: 0xf0bd45, accent: 0x8a5a14, lit: 0.7 },
   garage: { tint: 0xd8d3c6, accent: 0x7a2b22, lit: 0.2 },
 };
 
@@ -104,7 +104,7 @@ export interface Side {
 export function sides(b: Footprint, layout: BlockLayout): Side[] {
   const [x0, x1, z0, z1] = [b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2];
   const faces = (nx: number, nz: number): boolean =>
-    layout.roads.some((r) => {
+    b.front ? b.front === (nz < 0 ? 'n' : nz > 0 ? 's' : nx > 0 ? 'e' : 'w') : layout.roads.some((r) => {
       if (nx !== 0 && r.axis === 'ns') return nx > 0 ? r.at > x1 && r.at - x1 < 16 : r.at < x0 && x0 - r.at < 16;
       if (nz !== 0 && r.axis === 'ew') return nz > 0 ? r.at > z1 && r.at - z1 < 16 : r.at < z0 && z0 - r.at < 16;
       return false;
@@ -157,6 +157,18 @@ export function storeys(h: number): Storeys {
     }
   }
   return best ?? { ground: minGround, floors: 0, floorHeight: FLOOR, parapet: h - minGround, roof: minGround };
+}
+
+/**
+ * The stepped glass crown on a tall casino: two setback tiers over the roof, each a smaller tower of its own. They
+ * share the tint of the gold shaft, so the whole thing reads as one gilded tower with a lit lantern on top.
+ */
+export function crownTiers(b: Footprint): { x: number; z: number; w: number; d: number; h: number; base: number }[] {
+  if (styleFor(b) !== 'casino' || b.h < 60) return [];
+  return [
+    { x: b.x, z: b.z, w: Math.round(b.w * 0.72), d: Math.round(b.d * 0.72), h: 15, base: b.h },
+    { x: b.x, z: b.z, w: Math.round(b.w * 0.4), d: Math.round(b.d * 0.4), h: 11, base: b.h + 15 },
+  ];
 }
 
 export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
@@ -232,13 +244,15 @@ export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
       if (shade === 'awning' && piece.startsWith('ground-storefront')) put('awning', i, 3.45 * gsy, 1);
       if (shade === 'canopy') put('canopy', i, 3.3 * gsy, 1);
       if (style === 'bank' && i > 0) put('pilaster', i, 0, gsy * (GROUND / FLOOR));
+      // The porte-cochère stands on columns.
+      if (style === 'casino' && side.street && b.h >= 60 && i > 0 && i % 2 === 0) put('pilaster', i, 0, gsy * (GROUND / FLOOR));
     }
     put('corner-ground', 0, 0, gsy, {}, 0);
     for (let i = 0; i < n; i++) put('band', i, s.ground, 1);
 
     // Upper floors.
     const fsy = s.floorHeight / FLOOR;
-    const fin = finned && side.street && n >= 3;
+    const fin = finned && (side.street || (style === 'casino' && b.h >= 60)) && n >= 3;
     for (let f = 0; f < s.floors; f++) {
       const y = s.ground + f * s.floorHeight;
       const top = f === s.floors - 1;
@@ -329,6 +343,12 @@ export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
     const px = b.x + (rng.next() - 0.5) * Math.max(0, b.w - 7);
     const pz = b.z + (i - (props.length - 1) / 2) * Math.min(4, (b.d - 6) / props.length) + 1;
     out.push({ piece, x: px, y: s.roof, z: pz, yaw: (Math.floor(rng.next() * 4) * Math.PI) / 2, sx: 1, sy: 1, sz: 1, u: 0, v: 0, tint, accent, lit: 0 });
+  });
+  crownTiers(b).forEach((t, k) => {
+    for (const p of planBuilding({ id: `${b.id}:crown${k}`, kind: 'hero', x: t.x, z: t.z, w: t.w, d: t.d, h: t.h, ...(b.front ? { front: b.front } : {}) }, layout)) {
+      // The crown is glass all the way down and wears the shaft's tint, so the whole tower reads as one gilded piece.
+      out.push({ ...p, y: p.y + t.base, tint, accent, lit: p.lit ? 0.75 : 0.4 });
+    }
   });
   return out;
 }

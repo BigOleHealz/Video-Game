@@ -24,7 +24,7 @@ const CSS = `
 .tc-switch{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 112px);width:60px;height:60px;font-size:11px;letter-spacing:.03em}
 .tc-reload{right:calc(env(safe-area-inset-right) + 30px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:54px;height:54px;font-size:10px}
 .tc-scope{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 186px);width:54px;height:54px;font-size:10px}
-.tc-foot .tc-switch{display:flex}.tc-foot.tc-gun .tc-reload{display:flex}.tc-foot.tc-scoped .tc-scope{display:flex}
+.tc-foot .tc-switch{display:flex}.tc-foot.tc-gun .tc-reload,.tc-foot.tc-pass .tc-reload{display:flex}.tc-foot.tc-scoped .tc-scope{display:flex}
 .tc-map{left:calc(env(safe-area-inset-left) + 12px);top:calc(env(safe-area-inset-top) + 12px + var(--mm,134px));width:auto;height:30px;padding:0 14px;border-radius:15px;font-size:12px;letter-spacing:.06em;display:flex}
 .tc-fs{top:calc(env(safe-area-inset-top) + 12px);right:calc(env(safe-area-inset-right) + 12px);width:44px;height:44px;font-size:18px}
 .tc-rotate{position:fixed;inset:0;z-index:20;background:#0b0d10;color:#fff;font:600 18px system-ui,sans-serif;display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
@@ -184,6 +184,9 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     layer.classList.toggle('tc-scoped', w.scope);
     scope.classList.toggle('on', state.scope);
     fire.textContent = state.fireLabel || (w.melee ? 'SWING' : 'FIRE');
+    layer.classList.toggle('tc-pass', !!state.reloadLabel);
+    const again = state.reloadLabel || 'RELOAD';
+    if (reload.textContent !== again) reload.textContent = again;
     const label = w.name.toUpperCase() || 'WEAPON';
     if (swap.textContent !== label) swap.textContent = label;
   }, 100);

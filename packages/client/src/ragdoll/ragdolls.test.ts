@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CITY, initPhysics, KNOCKDOWN_TICKS, MAINLAND, PhysicsWorld, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { beachGround, CITY, HARBOR_BEACH, initPhysics, KNOCKDOWN_TICKS, MAINLAND, PhysicsWorld, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { buildRig, PARTS } from './rig';
 import { GETUP_SECONDS, Ragdolls, type PersonState } from './ragdolls';
 import { chooseImpact } from './impact';
@@ -292,6 +292,21 @@ describe('ragdolls', () => {
     // Let go, it comes back up.
     run(r, root, { ...swimmer, alive: false }, 6);
     expect(at(bones.get('Pelvis')!).y).toBeGreaterThan(WATER_LEVEL - 0.5);
+    r.dispose();
+  });
+
+  it('on a beach\'s slope a body lies on the sand, not sunk into it', () => {
+    const r = new Ragdolls(new PhysicsWorld(CITY), 8);
+    const { root, bones } = avatar(6);
+    // Up the slope, above the waterline.
+    const x = HARBOR_BEACH.east + 3;
+    const ground = beachGround(CITY.lands, x, -215)!;
+    const walker = person({ x, z: -215, y: ground });
+    run(r, root, walker, 0.1);
+    expect(run(r, root, { ...walker, alive: false }, 4)).toBe('limp');
+    const pelvis = at(bones.get('Pelvis')!);
+    expect(pelvis.y).toBeGreaterThan(beachGround(CITY.lands, pelvis.x, pelvis.z)! + 0.03);
+    expect(pelvis.y).toBeLessThan(beachGround(CITY.lands, pelvis.x, pelvis.z)! + 0.4);
     r.dispose();
   });
 

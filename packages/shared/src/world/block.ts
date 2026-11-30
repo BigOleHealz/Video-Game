@@ -20,6 +20,8 @@ export interface Footprint {
   name?: string;
   /** Pre-fractured into chunks that vehicles (and later weapons) can break. */
   destructible?: boolean;
+  /** The face that is the building's front, where it has no road to say so: its door, canopy and signs go there. */
+  front?: 'n' | 'e' | 's' | 'w';
 }
 
 export interface Road {
@@ -143,6 +145,13 @@ export function shoreEdges(lands: readonly Land[]): ShoreEdge[] {
     }
   }
   return edges;
+}
+
+/** True when a shore edge runs along this land's boundary. */
+export function edgeOf(e: ShoreEdge, l: Land): boolean {
+  const onSide = e.axis === 'x' ? e.at === l.north || e.at === l.south : e.at === l.west || e.at === l.east;
+  const [lo, hi] = e.axis === 'x' ? [l.west, l.east] : [l.north, l.south];
+  return onSide && e.from >= lo - 1e-6 && e.to <= hi + 1e-6;
 }
 
 /** The box round a set of lands. */

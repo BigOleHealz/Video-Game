@@ -22,6 +22,8 @@ test.afterAll(() => {
 interface Shot {
   serial: number;
   side: number;
+  by: number;
+  dunk: boolean;
   x: number;
   y: number;
   z: number;
@@ -33,10 +35,11 @@ interface Court {
   phase: number;
   turn: number;
   scores: [number, number];
-  players: [number, number];
-  regulars: [number, number];
+  players: number[];
+  regulars: number[];
   holder: number;
   shot: Shot | null;
+  pass: { serial: number; from: number; to: number } | null;
   result: { serial: number; points: number; flags: number } | null;
 }
 interface GameDebug {
@@ -68,8 +71,8 @@ async function tap(page: Page, code: string): Promise<void> {
 // The rim (HOOP in shared/leisure/basketball).
 const HOOP = { x: 48.5, z: -263.7 };
 
-test('two players take a side each on the Harbor Key court, and both see the same shot and score', async ({ browser }) => {
-  test.setTimeout(240_000);
+test('two players take a side each on the Harbor Key court, pass with their regulars, and both see the same shot and score', async ({ browser }) => {
+  test.setTimeout(300_000);
   const viewport = { width: 480, height: 270 };
   const a = await (await browser.newContext({ viewport })).newPage();
   const b = await (await browser.newContext({ viewport })).newPage();
@@ -84,11 +87,28 @@ test('two players take a side each on the Harbor Key court, and both see the sam
   expect((await game(a, (g) => g.court!.regulars)).every((r) => r > 0)).toBe(true);
 
   await tap(a, 'KeyE');
-  await expect.poll(() => game(a, (g) => g.court?.players)).toEqual([idA, 0]);
+  await expect.poll(() => game(a, (g) => g.court?.players)).toEqual([idA, 0, 0, 0]);
   await tap(b, 'KeyE');
-  for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.court?.players)).toEqual([idA, idB]);
-  // With a player on each side the regulars sit out.
-  await expect.poll(() => game(b, (g) => g.court?.regulars)).toEqual([0, 0]);
+  // Two a side: B takes Sunset, and each player has a regular as their teammate; the two they replaced sit out.
+  for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.court?.players)).toEqual([idA, 0, idB, 0]);
+  await expect.poll(() => game(b, (g) => g.court?.regulars.map((r) => r > 0))).toEqual([false, true, false, true]);
+
+  // When A has the ball, R passes it to their regular, and R again at once calls for it back (a one-two). A guard
+  // can steal from a player who stands still, so if the ball is gone before the pass, wait for it to come back.
+  // The return pass is the second pass after the taps (a steal and a feed would be only one).
+  const mate = await game(a, (g) => g.court!.regulars[1]!);
+  let serial = 0;
+  await expect(async () => {
+    await expect.poll(() => game(a, (g) => g.court?.holder), { timeout: 60_000 }).toBe(idA);
+    const before = await game(a, (g) => g.court?.pass?.serial ?? 0);
+    await tap(a, 'KeyR');
+    await tap(a, 'KeyR');
+    await expect.poll(() => game(a, (g) => g.court?.pass), { timeout: 5_000 }).toMatchObject({ serial: before + 2, from: mate, to: idA });
+    serial = before + 2;
+  }).toPass({ timeout: 150_000 });
+  // The other client sees it too.
+  await expect.poll(() => game(b, (g) => g.court?.pass?.serial ?? 0)).toBeGreaterThanOrEqual(serial);
+  await expect.poll(() => game(a, (g) => g.court?.holder)).toBe(idA);
 
   // Whoever has the ball faces the hoop and shoots: hold Fire, then let go.
   await expect.poll(() => game(a, (g) => g.court?.holder)).toBeGreaterThan(0);
@@ -115,15 +135,15 @@ test('two players take a side each on the Harbor Key court, and both see the sam
 
   // B leaves with E again, and Sunset's regular walks back on.
   await tap(b, 'KeyE');
-  await expect.poll(() => game(a, (g) => g.court?.players)).toEqual([idA, 0]);
-  await expect.poll(() => game(a, (g) => g.court?.regulars[1])).toBeGreaterThan(0);
+  await expect.poll(() => game(a, (g) => g.court?.players)).toEqual([idA, 0, 0, 0]);
+  await expect.poll(() => game(a, (g) => g.court?.regulars[2])).toBeGreaterThan(0);
 
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
 });
 
-test('phone: on the court the buttons read PLAY, then LEAVE and SHOOT', async ({ browser }) => {
+test('phone: on the court the buttons read PLAY, then LEAVE, SHOOT and PASS', async ({ browser }) => {
   test.setTimeout(120_000);
   const context = await browser.newContext({ ...devices['iPhone 13 landscape'] });
   const page = await context.newPage();
@@ -134,6 +154,8 @@ test('phone: on the court the buttons read PLAY, then LEAVE and SHOOT', async ({
   await page.locator('.tc-use').tap();
   await expect(page.locator('.tc-use')).toHaveText('LEAVE');
   await expect(page.locator('.tc-fire')).toHaveText('SHOOT');
+  await expect(page.locator('.tc-reload')).toHaveText('PASS');
+  await expect(page.locator('.tc-reload')).toBeVisible();
   await page.locator('.tc-use').tap();
   await expect(page.locator('.tc-use')).toHaveText('PLAY');
   expect(errors).toEqual([]);
