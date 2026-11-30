@@ -20,4 +20,5 @@ export * from './world/sidewalks';
 export * from './heat';
 export * from './economy';
 export * from './bank';
+export * from './market';
 export * from './fuel';

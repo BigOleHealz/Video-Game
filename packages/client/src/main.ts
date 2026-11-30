@@ -12,6 +12,8 @@ import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
 import { BankUi } from './bank-ui';
 import { BankRoom } from './bank-room';
+import { MarketUi } from './market-ui';
+import { MarketView } from './market-view';
 import { HeistBags } from './heist-bags';
 import { Tracers } from './tracers';
 import { CashBags } from './cash-bags';
@@ -246,6 +248,10 @@ async function main(): Promise<void> {
   let bankRoom: BankRoom | null = null;
   const bankUi = new BankUi((action, item) => connection.sendBank(action, item), detectTouch(location.search));
   const heistBags = new HeistBags();
+  /** Harbor Key Market: counters, your goods and the server's replies. */
+  const marketUi = new MarketUi((action, stall, item) => connection.sendMarket(action, stall, item), detectTouch(location.search));
+  const marketView = new MarketView(profile.tier !== 'low');
+  world.scene.add(marketView.group);
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
   const bags = new CashBags();
@@ -326,6 +332,9 @@ async function main(): Promise<void> {
       sim.physics.setVaultOpen(state.vault === 'open');
       bankRoom?.show(state);
     },
+    onMarket(state) {
+      marketUi.update(state);
+    },
     onClose(reason) {
       status = `disconnected: ${reason}`;
     },
@@ -344,6 +353,11 @@ async function main(): Promise<void> {
     get bankPrompt() { return bankUi.prompting; },
     bankAction: (action: number, item = 0) => connection.sendBank(action, item),
     get heistBags() { return heistBags.count; },
+    /** The market as the server last sent it (counters, your goods), the counter panel where we stand, the reply on screen, and its buttons. */
+    get market() { return marketUi.latest; },
+    get marketPanel() { return marketUi.prompting; },
+    get marketNotice() { return marketUi.notice; },
+    marketAction: (action: number, stall: number, item: number) => connection.sendMarket(action, stall, item),
     get snapshots() { return snapshotCount; },
     get pending() { return predictor?.pendingCount ?? 0; },
     get self() { return predictor?.state ? { ...predictor.state } : null; },
@@ -673,6 +687,7 @@ async function main(): Promise<void> {
     if (predictor?.state) {
       const car = predictor.state.vehicle ? sim.vehicles.get(predictor.state.vehicle) : undefined;
       bankUi.frame(playerId, car?.x ?? predictor.state.x, car?.z ?? predictor.state.z, !car, estimatedTick);
+      marketUi.frame(predictor.state.x, predictor.state.z, !car);
     }
     frame.setNight(world.night);
     lamps.update(target);

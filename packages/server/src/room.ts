@@ -27,6 +27,7 @@ import {
   type VehicleState,
 } from '@game/shared';
 import { Bank } from './bank';
+import { Market } from './market';
 import { Casino, type CasinoOptions } from './casino';
 import { Combat } from './combat';
 import { Traffic } from './traffic';
@@ -69,6 +70,8 @@ export class Room {
   readonly economy: Economy;
   /** Biscayne Mutual: the teller job and the vault heist. */
   readonly bank: Bank;
+  /** Harbor Key Market: counters, shopkeepers and inventories. */
+  readonly market: Market;
   tick = 0;
   private nextId = 1;
 
@@ -90,7 +93,7 @@ export class Room {
       const player = this.sim.players.get(id);
       if (player) {
         this.bank.playerDied(id, player.x, player.y, player.z, tick);
-        return this.economy.playerDied(id, player.x, player.y, player.z, tick);
+        return this.economy.playerDied(id, player.x, player.y, player.z, tick, this.market.takeAll(id));
       }
       const npc = this.peds.peds.get(id) ?? this.police.officers.get(id);
       if (npc) this.economy.npcDied(npc.x, 0, npc.z, tick);
@@ -121,6 +124,12 @@ export class Room {
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
       spill: (x, y, z, cash, tick) => this.economy.drop(x, y, z, cash, tick),
     });
+    this.market = new Market(this.sim, {
+      post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
+      isAlive: (id) => this.peds.isAlive(id),
+      pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
+    });
+    this.economy.onItems = (id, items) => this.market.give(id, items);
     // Officers can't follow anyone into a pocket room; they go by the street door.
     this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : undefined);
   }
@@ -142,6 +151,7 @@ export class Room {
     this.police.join(id, this.policeDefault);
     this.economy.join(id);
     this.bank.join(id);
+    this.market.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
     return player;
@@ -151,6 +161,7 @@ export class Room {
     this.players.delete(id);
     this.casino.remove(id, this.tick);
     this.bank.remove(id, this.tick);
+    this.market.remove(id);
     this.combat.remove(id);
     this.police.leave(id);
     this.economy.remove(id);
@@ -211,6 +222,7 @@ export class Room {
     this.economy.step(this.tick);
     this.casino.step(this.tick);
     this.bank.step(this.tick);
+    this.market.step(this.tick);
   }
 
   /** Where a car's driver gets out: beside the driver's (left) door, level with the seat. */
