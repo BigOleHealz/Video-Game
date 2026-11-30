@@ -122,6 +122,9 @@ export interface PlayerSnapshot {
   jackTicks?: number;
   /** Where they aim, rad up positive (their view pitch), so everyone draws the gun pointing there. Left out means level. */
   aim?: number;
+  /** Crouching or prone (stance.ts), and ticks left getting down or up. Left out standing. */
+  stance?: number;
+  stanceTicks?: number;
   /** At the wheel with the sidearm out of the window (drive-by.ts): the yaw they aim along. Left out otherwise. */
   driveBy?: number;
 }
@@ -263,7 +266,9 @@ const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 2 + 1;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
 /** Carjack: the car being pulled open (u16) and ticks left (u8). */
 const JACK_BYTES = 2 + 1;
-const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 1 + SWIM_BYTES + JACK_BYTES + 1;
+/** Stance in bits 0-1, its ticks left in bits 2-7. */
+const STANCE_BYTES = 1;
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 1 + SWIM_BYTES + JACK_BYTES + 1 + STANCE_BYTES;
 /** Aim pitch on the wire: a signed byte at this many steps per radian (±1.57 rad fits; 1/80 rad is under a degree). */
 const AIM_SCALE = 80;
 const SWING_KINDS: readonly SwingKind[] = ['swing', 'person', 'vehicle'];
@@ -488,6 +493,7 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, p.jack ?? 0); o += 2;
       view.setUint8(o++, Math.max(0, Math.min(255, p.jackTicks ?? 0)));
       view.setInt8(o++, Math.max(-127, Math.min(127, Math.round((p.aim ?? 0) * AIM_SCALE))));
+      view.setUint8(o++, ((p.stance ?? 0) & 3) | (Math.max(0, Math.min(63, p.stanceTicks ?? 0)) << 2));
       if (p.driveBy !== undefined) {
         view.setUint16(o, quantYaw(p.driveBy)); o += 2;
       }
@@ -700,7 +706,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       o = next;
       if (riding) {
         // The ride block sits between the swim block and the carjack bytes.
-        need(RIDE_BYTES + JACK_BYTES + 1 + (count - 1 - i) * PLAYER_BYTES);
+        need(RIDE_BYTES + JACK_BYTES + 1 + STANCE_BYTES + (count - 1 - i) * PLAYER_BYTES);
         o = readRide(view, o, player);
       }
       const jack = view.getUint16(o); o += 2;
@@ -711,6 +717,9 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       }
       const aim = view.getInt8(o++) / AIM_SCALE;
       if (aim) player.aim = aim;
+      const stance = view.getUint8(o++);
+      if (stance & 3) player.stance = stance & 3;
+      if (stance >> 2) player.stanceTicks = stance >> 2;
       if (flags & 0x20) {
         need(DRIVE_BY_BYTES + (count - 1 - i) * PLAYER_BYTES);
         player.driveBy = yawFrom(view.getUint16(o)); o += 2;

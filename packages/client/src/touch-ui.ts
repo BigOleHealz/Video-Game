@@ -12,7 +12,10 @@ const CSS = `
 .tc-foot .tc-sprint,.tc-foot .tc-fire{display:flex}.tc-swim .tc-fire{display:none}.tc-swim .tc-dive,.tc-swim .tc-rise{display:flex}.tc-car .tc-gas,.tc-car .tc-brake,.tc-car .tc-drift{display:flex}.tc-ride .tc-rise{display:flex}.tc-ride.tc-board .tc-dive,.tc-ride.tc-board .tc-fire{display:flex}.tc-ride .tc-dive{bottom:calc(env(safe-area-inset-bottom) + 28px)}
 .tc-use,.tc-fs{display:flex}
 .tc-car.tc-driveby .tc-fire{display:flex;right:calc(env(safe-area-inset-right) + 30px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:64px;height:64px;font-size:11px}
-.tc-foot .tc-jump{display:flex}.tc-swim .tc-jump{display:none}
+.tc-foot .tc-jump,.tc-foot .tc-crouch,.tc-foot .tc-prone{display:flex}.tc-swim .tc-jump,.tc-swim .tc-crouch,.tc-swim .tc-prone{display:none}
+.tc-crouch{right:calc(env(safe-area-inset-right) + 190px);bottom:calc(env(safe-area-inset-bottom) + 106px);width:56px;height:56px;font-size:11px}
+.tc-prone{right:calc(env(safe-area-inset-right) + 192px);bottom:calc(env(safe-area-inset-bottom) + 176px);width:52px;height:52px;font-size:10px}
+.tc-crouch.low,.tc-prone.low{background:rgba(255,255,255,.3)}
 .tc-sprint{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
 .tc-fire{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 108px);width:76px;height:76px}
 .tc-use{right:calc(env(safe-area-inset-right) + 104px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
@@ -56,13 +59,15 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   const dive = button('tc-dive', 'DIVE');
   const rise = button('tc-rise', 'RISE');
   const jump = button('tc-jump', 'JUMP');
+  const crouch = button('tc-crouch', 'CROUCH');
+  const prone = button('tc-prone', 'PRONE');
   const fs = button('tc-fs', '⛶');
   const map = button('tc-map', 'MAP');
   const swap = button('tc-switch', 'WEAPON');
   const reload = button('tc-reload', 'RELOAD');
   const scope = button('tc-scope', 'SCOPE');
   if (onMap) layer.append(map);
-  layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, dive, rise, jump);
+  layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, dive, rise, jump, crouch, prone);
   const rotate = el('div', 'tc-rotate');
   rotate.textContent = 'Rotate your phone to landscape to play';
   document.body.append(layer, rotate);
@@ -150,6 +155,8 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   hold(rise, (d) => { state.rise = d; });
   hold(use, (d) => { if (d) state.usePressed = true; });
   hold(jump, (d) => { if (d) state.jumpPressed = true; });
+  hold(crouch, (d) => { if (d) state.crouchPressed = true; });
+  hold(prone, (d) => { if (d) state.pronePressed = true; });
   hold(swap, (d) => { if (d) state.switchPressed = true; });
   hold(reload, (d) => { if (d) state.reloadPressed = true; });
   on(scope, 'pointerdown', (e: PointerEvent) => {
@@ -174,6 +181,8 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     layer.classList.toggle('tc-swim', !state.driving && !state.riding && state.swimming);
     layer.classList.toggle('tc-ride', state.riding);
     layer.classList.toggle('tc-board', state.riding && state.board);
+    crouch.classList.toggle('low', state.stance === 1);
+    prone.classList.toggle('low', state.stance === 2);
     const ride = state.riding ? (state.board ? 'OLLIE' : 'HOP') : 'RISE';
     if (rise.textContent !== ride) rise.textContent = ride;
     const under = state.riding ? 'SHOVE' : 'DIVE';

@@ -19,6 +19,7 @@ import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, ty
 import { skateParkFloor } from './leisure/skate-park';
 import { carSubmerged, CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
 import { bailVelocity } from './bail';
+import { clearStance, stanceBusy, stepStance } from './stance';
 import { knockPush, PROP_KINDS, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, type PropKind } from './props';
 import type { BlockLayout, Pose } from './world/block';
 
@@ -305,11 +306,12 @@ export class Simulation {
   setPlayer(id: number, state: SimPlayer): void {
     const existing = this.players.get(id);
     if (existing) {
-      // An overwrite: swim, ride and carjack fields the new state leaves out are gone (a respawn, a snapshot on dry land).
+      // An overwrite: swim, ride, carjack and stance fields the new state leaves out are gone (a respawn, a snapshot on dry land).
       resetSwim(existing);
       resetRide(existing);
       delete existing.jack;
       delete existing.jackTicks;
+      clearStance(existing);
       Object.assign(existing, state);
     } else {
       this.players.set(id, { ...state });
@@ -338,6 +340,8 @@ export class Simulation {
   private step(id: number, p: SimPlayer, input: InputCommand, dt: number): void {
     // Knocked down or killed on a ride: it's dropped where they fell.
     if (isRiding(p) && (isDead(p) || p.down)) dismountRide(p, this.rides);
+    // Only plain walking keeps a crouch or prone: a car, a ride, the water, the air or a knockdown stands them up.
+    if ((p.stance !== undefined || p.stanceTicks !== undefined) && (isDead(p) || p.down || p.vehicle || p.jack || isRiding(p) || p.mode)) clearStance(p);
     // The dead don't move or drive; both sides know from the health in the snapshot.
     if (isDead(p)) {
       p.vx = 0;
@@ -428,11 +432,14 @@ export class Simulation {
     if (p.mode === MoveMode.Vault) return stepVault(id, p, this.water, dt);
     if (p.mode === MoveMode.Climb) return stepClimb(id, p, this.water, dt);
     if (isSwimming(p)) return stepSwim(id, p, input, this.water, dt);
-    if (tryJump(p, input, this.layout.lands)) return isJumping(p) ? stepJump(id, p, this.layout.lands, this.physics, dt) : stepVault(id, p, this.water, dt);
-    if (tryVault(p, input, this.water)) return stepVault(id, p, this.water, dt);
+    // Crouch and prone (C and Z): a jump or sprint from a crouch stands them up instead, and low bodies go slower.
+    const low = stepStance(p, input);
+    const walk = low.buttons === input.buttons ? input : { ...input, buttons: low.buttons };
+    if (tryJump(p, walk, this.layout.lands)) return isJumping(p) ? stepJump(id, p, this.layout.lands, this.physics, dt) : stepVault(id, p, this.water, dt);
+    if (!p.stance && !stanceBusy(p) && tryVault(p, walk, this.water)) return stepVault(id, p, this.water, dt);
     breathe(p, dt);
     // Wading on a beach or in the Beach Club's pool: slower the deeper the water.
-    const next = stepPlayer(p, input, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL));
+    const next = stepPlayer(p, walk, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL), low.speed);
     const resolved = this.physics.moveCharacter(id, next.x - p.x, next.z - p.z);
     // Velocity follows what actually happened, so walking into a wall doesn't build speed.
     p.vx = (resolved.x - p.x) / dt;
