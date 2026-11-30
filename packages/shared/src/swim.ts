@@ -46,7 +46,7 @@ export const CLIMB_TICKS = 30;
 const VAULT_LANDING = SEAWALL_THICKNESS + 0.9;
 const CLIMB_LANDING = 0.6;
 /** Walkers this close to the edge (m) can vault; swimmers this close to it can climb out. */
-const VAULT_REACH = 0.7;
+export const VAULT_REACH = 0.7;
 const CLIMB_REACH = 1.4;
 /** Height a vault clears, and the top of the haul out (just over the parapet). */
 const VAULT_HEIGHT = 1;
@@ -114,7 +114,7 @@ export function startSwimming(p: PlayerState, x: number, z: number): void {
 }
 
 /** The camera-relative stick as a world direction and its strength (0..1). */
-function stick(input: InputCommand): { dx: number; dz: number; amount: number } {
+export function stick(input: InputCommand): { dx: number; dz: number; amount: number } {
   const length = Math.hypot(input.moveX, input.moveZ);
   if (length < 1e-6) return { dx: 0, dz: 0, amount: 0 };
   const scale = 1 / Math.max(1, length);
@@ -145,13 +145,18 @@ export function tryVault(p: PlayerState, input: InputCommand, world: SwimWorld):
     p.push = push;
     return false;
   }
+  startVault(p, shore);
+  return true;
+}
+
+/** Starts a vault over `shore`'s seawall into the water (a push into it, or a jump at it). */
+export function startVault(p: PlayerState, shore: ShoreSide): void {
   delete p.push;
   p.mode = MoveMode.Vault;
   p.move = VAULT_TICKS;
   p.side = shore.side;
   p.vx = p.vz = 0;
   p.yaw = Math.atan2(-shore.nx, -shore.nz);
-  return true;
 }
 
 /** The shore being vaulted or climbed, found again from where the player is now. */

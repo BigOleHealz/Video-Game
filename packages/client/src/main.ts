@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping } from '@game/shared';
 import { COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
@@ -13,6 +13,7 @@ import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
 import { DiveView, divePose, divePrompt } from './dive-view';
+import { jumpInPrompt } from './jump-prompt';
 import { PromptLine } from './prompt-line';
 import { dockPrompt, rentalBerths } from './dock-ui';
 import { CasinoForecourtView } from './casino-forecourt';
@@ -73,6 +74,9 @@ const PLAYER_CLIPS = 'rocketbox/female';
 const DIVE_CLIPS = 'rocketbox/female-dive';
 /** Within this of the tower, the dive clips are fetched (well before anyone could reach the ladder). */
 const DIVE_CLIPS_RANGE = 160;
+/** The jump's take-off, air and landing, for the same skeleton. Fetched on the first jump seen, or this long into play: after the first download, which they'd push over budget. */
+const JUMP_CLIPS = 'rocketbox/female-jump';
+const JUMP_CLIPS_AFTER = 8;
 const CAR_MODEL = 'cheetah-supercar';
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
@@ -213,6 +217,12 @@ async function main(): Promise<void> {
   const anims = haveAssets ? await assets.clipSet(PLAYER_CLIPS).catch(() => null) : null;
   let diveAnims: Map<string, THREE.AnimationClip> | null = null;
   let diveAnimsRequested = false;
+  let jumpAnims: Map<string, THREE.AnimationClip> | null = null;
+  let jumpAnimsRequested = false;
+  /** Seconds since the first snapshot drew, for fetching late clip sets. */
+  let playSeconds = 0;
+  /** Once the player has been in the water, the seawall stops telling them how to get in. */
+  let beenInWater = false;
   const gaitInfo = anims && GAITS.every((g) => anims.info[g]) && anims.clips.has('idle') ? (anims.info as Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>) : null;
   const locomotion = new Map<number, Locomotion>();
 
@@ -250,6 +260,7 @@ async function main(): Promise<void> {
         if (anims && gaitInfo) {
           const loco = new Locomotion(model, anims.clips, gaitInfo);
           if (diveAnims) loco.addDiveClips(diveAnims);
+          if (jumpAnims) loco.addJumpClips(jumpAnims);
           loco.upperBodyPunches = true; // players throw punches on the move
           locomotion.set(id, loco);
         }
@@ -1016,6 +1027,16 @@ async function main(): Promise<void> {
         for (const loco of locomotion.values()) loco.addDiveClips(set.clips);
       }).catch((e: unknown) => console.warn('dive clips failed to load', e));
     }
+    // The jump clips: on the first jump anyone makes, or once the first download is well over.
+    playSeconds += frameDt;
+    if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || remotes.some((p) => isJumping(p)))) {
+      jumpAnimsRequested = true;
+      void assets.clipSet(JUMP_CLIPS).then((set) => {
+        if (!set) return;
+        jumpAnims = set.clips;
+        for (const loco of locomotion.values()) loco.addJumpClips(set.clips);
+      }).catch((e: unknown) => console.warn('jump clips failed to load', e));
+    }
     const pulls = new Map<number, number | null>(remotes.map((p) => [p.id, jackPull(p)]));
     if (predictor?.state) pulls.set(playerId, jackPull(predictor.state));
     for (const [id, loco] of locomotion) {
@@ -1023,6 +1044,7 @@ async function main(): Promise<void> {
       loco.doorPull = pulls.get(id) ?? null;
       const diver = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       loco.dive = diver ? divePose(diver) : null;
+      loco.jump = diver && isJumping(diver) ? (diver.move ?? 0) * TICK_DT : null;
       loco.pullSeconds = JACK_TICKS * TICK_DT;
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
       else loco.update(frameDt, avatar.position, swimmers.has(id));
@@ -1150,7 +1172,9 @@ async function main(): Promise<void> {
       // The touch buttons say what they do on the court.
       const playing = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
       const dive = divePrompt(predictor.state, !car, touchUi);
-      divePromptLine.show(dive);
+      if (inWater(me)) beenInWater = true;
+      // At the seawall looking out: how to get in (the dock's hire prompt wins where both apply).
+      divePromptLine.show(dive ?? (dockLine.text ? null : jumpInPrompt(me, !car, touchUi, CITY.lands, beenInWater)));
       input.touch.useLabel = playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : dive ? (predictor.state.mode ? 'JUMP' : 'CLIMB') : '';
       input.touch.fireLabel = hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, estateEntrances);

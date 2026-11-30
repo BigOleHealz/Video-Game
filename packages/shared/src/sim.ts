@@ -11,6 +11,7 @@ import { PhysicsWorld } from './physics';
 import { TICK_DT } from './constants';
 import { stepFuel } from './fuel';
 import { isDiving, stepDive, tryDive } from './dive';
+import { isJumping, stepJump, tryJump } from './jump';
 import { CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type VehicleHooks, type VehicleState } from './vehicle';
 import type { BlockLayout, Pose } from './world/block';
 
@@ -243,6 +244,11 @@ export class Simulation {
     }
     // Knocked down: no control, just the knockback slide (same on the server and in prediction).
     if (p.down) {
+      // Knocked out of the air: on the ground from here (the slide below snaps to it).
+      if (isJumping(p)) {
+        delete p.mode;
+        delete p.move;
+      }
       const speed = Math.hypot(p.vx, p.vz);
       if (speed === 0) return;
       const k = Math.max(0, speed - KNOCKBACK_DECEL * dt) / speed;
@@ -263,6 +269,8 @@ export class Simulation {
     // The high-dive: up the ladder, out on the board, and off (scripted, so prediction matches).
     if (isDiving(p)) return stepDive(id, p, input, this.layout.lands, this.physics);
     if (!p.vehicle && tryDive(p, input, this.layout.lands)) return stepDive(id, p, input, this.layout.lands, this.physics);
+    // In the air: no getting into cars, no new jumps, until the landing.
+    if (isJumping(p)) return stepJump(id, p, this.layout.lands, this.physics, dt);
     if (input.buttons & Buttons.Use) this.toggleVehicle(id, p);
     if (p.jack) return;
     const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
@@ -293,6 +301,7 @@ export class Simulation {
     if (p.mode === MoveMode.Vault) return stepVault(id, p, this.water, dt);
     if (p.mode === MoveMode.Climb) return stepClimb(id, p, this.water, dt);
     if (isSwimming(p)) return stepSwim(id, p, input, this.water, dt);
+    if (tryJump(p, input, this.layout.lands)) return isJumping(p) ? stepJump(id, p, this.layout.lands, this.physics, dt) : stepVault(id, p, this.water, dt);
     if (tryVault(p, input, this.water)) return stepVault(id, p, this.water, dt);
     breathe(p, dt);
     const next = stepPlayer(p, input, dt);

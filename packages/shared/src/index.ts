@@ -26,6 +26,7 @@ export * from './bank';
 export * from './market';
 export * from './fuel';
 export * from './dive';
+export * from './jump';
 export * from './water';
 export * from './swim';
 export * from './boat';
