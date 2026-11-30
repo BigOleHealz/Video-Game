@@ -77,6 +77,9 @@ const STUCK_TICKS = 45;
 const PEOPLE_GAP = 1.5;
 /** Braking (m/s²) a cruiser plans on when slowing for someone in its path. */
 const PEOPLE_BRAKE = 6;
+/** Cruisers stop this far (m, bumper to bumper) behind a stopped car in their path, and count slower than STOPPED_CAR_SPEED (m/s) as stopped. */
+const CAR_GAP = 1;
+const STOPPED_CAR_SPEED = 1;
 /** With the siren on, cruisers drive this far left of the lane centre: near the middle of the road, clear of traffic pulled over at the kerb. */
 const SIREN_LANE_SHIFT = 1.7;
 const REVERSE_TICKS = 36;
@@ -114,6 +117,9 @@ interface Cruiser {
   stopped: number;
   stuck: number;
   reverse: number;
+  /** Where steering last left the car: how far it really went since (a car shoving another, or pinned against it, can show wheel speed while going nowhere). */
+  lastX?: number;
+  lastZ?: number;
   /** Roadblocks: the tick the suspect was last near enough to matter. */
   held: number;
 }
@@ -574,11 +580,20 @@ export class Pursuit {
     const target = facingAway ? Math.min(want, 6) : want * (1 - Math.min(0.6, Math.abs(err) * 0.5));
     // A positive yaw error is a turn to the left; positive steer turns right.
     const steer = Math.max(-1, Math.min(1, -err * 2.4 - v.spin * 0.12));
-    // Slow so as to stop short of anyone on foot in the way: players, pedestrians and officers.
+    // Slow so as to stop short of anyone on foot in the way (players, pedestrians and officers), and of a parked or
+    // stopped car: pushing at one (a player's car left in the lane) shoved it down the road instead of going round.
     const gap = this.peopleAhead(v);
     const safe = gap < Infinity ? Math.sqrt(2 * PEOPLE_BRAKE * Math.max(0, gap - PEOPLE_GAP)) : Infinity;
-    const throttle = Math.max(-1, Math.min(1, (Math.min(target, safe) - v.speed) * 0.35));
-    if (throttle > 0.3 && Math.abs(v.speed) < 0.4) c.stuck++;
+    const carGap = this.stoppedCarAhead(v);
+    const clear = carGap < Infinity ? Math.sqrt(2 * PEOPLE_BRAKE * Math.max(0, carGap - CAR_GAP)) : Infinity;
+    const throttle = Math.max(-1, Math.min(1, (Math.min(target, safe, clear) - v.speed) * 0.35));
+    // Held up behind a car that isn't moving (but never by a person, who will step aside): back off and come round it.
+    const heldByCar = clear < target && clear < safe && target > 1;
+    // Stuck by how far it really went: pressed against a car it can still show some wheel speed while going nowhere.
+    const went = c.lastX === undefined ? Infinity : Math.hypot(v.x - c.lastX, v.z - c.lastZ!) / TICK_DT;
+    c.lastX = v.x;
+    c.lastZ = v.z;
+    if (((throttle > 0.3 || heldByCar) && Math.min(Math.abs(v.speed), went) < 0.4) || (Math.min(target, safe) > 0.3 && went < 0.2)) c.stuck++;
     else c.stuck = Math.max(0, c.stuck - 2);
     if (c.stuck > STUCK_TICKS) {
       c.stuck = 0;
@@ -603,6 +618,29 @@ export class Pursuit {
     for (const p of this.sim.players.values()) if (!p.vehicle && !isDead(p)) consider(p.x, p.z);
     for (const p of this.people?.targets() ?? []) consider(p.x, p.z);
     for (const o of this.police.targets()) consider(o.x, o.z);
+    return best;
+  }
+
+  /**
+   * Gap (m, bumper to bumper) to the nearest stopped car in a car-wide corridor ahead, or Infinity. The suspect's own car
+   * is left out (following, boxing and PIT steer round or into it on purpose), and so is anything moving, which the
+   * siren clears.
+   */
+  private stoppedCarAhead(v: VehicleState): number {
+    const [fx, fz] = forward(v.yaw);
+    const range = CHEETAH.halfLength * 2 + 4 + Math.max(0, v.speed) ** 2 / (2 * PEOPLE_BRAKE) + Math.max(0, v.speed) * 0.4;
+    const target = this.cruisers.get(v.id)?.target;
+    const own = target !== undefined ? this.sim.players.get(target)?.vehicle : undefined;
+    let best = Infinity;
+    for (const o of this.sim.vehicles.values()) {
+      if (o.id === v.id || o.id === own || Math.abs(o.speed) > STOPPED_CAR_SPEED || isBoat(o)) continue;
+      const dx = o.x - v.x;
+      const dz = o.z - v.z;
+      const along = dx * fx + dz * fz;
+      if (along <= 0 || along > range) continue;
+      if (Math.abs(dx * -fz + dz * fx) > CHEETAH.halfWidth * 2 + 0.3) continue;
+      best = Math.min(best, along - CHEETAH.halfLength * 2);
+    }
     return best;
   }
 
