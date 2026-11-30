@@ -8,6 +8,8 @@ import {
   createRng,
   PED_ID_BASE,
   VEHICLE_HEALTH,
+  CRASH_DAMAGE_PER_MS,
+  CRASH_DAMAGE_SPEED,
   Simulation,
   TICK_DT,
   type BlockLayout,
@@ -25,6 +27,9 @@ import { Pedestrians } from './pedestrians';
 import { Police } from './police';
 import { Economy } from './economy';
 import { TRAFFIC_ID_BASE } from './traffic';
+
+/** Closing speed (m/s) at which a rammed traffic car loses its driver's control and is left to the physics. */
+export const TRAFFIC_KNOCKOUT_SPEED = 4;
 
 /** Until the real economy exists, everyone starts with enough to try the tables. */
 
@@ -75,6 +80,12 @@ export class Room {
       if (player) return this.economy.playerDied(id, player.x, player.y, player.z, tick);
       const npc = this.peds.peds.get(id) ?? this.police.officers.get(id);
       if (npc) this.economy.npcDied(npc.x, 0, npc.z, tick);
+    };
+    // A car rammed by another takes damage too (credited to the rammer), and traffic knocked hard
+    // stops being driven: it slides and spins off under the physics, then coasts to a stop.
+    this.sim.onBump = (v, other, closing) => {
+      if (closing > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (closing - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver);
+      if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED) other.ai = false;
     };
     this.police.shoot = (_officer, target, shot, damage, tick) => {
       this.combat.addShot(shot);
@@ -198,6 +209,10 @@ export class Room {
   }
 
   snapshotVehicles(): VehicleSnapshot[] {
-    return [...this.sim.vehicles.values()].map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, steer: v.steer, driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked }));
+    return [...this.sim.vehicles.values()].map((v) => ({
+      id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
+      pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked,
+    }));
   }
 }

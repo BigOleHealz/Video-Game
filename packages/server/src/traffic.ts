@@ -3,6 +3,7 @@ import {
   CHEETAH,
   createRng,
   createVehicle,
+  settleBody,
   isDead,
   signalLight,
   TICK_DT,
@@ -153,6 +154,14 @@ export class Traffic {
   }
 
   private drive(v: VehicleState, d: Driver, seconds: number): void {
+    const yaw0 = v.yaw;
+    const wx0 = -Math.sin(yaw0) * v.speed;
+    const wz0 = -Math.cos(yaw0) * v.speed;
+    this.steerLane(v, d, seconds);
+    settleBody(v, wx0, wz0, yaw0, TICK_DT);
+  }
+
+  private steerLane(v: VehicleState, d: Driver, seconds: number): void {
     const lane = this.lanes[d.lane]!;
     const turn = d.turn >= 0 ? lane.turns[d.turn]! : null;
     let target = turn ? (turn.kind === 'straight' ? CRUISE_SPEED : TURN_SPEED) : CRUISE_SPEED;
@@ -281,6 +290,7 @@ export class Traffic {
       v.yaw = lane.yaw;
     }
     v.lateral = 0;
+    v.spin = 0;
     v.steer = 0;
     this.sim.physics.placeBox(v.id, v.x, v.z, v.yaw);
   }

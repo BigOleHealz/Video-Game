@@ -8,6 +8,12 @@ export interface CarPose {
   y: number;
   z: number;
   yaw: number;
+  /** Body attitude from the suspension, rad: pitch positive nose down, roll positive leaning right. */
+  pitch?: number;
+  roll?: number;
+  /** Front wheel steer -1..1 and road speed (m/s), for the wheels. */
+  steer?: number;
+  speed?: number;
   wrecked: boolean;
 }
 
@@ -15,6 +21,8 @@ export interface CarPose {
 const PAINTS = [0xf2f2ef, 0xb9bcc0, 0x1b1c1e, 0x8f1d1d, 0x5a5f66, 0x2b3a4f, 0x2f4a3a, 0xc9b99a, 0x7a1f2b, 0x3c6e9e, 0xe8e2d0, 0x4b4f54];
 const ORIGINAL = -1;
 const BODY_MATERIAL = 'Cheetah_Body';
+/** Height (m) the body pitches and rolls about: roughly the centre of mass. */
+const BODY_PIVOT = 0.45;
 /** Wrecks: every part darkened to burnt metal. */
 const BURNT = new THREE.Color(0x161412);
 
@@ -24,6 +32,32 @@ export function paintFor(id: number): number {
   let h = Math.imul(id ^ 0x9e3779b9, 0x85ebca6b);
   h ^= h >>> 13;
   return PAINTS[(h >>> 0) % PAINTS.length]!;
+}
+
+const KEPT_ATTRIBUTES = ['position', 'normal', 'uv'] as const;
+
+/**
+ * A non-indexed copy of the geometry with plain float position, normal and uv. The asset pipeline
+ * quantizes vertices (int16 or int8, normalized, with the node scale undoing it), so baking the
+ * world matrix into those attributes directly would write metre values into a [-1, 1] integer
+ * range and wrap them: the car came out as a torn shell. Dequantizing first keeps every vertex.
+ */
+export function toFloatGeometry(source: THREE.BufferGeometry): THREE.BufferGeometry {
+  const index = source.index;
+  const count = index ? index.count : source.getAttribute('position').count;
+  const out = new THREE.BufferGeometry();
+  for (const name of KEPT_ATTRIBUTES) {
+    const attr = source.getAttribute(name) as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
+    if (!attr) continue;
+    const size = attr.itemSize;
+    const array = new Float32Array(count * size);
+    for (let i = 0; i < count; i++) {
+      const v = index ? index.getX(i) : i;
+      for (let c = 0; c < size; c++) array[i * size + c] = attr.getComponent(v, c);
+    }
+    out.setAttribute(name, new THREE.Float32BufferAttribute(array, size));
+  }
+  return out;
 }
 
 interface Part {
@@ -48,7 +82,9 @@ export class CarFleet {
   private q = new THREE.Quaternion();
   private p = new THREE.Vector3();
   private one = new THREE.Vector3(1, 1, 1);
-  private up = new THREE.Vector3(0, 1, 0);
+  private e = new THREE.Euler();
+  /** Pivot the body about a point near its centre of mass, not the road. */
+  private drop = new THREE.Matrix4().makeTranslation(0, -BODY_PIVOT, 0);
   private c = new THREE.Color();
 
   constructor(readonly capacity: number, placeholderMaterial: THREE.Material) {
@@ -78,9 +114,7 @@ export class CarFleet {
     model.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || Array.isArray(mesh.material)) return;
-      let g = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
-      if (g.index) g = g.toNonIndexed();
-      for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+      const g = toFloatGeometry(mesh.geometry).applyMatrix4(mesh.matrixWorld);
       const key = `${mesh.material.uuid}:${Object.keys(g.attributes).sort().join(',')}`;
       const entry = groups.get(key) ?? { material: mesh.material, geometries: [] };
       entry.geometries.push(g);
@@ -115,7 +149,11 @@ export class CarFleet {
     const meshes = this.parts.length ? this.parts : [{ mesh: this.placeholder, body: true }];
     for (let i = 0; i < n; i++) {
       const car = cars[i]!;
-      this.m.compose(this.p.set(car.x, car.y, car.z), this.q.setFromAxisAngle(this.up, car.yaw), this.one);
+      // Yaw, then the body's pitch (about its right axis) and roll (about its length). The car's
+      // forward is -Z, so a nose-down pitch is a negative rotation about +X, and a lean to the
+      // right a negative one about +Z.
+      this.e.set(-(car.pitch ?? 0), car.yaw, -(car.roll ?? 0), 'YXZ');
+      this.m.compose(this.p.set(car.x, car.y + BODY_PIVOT, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
       const paint = paintFor(car.id);
       for (const part of meshes) {
         part.mesh.setMatrixAt(i, this.m);

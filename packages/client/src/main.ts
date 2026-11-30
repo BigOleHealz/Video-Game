@@ -355,6 +355,8 @@ async function main(): Promise<void> {
   let accumulator = 0;
   /** The local player's drawn pose before the latest tick; frames between ticks blend from it. */
   let previous: { x: number; z: number; yaw: number } | null = null;
+  /** The driven car's body attitude before the last predicted step, blended like `previous`. */
+  let previousBody = { pitch: 0, roll: 0 };
   let last = performance.now();
 
   // `?stats`: frame-time readout for checking the budget on a real device.
@@ -388,6 +390,8 @@ async function main(): Promise<void> {
       const seated = casinoUi.seat >= 0;
       const cmd = quantizeInput(casino ? { ...raw, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: raw.buttons & ~(Buttons.Fire | (seated ? Buttons.Sprint : 0)) } : raw);
       previous = predictor.visual;
+      const body = predictor.vehicle;
+      previousBody = { pitch: body?.pitch ?? 0, roll: body?.roll ?? 0 };
       predictor.apply(cmd);
       connection.sendInput(cmd);
       localTick++;
@@ -432,7 +436,7 @@ async function main(): Promise<void> {
       const predicted = v.id === driving ? sim.vehicles.get(driving) : undefined;
       // Our own car is drawn where prediction puts it (set below), and its smoke starts there too.
       fx.car(predicted ? { ...v, x: predicted.x, z: predicted.z, yaw: predicted.yaw } : v, frameDt);
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, wrecked: v.wrecked });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, steer: v.steer, speed: v.speed, wrecked: v.wrecked });
     }
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
     fxSeen.clear();
@@ -456,6 +460,14 @@ async function main(): Promise<void> {
         own.y = 0;
         own.z = visual.z;
         own.yaw = visual.yaw;
+        const car = predictor.vehicle;
+        if (car) {
+          const t = Math.min(1, accumulator / TICK_DT);
+          own.pitch = previousBody.pitch + (car.pitch - previousBody.pitch) * t;
+          own.roll = previousBody.roll + (car.roll - previousBody.roll) * t;
+          own.steer = car.steer;
+          own.speed = car.speed;
+        }
       }
       target.set(visual.x, self.y + (driving ? 1.2 : 1.5), visual.z);
       // On foot the camera orbits a point over the right shoulder, matching the server's aim ray.

@@ -402,8 +402,13 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   await game(a, (g) => g.press('KeyE', false));
   await expect.poll(() => game(a, (g) => (g as unknown as { driving: number }).driving)).toBe(1);
 
+  // Hold the throttle until A's own car has gone 12 m (a launch is traction-limited, about
+  // 8 m/s², and a slow headless runner steps fewer ticks per wall-clock second).
   await game(a, (g) => g.press('KeyW', true));
-  await a.waitForTimeout(2000);
+  await expect.poll(async () => {
+    const s = (await game(a, (g) => g.self))!;
+    return Math.hypot(s.x - car.x, s.z - car.z);
+  }, { timeout: 15_000, intervals: [200] }).toBeGreaterThan(12);
   await game(a, (g) => g.press('KeyW', false));
 
   // B sees the car well away from where it was parked.

@@ -42,7 +42,23 @@ export class SnapshotBuffer {
   }
 
   sampleVehicles(renderTick: number, tickDt: number): VehicleSnapshot[] {
-    return this.sampleOf('vehicles', renderTick, tickDt, (v) => ({ x: -Math.sin(v.yaw) * v.speed, z: -Math.cos(v.yaw) * v.speed }));
+    const out = this.sampleOf('vehicles', renderTick, tickDt, (v) => ({ x: -Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.lateral, z: -Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.lateral }));
+    // The body's pitch and roll blend too, or they'd step at the 15 Hz snapshot rate.
+    const frames = this.frames;
+    if (frames.length < 2) return out;
+    let i = frames.length - 1;
+    while (i > 0 && frames[i]!.tick > renderTick) i--;
+    const a = frames[i]!;
+    const b = frames[i + 1];
+    if (!b) return out;
+    const t = Math.min(1, Math.max(0, (renderTick - a.tick) / (b.tick - a.tick)));
+    for (const v of out) {
+      const ea = a.vehicles.get(v.id);
+      if (!ea) continue;
+      v.pitch = lerp(ea.pitch, v.pitch, t);
+      v.roll = lerp(ea.roll, v.roll, t);
+    }
+    return out;
   }
 
   /** Pedestrians at a fractional server tick (no extrapolation: they walk slowly). */
