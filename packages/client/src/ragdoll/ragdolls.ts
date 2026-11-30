@@ -1,0 +1,783 @@
+import RAPIER from '@dimforge/rapier3d-deterministic-compat';
+import * as THREE from 'three/webgpu';
+import { BLAST_RADIUS, CHEETAH, KNOCKDOWN_TICKS, TICK_DT, type PhysicsWorld } from '@game/shared';
+import { buildRig, GROUP, groups, type Rig } from './rig';
+import { chooseImpact, type BlastRecord, type CarPoseLite, type Impact, type ShotRecord } from './impact';
+
+/** The ragdoll world steps at a fixed 60 Hz, at most this many steps a frame (a long stall drops time instead of piling up work). */
+export const RAGDOLL_STEP = 1 / 60;
+const MAX_STEPS = 4;
+/** Seconds to blend a knocked-down body back into its animation. */
+export const GETUP_SECONDS = 1.1;
+/** Seconds a fresh ragdoll ignores cars: the server lets cars drive through people, so the one that hit them is usually overlapping. */
+const CAR_GRACE = 0.3;
+/** Static world copied in around each active ragdoll (half extents) and how often that is refreshed. */
+const STATIC_HALF = 8;
+const STATIC_REFRESH = 0.5;
+/** Cars this close to an active ragdoll become kinematic boxes in its world. */
+const CAR_RANGE = 12;
+/** Dead bodies' poses are kept this long after they leave the drawn set, so one coming back into view lies where it fell. */
+const CACHE_SECONDS = 30;
+const SHOT_PUSH = 3.5;
+/** Seconds of the server's slide read to find a shove nobody here saw the cause of, and the most it can add (m/s). */
+const SHOVE_READ = 0.12;
+const SHOVE_MAX = 8;
+/** Seconds down before a body starts settling. */
+const SETTLE_AFTER = 1.6;
+/** A body still moving this long after its last throw freezes anyway. */
+const FREEZE_AFTER = 7;
+/** Joint friction (a velocity motor toward zero): dead weight, not a rubber doll. */
+const JOINT_FRICTION = 0.6;
+
+export type Mode = 'anim' | 'limp' | 'blend';
+
+export interface PersonState {
+  /** Shot target id: players and pedestrians share one id space. */
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  alive: boolean;
+  down: boolean;
+  /** The server tick this state is drawn at, to match events against. */
+  tick: number;
+}
+
+interface Pose { p: THREE.Vector3; q: THREE.Quaternion }
+
+interface Limp {
+  /** Null once frozen: the pose stays, the bodies are gone. */
+  bodies: RAPIER.RigidBody[] | null;
+  /** Each part's bone world scale, kept from when it went limp. */
+  scales: THREE.Vector3[];
+  /** Last body poses (world). */
+  poses: Pose[];
+  age: number;
+  /** Seconds since it was last thrown: drives settling. */
+  still: number;
+  /** Seconds it has been asleep: then it freezes. */
+  asleep: number;
+  rootY: number;
+  rootYaw: number;
+  /** Bones need one write (restored from cache onto a fresh model). */
+  dirty: boolean;
+  groupsOn: boolean;
+  /** A knockdown with no cause seen here (a shove the server gave): where they were, to read the shove off the server's slide. */
+  shove: { t: number; x: number; z: number } | null;
+}
+
+interface Person {
+  key: string;
+  root: THREE.Object3D;
+  rig: Rig | null;
+  rigFor: THREE.Object3D | null;
+  alive: boolean;
+  down: boolean;
+  lastX: number;
+  lastZ: number;
+  vx: number;
+  vz: number;
+  mode: Mode;
+  limp: Limp | null;
+  blend: { t: number; from: Pose[]; offX: number; offZ: number } | null;
+  /** True when the fallback (no rig) tipped the root over. */
+  tipped: boolean;
+  /** Already getting (or got) up from this knockdown while the server still says down. */
+  risen: boolean;
+  seenAt: number;
+}
+
+const tmp = {
+  m: new THREE.Matrix4(),
+  inv: new THREE.Matrix4(),
+  p: new THREE.Vector3(),
+  q: new THREE.Quaternion(),
+  s: new THREE.Vector3(),
+  v: new THREE.Vector3(),
+  w: new THREE.Vector3(),
+};
+
+/** Raw access to joint limits: rapier.js only exposes setLimits on one-axis joints, but the engine takes limits on any axis. */
+type RawJoints = { rawSet: { jointSetLimits(handle: number, axis: number, min: number, max: number): void; jointConfigureMotorVelocity(handle: number, axis: number, targetVel: number, factor: number): void } };
+
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967296;
+}
+
+/**
+ * Cosmetic ragdolls for players, pedestrians and officers. The server only says who is dead or
+ * knocked down (and slides the knocked down roughly where they'd land); everything here is the
+ * client's own, in a separate Rapier world so it never touches prediction. Static colliders are
+ * copied in from the simulation's world around each body, and nearby cars become kinematic boxes
+ * so they shove bodies. Only `maxActive` bodies simulate at once; older ones freeze where they lie.
+ *
+ * Per frame: `step(dt)`, then for each person `track()` before their animation (skip the animation
+ * when it says 'limp'), then `afterAnimation()` once their clips have run.
+ */
+export class Ragdolls {
+  readonly world: RAPIER.World;
+  private people = new Map<string, Person>();
+  private cache = new Map<string, { poses: Pose[]; scales: THREE.Vector3[]; rootY: number; rootYaw: number; at: number }>();
+  private statics = new Map<number, RAPIER.Collider>();
+  private cars = new Map<number, { body: RAPIER.RigidBody; from: CarPoseLite; to: CarPoseLite }>();
+  private carList: (CarPoseLite & { id: number })[] = [];
+  private shots: ShotRecord[] = [];
+  private blasts: BlastRecord[] = [];
+  private accumulator = 0;
+  private staticClock = 0;
+  private clock = 0;
+  /** Ragdolls created since start, for tests. */
+  spawned = 0;
+
+  constructor(private source: PhysicsWorld, private maxActive: number) {
+    this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    this.world.timestep = RAGDOLL_STEP;
+    this.warm();
+  }
+
+  /** Runs the engine's body, joint, contact and query paths once at load, so the first death doesn't pay for them mid-fight. */
+  private warm(): void {
+    const ground = this.world.createCollider(RAPIER.ColliderDesc.cuboid(2, 0.5, 2).setTranslation(0, -0.5, 0));
+    const a = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.3, 0));
+    const b = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.6, 0));
+    for (const body of [a, b]) this.world.createCollider(RAPIER.ColliderDesc.capsule(0.1, 0.1), body);
+    const j = this.world.createImpulseJoint(RAPIER.JointData.spherical({ x: 0, y: 0.15, z: 0 }, { x: 0, y: -0.15, z: 0 }), a, b, true);
+    (j as unknown as RawJoints).rawSet.jointSetLimits(j.handle, RAPIER.JointAxis.AngX, -1, 1);
+    for (let i = 0; i < 3; i++) this.world.step();
+    this.world.removeRigidBody(a);
+    this.world.removeRigidBody(b);
+    this.world.removeCollider(ground, false);
+    this.world.step();
+  }
+
+  get active(): number {
+    let n = 0;
+    for (const p of this.people.values()) if (p.limp?.bodies) n++;
+    return n;
+  }
+
+  get limp(): number {
+    let n = 0;
+    for (const p of this.people.values()) if (p.limp) n++;
+    return n;
+  }
+
+  /** The body's pelvis, while limp: the camera follows it when it's ours. */
+  pelvis(key: string, out: THREE.Vector3): THREE.Vector3 | null {
+    const p = this.people.get(key);
+    const pose = p?.limp?.poses[0];
+    return pose ? out.copy(pose.p) : null;
+  }
+
+  mode(key: string): Mode {
+    return this.people.get(key)?.mode ?? 'anim';
+  }
+
+  /** Cars as drawn this frame: they push bodies and tell what ran someone over. */
+  setCars(cars: readonly (CarPoseLite & { id: number })[]): void {
+    this.carList = cars as (CarPoseLite & { id: number })[];
+  }
+
+  shot(s: ShotRecord): void {
+    this.shots.push(s);
+    // Shooting a body that's already down moves it.
+    for (const p of this.people.values()) {
+      if (!p.limp || personId(p) !== s.target || !this.thaw(p)) continue;
+      const dir = tmp.v.set(s.to[0] - s.from[0], s.to[1] - s.from[1], s.to[2] - s.from[2]).normalize();
+      const bodies = p.limp.bodies!;
+      loosen(bodies);
+      p.limp.still = Math.min(p.limp.still, SETTLE_AFTER - 0.6);
+      p.limp.asleep = 0;
+      const body = nearestBody(bodies, s.to[0], s.to[1], s.to[2]);
+      const lv = body.linvel();
+      body.setLinvel({ x: lv.x + dir.x * SHOT_PUSH, y: lv.y + dir.y * SHOT_PUSH, z: lv.z + dir.z * SHOT_PUSH }, true);
+    }
+  }
+
+  blast(b: BlastRecord): void {
+    this.blasts.push(b);
+    for (const p of this.people.values()) {
+      if (!p.limp) continue;
+      const lie = p.limp.poses[0]!.p;
+      const strength = 1 - Math.hypot(lie.x - b.x, lie.z - b.z) / BLAST_RADIUS;
+      if (strength <= 0 || !this.thaw(p)) continue;
+      const bodies = p.limp.bodies!;
+      loosen(bodies);
+      p.limp.still = 0;
+      p.limp.asleep = 0;
+      applyImpact(bodies, { kind: 'blast', x: b.x, y: b.y, z: b.z, strength }, p.key);
+    }
+  }
+
+  step(dt: number): void {
+    this.clock += dt;
+    const oldest = (this.blasts.at(-1)?.tick ?? this.shots.at(-1)?.tick ?? 0) - 90;
+    while (this.shots.length && this.shots[0]!.tick < oldest) this.shots.shift();
+    while (this.blasts.length && this.blasts[0]!.tick < oldest) this.blasts.shift();
+    for (const [key, c] of this.cache) if (this.clock - c.at > CACHE_SECONDS) this.cache.delete(key);
+    const active = [...this.people.values()].filter((p) => p.limp?.bodies);
+    if (!active.length) {
+      this.accumulator = 0;
+      this.clearCars();
+      return;
+    }
+    this.staticClock -= dt;
+    if (this.staticClock <= 0) {
+      this.staticClock = STATIC_REFRESH;
+      this.refreshStatics(active);
+    }
+    this.syncCars(active);
+    this.accumulator += dt;
+    const steps = Math.min(MAX_STEPS, Math.floor(this.accumulator / RAGDOLL_STEP));
+    this.accumulator -= steps * RAGDOLL_STEP;
+    if (this.accumulator > RAGDOLL_STEP) this.accumulator = 0;
+    for (let k = 0; k < steps; k++) {
+      const a = (k + 1) / steps;
+      for (const c of this.cars.values()) {
+        const yaw = c.from.yaw + Math.atan2(Math.sin(c.to.yaw - c.from.yaw), Math.cos(c.to.yaw - c.from.yaw)) * a;
+        c.body.setNextKinematicTranslation({ x: c.from.x + (c.to.x - c.from.x) * a, y: 0, z: c.from.z + (c.to.z - c.from.z) * a });
+        c.body.setNextKinematicRotation(yawQuat(yaw));
+      }
+      this.world.step();
+    }
+    for (const c of this.cars.values()) c.from = { ...c.to };
+    for (const p of active) {
+      const limp = p.limp!;
+      limp.age += dt;
+      if (!limp.groupsOn && limp.age >= CAR_GRACE) {
+        limp.groupsOn = true;
+        setCarContact(limp.bodies!, p.rig!, true);
+      }
+      limp.still += dt;
+      const still = settle(limp.bodies!, limp.still);
+      readPoses(limp.bodies!, limp.poses);
+      // Still a moment (or flailing far too long): freeze where it lies and give the bodies back.
+      if (still || limp.still > FREEZE_AFTER || limp.bodies!.every((b) => b.isSleeping())) limp.asleep += dt;
+      else limp.asleep = 0;
+      if (limp.asleep > 0.3) this.dropBodies(p);
+    }
+  }
+
+  /**
+   * Call each frame for each drawn person, after placing `root` where the snapshot says and
+   * before their animation runs. Starts, holds and ends their ragdoll.
+   */
+  track(key: string, root: THREE.Object3D, s: PersonState, dt: number): Mode {
+    let p = this.people.get(key);
+    const fresh = !p;
+    if (!p) {
+      p = { key, root, rig: null, rigFor: null, alive: s.alive, down: s.down, lastX: s.x, lastZ: s.z, vx: 0, vz: 0, mode: 'anim', limp: null, blend: null, tipped: false, risen: false, seenAt: this.clock };
+      this.people.set(key, p);
+    }
+    p.seenAt = this.clock;
+    if (p.root !== root) {
+      this.dropBodies(p);
+      p.root = root;
+      p.rig = null;
+      p.rigFor = null;
+      p.limp = null;
+      p.blend = null;
+    }
+    const rigNew = this.findRig(p);
+    // Speed from movement, to carry into the fall (a teleport doesn't count).
+    if (dt > 0) {
+      const vx = (s.x - p.lastX) / dt;
+      const vz = (s.z - p.lastZ) / dt;
+      const k = 1 - Math.exp(-dt / 0.1);
+      if (Math.hypot(vx, vz) < 15) {
+        p.vx += (vx - p.vx) * k;
+        p.vz += (vz - p.vz) * k;
+      }
+    }
+    p.lastX = s.x;
+    p.lastZ = s.z;
+    const falls = !s.alive || s.down;
+    const wasUp = p.alive && !p.down;
+    const respawned = !p.alive && s.alive;
+    p.alive = s.alive;
+    p.down = s.down;
+
+    if (!p.rig) {
+      // No ragdoll rig (a dev capsule, or still loading): tip over about the feet.
+      p.mode = 'anim';
+      if (falls) {
+        root.rotation.set(-Math.PI / 2, s.yaw, 0, 'YXZ');
+        root.position.y = s.y + 0.12;
+        p.tipped = true;
+        p.mode = 'limp';
+      } else if (p.tipped) {
+        root.rotation.set(0, s.yaw, 0);
+        p.tipped = false;
+      }
+      return p.mode;
+    }
+
+    if (!s.down) p.risen = false;
+    if (falls && !p.limp && !(p.risen && s.alive)) {
+      if (!fresh && !rigNew) {
+        this.goLimp(p, s, wasUp || p.blend ? chooseImpact({ id: s.id, x: s.x, z: s.z }, s.tick, this.shots, this.blasts, this.carList) : { kind: 'none' });
+      } else {
+        // Already down when first drawn: lie where they fell if we saw it, else on their back.
+        const cached = this.cache.get(key);
+        if (cached) this.restore(p, cached);
+        else this.goLimp(p, s, { kind: 'none' }, true);
+      }
+    } else if (!falls && p.limp) {
+      if (respawned) this.release(p);
+      else this.startGetUp(p, s);
+    } else if (p.limp && s.down && p.limp.age > KNOCKDOWN_TICKS * TICK_DT - GETUP_SECONDS * 0.6) {
+      // Start getting up a little before the server lets them go, so they're on their feet when it does.
+      this.startGetUp(p, s);
+    }
+    if (p.limp) {
+      p.mode = 'limp';
+      const limp = p.limp;
+      if (limp.shove && limp.bodies) {
+        limp.shove.t += dt;
+        if (limp.shove.t >= SHOVE_READ) {
+          const k = Math.min(1, SHOVE_MAX / (Math.hypot(s.x - limp.shove.x, s.z - limp.shove.z) / limp.shove.t || 1));
+          const vx = ((s.x - limp.shove.x) / limp.shove.t) * k;
+          const vz = ((s.z - limp.shove.z) / limp.shove.t) * k;
+          for (const b of limp.bodies) {
+            const v = b.linvel();
+            b.setLinvel({ x: v.x + vx, y: v.y + Math.hypot(vx, vz) * 0.15, z: v.z + vz }, true);
+          }
+          limp.shove = null;
+        }
+      }
+      const pelvis = limp.poses[0]!.p;
+      root.position.set(pelvis.x, limp.rootY, pelvis.z);
+      root.rotation.set(0, limp.rootYaw, 0);
+      if (limp.bodies || limp.dirty) {
+        writeBones(p.rig, root, limp.poses, limp.scales, true);
+        limp.dirty = false;
+      }
+    } else if (p.blend) {
+      p.mode = 'blend';
+      p.blend.t += dt;
+      const a = smooth(p.blend.t / GETUP_SECONDS);
+      root.position.x += p.blend.offX * (1 - a);
+      root.position.z += p.blend.offZ * (1 - a);
+      if (p.blend.t >= GETUP_SECONDS) {
+        p.blend = null;
+        p.mode = 'anim';
+      }
+    } else p.mode = 'anim';
+    return p.mode;
+  }
+
+  /** Call after the person's clips have run this frame: blends a body getting up into the clip's pose. */
+  afterAnimation(key: string): void {
+    const p = this.people.get(key);
+    if (!p?.blend || !p.rig) return;
+    const a = smooth(p.blend.t / GETUP_SECONDS);
+    p.root.updateWorldMatrix(true, false);
+    for (const part of p.rig.parts) {
+      const bone = part.bone;
+      bone.parent!.updateWorldMatrix(true, false);
+      bone.updateWorldMatrix(false, false);
+      bone.matrixWorld.decompose(tmp.p, tmp.q, tmp.s);
+      const from = p.blend.from[part.index]!;
+      tmp.p.lerpVectors(from.p, tmp.p, a);
+      tmp.q.slerpQuaternions(from.q, tmp.q, a);
+      setBoneWorld(bone, tmp.p, tmp.q, tmp.s);
+    }
+  }
+
+  /** Forget someone who is no longer drawn. A dead body's pose is kept a while in case they come back into view. */
+  forget(key: string): void {
+    const p = this.people.get(key);
+    if (!p) return;
+    if (p.limp && !p.alive) this.cache.set(key, { poses: p.limp.poses.map(clonePose), scales: p.limp.scales.map((s) => s.clone()), rootY: p.limp.rootY, rootYaw: p.limp.rootYaw, at: this.clock });
+    this.dropBodies(p);
+    this.people.delete(key);
+  }
+
+  /** Forgets everyone not tracked since the last call to this (call once a frame after tracking). */
+  sweep(): void {
+    for (const [key, p] of this.people) if (p.seenAt !== this.clock) this.forget(key);
+  }
+
+  dispose(): void {
+    for (const key of [...this.people.keys()]) this.forget(key);
+    this.cache.clear();
+    this.world.free();
+  }
+
+  /** Builds the rig once the model is in; true on the frame it appears. */
+  private findRig(p: Person): boolean {
+    if (p.rig) return false;
+    for (const child of p.root.children) {
+      if (child === p.rigFor) return false;
+      let skinned = false;
+      child.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned = true; });
+      if (!skinned) continue;
+      p.rigFor = child;
+      if (p.tipped) {
+        p.root.rotation.set(0, p.root.rotation.y, 0);
+        p.tipped = false;
+      }
+      p.rig = buildRig(child);
+      return !!p.rig;
+    }
+    return false;
+  }
+
+  private goLimp(p: Person, s: PersonState, impact: Impact, lying = false): void {
+    const rig = p.rig!;
+    p.blend = null;
+    p.root.position.set(s.x, s.y, s.z);
+    p.root.updateWorldMatrix(true, true);
+    const poses: Pose[] = [];
+    const scales: THREE.Vector3[] = [];
+    for (const part of rig.parts) {
+      part.bone.matrixWorld.decompose(tmp.p, tmp.q, tmp.s);
+      poses.push({ p: tmp.p.clone(), q: tmp.q.clone().multiply(part.restInv) });
+      scales.push(tmp.s.clone());
+    }
+    if (lying) {
+      // Tip the standing pose onto its back about the feet, a little off the ground, and let it settle.
+      const right = new THREE.Vector3(Math.cos(s.yaw), 0, -Math.sin(s.yaw));
+      const tip = new THREE.Quaternion().setFromAxisAngle(right, Math.PI / 2);
+      const feet = new THREE.Vector3(s.x, s.y, s.z);
+      for (const pose of poses) {
+        pose.p.sub(feet).applyQuaternion(tip).add(feet);
+        pose.p.y += 0.16;
+        pose.q.premultiply(tip);
+      }
+    }
+    const limp: Limp = { bodies: null, scales, poses, age: lying ? 1 : 0, still: 0, asleep: 0, rootY: s.y, rootYaw: s.yaw, dirty: true, groupsOn: false, shove: !lying && impact.kind === 'none' && s.alive ? { t: 0, x: s.x, z: s.z } : null };
+    p.limp = limp;
+    this.makeRoom();
+    limp.bodies = this.createBodies(rig, poses, scales);
+    this.spawned++;
+    this.copyStatics(poses[0]!.p.x, poses[0]!.p.z);
+    const inherit = lying ? { x: 0, z: 0 } : { x: p.vx, z: p.vz };
+    for (const b of limp.bodies) b.setLinvel({ x: inherit.x, y: 0, z: inherit.z }, true);
+    applyImpact(limp.bodies, impact, p.key);
+    // The car that hit them is overlapping them; it starts pushing once they're clear of it.
+    setCarContact(limp.bodies, rig, impact.kind !== 'car');
+    limp.groupsOn = impact.kind !== 'car';
+  }
+
+  private restore(p: Person, cached: { poses: Pose[]; scales: THREE.Vector3[]; rootY: number; rootYaw: number }): void {
+    p.limp = { bodies: null, scales: cached.scales.map((s) => s.clone()), poses: cached.poses.map(clonePose), age: 1e3, still: 1e3, asleep: 0, rootY: cached.rootY, rootYaw: cached.rootYaw, dirty: true, groupsOn: true, shove: null };
+    this.cache.delete(p.key);
+  }
+
+  private startGetUp(p: Person, s: PersonState): void {
+    const limp = p.limp;
+    if (!limp || !p.rig) return;
+    // Bone world poses as they lie, to blend from.
+    const from = p.rig.parts.map((part, i) => ({ p: limp.poses[i]!.p.clone(), q: limp.poses[i]!.q.clone().multiply(part.rest) }));
+    const pelvis = limp.poses[0]!.p;
+    p.blend = { t: 0, from, offX: pelvis.x - s.x, offZ: pelvis.z - s.z };
+    // Too far to walk off smoothly (shouldn't happen with the server's slide): snap.
+    if (Math.hypot(p.blend.offX, p.blend.offZ) > 4) p.blend.offX = p.blend.offZ = 0;
+    this.dropBodies(p);
+    p.limp = null;
+    p.risen = s.down;
+    p.root.rotation.set(0, s.yaw, 0);
+  }
+
+  private release(p: Person): void {
+    this.dropBodies(p);
+    p.limp = null;
+    p.blend = null;
+    p.root.rotation.set(0, p.root.rotation.y, 0);
+  }
+
+  private dropBodies(p: Person): void {
+    const bodies = p.limp?.bodies;
+    if (!bodies) return;
+    for (const b of bodies) this.world.removeRigidBody(b);
+    p.limp!.bodies = null;
+  }
+
+  /** Gives a frozen body its bodies back (it was shot or caught in a blast). False if it can't move. */
+  private thaw(p: Person): boolean {
+    const limp = p.limp;
+    if (!limp || !p.rig) return false;
+    if (limp.bodies) return true;
+    this.makeRoom();
+    limp.bodies = this.createBodies(p.rig, limp.poses, limp.scales);
+    limp.groupsOn = true;
+    this.copyStatics(limp.poses[0]!.p.x, limp.poses[0]!.p.z);
+    return true;
+  }
+
+  /** Freezes the oldest simulating bodies to stay within the budget. */
+  private makeRoom(): void {
+    const active = [...this.people.values()].filter((p) => p.limp?.bodies).sort((a, b) => b.limp!.age - a.limp!.age);
+    while (active.length >= this.maxActive) this.dropBodies(active.shift()!);
+  }
+
+  private createBodies(rig: Rig, poses: Pose[], scales: THREE.Vector3[]): RAPIER.RigidBody[] {
+    const bodies: RAPIER.RigidBody[] = [];
+    for (const part of rig.parts) {
+      const pose = poses[part.index]!;
+      const k = scales[part.index]!.x;
+      const torso = part.def.kind === 'torso';
+      const body = this.world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(pose.p.x, pose.p.y, pose.p.z)
+          .setRotation(pose.q)
+          .setLinearDamping(0.05)
+          .setAngularDamping(1.2)
+          .setCcdEnabled(torso),
+      );
+      const c = part.capsule;
+      const footMass = part.foot ? part.def.mass * 0.25 : 0;
+      this.world.createCollider(
+        RAPIER.ColliderDesc.capsule(c.halfHeight * k, c.radius * k)
+          .setTranslation(c.center.x * k, c.center.y * k, c.center.z * k)
+          .setRotation(c.rotation)
+          .setMass(part.def.mass - footMass)
+          .setFriction(0.9)
+          .setRestitution(0.02)
+          .setCollisionGroups(groups(part.def.kind)),
+        body,
+      );
+      if (part.foot) {
+        const f = part.foot;
+        this.world.createCollider(
+          RAPIER.ColliderDesc.cuboid(f.half.x * k, f.half.y * k, f.half.z * k)
+            .setTranslation(f.center.x * k, f.center.y * k, f.center.z * k)
+            .setMass(footMass)
+            .setFriction(0.9)
+            .setCollisionGroups(groups(part.def.kind)),
+          body,
+        );
+      }
+      bodies.push(body);
+      if (part.parent < 0) continue;
+      const parent = bodies[part.parent]!;
+      const pp = poses[part.parent]!;
+      // The joint sits at this part's bone origin, wherever the pose put it relative to the parent.
+      const anchor = pose.p.clone().sub(pp.p).applyQuaternion(pp.q.clone().invert());
+      const joint = part.def.joint!;
+      const zero = { x: 0, y: 0, z: 0 };
+      if (joint.kind === 'hinge') {
+        // The hinge's free axis is its frame's X, laid along `axis`; it bends one way only.
+        const j = this.world.createImpulseJoint(RAPIER.JointData.revolute(anchor, zero, part.axis!), parent, body, true);
+        j.setContactsEnabled(false);
+        const raw = (j as unknown as RawJoints).rawSet;
+        raw.jointSetLimits(j.handle, RAPIER.JointAxis.AngX, 0, joint.max);
+        raw.jointConfigureMotorVelocity(j.handle, RAPIER.JointAxis.AngX, 0, JOINT_FRICTION);
+      } else {
+        const j = this.world.createImpulseJoint(RAPIER.JointData.spherical(anchor, zero), parent, body, true);
+        j.setContactsEnabled(false);
+        const raw = (j as unknown as RawJoints).rawSet;
+        joint.limits.forEach(([lo, hi], i) => {
+          const axis = RAPIER.JointAxis.AngX + i;
+          raw.jointSetLimits(j.handle, axis, lo, hi);
+          raw.jointConfigureMotorVelocity(j.handle, axis, 0, JOINT_FRICTION);
+        });
+      }
+    }
+    return bodies;
+  }
+
+  /** Copies the simulation's static colliders around a point into this world (once each). */
+  private copyStatics(x: number, z: number): void {
+    this.source.forEachStaticNear(x, 6, z, STATIC_HALF, 8, STATIC_HALF, (c) => {
+      if (this.statics.has(c.handle)) return;
+      const desc = new RAPIER.ColliderDesc(c.shape).setTranslation(c.translation().x, c.translation().y, c.translation().z).setRotation(c.rotation()).setFriction(0.9).setCollisionGroups((GROUP.world << 16) | 0xfffc);
+      this.statics.set(c.handle, this.world.createCollider(desc));
+    });
+  }
+
+  /** Drops copies of colliders the simulation removed (fallen wall chunks) and copies in new ones near the bodies. */
+  private refreshStatics(active: Person[]): void {
+    for (const [handle, copy] of this.statics) {
+      if (this.source.hasCollider(handle)) continue;
+      this.world.removeCollider(copy, true);
+      this.statics.delete(handle);
+    }
+    for (const p of active) this.copyStatics(p.limp!.poses[0]!.p.x, p.limp!.poses[0]!.p.z);
+  }
+
+  private syncCars(active: Person[]): void {
+    const near = new Set<number>();
+    for (const c of this.carList) {
+      if (!active.some((p) => Math.hypot(p.limp!.poses[0]!.p.x - c.x, p.limp!.poses[0]!.p.z - c.z) < CAR_RANGE)) continue;
+      near.add(c.id);
+      const known = this.cars.get(c.id);
+      if (known) {
+        // A jump (respawn, teleport) moves the box without sweeping bodies along.
+        if (Math.hypot(known.from.x - c.x, known.from.z - c.z) > 4) {
+          known.body.setTranslation({ x: c.x, y: 0, z: c.z }, true);
+          known.body.setRotation(yawQuat(c.yaw), true);
+          known.from = { ...c };
+        }
+        known.to = { ...c };
+        continue;
+      }
+      const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(c.x, 0, c.z).setRotation(yawQuat(c.yaw)));
+      const g = (GROUP.car << 16) | GROUP.torso | GROUP.arm | GROUP.leg;
+      // Body below the beltline, then the low cabin (a supercar is about 1.2 m tall).
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(CHEETAH.halfWidth, 0.38, CHEETAH.halfLength).setTranslation(0, 0.55, 0).setCollisionGroups(g).setFriction(0.6), body);
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(CHEETAH.halfWidth * 0.75, 0.15, CHEETAH.halfLength * 0.42).setTranslation(0, 1.05, 0.25).setCollisionGroups(g).setFriction(0.6), body);
+      this.cars.set(c.id, { body, from: { ...c }, to: { ...c } });
+    }
+    for (const [id, c] of this.cars) {
+      if (near.has(id)) continue;
+      this.world.removeRigidBody(c.body);
+      this.cars.delete(id);
+    }
+  }
+
+  private clearCars(): void {
+    for (const c of this.cars.values()) this.world.removeRigidBody(c.body);
+    this.cars.clear();
+  }
+}
+
+function personId(p: Person): number {
+  return Number(p.key.slice(1));
+}
+
+function clonePose(p: Pose): Pose {
+  return { p: p.p.clone(), q: p.q.clone() };
+}
+
+function smooth(t: number): number {
+  const x = Math.min(1, Math.max(0, t));
+  return x * x * (3 - 2 * x);
+}
+
+function yawQuat(yaw: number): { x: number; y: number; z: number; w: number } {
+  return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+}
+
+/**
+ * Once down, a body thickens up so the last small wobbles die out. True once it's nearly still:
+ * stacked joint limits and ground contacts otherwise creep for ever, so it's frozen then rather
+ * than left for Rapier to put to sleep. A shot or a blast thaws it again.
+ */
+function settle(bodies: RAPIER.RigidBody[], age: number): boolean {
+  if (age < SETTLE_AFTER) return false;
+  const k = Math.min(1, (age - SETTLE_AFTER) / 1);
+  let fastest = 0;
+  for (const b of bodies) {
+    if (b.isSleeping()) continue;
+    b.setLinearDamping(0.05 + 2.5 * k);
+    b.setAngularDamping(1.2 + 5 * k);
+    const v = b.linvel();
+    const w = b.angvel();
+    fastest = Math.max(fastest, Math.hypot(v.x, v.y, v.z), Math.hypot(w.x, w.y, w.z) * 0.15);
+  }
+  return k >= 1 && fastest < 0.12;
+}
+
+/** A body that was woken (by a car or a blast) after settling goes back to loose damping. */
+function loosen(bodies: RAPIER.RigidBody[]): void {
+  for (const b of bodies) {
+    b.setLinearDamping(0.05);
+    b.setAngularDamping(1.2);
+  }
+}
+
+function readPoses(bodies: RAPIER.RigidBody[], poses: Pose[]): void {
+  bodies.forEach((b, i) => {
+    const t = b.translation();
+    const r = b.rotation();
+    poses[i]!.p.set(t.x, t.y, t.z);
+    poses[i]!.q.set(r.x, r.y, r.z, r.w);
+  });
+}
+
+function nearestBody(bodies: RAPIER.RigidBody[], x: number, y: number, z: number): RAPIER.RigidBody {
+  let best = bodies[0]!;
+  let d = Infinity;
+  for (const b of bodies) {
+    const t = b.translation();
+    const e = (t.x - x) ** 2 + (t.y - y) ** 2 + (t.z - z) ** 2;
+    if (e < d) {
+      d = e;
+      best = b;
+    }
+  }
+  return best;
+}
+
+function setCarContact(bodies: RAPIER.RigidBody[], rig: Rig, on: boolean): void {
+  bodies.forEach((b, i) => {
+    const kind = rig.parts[i]!.def.kind;
+    const g = groups(kind);
+    for (let c = 0; c < b.numColliders(); c++) b.collider(c).setCollisionGroups(on ? g : g & ~GROUP.car);
+  });
+}
+
+/** Velocity changes for a body going down. Parts are in rig order: pelvis, abdomen, legs, chest, head, arms. */
+export function applyImpact(bodies: RAPIER.RigidBody[], impact: Impact, key: string): void {
+  if (impact.kind === 'none') return;
+  const r = hash(key);
+  const push = (b: RAPIER.RigidBody, x: number, y: number, z: number): void => {
+    const v = b.linvel();
+    b.setLinvel({ x: v.x + x, y: v.y + y, z: v.z + z }, true);
+  };
+  if (impact.kind === 'blast') {
+    const pelvis = bodies[0]!.translation();
+    let dx = pelvis.x - impact.x;
+    let dz = pelvis.z - impact.z;
+    const n = Math.hypot(dx, dz) || 1;
+    dx /= n;
+    dz /= n;
+    const speed = 2.5 + 9.5 * impact.strength * impact.strength;
+    const up = 0.75 + 0.3 * r;
+    const len = Math.hypot(1, up);
+    bodies.forEach((b, i) => {
+      // The top of the body takes a bit more, so they go over backwards rather than sliding.
+      const k = i >= 6 ? 1.12 : 1;
+      push(b, (dx / len) * speed * k, (up / len) * speed * k, (dz / len) * speed * k);
+    });
+    // Tumble about the axis across the blast direction.
+    const spin = 3 * impact.strength * (0.7 + 0.6 * r);
+    for (const b of bodies) {
+      const w = b.angvel();
+      b.setAngvel({ x: w.x - dz * spin, y: w.y + (r - 0.5) * 2, z: w.z + dx * spin }, true);
+    }
+    return;
+  }
+  if (impact.kind === 'car') {
+    const speed = Math.hypot(impact.vx, impact.vz);
+    bodies.forEach((b, i) => {
+      // Legs take the bumper's speed; the upper body lags and lifts, so it folds onto the bonnet.
+      const leg = i >= 2 && i < 6;
+      const k = leg ? 1 : i < 2 ? 0.85 : 0.55;
+      const up = leg ? 0.1 : i < 2 ? 0.25 : 0.32;
+      push(b, impact.vx * k, speed * up, impact.vz * k);
+    });
+    return;
+  }
+  // Shot: the hit part takes the push, the rest follows a little.
+  const hit = impact.head ? bodies[7]! : nearestBody(bodies, impact.x, impact.y, impact.z);
+  for (const b of bodies) {
+    const k = b === hit ? SHOT_PUSH : 0.5;
+    push(b, impact.dx * k, impact.dy * k * 0.5, impact.dz * k);
+  }
+}
+
+/** Writes body poses into the bones (parents first), with the root already placed. */
+function writeBones(rig: Rig, root: THREE.Object3D, poses: Pose[], scales: THREE.Vector3[], placeRoot: boolean): void {
+  if (placeRoot) root.updateWorldMatrix(true, false);
+  for (const part of rig.parts) {
+    const pose = poses[part.index]!;
+    tmp.q.copy(pose.q).multiply(part.rest);
+    setBoneWorld(part.bone, pose.p, tmp.q, scales[part.index]!);
+  }
+}
+
+function setBoneWorld(bone: THREE.Bone, p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3): void {
+  const parent = bone.parent!;
+  parent.updateWorldMatrix(true, false);
+  tmp.m.compose(p, q, s);
+  tmp.inv.copy(parent.matrixWorld).invert();
+  tmp.m.premultiply(tmp.inv);
+  tmp.m.decompose(bone.position, bone.quaternion, bone.scale);
+  bone.updateWorldMatrix(false, false);
+}
