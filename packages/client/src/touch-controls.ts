@@ -49,6 +49,12 @@ export class TouchState {
   /** True while the local player is in a car; set by the game each frame. */
   driving = false;
   usePressed = false;
+  reloadPressed = false;
+  switchPressed = false;
+  /** Set by the game each frame: what's in hand, for the button labels and which buttons show. */
+  weapon = { name: '', melee: false, scope: false };
+  /** The SCOPE button is a toggle (holding it would tie up the thumb that aims). */
+  scope = false;
   /** Look deltas accumulated since the last read, in pixels. */
   lookDx = 0;
   lookDy = 0;
@@ -77,7 +83,7 @@ export class TouchState {
 
   reset(): void {
     this.stickX = this.stickY = 0;
-    this.sprint = this.fire = this.gas = this.brake = this.handbrake = false;
+    this.sprint = this.fire = this.gas = this.brake = this.handbrake = this.scope = false;
   }
 }
 

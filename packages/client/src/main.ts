@@ -19,6 +19,7 @@ import { MarketView } from './market-view';
 import { HeistBags } from './heist-bags';
 import { Tracers } from './tracers';
 import { CashBags } from './cash-bags';
+import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
 import { CarFleet, type CarPose } from './car-fleet';
 import { PedestrianView } from './pedestrians-view';
@@ -182,6 +183,16 @@ async function main(): Promise<void> {
   if (weapons.light) world.scene.add(weapons.light);
   if (haveAssets && assets.has(CARBINE_MODEL)) void assets.instantiate(CARBINE_MODEL).then((m) => weapons.setCarbine(m)).catch((e: unknown) => console.warn('carbine failed to load', e));
   const muzzle = new THREE.Vector3();
+  const pickupsView = new PickupsView(weapons);
+  world.scene.add(pickupsView.group);
+  /** Where a melee sound plays: someone's drawn position, else their snapshot one. */
+  const whereIs = (id: number, snap: { players: readonly PlayerSnapshot[]; peds: readonly PedSnapshot[]; vehicles: readonly VehicleSnapshot[] }, vehicle = false): { x: number; y: number; z: number } | null => {
+    if (vehicle) return snap.vehicles.find((v) => v.id === id) ?? null;
+    const avatar = avatars.get(id);
+    if (avatar) return { x: avatar.position.x, y: avatar.position.y + 1.1, z: avatar.position.z };
+    const p = snap.players.find((o) => o.id === id) ?? snap.peds.find((o) => o.id === id);
+    return p ? { x: p.x, y: p.y + 1.1, z: p.z } : null;
+  };
   /** Where a player's tracer starts: their gun's muzzle once it is posed, else the old shoulder point. */
   const tracerFrom = (id: number, fallback: [number, number, number]): [number, number, number] => (weapons.muzzle(id, muzzle) ? [muzzle.x, muzzle.y, muzzle.z] : fallback);
   const avatarFor = (id: number): THREE.Object3D => {
@@ -311,6 +322,21 @@ async function main(): Promise<void> {
         ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
       }
       bags.set(snapshot.drops ?? []);
+      pickupsView.sync(snapshot.pickups ?? []);
+      for (const s of snapshot.swings ?? []) {
+        const weapon = snapshot.players.find((p) => p.id === s.attacker)?.weapon ?? 0;
+        if (s.kind === 'swing') {
+          // Ours started the moment we pressed.
+          if (s.attacker === playerId) continue;
+          weapons.swing(s.attacker);
+          const at = whereIs(s.attacker, snapshot);
+          if (at) audio.swing(weapon, at, false);
+          continue;
+        }
+        if (s.attacker === playerId && s.kind === 'person') hud.marker(false);
+        const at = whereIs(s.target, snapshot, s.kind === 'vehicle');
+        if (at) audio.meleeHit(weapon, at, s.kind === 'vehicle');
+      }
       audio.snapshot(snapshot, playerId);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
@@ -380,6 +406,15 @@ async function main(): Promise<void> {
     get bags() { return bags.count; },
     get drops() { return bags.list; },
     get ammo() { return selfSnap?.ammo ?? 0; },
+    get weapon() { return selfSnap?.weapon ?? 0; },
+    get owned() { return selfSnap?.owned ?? 0; },
+    /** Weapon pickups drawn on the ground, by id. */
+    get pickups() { return pickupsView.ids; },
+    get fov() { return camera.fov; },
+    /** Slows melee swings (e.g. 0.05) so a slow headless renderer can catch one mid-swing. */
+    set swingSpeed(k: number) { weapons.timeScale = k; },
+    /** Holds the scope up, as the right mouse button does. */
+    set aiming(on: boolean) { input.aiming = on; },
     get shots() { return shotsSeen; },
     get blasts() { return fx.blasts; },
     get puffs() { return fx.puffs; },
@@ -493,7 +528,13 @@ async function main(): Promise<void> {
       localTick++;
       const me = predictor.state;
       const weapon = WEAPONS[selfSnap?.weapon ?? 0]!;
-      if (cmd.buttons & Buttons.Fire && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !selfSnap.reloading && selfSnap.ammo > 0 && localTick >= nextLocalShot) {
+      const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot;
+      if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && weapon.kind === 'melee') {
+        // The swing starts at once; the server lands it after the same wind-up.
+        nextLocalShot = localTick + weapon.interval;
+        weapons.swing(playerId);
+        audio.swing(selfSnap.weapon, { x: me.x, y: me.y + 1.2, z: me.z }, true);
+      } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !selfSnap.reloading && selfSnap.ammo > 0) {
         nextLocalShot = localTick + weapon.interval;
         const ray = aimRay(me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0);
         const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range)?.t ?? weapon.range;
@@ -595,7 +636,21 @@ async function main(): Promise<void> {
       document.exitPointerLock?.();
     }
     wasSeated = seatedNow;
-    const distance = driving ? 7.5 : seatedNow ? 3.2 : casino || bankRoom ? 3.6 : 5;
+    // Aiming through a scope: the camera moves up to the aim point (the start of the server's aim
+    // ray, so the reticle is exactly where the round goes) and zooms; the body is hidden.
+    const held = WEAPONS[selfSnap?.weapon ?? 0];
+    const scoped = !!held?.scopeFov && input.wantsScope && !driving && !casino && (selfSnap?.health ?? 0) > 0 && !selfSnap?.reloading;
+    const fov = scoped ? held!.scopeFov! : 60;
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov += (fov - camera.fov) * Math.min(1, frameDt * 18);
+      if (Math.abs(camera.fov - fov) < 0.05) camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+    input.lookScale = camera.fov / 60;
+    input.touch.weapon = { name: held?.name ?? '', melee: held?.kind === 'melee', scope: !!held?.scopeFov };
+    const body = avatars.get(playerId);
+    if (scoped && body) body.visible = false;
+    const distance = scoped ? 0.05 : driving ? 7.5 : seatedNow ? 3.2 : casino || bankRoom ? 3.6 : 5;
     camera.position.set(
       target.x + Math.sin(input.yaw) * Math.cos(input.pitch) * distance,
       Math.max(0.3, target.y - Math.sin(input.pitch) * distance),
@@ -653,6 +708,7 @@ async function main(): Promise<void> {
     if (mine && locomotion.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt);
     else weapons.remove(playerId);
     weapons.update(frameDt);
+    pickupsView.update(frameDt);
     const movers = vehicles.map((v) => ({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed }));
     const own = driving ? sim.vehicles.get(driving) : undefined;
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
@@ -660,7 +716,7 @@ async function main(): Promise<void> {
     tracers.update(frameDt);
     bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
-    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, cash: selfSnap.cash });
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, owned: selfSnap.owned, scoped, cash: selfSnap.cash });
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.peds = peds;
     audio.update({
@@ -728,6 +784,7 @@ async function main(): Promise<void> {
     fleet.dispose();
     drivers.dispose();
     pedView.dispose();
+    pickupsView.dispose();
     ragdolls.dispose();
     weapons.dispose();
     audio.dispose();
