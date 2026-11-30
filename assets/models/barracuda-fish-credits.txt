@@ -1,0 +1,11 @@
+"Barracuda Fish" by BlueMesh (VapTor)
+https://sketchfab.com/3d-models/barracuda-fish-d67b17fefee840a7a120058e1181bcab
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid d67b17fefee840a7a120058e1181bcab)
+
+For the game the model's rig and animation are baked to its rest pose and removed, it is oriented
+nose to -X and scaled to 1 m, and its textures are re-encoded as WebP at 1024 px
+(tools/assets/src/import-model.ts). The swimming motion is applied in game.

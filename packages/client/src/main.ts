@@ -14,6 +14,7 @@ import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
 import { DockUi, rentalBerths } from './dock-ui';
 import { CasinoForecourtView } from './casino-forecourt';
+import { EstateGroundsView } from './estate-grounds';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
@@ -195,6 +196,9 @@ async function main(): Promise<void> {
   const forecourt = new CasinoForecourtView(profile.tier !== 'low');
   world.scene.add(forecourt.group);
   disposers.push(() => forecourt.dispose());
+  const estateGrounds = new EstateGroundsView(profile.tier !== 'low');
+  world.scene.add(estateGrounds.group);
+  disposers.push(() => estateGrounds.dispose());
   const placeholder = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8).translate(0, 0.9, 0);
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
