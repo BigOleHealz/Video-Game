@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
-import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage } from '@game/shared';
+import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type Armory } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { Room } from './room';
@@ -27,6 +27,8 @@ export interface GameServerOptions {
   startingCash?: number;
   /** Where players appear, instead of the layout's spawn (an e2e server that starts everyone on the basketball court). */
   spawn?: { x: number; z: number; yaw: number } | undefined;
+  /** Where guns come from (shared combat.ts). Testing, the default, starts everyone armed; street starts them with a bat. */
+  armory?: Armory | undefined;
   /** Directory holding the built client. When set, the server also serves the page and assets. */
   staticDir?: string | undefined;
 }
@@ -44,7 +46,7 @@ const MAX_BUFFERED = 64 * 1024;
 
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
-  const room = new Room(undefined, { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, startingCash: options.startingCash ?? 0, marine: options.marine ?? false, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }), ...(options.spawn ? { spawn: options.spawn } : {}) });
+  const room = new Room(undefined, { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, startingCash: options.startingCash ?? 0, marine: options.marine ?? false, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }), ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.armory ? { armory: options.armory } : {}) });
   const sockets = new Map<number, WebSocket>();
   const maxPlayers = options.maxPlayers ?? 16;
   let ticksSinceSnapshot = 0;
