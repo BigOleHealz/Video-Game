@@ -28,6 +28,7 @@ import {
   type InputCommand,
   type MarineSnapshot,
   type CashDrop,
+  type Treasure,
   type PedSnapshot,
   type PlayerSnapshot,
   type VehicleSnapshot,
@@ -55,6 +56,7 @@ import { Police, POLICE_LOOKS } from './police';
 import { Marine } from './marine';
 import { Economy } from './economy';
 import { Marina } from './marina';
+import { ReefTreasure } from './treasure';
 import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
@@ -93,6 +95,8 @@ export class Room {
   readonly helis: PoliceHelis;
   /** The East Quay marina's dockmaster and the boats' moorings. */
   readonly marina: Marina;
+  /** Treasure on the East Quay reef. */
+  readonly treasure: ReefTreasure;
   readonly peds: Pedestrians;
   readonly casino: Casino;
   /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
@@ -229,6 +233,7 @@ export class Room {
       pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
     });
+    this.treasure = new ReefTreasure(this.sim, createRng((options.seed ?? 1) + 29), { give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.market = new Market(this.sim, {
       post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
       isAlive: (id) => this.peds.isAlive(id),
@@ -408,6 +413,7 @@ export class Room {
     this.spearfish.step(this.tick);
     this.gear.step();
     this.marina.step(this.tick);
+    this.treasure.step(this.tick);
   }
 
   private keepWanted(): void {
@@ -535,6 +541,12 @@ export class Room {
   }
 
   /** The cash bags near a player, for their snapshot. */
+  /** The reef treasure a client sees: the caches near them. */
+  treasuresFor(id: number): Treasure[] {
+    const p = this.sim.players.get(id);
+    return p ? this.treasure.near(p.x, p.z) : [];
+  }
+
   dropsFor(id: number): CashDrop[] {
     const p = this.sim.players.get(id);
     return p ? this.economy.near(p.x, p.z) : [];

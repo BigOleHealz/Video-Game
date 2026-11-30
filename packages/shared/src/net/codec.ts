@@ -29,6 +29,7 @@ export * from './gear-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
 import { MAX_PICKUPS_PER_SNAPSHOT, type WeaponPickup } from '../pickups';
 import { HELI_HEALTH, MAX_HELIS, type HeliSnapshot } from '../heli';
+import { MAX_TREASURES_PER_SNAPSHOT, type Treasure } from '../reef';
 import { MAX_MARINE_PER_SNAPSHOT, type MarinePhase, type MarineSnapshot, type Species } from '../marine';
 import { MAX_DROPS_PER_SNAPSHOT, type CashDrop } from '../economy';
 
@@ -225,6 +226,8 @@ export interface SnapshotMessage {
   pickups?: WeaponPickup[];
   /** Police helicopters in the air (or coming down). Left out when sending means none. */
   helis?: HeliSnapshot[];
+  /** Treasure on the reef near this client. Left out when sending means none. */
+  treasures?: Treasure[];
 }
 
 export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | ZombieStateMessage;
@@ -247,6 +250,7 @@ export const MAX_SWINGS_PER_SNAPSHOT = 255;
 const PICKUP_BYTES = 2 + 1 + 4 * 3;
 /** Id, position, yaw, pitch, roll, health, searchlight target, flags. */
 const HELI_BYTES = 2 + 4 * 3 + 2 + 2 + 2 + 2 + 2 + 1;
+const TREASURE_BYTES = 2 + 1 + 4 * 3;
 const DROP_BYTES = 2 + 4 * 3;
 const HEAT_PHASES: readonly HeatPhase[] = ['off', 'clear', 'pursuit', 'search'];
 const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
@@ -370,7 +374,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.SkateRun) size += skateRunSize();
   else if (message.type === MessageType.SpearState) size += spearSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -553,6 +557,16 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, Math.max(0, Math.min(HELI_HEALTH, Math.round(h.health)))); o += 2;
       view.setUint16(o, h.light); o += 2;
       view.setUint8(o++, h.down ? 1 : 0);
+    }
+    const treasures = message.treasures ?? [];
+    if (treasures.length > MAX_TREASURES_PER_SNAPSHOT) throw new ProtocolError('too many treasures in one snapshot');
+    view.setUint8(o++, treasures.length);
+    for (const t of treasures) {
+      view.setUint16(o, t.id); o += 2;
+      view.setUint8(o++, t.kind);
+      view.setFloat32(o, t.x); o += 4;
+      view.setFloat32(o, t.y); o += 4;
+      view.setFloat32(o, t.z); o += 4;
     }
   }
   return buffer;
@@ -779,7 +793,19 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const flags = view.getUint8(o++);
       helis.push({ id, x, y, z, yaw, pitch, roll, health, light, down: (flags & 1) !== 0 });
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis };
+    const treasureCount = view.getUint8(o++);
+    if (treasureCount > MAX_TREASURES_PER_SNAPSHOT) throw new ProtocolError('too many treasures in one snapshot');
+    need(treasureCount * TREASURE_BYTES);
+    const treasures: Treasure[] = [];
+    for (let i = 0; i < treasureCount; i++) {
+      const id = view.getUint16(o); o += 2;
+      const kind = view.getUint8(o++);
+      const x = view.getFloat32(o); o += 4;
+      const y = view.getFloat32(o); o += 4;
+      const z = view.getFloat32(o); o += 4;
+      treasures.push({ id, kind, x, y, z });
+    }
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {
