@@ -26,7 +26,7 @@ export interface GameServerOptions {
   roomIdleMs?: number | undefined;
   /** How long a dropped player's character waits for its client to come back (default 30 s). */
   reconnectGraceMs?: number | undefined;
-  /** How long a socket opened with `?v=` has to send its Join (default 5 s). */
+  /** How long a socket opened with `?v=` has to send its Join (default 30 s: a phone building the world can hold its main thread for seconds before the socket's open event runs). */
   joinTimeoutMs?: number | undefined;
   /** AI cars on the grid (default none, which keeps tests deterministic; main.ts turns them on). */
   traffic?: number;
@@ -98,7 +98,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     () => clock.now(),
   );
   const graceMs = options.reconnectGraceMs ?? 30_000;
-  const joinTimeoutMs = options.joinTimeoutMs ?? 5000;
+  const joinTimeoutMs = options.joinTimeoutMs ?? 30_000;
   const nets = new Map<string, RoomNet>();
   /** Resume token → the room and player it reattaches. */
   const resumable = new Map<string, { room: string; player: number }>();
