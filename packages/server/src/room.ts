@@ -42,6 +42,8 @@ import {
   HARBOR_BEACH,
   knockDamage,
   ZOMBIE_ZONE,
+  ZOMBIE_ALLY_DAMAGE,
+  ZOMBIE_THREAT_RANGE,
   type GameMode,
   dentVehicle,
   carHitSeverity,
@@ -120,7 +122,7 @@ export class Room {
   readonly treasure: ReefTreasure;
   readonly peds: Pedestrians;
   readonly casino: Casino;
-  /** What this room plays: free roam, or Zombie Survival (waves for everyone in the room, no police). */
+  /** What this room plays: free roam, or Zombie Survival (free roam with waves of the infected for everyone in the room). */
   readonly mode: GameMode;
   /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
   private readonly spawn: { x: number; z: number; yaw: number } | undefined;
@@ -268,12 +270,28 @@ export class Room {
     this.estates = new Estates(this.sim, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.sprint = new Sprint(this.sim);
     // Only a Zombie Survival room runs waves, and everyone in it plays.
+    // The infected go for anyone near them: a pedestrian or officer they bite rises as one of them.
     this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
       hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick),
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
       shot: (shot) => this.combat.addShot(shot),
+      people: (out) => {
+        for (const p of this.peds.targets()) out.push({ id: p.id, x: p.x, y: p.y, z: p.z, vehicle: false, kind: 'npc' });
+        for (const o of this.police.targets()) out.push({ id: o.id, x: o.x, y: o.y, z: o.z, vehicle: false, kind: 'npc' });
+      },
+      take: (id) => this.peds.take(id) ?? this.police.take(id),
+      maul: (id, amount, tick) => this.combat.hurt(id, amount, tick),
+      scare: (x, z, radius, tick) => this.peds.alarm(x, z, radius, tick),
     }, this.mode === 'zombies');
     this.combat.zombies = this.zombies;
+    if (this.mode === 'zombies') {
+      // Any officer on the street turns their gun on one of the infected that comes close, before their suspect.
+      this.police.threat = (x, y, z) => this.zombies.threat(x, y, z, ZOMBIE_THREAT_RANGE);
+      this.police.shootThreat = (_officer, target, shot, hit, tick) => {
+        this.combat.addShot(shot);
+        if (hit) this.combat.hurt(target, ZOMBIE_ALLY_DAMAGE, tick);
+      };
+    }
     this.bank = new Bank(this.sim, {
       record: (id, crime, tick) => this.police.record(id, crime, tick),
       hold: (id, tick) => this.police.hold(id, tick),
@@ -463,8 +481,7 @@ export class Room {
         const self: PlayerState = this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
         const unarmed = spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping ? Buttons.Reload : 0)) } : input, this.tick);
-        // No police in Zombie Survival: the switch that turns heat on does nothing there.
-        if (input.buttons & Buttons.Police && this.mode !== 'zombies') this.police.toggle(player.id);
+        if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
         if (now && now !== was) {

@@ -1,0 +1,827 @@
+import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import {
+  APRON,
+  BARRIER_SIZE,
+  BARRIERS,
+  BASE_BUILDINGS,
+  BASE_ROAD_Z,
+  FENCE,
+  FENCE_RUNS,
+  FLAGPOLE,
+  FLOODLIGHT_HEIGHT,
+  FLOODLIGHTS,
+  FUEL_BUND,
+  FUEL_TANKS,
+  GATE_X,
+  GUARD_BOOTH,
+  HELI_APRON,
+  HELIPADS,
+  MILITARY_ISLAND,
+  MOTOR_CANOPY,
+  MOTOR_POOL,
+  RADIO_MAST,
+  ROAD_WIDTH,
+  RUNWAY,
+  SPINE_X,
+  WATCHTOWER_HEIGHT,
+  WATCHTOWERS,
+  WINDSOCK,
+  type Footprint,
+} from '@game/shared';
+import type { AssetLibrary } from './assets';
+import type { Kit } from './kit/kit-view';
+import { metreUvs } from './block-view';
+
+/**
+ * The military island's base (M5), in rooms that have the island (`?military`). Everything is authored here in code
+ * from the shared layout (world/military.ts), whose footprints and statics the server collides with: the airstrip and
+ * its markings and edge lights, the apron, helipads and motor pool, two portal-frame hangars in corrugated steel,
+ * two three-storey barracks and HQ in stucco with lit windows at night, the radome and radio mast, the fuel farm, the
+ * checkpoint (canopy, booth, barriers and raised arms), the perimeter fence with razor wire, watchtowers and
+ * floodlight masts. Three CC BY models fill in what code does badly: the control tower, the watchtowers and the
+ * guard booth (CREDITS.md).
+ *
+ * Draw cost: the static base is merged into one mesh per material (about a dozen draws, the same on every tier), the
+ * models are instanced, and nothing here moves. Nothing streams: the island is one place, built once with the world
+ * and freed by dispose().
+ */
+
+type Part = 'stucco' | 'concrete' | 'roof' | 'metal' | 'cladding' | 'glass' | 'asphalt' | 'grass' | 'paint' | 'lamps' | 'fence' | 'dark';
+
+/** Colours (vertex tints on the kit's tinted materials). */
+const SAND = 0xcdb994;
+const HQ_STUCCO = 0xd9d2c2;
+const CLAD_WALL = 0xb7bcbf;
+const CLAD_ROOF = 0x8f9599;
+const DOOR = 0xa7adb0;
+const FRAME = 0x3c4246;
+const STEEL = 0x6c7276;
+const WHITE = 0xeeeeea;
+const YELLOW = 0xe3b23c;
+const RED = 0xb8231d;
+const OLIVE = 0x5d6447;
+
+const color = new THREE.Color();
+
+/** Gives every vertex one colour (the kit's tinted materials multiply their textures by it). */
+function tint(g: THREE.BufferGeometry, hex: number, lit = -1): THREE.BufferGeometry {
+  const n = g.getAttribute('position').count;
+  color.set(hex);
+  // Glass reads its night glow from red: `lit` overrides the colour with that brightness (0 dark).
+  const [r, gg, b] = lit >= 0 ? [lit, lit, lit] : [color.r, color.g, color.b];
+  const data = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) data.set([r, gg, b], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(data, 3));
+  return g;
+}
+
+/** A box from its min and max corners, with metre UVs and a colour. */
+function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, hex = 0xffffff, lit = -1): THREE.BufferGeometry {
+  return tint(metreUvs(new THREE.BoxGeometry(Math.max(1e-3, x1 - x0), Math.max(1e-3, y1 - y0), Math.max(1e-3, z1 - z0)).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)), hex, lit);
+}
+
+/** A flat rectangle facing up at height y, with metre UVs and a colour. */
+function flat(x0: number, x1: number, z0: number, z1: number, y: number, hex = 0xffffff): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([x0, y, z1, x1, y, z1, x1, y, z0, x0, y, z1, x1, y, z0, x0, y, z0], 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([x0, -z1, x1, -z1, x1, -z0, x0, -z1, x1, -z0, x0, -z0], 2));
+  return tint(g, hex);
+}
+
+/** A vertical cylinder (or cone), with metre UVs round and up it. */
+function cylinder(x: number, z: number, r0: number, r1: number, y0: number, y1: number, hex: number, segments = 16): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(r1, r0, y1 - y0, segments).translate(x, (y0 + y1) / 2, z).toNonIndexed();
+  const uv = g.getAttribute('uv');
+  const pos = g.getAttribute('position');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2 * Math.PI * Math.max(r0, r1), pos.getY(i));
+  return tint(g, hex);
+}
+
+/** A ring on the ground (paint), from r0 to r1 round (x, z). */
+function ring(x: number, z: number, r0: number, r1: number, y: number, hex: number): THREE.BufferGeometry {
+  const g = new THREE.RingGeometry(r0, r1, 48).rotateX(-Math.PI / 2).translate(x, y, z).toNonIndexed();
+  return tint(g, hex);
+}
+
+/** 3 x 5 block digits for the runway designators and the hangar numbers: rows top to bottom, '1' a filled cell. */
+const DIGITS: Record<string, string[]> = {
+  '0': ['111', '101', '101', '101', '111'],
+  '1': ['010', '110', '010', '010', '111'],
+  '2': ['111', '001', '111', '100', '111'],
+  '3': ['111', '001', '111', '001', '111'],
+  '6': ['111', '100', '111', '101', '111'],
+  '8': ['111', '101', '111', '101', '111'],
+};
+
+/**
+ * Block digits painted flat on the ground, reading upright for someone looking along `dir` (+1: reading toward -z, as
+ * seen from the south; -1: toward +z). `cell` is one block's size (m).
+ */
+function groundDigits(text: string, cx: number, cz: number, cell: number, dir: 1 | -1, y: number, hex: number): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  const width = text.length * 4 - 1;
+  [...text].forEach((ch, k) => {
+    const rows = DIGITS[ch]!;
+    rows.forEach((row, r) => {
+      [...row].forEach((on, c) => {
+        if (on !== '1') return;
+        // Columns run left to right across the reader's view, rows from the far end (top) toward them.
+        const u = (k * 4 + c - width / 2 + 0.5) * cell;
+        const v = (r - 2) * cell * 2.2;
+        const [x, z] = [cx + dir * u, cz + dir * v];
+        out.push(flat(x - cell / 2, x + cell / 2, z - cell * 1.1, z + cell * 1.1, y, hex));
+      });
+    });
+  });
+  return out;
+}
+
+/** Block digits standing on a wall facing -x (the hangar doors face west): `cell` m blocks, centred on (z, y). */
+function wallDigits(text: string, x: number, cz: number, cy: number, cell: number, hex: number): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  const width = text.length * 4 - 1;
+  [...text].forEach((ch, k) => {
+    DIGITS[ch]!.forEach((row, r) => {
+      [...row].forEach((on, c) => {
+        if (on !== '1') return;
+        // A viewer west of the wall faces east, so their right is +z: the text reads toward +z.
+        const z = cz + (k * 4 + c - width / 2 + 0.5) * cell;
+        const y = cy + (2 - r) * cell;
+        out.push(box(x - 0.03, x, y - cell / 2, y + cell / 2, z - cell / 2, z + cell / 2, hex));
+      });
+    });
+  });
+  return out;
+}
+
+/** A normal map of corrugated sheeting: sine ridges along u, `pitch` metres apart once the UVs are in metres. */
+function corrugation(): THREE.DataTexture {
+  const w = 64;
+  const data = new Uint8Array(w * 4 * 4);
+  for (let i = 0; i < w; i++) {
+    const slope = 1.6 * Math.cos((i / w) * Math.PI * 2);
+    const n = new THREE.Vector3(-slope, 0, 1).normalize();
+    for (let j = 0; j < 4; j++) data.set([(n.x * 0.5 + 0.5) * 255, (n.y * 0.5 + 0.5) * 255, (n.z * 0.5 + 0.5) * 255, 255], (j * w + i) * 4);
+  }
+  const t = new THREE.DataTexture(data, w, 4, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.repeat.set(1 / 0.5, 1);
+  t.needsUpdate = true;
+  return t;
+}
+
+/** The checkpoint's fascia sign and the HQ plate, drawn on one canvas (two rows). */
+function signTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#1d2f4a';
+  ctx.fillRect(0, 0, 1024, 128);
+  ctx.fillStyle = '#f2f2ee';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 52px Helvetica, Arial, sans-serif';
+  ctx.fillText('WEST HARBOR NAVAL AIR STATION', 512, 62);
+  ctx.font = 'bold 34px Helvetica, Arial, sans-serif';
+  ctx.fillStyle = '#ffd25e';
+  ctx.fillText('AUTHORIZED PERSONNEL ONLY · STOP FOR ID CHECK', 512, 108);
+  ctx.fillStyle = '#4a4535';
+  ctx.fillRect(0, 128, 1024, 128);
+  ctx.fillStyle = '#efe6c8';
+  ctx.font = 'bold 64px Helvetica, Arial, sans-serif';
+  ctx.fillText('HEADQUARTERS', 512, 212);
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** A small flag: stars and stripes. */
+function flagTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 190;
+  canvas.height = 100;
+  const ctx = canvas.getContext('2d')!;
+  for (let i = 0; i < 13; i++) {
+    ctx.fillStyle = i % 2 ? '#f4f4f4' : '#b22234';
+    ctx.fillRect(0, (i * 100) / 13, 190, 100 / 13 + 0.5);
+  }
+  ctx.fillStyle = '#3c3b6e';
+  ctx.fillRect(0, 0, 76, 54);
+  ctx.fillStyle = '#ffffff';
+  for (let r = 0; r < 9; r++) for (let c = 0; c < (r % 2 ? 5 : 6); c++) ctx.fillRect(4 + c * 12.4 + (r % 2 ? 6 : 0), 3 + r * 5.6, 2.2, 2.2);
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** A soft round pool of light on the ground, for floodlit concrete at night (additive). */
+function poolTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,236,200,1)');
+  g.addColorStop(0.45, 'rgba(255,226,180,0.45)');
+  g.addColorStop(1, 'rgba(255,220,170,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Window glow for a building: about this share lit at night, each at its own seeded brightness. */
+function litLevel(seed: number, share: number): number {
+  const h = Math.abs(Math.sin(seed * 127.1 + 311.7) * 43758.5453) % 1;
+  return h < share ? 0.55 + ((h / share) * 0.45) : 0;
+}
+
+/** A shape drawn in (z, y) extruded `depth` along -x from `x`: a gable wall. */
+function gable(shape: THREE.Shape, x: number, depth: number, hex: number): THREE.BufferGeometry {
+  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 1 });
+  g.clearGroups();
+  return tint(g.rotateY(-Math.PI / 2).translate(x, 0, 0), hex);
+}
+
+/** The hangar's barrel roof profile across its span: height at `t` (-1..1 across). */
+const archY = (eave: number, crown: number, t: number) => eave + (crown - eave) * (1 - t * t);
+
+/**
+ * A portal-frame hangar on footprint `b`, its doors in the west gable: a concrete plinth, corrugated steel walls with
+ * expressed frames and a clerestory band, a barrel roof spanning north to south, six sliding door leaves on their
+ * track with a big painted number, wall-pack lights over the doors.
+ */
+function hangar(b: Footprint, number: string, parts: Record<Part, THREE.BufferGeometry[]>): void {
+  const [x0, x1, z0, z1] = [b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2];
+  const eave = 8;
+  const crown = b.h;
+  const half = b.d / 2;
+  parts.concrete.push(box(x0 - 0.15, x1 + 0.15, 0, 0.5, z0 - 0.15, z1 + 0.15));
+  // Long walls (north and south), with a clerestory glazing band and the frame's columns proud of the cladding.
+  for (const [za, zb, out] of [[z0, z0 + 0.25, -1], [z1 - 0.25, z1, 1]] as const) {
+    parts.cladding.push(box(x0, x1, 0.5, 6.2, za, zb, CLAD_WALL));
+    parts.glass.push(box(x0 + 0.6, x1 - 0.6, 6.2, 7.3, za + 0.05, zb - 0.05, 0x000000, 0));
+    parts.cladding.push(box(x0, x1, 7.3, eave, za, zb, CLAD_WALL));
+    for (let x = x0; x <= x1 + 1e-6; x += b.w / 3) parts.metal.push(box(x - 0.18, x + 0.18, 0.5, eave + 0.1, out < 0 ? za - 0.25 : zb, out < 0 ? za : zb + 0.25, FRAME));
+    // Gutter along the eave.
+    parts.metal.push(box(x0 - 0.2, x1 + 0.2, eave - 0.05, eave + 0.2, out < 0 ? za - 0.35 : zb, out < 0 ? za : zb + 0.35, STEEL));
+  }
+  // The barrel roof: strips across the span, swept along x, with a skylight strip either side of the crown.
+  const steps = 18;
+  for (let i = 0; i < steps; i++) {
+    const [ta, tb] = [-1 + (2 * i) / steps, -1 + (2 * (i + 1)) / steps];
+    const [ya, yb] = [archY(eave, crown, ta), archY(eave, crown, tb)];
+    const [za, zb] = [b.z + ta * half, b.z + tb * half];
+    const g = new THREE.BufferGeometry();
+    // Wound so the normal faces up and out, away from the hangar's centre line, on both sides of the crown.
+    const verts = [[x0 - 0.3, ya, za], [x1 + 0.3, yb, zb], [x1 + 0.3, ya, za], [x0 - 0.3, ya, za], [x0 - 0.3, yb, zb], [x1 + 0.3, yb, zb]];
+    g.setAttribute('position', new THREE.Float32BufferAttribute(verts.flat(), 3));
+    // UVs: u along x (the corrugations run up and over the arch), v along the arch.
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(verts.flatMap((v) => [v[0]!, v[2]!]), 2));
+    g.computeVertexNormals();
+    const skylight = i === 6 || i === 11;
+    if (skylight) parts.glass.push(tint(g, 0x000000, 0));
+    else parts.cladding.push(tint(g, CLAD_ROOF));
+  }
+  // Gables. East: closed, with a personnel door. West: the door opening, its header following the arch.
+  const door = { z0: z0 + 2, z1: z1 - 2, top: eave - 0.4 };
+  for (const [xa, xb, west] of [[x0, x0 + 0.25, true], [x1 - 0.25, x1, false]] as const) {
+    // The gable as one slab whose top follows the arch (the west one with the door opening cut from its foot).
+    const arch = Array.from({ length: 25 }, (_, i) => -1 + (2 * i) / 24);
+    const outline = west
+      ? [[z0, 0.5], [door.z0, 0.5], [door.z0, door.top], [door.z1, door.top], [door.z1, 0.5], [z1, 0.5]]
+      : [[z0, 0.5], [z1, 0.5]];
+    const wall = new THREE.Shape(outline.map(([z, y]) => new THREE.Vector2(z, y)));
+    for (const t of [...arch].reverse()) wall.lineTo(b.z + t * half, archY(eave, crown, t));
+    parts.cladding.push(gable(wall, xb, xb - xa, CLAD_WALL));
+    // Flashing along the gable's arch: a band just proud of the wall on both faces.
+    const band = new THREE.Shape(arch.map((t) => new THREE.Vector2(b.z + t * half, archY(eave, crown, t) + 0.08)));
+    for (const t of [...arch].reverse()) band.lineTo(b.z + t * half, archY(eave, crown, t) - 0.12);
+    parts.metal.push(gable(band, xb + 0.12, xb - xa + 0.24, STEEL));
+    if (!west) {
+      parts.metal.push(box(xb, xb + 0.06, 0.5, 2.7, b.z - 0.55, b.z + 0.55, FRAME));
+      parts.lamps.push(box(xb, xb + 0.2, 2.9, 3.05, b.z - 0.2, b.z + 0.2));
+    }
+  }
+  // Six sliding leaves on two tracks, staggered, with the hangar's number across the middle two and a wicket door.
+  const leaves = 6;
+  const leaf = (door.z1 - door.z0) / leaves;
+  for (let k = 0; k < leaves; k++) {
+    const off = k % 2 ? 0.35 : 0.1;
+    const [za, zb] = [door.z0 + k * leaf, door.z0 + (k + 1) * leaf];
+    parts.cladding.push(box(x0 - off - 0.12, x0 - off, 0.5, door.top, za + 0.02, zb - 0.02, DOOR));
+    // Each leaf's frame: a band top and bottom and a stile each side.
+    for (const [ya, yb] of [[0.5, 0.75], [door.top - 0.25, door.top]] as const) parts.metal.push(box(x0 - off - 0.16, x0 - off - 0.1, ya, yb, za, zb, STEEL));
+    parts.metal.push(box(x0 - off - 0.16, x0 - off - 0.1, 0.5, door.top, za, za + 0.12, STEEL));
+    parts.metal.push(box(x0 - off - 0.16, x0 - off - 0.1, 0.5, door.top, zb - 0.12, zb, STEEL));
+  }
+  // The door track's header beam.
+  parts.metal.push(box(x0 - 0.6, x0, door.top, door.top + 0.45, z0 + 0.5, z1 - 0.5, FRAME));
+  parts.paint.push(...wallDigits(number, x0 - 0.52, b.z, door.top * 0.55, 0.62, YELLOW));
+  parts.metal.push(box(x0 - 0.5, x0 - 0.45, 0.5, 2.6, door.z0 + 0.6, door.z0 + 1.6, FRAME));
+  // Wall packs over the doors.
+  for (const z of [door.z0 + 1, b.z - 4, b.z + 4, door.z1 - 1]) parts.lamps.push(box(x0 - 1.0, x0 - 0.6, door.top + 0.55, door.top + 0.75, z - 0.25, z + 0.25));
+}
+
+/** Punched windows in a facade facing `normal` (±x or ±z): `cols` per storey along it, each `w` by `h`, sill at `sill`. */
+function windows(parts: Record<Part, THREE.BufferGeometry[]>, b: Footprint, side: 'w' | 'e' | 'n' | 's', storeys: number, storey: number, base: number, w: number, h: number, sill: number, spacing: number, seed: number, skip?: (u: number) => boolean): void {
+  const alongX = side === 'n' || side === 's';
+  const length = alongX ? b.w : b.d;
+  const n = Math.max(1, Math.floor((length - 2) / spacing));
+  const start = -((n - 1) * spacing) / 2;
+  const face = side === 'w' ? b.x - b.w / 2 : side === 'e' ? b.x + b.w / 2 : side === 'n' ? b.z - b.d / 2 : b.z + b.d / 2;
+  const out = side === 'w' || side === 'n' ? -1 : 1;
+  for (let f = 0; f < storeys; f++) {
+    for (let i = 0; i < n; i++) {
+      const u = start + i * spacing;
+      if (skip?.(u) && f === 0) continue;
+      const y0 = base + f * storey + sill;
+      const lit = litLevel(seed + f * 31 + i * 7, 0.45);
+      const c = alongX ? b.x + u : b.z + u;
+      const [a0, a1] = [c - w / 2, c + w / 2];
+      // Glass set just proud of the wall (the wall stays a solid box for the collider's sake), framed, with a sill.
+      const glass = (d0: number, d1: number) => (alongX ? box(a0, a1, y0, y0 + h, d0, d1, 0, lit) : box(d0, d1, y0, y0 + h, a0, a1, 0, lit));
+      const frame = (e0: number, e1: number, y0b: number, y1b: number, d0: number, d1: number, hex: number) => (alongX ? box(e0, e1, y0b, y1b, d0, d1, hex) : box(d0, d1, y0b, y1b, e0, e1, hex));
+      const [g0, g1] = out < 0 ? [face - 0.04, face - 0.01] : [face + 0.01, face + 0.04];
+      parts.glass.push(glass(g0, g1));
+      const [f0, f1] = out < 0 ? [face - 0.09, face - 0.01] : [face + 0.01, face + 0.09];
+      parts.metal.push(frame(a0 - 0.06, a0, y0, y0 + h, f0, f1, FRAME), frame(a1, a1 + 0.06, y0, y0 + h, f0, f1, FRAME), frame(a0 - 0.06, a1 + 0.06, y0 + h, y0 + h + 0.06, f0, f1, FRAME));
+      // A mullion down the middle.
+      parts.metal.push(frame(c - 0.03, c + 0.03, y0, y0 + h, f0, f1, FRAME));
+      const [s0, s1] = out < 0 ? [face - 0.16, face] : [face, face + 0.16];
+      parts.concrete.push(frame(a0 - 0.12, a1 + 0.12, y0 - 0.1, y0, s0, s1, 0xffffff));
+    }
+  }
+}
+
+/** A flat-roofed block: plinth, stucco walls, floor bands, parapet with coping, and rooftop plant. */
+function block(b: Footprint, parts: Record<Part, THREE.BufferGeometry[]>, wall: number, storeys: number, storey: number): void {
+  const [x0, x1, z0, z1] = [b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2];
+  const roofY = 0.45 + storeys * storey;
+  parts.concrete.push(box(x0 - 0.12, x1 + 0.12, 0, 0.45, z0 - 0.12, z1 + 0.12));
+  parts.stucco.push(box(x0, x1, 0.45, b.h, z0, z1, wall));
+  for (let f = 1; f < storeys; f++) {
+    const y = 0.45 + f * storey;
+    parts.concrete.push(box(x0 - 0.06, x1 + 0.06, y - 0.12, y + 0.12, z0 - 0.06, z1 + 0.06));
+  }
+  // The parapet's coping and the roof inside it.
+  parts.concrete.push(box(x0 - 0.1, x1 + 0.1, b.h, b.h + 0.12, z0 - 0.1, z0 + 0.3), box(x0 - 0.1, x1 + 0.1, b.h, b.h + 0.12, z1 - 0.3, z1 + 0.1));
+  parts.concrete.push(box(x0 - 0.1, x0 + 0.3, b.h, b.h + 0.12, z0, z1), box(x1 - 0.3, x1 + 0.1, b.h, b.h + 0.12, z0, z1));
+  parts.roof.push(flat(x0 + 0.3, x1 - 0.3, z0 + 0.3, z1 - 0.3, roofY + 0.25));
+  // Rooftop plant: condenser units and a stair hatch.
+  const units = Math.max(2, Math.floor(b.d / 9));
+  for (let i = 0; i < units; i++) {
+    const z = z0 + ((i + 0.5) * b.d) / units;
+    const x = b.x + (i % 2 ? 2.2 : -2.4);
+    parts.metal.push(box(x - 1, x + 1, roofY + 0.25, roofY + 1.35, z - 0.7, z + 0.7, 0xc4c7c4));
+    parts.dark.push(cylinder(x, z, 0.45, 0.45, roofY + 1.35, roofY + 1.38, 0x202224, 14));
+  }
+  parts.stucco.push(box(b.x + 3, b.x + 5.4, roofY + 0.25, roofY + 2.6, z1 - 4, z1 - 1.6, wall));
+}
+
+/** The barracks' front entrance on the west face: a recessed glazed bay, a concrete canopy on two posts, a step. */
+function entrance(b: Footprint, parts: Record<Part, THREE.BufferGeometry[]>, width: number, canopyY: number, depth: number): void {
+  const x0 = b.x - b.w / 2;
+  parts.glass.push(box(x0 - 0.05, x0 - 0.01, 0.45, canopyY - 0.25, b.z - width / 2, b.z + width / 2, 0, 0.9));
+  parts.metal.push(box(x0 - 0.1, x0 - 0.01, canopyY - 0.35, canopyY - 0.25, b.z - width / 2, b.z + width / 2, FRAME));
+  for (const z of [b.z - width / 2, b.z, b.z + width / 2]) parts.metal.push(box(x0 - 0.1, x0 - 0.01, 0.45, canopyY - 0.25, z - 0.05, z + 0.05, FRAME));
+  parts.concrete.push(box(x0 - depth, x0, canopyY, canopyY + 0.3, b.z - width / 2 - 1, b.z + width / 2 + 1));
+  for (const z of [b.z - width / 2 - 0.6, b.z + width / 2 + 0.6]) parts.metal.push(box(x0 - depth + 0.25, x0 - depth + 0.45, 0, canopyY, z - 0.1, z + 0.1, FRAME));
+  parts.concrete.push(box(x0 - depth, x0, 0, 0.2, b.z - width / 2 - 1, b.z + width / 2 + 1));
+  parts.lamps.push(box(x0 - depth * 0.6, x0 - depth * 0.4, canopyY - 0.06, canopyY, b.z - 0.4, b.z + 0.4));
+}
+
+export class BaseView {
+  readonly group = new THREE.Group();
+  private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly owned: { dispose(): void }[] = [];
+  private readonly lampMaterial: THREE.MeshStandardNodeMaterial;
+  private readonly poolMaterial: THREE.MeshBasicNodeMaterial;
+  private readonly signMaterial: THREE.MeshStandardNodeMaterial;
+  private disposed = false;
+
+  constructor(kit: Kit, private readonly assets: AssetLibrary, shadows: boolean) {
+    this.group.name = 'military-base';
+    const parts = Object.fromEntries((['stucco', 'concrete', 'roof', 'metal', 'cladding', 'glass', 'asphalt', 'grass', 'paint', 'lamps', 'fence', 'dark'] as Part[]).map((k) => [k, [] as THREE.BufferGeometry[]])) as Record<Part, THREE.BufferGeometry[]>;
+    this.ground(parts);
+    this.buildings(parts);
+    this.fixtures(parts);
+
+    const corr = corrugation();
+    const cladding = new THREE.MeshStandardNodeMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.42, normalMap: corr, normalScale: new THREE.Vector2(0.55, 0.55) });
+    const paint = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+    const dark = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.8 });
+    this.lampMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x2a2a2a, roughness: 0.4, emissive: 0xfff1d6, emissiveIntensity: 0 });
+    const fence = new THREE.MeshStandardNodeMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.5 });
+    const asphalt = kit.material('asphalt');
+    this.owned.push(corr, cladding, paint, dark, this.lampMaterial, fence);
+    const materials: Record<Part, THREE.Material> = {
+      stucco: kit.material('stucco'),
+      concrete: kit.material('concrete'),
+      roof: kit.material('roof'),
+      metal: kit.material('metal'),
+      cladding,
+      glass: kit.material('glass'),
+      asphalt,
+      grass: kit.material('grass'),
+      paint,
+      lamps: this.lampMaterial,
+      fence,
+      dark,
+    };
+    for (const [name, list] of Object.entries(parts) as [Part, THREE.BufferGeometry[]][]) {
+      if (!list.length) continue;
+      const merged = mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g)));
+      for (const g of list) g.dispose();
+      this.geometries.push(merged);
+      const mesh = new THREE.Mesh(merged, materials[name]);
+      mesh.name = `base-${name}`;
+      mesh.receiveShadow = name !== 'lamps';
+      mesh.castShadow = shadows && !['grass', 'asphalt', 'paint', 'lamps', 'glass'].includes(name);
+      this.group.add(mesh);
+    }
+
+    // The checkpoint's fascia and HQ's name plate.
+    const signs = signTexture();
+    this.signMaterial = new THREE.MeshStandardNodeMaterial({ map: signs, roughness: 0.6, emissive: 0xffffff, emissiveMap: signs, emissiveIntensity: 0 });
+    const fascia = new THREE.PlaneGeometry(ROAD_WIDTH + 4.6, 1.45);
+    const uv = fascia.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) uv.setY(i, 0.5 + uv.getY(i) * 0.5);
+    // On the canopy's east face, read by everyone arriving over the bridge.
+    fascia.rotateY(Math.PI / 2).translate(GATE_X + 0.02, 6.4, BASE_ROAD_Z);
+    const hq = BASE_BUILDINGS.find((b) => b.id === 'base-hq')!;
+    const plate = new THREE.PlaneGeometry(7.5, 0.95);
+    const puv = plate.getAttribute('uv');
+    for (let i = 0; i < puv.count; i++) puv.setY(i, puv.getY(i) * 0.5);
+    plate.rotateY(-Math.PI / 2).translate(hq.x - hq.w / 2 - 2.51, 4.2, hq.z);
+    const signGeom = mergeGeometries([fascia, plate]);
+    fascia.dispose();
+    plate.dispose();
+    const signMesh = new THREE.Mesh(signGeom, this.signMaterial);
+    signMesh.name = 'base-signs';
+    this.group.add(signMesh);
+    this.geometries.push(signGeom);
+    this.owned.push(signs, this.signMaterial);
+
+    // The flag on HQ's pole, in a fixed ripple.
+    const flagTex = flagTexture();
+    const flagMat = new THREE.MeshStandardNodeMaterial({ map: flagTex, roughness: 0.85, side: THREE.DoubleSide });
+    const flag = new THREE.PlaneGeometry(2.85, 1.5, 12, 1);
+    const fp = flag.getAttribute('position');
+    for (let i = 0; i < fp.count; i++) {
+      const x = fp.getX(i) + 1.425;
+      fp.setXYZ(i, x, fp.getY(i), Math.sin(x * 2.2) * 0.12 * (x / 2.85));
+    }
+    flag.computeVertexNormals();
+    flag.rotateY(Math.PI / 2 + 0.6).translate(FLAGPOLE.x, FLAGPOLE.h - 0.95, FLAGPOLE.z);
+    const flagMesh = new THREE.Mesh(flag, flagMat);
+    flagMesh.name = 'base-flag';
+    flagMesh.castShadow = shadows;
+    this.group.add(flagMesh);
+    this.geometries.push(flag);
+    this.owned.push(flagTex, flagMat);
+
+    // Floodlit pools on the concrete at night, one instanced quad each.
+    const pools = poolTexture();
+    this.poolMaterial = new THREE.MeshBasicNodeMaterial({ map: pools, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 });
+    const poolGeom = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const poolMesh = new THREE.InstancedMesh(poolGeom, this.poolMaterial, FLOODLIGHTS.length + 1);
+    const m = new THREE.Matrix4();
+    FLOODLIGHTS.forEach((f, i) => {
+      const reach = 9;
+      const [dx, dz] = [-Math.sin(f.yaw), -Math.cos(f.yaw)];
+      m.makeScale(26, 1, 26).setPosition(f.x + dx * reach, 0.09, f.z + dz * reach);
+      poolMesh.setMatrixAt(i, m);
+    });
+    // And under the checkpoint canopy.
+    m.makeScale(18, 1, 18).setPosition(GATE_X - 6, 0.09, BASE_ROAD_Z);
+    poolMesh.setMatrixAt(FLOODLIGHTS.length, m);
+    poolMesh.name = 'base-light-pools';
+    poolMesh.frustumCulled = false;
+    poolMesh.visible = false;
+    this.group.add(poolMesh);
+    this.geometries.push(poolGeom);
+    this.owned.push(pools, this.poolMaterial);
+  }
+
+  /** Loads the control tower, watchtowers and guard booth (CC BY models), instanced where they stand. */
+  async addModels(): Promise<void> {
+    const place = async (id: string, poses: { x: number; z: number; yaw: number; scale: number; y?: number }[], shadows: boolean) => {
+      if (!this.assets.has(id) || this.disposed) return;
+      const gltf = await this.assets.gltf(id);
+      if (this.disposed) return;
+      gltf.scene.updateMatrixWorld(true);
+      const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const up = new THREE.Vector3(0, 1, 0);
+      gltf.scene.traverse((o) => {
+        const src = o as THREE.Mesh;
+        if (!src.isMesh) return;
+        const inst = new THREE.InstancedMesh(src.geometry, src.material, poses.length);
+        inst.name = `base-${id.split('/').pop()}`;
+        poses.forEach((p, i) => {
+          m.compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), q.setFromAxisAngle(up, p.yaw), new THREE.Vector3(p.scale, p.scale, p.scale));
+          inst.setMatrixAt(i, m.multiply(src.matrixWorld));
+        });
+        inst.castShadow = shadows;
+        inst.receiveShadow = true;
+        inst.computeBoundingSphere();
+        this.group.add(inst);
+        this.owned.push({ dispose: () => inst.dispose() });
+      });
+    };
+    const tower = BASE_BUILDINGS.find((b) => b.id === 'base-tower')!;
+    await Promise.all([
+      // The control tower model stands 90 units tall: scaled to 26 m, its cab looking west over the runway.
+      place('military/control-tower', [{ x: tower.x, z: tower.z, yaw: Math.PI / 4, scale: 26 / 90.17 }], true),
+      // The watchtower's legs start at 55.6 units: scaled to WATCHTOWER_HEIGHT, set down onto the ground.
+      place('military/watchtower', WATCHTOWERS.map((t, i) => ({ x: t.x, z: t.z, yaw: (i * Math.PI) / 2, scale: WATCHTOWER_HEIGHT / (1316.9 - 55.6), y: (-55.6 * WATCHTOWER_HEIGHT) / (1316.9 - 55.6) })), true),
+      place('military/guard-booth', [{ x: GUARD_BOOTH.x, z: GUARD_BOOTH.z, yaw: -Math.PI / 2, scale: 1 }], true),
+    ]);
+  }
+
+  /** Turf, the airstrip, aprons, pads, the motor pool lot and their paint. */
+  private ground(parts: Record<Part, THREE.BufferGeometry[]>): void {
+    const isl = MILITARY_ISLAND;
+    const corridor = { west: SPINE_X - ROAD_WIDTH / 2 - 3, east: SPINE_X + ROAD_WIDTH / 2 + 3 };
+    const gate = { north: BASE_ROAD_Z - ROAD_WIDTH / 2 - 3, south: BASE_ROAD_Z + ROAD_WIDTH / 2 + 3 };
+    const g = 0.035;
+    // Turf west of the spine road's corridor and either side of the base road east of it.
+    parts.grass.push(flat(isl.west, corridor.west, isl.north, isl.south, g));
+    parts.grass.push(flat(corridor.east, isl.east, isl.north, gate.north, g), flat(corridor.east, isl.east, gate.south, isl.south, g));
+    // The runway: asphalt with white edge lines, centreline dashes, threshold bars, aiming-point blocks and designators.
+    const r = RUNWAY;
+    const y = 0.07;
+    const paintY = 0.08;
+    parts.asphalt.push(flat(r.west, r.east, r.north, r.south, y));
+    const cx = (r.west + r.east) / 2;
+    for (const x of [r.west + 0.6, r.east - 0.6]) parts.paint.push(flat(x - 0.25, x + 0.25, r.north + 1, r.south - 1, paintY, WHITE));
+    for (let z = r.north + 32; z < r.south - 32; z += 12) parts.paint.push(flat(cx - 0.25, cx + 0.25, z, z + 6, paintY, WHITE));
+    for (const [end, dir] of [[r.north, 1], [r.south, -1]] as const) {
+      for (let k = 0; k < 8; k++) {
+        const x = r.west + 2 + k * 2.1 + (k >= 4 ? 1.9 : 0);
+        parts.paint.push(flat(x, x + 1.2, Math.min(end + dir * 2, end + dir * 12), Math.max(end + dir * 2, end + dir * 12), paintY, WHITE));
+      }
+      for (const x of [cx - 4.5, cx + 3]) parts.paint.push(flat(x, x + 1.5, Math.min(end + dir * 42, end + dir * 54), Math.max(end + dir * 42, end + dir * 54), paintY, WHITE));
+      // Read by a pilot landing from this end: on the north threshold, heading south (18); on the south, heading north (36).
+      parts.paint.push(...groundDigits(dir > 0 ? '18' : '36', cx, end + dir * 22, 1.0, dir > 0 ? -1 : 1, paintY, WHITE));
+    }
+    // The apron and the helicopter apron, a shade lighter than the runway, with yellow taxi lines.
+    parts.concrete.push(flat(APRON.west, APRON.east, APRON.north, APRON.south, 0.06, 0xd0cec8));
+    parts.concrete.push(flat(HELI_APRON.west, HELI_APRON.east, HELI_APRON.north, HELI_APRON.south, 0.06, 0xd0cec8));
+    const tx = (APRON.west + APRON.east) / 2;
+    parts.paint.push(flat(tx - 0.12, tx + 0.12, APRON.north + 2, APRON.south - 2, paintY, YELLOW));
+    for (const z of [-298, -258]) {
+      parts.paint.push(flat(tx, APRON.east, z - 0.12, z + 0.12, paintY, YELLOW));
+      // A lead-in stop bar in front of each hangar's doors.
+      parts.paint.push(flat(APRON.east - 1.4, APRON.east - 1.0, z - 8, z + 8, paintY, YELLOW));
+    }
+    // Hold-short bars where the apron meets the runway: two solid, two dashed.
+    for (const z of [APRON.north + 4, APRON.south - 4]) {
+      for (const off of [0, 0.5]) parts.paint.push(flat(APRON.west + 0.4 + off, APRON.west + 0.6 + off, z - 6, z + 6, paintY, YELLOW));
+      for (const off of [1.2, 1.7]) for (let k = -6; k < 6; k += 1.6) parts.paint.push(flat(APRON.west + 0.4 + off, APRON.west + 0.6 + off, z + k, z + k + 0.9, paintY, YELLOW));
+    }
+    // Helipads: a white square border, the yellow touchdown circle and the white H.
+    for (const p of HELIPADS) {
+      parts.concrete.push(flat(p.x - 8, p.x + 8, p.z - 8, p.z + 8, 0.075, 0xe0ddd5));
+      for (const [a, b2, c, d] of [[-8, 8, -8, -7.6], [-8, 8, 7.6, 8], [-8, -7.6, -8, 8], [7.6, 8, -8, 8]] as const) parts.paint.push(flat(p.x + a, p.x + b2, p.z + c, p.z + d, 0.085, WHITE));
+      parts.paint.push(ring(p.x, p.z, 5.6, 6.1, 0.085, YELLOW));
+      parts.paint.push(flat(p.x - 1.9, p.x - 1.2, p.z - 2.6, p.z + 2.6, 0.085, WHITE), flat(p.x + 1.2, p.x + 1.9, p.z - 2.6, p.z + 2.6, 0.085, WHITE), flat(p.x - 1.2, p.x + 1.2, p.z - 0.35, p.z + 0.35, 0.085, WHITE));
+    }
+    // The motor pool: asphalt with parking bays for the vehicles to come.
+    parts.asphalt.push(flat(MOTOR_POOL.west, MOTOR_POOL.east, MOTOR_POOL.north, MOTOR_POOL.south, 0.065));
+    for (let z = MOTOR_CANOPY.north + 1; z <= MOTOR_CANOPY.south - 1 + 1e-6; z += 4) parts.paint.push(flat(MOTOR_CANOPY.west + 1, MOTOR_CANOPY.west + 6.5, z - 0.06, z + 0.06, 0.075, WHITE), flat(MOTOR_CANOPY.east - 6.5, MOTOR_CANOPY.east - 1, z - 0.06, z + 0.06, 0.075, WHITE));
+    // Concrete pads: HQ's forecourt and path, the barracks' paths to the sidewalk, the radome and fuel farm, the tower.
+    for (const b of BASE_BUILDINGS) {
+      if (b.id.startsWith('base-hangar')) continue;
+      if (b.id === 'base-tower') {
+        parts.concrete.push(flat(b.x - 6, b.x + 6, b.z - 6, b.z + 6, 0.065, 0xd6d3cc));
+        continue;
+      }
+      if (b.id === 'base-radome') {
+        parts.concrete.push(flat(b.x - 6, b.x + 8, b.z - 6, b.z + 10, 0.05, 0xd6d3cc));
+        continue;
+      }
+      // Front path from the sidewalk to the entrance.
+      parts.concrete.push(flat(corridor.east, b.x - b.w / 2, b.z - 2.5, b.z + 2.5, 0.05, 0xd6d3cc));
+      // A strip of gravel-grey round the building's foot.
+      parts.concrete.push(flat(b.x - b.w / 2 - 1, b.x + b.w / 2 + 1, b.z - b.d / 2 - 1, b.z + b.d / 2 + 1, 0.045, 0xbcb8ae));
+    }
+    parts.concrete.push(flat(FUEL_BUND.west - 1, FUEL_BUND.east + 1, FUEL_BUND.north - 1, FUEL_BUND.south + 1, 0.05, 0xcfcbc2));
+    // HQ's forecourt round the flagpole.
+    parts.concrete.push(flat(FLAGPOLE.x - 2.5, FLAGPOLE.x + 2.5, FLAGPOLE.z - 2.5, FLAGPOLE.z + 2.5, 0.055, 0xd6d3cc));
+    // Speed humps and a STOP line on the inbound lane before the gate.
+    parts.paint.push(flat(GATE_X + 1, GATE_X + 1.5, BASE_ROAD_Z - ROAD_WIDTH / 2 + 0.3, BASE_ROAD_Z - 0.3, 0.035, WHITE));
+    for (let z = BASE_ROAD_Z - ROAD_WIDTH / 2 + 0.4; z < BASE_ROAD_Z + ROAD_WIDTH / 2 - 0.4; z += 1.2) parts.paint.push(flat(GATE_X + 3, GATE_X + 3.6, z, z + 0.6, 0.035, YELLOW));
+  }
+
+  private buildings(parts: Record<Part, THREE.BufferGeometry[]>): void {
+    for (const b of BASE_BUILDINGS) {
+      if (b.id === 'base-hangar-1') hangar(b, '1', parts);
+      else if (b.id === 'base-hangar-2') hangar(b, '2', parts);
+      else if (b.id.startsWith('base-barracks')) {
+        block(b, parts, SAND, 3, 3.3);
+        const seed = b.id.endsWith('a') ? 11 : 53;
+        windows(parts, b, 'w', 3, 3.3, 0.45, 1.5, 1.45, 0.95, 3, seed, (u) => Math.abs(u) < 2.5);
+        windows(parts, b, 'e', 3, 3.3, 0.45, 1.5, 1.45, 0.95, 3, seed + 100);
+        windows(parts, b, 'n', 3, 3.3, 0.45, 1.2, 1.45, 0.95, 4, seed + 200);
+        windows(parts, b, 's', 3, 3.3, 0.45, 1.2, 1.45, 0.95, 4, seed + 300);
+        entrance(b, parts, 3.2, 3.0, 2.4);
+      } else if (b.id === 'base-hq') {
+        block(b, parts, HQ_STUCCO, 2, 3.4);
+        // Ribbon windows on every face, and a full-height glazed entrance under a portico.
+        windows(parts, b, 'w', 2, 3.4, 0.45, 2.2, 1.6, 0.9, 2.6, 77, (u) => Math.abs(u) < 4);
+        windows(parts, b, 'e', 2, 3.4, 0.45, 2.2, 1.6, 0.9, 2.6, 177);
+        windows(parts, b, 'n', 2, 3.4, 0.45, 2.2, 1.6, 0.9, 2.6, 277);
+        windows(parts, b, 's', 2, 3.4, 0.45, 2.2, 1.6, 0.9, 2.6, 377);
+        const x0 = b.x - b.w / 2;
+        parts.glass.push(box(x0 - 0.05, x0 - 0.01, 0.45, 6.6, b.z - 3.2, b.z + 3.2, 0, 0.95));
+        for (let z = b.z - 3.2; z <= b.z + 3.2 + 1e-6; z += 1.6) parts.metal.push(box(x0 - 0.12, x0 - 0.01, 0.45, 6.6, z - 0.05, z + 0.05, FRAME));
+        parts.concrete.push(box(x0 - 2.6, x0, 6.6, 7.1, b.z - 4.6, b.z + 4.6));
+        for (const z of [b.z - 4.1, b.z - 1.4, b.z + 1.4, b.z + 4.1]) parts.concrete.push(cylinder(x0 - 2.1, z, 0.3, 0.3, 0.2, 6.6, 0xffffff, 16));
+        parts.concrete.push(box(x0 - 2.6, x0, 0, 0.2, b.z - 4.6, b.z + 4.6));
+        for (const z of [b.z - 2.2, b.z, b.z + 2.2]) parts.lamps.push(box(x0 - 1.7, x0 - 1.1, 6.52, 6.6, z - 0.25, z + 0.25));
+      } else if (b.id === 'base-tower') {
+        // The operations block at the tower's foot: a single storey with a band of glass; the model's shaft rises out of it.
+        parts.concrete.push(box(b.x - 4.5, b.x + 4.5, 0, 0.35, b.z - 4.5, b.z + 4.5));
+        parts.stucco.push(box(b.x - 4.2, b.x + 4.2, 0.35, 3.8, b.z - 4.2, b.z + 4.2, 0xd8d4ca));
+        parts.glass.push(box(b.x - 4.25, b.x + 4.25, 1.3, 2.6, b.z - 4.25, b.z + 4.25, 0, 0.7));
+        parts.concrete.push(box(b.x - 4.4, b.x + 4.4, 3.8, 4.1, b.z - 4.4, b.z + 4.4));
+      } else if (b.id === 'base-radome') {
+        // A white geodesic ball on a concrete drum, with its equipment shelter.
+        parts.concrete.push(cylinder(b.x, b.z, 3.6, 3.6, 0, 3.2, 0xdedbd3, 20));
+        const ball = new THREE.IcosahedronGeometry(4.1, 2).translate(b.x, 3.2 + 3.6, b.z);
+        ball.computeVertexNormals();
+        const buv = new Float32Array(ball.getAttribute('position').count * 2);
+        ball.setAttribute('uv', new THREE.BufferAttribute(buv, 2));
+        parts.dark.push(tint(ball, 0xf0f0ec));
+      }
+    }
+  }
+
+  private fixtures(parts: Record<Part, THREE.BufferGeometry[]>): void {
+    // The fence: galvanised posts every 3 m, mesh panels (a fine dark lattice in the vertex colour), top rails and
+    // three strands of barbed wire on outriggers, and a coil of razor wire along the top.
+    for (const [x0, z0, x1, z1] of FENCE_RUNS) {
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const [dx, dz] = [(x1 - x0) / len, (z1 - z0) / len];
+      const n = Math.max(1, Math.round(len / 3));
+      // Outriggers lean out over the water: away from the island's middle.
+      const [mx, mz] = [(MILITARY_ISLAND.west + MILITARY_ISLAND.east) / 2, (MILITARY_ISLAND.north + MILITARY_ISLAND.south) / 2];
+      const [ox, oz] = Math.abs(dx) > 0.5 ? [0, Math.sign(z0 - mz)] : [Math.sign(x0 - mx), 0];
+      for (let i = 0; i <= n; i++) {
+        const [x, z] = [x0 + (dx * len * i) / n, z0 + (dz * len * i) / n];
+        parts.fence.push(cylinder(x, z, 0.04, 0.04, 0, FENCE.height, 0x9aa0a2, 6));
+        parts.fence.push(box(Math.min(x, x + ox * 0.45) - 0.02, Math.max(x, x + ox * 0.45) + 0.02, FENCE.height - 0.02, FENCE.height + 0.42, Math.min(z, z + oz * 0.45) - 0.02, Math.max(z, z + oz * 0.45) + 0.02, 0x9aa0a2));
+      }
+      const along = (y0: number, y1: number, out: number, hex: number, t = 0.02) => {
+        const [ax, az] = [x0 + ox * out, z0 + oz * out];
+        const [bx, bz] = [x1 + ox * out, z1 + oz * out];
+        return box(Math.min(ax, bx) - t, Math.max(ax, bx) + t, y0, y1, Math.min(az, bz) - t, Math.max(az, bz) + t, hex);
+      };
+      parts.fence.push(along(FENCE.height - 0.05, FENCE.height, 0, 0x9aa0a2, 0.025));
+      for (const [h, out] of [[0.12, 0.15], [0.26, 0.3], [0.4, 0.44]] as const) parts.fence.push(along(FENCE.height + h, FENCE.height + h + 0.012, out, 0x7c8285, 0.008));
+      // The chain-link mesh, as a dense lattice of thin wires (vertical and horizontal) between the posts.
+      for (let k = 0; k <= Math.round(len / 0.12); k += 1) {
+        if (k % 2) continue;
+        const t = (k * 0.12) / len;
+        if (t > 1) break;
+        const [x, z] = [x0 + dx * len * t, z0 + dz * len * t];
+        parts.fence.push(box(x - 0.006, x + 0.006, 0.05, FENCE.height - 0.05, z - 0.006, z + 0.006, 0x8b9093));
+      }
+      for (let h = 0.3; h < FENCE.height; h += 0.3) parts.fence.push(along(h, h + 0.012, 0, 0x8b9093, 0.006));
+      // Razor wire: a coil of loops along the top, every 0.5 m.
+      const coils = Math.round(len / 0.5);
+      for (let k = 0; k < coils; k++) {
+        const t = (k + 0.5) / coils;
+        const [x, z] = [x0 + dx * len * t + ox * 0.2, z0 + dz * len * t + oz * 0.2];
+        const loop = new THREE.TorusGeometry(0.28, 0.01, 3, 10).rotateY(Math.atan2(dx, dz)).rotateZ(0).translate(x, FENCE.height + 0.62, z);
+        parts.fence.push(tint(metreUvs(loop), 0xb2b6b8));
+      }
+    }
+
+    // The checkpoint: a steel canopy over both lanes with lights under it and the fascia sign, raised barrier arms, the
+    // booth (a model), jersey barriers and a STOP sign.
+    const [c0, c1] = [GATE_X - 12, GATE_X];
+    const [s0, s1] = [BASE_ROAD_Z - ROAD_WIDTH / 2 - 2.5, BASE_ROAD_Z + ROAD_WIDTH / 2 + 2.5];
+    for (const x of [c0 + 0.5, c1 - 0.5]) for (const z of [s0 + 0.4, s1 - 0.4]) parts.metal.push(box(x - 0.18, x + 0.18, 0, 5.6, z - 0.18, z + 0.18, 0xd8d8d2));
+    parts.metal.push(box(c0, c1, 5.6, 7.2, s0, s1, 0xe4e4de));
+    parts.roof.push(box(c0 + 0.15, c1 - 0.15, 7.2, 7.24, s0 + 0.15, s1 - 0.15));
+    parts.dark.push(box(c0 + 0.2, c1 - 0.2, 5.55, 5.6, s0 + 0.2, s1 - 0.2, 0x3a3d40));
+    for (let x = c0 + 2; x < c1 - 1; x += 3) for (const z of [BASE_ROAD_Z - 2.5, BASE_ROAD_Z + 2.5]) parts.lamps.push(box(x - 0.5, x + 0.5, 5.5, 5.56, z - 0.25, z + 0.25));
+    // Barrier arms, up: a post with its counterweight at the kerb of each lane and the striped arm standing near upright.
+    for (const [z, side] of [[BASE_ROAD_Z - ROAD_WIDTH / 2 + 0.4, 1], [BASE_ROAD_Z + ROAD_WIDTH / 2 - 0.4, -1]] as const) {
+      const x = GATE_X - (side > 0 ? 9 : 3);
+      parts.metal.push(box(x - 0.25, x + 0.25, 0, 1.1, z - 0.25, z + 0.25, 0xd6c13a));
+      for (let k = 0; k < 9; k++) {
+        const y0 = 1.1 + k * 0.5;
+        const lean = side * (k * 0.5 + 0.25) * 0.08;
+        parts.paint.push(box(x - 0.05, x + 0.05, y0, y0 + 0.5, z + lean - 0.05, z + lean + 0.05, k % 2 ? WHITE : RED));
+      }
+    }
+    for (const b of BARRIERS) {
+      // A jersey profile: wide foot, sloped faces, narrow top.
+      const [h, w] = [BARRIER_SIZE.height, BARRIER_SIZE.width];
+      const shape = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(w / 2 - 0.05, 0.08), new THREE.Vector2(0.16, 0.33), new THREE.Vector2(0.09, h), new THREE.Vector2(-0.09, h), new THREE.Vector2(-0.16, 0.33), new THREE.Vector2(-w / 2 + 0.05, 0.08)]);
+      const g = new THREE.ExtrudeGeometry(shape, { depth: BARRIER_SIZE.length - 0.05, bevelEnabled: false }).translate(0, 0, -BARRIER_SIZE.length / 2).rotateY(Math.PI / 2 + b.yaw).translate(b.x, 0, b.z);
+      parts.concrete.push(tint(metreUvs(g), 0xe2ded5));
+    }
+    // STOP sign on the inbound side.
+    const sx = GATE_X + 2;
+    const sz = BASE_ROAD_Z - ROAD_WIDTH / 2 - 1;
+    parts.metal.push(box(sx - 0.04, sx + 0.04, 0, 2.4, sz - 0.04, sz + 0.04, 0x9aa0a2));
+    parts.paint.push(tint(metreUvs(new THREE.CylinderGeometry(0.38, 0.38, 0.03, 8).rotateZ(Math.PI / 2).rotateX(Math.PI / 8).translate(sx + 0.04, 2.35, sz)), RED));
+
+    // Fuel farm: two tanks with roof railings and a ladder, inside the bund, and pipework to the apron side.
+    for (const t of FUEL_TANKS) {
+      parts.metal.push(cylinder(t.x, t.z, t.r, t.r, 0.1, t.h, 0xe6e7e2, 24));
+      parts.metal.push(cylinder(t.x, t.z, t.r, t.r * 0.25, t.h, t.h + 0.6, 0xd7d8d3, 24));
+      parts.metal.push(box(t.x + t.r - 0.05, t.x + t.r + 0.35, 0.1, t.h + 0.2, t.z - 0.25, t.z + 0.25, STEEL));
+    }
+    for (const [x0, x1, z0, z1] of [[FUEL_BUND.west, FUEL_BUND.east, FUEL_BUND.north, FUEL_BUND.north + 0.3], [FUEL_BUND.west, FUEL_BUND.east, FUEL_BUND.south - 0.3, FUEL_BUND.south], [FUEL_BUND.west, FUEL_BUND.west + 0.3, FUEL_BUND.north, FUEL_BUND.south], [FUEL_BUND.east - 0.3, FUEL_BUND.east, FUEL_BUND.north, FUEL_BUND.south]] as const) parts.concrete.push(box(x0, x1, 0, FUEL_BUND.h, z0, z1, 0xd2cec4));
+    parts.metal.push(box(FUEL_BUND.west - 6, FUEL_BUND.west, 0.5, 0.75, -313.2, -312.9, 0xc9b23a));
+
+    // Radio mast: a three-legged lattice tapering to the top, with a red light (lit at night).
+    const mh = RADIO_MAST.h;
+    for (let k = 0; k < 3; k++) {
+      const a = (k * Math.PI * 2) / 3;
+      for (let s = 0; s < 10; s++) {
+        const [ya, yb] = [(s * mh) / 10, ((s + 1) * mh) / 10];
+        const [ra, rb] = [0.7 * (1 - (0.6 * s) / 10), 0.7 * (1 - (0.6 * (s + 1)) / 10)];
+        const [xa, za, xb, zb] = [RADIO_MAST.x + Math.cos(a) * ra, RADIO_MAST.z + Math.sin(a) * ra, RADIO_MAST.x + Math.cos(a) * rb, RADIO_MAST.z + Math.sin(a) * rb];
+        parts.metal.push(box(Math.min(xa, xb) - 0.04, Math.max(xa, xb) + 0.04, ya, yb, Math.min(za, zb) - 0.04, Math.max(za, zb) + 0.04, s % 2 ? RED : WHITE));
+        if (s % 2 === 0) {
+          const a2 = a + (Math.PI * 2) / 3;
+          const [xc, zc] = [RADIO_MAST.x + Math.cos(a2) * ra, RADIO_MAST.z + Math.sin(a2) * ra];
+          parts.metal.push(box(Math.min(xa, xc) - 0.025, Math.max(xa, xc) + 0.025, ya, ya + 0.05, Math.min(za, zc) - 0.025, Math.max(za, zc) + 0.025, STEEL));
+        }
+      }
+    }
+    parts.lamps.push(box(RADIO_MAST.x - 0.15, RADIO_MAST.x + 0.15, mh, mh + 0.3, RADIO_MAST.z - 0.15, RADIO_MAST.z + 0.15));
+    for (const [a, b] of [[0, 1.2], [2.1, 0.9]] as const) parts.dark.push(cylinder(RADIO_MAST.x + Math.cos(a) * 0.3, RADIO_MAST.z + Math.sin(a) * 0.3, 0.5, 0.5, mh * 0.75 + b, mh * 0.75 + b + 0.15, 0xe8e8e2, 16));
+
+    // HQ's flagpole, and the windsock by the runway.
+    parts.metal.push(cylinder(FLAGPOLE.x, FLAGPOLE.z, 0.09, 0.05, 0, FLAGPOLE.h, 0xe8e8e4, 10));
+    parts.metal.push(cylinder(FLAGPOLE.x, FLAGPOLE.z, 0.12, 0.12, FLAGPOLE.h, FLAGPOLE.h + 0.18, 0xd8b23a, 10));
+    parts.metal.push(cylinder(WINDSOCK.x, WINDSOCK.z, 0.07, 0.05, 0, WINDSOCK.h, 0xe8e8e4, 8));
+    for (let k = 0; k < 5; k++) {
+      const sock = new THREE.CylinderGeometry(0.42 - k * 0.06, 0.48 - k * 0.06, 0.7, 12, 1, true).rotateZ(Math.PI / 2 - 0.25).translate(WINDSOCK.x - 0.45 - k * 0.68, WINDSOCK.h - 0.35 - k * 0.17, WINDSOCK.z);
+      parts.paint.push(tint(metreUvs(sock), k % 2 ? WHITE : 0xe8671c));
+    }
+
+    // The motor pool's canopy: columns, a deep fascia and a roof.
+    const mc = MOTOR_CANOPY;
+    for (const x of [mc.west + 0.3, mc.east - 0.3]) {
+      for (let i = 0; i < mc.columns; i++) {
+        const z = mc.north + 0.3 + (i * (mc.south - mc.north - 0.6)) / (mc.columns - 1);
+        parts.metal.push(box(x - 0.15, x + 0.15, 0, mc.h, z - 0.15, z + 0.15, FRAME));
+      }
+    }
+    parts.cladding.push(box(mc.west - 0.4, mc.east + 0.4, mc.h, mc.h + 0.5, mc.north - 0.4, mc.south + 0.4, OLIVE));
+    for (let z = mc.north + 3; z < mc.south - 2; z += 6) parts.lamps.push(box((mc.west + mc.east) / 2 - 0.6, (mc.west + mc.east) / 2 + 0.6, mc.h - 0.06, mc.h, z - 0.2, z + 0.2));
+
+    // Floodlight masts: a tapered pole with a bar of four lamps aimed out over what they light.
+    for (const f of FLOODLIGHTS) {
+      parts.metal.push(cylinder(f.x, f.z, 0.2, 0.11, 0, FLOODLIGHT_HEIGHT, 0xb9bdbf, 10));
+      const [dx, dz] = [-Math.sin(f.yaw), -Math.cos(f.yaw)];
+      const [rx, rz] = [Math.cos(f.yaw), -Math.sin(f.yaw)];
+      parts.metal.push(box(f.x - Math.abs(rx) * 1.3 - 0.06, f.x + Math.abs(rx) * 1.3 + 0.06, FLOODLIGHT_HEIGHT - 0.1, FLOODLIGHT_HEIGHT + 0.05, f.z - Math.abs(rz) * 1.3 - 0.06, f.z + Math.abs(rz) * 1.3 + 0.06, STEEL));
+      for (const k of [-1.1, -0.37, 0.37, 1.1]) {
+        const [x, z] = [f.x + rx * k + dx * 0.25, f.z + rz * k + dz * 0.25];
+        parts.metal.push(box(x - 0.24, x + 0.24, FLOODLIGHT_HEIGHT - 0.45, FLOODLIGHT_HEIGHT - 0.05, z - 0.24, z + 0.24, 0x55595c));
+        parts.lamps.push(box(x - 0.2 + dx * 0.05, x + 0.2 + dx * 0.05, FLOODLIGHT_HEIGHT - 0.5, FLOODLIGHT_HEIGHT - 0.44, z - 0.2 + dz * 0.05, z + 0.2 + dz * 0.05));
+      }
+    }
+
+    // Runway edge lights every 15 m, and green threshold lights across each end; amber lights round the helipads.
+    for (let z = RUNWAY.north + 2; z <= RUNWAY.south - 2; z += 15) for (const x of [RUNWAY.west - 0.6, RUNWAY.east + 0.6]) parts.lamps.push(cylinder(x, z, 0.09, 0.07, 0, 0.32, 0xffffff, 6));
+    for (const end of [RUNWAY.north - 0.6, RUNWAY.south + 0.6]) for (let x = RUNWAY.west + 1; x <= RUNWAY.east - 1; x += 2) parts.lamps.push(cylinder(x, end, 0.09, 0.07, 0, 0.25, 0xffffff, 6));
+    for (const p of HELIPADS) for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      parts.lamps.push(cylinder(p.x + Math.cos(a) * 7.3, p.z + Math.sin(a) * 7.3, 0.08, 0.06, 0.07, 0.3, 0xffffff, 6));
+    }
+  }
+
+  /** 0 by day, 1 at full dark: lamps, signs and the floodlit pools come on. */
+  setNight(night: number): void {
+    this.lampMaterial.emissiveIntensity = night * 7;
+    this.signMaterial.emissiveIntensity = night * 0.9;
+    this.poolMaterial.opacity = night * 0.55;
+    const pools = this.group.getObjectByName('base-light-pools');
+    if (pools) pools.visible = night > 0.05;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const g of this.geometries) g.dispose();
+    for (const o of this.owned) o.dispose();
+    this.group.clear();
+  }
+}

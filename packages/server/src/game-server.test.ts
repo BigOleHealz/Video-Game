@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
-import { CloseCode, decode, encode, MessageType, PROTOCOL_VERSION, type GameMode, type HelloMessage, type Message } from '@game/shared';
+import { CloseCode, hasBase, modeOfRoomId, decode, encode, MessageType, PROTOCOL_VERSION, type GameMode, type HelloMessage, type Message } from '@game/shared';
 import { startGameServer, type GameServer } from './game-server';
 
 let server: GameServer | null = null;
@@ -175,7 +175,7 @@ describe('rooms', () => {
     for (const c of clients) c.ws.close();
   });
 
-  it('quick join keeps to the picked mode: Zombie Survival gets its own room, without police, pedestrians or traffic', async () => {
+  it('quick join keeps to the picked mode: Zombie Survival gets its own room, with the same city of police, pedestrians and traffic', async () => {
     server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: 4, peds: 4, police: true });
     const free = enter(server.url);
     expect(await free.hello()).toMatchObject({ room: 'bay-1', roomName: 'Bay 1', mode: 'free' });
@@ -186,8 +186,9 @@ describe('rooms', () => {
     expect(list.rooms).toMatchObject([{ id: 'bay-1', mode: 'free', players: 1 }, { id: 'zombies-1', mode: 'zombies', players: 1 }]);
     const zombies = server.rooms.slots.get('zombies-1')!.room;
     expect(zombies.mode).toBe('zombies');
-    expect(zombies.peds.count).toBe(0);
-    expect(zombies.police.sessions.get(hello.playerId)?.enabled).toBe(false);
+    expect(zombies.peds.count).toBe(4);
+    expect(zombies.traffic.drivers.size).toBeGreaterThan(0);
+    expect(zombies.police.sessions.get(hello.playerId)?.enabled).toBe(true);
     // The free-roam room keeps its city, and never starts a zombie game.
     expect(server.room.peds.peds.size).toBeGreaterThan(0);
     // Everyone in a zombie room plays, with no marker to find.
@@ -195,6 +196,22 @@ describe('rooms', () => {
     expect(server.room.zombies.waves.phase).toBe('idle');
     free.ws.close();
     z.ws.close();
+  });
+
+  it('puts ?military players in a Base room on the city with the military island, and leaves the default room without it', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: 0, peds: 0 });
+    const free = enter(server.url);
+    expect(await free.hello()).toMatchObject({ room: 'bay-1', mode: 'free' });
+    const m = enter(server.url, '', '', PROTOCOL_VERSION, 'military');
+    expect(await m.hello()).toMatchObject({ room: 'base-1', roomName: 'Base 1', mode: 'military' });
+    expect(modeOfRoomId('base-1')).toBe('military');
+    const base = server.rooms.slots.get('base-1')!.room;
+    expect(hasBase(base.sim.layout)).toBe(true);
+    expect(base.sim.physics.bridges.map((b) => b.name)).toEqual(['Causeway', 'Lantern Bridge', 'Military Bridge']);
+    expect(hasBase(server.room.sim.layout)).toBe(false);
+    expect(server.room.sim.physics.bridges).toHaveLength(2);
+    free.ws.close();
+    m.ws.close();
   });
 
   it('joins a named room, and says why when it is full, unknown, or the client is another version', async () => {

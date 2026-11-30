@@ -19,6 +19,7 @@ import {
   ZOMBIE_ID_END,
   ZOMBIE_LUNGE_TICKS,
   zombieLook,
+  bodyFromLook,
   ZOMBIE_REACH,
   ZOMBIE_RUN_SPEED,
   ZOMBIE_RUNNER_HEALTH,
@@ -27,6 +28,12 @@ import {
   ZOMBIE_WALK_SPEED,
   ZOMBIE_WALKER_HEALTH,
   ZOMBIE_WAVE_BONUS,
+  ZOMBIE_CAP,
+  ZOMBIE_DESPAWN_FAR,
+  ZOMBIE_PLAYER_RISE_TICKS,
+  ZOMBIE_PREY_SENSE,
+  ZOMBIE_SCARE_RANGE,
+  ZOMBIE_TURN_TICKS,
   runnerShare,
   TICK_DT,
   TICK_HZ,
@@ -39,6 +46,7 @@ import {
   type WalkNode,
   type ZombieStateMessage,
 } from '@game/shared';
+import { PED_LOOKS } from './pedestrians';
 
 /** What the zombies need from the rest of the room. */
 export interface ZombieHost {
@@ -46,8 +54,29 @@ export interface ZombieHost {
   hurt(id: number, amount: number, tick: number): void;
   /** Cash for a player. */
   give(id: number, amount: number, reason: string): void;
-  /** An allied officer's shot, for everyone to see (the zombies apply its damage themselves). */
+  /** An outbreak officer's shot, for everyone to see (the zombies apply its damage themselves). */
   shot(shot: ShotEvent): void;
+  /** Pedestrians and police officers on foot, as prey (the room's; none in tests that don't wire them). */
+  people?(out: Prey[]): void;
+  /**
+   * Takes a bitten pedestrian or officer off the street for good, returning where they stood and the look they wore,
+   * or null if they're gone. One of the infected rises in their place, with their id.
+   */
+  take?(id: number): Turned | null;
+  /** Damage to a pedestrian or officer (a bite at the cap mauls instead of turning). */
+  maul?(id: number, amount: number, tick: number): void;
+  /** Pedestrians within `radius` of (x, z) run from it. */
+  scare?(x: number, z: number, radius: number, tick: number): void;
+}
+
+/** Someone the infected bit, as they stood when they fell. */
+export interface Turned {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  /** The snapshot look they wore (a street body, or an officer's), shown while they lie there turning. */
+  look: number;
 }
 
 type Send = (id: number, message: ZombieStateMessage) => void;
@@ -71,9 +100,13 @@ interface Zombie {
   /** Tick it gets up from a knock, 0 when on its feet. */
   downUntil: number;
   diedAt: number;
+  /** The look of the person it was, shown while it lies turning (rising as one of the infected); -1 once risen. */
+  wore: number;
+  /** The body it wears (zombieLook): the bitten person's own, so every client draws the same one. */
+  body: number;
 }
 
-/** A police officer on the players' side: shoots the infected, and the infected go for them like a player. */
+/** A police officer on outbreak duty: shoots the infected, and the infected go for them like a player. */
 interface Ally {
   id: number;
   x: number;
@@ -84,7 +117,7 @@ interface Ally {
   speed: number;
   /** The zombie they are shooting at, 0 for none. */
   aim: number;
-  /** The sidewalk node they are heading for when following a player from afar. */
+  /** The sidewalk node they are heading for on patrol, or on the way to one of the infected. */
   to: number;
   nextSense: number;
   nextShot: number;
@@ -92,13 +125,14 @@ interface Ally {
   diedAt: number;
 }
 
-/** Someone the infected can go for: a player on their feet or an allied officer. */
-interface Prey {
+/** Someone the infected can go for: a player, an officer on outbreak duty, or a pedestrian or police officer. */
+export interface Prey {
   id: number;
   x: number;
+  y: number;
   z: number;
   vehicle: boolean;
-  ally: boolean;
+  kind: 'player' | 'ally' | 'npc';
 }
 
 /** The shortest hop counts to one player's nearest sidewalk node, refreshed as they move. */
@@ -120,8 +154,13 @@ const TURN_RATE = 6;
 const ALLY_SENSE_TICKS = 6;
 const ALLY_WALK_SPEED = 1.5;
 const ALLY_RUN_SPEED = 4.5;
-/** Officers keep about this far from the player they follow when there is nothing to shoot. */
-const ALLY_FOLLOW = 4.5;
+/** Officers on outbreak duty go after the infected within this many metres of them, and patrol within ALLY_PATROL of a player otherwise. */
+const ALLY_HUNT = 45;
+const ALLY_PATROL = 35;
+/** Prey this many metres above or below a zombie (a venue's floor, a deck) is out of its reach. */
+const PREY_LEVEL = 1.5;
+/** Pedestrians near the infected are startled this often (not every tick: running from them takes a while anyway). */
+const SCARE_EVERY = 15;
 /** Closer than this to their target, they back off while they shoot. */
 const ALLY_BACK_OFF = 3;
 /** New officers come in from a sidewalk corner this far from the nearest player. */
@@ -135,10 +174,14 @@ const CHEST = 1.0;
 /**
  * Zombie Survival on the server: one game per room (rules in shared/zombies), in rooms whose mode is Zombie Survival.
  * Everyone in such a room plays: a game starts as soon as someone is there, a player who goes down sits out the rest
- * of it, and the next game takes everyone in again. The infected follow the sidewalk graph towards their nearest player (a breadth-first table per
- * player, refreshed twice a second) and go straight at them once close, so a tick costs a few multiplies per
- * zombie (at most 20). They take hits through the room's combat like pedestrians do and ride the pedestrian
- * snapshot, so the wire has no per-zombie format.
+ * of its scoring, and the next game takes everyone in again. The rest of the city goes on around it.
+ *
+ * The infected go for the nearest player (by the sidewalk graph: a breadth-first table per player, refreshed twice a
+ * second, and straight at them once close), unless a pedestrian or officer is nearer and within ZOMBIE_PREY_SENSE. A
+ * pedestrian or officer they bite falls and rises as one of them (same id, so clients turn the body they already
+ * draw); a player they kill rises as one where they fell. ZOMBIE_CAP bounds the lot, and those far from every player
+ * are let go. A few officers on outbreak duty patrol near the players and shoot the infected. Zombies take hits through
+ * the room's combat like pedestrians do and ride the pedestrian snapshot, so the wire has no per-zombie format.
  */
 export class Zombies {
   readonly waves = new ZombieWaves();
@@ -156,6 +199,9 @@ export class Zombies {
   private nextAllyId = ZOMBIE_ALLY_ID_BASE;
   /** Living zombies and allied officers, as hit targets. */
   private hittable: (Zombie | Ally)[] = [];
+  /** Players the infected killed: one rises where each fell, once the body goes. */
+  private rising: { x: number; y: number; z: number; yaw: number; at: number }[] = [];
+  private prey: Prey[] = [];
   private sent = -1;
   private lastPhase = this.waves.phase;
 
@@ -202,6 +248,27 @@ export class Zombies {
     return this.allies.has(id);
   }
 
+  /** Whether one of the infected is alive within `radius` of (x, z). */
+  near(x: number, z: number, radius: number): boolean {
+    for (const z0 of this.living) if (z0.health > 0 && Math.hypot(z0.x - x, z0.z - z) < radius) return true;
+    return false;
+  }
+
+  /** The nearest of the infected within `range` of an eye at (x, y, z) with a clear line to it, or null (for the police). */
+  threat(x: number, y: number, z: number, range: number): (Target & { health: number }) | null {
+    let best: Zombie | null = null;
+    let bd = range;
+    for (const zb of this.living) {
+      if (zb.health <= 0) continue;
+      const d = Math.hypot(zb.x - x, zb.z - z);
+      if (d < bd && this.clear(x, y + EYE, z, zb.x, zb.y + CHEST, zb.z)) {
+        best = zb;
+        bd = d;
+      }
+    }
+    return best;
+  }
+
   /** Anyone the zombie game puts on the street: the infected and the officers fighting them. */
   owns(id: number): boolean {
     return this.zombies.has(id) || this.allies.has(id);
@@ -223,6 +290,8 @@ export class Zombies {
       return false;
     }
     z.diedAt = tick;
+    z.downUntil = 0;
+    z.wore = -1;
     this.waves.kill();
     return true;
   }
@@ -238,8 +307,10 @@ export class Zombies {
     if (this.lastPhase === 'over' && this.waves.phase === 'idle') {
       // The result screen is over: the street is cleared and the game forgets who played. This comes before enrolling,
       // so the room starts the next game on a clean street.
+      for (const id of this.zombies.keys()) this.routes.delete(id);
       this.zombies.clear();
       this.living = [];
+      this.rising = [];
       this.allies.clear();
       this.allyDue = [];
       this.joined.clear();
@@ -252,18 +323,24 @@ export class Zombies {
     this.living = this.living.filter((z) => z.health > 0);
     const up = this.upPlayers();
     const out = this.waves.step(tick, this.living.length, up.length, this.joined.size);
-    for (let i = 0; i < out.spawn; i++) this.spawn(up);
+    for (let i = 0; i < out.spawn && this.living.length < ZOMBIE_CAP; i++) this.spawn(up);
     if (out.cleared) for (const p of up) this.host.give(p.id, ZOMBIE_WAVE_BONUS * out.cleared, 'zombie wave');
+    this.riseFallen(tick);
     this.callAllies(up, tick);
-    const prey: Prey[] = up.map((p) => ({ ...p, ally: false }));
-    for (const a of this.allies.values()) if (a.health > 0) prey.push({ id: a.id, x: a.x, z: a.z, vehicle: false, ally: true });
+    const prey = this.gather();
+    const scare = tick % SCARE_EVERY === 0;
     for (const z of this.zombies.values()) {
       if (z.health <= 0) {
-        if (tick - z.diedAt > CORPSE_TICKS) this.zombies.delete(z.id);
+        if (tick - z.diedAt > CORPSE_TICKS) this.forget(z.id);
+        continue;
+      }
+      if (!z.downUntil && this.farFromPlayers(z)) {
+        this.forget(z.id);
         continue;
       }
       this.move(z, prey, tick);
       z.y = this.sim.physics.roadAt(z.x, z.z);
+      if (scare && !z.downUntil) this.host.scare?.(z.x, z.z, ZOMBIE_SCARE_RANGE, tick);
     }
     for (const a of this.allies.values()) {
       if (a.health <= 0) {
@@ -273,10 +350,83 @@ export class Zombies {
       this.actAlly(a, up, tick);
       a.y = this.sim.physics.roadAt(a.x, a.z);
     }
-    this.living = this.living.filter((z) => z.health > 0);
+    this.living.length = 0;
+    for (const z of this.zombies.values()) if (z.health > 0) this.living.push(z);
     this.hittable.length = 0;
     for (const z of this.living) this.hittable.push(z);
     for (const a of this.allies.values()) if (a.health > 0) this.hittable.push(a);
+  }
+
+  private forget(id: number): void {
+    this.zombies.delete(id);
+    this.routes.delete(id);
+  }
+
+  /** Further than ZOMBIE_DESPAWN_FAR from every player (true with nobody in the room: nobody to see it). */
+  private farFromPlayers(z: Zombie): boolean {
+    for (const p of this.sim.players.values()) if (Math.hypot(p.x - z.x, p.z - z.z) < ZOMBIE_DESPAWN_FAR) return false;
+    return true;
+  }
+
+  /** Everyone the infected can go for this tick: players (any, in the room's game or not), officers on duty, and the room's people. */
+  private gather(): Prey[] {
+    const prey = this.prey;
+    prey.length = 0;
+    for (const [id, p] of this.sim.players) if (!isDead(p)) prey.push({ id, x: p.x, y: p.y, z: p.z, vehicle: p.vehicle !== 0, kind: 'player' });
+    for (const a of this.allies.values()) if (a.health > 0) prey.push({ id: a.id, x: a.x, y: a.y, z: a.z, vehicle: false, kind: 'ally' });
+    this.host.people?.(prey);
+    return prey;
+  }
+
+  /** Players the infected killed get up as one of them where they fell, once their body is gone. */
+  private riseFallen(tick: number): void {
+    for (let i = 0; i < this.rising.length; i++) {
+      const r = this.rising[i]!;
+      if (tick < r.at) continue;
+      this.rising.splice(i--, 1);
+      if (this.living.length >= ZOMBIE_CAP || this.waves.phase === 'idle') continue;
+      const id = this.nextId++;
+      if (this.nextId >= ZOMBIE_ID_END) this.nextId = ZOMBIE_ID_BASE;
+      this.rise(id, { x: r.x, y: r.y, z: r.z, yaw: r.yaw, look: -1 }, tick);
+    }
+  }
+
+  /** One of the infected getting up where `from` fell, with `id`: it lies ZOMBIE_TURN_TICKS first. */
+  private rise(id: number, from: Turned, tick: number): void {
+    const runner = this.rng.next() < runnerShare(this.waves.wave);
+    const health = runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH;
+    const z: Zombie = { id, x: from.x, y: from.y, z: from.z, yaw: from.yaw, health, runner, maxHealth: health, crawling: false, to: this.nearestNode(from.x, from.z), nextBite: 0, biteAt: 0, downUntil: tick + ZOMBIE_TURN_TICKS, diedAt: 0, wore: from.look, body: from.look >= 0 ? bodyFromLook(from.look) : id % PED_LOOKS };
+    this.zombies.set(id, z);
+    this.living.push(z);
+  }
+
+  /**
+   * A bite landed on a pedestrian, a police officer or an officer on duty: under the cap they fall and rise as one of
+   * the infected; at it, the bite just hurts (it may kill).
+   */
+  private bite(target: Prey, tick: number): void {
+    if (target.kind === 'player') {
+      this.host.hurt(target.id, ZOMBIE_DAMAGE, tick);
+      const p = this.sim.players.get(target.id);
+      if (p && isDead(p)) this.rising.push({ x: p.x, y: p.y, z: p.z, yaw: p.yaw, at: tick + ZOMBIE_PLAYER_RISE_TICKS });
+      return;
+    }
+    const full = this.living.length >= ZOMBIE_CAP;
+    if (target.kind === 'ally') {
+      const a = this.allies.get(target.id);
+      if (!a || a.health <= 0) return;
+      if (full) {
+        this.hurtAlly(a, ZOMBIE_DAMAGE, tick);
+        return;
+      }
+      this.allies.delete(a.id);
+      this.allyDue.push(tick + ZOMBIE_ALLY_RESPAWN_TICKS);
+      this.rise(a.id, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, look: POLICE_LOOK + (a.id & 1) }, tick);
+      return;
+    }
+    const turned = full || this.zombies.has(target.id) ? null : this.host.take?.(target.id) ?? null;
+    if (turned) this.rise(target.id, turned, tick);
+    else this.host.maul?.(target.id, ZOMBIE_DAMAGE, tick);
   }
 
   /** Sends a player the room's state when it changed or they are new. */
@@ -315,7 +465,7 @@ export class Zombies {
       out.push({ id: a.id, x: a.x, y: a.y, z: a.z, yaw: a.yaw, health: a.health, running: a.health > 0 && !a.downUntil && a.speed > ALLY_WALK_SPEED * 1.5, look: POLICE_LOOK + (a.id & 1), down: a.health > 0 && a.downUntil > 0 });
     }
     for (const z of this.zombies.values()) {
-      out.push({ id: z.id, x: z.x, y: z.y, z: z.z, yaw: z.yaw, health: z.health, running: z.health > 0 && !z.downUntil && z.runner, look: zombieLook(z.id, z.crawling, z.biteAt > 0), down: z.health > 0 && z.downUntil > 0 });
+      out.push({ id: z.id, x: z.x, y: z.y, z: z.z, yaw: z.yaw, health: z.health, running: z.health > 0 && !z.downUntil && z.runner, look: z.wore >= 0 ? z.wore : zombieLook(z.body), down: z.health > 0 && z.downUntil > 0, crawl: z.crawling, bite: z.biteAt > 0 });
     }
     return out;
   }
@@ -360,32 +510,36 @@ export class Zombies {
       const id = this.nextId++;
       if (this.nextId >= ZOMBIE_ID_END) this.nextId = ZOMBIE_ID_BASE;
       const runner = this.rng.next() < runnerShare(this.waves.wave);
-      const z: Zombie = { id, x: node.x, y: 0, z: node.z, yaw: this.rng.next() * Math.PI * 2, health: runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH, runner, maxHealth: runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH, crawling: false, to: node.id, nextBite: 0, biteAt: 0, downUntil: 0, diedAt: 0 };
+      const z: Zombie = { id, x: node.x, y: 0, z: node.z, yaw: this.rng.next() * Math.PI * 2, health: runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH, runner, maxHealth: runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH, crawling: false, to: node.id, nextBite: 0, biteAt: 0, downUntil: 0, diedAt: 0, wore: -1, body: id % PED_LOOKS };
       this.zombies.set(id, z);
       this.living.push(z);
       return;
     }
   }
 
-  private move(z: Zombie, up: readonly Prey[], tick: number): void {
+  private move(z: Zombie, prey: readonly Prey[], tick: number): void {
     if (z.downUntil) {
       if (tick < z.downUntil) return;
       z.downUntil = 0;
+      // Up on its feet: whoever it was, it is one of them now.
+      z.wore = -1;
     }
+    // The nearest player wherever they are; a pedestrian or officer only when nearer still and close.
     let target: Prey | undefined;
     let best = Infinity;
-    for (const p of up) {
+    for (const p of prey) {
+      if (p.id === z.id) continue;
       const d = Math.hypot(p.x - z.x, p.z - z.z);
-      if (d < best) {
-        best = d;
-        target = p;
-      }
+      if (d >= best) continue;
+      if (p.kind !== 'player' && (d > ZOMBIE_PREY_SENSE || Math.abs(p.y - z.y) > PREY_LEVEL)) continue;
+      best = d;
+      target = p;
     }
     if (!target) return;
     const speed = z.crawling ? ZOMBIE_CRAWL_SPEED : z.runner ? ZOMBIE_RUN_SPEED : ZOMBIE_WALK_SPEED;
     let tx = target.x;
     let tz = target.z;
-    if (best > STRAIGHT_RANGE) {
+    if (best > STRAIGHT_RANGE && target.kind === 'player') {
       const route = this.routeTo(target.id, target.x, target.z, tick);
       let node = this.nodes[z.to]!;
       if (Math.hypot(node.x - z.x, node.z - z.z) < NODE_ARRIVE) {
@@ -413,11 +567,7 @@ export class Zombies {
       if (tick >= z.biteAt) {
         z.biteAt = 0;
         z.nextBite = tick + ZOMBIE_HIT_TICKS;
-        if (best <= ZOMBIE_REACH * 1.5 && !target.vehicle) {
-          const ally = target.ally ? this.allies.get(target.id) : undefined;
-          if (ally) this.hurtAlly(ally, ZOMBIE_DAMAGE, tick);
-          else if (!target.ally) this.host.hurt(target.id, ZOMBIE_DAMAGE, tick);
-        }
+        if (best <= ZOMBIE_REACH * 1.5 && !target.vehicle) this.bite(target, tick);
       }
     } else if (best <= ZOMBIE_REACH && !target.vehicle && tick >= z.nextBite) {
       z.biteAt = tick + ZOMBIE_LUNGE_TICKS;
@@ -506,34 +656,62 @@ export class Zombies {
       }
       return;
     }
+    // Nothing in sight: go after the nearest of the infected about (by the sidewalks), or walk a patrol near the players.
+    let prey: Zombie | undefined;
+    let best = ALLY_HUNT;
+    for (const z of this.living) {
+      if (z.health <= 0) continue;
+      const d = Math.hypot(z.x - a.x, z.z - a.z);
+      if (d < best) {
+        best = d;
+        prey = z;
+      }
+    }
+    let node = this.nodes[a.to]!;
+    const arrived = Math.hypot(node.x - a.x, node.z - a.z) < NODE_ARRIVE;
+    if (prey) {
+      if (best <= STRAIGHT_RANGE) {
+        this.stepAlly(a, prey.x, prey.z, best - ZOMBIE_ALLY_RANGE * 0.3, ALLY_RUN_SPEED);
+        a.yaw = Math.atan2(-(prey.x - a.x), -(prey.z - a.z));
+        a.to = this.nearestNode(a.x, a.z);
+        return;
+      }
+      if (arrived) {
+        const next = this.routeTo(prey.id, prey.x, prey.z, tick).next[a.to]!;
+        if (next >= 0) a.to = next;
+        node = this.nodes[a.to]!;
+      }
+      this.stepAlly(a, node.x, node.z, Math.hypot(node.x - a.x, node.z - a.z), ALLY_RUN_SPEED);
+      a.yaw = Math.atan2(-(node.x - a.x), -(node.z - a.z));
+      return;
+    }
+    if (arrived) a.to = this.patrolStep(a.to, up, tick);
+    node = this.nodes[a.to]!;
+    this.stepAlly(a, node.x, node.z, Math.hypot(node.x - a.x, node.z - a.z), ALLY_WALK_SPEED);
+    if (a.speed > 0.05) a.yaw = Math.atan2(-(node.x - a.x), -(node.z - a.z));
+  }
+
+  /**
+   * The next corner of an officer's patrol from `at`: a random neighbour, but not one that takes them further than
+   * ALLY_PATROL from every player (then the one that heads back towards the nearest player).
+   */
+  private patrolStep(at: number, up: readonly { id: number; x: number; z: number }[], tick: number): number {
+    const edges = this.nodes[at]!.edges;
+    if (!edges.length) return at;
+    const pick = edges[this.rng.int(0, edges.length)]!.to;
+    const n = this.nodes[pick]!;
     let near: { id: number; x: number; z: number } | undefined;
     let best = Infinity;
     for (const p of up) {
-      const d = Math.hypot(p.x - a.x, p.z - a.z);
+      const d = Math.hypot(p.x - n.x, p.z - n.z);
       if (d < best) {
         best = d;
         near = p;
       }
     }
-    if (!near || best <= ALLY_FOLLOW) {
-      this.stepAlly(a, a.x, a.z, 0, 0);
-      return;
-    }
-    let tx = near.x;
-    let tz = near.z;
-    if (best > STRAIGHT_RANGE) {
-      const route = this.routeTo(near.id, near.x, near.z, tick);
-      let node = this.nodes[a.to]!;
-      if (Math.hypot(node.x - a.x, node.z - a.z) < NODE_ARRIVE) {
-        const next = route.next[a.to]!;
-        if (next >= 0) a.to = next;
-        node = this.nodes[a.to]!;
-      }
-      tx = node.x;
-      tz = node.z;
-    } else a.to = this.nearestNode(a.x, a.z);
-    this.stepAlly(a, tx, tz, best > STRAIGHT_RANGE ? Math.hypot(tx - a.x, tz - a.z) : best - ALLY_FOLLOW, best > 8 ? ALLY_RUN_SPEED : ALLY_WALK_SPEED);
-    a.yaw = Math.atan2(-(tx - a.x), -(tz - a.z));
+    if (!near || best <= ALLY_PATROL) return pick;
+    const back = this.routeTo(near.id, near.x, near.z, tick).next[at]!;
+    return back >= 0 ? back : pick;
   }
 
   /** Moves an officer up to `gap` metres towards (tx, tz), easing to `want` m/s and leaning away from colleagues. */
