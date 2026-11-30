@@ -102,6 +102,11 @@ describe('Zombie Survival in a Room', () => {
     expect(room.zombies.waves.phase).toBe('idle');
     expect(room.zombies.isPlaying(p.id)).toBe(false);
     expect(room.zombies.zombies.size).toBe(0);
+    // Regression: it sent its idle state on join, and the client showed "the next game is starting" for good.
+    const sent: number[] = [];
+    room.zombies.join(p.id);
+    room.zombies.flush(room.players.keys(), (id) => sent.push(id));
+    expect(sent).toEqual([]);
   });
 
   it('everyone in the room plays; one who goes down sits out the rest of that game and plays the next', () => {
