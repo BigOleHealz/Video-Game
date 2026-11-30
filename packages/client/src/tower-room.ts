@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { TOWERS, towerAction, type RoomKind, type TowerRoom } from '@game/shared';
+import { MAINLAND, TOWERS, towerAction, type RoomKind, type TowerRoom } from '@game/shared';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { disposeObject } from './assets';
 
@@ -54,7 +54,8 @@ export class TowerRoomView {
   readonly group = new THREE.Group();
   private readonly textures: THREE.Texture[] = [];
 
-  constructor(readonly room: TowerRoom, lights: boolean) {
+  /** `view`: what the real tower sees out of this floor's windows (captureTowerViews), drawn behind the glass. */
+  constructor(readonly room: TowerRoom, lights: boolean, view?: THREE.Texture) {
     const { x: CX, z: CZ, hx: HX, hz: HZ, height: H, kind } = room;
     const tower = TOWERS.find((t) => t.id === room.tower)!;
     const p = palette(kind, room.tower);
@@ -81,13 +82,27 @@ export class TowerRoomView {
 
     // The south side: a lit window wall behind blinds or curtains, or the lobby's glass front with its doors.
     if (southWindows || southGlass) {
-      const daylight = std(0xf3f1ea, 0.9, 0, 0xfff6e2, southGlass ? 1.6 : 1.1);
-      box(HX * 2, H, 0.1, CX, H / 2, CZ + HZ + 0.2, daylight);
+      if (view && southWindows) {
+        // The captured view, unlit: it already holds the outside's light.
+        // A render target samples upside down on a plane's UVs (three keeps this the same on both backends), so flip V.
+        const paneGeometry = new THREE.PlaneGeometry(HX * 2, H);
+        const uv = paneGeometry.getAttribute('uv') as THREE.BufferAttribute;
+        for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
+        const pane = new THREE.Mesh(paneGeometry, new THREE.MeshBasicNodeMaterial({ map: view }));
+        pane.position.set(CX, H / 2, CZ + HZ + 0.15);
+        pane.rotation.y = Math.PI;
+        g.add(pane);
+      } else box(HX * 2, H, 0.1, CX, H / 2, CZ + HZ + 0.2, std(0xf3f1ea, 0.9, 0, 0xfff6e2, southGlass ? 1.6 : 1.1));
       const mullion = std(0x1c1d1f, 0.4, 0.6);
       const bays = Math.max(2, Math.round((HX * 2) / 2.4));
       for (let i = 0; i <= bays; i++) box(0.08, H, 0.12, CX - HX + (i * HX * 2) / bays, H / 2, CZ + HZ + 0.08, mullion);
       box(HX * 2, 0.1, 0.14, CX, H - 0.05, CZ + HZ + 0.08, mullion);
-      if (kind === 'office') {
+      if (view && southWindows) {
+        // Blinds pulled right up, or curtains gathered at the ends, so the view shows.
+        const cloth = std(kind === 'office' ? 0xe7e4dc : 0xf2ece0, 0.95);
+        if (kind === 'office') box(HX * 2 - 0.2, 0.3, 0.06, CX, H - 0.3, CZ + HZ - 0.05, cloth);
+        else for (const sx of [-1, 1]) box(0.7, H - 0.2, 0.25, CX + sx * (HX - 0.4), (H - 0.2) / 2 + 0.05, CZ + HZ - 0.15, cloth);
+      } else if (kind === 'office') {
         // Venetian blinds, half drawn: slats in one merged mesh per room.
         const slats: THREE.BufferGeometry[] = [];
         for (let y = H - 0.25; y > H * 0.45; y -= 0.09) {
@@ -248,4 +263,40 @@ export function towerDoors(): { group: THREE.Group; dispose(): void } {
       group.removeFromParent();
     },
   };
+}
+
+/** Rooms whose windows get the real view (the rest keep blinds or curtains): high floors with a window wall. */
+export const hasView = (room: TowerRoom): boolean => (room.kind === 'suite' || room.kind === 'office') && room.floor >= 12;
+
+/**
+ * Renders what each windowed floor of a tower would see out of its south face, once, as the player walks in
+ * (the city around the tower is still streamed in then). One render per floor into a small half-float target:
+ * a still image, matched to the time of day at entry. The pocket rooms are at street level, so this is the
+ * closest honest thing to a real view a phone can afford.
+ */
+export function captureTowerViews(renderer: THREE.WebGPURenderer, scene: THREE.Scene, towerId: string, size: number): Map<string, THREE.RenderTarget> {
+  const out = new Map<string, THREE.RenderTarget>();
+  const tower = TOWERS.find((t) => t.id === towerId);
+  const building = tower && MAINLAND.buildings.find((b) => b.id === tower.building);
+  if (!tower || !building) return out;
+  const top = Math.max(...tower.rooms.map((r) => r.floor));
+  const previous = renderer.getRenderTarget();
+  for (const room of tower.rooms) {
+    if (!hasView(room)) continue;
+    const aspect = (room.hx * 2) / room.height;
+    const target = new THREE.RenderTarget(size, Math.round(size / aspect), { type: THREE.HalfFloatType });
+    target.texture.colorSpace = THREE.LinearSRGBColorSpace;
+    const y = 2 + (room.floor / top) * (building.h - 4);
+    // A 90° horizontal field: the window wall is wide and short, so a fixed vertical field would fish-eye it.
+    const fov = (2 * Math.atan(1 / aspect) * 180) / Math.PI;
+    const camera = new THREE.PerspectiveCamera(fov, aspect, 0.5, 3000);
+    camera.position.set(building.x, y, building.z + building.d / 2 + 0.6);
+    camera.lookAt(building.x, y - 2, building.z + 100);
+    camera.updateMatrixWorld();
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+    out.set(room.key, target);
+  }
+  renderer.setRenderTarget(previous);
+  return out;
 }
