@@ -416,6 +416,20 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
     const v = await game(b, (g) => (g as unknown as { vehicles: Car[] }).vehicles.find((v) => v.id === 1)!);
     return Math.hypot(v.x - car.x, v.z - car.z);
   }).toBeGreaterThan(8);
+
+  // A looks back over the boot and lets go: the camera stays looking back, with no snap behind the car.
+  type Look = { yaw: number; setYaw(y: number): void; vehicles: Car[] };
+  const offset = () => game(a, (g) => {
+    const l = g as unknown as Look & { vehicles: (Car & { yaw: number })[] };
+    const yaw = l.vehicles.find((v) => v.id === 1)!.yaw;
+    return Math.atan2(Math.sin(l.yaw - yaw), Math.cos(l.yaw - yaw));
+  });
+  await game(a, (g) => {
+    const l = g as unknown as Look & { vehicles: (Car & { yaw: number })[] };
+    l.setYaw(l.vehicles.find((v) => v.id === 1)!.yaw + Math.PI);
+  });
+  await a.waitForTimeout(2500);
+  expect(Math.abs(await offset())).toBeGreaterThan(Math.PI - 0.3);
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
