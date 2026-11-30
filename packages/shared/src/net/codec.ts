@@ -5,6 +5,7 @@ import { STARTING_WEAPONS } from '../combat';
 import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
 
 import { BANK_ACTION_TYPE, BANK_STATE_TYPE, bankSize, BankCodecError, readBank, writeBank, type BankActionMessage, type BankStateMessage } from './bank-codec';
+import { ESTATE_STATE_TYPE, estateSize, EstateCodecError, readEstate, writeEstate, type EstateStateMessage } from './estate-codec';
 import { COURT_STATE_TYPE, courtSize, CourtCodecError, readCourt, writeCourt, type CourtStateMessage } from './court-codec';
 import { VOLLEY_STATE_TYPE, VolleyCodecError, readVolley, volleySize, writeVolley, type VolleyStateMessage } from './volley-codec';
 import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, readMarket, writeMarket, type MarketActionMessage, type MarketStateMessage } from './market-codec';
@@ -12,6 +13,7 @@ import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, re
 export * from './casino-codec';
 export * from './bank-codec';
 export * from './market-codec';
+export * from './estate-codec';
 export * from './court-codec';
 export * from './volley-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
@@ -29,6 +31,7 @@ export const MessageType = {
   BankState: BANK_STATE_TYPE,
   MarketAction: MARKET_ACTION_TYPE,
   MarketState: MARKET_STATE_TYPE,
+  EstateState: ESTATE_STATE_TYPE,
   CourtState: COURT_STATE_TYPE,
   VolleyState: VOLLEY_STATE_TYPE,
 } as const;
@@ -191,7 +194,7 @@ export interface SnapshotMessage {
   pickups?: WeaponPickup[];
 }
 
-export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | VolleyStateMessage;
+export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -286,6 +289,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.CasinoAction || message.type === MessageType.CasinoState) size += casinoSize(message);
   else if (message.type === MessageType.BankAction || message.type === MessageType.BankState) size += bankSize(message);
   else if (message.type === MessageType.MarketAction || message.type === MessageType.MarketState) size += marketSize(message);
+  else if (message.type === MessageType.EstateState) size += estateSize(message);
   else if (message.type === MessageType.CourtState) size += courtSize(message);
   else if (message.type === MessageType.VolleyState) size += volleySize(message);
   else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES;
@@ -316,6 +320,8 @@ export function encode(message: Message): ArrayBuffer {
     writeBank(message, view, o);
   } else if (message.type === MessageType.MarketAction || message.type === MessageType.MarketState) {
     writeMarket(message, view, o);
+  } else if (message.type === MessageType.EstateState) {
+    writeEstate(message, view, o);
   } else if (message.type === MessageType.CourtState) {
     writeCourt(message, view, o);
   } else if (message.type === MessageType.VolleyState) {
@@ -667,6 +673,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readMarket(type, view, o, need);
     } catch (error) {
       if (error instanceof MarketCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.EstateState) {
+    try {
+      return readEstate(view, o, need);
+    } catch (error) {
+      if (error instanceof EstateCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }

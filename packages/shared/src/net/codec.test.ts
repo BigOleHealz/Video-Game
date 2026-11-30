@@ -5,6 +5,11 @@ import { MarinePhase, Species } from '../marine';
 import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, type SnapshotMessage } from './codec';
 
 describe('codec', () => {
+  it('gives every message type its own id, so two features merged side by side cannot decode as each other', () => {
+    const ids = Object.values(MessageType);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it('round-trips a hello', () => {
     expect(decode(encode({ type: MessageType.Hello, playerId: 7, tick: 12345 }))).toEqual({ type: MessageType.Hello, playerId: 7, tick: 12345 });
   });
@@ -266,6 +271,26 @@ describe('codec', () => {
     expect(() => decode(state.slice(0, state.length - 1))).toThrow(ProtocolError);
     const bad = state.slice();
     bad[bad.length - 2] = 250; // notice
+    expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+});
+
+describe('estate state', () => {
+  it('round-trips the safes and your reply, and rejects bad bytes', () => {
+    const msg = {
+      type: MessageType.EstateState,
+      revision: 9,
+      safes: [
+        { phase: 'cracking', progress: 0.5, cracker: 4, alarm: false, restockAt: 0 },
+        { phase: 'empty', progress: 1, cracker: 0, alarm: true, restockAt: 123456 },
+      ],
+      you: { notice: 4, noticeSeq: 200 },
+    } as const;
+    expect(decode(encode({ ...msg, safes: [...msg.safes] }))).toEqual(msg);
+    const bytes = new Uint8Array(encode({ ...msg, safes: [...msg.safes] }));
+    expect(() => decode(bytes.slice(0, bytes.length - 1))).toThrow(ProtocolError);
+    const bad = bytes.slice();
+    bad[2 + 5] = 9; // first safe's phase
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 });
