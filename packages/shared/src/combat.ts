@@ -25,8 +25,13 @@ export const MAX_HEALTH = 100;
 export const REGEN_DELAY_TICKS = 5 * TICK_HZ;
 export const REGEN_PER_SECOND = 12;
 export const RESPAWN_TICKS = 4 * TICK_HZ;
-/** The server rewinds other players at most this far to match what a shooter saw (lag compensation). */
-export const MAX_REWIND_TICKS = 12;
+/**
+ * The server rewinds other players at most this far to match what a shooter saw (lag compensation): one second,
+ * like Source's sv_maxunlag. A shot's view tick is the shooter's round trip, the client's interpolation delay and
+ * however long the input waited in the server's queue; a slow client that sends inputs in bursts measured 15 to
+ * 22 ticks on CI, and at 12 a fleeing pedestrian aimed at dead on was traced half a metre to a metre ahead.
+ */
+export const MAX_REWIND_TICKS = 30;
 /** Damage that breaks a destructible wall chunk (about 14 carbine hits). */
 export const CHUNK_HEALTH = 300;
 
