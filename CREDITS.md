@@ -583,6 +583,10 @@ The molotov takes layer a bottle smash with a slice of the flamethrower loop cre
 | [Fast Collision Reverb](https://freesound.org/people/qubodup/sounds/332057/) | qubodup |
 | [Collision](https://freesound.org/people/qubodup/sounds/332058/) | qubodup |
 
+## Gulls (`birds/`)
+
+Four herring-gull calls cut from one close recording: [Seagull by Vurca](https://freesound.org/people/Vurca/sounds/318092/) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), fetched through the LAION Freesound mirror). `gull-1` to `gull-3` are single calls and `gull-alarm` is a two-second run of agitated calls. Each was trimmed, mixed to mono, high-passed at 350 Hz, level-matched and faded, with an AAC (`.m4a`) copy for browsers that cannot decode Opus. Attribution is not required.
+
 ## tank-car-crush
 
 Metal smash recording: "QUICK_SMASH_003.wav"
