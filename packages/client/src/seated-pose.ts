@@ -1,0 +1,99 @@
+import * as THREE from 'three/webgpu';
+import { solveElbow } from './weapons';
+
+/**
+ * A driving pose for a Rocketbox body, built once from its bind pose by turning bones toward
+ * world-space goals (no clip needed, so any body in the cast can drive). The body reclines into a
+ * low sports seat, knees forward to the pedals, hands at ten and two on the wheel.
+ *
+ * Every measurement is in the body's own frame: it faces -Z with its feet at y = 0, as the avatars do.
+ */
+
+/** Seat recline from upright, rad. Sports seats lie well back; it keeps heads under a low roof. */
+const RECLINE = 0.5;
+/** Wheel centre from the hip joint, m: forward (-Z) and up. */
+const WHEEL_FORWARD = 0.42;
+const WHEEL_UP = 0.33;
+/** Half the spread of the hands on the rim (ten and two). */
+const HAND_SPREAD = 0.19;
+
+const tmp = {
+  s: new THREE.Vector3(),
+  v0: new THREE.Vector3(),
+  v1: new THREE.Vector3(),
+  q: new THREE.Quaternion(),
+  pq: new THREE.Quaternion(),
+  wq: new THREE.Quaternion(),
+};
+
+/** Turns `bone` so the direction from it to `childPos` points at `goal` instead (all world space). */
+function aimBone(bone: THREE.Object3D, childPos: THREE.Vector3, goal: THREE.Vector3): void {
+  bone.getWorldPosition(tmp.s);
+  tmp.v0.subVectors(childPos, tmp.s).normalize();
+  tmp.v1.subVectors(goal, tmp.s).normalize();
+  tmp.q.setFromUnitVectors(tmp.v0, tmp.v1);
+  bone.getWorldQuaternion(tmp.wq).premultiply(tmp.q);
+  bone.parent!.getWorldQuaternion(tmp.pq);
+  bone.quaternion.copy(tmp.pq.invert().multiply(tmp.wq));
+  bone.updateMatrixWorld(true);
+}
+
+/** Rotates `bone` by `angle` about a world axis, keeping its position. */
+function turnBone(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
+  tmp.q.setFromAxisAngle(axis, angle);
+  bone.getWorldQuaternion(tmp.wq).premultiply(tmp.q);
+  bone.parent!.getWorldQuaternion(tmp.pq);
+  bone.quaternion.copy(tmp.pq.invert().multiply(tmp.wq));
+  bone.updateMatrixWorld(true);
+}
+
+const pos = (o: THREE.Object3D): THREE.Vector3 => o.getWorldPosition(new THREE.Vector3());
+
+/**
+ * Poses `model` (at the origin, unrotated) seated at the wheel. Returns the hip joint's position
+ * in the model's frame: the point to put on the car's seat. Null when the rig lacks the bones.
+ */
+export function seatBody(model: THREE.Object3D): THREE.Vector3 | null {
+  const get = (name: string): THREE.Object3D | undefined => model.getObjectByName(name) ?? model.getObjectByName(name.replace(/_/g, ' '));
+  const pelvis = get('Bip01_Pelvis');
+  const spine = get('Bip01_Spine');
+  const head = get('Bip01_Head');
+  if (!pelvis || !spine || !head) return null;
+  model.updateMatrixWorld(true);
+  const X = new THREE.Vector3(1, 0, 0);
+  // Recline the whole body from the spine up, then look back up the road.
+  turnBone(spine, X, RECLINE);
+  turnBone(head, X, -RECLINE * 0.75);
+  const hip = pos(pelvis);
+  for (const side of ['L', 'R'] as const) {
+    const sign = side === 'L' ? -1 : 1;
+    const thigh = get(`Bip01_${side}_Thigh`);
+    const calf = get(`Bip01_${side}_Calf`);
+    const foot = get(`Bip01_${side}_Foot`);
+    if (thigh && calf && foot) {
+      const t = pos(thigh);
+      const thighLen = t.distanceTo(pos(calf));
+      const calfLen = pos(calf).distanceTo(pos(foot));
+      // Thighs forward and a touch up, knees a little apart; shins down and forward to the pedals.
+      const knee = t.clone().add(new THREE.Vector3(sign * 0.06, 0.1, -1).normalize().multiplyScalar(thighLen));
+      aimBone(thigh, pos(calf), knee);
+      const ankle = knee.clone().add(new THREE.Vector3(sign * 0.02, -0.72, -0.7).normalize().multiplyScalar(calfLen));
+      aimBone(calf, pos(foot), ankle);
+    }
+    const upper = get(`Bip01_${side}_UpperArm`);
+    const fore = get(`Bip01_${side}_Forearm`);
+    const hand = get(`Bip01_${side}_Hand`);
+    if (upper && fore && hand) {
+      const shoulder = pos(upper);
+      const upperLen = shoulder.distanceTo(pos(fore));
+      const foreLen = pos(fore).distanceTo(pos(hand));
+      const grip = new THREE.Vector3(hip.x + sign * HAND_SPREAD, hip.y + WHEEL_UP, hip.z - WHEEL_FORWARD);
+      // Elbows drop down and out, as on a wheel.
+      const { elbow } = solveElbow(shoulder, grip, upperLen, foreLen, new THREE.Vector3(sign * 0.7, -1, 0.2));
+      aimBone(upper, pos(fore), elbow);
+      aimBone(fore, pos(hand), grip);
+    }
+  }
+  model.updateMatrixWorld(true);
+  return pos(pelvis);
+}

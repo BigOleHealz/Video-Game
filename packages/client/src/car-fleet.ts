@@ -15,7 +15,15 @@ export interface CarPose {
   steer?: number;
   speed?: number;
   wrecked: boolean;
+  /** Who sits at the wheel when no player does: 0 nobody, else 1 + an index into the street cast. */
+  occupant?: number;
 }
+
+/**
+ * The driver's hip point in the fitted car frame (forward -Z, road at y = 0): the left seat, low and
+ * a little ahead of the centre, as in a mid-engined car.
+ */
+export const DRIVER_SEAT = new THREE.Vector3(-0.37, 0.27, -0.22);
 
 /** Real-world car paints. Traffic picks one by id; the layout's own car (id 1) keeps the model's blue. */
 const PAINTS = [0xf2f2ef, 0xb9bcc0, 0x1b1c1e, 0x8f1d1d, 0x5a5f66, 0x2b3a4f, 0x2f4a3a, 0xc9b99a, 0x7a1f2b, 0x3c6e9e, 0xe8e2d0, 0x4b4f54];
@@ -25,6 +33,20 @@ const BODY_MATERIAL = 'Cheetah_Body';
 const BODY_PIVOT = 0.45;
 /** Wrecks: every part darkened to burnt metal. */
 const BURNT = new THREE.Color(0x161412);
+/** The model's fake contact shadow: a quad wider and longer than the car, so it must not set the fit. */
+const SHADOW_MATERIAL = 'Cheetah_Shadow';
+
+/** Bounds of a model's visible car, leaving out the contact-shadow quad. */
+export function carBounds(model: THREE.Object3D): THREE.Box3 {
+  const box = new THREE.Box3();
+  model.updateMatrixWorld(true);
+  model.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || (!Array.isArray(mesh.material) && mesh.material.name === SHADOW_MATERIAL)) return;
+    box.expandByObject(mesh, true);
+  });
+  return box.isEmpty() ? box.setFromObject(model) : box;
+}
 
 export function paintFor(id: number): number {
   if (id === 1) return ORIGINAL;
@@ -102,13 +124,15 @@ export class CarFleet {
 
   /** Builds the instanced parts from the loaded car model (fitted to the collision box, as the old game did). */
   setModel(model: THREE.Object3D): void {
-    const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+    // Fit the body to the collision box. The shadow quad is far bigger than the car, and fitting
+    // to it drew every car at 70% of its box: a hand shorter than it hits, and too low for a driver.
+    const size = carBounds(model).getSize(new THREE.Vector3());
     const root = new THREE.Group();
     root.add(model);
     model.scale.setScalar((CHEETAH.halfLength * 2) / Math.max(size.x, size.z));
     if (size.x > size.z) model.rotation.y = Math.PI / 2;
     root.updateMatrixWorld(true);
-    model.position.y -= new THREE.Box3().setFromObject(model).min.y;
+    model.position.y -= carBounds(model).min.y;
     root.updateMatrixWorld(true);
     const groups = new Map<string, { material: THREE.Material; geometries: THREE.BufferGeometry[] }>();
     model.traverse((o) => {
@@ -144,6 +168,12 @@ export class CarFleet {
     this.placeholder.count = 0;
   }
 
+  /** The matrix that places a car's body (fitted frame) in the world: yaw, then suspension pitch and roll about its pivot. */
+  bodyMatrix(car: CarPose, out: THREE.Matrix4): THREE.Matrix4 {
+    this.e.set(-(car.pitch ?? 0), car.yaw, -(car.roll ?? 0), 'YXZ');
+    return out.compose(this.p.set(car.x, car.y + BODY_PIVOT, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
+  }
+
   update(cars: readonly CarPose[]): void {
     const n = Math.min(cars.length, this.capacity);
     const meshes = this.parts.length ? this.parts : [{ mesh: this.placeholder, body: true }];
@@ -152,8 +182,7 @@ export class CarFleet {
       // Yaw, then the body's pitch (about its right axis) and roll (about its length). The car's
       // forward is -Z, so a nose-down pitch is a negative rotation about +X, and a lean to the
       // right a negative one about +Z.
-      this.e.set(-(car.pitch ?? 0), car.yaw, -(car.roll ?? 0), 'YXZ');
-      this.m.compose(this.p.set(car.x, car.y + BODY_PIVOT, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
+      this.bodyMatrix(car, this.m);
       const paint = paintFor(car.id);
       for (const part of meshes) {
         part.mesh.setMatrixAt(i, this.m);
