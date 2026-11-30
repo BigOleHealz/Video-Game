@@ -3,6 +3,11 @@ name: CI
 # Runs on every PR and on every push to main. Branch protection on main requires
 # the "CI passed" job, which only succeeds when every job below succeeded.
 # To add a check: add a job and list it under `needs` in `ci-passed`.
+#
+# Every job starts at once (none waits on another), and the browser suites are split
+# across runners so the slowest piece sets the wall clock, not their sum. Each runner is
+# a 2-core VM that renders WebGL with SwiftShader on the CPU, so one browser test per
+# runner keeps timings the same as when everything ran on one machine.
 
 on:
   pull_request:
@@ -35,98 +40,104 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
 
-  # Multiplayer end-to-end test with real browser clients. Skips until a
-  # Playwright config and an `e2e` script exist, then runs automatically.
+  # Multiplayer end-to-end tests with real browser clients. The default project is
+  # sharded test by test (every shard starts its own game server and Vite), and the
+  # casino spec, which runs a game server of its own, gets a runner to itself. One
+  # worker per shard: the specs share their shard's game server and count its players.
   e2e:
-    name: End-to-end (Playwright)
-    needs: check
+    name: End-to-end (${{ matrix.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: shard 1 of 3
+            args: --project=default --workers=1 --fully-parallel --shard=1/3
+          - name: shard 2 of 3
+            args: --project=default --workers=1 --fully-parallel --shard=2/3
+          - name: shard 3 of 3
+            args: --project=default --workers=1 --fully-parallel --shard=3/3
+          - name: casino
+            args: --project=casino --no-deps --workers=1
     steps:
       - uses: actions/checkout@v5
-      - id: detect
-        run: node -e "const s=require('./package.json').scripts||{};console.log('enabled='+(!!s.e2e))" >> "$GITHUB_OUTPUT"
-      - if: steps.detect.outputs.enabled == 'true'
-        uses: pnpm/action-setup@v4
-      - if: steps.detect.outputs.enabled == 'true'
-        uses: actions/setup-node@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - if: steps.detect.outputs.enabled == 'true'
-        run: pnpm install --frozen-lockfile
-      - if: steps.detect.outputs.enabled == 'true'
-        run: pnpm exec playwright install --with-deps chromium
-      - if: steps.detect.outputs.enabled == 'true'
-        run: pnpm e2e --trace off
-      - if: failure() && steps.detect.outputs.enabled == 'true'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e --trace off ${{ matrix.args }}
+      - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ strategy.job-index }}
           path: playwright-report/
           retention-days: 7
-      - if: steps.detect.outputs.enabled != 'true'
-        run: echo "No e2e script yet. Skipping."
 
-  # Frame-time, memory and server tick budget check. Skips until a `perf`
-  # script exists, then runs automatically and fails the build over budget.
+  # Server tick budget, then the client's frame-time, memory and leak checks against
+  # the production build, split by test. The soak is the long pole: its wall time is
+  # set by SwiftShader's frame rate.
   perf:
-    name: Performance budget
-    needs: check
+    name: Performance budget (${{ matrix.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: server, low tier, streaming
+            server: true
+            args: "-g 'low:'"
+          - name: medium tier
+            args: "-g 'medium: first download'"
+          # Everything the entries above don't match, so a new perf test always runs somewhere.
+          - name: soak
+            args: "--grep-invert 'low:|medium: first download'"
     steps:
       - uses: actions/checkout@v5
-      - id: detect
-        run: node -e "const s=require('./package.json').scripts||{};console.log('enabled='+(!!s.perf))" >> "$GITHUB_OUTPUT"
-      - if: steps.detect.outputs.enabled == 'true'
-        uses: pnpm/action-setup@v4
-      - if: steps.detect.outputs.enabled == 'true'
-        uses: actions/setup-node@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - if: steps.detect.outputs.enabled == 'true'
-        run: pnpm install --frozen-lockfile
-      - if: steps.detect.outputs.enabled == 'true'
-        run: pnpm exec playwright install --with-deps chromium
-      - if: steps.detect.outputs.enabled == 'true'
-        run: pnpm perf
-      - if: steps.detect.outputs.enabled != 'true'
-        run: echo "No perf script yet. Skipping."
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.server
+        run: pnpm perf:server
+      # The asset pipeline's output depends only on the source assets, the pipeline and
+      # the lockfile. An exact-key hit makes `pnpm assets` a no-op; any change rebuilds.
+      - uses: actions/cache@v4
+        with:
+          path: dist-assets
+          key: dist-assets-${{ runner.os }}-${{ hashFiles('assets/**', 'tools/assets/**', 'pnpm-lock.yaml') }}
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm perf:client ${{ matrix.args }}
 
   # Ported from the old game's CI: build the production Docker image, start it
-  # with Render's limits (0.5 CPU, 512 MB) and check it serves. Skips until a
-  # Dockerfile exists. Once the server has a multiplayer smoke script, run it
-  # against this container (the old game ran test/multiplayer.mjs here).
+  # with Render's limits (0.5 CPU, 512 MB) and check it serves. Once the server has
+  # a multiplayer smoke script, run it against this container (the old game ran
+  # test/multiplayer.mjs here).
   image:
     name: Production image
-    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       PORT: 4173
     steps:
       - uses: actions/checkout@v5
-      - id: detect
-        run: |
-          if [ -f Dockerfile ]; then echo enabled=true; else echo enabled=false; fi >> "$GITHUB_OUTPUT"
-      - if: steps.detect.outputs.enabled == 'true'
-        name: Build production image
+      - name: Build production image
         run: docker build --progress=plain -t game-under-test .
-      - if: steps.detect.outputs.enabled == 'true'
-        name: Start it with Render's CPU and memory limits
+      - name: Start it with Render's CPU and memory limits
         run: |
           docker run -d --name game --cpus=0.5 --memory=512m -e PORT="$PORT" -p 127.0.0.1:$PORT:$PORT game-under-test
           curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 "http://127.0.0.1:$PORT/" -o /dev/null
-      - if: steps.detect.outputs.enabled == 'true'
-        name: Check the container is still up
+      - name: Check the container is still up
         run: test "$(docker inspect -f '{{.State.Running}}' game)" = true
-      - if: failure() && steps.detect.outputs.enabled == 'true'
+      - if: failure()
         name: Show game logs on failure
         run: docker logs game || true
-      - if: steps.detect.outputs.enabled != 'true'
-        run: echo "No Dockerfile yet. Skipping."
 
   ci-passed:
     name: CI passed
