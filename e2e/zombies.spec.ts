@@ -40,7 +40,7 @@ test('a wanted player who starts Zombie Survival can still move once the wave co
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`http://127.0.0.1:5173/?quality=low&server=${encodeURIComponent(SERVER)}`);
+  await page.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(SERVER)}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
   await expect.poll(() => game(page, (g) => g.wanted?.stars ?? 0), { timeout: 10_000 }).toBeGreaterThan(0);
 
