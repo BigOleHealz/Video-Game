@@ -239,6 +239,8 @@ function curlFingers(arm: Arm, angle: number): void {
 const FLASH_LIFE = 0.05;
 /** How much of a swing the upper body turns with: the arms do the rest. */
 const SPINE_TWIST = 0.4;
+/** Share of a gun's aim pitch the chest takes (leaning back to aim up, hunching over to aim down), so the arms still reach a steep gun. */
+export const SPINE_AIM = 0.45;
 
 export class Weapons {
   private views = new Map<number, View>();
@@ -403,6 +405,18 @@ export class Weapons {
         avatar.getWorldQuaternion(tmp.pq);
         tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq);
         tmp.q.setFromAxisAngle(tmp.v0, (swing.yaw - READY.yaw) * SPINE_TWIST);
+        v.spine.getWorldQuaternion(tmp.wq).premultiply(tmp.q);
+        v.spine.parent!.getWorldQuaternion(tmp.pq);
+        v.spine.quaternion.copy(tmp.pq.invert().multiply(tmp.wq));
+        v.spine.updateMatrixWorld(true);
+      }
+    } else if (!reloading && pitch !== 0) {
+      v.spine ??= (avatar.getObjectByName('Bip01_Spine1') as THREE.Bone | undefined) ?? null;
+      if (v.spine) {
+        // Lean the chest about the body's right axis (+X; forward is -Z, so a positive turn tips the chest up).
+        avatar.getWorldQuaternion(tmp.pq);
+        tmp.v0.set(1, 0, 0).applyQuaternion(tmp.pq);
+        tmp.q.setFromAxisAngle(tmp.v0, pitch * SPINE_AIM);
         v.spine.getWorldQuaternion(tmp.wq).premultiply(tmp.q);
         v.spine.parent!.getWorldQuaternion(tmp.pq);
         v.spine.quaternion.copy(tmp.pq.invert().multiply(tmp.wq));

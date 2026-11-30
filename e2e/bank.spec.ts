@@ -49,7 +49,7 @@ const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.to
 const bankAction = (page: Page, action: number, item = 0) => page.evaluate(([code, it]) => (window as unknown as { __game: GameDebug }).__game.bankAction(code!, it), [action, item]);
 
 async function join(page: Page): Promise<void> {
-  await page.goto(`http://127.0.0.1:5173/?quality=low&server=${encodeURIComponent(SERVER)}`);
+  await page.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(SERVER)}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
 }
 

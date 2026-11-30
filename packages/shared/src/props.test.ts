@@ -38,13 +38,20 @@ describe('knockable props', () => {
     sim.onKnock = (id) => knocks.push(id);
     const lounger = sim.props.props[0]!;
     const v = carAt(sim, lounger, 6, 14);
-    // 20 ticks: through the set and short of the top of the beach's slope, where cars stop.
-    for (let i = 0; i < 20; i++) sim.driveAI(v, { throttle: 0, steer: 0 }, TICK_DT);
+    for (let i = 0; i < 30; i++) sim.driveAI(v, { throttle: 0, steer: 0 }, TICK_DT);
     expect(knocks).toContain(0);
     expect(sim.props.isStanding(0)).toBe(false);
-    // Through and well past it, having lost only a little speed (rolling drag included).
-    expect(v.x).toBeGreaterThan(lounger.x + 1.5);
-    expect(v.speed).toBeGreaterThan(14 * 0.75);
+    // Through and well past it, having lost only a little speed to it (the rest is the sand's drag).
+    expect(v.x).toBeGreaterThan(lounger.x + 3);
+    // Against the same run over the sand with nothing in the way.
+    const clear = new Simulation(CITY);
+    for (const p of clear.props.props) {
+      clear.props.knock(p.id, { at: 0, vx: 0, vz: 0 });
+      clear.physics.setPropStanding(p.id, false);
+    }
+    const free = carAt(clear, lounger, 6, 14);
+    for (let i = 0; i < 30; i++) clear.driveAI(free, { throttle: 0, steer: 0 }, TICK_DT);
+    expect(v.speed / free.speed).toBeGreaterThan(0.8);
     expect(v.health ?? 100).toBe(100);
     // The push is along the car's travel, capped.
     const k = sim.props.knocked.get(0)!;
