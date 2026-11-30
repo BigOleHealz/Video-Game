@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
-import { seededDecks } from './casino';
+import { seededDecks, seededRandom } from './casino';
 import { Room } from './room';
 import { createStaticHandler } from './static';
 
@@ -42,7 +42,7 @@ const MAX_BUFFERED = 64 * 1024;
 
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
-  const room = new Room(undefined, { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, startingCash: options.startingCash ?? 0, ...(options.estateTestDoors ? { estateTestDoors: options.estateTestDoors } : {}), ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed) } }) });
+  const room = new Room(undefined, { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, startingCash: options.startingCash ?? 0, ...(options.estateTestDoors ? { estateTestDoors: options.estateTestDoors } : {}), ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) });
   const sockets = new Map<number, WebSocket>();
   const maxPlayers = options.maxPlayers ?? 16;
   let ticksSinceSnapshot = 0;
