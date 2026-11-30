@@ -1,0 +1,109 @@
+import { describe, expect, it, vi } from 'vitest';
+import { CloseCode } from '@game/shared';
+import type { Room } from './room';
+import { RoomManager, type RoomManagerOptions } from './room-manager';
+
+/** Just enough of a Room for the bookkeeping: a player map and a dispose. */
+function fakeRoom(): Room {
+  return { players: new Map(), dispose: vi.fn() } as unknown as Room;
+}
+
+function setup(options: Partial<RoomManagerOptions> = {}) {
+  let now = 0;
+  const rooms = new RoomManager(fakeRoom, { capacity: 4, maxRooms: 3, reserve: 1, baseName: 'Bay', idleMs: 1000, ...options }, () => now);
+  const fill = (id: string, n: number) => {
+    const slot = rooms.slots.get(id)!;
+    for (let i = 0; i < n; i++) slot.room.players.set(slot.room.players.size + 1, {} as never);
+    rooms.touch(slot);
+  };
+  const empty = (id: string) => {
+    const slot = rooms.slots.get(id)!;
+    slot.room.players.clear();
+    rooms.touch(slot);
+  };
+  return { rooms, fill, empty, advance: (ms: number) => { now += ms; } };
+}
+
+describe('RoomManager', () => {
+  it('starts with one warm room, named for the stem', () => {
+    const { rooms } = setup();
+    expect(rooms.list()).toEqual([{ id: 'bay-1', name: 'Bay 1', mode: 'free', players: 0, capacity: 4 }]);
+  });
+
+  it('quick join fills the fullest room under its soft cap before opening another', () => {
+    const { rooms, fill } = setup();
+    expect(rooms.quick()?.id).toBe('bay-1');
+    fill('bay-1', 3); // soft cap = capacity 4 - reserve 1
+    const next = rooms.quick();
+    expect(next?.id).toBe('bay-2');
+    fill('bay-2', 1);
+    // bay-1 is at its soft cap, so bay-2 (1 player) is the fullest room still below it.
+    expect(rooms.quick()?.id).toBe('bay-2');
+    fill('bay-2', 1);
+    expect(rooms.quick()?.id).toBe('bay-2');
+  });
+
+  it('when every room is at its soft cap and no more can open, uses the reserved slots, then reports full', () => {
+    const { rooms, fill } = setup({ maxRooms: 2 });
+    fill('bay-1', 3);
+    expect(rooms.quick()?.id).toBe('bay-2');
+    fill('bay-2', 3);
+    expect(rooms.quick()?.id).toBe('bay-1');
+    fill('bay-1', 1);
+    expect(rooms.quick()?.id).toBe('bay-2');
+    fill('bay-2', 1);
+    expect(rooms.quick()).toBeNull();
+  });
+
+  it('joins a named room, recreates one of its own ids after a restart, and refuses others', () => {
+    const { rooms, fill } = setup();
+    expect(rooms.named('bay-1')).toBe(rooms.first);
+    // After a deploy the first client back brings its room back under the same id.
+    const back = rooms.named('bay-3');
+    expect(typeof back === 'object' && back.name).toBe('Bay 3');
+    expect(rooms.named('bay-0')).toBe(CloseCode.NoRoom);
+    expect(rooms.named('bay-01')).toBe(CloseCode.NoRoom);
+    expect(rooms.named('lobby-2')).toBe(CloseCode.NoRoom);
+    // MAX_ROOMS is 3 and bay-1 and bay-3 run, so one more, then no more.
+    expect(typeof rooms.named('bay-7')).toBe('object');
+    expect(rooms.named('bay-8')).toBe(CloseCode.NoRoom);
+    fill('bay-3', 4);
+    expect(rooms.named('bay-3')).toBe(CloseCode.Full);
+    // Quick join reuses the lowest free number.
+    rooms.slots.delete('bay-7');
+    fill('bay-1', 3);
+    expect(rooms.quick()?.id).toBe('bay-2');
+  });
+
+  it('disposes a room that stayed empty for the idle time, but never the first', () => {
+    const { rooms, fill, empty, advance } = setup();
+    fill('bay-1', 3);
+    const second = rooms.quick()!;
+    fill('bay-2', 1);
+    advance(5000);
+    expect(rooms.reap()).toEqual([]);
+    empty('bay-2');
+    empty('bay-1');
+    advance(999);
+    expect(rooms.reap()).toEqual([]);
+    advance(1);
+    expect(rooms.reap()).toEqual(['bay-2']);
+    expect(second.room.dispose).toHaveBeenCalledOnce();
+    advance(10_000);
+    expect(rooms.reap()).toEqual([]);
+    expect([...rooms.slots.keys()]).toEqual(['bay-1']);
+  });
+
+  it('a room that refills before its idle time is up is kept', () => {
+    const { rooms, fill, empty, advance } = setup();
+    fill('bay-1', 3);
+    rooms.quick();
+    empty('bay-2');
+    advance(600);
+    fill('bay-2', 1);
+    advance(600);
+    empty('bay-2');
+    advance(600);
+    expect(rooms.reap()).toEqual([]);
+  });
+});

@@ -53,6 +53,25 @@ const MINI_FPS = 30;
  * drag to pan, pinch or wheel to zoom, tap a place or a chip to set a waypoint), and the route line along the roads.
  * Client-only: nothing here goes to the server. Drawn from the layout, so it follows the world. dispose() removes it all.
  */
+const GLYPH_FONT = 'system-ui,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+
+/** Draws a glyph centred on (x, z) whatever the canvas's current text state is.
+ * Emoji ink sits off the em box differently per platform, so centre on the measured ink. */
+function fillGlyph(c: CanvasRenderingContext2D, glyph: string, x: number, z: number): void {
+  c.textAlign = 'left';
+  c.textBaseline = 'alphabetic';
+  const m = c.measureText(glyph);
+  const inkW = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+  const inkH = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+  if (inkW > 0 && inkH > 0 && Number.isFinite(inkW + inkH)) {
+    c.fillText(glyph, x - (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, z + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+  } else {
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(glyph, x, z);
+  }
+}
+
 export class MapUi {
   private readonly style = document.createElement('style');
   private readonly mini = document.createElement('div');
@@ -374,11 +393,9 @@ export class MapUi {
       const s = project(p.x, p.z);
       if (Math.hypot(s.x, s.z) > rim) continue;
       this.disc(c, s.x, s.z, icon, poiStyle(p).colour);
-      c.font = `${icon * 1.25}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
+      c.font = `${icon * 1.25}px ${GLYPH_FONT}`;
       c.fillStyle = '#fff';
-      c.fillText(poiStyle(p).glyph, s.x, s.z + 0.5 * this.dpr);
+      fillGlyph(c, poiStyle(p).glyph, s.x, s.z);
     }
     // The waypoint, pinned to the rim when it is out of sight.
     if (this.waypoint) {
@@ -489,11 +506,14 @@ export class MapUi {
 
     if (this.route && this.route.points.length > 1) this.strokeRoute(c, this.route, (x, z) => { const s = worldToScreen(v, w, h, x, z); return { x: s.x, z: s.z }; }, 4, 1.5);
 
+    c.textAlign = 'center';
     c.textBaseline = 'middle';
     const placed: { x: number; y: number; w: number; h: number }[] = [];
     // The picked place first, so its label is never the one that gives way.
     const order = [...this.pois].sort((a, b) => Number(this.waypoint?.poi === b.id) - Number(this.waypoint?.poi === a.id));
     const icons: { p: MapPoi; x: number; z: number }[] = [];
+    const ir = v.scale < 0.8 ? 11 : 15;
+    const discs = this.pois.map((p) => { const s = worldToScreen(v, w, h, p.x, p.z); return { id: p.id, x: s.x - ir, y: s.z - ir, w: 2 * ir, h: 2 * ir }; });
     for (const p of order) {
       const s = worldToScreen(v, w, h, p.x, p.z);
       if (s.x < -30 || s.x > w + 30 || s.z < -30 || s.z > h + 30) continue;
@@ -504,7 +524,8 @@ export class MapUi {
       const lines = picked && p.note ? [p.name, p.note] : [p.name];
       const width = Math.max(...lines.map((t) => c.measureText(t).width));
       const box = { x: s.x - width / 2, y: s.z + 18, w: width, h: lines.length * 14 + 4 };
-      if (!picked && placed.some((q) => box.x < q.x + q.w && q.x < box.x + box.w && box.y < q.y + q.h && q.y < box.y + box.h)) continue;
+      const hit = (q: { x: number; y: number; w: number; h: number }) => box.x < q.x + q.w && q.x < box.x + box.w && box.y < q.y + q.h && q.y < box.y + box.h;
+      if (!picked && (placed.some(hit) || discs.some((d) => d.id !== p.id && hit(d)))) continue;
       placed.push(box);
       c.strokeStyle = 'rgba(0,0,0,.8)';
       c.lineWidth = 3;
@@ -515,13 +536,13 @@ export class MapUi {
       });
     }
     // Icons over the labels, so a crowd of places still shows each one.
-    const r = v.scale < 0.8 ? 11 : 15;
+    const r = ir;
     for (const { p, x, z } of icons) {
       const st = poiStyle(p);
       this.disc(c, x, z, r, st.colour);
-      c.font = `${r + 1}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;
+      c.font = `${r + 1}px ${GLYPH_FONT}`;
       c.fillStyle = '#fff';
-      c.fillText(st.glyph, x, z + 1);
+      fillGlyph(c, st.glyph, x, z);
     }
     if (this.waypoint) {
       const s = worldToScreen(v, w, h, this.waypoint.x, this.waypoint.z);

@@ -3,9 +3,12 @@ import { CLUB_DECK } from '../leisure/beach-club';
 import { SKATE_PARK } from '../leisure/skate-park';
 import { VOLLEY_COURT } from '../leisure/volleyball';
 import { SPRINT_GATES } from '../sprint/rules';
+import { ZOMBIE_ZONE } from '../zombies/rules';
 import { BANK_DOOR } from '../bank/geometry';
 import { CASINO_DOOR } from '../casino/geometry';
 import { FUEL_SITES } from '../fuel';
+import { DIVE_TOWER } from '../dive';
+import { REEF } from '../reef';
 import type { BlockLayout, Land } from './block';
 import { RENTAL_DESK } from './city';
 
@@ -27,6 +30,7 @@ export const PoiKind = {
   Skate: 'skate',
   Club: 'club',
   Race: 'race',
+  Zombie: 'zombie',
   Fuel: 'fuel',
 } as const;
 export type PoiKind = (typeof PoiKind)[keyof typeof PoiKind];
@@ -43,10 +47,6 @@ export interface MapPoi {
   sea?: boolean;
 }
 
-/**
- * Places from features whose own code is still on an open pull request (the high dive and the reef). They are placed by an offset from a named land instead of by world coordinates, so a shifted island
- * takes them along; when each feature merges, replace its entry with its own constants.
- */
 const spine = (lands: readonly Land[]): Land | undefined => lands.find((l) => l.name === 'East Quay spine');
 
 export function mapPois(layout: BlockLayout): MapPoi[] {
@@ -68,6 +68,7 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   if (hasHarbor) {
     out.push({ id: 'basketball', kind: PoiKind.Court, name: 'Basketball court', x: COURT.x, z: COURT.z });
     out.push({ id: 'volleyball', kind: PoiKind.Court, name: 'Beach volleyball', x: VOLLEY_COURT.x, z: VOLLEY_COURT.z });
+    out.push({ id: 'zombie-survival', kind: PoiKind.Zombie, name: 'Zombie Survival', note: 'Step on the marker to start waves of the infected', x: ZOMBIE_ZONE.x, z: ZOMBIE_ZONE.z });
     out.push({ id: 'beach-club', kind: PoiKind.Club, name: 'Beach Club', x: CLUB_DECK.x, z: CLUB_DECK.z });
     out.push({ id: 'skate-park', kind: PoiKind.Skate, name: 'Skate Park', x: (SKATE_PARK.west + SKATE_PARK.east) / 2, z: (SKATE_PARK.north + SKATE_PARK.south) / 2 });
   }
@@ -81,14 +82,14 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   const quay = spine(lands);
   if (quay) {
     out.push({ id: 'marina', kind: PoiKind.Marina, name: 'East Quay Marina', ...centre(quay) });
-    out.push({ id: 'high-dive', kind: PoiKind.Dive, name: 'High dive', note: 'jump from the tower', x: quay.west + 2, z: quay.north + 1.6 });
-    out.push({ id: 'reef', kind: PoiKind.Reef, name: 'Reef treasure', note: 'dive for caches', x: quay.west + 45, z: quay.north + 20, sea: true });
+    out.push({ id: 'high-dive', kind: PoiKind.Dive, name: 'High dive', note: 'jump from the tower', x: DIVE_TOWER.x, z: DIVE_TOWER.z });
+    out.push({ id: 'reef', kind: PoiKind.Reef, name: 'Reef treasure', note: 'dive for caches', x: REEF.x, z: REEF.z, sea: true });
   }
   const jetty = land('East Quay jetty');
   if (jetty) {
     // The jetty runs east from the island's shore: the spearfishing starts off its end.
     out.push({ id: 'jetty', kind: PoiKind.Jetty, name: 'East Quay Jetty', note: 'spearfishing', ...centre(jetty) });
-    out.push({ id: 'rental-dock', kind: PoiKind.Rental, name: 'Boat rental dock', note: 'hire a jet ski', x: RENTAL_DESK.x, z: RENTAL_DESK.z });
+    out.push({ id: 'rental-dock', kind: PoiKind.Rental, name: 'Dive & boat rentals', note: 'jet skis, scuba gear', x: RENTAL_DESK.x, z: RENTAL_DESK.z });
   }
   return out;
 }

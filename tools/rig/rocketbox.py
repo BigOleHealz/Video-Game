@@ -14,6 +14,9 @@ clips: Rocketbox mocap clips on the same rig, made in place. Forward travel is r
 the root and recorded as the clip's ground speed in <out>.json, so the client can match
 playback rate to movement speed. Hip sway and bob are kept.
 
+A clip given as `take.bvh@from-to` (seconds) is a CMU motion capture take (cgspeed's BVH conversion), retargeted the
+same way and made in place.
+
 A clip given as a .glb is a Quaternius Universal Animation Library clip (UE-style 65-bone rig,
 T-pose, in place). It is retargeted onto Bip01 (see retarget()); fingers keep their rest pose.
 """
@@ -109,6 +112,27 @@ def transfer(clip, avatar, name):
     return target, start, end, travel
 
 
+# CMU motion capture (the cgspeed BVH conversion) bone -> Bip01 bone.
+CMU_TO_BIP = {
+    'Hips': 'Bip01 Pelvis', 'LowerBack': 'Bip01 Spine', 'Spine': 'Bip01 Spine1', 'Spine1': 'Bip01 Spine2',
+    'Neck': 'Bip01 Neck', 'Head': 'Bip01 Head',
+    **{f'{cmu_side}{cmu}': f'Bip01 {s} {bip}' for cmu_side, s in [('Left', 'L'), ('Right', 'R')] for cmu, bip in [
+        ('Shoulder', 'Clavicle'), ('Arm', 'UpperArm'), ('ForeArm', 'Forearm'), ('Hand', 'Hand'),
+        ('UpLeg', 'Thigh'), ('Leg', 'Calf'), ('Foot', 'Foot'), ('ToeBase', 'Toe0')]},
+}
+
+
+def import_bvh(path, fps):
+    """A CMU take: `file.bvh@from-to` (seconds), resampled to the scene's rate. Returns the armature and its frame range."""
+    file, _, span = path.partition('@')
+    co = imported(lambda: bpy.ops.import_anim.bvh(filepath=file, global_scale=1.0, frame_start=1, use_fps_scale=True,
+                                                  update_scene_fps=False, rotate_mode='NATIVE', axis_forward='-Z', axis_up='Y'))
+    a, b = (float(v) for v in span.split('-')) if span else (0.0, None)
+    act = co[0].animation_data.action
+    last = int(act.frame_range[1])
+    return co, (1 + int(round(a * fps)), last if b is None else min(last, 1 + int(round(b * fps))))
+
+
 # Quaternius (UE-style) bone -> Bip01 bone.
 UE_TO_BIP = {
     'pelvis': 'Bip01 Pelvis', 'spine_01': 'Bip01 Spine', 'spine_02': 'Bip01 Spine1', 'spine_03': 'Bip01 Spine2',
@@ -139,7 +163,7 @@ def bone_direction(arm, bone, mapped):
     return (rot @ (bone.tail_local - bone.head_local)).normalized()
 
 
-def retarget(clip, avatar, name):
+def retarget(clip, avatar, name, bone_map=None, pelvis='pelvis', frames=None, in_place=False):
     """
     Bakes a Quaternius clip onto the Bip01 avatar. Rocketbox rests in an A-pose and Quaternius in a
     T-pose, so each mapped bone's world rotation is the clip's change from its own rest, applied to
@@ -150,7 +174,9 @@ def retarget(clip, avatar, name):
     scaled by hip height.
     """
     act = clip.animation_data.action
-    start, end = (int(round(v)) for v in act.frame_range)
+    start, end = frames or (int(round(v)) for v in act.frame_range)
+    # A sub-range (a BVH take) is keyed from frame 1, like every other clip.
+    shift = 1 - start if frames else 0
     target = bpy.data.actions.new(name)
     avatar.animation_data_create()
     avatar.animation_data.action = target
@@ -158,7 +184,7 @@ def retarget(clip, avatar, name):
         pb.rotation_mode = 'QUATERNION'
     clip_rot = clip.matrix_world.to_quaternion()
     av_rot = avatar.matrix_world.to_quaternion()
-    bip_to_ue = {v: k for k, v in UE_TO_BIP.items() if k in clip.data.bones}
+    bip_to_ue = {v: k for k, v in (bone_map or UE_TO_BIP).items() if k in clip.data.bones}
     mapped_ue = set(bip_to_ue.values())
     mapped_bip = set(bip_to_ue)
     align = {}
@@ -167,17 +193,29 @@ def retarget(clip, avatar, name):
         dt = bone_direction(avatar, avatar.data.bones[bip], mapped_bip)
         align[bip] = dt.rotation_difference(ds)
     order = sorted(avatar.data.bones, key=lambda b: len(b.parent_recursive))
-    pelvis_ue = clip.data.bones['pelvis']
+    pelvis_ue = clip.data.bones[pelvis]
     pelvis_bip = avatar.data.bones['Bip01 Pelvis']
-    scale = (avatar.matrix_world @ pelvis_bip.head_local).z / (clip.matrix_world @ pelvis_ue.head_local).z
-    rest_loc = avatar.location.copy()
     scene = bpy.context.scene
+    # A BVH's rest pelvis sits at its origin, so scale by where the pelvis stands on the take's first frame.
+    scene.frame_set(start)
+    stand = clip.matrix_world @ (clip.pose.bones[pelvis].head if frames else pelvis_ue.head_local)
+    scale = (avatar.matrix_world @ pelvis_bip.head_local).z / stand.z
+    face = take_facing(clip) if frames else Quaternion()
+    rest_loc = avatar.location.copy()
     previous = {}
+    first = None
+    feet = []
     for f in range(start, end + 1):
         scene.frame_set(f)
-        offset = clip.matrix_world @ clip.pose.bones['pelvis'].head - clip.matrix_world @ pelvis_ue.head_local
+        offset = clip.matrix_world @ clip.pose.bones[pelvis].head - (stand if frames else clip.matrix_world @ pelvis_ue.head_local)
+        offset = face @ offset
+        if first is None:
+            first = offset.copy()
+        last = offset.copy()
+        if in_place:
+            offset.x = offset.y = 0  # keep the bob and the jump, drop the travel
         avatar.location = rest_loc + offset * scale
-        avatar.keyframe_insert('location', frame=f)
+        avatar.keyframe_insert('location', frame=f + shift)
         posed = {}
         for b in order:
             rest = b.matrix_local if b.parent is None else b.parent.matrix_local.inverted() @ b.matrix_local
@@ -185,7 +223,7 @@ def retarget(clip, avatar, name):
             frame = rest.to_quaternion() if parent is None else parent @ rest.to_quaternion()
             if b.name in bip_to_ue:
                 ue = bip_to_ue[b.name]
-                w_clip = clip_rot @ clip.pose.bones[ue].matrix.to_quaternion()
+                w_clip = face @ clip_rot @ clip.pose.bones[ue].matrix.to_quaternion()
                 r_clip = clip_rot @ clip.data.bones[ue].matrix_local.to_quaternion()
                 r_av = av_rot @ b.matrix_local.to_quaternion()
                 want = av_rot.inverted() @ (w_clip @ r_clip.inverted() @ align[b.name] @ r_av)
@@ -198,11 +236,54 @@ def retarget(clip, avatar, name):
             posed[b.name] = frame @ q
             pb = avatar.pose.bones[b.name]
             pb.rotation_quaternion = q
-            pb.keyframe_insert('rotation_quaternion', frame=f)
+            pb.keyframe_insert('rotation_quaternion', frame=f + shift)
+        bpy.context.view_layer.update()
+        feet.append([avatar.matrix_world @ avatar.pose.bones[n].head for n in FEET])
     avatar.location = rest_loc
     target.use_fake_user = True
     avatar.animation_data.action = None
-    return target, start, end, 0.0
+    # A BVH take had real travel (taken out above); a Quaternius clip is timed by its planted feet.
+    travel = (last.xy - first.xy).length * scale if in_place else stance_speed(feet, scene.render.fps) * (end - start) / scene.render.fps
+    return target, start + shift, end + shift, travel
+
+
+FEET = ('Bip01 L Foot', 'Bip01 R Foot')
+
+
+def take_facing(clip):
+    """
+    The turn about the vertical that faces a BVH take's current frame (its start) the way its rest pose faces. A CMU
+    subject walks into the capture volume facing wherever the take began, so without this a clip plays turned on the
+    avatar (86_14's shot came out a quarter turn to the right). Measured on the line through the hip joints.
+    """
+    m = clip.matrix_world
+    def line(head):
+        v = head('RightUpLeg') - head('LeftUpLeg')
+        return math.atan2(v.y, v.x)
+    rest = line(lambda n: m @ clip.data.bones[n].head_local)
+    now = line(lambda n: m @ clip.pose.bones[n].head)
+    angle = rest - now
+    print(f'  facing turned {math.degrees(angle):.0f} deg')
+    return Quaternion((0, 0, 1), angle)
+
+
+def stance_speed(feet, fps):
+    """
+    How fast the ground would pass under an in-place clip: the distance each foot slides back while planted (within
+    3 cm of the lowest it gets), over the time it is planted. Quaternius clips have no root motion, so this is the pace
+    their feet are planted at (0 for clips that stand still). Used to time the strafing clips to the player's speed.
+    """
+    distance = 0.0
+    frames = 0
+    for i in range(2):
+        floor = min(f[i].z for f in feet)
+        for a, b in zip(feet, feet[1:]):
+            if a[i].z < floor + 0.03 and b[i].z < floor + 0.03:
+                d = b[i] - a[i]
+                distance += (d.x * d.x + d.y * d.y) ** 0.5
+                frames += 1
+    speed = distance * fps / frames if frames else 0.0
+    return speed if speed > 0.05 else 0.0
 
 
 def clips(fbx, out, sources):
@@ -215,11 +296,17 @@ def clips(fbx, out, sources):
     baked = []
     for name, path in sources.items():
         quaternius = path.lower().endswith('.glb')
-        co = imported(lambda: bpy.ops.import_scene.gltf(filepath=path) if quaternius else bpy.ops.import_scene.fbx(filepath=path))
-        clip = next(o for o in co if o.type == 'ARMATURE')
-        act = clip.animation_data.action
-        scene.frame_start, scene.frame_end = (int(round(v)) for v in act.frame_range)
-        target, start, end, travel = (retarget if quaternius else transfer)(clip, arm, name)
+        if '.bvh' in path.lower():
+            co, frames = import_bvh(path, fps)
+            clip = co[0]
+            scene.frame_start, scene.frame_end = frames
+            target, start, end, travel = retarget(clip, arm, name, CMU_TO_BIP, 'Hips', frames, in_place=True)
+        else:
+            co = imported(lambda: bpy.ops.import_scene.gltf(filepath=path) if quaternius else bpy.ops.import_scene.fbx(filepath=path))
+            clip = next(o for o in co if o.type == 'ARMATURE')
+            act = clip.animation_data.action
+            scene.frame_start, scene.frame_end = (int(round(v)) for v in act.frame_range)
+            target, start, end, travel = (retarget if quaternius else transfer)(clip, arm, name)
         duration = (end - start) / fps
         info[name] = {'duration': round(duration, 4), 'groundSpeed': round(travel / duration, 3)}
         baked.append((target, start))

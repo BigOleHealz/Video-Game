@@ -8,15 +8,17 @@ export interface PlayerState {
   vz: number;
   /** Facing, radians. 0 looks down -Z. */
   yaw: number;
-  /** On foot, swimming, partway over a seawall, or in the air (MoveMode). Missing means walking. */
+  /** On foot, swimming, partway over a seawall, in the air, or on the high-dive (MoveMode). Missing means walking. */
   mode?: number;
   /** Seconds of breath left (swim.ts). Missing means full. */
   air?: number;
   /** Out of breath: rising to the surface whatever the input, until breath is back. */
   surfacing?: boolean;
-  /** Ticks left in a vault into the water or a climb out of it. */
+  /** Wearing a scuba set (gear.ts): under water the tank breathes, so air never runs down. */
+  scuba?: boolean;
+  /** Ticks left in a vault into the water or a climb out of it; ticks into the phase on the high-dive. */
   move?: number;
-  /** Which side of its land the shore being vaulted or climbed faces (0 north, 1 south, 2 west, 3 east). */
+  /** Which side of its land the shore being vaulted or climbed faces (0 north, 1 south, 2 west, 3 east); the high-dive's DivePhase. */
   side?: number;
   /** Ticks spent pressing into a seawall: a short push vaults it, or climbs out over it. */
   push?: number;
@@ -39,7 +41,7 @@ export interface PlayerState {
   takeoff?: number;
 }
 
-export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4 } as const;
+export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5 } as const;
 
 export const WALK_SPEED = 1.6;
 export const RUN_SPEED = 3.4;
@@ -68,7 +70,14 @@ export const Buttons = {
   Dive: 1 << 8,
   /** Edge event: Space or the touch JUMP button went down. On foot it jumps (jump.ts); at the water it vaults in. */
   Jump: 1 << 9,
+  /** Held: aiming (right mouse, or the touch SCOPE button). On foot the body faces where the camera aims, as it does while firing. */
+  Aim: 1 << 10,
 } as const;
+
+/** Firing or aiming on foot: the body turns to face the aim instead of the direction of travel, so the gun points where the shots go. */
+export const FACE_AIM = Buttons.Fire | Buttons.Aim;
+
+const wrapAngle = (a: number): number => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
 export function createPlayerState(x = 0, z = 0): PlayerState {
   return { x, y: 0, z, vx: 0, vz: 0, yaw: 0 };
@@ -94,12 +103,15 @@ export function stepPlayer(state: PlayerState, input: InputCommand, dt: number, 
   const vx = state.vx + (targetVx - state.vx) * blend;
   const vz = state.vz + (targetVz - state.vz) * blend;
   const moving = Math.hypot(vx, vz) > 0.05;
+  // Shots and swings leave along the camera yaw (combat.aimRay), so while firing or aiming the body faces that
+  // way too. Facing the direction of travel instead let a strafing player shoot sideways out of their shoulder.
+  const aiming = (input.buttons & FACE_AIM) !== 0;
   return {
     x: state.x + vx * dt,
     y: state.y,
     z: state.z + vz * dt,
     vx,
     vz,
-    yaw: moving ? Math.atan2(-vx, -vz) : state.yaw,
+    yaw: aiming ? wrapAngle(input.yaw) : moving ? Math.atan2(-vx, -vz) : state.yaw,
   };
 }

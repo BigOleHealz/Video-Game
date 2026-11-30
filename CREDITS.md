@@ -613,6 +613,21 @@ A 1980s American four-door sedan, drawn as civilian traffic. Converted by tools/
 collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
 plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
 
+## traffic-police
+
+"Fairheaven LT '80 Cop Cruiser - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+https://sketchfab.com/3d-models/61766c1e6e1e4b2b803c174f33433a74
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 61766c1e6e1e4b2b803c174f33433a74)
+
+A 1980s American patrol sedan in its black-and-white livery, drawn as the police cruiser. Converted by tools/assets/src/import-model.ts --car: turned to
+face -Z, mirrored to left-hand drive (its text and decals read the right way round), and fitted to the car collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
+plates, badges, the antenna) dropped, the model's own roof bar dropped (the game draws its own flashing bar), reduced to about 9,000 triangles, and colour
+maps only (512 px WebP) with plain material factors.
+
 ## traffic-wagon
 
 "'80s Generic USA Station wagon - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
@@ -684,7 +699,7 @@ https://quaternius.com, store page https://quaternius.itch.io/universal-animatio
 Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
 These are single-clip splits of the library's `UAL1.glb` (sha256 d1cb4537efa4c06a953ca951e5935062f88c2580ac68e45045592d587bddb43d), unmodified, in place (no root motion).
 Taken from the third-party mirror https://github.com/sprited-ai/sprute (`motions/quaternius`), not from Quaternius directly. Re-download from the store page to confirm the license before the game is public.
-Used in the game: swim-fwd and swim-idle (swimming), punch-jab and punch-cross (street fights and players' fists), hit-head, hit-chest and hit-stomach (flinches), all retargeted onto the Rocketbox Bip01 rig by `tools/rig/rocketbox.py` into `animations/rocketbox/female.glb` and `male.glb`.
+Used in the game: swim-fwd and swim-idle (swimming), punch-jab and punch-cross (street fights and players' fists), hit-head, hit-chest and hit-stomach (flinches), all retargeted onto the Rocketbox Bip01 rig by `tools/rig/rocketbox.py` into `animations/rocketbox/female.glb` and `male.glb`. Also crawl-fwd and crawl-idle (the infected who have lost their legs), retargeted the same way into their own sets, `animations/rocketbox/female-zombie.glb` and `male-zombie.glb`, loaded only when a crawling infected is drawn.
 
 ## animations/rocketbox
 
@@ -692,6 +707,12 @@ Microsoft Rocketbox Avatar Library animations (male and female idle, walk, run, 
 https://github.com/microsoft/Microsoft-Rocketbox, `Assets/Animations`
 Copyright (c) 2020 Microsoft. MIT License, see `assets/animations/rocketbox/LICENSE.md`.
 Files are unmodified FBX. `female.glb` is built from them by `tools/rig/rocketbox.py clips`: the clips are made in place (forward travel removed, hip sway and bob kept) and rebaked onto the Female_Adult_03 rig; `male.glb` the same way onto the Male_Adult_09 rig. The crouch and door-pull (`try_door_outwards`, as `doorPull`) clips come from the library's `all_animations_max_motextr_static` folder, except the male crouch in and out, which only exist in `all_animations_max_motextr_xy`.
+
+## animations/rocketbox/female-hoops and male-hoops (CMU Graphics Lab Motion Capture Database)
+
+Basketball dribble and jump shot from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu (subject 86, take 86_14: "bouncing basketball, shooting basketball, dribble basketball, two handed dribble"), the chest pass from subject 15, take 15_12 ("basketball - dribble, lay-up shot, pass"), and the lay-up used for the dunk from subject 124, take 124_06 ("Basketball Lay Up"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/086/86_14.bvh`, `data/015/15_12.bvh`, `data/124/124_06.bvh`).
+`tools/rig/rocketbox.py clips` retargets four spans onto the Rocketbox Bip01 rigs, in place: `dribble` (86_14, 17.20 to 20.75 s, four right-handed beats), `shot` (86_14, 5.5 to 7.1 s, gather, jump shot and landing), `pass` (15_12, 16.8 to 18.0 s, a two-handed chest pass) and `dunk` (124_06, 2.4 to 4.4 s, the last steps, take-off, one-handed lay-up and landing).
 
 ## models/characters (Microsoft Rocketbox, MIT)
 

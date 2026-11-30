@@ -11,6 +11,7 @@ import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
 import { TICK_DT } from './constants';
 import { stepFuel } from './fuel';
+import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
 import { CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type VehicleHooks, type VehicleState } from './vehicle';
@@ -23,6 +24,8 @@ export const BOAT_ID_BASE = 50;
 export const BREAK_SPEED = 6;
 
 const IDLE = { throttle: 0, steer: 0 } as const;
+/** Below this with the stick let go, a walker has stopped (the exponential slow-down never quite reaches zero). */
+const REST_SPEED = 0.05;
 
 export interface SimPlayer extends PlayerState {
   /** Vehicle id being driven, 0 on foot. */
@@ -222,7 +225,6 @@ export class Simulation {
       this.physics.addCharacter(id, state.x, state.y, state.z);
     }
     this.physics.placeCharacter(id, state.x, state.y, state.z);
-    this.physics.setCharacterEnabled(id, state.vehicle === 0);
   }
 
   removePlayer(id: number): void {
@@ -276,6 +278,9 @@ export class Simulation {
       return;
     }
     if (p.jack) return this.stepJack(id, p);
+    // The high-dive: up the ladder, out on the board, and off (scripted, so prediction matches).
+    if (isDiving(p)) return stepDive(id, p, input, this.layout.lands, this.physics);
+    if (!p.vehicle && tryDive(p, input, this.layout.lands)) return stepDive(id, p, input, this.layout.lands, this.physics);
     // In the air: no getting into cars, no new jumps, until the landing.
     if (isJumping(p)) return stepJump(id, p, this.layout.lands, this.physics, dt);
     if (input.buttons & Buttons.Use) {
@@ -335,6 +340,9 @@ export class Simulation {
     // Velocity follows what actually happened, so walking into a wall doesn't build speed.
     p.vx = (resolved.x - p.x) / dt;
     p.vz = (resolved.z - p.z) / dt;
+    // Coming to rest: settle at once. Otherwise the controller's few millimetres of skin and ground snap read back as
+    // speed and feed the next step, and an idle player creeps along for good (out of reach of a safe dial mid-crack).
+    if (!input.moveX && !input.moveZ && Math.hypot(p.vx, p.vz) < REST_SPEED) p.vx = p.vz = 0;
     p.x = resolved.x;
     p.y = resolved.y;
     p.z = resolved.z;
@@ -384,7 +392,6 @@ export class Simulation {
         }
         p.vx = p.vz = 0;
       }
-      this.physics.setCharacterEnabled(id, true);
       this.physics.placeCharacter(id, p.x, p.y, p.z);
       return;
     }
@@ -468,7 +475,6 @@ export class Simulation {
     best.ai = false;
     p.vehicle = best.id;
     resetSwim(p);
-    this.physics.setCharacterEnabled(id, false);
   }
 
   /** Off a boat: onto the promenade when she's alongside it, otherwise into the water. */

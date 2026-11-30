@@ -10,6 +10,7 @@ import {
   boatSpec,
   isBoat,
   inWater,
+  isDiving,
   SWIM_HEIGHT,
   CRASH_DAMAGE_PER_MS,
   CRASH_DAMAGE_SPEED,
@@ -77,6 +78,7 @@ export interface Arms {
 
 import type { Pedestrians } from './pedestrians';
 import type { Police } from './police';
+import type { Zombies } from './zombies';
 import type { Marine } from './marine';
 import { GUNFIRE_SCARE } from './pedestrians';
 
@@ -110,6 +112,8 @@ export class Combat {
   private vehicleAttacker = new Map<number, number>();
   /** Police officers, once the room has them: shootable, and their hits come through here. */
   police?: Police;
+  /** The infected of Zombie Survival: shot, blasted and run over like anyone on foot, but killing one is no crime. */
+  zombies?: Zombies;
   /** Aircraft (the police helicopter): shootable, traced after people and before walls. */
   aircraft?: { trace(ray: Ray, reach: number, view: number): { id: number; t: number } | null; damage(id: number, amount: number, tick: number, attacker: number): void };
   private swings: SwingEvent[] = [];
@@ -274,9 +278,12 @@ export class Combat {
   /** Damage to anyone by id (player, pedestrian or officer), credited to `attacker` (a player id, or 0). */
   hurt(id: number, amount: number, tick: number, attacker = 0): void {
     let killed: boolean;
-    let crime: Crime = 'defeat';
+    let crime: Crime | null = 'defeat';
     if (this.peds?.isPed(id)) killed = this.peds.damage(id, amount, tick);
-    else if (this.police?.isOfficer(id)) {
+    else if (this.zombies?.isZombie(id)) {
+      killed = this.zombies.damage(id, amount, tick);
+      crime = null;
+    } else if (this.police?.isOfficer(id)) {
       const at = this.police.officer(id);
       killed = this.police.damage(id, amount, tick);
       crime = 'officer';
@@ -284,7 +291,7 @@ export class Combat {
       if (killed && at && this.armory === 'street') this.onDrop?.(OFFICER_DROP, at.x, 0, at.z, tick);
     } else killed = this.damage(id, amount, tick);
     if (killed) this.onDeath?.(id, tick);
-    if (killed && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
+    if (killed && crime && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
   }
 
   /** A fall (thrown off a skateboard or bicycle): damage, and knocked down with a shove if they survive it. */
@@ -297,11 +304,13 @@ export class Combat {
     this.hurt(id, amount, tick, attacker);
     if (!this.alive(id)) return;
     if (this.peds?.isPed(id)) this.peds.knockDown(id, tick, kvx, kvz);
+    else if (this.zombies?.isZombie(id)) this.zombies.knockDown(id, tick);
     else if (this.police?.isOfficer(id)) this.police.knockDown(id, tick, kvx, kvz);
     else {
       const p = this.sim.players.get(id)!;
-      // Swimmers aren't knocked off their feet: the water takes the shove.
-      if (inWater(p)) return;
+      // Swimmers aren't knocked off their feet (the water takes the shove), nor is anyone on the high-dive's
+      // ladder or board, where the move is scripted: a blast hurts them but doesn't knock them off it.
+      if (inWater(p) || isDiving(p)) return;
       p.down = true;
       p.vx = kvx;
       p.vz = kvz;
@@ -376,7 +385,7 @@ export class Combat {
       else this.hurt(id, amount, tick, attacker);
     }
     // Copied first: a death changes the live lists.
-    const people = [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? [])];
+    const people = [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? []), ...(this.zombies?.targets() ?? [])];
     for (const t of people) {
       const d = Math.hypot(t.x - x, 0.9 - y, t.z - z);
       const kx = t.x - x;
@@ -439,7 +448,7 @@ export class Combat {
       };
       // A swimmer deep enough to pass under a hull is missed.
       for (const [id, p] of this.sim.players) if (!p.vehicle && !isDead(p) && !(isBoat(v) && p.y + SWIM_HEIGHT < boatSpec(v).keel)) hit(id, p.x, p.z);
-      for (const p of [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? [])]) hit(p.id, p.x, p.z);
+      for (const p of [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? []), ...(this.zombies?.targets() ?? [])]) hit(p.id, p.x, p.z);
     }
   }
 
@@ -499,6 +508,7 @@ export class Combat {
     for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) players.push({ id, x: p.x, y: p.y, z: p.z });
     for (const t of this.peds?.targets() ?? []) players.push({ id: t.id, x: t.x, y: t.y, z: t.z });
     for (const t of this.police?.targets() ?? []) players.push({ id: t.id, x: t.x, y: t.y, z: t.z });
+    for (const t of this.zombies?.targets() ?? []) players.push({ id: t.id, x: t.x, y: t.y, z: t.z });
     this.history.push({ tick, players });
     if (this.history.length > HISTORY) this.history.shift();
   }
@@ -507,6 +517,7 @@ export class Combat {
   private alive(id: number): boolean {
     if (this.peds?.isPed(id)) return this.peds.isAlive(id);
     if (this.police?.isOfficer(id)) return this.police.isAlive(id);
+    if (this.zombies?.isZombie(id)) return this.zombies.isAlive(id);
     const p = this.sim.players.get(id);
     return !!p && !isDead(p) && !p.vehicle;
   }

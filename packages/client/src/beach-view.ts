@@ -2,6 +2,9 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BEACH_SETS, BEACH_UMBRELLA, createRng, edgeOf, HARBOR_BEACH, LOUNGER, loungerAt, shoreEdges, type BlockLayout, type Land } from '@game/shared';
 
+/** Metres from the beach's edge beyond which the dressing isn't drawn. */
+const DRESSING_RANGE = 130;
+
 /** Canopy colours, alternating with white panels: teal, coral, navy and sun yellow. */
 const CANOPIES = [0x2a9d9a, 0xe8705a, 0x22406e, 0xf2c14e] as const;
 const WHITE = new THREE.Color(0xf4f1ea);
@@ -112,21 +115,20 @@ export function grassTufts(lands: readonly Land[], count: number): { x: number; 
 
 /**
  * Harbor Key beach's dressing: the sunbed rows (shared BEACH_SETS, where the server has their colliders), with
- * umbrellas, and dune grass along the shore ridge. Three draws (frame, fabric, grass), built once; hidden past the
- * draw distance.
+ * umbrellas, and dune grass along the shore ridge. Three draws (frame, fabric, grass), built once; hidden past 130 m
+ * (or the draw distance).
  */
 export class BeachView {
   readonly group = new THREE.Group();
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly textures: THREE.Texture[] = [];
-  private readonly centre = new THREE.Vector2((HARBOR_BEACH.west + HARBOR_BEACH.east) / 2, (HARBOR_BEACH.north + HARBOR_BEACH.south) / 2);
   private readonly reach: number;
 
   constructor(layout: BlockLayout, quality: { propShadows: boolean; drawDistance: number; tier: string }) {
     this.group.name = 'beach';
-    const radius = Math.hypot(HARBOR_BEACH.east - HARBOR_BEACH.west, HARBOR_BEACH.south - HARBOR_BEACH.north) / 2;
-    this.reach = quality.drawDistance + radius;
+    // Sunbeds and grass are a few pixels from further off than this, whatever the tier.
+    this.reach = Math.min(quality.drawDistance, DRESSING_RANGE);
     if (!layout.lands.some((l) => l.name === HARBOR_BEACH.name)) return;
 
     const frames: THREE.BufferGeometry[] = [];
@@ -189,7 +191,10 @@ export class BeachView {
 
   /** Hides the dressing once the camera is past the draw distance from the beach. */
   update(camera: THREE.Vector3): void {
-    this.group.visible = Math.hypot(camera.x - this.centre.x, camera.z - this.centre.y) < this.reach;
+    const B = HARBOR_BEACH;
+    const dx = Math.max(0, B.west - camera.x, camera.x - B.east);
+    const dz = Math.max(0, B.north - camera.z, camera.z - B.south);
+    this.group.visible = Math.hypot(dx, dz) < this.reach;
   }
 
   dispose(): void {

@@ -51,22 +51,42 @@ export const STYLES: readonly CarStyle[] = [
   { id: 'taxi', model: 'traffic-taxi', body: ['Taxi_old_bodycolour'], glass: [GLASS], repaint: false, seat: new THREE.Vector3(-0.31, 0.58, -0.02), share: 1 },
 ];
 
+/**
+ * The police cruiser: a 1980s patrol sedan in its own black-and-white livery (Daniel Zhabotinsky, CC BY: see CREDITS.md). It
+ * is not in traffic's share; every tier gets it as the last fleet after its traffic styles, and the roof bar is the
+ * PoliceLights one (the model's own bar is dropped).
+ */
+export const POLICE_STYLE: CarStyle = { id: 'police', model: 'traffic-police', body: ['Bodycolor'], glass: [GLASS], repaint: false, seat: new THREE.Vector3(-0.33, 0.42, 0.2), share: 0 };
+
 /** The layout's own car (id 1) is the Cheetah in its original paint. */
 const OWN_CAR = 1;
 
-const TOTAL_SHARE = STYLES.reduce((n, s) => n + s.share, 0);
 
-/** Which style a car is drawn in: stable for a car id, and spread so neighbouring ids differ. Police cruisers and the layout's own car are Cheetahs. */
-export function styleIndexFor(id: number, police = false): number {
-  if (police || id === OWN_CAR) return 0;
+/** The styles a tier draws: its first `count` traffic styles, then the police cruiser (fleet index `count`). */
+export function stylesFor(count: number): CarStyle[] {
+  return [...STYLES.slice(0, Math.max(1, Math.min(count, STYLES.length))), POLICE_STYLE];
+}
+
+/** Which fleet of `stylesFor(count)` a car is drawn in: stable for a car id, and spread so neighbouring ids differ. The layout's own car is the Cheetah; police cruisers are the last fleet. */
+export function styleIndexFor(id: number, police = false, count = STYLES.length): number {
+  const n = Math.max(1, Math.min(count, STYLES.length));
+  if (police) return n;
+  if (id === OWN_CAR || n === 1) return 0;
+  let total = 0;
+  for (let i = 0; i < n; i++) total += STYLES[i]!.share;
   let h = Math.imul(id ^ 0x7f4a7c15, 0x2c1b3c6d);
   h ^= h >>> 15;
   h = Math.imul(h, 0x846ca68b);
   h ^= h >>> 16;
-  let pick = (h >>> 0) % TOTAL_SHARE;
-  for (let i = 0; i < STYLES.length; i++) {
+  let pick = (h >>> 0) % total;
+  for (let i = 0; i < n; i++) {
     pick -= STYLES[i]!.share;
     if (pick < 0) return i;
   }
   return 0;
+}
+
+/** The style a car is drawn in on a tier that carries `count` traffic styles. */
+export function styleFor(id: number, police: boolean, count: number): CarStyle {
+  return stylesFor(count)[styleIndexFor(id, police, count)]!;
 }

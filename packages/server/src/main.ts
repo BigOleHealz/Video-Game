@@ -21,11 +21,20 @@ const spawn = Number.isFinite(sx) && Number.isFinite(sz) && process.env.SPAWN ? 
 const armory = ARMORIES.find((a) => a === process.env.ARMORY);
 if (process.env.ARMORY && !armory) console.warn(`ARMORY=${process.env.ARMORY} is not one of ${ARMORIES.join(', ')}: using testing`);
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, startingCash, startingHeat, casinoSeed, spawn, marine, armory });
+// Rooms: ROOM_CAPACITY players each (default 10), up to MAX_ROOMS per process (default 2: what perf/rooms.ts measured fits 0.5 CPU).
+const positive = (value: string | undefined): number | undefined => (value && Number(value) > 0 ? Math.floor(Number(value)) : undefined);
+const roomCapacity = positive(process.env.ROOM_CAPACITY);
+const maxRooms = positive(process.env.MAX_ROOMS);
+const roomName = process.env.ROOM_NAME || undefined;
+
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, startingCash, startingHeat, casinoSeed, spawn, marine, armory, roomCapacity, maxRooms, roomName });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
+// Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,
+// in the room with the same id), give the close frames a moment to go out, then exit.
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
-    void server.close().then(() => process.exit(0));
+    server.drain();
+    setTimeout(() => void server.close().then(() => process.exit(0)), 500);
   });
 }

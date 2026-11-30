@@ -1,0 +1,18 @@
+{
+  "dribble": {
+    "duration": 3.5333,
+    "groundSpeed": 0.347
+  },
+  "shot": {
+    "duration": 1.6,
+    "groundSpeed": 0.09
+  },
+  "pass": {
+    "duration": 1.2,
+    "groundSpeed": 0.021
+  },
+  "dunk": {
+    "duration": 2.0,
+    "groundSpeed": 1.811
+  }
+}
