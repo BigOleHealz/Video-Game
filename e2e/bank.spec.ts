@@ -53,12 +53,15 @@ async function join(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
 }
 
-/** Walks to within `reach` metres of each point in turn, steering at it as it goes. */
+/**
+ * Walks to within `reach` metres of each point in turn, steering at it as it goes. A slow client can carry the player
+ * a metre past the last point after W comes up (the vault's prompts need 1.05 m), so it checks where the player
+ * came to rest and steps back in, up to five times.
+ */
 async function walk(page: Page, points: [number, number][], reach = 1, sprint = false): Promise<void> {
   if (sprint) await game(page, (g) => g.press('ShiftLeft', true));
-  await game(page, (g) => g.press('KeyW', true));
-  for (const [i, [x, z]] of points.entries()) {
-    const last = i === points.length - 1;
+  const approach = async (x: number, z: number, within: number) => {
+    await game(page, (g) => g.press('KeyW', true));
     await expect
       .poll(
         async () => {
@@ -68,11 +71,31 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
         },
         { timeout: 90_000, intervals: [100] },
       )
-      .toBeLessThan(last ? reach : Math.max(reach, 1.5));
+      .toBeLessThan(within);
+  };
+  for (const [i, [x, z]] of points.entries()) {
+    const last = i === points.length - 1;
+    await approach(x, z, last ? reach : Math.max(reach, 1.5));
+    if (!last) continue;
+    if (sprint) await game(page, (g) => g.press('ShiftLeft', false));
+    for (let tries = 0; tries < 5; tries++) {
+      await game(page, (g) => g.press('KeyW', false));
+      await page.waitForTimeout(400);
+      const s = (await game(page, (g) => g.self))!;
+      if (Math.hypot(s.x - x, s.z - z) < reach) break;
+      await approach(x, z, reach);
+    }
   }
   await game(page, (g) => g.press('KeyW', false));
   if (sprint) await game(page, (g) => g.press('ShiftLeft', false));
   await page.waitForTimeout(400);
+}
+
+/** Waits for the bank prompt to offer `action`; if it doesn't, the failure says where the player stood. */
+async function prompted(page: Page, action: string): Promise<void> {
+  await expect.poll(() => game(page, (g) => g.bankPrompt?.action)).toBe(action).catch(async (e: Error) => {
+    throw new Error(`${e.message}\nplayer at ${JSON.stringify(await game(page, (g) => g.self))}, prompt ${JSON.stringify(await game(page, (g) => g.bankPrompt))}`);
+  });
 }
 
 const tapUse = async (page: Page): Promise<void> => {
@@ -104,7 +127,7 @@ test('a robber blows the vault, bags a cart and cashes it in at the garage while
 
   // A walks up to the vault door and plants a charge; B stays across the lobby.
   await walk(a, [[-10.2, 146]], 0.6);
-  await expect.poll(() => game(a, (g) => g.bankPrompt?.action)).toBe('drill');
+  await prompted(a, 'drill');
   await bankAction(a, CHARGE);
   for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.bank?.vault)).toBe('fuse');
   expect(await game(b, (g) => g.bank?.alarm)).toBe(true);
@@ -114,7 +137,7 @@ test('a robber blows the vault, bags a cart and cashes it in at the garage while
 
   // Through the door to the first cash cart, and bag it.
   await walk(a, [[-7.2, 146], [-6.5, 141.5]], 0.5);
-  await expect.poll(() => game(a, (g) => g.bankPrompt?.action)).toBe('grab');
+  await prompted(a, 'grab');
   const item = (await game(a, (g) => g.bankPrompt?.item))!;
   await bankAction(a, GRAB, item);
   await expect.poll(() => game(a, (g) => g.bank?.you.bag), { timeout: 20_000 }).toBe(200);

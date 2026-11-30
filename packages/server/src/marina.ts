@@ -1,12 +1,15 @@
-import { BOAT_ID_BASE, DOCKMASTER, isBoat, isDead, MARINA_BERTHS, WATER_LEVEL, type Crime, type Simulation } from '@game/shared';
+import { BOAT_ID_BASE, DOCKMASTER, isBoat, isDead, MARINA_BERTHS, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_DESK, RENTAL_FEE, RENTAL_RETURN_RADIUS, WATER_LEVEL, type Crime, type Pose, type Simulation } from '@game/shared';
 
 /** Ticks per second (the room's 30 Hz). */
 const SECOND = 30;
 /** The dockmaster sees a boat taken from this far, with a clear line, and comes back this long after being killed. */
 export const DOCKMASTER_SIGHT = 70;
 const DOCKMASTER_RETURN_SECONDS = 120;
-/** Their body in the street cast: a man in shirtsleeves. */
+/** Their bodies from the street cast (pedestrian look indices). */
 const DOCKMASTER_LOOK = 3;
+const ATTENDANT_LOOK = 5;
+/** A boat brought in to its berth (within RENTAL_RETURN_RADIUS) must be this slow to count. */
+const RETURN_SPEED = 1;
 /** Eye height on the pier, and the height of a cruiser's cockpit. */
 const EYE = 1.6;
 const COCKPIT = WATER_LEVEL + 1.4;
@@ -26,11 +29,46 @@ export interface MarinaHooks {
   /** Where a ped stands, or null when they are gone. */
   where(id: number): { x: number; z: number } | null;
   record(id: number, crime: Crime, tick: number): void;
+  /** Takes `amount` from a player's wallet; false (and nothing taken) when they can't cover it. */
+  pay(id: number, amount: number, reason: string): boolean;
+  give(id: number, amount: number, reason: string): void;
+}
+
+/** A standing post (the dockmaster, the rental attendant): back on duty a while after being killed. */
+class Post {
+  private id = -1;
+  private returnAt = 0;
+
+  constructor(
+    private hooks: MarinaHooks,
+    private pose: Pose,
+    private look: number,
+  ) {
+    this.id = hooks.post(pose.x, pose.z, pose.yaw, look);
+  }
+
+  /** The ped's id while they're alive and on post, else -1. */
+  get alive(): number {
+    return this.id >= 0 && this.hooks.isAlive(this.id) ? this.id : -1;
+  }
+
+  step(tick: number): void {
+    if (this.id >= 0 && !this.hooks.isAlive(this.id)) {
+      this.id = -1;
+      this.returnAt = tick + DOCKMASTER_RETURN_SECONDS * SECOND;
+    } else if (this.id < 0 && this.returnAt && tick >= this.returnAt) {
+      this.returnAt = 0;
+      this.id = this.hooks.post(this.pose.x, this.pose.z, this.pose.yaw, this.look);
+    }
+  }
 }
 
 /**
  * The East Quay marina and the moorings. The yacht club's cruisers lie at the finger piers
  * (MARINA_BERTHS); taking one while the dockmaster can see it is theft, reported to the police.
+ * The rental dock's boats (RENTAL_BERTHS) are for hire: boarding one pays RENTAL_FEE plus
+ * RENTAL_DEPOSIT, and stepping off it back at its berth returns the deposit. Someone who can't pay
+ * (or takes another player's hire) is stealing it, reported if the attendant sees.
  * A boat already taken stays the thief's until it's back at its berth, so stepping off and on again
  * isn't a second crime. Any boat (the mainland's moored cruisers too) left with nobody aboard and
  * nobody within ALONE of it or its berth for RETURN_SECONDS is put back there unseen, so the
@@ -39,8 +77,12 @@ export interface MarinaHooks {
 export class Marina {
   /** Boat ids moored at the marina proper (yacht-club boats), as against the free moorings elsewhere. */
   readonly clubBoats: ReadonlySet<number>;
-  private dockmaster = -1;
-  private returnAt = 0;
+  /** Boat ids at the rental dock. */
+  readonly rentalBoats: ReadonlySet<number>;
+  private dockmaster: Post | null = null;
+  private attendant: Post | null = null;
+  /** Rental boat id → the player who has it on hire (deposit held). */
+  private hires = new Map<number, number>();
   /** Boat id → the player who took it (no second report for them). */
   private taken = new Map<number, number>();
   /** Boat id → the tick it was last seen manned or near someone. */
@@ -51,32 +93,77 @@ export class Marina {
     private hooks: MarinaHooks,
   ) {
     const boats = sim.layout.boats ?? [];
-    const club = new Set<number>();
-    boats.forEach((pose, i) => {
-      if (MARINA_BERTHS.some((b) => b.x === pose.x && b.z === pose.z)) club.add(BOAT_ID_BASE + i);
-    });
-    this.clubBoats = club;
-    if (club.size) this.dockmaster = hooks.post(DOCKMASTER.x, DOCKMASTER.z, DOCKMASTER.yaw, DOCKMASTER_LOOK);
+    const at = (berths: readonly Pose[]): Set<number> => {
+      const ids = new Set<number>();
+      boats.forEach((pose, i) => {
+        if (berths.some((b) => b.x === pose.x && b.z === pose.z)) ids.add(BOAT_ID_BASE + i);
+      });
+      return ids;
+    };
+    this.clubBoats = at(MARINA_BERTHS);
+    this.rentalBoats = at(RENTAL_BERTHS);
+    if (this.clubBoats.size) this.dockmaster = new Post(hooks, DOCKMASTER, DOCKMASTER_LOOK);
+    if (this.rentalBoats.size) this.attendant = new Post(hooks, RENTAL_DESK, ATTENDANT_LOOK);
   }
 
   /** The dockmaster's ped id, or -1 while there is none (no marina in this layout, or killed and not yet back). */
   get dockmasterId(): number {
-    return this.dockmaster >= 0 && this.hooks.isAlive(this.dockmaster) ? this.dockmaster : -1;
+    return this.dockmaster?.alive ?? -1;
   }
 
-  /** A player just took the helm of `vehicle`: a club boat taken in the dockmaster's view is reported as theft. */
+  /** The rental attendant's ped id, or -1 while there is none. */
+  get attendantId(): number {
+    return this.attendant?.alive ?? -1;
+  }
+
+  /** Who has rental boat `id` on hire, or 0. */
+  hirer(id: number): number {
+    return this.hires.get(id) ?? 0;
+  }
+
+  /**
+   * A player just took the helm of `vehicle`. A club boat taken in the dockmaster's view is theft. A
+   * rental boat is hired if it's free and they can pay; otherwise it's theft in the attendant's view.
+   */
   boarded(player: number, vehicle: number, tick: number): void {
-    if (!this.clubBoats.has(vehicle)) return;
-    const owner = this.taken.get(vehicle);
-    if (owner === player) return;
+    const rental = this.rentalBoats.has(vehicle);
+    if (!rental && !this.clubBoats.has(vehicle)) return;
+    if (this.taken.get(vehicle) === player) return;
+    if (rental) {
+      const hirer = this.hires.get(vehicle);
+      if (hirer === player) return;
+      // Someone else's hire is being taken from them: that hire ends (the deposit with it).
+      if (hirer === undefined && this.hooks.pay(player, RENTAL_FEE + RENTAL_DEPOSIT, 'boat hire and deposit')) {
+        this.hires.set(vehicle, player);
+        return;
+      }
+      this.hires.delete(vehicle);
+    }
     this.taken.set(vehicle, player);
     if (this.witnessed(vehicle)) this.hooks.record(player, 'theft', tick);
   }
 
-  /** Whether the dockmaster, alive and on post, can see boat `id` from the pier. */
+  /** A player just stepped off `vehicle`: a hired boat brought in to its berth returns the deposit. */
+  leftHelm(player: number, vehicle: number): void {
+    if (this.hires.get(vehicle) !== player) return;
+    const v = this.sim.vehicles.get(vehicle);
+    const berth = this.sim.spawns.get(vehicle);
+    if (!v || !berth || v.wrecked) return;
+    if (Math.hypot(v.x - berth.x, v.z - berth.z) > RENTAL_RETURN_RADIUS || Math.abs(v.speed) > RETURN_SPEED) return;
+    this.hires.delete(vehicle);
+    this.hooks.give(player, RENTAL_DEPOSIT, 'boat deposit returned');
+  }
+
+  /** A player left the game: their hires end, deposits forfeit. */
+  remove(player: number): void {
+    for (const [id, hirer] of this.hires) if (hirer === player) this.hires.delete(id);
+  }
+
+  /** Whether whoever watches boat `id` (the dockmaster for club boats, the attendant for rentals), alive and on post, can see it. */
   witnessed(id: number): boolean {
     const v = this.sim.vehicles.get(id);
-    const at = this.dockmasterId >= 0 ? this.hooks.where(this.dockmaster) : null;
+    const watcher = this.rentalBoats.has(id) ? this.attendantId : this.dockmasterId;
+    const at = watcher >= 0 ? this.hooks.where(watcher) : null;
     if (!v || !at) return false;
     const dx = v.x - at.x;
     const dz = v.z - at.z;
@@ -90,13 +177,8 @@ export class Marina {
   }
 
   step(tick: number): void {
-    if (this.dockmaster >= 0 && !this.hooks.isAlive(this.dockmaster)) {
-      this.dockmaster = -1;
-      this.returnAt = tick + DOCKMASTER_RETURN_SECONDS * SECOND;
-    } else if (this.dockmaster < 0 && this.returnAt && tick >= this.returnAt) {
-      this.returnAt = 0;
-      this.dockmaster = this.hooks.post(DOCKMASTER.x, DOCKMASTER.z, DOCKMASTER.yaw, DOCKMASTER_LOOK);
-    }
+    this.dockmaster?.step(tick);
+    this.attendant?.step(tick);
     if (tick % CHECK_TICKS === 0) this.moorings(tick);
   }
 
@@ -105,7 +187,8 @@ export class Marina {
     for (const [id, pose] of this.sim.spawns) {
       if (!pose.model) continue;
       const v = this.sim.vehicles.get(id);
-      // Wrecks go back through the wreck respawn instead.
+      // Wrecks go back through the wreck respawn instead; a wrecked hire is over (deposit lost).
+      if (v?.wrecked) this.hires.delete(id);
       if (!v || !isBoat(v) || v.wrecked) continue;
       const moored = Math.hypot(v.x - pose.x, v.z - pose.z) < MOORED;
       if (moored) {
@@ -125,6 +208,8 @@ export class Marina {
       this.sim.setVehicle({ ...fresh, ...(v.health !== undefined ? { health: v.health } : {}) });
       this.attended.delete(id);
       this.taken.delete(id);
+      // Left out on the water: the dock fetches it and keeps the deposit.
+      this.hires.delete(id);
     }
   }
 

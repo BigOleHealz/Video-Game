@@ -28,4 +28,5 @@ export * from './fuel';
 export * from './water';
 export * from './swim';
 export * from './boat';
+export * from './marine';
 export * from './leisure';

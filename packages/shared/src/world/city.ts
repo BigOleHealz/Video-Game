@@ -55,6 +55,22 @@ export const MARINA_BERTHS: Pose[] = [-446, -433, -420].flatMap((z) => [
 /** The dockmaster's post at the foot of the spine, looking out over the fingers. */
 export const DOCKMASTER: Pose = { x: 72, z: -414, yaw: Math.atan2(-10, 19) };
 
+/**
+ * The rental dock: two cruisers port side to the jetty's south face and the head's (so the helmsman
+ * steps off onto the stone), both bow east. Boarding one pays the hire and a deposit; the deposit comes
+ * back when the hirer brings it in to the same berth. The attendant stands on the head between them.
+ */
+export const RENTAL_BERTHS: Pose[] = [
+  { x: 73.6, z: -404.2, yaw: -Math.PI / 2 },
+  { x: 87.8, z: -402.7, yaw: -Math.PI / 2 },
+];
+/** A hire: the fee is kept, the deposit comes back when the hirer brings the boat in to its berth. */
+export const RENTAL_FEE = 50;
+export const RENTAL_DEPOSIT = 150;
+/** The boat counts as brought in this close to its berth (centre to centre). */
+export const RENTAL_RETURN_RADIUS = 6;
+export const RENTAL_DESK: Pose = { x: 86.2, z: -405.7, yaw: Math.PI };
+
 export const LANTERN_STREETS_Z = [-466, -419, -370];
 export const LANTERN_AVENUES_X = [-49, 49];
 
@@ -133,6 +149,8 @@ export const CITY: BlockLayout = {
     { x: 20, z: 78.4, yaw: -Math.PI / 2 },
     // The East Quay marina (MARINA_BERTHS), after the two above: ids BOAT_ID_BASE + 2 on.
     ...MARINA_BERTHS,
+    // The rental dock (RENTAL_BERTHS): ids BOAT_ID_BASE + 8 on.
+    ...RENTAL_BERTHS,
   ],
   lamps: curbLamps(ROADS, BUILDINGS),
 };

@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import * as THREE from 'three/webgpu';
-import { BLAST_RADIUS, CHEETAH, KNOCKDOWN_TICKS, TICK_DT, type PhysicsWorld } from '@game/shared';
+import { BLAST_RADIUS, CHEETAH, KNOCKDOWN_TICKS, TICK_DT, WATER_LEVEL, type PhysicsWorld } from '@game/shared';
 import { buildRig, GROUP, groups, type Rig } from './rig';
 import { chooseImpact, type BlastRecord, type CarPoseLite, type Impact, type ShotRecord } from './impact';
 
@@ -33,6 +33,18 @@ const SETTLE_AFTER = 1.6;
 const FREEZE_AFTER = 7;
 /** Joint friction (a velocity motor toward zero): dead weight, not a rubber doll. */
 const JOINT_FRICTION = 0.6;
+/**
+ * In the bay (below the water's surface; the street is above it) bodies float: buoyancy a little
+ * over their weight (a person, lungs full, floats face down just awash), and water drag on
+ * every part. There's no bay floor in the physics, so without this a body would sink for ever.
+ */
+const BUOYANCY = 1.08;
+const WATER_DRAG = 2.5;
+const WATER_SPIN_DRAG = 2;
+/** Something holding a body (a shark's jaws) pulls the pelvis like a stiff, damped spring (per second², per second). */
+const HOLD_STIFFNESS = 45;
+const HOLD_DAMPING = 11;
+const HOLD_MASS = 75;
 
 export type Mode = 'anim' | 'limp' | 'blend';
 
@@ -92,6 +104,8 @@ interface Person {
   /** Already getting (or got) up from this knockdown while the server still says down. */
   risen: boolean;
   seenAt: number;
+  /** Held by something (a shark): where it pulls the pelvis, from the last frame and to this one. */
+  hold: { from: THREE.Vector3; to: THREE.Vector3 } | null;
 }
 
 const tmp = {
@@ -258,9 +272,14 @@ export class Ragdolls {
         c.body.setNextKinematicTranslation({ x: c.from.x + (c.to.x - c.from.x) * a, y: 0, z: c.from.z + (c.to.z - c.from.z) * a });
         c.body.setNextKinematicRotation(yawQuat(yaw));
       }
+      for (const p of active) {
+        water(p.limp!.bodies!, RAGDOLL_STEP);
+        if (p.hold) pull(p.limp!.bodies![0]!, p.hold, a, RAGDOLL_STEP);
+      }
       this.world.step();
     }
     for (const c of this.cars.values()) c.from = { ...c.to };
+    for (const p of active) if (p.hold) p.hold.from.copy(p.hold.to);
     for (const p of active) {
       const limp = p.limp!;
       limp.age += dt;
@@ -269,7 +288,9 @@ export class Ragdolls {
         setCarContact(limp.bodies!, p.rig!, true);
       }
       limp.still += dt;
-      const still = settle(limp.bodies!, limp.still);
+      // Held, it's being dragged about: no settling, no freezing.
+      if (p.hold) limp.still = limp.asleep = 0;
+      const still = !p.hold && settle(limp.bodies!, limp.still);
       readPoses(limp.bodies!, limp.poses);
       // Still a moment (or flailing far too long): freeze where it lies and give the bodies back.
       if (still || limp.still > FREEZE_AFTER || limp.bodies!.every((b) => b.isSleeping())) limp.asleep += dt;
@@ -286,10 +307,11 @@ export class Ragdolls {
     let p = this.people.get(key);
     const fresh = !p;
     if (!p) {
-      p = { key, root, rig: null, rigFor: null, alive: s.alive, down: s.down, lastX: s.x, lastZ: s.z, vx: 0, vz: 0, mode: 'anim', limp: null, blend: null, tipped: false, risen: false, seenAt: this.clock };
+      p = { key, root, rig: null, rigFor: null, alive: s.alive, down: s.down, lastX: s.x, lastZ: s.z, vx: 0, vz: 0, mode: 'anim', limp: null, blend: null, tipped: false, risen: false, seenAt: this.clock, hold: null };
       this.people.set(key, p);
     }
     p.seenAt = this.clock;
+    if (s.alive) p.hold = null;
     if (p.root !== root) {
       this.dropBodies(p);
       p.root = root;
@@ -519,6 +541,24 @@ export class Ragdolls {
     p.limp!.bodies = null;
   }
 
+  /**
+   * Something has hold of a limp body and pulls it to `at` (world), each frame until released
+   * with null: a shark's jaws dragging a swimmer under. Wakes a frozen body.
+   */
+  hold(key: string, at: THREE.Vector3 | null): void {
+    const p = this.people.get(key);
+    if (!p) return;
+    if (!at || !p.limp) {
+      p.hold = null;
+      return;
+    }
+    if (!p.hold) {
+      if (!this.thaw(p)) return;
+      loosen(p.limp.bodies!);
+      p.hold = { from: at.clone(), to: at.clone() };
+    } else p.hold.to.copy(at);
+  }
+
   /** Gives a frozen body its bodies back (it was shot or caught in a blast). False if it can't move. */
   private thaw(p: Person): boolean {
     const limp = p.limp;
@@ -702,6 +742,44 @@ function loosen(bodies: RAPIER.RigidBody[]): void {
     b.setLinearDamping(0.05);
     b.setAngularDamping(1.2);
   }
+}
+
+/** Buoyancy and drag on every part under the surface: impulses for one step of `dt`. */
+function water(bodies: RAPIER.RigidBody[], dt: number): void {
+  const drag = 1 - Math.exp(-WATER_DRAG * dt);
+  const spin = 1 - Math.exp(-WATER_SPIN_DRAG * dt);
+  for (const b of bodies) {
+    const t = b.translation();
+    // How far under (0 at the surface, 1 a few centimetres down): a part breaks the surface gradually.
+    const f = Math.max(0, Math.min(1, (WATER_LEVEL + 0.08 - t.y) / 0.16));
+    if (f === 0) continue;
+    const m = b.mass();
+    const v = b.linvel();
+    b.applyImpulse({ x: -v.x * m * f * drag, y: f * m * 9.81 * BUOYANCY * dt - v.y * m * f * drag, z: -v.z * m * f * drag }, true);
+    const w = b.angvel();
+    const k = 1 - f * spin;
+    b.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true);
+  }
+}
+
+/** The holder's pull on the pelvis, its target eased from last frame's to this frame's over the frame's steps. */
+function pull(pelvis: RAPIER.RigidBody, hold: { from: THREE.Vector3; to: THREE.Vector3 }, a: number, dt: number): void {
+  const t = pelvis.translation();
+  const v = pelvis.linvel();
+  const tx = hold.from.x + (hold.to.x - hold.from.x) * a;
+  const ty = hold.from.y + (hold.to.y - hold.from.y) * a;
+  const tz = hold.from.z + (hold.to.z - hold.from.z) * a;
+  const max = HOLD_MASS * 60 * dt;
+  let ix = (HOLD_STIFFNESS * (tx - t.x) - HOLD_DAMPING * v.x) * HOLD_MASS * dt;
+  let iy = (HOLD_STIFFNESS * (ty - t.y) - HOLD_DAMPING * v.y) * HOLD_MASS * dt;
+  let iz = (HOLD_STIFFNESS * (tz - t.z) - HOLD_DAMPING * v.z) * HOLD_MASS * dt;
+  const n = Math.hypot(ix, iy, iz);
+  if (n > max) {
+    ix *= max / n;
+    iy *= max / n;
+    iz *= max / n;
+  }
+  pelvis.applyImpulse({ x: ix, y: iy, z: iz }, true);
 }
 
 function readPoses(bodies: RAPIER.RigidBody[], poses: Pose[]): void {
