@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
-import { jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, Weapon, estateAt, estateDoors } from '@game/shared';
+import { COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -26,6 +26,8 @@ import { MarketUi } from './market-ui';
 import { MarketView } from './market-view';
 import { CourtView } from './court-view';
 import { Hoops, liftFor, type Pose } from './hoops';
+import { Volley, VOLLEY_WATCH_RADIUS } from './volley';
+import { VolleyView } from './volley-view';
 import { HeistBags } from './heist-bags';
 import { Tracers } from './tracers';
 import { CashBags } from './cash-bags';
@@ -363,6 +365,10 @@ async function main(): Promise<void> {
   disposers.push(() => dockUi.dispose());
   const rentals = rentalBerths(CITY.boats);
   const hoops = new Hoops(detectTouch(location.search), (contact, at) => audio.ball(contact, at));
+  /** Harbor Key beach volleyball beside it: the net, the ball and its landing marker, the scoreboard and prompts. */
+  const volleyView = new VolleyView(profile.tier !== 'low');
+  world.scene.add(volleyView.group);
+  const volley = new Volley(detectTouch(location.search), (kind, at) => audio.volley(kind, at));
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
   const bags = new CashBags();
@@ -514,6 +520,9 @@ async function main(): Promise<void> {
     onCourt(state) {
       hoops.update(state, playerId);
     },
+    onVolley(state) {
+      volley.update(state, playerId);
+    },
     onClose(reason) {
       status = `disconnected: ${reason}`;
     },
@@ -571,6 +580,11 @@ async function main(): Promise<void> {
     get courtPrompt() { return hoops.prompting; },
     get courtToast() { return hoops.toast; },
     get ball() { const b = courtView.ball.position; return { x: b.x, y: b.y, z: b.z }; },
+    /** Beach volleyball: the court as the server last sent it, the prompt and status line on screen, and the ball as drawn. */
+    get volley() { return volley.latest; },
+    get volleyPrompt() { return volley.prompting; },
+    get volleyDetail() { return volley.detail; },
+    get volleyBall() { const b = volleyView.ball.position; return volleyView.ball.visible ? { x: b.x, y: b.y, z: b.z } : null; },
     get snapshots() { return snapshotCount; },
     get pending() { return predictor?.pendingCount ?? 0; },
     get self() { return predictor?.state ? { ...predictor.state } : null; },
@@ -728,7 +742,7 @@ async function main(): Promise<void> {
       localTick++;
       // On the court Fire is the shot: count its charge as the server will, and draw no gunfire.
       hoops.sample(playerId, (cmd.buttons & Buttons.Fire) !== 0);
-      const hooping = hoops.isPlaying(playerId);
+      const hooping = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
       const me = predictor.state;
       const weapon = WEAPONS[selfSnap?.weapon ?? 0]!;
       const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot;
@@ -990,7 +1004,7 @@ async function main(): Promise<void> {
     // A basketball player holds the ball, not a gun: two hands on it while it's theirs, guns away while they play.
     const court = hoops.latest;
     const holding = (id: number): number | null => {
-      if (!court?.players.includes(id)) return null;
+      if (!court?.players.includes(id)) return volley.poseFor(id, viewTick);
       return court.holder === id ? liftFor(id === playerId ? hoops.localCharge : court.charge) : -1;
     };
     for (const p of remotes) {
@@ -1041,6 +1055,16 @@ async function main(): Promise<void> {
       courtView.ball.position.set(ballAt.x, ballAt.y, ballAt.z);
       courtView.ball.rotation.x = -ballAt.spin;
     }
+    // The volleyball: on the flight the server is judging, sampled at the same render tick as everyone on the sand.
+    const volleyAt = volley.ballAt(estimatedTick - INTERP_DELAY_TICKS, poseOf);
+    volleyView.ball.visible = !!volleyAt;
+    if (volleyAt) {
+      volleyView.ball.position.set(volleyAt.x, volleyAt.y, volleyAt.z);
+      volleyView.ball.rotation.set(-volleyAt.spin, volleyAt.spin * 0.4, 0);
+    }
+    const landing = volley.landing(playerId, estimatedTick - INTERP_DELAY_TICKS);
+    volleyView.marker.visible = !!landing;
+    if (landing) volleyView.marker.position.set(landing.x, volleyView.marker.position.y, landing.z);
     audio.update({
       dt: frameDt,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
@@ -1088,10 +1112,16 @@ async function main(): Promise<void> {
       const car = predictor.state.vehicle ? sim.vehicles.get(predictor.state.vehicle) : undefined;
       bankUi.frame(playerId, car?.x ?? predictor.state.x, car?.z ?? predictor.state.z, !car, estimatedTick);
       marketUi.frame(predictor.state.x, predictor.state.z, !car);
-      hoops.frame(playerId, predictor.state.x, predictor.state.z, !car, now);
+      // One scoreboard at a time: the nearer court's.
+      const me = predictor.state;
+      const toVolley = Math.hypot(me.x - VOLLEY_COURT.x, me.z - VOLLEY_COURT.z);
+      const volleyFirst = volley.isPlaying(playerId) || (!hoops.isPlaying(playerId) && toVolley < Math.hypot(me.x - COURT.x, me.z - COURT.z));
+      hoops.frame(playerId, me.x, me.z, !car, now, !volleyFirst);
+      volley.frame(playerId, me.x, me.y, me.z, !car, volleyFirst && toVolley < VOLLEY_WATCH_RADIUS, estimatedTick - INTERP_DELAY_TICKS, now);
       // The touch buttons say what they do on the court.
-      input.touch.useLabel = hoops.isPlaying(playerId) ? 'LEAVE' : hoops.prompting ? 'PLAY' : '';
-      input.touch.fireLabel = hoops.isPlaying(playerId) ? 'SHOOT' : '';
+      const playing = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
+      input.touch.useLabel = playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : '';
+      input.touch.fireLabel = hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, estateEntrances);
     }
     frame.setNight(world.night);
@@ -1126,6 +1156,8 @@ async function main(): Promise<void> {
     heistBags.dispose();
     hoops.dispose();
     courtView.dispose();
+    volley.dispose();
+    volleyView.dispose();
     tracers.dispose();
     bags.dispose();
     fx.dispose();
