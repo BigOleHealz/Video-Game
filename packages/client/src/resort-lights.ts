@@ -55,8 +55,13 @@ export function resortLamps(buildings: readonly Footprint[] = RESORT_BUILDINGS):
         ring(out, t, t.base + t.h + 0.1, WARM, 0, 0, 0.35, 0.2);
         top = t.base + t.h;
       }
-      // The crown: two flared gold fins, tilted out like a tulip, lit from within at night.
-      for (const side of [-1, 1]) out.push({ x: b.x, y: top + 8, z: b.z + side * 3.6, w: 7, h: 16, d: 0.7, color: GOLD, rx: side * 0.2 });
+      // The crown: a tulip of slim gold fins, three on each face, tilted out and lit from within at night.
+      for (const side of [-1, 1]) {
+        for (const k of [-1, 0, 1]) {
+          out.push({ x: b.x + side * 4.4, y: top + 8.6, z: b.z + k * 3.6, w: 0.8, h: 17, d: 1.8, color: k === 0 ? WARM : GOLD, rz: -side * 0.24 });
+          out.push({ x: b.x + k * 3.6, y: top + 8.6, z: b.z + side * 4.2, w: 1.8, h: 17, d: 0.8, color: k === 0 ? WARM : GOLD, rx: side * 0.24 });
+        }
+      }
       // A warm beacon on the crown, breathing slowly.
       out.push({ x: b.x, y: top + 16.6, z: b.z, w: 1.2, h: 1.2, d: 1.2, color: WARM, rate: 1.6 });
       // Uplighting on the east face: tall bronze washes between the fins.

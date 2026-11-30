@@ -9,8 +9,8 @@ describe('resort lights', () => {
 
   it('trims the tower corner to corner, with two flared fins and a beacon above the crown', () => {
     const top = Math.max(...crownTiers(tower).map((t) => t.base + t.h));
-    const fins = lamps.filter((l) => l.rx);
-    expect(fins).toHaveLength(2);
+    const fins = lamps.filter((l) => l.rx || l.rz);
+    expect(fins).toHaveLength(12);
     for (const f of fins) expect(f.y - f.h / 2).toBeGreaterThanOrEqual(top);
     const beacon = lamps.find((l) => (l.rate ?? 0) > 1.5)!;
     expect(beacon.y).toBeGreaterThan(top);
