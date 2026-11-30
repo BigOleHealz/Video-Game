@@ -16,30 +16,28 @@ export interface CasterPart {
   index: Uint32Array | Uint16Array | number[];
 }
 
-/** Merges parts into one position-only, welded triangle list (vertices closer than 1 mm become one). */
+/**
+ * Concatenates parts into one position-only triangle list. Plain copies, no welding: this runs on the
+ * main thread whenever a cell streams in, and hashing every vertex cost a frame hitch (~250 ms per 500k).
+ */
 export function mergeCasters(parts: readonly CasterPart[]): { position: Float32Array; index: Uint32Array } {
-  const remap = new Map<string, number>();
-  const positions: number[] = [];
-  let triangles = 0;
-  for (const p of parts) triangles += p.index.length;
-  const index = new Uint32Array(triangles);
+  let verts = 0;
+  let indices = 0;
+  for (const p of parts) {
+    verts += p.position.length;
+    indices += p.index.length;
+  }
+  const position = new Float32Array(verts);
+  const index = new Uint32Array(indices);
+  let v = 0;
   let n = 0;
   for (const p of parts) {
-    const local = new Int32Array(p.position.length / 3);
-    for (let i = 0; i < local.length; i++) {
-      const x = p.position[i * 3]!, y = p.position[i * 3 + 1]!, z = p.position[i * 3 + 2]!;
-      const key = `${Math.round(x * 1000)},${Math.round(y * 1000)},${Math.round(z * 1000)}`;
-      let at = remap.get(key);
-      if (at === undefined) {
-        at = positions.length / 3;
-        positions.push(x, y, z);
-        remap.set(key, at);
-      }
-      local[i] = at;
-    }
-    for (let i = 0; i < p.index.length; i++) index[n++] = local[p.index[i]!]!;
+    position.set(p.position, v);
+    const base = v / 3;
+    for (let i = 0; i < p.index.length; i++) index[n++] = base + p.index[i]!;
+    v += p.position.length;
   }
-  return { position: new Float32Array(positions), index };
+  return { position, index };
 }
 
 /** A mesh that only the shadow camera draws, casting for `parts`. Its geometry is the caller's to dispose. */

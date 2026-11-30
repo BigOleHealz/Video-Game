@@ -10,12 +10,11 @@ const quad = (x: number) => ({
 });
 
 describe('shadow casters', () => {
-  it('merges parts into one welded, position-only triangle list', () => {
+  it('merges parts into one position-only triangle list', () => {
     const merged = mergeCasters([quad(0), quad(1)]);
-    // 8 corners, 2 shared along x = 1.
-    expect(merged.position.length / 3).toBe(6);
+    expect(merged.position.length / 3).toBe(8);
     expect(merged.index.length).toBe(12);
-    // Every triangle still points at its own corners.
+    // Every triangle still points at its own corners: the second part's indices are offset past the first's.
     const at = (i: number) => [...merged.position.slice(merged.index[i]! * 3, merged.index[i]! * 3 + 3)];
     expect(at(6)).toEqual([1, 0, 0]);
     expect(at(8)).toEqual([2, 1, 0]);
