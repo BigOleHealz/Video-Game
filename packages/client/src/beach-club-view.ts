@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CLUB_DECK, CLUB_FIXTURES, CLUB_PIT, CLUB_POOL, CLUB_POOL_SURFACE, CLUB_STAGE, CLUB_TEMPO, fixtureBase, poolTreads, type Fixture } from '@game/shared';
+import { CLUB_DECK, CLUB_FIXTURES, CLUB_PIT, CLUB_POOL, CLUB_POOL_SURFACE, CLUB_STAGE, CLUB_TEMPO, fixtureBase, poolBands, type Fixture } from '@game/shared';
 
 const std = (params: THREE.MeshStandardNodeMaterialParameters): THREE.MeshStandardNodeMaterial => new THREE.MeshStandardNodeMaterial({ metalness: 0, ...params });
 
@@ -110,22 +110,21 @@ export class BeachClubView {
     for (const g of strips) g.dispose();
     this.add(paved, std({ map: paving, roughness: 0.8 }), false, true);
 
-    // The pool, sunk into the sand: a tiled basin (floor, treads and their risers, walls) and the water.
+    // The pool, sunk into the sand: a tiled basin (the floor's bands from the entry steps to the deep end, the risers
+    // between them, and the walls) and the water.
     const deep = D.y - CLUB_PIT.floor;
     const tile: Box[] = [
-      [P.w, 0.02, P.d, P.x, CLUB_PIT.floor, P.z],
       [0.02, deep, P.d, pw + 0.01, CLUB_PIT.floor + deep / 2, P.z],
       [0.02, deep, P.d, pe - 0.01, CLUB_PIT.floor + deep / 2, P.z],
       [P.w, deep, 0.02, P.x, CLUB_PIT.floor + deep / 2, ps - 0.01],
     ];
     let above: number = D.y;
-    for (const t of poolTreads()) {
-      tile.push([P.w, 0.02, t.south - t.north, P.x, t.top, (t.north + t.south) / 2]);
-      tile.push([P.w, above - t.top, 0.02, P.x, (above + t.top) / 2, t.north + 0.01]);
-      above = t.top;
+    for (const band of poolBands()) {
+      tile.push([P.w, 0.02, band.south - band.north, P.x, band.top, (band.north + band.south) / 2]);
+      // The riser up to the band before (the deck's edge, for the first): it faces the deep end.
+      tile.push([P.w, above - band.top, 0.02, P.x, (above + band.top) / 2, band.north + 0.01]);
+      above = band.top;
     }
-    const last = poolTreads().at(-1)!;
-    tile.push([P.w, last.top - CLUB_PIT.floor, 0.02, P.x, (last.top + CLUB_PIT.floor) / 2, last.south]);
     this.boxes(tile, std({ color: 0x67c4c8, roughness: 0.35 }), false);
     const water = new THREE.PlaneGeometry(P.w, P.d).rotateX(-Math.PI / 2).translate(P.x, CLUB_POOL_SURFACE, P.z);
     this.add(water, std({ color: 0x3fb7c9, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.55, emissive: 0x1a6f7a, emissiveIntensity: 0.25, depthWrite: false }), false, false);

@@ -9,7 +9,7 @@ import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
 import { COURT_STATICS } from './leisure/basketball';
 import { VOLLEY_POSTS } from './leisure/volleyball';
-import { CLUB_PIT, CLUB_STATICS, type Pit } from './leisure/beach-club';
+import { CLUB_PIT, CLUB_POOL_FLOORS, CLUB_STATICS, type Pit } from './leisure/beach-club';
 import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
@@ -111,6 +111,8 @@ export class PhysicsWorld {
   private ground = new Set<number>();
   /** Holes cut into the ground slabs (the Beach Club's pool): inside one, the lowest floor is its bottom, not 0. */
   private readonly pits: Pit[] = [];
+  /** The Beach Club pool's floor and steps, by handle: swimmers pass over them. */
+  private poolFloors = new Set<number>();
   private feeler = new RAPIER.Capsule(PLAYER_HALF_HEIGHT, FEELER_RADIUS);
   /** The invisible walls over the seawalls' parapets, by handle: shots and sight lines pass through them. */
   private rails = new Set<number>();
@@ -202,6 +204,8 @@ export class PhysicsWorld {
     // the layout has Harbor Key's beach. (The sunbeds are knockable props: addProp.)
     if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) {
       for (const b of [...COURT_STATICS, ...VOLLEY_POSTS, ...CLUB_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      // The club pool's floor and steps: swimmers float over them (stepSwim keeps them off the floor).
+      for (const b of CLUB_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
       // And the skate park's rails.
       for (const b of SKATE_STATICS) this.skateRails.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     }
@@ -396,7 +400,7 @@ export class PhysicsWorld {
   moveSwimmer(id: number, dx: number, dz: number, y: number): { x: number; z: number } {
     const t0 = this.character(id);
     const at = Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4 ? centre(t0.x, y, t0.z) : t0;
-    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.boxByHandle.has(other.handle) && !this.vehicleWalls.has(other.handle));
+    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.boxByHandle.has(other.handle) && !this.vehicleWalls.has(other.handle) && !this.poolFloors.has(other.handle));
     const next = centre(at.x + move.x, y, at.z + move.z);
     this.characters.set(id, next);
     return { x: next.x, z: next.z };

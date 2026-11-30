@@ -1,5 +1,7 @@
 import { MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
+import { poolFloor, poolSurfaceAt } from './leisure/beach-club';
+import { startSwimming, swimRestY } from './swim';
 
 /**
  * Falling on foot. The walk's character controller only snaps down 0.3 m, so walking off anything higher (a deck's
@@ -48,6 +50,15 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
   p.x = moved.x;
   p.z = moved.z;
   const floor = physics.floorAt(p.x, p.z);
+  // Into the deep end of the Beach Club's pool: swimming from where they meet its swimming depth.
+  if (poolSurfaceAt(p.x, p.z) !== undefined && poolFloor(p.z) < swimRestY(p.x, p.z) && p.y - down <= swimRestY(p.x, p.z)) {
+    const [vx, vz] = [p.vx, p.vz];
+    startSwimming(p, p.x, p.z);
+    p.vx = vx;
+    p.vz = vz;
+    physics.placeCharacter(pid, p.x, p.y, p.z);
+    return;
+  }
   const drop = physics.groundBelow(pid, down);
   if (drop !== null || p.y - down <= floor) {
     p.y = Math.fround(Math.max(floor, drop !== null ? p.y - drop : floor));
