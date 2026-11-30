@@ -74,6 +74,9 @@ describe('pedestrian routines', () => {
     room.peds.alarm(at.x, at.z, 30, room.tick);
     room.step();
     room.step();
+    // Someone who freezes with fear stays put until the cower passes, then runs like the rest.
+    for (let t = 0; t < 30 * 15 && (shopper as unknown as { cowerUntil?: number }).cowerUntil; t++) room.step();
+    room.step();
     expect(shopper!.dwellUntil).toBeUndefined();
     expect(shopper!.errand).toBeUndefined();
     let far = 0;

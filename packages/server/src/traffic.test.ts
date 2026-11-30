@@ -168,6 +168,34 @@ describe('traffic', () => {
     expect(room.sim.vehicles.get(1)!.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
   });
 
+  it('never slides sideways: every tick a traffic car moves along its heading, and pulls out by turning', () => {
+    const room = new Room();
+    const lane = northbound(room);
+    const parked = room.sim.vehicles.get(1)!;
+    room.sim.setVehicle({ ...parked, x: lane.ax, z: lane.az + lane.dz * (lane.length / 2), yaw: lane.yaw });
+    until(room, lane.group, 'green');
+    const id = room.traffic.spawn(lane, 1, true);
+    let last: { x: number; z: number } | undefined;
+    let worst = 0;
+    let maxTurn = 0;
+    run(room, 30 * 12, () => {
+      const v = room.sim.vehicles.get(id);
+      const d = room.traffic.drivers.get(id);
+      if (!v || !d) return;
+      if (last) {
+        // Sideways part of this tick's move, across the heading (forward is (-sin, -cos)).
+        const dx = v.x - last.x;
+        const dz = v.z - last.z;
+        worst = Math.max(worst, Math.abs(dx * Math.cos(v.yaw) - dz * Math.sin(v.yaw)));
+      }
+      maxTurn = Math.max(maxTurn, Math.abs(v.yaw - lane.yaw));
+      last = { x: v.x, z: v.z };
+    });
+    // Round the parked car and back, the heading turned into the pass and the path never went across it.
+    expect(maxTurn).toBeGreaterThan(0.05);
+    expect(worst).toBeLessThan(0.05);
+  });
+
   it('gets round a car parked just past a junction instead of queueing in the junction for good', () => {
     // Regression: passing never started mid-junction, so a car left just past one stopped the
     // next car inside the junction for good, and the queue behind it blocked shots along the avenue.

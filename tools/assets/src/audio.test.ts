@@ -2,7 +2,7 @@ import { mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildAudio, missingSources, SOUNDS } from './audio';
+import { buildAudio, missingSources, mp3Seconds, SOUNDS } from './audio';
 
 const repo = resolve(import.meta.dirname, '../../..');
 
@@ -20,5 +20,13 @@ describe('audio build', () => {
     // Opus plus an AAC copy for Safari on every SFX-library sound.
     expect(manifest.sounds['step/concrete']!.files.every((f) => f.ogg && f.m4a)).toBe(true);
     expect(manifest.music.map((m) => m.id)).toHaveLength(5);
+  });
+
+  it('measures each song to within a frame of ffprobe', () => {
+    // ffprobe: greatest-rhymes-ever 137.184, alligator-chedda 220.032, leaky-garbage-drip 101.016, country-healy-trap 76.852, scoopin-dung 89.592.
+    const want: Record<string, number> = { 'greatest-rhymes-ever': 137.184, 'alligator-chedda': 220.032, 'leaky-garbage-drip': 101.016, 'country-healy-trap': 76.852, 'scoopin-dung': 89.592 };
+    const manifest = buildAudio(repo, mkdtempSync(join(tmpdir(), 'audio-')));
+    for (const m of manifest.music) expect(Math.abs(m.duration - want[m.id]!)).toBeLessThan(0.1);
+    expect(mp3Seconds(new Uint8Array(0))).toBe(0);
   });
 });
