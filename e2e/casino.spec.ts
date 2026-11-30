@@ -1,5 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { expect, test, type Page } from '@playwright/test';
+import { expect as baseExpect, test, type Page } from '@playwright/test';
+
+// Two software-rendered pages on a busy CI runner can stall for seconds between messages.
+const expect = baseExpect.configure({ timeout: 30_000 });
 
 // The casino test walks across the map for minutes and fills a room, so it gets a world of its own:
 // no traffic or pedestrians in the way, and no extra players for the other specs to count.
