@@ -83,6 +83,27 @@ describe('police', () => {
     for (const o of crew) for (const m of crew) if (o !== m) expect(Math.hypot(o.x - m.x, o.z - m.z)).toBeGreaterThan(1);
   });
 
+  it('shooting a pedestrian dead with a gun records the crime: a star and an officer (regression for the e2e report)', () => {
+    const { room, a } = scene();
+    // A stands in the open street; a person stands 8 m away, in line.
+    room.sim.setPlayer(a.id, { x: -2, y: 0, z: 10, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    const ped = room.peds.post(-2.55 + 0.55, 2, 0, 3);
+    room.step();
+    const me = room.state(a.id)!;
+    const target = room.peds.peds.get(ped)!;
+    const ox = me.x + 0.55;
+    const yaw = Math.atan2(-(target.x - ox), -(target.z - me.z));
+    const pitch = Math.atan2(1.0 - 1.5, Math.hypot(target.x - ox, target.z - me.z));
+    for (let i = 0; i < 60 && target.health > 0; i++) {
+      room.receiveInputs(a.id, [{ seq: i + 1, moveX: 0, moveZ: 0, yaw, pitch, view: room.tick, buttons: Buttons.Fire }]);
+      room.step();
+    }
+    expect(target.health).toBeLessThanOrEqual(0);
+    expect(room.police.view(a.id, room.tick).stars).toBeGreaterThan(0);
+    run(room, 3);
+    expect(room.police.officers.size).toBeGreaterThan(0);
+  });
+
   it('five stars sends a bigger, armoured response', () => {
     expect(officersFor(5)).toBeGreaterThan(officersFor(4));
     const { room, a } = scene();

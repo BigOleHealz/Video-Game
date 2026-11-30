@@ -271,7 +271,8 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   }
   if (Math.abs(SWIM_REST_Y - y) < 1e-4) y = SWIM_REST_Y;
   const under = SWIM_REST_Y - y > UNDERWATER;
-  air = quantizeAir(under ? Math.max(0, air - dt) : Math.min(BREATH, air + BREATH_RECOVERY * dt));
+  // On scuba the tank breathes: air only ever comes back.
+  air = quantizeAir(under && !p.scuba ? Math.max(0, air - dt) : Math.min(BREATH, air + BREATH_RECOVERY * dt));
   if (air === 0) surfacing = true;
 
   // Horizontal: like walking, but slower to respond.
