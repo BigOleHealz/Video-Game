@@ -2,7 +2,6 @@ import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
 import { boatSpec, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
-import { roofTop } from './car-fleet';
 
 /**
  * Boats on the bay, client only: each hull (the Paloma cruiser, jet ski, speedboat, RIB) riding the swell with the trim and
@@ -20,12 +19,23 @@ const MINNOW_SCALE = 11.5824 / 8.57723;
  * is its keel, set at the boat spec's keel under the waterline. The newer models were converted at their
  * real length with the bow on -Z and the keel at y = 0 (tools/assets/src/import-model.ts).
  */
+/**
+ * The marine unit's patrol boats sail on the cruiser's spec (VehicleModel.Paloma with `police`) but are drawn as a
+ * real open-console police boat: this key, outside the VehicleModel range, is only the drawing's.
+ */
+export const POLICE_HULL = 100;
+/** The police boat's light bar on its T-top, in the model (its keel at y = 0): its top and its place along the hull. */
+const POLICE_BAR = { y: 3.71, z: 0.79 };
+/** Which hull model a boat is drawn with. */
+export const hullModel = (v: { model?: number | undefined; police?: boolean | undefined }): number => (v.police ? POLICE_HULL : (v.model ?? VehicleModel.Paloma));
+
 const HULLS: Record<number, { asset: string; scale: number; turn: number }> = {
   // The Sketchfab scene faces +Z.
   [VehicleModel.Paloma]: { asset: PALOMA_MODEL, scale: MINNOW_SCALE, turn: Math.PI },
   [VehicleModel.JetSki]: { asset: 'boat-jetski', scale: 1, turn: 0 },
   [VehicleModel.Speedboat]: { asset: 'boat-speedboat', scale: 1, turn: 0 },
   [VehicleModel.Rib]: { asset: 'boat-rib', scale: 1, turn: 0 },
+  [POLICE_HULL]: { asset: 'boat-police', scale: 1, turn: 0 },
 };
 /** How far beyond the draw distance a hull's model starts loading (m), so it's in before it shows. */
 const LOAD_MARGIN = 120;
@@ -222,7 +232,7 @@ interface BoatView {
   bow: THREE.Mesh;
   /** Client clock when it was first seen wrecked. */
   wreckedAt: number | null;
-  /** VehicleModel. */
+  /** The hull model it's drawn with: a VehicleModel, or POLICE_HULL. */
   model: number;
 }
 
@@ -237,8 +247,8 @@ export class Marine {
   private time = 0;
   /** The water's height offset at a point (the bay's swell), when the water renders one; else the hulls bob on their own. */
   surface: ((x: number, z: number) => number) | null = null;
-  /** Top of the cabin roof in the hull's frame (height above the waterline, place along it): a patrol boat's light bar sits there. */
-  roof = { y: 2.9, z: -0.5 };
+  /** Top of the police boat's light bar in the hull's frame (height above the waterline, place along it): the flashing lenses sit there. */
+  readonly roof = { y: POLICE_BAR.y + boatSpec({ model: POLICE_HULL }).keel - WATER_LEVEL, z: POLICE_BAR.z };
   /** Hulls further than this from the viewer aren't drawn (the tier's draw distance): a moored marina is six boats. */
   drawDistance = Infinity;
   private assets: AssetLibrary | null;
@@ -279,8 +289,6 @@ export class Marine {
           o.receiveShadow = true;
         });
         this.models.set(model, m);
-        // The cruiser's cabin roof forward of the flybridge (the mast behind it rises to 5 m): a patrol boat's light bar.
-        if (model === VehicleModel.Paloma) this.roof = roofTop(m, -1.5, 0.6, 0.5) ?? this.roof;
         for (const b of this.boats.values()) if (b.model === model) this.dress(b);
       })
       .catch((e: unknown) => console.warn('boat failed to load', hull.asset, e));
@@ -313,7 +321,7 @@ export class Marine {
     bow.renderOrder = 1;
     root.add(bow);
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, wreckedAt: null, model: v.model ?? VehicleModel.Paloma };
+    b = { root, hull, wake, bow, wreckedAt: null, model: hullModel(v) };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
