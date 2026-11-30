@@ -51,6 +51,7 @@ import { Tracers } from './tracers';
 import { CashBags } from './cash-bags';
 import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
+import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { CarFleet, type CarPose } from './car-fleet';
 import { STYLES, styleIndexFor } from './car-styles';
 import { PedestrianView } from './pedestrians-view';
@@ -496,6 +497,11 @@ async function main(): Promise<void> {
   const jawHeld = new Set<string>();
   const jaw = new THREE.Vector3();
   world.scene.add(fx.group);
+  // Blood: splats where shots hit people and pools under bodies, client-only, per tier (?gore=reduced|off).
+  const goreSettings = goreProfile(profile.tier, loadGoreSetting(location.search));
+  const gore = goreSettings ? new Gore(goreSettings, (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max)?.t ?? null) : null;
+  if (gore) world.scene.add(gore.group);
+  const debugBodies: { key: string; x: number; y: number; z: number }[] = [];
   /** Our last snapshot entry: health, weapon and ammo for the HUD. */
   let selfSnap: PlayerSnapshot | null = null;
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
@@ -533,6 +539,17 @@ async function main(): Promise<void> {
       for (const shot of snapshot.shots) {
         shotsSeen++;
         ragdolls.shot({ tick: snapshot.tick, target: shot.target, from: shot.from, to: shot.to, head: shot.head });
+        if (gore && shot.target) {
+          const body = whereIs(shot.target, snapshot);
+          const dx = shot.to[0] - shot.from[0];
+          const dy = shot.to[1] - shot.from[1];
+          const dz = shot.to[2] - shot.from[2];
+          const len = Math.hypot(dx, dy, dz) || 1;
+          const dir = [dx / len, dy / len, dz / len] as const;
+          const flat = Math.hypot(dir[0], dir[2]) || 1;
+          fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
+          gore.hit(shot.to, dir, body ? body.y - 1.1 : shot.to[1] - 1.1, shot.head);
+        }
         // Our own tracers were drawn when we fired; the server's word only adds the hit marker.
         if (shot.shooter === playerId) {
           lastOwnShot = { tick: snapshot.tick, from: shot.from, to: shot.to, target: shot.target };
@@ -801,6 +818,18 @@ async function main(): Promise<void> {
     get destroyed() { return sim.destruction.destroyedCount; },
     get debris() { return destructionView.debrisCount; },
     /** Local avatar's animated speed (m/s), or null without baked animations. */
+    /** Gore marks alive (splats, pools) and hits seen; null with ?gore=off. */
+    /** For screenshots and tuning: a bullet hit at a point (spray and splats), and a still body to pool under. */
+    goreHit: (x: number, y: number, z: number, dx: number, dz: number, head = false) => {
+      if (!gore) return;
+      fx.spray(x, y, z, dx, dz, (head ? 1.8 : 1) * gore.profile.spray);
+      gore.hit([x, y, z], [dx, 0, dz], y - 1.3, head);
+    },
+    goreBody: (x: number, y: number, z: number, on = true) => {
+      debugBodies.length = 0;
+      if (on) debugBodies.push({ key: 'debug', x, y, z });
+    },
+    get gore() { return gore ? { ...gore.marks, hits: gore.hits } : null; },
     get gaitSpeed() { return locomotion.get(playerId)?.speed ?? null; },
     get strafeWeights() { return locomotion.get(playerId)?.strafeWeights ?? null; },
     remotes: [] as PlayerSnapshot[],
@@ -1229,6 +1258,7 @@ async function main(): Promise<void> {
     jawHeld.clear();
     for (const key of jawHolding) jawHeld.add(key);
     ragdolls.step(frameDt);
+    gore?.update(frameDt, [...ragdolls.bodies().filter((b) => !b.simulating), ...debugBodies]);
     const modes = new Map<number, Mode>();
     const viewTick = Math.round(estimatedTick - INTERP_DELAY_TICKS);
     const swimmers = new Set<number>(remotes.filter(swimmingPose).map((p) => p.id));
@@ -1498,6 +1528,7 @@ async function main(): Promise<void> {
     spears.dispose();
     bags.dispose();
     fx.dispose();
+    gore?.dispose();
     for (const f of fleets) f.dispose();
     marine.dispose();
     underwater.dispose();
