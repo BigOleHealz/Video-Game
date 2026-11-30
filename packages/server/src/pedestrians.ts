@@ -1,5 +1,7 @@
 import {
   buildSidewalks,
+  CHEETAH,
+  isDead,
   createRng,
   OFFICER_ID_BASE,
   PED_HEALTH,
@@ -18,6 +20,9 @@ import {
 
 import { slide } from './knockback';
 
+/** A car's half width, for reaching its door. */
+const CAR_HALF_WIDTH = CHEETAH.halfWidth;
+
 /** People on the mainland sidewalks at once. */
 export const PED_COUNT = 16;
 /** How many bodies the client's cast has; `look` indexes it. */
@@ -28,6 +33,22 @@ const FLEE_TICKS = 8 * 30;
 const BODY_TICKS = 20 * 30;
 /** New people appear only this far from every player. */
 const SPAWN_CLEAR = 35;
+/** A driver pulled from their car lies this long before getting up (1.5 s). */
+export const EJECT_DOWN_TICKS = 45;
+/** Share of drivers pulled from their car who get up and go for the thief rather than run. */
+export const FIGHT_CHANCE = 0.35;
+/** A fighter gives up after this long (15 s), or once the thief is out of reach. */
+const FIGHT_TICKS = 15 * 30;
+/** A fighter gives up when the thief is further than this, or drives off faster than PUNCH_ESCAPE_SPEED. */
+const FIGHT_GIVE_UP = 18;
+const PUNCH_ESCAPE_SPEED = 3;
+/** Punch reach (centre to centre), damage and rate. */
+export const PUNCH_REACH = 1.1;
+export const PUNCH_DAMAGE = 8;
+const PUNCH_TICKS = 33;
+/** Wall probe while chasing someone off the sidewalk: above kerbs, with a little skin. */
+const CHASE_PROBE = 0.5;
+const CHASE_SKIN = 0.35;
 /** Gunfire within this distance of someone scares them. */
 export const GUNFIRE_SCARE = 26;
 
@@ -60,6 +81,14 @@ interface Ped {
   /** Where a slide left them off their path; place() adds it and it fades once they're up. */
   ox: number;
   oz: number;
+  /** A shopkeeper or the like: stands at their post, never walks or flees. */
+  posted?: boolean;
+  /** Tick a pending shove lands (a driver pulled out falls a moment after appearing at the door), 0 for none. */
+  knockAt: number;
+  /** The player this person is fighting (off the sidewalk graph while they are), 0 for nobody. */
+  fight: number;
+  fightUntil: number;
+  nextPunch: number;
 }
 
 /**
@@ -75,6 +104,8 @@ export class Pedestrians {
   private nextId = PED_ID_BASE;
   /** The living, rebuilt once per step: traffic and combat read it every tick, so it isn't allocated per caller. */
   private alive: Ped[] = [];
+  /** People at fixed posts, who don't count towards `count`. */
+  private posts = 0;
 
   constructor(
     private sim: Simulation,
@@ -86,7 +117,7 @@ export class Pedestrians {
   }
 
   populate(): void {
-    for (let tries = 0; this.peds.size < this.count && tries < this.count * 20; tries++) this.spawn(this.rng.int(0, this.nodes.length), false);
+    for (let tries = 0; this.peds.size - this.posts < this.count && tries < this.count * 20; tries++) this.spawn(this.rng.int(0, this.nodes.length), false);
   }
 
   /** Puts a person on node `at`, heading to a random neighbour. Returns the id, or 0 when a player is too close (unless `force`). */
@@ -101,11 +132,135 @@ export class Pedestrians {
       id, x: node.x, y: 0, z: node.z, yaw: 0, from: at, to, s: force ? 0 : this.rng.next() * this.edgeLength(at, to) * 0.8,
       speed: PED_WALK_SPEED * (0.85 + this.rng.next() * 0.3), health: PED_HEALTH, look: this.rng.int(0, PED_LOOKS),
       lane: (this.rng.next() - 0.5) * 1.4, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0,
+      knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0,
     };
     this.peds.set(id, ped);
     this.place(ped);
     this.alive.push(ped);
     return id;
+  }
+
+  /**
+   * Puts someone at a fixed post (a shopkeeper): they stand there facing `yaw`, can be shot and run over like
+   * anyone, and don't count towards the walkers. Returns their id.
+   */
+  post(x: number, z: number, yaw: number, look: number): number {
+    const id = this.nextId++;
+    if (this.nextId >= OFFICER_ID_BASE) this.nextId = PED_ID_BASE;
+    const ped: Ped = { id, x, y: 0, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look, lane: 0, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0, knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, posted: true };
+    this.peds.set(id, ped);
+    this.alive.push(ped);
+    this.posts++;
+    return id;
+  }
+
+  /** Share of thrown-out drivers who fight (FIGHT_CHANCE; tests pin it to 0 or 1). */
+  fightChance = FIGHT_CHANCE;
+  /** Called when a fighter lands a punch on a player: the room turns it into damage. */
+  onPunch?: (ped: number, player: number, tick: number) => void;
+
+  /**
+   * A driver leaving their car at (x, z), facing `yaw`, with the street-cast body `look`. Thrown out
+   * (`shove` set, m/s), they appear standing at the door and are knocked down a tick later (so every
+   * client sees the fall), lie for EJECT_DOWN_TICKS, then either run or, with FIGHT_CHANCE, go for
+   * `attacker`. Not thrown (a burning car), they just run. They count against the pedestrian total
+   * like anyone else on the street. Returns the new person's id.
+   */
+  eject(x: number, z: number, yaw: number, look: number, tick: number, shove: { x: number; z: number } | null, attacker = 0): number {
+    const id = this.nextId++;
+    if (this.nextId >= OFFICER_ID_BASE) this.nextId = PED_ID_BASE;
+    const ped: Ped = {
+      id, x, y: 0, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look: look % PED_LOOKS, lane: 0,
+      fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0,
+      knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0,
+    };
+    this.attach(ped);
+    this.peds.set(id, ped);
+    this.alive.push(ped);
+    if (shove) {
+      ped.knockAt = tick + 1;
+      ped.kvx = shove.x;
+      ped.kvz = shove.z;
+      if (attacker && this.rng.next() < this.fightChance) ped.fight = attacker;
+    } else {
+      this.scare(ped, x, z, tick);
+    }
+    return id;
+  }
+
+  /** The person fighting, or 0. For tests and the snapshot. */
+  fighting(id: number): number {
+    return this.peds.get(id)?.fight ?? 0;
+  }
+
+  /**
+   * Puts someone standing off the graph back on it: on the nearest sidewalk edge, with the gap kept
+   * as the path offset (ox, oz), which fades as they walk on, so they cross back to the kerb.
+   */
+  private attach(p: Ped): void {
+    let best = Infinity;
+    for (let a = 0; a < this.nodes.length; a++) {
+      const na = this.nodes[a]!;
+      for (const e of na.edges) {
+        const nb = this.nodes[e.to]!;
+        const ex = nb.x - na.x;
+        const ez = nb.z - na.z;
+        const len2 = ex * ex + ez * ez || 1;
+        const t = Math.max(0, Math.min(1, ((p.x - na.x) * ex + (p.z - na.z) * ez) / len2));
+        const d = Math.hypot(na.x + ex * t - p.x, na.z + ez * t - p.z);
+        if (d < best) {
+          best = d;
+          p.from = a;
+          p.to = e.to;
+          p.s = t * Math.sqrt(len2);
+        }
+      }
+    }
+    const x = p.x;
+    const z = p.z;
+    const yaw = p.yaw;
+    p.ox = p.oz = 0;
+    this.place(p);
+    p.ox = x - p.x;
+    p.oz = z - p.z;
+    p.x = x;
+    p.z = z;
+    p.yaw = yaw;
+  }
+
+  /** One tick of a fight: chase the thief, punch in reach, and give up (back to the sidewalk, running) when they get away. */
+  private brawl(p: Ped, tick: number): void {
+    const target = this.sim.players.get(p.fight);
+    const car = target?.vehicle ? this.sim.vehicles.get(target.vehicle) : undefined;
+    const tx = car ? car.x : target?.x ?? 0;
+    const tz = car ? car.z : target?.z ?? 0;
+    const dx = tx - p.x;
+    const dz = tz - p.z;
+    const dist = Math.hypot(dx, dz);
+    const gone = !target || isDead(target) || dist > FIGHT_GIVE_UP || (car && Math.abs(car.speed) > PUNCH_ESCAPE_SPEED) || tick >= p.fightUntil;
+    if (gone) {
+      p.fight = 0;
+      this.attach(p);
+      this.scare(p, tx, tz, tick);
+      return;
+    }
+    p.yaw = Math.atan2(-dx, -dz);
+    // At a car, reach the door (beside it), not its middle.
+    const reach = car ? CAR_HALF_WIDTH + PUNCH_REACH * 0.6 : PUNCH_REACH;
+    if (dist > reach) {
+      p.speed = PED_RUN_SPEED;
+      const step = Math.min(dist - reach * 0.9, p.speed * TICK_DT);
+      const hit = this.sim.physics.raycast(p.x, CHASE_PROBE, p.z, dx / dist, 0, dz / dist, step + CHASE_SKIN);
+      const allowed = hit ? Math.max(0, hit.t - CHASE_SKIN) : step;
+      p.x += (dx / dist) * allowed;
+      p.z += (dz / dist) * allowed;
+      return;
+    }
+    p.speed = 0;
+    if (tick >= p.nextPunch) {
+      p.nextPunch = tick + PUNCH_TICKS;
+      this.onPunch?.(p.id, p.fight, tick);
+    }
   }
 
   private edgeLength(a: number, b: number): number {
@@ -170,6 +325,7 @@ export class Pedestrians {
   }
 
   private scare(p: Ped, x: number, z: number, tick: number): void {
+    if (p.posted) return;
     const calm = p.fleeUntil <= tick;
     p.fleeUntil = tick + FLEE_TICKS;
     p.fleeX = x;
@@ -189,9 +345,17 @@ export class Pedestrians {
     const seconds = tick * TICK_DT;
     for (const p of this.peds.values()) {
       if (p.health <= 0) {
-        if (tick - p.diedAt >= BODY_TICKS) this.peds.delete(p.id);
+        if (tick - p.diedAt >= BODY_TICKS) {
+          this.peds.delete(p.id);
+          if (p.posted) this.posts--;
+        }
         continue;
       }
+      if (p.knockAt && tick >= p.knockAt) {
+        p.knockAt = 0;
+        this.knockDown(p.id, tick, p.kvx, p.kvz, EJECT_DOWN_TICKS);
+      }
+      if (p.knockAt) continue;
       if (p.downUntil) {
         if (tick < p.downUntil) {
           if (p.kvx || p.kvz) {
@@ -204,7 +368,21 @@ export class Pedestrians {
           continue;
         }
         p.downUntil = 0;
-        this.scare(p, p.x, p.z, tick);
+        if (p.fight) {
+          p.fightUntil = tick + FIGHT_TICKS;
+          p.nextPunch = tick + PUNCH_TICKS;
+        } else this.scare(p, p.x, p.z, tick);
+      }
+      if (p.fight) {
+        this.brawl(p, tick);
+        continue;
+      }
+      if (p.posted) {
+        // Back to their post once up (a slide moved them by exactly the offset).
+        p.x -= p.ox;
+        p.z -= p.oz;
+        p.ox = p.oz = 0;
+        continue;
       }
       if (p.ox || p.oz) {
         p.ox *= 0.92;
@@ -231,7 +409,7 @@ export class Pedestrians {
     }
     this.alive.length = 0;
     for (const p of this.peds.values()) if (p.health > 0) this.alive.push(p);
-    if (this.peds.size < this.count && tick % 20 === 0) this.spawn(this.rng.int(0, this.nodes.length), false);
+    if (this.peds.size - this.posts < this.count && tick % 20 === 0) this.spawn(this.rng.int(0, this.nodes.length), false);
   }
 
   /** Next node: calm people wander (not straight back unless it's a dead end); frightened ones go away from the danger. */
@@ -257,7 +435,7 @@ export class Pedestrians {
 
   snapshot(): PedSnapshot[] {
     const out: PedSnapshot[] = [];
-    for (const p of this.peds.values()) out.push({ id: p.id, x: p.x, y: 0, z: p.z, yaw: p.yaw, health: p.health, running: p.health > 0 && !p.downUntil && p.speed > PED_WALK_SPEED * 1.5, look: p.look, down: p.health > 0 && p.downUntil > 0 });
+    for (const p of this.peds.values()) out.push({ id: p.id, x: p.x, y: 0, z: p.z, yaw: p.yaw, health: p.health, running: p.health > 0 && !p.downUntil && !p.knockAt && p.speed > PED_WALK_SPEED * 1.5, look: p.look, down: p.health > 0 && p.downUntil > 0 });
     return out;
   }
 }

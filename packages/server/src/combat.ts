@@ -24,11 +24,18 @@ import {
   MAX_HEALTH,
   MAX_REWIND_TICKS,
   MAX_SHOTS_PER_SNAPSHOT,
+  MAX_SWINGS_PER_SNAPSHOT,
+  BODY_RADIUS,
   REGEN_DELAY_TICKS,
   REGEN_PER_SECOND,
   RESPAWN_TICKS,
   TICK_DT,
   traceTargets,
+  meleeTarget,
+  nextWeapon,
+  weaponBit,
+  MELEE_HEIGHT,
+  STARTING_WEAPONS,
   WEAPONS,
   isDead,
   KNOCKBACK_BLAST_SPEED,
@@ -39,6 +46,7 @@ import {
   type InputCommand,
   type VehicleState,
   type ShotEvent,
+  type SwingEvent,
   type Simulation,
   type Crime,
   type Target,
@@ -53,6 +61,12 @@ export interface Arms {
   nextShot: number;
   lastHit: number;
   diedAt: number;
+  /** Weapons carried, a bit per WEAPONS index. */
+  owned: number;
+  /** The camera yaw of the latest input: melee swings land where you face when they connect. */
+  aim: number;
+  /** A melee swing in the air: the tick it lands, and how far behind the attacker's view was (for rewinding targets). */
+  swing: { at: number; lag: number } | null;
   /** Tick a knocked-down player gets up, 0 when standing. */
   downUntil: number;
 }
@@ -63,6 +77,8 @@ import type { Marine } from './marine';
 import { GUNFIRE_SCARE } from './pedestrians';
 
 const HISTORY = MAX_REWIND_TICKS + 4;
+/** How far a melee hit startles pedestrians: a scuffle, not a gunshot. */
+const MELEE_SCARE = 12;
 /** A person a car just hit isn't hit again by the same pass for this long. */
 const RUNOVER_COOLDOWN_TICKS = 15;
 /** Centre of a vehicle blast above the ground: the fuel tank, not the roof. */
@@ -90,6 +106,9 @@ export class Combat {
   private vehicleAttacker = new Map<number, number>();
   /** Police officers, once the room has them: shootable, and their hits come through here. */
   police?: Police;
+  private swings: SwingEvent[] = [];
+  /** Someone died holding a weapon they had picked up: it falls where they stood. */
+  onDrop?: (weapon: number, x: number, y: number, z: number, tick: number) => void;
   /** Sea life: shootable, and caught in blasts. */
   marine?: Marine;
   /** A player committed a crime (police heat). */
@@ -109,7 +128,7 @@ export class Combat {
   }
 
   add(id: number): void {
-    this.arms.set(id, { weapon: 0, ammo: WEAPONS.map((w) => w.magazine), reloadUntil: 0, nextShot: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0 });
+    this.arms.set(id, { weapon: 0, ammo: WEAPONS.map((w) => w.magazine), reloadUntil: 0, nextShot: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: STARTING_WEAPONS, aim: 0, swing: null });
     const p = this.sim.players.get(id);
     if (p) p.health = MAX_HEALTH;
   }
@@ -119,17 +138,22 @@ export class Combat {
     this.runover.delete(id);
   }
 
-  /** Handles one applied input's combat buttons: switch, reload, fire. */
+  /** Handles one applied input's combat buttons: select or switch, reload, fire or swing. */
   input(id: number, input: InputCommand, tick: number): void {
     const arms = this.arms.get(id);
     const p = this.sim.players.get(id);
     if (!arms || !p || isDead(p)) return;
-    if (input.buttons & Buttons.Switch) {
-      arms.weapon = (arms.weapon + 1) % WEAPONS.length;
-      arms.reloadUntil = 0;
-      arms.nextShot = Math.max(arms.nextShot, tick + 8);
-    }
+    arms.aim = input.yaw;
+    if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
+    else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     const weapon = WEAPONS[arms.weapon]!;
+    if (weapon.kind === 'melee') {
+      if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || arms.swing || tick < arms.nextShot) return;
+      arms.nextShot = tick + weapon.interval;
+      arms.swing = { at: tick + (weapon.windup ?? 0), lag: tick - this.viewTick(input, tick) };
+      if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'swing', target: 0 });
+      return;
+    }
     if (input.buttons & Buttons.Reload && !arms.reloadUntil && arms.ammo[arms.weapon]! < weapon.magazine) arms.reloadUntil = tick + weapon.reloadTicks;
     if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || arms.reloadUntil || tick < arms.nextShot) return;
     if (arms.ammo[arms.weapon]! <= 0) {
@@ -141,6 +165,61 @@ export class Combat {
     this.fire(id, input, tick);
   }
 
+  /** Puts a weapon in hand. Switching drops a reload or a swing in progress and takes a moment. */
+  private equip(arms: Arms, weapon: number, tick: number): void {
+    arms.weapon = weapon;
+    arms.reloadUntil = 0;
+    arms.swing = null;
+    arms.nextShot = Math.max(arms.nextShot, tick + 8);
+  }
+
+  /** Gives a player a weapon and puts it in their hands. False if they already carry it (or can't take it). */
+  give(id: number, weapon: number, tick: number): boolean {
+    const arms = this.arms.get(id);
+    const p = this.sim.players.get(id);
+    if (!arms || !p || isDead(p) || p.vehicle || !WEAPONS[weapon] || arms.owned & weaponBit(weapon)) return false;
+    arms.owned |= weaponBit(weapon);
+    arms.ammo[weapon] = WEAPONS[weapon]!.magazine;
+    this.equip(arms, weapon, tick);
+    return true;
+  }
+
+  /** The tick a shooter's client was drawing others at, clamped to how far the server rewinds. */
+  private viewTick(input: InputCommand, tick: number): number {
+    return input.view ? Math.max(tick - MAX_REWIND_TICKS, Math.min(tick, input.view)) : tick;
+  }
+
+  /**
+   * A swing connects: the nearest person in reach and in the arc, as the attacker saw them, unless
+   * a wall is in the way; failing that, a car in front of them.
+   */
+  private land(id: number, arms: Arms, tick: number): void {
+    const p = this.sim.players.get(id)!;
+    const weapon = WEAPONS[arms.weapon]!;
+    const y = p.y + MELEE_HEIGHT;
+    const targets = this.rewound(tick - arms.swing!.lag).filter((t) => t.id !== id && this.alive(t.id));
+    const hit = meleeTarget(p.x, p.y, p.z, arms.aim, weapon, targets);
+    if (hit) {
+      const t = targets.find((o) => o.id === hit.id)!;
+      const dx = (t.x - p.x) / (hit.distance || 1);
+      const dz = (t.z - p.z) / (hit.distance || 1);
+      const wall = hit.distance > 0.05 ? this.sim.physics.raycast(p.x, y, p.z, dx, 0, dz, hit.distance) : null;
+      if (!wall || wall.t >= hit.distance - BODY_RADIUS) {
+        if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'person', target: hit.id });
+        this.peds?.alarm(p.x, p.z, MELEE_SCARE, tick);
+        this.hurt(hit.id, weapon.damage, tick, id);
+        return;
+      }
+    }
+    const fx = -Math.sin(arms.aim);
+    const fz = -Math.cos(arms.aim);
+    const wall = this.sim.physics.raycast(p.x, y, p.z, fx, 0, fz, weapon.range + BODY_RADIUS);
+    if (wall?.vehicle !== undefined) {
+      if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'vehicle', target: wall.vehicle });
+      this.damageVehicle(wall.vehicle, weapon.vehicleDamage ?? 0, tick, id);
+    }
+  }
+
   private fire(id: number, input: InputCommand, tick: number): void {
     const p = this.sim.players.get(id)!;
     const weapon = WEAPONS[this.arms.get(id)!.weapon]!;
@@ -148,7 +227,7 @@ export class Combat {
     const wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range);
     const reach = wall ? wall.t : weapon.range;
     // Others as this shooter saw them: rewound to the tick their client was drawing.
-    const view = input.view ? Math.max(tick - MAX_REWIND_TICKS, Math.min(tick, input.view)) : tick;
+    const view = this.viewTick(input, tick);
     // Pedestrians and officers are rewound too: one fleeing at a run covers a body width in the
     // 100 ms a client draws behind, so tracing where they are now misses what the shooter aimed at.
     // Anyone who has died since that tick is left out.
@@ -229,6 +308,11 @@ export class Combat {
     if (p.health > 0) return false;
     arms.diedAt = tick;
     arms.reloadUntil = 0;
+    arms.swing = null;
+    // Picked-up weapons are lost on death; the one in hand falls where they stood.
+    if (!(STARTING_WEAPONS & weaponBit(arms.weapon))) this.onDrop?.(arms.weapon, p.x, p.y, p.z, tick);
+    arms.owned = STARTING_WEAPONS;
+    if (!(arms.owned & weaponBit(arms.weapon))) arms.weapon = 0;
     arms.downUntil = 0;
     p.down = false;
     this.sim.exitVehicle(id);
@@ -373,6 +457,12 @@ export class Combat {
         }
         continue;
       }
+      // Knocked down, in a car, or holding something else: the swing never lands.
+      if (arms.swing && (p.vehicle || p.down || WEAPONS[arms.weapon]!.kind !== 'melee')) arms.swing = null;
+      if (arms.swing && tick >= arms.swing.at) {
+        this.land(id, arms, tick);
+        arms.swing = null;
+      }
       if (p.down && tick >= arms.downUntil) p.down = false;
       if (arms.reloadUntil && tick >= arms.reloadUntil) {
         arms.ammo[arms.weapon] = WEAPONS[arms.weapon]!.magazine;
@@ -412,6 +502,13 @@ export class Combat {
     const blasts = this.blasts;
     this.blasts = [];
     return blasts;
+  }
+
+  /** Melee swings and hits since the last call, for the next snapshot. */
+  takeSwings(): SwingEvent[] {
+    const swings = this.swings;
+    this.swings = [];
+    return swings;
   }
 
   /** Shots since the last call, for the next snapshot. */

@@ -1,4 +1,4 @@
-import { MAX_HEALTH, MAX_STARS, WEAPONS, type WantedView } from '@game/shared';
+import { FUEL_FULL, LOW_FUEL, MAX_HEALTH, MAX_STARS, STARTING_WEAPONS, weaponBit, WEAPONS, type WantedView } from '@game/shared';
 
 const CSS = `
 .hud{position:fixed;inset:0;pointer-events:none;z-index:5;font:600 14px system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7)}
@@ -16,7 +16,9 @@ const CSS = `
 .hud-car b{display:block;height:100%;background:#7fb2e5}.hud-car.low b{background:#ff8a2a}
 .hud-air{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 36px);width:180px;height:6px;border-radius:3px;background:rgba(0,0,0,.45);overflow:hidden;display:none}
 .hud-air b{display:block;height:100%;background:#8fe3f0}.hud-air.low b{background:#ff8a2a;animation:hud-blink .5s steps(2) infinite}
-.hud-deep{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 30%,rgba(20,90,95,.35),rgba(3,28,34,.85));opacity:0;transition:opacity .25s}
+.hud-deep{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 30%,rgba(20,90,95,0),rgba(3,28,34,.55));opacity:0;transition:opacity .25s}
+.hud-fuel{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 48px);font-size:12px;letter-spacing:.06em;display:none}
+.hud-fuel.low{color:#ffb02a}.hud-fuel.empty{color:#ff4b3a}
 .hud-ammo{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 38px);font-size:13px;letter-spacing:.04em}
 .hud-ammo span{font-size:24px;margin-right:4px}
 .hud-hurt{position:absolute;inset:0;box-shadow:inset 0 0 120px 30px rgba(170,0,0,.55);opacity:0;transition:opacity .4s}
@@ -31,8 +33,16 @@ const CSS = `
 .hud-wanted.pursuit .stars b{color:#ffd23a;animation:hud-blink .5s steps(2) infinite}
 @keyframes hud-blink{50%{color:#4aa3ff}}
 .hud-wanted.off{opacity:.55}
-@media (pointer:coarse){.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}}
-.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}}
+.hud-slots{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 72px);display:flex;gap:6px;font-size:10px;letter-spacing:.05em}
+.hud-slots span{padding:2px 6px;border-radius:3px;background:rgba(0,0,0,.35);color:rgba(255,255,255,.6)}.hud-slots span.on{background:rgba(255,255,255,.85);color:#111;text-shadow:none}
+.hud-toast{position:absolute;left:50%;top:22%;transform:translateX(-50%);font-size:15px;letter-spacing:.1em;opacity:0;transition:opacity .6s}.hud-toast.on{opacity:1;transition:none}
+.hud-scope{position:absolute;inset:0;display:none;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 33vmin,rgba(0,0,0,.6) 33.4vmin,#000 34.5vmin)}
+.hud-scope.on{display:block}
+.hud-scope i{position:absolute;left:50%;top:50%;background:rgba(0,0,0,.85)}
+.hud-scope i:nth-child(1){width:1px;height:66vmin;margin:-33vmin 0 0 0}.hud-scope i:nth-child(2){height:1px;width:66vmin;margin:0 0 0 -33vmin}
+.hud-scope i:nth-child(3){width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;background:#c0261c}
+.hud-scope.on~.hud-cross{display:none}
+@media (pointer:coarse){.hud-slots{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}}
 `;
 
 export interface HudState {
@@ -50,6 +60,21 @@ export interface HudState {
   /** How far under water the camera is, 0..1, for the murk over the view. */
   underwater?: number;
   cash?: number | undefined;
+  /** Weapons carried, a bit per WEAPONS index. */
+  owned?: number | undefined;
+  /** Looking through a scope. */
+  scoped?: boolean | undefined;
+  /** Tank of the car being driven, 0..100. */
+  fuel?: number | undefined;
+  /** Stopped at a pump: the name of the station. */
+  pump?: string | undefined;
+}
+
+/** The fuel line over the car's health bar: the tank, or the fill while stopped at a pump. */
+export function fuelLabel(fuel: number, pump?: string): string {
+  const pct = Math.max(0, Math.min(FUEL_FULL, fuel));
+  if (pump) return pct >= FUEL_FULL ? `${pump.toUpperCase()} · TANK FULL` : `${pump.toUpperCase()} · FILLING ${Math.floor(pct)}%`;
+  return pct <= 0 ? 'OUT OF FUEL' : `FUEL ${Math.max(1, Math.floor(pct))}%`;
 }
 
 /** Crosshair, health, ammo, hit markers, a damage flash and the death screen. DOM only; one dispose(). */
@@ -66,6 +91,8 @@ export class Hud {
   private air: HTMLElement;
   private airBar: HTMLElement;
   private deep: HTMLElement;
+  private fuel: HTMLElement;
+  private fuelText = '';
   private hurt: HTMLElement;
   private dead: HTMLElement;
   private wanted: HTMLElement;
@@ -73,6 +100,12 @@ export class Hud {
   private cashValue: HTMLElement;
   private cashDelta: HTMLElement;
   private lastCash: number | null = null;
+  private slots: HTMLElement;
+  private slotsKey = '';
+  private toast: HTMLElement;
+  private scope: HTMLElement;
+  /** What we carried last frame, so a new weapon gets a "picked up" note (unset until the first update). */
+  private lastOwned = -1;
   private lastHealth = MAX_HEALTH;
   private timers: number[] = [];
 
@@ -81,8 +114,8 @@ export class Hud {
     document.head.appendChild(this.style);
     this.root.className = 'hud';
     this.root.innerHTML =
-      '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div>';
+      '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
@@ -94,11 +127,15 @@ export class Hud {
     this.air = q('.hud-air');
     this.airBar = q('.hud-air b');
     this.deep = q('.hud-deep');
+    this.fuel = q('.hud-fuel');
     this.hurt = q('.hud-hurt');
     this.dead = q('.hud-dead');
     this.wanted = q('.hud-wanted');
     this.cashValue = q('.hud-cash b');
     this.cashDelta = q('.hud-cash i');
+    this.slots = q('.hud-slots');
+    this.toast = q('.hud-toast');
+    this.scope = q('.hud-scope');
     document.body.appendChild(this.root);
   }
 
@@ -122,12 +159,41 @@ export class Hud {
       this.carBar.style.width = `${(s.car! * 100).toFixed(1)}%`;
       this.car.classList.toggle('low', s.car! < 0.45);
     }
+    const fuel = car && s.fuel !== undefined;
+    this.fuel.style.display = fuel ? 'block' : 'none';
+    if (fuel) {
+      const text = fuelLabel(s.fuel!, s.pump);
+      if (text !== this.fuelText) this.fuel.textContent = this.fuelText = text;
+      this.fuel.classList.toggle('low', s.fuel! <= LOW_FUEL && !s.pump);
+      this.fuel.classList.toggle('empty', s.fuel! <= 0 && !s.pump);
+    }
     const w = WEAPONS[s.weapon];
-    this.ammo.innerHTML = s.reloading ? `<span>…</span>RELOADING` : `<span>${s.ammo}</span>/ ${w?.magazine ?? 0} ${(w?.name ?? '').toUpperCase()}`;
+    const name = (w?.name ?? '').toUpperCase();
+    if (w?.kind === 'melee') this.ammo.innerHTML = `<span>${name}</span>`;
+    else this.ammo.innerHTML = s.reloading ? `<span>…</span>RELOADING` : `<span>${s.ammo}</span>/ ${w?.magazine ?? 0} ${name}`;
+    this.scope.classList.toggle('on', !!s.scoped && !dead && !s.driving);
+    this.showSlots(s.owned ?? STARTING_WEAPONS, s.weapon, dead || s.driving);
     this.showWanted(s.wanted);
     this.showCash(s.cash ?? 0);
     if (s.health < this.lastHealth - 0.5 && !dead) this.flash(this.hurt, 'on', 120);
     this.lastHealth = s.health;
+  }
+
+  /** The weapons you carry with their number keys, the one in hand lit; and a note when you pick one up. */
+  private showSlots(owned: number, weapon: number, hidden: boolean): void {
+    if (this.lastOwned >= 0) {
+      const gained = owned & ~this.lastOwned;
+      const w = WEAPONS.findIndex((_, i) => gained & weaponBit(i));
+      if (w >= 0) {
+        this.toast.textContent = `PICKED UP ${WEAPONS[w]!.name.toUpperCase()}`;
+        this.flash(this.toast, 'on', 1600);
+      }
+    }
+    this.lastOwned = owned;
+    const key = hidden ? '' : `${owned}:${weapon}`;
+    if (key === this.slotsKey) return;
+    this.slotsKey = key;
+    this.slots.innerHTML = hidden ? '' : WEAPONS.map((w, i) => (owned & weaponBit(i) ? `<span class="${i === weapon ? 'on' : ''}">${i + 1} ${w.name.toUpperCase()}</span>` : '')).join('');
   }
 
   /** Stars top right while wanted: flashing in a pursuit, steady with a countdown while the police search. */

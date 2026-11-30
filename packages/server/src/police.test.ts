@@ -27,8 +27,9 @@ const run = (room: Room, ticks: number, each?: () => void) => {
 };
 
 /** A room with police on, one player at the spawn and one pedestrian beside them. */
+/** Officers on foot alone: cruisers have their own tests (pursuit.test.ts). */
 const scene = () => {
-  const room = new Room(MAINLAND, { police: true });
+  const room = new Room(MAINLAND, { police: true, cruisers: false });
   const a = room.addPlayer();
   const ped = room.peds.spawn(room.peds.nodes[0]!.id, true);
   return { room, a, ped };

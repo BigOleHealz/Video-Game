@@ -6,13 +6,16 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // The casino test walks across the map for minutes and fills a room, so it gets a world of its own:
 // no traffic or pedestrians in the way, and no extra players for the other specs to count.
+// The deck is seeded: with a random shuffle about 1 deal in 20 is a natural, which ends the round at once and never shows
+// the 'playing' phase this test waits for. Seed 1 deals two ordinary hands and a dealer without a natural.
 const PORT = 8788;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 
 test.beforeAll(async () => {
-  // Real players start at $0; the test bets from a $500 stake.
-  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', STARTING_CASH: '500' }, stdio: 'ignore' });
+  // Real players start at $0; the test bets from a $500 stake. The deck is seeded (seed 1 deals no naturals), so the deal
+  // is the same every run.
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', STARTING_CASH: '500', CASINO_SEED: '1' }, stdio: 'ignore' });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
 });
 
@@ -26,7 +29,7 @@ interface CasinoView {
   active: number;
   dealer: number[];
   seats: { player: number; state: string; cards: number[]; outcome: string }[];
-  you: { seat: number; cash: number };
+  you: { seat: number; cash: number; notice?: number };
 }
 interface GameDebug {
   playerId: number;
@@ -87,10 +90,12 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
     await walkTo(page, 6.5, 54.5, 3, true);
     await walkTo(page, -48, 54.5, 4, true);
     await page.waitForTimeout(500);
-    await walkTo(page, -62, 54.5, 1.8);
+    // Round the fountain: down the sidewalk, in along the west side of the forecourt, to the door.
+    await walkTo(page, -66, 54.5, 1.2);
+    await walkTo(page, -66, 47.6, 1);
+    await walkTo(page, -63.8, 47.2, 0.9);
     await page.waitForTimeout(600);
-  }
-  for (const page of [a, b]) {
+    // One at a time, so the second player isn't blocked by the first standing at the door.
     await tapUse(page);
     await expect.poll(() => game(page, (g) => g.casino?.inside ?? false), { timeout: 20_000 }).toBe(true);
     await expect.poll(() => game(page, (g) => g.casinoRoom), { timeout: 20_000 }).toBe(true);
@@ -127,9 +132,15 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   // straight from betting to result; that round shows for 3.5 s, so poll fast.
   // Two player naturals skip to the dealer the same way.
   let dealt: string | undefined;
-  await expect
-    .poll(async () => (dealt = await game(a, (g) => g.casino?.phase)), { intervals: [100] })
-    .not.toBe('betting');
+  try {
+    await expect
+      .poll(async () => (dealt = await game(a, (g) => g.casino?.phase)), { intervals: [100] })
+      .not.toBe('betting');
+  } catch (error) {
+    // If this ever flakes again, say what both clients saw (table, seats, the server's notice code) instead of just a timeout.
+    const seen = await Promise.all([a, b].map((page) => game(page, (g) => g.casino)));
+    throw new Error(`the table never dealt after both bets: ${JSON.stringify(seen)}`, { cause: error });
+  }
   expect(['playing', 'dealer', 'result']).toContain(dealt);
 
   if (dealt === 'playing') {
@@ -169,7 +180,7 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   await game(b, (g) => g.casinoAction(5));
   for (const page of [a, b]) {
     await expect.poll(() => game(page, (g) => g.casino?.you.seat)).toBe(-1);
-    await walkTo(page, -62, 156.6, 0.9);
+    await walkTo(page, -62, 170.8, 0.9);
     await page.waitForTimeout(600);
     await tapUse(page);
     await expect.poll(() => game(page, (g) => g.casino === null), { timeout: 30_000 }).toBe(true);

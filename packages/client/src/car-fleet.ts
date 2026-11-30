@@ -15,7 +15,21 @@ export interface CarPose {
   wheel?: number;
   speed?: number;
   wrecked: boolean;
+  /** Who sits at the wheel when no player does: 0 nobody, else 1 + an index into the street cast. */
+  occupant?: number;
+  /** A police cruiser, and whether its lights and siren are on. */
+  police?: boolean;
+  siren?: boolean;
 }
+
+/** Police cruisers: a near-black livery so they read as police at a glance among the traffic paints. */
+const POLICE_PAINT = 0x0e1117;
+
+/**
+ * The driver's hip point in the fitted car frame (forward -Z, road at y = 0): the left seat, low and
+ * a little ahead of the centre, as in a mid-engined car.
+ */
+export const DRIVER_SEAT = new THREE.Vector3(-0.37, 0.23, -0.22);
 
 /** Real-world car paints. Traffic picks one by id; the layout's own car (id 1) keeps the model's blue. */
 const PAINTS = [0xf2f2ef, 0xb9bcc0, 0x1b1c1e, 0x8f1d1d, 0x5a5f66, 0x2b3a4f, 0x2f4a3a, 0xc9b99a, 0x7a1f2b, 0x3c6e9e, 0xe8e2d0, 0x4b4f54];
@@ -25,6 +39,44 @@ const BODY_MATERIAL = 'Cheetah_Body';
 const BODY_PIVOT = 0.45;
 /** Wrecks: every part darkened to burnt metal. */
 const BURNT = new THREE.Color(0x161412);
+/** The model's fake contact shadow: a quad wider and longer than the car, so it must not set the fit. */
+const SHADOW_MATERIAL = 'Cheetah_Shadow';
+const GLASS_MATERIAL = 'Cheetah_Glass';
+/** Window opacity: still tinted, but a driver reads through it. */
+const GLASS_OPACITY = 0.3;
+
+/** Bounds of a model's visible car, leaving out the contact-shadow quad. */
+export function carBounds(model: THREE.Object3D): THREE.Box3 {
+  const box = new THREE.Box3();
+  model.updateMatrixWorld(true);
+  model.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || (!Array.isArray(mesh.material) && mesh.material.name === SHADOW_MATERIAL)) return;
+    box.expandByObject(mesh, true);
+  });
+  return box.isEmpty() ? box.setFromObject(model) : box;
+}
+
+/**
+ * The top of the car's roof in the frame the model sits in (its world matrices): the highest point
+ * within `halfX` of the centreline and between `zMin` and `zMax` along it, which keeps a rear wing
+ * out of it. A roof light bar sits there. Null if nothing is there.
+ */
+export function roofTop(model: THREE.Object3D, zMin = -1.2, zMax = 1, halfX = 0.3): { y: number; z: number } | null {
+  let top: { y: number; z: number } | null = null;
+  const v = new THREE.Vector3();
+  model.updateMatrixWorld(true);
+  model.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || (!Array.isArray(mesh.material) && mesh.material.name === SHADOW_MATERIAL)) return;
+    const pos = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      if (Math.abs(v.x) <= halfX && v.z >= zMin && v.z <= zMax && (!top || v.y > top.y)) top = { y: v.y, z: v.z };
+    }
+  });
+  return top;
+}
 
 export function paintFor(id: number): number {
   if (id === 1) return ORIGINAL;
@@ -110,6 +162,8 @@ export class CarFleet {
   private one = new THREE.Vector3(1, 1, 1);
   private e = new THREE.Euler();
   /** Pivot the body about a point near its centre of mass, not the road. */
+  /** The fitted car's roof top (height above the road and place along the car, m): police light bars sit there. */
+  roof = { y: 1.1, z: 0.12 };
   private drop = new THREE.Matrix4().makeTranslation(0, -BODY_PIVOT, 0);
   private c = new THREE.Color();
   private hubs = new Map<Corner, Hub>();
@@ -138,14 +192,17 @@ export class CarFleet {
 
   /** Builds the instanced parts from the loaded car model (fitted to the collision box, as the old game did). */
   setModel(model: THREE.Object3D): void {
-    const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+    // Fit the body to the collision box. The shadow quad is far bigger than the car, and fitting
+    // to it drew every car at 70% of its box: a hand shorter than it hits, and too low for a driver.
+    const size = carBounds(model).getSize(new THREE.Vector3());
     const root = new THREE.Group();
     root.add(model);
     model.scale.setScalar((CHEETAH.halfLength * 2) / Math.max(size.x, size.z));
     if (size.x > size.z) model.rotation.y = Math.PI / 2;
     root.updateMatrixWorld(true);
-    model.position.y -= new THREE.Box3().setFromObject(model).min.y;
+    model.position.y -= carBounds(model).min.y;
     root.updateMatrixWorld(true);
+    this.roof = roofTop(root) ?? this.roof;
     // Hubs: the Wheel_XX pivots, in the fitted car frame.
     const hubAt = new Map<Corner, THREE.Vector3>();
     model.traverse((o) => {
@@ -190,6 +247,14 @@ export class CarFleet {
       let mat = clones.get(material);
       if (!mat) {
         mat = material.clone() as THREE.MeshStandardMaterial;
+        // The scan's windows are half-opaque smoked glass: light the tint so the driver shows through.
+        if (material.name === GLASS_MATERIAL) {
+          mat.opacity = Math.min(mat.opacity, GLASS_OPACITY);
+          // Smooth glass: the scan's rough clearcoat read as a milky grey sheet that hid the cabin.
+          mat.metalness = 0;
+          mat.roughness = 0.05;
+          (mat as THREE.MeshPhysicalMaterial).clearcoat = 0;
+        }
         if (body && mat.color) {
           this.bodyBase.copy(mat.color);
           mat.color.set(0xffffff);
@@ -213,6 +278,12 @@ export class CarFleet {
     this.placeholder.count = 0;
   }
 
+  /** The matrix that places a car's body (fitted frame) in the world: yaw, then suspension pitch and roll about its pivot. */
+  bodyMatrix(car: CarPose, out: THREE.Matrix4): THREE.Matrix4 {
+    this.e.set(-(car.pitch ?? 0), car.yaw, -(car.roll ?? 0), 'YXZ');
+    return out.compose(this.p.set(car.x, car.y + BODY_PIVOT, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
+  }
+
   /** Draws the cars; `dt` (s) rolls the wheels on by each car's speed. */
   update(cars: readonly CarPose[], dt = 0): void {
     const n = Math.min(cars.length, this.capacity);
@@ -225,10 +296,9 @@ export class CarFleet {
       // forward is -Z, so a nose-down pitch is a negative rotation about +X, and a lean to the
       // right a negative one about +Z.
       this.base.compose(this.p.set(car.x, car.y, car.z), this.q.setFromAxisAngle(this.up, car.yaw), this.one);
-      this.e.set(-(car.pitch ?? 0), car.yaw, -(car.roll ?? 0), 'YXZ');
-      this.m.compose(this.p.set(car.x, car.y + BODY_PIVOT, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
+      this.bodyMatrix(car, this.m);
       const turns = this.roll(car, dt);
-      const paint = paintFor(car.id);
+      const paint = car.police ? POLICE_PAINT : paintFor(car.id);
       for (const part of meshes) {
         if (part.mount.kind === 'body') part.mesh.setMatrixAt(i, this.m);
         else part.mesh.setMatrixAt(i, this.wheelMatrix(part.mount.kind, part.mount.corner, car, turns));

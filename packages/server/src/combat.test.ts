@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BLAST_RADIUS, Buttons, initPhysics, isDead, isDown, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, MAINLAND, MAX_HEALTH, REGEN_DELAY_TICKS, RESPAWN_TICKS, WEAPONS, type InputCommand } from '@game/shared';
+import { BLAST_RADIUS, Buttons, initPhysics, isDead, isDown, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, MAINLAND, MAX_HEALTH, MAX_REWIND_TICKS, REGEN_DELAY_TICKS, RESPAWN_TICKS, WEAPONS, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -110,6 +110,31 @@ describe('combat', () => {
     room.step();
     expect(room.combat.takeShots().at(-1)!.target).toBe(b.id);
     expect(room.state(b.id)!.health).toBeLessThan(MAX_HEALTH);
+  });
+
+  it('rewinds a shot that took most of a second to arrive, but no further (regression: CI shots aged 15-22 ticks missed)', () => {
+    const { room, b, aimAt } = duel();
+    const seen = aimAt(1.0);
+    const sawTick = room.tick;
+    const sb = room.state(b.id)!;
+    // B runs off sideways (a fleeing pedestrian's pace) while the shot waits 22 ticks.
+    for (let i = 0; i < 22; i++) {
+      room.sim.setPlayer(b.id, { ...room.state(b.id)!, x: sb.x + ((i + 1) * 4) / 30 });
+      room.step();
+    }
+    room.receiveInputs(1, [{ ...seen, seq: 1000, view: sawTick }]);
+    room.step();
+    expect(room.combat.takeShots().at(-1)!.target).toBe(b.id);
+    // A view older than the window is clamped to its edge, so it can't reach back to where B stood long ago.
+    const { room: late, b: b2, aimAt: aim2 } = duel();
+    const old = aim2(1.0);
+    const oldTick = late.tick;
+    const s2 = late.state(b2.id)!;
+    late.sim.setPlayer(b2.id, { ...s2, x: s2.x + 3 });
+    for (let i = 0; i < MAX_REWIND_TICKS + 5; i++) late.step();
+    late.receiveInputs(1, [{ ...old, seq: 1000, view: oldTick }]);
+    late.step();
+    expect(late.combat.takeShots().at(-1)!.target).toBe(0);
   });
 
   it('wears down and breaks a café wall chunk with enough hits', () => {

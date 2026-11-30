@@ -8,6 +8,7 @@ import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
+import { stepFuel } from './fuel';
 import { CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type VehicleHooks, type VehicleState } from './vehicle';
 import type { BlockLayout, Pose } from './world/block';
 
@@ -138,6 +139,11 @@ export class Simulation {
   }
 
   /** Removes a vehicle (traffic leaving the map, a cleared wreck). Its driver, if any, is put out first. */
+  /** Server only: one driving step for a car an AI controls (police cruisers), with the same physics and contacts as a player's. */
+  driveAI(v: VehicleState, input: { throttle: number; steer: number; handbrake?: boolean }, dt: number): void {
+    stepVehicle(v, { throttle: input.throttle, steer: input.steer, handbrake: !!input.handbrake }, dt, this.physics, this.hooks);
+  }
+
   removeVehicle(id: number): void {
     const v = this.vehicles.get(id);
     if (!v) return;
@@ -216,6 +222,7 @@ export class Simulation {
     }
     if (v && v.driver === id) {
       stepVehicle(v, { throttle: -input.moveZ, steer: input.moveX, handbrake: (input.buttons & Buttons.Handbrake) !== 0 }, dt, this.physics, this.hooks);
+      stepFuel(v, -input.moveZ, dt);
       p.x = v.x;
       p.y = v.y;
       p.z = v.z;

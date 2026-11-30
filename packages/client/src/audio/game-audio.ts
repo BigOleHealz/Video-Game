@@ -4,6 +4,7 @@ import { FireSounds } from './fires';
 import { EngineSounds, type CarSound } from './engines';
 import { StepTracker, type Walker } from './footsteps';
 import { Radio } from './radio';
+import { SirenSounds } from './sirens';
 import { AUDIO_BASE, loadAudioManifest, SoundBank } from './sound-bank';
 import { distantBlend, nearestApproach, outdoorImpulse, PROFILES, placement, unit, type Listener, type Profile } from './spatial';
 
@@ -33,7 +34,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery'];
+const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery'];
 const MUTE_KEY = 'audio.muted';
 
 function readMuted(): boolean {
@@ -52,6 +53,7 @@ export class GameAudio {
   private master: GainNode | null = null;
   private engines: EngineSounds | null = null;
   private fires: FireSounds | null = null;
+  private sirens: SirenSounds | null = null;
   private radio: Radio | null = null;
   private ambience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private listener: Listener | null = null;
@@ -116,6 +118,7 @@ export class GameAudio {
     this.bank = new SoundBank(this.ctx, manifest);
     this.engines = new EngineSounds(this.bus, this.bank);
     this.fires = new FireSounds(this.bus, this.bank);
+    this.sirens = new SirenSounds(this.bus);
     this.radio = new Radio(this.ctx, this.master!, manifest.music.map((m) => ({ id: m.id, url: AUDIO_BASE + m.file })));
     await this.bank.load(SOUND_NAMES);
     if (this.running) this.startAmbience();
@@ -216,6 +219,19 @@ export class GameAudio {
     if (l) this.gunshot(weapon, { x: l.x, y: l.y + 1.4, z: l.z }, true);
   }
 
+  /** A melee weapon whooshing through the air: ours at once, others' as their swing arrives. */
+  swing(weapon: number, at: { x: number; y: number; z: number }, own: boolean): void {
+    const name = WEAPONS[weapon]?.name;
+    if (name && this.listener) this.play(`${name}-swing`, at, PROFILES.melee, { own, level: 0.8 });
+  }
+
+  /** A melee hit landing on a person, or on a car's bodywork. */
+  meleeHit(weapon: number, at: { x: number; y: number; z: number }, vehicle: boolean): void {
+    const name = WEAPONS[weapon]?.name;
+    if (!name || !this.listener) return;
+    this.play(vehicle ? 'metal-hit' : `${name}-hit`, at, PROFILES.melee);
+  }
+
   /** Other players' shots and every explosion in a snapshot. */
   snapshot(snap: SnapshotAudio, selfId: number): void {
     const listener = this.listener;
@@ -250,6 +266,7 @@ export class GameAudio {
     }
     this.engines?.update(frame.cars, frame.driving, frame.own, frame.listener, frame.dt);
     this.fires?.update(frame.cars, frame.listener);
+    this.sirens?.update(frame.cars, frame.listener);
     this.radio?.setOn(frame.driving !== 0);
     this.crashes(frame);
   }
@@ -279,13 +296,14 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; played: Record<string, number>; muted: boolean; radio: boolean } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; sirens: number; played: Record<string, number>; muted: boolean; radio: boolean } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
       voices: this.active,
       engines: this.engines?.active ?? 0,
       fires: this.fires?.active ?? 0,
+      sirens: this.sirens?.active ?? 0,
       played: this.played,
       muted: this.muted,
       radio: this.radio?.playing ?? false,
@@ -300,6 +318,7 @@ export class GameAudio {
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.engines?.dispose();
     this.fires?.dispose();
+    this.sirens?.dispose();
     this.radio?.dispose();
     try { this.ambience?.src.stop(); } catch { /* not started */ }
     this.ambience?.src.disconnect();

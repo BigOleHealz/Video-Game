@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { CHEETAH } from '@game/shared';
-import { CarFleet, mountOf, toFloatGeometry, type CarPose } from './car-fleet';
+import { CarFleet, mountOf, roofTop, toFloatGeometry, type CarPose } from './car-fleet';
 
 /** A box mesh stored the way the asset pipeline writes it: int16 normalized positions, int8 normals, the node scale undoing the quantization. */
 function quantizedBox(name: string, w: number, h: number, d: number, at: THREE.Vector3): THREE.Mesh {
@@ -177,5 +177,22 @@ describe('car fleet', () => {
     fleet.update([pose({ id: 2, speed: 5 })], 0.1);
     expect((fleet as unknown as { rolled: Map<number, unknown> }).rolled.size).toBe(1);
     fleet.dispose();
+  });
+});
+
+describe('roof top', () => {
+  it('finds the roof, not the rear wing or the shadow quad', () => {
+    const car = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.7, 4.5).translate(0, 0.35, 0), new THREE.MeshStandardMaterial());
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.4, 1.6, 8, 1, 8).translate(0, 0.9, -0.2), new THREE.MeshStandardMaterial());
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.05, 0.4, 8).translate(0, 1.3, 2.0), new THREE.MeshStandardMaterial());
+    const shadowMat = new THREE.MeshBasicMaterial();
+    shadowMat.name = 'Cheetah_Shadow';
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(6, 6).translate(0, 0, 2), shadowMat);
+    car.add(body, cabin, wing, shadow);
+    const top = roofTop(car)!;
+    expect(top.y).toBeCloseTo(1.1, 5);
+    expect(top.z).toBeGreaterThanOrEqual(-1);
+    expect(top.z).toBeLessThanOrEqual(0.6);
   });
 });
