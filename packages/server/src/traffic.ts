@@ -365,6 +365,11 @@ export class Traffic {
     if (!this.sim.vehicles.has(v.id)) return;
     this.untangle(v, d);
     settleBody(v, wx0, wz0, yaw0, TICK_DT);
+    // On a flat, pulled over and stopped: the driver sits it out, and the traffic drives round it.
+    if (v.flats && d.turn < 0 && v.speed < 0.05) {
+      this.release(v.id);
+      v.ai = false;
+    }
   }
 
   /**
@@ -479,7 +484,9 @@ export class Traffic {
     const gate = this.gateAhead(v);
     if (gate < Infinity) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, gate - 0.3)));
     // A siren coming: pull over to the kerb and stop until it has gone by (not in the middle of a junction).
-    if (!d.patrol && this.sirenNear(v)) d.yielding = YIELD_HOLD_TICKS;
+    // A tyre shot out: pull over to the kerb and stop for good (drive() then leaves the car there).
+    if (v.flats) d.yielding = YIELD_HOLD_TICKS;
+    else if (!d.patrol && this.sirenNear(v)) d.yielding = YIELD_HOLD_TICKS;
     else if (d.yielding > 0) d.yielding--;
     // Easing off at a comfortable 4 m/s², not an emergency stop.
     if (d.yielding > 0 && !turn) target = Math.min(target, Math.max(0, v.speed - 4 * TICK_DT));
