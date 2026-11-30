@@ -197,6 +197,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - if: matrix.server
         run: pnpm perf:server
+      # MAX_ROOMS full rooms on one scheduler: the number that says how many rooms fit 0.5 CPU.
+      - if: matrix.server
+        run: pnpm --filter @game/server perf:rooms
       # The asset pipeline's output depends only on the source assets, the pipeline and
       # the lockfile. An exact-key hit makes `pnpm assets` a no-op; any change rebuilds.
       - uses: actions/cache@v4

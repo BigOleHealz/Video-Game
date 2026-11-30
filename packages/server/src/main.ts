@@ -21,7 +21,7 @@ const spawn = Number.isFinite(sx) && Number.isFinite(sz) && process.env.SPAWN ? 
 const armory = ARMORIES.find((a) => a === process.env.ARMORY);
 if (process.env.ARMORY && !armory) console.warn(`ARMORY=${process.env.ARMORY} is not one of ${ARMORIES.join(', ')}: using testing`);
 
-// Rooms: ROOM_CAPACITY players each (default 10), up to MAX_ROOMS per process (default 3; CPU is the limit, docs/ONLINE.md).
+// Rooms: ROOM_CAPACITY players each (default 10), up to MAX_ROOMS per process (default 2: what perf/rooms.ts measured fits 0.5 CPU).
 const positive = (value: string | undefined): number | undefined => (value && Number(value) > 0 ? Math.floor(Number(value)) : undefined);
 const roomCapacity = positive(process.env.ROOM_CAPACITY);
 const maxRooms = positive(process.env.MAX_ROOMS);
