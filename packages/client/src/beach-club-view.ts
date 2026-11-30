@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CLUB_DECK, CLUB_FIXTURES, CLUB_PIT, CLUB_POOL, CLUB_POOL_SURFACE, CLUB_STAGE, CLUB_TEMPO, fixtureBase, poolTreads, type Fixture } from '@game/shared';
+import { PropMeshes } from './props-mesh';
+import { CLUB_LOOSE, knockableFixture, type KnockableProp, type PropPose, CLUB_DECK, CLUB_FIXTURES, CLUB_PIT, CLUB_POOL, CLUB_POOL_SURFACE, CLUB_STAGE, CLUB_TEMPO, fixtureBase, poolTreads, type Fixture } from '@game/shared';
 
 const std = (params: THREE.MeshStandardNodeMaterialParameters): THREE.MeshStandardNodeMaterial => new THREE.MeshStandardNodeMaterial({ metalness: 0, ...params });
 
@@ -66,8 +67,11 @@ export class BeachClubView {
   private readonly textures: THREE.Texture[] = [];
   private readonly portal: THREE.MeshStandardNodeMaterial;
   private readonly bulbs: THREE.MeshStandardNodeMaterial;
+  /** The loose furniture (stools, sofas, daybeds, a table), which cars knock about: knockable props. */
+  private readonly loose: PropMeshes | null = null;
 
-  constructor(shadows: boolean, private readonly drawDistance = Infinity) {
+  /** `loose` are the club's knockable props (shared/props.ts), drawn so they can tumble. */
+  constructor(shadows: boolean, private readonly drawDistance = Infinity, loose: readonly KnockableProp[] = []) {
     this.group.name = 'beach-club';
     const D = CLUB_DECK;
     const P = CLUB_POOL;
@@ -136,31 +140,13 @@ export class BeachClubView {
     const black: Box[] = [];
     const onyx: Box[] = [];
     const green: Box[] = [];
-    for (const f of CLUB_FIXTURES) {
-      const b = top(f);
+    const furniture = (f: Fixture, b: number, wood: Box[], canvas: Box[]): void => {
       switch (f.kind) {
-        case 'shelf':
-          wood.push([f.w, f.h, f.d, f.x, b + f.h / 2, f.z]);
-          // Lit glass shelves of bottles on the bar side.
-          for (const y of [1.35, 1.85, 2.35]) onyx.push([0.04, 0.1, f.d - 0.3, f.x + f.w / 2 + 0.02, b + y, f.z]);
-          break;
-        case 'post':
-        case 'return':
         case 'table':
           wood.push([f.w, f.h, f.d, f.x, b + f.h / 2, f.z]);
           break;
         case 'stool':
           wood.push([0.08, f.h - 0.06, 0.08, f.x, b + (f.h - 0.06) / 2, f.z], [f.w, 0.06, f.d, f.x, b + f.h - 0.03, f.z]);
-          break;
-        case 'pergola':
-          // Slats across the bar, on two beams.
-          for (const s of [-1, 1]) wood.push([0.12, 0.16, f.d, f.x + s * (f.w / 2 - 0.1), b + f.bottom! + 0.08, f.z]);
-          for (let z = f.z - f.d / 2 + 0.2; z <= f.z + f.d / 2 - 0.1; z += 0.45) wood.push([f.w, 0.06, 0.08, f.x, b + f.h - 0.03, z]);
-          break;
-        case 'cabana':
-          canvas.push([f.w, f.h - f.bottom!, f.d, f.x, b + (f.bottom! + f.h) / 2, f.z]);
-          // Drapes tied back at the corners.
-          for (const sx of [-1, 1]) for (const sz of [-1, 1]) canvas.push([0.3, f.bottom! - 0.1, 0.05, f.x + sx * (f.w / 2 - 0.15), b + (f.bottom! + 0.1) / 2, f.z + sz * (f.d / 2 - 0.05)]);
           break;
         case 'daybed':
           wood.push([f.w, 0.25, f.d, f.x, b + 0.125, f.z]);
@@ -174,6 +160,37 @@ export class BeachClubView {
           canvas.push([f.w, f.h - 0.2, 0.18, f.x, b + 0.2 + (f.h - 0.2) / 2, f.z + back * (f.d / 2 - 0.09)]);
           break;
         }
+        default:
+          break;
+      }
+    };
+    for (const f of CLUB_FIXTURES) {
+      const b = top(f);
+      if (knockableFixture(f)) continue;
+      if (f.kind === 'table' || f.kind === 'stool' || f.kind === 'daybed' || f.kind === 'sofa') {
+        furniture(f, b, wood, canvas);
+        continue;
+      }
+      switch (f.kind) {
+        case 'shelf':
+          wood.push([f.w, f.h, f.d, f.x, b + f.h / 2, f.z]);
+          // Lit glass shelves of bottles on the bar side.
+          for (const y of [1.35, 1.85, 2.35]) onyx.push([0.04, 0.1, f.d - 0.3, f.x + f.w / 2 + 0.02, b + y, f.z]);
+          break;
+        case 'post':
+        case 'return':
+          wood.push([f.w, f.h, f.d, f.x, b + f.h / 2, f.z]);
+          break;
+        case 'pergola':
+          // Slats across the bar, on two beams.
+          for (const s of [-1, 1]) wood.push([0.12, 0.16, f.d, f.x + s * (f.w / 2 - 0.1), b + f.bottom! + 0.08, f.z]);
+          for (let z = f.z - f.d / 2 + 0.2; z <= f.z + f.d / 2 - 0.1; z += 0.45) wood.push([f.w, 0.06, 0.08, f.x, b + f.h - 0.03, z]);
+          break;
+        case 'cabana':
+          canvas.push([f.w, f.h - f.bottom!, f.d, f.x, b + (f.bottom! + f.h) / 2, f.z]);
+          // Drapes tied back at the corners.
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) canvas.push([0.3, f.bottom! - 0.1, 0.05, f.x + sx * (f.w / 2 - 0.15), b + (f.bottom! + 0.1) / 2, f.z + sz * (f.d / 2 - 0.05)]);
+          break;
         case 'counter':
           onyx.push([f.w, f.h - 0.06, f.d, f.x, b + (f.h - 0.06) / 2, f.z]);
           black.push([f.w + 0.1, 0.06, f.d + 0.06, f.x + 0.05, b + f.h - 0.03, f.z]);
@@ -191,8 +208,36 @@ export class BeachClubView {
           break;
       }
     }
-    this.boxes(wood, std({ color: 0x8a5d3b, roughness: 0.7 }), shadows);
-    this.boxes(canvas, std({ color: 0xf2ede2, roughness: 0.9 }), shadows);
+    const woodMat = std({ color: 0x8a5d3b, roughness: 0.7 });
+    const canvasMat = std({ color: 0xf2ede2, roughness: 0.9 });
+    this.materials.push(woodMat, canvasMat);
+    this.boxes(wood, woodMat, shadows);
+    this.boxes(canvas, canvasMat, shadows);
+    // The loose furniture, each piece in its own frame (foot at the origin) so it can be knocked about.
+    if (loose.length) {
+      const parts = (prop: KnockableProp): THREE.BufferGeometry[][] => {
+        const f = CLUB_LOOSE.find((l) => l.x === prop.x && l.z === prop.z)!;
+        // Built where it stands (the sofa's backrest side depends on that), then brought to its own frame.
+        const [w, c]: [Box[], Box[]] = [[], []];
+        furniture(f, 0, w, c);
+        for (const b of [...w, ...c]) [b[3], b[5]] = [b[3] - f.x, b[5] - f.z];
+        return [w, c].map((list) =>
+          list.map(([bw, bh, bd, x, y, z]) => {
+            const g = new THREE.BoxGeometry(bw, bh, bd).translate(x, y, z);
+            const flat = g.toNonIndexed();
+            g.dispose();
+            flat.deleteAttribute('uv');
+            return flat;
+          }),
+        );
+      };
+      this.loose = new PropMeshes(loose, [woodMat, canvasMat], parts, ['club-loose-wood', 'club-loose-canvas'], D.y);
+      for (const mesh of this.loose.meshes) {
+        mesh.castShadow = shadows;
+        mesh.receiveShadow = true;
+        this.group.add(mesh);
+      }
+    }
     this.boxes(black, std({ color: 0x1a1a1c, roughness: 0.5 }), shadows);
     this.boxes(onyx, std({ color: 0xf3dfbf, roughness: 0.25, emissive: 0xffb36b, emissiveIntensity: 0.55 }), false);
     this.boxes(green, std({ color: 0x41703c, roughness: 0.95 }), false);
@@ -245,6 +290,11 @@ export class BeachClubView {
     mesh.receiveShadow = receive || cast;
     this.group.add(mesh);
     if (!this.materials.includes(material)) this.materials.push(material);
+  }
+
+  /** A knocked piece of loose furniture at `pose`, or standing again with null. */
+  placeProp(id: number, pose: PropPose | null): void {
+    this.loose?.place(id, pose);
   }
 
   /** Pulses the portal and the bulbs on the beat (`seconds` on the world clock, so every client is in step). */

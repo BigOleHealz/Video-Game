@@ -1,4 +1,6 @@
 import {
+  bailDamage,
+  fallDamage,
   aimRay,
   BLAST_CHUNK_RADIUS,
   BLAST_PLAYER_DAMAGE,
@@ -9,6 +11,10 @@ import {
   CHEETAH,
   boatSpec,
   isBoat,
+  Axle,
+  axlesCrossed,
+  BODY_BUMP_MIN_SPEED,
+  bumpOverBody,
   dentRoof,
   dentVehicle,
   DENT_BLAST,
@@ -127,6 +133,10 @@ export class Combat {
   private sunk = new Map<number, number>();
   /** The last tick each player was run over, so one pass is one hit. */
   private runover = new Map<number, number>();
+  /** Each car's pose last tick, for which of its axles rolled over someone lying in the road since. */
+  private lastPose = new Map<number, { x: number; z: number; yaw: number }>();
+  /** Scratch list of everyone lying on the ground this tick (reused, not allocated per tick). */
+  private lyingNow: Target[] = [];
   /** Who last damaged each vehicle: blowing it up, and what its blast kills, are theirs. */
   private vehicleAttacker = new Map<number, number>();
   /** Police officers, once the room has them: shootable, and their hits come through here. */
@@ -328,6 +338,28 @@ export class Combat {
     if (killed && crime && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
   }
 
+  /** A hard landing from a fall: the sim already has them down; this holds them down for a knockdown and hurts them by the drop. */
+  hardLanding(id: number, drop: number, tick: number): void {
+    this.holdDown(id, fallDamage(drop), tick);
+  }
+
+  /**
+   * Bailed out of a moving car: the sim already has them down and sliding (prediction does the same); this holds them
+   * down for the knockdown and hurts them by the car's speed.
+   */
+  bail(id: number, speed: number, tick: number): void {
+    this.holdDown(id, bailDamage(speed), tick);
+  }
+
+  /** Someone the sim already put down: held down for a knockdown, and hurt by `damage`. */
+  private holdDown(id: number, damage: number, tick: number): void {
+    const arms = this.arms.get(id);
+    const p = this.sim.players.get(id);
+    if (!arms || !p || isDead(p)) return;
+    arms.downUntil = tick + KNOCKDOWN_TICKS;
+    if (damage > 0) this.hurt(id, damage, tick);
+  }
+
   /** A fall (thrown off a skateboard or bicycle): damage, and knocked down with a shove if they survive it. */
   knockDown(id: number, amount: number, tick: number, kvx: number, kvz: number): void {
     this.hurtKnock(id, amount, tick, 0, kvx, kvz);
@@ -470,6 +502,7 @@ export class Combat {
 
   /** Fast cars hurt the people they drive through (collision ignores characters, so they pass on). */
   private runOver(tick: number): void {
+    this.bumpOverBodies();
     for (const v of this.sim.vehicles.values()) {
       const pace = Math.abs(v.speed);
       if (v.wrecked || pace < RUNOVER_SPEED) continue;
@@ -498,6 +531,36 @@ export class Combat {
       for (const [id, p] of this.sim.players) if (!p.vehicle && !isDead(p) && !(isBoat(v) && p.y + SWIM_HEIGHT < boatSpec(v).keel)) hit(id, p.x, p.z);
       for (const p of [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? []), ...(this.zombies?.targets() ?? [])]) hit(p.id, p.x, p.z);
     }
+  }
+
+  /**
+   * Wheels rolling over anyone lying in the road (the dead, and the knocked down): a bump per axle, front then rear,
+   * that costs the car a little speed and kicks its suspension. Their bodies are tumbled by the clients' ragdolls.
+   */
+  private bumpOverBodies(): void {
+    const lying = this.lyingNow;
+    lying.length = 0;
+    for (const [id, p] of this.sim.players) if (!p.vehicle && (isDead(p) || p.down)) lying.push({ id, x: p.x, y: p.y, z: p.z });
+    this.peds?.lying(lying);
+    this.police?.lying(lying);
+    this.zombies?.lying(lying);
+    for (const v of this.sim.vehicles.values()) {
+      const was = this.lastPose.get(v.id);
+      if (was) {
+        if (lying.length && !v.wrecked && !isBoat(v) && Math.abs(v.speed) >= BODY_BUMP_MIN_SPEED) {
+          for (const b of lying) {
+            if (Math.abs(b.x - v.x) > CHEETAH.halfLength + 2 || Math.abs(b.z - v.z) > CHEETAH.halfLength + 2) continue;
+            const hit = axlesCrossed(was.x, was.z, was.yaw, v.x, v.z, v.yaw, b.x, b.z);
+            if (hit.axles & Axle.Front) bumpOverBody(v, Axle.Front, hit.side);
+            if (hit.axles & Axle.Rear) bumpOverBody(v, Axle.Rear, hit.side);
+          }
+        }
+        was.x = v.x;
+        was.z = v.z;
+        was.yaw = v.yaw;
+      } else this.lastPose.set(v.id, { x: v.x, z: v.z, yaw: v.yaw });
+    }
+    for (const id of this.lastPose.keys()) if (!this.sim.vehicles.has(id)) this.lastPose.delete(id);
   }
 
   /**
