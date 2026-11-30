@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes } from 'node:crypto';
-import { CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type BirdStateMessage, type PropStateMessage } from '@game/shared';
+import { CITY_WITH_BASE, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type BirdStateMessage, type PropStateMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { Room } from './room';
@@ -92,7 +92,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.armory ? { armory: options.armory } : {}) };
   const rooms = new RoomManager(
     // Zombie Survival clears the streets: no pedestrians, traffic or police, just the infected.
-    (_index, mode) => new Room(undefined, { ...roomOptions, ...(mode === 'zombies' ? { traffic: 0, peds: 0, police: false } : {}), mode, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),
+    (_index, mode) => new Room(mode === 'military' ? CITY_WITH_BASE : undefined, { ...roomOptions, ...(mode === 'zombies' ? { traffic: 0, peds: 0, police: false } : {}), mode, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),
     {
       capacity: options.roomCapacity ?? DEFAULT_ROOM_OPTIONS.capacity,
       maxRooms: options.maxRooms ?? DEFAULT_ROOM_OPTIONS.maxRooms,

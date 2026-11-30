@@ -1,7 +1,7 @@
 import { loadQualitySetting, saveQualitySetting, type QualitySetting } from './quality';
 import { serverOrigin } from './connection';
-import { GAME_MODES, type GameMode } from '@game/shared';
-import { initialMode, lobbyView, MODE_CARDS, noticeText, parseLobby, type HomeNotice, type LobbyState } from './lobby';
+import type { GameMode } from '@game/shared';
+import { HOME_MODES, initialMode, lobbyView, MODE_CARDS, noticeText, parseLobby, type HomeNotice, type LobbyState } from './lobby';
 
 export type { HomeNotice } from './lobby';
 
@@ -71,7 +71,7 @@ export function showHome(options: HomeOptions): () => void {
   let mode = initialMode(stored);
   const modes = root.querySelector<HTMLDivElement>('.home-modes')!;
   const cards = new Map<GameMode, HTMLButtonElement>();
-  for (const m of GAME_MODES) {
+  for (const m of HOME_MODES) {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'home-mode';

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bridgesOf, CUL_DE_SAC_RADIUS, deckAt, deckStations, EAST_QUAY, edgeOf, shoreEdges, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
+import { bridgeBounds, bridgesOf, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, EAST_QUAY, edgeOf, shoreEdges, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { sandParts, shoreMaterial } from './beach-shore';
 import { lawnEdges, lawnRects } from './ground-zones';
@@ -61,8 +61,24 @@ export function buildBlockGreybox(layout: BlockLayout): { group: THREE.Group; di
 
 /** A flat rectangle on the ground with UVs in world metres, so tiled materials line up everywhere. */
 function groundRect(x0: number, x1: number, z0: number, z1: number, y: number, bridges: readonly Bridge[] = []): THREE.BufferGeometry {
-  const b = bridges.find((k) => x1 > k.x - k.width / 2 && x0 < k.x + k.width / 2 && z1 > k.north && z0 < k.south);
-  if (b) return deckRect(b, x0, x1, z0, z1, y);
+  const over = bridges.filter((k) => {
+    const w = bridgeBounds(k);
+    return x1 > w.west && x0 < w.east && z1 > w.north && z0 < w.south;
+  });
+  // Across more than one bridge (avenue 0 runs over both north-south ones): a piece for each, cut between them.
+  if (over.length > 1) {
+    const ns = over[0]!.axis === 'ns';
+    const ends = over.map(bridgeBounds).map((w) => (ns ? [w.north, w.south] : [w.west, w.east]) as [number, number]).sort((a, c) => a[0] - c[0]);
+    const cuts = ends.slice(1).map(([start], i) => (ends[i]![1] + start) / 2);
+    const [lo, hi] = ns ? [z0, z1] : [x0, x1];
+    const stops = [lo, ...cuts.filter((c) => c > lo && c < hi), hi];
+    const pieces = stops.slice(1).map((e, i) => (ns ? groundRect(x0, x1, stops[i]!, e, y, bridges) : groundRect(stops[i]!, e, z0, z1, y, bridges)));
+    const merged = mergeGeometries(pieces);
+    for (const g of pieces) g.dispose();
+    return merged;
+  }
+  const b = over[0];
+  if (b) return b.axis === 'ew' ? turned(b, deckRect(b, z0, z1, -x1, -x0, y)) : deckRect(b, x0, x1, z0, z1, y);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([x0, y, z1, x1, y, z1, x1, y, z0, x0, y, z0], 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
@@ -72,7 +88,19 @@ function groundRect(x0: number, x1: number, z0: number, z1: number, y: number, b
 }
 
 /**
- * A ground rectangle over a raised bridge: cut at the deck's stations and lifted onto its profile (bridge.ts), so the
+ * A deck rectangle built in an east-west bridge's own frame (bridge.ts), turned onto the world: positions and normals
+ * a quarter turn, UVs back to world metres like groundRect's.
+ */
+function turned(b: Bridge, g: THREE.BufferGeometry): THREE.BufferGeometry {
+  g.applyMatrix4(new THREE.Matrix4().makeRotationY(frameTurn(b)));
+  const pos = g.getAttribute('position');
+  const uv = g.getAttribute('uv');
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i), -pos.getZ(i));
+  return g;
+}
+
+/**
+ * A ground rectangle over a raised bridge (in the bridge's own frame): cut at the deck's stations and lifted onto its profile (bridge.ts), so the
  * road, sidewalks and paint ride up the ramps and over the crest, and stop at the leaves' hinges. Off the bridge's
  * ends it stays at street level.
  */

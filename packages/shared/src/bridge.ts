@@ -2,8 +2,8 @@ import { WATER_LEVEL } from './water';
 import type { Land } from './world/block';
 
 /**
- * The bay's bridges: elevated bascule bridges on every north-south `bridge` land (the causeway and the
- * Lantern Bridge). The road climbs from street level at each end, eased in and out of an even grade, to
+ * The bay's bridges: elevated bascule bridges on every `bridge` land (the causeway and the Lantern Bridge run north to
+ * south; the military island's bridge, in rooms that have the island, runs east to west). The road climbs from street level at each end, eased in and out of an even grade, to
  * BRIDGE_RISE over the water, and runs level across the leaf piers and the 18 m opening at mid-span.
  * Closed, the deck's underside clears small boats; the opening's two leaves lift to LEAF_OPEN at most, low
  * enough that a fast car can launch off one and land on the other.
@@ -29,9 +29,18 @@ export const CREST_FLAT = 2;
 export const PARAPET_HEIGHT = 1.05;
 export const BRIDGE_PARAPET = 0.4;
 
+/**
+ * A bridge's measurements are in its own frame, where it runs north to south: `x` across it, `z` along it. A
+ * north-south bridge's frame is the world's. An east-west bridge's frame is the world turned a quarter (`toLocal`):
+ * local x is world z, local z is world -x, so its "south" end is the west end and its "north" end the east end. Every
+ * function here that takes a world position converts it; the axial ones (deckAt, gateLines, leafOf, nearestTip,
+ * deckStations, bentPositions, deckSlabs) work in the bridge's frame.
+ */
 export interface Bridge {
   name: string;
-  /** Centre line and full width (x), and the south and north ends (z, south > north). */
+  /** Which way it runs in the world. */
+  axis: 'ns' | 'ew';
+  /** Centre line and full width (local x), and the south and north ends (local z, south > north). */
   x: number;
   width: number;
   south: number;
@@ -48,15 +57,19 @@ export interface Bridge {
   column: number;
 }
 
-/** A bascule bridge on a north-south bridge land, with its 18 m opening at mid-span. */
+/** A bascule bridge on a bridge land, with its 18 m opening at mid-span. It runs along the land's longer side. */
 export function bridgeOn(land: Land): Bridge {
-  const mid = (land.south + land.north) / 2;
+  const ew = land.east - land.west > land.south - land.north;
+  // In the bridge's frame (see Bridge): an east-west land's z range is its width, and -x runs along it.
+  const [x0, x1, south, north] = ew ? [land.north, land.south, -land.west, -land.east] : [land.west, land.east, land.south, land.north];
+  const mid = (south + north) / 2;
   return {
     name: land.name,
-    x: (land.west + land.east) / 2,
-    width: land.east - land.west,
-    south: land.south,
-    north: land.north,
+    axis: ew ? 'ew' : 'ns',
+    x: (x0 + x1) / 2,
+    width: x1 - x0,
+    south,
+    north,
     openSouth: mid + LEAF_LENGTH,
     openNorth: mid - LEAF_LENGTH,
     pierLength: 8,
@@ -65,6 +78,27 @@ export function bridgeOn(land: Land): Bridge {
     columnOffset: 6,
     column: 1.4,
   };
+}
+
+/** A world position in the bridge's own frame: [across, along]. */
+export const toLocal = (b: Bridge, x: number, z: number): [number, number] => (b.axis === 'ew' ? [z, -x] : [x, z]);
+/** A position in the bridge's frame back in the world: [x, z]. */
+export const toWorld = (b: Bridge, lx: number, lz: number): [number, number] => (b.axis === 'ew' ? [-lz, lx] : [lx, lz]);
+/** A world heading (yaw) in the bridge's frame. */
+export const localYaw = (b: Bridge, yaw: number): number => (b.axis === 'ew' ? yaw + Math.PI / 2 : yaw);
+/** The turn about +y (rad) that carries the bridge's frame onto the world: 0, or -90 degrees for an east-west bridge. */
+export const frameTurn = (b: Bridge): number => (b.axis === 'ew' ? -Math.PI / 2 : 0);
+/**
+ * How far a world move (dx, dz) goes in the direction the bridge's grade climbs (its local north, -z): world -z on a
+ * north-south bridge, world +x on an east-west one.
+ */
+export const alongGrade = (b: Bridge, dx: number, dz: number): number => (b.axis === 'ew' ? dx : -dz);
+
+/** A bridge's footprint in the world (its land). */
+export function bridgeBounds(b: Bridge): { west: number; east: number; north: number; south: number } {
+  const [ax, az] = toWorld(b, b.x - b.width / 2, b.south);
+  const [bx, bz] = toWorld(b, b.x + b.width / 2, b.north);
+  return { west: Math.min(ax, bx), east: Math.max(ax, bx), north: Math.min(az, bz), south: Math.max(az, bz) };
 }
 
 /** Every bridge in a layout's lands. */
@@ -111,17 +145,23 @@ export function deckAt(b: Bridge, z: number, angle = 0): { h: number; grade: num
   return null;
 }
 
-/** Whether (x, z) is over a bridge's footprint (its full width, end to end). */
-export const overBridge = (b: Bridge, x: number, z: number): boolean => Math.abs(x - b.x) <= b.width / 2 && z <= b.south && z >= b.north;
+/** Whether world (x, z) is over a bridge's footprint (its full width, end to end). */
+export function overBridge(b: Bridge, x: number, z: number): boolean {
+  const [lx, lz] = toLocal(b, x, z);
+  return Math.abs(lx - b.x) <= b.width / 2 && lz <= b.south && lz >= b.north;
+}
 
 /**
- * The road under (x, z) on any of `bridges` (angles by index, 0 or missing closed): `undefined` off every
- * bridge, null over the gap between raised leaves, else the road's height and grade.
+ * The road under world (x, z) on any of `bridges` (angles by index, 0 or missing closed): `undefined` off every
+ * bridge, null over the gap between raised leaves, else the road's height, its grade along the bridge's local north
+ * (alongGrade), and the bridge.
  */
-export function bridgeSurface(bridges: readonly Bridge[], x: number, z: number, angles?: readonly number[]): { h: number; grade: number } | null | undefined {
+export function bridgeSurface(bridges: readonly Bridge[], x: number, z: number, angles?: readonly number[]): { h: number; grade: number; bridge: Bridge } | null | undefined {
   for (let i = 0; i < bridges.length; i++) {
     const b = bridges[i]!;
-    if (overBridge(b, x, z)) return deckAt(b, z, angles?.[i] ?? 0);
+    if (!overBridge(b, x, z)) continue;
+    const d = deckAt(b, toLocal(b, x, z)[1], angles?.[i] ?? 0);
+    return d && { h: d.h, grade: d.grade, bridge: b };
   }
   return undefined;
 }
@@ -152,8 +192,13 @@ export interface WaterRect {
   z1: number;
 }
 
-/** Everything a bridge stands in the water on: each bent's two columns and the two leaf piers. */
+/** Everything a bridge stands in the water on, in the world: each bent's two columns and the two leaf piers. */
 export function bridgeFootprints(b: Bridge): WaterRect[] {
+  return localFootprints(b).map((f) => (b.axis === 'ew' ? { x0: -f.z1, x1: -f.z0, z0: f.x0, z1: f.x1 } : f));
+}
+
+/** bridgeFootprints in the bridge's own frame. */
+export function localFootprints(b: Bridge): WaterRect[] {
   const out: WaterRect[] = [];
   const h = b.column / 2;
   for (const z of bentPositions(b)) {
@@ -195,7 +240,7 @@ export function deckStations(b: Bridge): number[] {
 
 /**
  * The closed deck as slabs `thickness` deep under a band of the road (x from `x0` to `x1`), one per station
- * interval, each a flat chord of the profile, at street-relative height.
+ * interval, each a flat chord of the profile, at street-relative height. In the bridge's own frame.
  */
 export function deckSlabs(b: Bridge, x0 = b.x - b.width / 2, x1 = b.x + b.width / 2, thickness = 0.5, raise = 0): DeckSlab[] {
   const out: DeckSlab[] = [];
@@ -235,8 +280,9 @@ export function deckHeight(bridges: readonly Bridge[], x: number, z: number, ang
 export function roadTilt(bridges: readonly Bridge[], x: number, z: number, yaw: number, angles?: readonly number[]): { pitch: number; roll: number } {
   const s = bridgeSurface(bridges, x, z, angles);
   if (!s) return { pitch: 0, roll: 0 };
-  // The grade climbs along -z: forward is (-sin, -cos), right is (cos, -sin).
-  return { pitch: Math.atan(s.grade * Math.cos(yaw)), roll: Math.atan(s.grade * Math.sin(yaw)) };
+  // The grade climbs along local -z: forward is (-sin, -cos), right is (cos, -sin), in the bridge's frame.
+  const y = localYaw(s.bridge, yaw);
+  return { pitch: Math.atan(s.grade * Math.cos(y)), roll: Math.atan(s.grade * Math.sin(y)) };
 }
 
 /**
@@ -311,11 +357,14 @@ export function stepBridge(state: BridgeState, tick: number, tallBoat: boolean):
   }
 }
 
-/** The gate lines (z): northbound traffic stops at `south`, southbound at `north`. */
+/** The gate lines (local z): traffic heading local north stops at `south`, heading local south at `north`. */
 export const gateLines = (b: Bridge): { south: number; north: number } => ({ south: b.openSouth + GATE_BACK, north: b.openNorth - GATE_BACK });
 
-/** Whether (x, z) is on a bridge's deck between its gates (where nobody new goes while they're down). */
-export const behindGates = (b: Bridge, x: number, z: number): boolean => Math.abs(x - b.x) <= b.width / 2 && z < b.openSouth + GATE_BACK && z > b.openNorth - GATE_BACK;
+/** Whether world (x, z) is on a bridge's deck between its gates (where nobody new goes while they're down). */
+export function behindGates(b: Bridge, x: number, z: number): boolean {
+  const [lx, lz] = toLocal(b, x, z);
+  return Math.abs(lx - b.x) <= b.width / 2 && lz < b.openSouth + GATE_BACK && lz > b.openNorth - GATE_BACK;
+}
 
 /**
  * Whether stepping from (x0, z0) to (x1, z1) is barred: onto a bridge's gated span from outside it while the gates
@@ -327,7 +376,7 @@ export function barred(bridges: readonly Bridge[], states: readonly BridgeState[
     const s = states[i];
     if (!s || !gatesDown(s) || !behindGates(b, x1, z1)) continue;
     if (!behindGates(b, x0, z0)) return true;
-    if (deckAt(b, z1, angles[i] ?? 0) === null) return true;
+    if (deckAt(b, toLocal(b, x1, z1)[1], angles[i] ?? 0) === null) return true;
   }
   return false;
 }
@@ -343,7 +392,7 @@ export function leafOf(b: Bridge, za: number, zb: number): { hinge: number; sens
   return null;
 }
 
-/** Where someone left standing in the gap as the leaves lift goes: onto the nearer leaf's tip (z). */
+/** Where someone left standing in the gap as the leaves lift goes: onto the nearer leaf's tip (local z in and out). */
 export function nearestTip(b: Bridge, z: number, angle: number): number {
   const reach = LEAF_LENGTH * Math.cos(angle) - 0.02;
   return z >= (b.openSouth + b.openNorth) / 2 ? b.openSouth - reach : b.openNorth + reach;
@@ -352,8 +401,9 @@ export function nearestTip(b: Bridge, z: number, angle: number): number {
 /** A tall boat this close to a bridge's opening (m off its centre line, and along it from mid-span) has the leaves lifted for her. */
 const BOAT_CALL_REACH = 60;
 
-/** Whether a boat with `airDraft` at (x, z) is too tall for the closed deck and at the bridge's opening, waiting or passing. */
+/** Whether a boat with `airDraft` at world (x, z) is too tall for the closed deck and at the bridge's opening, waiting or passing. */
 export function tallBoatAt(b: Bridge, x: number, z: number, airDraft: number): boolean {
   if (airDraft <= BRIDGE_RISE - DECK_DEPTH - WATER_LEVEL) return false;
-  return Math.abs(x - b.x) < BOAT_CALL_REACH && Math.abs(z - (b.openSouth + b.openNorth) / 2) < LEAF_LENGTH + 4;
+  const [lx, lz] = toLocal(b, x, z);
+  return Math.abs(lx - b.x) < BOAT_CALL_REACH && Math.abs(lz - (b.openSouth + b.openNorth) / 2) < LEAF_LENGTH + 4;
 }
