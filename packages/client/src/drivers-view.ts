@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import type { AssetLibrary } from './assets';
 import { DRIVER_SEAT, type CarPose } from './car-fleet';
-import { PED_CAST } from './pedestrians-view';
+import { POLICE_LOOK } from '@game/shared';
+import { PED_CAST, POLICE_CAST } from './pedestrians-view';
 import { seatBody } from './seated-pose';
 
 interface Seated {
@@ -44,7 +45,7 @@ export class DriversView {
     const seat: Seated = { root, look, loading: true };
     this.seated.set(id, seat);
     this.group.add(root);
-    const cast = PED_CAST[look % this.castSize]!;
+    const cast = look >= POLICE_LOOK ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : PED_CAST[look % this.castSize]!;
     if (this.assets?.has(cast.model)) {
       void this.assets
         .instantiate(cast.model, this.lod)

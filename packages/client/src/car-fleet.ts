@@ -17,7 +17,13 @@ export interface CarPose {
   wrecked: boolean;
   /** Who sits at the wheel when no player does: 0 nobody, else 1 + an index into the street cast. */
   occupant?: number;
+  /** A police cruiser, and whether its lights and siren are on. */
+  police?: boolean;
+  siren?: boolean;
 }
+
+/** Police cruisers: a near-black livery so they read as police at a glance among the traffic paints. */
+const POLICE_PAINT = 0x0e1117;
 
 /**
  * The driver's hip point in the fitted car frame (forward -Z, road at y = 0): the left seat, low and
@@ -194,7 +200,7 @@ export class CarFleet {
       // forward is -Z, so a nose-down pitch is a negative rotation about +X, and a lean to the
       // right a negative one about +Z.
       this.bodyMatrix(car, this.m);
-      const paint = paintFor(car.id);
+      const paint = car.police ? POLICE_PAINT : paintFor(car.id);
       for (const part of meshes) {
         part.mesh.setMatrixAt(i, this.m);
         if (car.wrecked) this.c.copy(BURNT);
