@@ -1051,7 +1051,7 @@ async function main(): Promise<void> {
       helis: helis.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, stopped: h.down && h.y < 0.5 })),
       own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
-    fleet.update(carPoses, frameDt, camera, profile.drawDistance);
+    fleet.update(carPoses, frameDt, camera, profile.carRange);
     marine.update(boatPoses, frameDt, target);
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(carPoses, camera, now / 1000);
