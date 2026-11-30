@@ -70,6 +70,8 @@ export interface VehicleState {
   health?: number;
   /** Blown up: nobody can get in, and it doesn't move until the server respawns it. */
   wrecked?: boolean;
+  /** How hard the driven wheels are spinning on the road, 0..1 (a burnout or power oversteer). Sent, for smoke and squeal. */
+  wheelspin?: number;
   /** Tank, 0..100 (see fuel.ts). Missing means full. Empty: the car rolls and brakes but won't drive. */
   fuel?: number;
   /** Server only: driven by traffic. Not sent; cleared for good when a player takes the car. */
@@ -114,9 +116,12 @@ export const CHEETAH = {
   /** Centre of mass height and track width, m: they set how much load moves under braking and cornering. */
   cgHeight: 0.44,
   track: 1.66,
-  driveForce: 24000,
+  driveForce: 26000,
+  /** Power at the rear wheels, W (about 650 hp at the crank): what pulls once the tyres stop being the limit. */
+  power: 430000,
   brakeForce: 43500,
-  maxSpeed: 30,
+  /** About 200 km/h: far beyond the family cars, reachable on the causeways and the long avenues. */
+  maxSpeed: 55,
   reverseSpeed: 5.8,
   fullLock: 0.64,
   /**
@@ -152,6 +157,80 @@ export const CHEETAH = {
   boardRange: 2.6,
 } as const;
 
+/**
+ * What differs between the cars on the road: weight, power, brakes and top speed. Every car shares the Cheetah's
+ * footprint, tyres and suspension (the traffic models are fitted to its box), so the spec is what you feel at the pedals.
+ * `spinAt` is how far the drive can overload the rear tyres (drive force over what they can hold) before they break
+ * loose and spin. Under it, traction control trims the throttle; past it the wheels spin up, smoke, and lose most of
+ * their sideways grip, so flooring a powerful car mid-corner kicks the tail out. Only cars with real power get there.
+ */
+export interface CarSpec {
+  id: string;
+  mass: number;
+  /** Yaw moment of inertia, kg m². */
+  inertia: number;
+  /** Most tractive force (low gears), N, and power at the wheels, W: the pull is the lesser of the two and power over speed. */
+  driveForce: number;
+  power: number;
+  brakeForce: number;
+  maxSpeed: number;
+  spinAt: number;
+}
+
+/** Inertia for a car of this mass with the Cheetah's footprint and weight spread. */
+const inertiaFor = (mass: number) => (CHEETAH.inertia * mass) / CHEETAH.mass;
+const car = (id: string, mass: number, driveForce: number, power: number, maxSpeed: number, spinAt = Infinity): CarSpec => ({
+  id,
+  mass,
+  inertia: inertiaFor(mass),
+  driveForce,
+  power,
+  // The same stopping power per kilogram on every car (the ABS is tyre-limited anyway).
+  brakeForce: (CHEETAH.brakeForce * mass) / CHEETAH.mass,
+  maxSpeed,
+  spinAt,
+});
+
+/**
+ * The car classes, in the order the client draws them (car-styles.ts STYLES), with their share of traffic. The Cheetah
+ * is a 650 hp mid-engined supercar; the rest are 1980s family cars and a work truck that can't overpower their tyres.
+ */
+export const CAR_CLASSES: readonly CarSpec[] = [
+  car('cheetah', CHEETAH.mass, CHEETAH.driveForce, CHEETAH.power, CHEETAH.maxSpeed, 1.6),
+  car('sedan', 1500, 9500, 75000, 34),
+  car('wagon', 1600, 9000, 70000, 33),
+  car('compact', 1100, 7200, 55000, 32),
+  car('pickup', 1900, 12500, 105000, 34),
+  car('taxi', 1550, 9500, 80000, 34),
+];
+export const TRAFFIC_SHARES: readonly number[] = [1, 4, 3, 3, 2, 1];
+/** Police interceptors: strong enough to keep up, with traction control that never lets go. */
+export const POLICE_CAR: CarSpec = car('police', 1700, 17000, 220000, 42);
+/** The layout's own car is always the Cheetah. */
+const OWN_CAR = 1;
+
+/** Which of CAR_CLASSES a car is: stable for a car id, spread so neighbouring ids differ, weighted by TRAFFIC_SHARES. */
+export function carClassIndex(id: number): number {
+  if (id === OWN_CAR) return 0;
+  let total = 0;
+  for (const share of TRAFFIC_SHARES) total += share;
+  let h = Math.imul(id ^ 0x7f4a7c15, 0x2c1b3c6d);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x846ca68b);
+  h ^= h >>> 16;
+  let pick = (h >>> 0) % total;
+  for (let i = 0; i < TRAFFIC_SHARES.length; i++) {
+    pick -= TRAFFIC_SHARES[i]!;
+    if (pick < 0) return i;
+  }
+  return 0;
+}
+
+/** A land vehicle's spec. */
+export function carSpec(v: Pick<VehicleState, 'id' | 'police'>): CarSpec {
+  return v.police ? POLICE_CAR : CAR_CLASSES[carClassIndex(v.id)]!;
+}
+
 const G = 9.81;
 /** Dynamics substeps per tick (120 Hz at the 30 Hz tick). Collision is swept once per tick. */
 const SUBSTEPS = 4;
@@ -166,6 +245,8 @@ const CAR_FRICTION = 0.22;
 /** Crumpling bodywork soaks up some of a hit's turning effect (a rigid box would spin too much). */
 const CONTACT_TWIST = 0.6;
 const MAX_PITCH = 0.1;
+/** Speed (m/s) over which the overload a powerful car needs to spin its wheels doubles (higher gears). */
+const SPIN_FADE = 18;
 const MAX_ROLL = 0.11;
 
 const FRONT = -CHEETAH.axles[0];
@@ -251,7 +332,8 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
   const wx0 = -Math.sin(yaw0) * v.speed + Math.cos(yaw0) * v.lateral;
   const wz0 = -Math.cos(yaw0) * v.speed - Math.sin(yaw0) * v.lateral;
 
-  const top = CHEETAH.maxSpeed;
+  const spec = carSpec(v);
+  const top = spec.maxSpeed;
   const direction = Math.sign(throttle);
   const opposing = v.speed * direction < 0;
   const braking = opposing || v.shift > 0;
@@ -262,6 +344,7 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
   const h = dt / SUBSTEPS;
   let dx = 0;
   let dz = 0;
+  let spinning = 0;
   for (let n = 0; n < SUBSTEPS; n++) {
     // What the pedals ask for this substep, as a longitudinal acceleration (the old speed-target rule).
     let want: number;
@@ -269,15 +352,15 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
     if (handbrake) want = 0;
     else if (throttle && !braking && empty) want = (coastSpeed(v.speed, h) - v.speed) / h;
     else if (throttle && !braking) {
-      const pull = (CHEETAH.driveForce / CHEETAH.mass) * (1 - 0.52 * clamp(Math.abs(v.speed) / top, 0, 1));
+      const pull = Math.min(spec.driveForce, spec.power / Math.max(1, Math.abs(v.speed))) / spec.mass;
       const target = throttle * (direction < 0 ? CHEETAH.reverseSpeed : top);
       want = clamp(target - v.speed, -pull * h, pull * h) / h;
       drive = v.speed * throttle >= 0;
     } else if (throttle) {
-      const stop = CHEETAH.brakeForce / CHEETAH.mass;
+      const stop = spec.brakeForce / spec.mass;
       want = clamp(-v.speed, -stop * h, stop * h) / h;
     } else want = (coastSpeed(v.speed, h) - v.speed) / h;
-    integrate(v, want, drive, braking && !!throttle, handbrake, throttle > 0, h, ground.traction);
+    spinning = Math.max(spinning, integrate(v, spec, want, drive, braking && !!throttle, handbrake, throttle > 0, h, ground.traction));
     if (ground.roll || ground.drag) {
       // Sand and water hold the car back: a rolling drag that grows with the sink, and a quadratic one with the water.
       const pace = Math.abs(v.speed);
@@ -293,6 +376,8 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
     if (Math.abs(v.speed) < 0.05 && Math.abs(v.lateral) < 0.05) v.speed = 0;
   }
   if (!throttle && Math.abs(v.speed) < 0.01 && Math.abs(v.lateral) < 0.01 && Math.abs(v.spin) < 0.002) v.speed = v.lateral = v.spin = 0;
+  if (spinning > 0.01) v.wheelspin = spinning;
+  else delete v.wheelspin;
   // Reverse (or first gear from reverse) engages only once the wheels have stopped.
   if (v.shift > 0) v.shift = Math.max(0, v.shift - dt);
   else if (opposing && v.speed === 0) v.shift = 0.3;
@@ -307,10 +392,21 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
   return v;
 }
 
-/** One dynamics substep: tyre forces, the friction circles, assists, then the chassis moves. */
-function integrate(v: VehicleState, want: number, drive: boolean, braking: boolean, handbrake: boolean, power: boolean, h: number, traction = 1): void {
+/** One dynamics substep: tyre forces, the friction circles, assists, then the chassis moves. Returns the wheelspin, 0..1. */
+function integrate(
+  v: VehicleState,
+  spec: CarSpec,
+  want: number,
+  drive: boolean,
+  braking: boolean,
+  handbrake: boolean,
+  power: boolean,
+  h: number,
+  traction = 1,
+): number {
   const gripLong = CHEETAH.gripLong * traction;
-  const m = CHEETAH.mass;
+  const m = spec.mass;
+  const inertia = spec.inertia;
   const u = v.speed;
   const lat = v.lateral;
   const w = v.spin;
@@ -327,18 +423,30 @@ function integrate(v: VehicleState, want: number, drive: boolean, braking: boole
   const gripF = (tyreGrip(loadF / 2 + shiftF, CHEETAH.gripFront) + tyreGrip(loadF / 2 - shiftF, CHEETAH.gripFront)) * traction;
   const gripR = (tyreGrip(loadR / 2 + shiftR, CHEETAH.gripRear) + tyreGrip(loadR / 2 - shiftR, CHEETAH.gripRear)) * traction;
 
-  // Longitudinal: rear drive with traction control, four-wheel brakes with ABS.
+  // Longitudinal: rear drive, four-wheel brakes with ABS.
   const force = m * want;
   const share = loadF / (loadF + loadR);
   const fxF = braking ? clamp(force * share, -gripLong * loadF, gripLong * loadF) : 0;
+  // What the rear tyres can put down: less while they are also holding the car in a corner (the friction circle).
+  const rearSlip = Math.atan2(lat - REAR * w, Math.max(pace, CRAWL));
+  const cornering = Math.abs(tyreCurve(rearSlip));
+  const holdR = gripLong * loadR * Math.sqrt(1 - 0.75 * cornering * cornering);
+  // Asking for more than spec.spinAt times that breaks the wheels loose: they spin, put down a little less, and
+  // keep only a fraction of their sideways grip. Below it, traction control trims the drive to what grips.
+  // The gearing multiplies torque at low speed, so the wheels let go there: a peel-out from a standstill, or the tail
+  // stepping out on a slow corner exit. Higher up the gears the same pedal can't overpower the tyres.
+  const overload = drive ? Math.abs(force) / holdR : 0;
+  const spinning = clamp((overload - spec.spinAt * (1 + pace / SPIN_FADE)) / 0.35, 0, 1);
   const fxR = drive
-    ? clamp(force, -0.92 * gripLong * loadR, 0.92 * gripLong * loadR)
+    ? spinning > 0
+      ? Math.sign(force) * holdR * (1 - 0.12 * spinning)
+      : clamp(force, -0.92 * holdR, 0.92 * holdR)
     : braking
       ? clamp(force * (1 - share), -gripLong * loadR, gripLong * loadR)
       : force;
-  // Hard braking or wheelspin leaves less of the friction circle for cornering.
+  // Hard braking or a hard launch leaves less of the friction circle for cornering; spinning tyres keep little of it.
   const circleF = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxF) / (gripLong * loadF))) ** 2);
-  const circleR = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxR) / (gripLong * loadR))) ** 2);
+  const circleR = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxR) / (gripLong * loadR))) ** 2) * (1 - 0.6 * spinning);
 
   // Front axle, with the counter-steer assist in wheelAngle.
   const frontLat = lat + FRONT * w;
@@ -350,7 +458,7 @@ function integrate(v: VehicleState, want: number, drive: boolean, braking: boole
   const slipF = -u * sd + frontLat * cd;
   let fyF = -gripF * circleF * tyreCurve(Math.atan2(slipF, Math.max(Math.abs(rollF), CRAWL)));
   // A force bigger than the one that stops the axle sliding this substep would overshoot and chatter.
-  const stopF = (Math.abs(slipF) / h) / (1 / m + (FRONT * FRONT) / CHEETAH.inertia);
+  const stopF = (Math.abs(slipF) / h) / (1 / m + (FRONT * FRONT) / inertia);
   fyF = clamp(fyF, -stopF, stopF);
   const frontU = fxF * cd - fyF * sd;
   const frontV = fxF * sd + fyF * cd;
@@ -359,7 +467,7 @@ function integrate(v: VehicleState, want: number, drive: boolean, braking: boole
   const rearLat = lat - REAR * w;
   let rearU: number;
   let rearV: number;
-  const stopR = (Math.abs(rearLat) / h) / (1 / m + (REAR * REAR) / CHEETAH.inertia);
+  const stopR = (Math.abs(rearLat) / h) / (1 / m + (REAR * REAR) / inertia);
   if (handbrake) {
     const sliding = Math.hypot(u, rearLat);
     const friction = CHEETAH.lockedGrip * gripR;
@@ -379,9 +487,11 @@ function integrate(v: VehicleState, want: number, drive: boolean, braking: boole
   if (!handbrake && pace > 2) {
     const most = (1.3 * CHEETAH.gripRear * traction * G) / Math.max(pace, 5);
     const over = Math.abs(w) - most;
-    if (over > 0) moment -= (Math.sign(w) * CHEETAH.inertia * over) / 0.4;
+    // Spinning rear wheels are past what the assist can catch: a powerful car floored mid-corner spins out.
+    const hold = 1 - spinning;
+    if (over > 0) moment -= (Math.sign(w) * inertia * over * hold) / 0.4;
     const out = Math.abs(beta) - 0.12;
-    if (out > 0 && w * beta < 0) moment -= Math.sign(w) * CHEETAH.inertia * out * (power ? 7 : 16);
+    if (out > 0 && w * beta < 0) moment -= Math.sign(w) * inertia * out * (power ? 7 : 16) * hold;
   }
 
   // The chassis turns under the velocity, then the forces act.
@@ -390,7 +500,7 @@ function integrate(v: VehicleState, want: number, drive: boolean, braking: boole
   const s = Math.sin(turn);
   v.speed = u * c + lat * s + ((frontU + rearU) / m) * h;
   v.lateral = lat * c - u * s + ((frontV + rearV) / m) * h;
-  v.spin = w + (moment / CHEETAH.inertia) * h;
+  v.spin = w + (moment / inertia) * h;
   // At a crawl the tyres just roll: blend toward the geometric turn so parking is calm.
   // A car shoved sideways (a T-bone) still scrubs off its slide on the tyres instead.
   if (pace < CRAWL && Math.abs(v.lateral) < 1.5) {
@@ -400,6 +510,7 @@ function integrate(v: VehicleState, want: number, drive: boolean, braking: boole
     v.lateral += (REAR * v.spin - v.lateral) * k;
   }
   v.yaw = wrap(v.yaw - v.spin * h);
+  return spinning;
 }
 
 /** Sweeps the step's motion against the world, resolving hits as impulses at the touching corner. */
@@ -547,7 +658,8 @@ function contactPoint(v: VehicleState, nx: number, nz: number, px: number, pz: n
  */
 function contactImpulse(v: VehicleState, hit: SweepHit, other?: VehicleState): number {
   const { nx, nz } = hit;
-  const m = CHEETAH.mass;
+  const specA = carSpec(v);
+  const specB = other ? carSpec(other) : specA;
   const velocity = (car: VehicleState, p: { x: number; z: number }) => {
     // Spin turns right (clockwise from above): a point ahead of the centre moves to the right.
     const vx = -Math.sin(car.yaw) * car.speed + Math.cos(car.yaw) * car.lateral;
@@ -572,25 +684,24 @@ function contactImpulse(v: VehicleState, hit: SweepHit, other?: VehicleState): n
   const tx = -nz;
   const tz = nx;
   const vt = rvx * tx + rvz * tz;
-  const inertia = CHEETAH.inertia / CONTACT_TWIST;
-  const inverse = (p: { x: number; z: number }, dx: number, dz: number) => 1 / m + twist(p, dx, dz) ** 2 / inertia;
-  const kn = inverse(pa, nx, nz) + (other ? inverse(pb, nx, nz) : 0);
-  const kt = inverse(pa, tx, tz) + (other ? inverse(pb, tx, tz) : 0);
+  const inverse = (spec: CarSpec, p: { x: number; z: number }, dx: number, dz: number) => 1 / spec.mass + (twist(p, dx, dz) ** 2 * CONTACT_TWIST) / spec.inertia;
+  const kn = inverse(specA, pa, nx, nz) + (other ? inverse(specB, pb, nx, nz) : 0);
+  const kt = inverse(specA, pa, tx, tz) + (other ? inverse(specB, pb, tx, tz) : 0);
   const bounce = -vn > 2 ? (other ? CAR_BOUNCE : WALL_BOUNCE) : 0;
   const jn = (-(1 + bounce) * vn) / kn;
   const friction = (other ? CAR_FRICTION : WALL_FRICTION) * jn;
   const jt = clamp(-vt / kt, -friction, friction);
   const jx = jn * nx + jt * tx;
   const jz = jn * nz + jt * tz;
-  push(v, pa, jx, jz);
-  if (other) push(other, pb, -jx, -jz);
+  push(v, specA, pa, jx, jz);
+  if (other) push(other, specB, pb, -jx, -jz);
   return -vn;
 
-  function push(car: VehicleState, p: { x: number; z: number }, ix: number, iz: number): void {
-    const vx = -Math.sin(car.yaw) * car.speed + Math.cos(car.yaw) * car.lateral + ix / m;
-    const vz = -Math.cos(car.yaw) * car.speed - Math.sin(car.yaw) * car.lateral + iz / m;
+  function push(car: VehicleState, spec: CarSpec, p: { x: number; z: number }, ix: number, iz: number): void {
+    const vx = -Math.sin(car.yaw) * car.speed + Math.cos(car.yaw) * car.lateral + ix / spec.mass;
+    const vz = -Math.cos(car.yaw) * car.speed - Math.sin(car.yaw) * car.lateral + iz / spec.mass;
     setWorldVelocity(car, vx, vz);
-    car.spin += twist(p, ix, iz) / inertia;
+    car.spin += (twist(p, ix, iz) * CONTACT_TWIST) / spec.inertia;
   }
 }
 

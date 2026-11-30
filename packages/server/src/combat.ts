@@ -70,6 +70,8 @@ export interface Arms {
   owned: number;
   /** The camera yaw of the latest input: melee swings land where you face when they connect. */
   aim: number;
+  /** Their view pitch from the last input (rad, up positive): sent so others draw the gun pointing there. */
+  pitch: number;
   /** A melee swing in the air: the tick it lands, and how far behind the attacker's view was (for rewinding targets). */
   swing: { at: number; lag: number } | null;
   /** Tick a knocked-down player gets up, 0 when standing. */
@@ -144,7 +146,7 @@ export class Combat {
 
   add(id: number): void {
     const start = LOADOUTS[this.armory];
-    this.arms.set(id, { weapon: start.weapon, ammo: WEAPONS.map((w) => w.magazine), reloadUntil: 0, nextShot: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: start.owned, aim: 0, swing: null });
+    this.arms.set(id, { weapon: start.weapon, ammo: WEAPONS.map((w) => w.magazine), reloadUntil: 0, nextShot: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: start.owned, aim: 0, pitch: 0, swing: null });
     const p = this.sim.players.get(id);
     if (p) p.health = MAX_HEALTH;
   }
@@ -160,6 +162,7 @@ export class Combat {
     const p = this.sim.players.get(id);
     if (!arms || !p || isDead(p)) return;
     arms.aim = input.yaw;
+    arms.pitch = input.pitch ?? 0;
     if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     const weapon = WEAPONS[arms.weapon]!;
