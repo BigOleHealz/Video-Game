@@ -30,4 +30,13 @@ describe('the room\'s drawbridges', () => {
     expect(room.sim.bridgeStates[0]!.phase).toBe(LeafPhase.Warning);
     room.dispose();
   });
+
+  it('stay down in a room that holds them (BRIDGES=0, for tests that walk the causeway)', () => {
+    const room = new Room(undefined, { drawbridges: false });
+    for (const s of room.sim.bridgeStates) s.since -= PHASE_TICKS[LeafPhase.Closed];
+    for (let i = 0; i < 30; i++) room.step();
+    expect(room.sim.bridgeStates.every((s) => s.phase === LeafPhase.Closed)).toBe(true);
+    expect(room.sim.physics.bridgeAngles.every((a) => a === 0)).toBe(true);
+    room.dispose();
+  }, 20_000);
 });
