@@ -111,6 +111,17 @@ export class World {
   }
 
   /** The image-based light to use while indoors (owned by the caller), or null for the dim default. */
+  /** Runs `draw` (an extra view such as a reflection capture) without re-rendering the sun's shadow map for it. */
+  withoutShadowUpdate<T>(draw: () => T): T {
+    const was = this.sun.shadow.autoUpdate;
+    this.sun.shadow.autoUpdate = false;
+    try {
+      return draw();
+    } finally {
+      this.sun.shadow.autoUpdate = was;
+    }
+  }
+
   setInteriorEnvironment(texture: THREE.Texture | null, intensity = 1): void {
     this.interiorEnv = texture;
     this.interiorIntensity = intensity;

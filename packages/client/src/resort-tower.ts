@@ -150,7 +150,7 @@ function toBuffer(g: TowerGeometry): THREE.BufferGeometry {
  * Palma de Sal's twisting tower and its wings: one material, a unitised curtain wall of bronze-gold mirror glass. Each
  * floor has a glass band and a darker spandrel at the slab, bronze mullions frame every 1.5 m panel, and each panel is
  * tilted a fraction of a degree its own way so reflections break up the way real glazing does. What the glass mirrors is
- * the real scene: the bay, the city and the sky, captured from the tower's own position (see captureReflection), not a
+ * the real scene: the bay, the city and the sky, captured from the tower's own position (see stepReflection), not a
  * painted gradient. At night a share of the rooms behind the glass glow warm.
  */
 export class ResortTower {
@@ -161,6 +161,7 @@ export class ResortTower {
   private material: THREE.MeshStandardNodeMaterial;
   private reflection: THREE.RenderTarget | null = null;
   private capturedBucket = -1;
+  private capture: { target: THREE.CubeRenderTarget; camera: THREE.CubeCamera; face: number } | null = null;
 
   constructor() {
     this.group.name = 'resort-tower';
@@ -224,24 +225,58 @@ export class ResortTower {
   }
 
   /**
-   * Renders the scene round the tower (with the tower hidden) into a prefiltered cube map that the glass mirrors. The cost
-   * is one six-face render of whatever is loaded, so it runs only when asked: on arrival near the tower and when the time
-   * of day has moved on by an hour (the caller decides). Returns true when it captured.
+   * Renders the scene round the tower (with the tower hidden) into a cube map, one face per call, then prefilters it for
+   * the glass to mirror. A face is one extra view of what is loaded (about 220 draws at the resort on Medium), so spreading
+   * the six over six frames keeps any one frame inside the draw budget; doing them at once came to 1,300 extra draws. It
+   * starts only when asked: on arrival near the tower and when the time of day has moved on by an hour (the caller
+   * decides). Returns true while a capture is under way.
    */
-  captureReflection(pmrem: THREE.PMREMGenerator, scene: THREE.Scene, hour: number, size: number): boolean {
-    const bucket = Math.floor(hour);
-    if (bucket === this.capturedBucket) return false;
-    this.capturedBucket = bucket;
+  stepReflection(renderer: THREE.WebGPURenderer, pmrem: THREE.PMREMGenerator, scene: THREE.Scene, hour: number, size: number): boolean {
+    if (!this.capture) {
+      const bucket = Math.floor(hour);
+      if (bucket === this.capturedBucket) return false;
+      this.capturedBucket = bucket;
+      const target = new THREE.CubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
+      const camera = new THREE.CubeCamera(2, 3000, target);
+      camera.position.set(RESORT_TOWER.x, 45, RESORT_TOWER.z);
+      this.capture = { target, camera, face: 0 };
+    }
+    const { target, camera } = this.capture;
+    if (camera.coordinateSystem !== renderer.coordinateSystem) {
+      camera.coordinateSystem = renderer.coordinateSystem;
+      camera.updateCoordinateSystem();
+    }
+    camera.updateMatrixWorld(true);
+    const previous = renderer.getRenderTarget();
+    const previousFace = renderer.getActiveCubeFace();
+    const previousLevel = renderer.getActiveMipmapLevel();
     this.group.visible = false;
-    const target = pmrem.fromScene(scene, 0, 2, 3000, { size, position: new THREE.Vector3(RESORT_TOWER.x, 45, RESORT_TOWER.z) });
+    renderer.setRenderTarget(target, this.capture.face);
+    renderer.render(scene, camera.children[this.capture.face] as THREE.Camera);
+    renderer.setRenderTarget(previous, previousFace, previousLevel);
     this.group.visible = true;
-    this.material.envMap = target.texture;
+    if (++this.capture.face < 6) return true;
+    const reflection = pmrem.fromCubemap(target.texture);
+    target.dispose();
+    this.capture = null;
+    this.material.envMap = reflection.texture;
     // A little under the scene's own brightness: the bright haze near the horizon otherwise burns the gold out to white.
     this.material.envMapIntensity = 0.6;
     this.material.needsUpdate = true;
     this.reflection?.dispose();
-    this.reflection = target;
+    this.reflection = reflection;
     return true;
+  }
+
+  /** Drops a capture taken in another in-game hour (the glass falls back to the scene's environment, which follows the time of day). */
+  expireReflection(hour: number): void {
+    if (!this.reflection || this.capture || Math.floor(hour) === this.capturedBucket) return;
+    this.reflection.dispose();
+    this.reflection = null;
+    this.capturedBucket = -1;
+    this.material.envMap = null;
+    this.material.envMapIntensity = 1;
+    this.material.needsUpdate = true;
   }
 
   /** Forgets the last capture so the next captureReflection call renders again (the city around it has changed). */
@@ -259,5 +294,6 @@ export class ResortTower {
     this.wings.dispose();
     this.material.dispose();
     this.reflection?.dispose();
+    this.capture?.target.dispose();
   }
 }

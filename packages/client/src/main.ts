@@ -1987,20 +1987,21 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // The tower's glass mirrors the scene round it: captured once the player is near and the cells round it have loaded,
     // again a while later (more of the city has streamed in), and on each new in-game hour. Not on Low: six extra scene
     // renders are a hitch a weak device feels, and the sky's environment is a fair stand-in there.
-    if (resortTower && profile.tier !== 'low' && predictor?.state && !inCasinoRoom(predictor.state.x, predictor.state.z)) {
-      const near = Math.hypot(predictor.state.x - RESORT_TOWER.x, predictor.state.z - RESORT_TOWER.z) < 450;
+    // Away from it (or inside), an hour-old capture is dropped for the sky's own environment rather than kept: a noon
+    // reflection on the glass at night lit the tower up white.
+    if (resortTower && profile.tier !== 'low') {
+      const at = predictor?.state;
+      const near = !!at && !inCasinoRoom(at.x, at.z) && Math.hypot(at.x - RESORT_TOWER.x, at.z - RESORT_TOWER.z) < 450;
       if (!near) towerNearSince = 0;
-      else {
-        if (!towerNearSince) towerNearSince = now;
-        const settled = now - towerNearSince;
-        if (settled > 3000) {
-          if (settled > 15000 && !towerRecaptured) {
-            towerRecaptured = true;
-            resortTower.invalidateReflection();
-          }
-          resortTower.captureReflection(world.pmrem, world.scene, hour, profile.tier === 'medium' ? 128 : 256);
+      else if (!towerNearSince) towerNearSince = now;
+      const settled = near ? now - towerNearSince : 0;
+      if (settled > 3000) {
+        if (settled > 15000 && !towerRecaptured) {
+          towerRecaptured = true;
+          resortTower.invalidateReflection();
         }
-      }
+        world.withoutShadowUpdate(() => resortTower!.stepReflection(renderer, world.pmrem, world.scene, hour, profile.tier === 'medium' ? 128 : 256));
+      } else resortTower.expireReflection(hour);
     }
     resortLights?.update(now / 1000);
     // Signals run on game time from the server tick, so every player sees the same phase.
