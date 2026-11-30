@@ -38,6 +38,7 @@ export class InputSampler {
       (k.has('ShiftLeft') ? Buttons.Sprint : 0) |
       (k.has('AltLeft') ? Buttons.Walk : 0) |
       (k.has('Mouse0') ? Buttons.Fire : 0) |
+      (k.has('Space') ? Buttons.Handbrake : 0) |
       (this.reloadPressed ? Buttons.Reload : 0) |
       (this.switchPressed ? Buttons.Switch : 0) |
       (this.policePressed ? Buttons.Police : 0) |
@@ -75,6 +76,8 @@ export class InputSampler {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    // Space is the handbrake: don't let it scroll the page or press a focused button.
+    if (e.code === 'Space') e.preventDefault();
     if (e.repeat) return;
     this.press(e.code, true);
   };

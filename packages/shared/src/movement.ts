@@ -29,6 +29,8 @@ export const Buttons = {
   Switch: 1 << 5,
   /** Edge event: switch police heat on or off for yourself. */
   Police: 1 << 6,
+  /** Held: the handbrake (Space, or the touch DRIFT button). */
+  Handbrake: 1 << 7,
 } as const;
 
 export function createPlayerState(x = 0, z = 0): PlayerState {
