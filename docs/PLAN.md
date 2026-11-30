@@ -145,6 +145,17 @@ Team modes, Zombie Survival, Marina Sprint, the casino with blackjack, Club Luce
 **M7. Polish**
 A credits screen (required by CC BY), Safari audio checks, phone controls, quality tuning, and a 30-minute soak test with 16 bot players.
 
+**M7a. Carjack animation realism** (after the 5-star SWAT work)
+The first carjack (#77) is a single 1.5 s mocap door pull. The pass makes it read like GTA, in beats the server drives and the client plays:
+1. Approach and grab: the player walks to the door and the hand lands on the handle (IK on the arm to the door-handle point, solved on the client from the car's door anchor; real mocap for the body).
+2. Door opens: the door swings on its hinge (a car-model node or a client-side rotation) and the driver reacts.
+3. Struggle: the driver resists for a short, seeded time (grab-and-hold mocap on both bodies, with the thief's pull synced so the two stay joined at the hands and shoulder).
+4. Drag out and fall: the driver is pulled out and goes to the existing client ragdoll with the pull's velocity (knockdown is already server state).
+5. Slide in and shut: the thief climbs in, the door closes, and the car is theirs.
+Variants: driver's side and passenger side (mirrored or separate clips, chosen from the thief's approach), and a driver who flees or begs (hands-up and run-away mocap) instead of fighting. Today's `FIGHT_CHANCE` splits fight from flee; this adds the begging branch.
+Constraints: real mocap only (Rocketbox, or free CC0 clip sets retargeted through `tools/rig`, with each source in `CREDITS.md`); no new per-tick server cost beyond the existing `jack` state; per-beat timings are shared constants so prediction and the server agree; clips load with the character set and dispose with it; verify on a phone-tier budget.
+Open question: Rocketbox has no seated-to-exit or grab-and-drag clips, so beats 3 and 4 need either a free CC0 pack (Quaternius/Mixamo-style clips are not allowed if licence-restricted) or a pose-driven fallback with IK and ragdoll. Scope the sources first.
+
 The rural Outpost map is out of scope unless you ask for it.
 
 ### Online track (O1 to O5)
