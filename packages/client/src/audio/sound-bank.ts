@@ -9,7 +9,7 @@ export interface SoundFile {
 /** The `audio` section the asset build writes into manifest.json (see tools/assets/src/audio.ts). */
 export interface AudioManifest {
   sounds: Record<string, { gain: number; files: SoundFile[] }>;
-  music: { id: string; file: string }[];
+  music: { id: string; file: string; duration?: number }[];
 }
 
 export const AUDIO_BASE = `${import.meta.env.BASE_URL}game-assets/`;
