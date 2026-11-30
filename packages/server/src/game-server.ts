@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
-import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage } from '@game/shared';
+import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type SkateRunMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks } from './casino';
 import { Room } from './room';
@@ -67,6 +67,12 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         if (ws?.readyState === WebSocket.OPEN && ws.bufferedAmount <= MAX_BUFFERED) ws.send(bytes);
       }
     }
+    // The racked boards and bikes, to everyone, when one is taken, left or put back.
+    const rides = room.skatePark?.takeRides();
+    if (rides) {
+      const bytes = encode({ type: MessageType.Rides, rides });
+      for (const ws of sockets.values()) if (ws.readyState === WebSocket.OPEN) ws.send(bytes);
+    }
     for (const [id, ws] of sockets) {
       if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_BUFFERED) continue;
       const ack = room.players.get(id)?.ack ?? 0;
@@ -74,7 +80,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     }
   };
 
-  const sendEvent = (id: number, message: CasinoStateMessage | BankStateMessage | MarketStateMessage): void => {
+  const sendEvent = (id: number, message: CasinoStateMessage | BankStateMessage | MarketStateMessage | SkateRunMessage): void => {
     const ws = sockets.get(id);
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(encode(message));
   };
@@ -84,6 +90,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     room.casino.flush(sendEvent);
     room.bank.flush(room.players.keys(), sendEvent);
     room.market.flush(room.players.keys(), sendEvent);
+    room.skatePark?.flush(sendEvent);
     ticksSinceSnapshot += ran;
     if (ticksSinceSnapshot >= SNAPSHOT_EVERY_TICKS) {
       ticksSinceSnapshot = 0;
@@ -121,6 +128,8 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     sockets.set(player.id, ws);
     if (!loop.running) loop.start();
     ws.send(encode({ type: MessageType.Hello, playerId: player.id, tick: room.tick }));
+    const rides = room.skatePark?.takeRides(true);
+    if (rides) ws.send(encode({ type: MessageType.Rides, rides }));
     // Send a baseline at once so the joiner doesn't wait for the next snapshot.
     ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack: 0, players: room.snapshotPlayers(), vehicles: room.snapshotVehicles(), chunks: room.takeChunks(player.id), shots: [], blasts: [], peds: room.snapshotPeds(), drops: room.dropsFor(player.id), pickups: room.pickups.list() }));
     let alive = true;
