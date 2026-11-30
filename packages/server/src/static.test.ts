@@ -1,0 +1,60 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, get as httpGet, type Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { brotliCompressSync, brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { cacheControl, createStaticHandler } from './static';
+
+describe('static client', () => {
+  let dir: string;
+  let server: Server;
+  let base: string;
+  const script = 'console.log("game");\n'.repeat(200);
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'static-'));
+    writeFileSync(join(dir, 'with-br.js'), script);
+    writeFileSync(join(dir, 'with-br.js.br'), brotliCompressSync(script));
+    writeFileSync(join(dir, 'plain.js'), script);
+    const handle = createStaticHandler(dir);
+    server = createServer((req, res) => void handle(req, res).then((ok) => { if (!ok) res.writeHead(404).end(); }));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const address = server.address();
+    base = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+  });
+
+  afterAll(() => {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  // node:http, not fetch: fetch decodes the body and hides which encoding came back.
+  const get = (path: string, encoding: string) =>
+    new Promise<{ encoding: string | undefined; body: Buffer }>((resolve, reject) => {
+      httpGet(base + path, { headers: { 'accept-encoding': encoding } }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => resolve({ encoding: res.headers['content-encoding'], body: Buffer.concat(chunks) }));
+      }).on('error', reject);
+    });
+
+  it('sends the build\'s Brotli copy to browsers that accept it', async () => {
+    const r = await get('/with-br.js', 'gzip, deflate, br');
+    expect(r.encoding).toBe('br');
+    expect(brotliDecompressSync(r.body).toString()).toBe(script);
+  });
+
+  it('falls back to gzip without a Brotli copy or Brotli support', async () => {
+    for (const [path, enc] of [['/plain.js', 'gzip, br'], ['/with-br.js', 'gzip']] as const) {
+      const r = await get(path, enc);
+      expect(r.encoding).toBe('gzip');
+      expect(gunzipSync(r.body).toString()).toBe(script);
+    }
+  });
+
+  it('keeps hashed files immutable and the manifest revalidated', () => {
+    expect(cacheControl('/assets/index-abc.js')).toContain('immutable');
+    expect(cacheControl('/game-assets/manifest.json')).toBe('no-cache');
+  });
+});

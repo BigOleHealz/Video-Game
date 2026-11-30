@@ -10,14 +10,14 @@ export const PALMA_QUAY: Land = { name: 'Palma de Sal quay', kind: 'land', west:
 
 /**
  * Palma de Sal's tower (14.5 x 30 m in the old game, here 32 x 30 so it carries the gold crown and the porte-cochere),
- * the Fan Hall and Salt Arcade wings, the supper club, and the arcade on the mainland block where the old, smaller casino
- * stood. The resort faces east, toward the mainland: the tower's east face (x -114) is its front, and the valet forecourt lies between it and the quay's edge.
+ * the Fan Hall and the supper club. (The old, smaller casino's block on the mainland is gone: the forecourt looks out over
+ * the street to open sky.) The resort faces east, toward the mainland: the tower's east face (x -114) is its front, and the
+ * valet forecourt lies between it and the quay's edge.
  */
 export const RESORT_BUILDINGS: Footprint[] = [
   { id: 'casino', kind: 'casino', name: 'Palma de Sal', x: -130, z: 52, w: 32, d: 30, h: 96, front: 'e', bespoke: true },
   { id: 'casino-fan-hall', kind: 'casino', x: -135, z: 24.5, w: 22, d: 23, h: 24, front: 'e' },
   { id: 'casino-supper', kind: 'casino', name: 'Supper Club', x: -130, z: 80, w: 22, d: 20, h: 14, front: 'e' },
-  { id: 'casino-arcade', kind: 'casino', name: 'Salt Arcade', x: -62, z: 44, w: 26, d: 16, h: 20, front: 's' },
 ];
 
 /**
