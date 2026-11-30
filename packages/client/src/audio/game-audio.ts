@@ -232,6 +232,7 @@ export class GameAudio {
   meleeHit(weapon: number, at: { x: number; y: number; z: number }, vehicle: boolean): void {
     const name = WEAPONS[weapon]?.name;
     if (!name || !this.listener) return;
+    if (name === 'fists' && !vehicle) return this.punch(at);
     this.play(vehicle ? 'metal-hit' : `${name}-hit`, at, PROFILES.melee);
   }
 

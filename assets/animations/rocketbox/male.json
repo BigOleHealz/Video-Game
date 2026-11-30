@@ -46,5 +46,17 @@
   "punchCross": {
     "duration": 1.0,
     "groundSpeed": 0.0
+  },
+  "hitChest": {
+    "duration": 0.3333,
+    "groundSpeed": 0.0
+  },
+  "hitHead": {
+    "duration": 0.4333,
+    "groundSpeed": 0.0
+  },
+  "hitStomach": {
+    "duration": 0.6667,
+    "groundSpeed": 0.0
   }
 }
