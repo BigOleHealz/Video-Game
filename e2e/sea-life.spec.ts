@@ -9,6 +9,13 @@ interface Animal {
 }
 
 const animals = (page: Page) => page.evaluate(() => ((window as unknown as { __game: { marine: Animal[] } }).__game.marine ?? []).map((a) => ({ id: a.id, species: a.species, x: a.x, y: a.y, z: a.z })));
+/** The animals as a page last drew them, and the tick it drew them at. */
+const sample = (page: Page) => page.evaluate(() => {
+  const g = (window as unknown as { __game: { marine: Animal[]; marineTick: number } }).__game;
+  return { tick: g.marineTick, seen: (g.marine ?? []).map((a) => ({ id: a.id, species: a.species, x: a.x, y: a.y, z: a.z })) };
+});
+/** A manatee's top speed (SPECIES speed 0.55 m/s, with margin), to allow for the pages drawing different ticks. */
+const MANATEE_TOP_SPEED = 0.85;
 
 async function join(page: Page): Promise<void> {
   await page.goto('http://127.0.0.1:5173/?quality=low');
@@ -25,14 +32,16 @@ test('two players see the same sea life in the same places', async ({ browser })
   // Both spawn on the mainland, within sending range of the same animals (the manatees by its seawalls at least).
   await expect.poll(async () => (await animals(a!)).length, { timeout: 20_000 }).toBeGreaterThan(0);
   await expect.poll(async () => (await animals(b!)).length, { timeout: 20_000 }).toBeGreaterThan(0);
-  const [seenA, seenB] = await Promise.all([animals(a!), animals(b!)]);
+  // Each page reports the animals as of its own last frame, and on a busy runner one page can lag the other by seconds.
+  const [{ tick: tickA, seen: seenA }, { tick: tickB, seen: seenB }] = await Promise.all([sample(a!), sample(b!)]);
+  const skew = Math.abs(tickA - tickB) / 30;
   const shared = seenA.filter((x) => seenB.some((y) => y.id === x.id));
   expect(shared.length).toBeGreaterThan(0);
   for (const x of shared) {
     const y = seenB.find((o) => o.id === x.id)!;
     expect(y.species).toBe(x.species);
-    // Sampled a moment apart on each page: the slowest swimmers (manatees) move well under a metre.
-    if (x.species === 2) expect(Math.hypot(x.x - y.x, x.z - y.z)).toBeLessThan(1.5);
+    // Drawn at the same tick, the slowest swimmers (manatees) agree to well under 1.5 m; ticks apart, they may have swum on.
+    if (x.species === 2) expect(Math.hypot(x.x - y.x, x.z - y.z), `ticks ${tickA} and ${tickB}`).toBeLessThan(1.5 + MANATEE_TOP_SPEED * skew);
   }
   expect(errors).toEqual([]);
   await Promise.all(contexts.map((c) => c.close()));
