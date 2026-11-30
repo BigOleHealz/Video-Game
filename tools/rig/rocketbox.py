@@ -120,11 +120,20 @@ UE_TO_BIP = {
 
 
 def bone_direction(arm, bone, mapped):
-    """A bone's rest direction in world space: toward its mapped child where it has one, else along the bone."""
+    """
+    A bone's rest direction in world space: toward its mapped child where it has one. An end bone (the
+    head, the hands, the toes) carries on its parent's line, from the parent's joint to its own: the two
+    rigs' end-bone tails point different ways (a Bip01 head's tail lies along the face, a UE head's runs up
+    the skull), and aligning those turned every retargeted head about 90 degrees, to stare at the sky.
+    """
     rot = arm.matrix_world.to_quaternion()
     child = next((c for c in bone.children if c.name in mapped), None)
     if child is not None:
         d = child.head_local - bone.head_local
+        if d.length > 1e-6:
+            return (rot @ d).normalized()
+    if bone.parent is not None:
+        d = bone.head_local - bone.parent.head_local
         if d.length > 1e-6:
             return (rot @ d).normalized()
     return (rot @ (bone.tail_local - bone.head_local)).normalized()
