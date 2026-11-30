@@ -27,6 +27,7 @@ interface GameDebug {
   self: { x: number; z: number } | null;
   health: number;
   wanted: { stars: number } | null;
+  peds: { id: number; look: number; health: number }[];
   press(code: string, down: boolean): void;
   setYaw(yaw: number): void;
 }
@@ -35,7 +36,7 @@ const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.to
 const hud = (page: Page) => page.evaluate(() => document.querySelector('.zb')?.textContent ?? '');
 const setYaw = (page: Page, yaw: number) => page.evaluate((y) => (window as unknown as { __game: GameDebug }).__game.setYaw(y), yaw);
 
-test('a player who joins a Zombie Survival room is not wanted and can still move once the wave comes', async ({ browser }) => {
+test('a player who joins a Zombie Survival room is not wanted, has police officers on their side, and can still move once the wave comes', async ({ browser }) => {
   test.setTimeout(180_000);
   context = await browser.newContext({ viewport: { width: 480, height: 270 } });
   const page = await context.newPage();
@@ -49,6 +50,8 @@ test('a player who joins a Zombie Survival room is not wanted and can still move
   await expect.poll(() => hud(page), { timeout: 20_000 }).toMatch(/Wave 1/);
   expect(await game(page, (g) => g.wanted?.stars ?? 0), 'no police in a zombie room, even with STARTING_HEAT').toBe(0);
   expect(await game(page, (g) => g.health), 'still alive when the wave starts').toBeGreaterThan(0);
+  // Officers (looks 128 to 191 on the pedestrian snapshot) are out on the street with them, fighting the infected.
+  await expect.poll(() => game(page, (g) => g.peds.filter((p) => p.look >= 128 && p.look < 192 && p.health > 0).length), { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
 
   // Mid-wave they walk off north: the move is predicted and the server agrees.
   const before = (await game(page, (g) => g.self))!;

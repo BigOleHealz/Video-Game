@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, initPhysics, isBitingLook, isCrawlingLook, MAX_HEALTH, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
+import { Buttons, CITY, POLICE_LOOK, ZOMBIE_ALLIES, ZOMBIE_ALLY_HEALTH, ZOMBIE_ALLY_RESPAWN_TICKS, initPhysics, isBitingLook, isCrawlingLook, MAX_HEALTH, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -47,8 +47,8 @@ describe('Zombie Survival in a Room', () => {
     const start = gap();
     run(30 * 8);
     expect(gap()).toBeLessThan(start);
-    // Left alone long enough, the horde gets them.
-    for (let i = 0; i < 30 * 90 && (mine().health ?? MAX_HEALTH) > 0; i++) room.step();
+    // Left alone long enough, the horde gets them, officers or not (it takes a few waves).
+    for (let i = 0; i < 30 * 300 && (mine().health ?? MAX_HEALTH) > 0; i++) room.step();
     expect(mine().health ?? 1).toBeLessThanOrEqual(0);
   });
 
@@ -229,5 +229,76 @@ describe('Zombie Survival in a Room', () => {
     expect(on.callers).toEqual([]);
     expect(on.stars).toBe(0);
   });
-});
 
+  it('police officers fight on the players\' side: they arrive with the game, show as officers, and nobody gets a star', () => {
+    const { room, player, run } = setup({ police: true });
+    run(1);
+    expect(room.zombies.allies.size).toBe(ZOMBIE_ALLIES);
+    const officers = room.snapshotPeds().filter((p) => p.look >= POLICE_LOOK && p.look < ZOMBIE_LOOK);
+    expect(officers.length).toBe(ZOMBIE_ALLIES);
+    // They make their way to the player, and shoot the infected as they come.
+    run(ZOMBIE_COUNTDOWN_TICKS + 30 * 40);
+    for (const a of room.zombies.allies.values()) expect(Math.hypot(a.x - ZOMBIE_ZONE.x, a.z - ZOMBIE_ZONE.z)).toBeLessThan(15);
+    expect(room.zombies.waves.kills).toBeGreaterThan(0);
+    expect(room.police.view(player.id, room.tick).stars).toBe(0);
+    expect(room.police.officers.size).toBe(0);
+  });
+
+  it('an officer shoots the nearest of the infected and kills it, with shots everyone sees', () => {
+    const { room, run } = setup();
+    run(ZOMBIE_COUNTDOWN_TICKS + 2);
+    const ally = [...room.zombies.allies.values()][0]!;
+    const z = [...room.zombies.zombies.values()][0]!;
+    // One of the infected stands 8 m off the officer on the open plaza.
+    ally.x = ZOMBIE_ZONE.x;
+    ally.z = ZOMBIE_ZONE.z + 2;
+    z.x = ally.x;
+    z.z = ally.z + 8;
+    room.combat.takeShots();
+    let mine = 0;
+    for (let i = 0; i < 30 * 20 && z.health > 0; i++) {
+      // Hold it in place so the test is about the shooting.
+      z.x = ally.x;
+      z.z = ally.z + 8;
+      room.step();
+      mine += room.combat.takeShots().filter((s) => s.shooter === ally.id).length;
+    }
+    expect(z.health).toBe(0);
+    expect(mine).toBeGreaterThan(0);
+  });
+
+  it('the infected bite officers too; one who falls is replaced a while later, and players can hit them', () => {
+    const { room, run, put } = setup();
+    run(ZOMBIE_COUNTDOWN_TICKS + 2);
+    // The player is far off; the officer is the nearest prey for the zombie beside them.
+    put(ZOMBIE_ZONE.x, ZOMBIE_ZONE.z - 60);
+    const ally = [...room.zombies.allies.values()][0]!;
+    expect(room.zombies.targets().some((t) => t.id === ally.id)).toBe(true);
+    expect(room.zombies.owns(ally.id)).toBe(true);
+    const z = [...room.zombies.zombies.values()][0]!;
+    for (let i = 0; i < 30 * 60 && ally.health > 0; i++) {
+      z.x = ally.x;
+      z.z = ally.z + 1;
+      z.health = 50;
+      ally.nextShot = room.tick + 100;
+      room.step();
+    }
+    expect(ally.health).toBe(0);
+    expect(room.zombies.isAlive(ally.id)).toBe(false);
+    const standing = () => [...room.zombies.allies.values()].filter((a) => a.health > 0).length;
+    expect(standing()).toBe(ZOMBIE_ALLIES - 1);
+    run(ZOMBIE_ALLY_RESPAWN_TICKS + 2);
+    expect(standing()).toBe(ZOMBIE_ALLIES);
+    // A stray bullet hurts an officer (no crime: there are no police to call here).
+    const other = [...room.zombies.allies.values()].find((a) => a.health > 0)!;
+    room.combat.hurt(other.id, 10, room.tick, 1);
+    expect(other.health).toBe(ZOMBIE_ALLY_HEALTH - 10);
+  });
+
+  it('a free-roam room has no allied officers', () => {
+    const room = new Room(CITY, { peds: 0 });
+    room.addPlayer();
+    for (let i = 0; i < 60; i++) room.step();
+    expect(room.zombies.allies.size).toBe(0);
+  });
+});

@@ -300,7 +300,7 @@ export class Combat {
     let killed: boolean;
     let crime: Crime | null = 'defeat';
     if (this.peds?.isPed(id)) killed = this.peds.damage(id, amount, tick);
-    else if (this.zombies?.isZombie(id)) {
+    else if (this.zombies?.owns(id)) {
       killed = this.zombies.damage(id, amount, tick);
       crime = null;
     } else if (this.police?.isOfficer(id)) {
@@ -324,7 +324,7 @@ export class Combat {
     this.hurt(id, amount, tick, attacker);
     if (!this.alive(id)) return;
     if (this.peds?.isPed(id)) this.peds.knockDown(id, tick, kvx, kvz);
-    else if (this.zombies?.isZombie(id)) this.zombies.knockDown(id, tick);
+    else if (this.zombies?.owns(id)) this.zombies.knockDown(id, tick);
     else if (this.police?.isOfficer(id)) this.police.knockDown(id, tick, kvx, kvz);
     else {
       const p = this.sim.players.get(id)!;
@@ -559,7 +559,7 @@ export class Combat {
   private alive(id: number): boolean {
     if (this.peds?.isPed(id)) return this.peds.isAlive(id);
     if (this.police?.isOfficer(id)) return this.police.isAlive(id);
-    if (this.zombies?.isZombie(id)) return this.zombies.isAlive(id);
+    if (this.zombies?.owns(id)) return this.zombies.isAlive(id);
     const p = this.sim.players.get(id);
     return !!p && !isDead(p) && !p.vehicle;
   }

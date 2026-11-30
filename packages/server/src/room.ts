@@ -233,6 +233,7 @@ export class Room {
     this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
       hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick),
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
+      shot: (shot) => this.combat.addShot(shot),
     }, this.mode === 'zombies');
     this.combat.zombies = this.zombies;
     this.bank = new Bank(this.sim, {
