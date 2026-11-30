@@ -360,7 +360,6 @@ async function main(): Promise<void> {
     view: null as number[] | null,
     /** For screenshots: seat a street-cast driver (1 + look) in a car by id. */
     occupants: {} as Record<number, number>,
-    get TMPscene() { return world.scene; },
   };
   (window as unknown as { __game: typeof debug }).__game = debug;
 

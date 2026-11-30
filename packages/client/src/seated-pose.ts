@@ -10,7 +10,7 @@ import { solveElbow } from './weapons';
  */
 
 /** Seat recline from upright, rad. Sports seats lie well back; it keeps heads under a low roof. */
-const RECLINE = 0.5;
+const RECLINE = 0.58;
 /** Wheel centre from the hip joint, m: forward (-Z) and up. */
 const WHEEL_FORWARD = 0.42;
 const WHEEL_UP = 0.33;

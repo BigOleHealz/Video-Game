@@ -283,6 +283,16 @@ test('traffic drives the grid and both players see the same cars', async ({ brow
   const [ca, cb] = [await traffic(a), await traffic(b)];
   const shared = ca.filter((v) => cb.some((o) => o.id === v.id && Math.hypot(o.x - v.x, o.z - v.z) < 25));
   expect(shared.length).toBeGreaterThanOrEqual(Math.min(ca.length, cb.length) - 2);
+  // Somebody is at the wheel of every traffic car, the same person on both screens, and the
+  // nearest are drawn seated in their cars.
+  const occupants = (page: Page) => game(page, (g) => (g as unknown as { vehicles: (Car & { occupant: number })[] }).vehicles.filter((v) => v.id >= 100).map((v) => [v.id, v.occupant] as const));
+  const [oa, ob] = [await occupants(a), await occupants(b)];
+  expect(oa.every(([, o]) => o > 0)).toBe(true);
+  for (const [id, o] of oa) {
+    const other = ob.find(([bid]) => bid === id);
+    if (other) expect(other[1]).toBe(o);
+  }
+  await expect.poll(() => game(a, (g) => (g as unknown as { driversDrawn: number }).driversDrawn), { timeout: 10_000 }).toBeGreaterThan(0);
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();

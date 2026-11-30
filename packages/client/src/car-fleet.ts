@@ -23,7 +23,7 @@ export interface CarPose {
  * The driver's hip point in the fitted car frame (forward -Z, road at y = 0): the left seat, low and
  * a little ahead of the centre, as in a mid-engined car.
  */
-export const DRIVER_SEAT = new THREE.Vector3(-0.37, 0.27, -0.22);
+export const DRIVER_SEAT = new THREE.Vector3(-0.37, 0.23, -0.22);
 
 /** Real-world car paints. Traffic picks one by id; the layout's own car (id 1) keeps the model's blue. */
 const PAINTS = [0xf2f2ef, 0xb9bcc0, 0x1b1c1e, 0x8f1d1d, 0x5a5f66, 0x2b3a4f, 0x2f4a3a, 0xc9b99a, 0x7a1f2b, 0x3c6e9e, 0xe8e2d0, 0x4b4f54];
@@ -35,6 +35,9 @@ const BODY_PIVOT = 0.45;
 const BURNT = new THREE.Color(0x161412);
 /** The model's fake contact shadow: a quad wider and longer than the car, so it must not set the fit. */
 const SHADOW_MATERIAL = 'Cheetah_Shadow';
+const GLASS_MATERIAL = 'Cheetah_Glass';
+/** Window opacity: still tinted, but a driver reads through it. */
+const GLASS_OPACITY = 0.3;
 
 /** Bounds of a model's visible car, leaving out the contact-shadow quad. */
 export function carBounds(model: THREE.Object3D): THREE.Box3 {
@@ -150,6 +153,14 @@ export class CarFleet {
       if (!merged) continue;
       const body = material.name === BODY_MATERIAL;
       const mat = material.clone() as THREE.MeshStandardMaterial;
+      // The scan's windows are half-opaque smoked glass: light the tint so the driver shows through.
+      if (material.name === GLASS_MATERIAL) {
+        mat.opacity = Math.min(mat.opacity, GLASS_OPACITY);
+        // Smooth glass: the scan's rough clearcoat read as a milky grey sheet that hid the cabin.
+        mat.metalness = 0;
+        mat.roughness = 0.05;
+        (mat as THREE.MeshPhysicalMaterial).clearcoat = 0;
+      }
       if (body && mat.color) {
         this.bodyBase.copy(mat.color);
         mat.color.set(0xffffff);
