@@ -27,7 +27,7 @@ export function buildBlockGreybox(layout: BlockLayout): { group: THREE.Group; di
   };
 
   // Destructible buildings are drawn chunk by chunk by DestructionView.
-  const buildings = layout.buildings.filter((b) => !b.destructible).map((b) => new THREE.BoxGeometry(b.w, b.h, b.d).translate(b.x, b.h / 2, b.z));
+  const buildings = layout.buildings.filter((b) => !b.destructible && !b.open).map((b) => new THREE.BoxGeometry(b.w, b.h, b.d).translate(b.x, b.h / 2, b.z));
   add(buildings, new THREE.MeshStandardNodeMaterial({ color: 0xb9b2a6, roughness: 0.85 }), true);
 
   const roads = layout.roads.map((r) => {

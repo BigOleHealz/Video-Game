@@ -22,6 +22,8 @@ export interface Footprint {
   destructible?: boolean;
   /** The face that is the building's front, where it has no road to say so: its door, canopy and signs go there. */
   front?: 'n' | 'e' | 's' | 'w';
+  /** Walk-in: drawn and collided by its own module (Lantern Point's mansions, estates/houses.ts), not as a solid kit block. */
+  open?: boolean;
 }
 
 export interface Road {
