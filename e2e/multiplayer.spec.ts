@@ -244,8 +244,10 @@ test('at 150 ms round trip the mover never snaps back and the other player still
   // a snapback a player would notice is at least one tick of walking (about 11 cm). CI has shown
   // 2 to 3 mm of easing right after the turn, which nobody can see.
   const VISIBLE = 0.01;
-  for (let i = 1; i < 15; i++) expect(track[i]!.z).toBeLessThanOrEqual(track[i - 1]!.z + VISIBLE);
-  for (let i = 17; i < track.length; i++) expect(track[i]!.x).toBeGreaterThanOrEqual(track[i - 1]!.x - VISIBLE);
+  // On a failure, say what the prediction got wrong: the drawn track and the client's recent mispredictions.
+  const why = async () => `track: ${JSON.stringify(track.map((t) => [+t.x.toFixed(3), +t.z.toFixed(3)]))}\ncorrections: ${JSON.stringify(await game(a, (g) => (g as unknown as { corrections: unknown }).corrections))}`;
+  for (let i = 1; i < 15; i++) if (track[i]!.z > track[i - 1]!.z + VISIBLE) throw new Error(`A jumped back ${(track[i]!.z - track[i - 1]!.z).toFixed(3)} m in z at sample ${i}\n${await why()}`);
+  for (let i = 17; i < track.length; i++) if (track[i]!.x < track[i - 1]!.x - VISIBLE) throw new Error(`A jumped back ${(track[i - 1]!.x - track[i]!.x).toFixed(3)} m in x at sample ${i}\n${await why()}`);
   expect(startSelf.z - track[14]!.z).toBeGreaterThan(1);
 
   // After stopping, A's prediction holds still (no late correction), and B converges on it.
