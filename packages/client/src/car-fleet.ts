@@ -26,6 +26,10 @@ export interface CarPose {
   dents?: readonly number[];
   /** Tyres shot out (shared tyres.ts Wheel bits); missing with none. */
   flats?: number;
+  /** The body's tilt this frame (nose-up pitch, right-side-up roll) from AirTilt; missing, the ground's tilt under it. */
+  tilt?: { pitch: number; roll: number };
+  /** Vertical speed (m/s) while the car is in the air (off a raised drawbridge leaf); missing on its wheels. */
+  vy?: number;
 }
 
 /** A flat corner sits lower: the body leans toward it (rad per flat, along and across) and drops (m per flat). */
@@ -435,7 +439,7 @@ export class CarFleet {
 
   /** The matrix that places a car's body (fitted frame) in the world: yaw, the ground's tilt, then suspension pitch and roll about its pivot. */
   bodyMatrix(car: CarPose, out: THREE.Matrix4): THREE.Matrix4 {
-    const tilt = this.ground?.(car.x, car.z, car.yaw);
+    const tilt = car.tilt ?? this.ground?.(car.x, car.z, car.yaw);
     let pitch = car.pitch ?? 0;
     let roll = car.roll ?? 0;
     let drop = 0;
@@ -483,7 +487,7 @@ export class CarFleet {
       // Yaw, then the body's pitch (about its right axis) and roll (about its length). The car's
       // forward is -Z, so a nose-down pitch is a negative rotation about +X, and a lean to the
       // right a negative one about +Z.
-      const tilt = this.ground?.(car.x, car.z, car.yaw);
+      const tilt = car.tilt ?? this.ground?.(car.x, car.z, car.yaw);
       this.q.setFromEuler(this.e.set(tilt?.pitch ?? 0, car.yaw, tilt?.roll ?? 0, 'YXZ'));
       this.base.compose(this.p.set(car.x, car.y, car.z), this.q, this.one);
       this.bodyMatrix(car, this.m);
