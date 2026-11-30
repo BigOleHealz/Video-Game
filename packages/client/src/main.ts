@@ -70,6 +70,7 @@ import { DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { PoliceLights } from './police-lights';
 import { CARBINE_MODEL, Weapons } from './weapons';
+import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
 import { CloseCode } from '@game/shared';
@@ -346,6 +347,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
 
   /** Avatars by player id. Built from the scanned model when the asset build exists, otherwise a dev-only capsule. */
   const avatars = new Map<number, THREE.Object3D>();
+  /** Drawn headings, eased so a body turning to the aim (or back) never snaps round in one frame. */
+  const bodyTurn = new BodyTurn();
   // Guns in hand. The muzzle-flash light costs a light in every lit shader, so Low goes without it.
   const weapons = new Weapons({ light: profile.tier !== 'low' });
   if (weapons.light) world.scene.add(weapons.light);
@@ -401,6 +404,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const removeAvatar = (id: number): void => {
     const avatar = avatars.get(id);
     if (!avatar) return;
+    bodyTurn.forget(id);
     world.scene.remove(avatar);
     avatars.delete(id);
     locomotion.get(id)?.dispose();
@@ -1057,6 +1061,14 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get gore() { return gore ? { ...gore.marks, hits: gore.hits } : null; },
     get gaitSpeed() { return locomotion.get(playerId)?.speed ?? null; },
     get strafeWeights() { return locomotion.get(playerId)?.strafeWeights ?? null; },
+    /** The local body's drawn heading, and its head's facing in the world (yaw, rad), for tests of turning. */
+    get bodyYaw() {
+      const avatar = avatars.get(playerId);
+      const head = avatar?.getObjectByName('Bip01_Head');
+      if (!avatar) return null;
+      const f = head ? new THREE.Vector3(0, 0, 1).applyQuaternion(head.getWorldQuaternion(new THREE.Quaternion())) : null;
+      return { body: avatar.rotation.y, head: f ? Math.atan2(f.x, f.z) : null };
+    },
     remotes: [] as PlayerSnapshot[],
     press: (code: string, down: boolean) => input.press(code, down),
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
@@ -1240,7 +1252,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       seen.add(p.id);
       const avatar = avatarFor(p.id);
       avatar.position.set(p.x, p.y + swimLift(p), p.z);
-      avatar.rotation.y = p.yaw;
+      avatar.rotation.y = bodyTurn.yaw(p.id, p.yaw, frameDt, p.vehicle !== 0);
     }
     for (const id of [...avatars.keys()]) if (id !== playerId && id !== DEALER_ID && !seen.has(id)) removeAvatar(id);
     // The dealer stands behind the table while the gaming room is loaded.
@@ -1307,7 +1319,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const avatar = avatarFor(playerId);
       avatar.visible = !driving || canSit(playerId);
       avatar.position.set(visual.x, self.y + swimLift(self), visual.z);
-      avatar.rotation.y = visual.yaw;
+      avatar.rotation.y = bodyTurn.yaw(playerId, visual.yaw, frameDt, !!driving);
       // Our own boat: where prediction puts it, its trim and heel from the predicted hull.
       const ownBoat = driving ? boatPoses.findIndex((b) => b.id === driving) : -1;
       const hull = predictor.vehicle;
@@ -1621,7 +1633,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       // A fall shows the jump's air loop (past its take-off), and its landing.
       loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : jumper && isFalling(jumper) ? FALL_AIR + (jumper.move ?? 0) * TICK_DT : null;
-      loco.travel = jumper ? { yaw: jumper.yaw, vx: jumper.vx, vz: jumper.vz } : null;
+      // The legs pick their strafe from the heading the body is drawn at, so they turn with it.
+      loco.travel = jumper ? { yaw: avatar?.rotation.y ?? jumper.yaw, vx: jumper.vx, vz: jumper.vz } : null;
       const seating = seatings.get(id);
       loco.seated = seating && seating.seat.kind !== SeatKind.Stand ? 'drive' : null;
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
