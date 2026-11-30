@@ -73,7 +73,7 @@ const START = [
  */
 const FIRST_REACH = 2.2;
 /** A regular who was passed the ball by a player holds it this long before shooting, so the player can call for it back. */
-const GIVE_AND_GO = 1.2;
+const GIVE_AND_GO = 1.5;
 /** A regular feeds a player on their side this long after catching (or getting) the ball. */
 const FEED = 0.8;
 /** The radius (m) around the court within which players get its state. */
@@ -126,6 +126,8 @@ export class Basketball {
   private assist = -1;
   /** True once the holder was passed the ball this possession by their teammate (regulars then shoot it). */
   private caught = false;
+  /** A player who called for the ball back while their pass to their regular was in the air: a one-two on the catch. */
+  private callBack = -1;
   private resolved = false;
   private result: CourtStateMessage['result'] = null;
   private steal: CourtStateMessage['steal'] = null;
@@ -234,7 +236,13 @@ export class Basketball {
   passInput(id: number, tick: number): void {
     this.tick = tick;
     const slot = this.slotOf(id);
-    if (slot < 0 || this.phase !== CourtPhase.Held || teamOf(slot) !== this.turn) return;
+    if (slot < 0 || teamOf(slot) !== this.turn) return;
+    // Calling for it back while our pass to our regular is still in the air: they give it straight back on the catch.
+    if (this.phase === CourtPhase.Pass && this.holderSlot === teammateOf(slot) && !this.players[this.holderSlot]) {
+      this.callBack = slot;
+      return;
+    }
+    if (this.phase !== CourtPhase.Held) return;
     if (this.holderSlot === slot) {
       if (!this.holding) this.passTo(teammateOf(slot));
     } else if (this.holderSlot === teammateOf(slot) && !this.players[this.holderSlot]) {
@@ -275,6 +283,7 @@ export class Basketball {
     this.reachReady = FIRST_REACH;
     this.assist = -1;
     this.caught = false;
+    this.callBack = -1;
   }
 
   private passTo(to: number): void {
@@ -307,6 +316,9 @@ export class Basketball {
     this.caught = true;
     this.reach = null;
     this.reachReady = FIRST_REACH;
+    const back = this.callBack;
+    this.callBack = -1;
+    if (back >= 0 && back === teammateOf(this.holderSlot) && this.players[back] && !this.players[this.holderSlot]) this.passTo(back);
   }
 
   private finish(): void {

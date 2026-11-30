@@ -72,7 +72,7 @@ async function tap(page: Page, code: string): Promise<void> {
 const HOOP = { x: 48.5, z: -263.7 };
 
 test('two players take a side each on the Harbor Key court, pass with their regulars, and both see the same shot and score', async ({ browser }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   const viewport = { width: 480, height: 270 };
   const a = await (await browser.newContext({ viewport })).newPage();
   const b = await (await browser.newContext({ viewport })).newPage();
@@ -93,14 +93,21 @@ test('two players take a side each on the Harbor Key court, pass with their regu
   for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.court?.players)).toEqual([idA, 0, idB, 0]);
   await expect.poll(() => game(b, (g) => g.court?.regulars.map((r) => r > 0))).toEqual([false, true, false, true]);
 
-  // A starts with the ball: R passes it to their regular, and R again calls for it back. Both clients see each pass.
-  await expect.poll(() => game(a, (g) => g.court?.holder)).toBe(idA);
+  // When A has the ball, R passes it to their regular, and R again at once calls for it back (a one-two). A guard
+  // can steal from a player who stands still, so if the ball is gone before the pass, wait for it to come back.
+  // The return pass is the second pass after the taps (a steal and a feed would be only one).
   const mate = await game(a, (g) => g.court!.regulars[1]!);
-  await tap(a, 'KeyR');
-  for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.court?.pass?.to)).toBe(mate);
-  await expect.poll(() => game(b, (g) => g.court?.holder)).toBe(mate);
-  await tap(a, 'KeyR');
-  await expect.poll(() => game(b, (g) => (g.court?.pass?.from === mate ? g.court.pass.to : 0))).toBe(idA);
+  let serial = 0;
+  await expect(async () => {
+    await expect.poll(() => game(a, (g) => g.court?.holder), { timeout: 60_000 }).toBe(idA);
+    const before = await game(a, (g) => g.court?.pass?.serial ?? 0);
+    await tap(a, 'KeyR');
+    await tap(a, 'KeyR');
+    await expect.poll(() => game(a, (g) => g.court?.pass), { timeout: 5_000 }).toMatchObject({ serial: before + 2, from: mate, to: idA });
+    serial = before + 2;
+  }).toPass({ timeout: 150_000 });
+  // The other client sees it too.
+  await expect.poll(() => game(b, (g) => g.court?.pass?.serial ?? 0)).toBeGreaterThanOrEqual(serial);
   await expect.poll(() => game(a, (g) => g.court?.holder)).toBe(idA);
 
   // Whoever has the ball faces the hoop and shoots: hold Fire, then let go.

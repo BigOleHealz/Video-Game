@@ -270,6 +270,22 @@ describe('Basketball', () => {
     expect(state().holder).toBe(a);
   });
 
+  it('calling for it while the pass to your regular is in the air gets it straight back (a one-two)', () => {
+    const { room, court, join, put, state } = setup();
+    const a = join();
+    put(a, SPOT.x, SPOT.z);
+    court.use(a, room.tick);
+    room.step();
+    court.passInput(a, room.tick);
+    room.step();
+    expect(state().phase).toBe(CourtPhase.Pass);
+    court.passInput(a, room.tick);
+    for (let i = 0; i < 2 * S && state().pass!.to !== a; i++) room.step();
+    expect(state().pass).toMatchObject({ from: court.regularIds()[1], to: a });
+    for (let i = 0; i < 2 * S && state().phase !== CourtPhase.Held; i++) room.step();
+    expect(state().holder).toBe(a);
+  });
+
   it('two players on a side pass to each other', () => {
     const { room, court, join, put, state } = setup();
     const [a, b, c] = [join(), join(), join()];
