@@ -63,15 +63,15 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const swings = room.combat.takeSwings();
     const pickups = room.pickups.list();
     const helis = room.helis.snapshot();
-    // The court's state streams with the snapshots to whoever is near enough to watch.
-    if (room.basketball) {
-      const near = room.basketball.near(sockets.keys());
-      if (near.length) {
-        const court = encode(room.basketball.state());
-        for (const id of near) {
-          const ws = sockets.get(id);
-          if (ws?.readyState === WebSocket.OPEN && ws.bufferedAmount <= MAX_BUFFERED) ws.send(court);
-        }
+    // The courts' state streams with the snapshots to whoever is near enough to watch.
+    for (const court of [room.basketball, room.volleyball]) {
+      if (!court) continue;
+      const near = court.near(sockets.keys());
+      if (!near.length) continue;
+      const bytes = encode(court.state());
+      for (const id of near) {
+        const ws = sockets.get(id);
+        if (ws?.readyState === WebSocket.OPEN && ws.bufferedAmount <= MAX_BUFFERED) ws.send(bytes);
       }
     }
     for (const [id, ws] of sockets) {

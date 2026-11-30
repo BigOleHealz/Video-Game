@@ -35,6 +35,7 @@ import {
 import { Bank } from './bank';
 import { Market } from './market';
 import { Basketball } from './basketball';
+import { Volleyball } from './volleyball';
 import { Casino, type CasinoOptions } from './casino';
 import { Towers } from './towers';
 import { Estates } from './estates';
@@ -91,6 +92,8 @@ export class Room {
   private readonly spawn: { x: number; z: number; yaw: number } | undefined;
   /** Harbor Key's basketball court, where the layout has the beach. */
   readonly basketball: Basketball | null;
+  /** Harbor Key's beach volleyball court, alongside it. */
+  readonly volleyball: Volleyball | null;
   /** The hero towers' doors and lifts. */
   readonly towers: Towers;
   /** Lantern Point's estate safes. */
@@ -217,6 +220,14 @@ export class Room {
           wallet: this.wallet,
         })
       : null;
+    this.volleyball = this.basketball
+      ? new Volleyball(this.sim, {
+          post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
+          steer: (id, x, z, yaw) => this.peds.steer(id, x, z, yaw),
+          isAlive: (id) => this.peds.isAlive(id),
+          wallet: this.wallet,
+        })
+      : null;
     // Officers can't follow anyone into a pocket room; they go by the street door.
     this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : (this.towers.doorOf(id) ?? this.estates.doorOf(id)));
   }
@@ -250,6 +261,7 @@ export class Room {
     this.players.delete(id);
     this.casino.remove(id, this.tick);
     this.basketball?.remove(id);
+    this.volleyball?.remove(id);
     this.bank.remove(id, this.tick);
     this.market.remove(id);
     this.estates.remove(id);
@@ -296,14 +308,18 @@ export class Room {
           this.casino.use(player.id, this.tick);
           this.bank.use(player.id);
           this.basketball?.use(player.id, this.tick);
+          this.volleyball?.use(player.id, this.tick);
         }
-        // On the court, Fire shoots the ball.
+        // On a court, Fire shoots (or hits) the ball.
+        const fire = (input.buttons & Buttons.Fire) !== 0;
         const hooping = !!this.basketball?.isPlaying(player.id);
-        if (hooping) this.basketball!.fire(player.id, (input.buttons & Buttons.Fire) !== 0, this.tick);
+        if (hooping) this.basketball!.fire(player.id, fire, this.tick);
+        const volleying = !!this.volleyball?.isPlaying(player.id);
+        if (volleying) this.volleyball!.fire(player.id, fire, input.view ?? 0, this.tick);
         // Head under with breath left, Fire fires the speargun.
-        const spearing = this.spearfish.input(player.id, input, (input.buttons & Buttons.Fire) !== 0, this.tick);
-        // Nobody fires guns on the gaming floor, with a basketball in hand, or while swimming (both hands are busy).
-        const unarmed = spearing || hooping || this.casino.isInside(player.id) || inWater(this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 });
+        const spearing = this.spearfish.input(player.id, input, fire, this.tick);
+        // Nobody fires guns on the gaming floor, with a ball in hand, or while swimming (both hands are busy).
+        const unarmed = spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 });
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
@@ -334,6 +350,7 @@ export class Room {
     this.pickups.step(this.tick);
     this.casino.step(this.tick);
     this.basketball?.step(this.tick);
+    this.volleyball?.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);
     this.estates.step(this.tick);
