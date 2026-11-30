@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
-import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type BankStateMessage, type CasinoStateMessage } from '@game/shared';
+import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { Room } from './room';
 import { createStaticHandler } from './static';
@@ -58,7 +58,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     }
   };
 
-  const sendEvent = (id: number, message: CasinoStateMessage | BankStateMessage): void => {
+  const sendEvent = (id: number, message: CasinoStateMessage | BankStateMessage | MarketStateMessage): void => {
     const ws = sockets.get(id);
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(encode(message));
   };
@@ -67,6 +67,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     // Table changes go out at once (they are events, not a stream); costs nothing when nobody is inside.
     room.casino.flush(sendEvent);
     room.bank.flush(room.players.keys(), sendEvent);
+    room.market.flush(room.players.keys(), sendEvent);
     ticksSinceSnapshot += ran;
     if (ticksSinceSnapshot >= SNAPSHOT_EVERY_TICKS) {
       ticksSinceSnapshot = 0;
@@ -121,6 +122,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         if (message.type === MessageType.Input) room.receiveInputs(player.id, message.inputs);
         else if (message.type === MessageType.CasinoAction) room.casino.action(player.id, message.action, message.arg, room.tick);
         else if (message.type === MessageType.BankAction) room.bank.action(player.id, message.action, message.item, room.tick);
+        else if (message.type === MessageType.MarketAction) room.market.action(player.id, message.action, message.stall, message.item);
       } catch (error) {
         if (error instanceof ProtocolError) ws.close(1002, error.message.slice(0, 100));
         else throw error;

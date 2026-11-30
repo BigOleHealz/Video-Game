@@ -2,7 +2,7 @@
  * Layout types shared by the simulation and the views. Metres, +Y up, x east, z south
  * (north is -Z). Ground is flat at y = 0; sidewalk curbs are visual only until terrain arrives.
  */
-export type FootprintKind = 'tower' | 'hero' | 'bank' | 'club' | 'casino' | 'garage' | 'storefront' | 'cafe' | 'apartments';
+export type FootprintKind = 'tower' | 'hero' | 'bank' | 'club' | 'casino' | 'garage' | 'storefront' | 'cafe' | 'apartments' | 'house' | 'market' | 'fuel' | 'beachclub';
 
 export interface Footprint {
   id: string;
@@ -41,6 +41,12 @@ export interface Bounds {
   south: number;
 }
 
+/** A piece of ground: an island, a beach, or a bridge deck. Where two touch, people and cars cross; elsewhere the edge is the shore. */
+export interface Land extends Bounds {
+  name: string;
+  kind: 'land' | 'sand' | 'bridge';
+}
+
 export interface Pose {
   x: number;
   z: number;
@@ -48,7 +54,10 @@ export interface Pose {
 }
 
 export interface BlockLayout {
+  /** The box round every land, for anything that needs the world's extent. */
   bounds: Bounds;
+  /** The ground itself. Everything else (roads, buildings, people) stands on one of these. */
+  lands: Land[];
   roads: Road[];
   sidewalk: number;
   buildings: Footprint[];
@@ -79,4 +88,62 @@ export function curbLamps(roads: Road[], buildings: Footprint[]): Pose[] {
     }
   }
   return lamps;
+}
+
+/** True when (x, z) is on some land, at least `margin` in from its shore. Land that touches other land has no shore there. */
+export function onLand(layout: Pick<BlockLayout, 'lands'>, x: number, z: number, margin = 0): boolean {
+  return layout.lands.some((l) => {
+    if (x < l.west || x > l.east || z < l.north || z > l.south) return false;
+    if (margin <= 0) return true;
+    // Near an edge, it counts only if the ground carries on past it (a neighbouring land).
+    const ok = (px: number, pz: number) => layout.lands.some((m) => px >= m.west && px <= m.east && pz >= m.north && pz <= m.south);
+    return ok(x - margin, z) && ok(x + margin, z) && ok(x, z - margin) && ok(x, z + margin);
+  });
+}
+
+/** A straight piece of shoreline: where land meets water. `axis` 'x' runs along X at z = `at`. */
+export interface ShoreEdge {
+  axis: 'x' | 'z';
+  at: number;
+  from: number;
+  to: number;
+  /** Which way the water is: +1 or -1 along the other axis. */
+  out: 1 | -1;
+}
+
+/** Every land's edges, minus the stretches another land continues across (a causeway's ends, a beach's join). */
+export function shoreEdges(lands: readonly Land[]): ShoreEdge[] {
+  const edges: ShoreEdge[] = [];
+  const subtract = (spans: [number, number][], a: number, b: number): [number, number][] =>
+    spans.flatMap(([s, e]): [number, number][] => (b <= s || a >= e ? [[s, e]] : [...(a > s ? [[s, a] as [number, number]] : []), ...(b < e ? [[b, e] as [number, number]] : [])]));
+  for (const l of lands) {
+    const sides: { axis: 'x' | 'z'; at: number; from: number; to: number; out: 1 | -1 }[] = [
+      { axis: 'x', at: l.north, from: l.west, to: l.east, out: -1 },
+      { axis: 'x', at: l.south, from: l.west, to: l.east, out: 1 },
+      { axis: 'z', at: l.west, from: l.north, to: l.south, out: -1 },
+      { axis: 'z', at: l.east, from: l.north, to: l.south, out: 1 },
+    ];
+    for (const side of sides) {
+      let spans: [number, number][] = [[side.from, side.to]];
+      for (const o of lands) {
+        if (o === l) continue;
+        // The neighbour covers this edge where it spans the strip just outside it.
+        const probe = side.at + side.out * 0.01;
+        if (side.axis === 'x' && probe > o.north && probe < o.south) spans = subtract(spans, o.west, o.east);
+        if (side.axis === 'z' && probe > o.west && probe < o.east) spans = subtract(spans, o.north, o.south);
+      }
+      for (const [from, to] of spans) if (to - from > 0.01) edges.push({ ...side, from, to });
+    }
+  }
+  return edges;
+}
+
+/** The box round a set of lands. */
+export function landBounds(lands: readonly Land[]): Bounds {
+  return {
+    west: Math.min(...lands.map((l) => l.west)),
+    east: Math.max(...lands.map((l) => l.east)),
+    north: Math.min(...lands.map((l) => l.north)),
+    south: Math.max(...lands.map((l) => l.south)),
+  };
 }

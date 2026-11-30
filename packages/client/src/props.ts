@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { color, mix, uniform, vertexColor } from 'three/tsl';
-import { createRng, signalLight, type BlockLayout } from '@game/shared';
+import { createRng, onLand, signalLight, type BlockLayout } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { assemble } from './kit/assemble';
 import type { Kit } from './kit/kit-view';
@@ -37,8 +37,7 @@ export function signalPoses(layout: BlockLayout): SignalPose[] {
         for (const sz of [-1, 1]) {
           const x = a.at + sx * (a.width / 2 + 0.7);
           const z = b.at + sz * (b.width / 2 + 0.7);
-          const { west, east, north, south } = layout.bounds;
-          if (x < west || x > east || z < north || z > south || inBuilding(layout, x, z, 0.3)) continue;
+          if (!onLand(layout, x, z) || inBuilding(layout, x, z, 0.3)) continue;
           // Only where both roads actually reach the crossing.
           if (b.at < a.from || b.at > a.to || a.at < b.from || a.at > b.to) continue;
           const overEw = sx === sz;

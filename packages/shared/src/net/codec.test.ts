@@ -181,4 +181,33 @@ describe('codec', () => {
     bad[2 + 4] = 9; // teller phase
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
+
+  const marketState = {
+    type: MessageType.MarketState,
+    revision: 9001,
+    stalls: [
+      { down: false, stock: { snack: 0, wrap: 2, tape: 3 } },
+      { down: true, stock: { snack: 6, wrap: 0, tape: 0 } },
+    ],
+    you: { items: { snack: 4, wrap: 1, tape: 99 }, notice: 3, noticeSeq: 200 },
+  } as const;
+
+  it('round-trips market actions and state', () => {
+    const action = { type: MessageType.MarketAction, action: 1, stall: 3, item: 2 } as const;
+    expect(decode(encode(action))).toEqual(action);
+    const copy = { ...marketState, stalls: marketState.stalls.map((s) => ({ ...s, stock: { ...s.stock } })), you: { ...marketState.you, items: { ...marketState.you.items } } };
+    expect(decode(encode(copy))).toEqual(marketState);
+    const empty = { ...copy, stalls: [] };
+    expect(decode(encode(empty))).toEqual({ ...marketState, stalls: [] });
+  });
+
+  it('rejects truncated and malformed market messages', () => {
+    const action = new Uint8Array(encode({ type: MessageType.MarketAction, action: 1, stall: 0, item: 0 }));
+    expect(() => decode(action.slice(0, action.length - 1))).toThrow(ProtocolError);
+    const state = new Uint8Array(encode({ ...marketState, stalls: marketState.stalls.map((s) => ({ ...s })), you: { ...marketState.you } }));
+    expect(() => decode(state.slice(0, state.length - 1))).toThrow(ProtocolError);
+    const bad = state.slice();
+    bad[bad.length - 2] = 250; // notice
+    expect(() => decode(bad)).toThrow(ProtocolError);
+  });
 });
