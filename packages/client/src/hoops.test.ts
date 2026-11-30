@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COURT, COURT_STATE_TYPE, CourtPhase, ResultFlag, type CourtStateMessage } from '@game/shared';
-import { courtNews, courtPrompt, heldBall, liftFor } from './hoops';
+import { bounceAt, bounceY, courtNews, courtPrompt, DRIBBLE, dribblePhase, heldBall, liftFor } from './hoops';
 
 const base = (over: Partial<CourtStateMessage> = {}): CourtStateMessage => ({
   type: COURT_STATE_TYPE,
@@ -53,5 +53,27 @@ describe('basketball overlay', () => {
     // In front of the body (yaw 0 faces -Z).
     expect(chest.z).toBeLessThan(0);
     expect(set.z).toBeLessThan(0);
+  });
+
+  it('keeps a dribbled ball in the hand from each catch to the push, and free from the push to the next catch', () => {
+    expect(dribblePhase(0)).toBeNull();
+    expect(dribblePhase(DRIBBLE.releases[0]! - 0.01)).toBeNull();
+    expect(dribblePhase(DRIBBLE.releases[0]!)).toBe(0);
+    const mid = (DRIBBLE.releases[1]! + DRIBBLE.catches[2]!) / 2;
+    expect(dribblePhase(mid)).toBeCloseTo(0.5, 5);
+    // Every beat lets go before it catches again, and the clip ends on a catch, so the loop is seamless.
+    DRIBBLE.releases.forEach((r, i) => expect(r).toBeLessThan(DRIBBLE.catches[i + 1]!));
+    expect(dribblePhase(DRIBBLE.catches[DRIBBLE.catches.length - 1]!)).toBeNull();
+  });
+
+  it('drives a dribble straight to the floor and back up to the hand', () => {
+    const floor = 0.12;
+    expect(bounceY(0, 0.8, 1.0, floor)).toBeCloseTo(0.8);
+    expect(bounceY(1, 0.8, 1.0, floor)).toBeCloseTo(1.0);
+    const hit = bounceAt(0.8, 1.0, floor);
+    expect(bounceY(hit, 0.8, 1.0, floor)).toBeCloseTo(floor);
+    // Down and up at the same speed: the bounce comes a little before halfway when the catch is higher than the push.
+    expect(hit).toBeLessThan(0.5);
+    for (let s = 0; s <= 1; s += 0.05) expect(bounceY(s, 0.8, 1.0, floor)).toBeGreaterThanOrEqual(floor - 1e-9);
   });
 });

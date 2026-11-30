@@ -224,7 +224,6 @@ export class Simulation {
       this.physics.addCharacter(id, state.x, state.y, state.z);
     }
     this.physics.placeCharacter(id, state.x, state.y, state.z);
-    this.physics.setCharacterEnabled(id, state.vehicle === 0);
   }
 
   removePlayer(id: number): void {
@@ -383,7 +382,6 @@ export class Simulation {
         }
         p.vx = p.vz = 0;
       }
-      this.physics.setCharacterEnabled(id, true);
       this.physics.placeCharacter(id, p.x, p.y, p.z);
       return;
     }
@@ -467,7 +465,6 @@ export class Simulation {
     best.ai = false;
     p.vehicle = best.id;
     resetSwim(p);
-    this.physics.setCharacterEnabled(id, false);
   }
 
   /** Off a boat: onto the promenade when she's alongside it, otherwise into the water. */

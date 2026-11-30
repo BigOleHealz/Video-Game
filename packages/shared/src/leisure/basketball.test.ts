@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { TICK_DT } from '../constants';
-import { COURT, flightOver, HOOP, hoopHeading, launch, LONG_SHOT, onCourt, shotWindow, startFlight, stepFlight, type Contact } from './basketball';
+import { BALL_GRAVITY, COURT, flightOver, HOOP, hoopHeading, launch, LONG_SHOT, onCourt, rimBounce, shotWindow, startFlight, stepFlight, type Ball, type Contact } from './basketball';
+
+/** Free flight for one 30 Hz tick (no contacts). */
+function stepBall(b: Ball): void {
+  const dt = 1 / 30;
+  b.x += b.vx * dt;
+  b.z += b.vz * dt;
+  b.y += b.vy * dt - BALL_GRAVITY * dt * dt * 0.5;
+  b.vy -= BALL_GRAVITY * dt;
+}
 
 /** Plays a shot out at the server's step; returns whether it went in and every contact. */
 function play(x: number, z: number, power: number, yawOffset = 0) {
@@ -66,6 +75,31 @@ describe('basketball shots', () => {
     const { center, halfWidth } = shotWindow(x, z);
     const found = [1.05, 1.2, 1.35, 1.5, -1.05, -1.2, -1.35, -1.5].some((k) => play(x, z, center + halfWidth * k).contacts.includes('rim'));
     expect(found).toBe(true);
+  });
+
+  it('a ball coming down on the front of the rim kicks back out, and one on the back kicks long', () => {
+    // Dropping 5 cm outside the front of the rim (the shooter's side, +z), moving towards the board.
+    const front = { x: HOOP.x, y: HOOP.y + 0.2, z: HOOP.z + HOOP.radius + 0.05, vx: 0, vy: -3, vz: -1 };
+    let hit = false;
+    for (let i = 0; i < 20 && !hit; i++) hit = rimBounce(front, false) || (stepBall(front), false);
+    expect(hit).toBe(true);
+    expect(front.vy).toBeGreaterThan(0);
+    expect(front.vz).toBeGreaterThan(-1);
+    // On the back iron, from above, it goes on towards the board and up.
+    const back = { x: HOOP.x, y: HOOP.y + 0.2, z: HOOP.z - HOOP.radius - 0.02, vx: 0, vy: -3, vz: 0 };
+    hit = false;
+    for (let i = 0; i < 20 && !hit; i++) hit = rimBounce(back, false) || (stepBall(back), false);
+    expect(hit).toBe(true);
+    expect(back.vz).toBeLessThan(0);
+    expect(back.vy).toBeGreaterThan(0);
+  });
+
+  it('never touches a shot that is dropping cleanly through', () => {
+    const clean = { x: HOOP.x, y: HOOP.y + 0.15, z: HOOP.z + 0.02, vx: 0, vy: -4, vz: -0.3 };
+    for (let i = 0; i < 10; i++) {
+      expect(rimBounce(clean, true)).toBe(false);
+      stepBall(clean);
+    }
   });
 
   it('knows where the court is', () => {

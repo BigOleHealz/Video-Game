@@ -51,7 +51,8 @@ async function marineStepMs(): Promise<number> {
 }
 const marineMs = await marineStepMs();
 
-const server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: TRAFFIC_COUNT, peds: Number(process.env.PEDS ?? PED_COUNT), police: true, marine: true });
+// One room holding every bot: this measures a full room's tick, not the room manager's spread.
+const server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: TRAFFIC_COUNT, peds: Number(process.env.PEDS ?? PED_COUNT), police: true, marine: true, roomCapacity: BOTS, roomReserve: 0, maxRooms: 1 });
 const samples: number[] = [];
 const step = server.room.step.bind(server.room);
 server.room.step = () => {
