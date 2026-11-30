@@ -1,4 +1,5 @@
 import type { PhysicsWorld, SweepHit } from './physics';
+import { carTilt, WATER_LEVEL } from './water';
 
 /**
  * Called when the car hits a destructible chunk. Returns true when the obstacle broke, so the
@@ -254,8 +255,10 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
   const direction = Math.sign(throttle);
   const opposing = v.speed * direction < 0;
   const braking = opposing || v.shift > 0;
-  // Out of fuel: the pedal still brakes against the direction of travel, but nothing drives the wheels.
-  const empty = v.fuel === 0;
+  // What the wheels are on: sand (softer, and down a beach into the sea) or the street.
+  const ground = physics ? groundUnder(v, physics) : STREET;
+  // Out of fuel, or flooded: the pedal still brakes against the direction of travel, but nothing drives the wheels.
+  const empty = v.fuel === 0 || ground.flooded;
   const h = dt / SUBSTEPS;
   let dx = 0;
   let dz = 0;
@@ -274,7 +277,14 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
       const stop = CHEETAH.brakeForce / CHEETAH.mass;
       want = clamp(-v.speed, -stop * h, stop * h) / h;
     } else want = (coastSpeed(v.speed, h) - v.speed) / h;
-    integrate(v, want, drive, braking && !!throttle, handbrake, throttle > 0, h);
+    integrate(v, want, drive, braking && !!throttle, handbrake, throttle > 0, h, ground.traction);
+    if (ground.roll || ground.drag) {
+      // Sand and water hold the car back: a rolling drag that grows with the sink, and a quadratic one with the water.
+      const pace = Math.abs(v.speed);
+      v.speed -= Math.sign(v.speed) * Math.min(pace, (ground.roll + ground.drag * pace * pace) * h);
+    }
+    // Down a beach's slope: rolls downhill unless the brakes hold it.
+    if (ground.pull && !handbrake && !(braking && throttle)) v.speed += ground.pull * h;
     dx += (-Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.lateral) * h;
     dz += (-Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.lateral) * h;
   }
@@ -298,7 +308,8 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
 }
 
 /** One dynamics substep: tyre forces, the friction circles, assists, then the chassis moves. */
-function integrate(v: VehicleState, want: number, drive: boolean, braking: boolean, handbrake: boolean, power: boolean, h: number): void {
+function integrate(v: VehicleState, want: number, drive: boolean, braking: boolean, handbrake: boolean, power: boolean, h: number, traction = 1): void {
+  const gripLong = CHEETAH.gripLong * traction;
   const m = CHEETAH.mass;
   const u = v.speed;
   const lat = v.lateral;
@@ -313,21 +324,21 @@ function integrate(v: VehicleState, want: number, drive: boolean, braking: boole
   const across = Math.min(0.95, Math.abs((m * CHEETAH.cgHeight * v.roll) / CHEETAH.rollGain / CHEETAH.track));
   const shiftF = Math.min(loadF / 2, across * CHEETAH.rollFront);
   const shiftR = Math.min(loadR / 2, across * (1 - CHEETAH.rollFront));
-  const gripF = tyreGrip(loadF / 2 + shiftF, CHEETAH.gripFront) + tyreGrip(loadF / 2 - shiftF, CHEETAH.gripFront);
-  const gripR = tyreGrip(loadR / 2 + shiftR, CHEETAH.gripRear) + tyreGrip(loadR / 2 - shiftR, CHEETAH.gripRear);
+  const gripF = (tyreGrip(loadF / 2 + shiftF, CHEETAH.gripFront) + tyreGrip(loadF / 2 - shiftF, CHEETAH.gripFront)) * traction;
+  const gripR = (tyreGrip(loadR / 2 + shiftR, CHEETAH.gripRear) + tyreGrip(loadR / 2 - shiftR, CHEETAH.gripRear)) * traction;
 
   // Longitudinal: rear drive with traction control, four-wheel brakes with ABS.
   const force = m * want;
   const share = loadF / (loadF + loadR);
-  const fxF = braking ? clamp(force * share, -CHEETAH.gripLong * loadF, CHEETAH.gripLong * loadF) : 0;
+  const fxF = braking ? clamp(force * share, -gripLong * loadF, gripLong * loadF) : 0;
   const fxR = drive
-    ? clamp(force, -0.92 * CHEETAH.gripLong * loadR, 0.92 * CHEETAH.gripLong * loadR)
+    ? clamp(force, -0.92 * gripLong * loadR, 0.92 * gripLong * loadR)
     : braking
-      ? clamp(force * (1 - share), -CHEETAH.gripLong * loadR, CHEETAH.gripLong * loadR)
+      ? clamp(force * (1 - share), -gripLong * loadR, gripLong * loadR)
       : force;
   // Hard braking or wheelspin leaves less of the friction circle for cornering.
-  const circleF = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxF) / (CHEETAH.gripLong * loadF))) ** 2);
-  const circleR = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxR) / (CHEETAH.gripLong * loadR))) ** 2);
+  const circleF = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxF) / (gripLong * loadF))) ** 2);
+  const circleR = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxR) / (gripLong * loadR))) ** 2);
 
   // Front axle, with the counter-steer assist in wheelAngle.
   const frontLat = lat + FRONT * w;
@@ -366,7 +377,7 @@ function integrate(v: VehicleState, want: number, drive: boolean, braking: boole
   // and a tail stepping out (rotating into the slide): hard off the throttle, so a lift mid-corner
   // doesn't spin the car, and softly on it, so a handbrake flick can be held as a powered drift.
   if (!handbrake && pace > 2) {
-    const most = (1.3 * CHEETAH.gripRear * G) / Math.max(pace, 5);
+    const most = (1.3 * CHEETAH.gripRear * traction * G) / Math.max(pace, 5);
     const over = Math.abs(w) - most;
     if (over > 0) moment -= (Math.sign(w) * CHEETAH.inertia * over) / 0.4;
     const out = Math.abs(beta) - 0.12;
@@ -466,6 +477,36 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
     if (hooks?.crash && hardest > 0) hooks.crash(v, hardest);
   }
   physics.placeBox(v.id, v.x, v.z, v.yaw);
+  // The wheels stand on the ground: down a beach's slope into the water (on the wire's float32 grid).
+  v.y = Math.fround(physics.carGround(v.x, v.z).y);
+}
+
+/** The street: full grip, nothing holding the car back, no slope. */
+const STREET = { traction: 1, roll: 0, drag: 0, pull: 0, flooded: false } as const;
+/** Water this deep over the wheels (m) floods the engine: the car stalls until it's back in the shallows. */
+export const FLOOD_DEPTH = 0.7;
+/** Dry sand: less grip, and the wheels sink in (a rolling drag, m/s², and a quadratic one, per m). */
+const SAND = { traction: 0.6, roll: 1.2, drag: 0.014 };
+/** Wet sand down a beach's slope is firmer; the water adds its own drag as it gets deeper. */
+const WET = { traction: 0.7, roll: 0.5, drag: 0.01 };
+const WATER = { roll: 3, drag: 0.15 };
+
+/** What a car's wheels are on at its position: grip, drags, the slope's pull along its heading, and whether it's flooded. */
+function groundUnder(v: VehicleState, physics: PhysicsWorld): { traction: number; roll: number; drag: number; pull: number; flooded: boolean } {
+  const g = physics.carGround(v.x, v.z);
+  if (!g.sand) return STREET;
+  if (g.y >= 0) return { ...SAND, pull: 0, flooded: false };
+  const depth = Math.max(0, WATER_LEVEL - g.y);
+  const wet = Math.min(1, depth / FLOOD_DEPTH);
+  const tilt = carTilt(physics.lands, v.x, v.z, v.yaw, CHEETAH.halfLength, CHEETAH.halfWidth);
+  return {
+    traction: WET.traction,
+    roll: WET.roll + WATER.roll * wet,
+    drag: WET.drag + WATER.drag * wet,
+    // Gravity along the car's heading: nose down the slope, it rolls forward.
+    pull: -G * Math.sin(tilt.pitch),
+    flooded: depth > FLOOD_DEPTH,
+  };
 }
 
 function setWorldVelocity(v: VehicleState, vx: number, vz: number): void {
