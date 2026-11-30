@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { float, instancedDynamicBufferAttribute, positionGeometry, positionLocal, sin, smoothstep, vec3 } from 'three/tsl';
-import { CHEETAH, Dent, DENT_FULL } from '@game/shared';
+import { CHEETAH, Dent, DENT_FULL, Wheel } from '@game/shared';
 import { CHEETAH_STYLE, type CarStyle } from './car-styles';
 
 export interface CarPose {
@@ -24,7 +24,20 @@ export interface CarPose {
   siren?: boolean;
   /** Crumple zones from the server (shared dents.ts), 0..255 each; missing while untouched. */
   dents?: readonly number[];
+  /** Tyres shot out (shared tyres.ts Wheel bits); missing with none. */
+  flats?: number;
 }
+
+/** A flat corner sits lower: the body leans toward it (rad per flat, along and across) and drops (m per flat). */
+const FLAT_SAG_PITCH = 0.022;
+const FLAT_SAG_ROLL = 0.03;
+const FLAT_SAG_DROP = 0.025;
+/** The rim and the flapping rubber shake the body (rad at speed). */
+const FLAT_WOBBLE = 0.012;
+/** How far a flat tyre squashes (share of its height), and how far its hub drops (m). */
+const FLAT_SQUASH = 0.82;
+const FLAT_HUB_DROP = 0.07;
+const CORNER_BIT: Record<Corner, number> = { FL: Wheel.FrontLeft, FR: Wheel.FrontRight, RL: Wheel.RearLeft, RR: Wheel.RearRight };
 
 /** How far (m) each zone caves in when fully dented: the nose folds back further than the boot or a door. */
 export const CRUMPLE = { front: 0.5, rear: 0.38, side: 0.24, roof: 0.3 } as const;
@@ -224,6 +237,9 @@ export class CarFleet {
   private seen = new Set<number>();
   private base = new THREE.Matrix4();
   private wheelM = new THREE.Matrix4();
+  private flatAt = new THREE.Vector3();
+  private flatScale = new THREE.Matrix4();
+  private flatSquash = new THREE.Matrix4().makeScale(1, FLAT_SQUASH, 1);
   private steerQ = new THREE.Quaternion();
   private spinQ = new THREE.Quaternion();
   private up = new THREE.Vector3(0, 1, 0);
@@ -420,8 +436,25 @@ export class CarFleet {
   /** The matrix that places a car's body (fitted frame) in the world: yaw, the ground's tilt, then suspension pitch and roll about its pivot. */
   bodyMatrix(car: CarPose, out: THREE.Matrix4): THREE.Matrix4 {
     const tilt = this.ground?.(car.x, car.z, car.yaw);
-    this.e.set((tilt?.pitch ?? 0) - (car.pitch ?? 0), car.yaw, (tilt?.roll ?? 0) - (car.roll ?? 0), 'YXZ');
-    return out.compose(this.p.set(car.x, car.y + BODY_PIVOT, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
+    let pitch = car.pitch ?? 0;
+    let roll = car.roll ?? 0;
+    let drop = 0;
+    if (car.flats) {
+      const f = car.flats;
+      const n = (bit: number): number => (f & bit ? 1 : 0);
+      const front = n(Wheel.FrontLeft) + n(Wheel.FrontRight);
+      const rear = n(Wheel.RearLeft) + n(Wheel.RearRight);
+      const left = n(Wheel.FrontLeft) + n(Wheel.RearLeft);
+      const right = n(Wheel.FrontRight) + n(Wheel.RearRight);
+      // Nose down over flat fronts, leaning toward the flat side, and a shake that follows the rims round.
+      const turn = this.rolled.get(car.id)?.[0] ?? 0;
+      const shake = FLAT_WOBBLE * Math.min(1, Math.abs(car.speed ?? 0) / 8) * Math.sin(turn * 2);
+      pitch += (front - rear) * FLAT_SAG_PITCH + shake * 0.5;
+      roll += (right - left) * FLAT_SAG_ROLL + shake;
+      drop = (front + rear) * FLAT_SAG_DROP;
+    }
+    this.e.set((tilt?.pitch ?? 0) - pitch, car.yaw, (tilt?.roll ?? 0) - roll, 'YXZ');
+    return out.compose(this.p.set(car.x, car.y + BODY_PIVOT - drop, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
   }
 
   /**
@@ -502,7 +535,14 @@ export class CarFleet {
     // Positive wheel angle steers right: from forward -Z toward +X, a negative turn about +Y.
     this.steerQ.setFromAxisAngle(this.up, corner[0] === 'F' && !car.wrecked ? -(car.wheel ?? 0) : 0);
     if (kind === 'wheel') this.steerQ.multiply(this.spinQ.setFromAxisAngle(this.axle, turns[CORNERS.indexOf(corner)]!));
-    this.wheelM.compose(hub.at, this.steerQ, this.one);
+    const flat = ((car.flats ?? 0) & CORNER_BIT[corner]) !== 0;
+    if (!flat) {
+      this.wheelM.compose(hub.at, this.steerQ, this.one);
+      return this.wheelM.premultiply(this.base);
+    }
+    // Down on its rim: the hub drops and the tyre squashes top to bottom (in the car's frame, so it stays squashed as it spins).
+    this.wheelM.compose(this.flatAt.copy(hub.at).setY(hub.at.y - FLAT_HUB_DROP), this.steerQ, this.one);
+    this.wheelM.premultiply(this.flatScale.makeTranslation(0, -hub.at.y + FLAT_HUB_DROP, 0)).premultiply(this.flatSquash).premultiply(this.flatScale.makeTranslation(0, hub.at.y - FLAT_HUB_DROP, 0));
     return this.wheelM.premultiply(this.base);
   }
 

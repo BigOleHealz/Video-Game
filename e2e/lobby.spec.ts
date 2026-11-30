@@ -30,6 +30,9 @@ test('the home screen lists rooms, Play joins one, and the menu leaves for home 
   expect(first).toMatchObject({ status: 'connected', room: 'bay-1' });
   await expect(page.locator('.rb span')).toContainText('Bay 1');
   await expect(page.locator('.home')).toHaveCount(0);
+  // Regression: a Free Roam room showed "Zombie Survival: the next game is starting" for good. No zombie notice here.
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.zb')).toBeHidden();
   // The renderer's canvas plus the minimap's and the full map's.
   const canvases = await page.locator('canvas').count();
 

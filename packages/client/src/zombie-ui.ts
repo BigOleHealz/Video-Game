@@ -55,7 +55,7 @@ export class ZombieUi {
     return this.state;
   }
 
-  update(state: ZombieStateMessage): void {
+  update(state: ZombieStateMessage | null): void {
     this.state = state;
   }
 
