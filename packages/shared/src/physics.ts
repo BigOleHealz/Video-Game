@@ -12,7 +12,7 @@ import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
 import { edgeOf, shoreEdges, type BlockLayout, type Land } from './world/block';
-import { BRIDGE_PARAPET, BRIDGE_RISE, bridgeFootprints, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, leafOf, nearestTip, overBridge, PARAPET_HEIGHT, type Bridge } from './bridge';
+import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { BAY_BOUNDS, BEACH_SLOPE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
 
 let ready: Promise<void> | null = null;
@@ -86,6 +86,19 @@ export interface RayHit {
  * the server and the client's prediction agree. Only queries are used: nothing
  * here is stepped as a dynamic body, which keeps the server's per-tick cost low.
  */
+/**
+ * A pose given in a bridge's own frame (bridge.ts): height y, along it lz, across it lx, tilted phi about its
+ * across axis. Returns the world position and rotation, turned by the bridge's frameTurn about +y.
+ */
+function framePose(b: Bridge, y: number, lz: number, lx: number, phi: number): { x: number; y: number; z: number; q: { x: number; y: number; z: number; w: number } } {
+  const [x, z] = toWorld(b, lx, lz);
+  const [sx, cx] = [Math.sin(phi / 2), Math.cos(phi / 2)];
+  const turn = frameTurn(b) / 2;
+  const [s1, c1] = [Math.sin(turn), Math.cos(turn)];
+  // The turn about y, then the tilt about the bridge's x: q = qy * qx.
+  return { x, y, z, q: { x: c1 * sx, y: s1 * cx, z: -s1 * sx, w: c1 * cx } };
+}
+
 export class PhysicsWorld {
   readonly world: RAPIER.World;
   private controller: RAPIER.KinematicCharacterController;
@@ -129,7 +142,7 @@ export class PhysicsWorld {
   /** Each bridge's leaf angle now (rad, 0 closed), by index: the room's bridge state sets it (setBridgeAngles). */
   readonly bridgeAngles: number[] = [];
   /** The leaves' deck and parapet slabs, with their closed pose, to turn about their hinges as the leaves lift. */
-  private leaves: { collider: RAPIER.Collider; bridge: number; hinge: number; sense: number; y: number; z: number; phi: number }[] = [];
+  private leaves: { collider: RAPIER.Collider; bridge: number; hinge: number; sense: number; x: number; y: number; z: number; phi: number }[] = [];
   /** Swimmers move with their own controller: no stepping up or snapping down, and the bay has no floor collider. */
   private swimController: RAPIER.KinematicCharacterController;
   /** The skate park's rails, by handle: walkers meet them, riders grind them (ride.ts) and pass by them. */
@@ -253,11 +266,19 @@ export class PhysicsWorld {
    */
   private addBridge(b: Bridge, index: number): void {
     const stations = deckStations(b);
+    // Everything is laid out in the bridge's own frame (bridge.ts) and turned onto the world as it's placed.
     const slab = (s: ReturnType<typeof deckSlabs>[number], i: number) => {
-      const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(s.hx, s.hy, s.hz).setTranslation(s.x, s.y, s.z).setRotation({ x: s.qx, y: 0, z: 0, w: s.qw }));
+      const pose = framePose(b, s.y, s.z, s.x, 2 * Math.atan2(s.qx, s.qw));
+      const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(s.hx, s.hy, s.hz).setTranslation(pose.x, pose.y, pose.z).setRotation(pose.q));
       const leaf = leafOf(b, stations[i]!, stations[i + 1]!);
-      if (leaf) this.leaves.push({ collider, bridge: index, hinge: leaf.hinge, sense: leaf.sense, y: s.y, z: s.z, phi: 2 * Math.atan2(s.qx, s.qw) });
+      if (leaf) this.leaves.push({ collider, bridge: index, hinge: leaf.hinge, sense: leaf.sense, x: s.x, y: s.y, z: s.z, phi: 2 * Math.atan2(s.qx, s.qw) });
       return collider.handle;
+    };
+    // An upright box in the bridge's frame: an east-west bridge's swaps its extents.
+    const upright = (lx0: number, lx1: number, y0: number, y1: number, lz0: number, lz1: number) => {
+      const [cx, cz] = toWorld(b, (lx0 + lx1) / 2, (lz0 + lz1) / 2);
+      const [hx, hz] = b.axis === 'ew' ? [(lz1 - lz0) / 2, (lx1 - lx0) / 2] : [(lx1 - lx0) / 2, (lz1 - lz0) / 2];
+      return RAPIER.ColliderDesc.cuboid(hx, (y1 - y0) / 2, hz).setTranslation(cx, (y0 + y1) / 2, cz);
     };
     deckSlabs(b).forEach((s, i) => this.ground.add(slab(s, i)));
     const half = b.width / 2;
@@ -270,16 +291,15 @@ export class PhysicsWorld {
       const inner = side < 0 ? x1 + RAIL_PROUD : x0 - RAIL_PROUD;
       const outer = side < 0 ? x0 - SEAWALL_THICKNESS : x1 + SEAWALL_THICKNESS;
       const [a, c] = [Math.min(inner, outer), Math.max(inner, outer)];
-      const rail = RAPIER.ColliderDesc.cuboid((c - a) / 2, (top - foot) / 2, (b.south - b.north) / 2).setTranslation((a + c) / 2, (top + foot) / 2, (b.south + b.north) / 2);
-      this.rails.add(this.world.createCollider(rail).handle);
+      this.rails.add(this.world.createCollider(upright(a, c, foot, top, b.north, b.south)).handle);
     }
     // What stands in the water: the bents' columns and the leaf piers, up to the deck's soffit over them (the lowest
     // of it: a leaf pier runs back under the top of a ramp). Clear of the road, so a car's box, level on the grade, never
     // catches a pier's top.
     const floor = WATER_LEVEL - FLOOR_DEPTH - 0.5;
-    for (const f of bridgeFootprints(b)) {
+    for (const f of localFootprints(b)) {
       const top = Math.min(deckAt(b, f.z0)!.h, deckAt(b, f.z1)!.h) - DECK_DEPTH;
-      this.world.createCollider(RAPIER.ColliderDesc.cuboid((f.x1 - f.x0) / 2, (top - floor) / 2, (f.z1 - f.z0) / 2).setTranslation((f.x0 + f.x1) / 2, (top + floor) / 2, (f.z0 + f.z1) / 2));
+      this.world.createCollider(upright(f.x0, f.x1, floor, top, f.z0, f.z1));
     }
   }
 
@@ -322,7 +342,9 @@ export class PhysicsWorld {
     for (let i = 0; i < this.bridges.length; i++) {
       const b = this.bridges[i]!;
       if (!overBridge(b, t.x, t.z) || deckHeight([b], t.x, t.z, [this.bridgeAngles[i]!]) !== null) continue;
-      t = centre(t.x, deckHeight([b], t.x, nearestTip(b, t.z, this.bridgeAngles[i]!), [this.bridgeAngles[i]!]) ?? 0, nearestTip(b, t.z, this.bridgeAngles[i]!));
+      const [lx, lz] = toLocal(b, t.x, t.z);
+      const [x, z] = toWorld(b, lx, nearestTip(b, lz, this.bridgeAngles[i]!));
+      t = centre(x, deckHeight([b], x, z, [this.bridgeAngles[i]!]) ?? 0, z);
     }
     if (this.slopeAt(t.x, t.z) !== undefined) {
       // On a beach's slope or a bridge's deck: slide along whatever stands there at this height (not the ground
@@ -691,9 +713,9 @@ export class PhysicsWorld {
       const turn = l.sense * this.bridgeAngles[l.bridge]!;
       const [c, s] = [Math.cos(turn), Math.sin(turn)];
       const [dy, dz] = [l.y - BRIDGE_RISE, l.z - l.hinge];
-      const t = l.collider.translation();
-      l.collider.setTranslation({ x: t.x, y: BRIDGE_RISE + dy * c - dz * s, z: l.hinge + dy * s + dz * c });
-      l.collider.setRotation({ x: Math.sin((l.phi + turn) / 2), y: 0, z: 0, w: Math.cos((l.phi + turn) / 2) });
+      const pose = framePose(this.bridges[l.bridge]!, BRIDGE_RISE + dy * c - dz * s, l.hinge + dy * s + dz * c, l.x, l.phi + turn);
+      l.collider.setTranslation(pose);
+      l.collider.setRotation(pose.q);
     }
     this.dirty = true;
   }

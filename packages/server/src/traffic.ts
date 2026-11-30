@@ -10,6 +10,8 @@ import {
   routableLanes,
   signalLight,
   gateLines,
+  localYaw,
+  toLocal,
   gatesDown,
   LeafPhase,
   TICK_DT,
@@ -528,13 +530,16 @@ export class Traffic {
    */
   private gateAhead(v: VehicleState): number {
     const bridges = this.sim.physics.bridges;
-    const north = -Math.cos(v.yaw);
     for (let i = 0; i < bridges.length; i++) {
       const b = bridges[i]!;
       const s = this.sim.bridgeStates[i];
-      if (!s || !gatesDown(s) || Math.abs(v.x - b.x) > b.width / 2 || v.z > b.south + GATE_REACH || v.z < b.north - GATE_REACH) continue;
+      if (!s || !gatesDown(s)) continue;
+      // In the bridge's own frame (bridge.ts), where it runs north to south.
+      const [x, z] = toLocal(b, v.x, v.z);
+      if (Math.abs(x - b.x) > b.width / 2 || z > b.south + GATE_REACH || z < b.north - GATE_REACH) continue;
+      const north = -Math.cos(localYaw(b, v.yaw));
       const lines = gateLines(b);
-      const d = north < -0.5 ? v.z - lines.south : north > 0.5 ? lines.north - v.z : -1;
+      const d = north < -0.5 ? z - lines.south : north > 0.5 ? lines.north - z : -1;
       if (d < 0) continue;
       if (s.phase === LeafPhase.Warning && v.speed * v.speed > 2 * MAX_BRAKE * 0.6 * d) continue;
       return d;
