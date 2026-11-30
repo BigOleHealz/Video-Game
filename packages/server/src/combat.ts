@@ -9,6 +9,12 @@ import {
   CHEETAH,
   boatSpec,
   isBoat,
+  dentRoof,
+  dentVehicle,
+  DENT_BLAST,
+  DENT_BLAST_ROOF,
+  DENT_PER_MS,
+  DENT_SPEED,
   inWater,
   isDiving,
   SWIM_HEIGHT,
@@ -20,6 +26,7 @@ import {
   RUNOVER_SPEED,
   VEHICLE_HEALTH,
   WRECK_RESPAWN_TICKS,
+  carSubmerged,
   Buttons,
   CHUNK_HEALTH,
   MAX_HEALTH,
@@ -85,6 +92,9 @@ import type { Marine } from './marine';
 import type { Birds } from './birds';
 import { GUNFIRE_SCARE } from './pedestrians';
 
+/** How long a sunk car with nobody aboard stays on the seabed before it's cleared (30 Hz ticks): 20 s. */
+export const SUNK_TICKS = 600;
+
 const HISTORY = MAX_REWIND_TICKS + 4;
 /** How far a melee hit startles pedestrians: a scuffle, not a gunshot. */
 const MELEE_SCARE = 12;
@@ -109,6 +119,8 @@ export class Combat {
   readonly burning = new Map<number, number>();
   /** Wrecks: the tick each one blew up. */
   readonly wrecks = new Map<number, number>();
+  /** Cars sunk in the bay with nobody aboard, by id: when each went under. */
+  private sunk = new Map<number, number>();
   /** The last tick each player was run over, so one pass is one hit. */
   private runover = new Map<number, number>();
   /** Who last damaged each vehicle: blowing it up, and what its blast kills, are theirs. */
@@ -139,7 +151,9 @@ export class Combat {
     private clock: () => number = () => 0,
     private peds?: Pedestrians,
   ) {
-    sim.onCrash = (v, incoming) => {
+    sim.onCrash = (v, incoming, nx, nz) => {
+      // The hit came from against the contact normal.
+      if (incoming > DENT_SPEED && !isBoat(v)) dentVehicle(v, -nx, -nz, (incoming - DENT_SPEED) * DENT_PER_MS);
       if (incoming > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, (incoming - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.clock());
     };
   }
@@ -420,6 +434,11 @@ export class Combat {
       const d = Math.hypot(v.x - x, BLAST_HEIGHT - y, v.z - z);
       if (d >= BLAST_RADIUS) continue;
       this.damageVehicle(v.id, BLAST_VEHICLE_DAMAGE * (1 - d / BLAST_RADIUS), tick, attacker);
+      if (!isBoat(v)) {
+        const dent = DENT_BLAST * (1 - d / BLAST_RADIUS);
+        dentVehicle(v, x - v.x, z - v.z, dent);
+        dentRoof(v, dent * DENT_BLAST_ROOF);
+      }
       // A car already burning goes up straight after: chain reactions.
       const at = this.burning.get(v.id);
       if (at !== undefined) this.burning.set(v.id, Math.min(at, tick + CHAIN_DELAY_TICKS));
@@ -467,6 +486,26 @@ export class Combat {
     }
   }
 
+  /**
+   * A car on the seabed with nobody aboard is gone after SUNK_TICKS: a parked car goes back to its spot (as a wreck
+   * does), anything else is cleared away.
+   */
+  private clearSunk(tick: number): void {
+    for (const v of this.sim.vehicles.values()) {
+      if (isBoat(v) || v.wrecked || v.driver || !carSubmerged(v) || this.wrecks.has(v.id)) {
+        this.sunk.delete(v.id);
+        continue;
+      }
+      const at = this.sunk.get(v.id) ?? tick;
+      this.sunk.set(v.id, at);
+      if (tick - at < SUNK_TICKS) continue;
+      this.sunk.delete(v.id);
+      if (this.sim.spawns.has(v.id)) this.wrecks.set(v.id, tick - WRECK_RESPAWN_TICKS);
+      else this.sim.removeVehicle(v.id);
+    }
+    for (const id of this.sunk.keys()) if (!this.sim.vehicles.has(id)) this.sunk.delete(id);
+  }
+
   /** Wrecks go back to their spawn once it's clear of people and cars. */
   private respawnWrecks(tick: number): void {
     for (const [id, at] of this.wrecks) {
@@ -492,6 +531,7 @@ export class Combat {
       if (!v) this.burning.delete(id);
       else if (tick >= at) this.explode(v, tick);
     }
+    this.clearSunk(tick);
     this.respawnWrecks(tick);
     for (const [id, arms] of this.arms) {
       const p = this.sim.players.get(id);

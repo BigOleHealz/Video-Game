@@ -86,7 +86,8 @@ const LANDMARK: Partial<Record<Style, { tint: number; accent: number; lit: numbe
   // Dark plum box: the neon sign does the talking.
   club: { tint: 0x4a3a52, accent: 0x18141c, lit: 0.15 },
   // Gold-washed Art Deco with teal trim.
-  casino: { tint: 0xf0bd45, accent: 0x8a5a14, lit: 0.7 },
+  // Cream travertine with brass trim.
+  casino: { tint: 0xeadcb8, accent: 0x9a6b1f, lit: 0.7 },
   garage: { tint: 0xd8d3c6, accent: 0x7a2b22, lit: 0.2 },
 };
 
@@ -159,18 +160,6 @@ export function storeys(h: number): Storeys {
   return best ?? { ground: minGround, floors: 0, floorHeight: FLOOR, parapet: h - minGround, roof: minGround };
 }
 
-/**
- * The stepped glass crown on a tall casino: two setback tiers over the roof, each a smaller tower of its own. They
- * share the tint of the gold shaft, so the whole thing reads as one gilded tower with a lit lantern on top.
- */
-export function crownTiers(b: Footprint): { x: number; z: number; w: number; d: number; h: number; base: number }[] {
-  if (styleFor(b) !== 'casino' || b.h < 60) return [];
-  return [
-    { x: b.x, z: b.z, w: Math.round(b.w * 0.72), d: Math.round(b.d * 0.72), h: 15, base: b.h },
-    { x: b.x, z: b.z, w: Math.round(b.w * 0.4), d: Math.round(b.d * 0.4), h: 11, base: b.h + 15 },
-  ];
-}
-
 export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
   const style = styleFor(b);
   const rng = createRng(hash(b.id));
@@ -224,7 +213,8 @@ export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
           case 'casino':
             // Glass the whole way along, under one continuous porte-cochère canopy.
             piece = i % 3 === 1 ? 'ground-storefront-door' : 'ground-storefront';
-            shade = 'canopy';
+            // The resort tower's porte-cochere is the forecourt's bronze fan canopy, not a flat slab.
+            if (b.h < 60) shade = 'canopy';
             break;
           case 'bank':
             piece = i === mid ? 'ground-door' : 'ground-window';
@@ -343,12 +333,6 @@ export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
     const px = b.x + (rng.next() - 0.5) * Math.max(0, b.w - 7);
     const pz = b.z + (i - (props.length - 1) / 2) * Math.min(4, (b.d - 6) / props.length) + 1;
     out.push({ piece, x: px, y: s.roof, z: pz, yaw: (Math.floor(rng.next() * 4) * Math.PI) / 2, sx: 1, sy: 1, sz: 1, u: 0, v: 0, tint, accent, lit: 0 });
-  });
-  crownTiers(b).forEach((t, k) => {
-    for (const p of planBuilding({ id: `${b.id}:crown${k}`, kind: 'hero', x: t.x, z: t.z, w: t.w, d: t.d, h: t.h, ...(b.front ? { front: b.front } : {}) }, layout)) {
-      // The crown is glass all the way down and wears the shaft's tint, so the whole tower reads as one gilded piece.
-      out.push({ ...p, y: p.y + t.base, tint, accent, lit: p.lit ? 0.75 : 0.4 });
-    }
   });
   return out;
 }

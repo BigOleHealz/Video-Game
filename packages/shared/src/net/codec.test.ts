@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
 import { STARTING_WEAPONS } from '../combat';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -137,6 +137,24 @@ describe('codec', () => {
     expect(decoded.players[0]).toMatchObject({ jack: 312, jackTicks: 104 });
     expect(decoded.players[1]?.jack).toBeUndefined();
     expect(decoded.players[1]?.jackTicks).toBeUndefined();
+  });
+
+  it('round-trips a dented car\'s crumple zones between plain cars, and leaves them off an untouched one', () => {
+    const car = { id: 1, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100 };
+    const vehicles = [car, { ...car, id: 2, model: 3, wheelspin: 1, dents: [255, 0, 40, 3, 128] }, { ...car, id: 3, dents: [0, 0, 0, 0, 0] }, { ...car, id: 4, x: 9 }];
+    const bytes = encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles, chunks: [], shots: [], blasts: [], peds: [] });
+    const decoded = decode(bytes);
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.vehicles.map((v) => v.dents)).toEqual([undefined, [255, 0, 40, 3, 128], undefined, undefined]);
+    expect(decoded.vehicles[3]).toMatchObject({ id: 4, x: 9 });
+    // The dent bit shares the model byte, and wheelspin the flags byte: neither bleeds into the other.
+    expect(decoded.vehicles[1]).toMatchObject({ model: 3, wheelspin: 1 });
+    expect(decoded.vehicles[0]!.model).toBeUndefined();
+    // Cut inside the dents: a protocol error, not a read past the end.
+    const raw = new Uint8Array(bytes);
+    const at = raw.findIndex((_, i) => [255, 0, 40, 3, 128].every((b, k) => raw[i + k] === b));
+    expect(at).toBeGreaterThan(0);
+    expect(() => decode(bytes.slice(0, at + 2))).toThrow(ProtocolError);
   });
 
   it('round-trips a player\'s aim pitch to under a degree, and leaves level aim off', () => {
@@ -456,6 +474,16 @@ describe('bird state', () => {
     bytes[at] = 0xff;
     bytes[at + 1] = 0xff;
     expect(() => decode(bytes.buffer)).toThrow(ProtocolError);
+  });
+});
+
+describe('prop state', () => {
+  it('round-trips knocked props on the centimetre grid, and refuses a truncated list', () => {
+    const m: PropStateMessage = { type: MessageType.PropState, revision: 12, knocked: [{ id: 0, at: 4000, vx: 10.25, vz: -3.5 }, { id: 83, at: 4100, vx: -0.01, vz: 0 }] };
+    expect(decode(encode(m))).toEqual(m);
+    expect(decode(encode({ ...m, knocked: [] }))).toEqual({ ...m, knocked: [] });
+    const bytes = new Uint8Array(encode(m));
+    expect(() => decode(bytes.slice(0, bytes.length - 3).buffer)).toThrow(ProtocolError);
   });
 });
 

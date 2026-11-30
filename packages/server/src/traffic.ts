@@ -479,6 +479,7 @@ export class Traffic {
     v.spin = 0;
     v.steer = 0;
     this.sim.physics.placeBox(v.id, v.x, v.z, v.yaw);
+    v.y = Math.fround(this.sim.physics.roadAt(v.x, v.z));
   }
 
   /**

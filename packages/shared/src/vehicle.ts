@@ -1,4 +1,5 @@
 import type { PhysicsWorld, SweepHit } from './physics';
+import { dentPull, dentSpeedScale } from './dents';
 import { carTilt, WATER_LEVEL } from './water';
 
 /**
@@ -7,15 +8,29 @@ import { carTilt, WATER_LEVEL } from './water';
  */
 export type ImpactHandler = (v: VehicleState, hit: SweepHit & { chunk: number }, incoming: number) => boolean;
 
-/** Told the hardest impact speed (m/s into the obstacle) of a step that hit something. The server turns it into damage. */
-export type CrashHandler = (v: VehicleState, incoming: number) => void;
+/**
+ * Told the hardest impact speed (m/s into the obstacle) of a step that hit something, and that
+ * contact's normal (pointing at the car, so the hit came from -nx, -nz). The server turns it into damage.
+ */
+export type CrashHandler = (v: VehicleState, incoming: number, nx: number, nz: number) => void;
 
-/** Told when a car hits another car, with the closing speed (m/s). The server lets go of traffic it knocks hard. */
-export type BumpHandler = (v: VehicleState, other: VehicleState, closing: number) => void;
+/**
+ * Told when a car hits another car, with the closing speed (m/s) and the contact normal (pointing at
+ * `v`, so `other` was hit from +nx, +nz). The server dents and damages it, and lets go of traffic it knocks hard.
+ */
+export type BumpHandler = (v: VehicleState, other: VehicleState, closing: number, nx: number, nz: number) => void;
+
+/**
+ * Called when the car runs into a knockable prop (a sunbed, a bin), with the car's velocity and how fast it closes on
+ * it. Returns the share of its speed the car keeps when the prop is knocked flying, or null when it holds (the car
+ * stops at it like a wall).
+ */
+export type KnockHandler = (v: VehicleState, hit: SweepHit & { prop: number }, vx: number, vz: number, incoming: number) => number | null;
 
 /** What a step of driving may touch besides the car itself. */
 export interface VehicleHooks {
   impact?: ImpactHandler;
+  knock?: KnockHandler;
   crash?: CrashHandler;
   /** Looks up the car a sweep ran into, so the two trade momentum. Without it other cars are walls. */
   vehicle?: (id: number) => VehicleState | undefined;
@@ -70,10 +85,14 @@ export interface VehicleState {
   health?: number;
   /** Blown up: nobody can get in, and it doesn't move until the server respawns it. */
   wrecked?: boolean;
+  /** Crumple zones, 0..255 each, indexed by Dent (dents.ts). Missing means untouched. The server owns them. */
+  dents?: number[];
   /** How hard the driven wheels are spinning on the road, 0..1 (a burnout or power oversteer). Sent, for smoke and squeal. */
   wheelspin?: number;
   /** Tank, 0..100 (see fuel.ts). Missing means full. Empty: the car rolls and brakes but won't drive. */
   fuel?: number;
+  /** Afloat over deep water, sinking to the seabed (not sent: the height is, and the client's own car works it out again). */
+  sinking?: boolean;
   /** Server only: driven by traffic. Not sent; cleared for good when a player takes the car. */
   ai?: boolean;
   /** What it is (VehicleModel in boat.ts). Missing means the Cheetah. */
@@ -327,13 +346,14 @@ export function steerWheels(v: VehicleState, input: number, dt: number): void {
 export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, physics?: PhysicsWorld, hooks?: VehicleHooks): VehicleState {
   const throttle = clamp(input.throttle, -1, 1);
   const handbrake = !!input.handbrake;
-  steerWheels(v, input.steer, dt);
+  // A bent car pulls while it rolls (not at rest, so a parked wreck still settles).
+  steerWheels(v, clamp(input.steer + dentPull(v) * clamp(Math.abs(v.speed) / 5, 0, 1), -1, 1), dt);
   const yaw0 = v.yaw;
   const wx0 = -Math.sin(yaw0) * v.speed + Math.cos(yaw0) * v.lateral;
   const wz0 = -Math.cos(yaw0) * v.speed - Math.sin(yaw0) * v.lateral;
 
   const spec = carSpec(v);
-  const top = spec.maxSpeed;
+  const top = spec.maxSpeed * dentSpeedScale(v);
   const direction = Math.sign(throttle);
   const opposing = v.speed * direction < 0;
   const braking = opposing || v.shift > 0;
@@ -389,8 +409,29 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
     v.z += dz;
   }
   settleBody(v, wx0, wz0, yaw0, dt);
+  if (physics) settle(v, physics, dt);
   return v;
 }
+
+/** How fast a car that drove off into deep water sinks to the seabed (m/s): a few seconds afloat, bubbling. */
+export const SINK_RATE = 0.45;
+/** Water deeper than this over the ground (m) floats a car for a while: it settles rather than following the bed down. */
+const FLOAT_DEPTH = 1;
+/** Height of a car's roof over its wheels (m): under the surface, the driver bails out. */
+export const CAR_ROOF = 1.25;
+
+/**
+ * Puts the wheels on the ground: up a bridge's ramp or down a beach's slope at once, but over deep water the car
+ * goes down at SINK_RATE until it rests on the seabed. On the wire's float32 grid.
+ */
+function settle(v: VehicleState, physics: PhysicsWorld, dt: number): void {
+  const g = physics.carGround(v.x, v.z).y;
+  v.y = Math.fround(g < v.y && g < WATER_LEVEL - FLOAT_DEPTH ? Math.max(g, v.y - SINK_RATE * dt) : g);
+  v.sinking = v.y > g + 1e-3;
+}
+
+/** Whether a car's roof is under the water: nobody stays at the wheel. */
+export const carSubmerged = (v: VehicleState): boolean => v.y + CAR_ROOF < WATER_LEVEL;
 
 /** One dynamics substep: tyre forces, the friction circles, assists, then the chassis moves. Returns the wheelspin, 0..1. */
 function integrate(
@@ -537,8 +578,11 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
   let remaining = 1;
   let contacted = false;
   let breaks = 0;
+  let knocks = 0;
   let hardest = 0;
-  for (let pass = 0; pass < 2 + breaks && remaining > 1e-7; pass++) {
+  let hardestX = 0;
+  let hardestZ = 0;
+  for (let pass = 0; pass < 2 + breaks + knocks && remaining > 1e-7; pass++) {
     const hit = physics.sweepBox(v.id, v.x, v.z, v.yaw, mx * remaining, mz * remaining);
     const fraction = hit ? hit.fraction : 1;
     v.x += mx * remaining * fraction;
@@ -547,10 +591,22 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
     contacted = true;
     remaining *= 1 - fraction;
     const into = Math.max(0, -(vx * hit.nx + vz * hit.nz));
+    // A sunbed or a bin goes flying and the car carries on, a little slower. No damage.
+    if (hit.prop !== undefined && hooks?.knock && knocks < 4) {
+      const keep = hooks.knock(v, hit as SweepHit & { prop: number }, vx, vz, into);
+      if (keep !== null) {
+        knocks++;
+        vx *= keep;
+        vz *= keep;
+        mx *= keep;
+        mz *= keep;
+        continue;
+      }
+    }
     if (hit.chunk !== undefined && hooks?.impact && breaks < 3) {
       if (hooks.impact(v, hit as SweepHit & { chunk: number }, into)) {
         // Smashing through a panel still hurts, but less than stopping dead against it.
-        hardest = Math.max(hardest, into * 0.6);
+        if (into * 0.6 > hardest) [hardest, hardestX, hardestZ] = [into * 0.6, hit.nx, hit.nz];
         breaks++;
         vx *= BREAK_THROUGH_KEEP;
         vz *= BREAK_THROUGH_KEEP;
@@ -563,8 +619,8 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
     const other = hit.vehicle !== undefined ? hooks?.vehicle?.(hit.vehicle) : undefined;
     const car = other && !other.wrecked ? other : undefined;
     const closing = contactImpulse(v, hit, car);
-    hardest = Math.max(hardest, closing);
-    if (car && closing > 0) hooks?.bump?.(v, car, closing);
+    if (closing > hardest) [hardest, hardestX, hardestZ] = [closing, hit.nx, hit.nz];
+    if (car && closing > 0) hooks?.bump?.(v, car, closing, hit.nx, hit.nz);
     vx = -Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.lateral;
     vz = -Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.lateral;
     // The impulse stops the touching corner; the centre must not keep pressing into a wall either,
@@ -585,28 +641,28 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
   }
   if (contacted) {
     setWorldVelocity(v, vx, vz);
-    if (hooks?.crash && hardest > 0) hooks.crash(v, hardest);
+    if (hooks?.crash && hardest > 0) hooks.crash(v, hardest, hardestX, hardestZ);
   }
   physics.placeBox(v.id, v.x, v.z, v.yaw);
-  // The wheels stand on the ground: down a beach's slope into the water (on the wire's float32 grid).
-  v.y = Math.fround(physics.carGround(v.x, v.z).y);
 }
 
 /** The street: full grip, nothing holding the car back, no slope. */
 const STREET = { traction: 1, roll: 0, drag: 0, pull: 0, flooded: false } as const;
-/** Water this deep over the wheels (m) floods the engine: the car stalls until it's back in the shallows. */
-export const FLOOD_DEPTH = 0.7;
+/** Water this deep over the wheels (m), up over the bonnet, floods the engine: the car stalls until it's back in the shallows. */
+export const FLOOD_DEPTH = 1;
 /** Dry sand: less grip, and the wheels sink in (a rolling drag, m/s², and a quadratic one, per m). */
 const SAND = { traction: 0.6, roll: 1.2, drag: 0.014 };
 /** Wet sand down a beach's slope is firmer; the water adds its own drag as it gets deeper. */
 const WET = { traction: 0.7, roll: 0.5, drag: 0.01 };
-const WATER = { roll: 3, drag: 0.15 };
+const WATER = { roll: 2, drag: 0.05 };
 
 /** What a car's wheels are on at its position: grip, drags, the slope's pull along its heading, and whether it's flooded. */
 function groundUnder(v: VehicleState, physics: PhysicsWorld): { traction: number; roll: number; drag: number; pull: number; flooded: boolean } {
   const g = physics.carGround(v.x, v.z);
   if (!g.sand) return STREET;
   if (g.y >= 0) return { ...SAND, pull: 0, flooded: false };
+  // Afloat over deep water: the wheels touch nothing, and the water holds it back.
+  if (v.sinking) return { traction: 0.02, roll: WATER.roll, drag: WATER.drag, pull: 0, flooded: true };
   const depth = Math.max(0, WATER_LEVEL - g.y);
   const wet = Math.min(1, depth / FLOOD_DEPTH);
   const tilt = carTilt(physics.lands, v.x, v.z, v.yaw, CHEETAH.halfLength, CHEETAH.halfWidth);
@@ -749,7 +805,7 @@ export function settleBody(v: VehicleState, wx0: number, wz0: number, yaw0: numb
 
 /** True while the car is moving or its body is still settling, so an empty car needs stepping. */
 export function vehicleActive(v: VehicleState): boolean {
-  return v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.pitch !== 0 || v.roll !== 0 || v.pitchRate !== 0 || v.rollRate !== 0;
+  return !!v.sinking || v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.pitch !== 0 || v.roll !== 0 || v.pitchRate !== 0 || v.rollRate !== 0;
 }
 
 function wrap(a: number): number {
