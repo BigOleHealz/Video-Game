@@ -4,7 +4,7 @@ import { expect as baseExpect, test, type Page } from '@playwright/test';
 const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own where everyone starts at four stars, so the police helicopter comes straight out.
-const PORT = 8793;
+const PORT = 8797;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 
