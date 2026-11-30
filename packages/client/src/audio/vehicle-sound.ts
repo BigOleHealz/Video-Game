@@ -48,3 +48,33 @@ export function squealLevel(lateral: number, speed: number): number {
 export function tyreLevel(lateral: number, speed: number, wheelspin = 0): number {
   return Math.max(squealLevel(lateral, speed), Math.min(1, wheelspin));
 }
+
+/** Which engine recording a boat runs on: the cruiser's inboard diesel, a two-stroke jet ski, or an outboard. */
+export type BoatEngine = 'inboard' | 'jetski' | 'outboard';
+
+/**
+ * A boat's engine from its speed over its top speed (0..1, either way) and whether anyone is at the helm: a single
+ * loop whose rate climbs with the revs. The jet ski's two-stroke screams higher than an outboard; the cruiser's
+ * diesel stays low and steady. Idle at the helm still runs.
+ */
+export function boatEngine(kind: BoatEngine, pace: number, occupied: boolean): { rate: number; level: number } {
+  const p = Math.min(1, Math.max(0, Math.abs(pace)));
+  if (p < 0.02 && !occupied) return { rate: 1, level: 0 };
+  if (kind === 'inboard') return { rate: 0.8 + 0.35 * p, level: 0.4 + 0.4 * p };
+  if (kind === 'jetski') return { rate: 1.1 + 1.0 * p, level: 0.35 + 0.55 * p };
+  return { rate: 0.85 + 0.75 * p, level: 0.35 + 0.5 * p };
+}
+
+/**
+ * The hull through the water, 0..1: a wash of wake and spray that rises with speed (m/s), and a slap each time the bow
+ * meets a wave. Waves come about every 4 m, so the slaps quicken with speed; `t` is a running clock in seconds and
+ * `seed` keeps boats out of step.
+ */
+export function hullWash(speed: number, t: number, seed = 0): number {
+  const v = Math.abs(speed);
+  if (v < 0.3) return 0;
+  const wash = Math.min(1, v / 14);
+  const phase = (t * v) / 4 + seed * 0.61;
+  const slap = Math.pow(Math.max(0, Math.sin(phase * Math.PI * 2)), 12);
+  return Math.min(1, wash * (0.55 + 0.6 * slap * Math.min(1, v / 6)));
+}

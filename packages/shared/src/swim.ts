@@ -48,8 +48,8 @@ const WADE_DRAG = 0.45;
 const STAND_MARGIN = 0.1;
 
 /** Walking speed for feet at `y`: full on dry ground, falling to WADE_DRAG of it as the water reaches swimming depth. */
-export function wadeSpeed(y: number): number {
-  const depth = WATER_LEVEL - y;
+export function wadeSpeed(y: number, surface: number = WATER_LEVEL): number {
+  const depth = surface - y;
   return depth <= 0 ? 1 : 1 - (1 - WADE_DRAG) * Math.min(1, depth / SWIM_DRAFT);
 }
 
