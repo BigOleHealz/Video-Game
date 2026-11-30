@@ -33,7 +33,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery'];
+const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery'];
 const MUTE_KEY = 'audio.muted';
 
 function readMuted(): boolean {
@@ -214,6 +214,19 @@ export class GameAudio {
   localShot(weapon: number): void {
     const l = this.listener;
     if (l) this.gunshot(weapon, { x: l.x, y: l.y + 1.4, z: l.z }, true);
+  }
+
+  /** A melee weapon whooshing through the air: ours at once, others' as their swing arrives. */
+  swing(weapon: number, at: { x: number; y: number; z: number }, own: boolean): void {
+    const name = WEAPONS[weapon]?.name;
+    if (name && this.listener) this.play(`${name}-swing`, at, PROFILES.melee, { own, level: 0.8 });
+  }
+
+  /** A melee hit landing on a person, or on a car's bodywork. */
+  meleeHit(weapon: number, at: { x: number; y: number; z: number }, vehicle: boolean): void {
+    const name = WEAPONS[weapon]?.name;
+    if (!name || !this.listener) return;
+    this.play(vehicle ? 'metal-hit' : `${name}-hit`, at, PROFILES.melee);
   }
 
   /** Other players' shots and every explosion in a snapshot. */

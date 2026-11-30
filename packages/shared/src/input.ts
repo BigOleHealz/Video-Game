@@ -13,6 +13,8 @@ export interface InputCommand {
   /** The server tick this client was drawing other players at, for lag-compensated hits. Defaults to 0 (no rewind). */
   view?: number;
   buttons: number;
+  /** Edge event: switch straight to this weapon (an index into WEAPONS) if you carry it. */
+  select?: number;
 }
 
 export function idleInput(seq: number, yaw = 0): InputCommand {

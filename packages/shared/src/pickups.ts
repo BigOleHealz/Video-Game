@@ -1,0 +1,37 @@
+import { TICK_HZ } from './constants';
+import { Weapon } from './combat';
+import { AVENUES_X, ROAD_WIDTH, SIDEWALK } from './world/mainland';
+
+/** A weapon lying on the ground, picked up by walking over it. */
+export interface WeaponPickup {
+  /** Stable for placed pickups (their index + 1); dropped ones count up from DROPPED_PICKUP_BASE. */
+  id: number;
+  /** Index into WEAPONS. */
+  weapon: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Walking this close (ground distance, centre to pickup) takes it. */
+export const WEAPON_PICKUP_RADIUS = 1.1;
+/** A placed pickup comes back this long after it was taken. */
+export const PICKUP_RESPAWN_TICKS = 30 * TICK_HZ;
+/** A weapon dropped by someone who died lies there this long. */
+export const DROPPED_PICKUP_TICKS = 60 * TICK_HZ;
+export const DROPPED_PICKUP_BASE = 1000;
+export const MAX_PICKUPS_PER_SNAPSHOT = 64;
+
+/** Middle of the sidewalk beside an avenue: `side` +1 is its east sidewalk, -1 its west. */
+const sidewalk = (avenue: number, side: 1 | -1): number => AVENUES_X[avenue]! + side * (ROAD_WIDTH / 2 + SIDEWALK / 2);
+
+/**
+ * Where weapons lie on the mainland, on sidewalks clear of lamps and doors. The bat is a few
+ * steps south of the spawn row (players spawn at z 36 to 44.4), so a new player finds one; the
+ * sword and the rifle take a walk.
+ */
+export const PICKUP_SPOTS: readonly Omit<WeaponPickup, 'id'>[] = [
+  { weapon: Weapon.Bat, x: sidewalk(1, 1), y: 0, z: 47.5 },
+  { weapon: Weapon.Sword, x: sidewalk(0, 1), y: 0, z: 2 },
+  { weapon: Weapon.Rifle, x: sidewalk(2, -1), y: 0, z: -24 },
+];

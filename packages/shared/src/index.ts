@@ -14,6 +14,7 @@ export * from './world/mainland';
 export * from './world/city';
 export * from './world/cells';
 export * from './combat';
+export * from './pickups';
 export * from './world/lanes';
 export * from './casino';
 export * from './world/sidewalks';
