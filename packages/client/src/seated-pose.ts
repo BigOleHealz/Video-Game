@@ -97,3 +97,47 @@ export function seatBody(model: THREE.Object3D): THREE.Vector3 | null {
   model.updateMatrixWorld(true);
   return pos(pelvis);
 }
+
+/** The top of a head above its bone, m (Rocketbox heads are about 22 cm tall, the bone at their base). */
+const HEAD_TOP = 0.2;
+/** Headroom kept between the top of a head and the roof, m. */
+export const HEADROOM = 0.04;
+
+/** The furthest a body leans back beyond `RECLINE` to keep its head under a low roof, rad. */
+export const MAX_LEAN = 0.5;
+
+/**
+ * Leans a body posed by `seatBody` further back (or forward again) so that its total extra lean is `lean` rad: a tall
+ * driver in a low car slouches into the seat. The hip stays put. Remembers the lean on the model, so it can be redone.
+ */
+export function leanBody(model: THREE.Object3D, lean: number): void {
+  const spine = model.getObjectByName('Bip01_Spine') ?? model.getObjectByName('Bip01 Spine');
+  const head = model.getObjectByName('Bip01_Head') ?? model.getObjectByName('Bip01 Head');
+  const now = (model.userData.lean as number | undefined) ?? 0;
+  const delta = lean - now;
+  if (!spine || !head || Math.abs(delta) < 1e-6) return;
+  const X = new THREE.Vector3(1, 0, 0);
+  turnBone(spine, X, delta);
+  turnBone(head, X, -delta * 0.75);
+  model.userData.lean = lean;
+}
+
+/** How far the top of the head of a body posed by `seatBody` stands above its hip, m (the body is at the origin, unscaled). */
+export function headRise(model: THREE.Object3D, hip: THREE.Vector3): number {
+  const head = model.getObjectByName('Bip01_Head') ?? model.getObjectByName('Bip01 Head');
+  if (!head) return 0;
+  model.updateMatrixWorld(true);
+  // In the model's own frame, so it holds wherever the body has been put and however it is scaled.
+  const top = model.worldToLocal(pos(head));
+  return top.y - hip.y + HEAD_TOP;
+}
+
+/**
+ * The scale that puts the top of a seated head `HEADROOM` under the roof: 1 when it already clears. `seatY` is the
+ * hip's height in the car, `rise` the head's height above the hip (`headRise`), `roofY` the roof top. A body is never
+ * shrunk past `floor`, so a very low roof leaves a head close to the headliner rather than a doll at the wheel.
+ */
+export function fitToRoof(seatY: number, rise: number, roofY: number, floor = 0.8): number {
+  if (rise <= 0) return 1;
+  return Math.min(1, Math.max(floor, (roofY - HEADROOM - seatY) / rise));
+}

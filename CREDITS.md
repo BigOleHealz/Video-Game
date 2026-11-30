@@ -613,6 +613,21 @@ A 1980s American four-door sedan, drawn as civilian traffic. Converted by tools/
 collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
 plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
 
+## traffic-police
+
+"Fairheaven LT '80 Cop Cruiser - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+https://sketchfab.com/3d-models/61766c1e6e1e4b2b803c174f33433a74
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 61766c1e6e1e4b2b803c174f33433a74)
+
+A 1980s American patrol sedan in its black-and-white livery, drawn as the police cruiser. Converted by tools/assets/src/import-model.ts --car: turned to
+face -Z and fitted to the car collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
+plates, badges, the antenna) dropped, the model's own roof bar dropped (the game draws its own flashing bar), reduced to about 9,000 triangles, and colour
+maps only (512 px WebP) with plain material factors.
+
 ## traffic-wagon
 
 "'80s Generic USA Station wagon - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
