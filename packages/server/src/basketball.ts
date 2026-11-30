@@ -40,6 +40,7 @@ import {
   type Launch,
   type Simulation,
   type Wallet,
+  PropKind,
 } from '@game/shared';
 
 /** What the court needs from the room: the regulars are pedestrians it posts and steers, and the prize is cash. */
@@ -273,6 +274,8 @@ export class Basketball {
     const pick = slot >= 0 && this.actor(slot) ? slot : (slots.find((s) => this.players[s] && this.actor(s)) ?? slots.find((s) => this.actor(s)) ?? side * 2);
     this.turn = side;
     this.holderSlot = pick;
+    // A car knocked the hoop over mid-game: it's back up for the next possession.
+    this.sim.restoreKind(PropKind.Hoop);
     this.phase = CourtPhase.Held;
     this.shot = null;
     this.flight = null;

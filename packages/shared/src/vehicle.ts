@@ -459,6 +459,12 @@ export const CAR_ROOF = 1.25;
 
 /** The ground has to fall away more than this under a car (m, in a tick) before it leaves it: a crest at speed doesn't. */
 const AIR_GAP = 0.02;
+/**
+ * The same on a bridge's deck. Its ramps squeeze a real approach (a gentle crest hundreds of metres long) into a few
+ * dozen, so a car at speed would fly off the crest like a ski jump; instead it follows the deck over the top, as it
+ * would on the real thing, and only leaves it where the road truly falls away: off a raised leaf's end into the gap.
+ */
+const DECK_HOLD = 0.15;
 /** Ground this much over the car (m) is a wall, not a slope: a raised leaf's end seen from the gap, the deck from the water under it. */
 const ROAD_STEP = 0.6;
 /** Landing faster than this (m/s down) is a crash. */
@@ -480,7 +486,8 @@ function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, 
   let g = physics.carGround(v.x, v.z).y;
   const air = v.vy !== undefined;
   // Climbing as the deck does where the car was (bridges); elsewhere it simply follows the ground.
-  const vy0 = air ? v.vy! : (climbRate(physics, x0, z0, v.z - z0, dt) ?? (g - v.y) / dt);
+  const climb = air ? undefined : climbRate(physics, x0, z0, v.z - z0, dt);
+  const vy0 = air ? v.vy! : (climb ?? (g - v.y) / dt);
   const next = v.y + vy0 * dt - (G * dt * dt) / 2;
   if (g > (air ? next : v.y) + ROAD_STEP) {
     const moved = Math.hypot(v.x - x0, v.z - z0);
@@ -495,7 +502,7 @@ function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, 
     if (incoming > 0) hooks?.crash?.(v, incoming, nx, nz, { x: v.x - nx * CHEETAH.halfLength, z: v.z - nz * CHEETAH.halfLength, impulse: 0 });
     g = physics.carGround(v.x, v.z).y;
   }
-  if (next > g + (air ? 0 : AIR_GAP) && next > WATER_LEVEL - FLOAT_DEPTH) {
+  if (next > g + (air ? 0 : climb !== undefined ? DECK_HOLD : AIR_GAP) && next > WATER_LEVEL - FLOAT_DEPTH) {
     v.y = Math.fround(next);
     v.vy = Math.fround(vy0 - G * dt);
     v.sinking = false;
@@ -727,6 +734,38 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
     if (hooks?.crash && hardest > 0) hooks.crash(v, hardest, hardestX, hardestZ, hardestAt);
   }
   physics.placeBox(v.id, v.x, v.z, v.yaw);
+}
+
+/**
+ * How far two car footprints (the Cheetah's box, at x, z, yaw each) overlap, in metres along the axis of least
+ * overlap, or 0 when they don't touch. A separating-axis test on the two rectangles: cheap enough to run per pair.
+ */
+export function carOverlap(ax: number, az: number, ayaw: number, bx: number, bz: number, byaw: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const hw = CHEETAH.halfWidth;
+  const hl = CHEETAH.halfLength;
+  // Further apart than two corner-to-centre reaches: they can't touch (the common case, so skip the axis tests).
+  const reach = 2 * Math.hypot(hw, hl);
+  if (dx * dx + dz * dz >= reach * reach) return 0;
+  const ac = Math.cos(ayaw);
+  const as = Math.sin(ayaw);
+  const bc = Math.cos(byaw);
+  const bs = Math.sin(byaw);
+  let least = Infinity;
+  // Each box's right (cos, -sin) and forward (-sin, -cos) axes.
+  for (let i = 0; i < 4; i++) {
+    const c = i < 2 ? ac : bc;
+    const sn = i < 2 ? as : bs;
+    const ux = i % 2 === 0 ? c : -sn;
+    const uz = i % 2 === 0 ? -sn : -c;
+    const ra = hw * Math.abs(ac * ux - as * uz) + hl * Math.abs(-as * ux - ac * uz);
+    const rb = hw * Math.abs(bc * ux - bs * uz) + hl * Math.abs(-bs * ux - bc * uz);
+    const depth = ra + rb - Math.abs(dx * ux + dz * uz);
+    if (depth <= 0) return 0;
+    if (depth < least) least = depth;
+  }
+  return least;
 }
 
 /** The street: full grip, nothing holding the car back, no slope. */

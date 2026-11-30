@@ -1,8 +1,8 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import * as THREE from 'three/webgpu';
-import { beachSlabs, BLAST_RADIUS, CHEETAH, KNOCKDOWN_TICKS, TICK_DT, WATER_LEVEL, type PhysicsWorld } from '@game/shared';
+import { Axle, axlesCrossed, beachSlabs, BLAST_RADIUS, BODY_BUMP_MIN_SPEED, CHEETAH, KNOCKDOWN_TICKS, TICK_DT, WATER_LEVEL, type PhysicsWorld } from '@game/shared';
 import { buildRig, GROUP, groups, type Rig } from './rig';
-import { chooseImpact, type BlastRecord, type CarPoseLite, type Impact, type ShotRecord } from './impact';
+import { carDistance, chooseImpact, type BlastRecord, type CarPoseLite, type Impact, type ShotRecord } from './impact';
 
 /** The ragdoll world steps at a fixed 60 Hz, at most this many steps a frame (a long stall drops time instead of piling up work). */
 export const RAGDOLL_STEP = 1 / 60;
@@ -21,6 +21,13 @@ const STATIC_HALF = 8;
 const STATIC_REFRESH = 0.5;
 /** Cars this close to an active ragdoll become kinematic boxes in its world. */
 const CAR_RANGE = 12;
+/** A car's floor height (m) and its body's half height above it, and its wheels (radius, half width) in the ragdoll world. */
+const CAR_FLOOR = 0.3;
+const CAR_FLOOR_HALF = 0.3;
+const WHEEL_RADIUS = 0.34;
+const WHEEL_HALF_WIDTH = 0.13;
+/** A cylinder's axis turned from up (Y) to across the car (X): a quarter turn about Z. */
+const AXLE_ACROSS = { x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 };
 /** Dead bodies' poses are kept this long after they leave the drawn set, so one coming back into view lies where it fell. */
 const CACHE_SECONDS = 30;
 const SHOT_PUSH = 3.5;
@@ -215,6 +222,10 @@ export class Ragdolls {
 
   /** Told when a car knocks down someone who was standing: the car's id, where they were, and the car's speed (m/s). */
   onCarHit?: (car: number, x: number, z: number, speed: number) => void;
+  /** Told as a car's axle rolls over someone lying in the road: the car's id, where they lie, its speed (m/s) and which axle (Axle bits). */
+  onRunOver?: (car: number, x: number, z: number, speed: number, axle: number) => void;
+  /** The cars as they were drawn last step, for which axles crossed a body since. */
+  private carsBefore = new Map<number, CarPoseLite>();
 
   /** Cars as drawn this frame: they push bodies and tell what ran someone over. */
   setCars(cars: readonly (CarPoseLite & { id: number })[]): void {
@@ -258,6 +269,7 @@ export class Ragdolls {
     while (this.shots.length && this.shots[0]!.tick < oldest) this.shots.shift();
     while (this.blasts.length && this.blasts[0]!.tick < oldest) this.blasts.shift();
     for (const [key, c] of this.cache) if (this.clock - c.at > CACHE_SECONDS) this.cache.delete(key);
+    this.underCars();
     const active = [...this.people.values()].filter((p) => p.limp?.bodies);
     if (!active.length) {
       this.accumulator = 0;
@@ -714,8 +726,18 @@ export class Ragdolls {
       }
       const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(c.x, 0, c.z).setRotation(yawQuat(c.yaw)));
       const g = (GROUP.car << 16) | GROUP.torso | GROUP.arm | GROUP.leg;
-      // Body below the beltline, then the low cabin (a supercar is about 1.2 m tall).
-      this.world.createCollider(RAPIER.ColliderDesc.cuboid(CHEETAH.halfWidth, 0.38, CHEETAH.halfLength).setTranslation(0, 0.55, 0).setCollisionGroups(g).setFriction(0.6), body);
+      // Body below the beltline, its floor high enough for a body lying in the road to pass under between the wheels,
+      // then the low cabin (a supercar is about 1.2 m tall).
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(CHEETAH.halfWidth, CAR_FLOOR_HALF, CHEETAH.halfLength).setTranslation(0, CAR_FLOOR + CAR_FLOOR_HALF, 0).setCollisionGroups(g).setFriction(0.6), body);
+      // The four wheels: these ride up onto a body and shove and roll it as they go (axles along the car, across X).
+      for (const along of CHEETAH.axles) {
+        for (const side of [-1, 1]) {
+          this.world.createCollider(
+            RAPIER.ColliderDesc.cylinder(WHEEL_HALF_WIDTH, WHEEL_RADIUS).setTranslation(side * (CHEETAH.track / 2), WHEEL_RADIUS, along).setRotation(AXLE_ACROSS).setCollisionGroups(g).setFriction(0.9),
+            body,
+          );
+        }
+      }
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(CHEETAH.halfWidth * 0.75, 0.15, CHEETAH.halfLength * 0.42).setTranslation(0, 1.05, 0.25).setCollisionGroups(g).setFriction(0.6), body);
       this.cars.set(c.id, { body, from: { ...c }, to: { ...c } });
     }
@@ -724,6 +746,36 @@ export class Ragdolls {
       this.world.removeRigidBody(c.body);
       this.cars.delete(id);
     }
+  }
+
+  /**
+   * Wheels over the lying: a body that froze where it fell wakes when a car is on it (so the wheels can shove it), and
+   * each axle that rolls over one is reported, front then rear, for the thump.
+   */
+  private underCars(): void {
+    const lying: Person[] = [];
+    for (const p of this.people.values()) if (p.limp && p.mode === 'limp') lying.push(p);
+    if (lying.length) {
+      for (const c of this.carList) {
+        const pace = Math.abs(c.speed);
+        const was = this.carsBefore.get(c.id);
+        if (pace < BODY_BUMP_MIN_SPEED || !was) continue;
+        for (const p of lying) {
+          const at = p.limp!.poses[0]!.p;
+          if (Math.abs(at.x - c.x) > CHEETAH.halfLength + 2 || Math.abs(at.z - c.z) > CHEETAH.halfLength + 2) continue;
+          if (carDistance(c, at.x, at.z) < 0.6 && !p.limp!.bodies && this.thaw(p)) {
+            loosen(p.limp!.bodies!);
+            p.limp!.still = 0;
+            p.limp!.asleep = 0;
+          }
+          const hit = axlesCrossed(was.x, was.z, was.yaw, c.x, c.z, c.yaw, at.x, at.z);
+          if (hit.axles & Axle.Front) this.onRunOver?.(c.id, at.x, at.z, pace, Axle.Front);
+          if (hit.axles & Axle.Rear) this.onRunOver?.(c.id, at.x, at.z, pace, Axle.Rear);
+        }
+      }
+    }
+    this.carsBefore.clear();
+    for (const c of this.carList) this.carsBefore.set(c.id, { x: c.x, z: c.z, yaw: c.yaw, speed: c.speed });
   }
 
   private clearCars(): void {
