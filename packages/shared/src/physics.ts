@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { rubbleBox, rubbleHull, type Chunk } from './destruction';
 import { CASINO_STATICS, FORECOURT_STATICS } from './casino/geometry';
 import { TOWER_STATICS } from './towers/geometry';
-import { ESTATE_STATICS } from './estates/geometry';
+import { housesIn, houseStatics } from './estates/houses';
 import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { DIVE_STATICS, hasDiveTower } from './dive';
@@ -176,7 +176,6 @@ export class PhysicsWorld {
       this.rails.add(this.world.createCollider(rail).handle);
     }
     this.lands = layout.lands;
-    for (const l of sands) this.addBeachWalls(l, layout.lands);
     // The edge of the bay: invisible walls far out on the water, for swimmers and boats.
     {
       const { west, east, north, south } = BAY_BOUNDS;
@@ -186,12 +185,14 @@ export class PhysicsWorld {
       }
     }
     for (const b of layout.buildings) {
-      if (b.destructible) continue; // built from chunks by addChunk
+      if (b.destructible || b.open) continue; // built from chunks by addChunk, or walk-in (below)
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z));
     }
     // The casino's pocket room, south of the map: floor, walls and the blackjack table.
     // The hero towers' pocket rooms beside it: a lobby and floors each.
-    for (const b of [...CASINO_STATICS, ...FORECOURT_STATICS, ...TOWER_STATICS, ...ESTATE_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    for (const b of [...CASINO_STATICS, ...FORECOURT_STATICS, ...TOWER_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // Lantern Point's walk-in mansions (where the layout has them): walls, glass, slabs, columns and furniture.
+    for (const house of housesIn(layout.buildings)) for (const b of houseStatics(house)) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The bank's pocket room beside it, and its vault door (shut until the vault opens).
     for (const b of BANK_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Harbor Key Market's counters, where the layout has the market halls.
@@ -248,40 +249,6 @@ export class PhysicsWorld {
       const [a, c] = [Math.min(inner, outer), Math.max(inner, outer)];
       const rail = RAPIER.ColliderDesc.cuboid((c - a) / 2, (top - foot) / 2, (b.south - b.north) / 2).setTranslation((a + c) / 2, (top + foot) / 2, (b.south + b.north) / 2);
       this.rails.add(this.world.createCollider(rail).handle);
-    }
-  }
-
-  /**
-   * A beach's boat-only walls, out in its shallows BOAT_SHOAL off the sand: boats run aground there. Cars pass (a car
-   * driven down the slope carries on into the sea and sinks, vehicle.ts).
-   * The shallows line runs on past each end of the beach by as much and, where the beach meets a neighbouring
-   * land, turns in to that land's seawall, so a boat can't come round into the sand that wraps onto it.
-   */
-  private addBeachWalls(l: Land, lands: readonly Land[]): void {
-    // Boxes given by their x and z ranges and their bottom and top.
-    const wall = (xa: number, xb: number, za: number, zb: number, y0: number, y1: number) => {
-      const [x0, x1, z0, z1] = [Math.min(xa, xb), Math.max(xa, xb), Math.min(za, zb), Math.max(za, zb)];
-      const desc = RAPIER.ColliderDesc.cuboid(Math.max(0.25, (x1 - x0) / 2), (y1 - y0) / 2, Math.max(0.25, (z1 - z0) / 2)).setTranslation((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-      this.vehicleWalls.add(this.world.createCollider(desc).handle);
-    };
-    const reach = BOAT_SHOAL;
-    const [bottom, top] = [WATER_LEVEL - 6, 3];
-    const edges = shoreEdges(lands).filter((k) => edgeOf(k, l));
-    const point = (e: (typeof edges)[number], v: number): [number, number] => (e.axis === 'x' ? [v, e.at] : [e.at, v]);
-    for (const e of edges) {
-      const out = e.at + e.out * reach;
-      // The shallows line, past both ends.
-      if (e.axis === 'x') wall(e.from - reach, e.to + reach, out, out, bottom, top);
-      else wall(out, out, e.from - reach, e.to + reach, bottom, top);
-      for (const [end, dir] of [[e.from, -1], [e.to, 1]] as const) {
-        const [px, pz] = point(e, end);
-        const turns = edges.some((o) => o !== e && [o.from, o.to].some((v) => { const [ox, oz] = point(o, v); return Math.abs(ox - px) < 1e-6 && Math.abs(oz - pz) < 1e-6; }));
-        if (turns) continue;
-        // Where the beach meets another land: in from the shallows line to that land's seawall.
-        const v = end + dir * reach;
-        if (e.axis === 'x') wall(v, v, e.at, out, bottom, top);
-        else wall(e.at, out, v, v, bottom, top);
-      }
     }
   }
 
