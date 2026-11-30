@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { POLICE_LOOK, type PedSnapshot } from '@game/shared';
+import { POLICE_LOOK, ZOMBIE_LOOK, type PedSnapshot } from '@game/shared';
 import { GAITS, Locomotion, type HoopPose } from './locomotion';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
@@ -36,6 +36,29 @@ export const POLICE_CAST: readonly { model: string; clips: 'rocketbox/female' | 
   { model: 'characters/civilian-7', clips: 'rocketbox/female' },
 ];
 
+/** Officers wear a POLICE_LOOK body and carry a gun; the infected (ZOMBIE_LOOK and up) are neither. */
+const isOfficer = (look: number): boolean => look >= POLICE_LOOK && look < ZOMBIE_LOOK;
+const isInfected = (look: number): boolean => look >= ZOMBIE_LOOK;
+/** What the infected's skin and clothes are multiplied by: sickly grey-green. */
+const INFECTED_TINT = new THREE.Color(0.5, 0.82, 0.4);
+
+/** Gives a body its own sickly-tinted copies of its materials; returns the copies so they can be freed. */
+function infect(model: THREE.Object3D): THREE.Material[] {
+  const copies: THREE.Material[] = [];
+  model.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const tint = (m: THREE.Material): THREE.Material => {
+      const copy = m.clone();
+      (copy as THREE.MeshStandardMaterial).color?.multiply(INFECTED_TINT);
+      copies.push(copy);
+      return copy;
+    };
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(tint) : tint(mesh.material);
+  });
+  return copies;
+}
+
 interface View {
   root: THREE.Group;
   loco: Locomotion | null;
@@ -45,6 +68,8 @@ interface View {
   clips: string;
   /** The basketball clips have been asked for. */
   hoops?: boolean;
+  /** Tinted copies of the body's materials (the infected), freed with the view. */
+  tinted?: THREE.Material[];
 }
 
 /**
@@ -116,7 +141,8 @@ export class PedestrianView {
 
   private create(id: number, look: number): View {
     const root = new THREE.Group();
-    const cast = look >= POLICE_LOOK ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : PED_CAST[look % this.castSize]!;
+    // The infected wear the street's bodies (picked by id so a given one keeps its body), sickly and tinted.
+    const cast = isInfected(look) ? PED_CAST[(id * 7) % this.castSize]! : isOfficer(look) ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : PED_CAST[look % this.castSize]!;
     const view: View = { root, loco: null, look, loading: true, clips: cast.clips };
     this.views.set(id, view);
     this.group.add(root);
@@ -125,6 +151,7 @@ export class PedestrianView {
         .then(([model, set]) => {
           if (this.views.get(id) !== view) return;
           model.traverse((o) => { o.castShadow = true; });
+          if (isInfected(look)) view.tinted = infect(model);
           root.add(model);
           if (set) view.loco = new Locomotion(model, set.clips.clips, set.info);
         })
@@ -174,7 +201,8 @@ export class PedestrianView {
     const view = this.views.get(id);
     if (!view) return;
     this.group.remove(view.root);
-    if (view.look >= POLICE_LOOK) this.armed?.remove(id);
+    if (isOfficer(view.look)) this.armed?.remove(id);
+    for (const m of view.tinted ?? []) m.dispose();
     view.loco?.dispose();
     this.ragdolls?.forget(`n${id}`);
     view.root.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
@@ -209,7 +237,7 @@ export class PedestrianView {
           view.root.position.y = p.y + 0.12;
         }
         view.loco?.reset();
-        if (view.look >= POLICE_LOOK) this.armed?.remove(p.id);
+        if (isOfficer(view.look)) this.armed?.remove(p.id);
         continue;
       }
       if (view.loco) {
@@ -219,7 +247,7 @@ export class PedestrianView {
       }
       view.loco?.update(dt, view.root.position);
       this.ragdolls?.afterAnimation(key);
-      if (view.look >= POLICE_LOOK) {
+      if (isOfficer(view.look)) {
         if (view.loco && mode === 'anim') this.armed?.pose(p.id, view.root, dt);
         else this.armed?.remove(p.id);
       }
