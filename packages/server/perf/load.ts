@@ -22,7 +22,7 @@ const MEAN_BUDGET_MS = Number(process.env.PERF_MEAN_MS ?? 2);
 const HEAP_GROWTH_MB = 5;
 const P99_BUDGET_MS = Number(process.env.PERF_P99_MS ?? 4);
 
-const server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: TRAFFIC_COUNT, peds: Number(process.env.PEDS ?? PED_COUNT), police: true });
+const server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: TRAFFIC_COUNT, peds: Number(process.env.PEDS ?? PED_COUNT), police: true, marine: true });
 const samples: number[] = [];
 const step = server.room.step.bind(server.room);
 server.room.step = () => {
