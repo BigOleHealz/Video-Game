@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+import { BLACKJACK_SEATS, CASINO_DOOR, CASINO_EXIT_PAD } from '@game/shared';
+import { casinoPrompt } from './casino-ui';
+
+const free = [false, false, false, false];
+
+describe('casinoPrompt', () => {
+  it('offers the door only when standing at it', () => {
+    expect(casinoPrompt({ x: CASINO_DOOR.x, z: CASINO_DOOR.z, inside: false, seated: false, taken: free, touch: false })).toBe('Press E to enter Palma de Sal');
+    expect(casinoPrompt({ x: CASINO_DOOR.x, z: CASINO_DOOR.z + 6, inside: false, seated: false, taken: free, touch: false })).toBeNull();
+  });
+
+  it('names the ENTER button on phones', () => {
+    expect(casinoPrompt({ x: CASINO_DOOR.x, z: CASINO_DOOR.z, inside: false, seated: false, taken: free, touch: true })).toMatch(/^Tap ENTER/);
+  });
+
+  it('offers a free seat, not a taken one, and nothing once seated', () => {
+    const seat = BLACKJACK_SEATS[2]!;
+    const at = { x: seat.x, z: seat.z, inside: true, seated: false, touch: false };
+    expect(casinoPrompt({ ...at, taken: free })).toBe('Press E to sit at the blackjack table');
+    expect(casinoPrompt({ ...at, taken: [true, true, true, true] })).toBeNull();
+    expect(casinoPrompt({ ...at, taken: free, seated: true })).toBeNull();
+  });
+
+  it('offers the exit at the back door', () => {
+    expect(casinoPrompt({ x: CASINO_EXIT_PAD.x, z: CASINO_EXIT_PAD.z, inside: true, seated: false, taken: free, touch: false })).toBe('Press E to leave the casino');
+  });
+});

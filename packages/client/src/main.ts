@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, Buttons, buildingsByCell, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -10,6 +10,8 @@ import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
 import { Hud } from './hud';
+import { CasinoUi } from './casino-ui';
+import { CasinoRoom } from './casino-room';
 import { Tracers } from './tracers';
 import { Effects } from './fx';
 import { CarFleet, type CarPose } from './car-fleet';
@@ -38,6 +40,8 @@ const PLAYER_MODEL = 'characters/civilian-1';
 /** Clips for the player model's skeleton: every female Rocketbox avatar shares rocketbox/female, every male rocketbox/male. */
 const PLAYER_CLIPS = 'rocketbox/female';
 const CAR_MODEL = 'cheetah-supercar';
+/** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
+const DEALER_ID = -1;
 
 function deviceHints(): DeviceHints {
   const nav = navigator as Navigator & { deviceMemory?: number };
@@ -201,6 +205,11 @@ async function main(): Promise<void> {
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
   const hud = new Hud();
+  /** The casino table as the server last described it, while we are inside the gaming room. */
+  let casino: CasinoStateMessage | null = null;
+  let casinoRoom: CasinoRoom | null = null;
+  let wasSeated = false;
+  const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
   const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28 });
@@ -251,6 +260,20 @@ async function main(): Promise<void> {
       predictor ??= new Predictor(sim, playerId);
       predictor.reconcile({ ...self }, snapshot.vehicles, snapshot.ack);
     },
+    onCasino(state) {
+      casino = state.inside ? state : null;
+      casinoUi.update(state);
+      if (state.inside) {
+        if (!casinoRoom) {
+          casinoRoom = new CasinoRoom(profile.tier !== 'low');
+          world.scene.add(casinoRoom.group);
+        }
+        casinoRoom.showTable(state);
+      } else if (casinoRoom) {
+        casinoRoom.dispose();
+        casinoRoom = null;
+      }
+    },
     onClose(reason) {
       status = `disconnected: ${reason}`;
     },
@@ -259,6 +282,10 @@ async function main(): Promise<void> {
   const debug = {
     get playerId() { return playerId; },
     get status() { return status; },
+    /** The casino table state while inside the gaming room, else null; and a way to press its buttons. */
+    get casino() { return casino; },
+    get casinoRoom() { return !!casinoRoom; },
+    casinoAction: (action: number, arg = 0) => connection.sendCasino(action, arg),
     get snapshots() { return snapshotCount; },
     get pending() { return predictor?.pendingCount ?? 0; },
     get self() { return predictor?.state ? { ...predictor.state } : null; },
@@ -335,7 +362,10 @@ async function main(): Promise<void> {
     while (accumulator >= TICK_DT) {
       accumulator -= TICK_DT;
       if (!predictor || !connection.open) continue;
-      const cmd = quantizeInput(input.sample());
+      const raw = input.sample();
+      // On the gaming floor nobody fires; at the table you stay put (the server holds the seat too).
+      const seated = casinoUi.seat >= 0;
+      const cmd = quantizeInput(casino ? { ...raw, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: raw.buttons & ~(Buttons.Fire | (seated ? Buttons.Sprint : 0)) } : raw);
       previous = predictor.visual;
       predictor.apply(cmd);
       connection.sendInput(cmd);
@@ -360,7 +390,15 @@ async function main(): Promise<void> {
       avatar.position.set(p.x, p.y, p.z);
       avatar.rotation.y = p.yaw;
     }
-    for (const id of [...avatars.keys()]) if (id !== playerId && !seen.has(id)) removeAvatar(id);
+    for (const id of [...avatars.keys()]) if (id !== playerId && id !== DEALER_ID && !seen.has(id)) removeAvatar(id);
+    // The dealer stands behind the table while the gaming room is loaded.
+    if (casinoRoom) {
+      const dealer = avatarFor(DEALER_ID);
+      dealer.position.set(BLACKJACK_DEALER.x, 0, BLACKJACK_DEALER.z);
+      dealer.rotation.y = BLACKJACK_DEALER.yaw;
+    } else if (avatars.has(DEALER_ID)) removeAvatar(DEALER_ID);
+    // The gaming room is a pocket south of the map: only people in the same side of the wall are drawn.
+    const selfRoom = predictor?.state ? inCasinoRoom(predictor.state.x, predictor.state.z) : false;
 
     // Vehicles: the one we drive comes from prediction, the rest are interpolated.
     const driving = predictor?.state?.vehicle ?? 0;
@@ -379,7 +417,7 @@ async function main(): Promise<void> {
     fxSeen.clear();
     for (const id of seenCars) fxSeen.add(id);
     // Remote drivers sit inside their car, so hide their avatar; the dead vanish until ragdolls arrive.
-    for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0 && p.health > 0;
+    for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0 && p.health > 0 && inCasinoRoom(p.x, p.z) === selfRoom;
 
     // Local player: prediction plus smoothed correction.
     const self = predictor?.state;
@@ -412,12 +450,26 @@ async function main(): Promise<void> {
     }
 
     // Third-person orbit camera, further back in a car.
-    const distance = driving ? 7.5 : 5;
+    const seatedNow = casinoUi.seat >= 0;
+    if (seatedNow && !wasSeated) {
+      // Sitting down: face the dealer and let go of the mouse so the buttons can be clicked.
+      input.yaw = 0;
+      input.pitch = -0.6;
+      document.exitPointerLock?.();
+    }
+    wasSeated = seatedNow;
+    const distance = driving ? 7.5 : seatedNow ? 3.2 : casino ? 3.6 : 5;
     camera.position.set(
       target.x + Math.sin(input.yaw) * Math.cos(input.pitch) * distance,
       Math.max(0.3, target.y - Math.sin(input.pitch) * distance),
       target.z + Math.cos(input.yaw) * Math.cos(input.pitch) * distance,
     );
+    // Inside the gaming room the orbit camera stays within its walls and ceiling.
+    if (casino) {
+      camera.position.x = Math.max(CASINO_ROOM.x - CASINO_ROOM.hx + 0.4, Math.min(CASINO_ROOM.x + CASINO_ROOM.hx - 0.4, camera.position.x));
+      camera.position.z = Math.max(CASINO_ROOM.z - CASINO_ROOM.hz + 0.4, Math.min(CASINO_ROOM.z + CASINO_ROOM.hz - 0.4, camera.position.z));
+      camera.position.y = Math.min(CASINO_ROOM.height - 0.4, camera.position.y);
+    }
     camera.lookAt(target);
     if (debug.view) {
       camera.position.fromArray(debug.view);
@@ -472,6 +524,7 @@ async function main(): Promise<void> {
     signs?.setNight(world.night);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);
+    if (predictor?.state) casinoUi.frame(predictor.state.x, predictor.state.z, estimatedTick);
     frame.setNight(world.night);
     lamps.update(target);
     frame.render();
@@ -491,6 +544,8 @@ async function main(): Promise<void> {
     unmountTouch?.();
     unmountStats?.();
     hud.dispose();
+    casinoUi.dispose();
+    casinoRoom?.dispose();
     tracers.dispose();
     fx.dispose();
     fleet.dispose();
