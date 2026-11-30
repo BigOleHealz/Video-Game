@@ -61,6 +61,7 @@ import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
+import { Gibs, KillDirector } from './shark-kill';
 import { CarFleet, type CarPose } from './car-fleet';
 import { orbitPosition } from './orbit-camera';
 import { stylesFor, styleIndexFor } from './car-styles';
@@ -594,7 +595,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // Sharks, dolphins and manatees, and the blood a bite leaves in the water.
   const seaLife = new SeaLife(haveAssets ? assets : null, profile.marine);
   world.scene.add(seaLife.group);
-  seaLife.onBlood = (x, y, z, amount) => fx.blood(x, y, z, amount);
+  seaLife.onBlood = (x, y, z, amount) => {
+    if (goreSetting !== 'off') fx.blood(x, y, z, amount, BAY_CURRENT);
+  };
   /** The reef's fish schools and the speargun's overlay. */
   const reefFish = new ReefFish(haveAssets ? assets : null, Math.min(80, profile.marine.range));
   world.scene.add(reefFish.group);
@@ -618,9 +621,16 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const jaw = new THREE.Vector3();
   world.scene.add(fx.group);
   // Blood: splats where shots hit people and pools under bodies, client-only, per tier (?gore=reduced|off).
-  const goreSettings = goreProfile(profile.tier, loadGoreSetting(location.search));
+  const goreSetting = loadGoreSetting(location.search);
+  const goreSettings = goreProfile(profile.tier, goreSetting);
   const gore = goreSettings ? new Gore(goreSettings, (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max)?.t ?? null) : null;
   if (gore) world.scene.add(gore.group);
+  // Shark kills: blood pulses, limbs torn off and gibs drifting down (full gore), the same on every client.
+  const kills = new KillDirector(goreSetting === 'off' ? null : goreSetting === 'reduced' ? 'reduced' : 'full');
+  const gibs = goreSetting === 'full' ? new Gibs(profile.tier === 'low' ? 10 : 28, (x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT)) : null;
+  if (gibs) world.scene.add(gibs.mesh);
+  const killAt = new THREE.Vector3();
+  const tornAt = new THREE.Vector3();
   // Speargun hits bleed into the water for everyone (a trail behind a wounded animal); none with gore off.
   const waterBlood = new WaterBlood((x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT), goreSettings ? (goreSettings.spray >= 1 ? 1 : 0.6) : null);
   const debugBodies: { key: string; x: number; y: number; z: number }[] = [];
@@ -1127,6 +1137,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   (window as unknown as { __game: typeof debug }).__game = debug;
 
   const target = new THREE.Vector3();
+  /** How far over the waterline the swimming camera looks from: the head, or 0 (the spear's line) when diving armed. */
+  const SWIM_HEAD = 0.45;
+  let headLift = SWIM_HEAD;
   let accumulator = 0;
   /** The local player's drawn pose before the latest tick; frames between ticks blend from it. */
   let previous: { x: number; z: number; yaw: number } | null = null;
@@ -1319,7 +1332,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       // In the water the camera follows the swimmer's head, not a standing height.
       const drawnY = self.ride ? previousY + (self.y - previousY) * Math.min(1, accumulator / TICK_DT) : self.y;
       if (self.ride) avatar.position.y = drawnY;
-      target.set(visual.x, drawnY + (driving ? (hull && isBoat(hull) ? boatEye(hull) : 1.2) : inWater(self) ? swimLift(self) + 0.45 : 1.5), visual.z);
+      // With the speargun up the camera eases down onto the spear's line (it leaves from the chest), so the crosshair
+      // at the screen centre is where the spear goes; otherwise it rides at the swimmer's head.
+      headLift += ((canSpearfish(self) && !driving ? 0 : SWIM_HEAD) - headLift) * Math.min(1, frameDt * 8);
+      target.set(visual.x, drawnY + (driving ? (hull && isBoat(hull) ? boatEye(hull) : 1.2) : inWater(self) ? swimLift(self) + headLift : 1.5), visual.z);
       // Down or dead, the camera watches the body wherever it was thrown.
       const body = !driving && ragdolls.mode(`p${playerId}`) === 'limp' ? ragdolls.pelvis(`p${playerId}`, pelvis) : null;
       if (body) target.set(body.x, body.y + 0.9, body.z);
@@ -1496,6 +1512,22 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       ragdolls.hold(key, jaw);
     }
     for (const key of jawHeld) if (!jawHolding.has(key)) ragdolls.hold(key, null);
+    for (const e of kills.step(frameDt, animals)) {
+      const mouth = seaLife.jaws(e.shark, killAt);
+      if (!mouth) continue;
+      if (e.kind === 'start') {
+        // The scream plays with gore off too: it's a death, not gore.
+        audio.drownScream(mouth);
+        gibs?.burst(mouth.x, mouth.y, mouth.z, profile.tier === 'low' ? 4 : 8);
+      }
+      else if (e.kind === 'pulse') fx.blood(mouth.x, mouth.y, mouth.z, e.amount * 1.2, BAY_CURRENT);
+      else {
+        const at = ragdolls.tear(`p${e.victim}`, e.limb, tornAt) ?? mouth;
+        gibs?.burst(at.x, at.y, at.z, profile.tier === 'low' ? 3 : 5, 1.6);
+        fx.blood(at.x, at.y, at.z, 1.6, BAY_CURRENT);
+      }
+    }
+    gibs?.update(frameDt);
     jawHeld.clear();
     for (const key of jawHolding) jawHeld.add(key);
     ragdolls.step(frameDt);
@@ -1638,7 +1670,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     spears.update(frameDt);
     bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
-    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk });
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state) });
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
         const v = id === driving ? own : vehicles.find((q) => q.id === id);
@@ -1850,6 +1882,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     bags.dispose();
     fx.dispose();
     gore?.dispose();
+    gibs?.dispose();
     for (const f of fleets) f.dispose();
     marine.dispose();
     underwater.dispose();
