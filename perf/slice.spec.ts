@@ -127,6 +127,53 @@ async function frameTimes(page: Page, ms = 4000): Promise<{ p50: number; p95: nu
   }, ms);
 }
 
+/**
+ * The geometries and textures each top-level scene group holds, by name, so a soak that grows can say
+ * where. Only what is in the scene: something uploaded and dropped without disposing won't show here.
+ */
+async function sceneResources(page: Page): Promise<Record<string, string[]>> {
+  return page.evaluate(() => {
+    type Obj = { name: string; type: string; parent: Obj | null; geometry?: { uuid: string; name: string }; material?: unknown };
+    const scene = (window as unknown as { __game: { scene: Obj & { traverse(f: (o: Obj) => void): void } } }).__game.scene;
+    const seen = new Set<string>();
+    const out: Record<string, string[]> = {};
+    scene.traverse((o) => {
+      let top = o;
+      while (top.parent && top.parent !== scene) top = top.parent;
+      const list = (out[top.name || top.type] ??= []);
+      if (o.geometry && !seen.has(o.geometry.uuid)) {
+        seen.add(o.geometry.uuid);
+        list.push(`geo ${o.parent?.name ?? ''}/${o.name || o.geometry.name}`);
+      }
+      for (const m of (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) as Record<string, { isTexture?: boolean; uuid: string; name: string } | undefined>[]) {
+        for (const v of Object.values(m)) {
+          if (v?.isTexture && !seen.has(v.uuid)) {
+            seen.add(v.uuid);
+            list.push(`tex ${v.name || o.name}`);
+          }
+        }
+      }
+    });
+    return out;
+  });
+}
+
+/** What each group gained between two {@link sceneResources} readings. */
+function gained(before: Record<string, string[]>, after: Record<string, string[]>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [group, list] of Object.entries(after)) {
+    const had = new Map<string, number>();
+    for (const k of before[group] ?? []) had.set(k, (had.get(k) ?? 0) + 1);
+    const extra = list.filter((k) => {
+      const n = had.get(k) ?? 0;
+      had.set(k, n - 1);
+      return n <= 0;
+    });
+    if (extra.length) out[group] = extra;
+  }
+  return out;
+}
+
 async function heapMb(cdp: CDPSession): Promise<number> {
   await cdp.send('HeapProfiler.collectGarbage');
   const { usedSize } = (await cdp.send('Runtime.getHeapUsage')) as { usedSize: number };
@@ -143,6 +190,10 @@ test.afterAll(() => {
 
 for (const tier of ['low', 'medium'] as const) {
   test(`${tier}: first download, draw calls, triangles and texture memory`, async ({ page }) => {
+    // SwiftShader draws Medium at 720p at well under 1 fps, and every step below waits on frames: on CI the
+    // test has taken 2.2 to over 3 minutes for the same commit, and ran into the 3-minute config timeout
+    // inside the (reported, never gated) frame-time sample. The timeout only guards against a hang.
+    if (tier === 'medium') test.setTimeout(360_000);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const { bytes, loadMs } = await open(page, tier);
@@ -264,12 +315,14 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await lap();
   expect(await crashed, 'the crash bot hit the café').toBe(0);
   const before = await worstFrame(page, 300);
+  const sceneBefore = await sceneResources(page);
   const heapBefore = await heapMb(cdp);
   await lap();
   await lap();
   const destroyed = await game<number>(page, 'return g.destroyed');
   const after = await worstFrame(page, 300);
   const heapAfter = await heapMb(cdp);
+  const sceneGained = gained(sceneBefore, await sceneResources(page));
 
   // GPU resources are created on first use, so compare the end of lap 1 with the end of lap 3.
   results.soak = {
@@ -280,6 +333,8 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
       before: { geometries: before.geometries, textures: before.textures, renderTargets: before.renderTargets, programs: before.programs },
       after: { geometries: after.geometries, textures: after.textures, renderTargets: after.renderTargets, programs: after.programs },
     },
+    // Geometries and textures new in the scene since lap 1, by group: where to look when the counts grow.
+    sceneGained,
   };
   expect(errors).toEqual([]);
   expect(destroyed, 'chunks destroyed seen by the client').toBeGreaterThan(0);

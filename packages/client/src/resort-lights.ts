@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attribute, float, sin, texture, uniform, uv, vec2, vertexColor } from 'three/tsl';
-import { RESORT_BUILDINGS, RESORT_TOWER, type Footprint } from '@game/shared';
+import { CASINO_DOOR, RESORT_BUILDINGS, RESORT_TOWER, type Footprint } from '@game/shared';
 import { CROWN_TOP, CROWN_TURN } from './resort-tower';
 
 /**
@@ -42,6 +42,21 @@ function ring(out: Lamp[], b: { x: number; z: number; w: number; d: number }, y:
   out.push({ x: x + w / 2 + off, y, z, w: t, h: t, d: d + off * 2, color, rate, phase });
 }
 
+/** The casino's front door on the tower's east face: a gilt frame round a glowing amber glass pair, a lit lintel and a sign band. */
+export function casinoDoorLamps(): Lamp[] {
+  const x = RESORT_TOWER.x + RESORT_TOWER.baseSize / 2 + 0.25;
+  const z = CASINO_DOOR.z;
+  const frame = 0xd9a441;
+  return [
+    { x, y: 2.2, z, w: 0.3, h: 4.4, d: 4.6, color: 0xc27a22 },
+    { x: x + 0.15, y: 2.2, z: z - 2.45, w: 0.5, h: 4.7, d: 0.35, color: frame },
+    { x: x + 0.15, y: 2.2, z: z + 2.45, w: 0.5, h: 4.7, d: 0.35, color: frame },
+    { x: x + 0.15, y: 2.2, z, w: 0.5, h: 4.7, d: 0.15, color: frame },
+    { x: x + 0.15, y: 4.7, z, w: 0.6, h: 0.4, d: 5.4, color: frame },
+    { x: x + 0.2, y: 6.2, z, w: 0.5, h: 1.5, d: 8, color: WARM, rate: 1.1 },
+  ];
+}
+
 /** The lamps for the resort, from the layout. */
 export function resortLamps(buildings: readonly Footprint[] = RESORT_BUILDINGS): Lamp[] {
   const out: Lamp[] = [];
@@ -53,10 +68,11 @@ export function resortLamps(buildings: readonly Footprint[] = RESORT_BUILDINGS):
         const a = CROWN_TURN + (k / fins) * Math.PI * 2;
         out.push({ x: RESORT_TOWER.x + Math.cos(a) * 3.2, y: CROWN_TOP + 8.6, z: RESORT_TOWER.z + Math.sin(a) * 3.2, w: 0.8, h: 17, d: 1.8, color: k % 4 === 0 ? WARM : GOLD, rz: -0.24, ry: -a });
       }
+      out.push(...casinoDoorLamps());
       out.push({ x: RESORT_TOWER.x, y: CROWN_TOP + 16.6, z: RESORT_TOWER.z, w: 1.2, h: 1.2, d: 1.2, color: WARM, rate: 1.6 });
     } else {
       // The wings are outlined in neon at the roof and the first floor, each its own colour.
-      const color = b.id === 'casino-arcade' ? GOLD : WARM;
+      const color = WARM;
       ring(out, b, b.h + 0.15, color, 1.1, b.x * 0.1, 0.4);
       ring(out, b, 4.2, WARM, 0, 0, 0.25, 0.2);
     }
@@ -65,7 +81,7 @@ export function resortLamps(buildings: readonly Footprint[] = RESORT_BUILDINGS):
 }
 
 /** A scrolling LED message on the Fan Hall's front: one quad, one canvas, one draw. */
-const MARQUEE = { x: -123.8, y: 9.2, z: 24.5, w: 18, h: 3.4 } as const;
+const MARQUEE = { x: -121.8, y: 9.2, z: 25.5, w: 18, h: 3.4 } as const;
 
 export class ResortLights {
   readonly group = new THREE.Group();

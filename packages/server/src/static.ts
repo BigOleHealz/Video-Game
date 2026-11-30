@@ -38,12 +38,16 @@ export function cacheControl(pathname: string): string {
 }
 
 /**
- * Serves the built client from a directory. Text files are gzipped once and kept in memory
- * (the client is a few MB), so steady-state cost per request is a stream or a buffer write.
+ * Serves the built client from a directory. Text files go out as Brotli when the build wrote a
+ * `.br` copy beside them (the client build does, at quality 11: a quarter smaller than gzip on the
+ * main bundle, and compressing at that level here would cost seconds of the server's half CPU).
+ * Otherwise they are gzipped once and kept in memory (the client is a few MB), so steady-state cost
+ * per request is a stream or a buffer write.
  */
 export function createStaticHandler(dir: string): (req: IncomingMessage, res: ServerResponse) => Promise<boolean> {
   const root = resolve(dir);
   const gzipCache = new Map<string, Buffer>();
+  const brCache = new Map<string, Buffer>();
 
   return async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false;
@@ -63,7 +67,18 @@ export function createStaticHandler(dir: string): (req: IncomingMessage, res: Se
       'content-type': TYPES[ext] ?? 'application/octet-stream',
       'cache-control': cacheControl(pathname),
     };
-    const wantsGzip = COMPRESSIBLE.has(ext) && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
+    const accepts = String(req.headers['accept-encoding'] ?? '');
+    if (COMPRESSIBLE.has(ext) && /\bbr\b/.test(accepts) && existsSync(file + '.br')) {
+      let body = brCache.get(file);
+      if (!body) {
+        body = await readFile(file + '.br');
+        brCache.set(file, body);
+      }
+      res.writeHead(200, { ...headers, 'content-encoding': 'br', vary: 'accept-encoding', 'content-length': body.length });
+      res.end(req.method === 'HEAD' ? undefined : body);
+      return true;
+    }
+    const wantsGzip = COMPRESSIBLE.has(ext) && /\bgzip\b/.test(accepts);
     if (wantsGzip) {
       let body = gzipCache.get(file);
       if (!body) {

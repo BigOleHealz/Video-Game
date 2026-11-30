@@ -1,14 +1,17 @@
 import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
 import { isJumping, stepJump, tryJump } from './jump';
+import { checkFall, isFalling, stepFall } from './fall';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
-import { nearestShore, onLandOrWall } from './water';
+import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
+import { poolSurfaceAt } from './leisure/beach-club';
 import { onLand } from './world/block';
 import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
+import { initialBridgeStates, leafAngle, type BridgeState } from './bridge';
 import { TICK_DT } from './constants';
 import { stepFuel } from './fuel';
 import { isDiving, stepDive, tryDive } from './dive';
@@ -114,10 +117,20 @@ export class Simulation {
   private hooks: VehicleHooks = {
     impact: (v, hit, incoming) => this.impact(v, hit, incoming),
     knock: (v, hit, vx, vz, incoming) => this.knock(v, hit, vx, vz, incoming),
-    crash: (v, incoming, nx, nz) => this.onCrash?.(v, incoming, nx, nz),
+    crash: (v, incoming, nx, nz, contact) => this.onCrash?.(v, incoming, nx, nz, contact),
     vehicle: (id) => this.vehicles.get(id),
-    bump: (v, other, closing, nx, nz) => this.onBump?.(v, other, closing, nx, nz),
+    bump: (v, other, closing, nx, nz, contact) => this.onBump?.(v, other, closing, nx, nz, contact),
   };
+
+  /**
+   * Each bridge's leaf cycle (bridge.ts), by index into physics.bridges: the server's controller moves it on, and
+   * snapshots bring it to the client, which works out the leaves' angle at every tick it predicts.
+   */
+  readonly bridgeStates: BridgeState[];
+  /** The tick the leaves stand at (setBridgeTick). */
+  bridgeTick = 0;
+  /** The leaves moved this tick: parked cars on them ride up or down with them. */
+  private leavesMoving = false;
 
   /** Where each spawned vehicle belongs (wrecks go back there), and what it is. */
   readonly spawns = new Map<number, Pose & { model?: number }>();
@@ -130,6 +143,7 @@ export class Simulation {
 
   constructor(readonly layout: BlockLayout) {
     this.physics = new PhysicsWorld(layout);
+    this.bridgeStates = initialBridgeStates(this.physics.bridges.length);
     this.destruction = new Destruction(layout);
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
     this.props = new PropField(layout);
@@ -233,7 +247,11 @@ export class Simulation {
   /** Adds or overwrites a vehicle (spawn, or a snapshot on the client). */
   setVehicle(v: VehicleState): void {
     const existing = this.vehicles.get(v.id);
-    if (existing) Object.assign(existing, v);
+    if (existing) {
+      Object.assign(existing, v);
+      // On the ground in this copy (the wire leaves vy out then).
+      if (!('vy' in v)) delete existing.vy;
+    }
     else {
       this.vehicles.set(v.id, { ...v });
       if (isBoat(v)) {
@@ -316,6 +334,8 @@ export class Simulation {
         delete p.move;
         delete p.side;
       }
+      // Knocked off a ledge, or down while falling: the fall carries on.
+      if (isFalling(p)) return stepFall(id, p, this.physics, dt);
       const speed = Math.hypot(p.vx, p.vz);
       if (speed === 0) return;
       const k = Math.max(0, speed - KNOCKBACK_DECEL * dt) / speed;
@@ -330,6 +350,7 @@ export class Simulation {
       p.x = resolved.x;
       p.y = resolved.y;
       p.z = resolved.z;
+      checkFall(id, p, this.physics);
       return;
     }
     if (p.jack) return this.stepJack(id, p);
@@ -338,6 +359,7 @@ export class Simulation {
     if (!p.vehicle && tryDive(p, input, this.layout.lands)) return stepDive(id, p, input, this.layout.lands, this.physics);
     // In the air: no getting into cars, no new jumps, until the landing.
     if (isJumping(p)) return stepJump(id, p, this.layout.lands, this.physics, dt);
+    if (isFalling(p)) return stepFall(id, p, this.physics, dt);
     if (input.buttons & Buttons.Use) {
       if (isRiding(p)) {
         // Off only with the wheels on the ground (not in the air, not on a rail).
@@ -391,8 +413,8 @@ export class Simulation {
     if (tryJump(p, input, this.layout.lands)) return isJumping(p) ? stepJump(id, p, this.layout.lands, this.physics, dt) : stepVault(id, p, this.water, dt);
     if (tryVault(p, input, this.water)) return stepVault(id, p, this.water, dt);
     breathe(p, dt);
-    // Wading on a beach: slower the deeper the water.
-    const next = stepPlayer(p, input, dt, wadeSpeed(p.y));
+    // Wading on a beach or in the Beach Club's pool: slower the deeper the water.
+    const next = stepPlayer(p, input, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL));
     const resolved = this.physics.moveCharacter(id, next.x - p.x, next.z - p.z);
     // Velocity follows what actually happened, so walking into a wall doesn't build speed.
     p.vx = (resolved.x - p.x) / dt;
@@ -414,7 +436,23 @@ export class Simulation {
     if (park !== undefined) {
       p.y = Math.fround(park);
       this.physics.placeCharacter(id, p.x, p.y, p.z);
-    }
+    } else checkFall(id, p, this.physics);
+  }
+
+  /** Puts the bridges' leaves where they stand at `tick` (once a tick, before anyone moves). */
+  setBridgeTick(tick: number): void {
+    this.bridgeTick = tick;
+    const angles = this.bridgeStates.map((s) => leafAngle(s, tick));
+    this.leavesMoving = angles.some((a, i) => a !== this.physics.bridgeAngles[i]);
+    this.physics.setBridgeAngles(angles);
+  }
+
+  /** Takes the bridges' states from a snapshot taken at `tick`. */
+  setBridges(states: readonly BridgeState[], tick: number): void {
+    states.forEach((s, i) => {
+      if (this.bridgeStates[i]) Object.assign(this.bridgeStates[i]!, s);
+    });
+    this.setBridgeTick(tick);
   }
 
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */
@@ -424,7 +462,7 @@ export class Simulation {
       if (v.driver !== 0 || v.wrecked || v.ai) continue;
       if (isBoat(v)) {
         if (boatActive(v)) stepBoat(v, IDLE, dt, this.physics, this.hooks);
-      } else if (vehicleActive(v)) stepVehicle(v, IDLE, dt, this.physics, this.hooks);
+      } else if (vehicleActive(v) || (this.leavesMoving && this.physics.carGround(v.x, v.z).y !== v.y)) stepVehicle(v, IDLE, dt, this.physics, this.hooks);
     }
   }
 

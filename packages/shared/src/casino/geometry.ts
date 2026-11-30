@@ -36,11 +36,36 @@ export const FORECOURT_STATUES: readonly { x: number; z: number }[] = [
   { x: -104, z: 37 },
   { x: -104, z: 67 },
 ];
+/**
+ * The courtyard's landscaping. Clipped boxwood hedges run along the slab's north and south edges (solid, but clear of the
+ * z 70 walk in from the street); two small reflecting pools flank the marble walk to the door; rose beds are low enough to
+ * step through. The valet loop around the great pool is untouched.
+ */
+export const COURTYARD_HEDGES: readonly StaticBox[] = [
+  { x: -95, y: 0.55, z: 31.8, hx: 17.5, hy: 0.55, hz: 0.6 },
+  { x: -95, y: 0.55, z: 72.2, hx: 17.5, hy: 0.55, hz: 0.6 },
+];
+export const COURTYARD_POOLS: readonly StaticBox[] = [
+  { x: -108.5, y: 0.15, z: 41, hx: 2, hy: 0.15, hz: 3 },
+  { x: -108.5, y: 0.15, z: 63, hx: 2, hy: 0.15, hz: 3 },
+];
+/** Rose beds (walkable): centre and half sizes. */
+export const COURTYARD_BEDS: readonly { x: number; z: number; hx: number; hz: number }[] = [-106, -96, -86].flatMap((x) => [
+  { x, z: 34, hx: 4, hz: 0.8 },
+  { x, z: 70.2, hx: 4, hz: 0.8 },
+]);
+/** Topiary spheres either side of the marble walk and at the pool's corners. */
+export const COURTYARD_TOPIARY: readonly { x: number; z: number }[] = [
+  { x: -113, z: 48 }, { x: -113, z: 56 }, { x: -106.6, z: 48 }, { x: -106.6, z: 56 },
+];
+
 /** Collision for the forecourt: the fountain's pool (a box inside the circle), the canopy's column and the valet booth. */
 export const FORECOURT_STATICS: readonly StaticBox[] = [
   { x: FOUNTAIN.x, y: 0.25, z: FOUNTAIN.z, hx: 5.6, hy: 0.25, hz: 5.6 },
   { x: CANOPY_COLUMN.x, y: CANOPY_COLUMN.height / 2, z: CANOPY_COLUMN.z, hx: CANOPY_COLUMN.radius * 0.8, hy: CANOPY_COLUMN.height / 2, hz: CANOPY_COLUMN.radius * 0.8 },
   ...FORECOURT_STATUES.map((p): StaticBox => ({ x: p.x, y: 1.2, z: p.z, hx: 0.65, hy: 1.2, hz: 0.65 })),
+  ...COURTYARD_HEDGES,
+  ...COURTYARD_POOLS,
   { x: VALET_STAND.x, y: VALET_STAND.height / 2, z: VALET_STAND.z, hx: VALET_STAND.hx, hy: VALET_STAND.height / 2, hz: VALET_STAND.hz },
 ];
 
@@ -49,6 +74,30 @@ export const FORECOURT_STATICS: readonly StaticBox[] = [
  * partition wall with a wide archway. The ceiling is tall because the lobby's waterfall is.
  */
 export const CASINO_ROOM = { x: -62, z: 157, hx: 12, hz: 15, height: 8 } as const;
+/**
+ * The two wings of the resort, as rooms off the casino floor: the Fan Hall in the north (open to the gaming floor) and the
+ * Supper Club in the south (open to the lobby), side by side on the room's west. Each has a wide doorway in the casino's west wall.
+ */
+export const CASINO_WINGS = {
+  fanHall: { x: -86, z: 149.5, hx: 12, hz: 7.5, door: { z: 150, halfGap: 3 } },
+  supperClub: { x: -86, z: 165, hx: 12, hz: 7, door: { z: 160.2, halfGap: 1.6 } },
+  height: 6,
+} as const;
+/** The wall between the two wings. */
+export const WINGS_DIVIDER = { z: 157.5, hz: 0.25 } as const;
+/** The Fan Hall's bar along its north wall and the Supper Club's tables, for collision and for the view. */
+export const FAN_HALL_BAR = { x: -86, z: 143.4, hx: 6, hz: 0.6, height: 1.1 } as const;
+export const SUPPER_TABLES: readonly { x: number; z: number; r: number }[] = [
+  { x: -93, z: 163.5, r: 0.8 },
+  { x: -86, z: 163.5, r: 0.8 },
+  { x: -79, z: 163.5, r: 0.8 },
+  { x: -93, z: 168.5, r: 0.8 },
+  { x: -86, z: 168.5, r: 0.8 },
+  { x: -79, z: 168.5, r: 0.8 },
+];
+/** The bounds of everything casino: the gaming room, the lobby and the two wings. */
+export const CASINO_BOUNDS = { west: -98, east: -50, north: 142, south: 172 } as const;
+
 /** The partition between lobby and gaming floor, and half the width of the archway in it. */
 export const CASINO_PARTITION = { z: 158, halfGap: 3 } as const;
 /** Arrival point inside, in the lobby facing north, through the archway at the table. */
@@ -77,7 +126,7 @@ export const SLOT_ISLANDS: readonly { x: number; z: number; hx: number; hz: numb
   { x: -53, z: 153, hx: 2.4, hz: 0.7 },
 ];
 /** The waterfall's pool along the lobby's west wall, the grand stairs against its east wall, and the columns by the archway. */
-export const LOBBY_POOL = { x: -71.3, z: 165, hx: 1.5, hz: 4.5, height: 0.6 } as const;
+export const LOBBY_POOL = { x: -71.3, z: 165, hx: 1.5, hz: 3, height: 0.6 } as const;
 export const GRAND_STAIRS = { x: -53.2, z: 165, hx: 2, hz: 4.5, height: 1.4 } as const;
 export const LOBBY_COLUMNS: readonly { x: number; z: number }[] = [
   { x: -67, z: 160.5 },
@@ -88,16 +137,68 @@ export const LOBBY_COLUMNS: readonly { x: number; z: number }[] = [
 export const COLUMN_RADIUS = 0.4;
 
 /** Static collision for the pocket room: floor, four walls, the partition, the lobby's pool, stairs and columns, the slot islands and the table. Added to every physics world, server and client alike. */
-export const CASINO_STATICS: readonly StaticBox[] = (() => {
+/** The casino's west wall (x -74), in pieces either side of the two wings' doorways. */
+function westWall(): StaticBox[] {
   const { x, z, hx, hz, height } = CASINO_ROOM;
   const wall = 0.5;
-  const t = BLACKJACK_TABLE;
+  const wx = x - hx - wall / 2;
+  const gaps = [CASINO_WINGS.fanHall.door, CASINO_WINGS.supperClub.door].map((d) => [d.z - d.halfGap, d.z + d.halfGap] as const);
+  const spans: [number, number][] = [];
+  let from = z - hz - wall;
+  for (const [a, b] of gaps) {
+    spans.push([from, a]);
+    from = b;
+  }
+  spans.push([from, z + hz + wall]);
+  return spans.map(([a, b]): StaticBox => ({ x: wx, y: height / 2, z: (a + b) / 2, hx: wall / 2, hy: height / 2, hz: (b - a) / 2 }));
+}
+
+/** Floors, outer walls and the divider of the two wings. */
+function wingShell(): StaticBox[] {
+  const { fanHall: f, supperClub: s, height } = CASINO_WINGS;
+  const wall = 0.5;
+  const west = f.x - f.hx;
+  const out: StaticBox[] = [];
+  for (const w of [f, s]) {
+    out.push({ x: w.x, y: -0.5, z: w.z, hx: w.hx, hy: 0.5, hz: w.hz });
+    out.push({ x: west - wall / 2, y: height / 2, z: w.z, hx: wall / 2, hy: height / 2, hz: w.hz });
+  }
+  // North wall of the Fan Hall, south wall of the Supper Club, the divider between them.
+  out.push({ x: f.x, y: height / 2, z: f.z - f.hz - wall / 2, hx: f.hx + wall, hy: height / 2, hz: wall / 2 });
+  out.push({ x: s.x, y: height / 2, z: s.z + s.hz + wall / 2, hx: s.hx + wall, hy: height / 2, hz: wall / 2 });
+  out.push({ x: f.x, y: height / 2, z: WINGS_DIVIDER.z, hx: f.hx, hy: height / 2, hz: WINGS_DIVIDER.hz });
+  return out;
+}
+
+/** The Fan Hall's bar and the Supper Club's tables. */
+function wingFurniture(): StaticBox[] {
+  return [
+    { x: FAN_HALL_BAR.x, y: FAN_HALL_BAR.height / 2, z: FAN_HALL_BAR.z, hx: FAN_HALL_BAR.hx, hy: FAN_HALL_BAR.height / 2, hz: FAN_HALL_BAR.hz },
+    ...SUPPER_TABLES.map((t): StaticBox => ({ x: t.x, y: 0.4, z: t.z, hx: t.r, hy: 0.4, hz: t.r })),
+  ];
+}
+
+const casinoShell = (): StaticBox[] => {
+  const { x, z, hx, hz, height } = CASINO_ROOM;
+  const wall = 0.5;
   return [
     { x, y: -0.5, z, hx: hx + wall, hy: 0.5, hz: hz + wall },
-    { x: x - hx - wall / 2, y: height / 2, z, hx: wall / 2, hy: height / 2, hz: hz + wall },
+    // The west wall, with a doorway into each wing.
+    ...westWall(),
     { x: x + hx + wall / 2, y: height / 2, z, hx: wall / 2, hy: height / 2, hz: hz + wall },
     { x, y: height / 2, z: z - hz - wall / 2, hx: hx + wall, hy: height / 2, hz: wall / 2 },
     { x, y: height / 2, z: z + hz + wall / 2, hx: hx + wall, hy: height / 2, hz: wall / 2 },
+    ...wingShell(),
+  ];
+};
+const shell = casinoShell();
+/** How many of CASINO_STATICS are the room's shell (floors and outer walls); everything after is furniture, partitions and columns. */
+export const CASINO_SHELL_COUNT = shell.length;
+export const CASINO_STATICS: readonly StaticBox[] = (() => {
+  const { x, hx, height } = CASINO_ROOM;
+  const t = BLACKJACK_TABLE;
+  return [
+    ...shell,
     { x: t.x, y: t.height / 2, z: t.z, hx: t.hx, hy: t.height / 2, hz: t.hz },
     { x: ROULETTE_TABLE.x, y: ROULETTE_TABLE.height / 2, z: ROULETTE_TABLE.z, hx: ROULETTE_TABLE.hx, hy: ROULETTE_TABLE.height / 2, hz: ROULETTE_TABLE.hz },
     // The partition either side of the archway.
@@ -111,12 +212,13 @@ export const CASINO_STATICS: readonly StaticBox[] = (() => {
     { x: LOBBY_POOL.x, y: LOBBY_POOL.height / 2, z: LOBBY_POOL.z, hx: LOBBY_POOL.hx, hy: LOBBY_POOL.height / 2, hz: LOBBY_POOL.hz },
     { x: GRAND_STAIRS.x, y: GRAND_STAIRS.height / 2, z: GRAND_STAIRS.z, hx: GRAND_STAIRS.hx, hy: GRAND_STAIRS.height / 2, hz: GRAND_STAIRS.hz },
     ...LOBBY_COLUMNS.map((c): StaticBox => ({ x: c.x, y: height / 2, z: c.z, hx: COLUMN_RADIUS, hy: height / 2, hz: COLUMN_RADIUS })),
+    ...wingFurniture(),
   ];
 })();
 
-/** True anywhere inside the pocket room. Clients hide players on the other side of the wall. */
+/** True anywhere inside the casino: the gaming room, the lobby and the wings. Clients hide players on the other side of the wall. */
 export function inCasinoRoom(x: number, z: number): boolean {
-  return Math.abs(x - CASINO_ROOM.x) <= CASINO_ROOM.hx + 1 && Math.abs(z - CASINO_ROOM.z) <= CASINO_ROOM.hz + 1;
+  return x >= CASINO_BOUNDS.west - 1 && x <= CASINO_BOUNDS.east + 1 && z >= CASINO_BOUNDS.north - 1 && z <= CASINO_BOUNDS.south + 1;
 }
 
 export const distance2 = (ax: number, az: number, bx: number, bz: number): number => Math.hypot(ax - bx, az - bz);
