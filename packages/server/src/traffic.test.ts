@@ -214,12 +214,35 @@ describe('traffic', () => {
     const room = new Room(MAINLAND, { traffic: 4 });
     room.addPlayer();
     for (const id of [...room.traffic.drivers.keys()]) room.sim.removeVehicle(id);
-    run(room, 30 * 6);
-    expect(room.traffic.drivers.size).toBe(4);
+    const seen = new Set<number>();
     const players = [...room.sim.players.values()];
-    for (const id of room.traffic.drivers.keys()) {
-      const v = room.sim.vehicles.get(id)!;
-      for (const p of players) expect(Math.hypot(p.x - v.x, p.z - v.z)).toBeGreaterThan(44);
-    }
+    // Where each new car first appears (they drive on from there, maybe towards the player).
+    run(room, 30 * 6, () => {
+      for (const id of room.traffic.drivers.keys()) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const v = room.sim.vehicles.get(id)!;
+        for (const p of players) expect(Math.hypot(p.x - v.x, p.z - v.z)).toBeGreaterThan(44);
+        expect(room.traffic.routable[room.traffic.drivers.get(id)!.lane]).toBe(true);
+      }
+    });
+    expect(room.traffic.drivers.size).toBe(4);
+  });
+
+  it('waits in a queue at a long red light without nosing into the car in front', () => {
+    const room = new Room();
+    const lane = room.traffic.lanes.find((l) => l.dz === -1 && l.ax === 2.5 && l.turns.length && l.length > 20)!;
+    until(room, lane.group, 'amber');
+    run(room, 30 * 3);
+    const front = room.traffic.spawn(lane, lane.length - 4, true);
+    const back = room.traffic.spawn(lane, lane.length - 12, true);
+    let closest = Infinity;
+    // Most of a red (15 s): longer than the stuck timer.
+    run(room, 30 * 14, () => {
+      const a = room.sim.vehicles.get(front)!;
+      const b = room.sim.vehicles.get(back)!;
+      closest = Math.min(closest, Math.hypot(a.x - b.x, a.z - b.z));
+    });
+    expect(closest).toBeGreaterThan(CHEETAH.halfLength * 2 + 0.5);
   });
 });

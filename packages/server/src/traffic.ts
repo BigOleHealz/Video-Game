@@ -214,7 +214,8 @@ export class Traffic {
     if (v.speed < 0.1) d.stopped++;
     else d.stopped = 0;
     if (d.unstick > 0) d.unstick--;
-    else if (d.stopped > STUCK_TICKS && gap < Infinity) d.unstick = UNSTICK_TICKS;
+    // Only gridlock inside a junction box: a queue at a red light waits its turn (ignoring it rammed the car in front).
+    else if (d.stopped > STUCK_TICKS && gap < Infinity && d.turn >= 0) d.unstick = UNSTICK_TICKS;
     this.advance(v, d, v.speed * TICK_DT);
   }
 
