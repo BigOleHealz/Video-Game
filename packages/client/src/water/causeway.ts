@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bentPositions as sharedBents, bridgeFootprints, bridgeOn as sharedBridgeOn, BRIDGE_PARAPET, CAUSEWAY as CAUSEWAY_LAND, DECK_DEPTH, deckAt, deckStations, gateLines, LANTERN_BRIDGE, LEAF_LENGTH, LeafPhase, PARAPET_HEIGHT, type Bridge, type BridgeState, type Land } from '@game/shared';
+import { bentPositions as sharedBents, bridgeFootprints, bridgeOn as sharedBridgeOn, BRIDGE_PARAPET, CAUSEWAY as CAUSEWAY_LAND, DECK_DEPTH, deckAt, deckStations, gateLines, LANTERN_BRIDGE, LEAF_LENGTH, LeafPhase, PARAPET_HEIGHT, ROAD_WIDTH, type Bridge, type BridgeState, type Land } from '@game/shared';
 import { metreUvs } from '../block-view';
 import type { LandRect } from './shore';
 
@@ -104,33 +104,64 @@ function tinted(x0: number, x1: number, y0: number, y1: number, z0: number, z1: 
   return g;
 }
 
+/** A flat quad on top at height y, facing up, with UVs in metres (so the street's tiled materials keep their scale). */
+function topQuad(x0: number, x1: number, z0: number, z1: number, y: number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([x0, y, z1, x1, y, z1, x1, y, z0, x0, y, z0], 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([x0, -z1, x1, -z1, x1, -z0, x0, -z0], 2));
+  return g.toNonIndexed();
+}
+
+/** Gives a geometry the attributes it lacks for merging with the others (a white colour, or zero UVs). */
+function withAll(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const n = g.getAttribute('position').count;
+  if (!g.getAttribute('color')) g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+  if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2));
+  return g;
+}
+
+/** The leaf's material groups, in order: the street's sidewalk paving, its asphalt, concrete parapets, and steel and paint. */
+export const LEAF_GROUPS = ['sidewalk', 'asphalt', 'concrete', 'steel'] as const;
+
 /**
  * One leaf in its own frame: hinged along x at the origin, the road on top at y 0, reaching LEAF_LENGTH out along -z.
- * A steel plate deck with the centre line and edge lines, the girders under it and a steel railing each side.
+ * Its top is the street carried across the opening, laid out as the deck either side of it (block-view.ts): sidewalk
+ * paving between the parapets, the asphalt roadway with its double yellow centre line and white edge lines, at the
+ * street's own heights and in the street's own materials, so the leaf reads as the same road. Under it, the steel
+ * deck plate and girders; each side, a parapet like the approach spans' with its handrail.
  */
-function leafGeometry(width: number, depth: number): THREE.BufferGeometry {
+export function leafGeometry(width: number, depth: number): THREE.BufferGeometry {
   const half = width / 2;
+  const road = ROAD_WIDTH / 2;
+  const kerb = half - BRIDGE_PARAPET;
   const z0 = -LEAF_LENGTH + 0.04;
-  const parts = [
-    tinted(-half + BRIDGE_PARAPET, half - BRIDGE_PARAPET, -0.22, 0, z0, 0, 0x3b3d3f),
-    tinted(-half + 0.5, half - 0.5, -depth, -0.22, z0, -0.2, 0x5a5e61),
-    // Yellow centre lines and white edge lines (the street's paint carried across the opening).
-    tinted(-0.22, -0.1, 0, 0.012, z0, 0, 0xd8b23a),
-    tinted(0.1, 0.22, 0, 0.012, z0, 0, 0xd8b23a),
-  ];
-  for (const x of [-6, -2, 2, 6]) parts.push(tinted(x - 0.2, x + 0.2, -depth - 0.35, -depth, z0, -0.2, 0x4d5154));
+  const groups: Record<(typeof LEAF_GROUPS)[number], THREE.BufferGeometry[]> = { sidewalk: [], asphalt: [], concrete: [], steel: [] };
+  // The street's layers: paving at 0.01, asphalt at 0.02, paint at 0.03 over the deck's top (block-view.ts buildStreets).
+  for (const side of [-1, 1]) groups.sidewalk.push(topQuad(Math.min(side * road, side * kerb), Math.max(side * road, side * kerb), z0, 0, 0.01));
+  groups.asphalt.push(topQuad(-road, road, z0, 0, 0.02));
+  const paint = (x0: number, x1: number, hex: number) => groups.steel.push(tinted(x0, x1, 0.02, 0.03, z0, 0, hex));
+  for (const off of [-0.18, 0.08]) paint(off, off + 0.1, 0xe0b13a);
+  for (const side of [-1, 1]) paint(side * (road - 0.45) - 0.06, side * (road - 0.45) + 0.06, 0xe8e6df);
+  // The deck plate under the street's surface, its girders, and the parapets' concrete with the steel handrail on top.
+  groups.steel.push(tinted(-kerb, kerb, -0.22, 0.005, z0, 0, 0x6e6f70));
+  groups.steel.push(tinted(-half + 0.5, half - 0.5, -depth, -0.22, z0, -0.2, 0x5a5e61));
+  for (const x of [-6, -2, 2, 6]) groups.steel.push(tinted(x - 0.2, x + 0.2, -depth - 0.35, -depth, z0, -0.2, 0x4d5154));
   for (const side of [-1, 1]) {
-    const [o, i] = [side * half, side * (half - BRIDGE_PARAPET)];
+    const [o, i] = [side * half, side * kerb];
     const [a, b] = [Math.min(o, i), Math.max(o, i)];
-    parts.push(tinted(a, b, -0.3, 0.12, z0, 0, 0x6b6f72));
-    parts.push(tinted(a + 0.12, b - 0.12, PARAPET_HEIGHT - 0.12, PARAPET_HEIGHT + 0.15, z0, 0, 0x6b6f72));
-    for (let z = -0.3; z > z0; z -= 1.5) parts.push(tinted(a + 0.15, b - 0.15, 0.12, PARAPET_HEIGHT - 0.12, z - 0.12, z, 0x6b6f72));
-    const edge = side * (half - BRIDGE_PARAPET - 0.35);
-    parts.push(tinted(edge - 0.06, edge + 0.06, 0, 0.012, z0, 0, 0xdedede));
+    groups.concrete.push(metreUvs(box(a, b, -0.3, PARAPET_HEIGHT, z0, 0)));
+    const rail = side * (half - 0.2);
+    groups.steel.push(tinted(rail - 0.08, rail + 0.08, PARAPET_HEIGHT, PARAPET_HEIGHT + 0.15, z0, 0, 0x8a8d90));
   }
-  const merged = mergeGeometries(parts);
-  for (const g of parts) g.dispose();
-  return merged;
+  const merged = LEAF_GROUPS.map((k) => {
+    const m = mergeGeometries(groups[k].map((g) => withAll(g.index ? g.toNonIndexed() : g)));
+    for (const g of groups[k]) g.dispose();
+    return m;
+  });
+  const leaf = mergeGeometries(merged, true);
+  for (const g of merged) g.dispose();
+  return leaf;
 }
 
 /** A gate arm in its own frame: pivoting at the origin, pointing up (+y) when raised, red and white bands. */
@@ -147,6 +178,12 @@ export interface CausewayMaterials {
   concrete: THREE.Material;
   metal: THREE.Material;
   stucco: THREE.Material;
+}
+
+/** The street's own materials, which the leaves' road surface is laid in. */
+export interface StreetMaterials {
+  asphalt: THREE.Material;
+  sidewalk: THREE.Material;
 }
 
 export class Causeway {
@@ -169,7 +206,7 @@ export class Causeway {
   private readonly drawn: number[] = [];
 
   /** seabed: the bay floor's height, where columns and piers stand. */
-  constructor(materials: CausewayMaterials, seabed: number, bridges: readonly BridgeSpec[] = BRIDGES) {
+  constructor(materials: CausewayMaterials, seabed: number, bridges: readonly BridgeSpec[] = BRIDGES, street?: StreetMaterials) {
     this.group.name = 'causeway';
     this.bridges = bridges;
     const parts: Record<keyof CausewayMaterials | 'lamps', THREE.BufferGeometry[]> = { concrete: [], metal: [], stucco: [], lamps: [] };
@@ -192,7 +229,8 @@ export class Causeway {
 
     // The moving parts, each one instanced draw for every bridge (all the bridges share a width and deck depth).
     const width = bridges[0]?.width ?? 20;
-    const steel = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.5 });
+    // Steel plate, girders and handrails, and the leaves' road paint, which shares their vertex colours.
+    const steel = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.25 });
     const paint = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.5 });
     const glow = new THREE.MeshBasicNodeMaterial();
     this.owned.push(steel, paint, glow);
@@ -200,7 +238,9 @@ export class Causeway {
     const armGeom = armGeometry(width / 2 - BRIDGE_PARAPET - GATE_POST_IN - 0.1);
     const lampGeom = new THREE.BoxGeometry(0.16, 0.16, 0.3);
     this.geometries.push(leafGeom, armGeom, lampGeom);
-    this.leaves = new THREE.InstancedMesh(leafGeom, steel, bridges.length * 2);
+    // Without the street's materials (a test), the leaf's road is laid in its concrete.
+    const leafMaterials: Record<(typeof LEAF_GROUPS)[number], THREE.Material> = { sidewalk: street?.sidewalk ?? materials.concrete, asphalt: street?.asphalt ?? materials.concrete, concrete: materials.concrete, steel };
+    this.leaves = new THREE.InstancedMesh(leafGeom, LEAF_GROUPS.map((k) => leafMaterials[k]), bridges.length * 2);
     this.arms = new THREE.InstancedMesh(armGeom, paint, bridges.length * 4);
     this.lights = new THREE.InstancedMesh(lampGeom, glow, bridges.length * 8);
     this.leaves.name = 'causeway-leaves';
@@ -302,13 +342,19 @@ export class Causeway {
 
     // Leaf piers: massive blocks up to the deck, with the tender's house on the east pier beside the road.
     const piers = [[c.openSouth, c.openSouth + c.pierLength], [c.openNorth - c.pierLength, c.openNorth]] as const;
+    // The road starts down its ramp over the pier's outer end, so the block stops under the deck slab at the road's
+    // lowest point over it (a flat top at the crest's height stood through the asphalt there as a pale band across
+    // the road), and its flanks outside the parapets sit at that height too.
+    const pierTop = (z0: number, z1: number) => Math.min(lift(z0), lift(z1));
     for (const [z0, z1] of piers) {
-      parts.concrete.push(box(c.x - c.pierWidth / 2, c.x + c.pierWidth / 2, seabed, rise - 0.02, z0, z1));
-      parts.concrete.push(box(c.x + half, c.x + c.pierWidth / 2, rise - 0.02, rise + 0.17, z0, z1));
-      parts.concrete.push(box(c.x - c.pierWidth / 2, c.x - half, rise - 0.02, rise + 0.17, z0, z1));
+      const y = pierTop(z0, z1);
+      parts.concrete.push(box(c.x - c.pierWidth / 2, c.x + c.pierWidth / 2, seabed, y - d, z0, z1));
+      parts.concrete.push(box(c.x + half, c.x + c.pierWidth / 2, y - d, y + 0.17, z0, z1));
+      parts.concrete.push(box(c.x - c.pierWidth / 2, c.x - half, y - d, y + 0.17, z0, z1));
     }
     const [h0, h1] = piers[0];
-    parts.stucco.push(box(c.x + half + 0.4, c.x + c.pierWidth / 2 - 0.3, rise + 0.17, rise + 3.4, h0 + 1.2, h1 - 1.2));
+    const floor = pierTop(h0, h1) + 0.17;
+    parts.stucco.push(box(c.x + half + 0.4, c.x + c.pierWidth / 2 - 0.3, floor, rise + 3.4, h0 + 1.2, h1 - 1.2));
     parts.concrete.push(box(c.x + half + 0.1, c.x + c.pierWidth / 2, rise + 3.4, rise + 3.7, h0 + 0.8, h1 - 0.8));
     // A band of dark glazing round the house.
     parts.metal.push(box(c.x + half + 0.35, c.x + c.pierWidth / 2 - 0.25, rise + 1.4, rise + 2.6, h0 + 1.6, h1 - 1.6));
