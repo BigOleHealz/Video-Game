@@ -1,0 +1,6 @@
+"Air Traffic Control Tower" by abass20
+https://sketchfab.com/3d-models/air-traffic-control-tower-84f215391662453680e646649d42b264
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The military base's control tower, scaled in the client to 26 m. Textures resized to 1024 px with gltf-transform.

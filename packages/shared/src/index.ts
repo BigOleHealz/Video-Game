@@ -18,6 +18,7 @@ export * from './world/block';
 export * from './world/kit-plan';
 export * from './world/mainland';
 export * from './world/city';
+export * from './world/military';
 export * from './world/resort';
 export * from './world/estates';
 export * from './world/cells';

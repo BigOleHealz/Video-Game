@@ -30,6 +30,7 @@ export const PoiKind = {
   Club: 'club',
   Race: 'race',
   Fuel: 'fuel',
+  Base: 'base',
 } as const;
 export type PoiKind = (typeof PoiKind)[keyof typeof PoiKind];
 
@@ -61,6 +62,9 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   building('casino', PoiKind.Casino, 'Casino', CASINO_DOOR);
   building('estate-palazzo-mare', PoiKind.Estate, 'Palazzo Mare');
   building('estate-casa-luma', PoiKind.Estate, 'Casa Luma');
+  // Only in the military rooms' layout: the base, marked at its gate.
+  const island = land('Military island');
+  if (island) out.push({ id: 'military-base', kind: PoiKind.Base, name: 'Naval Air Station', note: 'restricted', x: island.east - 4, z: (island.north + island.south) / 2 });
 
   const hasHarbor = !!land('Harbor Key');
   if (hasHarbor) {

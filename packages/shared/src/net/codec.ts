@@ -197,6 +197,10 @@ export interface PedSnapshot {
   down: boolean;
   /** Cowering from danger: crouched where they stand, hands over their head. */
   cower?: boolean;
+  /** One of the infected with its legs gone, dragging itself along. */
+  crawl?: boolean;
+  /** One of the infected lunging to bite (from the lunge's start until it lands). */
+  bite?: boolean;
   /** Which body: an index into the client's street cast, or POLICE_LOOK and up for officers. */
   look: number;
 }
@@ -564,7 +568,7 @@ export function encode(message: Message): ArrayBuffer {
       // Health in the low 7 bits (rounded up, so a sliver never reads as dead), running in the top bit.
       view.setUint8(o++, Math.max(0, Math.min(127, Math.ceil(p.health))) | (p.running ? 0x80 : 0));
       view.setUint8(o++, p.look & 0xff);
-      view.setUint8(o++, (p.down ? 1 : 0) | (p.cower ? 2 : 0));
+      view.setUint8(o++, (p.down ? 1 : 0) | (p.cower ? 2 : 0) | (p.crawl ? 4 : 0) | (p.bite ? 8 : 0));
     }
     const drops = message.drops ?? [];
     if (drops.length > MAX_DROPS_PER_SNAPSHOT) throw new ProtocolError('too many cash drops in one snapshot');
@@ -827,7 +831,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const look = view.getUint8(o++);
       const state = view.getUint8(o++);
       const down = (state & 1) !== 0;
-      peds.push({ id, x, y: 0, z, yaw, health: bits & 0x7f, running: (bits & 0x80) !== 0, down, look, cower: (state & 2) !== 0 });
+      peds.push({ id, x, y: 0, z, yaw, health: bits & 0x7f, running: (bits & 0x80) !== 0, down, look, cower: (state & 2) !== 0, crawl: (state & 4) !== 0, bite: (state & 8) !== 0 });
     }
     need(1);
     const dropCount = view.getUint8(o++);

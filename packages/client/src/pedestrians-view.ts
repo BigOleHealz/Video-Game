@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { isBitingLook, isCrawlingLook, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, TICK_HZ, type PedSnapshot } from '@game/shared';
-import { infect, poseInfected } from './infected';
+import { POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
+import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infected';
 import { GAITS, Locomotion, type HoopPose } from './locomotion';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
@@ -58,6 +58,8 @@ interface View {
   infected?: { seed: number; lunge: number; lastX?: number; lastZ?: number; crawl: { mixer: THREE.AnimationMixer; moving: THREE.AnimationAction; idle: THREE.AnimationAction } | null; clock: number };
   /** The body's shadow-casting meshes, whose shadows go off out of view when `offscreenShadows` is false. */
   casters: THREE.Object3D[];
+  /** The loaded body (unset while loading, or for a dev capsule). */
+  model?: THREE.Object3D;
 }
 
 /**
@@ -157,8 +159,11 @@ export class PedestrianView {
 
   private create(id: number, look: number): View {
     const root = new THREE.Group();
-    // The infected wear the street's bodies (picked by id so a given one keeps its body), sickly and tinted.
-    const cast = isInfected(look) ? PED_CAST[(id * 7) % this.castSize]! : isOfficer(look) ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : PED_CAST[look % this.castSize]!;
+    // The infected wear the body the server names (the bitten person's own: a street body, or an officer's), sickly and tinted.
+    const body = isInfected(look) ? zombieBody(look) : -1;
+    const cast = isInfected(look)
+      ? body >= ZOMBIE_POLICE_BODY ? POLICE_CAST[(body - ZOMBIE_POLICE_BODY) % POLICE_CAST.length]! : PED_CAST[body % this.castSize]!
+      : isOfficer(look) ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : PED_CAST[look % this.castSize]!;
     const view: View = { root, loco: null, look, loading: true, clips: cast.clips, casters: [] };
     this.views.set(id, view);
     this.group.add(root);
@@ -167,20 +172,8 @@ export class PedestrianView {
         .then(([model, set]) => {
           if (this.views.get(id) !== view) return;
           model.traverse((o) => { o.castShadow = true; });
-          if (isInfected(look)) {
-            infect(model);
-            // Infected on Low cast no shadows: a horde of them would double the shadow pass.
-            if (!this.infectedShadows) model.traverse((o) => { o.castShadow = false; });
-            view.infected = { seed: id % 7, lunge: 0, crawl: null, clock: 0 };
-            void this.zombieClips(cast.clips).then((set) => {
-              const inf = view.infected;
-              if (!set || !inf || this.views.get(id) !== view) return;
-              const mixer = new THREE.AnimationMixer(model);
-              const moving = mixer.clipAction(set.get('crawl')!);
-              const idle = mixer.clipAction(set.get('crawlIdle')!);
-              inf.crawl = { mixer, moving, idle };
-            });
-          }
+          view.model = model;
+          if (isInfected(look)) this.infectView(id, view, model);
           model.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.castShadow) view.casters.push(o); });
           root.add(model);
           if (set) view.loco = new Locomotion(model, set.clips.clips, set.info);
@@ -194,6 +187,40 @@ export class PedestrianView {
       root.add(mesh);
       view.loading = false;
     }
+    return view;
+  }
+
+  /** Gives a drawn body the infected skin, pose and crawl clips (a new zombie, or someone bitten who rises as one). */
+  private infectView(id: number, view: View, model: THREE.Object3D): void {
+    infect(model);
+    // Infected on Low cast no shadows: a horde of them would double the shadow pass.
+    if (!this.infectedShadows) {
+      model.traverse((o) => { o.castShadow = false; });
+      view.casters.length = 0;
+    }
+    view.infected = { seed: id % 7, lunge: 0, crawl: null, clock: 0 };
+    void this.zombieClips(view.clips).then((set) => {
+      const inf = view.infected;
+      if (!set || !inf || this.views.get(id) !== view) return;
+      const mixer = new THREE.AnimationMixer(model);
+      const moving = mixer.clipAction(set.get('crawl')!);
+      const idle = mixer.clipAction(set.get('crawlIdle')!);
+      inf.crawl = { mixer, moving, idle };
+    });
+  }
+
+  /**
+   * Someone drawn as a person (a pedestrian or an officer) now has an infected look: they were bitten and rise as one of
+   * the infected. The body they wear is kept, clothes and all, and turned in place; one still loading is drawn afresh.
+   */
+  private turn(id: number, view: View, look: number): View {
+    if (!view.model) {
+      this.remove(id);
+      return this.create(id, look);
+    }
+    if (isOfficer(view.look)) this.armed?.remove(id);
+    view.look = look;
+    this.infectView(id, view, view.model);
     return view;
   }
 
@@ -255,7 +282,8 @@ export class PedestrianView {
     const keep = new Set(near.map((e) => e.p.id));
     for (const id of [...this.views.keys()]) if (!keep.has(id)) this.remove(id);
     for (const { p } of near) {
-      const view = this.views.get(p.id) ?? this.create(p.id, p.look);
+      let view = this.views.get(p.id) ?? this.create(p.id, p.look);
+      if (isInfected(p.look) && !isInfected(view.look)) view = this.turn(p.id, view, p.look);
       view.root.position.set(p.x, p.y, p.z);
       view.root.rotation.set(0, p.yaw, 0);
       if (!this.offscreenShadows) setCasting(view.casters, this.shadowTest.inView(view.root.position, SHADOW_MARGIN));
@@ -270,6 +298,7 @@ export class PedestrianView {
           view.root.position.y = p.y + 0.12;
         }
         view.loco?.reset();
+        if (view.infected) dropInfectedPose(view.root);
         if (isOfficer(view.look)) this.armed?.remove(p.id);
         continue;
       }
@@ -281,7 +310,9 @@ export class PedestrianView {
         if (lift) view.root.position.set(p.x + lift.x, p.y + lift.y, p.z + lift.z);
       }
       const inf = view.infected;
-      if (inf && isCrawlingLook(p.look) && inf.crawl) {
+      // Last frame's infected pose comes off before the clips run again (see unposeInfected).
+      if (inf) unposeInfected(view.root);
+      if (inf && p.crawl && inf.crawl) {
         // A zombie with its legs gone drags itself along: the crawl clips replace the walk.
         const moving = p.running || Math.hypot(view.root.position.x - (inf.lastX ?? p.x), view.root.position.z - (inf.lastZ ?? p.z)) > 0.001;
         inf.lastX = view.root.position.x;
@@ -293,10 +324,10 @@ export class PedestrianView {
         view.loco?.update(dt, view.root.position);
       }
       this.ragdolls?.afterAnimation(key);
-      if (inf && !(isCrawlingLook(p.look) && inf.crawl)) {
+      if (inf && !(p.crawl && inf.crawl)) {
         inf.clock += dt;
         // The server flags a bite from the moment the lunge starts until it lands; ease in over that, and snap back after.
-        const lunging = isBitingLook(p.look);
+        const lunging = !!p.bite;
         inf.lunge = lunging ? Math.min(1, inf.lunge + dt / (ZOMBIE_LUNGE_TICKS / TICK_HZ)) : Math.max(0, inf.lunge - dt * 6);
         poseInfected(view.root, { yaw: p.yaw, time: inf.clock, seed: inf.seed, lunge: inf.lunge, running: p.running });
       }
