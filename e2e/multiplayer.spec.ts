@@ -458,11 +458,11 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
     return dead[0] ? { x: dead[0].x, z: dead[0].z, away: Math.round(Math.hypot(dead[0].x - me.x, dead[0].z - me.z)) } : null;
   });
   // An officer turns up, and the other player sees the same one.
-  const officers = (page: Page) => game(page, (g) => (g as unknown as Debug).peds.filter((q) => q.look >= 128 && q.health > 0).map((q) => q.id));
+  const officers = (page: Page) => game(page, (g) => (g as unknown as Debug).peds.filter((q) => q.look >= 128 && q.id >= 0xf000 && q.health > 0).map((q) => q.id));
   await expect.poll(async () => (await officers(a)).length, { timeout: 10_000 }).toBeGreaterThan(0).catch(async (e: Error) => {
     // Every officer A knows of, living or not (A's rounds can land on one that walks into the line of fire), and the
     // cars: officers can arrive in a cruiser.
-    const seen = await game(a, (g) => JSON.stringify({ me: g.self && [g.self.x, g.self.z], wanted: (g as unknown as Debug).wanted, officers: (g as unknown as Debug).peds.filter((q) => q.look >= 128).map((q) => [q.id, q.x, q.z, q.health]), cars: (g as unknown as { vehicles: { id: number; x: number; z: number; police?: boolean }[] }).vehicles.filter((v) => v.police).map((v) => [v.id, v.x, v.z]) }));
+    const seen = await game(a, (g) => JSON.stringify({ me: g.self && [g.self.x, g.self.z], wanted: (g as unknown as Debug).wanted, officers: (g as unknown as Debug).peds.filter((q) => q.look >= 128 && q.id >= 0xf000).map((q) => [q.id, q.x, q.z, q.health]), cars: (g as unknown as { vehicles: { id: number; x: number; z: number; police?: boolean }[] }).vehicles.filter((v) => v.police).map((v) => [v.id, v.x, v.z]) }));
     throw new Error(`${e.message}\n${seen}`);
   });
   // What A's side looked like through the wait, once a second: if the officers are gone by the end, this shows
@@ -472,7 +472,7 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
     timeline.push(await game(a, (g) => {
       const G = g as unknown as Debug & { self: { x: number; z: number; health?: number; down?: boolean; vehicle?: number } | null; health: number; vehicles: { id: number; x: number; z: number; police?: boolean; speed: number }[] };
       const me = G.self;
-      const cops = G.peds.filter((q) => q.look >= 128).map((q) => [q.id, Math.round(q.x), Math.round(q.z), q.health]);
+      const cops = G.peds.filter((q) => q.look >= 128 && q.id >= 0xf000).map((q) => [q.id, Math.round(q.x), Math.round(q.z), q.health]);
       const cars = G.vehicles.filter((v) => v.police).map((v) => [v.id, Math.round(v.x), Math.round(v.z), Math.round(v.speed)]);
       return JSON.stringify({ t: Math.round(performance.now() / 100) / 10, me: me && [Math.round(me.x), Math.round(me.z), G.health, me.down ?? false], wanted: G.wanted, cops, cars });
     }).catch((e: Error) => `sample failed: ${e.message}`));
