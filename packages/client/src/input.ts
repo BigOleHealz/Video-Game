@@ -53,6 +53,7 @@ export class InputSampler {
       (k.has('ShiftLeft') ? Buttons.Sprint : 0) |
       (k.has('AltLeft') ? Buttons.Walk : 0) |
       (k.has('Mouse0') ? Buttons.Fire : 0) |
+      (this.wantsScope ? Buttons.Aim : 0) |
       (k.has('Space') ? Buttons.Handbrake : 0) |
       (k.has('KeyC') ? Buttons.Dive : 0) |
       (this.reloadPressed || this.touch.reloadPressed ? Buttons.Reload : 0) |

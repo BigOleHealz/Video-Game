@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { CHEETAH } from '@game/shared';
-import { CarFleet, mountOf, roofTop, toFloatGeometry, type CarPose } from './car-fleet';
+import { CarFleet, mountOf, roofTop, toFloatGeometry, wheelToe, type CarPose } from './car-fleet';
 
 /** A box mesh stored the way the asset pipeline writes it: int16 normalized positions, int8 normals, the node scale undoing the quantization. */
 function quantizedBox(name: string, w: number, h: number, d: number, at: THREE.Vector3): THREE.Mesh {
@@ -213,5 +213,23 @@ describe('roof top', () => {
     expect(top.y).toBeCloseTo(1.1, 5);
     expect(top.z).toBeGreaterThanOrEqual(-1);
     expect(top.z).toBeLessThanOrEqual(0.6);
+  });
+});
+
+describe('wheelToe', () => {
+  /** A wheel-shaped slab (0.2 wide on X, 0.6 across) turned by `deg` about the vertical, as a car exported with its wheels steered. */
+  const slab = (deg: number): THREE.BufferGeometry => new THREE.BoxGeometry(0.2, 0.6, 0.6).rotateY((deg * Math.PI) / 180);
+
+  it('is zero for a wheel square to the car', () => {
+    expect(wheelToe([slab(0)])).toBeCloseTo(0, 2);
+  });
+
+  it('finds the turn that squares a wheel exported steered 15 to 25 degrees', () => {
+    for (const deg of [15, 25, -20, 3]) {
+      const g = slab(deg);
+      g.rotateY(wheelToe([g]));
+      g.computeBoundingBox();
+      expect(g.boundingBox!.max.x - g.boundingBox!.min.x, `${deg} deg`).toBeCloseTo(0.2, 2);
+    }
   });
 });
