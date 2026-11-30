@@ -347,8 +347,10 @@ export class Marine {
       const sink = b.wreckedAt === null ? null : sinkingHull((this.time - b.wreckedAt) / SINK_SECONDS);
       const sw = this.surface ? this.ride(v, spec.halfLength, spec.halfWidth) : swell(v.x, v.z, this.time);
       // Under way, the hull rides over the swell rather than with it.
-      const calm = 1 / (1 + Math.abs(v.speed) * 0.25);
-      b.root.position.set(v.x, WATER_LEVEL + sw.heave * calm - (sink?.drop ?? 0), v.z);
+      // Aground (her keel up on the sand) she doesn't ride the swell at all.
+      const afloat = Math.min(1, Math.max(0, 1 - ((v.y ?? WATER_LEVEL) - WATER_LEVEL) / 0.3));
+      const calm = afloat / (1 + Math.abs(v.speed) * 0.25);
+      b.root.position.set(v.x, (v.y ?? WATER_LEVEL) + sw.heave * calm - (sink?.drop ?? 0), v.z);
       b.root.rotation.set(0, 0, 0);
       b.root.rotateY(v.yaw);
       // pitch: positive bow down (rotation about +X tips -Z down); roll: positive to starboard.

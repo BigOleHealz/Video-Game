@@ -464,6 +464,11 @@ export class Effects {
     if (this.light) this.light.intensity = Math.max(0.001, 260 * this.flash * this.flash);
   }
 
+  /** A short camera jolt (0..1) for a knock the player feels, like their car hitting someone. */
+  jolt(amount: number): void {
+    this.shake = Math.min(1, Math.max(this.shake, amount));
+  }
+
   /** Nudges the camera for an explosion's shake. Call after the camera is placed, before rendering. */
   shakeCamera(camera: THREE.Camera, dt: number): void {
     if (this.shake <= 0.001) return;
