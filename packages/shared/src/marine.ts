@@ -1,0 +1,90 @@
+import { BAY_BOUNDS, FLOOR_DEPTH, LAND_REACH, nearLands, SEAWALL_THICKNESS, SHELF_DEPTH, SHELF_REACH } from './water';
+import type { Land } from './world/block';
+
+/**
+ * Sea life in the bay: sharks that hunt swimmers, dolphin pods that porpoise and ride bow waves,
+ * and manatees grazing slowly along the seawalls. The server steers them (server/marine.ts) and
+ * sends nearby animals in the snapshot; the client draws and animates them. From the old game's
+ * shark-swim.js, dolphin-swim.js and manatee-swim.js.
+ */
+
+export const Species = { Shark: 0, Dolphin: 1, Manatee: 2 } as const;
+export type Species = (typeof Species)[keyof typeof Species];
+
+/** What an animal is doing, for the client's animation. */
+export const MarinePhase = {
+  /** Swimming its patrol, a pod's route or a grazing walk. */
+  Cruise: 0,
+  /** A shark circling a swimmer near the surface, fin out. */
+  Stalk: 1,
+  /** A shark's charge at a swimmer. */
+  Charge: 2,
+  /** The bite: jaws shut on the swimmer (a few ticks). */
+  Bite: 3,
+  /** Swimming off after a bite, to line up another pass. */
+  Retreat: 4,
+  /** Holding a body it killed: thrashing and dragging it under. `target` is the body. */
+  Feed: 5,
+  /** A dolphin's leap clear of the water. */
+  Leap: 6,
+  /** A manatee up at the surface for a breath. */
+  Breathe: 7,
+  /** Killed: floats up belly first, then is gone until it respawns out of sight. */
+  Dead: 8,
+} as const;
+export type MarinePhase = (typeof MarinePhase)[keyof typeof MarinePhase];
+
+export interface MarineSnapshot {
+  /** 0..255, stable for the animal's life (the client keys its model on it). */
+  id: number;
+  species: Species;
+  phase: MarinePhase;
+  /** Centre of the body. */
+  x: number;
+  y: number;
+  z: number;
+  /** Heading: 0 swims towards -Z, like everything else in the world. */
+  yaw: number;
+  /** Nose up (+) or down, radians. */
+  pitch: number;
+  /** The player a shark is stalking, charging, biting or holding; 0 for none. */
+  target: number;
+}
+
+/** Body lengths (m) and how far below the surface each keeps its back, roughly. */
+export const SPECIES = {
+  [Species.Shark]: { length: 4.2, speed: 1.3, minDepth: 3, health: 140 },
+  [Species.Dolphin]: { length: 2.3, speed: 3.2, minDepth: 3.5, health: 90 },
+  [Species.Manatee]: { length: 3.1, speed: 0.55, minDepth: 2, health: 160 },
+} as const satisfies Record<Species, { length: number; speed: number; minDepth: number; health: number }>;
+
+/** Each animal's size relative to its species' length, from its id, so the server and every client agree. */
+export function marineScale(id: number): number {
+  // A small hash of the id spread over 0.85..1.15.
+  const h = Math.imul(id + 0x9e37, 0x85ebca6b) >>> 0;
+  return 0.85 + ((h >>> 8) % 1000) / 1000 * 0.3;
+}
+
+/** Animals are sent to a player within this distance of them. */
+export const MARINE_SEND_RANGE = 170;
+export const MAX_MARINE_PER_SNAPSHOT = 64;
+
+/**
+ * Open water at (x, z): inside the bay, clear of every land and its seawall by `pad`, and at least
+ * `depth` metres deep. The swimmer rules and the animals use the same test.
+ */
+export function openWater(lands: readonly Land[], x: number, z: number, depth: number, pad = 2): boolean {
+  const b = BAY_BOUNDS;
+  if (x < b.west + pad || x > b.east - pad || z < b.north + pad || z > b.south - pad) return false;
+  // One pass over the lands for both tests (sea life calls this several times an animal a tick): the square-cornered
+  // distance outside the nearest land's edge. Within `pad` is onLandOrWall; less the seawall it is seabedY's shelf distance.
+  let near = Infinity;
+  // nearLands leaves out only lands past LAND_REACH, which can't be within `pad` either.
+  for (const l of pad <= LAND_REACH ? nearLands(lands, x, z) : lands) {
+    const d = Math.max(l.west - x, 0, x - l.east, l.north - z, z - l.south);
+    if (d <= pad) return false;
+    if (d < near) near = d;
+  }
+  const t = Math.min(1, Math.max(near - SEAWALL_THICKNESS, 0) / SHELF_REACH);
+  return SHELF_DEPTH + (FLOOR_DEPTH - SHELF_DEPTH) * t >= depth;
+}

@@ -1,0 +1,659 @@
+import {
+  BAY_BOUNDS,
+  isBoat,
+  isDead,
+  isSwimming,
+  MARINE_SEND_RANGE,
+  MarinePhase,
+  marineScale,
+  openWater,
+  raySphere,
+  seabedY,
+  Species,
+  SPECIES,
+  SWIM_DRAFT,
+  TICK_DT,
+  WATER_LEVEL,
+  type MarineSnapshot,
+  type Ray,
+  type Rng,
+  type Simulation,
+} from '@game/shared';
+
+/**
+ * Sea life on the server: a few sharks, two dolphin pods and some manatees, each steered by a
+ * handful of rules (no physics, no pathfinding), so the whole bay costs well under a tenth of a
+ * millisecond a tick. From the old game's shark-swim.js, dolphin-swim.js and manatee-swim.js.
+ *
+ * Sharks patrol the deep water and hunt anyone who stays swimming out in open water: after a grace
+ * period one comes in, circles with its fin out, charges and bites, swims off and comes again. A
+ * swimmer close to a seawall is safe. A shark that kills holds the body and drags it under (the
+ * client's ragdoll follows its jaws). Dolphins travel the bay in pods, leap clear of the water,
+ * and ride the bow wave of a boat going past. Manatees graze along the shores and come up to
+ * breathe. Sharks, dolphins and manatees can all be shot.
+ */
+
+export const SHARK_COUNT = 4;
+export const DOLPHIN_PODS = 2;
+export const DOLPHINS_PER_POD = 3;
+export const MANATEE_COUNT = 3;
+
+/** Seconds a swimmer can spend in open water before a shark comes for them. */
+export const SHARK_GRACE = 14;
+/** A swimmer this close to land (m) is in the shallows by the seawall, where sharks don't come. */
+export const SAFE_FROM_SHORE = 6;
+/** Damage per bite: three bites kill, coming faster than health regenerates. */
+export const SHARK_BITE = 40;
+/** How long a shark holds a body it killed (s). Shorter than the respawn delay, so the drag plays out. */
+export const FEED_SECONDS = 3;
+/** A shark is found for a swimmer within this range; failing that, an unseen one is brought in. */
+const HUNT_RANGE = 90;
+/** A shark brought in surfaces this far from the swimmer, and only where no player is within UNSEEN. */
+const ARRIVE_DISTANCE = 30;
+const UNSEEN = 60;
+/** Circling: radius (m), and how long the first and later passes circle before charging (s). */
+const STALK_RADIUS = 9;
+const FIRST_STALK = 7;
+const NEXT_STALK = 1.2;
+const CHARGE_SPEED = 6.5;
+const CHARGE_TIMEOUT = 6;
+const BITE_REACH = 0.95;
+const BITE_SECONDS = 0.3;
+const RETREAT_SECONDS = 1.8;
+/** Bodies float this long before the animal is gone; it comes back after RESPAWN (s), out of sight. */
+const DEAD_SHOWN = 60;
+const RESPAWN = 150;
+
+/** Dolphin leaps: launch speed (m/s up, about 1.3 m clear of the water) and how often (s, at random in the range). */
+const LEAP_UP = 6.5;
+const GRAVITY = 9.81;
+const LEAP_EVERY: readonly [number, number] = [4, 10];
+/** A pod comes to a boat this close going at least this fast, and rides its bow wave. */
+const BOW_RIDE_RANGE = 70;
+const BOW_RIDE_SPEED = 4;
+
+/** Manatees breathe every so often (s), staying up this long. */
+const BREATHE_EVERY: readonly [number, number] = [35, 75];
+const BREATHE_SECONDS = 6;
+
+export interface Animal {
+  id: number;
+  species: Species;
+  phase: MarinePhase;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  speed: number;
+  health: number;
+  scale: number;
+  home: { x: number; z: number };
+  /** Player being hunted or held. */
+  target: number;
+  /** Tick the current phase ends (Stalk, Charge, Bite, Retreat, Feed, Leap, Breathe, Dead). */
+  until: number;
+  /** Tick of the next leap or breath. */
+  next: number;
+  /** Where a retreat heads, and the heading a feeding shark thrashes about. */
+  goalX: number;
+  goalZ: number;
+  /** A leap's start: tick, height and vertical speed. */
+  leapAt: number;
+  leapY: number;
+  /** Dead long enough that the body is gone (no longer sent). */
+  hidden: boolean;
+  /** A shark has bitten its current target. */
+  bitten: boolean;
+  pod: number;
+  /** Place in the pod, in the pod's frame (x right, z back). */
+  slotX: number;
+  slotZ: number;
+}
+
+interface Pod {
+  x: number;
+  z: number;
+  yaw: number;
+  goalX: number;
+  goalZ: number;
+  /** Boat being bow-ridden, 0 for none. */
+  boat: number;
+}
+
+const TAU = Math.PI * 2;
+/** An angle brought into [-π, π] by whole turns (cheaper than atan2(sin, cos), and the same angle). */
+const wrap = (a: number): number => a - TAU * Math.round(a / TAU);
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+/** Heading from (x, z) towards (tx, tz): 0 is -Z. */
+const headingTo = (x: number, z: number, tx: number, tz: number): number => Math.atan2(-(tx - x), -(tz - z));
+const toTicks = (s: number): number => Math.round(s / TICK_DT);
+
+/** Bearings either side tried, in turn, when the water ahead closes. */
+const LOOK_OFFSETS = [0.5, 1, 1.6, 2.4] as const;
+
+export class Marine {
+  readonly animals: Animal[] = [];
+  private pods: Pod[] = [];
+  /** Ticks each player has been swimming out in open water. */
+  private exposure = new Map<number, number>();
+
+  constructor(
+    private sim: Simulation,
+    private rng: Rng,
+    counts: { sharks?: number; pods?: number; manatees?: number } = {},
+    /** Damage to a player (the shark reads their health after), and keeping a bitten swimmer's wounds open (no regeneration while the shark is still on them). */
+    private hooks: { hurt(id: number, amount: number, tick: number): void; wound(id: number, tick: number): void } = { hurt: () => {}, wound: () => {} },
+  ) {
+    let id = 1;
+    for (let i = 0; i < (counts.sharks ?? SHARK_COUNT); i++) {
+      const home = this.deepPoint(25, 7);
+      this.animals.push(this.create(id++, Species.Shark, home.x, home.z));
+    }
+    for (let p = 0; p < (counts.pods ?? DOLPHIN_PODS); p++) {
+      const at = this.deepPoint(30, 7);
+      const goal = this.deepPoint(30, 7);
+      this.pods.push({ x: at.x, z: at.z, yaw: headingTo(at.x, at.z, goal.x, goal.z), goalX: goal.x, goalZ: goal.z, boat: 0 });
+      for (let i = 0; i < DOLPHINS_PER_POD; i++) {
+        const d = this.create(id++, Species.Dolphin, at.x + (i - 1) * 3, at.z + i * 2);
+        d.pod = p;
+        d.slotX = (i - 1) * 3.2;
+        d.slotZ = (i % 2) * 3 - 1;
+        d.next = toTicks(this.between(LEAP_EVERY));
+        this.animals.push(d);
+      }
+    }
+    for (let i = 0; i < (counts.manatees ?? MANATEE_COUNT); i++) {
+      // The first grazes off the seawall nearest the spawn, so a new player sees sea life from the start; the rest
+      // anywhere along the shores (more islands mean the random ones rarely land by the mainland).
+      const home = i === 0 ? this.shorePointNear(this.sim.layout.spawn) : this.shorePoint();
+      const m = this.create(id++, Species.Manatee, home.x, home.z);
+      m.next = toTicks(this.between(BREATHE_EVERY));
+      this.animals.push(m);
+    }
+  }
+
+  private get lands() {
+    return this.sim.layout.lands;
+  }
+
+  private create(id: number, species: Species, x: number, z: number): Animal {
+    const spec = SPECIES[species];
+    const y = WATER_LEVEL - this.cruiseDepth(species, x, z);
+    return {
+      id, species, phase: MarinePhase.Cruise, x, y, z, yaw: this.rng.next() * TAU, pitch: 0, speed: spec.speed, health: spec.health,
+      scale: marineScale(id), home: { x, z }, target: 0, until: 0, next: 0, goalX: x, goalZ: z, leapAt: 0, leapY: 0, hidden: false, bitten: false, pod: -1, slotX: 0, slotZ: 0,
+    };
+  }
+
+  private between([lo, hi]: readonly [number, number]): number {
+    return lo + (hi - lo) * this.rng.next();
+  }
+
+  /** A random point in open water at least `depth` deep and `clear` metres from any shore. */
+  private deepPoint(clear: number, depth: number): { x: number; z: number } {
+    const b = this.bay;
+    for (let i = 0; i < 200; i++) {
+      const x = b.west + (b.east - b.west) * this.rng.next();
+      const z = b.north + (b.south - b.north) * this.rng.next();
+      if (openWater(this.lands, x, z, depth, clear)) return { x, z };
+    }
+    return { x: (b.west + b.east) / 2, z: b.north + 10 };
+  }
+
+  /** A point just off a seawall, in the shallow shelf where manatees graze. */
+  private shorePoint(): { x: number; z: number } {
+    for (let i = 0; i < 400; i++) {
+      const land = this.lands[this.rng.int(0, this.lands.length)];
+      if (!land || land.kind === 'bridge') continue;
+      const side = this.rng.int(0, 4);
+      const off = 6 + this.rng.next() * 6;
+      const t = 0.15 + this.rng.next() * 0.7;
+      const x = side === 2 ? land.west - off : side === 3 ? land.east + off : land.west + (land.east - land.west) * t;
+      const z = side === 0 ? land.north - off : side === 1 ? land.south + off : land.north + (land.south - land.north) * t;
+      if (openWater(this.lands, x, z, SPECIES[Species.Manatee].minDepth, 4)) return { x, z };
+    }
+    return this.deepPoint(4, 2);
+  }
+
+  /** Of a dozen shore points, the one closest to `at`. */
+  private shorePointNear(at: { x: number; z: number }): { x: number; z: number } {
+    let best = this.shorePoint();
+    for (let i = 0; i < 11; i++) {
+      const p = this.shorePoint();
+      if (Math.hypot(p.x - at.x, p.z - at.z) < Math.hypot(best.x - at.x, best.z - at.z)) best = p;
+    }
+    return best;
+  }
+
+  /** The bay less a 20 m margin inside its invisible walls. */
+  private get bay() {
+    const { west, east, north, south } = BAY_BOUNDS;
+    return { west: west + 20, east: east - 20, north: north + 20, south: south - 20 };
+  }
+
+  /** Metres below the surface an animal swims at when nothing else is going on. */
+  private cruiseDepth(species: Species, x: number, z: number): number {
+    const floor = WATER_LEVEL - seabedY(this.lands, x, z);
+    if (species === Species.Shark) return Math.min(2.4, floor - 1);
+    if (species === Species.Dolphin) return Math.min(1.3, floor - 1);
+    // Manatees graze near the bottom of the shelf.
+    return clamp(floor - 0.8, 0.8, 3);
+  }
+
+  step(tick: number): void {
+    this.trackSwimmers();
+    if (tick % 20 === 0) this.assign(tick);
+    for (const pod of this.pods) this.steerPod(pod);
+    for (const a of this.animals) {
+      if (a.phase === MarinePhase.Dead) this.stepDead(a, tick);
+      else if (a.species === Species.Shark) this.stepShark(a, tick);
+      else if (a.species === Species.Dolphin) this.stepDolphin(a, tick);
+      else this.stepManatee(a, tick);
+    }
+  }
+
+  /** Whether a player is out in open water where sharks hunt: swimming, alive, and away from the seawalls. */
+  private exposed(id: number): boolean {
+    const p = this.sim.players.get(id);
+    if (!p || isDead(p) || !isSwimming(p)) return false;
+    return openWater(this.lands, p.x, p.z, 2, SAFE_FROM_SHORE);
+  }
+
+  private trackSwimmers(): void {
+    for (const id of this.exposure.keys()) if (!this.sim.players.has(id)) this.exposure.delete(id);
+    for (const id of this.sim.players.keys()) {
+      if (this.exposed(id)) this.exposure.set(id, (this.exposure.get(id) ?? 0) + 1);
+      else this.exposure.delete(id);
+    }
+  }
+
+  /** Sends a shark after each swimmer who has been out too long and isn't already hunted. */
+  private assign(tick: number): void {
+    const sharks = this.animals.filter((a) => a.species === Species.Shark && a.phase !== MarinePhase.Dead);
+    for (const [id, ticks] of this.exposure) {
+      if (ticks < toTicks(SHARK_GRACE) || sharks.some((s) => s.target === id)) continue;
+      const p = this.sim.players.get(id)!;
+      const free = sharks.filter((s) => s.phase === MarinePhase.Cruise).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+      let shark = free.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < HUNT_RANGE);
+      if (!shark) {
+        // Bring one in from wherever nobody is looking, deep enough that its fin isn't up yet.
+        shark = free.find((s) => this.unseen(s.x, s.z));
+        if (!shark) continue;
+        const entry = this.arrival(p.x, p.z, p.yaw);
+        if (!entry) continue;
+        shark.x = entry.x;
+        shark.z = entry.z;
+        shark.y = WATER_LEVEL - Math.min(4, WATER_LEVEL - seabedY(this.lands, entry.x, entry.z) - 1);
+        shark.yaw = headingTo(entry.x, entry.z, p.x, p.z);
+      }
+      shark.target = id;
+      shark.phase = MarinePhase.Stalk;
+      shark.until = tick + toTicks(FIRST_STALK);
+    }
+  }
+
+  private unseen(x: number, z: number): boolean {
+    for (const p of this.sim.players.values()) if (Math.hypot(p.x - x, p.z - z) < UNSEEN) return false;
+    return true;
+  }
+
+  /** Open water ARRIVE_DISTANCE from a swimmer, in front of them if possible, so they see the fin coming. */
+  private arrival(x: number, z: number, yaw: number): { x: number; z: number } | null {
+    for (let j = 0; j < 12; j++) {
+      const a = yaw + (j % 2 ? 1 : -1) * Math.ceil(j / 2) * (TAU / 12);
+      const ex = x - Math.sin(a) * ARRIVE_DISTANCE;
+      const ez = z - Math.cos(a) * ARRIVE_DISTANCE;
+      if (openWater(this.lands, ex, ez, 5, 4)) return { x: ex, z: ez };
+    }
+    return null;
+  }
+
+  private stepShark(s: Animal, tick: number): void {
+    const p = s.target ? this.sim.players.get(s.target) : undefined;
+    // The hunt is off once the swimmer is out of the water, dead (by anything else) or gone.
+    if (s.phase !== MarinePhase.Cruise && s.phase !== MarinePhase.Feed && !(s.phase === MarinePhase.Bite && p) && (!p || !this.exposed(s.target))) {
+      s.phase = MarinePhase.Cruise;
+      s.target = 0;
+      s.bitten = false;
+    }
+    if (s.phase === MarinePhase.Feed) return this.stepFeed(s, tick);
+    if (s.phase === MarinePhase.Cruise || !p) {
+      // A slow loop about home, rising and sinking a little.
+      const t = tick * TICK_DT * 0.11 + s.id * 1.7;
+      const gx = s.home.x + 7 * Math.sin(t);
+      const gz = s.home.z + 10 * Math.cos(t);
+      this.swim(s, gx, gz, SPECIES[Species.Shark].speed, this.cruiseDepth(Species.Shark, s.x, s.z) + 0.3 * Math.sin(t * 1.3), 0.8, 1.5);
+      return;
+    }
+    if (s.bitten) this.hooks.wound(s.target, tick);
+    const chest = p.y + SWIM_DRAFT - 0.1;
+    const reach = (SPECIES[Species.Shark].length / 2) * s.scale;
+    if (s.phase === MarinePhase.Stalk) {
+      // Circle the swimmer just under the surface, fin out.
+      const around = headingTo(p.x, p.z, s.x, s.z);
+      const ahead = around - 0.55;
+      const gx = p.x - Math.sin(ahead) * STALK_RADIUS;
+      const gz = p.z - Math.cos(ahead) * STALK_RADIUS;
+      this.swim(s, gx, gz, 2.4, 0.55, 1.4, 2.5);
+      if (tick >= s.until) {
+        s.phase = MarinePhase.Charge;
+        s.until = tick + toTicks(CHARGE_TIMEOUT);
+      }
+      return;
+    }
+    if (s.phase === MarinePhase.Charge) {
+      this.swim(s, p.x, p.z, CHARGE_SPEED, WATER_LEVEL - chest, 1.7, 6, true);
+      const fx = -Math.sin(s.yaw);
+      const fz = -Math.cos(s.yaw);
+      const nose = { x: s.x + fx * reach, y: s.y, z: s.z + fz * reach };
+      const d = Math.hypot(nose.x - p.x, nose.y - chest, nose.z - p.z);
+      if (d < BITE_REACH) {
+        this.hooks.hurt(s.target, SHARK_BITE, tick);
+        s.bitten = true;
+        s.phase = MarinePhase.Bite;
+        s.until = tick + toTicks(BITE_SECONDS);
+        return;
+      }
+      // Overshot (the swimmer is beside or behind the nose), or out of time: swim off and come again.
+      const toward = Math.cos(headingTo(s.x, s.z, p.x, p.z) - s.yaw);
+      if ((Math.hypot(s.x - p.x, s.z - p.z) < reach * 1.6 && toward < 0.3) || tick >= s.until) this.retreat(s, tick);
+      return;
+    }
+    if (s.phase === MarinePhase.Bite) {
+      // Jaws shut: hold on to the swimmer for a moment.
+      s.speed = Math.max(0, s.speed - 20 * TICK_DT);
+      this.swim(s, p.x, p.z, s.speed, WATER_LEVEL - chest, 2, 20, true);
+      if (tick >= s.until) {
+        if (isDead(p)) {
+          s.phase = MarinePhase.Feed;
+          s.until = tick + toTicks(FEED_SECONDS);
+          s.goalX = s.yaw;
+        } else this.retreat(s, tick);
+      }
+      return;
+    }
+    // Retreat: away to the runout until there's room for a run at them, then circle for another pass.
+    this.swim(s, s.goalX, s.goalZ, 4, 1.2, 1.6, 4);
+    if ((tick >= s.until && Math.hypot(s.x - p.x, s.z - p.z) > STALK_RADIUS) || tick >= s.until + toTicks(3)) {
+      s.phase = MarinePhase.Stalk;
+      s.until = tick + toTicks(NEXT_STALK);
+    }
+  }
+
+  private retreat(s: Animal, tick: number): void {
+    s.phase = MarinePhase.Retreat;
+    s.until = tick + toTicks(RETREAT_SECONDS);
+    // Straight on if there's water, otherwise the first open bearing either side.
+    for (const turn of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, Math.PI]) {
+      const a = s.yaw + turn;
+      const gx = s.x - Math.sin(a) * 14;
+      const gz = s.z - Math.cos(a) * 14;
+      if (openWater(this.lands, gx, gz, SPECIES[Species.Shark].minDepth)) {
+        s.goalX = gx;
+        s.goalZ = gz;
+        return;
+      }
+    }
+    s.goalX = s.home.x;
+    s.goalZ = s.home.z;
+  }
+
+  /** Holding the body: shaking its head and dragging it down and away. */
+  private stepFeed(s: Animal, tick: number): void {
+    const left = (s.until - tick) * TICK_DT;
+    const age = FEED_SECONDS - left;
+    const heading = s.goalX + 0.38 * Math.sin(age * 13);
+    s.yaw = wrap(heading);
+    const step = 0.9 * TICK_DT;
+    const nx = s.x - Math.sin(s.goalX) * step;
+    const nz = s.z - Math.cos(s.goalX) * step;
+    if (openWater(this.lands, nx, nz, SPECIES[Species.Shark].minDepth)) {
+      s.x = nx;
+      s.z = nz;
+    }
+    const floor = seabedY(this.lands, s.x, s.z) + 1;
+    s.y = Math.max(floor, s.y - 0.55 * TICK_DT);
+    s.pitch = -0.25;
+    s.speed = 0.9;
+    if (tick >= s.until) {
+      s.phase = MarinePhase.Cruise;
+      s.target = 0;
+      s.bitten = false;
+      s.pitch = 0;
+    }
+  }
+
+  /** The route of a dolphin pod: across the bay between random deep points, or to a passing boat's bow. */
+  private steerPod(pod: Pod): void {
+    let speed = 3.4;
+    let boat = pod.boat ? this.sim.vehicles.get(pod.boat) : undefined;
+    if (!boat || !isBoat(boat) || boat.speed < BOW_RIDE_SPEED || Math.hypot(boat.x - pod.x, boat.z - pod.z) > BOW_RIDE_RANGE * 1.3) {
+      pod.boat = 0;
+      boat = undefined;
+      for (const v of this.sim.vehicles.values()) {
+        if (isBoat(v) && v.speed >= BOW_RIDE_SPEED && Math.hypot(v.x - pod.x, v.z - pod.z) < BOW_RIDE_RANGE) {
+          pod.boat = v.id;
+          boat = v;
+          break;
+        }
+      }
+    }
+    if (boat) {
+      // Just off the bow, keeping pace.
+      pod.goalX = boat.x - Math.sin(boat.yaw) * 9;
+      pod.goalZ = boat.z - Math.cos(boat.yaw) * 9;
+      speed = Math.min(9, boat.speed + 1.5);
+    } else if (Math.hypot(pod.goalX - pod.x, pod.goalZ - pod.z) < 15) {
+      const g = this.deepPoint(30, 7);
+      pod.goalX = g.x;
+      pod.goalZ = g.z;
+    }
+    const want = headingTo(pod.x, pod.z, pod.goalX, pod.goalZ);
+    pod.yaw = wrap(pod.yaw + clamp(wrap(want - pod.yaw), -0.5 * TICK_DT, 0.5 * TICK_DT) * (boat ? 3 : 1));
+    const dist = Math.hypot(pod.goalX - pod.x, pod.goalZ - pod.z);
+    const step = Math.min(dist, speed * TICK_DT);
+    const nx = pod.x - Math.sin(pod.yaw) * step;
+    const nz = pod.z - Math.cos(pod.yaw) * step;
+    if (openWater(this.lands, nx, nz, 4, 8)) {
+      pod.x = nx;
+      pod.z = nz;
+    } else {
+      // Heading for land: pick somewhere else.
+      const g = this.deepPoint(30, 7);
+      pod.goalX = g.x;
+      pod.goalZ = g.z;
+      pod.boat = 0;
+    }
+  }
+
+  private stepDolphin(d: Animal, tick: number): void {
+    const pod = this.pods[d.pod]!;
+    if (d.phase === MarinePhase.Leap) {
+      // Ballistic: straight on at the speed it left the water, up and over.
+      const t = (tick - d.leapAt) * TICK_DT;
+      const vy = LEAP_UP - GRAVITY * t;
+      d.y = d.leapY + LEAP_UP * t - 0.5 * GRAVITY * t * t;
+      d.pitch = Math.atan2(vy, Math.max(1, d.speed));
+      const nx = d.x - Math.sin(d.yaw) * d.speed * TICK_DT;
+      const nz = d.z - Math.cos(d.yaw) * d.speed * TICK_DT;
+      if (openWater(this.lands, nx, nz, 2, 1)) {
+        d.x = nx;
+        d.z = nz;
+      }
+      if (tick >= d.until) {
+        d.phase = MarinePhase.Cruise;
+        d.y = d.leapY;
+        d.next = tick + toTicks(this.between(LEAP_EVERY) * (pod.boat ? 0.5 : 1));
+      }
+      return;
+    }
+    // Hold a place in the pod: steer for it, a little faster when behind.
+    const c = Math.cos(pod.yaw);
+    const sn = Math.sin(pod.yaw);
+    const gx = pod.x + d.slotX * c + d.slotZ * sn;
+    const gz = pod.z - d.slotX * sn + d.slotZ * c;
+    const behind = Math.hypot(gx - d.x, gz - d.z);
+    const podSpeed = pod.boat ? Math.min(9, (this.sim.vehicles.get(pod.boat)?.speed ?? 0) + 1.5) : 3.4;
+    // Aim a little beyond the slot along the pod's heading, so it swims through rather than circling it.
+    this.swim(d, gx - sn * 4, gz - c * 4, podSpeed + clamp(behind - 2, -1, 3), this.cruiseDepth(Species.Dolphin, d.x, d.z), 1.6, 3);
+    if (tick >= d.next && d.speed > 2.5 && d.y > WATER_LEVEL - 1.6) {
+      // Up from just under the surface; the whole arc must land in open water.
+      const flight = (2 * LEAP_UP) / GRAVITY;
+      const ex = d.x - Math.sin(d.yaw) * d.speed * flight;
+      const ez = d.z - Math.cos(d.yaw) * d.speed * flight;
+      if (openWater(this.lands, ex, ez, 3, 3)) {
+        d.phase = MarinePhase.Leap;
+        d.leapAt = tick;
+        d.leapY = WATER_LEVEL - 0.8;
+        d.y = d.leapY;
+        d.until = tick + Math.round(flight / TICK_DT);
+      } else d.next = tick + toTicks(1);
+    }
+  }
+
+  private stepManatee(m: Animal, tick: number): void {
+    if (m.phase === MarinePhase.Breathe) {
+      // Up to the surface, nose first, and hold there before sinking back to graze.
+      m.speed = Math.max(0.15, m.speed - 0.3 * TICK_DT);
+      this.swim(m, m.goalX, m.goalZ, m.speed, 0.3, 0.3, 0.4);
+      m.pitch = clamp(m.pitch + 0.2 * TICK_DT, -0.2, 0.25);
+      if (tick >= m.until) {
+        m.phase = MarinePhase.Cruise;
+        m.next = tick + toTicks(this.between(BREATHE_EVERY));
+      }
+      return;
+    }
+    if (Math.hypot(m.goalX - m.x, m.goalZ - m.z) < 2) {
+      // Next grazing spot: somewhere along the shelf near home.
+      for (let i = 0; i < 12; i++) {
+        const gx = m.home.x + (this.rng.next() - 0.5) * 30;
+        const gz = m.home.z + (this.rng.next() - 0.5) * 30;
+        const floor = WATER_LEVEL - seabedY(this.lands, gx, gz);
+        if (floor <= 5 && openWater(this.lands, gx, gz, SPECIES[Species.Manatee].minDepth, 3)) {
+          m.goalX = gx;
+          m.goalZ = gz;
+          break;
+        }
+      }
+    }
+    this.swim(m, m.goalX, m.goalZ, SPECIES[Species.Manatee].speed, this.cruiseDepth(Species.Manatee, m.x, m.z), 0.35, 0.3);
+    if (tick >= m.next) {
+      m.phase = MarinePhase.Breathe;
+      m.until = tick + toTicks(BREATHE_SECONDS + 3);
+    }
+  }
+
+  private stepDead(a: Animal, tick: number): void {
+    // Floats up and lies at the surface; later it's gone, and comes back somewhere nobody is looking.
+    a.y += (WATER_LEVEL - 0.25 - a.y) * Math.min(1, 0.6 * TICK_DT);
+    a.speed = 0;
+    a.pitch *= 0.98;
+    a.hidden = tick >= a.until - toTicks(RESPAWN - DEAD_SHOWN);
+    if (tick < a.until) return;
+    const home = a.species === Species.Manatee ? this.shorePoint() : this.deepPoint(25, 7);
+    if (!this.unseen(home.x, home.z)) {
+      a.until = tick + toTicks(5);
+      return;
+    }
+    const fresh = this.create(a.id, a.species, home.x, home.z);
+    Object.assign(a, { ...fresh, pod: a.pod, slotX: a.slotX, slotZ: a.slotZ, next: tick + toTicks(10) });
+    if (a.species === Species.Dolphin) {
+      const pod = this.pods[a.pod]!;
+      a.x = pod.x + a.slotX;
+      a.z = pod.z + a.slotZ;
+    }
+  }
+
+  /**
+   * One tick of swimming towards (gx, gz) at `speed`, `depth` below the surface: turn at most
+   * `turnRate` rad/s, change speed at most `accel` m/s². Never leaves open water: a closed way ahead
+   * turns it away instead. `hunting` lets a shark follow its prey into shallower water.
+   */
+  private swim(a: Animal, gx: number, gz: number, speed: number, depth: number, turnRate: number, accel: number, hunting = false): void {
+    const want = headingTo(a.x, a.z, gx, gz);
+    let turn = clamp(wrap(want - a.yaw), -turnRate * TICK_DT, turnRate * TICK_DT);
+    const minDepth = hunting ? 1.6 : SPECIES[a.species].minDepth;
+    const pad = hunting ? 1.5 : 3;
+    // Look ahead about a body length plus two seconds; if it's closed, find the nearer open side.
+    const look = SPECIES[a.species].length * a.scale + a.speed * 2;
+    if (!this.openAhead(a, a.yaw + turn, look, minDepth, pad)) {
+      let side = 0;
+      for (const off of LOOK_OFFSETS) {
+        if (this.openAhead(a, a.yaw + off, look, minDepth, pad)) side = 1;
+        else if (this.openAhead(a, a.yaw - off, look, minDepth, pad)) side = -1;
+        if (side) break;
+      }
+      turn = (side || 1) * turnRate * 1.5 * TICK_DT;
+      speed = Math.min(speed, 1);
+    }
+    a.yaw = wrap(a.yaw + turn);
+    a.speed += clamp(speed - a.speed, -accel * TICK_DT, accel * TICK_DT);
+    const nx = a.x - Math.sin(a.yaw) * a.speed * TICK_DT;
+    const nz = a.z - Math.cos(a.yaw) * a.speed * TICK_DT;
+    if (openWater(this.lands, nx, nz, minDepth, pad * 0.5)) {
+      a.x = nx;
+      a.z = nz;
+    } else a.speed *= 0.5;
+    // Depth: eased, never through the seabed or out of the water.
+    const floor = seabedY(this.lands, a.x, a.z) + 0.6;
+    const ty = clamp(WATER_LEVEL - depth, floor, WATER_LEVEL - 0.2);
+    const dy = clamp(ty - a.y, -1.2 * TICK_DT, 1.2 * TICK_DT) * (hunting ? 2 : 1);
+    a.y += dy;
+    const level = Math.atan2(dy / TICK_DT, Math.max(0.5, a.speed));
+    a.pitch += (clamp(level, -0.6, 0.6) - a.pitch) * Math.min(1, 4 * TICK_DT);
+  }
+
+  /** Open water `look` metres ahead of an animal on `heading` (a method, not a closure made every tick). */
+  private openAhead(a: Animal, heading: number, look: number, minDepth: number, pad: number): boolean {
+    return openWater(this.lands, a.x - Math.sin(heading) * look, a.z - Math.cos(heading) * look, minDepth, pad);
+  }
+
+  /** Damage from a gun or blast. Returns true when it killed. */
+  damage(id: number, amount: number, tick: number): boolean {
+    const a = this.animals.find((x) => x.id === id);
+    if (!a || a.phase === MarinePhase.Dead) return false;
+    a.health = Math.max(0, a.health - amount);
+    if (a.health > 0) return false;
+    a.phase = MarinePhase.Dead;
+    a.target = 0;
+    a.until = tick + toTicks(RESPAWN);
+    return true;
+  }
+
+  /** The nearest living animal a ray hits within `max`: three spheres along each body. */
+  trace(r: Ray, max: number): { id: number; t: number } | null {
+    let best: { id: number; t: number } | null = null;
+    for (const a of this.animals) {
+      if (a.phase === MarinePhase.Dead) continue;
+      const half = (SPECIES[a.species].length / 2) * a.scale;
+      const radius = (a.species === Species.Dolphin ? 0.28 : a.species === Species.Shark ? 0.42 : 0.5) * a.scale;
+      // Cheap reject: the ray's closest approach to the centre.
+      const ox = a.x - r.ox;
+      const oy = a.y - r.oy;
+      const oz = a.z - r.oz;
+      const along = ox * r.dx + oy * r.dy + oz * r.dz;
+      if (along < -half || along > max + half) continue;
+      if (ox * ox + oy * oy + oz * oz - along * along > (half + radius) ** 2) continue;
+      const fx = -Math.sin(a.yaw) * Math.cos(a.pitch);
+      const fy = Math.sin(a.pitch);
+      const fz = -Math.cos(a.yaw) * Math.cos(a.pitch);
+      for (const k of [-0.6, 0, 0.6]) {
+        const t = raySphere(r, a.x + fx * half * k, a.y + fy * half * k, a.z + fz * half * k, radius * (k > 0 ? 1 : k < 0 ? 0.75 : 1.1));
+        if (t !== null && t <= max && (!best || t < best.t)) best = { id: a.id, t };
+      }
+    }
+    return best;
+  }
+
+  /** Everything within MARINE_SEND_RANGE of (x, z), and every shark holding or hunting `player`. */
+  snapshot(x: number, z: number, player = 0): MarineSnapshot[] {
+    const out: MarineSnapshot[] = [];
+    for (const a of this.animals) {
+      if (a.hidden) continue;
+      if (Math.hypot(a.x - x, a.z - z) > MARINE_SEND_RANGE && a.target !== player) continue;
+      out.push({ id: a.id, species: a.species, phase: a.phase, x: a.x, y: a.y, z: a.z, yaw: a.yaw, pitch: a.pitch, target: a.target });
+    }
+    return out;
+  }
+}
