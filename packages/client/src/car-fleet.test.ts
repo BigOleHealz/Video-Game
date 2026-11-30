@@ -133,6 +133,29 @@ describe('car fleet', () => {
     fleet.dispose();
   });
 
+  it('gives each style its own crumple program, so one style never reads another style\'s dents', () => {
+    // Two styles built from materials with identical settings (the traffic models share UCB_BOTTOM and friends). With
+    // plain material clones the renderer gave both one program, bound to the first style's dent buffer: the second
+    // style's bumper caved in by the first style's cars and pulled away from its own body.
+    const a = new CarFleet(4, new THREE.MeshBasicMaterial());
+    const b = new CarFleet(4, new THREE.MeshBasicMaterial());
+    const look = wheeledCar();
+    const paint = (look.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    paint.roughness = 0.37;
+    paint.metalness = 0.6;
+    a.setModel(look);
+    b.setModel(wheeledCar());
+    const body = (f: CarFleet) => (f.group.children as THREE.InstancedMesh[]).find((m) => m.name === 'body:Cheetah_Body')!.material as unknown as THREE.MeshStandardNodeMaterial;
+    expect(body(a).isNodeMaterial).toBe(true);
+    expect(body(a).customProgramCacheKey()).not.toBe(body(b).customProgramCacheKey());
+    // Still the loaded material's look, as its own material.
+    expect(body(a).roughness).toBe(0.37);
+    expect(body(a).metalness).toBe(0.6);
+    expect(body(a).uuid).not.toBe(paint.uuid);
+    a.dispose();
+    b.dispose();
+  });
+
   it('keeps the wheels on the road while the body pitches and rolls', () => {
     const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
     fleet.setModel(wheeledCar());

@@ -81,6 +81,26 @@ const SHADOW_MATERIAL = CHEETAH_STYLE.shadow!;
 /** Window opacity: still tinted, but a driver reads through it. */
 const GLASS_OPACITY = 0.3;
 
+/**
+ * A node-material copy of a loaded standard or physical material, as the renderer would make it when drawing (every
+ * setting copied), but with its own identity. A node material's program key hashes its nodes, so each copy that takes
+ * its own positionNode gets its own program and reads its own buffers.
+ */
+export function toNodeMaterial(material: THREE.Material): THREE.MeshStandardMaterial {
+  const source = material as THREE.MeshStandardMaterial;
+  const out = (source as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial ? new THREE.MeshPhysicalNodeMaterial() : new THREE.MeshStandardNodeMaterial();
+  const target = out as unknown as Record<string, unknown>;
+  for (const key in source) {
+    // Its own identity, type and listeners: the copy is disposed on its own.
+    if (key === 'uuid' || key === 'type' || key === '_listeners' || /^is[A-Z]/.test(key)) continue;
+    target[key] = (source as unknown as Record<string, unknown>)[key];
+  }
+  out.userData = { ...source.userData };
+  out.needsUpdate = true;
+  // The node material carries every standard (and physical) setting the fleet reads or writes.
+  return out as unknown as THREE.MeshStandardMaterial;
+}
+
 /** Bounds of a model's visible car, leaving out the contact-shadow quad. */
 export function carBounds(model: THREE.Object3D, shadow: string | undefined = SHADOW_MATERIAL): THREE.Box3 {
   const box = new THREE.Box3();
@@ -357,7 +377,10 @@ export class CarFleet {
       const cloneKey = `${material.uuid}:${crumples}`;
       let mat = clones.get(cloneKey);
       if (!mat) {
-        mat = material.clone() as THREE.MeshStandardMaterial;
+        // A crumpling body needs a node material of its own: the renderer keys its compiled programs by a plain material's
+        // settings alone, so plain clones with a positionNode shared one program across styles, and that program read the
+        // dents of whichever style compiled first (a body caved in by another car's dents, its bumper by a third's).
+        mat = crumples ? toNodeMaterial(material) : (material.clone() as THREE.MeshStandardMaterial);
         // The scan's windows are half-opaque smoked glass: light the tint so the driver shows through.
         if (this.style.glass.includes(material.name)) {
           mat.transparent = true;
