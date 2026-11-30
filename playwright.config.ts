@@ -16,8 +16,7 @@ export default defineConfig({
     {
       command: 'pnpm --filter @game/server exec tsx src/main.ts',
       url: 'http://127.0.0.1:8787/healthz',
-      // The casino test bets from a $500 stake; real players start at $0.
-      env: { PORT: '8787', STARTING_CASH: '500' },
+      env: { PORT: '8787' },
       reuseExistingServer: !process.env.CI,
       stdout: 'pipe',
       timeout: 120_000,
