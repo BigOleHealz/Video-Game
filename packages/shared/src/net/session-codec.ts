@@ -1,0 +1,180 @@
+/**
+ * Wire bodies for joining a room: the client's Join and the server's Hello. codec.ts owns the header and
+ * dispatches here. Strings are fine here (these are events, sent once per connection), never in snapshots.
+ */
+export const HELLO_TYPE = 1;
+/** Far above the feature messages (which count up from 4), so a feature lane adding the next number can't collide. */
+export const JOIN_TYPE = 64;
+
+/** Room ids are short lowercase slugs ("bay-2"); '' in a Join means quick join. */
+export const ROOM_ID_PATTERN = /^[a-z0-9-]{1,32}$/;
+export const MAX_ROOM_NAME = 48;
+/** Room for a signed join ticket (O2), which is a few hundred bytes of base64. */
+export const MAX_TICKET = 2048;
+/** A resume token is 16 random bytes, carried as 32 lowercase hex digits. */
+export const RESUME_BYTES = 16;
+
+/**
+ * Why the server closed a socket, as a WebSocket close code. Close codes reach the client whatever its protocol
+ * version, so a stale client can still tell "new version" from "room full".
+ */
+export const CloseCode = {
+  /** Client → server: the player left on purpose (back to the menu). No reconnect grace. */
+  Leave: 4000,
+  /** The room (or every room, for quick join) has no space. */
+  Full: 4001,
+  /** No room by that id, and the server can't make one (bad id or MAX_ROOMS reached). */
+  NoRoom: 4002,
+  /** The server is shutting down for a deploy: rejoin the same room id in a moment. */
+  Restarting: 4003,
+  /** The client's protocol version isn't the server's: reload the page. */
+  Version: 4004,
+  /** No Join arrived in time after the socket opened. */
+  Timeout: 4005,
+  /** The same player resumed on another socket; this one is stale. */
+  Replaced: 4006,
+} as const;
+export type CloseCode = (typeof CloseCode)[keyof typeof CloseCode];
+
+/** Server → client on joining: who you are, where the world clock is, which room this is, and how to resume. */
+export interface HelloMessage {
+  type: typeof HELLO_TYPE;
+  playerId: number;
+  tick: number;
+  /** The room's id ("bay-2"), for rejoining it after a drop or a deploy. */
+  room: string;
+  /** Its display name ("Bay 2"). */
+  roomName: string;
+  capacity: number;
+  /** Hex token that reattaches this socket's player within the reconnect grace. Keep it out of URLs. */
+  resume: string;
+  /** True when this socket took back an existing player (same entity, position and state). */
+  resumed: boolean;
+}
+
+/** Client → server, the first message on a socket opened with `?v=`: which room, and who's asking. */
+export interface JoinMessage {
+  type: typeof JOIN_TYPE;
+  /** '' for quick join. */
+  room: string;
+  /** '' for a fresh join, else the token from an earlier Hello. */
+  resume: string;
+  /** '' for a guest. O2: a signed join ticket from the directory. */
+  ticket: string;
+}
+
+export class SessionCodecError extends Error {}
+
+/** Text on these messages is printable ASCII: ids, names we generate, base64 tickets. Shared code has no TextEncoder. */
+const PRINTABLE = /^[\x20-\x7e]*$/;
+const HEX = /^[0-9a-f]*$/;
+
+function bytesOf(text: string, max: number, what: string): Uint8Array {
+  if (!PRINTABLE.test(text)) throw new SessionCodecError(`${what} is not printable ASCII`);
+  if (text.length > max) throw new SessionCodecError(`${what} too long`);
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+  return bytes;
+}
+
+function tokenBytes(hex: string): Uint8Array {
+  if (hex === '') return new Uint8Array(0);
+  if (hex.length !== RESUME_BYTES * 2 || !HEX.test(hex)) throw new SessionCodecError('bad resume token');
+  const out = new Uint8Array(RESUME_BYTES);
+  for (let i = 0; i < RESUME_BYTES; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+const hexOf = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+
+export function helloSize(m: HelloMessage): number {
+  return 4 + 4 + 1 + bytesOf(m.room, 32, 'room id').length + 1 + bytesOf(m.roomName, MAX_ROOM_NAME, 'room name').length + 1 + 1 + tokenBytes(m.resume).length + 1;
+}
+
+export function writeHello(m: HelloMessage, view: DataView, start: number): void {
+  let o = start;
+  view.setUint32(o, m.playerId); o += 4;
+  view.setUint32(o, m.tick); o += 4;
+  o = writeBytes(view, o, bytesOf(m.room, 32, 'room id'));
+  o = writeBytes(view, o, bytesOf(m.roomName, MAX_ROOM_NAME, 'room name'));
+  view.setUint8(o++, Math.max(0, Math.min(255, m.capacity)));
+  o = writeBytes(view, o, tokenBytes(m.resume));
+  view.setUint8(o, m.resumed ? 1 : 0);
+}
+
+export function readHello(view: DataView, start: number): HelloMessage {
+  const r = new Reader(view, start);
+  const playerId = r.u32();
+  const tick = r.u32();
+  const room = r.text(32);
+  const roomName = r.text(MAX_ROOM_NAME);
+  const capacity = r.u8();
+  const token = r.bytes(RESUME_BYTES);
+  const resumed = r.u8() === 1;
+  return { type: HELLO_TYPE, playerId, tick, room, roomName, capacity, resume: hexOf(token), resumed };
+}
+
+export function joinSize(m: JoinMessage): number {
+  return 1 + bytesOf(m.room, 32, 'room id').length + 1 + tokenBytes(m.resume).length + 2 + bytesOf(m.ticket, MAX_TICKET, 'ticket').length;
+}
+
+export function writeJoin(m: JoinMessage, view: DataView, start: number): void {
+  if (m.room !== '' && !ROOM_ID_PATTERN.test(m.room)) throw new SessionCodecError('bad room id');
+  let o = writeBytes(view, start, bytesOf(m.room, 32, 'room id'));
+  o = writeBytes(view, o, tokenBytes(m.resume));
+  const ticket = bytesOf(m.ticket, MAX_TICKET, 'ticket');
+  view.setUint16(o, ticket.length); o += 2;
+  new Uint8Array(view.buffer, view.byteOffset + o, ticket.length).set(ticket);
+}
+
+export function readJoin(view: DataView, start: number): JoinMessage {
+  const r = new Reader(view, start);
+  const room = r.text(32);
+  if (room !== '' && !ROOM_ID_PATTERN.test(room)) throw new SessionCodecError('bad room id');
+  const token = r.bytes(RESUME_BYTES);
+  if (token.length !== 0 && token.length !== RESUME_BYTES) throw new SessionCodecError('bad resume token');
+  const ticketLength = r.u16();
+  if (ticketLength > MAX_TICKET) throw new SessionCodecError('ticket too long');
+  const ticket = r.decode(r.raw(ticketLength));
+  return { type: JOIN_TYPE, room, resume: hexOf(token), ticket };
+}
+
+/** A u8 length, then that many bytes. */
+function writeBytes(view: DataView, o: number, bytes: Uint8Array): number {
+  view.setUint8(o++, bytes.length);
+  new Uint8Array(view.buffer, view.byteOffset + o, bytes.length).set(bytes);
+  return o + bytes.length;
+}
+
+class Reader {
+  constructor(private readonly view: DataView, private o: number) {}
+  private need(n: number): void {
+    if (this.o + n > this.view.byteLength) throw new SessionCodecError('message truncated');
+  }
+  u8(): number { this.need(1); return this.view.getUint8(this.o++); }
+  u16(): number { this.need(2); const v = this.view.getUint16(this.o); this.o += 2; return v; }
+  u32(): number { this.need(4); const v = this.view.getUint32(this.o); this.o += 4; return v; }
+  raw(n: number): Uint8Array {
+    this.need(n);
+    const out = new Uint8Array(this.view.buffer.slice(this.view.byteOffset + this.o, this.view.byteOffset + this.o + n));
+    this.o += n;
+    return out;
+  }
+  /** A u8-length-prefixed byte string of at most `max` bytes. */
+  bytes(max: number): Uint8Array {
+    const n = this.u8();
+    if (n > max) throw new SessionCodecError('field too long');
+    return this.raw(n);
+  }
+  decode(bytes: Uint8Array): string {
+    let text = '';
+    for (const b of bytes) {
+      if (b < 0x20 || b > 0x7e) throw new SessionCodecError('bad text');
+      text += String.fromCharCode(b);
+    }
+    return text;
+  }
+  text(max: number): string {
+    return this.decode(this.bytes(max));
+  }
+}

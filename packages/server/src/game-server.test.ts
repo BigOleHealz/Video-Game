@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
-import { decode, encode, MessageType, type Message } from '@game/shared';
+import { CloseCode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type Message } from '@game/shared';
 import { startGameServer, type GameServer } from './game-server';
 
 let server: GameServer | null = null;
@@ -19,6 +19,21 @@ function connect(url: string, origin?: string) {
   ws.on('message', (data) => messages.push(decode(data as ArrayBuffer)));
   const opened = new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject); });
   return { ws, messages, opened };
+}
+
+/** A browser-style client: opens with `?v=` and sends a Join first. */
+function enter(url: string, room = '', resume = '', version = PROTOCOL_VERSION) {
+  const ws = new WebSocket(`${url.replace('http', 'ws')}/ws?v=${version}`);
+  ws.binaryType = 'arraybuffer';
+  const messages: Message[] = [];
+  ws.on('message', (data) => messages.push(decode(data as ArrayBuffer)));
+  ws.on('open', () => ws.send(encode({ type: MessageType.Join, room, resume, ticket: '' })));
+  const closed = new Promise<{ code: number; reason: string }>((resolve) => ws.once('close', (code, reason) => resolve({ code, reason: reason.toString() })));
+  const hello = async (): Promise<HelloMessage> => {
+    await waitFor(() => messages.some((m) => m.type === MessageType.Hello));
+    return messages.find((m): m is HelloMessage => m.type === MessageType.Hello)!;
+  };
+  return { ws, messages, closed, hello };
 }
 
 const waitFor = async (check: () => boolean, ms = 3000) => {
@@ -127,5 +142,131 @@ describe('game server', () => {
     expect(chunksOf(a.messages)).toEqual(fallen);
     a.ws.close();
     b.ws.close();
+  });
+});
+
+describe('rooms', () => {
+  it('quick join fills a room to its soft cap, then opens the next; the room list shows both', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', roomCapacity: 3, roomReserve: 1 });
+    const clients: ReturnType<typeof enter>[] = [];
+    const hellos: HelloMessage[] = [];
+    for (let i = 0; i < 3; i++) {
+      clients.push(enter(server.url));
+      hellos.push(await clients[i]!.hello());
+    }
+    expect(hellos.map((h) => h.room)).toEqual(['bay-1', 'bay-1', 'bay-2']);
+    expect(hellos[0]).toMatchObject({ roomName: 'Bay 1', capacity: 3, resumed: false });
+    expect(hellos[0]!.resume).toMatch(/^[0-9a-f]{32}$/);
+    const list = await (await fetch(server.url + '/api/rooms')).json();
+    expect(list).toMatchObject({ protocol: PROTOCOL_VERSION, capacity: 3, rooms: [{ id: 'bay-1', name: 'Bay 1', players: 2 }, { id: 'bay-2', players: 1 }] });
+    // Each room is its own world: bay-2's player isn't in bay-1's snapshots.
+    await waitFor(() => clients[0]!.messages.filter((m) => m.type === MessageType.Snapshot).length > 2);
+    const seen = clients[0]!.messages.flatMap((m) => (m.type === MessageType.Snapshot ? m.players.map((p) => p.id) : []));
+    expect(new Set(seen)).toEqual(new Set([hellos[0]!.playerId, hellos[1]!.playerId]));
+    for (const c of clients) c.ws.close();
+  });
+
+  it('joins a named room, and says why when it is full, unknown, or the client is another version', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', roomCapacity: 1, maxRooms: 2 });
+    const a = enter(server.url, 'bay-2');
+    expect((await a.hello()).room).toBe('bay-2');
+    expect((await enter(server.url, 'bay-2').closed).code).toBe(CloseCode.Full);
+    expect((await enter(server.url, 'bay-3').closed).code).toBe(CloseCode.NoRoom);
+    expect((await enter(server.url, 'nowhere').closed).code).toBe(CloseCode.NoRoom);
+    expect((await enter(server.url, '', '', PROTOCOL_VERSION + 1).closed).code).toBe(CloseCode.Version);
+    const b = enter(server.url);
+    expect((await b.hello()).room).toBe('bay-1');
+    // Both rooms are full now.
+    expect((await enter(server.url).closed).code).toBe(CloseCode.Full);
+    a.ws.close();
+    b.ws.close();
+  });
+
+  it('a dropped player keeps their character for the grace period and gets it back with the resume token', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', reconnectGraceMs: 10_000 });
+    const a = enter(server.url);
+    const hello = await a.hello();
+    const inputs = Array.from({ length: 20 }, (_, i) => ({ seq: i + 1, moveX: 0, moveZ: -1, yaw: 0, buttons: 0 }));
+    a.ws.send(encode({ type: MessageType.Input, inputs }));
+    await waitFor(() => server!.room.players.get(hello.playerId)?.ack === 20);
+    const moved = { ...server.room.state(hello.playerId)! };
+    // The network drops (no close frame): the server sees an abnormal close.
+    a.ws.terminate();
+    let health: { rooms: { id: string; players: number; away: number }[] } = { rooms: [] };
+    const end = Date.now() + 3000;
+    while (health.rooms[0]?.away !== 1 && Date.now() < end) health = await (await fetch(server.url + '/healthz')).json() as typeof health;
+    expect(health.rooms[0]).toMatchObject({ id: 'bay-1', players: 1, away: 1 });
+    expect(server.room.players.has(hello.playerId)).toBe(true);
+
+    const back = enter(server.url, 'bay-1', hello.resume);
+    const again = await back.hello();
+    expect(again).toMatchObject({ playerId: hello.playerId, room: 'bay-1', resumed: true, resume: hello.resume });
+    expect(server.room.state(again.playerId)!.z).toBeCloseTo(moved.z, 5);
+    // The new socket starts its input sequence over, and is acknowledged from there.
+    back.ws.send(encode({ type: MessageType.Input, inputs: [{ seq: 1, moveX: 0, moveZ: -1, yaw: 0, buttons: 0 }] }));
+    await waitFor(() => back.messages.some((m) => m.type === MessageType.Snapshot && m.ack === 1));
+    back.ws.close();
+  });
+
+  it('a player who leaves on purpose is gone at once, and a dropped one once the grace runs out', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', reconnectGraceMs: 300 });
+    const a = enter(server.url);
+    const b = enter(server.url);
+    const [ha, hb] = [await a.hello(), await b.hello()];
+    a.ws.close(CloseCode.Leave, 'menu');
+    await waitFor(() => !server!.room.players.has(ha.playerId));
+    b.ws.terminate();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(server.room.players.has(hb.playerId)).toBe(true);
+    await waitFor(() => !server!.room.players.has(hb.playerId), 3000);
+    // A stale token joins fresh instead.
+    const c = enter(server.url, 'bay-1', hb.resume);
+    expect(await c.hello()).toMatchObject({ resumed: false });
+    expect((await c.hello()).playerId).not.toBe(hb.playerId);
+    c.ws.close();
+    await waitFor(() => !server!.loop.running);
+  });
+
+  it('resuming while the old socket still looks open takes the player over from it', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1' });
+    const a = enter(server.url);
+    const hello = await a.hello();
+    const b = enter(server.url, '', hello.resume);
+    expect(await b.hello()).toMatchObject({ playerId: hello.playerId, resumed: true });
+    expect((await a.closed).code).toBe(CloseCode.Replaced);
+    expect(server.room.players.size).toBe(1);
+    b.ws.close();
+  });
+
+  it('drains for a deploy: everyone is told to rejoin, and new joins are turned away', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1' });
+    const a = enter(server.url);
+    await a.hello();
+    server.drain();
+    expect((await a.closed).code).toBe(CloseCode.Restarting);
+    await waitFor(() => server!.room.players.size === 0);
+    expect((await enter(server.url).closed).code).toBe(CloseCode.Restarting);
+    expect(((await (await fetch(server.url + '/healthz')).json()) as { draining: boolean }).draining).toBe(true);
+  });
+
+  it('closes a socket that never sends its join', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', joinTimeoutMs: 100 });
+    const ws = new WebSocket(`${server.url.replace('http', 'ws')}/ws?v=${PROTOCOL_VERSION}`);
+    const code = await new Promise<number>((resolve) => ws.once('close', (c) => resolve(c)));
+    expect(code).toBe(CloseCode.Timeout);
+    expect(server.room.players.size).toBe(0);
+  });
+
+  it('disposes a room once it has been empty for the idle time', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', roomIdleMs: 200 });
+    const a = enter(server.url, 'bay-2');
+    await a.hello();
+    expect([...server.rooms.slots.keys()]).toEqual(['bay-1', 'bay-2']);
+    const physics = server.rooms.slots.get('bay-2')!.room.sim.physics;
+    const disposed = vi.spyOn(physics, 'dispose');
+    a.ws.close();
+    await waitFor(() => !server!.rooms.slots.has('bay-2'), 4000);
+    expect(disposed).toHaveBeenCalledOnce();
+    expect([...server.rooms.slots.keys()]).toEqual(['bay-1']);
   });
 });
