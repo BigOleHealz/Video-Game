@@ -110,6 +110,10 @@ interface Driver {
   unstick: number;
   /** Sideways shift to the left of the lane centre, for passing a stopped car. */
   offset: number;
+  /** How much of the offset changed this tick (m, left positive), so the car can point along the way it's moving. */
+  dOffset: number;
+  /** Heading added to the lane's: eased toward the angle of the sideways path, so the car turns into a pass instead of sliding. */
+  tilt: number;
   /** The stopped vehicle being passed, 0 when not passing. */
   passing: number;
   /** This pass started after waiting behind the car near a junction: see it through. */
@@ -133,6 +137,15 @@ export function turnSpeed(turn: TurnPath): number {
 
 /** How far left a car moves to pass a parked or stopped car: into the oncoming lane. */
 const PASS_OFFSET = 3.3;
+/**
+ * A car moves sideways only as it moves forward: at most this much lateral per metre travelled (about 16 degrees,
+ * a lane change), and it points along that path. A stopped car doesn't shift.
+ */
+const MAX_LATERAL_SLOPE = 0.28;
+/** How fast the heading eases into and out of the angle of a lane change (rad/s). */
+const TILT_RATE = 4;
+/** A car pulling out round a blocker still creeps at least this fast (m/s), so it can steer clear instead of waiting for room it can't make. */
+const PASS_CREEP_SPEED = 1.6;
 /** Oncoming lane that must be clear ahead before pulling out. */
 const PASS_CLEAR = 35;
 
@@ -199,7 +212,7 @@ export class Traffic {
     const occupant = patrol ? 1 + POLICE_LOOK + this.rng.int(0, POLICE_LOOKS) : 1 + this.rng.int(0, PED_LOOKS);
     const pace = patrol ? 0.92 : 0.88 + this.rng.next() * 0.22;
     this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), speed: CRUISE_SPEED * pace * 0.6, health: VEHICLE_HEALTH, ai: true, occupant, police: patrol });
-    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, passing: 0, committed: false, pace, yielding: 0, patrol });
+    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace, yielding: 0, patrol });
     return id;
   }
 
@@ -300,6 +313,8 @@ export class Traffic {
     this.horn(v, d, ahead, gap);
     // Someone has the driver's door open and is dragging them out: stand on the brake.
     for (const p of this.sim.players.values()) if (p.jack === v.id) target = 0;
+    // Rolling out round a blocker needs forward motion to steer into the next lane.
+    if (d.passing && gap > STANDING_GAP * 0.5 && Math.abs(d.offset) < PASS_OFFSET * 0.7 && target < PASS_CREEP_SPEED && !d.yielding) target = PASS_CREEP_SPEED;
     const dv = target - v.speed;
     v.speed = Math.max(0, v.speed + Math.max(-MAX_BRAKE * TICK_DT, Math.min(ACCELERATION * TICK_DT, dv)));
     if (v.speed < 0.1) d.stopped++;
@@ -362,9 +377,12 @@ export class Traffic {
     let want = d.passing ? PASS_OFFSET : d.yielding > 0 && !turning ? -YIELD_SHIFT : 0;
     // Pull back in only where our own lane is free beside us.
     if (!d.passing && !d.yielding && Math.abs(d.offset) > 0.01 && !this.laneFree(v, d.offset)) want = d.offset;
-    const rate = (0.8 + 0.3 * v.speed) * TICK_DT;
+    // Sideways only by driving forward: a wheel-base of travel per lane-change slope, never at a standstill.
+    const rate = Math.max(0, v.speed) * TICK_DT * MAX_LATERAL_SLOPE;
+    const before = d.offset;
     d.offset += Math.max(-rate, Math.min(rate, want - d.offset));
-    // Creep while pulling out, so the car doesn't nose into what it's passing.
+    d.dOffset = d.offset - before;
+    // Creep while pulling out, so the car doesn't nose into what it's passing, but keep rolling so it can steer clear.
     if (d.passing && d.offset < PASS_OFFSET * 0.7) return Math.min(ahead.gap, STANDING_GAP + 0.6);
     return ahead.gap;
   }
@@ -412,6 +430,15 @@ export class Traffic {
     return false;
   }
 
+  /** The heading added for the way the car is moving sideways this tick (a lane change turns it, then it straightens). */
+  private easeTilt(d: Driver, step: number): number {
+    const want = step > 1e-4 ? Math.atan2(d.dOffset, step) : 0;
+    const max = TILT_RATE * TICK_DT;
+    d.tilt += Math.max(-max, Math.min(max, want - d.tilt));
+    d.dOffset = 0;
+    return d.tilt;
+  }
+
   /** Moves a car `step` metres along its lane or turn, handing over to the next piece at the end. */
   private advance(v: VehicleState, d: Driver, step: number): void {
     d.s += step;
@@ -441,12 +468,12 @@ export class Traffic {
       // A pass that ran into the junction eases back in through the turn; left of yaw is (-cos, sin).
       v.x = pose.x - Math.cos(pose.yaw) * d.offset;
       v.z = pose.z + Math.sin(pose.yaw) * d.offset;
-      v.yaw = pose.yaw;
+      v.yaw = pose.yaw + this.easeTilt(d, step);
     } else {
       // The lane's left is (dz, -dx) in this frame.
       v.x = lane.ax + lane.dx * d.s + lane.dz * d.offset;
       v.z = lane.az + lane.dz * d.s - lane.dx * d.offset;
-      v.yaw = lane.yaw;
+      v.yaw = lane.yaw + this.easeTilt(d, step);
     }
     v.lateral = 0;
     v.spin = 0;

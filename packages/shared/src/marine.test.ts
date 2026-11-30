@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { openWater } from './marine';
-import { BAY_BOUNDS, FLOOR_DEPTH, onLandOrWall, SEAWALL_THICKNESS, seabedY, SHELF_DEPTH, SHELF_REACH, WATER_LEVEL } from './water';
+import { BAY_BOUNDS, beachProfile, distanceOut, FLOOR_DEPTH, onLandOrWall, SEAWALL_THICKNESS, seabedY, SHELF_DEPTH, SHELF_REACH, WATER_LEVEL } from './water';
 import { CITY } from './world/city';
 import { createRng } from './rng';
 
@@ -30,15 +30,20 @@ describe('openWater', () => {
   });
 
   it('seabedY from the nearby lands matches the seabed over every land', () => {
-    // The shelf over all lands, as seabedY measured it before it looked up only the nearby ones.
+    // The shelf over all lands, as seabedY measured it before it looked up only the nearby ones, and the beach's slope.
     const reference = (x: number, z: number) => {
       let d = Infinity;
+      let beach = -Infinity;
       for (const l of CITY.lands) {
+        if (l.kind === 'sand') {
+          beach = Math.max(beach, beachProfile(distanceOut(l, x, z)));
+          continue;
+        }
         const dx = Math.max(l.west - SEAWALL_THICKNESS - x, 0, x - l.east - SEAWALL_THICKNESS);
         const dz = Math.max(l.north - SEAWALL_THICKNESS - z, 0, z - l.south - SEAWALL_THICKNESS);
         d = Math.min(d, Math.max(dx, dz));
       }
-      return WATER_LEVEL - SHELF_DEPTH - (FLOOR_DEPTH - SHELF_DEPTH) * Math.min(1, d / SHELF_REACH);
+      return Math.max(beach, WATER_LEVEL - SHELF_DEPTH - (FLOOR_DEPTH - SHELF_DEPTH) * Math.min(1, d / SHELF_REACH));
     };
     const rng = createRng(6);
     let floor = 0;

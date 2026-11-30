@@ -40,6 +40,9 @@ export const SOUNDS: Record<string, SoundSource> = {
   fire: { files: ['ambience/fire'], gain: 3 },
   /** The police helicopter's main rotor, a seamless loop. */
   rotor: { files: ['vehicles/rotor'], gain: 1.4 },
+  /** Herring gulls: everyday calls, and the shriek a flock gives when gunfire scatters it. */
+  gull: { files: n('birds', 'gull', 3) },
+  'gull-alarm': { files: ['birds/gull-alarm'], gain: 1.2 },
 };
 
 /** Recordings that exist in one format only (MP3 plays everywhere). Paths under assets/audio. */

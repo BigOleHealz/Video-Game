@@ -128,6 +128,8 @@ interface View {
   avatar: THREE.Object3D;
   /** The upper spine, twisted into a swing (null on a rig without one). */
   spine: THREE.Bone | null | undefined;
+  /** The spine's bend state (bendBone). */
+  bend: BoneBend;
   /** Seconds since this avatar's last melee swing started. */
   swingAge: number;
   root: THREE.Group;
@@ -239,6 +241,41 @@ function curlFingers(arm: Arm, angle: number): void {
 const FLASH_LIFE = 0.05;
 /** How much of a swing the upper body turns with: the arms do the rest. */
 const SPINE_TWIST = 0.4;
+/** Share of a gun's aim pitch the chest takes (leaning back to aim up, hunching over to aim down), so the arms still reach a steep gun. */
+export const SPINE_AIM = 0.45;
+/** The most the chest leans to aim (rad, about 35 degrees); the arms and gun do the rest. */
+export const SPINE_AIM_MAX = 0.6;
+
+/** What bendBone needs to remember about a bone between frames. */
+export interface BoneBend {
+  /** The bone's pose under our last bend, and the pose we left it in. */
+  base: THREE.Quaternion;
+  set: THREE.Quaternion;
+  bent: boolean;
+}
+export const boneBend = (): BoneBend => ({ base: new THREE.Quaternion(), set: new THREE.Quaternion(), bent: false });
+
+/**
+ * Turns `bone` by `angle` about the world `axis`, on top of the pose the animation gave it this
+ * frame. A clip that doesn't key the bone (or a mixer that didn't run) leaves our last bend in
+ * place, and bending again from there would add up frame after frame (the chest spun in circles,
+ * #187): when the bone still holds exactly what we set, start again from the pose under it.
+ */
+const bendScratch = { turn: new THREE.Quaternion(), world: new THREE.Quaternion(), parent: new THREE.Quaternion() };
+
+export function bendBone(bone: THREE.Object3D, state: BoneBend, axis: THREE.Vector3, angle: number): void {
+  if (state.bent && bone.quaternion.equals(state.set)) bone.quaternion.copy(state.base);
+  state.base.copy(bone.quaternion);
+  if (angle !== 0) {
+    const turn = bendScratch.turn.setFromAxisAngle(axis, angle);
+    const world = bone.getWorldQuaternion(bendScratch.world).premultiply(turn);
+    const parent = bone.parent ? bone.parent.getWorldQuaternion(bendScratch.parent) : bendScratch.parent.identity();
+    bone.quaternion.copy(parent.invert().multiply(world));
+    bone.updateMatrixWorld(true);
+  }
+  state.set.copy(bone.quaternion);
+  state.bent = true;
+}
 
 export class Weapons {
   private views = new Map<number, View>();
@@ -338,7 +375,7 @@ export class Weapons {
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
-    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, swingAge: Infinity, spear: null, spearAge: Infinity, spearPitch: 0 };
+    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, bend: boneBend(), swingAge: Infinity, spear: null, spearAge: Infinity, spearPitch: 0 };
     this.views.set(id, v);
     return v;
   }
@@ -375,6 +412,8 @@ export class Weapons {
     // Bare fists: nothing in hand and no arm IK; the jab and cross clips pose the arms.
     if (weapon === Weapon.Fists) {
       v.flash.visible = false;
+      // Let go of a lean the gun left, or it stays when the fists' clips don't key the spine.
+      if (v.spine) bendBone(v.spine, v.bend, tmp.v0.set(1, 0, 0), 0);
       return;
     }
     const melee = def?.kind === 'melee';
@@ -396,18 +435,13 @@ export class Weapons {
     v.arms ??= this.findArms(avatar);
     if (!v.arms) return;
     avatar.updateMatrixWorld(true);
-    if (melee) {
-      v.spine ??= (avatar.getObjectByName('Bip01_Spine1') as THREE.Bone | undefined) ?? null;
-      if (v.spine) {
-        // Twist the chest about the body's up axis, after the clip has posed it.
-        avatar.getWorldQuaternion(tmp.pq);
-        tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq);
-        tmp.q.setFromAxisAngle(tmp.v0, (swing.yaw - READY.yaw) * SPINE_TWIST);
-        v.spine.getWorldQuaternion(tmp.wq).premultiply(tmp.q);
-        v.spine.parent!.getWorldQuaternion(tmp.pq);
-        v.spine.quaternion.copy(tmp.pq.invert().multiply(tmp.wq));
-        v.spine.updateMatrixWorld(true);
-      }
+    v.spine ??= (avatar.getObjectByName('Bip01_Spine1') as THREE.Bone | undefined) ?? null;
+    if (v.spine) {
+      avatar.getWorldQuaternion(tmp.pq);
+      // A swing twists the chest about the body's up axis. A gun leans it about the body's right
+      // axis (+X; forward is -Z, so a positive turn tips the chest up to aim high).
+      if (melee) bendBone(v.spine, v.bend, tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq), (swing.yaw - READY.yaw) * SPINE_TWIST);
+      else bendBone(v.spine, v.bend, tmp.v0.set(1, 0, 0).applyQuaternion(tmp.pq), reloading ? 0 : Math.max(-SPINE_AIM_MAX, Math.min(SPINE_AIM_MAX, pitch * SPINE_AIM)));
     }
     this.reachArms(v, avatar, hold);
   }

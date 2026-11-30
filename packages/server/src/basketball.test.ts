@@ -39,12 +39,47 @@ const SPOT = { x: COURT.x, z: HOOP.z + 3 };
 describe('Basketball', () => {
   it('the two court regulars keep a game going on their own', () => {
     const { run, state } = setup();
-    run(60 * S);
+    let finals = 0;
+    let points = 0;
+    for (let i = 0; i < 60 * S; i++) {
+      const before = state();
+      run(1);
+      const s = state();
+      if (s.final && s.final.serial !== before.final?.serial) finals++;
+      points = Math.max(points, s.scores[0] + s.scores[1]);
+    }
     const s = state();
-    expect(s.scores[0] + s.scores[1]).toBeGreaterThan(0);
-    expect(s.players).toEqual([0, 0]);
-    expect(s.regulars[0]).toBeGreaterThan(0);
-    expect(s.regulars[1]).toBeGreaterThan(0);
+    expect(points).toBeGreaterThan(0);
+    expect(finals).toBeLessThanOrEqual(1);
+    expect(s.players).toEqual([0, 0, 0, 0]);
+    for (const r of s.regulars) expect(r).toBeGreaterThan(0);
+  });
+
+  it('the regulars pass, and drive for dunks', () => {
+    const { run, court, state } = setup();
+    let passes = 0;
+    let dunks = 0;
+    let made = 0;
+    let lastPass = -1;
+    let lastShot = -1;
+    for (let i = 0; i < 90 * S; i++) {
+      run(1);
+      const s = state();
+      if (s.pass && s.pass.serial !== lastPass) {
+        lastPass = s.pass.serial;
+        passes++;
+        expect(court.regularIds()).toContain(s.pass.from);
+        expect(court.regularIds()).toContain(s.pass.to);
+      }
+      if (s.shot && s.shot.serial !== lastShot) {
+        lastShot = s.shot.serial;
+        if (s.shot.dunk) dunks++;
+      }
+      if (s.shot?.dunk && s.result?.serial === s.shot.serial && s.result.flags & ResultFlag.Made) made = s.shot.serial;
+    }
+    expect(passes).toBeGreaterThan(2);
+    expect(dunks).toBeGreaterThan(0);
+    expect(made).toBeGreaterThan(0);
   });
 
   it('a player joins with Use on the court, starts a new game with the ball, and leaves with Use again', () => {
@@ -55,14 +90,15 @@ describe('Basketball', () => {
     court.use(a, room.tick);
     run(1);
     let s = state();
-    expect(s.players).toEqual([a, 0]);
+    expect(s.players).toEqual([a, 0, 0, 0]);
     expect(s.scores).toEqual([0, 0]);
     expect(s.holder).toBe(a);
     expect(s.regulars[0]).toBe(0);
+    expect(s.regulars[1]).toBeGreaterThan(0);
     court.use(a, room.tick);
     run(1);
     s = state();
-    expect(s.players).toEqual([0, 0]);
+    expect(s.players).toEqual([0, 0, 0, 0]);
     expect(s.regulars[0]).toBeGreaterThan(0);
   });
 
@@ -71,7 +107,7 @@ describe('Basketball', () => {
     const a = join();
     put(a, COURT.x + COURT.width / 2 + 3, COURT.z);
     court.use(a, room.tick);
-    expect(court.players).toEqual([0, 0]);
+    expect(court.players).toEqual([0, 0, 0, 0]);
   });
 
   it('a shot let go in the middle of the window scores 2; an early one misses and the ball changes hands', () => {
@@ -145,7 +181,7 @@ describe('Basketball', () => {
     run(2);
     put(a, COURT.x + COURT.width / 2 + 4, COURT.z);
     run(2);
-    expect(court.players).toEqual([0, 0]);
+    expect(court.players).toEqual([0, 0, 0, 0]);
   });
 
   it('first to 11 wins; a player who scored their points is paid, then a rematch starts', () => {
@@ -175,23 +211,160 @@ describe('Basketball', () => {
     expect(court.turn).toBe(1);
   });
 
-  it('two players take a side each, and the regulars wait by the bench', () => {
+  it('players fill the sides in turn, and the regulars they replace wait by the bench', () => {
     const { room, court, join, put, run, state } = setup();
-    const a = join();
-    const b = join();
-    put(a, SPOT.x, SPOT.z);
-    put(b, SPOT.x + 2, SPOT.z + 1);
-    court.use(a, room.tick);
-    court.use(b, room.tick);
+    const [a, b, c, d, e] = [join(), join(), join(), join(), join()];
+    for (const [i, id] of [a, b, c, d, e].entries()) {
+      put(id, SPOT.x + i - 2, SPOT.z + 1);
+      court.use(id, room.tick);
+    }
     run(5 * S);
     const s = state();
-    expect(s.players).toEqual([a, b]);
-    expect(s.regulars).toEqual([0, 0]);
-    const [ra, rb] = court.regularIds();
-    for (const id of [ra, rb]) {
+    // a and c on Tide, b and d on Sunset; e finds no room.
+    expect(s.players).toEqual([a, c, b, d]);
+    expect(s.regulars).toEqual([0, 0, 0, 0]);
+    for (const id of court.regularIds()) {
       const r = room.peds.peds.get(id)!;
       expect(Math.abs(r.x - COURT.x)).toBeGreaterThan(COURT.width / 2);
     }
+  });
+
+  it('a player passes to their regular, who shoots it (and the player gets the assist)', () => {
+    const { room, court, join, put, state } = setup();
+    const a = join();
+    put(a, SPOT.x, SPOT.z);
+    court.use(a, room.tick);
+    room.step();
+    const mate = court.regularIds()[1]!;
+    court.passInput(a, room.tick);
+    let s = state();
+    expect(s.phase).toBe(CourtPhase.Pass);
+    expect(s.pass).toMatchObject({ from: a, to: mate });
+    for (let i = 0; i < s.pass!.ticks; i++) room.step();
+    s = state();
+    expect(s.phase).toBe(CourtPhase.Held);
+    expect(s.holder).toBe(mate);
+    // A give-and-go: they hold it a moment, then shoot.
+    for (let i = 0; i < 15 * S && state().phase === CourtPhase.Held; i++) room.step();
+    s = state();
+    expect(s.phase).toBe(CourtPhase.Flight);
+    expect(s.shot!.by).toBe(mate);
+    for (let i = 0; i < 4 * S && !state().result; i++) room.step();
+    const r = state().result!;
+    if (r.flags & ResultFlag.Made) expect(r.assist).toBe(a);
+    else expect(r.assist).toBe(0);
+  });
+
+  it('a player calls for it back from their regular', () => {
+    const { room, court, join, put, state } = setup();
+    const a = join();
+    put(a, SPOT.x, SPOT.z);
+    court.use(a, room.tick);
+    room.step();
+    court.passInput(a, room.tick);
+    for (let i = 0; i < 2 * S && state().phase !== CourtPhase.Held; i++) room.step();
+    expect(state().holder).toBe(court.regularIds()[1]);
+    court.passInput(a, room.tick);
+    expect(state().pass).toMatchObject({ from: court.regularIds()[1], to: a });
+    for (let i = 0; i < 2 * S && state().phase !== CourtPhase.Held; i++) room.step();
+    expect(state().holder).toBe(a);
+  });
+
+  it('calling for it while the pass to your regular is in the air gets it straight back (a one-two)', () => {
+    const { room, court, join, put, state } = setup();
+    const a = join();
+    put(a, SPOT.x, SPOT.z);
+    court.use(a, room.tick);
+    room.step();
+    court.passInput(a, room.tick);
+    room.step();
+    expect(state().phase).toBe(CourtPhase.Pass);
+    court.passInput(a, room.tick);
+    for (let i = 0; i < 2 * S && state().pass!.to !== a; i++) room.step();
+    expect(state().pass).toMatchObject({ from: court.regularIds()[1], to: a });
+    for (let i = 0; i < 2 * S && state().phase !== CourtPhase.Held; i++) room.step();
+    expect(state().holder).toBe(a);
+  });
+
+  it('two players on a side pass to each other', () => {
+    const { room, court, join, put, state } = setup();
+    const [a, b, c] = [join(), join(), join()];
+    for (const id of [a, b, c]) {
+      put(id, SPOT.x, SPOT.z);
+      court.use(id, room.tick);
+    }
+    room.step();
+    expect(state().players).toEqual([a, c, b, 0]);
+    expect(state().holder).toBe(a);
+    // Charging a shot, you can't pass; let go of nothing and pass.
+    court.passInput(a, room.tick);
+    expect(state().pass).toMatchObject({ from: a, to: c });
+    for (let i = 0; i < 2 * S && state().phase !== CourtPhase.Held; i++) room.step();
+    expect(state().holder).toBe(c);
+    // The other side can't take it with the pass button.
+    court.passInput(b, room.tick);
+    expect(state().holder).toBe(c);
+  });
+
+  it('a regular who steals from the other side feeds the player on theirs', () => {
+    const { room, court, join, put, state } = setup();
+    const [a, b] = [join(), join()];
+    put(a, SPOT.x - 3, SPOT.z + 3);
+    put(b, SPOT.x, SPOT.z + 2);
+    court.use(a, room.tick);
+    court.use(b, room.tick);
+    // a passes it away, so it's Sunset's (b's) ball next: let a's regular shoot it.
+    for (let i = 0; i < 20 * S && !(court.turn === 1 && state().holder === b); i++) {
+      put(a, SPOT.x - 3, SPOT.z + 3);
+      if (state().holder === a) court.passInput(a, room.tick);
+      room.step();
+    }
+    expect(state().holder).toBe(b);
+    let stolen = false;
+    for (let i = 0; i < 14 * S && !stolen; i++) {
+      put(b, SPOT.x, SPOT.z + 2);
+      room.step();
+      stolen = !!state().steal;
+    }
+    expect(stolen).toBe(true);
+    expect(state().steal).toMatchObject({ side: 0, by: court.regularIds()[1] });
+    for (let i = 0; i < 3 * S && state().holder !== a; i++) room.step();
+    expect(state().holder).toBe(a);
+  });
+
+  it('under the rim, a shot is a dunk: the ball is put down through the rim', () => {
+    const { room, court, join, put, shoot, settle, state } = setup();
+    const a = join();
+    const x = HOOP.x + 0.4;
+    const z = HOOP.z + 1.1;
+    put(a, x, z);
+    court.use(a, room.tick);
+    room.step();
+    shoot(a, shotWindow(x, z).center);
+    room.step();
+    const shot = state().shot!;
+    expect(shot.dunk).toBe(true);
+    expect(shot.by).toBe(a);
+    expect(shot.y).toBeGreaterThan(HOOP.y);
+    expect(Math.hypot(shot.x - HOOP.x, shot.z - HOOP.z)).toBeLessThan(HOOP.radius);
+    settle();
+    expect(court.scores[0]).toBe(2);
+  });
+
+  it('a dunk let go well outside the window catches the rim', () => {
+    const { room, court, join, put, shoot, settle, state } = setup();
+    const a = join();
+    const x = HOOP.x;
+    const z = HOOP.z + 1.2;
+    put(a, x, z);
+    court.use(a, room.tick);
+    room.step();
+    shoot(a, 0.95);
+    room.step();
+    expect(state().shot!.dunk).toBe(true);
+    expect(state().shot!.timing).toBe('Late');
+    settle();
+    expect(court.scores[0]).toBe(0);
   });
 
   it('a guarding regular steals from a player who stands still in front of them', () => {
@@ -207,13 +380,14 @@ describe('Basketball', () => {
     }
     expect(stolen).toBe(true);
     expect(state().steal!.side).toBe(1);
+    expect(state().steal!.by).toBe(court.regularIds()[2]);
     expect(court.turn).toBe(1);
   });
 
   it('a regular who is hurt leaves the court and another walks on later', () => {
     const { room, court, run } = setup();
     const [r0] = court.regularIds();
-    room.peds.damage(r0, 1000, room.tick);
+    room.peds.damage(r0!, 1000, room.tick);
     run(2);
     expect(court.regularIds()[0]).toBe(0);
     run(46 * S);

@@ -49,7 +49,7 @@ const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.to
 const bankAction = (page: Page, action: number, item = 0) => page.evaluate(([code, it]) => (window as unknown as { __game: GameDebug }).__game.bankAction(code!, it), [action, item]);
 
 async function join(page: Page): Promise<void> {
-  await page.goto(`http://127.0.0.1:5173/?quality=low&server=${encodeURIComponent(SERVER)}`);
+  await page.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(SERVER)}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
 }
 
@@ -58,7 +58,7 @@ async function join(page: Page): Promise<void> {
  * a metre past the last point after W comes up (the vault's prompts need 1.05 m), so it checks where the player
  * came to rest and steps back in, up to five times.
  *
- * The last 2.5 m are walked at walking pace (Alt): the poll re-aims and samples the distance only every few hundred
+ * The last 4 m are walked at walking pace (Alt): the poll re-aims and samples the distance only every few hundred
  * milliseconds on a busy runner, and at the 3.4 m/s default pace the player crossed more than twice `reach` between
  * samples, so they overshot, turned and overshot again without ever being sampled within reach (#89: 0.79 to 1.28 m
  * short of the vault door for the full 90 s with nothing in the way). At 1.6 m/s a pass through the point is always
@@ -75,7 +75,7 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
             const g = (window as unknown as { __game: GameDebug }).__game;
             const s = g.self!;
             const away = Math.hypot(s.x - tx!, s.z - tz!);
-            const careful = !!slow && away < 2.5;
+            const careful = !!slow && away < 4;
             if (careful) g.press('ShiftLeft', false);
             g.press('AltLeft', careful);
             g.setYaw(Math.atan2(-(tx! - s.x), -(tz! - s.z)));

@@ -14,8 +14,8 @@ import { BEACH_STATICS } from './leisure/beach';
 import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
-import { shoreEdges, type BlockLayout } from './world/block';
-import { BAY_BOUNDS, FLOOR_DEPTH, SEAWALL_THICKNESS, SEAWALL_TOP, WATER_LEVEL } from './water';
+import { edgeOf, shoreEdges, type BlockLayout, type Land } from './world/block';
+import { BAY_BOUNDS, BEACH_SLOPE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, SEAWALL_TOP, WATER_LEVEL } from './water';
 
 let ready: Promise<void> | null = null;
 
@@ -41,6 +41,10 @@ function centre(x: number, y: number, z: number): { x: number; y: number; z: num
 /** The invisible rail over each seawall: how far it stands above the parapet, and how far proud of the wall's faces (m). */
 const RAIL_HEIGHT = 20;
 const RAIL_PROUD = 0.01;
+/** Water this shallow (m) off a beach grounds a boat: an invisible line for hulls only stands where the beach reaches it. */
+export const BOAT_SHOAL_DEPTH = 1.5;
+/** How far out from a beach's sand that line stands. */
+export const BOAT_SHOAL = (BOAT_SHOAL_DEPTH - WATER_LEVEL) / BEACH_SLOPE;
 
 export interface BoxShape {
   halfWidth: number;
@@ -86,8 +90,11 @@ export class PhysicsWorld {
    */
   private characters = new Map<number, { x: number; y: number; z: number }>();
   private probe: RAPIER.Collider;
-  /** `centre` is the box's height: a car's sits on the street, a boat's straddles the waterline. */
-  private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid; centre: number }>();
+  /**
+   * `centre` is the box's height: a car's sits on the ground (`road`: it rides down a beach's slope), a boat's
+   * straddles the waterline.
+   */
+  private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid; centre: number; road: boolean }>();
   private boxByHandle = new Map<number, number>();
   private chunks = new Map<number, RAPIER.Collider>();
   private chunkData = new Map<number, Chunk>();
@@ -99,6 +106,9 @@ export class PhysicsWorld {
   private ground = new Set<number>();
   /** The invisible walls over the seawalls' parapets, by handle: shots and sight lines pass through them. */
   private rails = new Set<number>();
+  /** Walls only vehicles meet, by handle: a beach's shallows, for boats and cars. People, swimmers and shots pass. */
+  private vehicleWalls = new Set<number>();
+  readonly lands: readonly Land[];
   /** Swimmers move with their own controller: no stepping up or snapping down, and the bay has no floor collider. */
   private swimController: RAPIER.KinematicCharacterController;
   /** The skate park's rails, by handle: walkers meet them, riders grind them (ride.ts) and pass by them. */
@@ -119,7 +129,10 @@ export class PhysicsWorld {
     const wallHalf = (SEAWALL_TOP - foot) / 2;
     const wallMid = (SEAWALL_TOP + foot) / 2;
     const t = SEAWALL_THICKNESS / 2;
+    const sands = layout.lands.filter((l) => l.kind === 'sand');
     for (const e of shoreEdges(layout.lands)) {
+      // Beaches have no seawall: people walk into the water there (water.ts beachGround).
+      if (sands.some((l) => edgeOf(e, l))) continue;
       const mid = (e.from + e.to) / 2;
       const half = (e.to - e.from) / 2 + SEAWALL_THICKNESS;
       const at = e.at + e.out * t;
@@ -136,6 +149,8 @@ export class PhysicsWorld {
       const rail = e.axis === 'x' ? RAPIER.ColliderDesc.cuboid(half, railHalf, rt).setTranslation(mid, railMid, at) : RAPIER.ColliderDesc.cuboid(rt, railHalf, half).setTranslation(at, railMid, mid);
       this.rails.add(this.world.createCollider(rail).handle);
     }
+    this.lands = layout.lands;
+    for (const l of sands) this.addBeachWalls(l, layout.lands);
     // The edge of the bay: invisible walls far out on the water, for swimmers and boats.
     {
       const { west, east, north, south } = BAY_BOUNDS;
@@ -187,6 +202,40 @@ export class PhysicsWorld {
     this.refresh();
   }
 
+  /**
+   * A beach's vehicle-only walls, out in its shallows BOAT_SHOAL off the sand: boats run aground there, and a car
+   * driven down the slope into the sea (flooded long before, vehicle.ts) goes no further.
+   * The shallows line runs on past each end of the beach by as much and, where the beach meets a neighbouring
+   * land, turns in to that land's seawall, so a boat can't come round into the sand that wraps onto it.
+   */
+  private addBeachWalls(l: Land, lands: readonly Land[]): void {
+    // Boxes given by their x and z ranges and their bottom and top.
+    const wall = (xa: number, xb: number, za: number, zb: number, y0: number, y1: number) => {
+      const [x0, x1, z0, z1] = [Math.min(xa, xb), Math.max(xa, xb), Math.min(za, zb), Math.max(za, zb)];
+      const desc = RAPIER.ColliderDesc.cuboid(Math.max(0.25, (x1 - x0) / 2), (y1 - y0) / 2, Math.max(0.25, (z1 - z0) / 2)).setTranslation((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+      this.vehicleWalls.add(this.world.createCollider(desc).handle);
+    };
+    const reach = BOAT_SHOAL;
+    const [bottom, top] = [WATER_LEVEL - 6, 3];
+    const edges = shoreEdges(lands).filter((k) => edgeOf(k, l));
+    const point = (e: (typeof edges)[number], v: number): [number, number] => (e.axis === 'x' ? [v, e.at] : [e.at, v]);
+    for (const e of edges) {
+      const out = e.at + e.out * reach;
+      // The shallows line, past both ends.
+      if (e.axis === 'x') wall(e.from - reach, e.to + reach, out, out, bottom, top);
+      else wall(out, out, e.from - reach, e.to + reach, bottom, top);
+      for (const [end, dir] of [[e.from, -1], [e.to, 1]] as const) {
+        const [px, pz] = point(e, end);
+        const turns = edges.some((o) => o !== e && [o.from, o.to].some((v) => { const [ox, oz] = point(o, v); return Math.abs(ox - px) < 1e-6 && Math.abs(oz - pz) < 1e-6; }));
+        if (turns) continue;
+        // Where the beach meets another land: in from the shallows line to that land's seawall.
+        const v = end + dir * reach;
+        if (e.axis === 'x') wall(v, v, e.at, out, bottom, top);
+        else wall(e.at, out, v, v, bottom, top);
+      }
+    }
+  }
+
   /** Opens or shuts the bank vault door. The server and every client switch it as the vault phase changes. */
   setVaultOpen(open: boolean): void {
     if (this.vaultDoor.isEnabled() === !open) return;
@@ -222,16 +271,31 @@ export class PhysicsWorld {
    */
   moveCharacter(id: number, dx: number, dz: number): { x: number; y: number; z: number } {
     const t = this.character(id);
+    if (beachGround(this.lands, t.x, t.z) !== undefined) {
+      // On a beach's slope, which has no collider: slide along whatever stands there at this height (not the
+      // land's ground slab, which the slope runs up to meet), and stand on the sand where the move ends.
+      const move = this.sweep(this.swimController, t, dx, dz, (other) => !this.ground.has(other.handle) && !this.vehicleWalls.has(other.handle));
+      const x = t.x + move.x;
+      const z = t.z + move.z;
+      const feet = Math.fround(beachGround(this.lands, x, z) ?? 0);
+      const next = centre(x, feet, z);
+      this.characters.set(id, next);
+      return { x: next.x, y: feet, z: next.z };
+    }
     // No downward push: the capsule rides CONTROLLER_OFFSET above the feet, and snap-to-ground
     // brings players down off rubble. Pushing down into the offset made the controller return
     // zero movement for a tick every second or so, a stall that differed between server and
     // client and showed as 10 to 30 cm corrections.
-    const move = this.sweep(this.controller, t, dx, dz, () => true);
+    const move = this.sweep(this.controller, t, dx, dz, (other) => !this.vehicleWalls.has(other.handle));
     // Store the capsule at exactly the returned feet height. The client's
     // prediction re-places characters from snapshots, so any hidden offset here
     // (the controller's skin, ground snapping) would make the two sides diverge.
-    const feet = Math.max(0, t.y + move.y - CAPSULE_LIFT);
-    const next = centre(t.x + move.x, feet, t.z + move.z);
+    const nx = t.x + move.x;
+    const nz = t.z + move.z;
+    // Stepping off the sand's edge onto a beach's slope.
+    const beach = beachGround(this.lands, nx, nz);
+    const feet = beach !== undefined ? Math.fround(beach) : Math.max(0, t.y + move.y - CAPSULE_LIFT);
+    const next = centre(nx, feet, nz);
     this.characters.set(id, next);
     return { x: next.x, y: feet, z: next.z };
   }
@@ -244,7 +308,7 @@ export class PhysicsWorld {
   moveSwimmer(id: number, dx: number, dz: number, y: number): { x: number; z: number } {
     const t0 = this.character(id);
     const at = Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4 ? centre(t0.x, y, t0.z) : t0;
-    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.boxByHandle.has(other.handle));
+    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.boxByHandle.has(other.handle) && !this.vehicleWalls.has(other.handle));
     const next = centre(at.x + move.x, y, at.z + move.z);
     this.characters.set(id, next);
     return { x: next.x, z: next.z };
@@ -258,7 +322,7 @@ export class PhysicsWorld {
   moveRider(id: number, dx: number, dz: number, y: number): { x: number; z: number } {
     const t0 = this.character(id);
     const at = Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4 ? centre(t0.x, y, t0.z) : t0;
-    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.ground.has(other.handle) && !this.skateRails.has(other.handle));
+    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.ground.has(other.handle) && !this.skateRails.has(other.handle) && !this.vehicleWalls.has(other.handle));
     const next = centre(at.x + move.x, y, at.z + move.z);
     this.characters.set(id, next);
     return { x: next.x, z: next.z };
@@ -307,13 +371,23 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  /** `centre` defaults to resting on the street (y = halfHeight). */
-  addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre = shape.halfHeight): void {
+  /** `centre` defaults to resting on the ground (y = halfHeight over the street or a beach's slope); given, it's fixed. */
+  addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre?: number): void {
     const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
     const collider = this.world.createCollider(desc);
-    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre });
+    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined });
     this.boxByHandle.set(collider.handle, id);
     this.placeBox(id, x, z, yaw);
+  }
+
+  /** A box's centre height at (x, z): a car's rides on the ground there. */
+  private boxY(box: { centre: number; road: boolean }, x: number, z: number): number {
+    return box.road ? box.centre + carGround(this.lands, x, z).y : box.centre;
+  }
+
+  /** What a car's wheels stand on at (x, z) (water.ts carGround). */
+  carGround(x: number, z: number): CarGround {
+    return carGround(this.lands, x, z);
   }
 
   removeBox(id: number): void {
@@ -336,7 +410,7 @@ export class PhysicsWorld {
   placeBox(id: number, x: number, z: number, yaw: number): void {
     const box = this.boxes.get(id);
     if (!box) return;
-    box.collider.setTranslation({ x, y: box.centre, z });
+    box.collider.setTranslation({ x, y: this.boxY(box, x, z), z });
     box.collider.setRotation(yawQuat(yaw));
     this.dirty = true;
   }
@@ -361,7 +435,7 @@ export class PhysicsWorld {
     let nz = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       hit = this.world.castShape(
-        { x, y: box.centre + 0.05, z },
+        { x, y: this.boxY(box, x, z) + 0.05, z },
         yawQuat(yaw),
         { x: dx, y: -0.05, z: dz },
         box.shape,
@@ -416,7 +490,7 @@ export class PhysicsWorld {
       const lz = b * e.z;
       const px = x + lx * c + lz * s;
       const pz = z - lx * s + lz * c;
-      const hit = this.world.projectPoint({ x: px, y: box.centre + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle));
+      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle));
       if (!hit || !hit.isInside) continue;
       const dx = hit.point.x - px;
       const dz = hit.point.z - pz;
@@ -443,7 +517,7 @@ export class PhysicsWorld {
     const e = box.shape.halfExtents;
     const shape = inset > 0 ? new RAPIER.Cuboid(e.x - inset, e.y - inset, e.z - inset) : box.shape;
     const found = this.world.intersectionWithShape(
-      { x, y: box.centre + 0.05, z },
+      { x, y: this.boxY(box, x, z) + 0.05, z },
       yawQuat(yaw),
       shape,
       undefined,
@@ -461,7 +535,7 @@ export class PhysicsWorld {
    */
   raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): RayHit | null {
     this.flush();
-    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle));
+    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle));
     if (!hit) return null;
     const chunk = this.chunkByHandle.get(hit.collider.handle);
     if (chunk !== undefined) return { t: hit.timeOfImpact, chunk };
@@ -487,7 +561,7 @@ export class PhysicsWorld {
   forEachStaticNear(x: number, y: number, z: number, hx: number, hy: number, hz: number, fn: (collider: RAPIER.Collider) => void): void {
     this.flush();
     this.world.collidersWithAabbIntersectingAabb({ x, y, z }, { x: hx, y: hy, z: hz }, (c) => {
-      if (!this.isCharacter(c) && !this.boxByHandle.has(c.handle)) fn(c);
+      if (!this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.vehicleWalls.has(c.handle)) fn(c);
       return true;
     });
   }

@@ -4,6 +4,7 @@ import { infect, poseInfected } from './infected';
 import { GAITS, Locomotion, type HoopPose } from './locomotion';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
+import { setCasting, ViewShadowTest } from './shadow-casters';
 
 type ClipSet = NonNullable<Awaited<ReturnType<AssetLibrary['clipSet']>>>;
 type GaitInfo = Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>;
@@ -41,6 +42,9 @@ export const POLICE_CAST: readonly { model: string; clips: 'rocketbox/female' | 
 const isOfficer = (look: number): boolean => look >= POLICE_LOOK && look < ZOMBIE_LOOK;
 const isInfected = (look: number): boolean => look >= ZOMBIE_LOOK;
 
+/** Metres round a person kept in view for their shadow: a body's height plus a long evening shadow. */
+const SHADOW_MARGIN = 6;
+
 interface View {
   root: THREE.Group;
   loco: Locomotion | null;
@@ -52,6 +56,8 @@ interface View {
   hoops?: boolean;
   /** An infected body's state: its crawl clips (once loaded), how far into a lunge it is, and a per-body offset for its sway. */
   infected?: { seed: number; lunge: number; lastX?: number; lastZ?: number; crawl: { mixer: THREE.AnimationMixer; moving: THREE.AnimationAction; idle: THREE.AnimationAction } | null; clock: number };
+  /** The body's shadow-casting meshes, whose shadows go off out of view when `offscreenShadows` is false. */
+  casters: THREE.Object3D[];
 }
 
 /**
@@ -70,12 +76,15 @@ export class PedestrianView {
   private clipSets = new Map<string, Promise<{ clips: ClipSet; info: GaitInfo } | null>>();
   private capsule = new THREE.CapsuleGeometry(0.28, 1.15, 4, 8).translate(0, 0.86, 0);
   private camPos = new THREE.Vector3();
+  private shadowTest = new ViewShadowTest();
   drawn = 0;
   private disposed = false;
   /** Puts a sidearm in officers' hands (the players' gun poser); removed with the officer. */
   armed?: { pose(id: number, avatar: THREE.Object3D, dt: number): void; remove(id: number): void };
   /** What a court regular does with the basketball (Hoops.poseFor); their basketball clips load the first time it's asked. */
   hoop?: (id: number) => HoopPose | null;
+  /** How far a dunking regular is drawn off where they stand (up to the rim and back), or null. */
+  lift?: (id: number, at: { x: number; z: number }) => { x: number; y: number; z: number } | null;
   private hoopsSets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
   ragdolls?: Ragdolls;
 
@@ -86,6 +95,8 @@ export class PedestrianView {
     private range: number,
     private castSize = PED_CAST.length,
     private lod = 0,
+    /** False (Low): people out of view cast no shadow. */
+    private offscreenShadows = true,
   ) {
     this.group.name = 'pedestrians';
     this.castSize = Math.max(1, Math.min(PED_CAST.length, castSize));
@@ -139,7 +150,7 @@ export class PedestrianView {
     const root = new THREE.Group();
     // The infected wear the street's bodies (picked by id so a given one keeps its body), sickly and tinted.
     const cast = isInfected(look) ? PED_CAST[(id * 7) % this.castSize]! : isOfficer(look) ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : PED_CAST[look % this.castSize]!;
-    const view: View = { root, loco: null, look, loading: true, clips: cast.clips };
+    const view: View = { root, loco: null, look, loading: true, clips: cast.clips, casters: [] };
     this.views.set(id, view);
     this.group.add(root);
     if (this.assets?.has(cast.model)) {
@@ -161,6 +172,7 @@ export class PedestrianView {
               inf.crawl = { mixer, moving, idle };
             });
           }
+          model.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.castShadow) view.casters.push(o); });
           root.add(model);
           if (set) view.loco = new Locomotion(model, set.clips.clips, set.info);
         })
@@ -169,6 +181,7 @@ export class PedestrianView {
     } else {
       const mesh = new THREE.Mesh(this.capsule, this.placeholderMaterial);
       mesh.castShadow = true;
+      view.casters.push(mesh);
       root.add(mesh);
       view.loading = false;
     }
@@ -224,6 +237,7 @@ export class PedestrianView {
    */
   update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number, tick = 0, crouched?: (id: number) => boolean): void {
     camera.getWorldPosition(this.camPos);
+    if (!this.offscreenShadows) this.shadowTest.setCamera(camera);
     const near = peds
       .map((p) => ({ p, d: Math.hypot(p.x - this.camPos.x, p.z - this.camPos.z) }))
       .filter((e) => e.d < this.range)
@@ -235,6 +249,7 @@ export class PedestrianView {
       const view = this.views.get(p.id) ?? this.create(p.id, p.look);
       view.root.position.set(p.x, p.y, p.z);
       view.root.rotation.set(0, p.yaw, 0);
+      if (!this.offscreenShadows) setCasting(view.casters, this.shadowTest.inView(view.root.position, SHADOW_MARGIN));
       const key = `n${p.id}`;
       const mode = this.ragdolls
         ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick }, dt, () => view.loco?.getUp() ?? null)
@@ -253,6 +268,8 @@ export class PedestrianView {
         view.loco.crouch = (crouched?.(p.id) ?? false) || !!p.cower;
         view.loco.hoop = this.hoop?.(p.id) ?? null;
         if (view.loco.hoop && !view.loco.hasHoops) this.addHoops(view);
+        const lift = view.loco.hoop?.dunk != null ? this.lift?.(p.id, view.root.position) : null;
+        if (lift) view.root.position.set(p.x + lift.x, p.y + lift.y, p.z + lift.z);
       }
       const inf = view.infected;
       if (inf && isCrawlingLook(p.look) && inf.crawl) {

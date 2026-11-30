@@ -17,7 +17,7 @@ const modelsRoot = join(repo, 'assets/models');
 const outRoot = join(repo, 'dist-assets');
 const cacheFile = join(outRoot, '.cache.json');
 /** Bump to rebuild everything after a pipeline change. */
-const PIPELINE_VERSION = 1;
+const PIPELINE_VERSION = 4;
 const MAX_TEXTURE = 2048;
 
 function listModels(dir: string): string[] {
@@ -78,9 +78,10 @@ async function build(): Promise<void> {
     for (const [lod, ratio] of lodRatios(sourceTriangles).entries()) {
       const doc = await nodeIO.readBinary(source);
       const steps = [dedup(), prune(), weld()];
-      if (ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio, error: 0.01 }));
+      // The last LOD is only seen from far away, so it may drift further from the source to reach its ratio.
+      if (ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio, error: lod >= 2 ? 0.2 : 0.01 }));
       // Lower LODs are seen from further away, so they get smaller textures.
-      const size = Math.max(256, MAX_TEXTURE >> lod);
+      const size = Math.max(256, MAX_TEXTURE >> (lod >= 2 ? lod + 1 : lod));
       steps.push(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size] }));
       steps.push(meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
       await doc.transform(...steps);

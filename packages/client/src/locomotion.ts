@@ -320,14 +320,22 @@ const GETUP_HANDBACK = 0.25;
 export const HOOPS = {
   /** The shot clip's length (s): it hands back to the legs over the last moments. */
   end: 1.6,
+  /** The pass and dunk clips' lengths (s), likewise. */
+  passEnd: 1.2,
+  dunkEnd: 2.0,
   /** Seconds the dribble and the shot take to come in over locomotion, or to hand back. */
   fade: 0.2,
 } as const;
 
-/** What a basketball player is doing with the ball: dribbling, or the shot clip at a time (the gather while charging, then the release). */
+/**
+ * What a basketball player is doing with the ball: dribbling, the shot clip at a time (the gather while charging, then
+ * the release), the chest pass (from the waist up, so the legs keep moving) or the dunk (the whole body) at a time.
+ */
 export interface HoopPose {
   dribble: boolean;
   shot: number | null;
+  pass: number | null;
+  dunk: number | null;
 }
 
 /** Plays idle and blended gaits on one avatar, driven by how fast it actually moves. */
@@ -384,9 +392,11 @@ export class Locomotion {
   upperBodyPunches = false;
   /** Basketball: set each frame while on the court with the ball (null otherwise). Ignored without the hoops clips. */
   hoop: HoopPose | null = null;
-  private hoopClips: { dribble: THREE.AnimationAction; shot: THREE.AnimationAction } | null = null;
+  private hoopClips: { dribble: THREE.AnimationAction; shot: THREE.AnimationAction; pass: THREE.AnimationAction | null; dunk: THREE.AnimationAction | null } | null = null;
   private dribbleWeight = 0;
   private shotWeight = 0;
+  private passWeight = 0;
+  private dunkWeight = 0;
   /** Seconds into the dribble loop (wraps at its length). */
   dribbleTime = 0;
 
@@ -403,8 +413,10 @@ export class Locomotion {
       a.setEffectiveWeight(0);
       return a;
     };
-    // The dribble rides over the legs (walk, jog or stand); the shot is the whole body, jump and all.
-    this.hoopClips = { dribble: play(upperBody(dribble)), shot: play(shot) };
+    // The dribble and the pass ride over the legs (walk, jog or stand); the shot and the dunk are the whole body, jump and all.
+    const pass = clips.get('pass');
+    const dunk = clips.get('dunk');
+    this.hoopClips = { dribble: play(upperBody(dribble)), shot: play(shot), pass: pass ? play(upperBody(pass)) : null, dunk: dunk ? play(dunk) : null };
   }
 
   /** True once the basketball clips are in. */
@@ -755,13 +767,30 @@ export class Locomotion {
       const d = this.hoopClips.dribble;
       this.dribbleTime = (this.dribbleTime + dt) % d.getClip().duration;
       d.time = this.dribbleTime;
-      const shot = this.hoopClips.shot;
-      if (h?.shot !== null && h?.shot !== undefined) shot.time = Math.min(shot.getClip().duration, Math.max(0, h.shot));
+      // A one-shot clip at the pose's time, handing back over its last moments.
+      const drive = (action: THREE.AnimationAction | null, time: number | null | undefined, end: number, weight: number): number => {
+        if (!action) return 0;
+        if (time !== null && time !== undefined) action.time = Math.min(action.getClip().duration, Math.max(0, time));
+        const tail = time !== null && time !== undefined ? Math.min(1, (end - time) / 0.25) : 1;
+        const w = weight * Math.max(0, tail);
+        action.setEffectiveWeight(w);
+        return w;
+      };
+      const c = this.hoopClips;
+      this.passWeight += ((h?.pass != null && c.pass ? 1 : 0) - this.passWeight) * ease;
+      this.dunkWeight += ((h?.dunk != null && c.dunk ? 1 : 0) - this.dunkWeight) * ease;
+      if (this.passWeight < 0.01) this.passWeight = 0;
+      if (this.dunkWeight < 0.01) this.dunkWeight = 0;
       // The landing hands back to the legs over the last moments of the clip.
-      const tail = h?.shot !== null && h?.shot !== undefined ? Math.min(1, (HOOPS.end - h.shot) / 0.25) : 1;
-      shooting = this.shotWeight * Math.max(0, tail) * (1 - crouched);
-      shot.setEffectiveWeight(shooting);
-      d.setEffectiveWeight(upperWeight(this.dribbleWeight * (1 - shooting)));
+      const dunking = drive(c.dunk, h?.dunk, HOOPS.dunkEnd, this.dunkWeight * (1 - crouched));
+      shooting = Math.min(1, dunking + drive(c.shot, h?.shot, HOOPS.end, this.shotWeight * (1 - crouched) * (1 - dunking)));
+      const passing = c.pass ? this.passWeight * (1 - shooting) : 0;
+      if (c.pass) {
+        if (h?.pass != null) c.pass.time = Math.min(c.pass.getClip().duration, Math.max(0, h.pass));
+        const tail = h?.pass != null ? Math.min(1, (HOOPS.passEnd - h.pass) / 0.2) : 1;
+        c.pass.setEffectiveWeight(upperWeight(passing * Math.max(0, tail)));
+      }
+      d.setEffectiveWeight(upperWeight(this.dribbleWeight * (1 - shooting) * (1 - passing)));
     }
     // In a vehicle: the seated clip owns the body, eased in and out over a moment as the body sits and stands.
     let sitting = 0;
