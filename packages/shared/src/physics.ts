@@ -15,7 +15,7 @@ import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
 import { edgeOf, shoreEdges, type BlockLayout, type Land } from './world/block';
-import { BRIDGE_PARAPET, bridgesOf, deckHeight, deckSlabs, PARAPET_HEIGHT, type Bridge } from './bridge';
+import { BRIDGE_PARAPET, bridgeFootprints, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, PARAPET_HEIGHT, type Bridge } from './bridge';
 import { BAY_BOUNDS, BEACH_SLOPE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, SEAWALL_TOP, WATER_LEVEL } from './water';
 
 let ready: Promise<void> | null = null;
@@ -42,6 +42,11 @@ function centre(x: number, y: number, z: number): { x: number; y: number; z: num
 /** The invisible rail over each seawall: how far it stands above the parapet, and how far proud of the wall's faces (m). */
 const RAIL_HEIGHT = 20;
 const RAIL_PROUD = 0.01;
+/**
+ * A bridge's rails start this high (m, street level 0): over a swimmer's head at rest (about -0.31), under a walker's
+ * feet on the lowest deck (0).
+ */
+const BRIDGE_RAIL_FOOT = -0.15;
 /** Water this shallow (m) off a beach grounds a boat: an invisible line for hulls only stands where the beach reaches it. */
 export const BOAT_SHOAL_DEPTH = 1.5;
 /** How far out from a beach's sand that line stands. */
@@ -222,13 +227,22 @@ export class PhysicsWorld {
     for (const side of [-1, 1]) {
       const [x0, x1] = side < 0 ? [b.x - half, b.x - half + BRIDGE_PARAPET] : [b.x + half - BRIDGE_PARAPET, b.x + half];
       for (const s of deckSlabs(b, x0, x1, PARAPET_HEIGHT, PARAPET_HEIGHT)) this.ground.add(slab(s));
-      const foot = WATER_LEVEL - FLOOR_DEPTH - 0.5;
+      // From just above a swimmer's head (they pass under the deck) to far over a walker's.
+      const foot = BRIDGE_RAIL_FOOT;
       const top = PARAPET_HEIGHT + RAIL_HEIGHT;
       const inner = side < 0 ? x1 + RAIL_PROUD : x0 - RAIL_PROUD;
       const outer = side < 0 ? x0 - SEAWALL_THICKNESS : x1 + SEAWALL_THICKNESS;
       const [a, c] = [Math.min(inner, outer), Math.max(inner, outer)];
       const rail = RAPIER.ColliderDesc.cuboid((c - a) / 2, (top - foot) / 2, (b.south - b.north) / 2).setTranslation((a + c) / 2, (top + foot) / 2, (b.south + b.north) / 2);
       this.rails.add(this.world.createCollider(rail).handle);
+    }
+    // What stands in the water: the bents' columns and the leaf piers, up to the deck's soffit over them (the lowest
+    // of it: a leaf pier runs back under the top of a ramp). Clear of the road, so a car's box, level on the grade, never
+    // catches a pier's top.
+    const floor = WATER_LEVEL - FLOOR_DEPTH - 0.5;
+    for (const f of bridgeFootprints(b)) {
+      const top = Math.min(deckAt(b, f.z0)!.h, deckAt(b, f.z1)!.h) - DECK_DEPTH;
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid((f.x1 - f.x0) / 2, (top - floor) / 2, (f.z1 - f.z0) / 2).setTranslation((f.x0 + f.x1) / 2, (top + floor) / 2, (f.z0 + f.z1) / 2));
     }
   }
 
@@ -488,7 +502,7 @@ export class PhysicsWorld {
         undefined,
         own,
         undefined,
-        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle),
+        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)),
       );
       if (!hit) return null;
       // World.castShape gives normal1 on the hit collider, in world space: it faces back at us.
@@ -532,7 +546,7 @@ export class PhysicsWorld {
       const lz = b * e.z;
       const px = x + lx * c + lz * s;
       const pz = z - lx * s + lz * c;
-      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle));
+      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)));
       if (!hit || !hit.isInside) continue;
       const dx = hit.point.x - px;
       const dz = hit.point.z - pz;
@@ -566,7 +580,7 @@ export class PhysicsWorld {
       undefined,
       own,
       undefined,
-      (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle),
+      (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)),
     );
     return found !== null;
   }

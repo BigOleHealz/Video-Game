@@ -35,6 +35,8 @@ describe('openWater', () => {
       let d = Infinity;
       let beach = -Infinity;
       for (const l of CITY.lands) {
+        // Bridges stand over the bay: no shelf under them.
+        if (l.kind === 'bridge') continue;
         if (l.kind === 'sand') {
           beach = Math.max(beach, beachProfile(distanceOut(l, x, z)));
           continue;

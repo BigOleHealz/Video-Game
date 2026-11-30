@@ -1,12 +1,16 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BRIDGE_PARAPET, BRIDGE_RISE, DECK_DEPTH, LEAF_LENGTH, LEAF_OPEN, bridgeSurface, bridgesOf, clearanceAt, deckAt, overBridge, rampGrade } from './bridge';
+import { bentPositions, BRIDGE_PARAPET, BRIDGE_RISE, DECK_DEPTH, LEAF_LENGTH, LEAF_OPEN, bridgeSurface, bridgesOf, clearanceAt, deckAt, overBridge, rampGrade } from './bridge';
 import { initPhysics } from './physics';
 import { Simulation } from './sim';
 import { TICK_DT } from './constants';
 import { Buttons } from './movement';
 import { Predictor } from './prediction';
 import { createVehicle } from './vehicle';
-import { JET_SKI, PALOMA, RIB, SPEEDBOAT } from './boat';
+import { createBoat, JET_SKI, PALOMA, RIB, SPEEDBOAT, VehicleModel } from './boat';
+import { startSwimming } from './swim';
+import { WATER_LEVEL } from './water';
+import { MoveMode } from './movement';
+import type { SimPlayer } from './sim';
 import { CITY } from './world/city';
 
 const bridges = bridgesOf(CITY.lands);
@@ -127,5 +131,47 @@ describe('walking, driving and shooting on the raised decks', () => {
     const across = sim.physics.raycast(0, BRIDGE_RISE + 0.8, crest + 0.3, 1, 0, 0, 30)!;
     expect(across.t).toBeCloseTo(causeway.width / 2 - BRIDGE_PARAPET, 1);
     sim.dispose();
+  });
+});
+
+describe('the bay under the raised decks', () => {
+  beforeAll(() => initPhysics());
+  const mid = (causeway.openSouth + causeway.openNorth) / 2;
+
+  it('lets a swimmer swim under the causeway between its bents, and holds them at its columns', () => {
+    const sim = new Simulation(CITY);
+    const p: SimPlayer = { x: 20, y: 0, z: -78, vx: 0, vz: 0, yaw: Math.PI / 2, vehicle: 0 };
+    startSwimming(p, 20, -78);
+    sim.setPlayer(1, p);
+    for (let i = 1; i < 30 * 25; i++) sim.applyInput(1, { seq: i, moveX: -1, moveZ: 0, yaw: 0, buttons: 0 }, TICK_DT);
+    const q = sim.players.get(1)!;
+    expect(q.mode).toBe(MoveMode.Swim);
+    expect(q.x).toBeLessThan(-12);
+    // Along a bent's line, its columns stand in the way.
+    const bent = bentPositions(causeway)[0]!;
+    const r: SimPlayer = { x: 20, y: 0, z: bent, vx: 0, vz: 0, yaw: Math.PI / 2, vehicle: 0 };
+    startSwimming(r, 20, bent);
+    sim.setPlayer(2, r);
+    for (let i = 1; i < 30 * 15; i++) sim.applyInput(2, { seq: i, moveX: -1, moveZ: 0, yaw: 0, buttons: 0 }, TICK_DT);
+    expect(sim.players.get(2)!.x).toBeGreaterThan(causeway.x + causeway.columnOffset);
+    sim.dispose();
+  });
+
+  it('takes the small boats under the crest, and stops the cruiser short of it', () => {
+    const run = (model: number) => {
+      const sim = new Simulation(CITY);
+      sim.setVehicle({ ...createBoat(900, 40, mid, Math.PI / 2, model), driver: 1 });
+      sim.setPlayer(1, { x: 40, y: WATER_LEVEL, z: mid, vx: 0, vz: 0, yaw: Math.PI / 2, vehicle: 900 });
+      let crashed = 0;
+      sim.onCrash = (_v, speed) => { crashed = Math.max(crashed, speed); };
+      for (let i = 1; i < 30 * 12; i++) sim.applyInput(1, { seq: i, moveX: 0, moveZ: -0.5, yaw: 0, buttons: 0 }, TICK_DT);
+      const v = sim.vehicles.get(900)!;
+      sim.dispose();
+      return { x: v.x, crashed };
+    };
+    for (const model of [VehicleModel.JetSki, VehicleModel.Speedboat, VehicleModel.Rib]) expect(run(model).x).toBeLessThan(-20);
+    const cruiser = run(VehicleModel.Paloma);
+    expect(cruiser.x).toBeGreaterThan(causeway.x + causeway.width / 2);
+    expect(cruiser.crashed).toBeGreaterThan(0);
   });
 });
