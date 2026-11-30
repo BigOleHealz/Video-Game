@@ -85,7 +85,7 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; startingCash?: number; wallet?: Wallet; casino?: CasinoOptions } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; startingCash?: number; wallet?: Wallet; casino?: CasinoOptions; estateTestDoors?: readonly { x: number; z: number }[] } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
@@ -127,7 +127,7 @@ export class Room {
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
     this.towers = new Towers(this.sim);
-    this.estates = new Estates(this.sim, layout, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
+    this.estates = new Estates(this.sim, layout, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) }, options.estateTestDoors);
     this.bank = new Bank(this.sim, {
       record: (id, crime, tick) => this.police.record(id, crime, tick),
       hold: (id, tick) => this.police.hold(id, tick),

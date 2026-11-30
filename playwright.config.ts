@@ -9,8 +9,8 @@ export default defineConfig({
   // The casino, bank, market and tower tests walk across the map for minutes with game servers of their own. Run them after the
   // rest, so they don't starve the timing-sensitive specs that share the default server.
   projects: [
-    { name: 'default', testIgnore: /(casino|bank|market|towers)\.spec/ },
-    { name: 'casino', testMatch: /(casino|bank|market|towers)\.spec/, dependencies: ['default'] },
+    { name: 'default', testIgnore: /(casino|bank|market|towers|estates)\.spec/ },
+    { name: 'casino', testMatch: /(casino|bank|market|towers|estates)\.spec/, dependencies: ['default'] },
   ],
   webServer: [
     {
