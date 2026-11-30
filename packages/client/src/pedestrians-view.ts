@@ -132,6 +132,11 @@ export class PedestrianView {
     return view;
   }
 
+  /** A fighter throwing a punch that lands `lead` seconds from now. */
+  punch(id: number, lead: number): void {
+    this.views.get(id)?.loco?.punch(lead);
+  }
+
   private remove(id: number): void {
     const view = this.views.get(id);
     if (!view) return;
@@ -174,7 +179,7 @@ export class PedestrianView {
         if (view.look >= POLICE_LOOK) this.armed?.remove(p.id);
         continue;
       }
-      if (view.loco) view.loco.crouch = crouched?.(p.id) ?? false;
+      if (view.loco) view.loco.crouch = (crouched?.(p.id) ?? false) || !!p.cower;
       view.loco?.update(dt, view.root.position);
       this.ragdolls?.afterAnimation(key);
       if (view.look >= POLICE_LOOK) {

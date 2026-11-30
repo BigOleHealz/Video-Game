@@ -1,0 +1,123 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { BAY_BOUNDS, BOAT_ID_BASE, Buttons, CITY, initPhysics, MAINLAND_LAND, MAX_HEALTH, MoveMode, onLand, onLandOrWall, startSwimming, SWIM_REST_Y, type PlayerState } from '@game/shared';
+import { Room } from './room';
+import { HOLD_RANGE, PATROL_ID_BASE, PATROL_ID_END } from './patrol-boats';
+import { CRUISER_ID_BASE, CRUISER_ID_END } from './pursuit';
+
+beforeAll(() => initPhysics());
+
+const EAST = MAINLAND_LAND.east;
+
+/** A wanted swimmer `off` metres out from the east promenade, treading water. */
+function swimmer(off: number, heat = 1) {
+  const room = new Room(CITY, { police: true, traffic: 0, peds: 0 });
+  const p = room.addPlayer();
+  room.sim.setPlayer(p.id, { x: EAST, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+  const me = room.sim.players.get(p.id)!;
+  startSwimming(me, EAST + off, 0);
+  room.step();
+  for (let i = 0; i < heat; i++) room.police.record(p.id, 'theft', room.tick);
+  return { room, p, me };
+}
+
+const patrols = (room: Room) => [...room.sim.vehicles.values()].filter((v) => v.id >= PATROL_ID_BASE && v.id < PATROL_ID_END);
+const cruisers = (room: Room) => [...room.sim.vehicles.values()].filter((v) => v.id >= CRUISER_ID_BASE && v.id < CRUISER_ID_END);
+const afloat = (x: number, z: number) => !onLandOrWall(CITY.lands, x, z, 0) && x > BAY_BOUNDS.west && x < BAY_BOUNDS.east && z > BAY_BOUNDS.north && z < BAY_BOUNDS.south;
+
+describe('patrol boats', () => {
+  it('come out of open water for a wanted swimmer, never touch land, hold off them and shoot', () => {
+    const { room, p, me } = swimmer(30);
+    let first: { x: number; z: number } | null = null;
+    let closest = Infinity;
+    let aground = 0;
+    let lowest = MAX_HEALTH;
+    for (let i = 0; i < 30 * 60; i++) {
+      room.step();
+      lowest = Math.min(lowest, me.health ?? MAX_HEALTH);
+      // Treading water where they are.
+      me.mode = MoveMode.Swim;
+      const b = patrols(room)[0];
+      if (!b) continue;
+      first ??= { x: b.x, z: b.z };
+      closest = Math.min(closest, Math.hypot(b.x - me.x, b.z - me.z));
+      if (!afloat(b.x, b.z)) aground++;
+    }
+    expect(first).not.toBeNull();
+    expect(Math.hypot(first!.x - (EAST + 30), first!.z)).toBeGreaterThanOrEqual(59);
+    const snap = room.snapshotVehicles().find((v) => v.id >= PATROL_ID_BASE && v.id < PATROL_ID_END)!;
+    expect(snap).toMatchObject({ police: true, siren: true, model: 1 });
+    expect(aground).toBe(0);
+    expect(closest).toBeLessThan(HOLD_RANGE + 6);
+    expect(closest).toBeGreaterThan(HOLD_RANGE - 6);
+    // Shot (by the boat's gunner and the officers at the seawall).
+    expect(lowest).toBeLessThan(MAX_HEALTH);
+    void p;
+  });
+
+  it('lose a diver who stays deep enough under', () => {
+    const { room, me } = swimmer(30);
+    let hits = 0;
+    let last = me.health ?? MAX_HEALTH;
+    for (let i = 0; i < 30 * 40; i++) {
+      me.mode = MoveMode.Swim;
+      me.y = SWIM_REST_Y - 3;
+      me.air = 25;
+      room.step();
+      if ((me.health ?? MAX_HEALTH) < last) hits++;
+      last = me.health ?? MAX_HEALTH;
+    }
+    expect(hits).toBe(0);
+  });
+});
+
+describe('a wanted boater', () => {
+  it('is run down by a patrol boat, and cruisers wait ashore instead of driving into the bay', () => {
+    const room = new Room(CITY, { police: true, traffic: 0, peds: 0 });
+    const p = room.addPlayer();
+    const boat = room.sim.vehicles.get(BOAT_ID_BASE)!;
+    room.sim.setPlayer(p.id, { x: EAST - 0.5, y: 0, z: boat.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    let seq = 1;
+    room.step();
+    room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
+    room.step();
+    expect(room.state(p.id)!.vehicle).toBe(BOAT_ID_BASE);
+    room.police.record(p.id, 'theft', room.tick);
+    let closest = Infinity;
+    let wet = 0;
+    for (let i = 0; i < 30 * 60; i++) {
+      // Out from the wall, then round in a wide circle off the promenade.
+      room.receiveInputs(p.id, [{ seq: seq++, moveX: i < 60 ? 0.6 : 0.35, moveZ: -0.7, yaw: 0, buttons: 0 }]);
+      room.step();
+      for (const b of patrols(room)) closest = Math.min(closest, Math.hypot(b.x - boat.x, b.z - boat.z));
+      for (const c of cruisers(room)) if (!onLand(CITY, c.x, c.z)) wet++;
+    }
+    expect(room.state(p.id)!.vehicle).toBe(BOAT_ID_BASE);
+    expect(closest).toBeLessThan(30);
+    expect(wet).toBe(0);
+  });
+});
+
+describe('police at the seawall', () => {
+  it('cruisers stop on the road and officers shoot from the shore, never stepping into the bay', () => {
+    const { room, p, me } = swimmer(8, 3);
+    let wet = 0;
+    let officerWet = 0;
+    let parked = false;
+    let lowest = MAX_HEALTH;
+    for (let i = 0; i < 30 * 50; i++) {
+      room.step();
+      lowest = Math.min(lowest, me.health ?? MAX_HEALTH);
+      me.mode = MoveMode.Swim;
+      for (const c of cruisers(room)) if (!onLand(CITY, c.x, c.z)) wet++;
+      for (const o of room.police.officers.values()) if (!onLand(CITY, o.x, o.z)) officerWet++;
+      parked ||= [...room.pursuit.cruisers.values()].some((c) => c.mode === 'parked');
+    }
+    expect(wet).toBe(0);
+    expect(officerWet).toBe(0);
+    expect(parked).toBe(true);
+    expect(lowest).toBeLessThan(MAX_HEALTH);
+    void p;
+  });
+});
+
+void ({} as PlayerState);
