@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
-import { jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt } from '@game/shared';
+import { jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, Weapon } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -225,7 +225,11 @@ async function main(): Promise<void> {
         model.traverse((o) => { o.castShadow = true; });
         if (avatars.get(id) !== holder) return;
         holder.add(model);
-        if (anims && gaitInfo) locomotion.set(id, new Locomotion(model, anims.clips, gaitInfo));
+        if (anims && gaitInfo) {
+          const loco = new Locomotion(model, anims.clips, gaitInfo);
+          loco.upperBodyPunches = true; // players throw punches on the move
+          locomotion.set(id, loco);
+        }
       });
     } else {
       const capsule = new THREE.Mesh(placeholder, placeholderMaterial);
@@ -391,12 +395,18 @@ async function main(): Promise<void> {
       }
       bags.set(snapshot.drops ?? []);
       pickupsView.sync(snapshot.pickups ?? []);
+      // Whoever a punch or a melee blow lands on flinches: a player through their clips, a pedestrian through theirs.
+      const flinch = (id: number) => {
+        if (snapshot.peds.some((p) => p.id === id)) pedView.flinch(id);
+        else locomotion.get(id)?.flinch();
+      };
       for (const s of snapshot.swings ?? []) {
         // A street fighter's punch: the swing as it's thrown (landing after the server's wind-up), the thud as it lands.
         if (snapshot.peds.some((p) => p.id === s.attacker)) {
           if (s.kind === 'swing') pedView.punch(s.attacker, PUNCH_WINDUP * TICK_DT);
           const at = s.kind === 'person' ? whereIs(s.target, snapshot) : null;
           if (at) audio.punch(at);
+          if (s.kind === 'person') flinch(s.target);
           continue;
         }
         const weapon = snapshot.players.find((p) => p.id === s.attacker)?.weapon ?? 0;
@@ -404,6 +414,7 @@ async function main(): Promise<void> {
           // Ours started the moment we pressed.
           if (s.attacker === playerId) continue;
           weapons.swing(s.attacker);
+          if (weapon === Weapon.Fists) locomotion.get(s.attacker)?.punch(PUNCH_WINDUP * TICK_DT);
           const at = whereIs(s.attacker, snapshot);
           if (at) audio.swing(weapon, at, false);
           continue;
@@ -411,6 +422,7 @@ async function main(): Promise<void> {
         if (s.attacker === playerId && s.kind === 'person') hud.marker(false);
         const at = whereIs(s.target, snapshot, s.kind === 'vehicle');
         if (at) audio.meleeHit(weapon, at, s.kind === 'vehicle');
+        if (s.kind === 'person') flinch(s.target);
       }
       audio.snapshot(snapshot, playerId);
       const self = snapshot.players.find((p) => p.id === playerId);
@@ -658,6 +670,7 @@ async function main(): Promise<void> {
         // The swing starts at once; the server lands it after the same wind-up.
         nextLocalShot = localTick + weapon.interval;
         weapons.swing(playerId);
+        if (selfSnap.weapon === Weapon.Fists) locomotion.get(playerId)?.punch((weapon.windup ?? 0) * TICK_DT);
         audio.swing(selfSnap.weapon, { x: me.x, y: me.y + 1.2, z: me.z }, true);
       } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !selfSnap.reloading && selfSnap.ammo > 0) {
         nextLocalShot = localTick + weapon.interval;
@@ -841,7 +854,9 @@ async function main(): Promise<void> {
     world.follow(target);
     // The distant city is a backdrop: it travels with the player, so no island ever walks into it.
     skyline.mesh.position.set(target.x, 0, target.z);
-    streamer?.update(target.x, target.z);
+    // The screenshot camera streams in the cells round what it looks at.
+    if (debug.view) streamer?.update(debug.view[3]!, debug.view[5]!);
+    else streamer?.update(target.x, target.z);
     if (params.has('cycle')) {
       hour = (hour + frameDt / 10) % 24;
       world.setTimeOfDay(hour);
