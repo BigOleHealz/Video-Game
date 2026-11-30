@@ -78,3 +78,43 @@ test('a car drives through the beach sunbeds: they go flying for both players an
   expect(await game(a, (g) => g.props.knocked.filter((id) => id <= 2).sort())).toEqual(knockedA);
   expect(errors).toEqual([]);
 });
+
+test('a lamp post past the first bridge falls where it was hit, with nothing left standing there, and dents the car by speed', async ({ browser }) => {
+  test.setTimeout(180_000);
+  // Its own world: a car parked on the curb lane 13 m short of street lamp 38 (-5.6, -239), facing it. Lamps over the
+  // bridges come earlier in the layout's list, so this one's prop id and its drawn instance used to disagree.
+  const port = 8811;
+  const lampServer = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], {
+    env: { ...process.env, PORT: String(port), TRAFFIC: '0', PEDS: '0', POLICE: '0', MARINE: '0', SPAWN: '-4.1,-226,0', CAR_AT: '-5.6,-226,0' },
+    stdio: 'ignore',
+  });
+  try {
+    const url = `http://127.0.0.1:${port}`;
+    await expect.poll(async () => (await fetch(`${url}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
+    const context = await browser.newContext({ viewport: { width: 480, height: 270 } });
+    contexts.push(context);
+    const a = await context.newPage();
+    const errors: string[] = [];
+    a.on('pageerror', (e) => errors.push(e.message));
+    await a.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(url)}`);
+    await expect.poll(() => a.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
+    type LampDebug = GameDebug & { lampStanding(x: number, z: number): boolean; vehicles: { id: number; health: number }[] };
+    const lamp = (page: Page) => page.evaluate(() => (window as unknown as { __game: LampDebug }).__game.lampStanding(-5.6, -239));
+    expect(await lamp(a)).toBe(true);
+    await game(a, (g) => g.press('KeyE', true));
+    await a.waitForTimeout(100);
+    await game(a, (g) => g.press('KeyE', false));
+    await expect.poll(() => game(a, (g) => g.self?.vehicle ?? 0)).toBeGreaterThan(0);
+    const car = (await game(a, (g) => g.self?.vehicle ?? 0));
+    await game(a, (g) => g.press('KeyW', true));
+    await expect.poll(() => game(a, (g) => g.props.knocked.length), { timeout: 20_000, intervals: [200] }).toBeGreaterThan(0);
+    await game(a, (g) => g.press('KeyW', false));
+    // Nothing is drawn standing where the lamp was, once the fallen one has toppled.
+    await expect.poll(() => lamp(a), { timeout: 10_000 }).toBe(false);
+    // The car took damage from it (the server's, in the snapshot).
+    await expect.poll(() => a.evaluate((id) => (window as unknown as { __game: LampDebug }).__game.vehicles.find((v) => v.id === id)?.health ?? 250, car)).toBeLessThan(250);
+    expect(errors).toEqual([]);
+  } finally {
+    lampServer.kill('SIGTERM');
+  }
+});

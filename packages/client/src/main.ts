@@ -75,7 +75,7 @@ import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { CloseCode, PropKind, STREET_MODEL, isGameMode, type GameMode } from '@game/shared';
+import { CloseCode, PropKind, STREET_MODEL, streetLamps, isGameMode, type GameMode } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
@@ -214,8 +214,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
 
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, profile.drawDistance * 4);
   const world = new World(renderer, profile);
-  // Not over a bridge: its own lamp posts stand on its parapets (water/causeway.ts).
-  const lamps = new StreetLights(CITY.lamps.filter((l) => bridgeSurface(bridgesOf(CITY.lands), l.x, l.z) === undefined), profile.streetLights, profile.shadowsSoft);
+  // Not over a bridge: its own lamp posts stand on its parapets (water/causeway.ts). The same list the knockable
+  // lamp props come from, so lamp prop ids index these instances.
+  const lamps = new StreetLights(streetLamps(CITY), profile.streetLights, profile.shadowsSoft);
   lamps.group.name = 'street-lamps';
   world.scene.add(lamps.group);
   /** Low: meshes a few pixels across aren't drawn (see small-cull.ts). */
@@ -1107,6 +1108,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get seaLife() { return { drawn: seaLife.drawn, bites: seaLife.bites }; },
     /** The reef: fish drawn, its last state, the speargun's line and the last catch banner. */
     get birds() { return { drawn: birds.drawn, state: birds.latest, feathers: birds.feathersFlying }; },
+    /** Whether a street lamp is drawn standing at (x, z). */
+    lampStanding: (x: number, z: number) => lamps.uprightNear(x, z),
     get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
