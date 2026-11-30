@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
-import { COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors } from '@game/shared';
+import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -14,6 +14,7 @@ import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
 import { DockUi, rentalBerths } from './dock-ui';
 import { CasinoForecourtView } from './casino-forecourt';
+import { EstateGroundsView } from './estate-grounds';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
@@ -28,6 +29,7 @@ import { CourtView } from './court-view';
 import { Hoops, liftFor, type Pose } from './hoops';
 import { Volley, VOLLEY_WATCH_RADIUS } from './volley';
 import { VolleyView } from './volley-view';
+import { BeachClubView } from './beach-club-view';
 import { HeistBags } from './heist-bags';
 import { Tracers } from './tracers';
 import { CashBags } from './cash-bags';
@@ -194,6 +196,9 @@ async function main(): Promise<void> {
   const forecourt = new CasinoForecourtView(profile.tier !== 'low');
   world.scene.add(forecourt.group);
   disposers.push(() => forecourt.dispose());
+  const estateGrounds = new EstateGroundsView(profile.tier !== 'low');
+  world.scene.add(estateGrounds.group);
+  disposers.push(() => estateGrounds.dispose());
   const placeholder = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8).translate(0, 0.9, 0);
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
@@ -369,6 +374,9 @@ async function main(): Promise<void> {
   const volleyView = new VolleyView(profile.tier !== 'low');
   world.scene.add(volleyView.group);
   const volley = new Volley(detectTouch(location.search), (kind, at) => audio.volley(kind, at));
+  /** Harbor Key Beach Club: the deck, pool, bar, cabanas and DJ stage (its cast are posted pedestrians). */
+  const beachClubView = new BeachClubView(profile.tier !== 'low');
+  world.scene.add(beachClubView.group);
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
   const bags = new CashBags();
@@ -686,6 +694,7 @@ async function main(): Promise<void> {
     /** For screenshots: seat a street-cast driver (1 + look) in a car by id. */
     occupants: {} as Record<number, number>,
     get roof() { return fleet.roof; },
+    get carsDrawn() { return fleet.drawn; },
     get policeBars() { return policeLights.drawn; },
     get boatBars() { return boatLights.drawn; },
     /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
@@ -1041,13 +1050,19 @@ async function main(): Promise<void> {
       dockUi.update(self.x, self.z, driving, selfSnap?.cash ?? 0, boats);
     }
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
+    // Snapshots carry no height for people on foot: the Beach Club's cast stand on its deck.
+    for (const p of peds) {
+      const floor = beachClubFloor(p.x, p.z);
+      if (floor !== undefined) p.y = floor;
+    }
+    beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT);
     debug.peds = peds;
     // The basketball: in its holder's hands as they're drawn, or replaying the server's shot.
     const poseOf = (id: number): Pose | null => {
       const avatar = avatars.get(id);
       if (avatar?.visible) return { x: avatar.position.x, y: avatar.position.y, z: avatar.position.z, yaw: avatar.rotation.y };
       const ped = peds.find((p) => p.id === id);
-      return ped ? { x: ped.x, y: 0, z: ped.z, yaw: ped.yaw } : null;
+      return ped ? { x: ped.x, y: ped.y, z: ped.z, yaw: ped.yaw } : null;
     };
     const ballAt = hoops.ballAt(estimatedTick - INTERP_DELAY_TICKS, playerId, poseOf);
     courtView.ball.visible = !!ballAt;
@@ -1067,6 +1082,7 @@ async function main(): Promise<void> {
     if (landing) volleyView.marker.position.set(landing.x, volleyView.marker.position.y, landing.z);
     audio.update({
       dt: frameDt,
+      clock: (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
       walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: driving }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
       cars: vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn })),
@@ -1074,7 +1090,7 @@ async function main(): Promise<void> {
       helis: helis.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, stopped: h.down && h.y < 0.5 })),
       own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
-    fleet.update(carPoses, frameDt);
+    fleet.update(carPoses, frameDt, camera, profile.carRange);
     marine.update(boatPoses, frameDt, target);
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(carPoses, camera, now / 1000);
@@ -1158,6 +1174,7 @@ async function main(): Promise<void> {
     courtView.dispose();
     volley.dispose();
     volleyView.dispose();
+    beachClubView.dispose();
     tracers.dispose();
     bags.dispose();
     fx.dispose();

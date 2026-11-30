@@ -1,13 +1,16 @@
 name: CI
 
-# The merge gate: typecheck, lint and unit tests (about 35 s) on every PR and every push to
-# main. Branch protection on main requires the "CI passed" job; keep its name. Render deploys
-# main when a commit's checks pass.
+# The merge gate: typecheck, lint and unit tests (about 35 s of work) on every PR and every
+# push to main. Branch protection on main requires the "CI passed" check; keep its name.
+# Render deploys main when a commit's checks pass.
+#
+# One job, not a job plus an aggregator: when the runner pool is busy, every extra job waits
+# in the queue again (a minute or more), and that wait is paid on every merge.
 #
 # The browser suites and the production image live in full-suite.yml, which runs on main
 # every FULL_EVERY merges (at most once per FULL_GAP_MINUTES), daily, on demand, and on PRs
-# labelled `full-ci`. Don't add a job to `needs` of "CI passed" without a reason: every
-# second here is paid on every merge.
+# labelled `full-ci`. Don't add a job here without a reason: every second here is paid on
+# every merge.
 
 on:
   pull_request:
@@ -25,7 +28,7 @@ permissions:
 
 jobs:
   check:
-    name: Typecheck, lint, unit tests
+    name: CI passed
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -62,22 +65,19 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm test
-
-  ci-passed:
-    name: CI passed
-    if: always()
-    needs: [check]
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - name: Fail unless the fast checks succeeded
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+      # The three checks share the runner's four cores; together they take about as long as the
+      # unit tests alone. Each one's output is printed whole, after it finishes.
+      - name: Typecheck, lint and unit tests
         run: |
-          echo "Job results: $RESULTS"
-          for r in $RESULTS; do
-            if [ "$r" != "success" ]; then exit 1; fi
+          pnpm typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1 & typecheck=$!
+          pnpm lint > "$RUNNER_TEMP/lint.log" 2>&1 & lint=$!
+          pnpm test > "$RUNNER_TEMP/test.log" 2>&1 & test=$!
+          failed=0
+          for check in typecheck lint test; do
+            if wait "${!check}"; then
+              echo "::group::$check passed"; cat "$RUNNER_TEMP/$check.log"; echo "::endgroup::"
+            else
+              failed=1; echo "::error::$check failed"; cat "$RUNNER_TEMP/$check.log"
+            fi
           done
+          exit $failed
