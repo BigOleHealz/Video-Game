@@ -106,6 +106,8 @@ interface Person {
   seenAt: number;
   /** Held by something (a shark): where it pulls the pelvis, from the last frame and to this one. */
   hold: { from: THREE.Vector3; to: THREE.Vector3 } | null;
+  /** Bones torn off (a shark kill), scaled away until they're alive again: each with its scale as loaded. */
+  torn: { bone: THREE.Bone; scale: THREE.Vector3 }[];
 }
 
 const tmp = {
@@ -311,12 +313,14 @@ export class Ragdolls {
     let p = this.people.get(key);
     const fresh = !p;
     if (!p) {
-      p = { key, root, rig: null, rigFor: null, alive: s.alive, down: s.down, lastX: s.x, lastZ: s.z, vx: 0, vz: 0, mode: 'anim', limp: null, blend: null, tipped: false, risen: false, seenAt: this.clock, hold: null };
+      p = { key, root, rig: null, rigFor: null, alive: s.alive, down: s.down, lastX: s.x, lastZ: s.z, vx: 0, vz: 0, mode: 'anim', limp: null, blend: null, tipped: false, risen: false, seenAt: this.clock, hold: null, torn: [] };
       this.people.set(key, p);
     }
     p.seenAt = this.clock;
     if (s.alive) p.hold = null;
+    if (s.alive && p.torn.length) mend(p);
     if (p.root !== root) {
+      mend(p);
       this.dropBodies(p);
       p.root = root;
       p.rig = null;
@@ -543,6 +547,22 @@ export class Ragdolls {
     if (!bodies) return;
     for (const b of bodies) this.world.removeRigidBody(b);
     p.limp!.bodies = null;
+  }
+
+  /**
+   * Tears a limb off a dead body (a shark kill): the part named (e.g. 'Lupperarm', 'Rthigh') and everything below it
+   * shrink away to a stump. Returns where the limb joined (world), for the gib and the blood, or null if the body has
+   * no rig, isn't dead or already lost that limb. The limb comes back when they do.
+   */
+  tear(key: string, part: string, out: THREE.Vector3): THREE.Vector3 | null {
+    const p = this.people.get(key);
+    const rigPart = p?.rig?.parts.find((q) => q.def.name === part);
+    if (!p || p.alive || !rigPart || p.torn.some((t) => t.bone === rigPart.bone)) return null;
+    rigPart.bone.getWorldPosition(out);
+    p.torn.push({ bone: rigPart.bone, scale: rigPart.bone.scale.clone() });
+    rigPart.bone.scale.setScalar(0.001);
+    rigPart.bone.updateMatrixWorld(true);
+    return out;
   }
 
   /**
@@ -865,6 +885,12 @@ export function applyImpact(bodies: RAPIER.RigidBody[], impact: Impact, key: str
     const k = b === hit ? SHOT_PUSH : 0.5;
     push(b, impact.dx * k, impact.dy * k * 0.5, impact.dz * k);
   }
+}
+
+/** Puts back any torn-off limbs. */
+function mend(p: Person): void {
+  for (const t of p.torn) t.bone.scale.copy(t.scale);
+  p.torn.length = 0;
 }
 
 /** Writes body poses into the bones (parents first), with the root already placed. */
