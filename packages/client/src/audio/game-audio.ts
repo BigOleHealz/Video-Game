@@ -17,9 +17,29 @@ export interface AudioOptions {
   reverb: boolean;
   /** Most one-shot sounds playing at once. */
   maxVoices: number;
+  /** Shows the audio context's state and what loaded under the sound button (`?audio`), for reports from players. */
+  debug?: boolean;
+  /** Touch screens get no key hint on the button. */
+  touch?: boolean;
   /** Footstep sounds, for everyone walking. Off unless asked for (`?footsteps`): the owner found them annoying. */
   footsteps?: boolean;
 }
+
+/** The key that mutes and unmutes. Not M: that's the map, and sharing it muted the game every time the map opened. */
+export const MUTE_KEY_CODE = 'KeyN';
+
+/** What the sound button says, from the context's state and the mute setting. */
+export function soundLabel(state: string, muted: boolean, touch: boolean): string {
+  if (state === 'none') return 'NO SOUND (browser has no Web Audio)';
+  if (state !== 'running') return touch ? 'TAP FOR SOUND' : 'CLICK FOR SOUND';
+  return muted ? 'SOUND OFF' : 'SOUND ON';
+}
+
+const BUTTON_CSS = `
+.snd{position:fixed;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 104px);z-index:12;font:600 11px system-ui,sans-serif;letter-spacing:.06em;color:#fff;background:rgba(20,34,44,.7);border:1px solid rgba(255,255,255,.35);border-radius:14px;padding:5px 10px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;text-shadow:0 1px 2px rgba(0,0,0,.8)}
+.snd.off{color:#ffd27a;border-color:#ffd27a}
+.snd-debug{position:fixed;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 134px);z-index:12;max-width:300px;font:500 10px ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.6);padding:6px;border-radius:6px;white-space:pre-wrap;pointer-events:none}
+`;
 
 export interface AudioFrame {
   dt: number;
@@ -45,7 +65,11 @@ export interface SnapshotAudio {
 }
 
 const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'bullet-glass', 'plate-glass'];
-const MUTE_KEY = 'audio.muted';
+/**
+ * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
+ * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
+ */
+const MUTE_KEY = 'audio.muted.v2';
 
 function readMuted(): boolean {
   try { return localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; }
@@ -74,6 +98,10 @@ export class GameAudio {
   private listener: Listener | null = null;
   private steps = new StepTracker();
   private muted = readMuted();
+  private button = document.createElement('button');
+  private buttonStyle = document.createElement('style');
+  private debugBox: HTMLDivElement | null = null;
+  private debugTimer = 0;
   private active = 0;
   private counter = 0;
   private disposed = false;
@@ -82,7 +110,7 @@ export class GameAudio {
   private unlockEvents = ['pointerup', 'touchend', 'click', 'keydown'] as const;
   private onGesture = (): void => this.unlock();
   private onKey = (e: KeyboardEvent): void => {
-    if (e.code === 'KeyM' && !e.repeat) this.setMuted(!this.muted);
+    if (e.code === MUTE_KEY_CODE && !e.repeat) this.setMuted(!this.muted);
   };
   private onVisibility = (): void => {
     if (!this.ctx) return;
@@ -119,6 +147,8 @@ export class GameAudio {
       reverb = convolver;
     }
     this.bus = { ctx, dry: this.master, reverb };
+    ctx.addEventListener('statechange', () => this.refreshButton());
+    this.mountButton();
     for (const e of this.unlockEvents) window.addEventListener(e, this.onGesture, { capture: true, passive: true });
     window.addEventListener('keydown', this.onKey);
     document.addEventListener('visibilitychange', this.onVisibility);
@@ -158,6 +188,7 @@ export class GameAudio {
         s.connect(ctx.destination);
         s.start(0);
         this.startAmbience();
+        this.refreshButton();
       }).catch(() => undefined);
     }
     this.radio?.prime();
@@ -182,8 +213,43 @@ export class GameAudio {
     this.ambience = { src, gain };
   }
 
+  private mountButton(): void {
+    this.buttonStyle.textContent = BUTTON_CSS;
+    document.head.appendChild(this.buttonStyle);
+    this.button.className = 'snd';
+    this.button.type = 'button';
+    // The tap itself unlocks the context (the window listeners see it first); then it mutes or unmutes.
+    this.button.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.button.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.running) this.setMuted(!this.muted);
+      else if (this.muted) this.setMuted(false);
+    });
+    document.body.appendChild(this.button);
+    this.refreshButton();
+    if (this.options.debug) {
+      this.debugBox = document.createElement('div');
+      this.debugBox.className = 'snd-debug';
+      document.body.appendChild(this.debugBox);
+      this.debugTimer = window.setInterval(() => {
+        const s = this.stats;
+        this.debugBox!.textContent = `context: ${s.state} @ ${this.ctx?.sampleRate ?? 0} Hz\nmuted: ${s.muted}\nloaded: ${s.loaded.length} sounds\nplayed: ${Object.values(s.played).reduce((a, b) => a + b, 0)}  voices: ${s.voices}\nkeep-alive: ${s.keepAlive}  session: ${(navigator as Navigator & { audioSession?: { type: string } }).audioSession?.type ?? 'n/a'}`;
+        this.refreshButton();
+      }, 500);
+    }
+  }
+
+  private refreshButton(): void {
+    const state = this.ctx?.state ?? 'none';
+    const label = soundLabel(state, this.muted, !!this.options.touch);
+    const text = this.options.touch || state !== 'running' ? label : `${label} · N`;
+    if (this.button.textContent !== text) this.button.textContent = text;
+    this.button.classList.toggle('off', state !== 'running' || this.muted);
+  }
+
   setMuted(muted: boolean): void {
     this.muted = muted;
+    this.refreshButton();
     try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch { /* private mode */ }
     if (this.ctx && this.master) this.master.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.05);
   }
@@ -414,6 +480,10 @@ export class GameAudio {
     if (this.disposed) return;
     this.disposed = true;
     this.keepAlive?.dispose();
+    window.clearInterval(this.debugTimer);
+    this.button.remove();
+    this.buttonStyle.remove();
+    this.debugBox?.remove();
     for (const e of this.unlockEvents) window.removeEventListener(e, this.onGesture, { capture: true });
     window.removeEventListener('keydown', this.onKey);
     document.removeEventListener('visibilitychange', this.onVisibility);

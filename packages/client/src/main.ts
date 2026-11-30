@@ -499,7 +499,7 @@ async function main(): Promise<void> {
   const spearFrom = (id: number, fallback: readonly number[]): number[] => (weapons.spearMuzzle(id, spearMuzzle) ? [spearMuzzle.x, spearMuzzle.y, spearMuzzle.z] : [...fallback]);
   const bags = new CashBags();
   world.scene.add(bags.mesh);
-  const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28, footsteps: params.has('footsteps') });
+  const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28, debug: params.has('audio'), touch: touchUi, footsteps: params.has('footsteps') });
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low');
   // Sharks, dolphins and manatees, and the blood a bite leaves in the water.
   const seaLife = new SeaLife(haveAssets ? assets : null, profile.marine);
@@ -1010,7 +1010,7 @@ async function main(): Promise<void> {
       connection.sendInput(cmd);
       localTick++;
       // On the court Fire is the shot: count its charge as the server will, and draw no gunfire.
-      hoops.sample(playerId, (cmd.buttons & Buttons.Fire) !== 0);
+      hoops.sample(playerId, (cmd.buttons & Buttons.Fire) !== 0, (cmd.buttons & Buttons.Reload) !== 0, predictor?.state ?? null);
       const hooping = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
       const me = predictor.state;
       const weapon = WEAPONS[selfSnap?.weapon ?? 0]!;
@@ -1357,6 +1357,9 @@ async function main(): Promise<void> {
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
       loco.hoop = hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
+      // A dunker rises to the rim and comes back down where they took off.
+      const lift = avatar && loco.hoop?.dunk != null ? hoops.dunkOffset(id, avatar.position, estimatedTick - INTERP_DELAY_TICKS, playerId) : null;
+      if (avatar && lift) avatar.position.set(avatar.position.x + lift.x, avatar.position.y + lift.y, avatar.position.z + lift.z);
       if (loco.hoop && haveAssets && !hoopsAnimsRequested) {
         hoopsAnimsRequested = true;
         void assets.clipSet(HOOPS_CLIPS).then((set) => {
@@ -1498,6 +1501,7 @@ async function main(): Promise<void> {
     }, camera);
     const hostagesDown = bank?.hostages === 'down';
     pedView.hoop = (id) => hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
+    pedView.lift = (id, at) => hoops.dunkOffset(id, at, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.update(bankRoom ? [...peds, ...bankCast(bank?.hostages ?? 'calm')] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));
     // The basketball, once everyone is posed: in its holder's hands as the clips drew them (bouncing on the dribble),
     // or replaying the server's shot.
@@ -1549,6 +1553,7 @@ async function main(): Promise<void> {
       const dive = divePromptLine.text ? (me.mode ? 'JUMP' : 'CLIMB') : '';
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
       input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
+      input.touch.reloadLabel = !me.ride && hoops.isPlaying(playerId) ? 'PASS' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, estateEntrances);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
       zombieUi.frame(estimatedTick, predictor.state.x, predictor.state.z);
