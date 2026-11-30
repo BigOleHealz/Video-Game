@@ -5,7 +5,7 @@ import { initPhysics } from './physics';
 import { Buttons } from './movement';
 import { createRng } from './rng';
 import { Simulation } from './sim';
-import { CAR_CLASSES, CHEETAH, POLICE_CAR, TRAFFIC_SHARES, carClassIndex, carHitSeverity, carSpec, coastSpeed, hitPerson, createVehicle, stepVehicle, type DriveInput, type VehicleState } from './vehicle';
+import { CAR_CLASSES, CHEETAH, CRASH_DAMAGE_PER_MS, CRASH_DAMAGE_SPEED, POLICE_CAR, VEHICLE_HEALTH, TRAFFIC_SHARES, carClassIndex, carHitSeverity, carSpec, coastSpeed, hitPerson, createVehicle, stepVehicle, type DriveInput, type VehicleState } from './vehicle';
 import { MAINLAND } from './world/mainland';
 
 beforeAll(() => initPhysics());
@@ -308,6 +308,13 @@ describe('car classes, wheelspin and power oversteer', () => {
   };
   const at = (id: number, speed: number, police = false): VehicleState => ({ ...createVehicle(id, 0, 0, 0), speed, police });
   const everyCar = () => [...CAR_CLASSES.map((c) => (c.id === 'cheetah' ? 1 : idOf(c.id))).map((id) => ({ id, police: false })), { id: idOf('sedan'), police: true }];
+
+  it('a head-on wall hit at the fastest car\'s top speed costs about half a car, so one crash never wrecks a healthy one', () => {
+    const top = Math.max(...CAR_CLASSES.map((c) => c.maxSpeed), POLICE_CAR.maxSpeed);
+    const damage = (top - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS;
+    expect(damage).toBeGreaterThan(0.4 * VEHICLE_HEALTH);
+    expect(damage).toBeLessThan(0.6 * VEHICLE_HEALTH);
+  });
 
   it('gives each car id a stable class by traffic share; the layout car is the Cheetah and police are interceptors', () => {
     expect(carSpec(createVehicle(1, 0, 0, 0)).id).toBe('cheetah');
