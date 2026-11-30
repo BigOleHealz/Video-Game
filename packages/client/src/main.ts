@@ -357,6 +357,8 @@ async function main(): Promise<void> {
   let shotsSeen = 0;
   /** Recent mispredictions of our own position (see onSnapshot), for test diagnostics. */
   const corrections: { tick: number; ack: number; dx: number; dz: number; pending: number; at: number[] }[] = [];
+  /** The server's trace of our latest shot, for test diagnostics. */
+  let lastOwnShot: { tick: number; from: number[]; to: number[]; target: number } | null = null;
   let playerId = 0;
   let status = 'connecting';
   let lastSnapshotAt = 0;
@@ -383,6 +385,7 @@ async function main(): Promise<void> {
         ragdolls.shot({ tick: snapshot.tick, target: shot.target, from: shot.from, to: shot.to, head: shot.head });
         // Our own tracers were drawn when we fired; the server's word only adds the hit marker.
         if (shot.shooter === playerId) {
+          lastOwnShot = { tick: snapshot.tick, from: shot.from, to: shot.to, target: shot.target };
           if (shot.target) hud.marker(shot.head);
         } else {
           weapons.fire(shot.shooter);
@@ -536,6 +539,8 @@ async function main(): Promise<void> {
     get bags() { return bags.count; },
     get drops() { return bags.list; },
     get ammo() { return selfSnap?.ammo ?? 0; },
+    /** For test diagnostics: what the server says we hold, and the local fire-rate gate. */
+    get arms() { return selfSnap ? { weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, health: selfSnap.health, owned: selfSnap.owned, localTick, nextLocalShot } : null; },
     get weapon() { return selfSnap?.weapon ?? 0; },
     get owned() { return selfSnap?.owned ?? 0; },
     /** Weapon pickups drawn on the ground, by id. */
@@ -547,6 +552,7 @@ async function main(): Promise<void> {
     set aiming(on: boolean) { input.aiming = on; },
     get shots() { return shotsSeen; },
     get corrections() { return corrections; },
+    get lastOwnShot() { return lastOwnShot; },
     get blasts() { return fx.blasts; },
     get puffs() { return fx.puffs; },
     /** Plays an explosion effect locally (no damage): for screenshots and tuning. */
