@@ -19,8 +19,9 @@ import {
   type RouletteWire,
   SEAT_REACH,
   SLOT_COOLDOWN_TICKS,
-  SLOT_STAKES,
+  SLOT_MACHINES,
   slotMachineAt,
+  slotStakesFor,
   slotPayout,
   spinReels,
   createRng,
@@ -192,9 +193,11 @@ export class Casino {
   /** One pull of the handle at the machine the player stands in front of: the stake goes in, the payout (if any) comes back. */
   private spin(id: number, stake: number, tick: number): void {
     const p = this.sim.players.get(id);
-    if (!p || this.table.seatOf(id) >= 0 || !SLOT_STAKES.includes(stake)) return this.notice(id, CasinoNotice.Busy);
+    if (!p || this.table.seatOf(id) >= 0) return this.notice(id, CasinoNotice.Busy);
     const machine = slotMachineAt(p.x, p.z);
     if (machine < 0) return this.notice(id, CasinoNotice.TooFar);
+    // The salon's machines take the salon's stakes and the floor's take the floor's.
+    if (!slotStakesFor(SLOT_MACHINES[machine]!.salon).includes(stake)) return this.notice(id, CasinoNotice.Busy);
     if (tick < (this.spinAfter.get(id) ?? 0)) return this.notice(id, CasinoNotice.Busy);
     if (!this.wallet.pay(id, stake, 'Slot machine wager')) return this.notice(id, CasinoNotice.NoFunds);
     const reels = spinReels(this.random);
