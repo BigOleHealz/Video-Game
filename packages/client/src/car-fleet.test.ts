@@ -178,6 +178,25 @@ describe('car fleet', () => {
     expect((fleet as unknown as { rolled: Map<number, unknown> }).rolled.size).toBe(1);
     fleet.dispose();
   });
+
+  it('draws only the cars in view and within range of the camera', () => {
+    const fleet = new CarFleet(8, new THREE.MeshBasicMaterial());
+    fleet.setModel(wheeledCar());
+    // Looking down -Z from the origin.
+    const camera = new THREE.PerspectiveCamera(60, 1.5, 0.1, 1000);
+    camera.position.set(0, 2, 0);
+    const ahead = pose({ id: 1, x: 0, z: -30 });
+    const behind = pose({ id: 2, x: 0, z: 40 });
+    const far = pose({ id: 3, x: 0, z: -400 });
+    const beside = pose({ id: 4, x: 4, z: 3 });
+    fleet.update([ahead, behind, far, beside], 0, camera, 180);
+    // Ahead, and the car just off screen beside the camera (its shadow can fall into view).
+    expect(fleet.drawn).toBe(2);
+    // Without a camera, every car is drawn.
+    fleet.update([ahead, behind, far, beside], 0);
+    expect(fleet.drawn).toBe(4);
+    fleet.dispose();
+  });
 });
 
 describe('roof top', () => {

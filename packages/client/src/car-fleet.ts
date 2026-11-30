@@ -36,6 +36,8 @@ const PAINTS = [0xf2f2ef, 0xb9bcc0, 0x1b1c1e, 0x8f1d1d, 0x5a5f66, 0x2b3a4f, 0x2f
 const ORIGINAL = -1;
 const BODY_MATERIAL = 'Cheetah_Body';
 /** Height (m) the body pitches and rolls about: roughly the centre of mass. */
+/** A culled car's bounding sphere (m): its half-length plus room for its shadow to fall into view. */
+const CULL_RADIUS = 6;
 const BODY_PIVOT = 0.45;
 /** Wrecks: every part darkened to burnt metal. */
 const BURNT = new THREE.Color(0x161412);
@@ -176,6 +178,11 @@ export class CarFleet {
   private spinQ = new THREE.Quaternion();
   private up = new THREE.Vector3(0, 1, 0);
   private axle = new THREE.Vector3(1, 0, 0);
+  private frustum = new THREE.Frustum();
+  private viewProj = new THREE.Matrix4();
+  private sphere = new THREE.Sphere();
+  /** Cars drawn last frame (for tests and the perf readout). */
+  drawn = 0;
 
   constructor(readonly capacity: number, placeholderMaterial: THREE.Material) {
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
@@ -284,13 +291,28 @@ export class CarFleet {
     return out.compose(this.p.set(car.x, car.y + BODY_PIVOT, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
   }
 
-  /** Draws the cars; `dt` (s) rolls the wheels on by each car's speed. */
-  update(cars: readonly CarPose[], dt = 0): void {
-    const n = Math.min(cars.length, this.capacity);
+  /**
+   * Draws the cars; `dt` (s) rolls the wheels on by each car's speed. With a `camera`, only cars
+   * within `range` of it and inside its view are drawn: the instanced meshes can't be culled per car,
+   * and with traffic scaled to the road network every car on the map would go through the main and
+   * shadow passes. The sphere is generous so a car just off screen still casts its shadow in.
+   */
+  update(cars: readonly CarPose[], dt = 0, camera?: THREE.Camera, range = Infinity): void {
     const meshes: readonly Part[] = this.parts.length ? this.parts : [{ mesh: this.placeholder, body: true, mount: { kind: 'body' } }];
+    camera?.updateMatrixWorld();
+    if (camera) this.frustum.setFromProjectionMatrix(this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const eye = camera ? camera.getWorldPosition(this.p) : null;
+    const ex = eye?.x ?? 0;
+    const ez = eye?.z ?? 0;
     this.seen.clear();
-    for (let i = 0; i < n; i++) {
-      const car = cars[i]!;
+    let n = 0;
+    for (const car of cars) {
+      if (n >= this.capacity) break;
+      if (camera) {
+        if (Math.hypot(car.x - ex, car.z - ez) > range) continue;
+        if (!this.frustum.intersectsSphere(this.sphere.set(this.sphere.center.set(car.x, car.y + 1, car.z), CULL_RADIUS))) continue;
+      }
+      const i = n++;
       this.seen.add(car.id);
       // Yaw, then the body's pitch (about its right axis) and roll (about its length). The car's
       // forward is -Z, so a nose-down pitch is a negative rotation about +X, and a lean to the
@@ -309,6 +331,7 @@ export class CarFleet {
         part.mesh.setColorAt(i, this.c);
       }
     }
+    this.drawn = n;
     for (const id of this.rolled.keys()) if (!this.seen.has(id)) this.rolled.delete(id);
     for (const part of meshes) {
       part.mesh.count = n;
