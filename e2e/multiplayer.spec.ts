@@ -374,7 +374,8 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
         g.press('ShiftLeft', away(prey) > 20);
         g.press('KeyW', true);
       }
-      return JSON.stringify({ me: [me.x, me.z], shot: shot?.id, crowd: crowd?.id, prey: prey && [prey.id, Math.round(away(prey))], peds: g.peds.map((q) => [q.id, Math.round(away(q)), q.health, q.look]) });
+      const fired = g as unknown as { shots: number; lastOwnShot: unknown };
+      return JSON.stringify({ me: [me.x, me.z], ammo: (me as unknown as { ammo: number }).ammo, shots: fired.shots, lastOwnShot: fired.lastOwnShot, shot: shot && [shot.id, shot.x, shot.z], crowd: crowd?.id, prey: prey && [prey.id, Math.round(away(prey))], peds: g.peds.map((q) => [q.id, Math.round(away(q)), q.health, q.look]) });
     });
     return game(a, (g) => (g as unknown as Debug).wanted?.stars ?? 0);
   }, { timeout: 45_000, intervals: [250] }).toBeGreaterThan(0).catch((e: Error) => {
