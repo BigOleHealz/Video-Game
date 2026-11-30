@@ -157,12 +157,10 @@ export interface CarState {
   /** Wheels' height (the street, a bridge's deck, the beach or the seabed); missing is the street. */
   y?: number;
   z: number;
-  /** Forward speed (m/s), for the spray through the shallows. */
-  speed?: number;
   yaw: number;
   health: number;
   wrecked: boolean;
-  /** For tyre smoke: forward and sideways speed (m/s) and driven-wheel spin (0..1). */
+  /** For tyre smoke and the spray through the shallows: forward and sideways speed (m/s) and driven-wheel spin (0..1). */
   speed?: number;
   lateral?: number;
   wheelspin?: number | undefined;
