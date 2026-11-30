@@ -433,6 +433,7 @@ export class Room {
     this.traffic.step(this.tick);
     this.bailOut();
     this.peds.step(this.tick);
+    this.shoves();
     this.pursuit.step(this.tick);
     this.patrol.step(this.tick);
     this.helis.step(this.tick);
@@ -521,6 +522,14 @@ export class Room {
   }
 
   /** Traffic drivers abandon a burning car and run. */
+  /** Players on foot running into pedestrians: a sprint knocks them flying, a jog startles them aside. */
+  private shoves(): void {
+    for (const p of this.sim.players.values()) {
+      if (p.vehicle || p.down || isDead(p) || p.mode || isRiding(p)) continue;
+      this.peds.shove(p.x, p.y, p.z, p.vx, p.vz, this.tick);
+    }
+  }
+
   private bailOut(): void {
     for (const v of this.sim.vehicles.values()) {
       if (!v.occupant || ((v.health ?? VEHICLE_HEALTH) > 0 && !v.wrecked)) continue;

@@ -87,6 +87,13 @@ const PUNCH_FOLLOW = 1.25;
 /** Wall probe while chasing someone off the sidewalk: above kerbs, with a little skin. */
 const CHASE_PROBE = 0.5;
 const CHASE_SKIN = 0.35;
+/** Body contact: centres this close (m) touch. Faster than SHOVE_KNOCK_SPEED (m/s, a sprint) the person is knocked down,
+ * sliding at SHOVE_CARRY of the runner's velocity, for SHOVE_DOWN_TICKS; from SHOVE_SPOOK_SPEED (a jog) they're startled aside. */
+export const SHOVE_REACH = 0.75;
+export const SHOVE_KNOCK_SPEED = 5;
+export const SHOVE_SPOOK_SPEED = 2.5;
+export const SHOVE_CARRY = 0.7;
+export const SHOVE_DOWN_TICKS = Math.round(1.8 * 30);
 /** Gunfire within this distance of someone scares them. */
 export const GUNFIRE_SCARE = 26;
 /** Someone this close to the danger when it starts may drop and cower instead of running, for a few seconds. */
@@ -432,6 +439,30 @@ export class Pedestrians {
     p.calling = undefined;
     p.kvx = vx;
     p.kvz = vz;
+  }
+
+  /**
+   * Someone on foot at (x, y, z) moving at (vx, vz) runs into people in their way. At a sprint (SHOVE_KNOCK_SPEED) a
+   * person they meet is knocked flying the way they were going; at a run they're startled out of the way. Returns how
+   * many were knocked down. People at a post (shopkeepers, the bar staff) and anyone already down are left alone.
+   */
+  shove(x: number, y: number, z: number, vx: number, vz: number, tick: number): number {
+    const speed = Math.hypot(vx, vz);
+    if (speed < SHOVE_SPOOK_SPEED) return 0;
+    let knocked = 0;
+    for (const p of this.alive) {
+      if (p.posted || p.downUntil || p.knockAt || Math.abs(p.y - y) > 1) continue;
+      const dx = p.x - x;
+      const dz = p.z - z;
+      const d = Math.hypot(dx, dz);
+      // In reach, and ahead of the runner rather than beside or behind them.
+      if (d > SHOVE_REACH || dx * vx + dz * vz < 0) continue;
+      if (speed >= SHOVE_KNOCK_SPEED) {
+        this.knockDown(p.id, tick, vx * SHOVE_CARRY, vz * SHOVE_CARRY, SHOVE_DOWN_TICKS);
+        knocked++;
+      } else this.scare(p, x, z, tick, false);
+    }
+    return knocked;
   }
 
   /** Everyone within `radius` of (x, z) runs away from it. */
