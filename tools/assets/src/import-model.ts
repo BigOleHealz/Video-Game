@@ -5,7 +5,7 @@
  * modelled or repainted here. The pipeline (`pnpm assets`) still builds the LODs and compressed textures from the
  * result.
  *
- *   tsx src/import-model.ts <in.glb> <out.glb> [--tris 12000] [--tex 1024] [--length 5.8] [--rx 0] [--ry 0] [--rz 0]
+ *   tsx src/import-model.ts <in.glb> <out.glb> [--tris 12000] [--error 0.02] [--tex 1024] [--length 5.8] [--rx 0] [--ry 0] [--rz 0]
  *                           [--ground] [--no-join] [--car [--prefix Name_]] [--mirror [--flip-u]]
  *
  * --rx/--ry/--rz: rotations in degrees (applied X, then Y, then Z) to put the model's nose on -Z (or -X for the
@@ -109,6 +109,8 @@ const WHEEL = /^Wheel(?:Stock)?_(FL|FR|RL|RR)(_|$)/;
 
 export interface ImportOptions {
   tris: number;
+  /** Most simplification error, relative to the model's size (default 0.02): raise it for a dense source that stalls above `tris`. */
+  error?: number;
   tex: number;
   length: number;
   rx: number;
@@ -319,7 +321,7 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
   const total = (): number => root.listMeshes().flatMap((m) => m.listPrimitives()).reduce((n, p) => n + Math.floor((p.getIndices()?.getCount() ?? p.getAttribute('POSITION')!.getCount()) / 3), 0);
   const before = total();
   if (before > opts.tris) {
-    await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: opts.tris / before, error: 0.02, lockBorder: false }));
+    await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: opts.tris / before, error: opts.error ?? 0.02, lockBorder: false }));
   }
   for (const t of root.listTextures()) if (t.listParents().every((p) => p.propertyType === 'Root')) t.dispose();
   await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [opts.tex, opts.tex] }), prune({ keepLeaves: true }));
@@ -337,6 +339,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const [input, output] = args as [string, string];
   const bytes = await importModel(readFileSync(input), {
     tris: flag(args, 'tris', 12000),
+    error: flag(args, 'error', 0.02),
     tex: flag(args, 'tex', 1024),
     length: flag(args, 'length', 0),
     rx: flag(args, 'rx', 0),
