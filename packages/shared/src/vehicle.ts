@@ -450,12 +450,15 @@ function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, 
   const vy0 = air ? v.vy! : (climbRate(physics, x0, z0, v.z - z0, dt) ?? (g - v.y) / dt);
   const next = v.y + vy0 * dt - (G * dt * dt) / 2;
   if (g > (air ? next : v.y) + ROAD_STEP) {
-    const incoming = Math.hypot(v.x - x0, v.z - z0) / dt;
+    const moved = Math.hypot(v.x - x0, v.z - z0);
+    const incoming = moved / dt;
+    // The contact normal points back the way the car came.
+    const [nx, nz] = moved > 0 ? [(x0 - v.x) / moved, (z0 - v.z) / moved] : [0, 0];
     v.x = x0;
     v.z = z0;
     v.speed = v.lateral = v.spin = 0;
     physics.placeBox(v.id, v.x, v.z, v.yaw);
-    if (incoming > 0) hooks?.crash?.(v, incoming);
+    if (incoming > 0) hooks?.crash?.(v, incoming, nx, nz);
     g = physics.carGround(v.x, v.z).y;
   }
   if (next > g + (air ? 0 : AIR_GAP) && next > WATER_LEVEL - FLOAT_DEPTH) {
@@ -465,8 +468,8 @@ function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, 
     return;
   }
   delete v.vy;
-  // A hard landing is a crash (the server's damage), as hard as the drop was fast.
-  if (air && next <= g && vy0 < -LANDING_SPEED) hooks?.crash?.(v, -vy0);
+  // A hard landing is a crash (the server's damage), as hard as the drop was fast, taken on the nose.
+  if (air && next <= g && vy0 < -LANDING_SPEED) hooks?.crash?.(v, -vy0, Math.sin(v.yaw), Math.cos(v.yaw));
   // Down from the air: on the ground, or into the water short of it (and sinking from there).
   const from = air ? Math.max(next, g) : v.y;
   v.y = Math.fround(g < from && g < WATER_LEVEL - FLOAT_DEPTH ? Math.max(g, from - (air ? 0 : SINK_RATE * dt)) : g);

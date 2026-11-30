@@ -1,6 +1,5 @@
 import {
   boatSpec,
-  isBoat,
   stepBridge,
   tallBoatAt,
   type Bridge,
