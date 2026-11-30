@@ -1,11 +1,12 @@
-"Police Boat 02" by gogiart (gogiart)
-https://sketchfab.com/3d-models/eb8a036bee7a410dbdb7bbf2c75dead8
+"Zodiac" by DenisGLabrecque
+https://sketchfab.com/3d-models/c95fc3bf29e947bfb9f12a8d68066ccc
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded from Sketchfab with its download API.
 
-An open-console police patrol boat with a T-top and light bar (10.1 m, nose to -Z), drawn for the marine unit's patrol boats. Converted by
-tools/assets/src/import-model.ts (--tris 14000 --error 0.08 --length 10.1 --ry -90 --ground): oriented, scaled with the lowest point at
-y = 0, simplified from 809,000 to about 72,000 triangles (its railings and outboards are many small closed parts that won't go lower;
-the pipeline's LODs take it further at a distance), textures re-encoded as 1024 px WebP.
+A rigid-hull inflatable patrol boat (RHIB): inflatable collar, centre console, twin outboards and a stern A-frame
+(10.2 m, nose to -Z), drawn for the marine unit's patrol boats. Two stray nodes (Object_44, Object_49) sitting away
+from the hull were removed with gltf-transform first, then converted by tools/assets/src/import-model.ts
+(--tris 14000 --error 0.05 --length 10.2 --ground): scaled with the lowest point at y = 0 and simplified to about
+14,000 triangles. Untextured: its materials are flat colours.

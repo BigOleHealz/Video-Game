@@ -51,9 +51,42 @@ describe('players at the controls of a vehicle', () => {
     expect(hullModel({})).toBe(VehicleModel.Paloma);
     const police = boatSeat(VehicleModel.Paloma, true);
     expect(police).not.toBe(boatSeat(VehicleModel.Paloma));
-    // Low in the open cockpit (the flybridge chair is 2.5 m up), to starboard.
-    expect(police.hip.y).toBeLessThan(1.6);
-    expect(police.hip.x).toBeGreaterThan(0.5);
+    // Standing on the RHIB's deck behind the console (the flybridge chair is 2.5 m up), the wheel ahead of the feet.
+    expect(police.kind).toBe(SeatKind.Stand);
+    expect(police.hip.y).toBeLessThan(0.6);
+    expect(police.grip.z).toBeLessThan(police.hip.z);
+  });
+
+  it('paints the police RHIB matte charcoal with a blue strake, leaving its other parts alone', async () => {
+    const { policeLivery, POLICE_LIVERY } = await import('./marine');
+    const mat = (name: string) => Object.assign(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.1 }), { name });
+    const boat = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(), [mat('Carbon_Fiber'), mat('Rubber'), mat('Glass')]));
+    policeLivery(boat);
+    const [hull, strake, glass] = ((boat.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial[]);
+    expect(hull!.color.getHex()).toBe(POLICE_LIVERY.Carbon_Fiber!.color);
+    expect(hull!.roughness).toBeGreaterThan(0.5);
+    expect(strake!.color.getHex()).toBe(POLICE_LIVERY.Rubber!.color);
+    expect(glass!.color.getHex()).toBe(0xffffff);
+  });
+
+  it('letters POLICE on both sides of the RHIB\'s collar, facing outboard', async () => {
+    const { drawPoliceDecal, policeDecals, POLICE_DECAL } = await import('./marine');
+    const decals = policeDecals();
+    const pos = decals.mesh.geometry.getAttribute('position');
+    const normal = decals.mesh.geometry.getAttribute('normal');
+    const sides = new Set<number>();
+    for (let i = 0; i < pos.count; i++) {
+      // Each panel stands just outside the collar and faces away from the hull.
+      expect(Math.abs(pos.getX(i))).toBeCloseTo(POLICE_DECAL.x, 5);
+      expect(Math.sign(normal.getX(i))).toBe(Math.sign(pos.getX(i)));
+      sides.add(Math.sign(pos.getX(i)));
+    }
+    expect([...sides].sort()).toEqual([-1, 1]);
+    decals.dispose();
+    const text: string[] = [];
+    const ctx = { fillRect: () => {}, fillText: (t: string) => text.push(t) } as unknown as CanvasRenderingContext2D;
+    drawPoliceDecal(ctx, 1024, 64);
+    expect(text).toEqual(['POLICE']);
   });
 
   it('puts the pelvis on the seat of a turned and tipped car, and the hands on the wheel', () => {

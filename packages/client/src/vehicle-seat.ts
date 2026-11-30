@@ -60,8 +60,12 @@ const BOAT_SEATS: Record<number, Seat> = {
   [VehicleModel.Rib]: { kind: SeatKind.Stand, hip: v3(0, -0.1, 1.45), grip: v3(0, 0.75, 1.02), spread: 0.15, tilt: 0.9 },
 };
 
-/** The police boat (marine.ts POLICE_HULL, drawn for a patrol boat): the starboard helm seat behind its console, under the T-top. */
-const POLICE_SEAT: Seat = { kind: SeatKind.Wheel, hip: v3(1.0, 1.2, 1.0), grip: v3(1.0, 1.35, 0.4), spread: 0.16, tilt: 0.55 };
+/**
+ * The police RHIB (marine.ts POLICE_HULL, drawn for a patrol boat): standing behind its centre console at the wheel,
+ * which is to port of the middle. Model frame less 0.78 m (its keel sits at the cruiser's keel): deck 0.96 m, wheel
+ * at (-0.29, 2.06, 1.25).
+ */
+const POLICE_SEAT: Seat = { kind: SeatKind.Stand, hip: v3(-0.29, 0.18, 1.85), grip: v3(-0.29, 1.28, 1.27), spread: 0.15, tilt: 0.9 };
 
 /** The helm of a hull model (the cruiser's for anything unknown); a patrol boat is drawn as the police boat. */
 export function boatSeat(model: number | undefined, police = false): Seat {

@@ -18,6 +18,11 @@ export interface StaticBox {
  * centaur fountain in the middle of a drive loop.
  */
 export const CASINO_DOOR = { x: -112.4, z: 52, radius: 2.8 } as const;
+/**
+ * Walking in works without pressing anything: on foot at the tower's face (x at or west of this), within half a door's width
+ * of the door's centre line. The spot you step out onto (CASINO_DOOR_EXIT) is outside it, so leaving never re-enters.
+ */
+export const CASINO_DOOR_WALK = { x: -113.0, halfWidth: 2.4 } as const;
 /** Where a player stands after leaving: at the door, facing the forecourt (east). */
 export const CASINO_DOOR_EXIT = { x: -111.6, z: 52, yaw: -Math.PI / 2 } as const;
 /**
@@ -102,6 +107,8 @@ export const CASINO_BOUNDS = { west: -98, east: -50, north: 142, south: 172 } as
 export const CASINO_PARTITION = { z: 158, halfGap: 3 } as const;
 /** Arrival point inside, in the lobby facing north, through the archway at the table. */
 export const CASINO_ARRIVE = { x: -62, z: 169.6, yaw: 0 } as const;
+/** Walking out works the same way: at the lobby's south wall (z at or past this), within the doorway's width. The arrival point is short of it. */
+export const CASINO_EXIT_WALK = { z: 170.9, halfWidth: 2.4 } as const;
 /** Walking onto this pad and using it leads back to the street. */
 export const CASINO_EXIT_PAD = { x: -62, z: 171.2, radius: 2.5 } as const;
 

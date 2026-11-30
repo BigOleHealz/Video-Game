@@ -2,8 +2,6 @@ import { towerPrompt } from './tower-room';
 import {
   BLACKJACK_SEATS,
   BLACKJACK_TABLE,
-  CASINO_DOOR,
-  CASINO_EXIT_PAD,
   CasinoActionCode,
   CasinoNotice,
   cardName,
@@ -100,9 +98,9 @@ export interface PromptInput {
 /** What the Use button would do here, as a line for the player; null when it does nothing. Pure, so it is unit-tested. */
 export function casinoPrompt(p: PromptInput): string | null {
   const key = p.touch ? 'Tap ENTER' : 'Press E';
-  if (!p.inside) return distance2(p.x, p.z, CASINO_DOOR.x, CASINO_DOOR.z) <= CASINO_DOOR.radius ? `${key} to enter Palma de Sal` : null;
+  // The street door and the lobby doorway open on approach, so they need no prompt (the Use button still works at them).
+  if (!p.inside) return null;
   if (p.seated) return null;
-  if (distance2(p.x, p.z, CASINO_EXIT_PAD.x, CASINO_EXIT_PAD.z) <= CASINO_EXIT_PAD.radius) return `${key} to leave the casino`;
   const free = BLACKJACK_SEATS.some((s, i) => !p.taken[i] && distance2(p.x, p.z, s.x, s.z) <= SEAT_REACH);
   if (free) return `${key} to sit at the blackjack table`;
   const machine = slotMachineAt(p.x, p.z);
