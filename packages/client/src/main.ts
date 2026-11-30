@@ -348,10 +348,19 @@ async function main(): Promise<void> {
   const seaLife = new SeaLife(haveAssets ? assets : null, profile.marine);
   world.scene.add(seaLife.group);
   seaLife.onBlood = (x, y, z, amount) => fx.blood(x, y, z, amount);
-  // Sea life downloads when the first animal comes within range (the bay's edge), not with the first load.
+  // Sea life downloads when the first animal comes within drawing range, not with the first load: the server sends
+  // animals from further out (the bay's edge), and warming up for one that isn't drawn stalls a slow device for nothing.
   let seaWarmed = !haveAssets;
   /** Sea life's models are loaded and on the GPU (set once warm-up finishes, or at once without assets). */
   let seaWarm = !haveAssets;
+  let seaWarming: Promise<void> = Promise.resolve();
+  const warmSea = (): Promise<void> => {
+    if (!seaWarmed) {
+      seaWarmed = true;
+      seaWarming = seaLife.warm(renderer, world.scene, camera).finally(() => { seaWarm = true; });
+    }
+    return seaWarming;
+  };
   /** Bodies a shark has hold of, by ragdoll key, so they're let go when it does. */
   const jawHeld = new Set<string>();
   const jaw = new THREE.Vector3();
@@ -551,6 +560,8 @@ async function main(): Promise<void> {
     get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
     get seaWarm() { return seaWarm; },
+    /** Warms sea life up now (tests that count GPU resources), resolving once it's done. */
+    warmSea,
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },
@@ -861,10 +872,7 @@ async function main(): Promise<void> {
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
     const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.marine = animals;
-    if (!seaWarmed && animals.length > 0) {
-      seaWarmed = true;
-      void seaLife.warm(renderer, world.scene, camera).finally(() => { seaWarm = true; });
-    }
+    if (!seaWarmed && animals.some((a) => Math.hypot(a.x - target.x, a.z - target.z) < profile.marine.range)) void warmSea();
     seaLife.update(animals, camera, frameDt);
     const jawHolding = new Set<string>();
     for (const a of animals) {
