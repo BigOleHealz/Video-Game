@@ -14,7 +14,7 @@ import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
 import { DiveView, divePose, divePrompt } from './dive-view';
 import { PromptLine } from './prompt-line';
-import { DockUi, rentalBerths } from './dock-ui';
+import { dockPrompt, rentalBerths } from './dock-ui';
 import { CasinoForecourtView } from './casino-forecourt';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
@@ -352,8 +352,8 @@ async function main(): Promise<void> {
   const courtView = new CourtView(profile.tier !== 'low');
   world.scene.add(courtView.group);
   // The East Quay rental dock's hire prompt.
-  const dockUi = new DockUi(detectTouch(location.search));
-  disposers.push(() => dockUi.dispose());
+  const dockLine = new PromptLine();
+  disposers.push(() => dockLine.dispose());
   const rentals = rentalBerths(CITY.boats);
   const hoops = new Hoops(detectTouch(location.search), (contact, at) => audio.ball(contact, at));
   const tracers = new Tracers();
@@ -945,7 +945,7 @@ async function main(): Promise<void> {
         const v = id === driving ? own : vehicles.find((q) => q.id === id);
         return v ? [{ id, x: v.x, z: v.z, yaw: v.yaw, speed: v.speed, berth }] : [];
       });
-      dockUi.update(self.x, self.z, driving, selfSnap?.cash ?? 0, boats);
+      dockLine.show(dockPrompt(self.x, self.z, driving, selfSnap?.cash ?? 0, boats, touchUi));
     }
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.peds = peds;

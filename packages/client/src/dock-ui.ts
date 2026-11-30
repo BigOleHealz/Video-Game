@@ -57,33 +57,3 @@ export function dockPrompt(x: number, z: number, driving: number, cash: number, 
   if (cash < HIRE_PRICE) return `Boat hire $${HIRE_PRICE} (you have $${cash}). Taking it unpaid is theft.`;
   return `${touch ? 'Tap ENTER' : 'Press E'} to hire this boat: $${HIRE_PRICE}, $${HIRE_DEPOSIT} back when you bring it here`;
 }
-
-const CSS = `.dk-prompt{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 172px);transform:translateX(-50%);background:rgba(8,14,16,.7);color:#f2f4f0;border-radius:999px;padding:6px 14px;display:none;white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis;font:600 14px system-ui,sans-serif;pointer-events:none;z-index:5}`;
-
-/** The rental dock's prompt: plain DOM, one line. */
-export class DockUi {
-  readonly root = document.createElement('div');
-  private readonly style = document.createElement('style');
-  /** The line on screen, for tests. */
-  prompting: string | null = null;
-
-  constructor(private touch: boolean) {
-    this.style.textContent = CSS;
-    this.root.className = 'dk-prompt';
-    document.head.append(this.style);
-    document.body.append(this.root);
-  }
-
-  update(x: number, z: number, driving: number, cash: number, boats: readonly RentalBoat[]): void {
-    const line = dockPrompt(x, z, driving, cash, boats, this.touch);
-    if (line === this.prompting) return;
-    this.prompting = line;
-    this.root.style.display = line ? 'block' : 'none';
-    if (line) this.root.textContent = line;
-  }
-
-  dispose(): void {
-    this.root.remove();
-    this.style.remove();
-  }
-}
