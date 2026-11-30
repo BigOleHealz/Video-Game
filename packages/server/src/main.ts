@@ -9,12 +9,13 @@ const traffic = Number(process.env.TRAFFIC ?? TRAFFIC_COUNT);
 const peds = Number(process.env.PEDS ?? PED_COUNT);
 const police = process.env.POLICE !== '0';
 const casinoSeed = process.env.CASINO_SEED === undefined ? undefined : Number(process.env.CASINO_SEED);
+const marine = process.env.MARINE !== '0';
 const startingCash = Number(process.env.STARTING_CASH ?? 0) || 0;
 // SPAWN=x,z[,yaw] starts players somewhere else (an e2e server that begins on the basketball court).
 const [sx, sz, syaw] = (process.env.SPAWN ?? '').split(',').map(Number);
 const spawn = Number.isFinite(sx) && Number.isFinite(sz) && process.env.SPAWN ? { x: sx!, z: sz!, yaw: Number.isFinite(syaw) ? syaw! : 0 } : undefined;
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, startingCash, casinoSeed, spawn });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, startingCash, casinoSeed, spawn, marine });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

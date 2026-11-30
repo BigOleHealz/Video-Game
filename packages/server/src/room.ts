@@ -22,6 +22,7 @@ import {
   type BlockLayout,
   type Wallet,
   type InputCommand,
+  type MarineSnapshot,
   type CashDrop,
   type PedSnapshot,
   type PlayerSnapshot,
@@ -39,6 +40,7 @@ import { WeaponPickups } from './pickups';
 import { PATROL_COUNT, Traffic } from './traffic';
 import { Pedestrians, PUNCH_DAMAGE } from './pedestrians';
 import { Police, POLICE_LOOKS } from './police';
+import { Marine } from './marine';
 import { Economy } from './economy';
 import { Marina } from './marina';
 import { PatrolBoats } from './patrol-boats';
@@ -86,6 +88,7 @@ export class Room {
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
+  readonly marine: Marine;
   /** Cash wallets and bags on the ground. */
   readonly economy: Economy;
   /** Biscayne Mutual: the teller job and the vault heist. */
@@ -96,7 +99,7 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number } } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number } } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
@@ -151,6 +154,10 @@ export class Room {
       this.combat.hurt(player, PUNCH_DAMAGE, tick);
       this.combat.addSwing({ attacker: ped, kind: 'person', target: player });
     };
+    // Sea life; tests ask for it (or build their own) so sharks don't come for every swimmer.
+    const sea = options.marine ? {} : { sharks: 0, pods: 0, manatees: 0 };
+    this.marine = new Marine(this.sim, createRng((options.seed ?? 1) + 17), sea, { hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick), wound: (id, tick) => this.combat.wound(id, tick) });
+    this.combat.marine = this.marine;
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
     this.towers = new Towers(this.sim);
@@ -286,6 +293,7 @@ export class Room {
     this.pursuit.step(this.tick);
     this.patrol.step(this.tick);
     this.police.step(this.tick);
+    this.marine.step(this.tick);
     this.combat.step(this.tick);
     this.economy.step(this.tick);
     this.pickups.step(this.tick);
@@ -407,6 +415,12 @@ export class Room {
   /** Pedestrians and police officers: both are people walking the streets on the client. */
   snapshotPeds(): PedSnapshot[] {
     return [...this.peds.snapshot(), ...this.police.snapshot()];
+  }
+
+  /** Sea life near a player (or near the spawn for a player not yet placed). */
+  snapshotMarine(id: number): MarineSnapshot[] {
+    const p = this.sim.players.get(id);
+    return this.marine.snapshot(p?.x ?? 0, p?.z ?? 0, id);
   }
 
   snapshotVehicles(): VehicleSnapshot[] {
