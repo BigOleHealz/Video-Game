@@ -48,6 +48,15 @@ describe('TouchState', () => {
     t.brake = true;
     expect(t.axes().moveZ).toBe(1);
   });
+  it('the DRIFT button holds the handbrake, only in a car', () => {
+    const t = new TouchState();
+    t.handbrake = true;
+    expect(t.axes().buttons & Buttons.Handbrake).toBe(0);
+    t.driving = true;
+    expect(t.axes().buttons & Buttons.Handbrake).toBe(Buttons.Handbrake);
+    t.handbrake = false;
+    expect(t.axes().buttons & Buttons.Handbrake).toBe(0);
+  });
   it('look deltas are consumed once', () => {
     const t = new TouchState();
     t.lookDx = 0.2;

@@ -31,6 +31,11 @@ export interface SweepHit {
   nz: number;
   /** The destructible chunk that was hit, if any. */
   chunk?: number;
+  /** The vehicle that was hit, if any. */
+  vehicle?: number;
+  /** A point of the contact, world space (on the obstacle's surface). */
+  px: number;
+  pz: number;
 }
 
 export interface RayHit {
@@ -204,33 +209,107 @@ export class PhysicsWorld {
     const length = Math.hypot(dx, dz);
     if (length < 1e-6) return null;
     const own = box.collider;
-    const hit = this.world.castShape(
-      { x, y: box.shape.halfExtents.y + 0.05, z },
+    // A touching surface the move runs along or away from doesn't stop it (a car scraping a wall,
+    // or backing off one it's flush against): skip it and look for the next thing in the way.
+    let skip: number | undefined;
+    let skip2: number | undefined;
+    let hit: RAPIER.ColliderShapeCastHit | null = null;
+    let nx = 0;
+    let nz = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      hit = this.world.castShape(
+        { x, y: box.shape.halfExtents.y + 0.05, z },
+        yawQuat(yaw),
+        { x: dx, y: -0.05, z: dz },
+        box.shape,
+        0.01,
+        1,
+        false,
+        undefined,
+        undefined,
+        own,
+        undefined,
+        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !isGround(other) && !this.isCharacter(other) && !this.rubble.has(other.handle),
+      );
+      if (!hit) return null;
+      // World.castShape gives normal1 on the hit collider, in world space: it faces back at us.
+      nx = hit.normal1.x;
+      nz = hit.normal1.z;
+      const n = Math.hypot(nx, nz) || 1;
+      nx /= n;
+      nz /= n;
+      if (nx * dx + nz * dz < -1e-4 * length) break;
+      if (attempt === 0) skip = hit.collider.handle;
+      else skip2 = hit.collider.handle;
+      hit = null;
+    }
+    if (!hit) return null;
+    const out: SweepHit = { fraction: Math.max(0, hit.time_of_impact), nx, nz, px: hit.witness1.x, pz: hit.witness1.z };
+    const chunk = this.chunkByHandle.get(hit.collider.handle);
+    if (chunk !== undefined) out.chunk = chunk;
+    const vehicle = this.boxByHandle.get(hit.collider.handle);
+    if (vehicle !== undefined) out.vehicle = vehicle;
+    return out;
+  }
+
+  /**
+   * How far to move a vehicle box so none of its corners is inside something: the push out of
+   * the deepest one (0, 0 when it's clear). Cars use it when a turn has left them a little inside
+   * a wall, so they can never creep into one.
+   */
+  boxPushOut(id: number, x: number, z: number, yaw: number): { x: number; z: number } {
+    const box = this.boxes.get(id);
+    if (!box) return { x: 0, z: 0 };
+    this.flush();
+    const own = box.collider;
+    const e = box.shape.halfExtents;
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    let best = { x: 0, z: 0 };
+    let depth = 0;
+    for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+      // Local x is the car's right, local z its rear (forward is -Z at yaw 0).
+      const lx = a * e.x;
+      const lz = b * e.z;
+      const px = x + lx * c + lz * s;
+      const pz = z - lx * s + lz * c;
+      const hit = this.world.projectPoint({ x: px, y: e.y + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !isGround(other) && !this.isCharacter(other) && !this.rubble.has(other.handle));
+      if (!hit || !hit.isInside) continue;
+      const dx = hit.point.x - px;
+      const dz = hit.point.z - pz;
+      const d = Math.hypot(dx, dz);
+      if (d > depth && d < 1) {
+        depth = d;
+        // A hair past the surface, so the next sweep starts clear.
+        best = { x: (dx / d) * (d + 0.005), z: (dz / d) * (d + 0.005) };
+      }
+    }
+    return best;
+  }
+
+  /**
+   * True when a vehicle box at this pose would overlap the static world or another vehicle (what a
+   * sweep stops at). Cars check it before turning in place, so they never rotate into a wall.
+   * `inset` shrinks the box first (tests use it to allow contact-depth slop).
+   */
+  boxBlocked(id: number, x: number, z: number, yaw: number, inset = 0): boolean {
+    const box = this.boxes.get(id);
+    if (!box) return false;
+    this.flush();
+    const own = box.collider;
+    const e = box.shape.halfExtents;
+    const shape = inset > 0 ? new RAPIER.Cuboid(e.x - inset, e.y - inset, e.z - inset) : box.shape;
+    const found = this.world.intersectionWithShape(
+      { x, y: e.y + 0.05, z },
       yawQuat(yaw),
-      { x: dx, y: -0.05, z: dz },
-      box.shape,
-      0.01,
-      1,
-      true,
+      shape,
       undefined,
       undefined,
       own,
       undefined,
       (other) => other.handle !== own.handle && !isGround(other) && !this.isCharacter(other) && !this.rubble.has(other.handle),
     );
-    if (!hit) return null;
-    let nx = -hit.normal1.x;
-    let nz = -hit.normal1.z;
-    const n = Math.hypot(nx, nz) || 1;
-    nx /= n;
-    nz /= n;
-    // normal1 points out of the moving shape; flip so the normal faces back toward us.
-    if (nx * dx + nz * dz > 0) {
-      nx = -nx;
-      nz = -nz;
-    }
-    const chunk = this.chunkByHandle.get(hit.collider.handle);
-    return chunk === undefined ? { fraction: Math.max(0, hit.time_of_impact), nx, nz } : { fraction: Math.max(0, hit.time_of_impact), nx, nz, chunk };
+    return found !== null;
   }
 
   /**
