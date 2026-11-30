@@ -1,4 +1,4 @@
-import { decode, encode, MessageType, PROTOCOL_VERSION, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage } from '@game/shared';
+import { decode, encode, MessageType, PROTOCOL_VERSION, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type GearStateMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number): void;
@@ -9,6 +9,7 @@ export interface ConnectionEvents {
   onEstate?(state: EstateStateMessage): void;
   onCourt?(state: CourtStateMessage): void;
   onSpear?(state: SpearStateMessage): void;
+  onGear?(state: GearStateMessage): void;
   onVolley?(state: VolleyStateMessage): void;
   onSprint?(state: SprintStateMessage): void;
   onRides?(message: RidesMessage): void;
@@ -51,6 +52,10 @@ export class Connection {
   }
 
   /** A market button: Buy, Take or TakeAll at counter `stall`, or Use one of your goods (`item` indexes GOODS). */
+  sendGear(action: number, item: number): void {
+    if (this.open) this.ws.send(encode({ type: MessageType.GearAction, action, item }));
+  }
+
   sendMarket(action: number, stall: number, item: number): void {
     if (this.open) this.ws.send(encode({ type: MessageType.MarketAction, action, stall, item }));
   }
@@ -71,6 +76,7 @@ export class Connection {
     else if (message.type === MessageType.EstateState) this.events.onEstate?.(message);
     else if (message.type === MessageType.CourtState) this.events.onCourt?.(message);
     else if (message.type === MessageType.SpearState) this.events.onSpear?.(message);
+    else if (message.type === MessageType.GearState) this.events.onGear?.(message);
     else if (message.type === MessageType.VolleyState) this.events.onVolley?.(message);
     else if (message.type === MessageType.SprintState) this.events.onSprint?.(message);
     else if (message.type === MessageType.Rides) this.events.onRides?.(message);

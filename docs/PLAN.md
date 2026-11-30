@@ -136,6 +136,18 @@ The estates with safes, the marina and yacht club, the superyacht, the jetty and
 - Timber decking on the East Quay ramp, spine, fingers and jetty. The finger rects stay as they are.
 - The ferry slip, and the west market piers.
 
+*Gear and diving (player asks, 2026-11-30):*
+- **Gear** (`shared/gear.ts`, `server/gear.ts`) is the general per-player item system for things you buy once, keep, and wear or take off. The market's goods are separate: they are used up. Ownership is an unlock, so it sits behind one interface (`GearLocker`, in memory today) that O2 accounts will back. What's worn rides in the snapshot. New wearables (wetsuit, fins, a dive light, a parachute) go in `GEAR` and need no new wire messages.
+- **Scuba set** ($300 at the East Quay rental desk on the jetty head, shown on the map as Dive & boat rentals). Worn in the water, the tank breathes, so air never runs down. The tank and mask are drawn on whoever wears one. U or the HUD switch puts it on or takes it off.
+- **Speargun** in the diver's hand, with a kick on firing, a reload where the band is pulled back, and shafts in flight (#136).
+- Later: fins (faster swimming), a dive light for night dives, and a wetsuit look.
+
+*Birds (player ask, 2026-11-30):*
+- Seagulls (and pelicans and pigeons by the quays) flocking over the bay, the beaches and the docks. They perch on railings, lamp posts and roofs, and scatter at gunfire or anyone running close.
+- Shootable: a hit bursts the bird in a pop of feathers and a little blood. Match the gore style of the damage and gore work.
+- Gull calls as positional audio near the water (CC0 recordings in `CREDITS.md`), with louder squabbles around a flock.
+- Server-light, like the reef fish: flocks are posed from the tick and a seed, and never simulated or streamed per bird. The server keeps only which birds are down (they come back after a while) and validates hits by rewinding to the shooter's view tick. State is per room. On Low there are fewer birds, drawn as one instanced mesh with no shadows.
+
 **M5. The military island and carrier**
 The base, guards, the tank, helicopters with the cargo hook, jets with energy-based flight, the carrier deck, the rocket launcher and flamethrower, and fire spreading.
 
