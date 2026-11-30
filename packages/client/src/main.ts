@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER } from '@game/shared';
 import { jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, Weapon } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
@@ -64,6 +64,10 @@ const PED_AUDIO_ID = 1_000_000;
 const PLAYER_MODEL = 'characters/civilian-1';
 /** Clips for the player model's skeleton: every female Rocketbox avatar shares rocketbox/female, every male rocketbox/male. */
 const PLAYER_CLIPS = 'rocketbox/female';
+/** The high-dive's climb and jump, for the same skeleton: a small set of its own, fetched only once someone is near the tower or on it. */
+const DIVE_CLIPS = 'rocketbox/female-dive';
+/** Within this of the tower, the dive clips are fetched (well before anyone could reach the ladder). */
+const DIVE_CLIPS_RANGE = 160;
 const CAR_MODEL = 'cheetah-supercar';
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
@@ -202,6 +206,8 @@ async function main(): Promise<void> {
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
   const anims = haveAssets ? await assets.clipSet(PLAYER_CLIPS).catch(() => null) : null;
+  let diveAnims: Map<string, THREE.AnimationClip> | null = null;
+  let diveAnimsRequested = false;
   const gaitInfo = anims && GAITS.every((g) => anims.info[g]) && anims.clips.has('idle') ? (anims.info as Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>) : null;
   const locomotion = new Map<number, Locomotion>();
 
@@ -238,6 +244,7 @@ async function main(): Promise<void> {
         holder.add(model);
         if (anims && gaitInfo) {
           const loco = new Locomotion(model, anims.clips, gaitInfo);
+          if (diveAnims) loco.addDiveClips(diveAnims);
           loco.upperBodyPunches = true; // players throw punches on the move
           locomotion.set(id, loco);
         }
@@ -937,6 +944,15 @@ async function main(): Promise<void> {
     if (mine?.visible && self && selfSnap) modes.set(playerId, ragdolls.track(`p${playerId}`, mine, { id: playerId, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y, alive: selfSnap.health > 0, down: selfSnap.down, tick: buffer.latestTick }, frameDt, () => locomotion.get(playerId)?.getUp() ?? null));
     // Carjack door pull: progress through the pull from the ticks left (ours from prediction, so it starts on time).
     // The walk round to the door is ordinary locomotion; the pull layer covers only the time at the door.
+    // The high-dive's clips: fetched the first time we're near the tower or see anyone on it.
+    if (haveAssets && !diveAnimsRequested && self && (Math.hypot(self.x - DIVE_TOWER.x, self.z - DIVE_TOWER.z) < DIVE_CLIPS_RANGE || remotes.some((p) => p.mode === MoveMode.Dive))) {
+      diveAnimsRequested = true;
+      void assets.clipSet(DIVE_CLIPS).then((set) => {
+        if (!set) return;
+        diveAnims = set.clips;
+        for (const loco of locomotion.values()) loco.addDiveClips(set.clips);
+      }).catch((e: unknown) => console.warn('dive clips failed to load', e));
+    }
     const pulls = new Map<number, number | null>(remotes.map((p) => [p.id, jackPull(p)]));
     if (predictor?.state) pulls.set(playerId, jackPull(predictor.state));
     for (const [id, loco] of locomotion) {

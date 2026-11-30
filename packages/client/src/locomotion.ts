@@ -330,18 +330,32 @@ export class Locomotion {
         this.crouchClips = { in: into, hold: this.rise.idle, out: this.rise.out };
       }
     }
-    if (clips.has('climb') && clips.has('jumpStart') && clips.has('jump')) {
-      this.diveClips = { climb: action('climb'), spring: action('jumpStart'), drop: action('jump') };
-      for (const a of Object.values(this.diveClips)) {
-        a.timeScale = 0; // timed by hand from the dive's ticks
-        a.setEffectiveWeight(0);
-      }
-    }
+    this.addDiveClips(clips);
     if (clips.has('doorPull')) {
       this.pullClip = action('doorPull');
       this.pullClip.timeScale = 0; // timed by hand from the carjack's progress
       this.pullClip.setEffectiveWeight(0);
     }
+  }
+
+  /**
+   * The high-dive's clips (climb, jumpStart, jump). They come in their own small set, loaded only once someone is
+   * near the tower, so they can arrive after the avatar is built; a set without them is ignored.
+   */
+  addDiveClips(clips: Map<string, THREE.AnimationClip>): void {
+    if (this.diveClips) return;
+    const climb = clips.get('climb');
+    const spring = clips.get('jumpStart');
+    const drop = clips.get('jump');
+    if (!climb || !spring || !drop) return;
+    const start = (clip: THREE.AnimationClip): THREE.AnimationAction => {
+      const a = this.mixer.clipAction(clip);
+      a.play();
+      a.timeScale = 0; // timed by hand from the dive's ticks
+      a.setEffectiveWeight(0);
+      return a;
+    };
+    this.diveClips = { climb: start(climb), spring: start(spring), drop: start(drop) };
   }
 
   /**
