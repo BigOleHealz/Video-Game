@@ -163,7 +163,7 @@ export class Simulation {
     });
     (this.layout.boats ?? []).forEach((pose, i) => {
       const id = BOAT_ID_BASE + i;
-      const boat = createBoat(id, pose.x, pose.z, pose.yaw);
+      const boat = createBoat(id, pose.x, pose.z, pose.yaw, pose.model);
       this.spawns.set(id, { ...pose, model: boat.model ?? 0 });
       this.setVehicle(boat);
     });

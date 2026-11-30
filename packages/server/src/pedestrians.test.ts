@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { Buttons, initPhysics, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, BLAST_RADIUS, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH } from '@game/shared';
 import { Room } from './room';
 import { HONK_AFTER_TICKS } from './traffic';
-import { CALL_TICKS, COWER_CHANCE } from './pedestrians';
+import { CALL_TICKS, COWER_CHANCE, LOITER_MIN_TICKS } from './pedestrians';
 
 /** Minutes of simulated world in one test: ~2.5 s here, about twice that on a CI runner, so the 5 s default is too tight. */
 const LONG_SIM = 20_000;
@@ -35,6 +35,26 @@ describe('pedestrians', () => {
     run(room, 25 * 30);
     expect(room.peds.peds.has(id)).toBe(false);
     expect(room.peds.peds.size).toBe(4);
+  });
+
+  it('calm walkers stop at corners to idle for a few seconds, and gunfire sends them running', () => {
+    const room = new Room(MAINLAND, { peds: 12 });
+    let paused: { id: number; x: number; z: number } | undefined;
+    for (let i = 0; i < 90 * 30 && !paused; i++) {
+      room.step();
+      for (const p of room.peds.peds.values()) if (p.pauseUntil) paused ??= { id: p.id, x: p.x, z: p.z };
+    }
+    expect(paused).toBeDefined();
+    // They stay put for the wait...
+    run(room, LOITER_MIN_TICKS - 2);
+    const idler = room.peds.peds.get(paused!.id)!;
+    expect(idler.pauseUntil).toBeGreaterThan(0);
+    expect(Math.hypot(idler.x - paused!.x, idler.z - paused!.z)).toBeLessThan(0.01);
+    // ...unless something frightens them.
+    room.peds.alarm(idler.x, idler.z, 30, room.tick);
+    run(room, 8 * 30);
+    expect(idler.pauseUntil).toBe(0);
+    expect(Math.hypot(idler.x - paused!.x, idler.z - paused!.z)).toBeGreaterThan(2);
   });
 
   it('walk the sidewalks at walking pace and stay off the buildings', () => {
