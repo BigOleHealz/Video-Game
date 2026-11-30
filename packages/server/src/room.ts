@@ -28,6 +28,7 @@ import {
   type InputCommand,
   type MarineSnapshot,
   type CashDrop,
+  type Treasure,
   type PedSnapshot,
   type PlayerSnapshot,
   type VehicleSnapshot,
@@ -44,8 +45,10 @@ import { Casino, type CasinoOptions } from './casino';
 import { Towers } from './towers';
 import { Estates } from './estates';
 import { Sprint } from './sprint';
+import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
 import { Birds } from './birds';
+import { Gear } from './gear';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
 import { PATROL_COUNT, Traffic } from './traffic';
@@ -54,6 +57,7 @@ import { Police, POLICE_LOOKS } from './police';
 import { Marine } from './marine';
 import { Economy } from './economy';
 import { Marina } from './marina';
+import { ReefTreasure } from './treasure';
 import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
@@ -92,6 +96,8 @@ export class Room {
   readonly helis: PoliceHelis;
   /** The East Quay marina's dockmaster and the boats' moorings. */
   readonly marina: Marina;
+  /** Treasure on the East Quay reef. */
+  readonly treasure: ReefTreasure;
   readonly peds: Pedestrians;
   readonly casino: Casino;
   /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
@@ -110,6 +116,8 @@ export class Room {
   readonly estates: Estates;
   /** Marina Sprint: this room's time trial and leaderboard. */
   readonly sprint: Sprint;
+  /** Zombie Survival: this room's game, its infected and its board. */
+  readonly zombies: Zombies;
   /** Spearfishing over the East Quay reef. */
   readonly spearfish: Spearfishing;
   /** Gulls over the water: posed from the tick; the room keeps their scares and who's been shot. */
@@ -124,6 +132,8 @@ export class Room {
   readonly bank: Bank;
   /** Harbor Key Market: counters, shopkeepers and inventories. */
   readonly market: Market;
+  /** Gear players own and wear (the scuba set). */
+  readonly gear: Gear;
   tick = 0;
   private nextId = 1;
 
@@ -206,6 +216,11 @@ export class Room {
     this.towers = new Towers(this.sim);
     this.estates = new Estates(this.sim, layout, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.sprint = new Sprint(this.sim);
+    this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
+      hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick),
+      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+    });
+    this.combat.zombies = this.zombies;
     this.bank = new Bank(this.sim, {
       record: (id, crime, tick) => this.police.record(id, crime, tick),
       hold: (id, tick) => this.police.hold(id, tick),
@@ -222,12 +237,14 @@ export class Room {
       pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
     });
+    this.treasure = new ReefTreasure(this.sim, createRng((options.seed ?? 1) + 29), { give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.market = new Market(this.sim, {
       post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
       isAlive: (id) => this.peds.isAlive(id),
       pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
     });
     this.economy.onItems = (id, items) => this.market.give(id, items);
+    this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) });
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
       ? new Basketball(this.sim, {
           post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
@@ -282,8 +299,10 @@ export class Room {
     this.market.join(id);
     this.estates.join(id);
     this.sprint.join(id);
+    this.zombies.join(id);
     this.spearfish.join(id);
     this.birds.join(id);
+    this.gear.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
     return player;
@@ -299,8 +318,10 @@ export class Room {
     this.market.remove(id);
     this.estates.remove(id);
     this.sprint.remove(id);
+    this.zombies.remove(id);
     this.spearfish.remove(id);
     this.birds.remove(id);
+    this.gear.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
     this.police.leave(id);
@@ -394,9 +415,12 @@ export class Room {
     this.market.step(this.tick);
     this.estates.step(this.tick);
     this.sprint.step(this.tick);
+    this.zombies.step(this.tick);
     this.spearfish.step(this.tick);
     this.birds.step(this.tick);
+    this.gear.step();
     this.marina.step(this.tick);
+    this.treasure.step(this.tick);
   }
 
   private keepWanted(): void {
@@ -499,6 +523,7 @@ export class Room {
       if (s.mode) snap.mode = s.mode;
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;
+      if (s.scuba) snap.scuba = true;
       if (s.move) snap.move = s.move;
       if (s.side !== undefined) snap.side = s.side;
       if (s.push) snap.push = s.push;
@@ -523,6 +548,12 @@ export class Room {
   }
 
   /** The cash bags near a player, for their snapshot. */
+  /** The reef treasure a client sees: the caches near them. */
+  treasuresFor(id: number): Treasure[] {
+    const p = this.sim.players.get(id);
+    return p ? this.treasure.near(p.x, p.z) : [];
+  }
+
   dropsFor(id: number): CashDrop[] {
     const p = this.sim.players.get(id);
     return p ? this.economy.near(p.x, p.z) : [];
@@ -530,7 +561,7 @@ export class Room {
 
   /** Pedestrians and police officers: both are people walking the streets on the client. */
   snapshotPeds(): PedSnapshot[] {
-    return [...this.peds.snapshot(), ...this.police.snapshot()];
+    return [...this.peds.snapshot(), ...this.police.snapshot(), ...this.zombies.snapshot()];
   }
 
   /** Sea life near a player (or near the spawn for a player not yet placed). */

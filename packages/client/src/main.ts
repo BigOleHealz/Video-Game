@@ -5,6 +5,8 @@ import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { BirdsView } from './birds-view';
 import { holdsSpeargun, Spears } from './speargun';
+import { GearUi } from './gear-ui';
+import { ScubaView } from './scuba-view';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -16,6 +18,7 @@ import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
+import { TreasureView } from './treasure-view';
 import { DockUi, rentalBerths } from './dock-ui';
 import { jumpInPrompt } from './jump-prompt';
 import { PromptLine } from './prompt-line';
@@ -29,6 +32,8 @@ import { EstateRoomView, estateDoorMarkers } from './estate-room';
 import { EstateUi } from './estate-ui';
 import { SprintUi } from './sprint-ui';
 import { SprintView } from './sprint-view';
+import { ZombieUi } from './zombie-ui';
+import { ZombieView } from './zombie-view';
 import { BankUi } from './bank-ui';
 import { BankRoom } from './bank-room';
 import { MarketUi } from './market-ui';
@@ -85,6 +90,8 @@ const PLAYER_MODEL = 'characters/civilian-1';
 const PLAYER_CLIPS = 'rocketbox/female';
 /** The jump's take-off, air and landing, for the same skeleton. Fetched on the first jump seen, or this long into play: after the first download, which they'd push over budget. */
 const JUMP_CLIPS = 'rocketbox/female-jump';
+/** Strafing and backpedalling clips for players aiming on the move, fetched alongside the jump clips. */
+const STRAFE_CLIPS = 'rocketbox/female-strafe';
 const JUMP_CLIPS_AFTER = 8;
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
@@ -211,7 +218,7 @@ async function main(): Promise<void> {
   const fuelView = new FuelView(profile.tier !== 'low');
   world.scene.add(fuelView.group);
   disposers.push(() => fuelView.dispose());
-  const forecourt = new CasinoForecourtView(profile.tier !== 'low');
+  const forecourt = new CasinoForecourtView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(forecourt.group);
   disposers.push(() => forecourt.dispose());
   const estateGrounds = new EstateGroundsView(profile.tier !== 'low');
@@ -222,6 +229,7 @@ async function main(): Promise<void> {
 
   const anims = haveAssets ? await assets.clipSet(PLAYER_CLIPS).catch(() => null) : null;
   let jumpAnims: Map<string, THREE.AnimationClip> | null = null;
+  let strafeAnims: { clips: Map<string, THREE.AnimationClip>; info: Record<string, { duration: number; groundSpeed: number }> } | null = null;
   let jumpAnimsRequested = false;
   /** Seconds since the first snapshot drew, for fetching late clip sets. */
   let playSeconds = 0;
@@ -239,6 +247,10 @@ async function main(): Promise<void> {
   const muzzle = new THREE.Vector3();
   const pickupsView = new PickupsView(weapons);
   world.scene.add(pickupsView.group);
+  // Treasure on the East Quay reef.
+  const treasureView = new TreasureView();
+  world.scene.add(treasureView.group);
+  disposers.push(() => treasureView.dispose());
   /** Where a melee sound plays: someone's drawn position, else their snapshot one. */
   const whereIs = (id: number, snap: { players: readonly PlayerSnapshot[]; peds: readonly PedSnapshot[]; vehicles: readonly VehicleSnapshot[] }, vehicle = false): { x: number; y: number; z: number } | null => {
     if (vehicle) return snap.vehicles.find((v) => v.id === id) ?? null;
@@ -264,6 +276,7 @@ async function main(): Promise<void> {
         if (anims && gaitInfo) {
           const loco = new Locomotion(model, anims.clips, gaitInfo);
           if (jumpAnims) loco.addJumpClips(jumpAnims);
+          if (strafeAnims) loco.addStrafeClips(strafeAnims.clips, strafeAnims.info);
           loco.upperBodyPunches = true; // players throw punches on the move
           locomotion.set(id, loco);
         }
@@ -283,6 +296,7 @@ async function main(): Promise<void> {
     locomotion.get(id)?.dispose();
     locomotion.delete(id);
     weapons.remove(id);
+    scubaView.remove(id);
     wetness.remove(id);
   };
 
@@ -291,7 +305,7 @@ async function main(): Promise<void> {
    * only the styles in view are drawn. fleets[0] is the scanned supercar (the layout's own car and the police); until a
    * style's model loads its cars ride in that fleet (a dev box until even that loads).
    */
-  const fleets = STYLES.map((style) => new CarFleet(48, placeholderMaterial, style));
+  const fleets = STYLES.slice(0, profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low'));
   const fleet = fleets[0]!;
   for (const f of fleets) world.scene.add(f.group);
   const fleetCars = fleets.map(() => [] as CarPose[]);
@@ -332,17 +346,22 @@ async function main(): Promise<void> {
   // Patrol boats carry a bar on the cabin roof. No real light from these: two more point lights would change every shader.
   const boatLights = new PoliceLights(4, (boat, out) => marine.matrixOf(boat.id, out), false, () => marine.roof);
   world.scene.add(boatLights.group);
-  if (haveAssets) {
-    for (const f of fleets) {
-      if (assets.has(f.style.model)) void assets.instantiate(f.style.model, profile.tier === 'high' ? 0 : 1).then((model) => f.setModel(model)).catch((e: unknown) => console.warn(`car ${f.style.id} failed to load`, e));
-    }
-  }
+  // The Cheetah loads at once; each other style loads when its first car comes into the world, so a quiet street downloads fewer models.
+  const fleetRequested = fleets.map(() => false);
+  const loadFleet = (i: number): void => {
+    const f = fleets[i]!;
+    if (fleetRequested[i] || !haveAssets || !assets.has(f.style.model)) return;
+    fleetRequested[i] = true;
+    void assets.instantiate(f.style.model, profile.tier === 'high' ? 0 : 1).then((model) => f.setModel(model)).catch((e: unknown) => console.warn(`car ${f.style.id} failed to load`, e));
+  };
+  loadFleet(0);
   const carPoses: CarPose[] = [];
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
   const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
   const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
   const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, profile.tier === 'high' ? 0 : 1);
+  pedView.infectedShadows = profile.tier !== 'low';
   world.scene.add(pedView.group);
   // Officers carry the sidearm, posed like a player's.
   pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
@@ -394,6 +413,9 @@ async function main(): Promise<void> {
   const sprintView = new SprintView();
   world.scene.add(sprintView.group);
   const sprintUi = new SprintUi(() => playerId);
+  const zombieView = new ZombieView();
+  world.scene.add(zombieView.group);
+  const zombieUi = new ZombieUi();
   let wasSeated = false;
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
@@ -403,6 +425,9 @@ async function main(): Promise<void> {
   const heistBags = new HeistBags();
   /** Harbor Key Market: counters, your goods and the server's replies. */
   const marketUi = new MarketUi((action, stall, item) => connection.sendMarket(action, stall, item), detectTouch(location.search));
+  /** Gear: the dive desk's scuba set, its on/off switch, and the tank and mask on whoever wears one. */
+  const gearUi = new GearUi((action, item) => connection.sendGear(action, item), detectTouch(location.search));
+  const scubaView = new ScubaView();
   const marketView = new MarketView(profile.tier !== 'low');
   world.scene.add(marketView.group);
   /** Harbor Key basketball: the court and its ball, and the scoreboard, meter and prompts. */
@@ -522,6 +547,7 @@ async function main(): Promise<void> {
       }
       bags.set(snapshot.drops ?? []);
       pickupsView.sync(snapshot.pickups ?? []);
+      treasureView.sync(snapshot.treasures ?? []);
       // Whoever a punch or a melee blow lands on flinches: a player through their clips, a pedestrian through theirs.
       const flinch = (id: number) => {
         if (snapshot.peds.some((p) => p.id === id)) pedView.flinch(id);
@@ -589,12 +615,18 @@ async function main(): Promise<void> {
       sim.physics.setVaultOpen(state.vault === 'open');
       bankRoom?.show(state);
     },
+    onGear(state) {
+      gearUi.update(state);
+    },
     onMarket(state) {
       marketUi.update(state);
     },
     onEstate(state) {
       estateUi.update(state);
       estateRoom?.show(state.safes[estateRoom.estate.index]);
+    },
+    onZombie(state) {
+      zombieUi.update(state);
     },
     onSprint(state) {
       sprintUi.update(state);
@@ -686,6 +718,7 @@ async function main(): Promise<void> {
     get market() { return marketUi.latest; },
     get marketPanel() { return marketUi.prompting; },
     get marketNotice() { return marketUi.notice; },
+    get gear() { return { state: gearUi.latest, desk: gearUi.prompting, notice: gearUi.notice, wearers: scubaView.wearers }; },
     marketAction: (action: number, stall: number, item: number) => connection.sendMarket(action, stall, item),
     /** Basketball: the court as the server last sent it, our predicted charge, the prompt and toast on screen, and where the ball is drawn. */
     get court() { return hoops.latest; },
@@ -727,6 +760,7 @@ async function main(): Promise<void> {
     get owned() { return selfSnap?.owned ?? 0; },
     /** Weapon pickups drawn on the ground, by id. */
     get pickups() { return pickupsView.ids; },
+    get treasures() { return treasureView.ids; },
     get fov() { return camera.fov; },
     /** Slows melee swings (e.g. 0.05) so a slow headless renderer can catch one mid-swing. */
     set swingSpeed(k: number) { weapons.timeScale = k; },
@@ -773,9 +807,12 @@ async function main(): Promise<void> {
     get debris() { return destructionView.debrisCount; },
     /** Local avatar's animated speed (m/s), or null without baked animations. */
     get gaitSpeed() { return locomotion.get(playerId)?.speed ?? null; },
+    get strafeWeights() { return locomotion.get(playerId)?.strafeWeights ?? null; },
     remotes: [] as PlayerSnapshot[],
     press: (code: string, down: boolean) => input.press(code, down),
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
+    /** The scene, for draw-call profiling in perf scripts. */
+    get scene() { return world.scene; },
     /** Loaded streaming cells, and a way to change the radius that loads or unloads at once (a negative radius unloads them all). */
     get cells() { return streamer?.loaded ?? []; },
     setStreamRadius: (r: number) => { if (!streamer) return; streamer.radius = r; streamer.settle(); },
@@ -893,7 +930,7 @@ async function main(): Promise<void> {
       const seated = casinoUi.seat >= 0;
       // In the water guns stay quiet; with the head under, Fire is the speargun's (the server decides what it hits).
       const unarmed = predictor.state && inWater(predictor.state) && !canSpearfish(predictor.state) ? { ...raw, buttons: raw.buttons & ~Buttons.Fire } : raw;
-      const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | (seated ? Buttons.Sprint : 0)) } : unarmed);
+      const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | Buttons.Aim | (seated ? Buttons.Sprint : 0)) } : unarmed);
       previous = predictor.visual;
       previousY = predictor.state?.y ?? 0;
       const body = predictor.vehicle;
@@ -1228,6 +1265,11 @@ async function main(): Promise<void> {
         jumpAnims = set.clips;
         for (const loco of locomotion.values()) loco.addJumpClips(set.clips);
       }).catch((e: unknown) => console.warn('jump clips failed to load', e));
+      void assets.clipSet(STRAFE_CLIPS).then((set) => {
+        if (!set) return;
+        strafeAnims = set;
+        for (const loco of locomotion.values()) loco.addStrafeClips(set.clips, set.info);
+      }).catch((e: unknown) => console.warn('strafe clips failed to load', e));
     }
     const pulls = new Map<number, number | null>(remotes.map((p) => [p.id, jackPull(p)]));
     if (predictor?.state) pulls.set(playerId, jackPull(predictor.state));
@@ -1237,6 +1279,7 @@ async function main(): Promise<void> {
       loco.pullSeconds = JACK_TICKS * TICK_DT;
       const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : null;
+      loco.travel = jumper ? { yaw: jumper.yaw, vx: jumper.vx, vz: jumper.vz } : null;
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
       else loco.update(frameDt, avatar.position, swimmers.has(id), riderFrames.has(id));
       if (avatar) wetness.update(id, avatar, swimmers.has(id), frameDt);
@@ -1270,7 +1313,13 @@ async function main(): Promise<void> {
       else weapons.remove(playerId);
     } else weapons.remove(playerId);
     weapons.update(frameDt);
+    for (const p of remotes) {
+      const avatar = avatars.get(p.id);
+      if (avatar) scubaView.update(p.id, avatar, !!p.scuba);
+    }
+    if (mine) scubaView.update(playerId, mine, !!predictor?.state?.scuba);
     pickupsView.update(frameDt);
+    treasureView.update(frameDt);
     const movers = vehicles.map((v) => ({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed }));
     const own = driving ? sim.vehicles.get(driving) : undefined;
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
@@ -1336,7 +1385,8 @@ async function main(): Promise<void> {
     });
     for (const list of fleetCars) list.length = 0;
     for (const car of carPoses) {
-      const f = styleIndexFor(car.id, car.police);
+      const f = styleIndexFor(car.id, car.police, profile.carStyles);
+      if (f > 0 && !fleetRequested[f] && Math.hypot(car.x - camera.position.x, car.z - camera.position.z) < profile.carRange) loadFleet(f);
       fleetCars[fleets[f]!.loaded ? f : 0]!.push(car);
     }
     fleets.forEach((f, i) => f.update(fleetCars[i]!, frameDt, camera, profile.carRange));
@@ -1378,6 +1428,7 @@ async function main(): Promise<void> {
       const car = predictor.state.vehicle ? sim.vehicles.get(predictor.state.vehicle) : undefined;
       bankUi.frame(playerId, car?.x ?? predictor.state.x, car?.z ?? predictor.state.z, !car, estimatedTick);
       marketUi.frame(predictor.state.x, predictor.state.z, !car);
+      gearUi.frame(predictor.state.x, predictor.state.z, !car, selfSnap?.cash ?? 0);
       // One scoreboard at a time: the nearer court's.
       const me = predictor.state;
       const toVolley = Math.hypot(me.x - VOLLEY_COURT.x, me.z - VOLLEY_COURT.z);
@@ -1391,6 +1442,8 @@ async function main(): Promise<void> {
       input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, estateEntrances);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
+      zombieUi.frame(estimatedTick, predictor.state.x, predictor.state.z);
+      zombieView.update(predictor.state.x, predictor.state.z);
     }
     frame.setNight(world.night);
     lamps.update(target);
@@ -1420,6 +1473,8 @@ async function main(): Promise<void> {
     estateMarkers.dispose();
     estateUi.dispose();
     sprintUi.dispose();
+    zombieUi.dispose();
+    zombieView.dispose();
     sprintView.dispose();
     bankUi.dispose();
     bankRoom?.dispose();
@@ -1453,6 +1508,8 @@ async function main(): Promise<void> {
     pickupsView.dispose();
     ragdolls.dispose();
     weapons.dispose();
+    scubaView.dispose();
+    gearUi.dispose();
     audio.dispose();
     for (const id of [...avatars.keys()]) removeAvatar(id);
     placeholder.dispose();

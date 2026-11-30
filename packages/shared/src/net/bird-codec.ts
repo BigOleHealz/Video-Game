@@ -1,7 +1,7 @@
 import { BIRD_TOTAL, FLOCKS, type Scare } from '../birds';
 
 /** Wire body for the birds' state. codec.ts owns the header and dispatches here. */
-export const BIRD_STATE_TYPE = 19;
+export const BIRD_STATE_TYPE = 20;
 
 /**
  * Server → everyone, when it changes: each flock's last scare, and the birds that are down (shot, with the tick
