@@ -7,8 +7,13 @@ import { chooseImpact, type BlastRecord, type CarPoseLite, type Impact, type Sho
 /** The ragdoll world steps at a fixed 60 Hz, at most this many steps a frame (a long stall drops time instead of piling up work). */
 export const RAGDOLL_STEP = 1 / 60;
 const MAX_STEPS = 4;
-/** Seconds to blend a knocked-down body back into its animation. */
+/** Seconds to blend a knocked-down body back into its animation, when its clips have no stand-up. */
 export const GETUP_SECONDS = 1.1;
+/** Getting up starts this long before the server lets them go. */
+const GETUP_EARLY = 0.66;
+
+/** Starts a person's stand-up clip; returns its blend-in and total seconds, or null to blend straight into the clips. */
+export type GetUp = () => { blend: number; total: number } | null;
 /** Seconds a fresh ragdoll ignores cars: the server lets cars drive through people, so the one that hit them is usually overlapping. */
 const CAR_GRACE = 0.3;
 /** Static world copied in around each active ragdoll (half extents) and how often that is refreshed. */
@@ -80,7 +85,8 @@ interface Person {
   vz: number;
   mode: Mode;
   limp: Limp | null;
-  blend: { t: number; from: Pose[]; offX: number; offZ: number } | null;
+  /** Getting up: blending from the lying pose into the clips over `into` seconds; the whole get-up lasts `total`. */
+  blend: { t: number; from: Pose[]; offX: number; offZ: number; into: number; total: number } | null;
   /** True when the fallback (no rig) tipped the root over. */
   tipped: boolean;
   /** Already getting (or got) up from this knockdown while the server still says down. */
@@ -96,6 +102,7 @@ const tmp = {
   s: new THREE.Vector3(),
   v: new THREE.Vector3(),
   w: new THREE.Vector3(),
+  s2: new THREE.Vector3(),
 };
 
 /** Raw access to joint limits: rapier.js only exposes setLimits on one-axis joints, but the engine takes limits on any axis. */
@@ -163,6 +170,16 @@ export class Ragdolls {
     let n = 0;
     for (const p of this.people.values()) if (p.limp) n++;
     return n;
+  }
+
+  /** Every limp body's pelvis, for tests and screenshots. */
+  bodies(): { key: string; x: number; y: number; z: number; simulating: boolean }[] {
+    const out: { key: string; x: number; y: number; z: number; simulating: boolean }[] = [];
+    for (const p of this.people.values()) {
+      const pose = p.limp?.poses[0];
+      if (pose) out.push({ key: p.key, x: pose.p.x, y: pose.p.y, z: pose.p.z, simulating: !!p.limp!.bodies });
+    }
+    return out;
   }
 
   /** The body's pelvis, while limp: the camera follows it when it's ours. */
@@ -265,7 +282,7 @@ export class Ragdolls {
    * Call each frame for each drawn person, after placing `root` where the snapshot says and
    * before their animation runs. Starts, holds and ends their ragdoll.
    */
-  track(key: string, root: THREE.Object3D, s: PersonState, dt: number): Mode {
+  track(key: string, root: THREE.Object3D, s: PersonState, dt: number, getUp?: GetUp): Mode {
     let p = this.people.get(key);
     const fresh = !p;
     if (!p) {
@@ -327,10 +344,10 @@ export class Ragdolls {
       }
     } else if (!falls && p.limp) {
       if (respawned) this.release(p);
-      else this.startGetUp(p, s);
-    } else if (p.limp && s.down && p.limp.age > KNOCKDOWN_TICKS * TICK_DT - GETUP_SECONDS * 0.6) {
+      else this.startGetUp(p, s, getUp);
+    } else if (p.limp && s.down && p.limp.age > KNOCKDOWN_TICKS * TICK_DT - GETUP_EARLY) {
       // Start getting up a little before the server lets them go, so they're on their feet when it does.
-      this.startGetUp(p, s);
+      this.startGetUp(p, s, getUp);
     }
     if (p.limp) {
       p.mode = 'limp';
@@ -358,10 +375,13 @@ export class Ragdolls {
     } else if (p.blend) {
       p.mode = 'blend';
       p.blend.t += dt;
-      const a = smooth(p.blend.t / GETUP_SECONDS);
+      // Lying put the pelvis bone near the ground; the clips (which only rotate it) blend from its standing height.
+      const pelvis = p.rig.parts[0]!;
+      pelvis.bone.position.copy(pelvis.local);
+      const a = smooth(p.blend.t / p.blend.into);
       root.position.x += p.blend.offX * (1 - a);
       root.position.z += p.blend.offZ * (1 - a);
-      if (p.blend.t >= GETUP_SECONDS) {
+      if (p.blend.t >= p.blend.total) {
         p.blend = null;
         p.mode = 'anim';
       }
@@ -372,8 +392,8 @@ export class Ragdolls {
   /** Call after the person's clips have run this frame: blends a body getting up into the clip's pose. */
   afterAnimation(key: string): void {
     const p = this.people.get(key);
-    if (!p?.blend || !p.rig) return;
-    const a = smooth(p.blend.t / GETUP_SECONDS);
+    if (!p?.blend || !p.rig || p.blend.t >= p.blend.into) return;
+    const a = smooth(p.blend.t / p.blend.into);
     p.root.updateWorldMatrix(true, false);
     for (const part of p.rig.parts) {
       const bone = part.bone;
@@ -383,7 +403,7 @@ export class Ragdolls {
       const from = p.blend.from[part.index]!;
       tmp.p.lerpVectors(from.p, tmp.p, a);
       tmp.q.slerpQuaternions(from.q, tmp.q, a);
-      setBoneWorld(bone, tmp.p, tmp.q, tmp.s);
+      setBoneWorld(bone, part.parent < 0 ? tmp.p : null, tmp.q, tmp.s);
     }
   }
 
@@ -452,7 +472,7 @@ export class Ragdolls {
     const limp: Limp = { bodies: null, scales, poses, age: lying ? 1 : 0, still: 0, asleep: 0, rootY: s.y, rootYaw: s.yaw, dirty: true, groupsOn: false, shove: !lying && impact.kind === 'none' && s.alive ? { t: 0, x: s.x, z: s.z } : null };
     p.limp = limp;
     this.makeRoom();
-    limp.bodies = this.createBodies(rig, poses, scales);
+    limp.bodies = this.createBodies(rig, poses);
     this.spawned++;
     this.copyStatics(poses[0]!.p.x, poses[0]!.p.z);
     const inherit = lying ? { x: 0, z: 0 } : { x: p.vx, z: p.vz };
@@ -468,13 +488,14 @@ export class Ragdolls {
     this.cache.delete(p.key);
   }
 
-  private startGetUp(p: Person, s: PersonState): void {
+  private startGetUp(p: Person, s: PersonState, getUp?: GetUp): void {
     const limp = p.limp;
     if (!limp || !p.rig) return;
     // Bone world poses as they lie, to blend from.
     const from = p.rig.parts.map((part, i) => ({ p: limp.poses[i]!.p.clone(), q: limp.poses[i]!.q.clone().multiply(part.rest) }));
     const pelvis = limp.poses[0]!.p;
-    p.blend = { t: 0, from, offX: pelvis.x - s.x, offZ: pelvis.z - s.z };
+    const clip = getUp?.() ?? null;
+    p.blend = { t: 0, from, offX: pelvis.x - s.x, offZ: pelvis.z - s.z, into: clip?.blend ?? GETUP_SECONDS, total: clip?.total ?? GETUP_SECONDS };
     // Too far to walk off smoothly (shouldn't happen with the server's slide): snap.
     if (Math.hypot(p.blend.offX, p.blend.offZ) > 4) p.blend.offX = p.blend.offZ = 0;
     this.dropBodies(p);
@@ -485,6 +506,7 @@ export class Ragdolls {
 
   private release(p: Person): void {
     this.dropBodies(p);
+    if (p.rig) p.rig.parts[0]!.bone.position.copy(p.rig.parts[0]!.local);
     p.limp = null;
     p.blend = null;
     p.root.rotation.set(0, p.root.rotation.y, 0);
@@ -503,7 +525,7 @@ export class Ragdolls {
     if (!limp || !p.rig) return false;
     if (limp.bodies) return true;
     this.makeRoom();
-    limp.bodies = this.createBodies(p.rig, limp.poses, limp.scales);
+    limp.bodies = this.createBodies(p.rig, limp.poses);
     limp.groupsOn = true;
     this.copyStatics(limp.poses[0]!.p.x, limp.poses[0]!.p.z);
     return true;
@@ -515,11 +537,12 @@ export class Ragdolls {
     while (active.length >= this.maxActive) this.dropBodies(active.shift()!);
   }
 
-  private createBodies(rig: Rig, poses: Pose[], scales: THREE.Vector3[]): RAPIER.RigidBody[] {
+  private createBodies(rig: Rig, poses: Pose[]): RAPIER.RigidBody[] {
+    // Rig shapes are in model units; the bones' own scale (Rocketbox armatures are in centimetres) doesn't apply.
+    const k = rig.model.getWorldScale(tmp.s).x;
     const bodies: RAPIER.RigidBody[] = [];
     for (const part of rig.parts) {
       const pose = poses[part.index]!;
-      const k = scales[part.index]!.x;
       const torso = part.def.kind === 'torso';
       const body = this.world.createRigidBody(
         RAPIER.RigidBodyDesc.dynamic()
@@ -768,16 +791,22 @@ function writeBones(rig: Rig, root: THREE.Object3D, poses: Pose[], scales: THREE
   for (const part of rig.parts) {
     const pose = poses[part.index]!;
     tmp.q.copy(pose.q).multiply(part.rest);
-    setBoneWorld(part.bone, pose.p, tmp.q, scales[part.index]!);
+    setBoneWorld(part.bone, part.parent < 0 ? pose.p : null, tmp.q, scales[part.index]!);
   }
 }
 
-function setBoneWorld(bone: THREE.Bone, p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3): void {
+/**
+ * Sets a bone's world rotation, and its position too for the root of the chain (the pelvis). The
+ * other bones keep their local offsets and scale, so the skeleton never stretches with joint drift
+ * and the clips (which only rotate them) find it as they left it.
+ */
+function setBoneWorld(bone: THREE.Bone, p: THREE.Vector3 | null, q: THREE.Quaternion, s: THREE.Vector3): void {
   const parent = bone.parent!;
   parent.updateWorldMatrix(true, false);
-  tmp.m.compose(p, q, s);
+  tmp.m.compose(p ?? tmp.w.setFromMatrixPosition(bone.matrixWorld), q, s);
   tmp.inv.copy(parent.matrixWorld).invert();
   tmp.m.premultiply(tmp.inv);
-  tmp.m.decompose(bone.position, bone.quaternion, bone.scale);
+  tmp.m.decompose(tmp.v, bone.quaternion, tmp.s2);
+  if (p) bone.position.copy(tmp.v);
   bone.updateWorldMatrix(false, false);
 }

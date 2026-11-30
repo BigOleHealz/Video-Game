@@ -83,6 +83,8 @@ export interface RigPart {
   foot?: { center: THREE.Vector3; half: THREE.Vector3 };
   /** Hinge axis in the body frame. */
   axis?: THREE.Vector3;
+  /** The bone's local position as loaded (the pelvis's standing height: the in-place clips only rotate it). */
+  local: THREE.Vector3;
 }
 
 export interface Rig {
@@ -149,6 +151,7 @@ export function buildRig(model: THREE.Object3D): Rig | null {
       index: parts.length,
       parent: def.parent ? parts.findIndex((p) => p.def.name === def.parent) : -1,
       bone,
+      local: bone.position.clone(),
       rest: q.clone(),
       restInv: q.clone().invert(),
       capsule: { center: a.clone().add(b).multiplyScalar(0.5), rotation: new THREE.Quaternion().setFromUnitVectors(UP, seg.clone().divideScalar(length)), halfHeight: Math.max(0.005, length / 2), radius: def.radius },

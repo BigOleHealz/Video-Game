@@ -159,7 +159,7 @@ export class PedestrianView {
       view.root.rotation.set(0, p.yaw, 0);
       const key = `n${p.id}`;
       const mode = this.ragdolls
-        ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: 0, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick }, dt)
+        ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: 0, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick }, dt, () => view.loco?.getUp() ?? null)
         : p.health <= 0 ? 'limp' : 'anim';
       if (mode === 'limp') {
         if (!this.ragdolls) {

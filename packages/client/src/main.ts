@@ -311,7 +311,7 @@ async function main(): Promise<void> {
     get pedsDrawn() { return pedView.drawn; },
     get driversDrawn() { return drivers.drawn; },
     /** Ragdolls: limp bodies drawn, how many of them simulate, and how many have gone limp since load. */
-    get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned }; },
+    get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
@@ -536,10 +536,10 @@ async function main(): Promise<void> {
     const viewTick = Math.round(estimatedTick - INTERP_DELAY_TICKS);
     for (const p of remotes) {
       const avatar = avatars.get(p.id);
-      if (avatar?.visible) modes.set(p.id, ragdolls.track(`p${p.id}`, avatar, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick: viewTick }, frameDt));
+      if (avatar?.visible) modes.set(p.id, ragdolls.track(`p${p.id}`, avatar, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick: viewTick }, frameDt, () => locomotion.get(p.id)?.getUp() ?? null));
     }
     const mine = avatars.get(playerId);
-    if (mine?.visible && self && selfSnap) modes.set(playerId, ragdolls.track(`p${playerId}`, mine, { id: playerId, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y, alive: selfSnap.health > 0, down: selfSnap.down, tick: buffer.latestTick }, frameDt));
+    if (mine?.visible && self && selfSnap) modes.set(playerId, ragdolls.track(`p${playerId}`, mine, { id: playerId, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y, alive: selfSnap.health > 0, down: selfSnap.down, tick: buffer.latestTick }, frameDt, () => locomotion.get(playerId)?.getUp() ?? null));
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();

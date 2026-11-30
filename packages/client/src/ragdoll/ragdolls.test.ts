@@ -33,7 +33,7 @@ const JOINTS: [string, string | null, [number, number, number]][] = [
  * A skinned stand-in for a Rocketbox avatar. Each bone gets an arbitrary rest rotation (as the
  * real rig's bones have), so the tests show the ragdoll doesn't depend on the rig's bone axes.
  */
-function avatar(seed = 1): { root: THREE.Group; model: THREE.Group; bones: Map<string, THREE.Bone> } {
+function avatar(seed = 1, centimetres = false): { root: THREE.Group; model: THREE.Group; bones: Map<string, THREE.Bone> } {
   const bones = new Map<string, THREE.Bone>();
   const world = new Map<string, THREE.Matrix4>();
   let r = seed;
@@ -42,7 +42,8 @@ function avatar(seed = 1): { root: THREE.Group; model: THREE.Group; bones: Map<s
     const bone = new THREE.Bone();
     bone.name = `Bip01_${name}`;
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rand() * 3, rand() * 3, rand() * 3));
-    const w = new THREE.Matrix4().compose(new THREE.Vector3(...pos), q, new THREE.Vector3(1, 1, 1));
+    // Like the Rocketbox exports: an armature scaled 0.01 over bones laid out in centimetres.
+    const w = new THREE.Matrix4().compose(new THREE.Vector3(...pos).multiplyScalar(centimetres ? 100 : 1), q, new THREE.Vector3(1, 1, 1));
     world.set(name, w);
     const local = parent ? world.get(parent)!.clone().invert().multiply(w) : w;
     local.decompose(bone.position, bone.quaternion, bone.scale);
@@ -55,7 +56,10 @@ function avatar(seed = 1): { root: THREE.Group; model: THREE.Group; bones: Map<s
   geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4));
   const mesh = new THREE.SkinnedMesh(geometry);
   const model = new THREE.Group();
-  model.add(bones.get('Pelvis')!, mesh);
+  const armature = new THREE.Group();
+  if (centimetres) armature.scale.setScalar(0.01);
+  armature.add(bones.get('Pelvis')!);
+  model.add(armature, mesh);
   model.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton([...bones.values()]));
   const root = new THREE.Group();
@@ -126,6 +130,19 @@ describe('ragdolls', () => {
     expect(r.active).toBe(1);
     run(r, root, person({ alive: false }), 0.3);
     expect(at(bones.get('Pelvis')!).distanceTo(pelvis)).toBeGreaterThan(0.01);
+    r.dispose();
+  });
+
+  it('works the same on a centimetre armature (as the Rocketbox exports are)', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root, bones } = avatar(4, true);
+    run(r, root, person(), 0.05);
+    run(r, root, person({ alive: false }), 3);
+    const pelvis = at(bones.get('Pelvis')!);
+    expect(pelvis.y).toBeLessThan(0.4);
+    expect(pelvis.y).toBeGreaterThan(0.02);
+    expect(Math.hypot(pelvis.x - spawn.x, pelvis.z - spawn.z)).toBeLessThan(1.6);
+    expect(at(bones.get('L_Thigh')!).distanceTo(at(bones.get('L_Calf')!))).toBeCloseTo(0.425, 1);
     r.dispose();
   });
 
@@ -204,13 +221,34 @@ describe('ragdolls', () => {
     r.dispose();
   });
 
+  it('with a stand-up clip, the body blends into it and stays out of its gun until the clip ends', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root } = avatar(12);
+    run(r, root, person(), 0.05);
+    run(r, root, person({ down: true }), 0.5);
+    let calls = 0;
+    const getUp = () => { calls++; return { blend: 0.4, total: 1.6 }; };
+    const frame = (s: PersonState) => { r.step(1 / 60); root.position.set(s.x, 0, s.z); return r.track('p7', root, s, 1 / 60, getUp); };
+    let mode = '';
+    let t = 0;
+    for (; mode !== 'blend'; t += 1 / 60) mode = frame(person({ down: true }));
+    expect(calls).toBe(1);
+    for (let k = 0; k < 1.5 * 60; k++) expect(frame(person({ down: k < 30 }))).toBe('blend');
+    for (let k = 0; k < 10; k++) mode = frame(person());
+    expect(mode).toBe('anim');
+    expect(calls).toBe(1);
+    r.dispose();
+  });
+
   it('respawning drops the body at once', () => {
     const r = new Ragdolls(physics, 8);
-    const { root } = avatar(13);
+    const { root, bones } = avatar(13);
     run(r, root, person(), 0.05);
     run(r, root, person({ alive: false }), 0.5);
     expect(run(r, root, person({ x: spawn.x + 20 }), 1 / 60)).toBe('anim');
     expect(r.limp).toBe(0);
+    // Standing height back for the clips (they only rotate the pelvis).
+    expect(at(bones.get('Pelvis')!).y).toBeGreaterThan(0.85);
     r.dispose();
   });
 
