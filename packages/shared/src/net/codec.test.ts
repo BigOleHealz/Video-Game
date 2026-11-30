@@ -136,6 +136,17 @@ describe('codec', () => {
     expect(decoded.players[1]?.jackTicks).toBeUndefined();
   });
 
+  it('round-trips a player\'s aim pitch to under a degree, and leaves level aim off', () => {
+    const base = { x: 1, y: 0, z: 2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [{ ...base, id: 1, aim: 1.4 }, { ...base, id: 2 }, { ...base, id: 3, aim: -1.4, ride: 1, speed: 2, steer: 0 }, { ...base, id: 4, aim: 0.3 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.players.map((p) => p.id)).toEqual([1, 2, 3, 4]);
+    expect(decoded.players[0]!.aim).toBeCloseTo(1.4, 1);
+    expect(decoded.players[1]!.aim).toBeUndefined();
+    expect(decoded.players[2]!.aim).toBeCloseTo(-1.4, 1);
+    expect(Math.abs(decoded.players[3]!.aim! - 0.3)).toBeLessThan(Math.PI / 180);
+  });
+
   it('round-trips swim state exactly, and a boat\'s model', () => {
     const swimmer = { id: 5, x: 50, y: -3.4, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 1, air: 12 + 7 / 30, surfacing: true, push: 3, scuba: true };
     const vaulting = { id: 6, x: 43, y: 0.5, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 2, move: 12, side: 0 };
