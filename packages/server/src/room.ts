@@ -40,6 +40,7 @@ import { PATROL_COUNT, Traffic } from './traffic';
 import { Pedestrians, PUNCH_DAMAGE } from './pedestrians';
 import { Police, POLICE_LOOKS } from './police';
 import { Economy } from './economy';
+import { Marina } from './marina';
 import { PatrolBoats } from './patrol-boats';
 import { Pursuit } from './pursuit';
 
@@ -72,6 +73,8 @@ export class Room {
   readonly pursuit: Pursuit;
   /** The marine unit: police boats after suspects in the bay. */
   readonly patrol: PatrolBoats;
+  /** The East Quay marina's dockmaster and the boats' moorings. */
+  readonly marina: Marina;
   readonly peds: Pedestrians;
   readonly casino: Casino;
   /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
@@ -158,6 +161,12 @@ export class Room {
       blast: (x, y, z) => this.combat.addBlast(x, y, z),
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
       spill: (x, y, z, cash, tick) => this.economy.drop(x, y, z, cash, tick),
+    });
+    this.marina = new Marina(this.sim, {
+      post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
+      isAlive: (id) => this.peds.isAlive(id),
+      where: (id) => this.peds.peds.get(id) ?? null,
+      record: (id, crime, tick) => this.police.record(id, crime, tick),
     });
     this.market = new Market(this.sim, {
       post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
@@ -257,7 +266,11 @@ export class Room {
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
-        if (now && now !== was) this.pullOutDriver(now, player.id);
+        if (now && now !== was) {
+          this.pullOutDriver(now, player.id);
+          // A yacht-club boat taken in the dockmaster's sight is theft too.
+          this.marina.boarded(player.id, now, this.tick);
+        }
         player.ack = input.seq;
       }
     }
@@ -275,6 +288,7 @@ export class Room {
     this.basketball?.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);
+    this.marina.step(this.tick);
   }
 
   /** Where a car's driver gets out: beside the driver's (left) door, level with the seat. */
