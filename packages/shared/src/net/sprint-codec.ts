@@ -1,7 +1,7 @@
 import { SPRINT_BOARD_SIZE, SPRINT_PHASES, type SprintEntry, type SprintPhase } from '../sprint/rules';
 
 /** Wire body for Marina Sprint. codec.ts owns the header and dispatches here. There is no action message: driving does everything. */
-export const SPRINT_STATE_TYPE = 13;
+export const SPRINT_STATE_TYPE = 14;
 
 /** Server → client: the room's leaderboard and that player's own run. Sent when either changes (about 40 bytes). */
 export interface SprintStateMessage {

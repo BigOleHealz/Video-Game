@@ -54,6 +54,8 @@ export class TouchState {
   dive = false;
   rise = false;
   usePressed = false;
+  /** JUMP, on foot: an edge, like ENTER. */
+  jumpPressed = false;
   reloadPressed = false;
   switchPressed = false;
   /** Set by the game each frame: what the use and fire buttons do here, when not their usual job ('' for usual). */
@@ -80,7 +82,10 @@ export class TouchState {
       if (this.swimming) {
         if (this.dive) buttons |= Buttons.Dive;
         if (this.rise) buttons |= Buttons.Rise;
-      } else if (this.fire) buttons |= Buttons.Fire;
+      } else {
+        if (this.fire) buttons |= Buttons.Fire;
+        if (this.jumpPressed) buttons |= Buttons.Jump;
+      }
     }
     return { moveX: a.moveX, moveZ, buttons };
   }

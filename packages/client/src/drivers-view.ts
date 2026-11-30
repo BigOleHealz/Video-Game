@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { AssetLibrary } from './assets';
-import { DRIVER_SEAT, type CarPose } from './car-fleet';
+import type { CarPose } from './car-fleet';
+import { STYLES, styleIndexFor } from './car-styles';
 import { POLICE_LOOK } from '@game/shared';
 import { PED_CAST, POLICE_CAST } from './pedestrians-view';
 import { seatBody } from './seated-pose';
@@ -12,6 +13,8 @@ interface Seated {
   root: THREE.Group;
   look: number;
   loading: boolean;
+  /** The car's driver's seat (its style's), in the car's frame. */
+  seat: THREE.Vector3;
   /** The posed body, once loaded (kept for reuse when the seat is freed). */
   body?: THREE.Object3D;
 }
@@ -47,16 +50,20 @@ export class DriversView {
     this.castSize = Math.max(1, Math.min(PED_CAST.length, castSize));
   }
 
-  private create(id: number, look: number): Seated {
+  private create(id: number, look: number, car: CarPose): Seated {
     const root = new THREE.Group();
     root.matrixAutoUpdate = false;
-    const seat: Seated = { root, look, loading: true };
+    const seatAt = STYLES[styleIndexFor(car.id, car.police)]!.seat;
+    const seat: Seated = { root, look, loading: true, seat: seatAt };
     this.seated.set(id, seat);
     this.group.add(root);
     const cast = look >= POLICE_LOOK ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : PED_CAST[look % this.castSize]!;
     const reuse = this.spare.get(look)?.pop();
     if (reuse) {
       this.spareCount--;
+      // The body was posed in another car's seat: sit it in this one's.
+      const hip = reuse.userData.hip as THREE.Vector3 | undefined;
+      if (hip) reuse.position.copy(seatAt).sub(hip);
       seat.body = reuse;
       root.add(reuse);
       seat.loading = false;
@@ -67,7 +74,8 @@ export class DriversView {
           if (this.seated.get(id) !== seat) return;
           const hip = seatBody(model);
           if (!hip) return;
-          model.position.copy(DRIVER_SEAT).sub(hip);
+          model.userData.hip = hip.clone();
+          model.position.copy(seatAt).sub(hip);
           model.traverse((o) => { o.castShadow = true; });
           seat.body = model;
           root.add(model);
@@ -76,7 +84,7 @@ export class DriversView {
         .finally(() => { seat.loading = false; });
     } else {
       const mesh = new THREE.Mesh(this.capsule, this.placeholderMaterial);
-      mesh.position.copy(DRIVER_SEAT).setY(DRIVER_SEAT.y - 0.1);
+      mesh.position.copy(seatAt).setY(seatAt.y - 0.1);
       seat.body = mesh;
       root.add(mesh);
       seat.loading = false;
@@ -124,7 +132,7 @@ export class DriversView {
       if (!keep.has(id) || (car && car.occupant! - 1 !== seat.look)) this.remove(id);
     }
     for (const { c } of near) {
-      const seat = this.seated.get(c.id) ?? this.create(c.id, c.occupant! - 1);
+      const seat = this.seated.get(c.id) ?? this.create(c.id, c.occupant! - 1, c);
       this.bodyMatrix(c, this.m);
       seat.root.matrix.copy(this.m);
       seat.root.matrixWorldNeedsUpdate = true;

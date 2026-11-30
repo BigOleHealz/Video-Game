@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CHEETAH } from '@game/shared';
+import { CHEETAH_STYLE, type CarStyle } from './car-styles';
 
 export interface CarPose {
   id: number;
@@ -29,31 +30,29 @@ const POLICE_PAINT = 0x0e1117;
  * The driver's hip point in the fitted car frame (forward -Z, road at y = 0): the left seat, low and
  * a little ahead of the centre, as in a mid-engined car.
  */
-export const DRIVER_SEAT = new THREE.Vector3(-0.37, 0.23, -0.22);
+export const DRIVER_SEAT = CHEETAH_STYLE.seat;
 
 /** Real-world car paints. Traffic picks one by id; the layout's own car (id 1) keeps the model's blue. */
 const PAINTS = [0xf2f2ef, 0xb9bcc0, 0x1b1c1e, 0x8f1d1d, 0x5a5f66, 0x2b3a4f, 0x2f4a3a, 0xc9b99a, 0x7a1f2b, 0x3c6e9e, 0xe8e2d0, 0x4b4f54];
 const ORIGINAL = -1;
-const BODY_MATERIAL = 'Cheetah_Body';
 /** Height (m) the body pitches and rolls about: roughly the centre of mass. */
 /** A culled car's bounding sphere (m): its half-length plus room for its shadow to fall into view. */
 const CULL_RADIUS = 6;
 const BODY_PIVOT = 0.45;
 /** Wrecks: every part darkened to burnt metal. */
 const BURNT = new THREE.Color(0x161412);
-/** The model's fake contact shadow: a quad wider and longer than the car, so it must not set the fit. */
-const SHADOW_MATERIAL = 'Cheetah_Shadow';
-const GLASS_MATERIAL = 'Cheetah_Glass';
+/** The Cheetah model's fake contact shadow: a quad wider and longer than the car, so it must not set the fit. */
+const SHADOW_MATERIAL = CHEETAH_STYLE.shadow!;
 /** Window opacity: still tinted, but a driver reads through it. */
 const GLASS_OPACITY = 0.3;
 
 /** Bounds of a model's visible car, leaving out the contact-shadow quad. */
-export function carBounds(model: THREE.Object3D): THREE.Box3 {
+export function carBounds(model: THREE.Object3D, shadow: string | undefined = SHADOW_MATERIAL): THREE.Box3 {
   const box = new THREE.Box3();
   model.updateMatrixWorld(true);
   model.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || (!Array.isArray(mesh.material) && mesh.material.name === SHADOW_MATERIAL)) return;
+    if (!mesh.isMesh || (!Array.isArray(mesh.material) && mesh.material.name === shadow)) return;
     box.expandByObject(mesh, true);
   });
   return box.isEmpty() ? box.setFromObject(model) : box;
@@ -184,7 +183,12 @@ export class CarFleet {
   /** Cars drawn last frame (for tests and the perf readout). */
   drawn = 0;
 
-  constructor(readonly capacity: number, placeholderMaterial: THREE.Material) {
+  constructor(
+    readonly capacity: number,
+    placeholderMaterial: THREE.Material,
+    /** What this fleet draws: one model, its paint and glass materials. The default is the Cheetah. */
+    readonly style: CarStyle = CHEETAH_STYLE,
+  ) {
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
     this.placeholder.count = 0;
     this.placeholder.castShadow = true;
@@ -201,13 +205,13 @@ export class CarFleet {
   setModel(model: THREE.Object3D): void {
     // Fit the body to the collision box. The shadow quad is far bigger than the car, and fitting
     // to it drew every car at 70% of its box: a hand shorter than it hits, and too low for a driver.
-    const size = carBounds(model).getSize(new THREE.Vector3());
+    const size = carBounds(model, this.style.shadow).getSize(new THREE.Vector3());
     const root = new THREE.Group();
     root.add(model);
     model.scale.setScalar((CHEETAH.halfLength * 2) / Math.max(size.x, size.z));
     if (size.x > size.z) model.rotation.y = Math.PI / 2;
     root.updateMatrixWorld(true);
-    model.position.y -= carBounds(model).min.y;
+    model.position.y -= carBounds(model, this.style.shadow).min.y;
     root.updateMatrixWorld(true);
     this.roof = roofTop(root) ?? this.roof;
     // Hubs: the Wheel_XX pivots, in the fitted car frame.
@@ -250,12 +254,14 @@ export class CarFleet {
       const merged = mergeGeometries(geometries);
       for (const g of geometries) g.dispose();
       if (!merged) continue;
-      const body = material.name === BODY_MATERIAL;
+      const body = this.style.body.includes(material.name);
       let mat = clones.get(material);
       if (!mat) {
         mat = material.clone() as THREE.MeshStandardMaterial;
         // The scan's windows are half-opaque smoked glass: light the tint so the driver shows through.
-        if (material.name === GLASS_MATERIAL) {
+        if (this.style.glass.includes(material.name)) {
+          mat.transparent = true;
+          mat.depthWrite = false;
           mat.opacity = Math.min(mat.opacity, GLASS_OPACITY);
           // Smooth glass: the scan's rough clearcoat read as a milky grey sheet that hid the cabin.
           mat.metalness = 0;
@@ -320,7 +326,7 @@ export class CarFleet {
       this.base.compose(this.p.set(car.x, car.y, car.z), this.q.setFromAxisAngle(this.up, car.yaw), this.one);
       this.bodyMatrix(car, this.m);
       const turns = this.roll(car, dt);
-      const paint = car.police ? POLICE_PAINT : paintFor(car.id);
+      const paint = car.police ? POLICE_PAINT : this.style.repaint ? paintFor(car.id) : ORIGINAL;
       for (const part of meshes) {
         if (part.mount.kind === 'body') part.mesh.setMatrixAt(i, this.m);
         else part.mesh.setMatrixAt(i, this.wheelMatrix(part.mount.kind, part.mount.corner, car, turns));
@@ -332,6 +338,8 @@ export class CarFleet {
       }
     }
     this.drawn = n;
+    // A style with no car in view costs nothing.
+    this.group.visible = n > 0;
     for (const id of this.rolled.keys()) if (!this.seen.has(id)) this.rolled.delete(id);
     for (const part of meshes) {
       part.mesh.count = n;
