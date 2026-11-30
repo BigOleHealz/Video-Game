@@ -1,0 +1,11 @@
+"Bream Fish" by BlueMesh (VapTor)
+https://sketchfab.com/3d-models/38b40ba469be42dfb319e01ce94df27f
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 38b40ba469be42dfb319e01ce94df27f)
+
+A sea bream, used as the Atlantic spadefish on the East Quay reef: the nearest realistic deep-bodied silver
+reef fish we found under a free licence. Its rig and animation are baked to the rest pose and removed, it is
+reduced to 3,500 triangles and oriented nose to -X (tools/assets/src/import-model.ts).

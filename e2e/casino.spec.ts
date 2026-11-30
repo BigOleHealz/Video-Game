@@ -30,7 +30,7 @@ interface CasinoView {
   dealer: number[];
   seats: { player: number; state: string; cards: number[]; outcome: string }[];
   you: { seat: number; cash: number; notice?: number; slot: { seq: number; reels: number[]; stake: number; payout: number } };
-  roulette: { phase: string; winning: number; history: number[]; bets: { spot: number; amount: number }[]; staked: number; returned: number };
+  roulette: { phase: string; winning: number; history: number[]; bets: { spot: number; amount: number }[]; table: { spot: number; amount: number }[]; staked: number; returned: number };
 }
 interface GameDebug {
   playerId: number;
@@ -216,6 +216,8 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
     throw new Error(`the roulette chips never landed: ${JSON.stringify(seen)}`, { cause: error });
   }
   expect(await game(a, (g) => g.casino!.you.cash)).toBe(cashBefore - 20);
+  // The felt shows everyone's chips, so a player's own show on it too.
+  expect((await game(a, (g) => g.casino!.roulette.table))!).toEqual([{ spot: 17, amount: 10 }, { spot: 37, amount: 10 }]);
   // The clock runs 15 s, then the wheel spins 6 s, then the result shows.
   await expect.poll(() => game(a, (g) => g.casino?.roulette.phase), { timeout: 40_000, intervals: [250] }).toBe('spin');
   const spinning = (await game(a, (g) => g.casino!.roulette))!;
@@ -235,8 +237,21 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
 
   // Player A comes back past the west end of the roulette table and through the archway.
   await walkTo(a, -58, 150.2, 1);
-  await walkTo(a, -58, 155, 1);
-  await walkTo(a, -62, 155, 1);
+  await walkTo(a, -58, 154.5, 1);
+  // The high-limit salon on the south wall: its machines take $100, not the floor's $10.
+  await walkTo(a, -57.5, 156.3, 0.6);
+  await a.waitForTimeout(1200);
+  const salonBefore = (await game(a, (g) => g.casino!.you))!;
+  await game(a, (g) => g.casinoAction(7, 10));
+  await a.waitForTimeout(400);
+  expect((await game(a, (g) => g.casino!.you.slot.seq))!).toBe(salonBefore.slot.seq);
+  await game(a, (g) => g.casinoAction(7, 100));
+  await expect.poll(() => game(a, (g) => g.casino?.you.slot.seq), { timeout: 15_000 }).toBe(salonBefore.slot.seq + 1);
+  const salonSpin = (await game(a, (g) => g.casino!.you))!;
+  expect(salonSpin.slot.stake).toBe(100);
+  expect(salonSpin.cash).toBe(salonBefore.cash - 100 + salonSpin.slot.payout);
+  await walkTo(a, -58, 154.5, 1);
+  await walkTo(a, -62, 154.5, 1);
   for (const page of [a, b]) {
     await walkTo(page, -62, 170.8, 0.9);
     await page.waitForTimeout(600);
