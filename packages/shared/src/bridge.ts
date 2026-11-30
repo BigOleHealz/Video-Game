@@ -238,3 +238,122 @@ export function roadTilt(bridges: readonly Bridge[], x: number, z: number, yaw: 
   // The grade climbs along -z: forward is (-sin, -cos), right is (cos, -sin).
   return { pitch: Math.atan(s.grade * Math.cos(yaw)), roll: Math.atan(s.grade * Math.sin(yaw)) };
 }
+
+/**
+ * The leaves' cycle. Gates come down and the lights flash (Warning), the leaves lift to LEAF_OPEN (Raising), hold
+ * (Open), come down (Lowering), and the gates lift (Clearing). The room's controller (stepBridge) moves a bridge
+ * from phase to phase; everything else follows from the phase and the ticks since it began, so prediction knows
+ * the leaves' angle at any tick.
+ */
+export const LeafPhase = { Closed: 0, Warning: 1, Raising: 2, Open: 3, Lowering: 4, Clearing: 5 } as const;
+export type LeafPhase = (typeof LeafPhase)[keyof typeof LeafPhase];
+
+/** One bridge's place in the cycle: its phase and the tick it began. */
+export interface BridgeState {
+  phase: LeafPhase;
+  since: number;
+}
+
+const TICKS = 30;
+/** How long each phase lasts (ticks). Open is the least it holds: a tall boat still in the opening keeps it up. */
+export const PHASE_TICKS: Record<LeafPhase, number> = {
+  [LeafPhase.Closed]: 150 * TICKS,
+  [LeafPhase.Warning]: 5 * TICKS,
+  [LeafPhase.Raising]: 8 * TICKS,
+  [LeafPhase.Open]: 14 * TICKS,
+  [LeafPhase.Lowering]: 8 * TICKS,
+  [LeafPhase.Clearing]: 3 * TICKS,
+};
+/** A tall boat waiting opens a bridge early, but only once it has been closed this long (ticks). */
+export const MIN_CLOSED_TICKS = 30 * TICKS;
+/** The bridges' openings are staggered by this much (ticks), so they don't open together. */
+export const BRIDGE_STAGGER = 75 * TICKS;
+/** The gates stand this far back from each hinge (m), on the level crest's approach. */
+export const GATE_BACK = 7;
+
+/** Each bridge's state when a room starts: closed, staggered so the first opens a minute or so in. */
+export const initialBridgeStates = (count: number): BridgeState[] =>
+  Array.from({ length: count }, (_, i) => ({ phase: LeafPhase.Closed, since: -PHASE_TICKS[LeafPhase.Closed] + 60 * TICKS + i * BRIDGE_STAGGER }));
+
+const ease = (t: number) => t * t * (3 - 2 * t);
+
+/** The leaves' angle (rad, 0 closed) in `state` at `tick`: eased up and down over Raising and Lowering. */
+export function leafAngle(state: BridgeState, tick: number): number {
+  const t = Math.min(1, Math.max(0, (tick - state.since) / PHASE_TICKS[state.phase]));
+  if (state.phase === LeafPhase.Raising) return LEAF_OPEN * ease(t);
+  if (state.phase === LeafPhase.Open) return LEAF_OPEN;
+  if (state.phase === LeafPhase.Lowering) return LEAF_OPEN * (1 - ease(t));
+  return 0;
+}
+
+/** Whether the gates are down (anything but Closed): traffic and people wait behind them. */
+export const gatesDown = (state: BridgeState): boolean => state.phase !== LeafPhase.Closed;
+
+/**
+ * The room's controller, once a tick: moves the bridge on when its phase is up. `tallBoat` says a boat too tall
+ * for the closed deck is waiting at or passing through the opening: it opens the bridge early and holds it open.
+ */
+export function stepBridge(state: BridgeState, tick: number, tallBoat: boolean): void {
+  const age = tick - state.since;
+  const next = (phase: LeafPhase) => {
+    state.phase = phase;
+    state.since = tick;
+  };
+  switch (state.phase) {
+    case LeafPhase.Closed:
+      if (age >= PHASE_TICKS[LeafPhase.Closed] || (tallBoat && age >= MIN_CLOSED_TICKS)) next(LeafPhase.Warning);
+      break;
+    case LeafPhase.Open:
+      if (age >= PHASE_TICKS[LeafPhase.Open] && !tallBoat) next(LeafPhase.Lowering);
+      break;
+    default:
+      if (age >= PHASE_TICKS[state.phase]) next(state.phase === LeafPhase.Clearing ? LeafPhase.Closed : ((state.phase + 1) as LeafPhase));
+  }
+}
+
+/** The gate lines (z): northbound traffic stops at `south`, southbound at `north`. */
+export const gateLines = (b: Bridge): { south: number; north: number } => ({ south: b.openSouth + GATE_BACK, north: b.openNorth - GATE_BACK });
+
+/** Whether (x, z) is on a bridge's deck between its gates (where nobody new goes while they're down). */
+export const behindGates = (b: Bridge, x: number, z: number): boolean => Math.abs(x - b.x) <= b.width / 2 && z < b.openSouth + GATE_BACK && z > b.openNorth - GATE_BACK;
+
+/**
+ * Whether stepping from (x0, z0) to (x1, z1) is barred: onto a bridge's gated span from outside it while the gates
+ * are down, or off a leaf into the gap between raised ones. `states` by bridge index.
+ */
+export function barred(bridges: readonly Bridge[], states: readonly BridgeState[], angles: readonly number[], x0: number, z0: number, x1: number, z1: number): boolean {
+  for (let i = 0; i < bridges.length; i++) {
+    const b = bridges[i]!;
+    const s = states[i];
+    if (!s || !gatesDown(s) || !behindGates(b, x1, z1)) continue;
+    if (!behindGates(b, x0, z0)) return true;
+    if (deckAt(b, z1, angles[i] ?? 0) === null) return true;
+  }
+  return false;
+}
+
+/**
+ * The leaves as the colliders need them: for each station interval on a leaf, the hinge it turns about (z) and
+ * which way it lifts (+1 the south leaf, rising northward; -1 the north leaf).
+ */
+export function leafOf(b: Bridge, za: number, zb: number): { hinge: number; sense: 1 | -1 } | null {
+  const mid = (za + zb) / 2;
+  if (mid < b.openSouth && mid > (b.openSouth + b.openNorth) / 2) return { hinge: b.openSouth, sense: 1 };
+  if (mid > b.openNorth && mid < (b.openSouth + b.openNorth) / 2) return { hinge: b.openNorth, sense: -1 };
+  return null;
+}
+
+/** Where someone left standing in the gap as the leaves lift goes: onto the nearer leaf's tip (z). */
+export function nearestTip(b: Bridge, z: number, angle: number): number {
+  const reach = LEAF_LENGTH * Math.cos(angle) - 0.02;
+  return z >= (b.openSouth + b.openNorth) / 2 ? b.openSouth - reach : b.openNorth + reach;
+}
+
+/** A tall boat this close to a bridge's opening (m off its centre line, and along it from mid-span) has the leaves lifted for her. */
+const BOAT_CALL_REACH = 60;
+
+/** Whether a boat with `airDraft` at (x, z) is too tall for the closed deck and at the bridge's opening, waiting or passing. */
+export function tallBoatAt(b: Bridge, x: number, z: number, airDraft: number): boolean {
+  if (airDraft <= BRIDGE_RISE - DECK_DEPTH - WATER_LEVEL) return false;
+  return Math.abs(x - b.x) < BOAT_CALL_REACH && Math.abs(z - (b.openSouth + b.openNorth) / 2) < LEAF_LENGTH + 4;
+}

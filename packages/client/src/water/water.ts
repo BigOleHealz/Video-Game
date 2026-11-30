@@ -36,6 +36,7 @@ import type { WaterQuality } from '../quality';
 import { bakeShoreField, type LandRect } from './shore';
 import { bakeWaveFrames } from './spectrum';
 import { SWELLS, swellTerms } from './waves';
+import { HULL_BOW, HULL_INSET, MAX_HULLS, nearestHulls, type HullFootprint } from './hull-mask';
 
 type FloatNode = THREE.Node<'float'>;
 type Vec2Node = THREE.Node<'vec2'>;
@@ -202,6 +203,9 @@ export class BayWater {
   private readonly offset = uniform(new THREE.Vector2());
   private readonly disposables: { dispose(): void }[] = [];
   private readonly grid: boolean;
+  /** Per masked hull: (x, z, sin yaw, cos yaw) and (half length, half beam); a zero length masks nothing. */
+  private readonly hullPose = Array.from({ length: MAX_HULLS }, () => uniform(new THREE.Vector4()));
+  private readonly hullSize = Array.from({ length: MAX_HULLS }, () => uniform(new THREE.Vector2()));
 
   constructor(options: BayWaterOptions) {
     const { quality, level } = options;
@@ -312,6 +316,22 @@ export class BayWater {
     material.roughnessNode = mix(alpha.sqrt(), float(0.75), foam);
 
     // Flat water needs no vertices but the corners.
+    // No water inside a hull (see hull-mask.ts): the same test as hullCovers, for each slot.
+    let dry: THREE.Node<'bool'> | null = null;
+    for (let i = 0; i < MAX_HULLS; i++) {
+      const pose = this.hullPose[i]!;
+      const size = this.hullSize[i]!;
+      const dx = p.x.sub(pose.x);
+      const dz = p.z.sub(pose.y);
+      const ahead = dx.mul(pose.z).add(dz.mul(pose.w)).negate();
+      const right = dx.mul(pose.w).sub(dz.mul(pose.z));
+      const hl = size.x.mul(HULL_INSET);
+      const beam = size.y.mul(HULL_INSET).mul(hl.sub(ahead).div(max(hl.mul(HULL_BOW), 1e-3)).min(1));
+      const inside = ahead.abs().lessThan(hl).and(right.abs().lessThan(beam));
+      dry = dry ? dry.or(inside) : inside;
+    }
+    material.maskNode = dry!.not();
+
     const geometry = surfaceGrid(this.grid ? Math.max(4, quality.grid) : 1);
     this.disposables.push(geometry);
     this.surface = new THREE.Mesh(geometry, material);
@@ -361,6 +381,18 @@ export class BayWater {
     this.surface.position.x = x;
     this.surface.position.z = z;
     this.offset.value.set(x, z);
+  }
+
+  /** The hulls afloat this frame; the water stays out of the nearest few. */
+  setHulls(hulls: readonly HullFootprint[], viewer: { x: number; z: number }): void {
+    const near = nearestHulls(hulls, viewer);
+    for (let i = 0; i < MAX_HULLS; i++) {
+      const h = near[i];
+      if (h) {
+        this.hullPose[i]!.value.set(h.x, h.z, Math.sin(h.yaw), Math.cos(h.yaw));
+        this.hullSize[i]!.value.set(h.halfLength, h.halfWidth);
+      } else this.hullSize[i]!.value.set(0, 0);
+    }
   }
 
   dispose(): void {
