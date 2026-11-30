@@ -193,6 +193,28 @@ describe('codec', () => {
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
+  it('round-trips the Zombie Survival state and refuses a bad one', () => {
+    const state = {
+      type: MessageType.ZombieState,
+      phase: 'wave' as const,
+      wave: 4,
+      left: 17,
+      nextAt: 400_000,
+      kills: 63,
+      joined: true,
+      board: [{ wave: 6, kills: 140, players: 3 }, { wave: 4, kills: 51, players: 1 }],
+    };
+    expect(decode(encode(state))).toEqual(state);
+    const empty = { type: MessageType.ZombieState, phase: 'idle' as const, wave: 0, left: 0, nextAt: 0, kills: 0, joined: false, board: [] };
+    expect(decode(encode(empty))).toEqual(empty);
+    const bytes = new Uint8Array(encode(state));
+    expect(() => decode(bytes.slice(0, bytes.length - 2))).toThrow(ProtocolError);
+    // The phase is the first body byte: after the 2-byte header.
+    const bad = bytes.slice();
+    bad[2] = 99;
+    expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+
   it('rejects truncated and malformed casino messages', () => {
     const bytes = new Uint8Array(encode({ type: MessageType.CasinoAction, action: 2, arg: 0 }));
     expect(() => decode(bytes.slice(0, 3))).toThrow(ProtocolError);
