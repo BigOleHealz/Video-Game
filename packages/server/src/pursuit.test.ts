@@ -104,6 +104,24 @@ describe('police pursuit', () => {
     expect(rammed).toBeGreaterThan(0);
   });
 
+  it('sees a driver down a clear avenue, beyond earshot: their own car does not hide them', () => {
+    const { room, p, car } = suspect();
+    run(room, 30 * 3);
+    const v = cruisers(room)[0]!;
+    // Behind the suspect on the same avenue, 30 m back, well past hearing range and nothing in between.
+    v.x = car.x;
+    v.z = car.z + 30;
+    v.yaw = 0;
+    v.speed = 0;
+    let seen = false;
+    run(room, 12, () => {
+      drive(room, p.id, car, 0);
+      if (room.pursuit.cruisers.get(v.id)!.seen) seen = true;
+    });
+    expect(Math.hypot(v.x - car.x, v.z - car.z)).toBeGreaterThan(20);
+    expect(seen).toBe(true);
+  });
+
   it('loses the suspect once they are out of sight long enough: a star drops and the cruisers leave', () => {
     const { room, p } = suspect();
     run(room, 30 * 6);

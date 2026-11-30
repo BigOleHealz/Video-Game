@@ -251,7 +251,7 @@ export class Pursuit {
       v.siren = true;
       const far = !wanted || Math.hypot(p!.x - v.x, p!.z - v.z) > ROADBLOCK_CLEAR;
       if (!far) c.held = tick;
-      if (wanted) this.look(c, v, p!.x, p!.y, p!.z, tick);
+      if (wanted) this.look(c, v, p!.x, p!.y, p!.z, tick, false, p!.vehicle);
       if (far && tick - c.held > 60 && !this.seenByPlayers(v.x, v.z)) this.remove(c);
       return;
     }
@@ -270,7 +270,7 @@ export class Pursuit {
     const sx = car ? car.x : p!.x;
     const sz = car ? car.z : p!.z;
     const dist = Math.hypot(sx - v.x, sz - v.z);
-    this.look(c, v, sx, p!.y, sz, tick, submerged(p!));
+    this.look(c, v, sx, p!.y, sz, tick, submerged(p!), p!.vehicle);
     const still = !car || Math.abs(car.speed) < 1.5;
     c.stopped = still && dist < STOP_RANGE && c.seen ? c.stopped + 1 : 0;
 
@@ -352,12 +352,13 @@ export class Pursuit {
   }
 
   /** Sight check: reports contact to the police while the suspect is in clear view. */
-  private look(c: Cruiser, v: VehicleState, x: number, y: number, z: number, tick: number, hidden = false): void {
+  private look(c: Cruiser, v: VehicleState, x: number, y: number, z: number, tick: number, hidden = false, target = 0): void {
     if (tick < c.nextSight) return;
     c.nextSight = tick + SIGHT_TICKS;
     const d = Math.hypot(x - v.x, z - v.z);
     // Close by, they know where you are (round the corner, behind a van) without a clear line. A diver deep enough under is gone.
-    c.seen = !hidden && (d < HEAR_RANGE || (d < CRUISER_SIGHT && this.clearLine(v.x, EYE, v.z, x, y + CHEST, z, c.id)));
+    // A driver's own car (`target`) doesn't hide them.
+    c.seen = !hidden && (d < HEAR_RANGE || (d < CRUISER_SIGHT && this.clearLine(v.x, EYE, v.z, x, y + CHEST, z, c.id, target)));
     if (c.seen) this.police.spot(c.target, x, z, tick);
   }
 
