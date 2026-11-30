@@ -28,6 +28,8 @@ import { EstateRoomView, estateDoorMarkers } from './estate-room';
 import { EstateUi } from './estate-ui';
 import { SprintUi } from './sprint-ui';
 import { SprintView } from './sprint-view';
+import { ZombieUi } from './zombie-ui';
+import { ZombieView } from './zombie-view';
 import { BankUi } from './bank-ui';
 import { BankRoom } from './bank-room';
 import { MarketUi } from './market-ui';
@@ -393,6 +395,9 @@ async function main(): Promise<void> {
   const sprintView = new SprintView();
   world.scene.add(sprintView.group);
   const sprintUi = new SprintUi(() => playerId);
+  const zombieView = new ZombieView();
+  world.scene.add(zombieView.group);
+  const zombieUi = new ZombieUi();
   let wasSeated = false;
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
@@ -591,6 +596,9 @@ async function main(): Promise<void> {
     onEstate(state) {
       estateUi.update(state);
       estateRoom?.show(state.safes[estateRoom.estate.index]);
+    },
+    onZombie(state) {
+      zombieUi.update(state);
     },
     onSprint(state) {
       sprintUi.update(state);
@@ -1371,6 +1379,7 @@ async function main(): Promise<void> {
       input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, estateEntrances);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
+      zombieUi.frame(estimatedTick, predictor.state.x, predictor.state.z);
     }
     frame.setNight(world.night);
     lamps.update(target);
@@ -1400,6 +1409,8 @@ async function main(): Promise<void> {
     estateMarkers.dispose();
     estateUi.dispose();
     sprintUi.dispose();
+    zombieUi.dispose();
+    zombieView.dispose();
     sprintView.dispose();
     bankUi.dispose();
     bankRoom?.dispose();
