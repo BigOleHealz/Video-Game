@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { expect as baseExpect, test, type Page } from '@playwright/test';
+import { expect as baseExpect, test, type BrowserContext, type Page } from '@playwright/test';
 
 const expect = baseExpect.configure({ timeout: 30_000 });
 
@@ -7,13 +7,16 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 const PORT = 8789;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
+// Closed in afterAll, pass or fail: pages left open keep software-rendering and starve the next spec on the runner.
+const contexts: BrowserContext[] = [];
 
 test.beforeAll(async () => {
   server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', MARINE: '0' }, stdio: 'ignore' });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
 });
 
-test.afterAll(() => {
+test.afterAll(async () => {
+  for (const c of contexts.splice(0)) await c.close();
   server?.kill('SIGTERM');
 });
 
@@ -60,8 +63,9 @@ const tapUse = async (page: Page): Promise<void> => {
 test('a player goes into Hotel Maravela, rides the lift, and comes back out; the other only sees them outside', async ({ browser }) => {
   test.setTimeout(180_000);
   const viewport = { width: 480, height: 270 };
-  const a = await (await browser.newContext({ viewport })).newPage();
-  const b = await (await browser.newContext({ viewport })).newPage();
+  for (let i = 0; i < 2; i++) contexts.push(await browser.newContext({ viewport }));
+  const a = await contexts[0]!.newPage();
+  const b = await contexts[1]!.newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   const idA = await join(a);
