@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CROUCH_FADE, crouchStep, crouchWeight, gaitBlend, SpeedEstimator, type CrouchState } from './locomotion';
+import * as THREE from 'three/webgpu';
+import { CROUCH_FADE, crouchStep, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, SpeedEstimator, type CrouchState } from './locomotion';
 
 // Values the asset build reports for the Quaternius clips on our rig.
 const clips = {
@@ -95,5 +96,40 @@ describe('crouchStep', () => {
     // A crouch abandoned right at the start fades back out from the same small weight.
     const early = { phase: 'in' as const, t: 0.05 };
     expect(crouchWeight(crouchStep(early, false, 0, IN, OUT), OUT)).toBeCloseTo(crouchWeight(early, OUT), 1);
+  });
+});
+
+describe('Locomotion get-up', () => {
+  /** One bone whose height each clip sets: idle and gaits stand (1), the crouch holds 0.4, the stand-up rises 0.4 → 1 over a second. */
+  function rig(withCrouch: boolean) {
+    const root = new THREE.Group();
+    const bone = new THREE.Bone();
+    bone.name = 'hips';
+    root.add(bone);
+    const hold = (name: string, y: number) => new THREE.AnimationClip(name, 1, [new THREE.VectorKeyframeTrack('hips.position', [0, 1], [0, y, 0, 0, y, 0])]);
+    const set = new Map<string, THREE.AnimationClip>(['idle', ...GAITS].map((n) => [n, hold(n, 1)]));
+    if (withCrouch) {
+      set.set('crouchIdle', hold('crouchIdle', 0.4));
+      set.set('crouchOut', new THREE.AnimationClip('crouchOut', 1, [new THREE.VectorKeyframeTrack('hips.position', [0, 1], [0, 0.4, 0, 0, 1, 0])]));
+    }
+    return { root, bone, loco: new Locomotion(root, set, clips) };
+  }
+
+  it('holds the crouch, plays the stand-up, then hands back to the gaits', () => {
+    const { root, bone, loco } = rig(true);
+    loco.update(1 / 60, root.position);
+    expect(loco.getUp()).toEqual({ blend: GETUP_INTO_CROUCH, total: GETUP_INTO_CROUCH + 1 });
+    const at = (t: number) => {
+      for (let s = 0; s < t; s += 1 / 60) loco.update(1 / 60, root.position);
+      return bone.position.y;
+    };
+    expect(at(0.2)).toBeCloseTo(0.4, 2);
+    expect(at(0.5)).toBeGreaterThan(0.45);
+    expect(bone.position.y).toBeLessThan(0.9);
+    expect(at(1)).toBeCloseTo(1, 2);
+  });
+
+  it('says so when the clip set has no stand-up', () => {
+    expect(rig(false).loco.getUp()).toBeNull();
   });
 });

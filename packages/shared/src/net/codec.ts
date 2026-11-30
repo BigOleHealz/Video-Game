@@ -49,6 +49,8 @@ export interface PlayerSnapshot {
   /** Rounds in the magazine. */
   ammo: number;
   reloading: boolean;
+  /** Knocked down: alive but on the ground, can't move or fire. */
+  down: boolean;
   /** Police heat as this player's HUD shows it. Left out when sending means off. */
   wanted?: WantedView;
   /** Cash in their wallet, in whole dollars. Left out when sending means $0. */
@@ -100,6 +102,8 @@ export interface PedSnapshot {
   /** 0..PED_HEALTH; 0 is dead (the body stays a while). */
   health: number;
   running: boolean;
+  /** Knocked down: alive but on the ground (the client plays a ragdoll). */
+  down: boolean;
   /** Which body: an index into the client's street cast, or POLICE_LOOK and up for officers. */
   look: number;
 }
@@ -142,7 +146,7 @@ const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
 export const MAX_SHOTS_PER_SNAPSHOT = 255;
 const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 2 + 1 + 2 * 4 + 2 + 1 + 1 + 1;
 const BLAST_BYTES = 4 * 3;
-const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1;
+const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
 export const MAX_BLASTS_PER_SNAPSHOT = 255;
 const TWO_PI = Math.PI * 2;
@@ -210,7 +214,7 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, quantYaw(p.yaw)); o += 2;
       view.setUint16(o, p.vehicle); o += 2;
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(p.health))));
-      view.setUint8(o++, (p.weapon & 0x7f) | (p.reloading ? 0x80 : 0));
+      view.setUint8(o++, (p.weapon & 0x3f) | (p.down ? 0x40 : 0) | (p.reloading ? 0x80 : 0));
       view.setUint8(o++, Math.max(0, Math.min(255, p.ammo)));
       const wanted = p.wanted ?? WANTED_OFF;
       view.setUint8(o++, (Math.max(0, Math.min(7, wanted.stars)) & 7) | (HEAT_PHASES.indexOf(wanted.phase) << 3));
@@ -270,6 +274,7 @@ export function encode(message: Message): ArrayBuffer {
       // Health in the low 7 bits (rounded up, so a sliver never reads as dead), running in the top bit.
       view.setUint8(o++, Math.max(0, Math.min(127, Math.ceil(p.health))) | (p.running ? 0x80 : 0));
       view.setUint8(o++, p.look & 0xff);
+      view.setUint8(o++, p.down ? 1 : 0);
     }
     const drops = message.drops ?? [];
     if (drops.length > MAX_DROPS_PER_SNAPSHOT) throw new ProtocolError('too many cash drops in one snapshot');
@@ -339,7 +344,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const escape = view.getUint8(o++);
       const wanted: WantedView = { stars: heat & 7, phase: HEAT_PHASES[(heat >> 3) & 3]!, escape };
       const cash = view.getUint32(o); o += 4;
-      players.push({ id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x7f, ammo, reloading: (flags & 0x80) !== 0, wanted, cash });
+      players.push({ id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x3f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted, cash });
     }
     need(1);
     const vehicleCount = view.getUint8(o++);
@@ -408,7 +413,8 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const yaw = yawFrom(view.getUint16(o)); o += 2;
       const bits = view.getUint8(o++);
       const look = view.getUint8(o++);
-      peds.push({ id, x, y: 0, z, yaw, health: bits & 0x7f, running: (bits & 0x80) !== 0, look });
+      const down = (view.getUint8(o++) & 1) !== 0;
+      peds.push({ id, x, y: 0, z, yaw, health: bits & 0x7f, running: (bits & 0x80) !== 0, down, look });
     }
     need(1);
     const dropCount = view.getUint8(o++);
