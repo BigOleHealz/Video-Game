@@ -4,7 +4,7 @@ As of 2026-11-30. This turns the single shared world into an online game: a home
 
 ## Status
 
-O1 server side landed: a room manager (`server/src/room-manager.ts`) runs up to `MAX_ROOMS` rooms (default 2) of `ROOM_CAPACITY` in one process on one scheduler, with quick join, named rooms, `GET /api/rooms`, a 30 s reconnect grace with resume tokens, a deploy drain on `SIGTERM`, and `Room.dispose()` with a leak test. The home screen, client reconnect and the multi-room perf job follow.
+O1 has landed. On the server, a room manager (`server/src/room-manager.ts`) runs up to `MAX_ROOMS` rooms (default 2, from the multi-room perf job `server/perf/rooms.ts`) of `ROOM_CAPACITY` in one process on one scheduler. It has quick join, named rooms, `GET /api/rooms`, a 30 s reconnect grace with resume tokens, a deploy drain on `SIGTERM`, and `Room.dispose()` with a leak test. The client has a home screen (Play, room browser, graphics setting; `client/src/home.ts`) and a menu button that leaves to it without a reload. It reconnects with the resume token after drops, reloads into the same room after a deploy or a new build (`client/src/rejoin.ts`, per-tab session storage), and shows a version prompt.
 
 ## Where the server was before O1
 
