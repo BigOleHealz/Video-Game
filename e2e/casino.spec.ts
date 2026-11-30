@@ -30,6 +30,7 @@ interface CasinoView {
   dealer: number[];
   seats: { player: number; state: string; cards: number[]; outcome: string }[];
   you: { seat: number; cash: number; notice?: number; slot: { seq: number; reels: number[]; stake: number; payout: number } };
+  roulette: { phase: string; winning: number; history: number[]; bets: { spot: number; amount: number }[]; staked: number; returned: number };
 }
 interface GameDebug {
   playerId: number;
@@ -42,7 +43,7 @@ interface GameDebug {
   casinoAction(action: number, arg?: number): void;
 }
 
-// Action codes are CasinoActionCode in shared/net/casino-codec.ts: Bet 1, Hit 2, Stand 3, Double 4, Leave 5, Sit 6, Spin 7.
+// Action codes are CasinoActionCode in shared/net/casino-codec.ts: Bet 1, Hit 2, Stand 3, Double 4, Leave 5, Sit 6, Spin 7, Chip 8, ClearChips 9.
 const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
 
 async function join(page: Page): Promise<void> {
@@ -75,7 +76,7 @@ const tapUse = async (page: Page): Promise<void> => {
 };
 
 test('two players walk into the casino, sit at the blackjack table and play a hand together', async ({ browser }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(480_000);
   // A small viewport keeps two software-rendered pages fast enough to walk in.
   const viewport = { width: 480, height: 270 };
   const a = await (await browser.newContext({ viewport })).newPage();
@@ -197,9 +198,45 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   await a.waitForTimeout(400);
   expect((await game(a, (g) => g.casino!.you.slot.seq))!).toBe(spun.slot.seq);
 
-  // Player A comes back round the west end of the blackjack table.
-  await walkTo(a, -66.5, 145, 1);
-  await walkTo(a, -66.5, 152, 1);
+  // Roulette: A walks east along the bank side, round to the south of the roulette table, and puts two chips down.
+  // The wheel's number is the server's roll, so the test checks the books: what was staked, what came back, the history.
+  await walkTo(a, -64.2, 145, 1);
+  await walkTo(a, -58, 145, 1);
+  await walkTo(a, -58, 150.2, 1);
+  await walkTo(a, -54.5, 150.2, 0.5);
+  // Let the server catch up to where the client stopped before the chips go down.
+  await a.waitForTimeout(1500);
+  const cashBefore = (await game(a, (g) => g.casino!.you.cash))!;
+  await game(a, (g) => g.casinoAction(8, 17));
+  await game(a, (g) => g.casinoAction(8, 37));
+  try {
+    await expect.poll(() => game(a, (g) => g.casino?.roulette.bets.length), { timeout: 15_000 }).toBe(2);
+  } catch (error) {
+    const seen = await game(a, (g) => ({ self: g.self, casino: g.casino }));
+    throw new Error(`the roulette chips never landed: ${JSON.stringify(seen)}`, { cause: error });
+  }
+  expect(await game(a, (g) => g.casino!.you.cash)).toBe(cashBefore - 20);
+  // The clock runs 15 s, then the wheel spins 6 s, then the result shows.
+  await expect.poll(() => game(a, (g) => g.casino?.roulette.phase), { timeout: 40_000, intervals: [250] }).toBe('spin');
+  const spinning = (await game(a, (g) => g.casino!.roulette))!;
+  expect(spinning.winning).toBeGreaterThanOrEqual(0);
+  expect(spinning.winning).toBeLessThanOrEqual(36);
+  // Chips are refused once the wheel is going.
+  await game(a, (g) => g.casinoAction(8, 5));
+  await a.waitForTimeout(300);
+  expect((await game(a, (g) => g.casino!.roulette.bets.length))!).toBe(2);
+  await expect.poll(() => game(a, (g) => g.casino?.roulette.phase), { timeout: 30_000, intervals: [250] }).toBe('result');
+  const done = (await game(a, (g) => g.casino!))!;
+  expect(done.roulette.history[0]).toBe(spinning.winning);
+  expect(done.roulette.staked).toBe(20);
+  // Straight up pays 360, red pays 20: the return is one of the four combinations.
+  expect([0, 20, 360, 380]).toContain(done.roulette.returned);
+  expect(done.you.cash).toBe(cashBefore - 20 + done.roulette.returned);
+
+  // Player A comes back past the west end of the roulette table and through the archway.
+  await walkTo(a, -58, 150.2, 1);
+  await walkTo(a, -58, 155, 1);
+  await walkTo(a, -62, 155, 1);
   for (const page of [a, b]) {
     await walkTo(page, -62, 170.8, 0.9);
     await page.waitForTimeout(600);
