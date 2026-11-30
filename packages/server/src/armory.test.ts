@@ -33,6 +33,8 @@ describe('armory', () => {
     room.sim.setPlayer(a.id, { x: sidearm.x, y: 0, z: sidearm.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     room.step();
     expect(arms.owned & weaponBit(Weapon.Sidearm)).toBeTruthy();
+    // The bat was out, so it stays out: the gun waits in the inventory until they switch.
+    expect(arms.weapon).toBe(Weapon.Bat);
     expect(room.pickups.list().some((k) => k.weapon === Weapon.Sidearm && k.x === sidearm.x && k.z === sidearm.z)).toBe(false);
   });
 
