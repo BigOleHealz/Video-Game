@@ -94,6 +94,11 @@ export class Police {
   private nextId = OFFICER_ID_BASE;
   /** Fires an officer's shot at `player` (who may be in a car): the room damages them or the car and shows the tracer. */
   shoot?: (officer: number, player: number, shot: ShotEvent, damage: number, tick: number) => void;
+  /**
+   * Where the police think a player is when they are somewhere officers can't follow (the bank's or casino's pocket
+   * room): the street door. Undefined means where they stand.
+   */
+  locate?: (player: number) => { x: number; z: number } | undefined;
 
   constructor(
     private sim: Simulation,
@@ -128,7 +133,17 @@ export class Police {
     const p = this.sim.players.get(id);
     if (!s?.enabled || !p || isDead(p)) return;
     s.heat = addHeat(s.heat, crime);
-    this.contact(s, p.x, p.z, tick);
+    const at = this.locate?.(id) ?? p;
+    this.contact(s, at.x, at.z, tick);
+  }
+
+  /** Keeps the police on a suspect they know is inside (a bank job in progress): contact stays fresh, at the door. */
+  hold(id: number, tick: number): void {
+    const s = this.sessions.get(id);
+    const p = this.sim.players.get(id);
+    if (!s?.enabled || !p || isDead(p) || !starsFor(s.heat)) return;
+    const at = this.locate?.(id) ?? p;
+    this.contact(s, at.x, at.z, tick);
   }
 
   heat(id: number): number {
@@ -221,7 +236,8 @@ export class Police {
       }
       if (crew.length < officersFor(stars) && this.living() < MAX_OFFICERS && tick >= s.nextDispatch && tick - s.lastContact < PURSUIT_TICKS) {
         s.nextDispatch = tick + DISPATCH_TICKS;
-        this.dispatch(id, p.x, p.z, tick);
+        const at = this.locate?.(id) ?? p;
+        this.dispatch(id, at.x, at.z, tick);
       }
     }
     this.alive.length = 0;
@@ -242,7 +258,8 @@ export class Police {
     const dist = Math.hypot(p.x - o.x, p.z - o.z);
     if (tick >= o.nextSense) {
       o.nextSense = tick + SENSE_TICKS;
-      o.visible = !isDead(p) && dist < SIGHT_RANGE && this.clear(o.x, EYE, o.z, p.x, p.y + CHEST, p.z);
+      // Someone inside a pocket room is out of sight, however close the numbers say they are.
+      o.visible = !isDead(p) && !this.locate?.(o.target) && dist < SIGHT_RANGE && this.clear(o.x, EYE, o.z, p.x, p.y + CHEST, p.z);
       if (o.visible) this.contact(s, p.x, p.z, tick);
       if (o.visible) o.route = [];
       // Keep walking a route that still ends at the same corner; replanning from the nearest node
