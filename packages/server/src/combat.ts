@@ -34,6 +34,10 @@ import {
   STARTING_WEAPONS,
   WEAPONS,
   isDead,
+  KNOCKBACK_BLAST_SPEED,
+  KNOCKBACK_CAR_FRACTION,
+  KNOCKDOWN_BLAST_FRACTION,
+  KNOCKDOWN_TICKS,
   type BlastEvent,
   type InputCommand,
   type VehicleState,
@@ -59,6 +63,8 @@ export interface Arms {
   aim: number;
   /** A melee swing in the air: the tick it lands, and how far behind the attacker's view was (for rewinding targets). */
   swing: { at: number; lag: number } | null;
+  /** Tick a knocked-down player gets up, 0 when standing. */
+  downUntil: number;
 }
 
 import type { Pedestrians } from './pedestrians';
@@ -113,7 +119,7 @@ export class Combat {
   }
 
   add(id: number): void {
-    this.arms.set(id, { weapon: 0, ammo: WEAPONS.map((w) => w.magazine), reloadUntil: 0, nextShot: 0, lastHit: -Infinity, diedAt: 0, owned: STARTING_WEAPONS, aim: 0, swing: null });
+    this.arms.set(id, { weapon: 0, ammo: WEAPONS.map((w) => w.magazine), reloadUntil: 0, nextShot: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: STARTING_WEAPONS, aim: 0, swing: null });
     const p = this.sim.players.get(id);
     if (p) p.health = MAX_HEALTH;
   }
@@ -133,14 +139,14 @@ export class Combat {
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     const weapon = WEAPONS[arms.weapon]!;
     if (weapon.kind === 'melee') {
-      if (!(input.buttons & Buttons.Fire) || p.vehicle || arms.swing || tick < arms.nextShot) return;
+      if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || arms.swing || tick < arms.nextShot) return;
       arms.nextShot = tick + weapon.interval;
       arms.swing = { at: tick + (weapon.windup ?? 0), lag: tick - this.viewTick(input, tick) };
       if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'swing', target: 0 });
       return;
     }
     if (input.buttons & Buttons.Reload && !arms.reloadUntil && arms.ammo[arms.weapon]! < weapon.magazine) arms.reloadUntil = tick + weapon.reloadTicks;
-    if (!(input.buttons & Buttons.Fire) || p.vehicle || arms.reloadUntil || tick < arms.nextShot) return;
+    if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || arms.reloadUntil || tick < arms.nextShot) return;
     if (arms.ammo[arms.weapon]! <= 0) {
       arms.reloadUntil = tick + weapon.reloadTicks;
       return;
@@ -248,6 +254,28 @@ export class Combat {
     if (killed && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
   }
 
+  /** Damage from a car or blast: the victim, if they survive on foot, is knocked down. */
+  private hurtKnock(id: number, amount: number, tick: number, attacker: number, kvx: number, kvz: number): void {
+    this.hurt(id, amount, tick, attacker);
+    if (!this.alive(id)) return;
+    if (this.peds?.isPed(id)) this.peds.knockDown(id, tick, kvx, kvz);
+    else if (this.police?.isOfficer(id)) this.police.knockDown(id, tick, kvx, kvz);
+    else {
+      const p = this.sim.players.get(id)!;
+      p.down = true;
+      p.vx = kvx;
+      p.vz = kvz;
+      this.arms.get(id)!.downUntil = tick + KNOCKDOWN_TICKS;
+    }
+  }
+
+  /** Knockback velocity away from a blast: horizontal direction (kx, kz), speed falling off with the 3D distance d. */
+  private away(kx: number, kz: number, d: number): [number, number] {
+    const h = Math.hypot(kx, kz);
+    const speed = KNOCKBACK_BLAST_SPEED * Math.max(0, 1 - d / BLAST_RADIUS);
+    return h < 1e-6 ? [speed, 0] : [(kx / h) * speed, (kz / h) * speed];
+  }
+
   /** Damage to a player. Returns true when it killed them. */
   damage(id: number, amount: number, tick: number): boolean {
     const p = this.sim.players.get(id);
@@ -263,6 +291,8 @@ export class Combat {
     if (!(STARTING_WEAPONS & weaponBit(arms.weapon))) this.onDrop?.(arms.weapon, p.x, p.y, p.z, tick);
     arms.owned = STARTING_WEAPONS;
     if (!(arms.owned & weaponBit(arms.weapon))) arms.weapon = 0;
+    arms.downUntil = 0;
+    p.down = false;
     this.sim.exitVehicle(id);
     p.vx = p.vz = 0;
     return true;
@@ -286,13 +316,23 @@ export class Combat {
     for (const [id, p] of this.sim.players) {
       if (isDead(p) || p.vehicle) continue;
       const d = Math.hypot(p.x - x, p.y + 0.9 - y, p.z - z);
-      if (d < BLAST_RADIUS) this.hurt(id, BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS), tick, attacker);
+      const kx = p.x - x;
+      const kz = p.z - z;
+      if (d >= BLAST_RADIUS) continue;
+      const amount = BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS);
+      if (d < BLAST_RADIUS * KNOCKDOWN_BLAST_FRACTION) this.hurtKnock(id, amount, tick, attacker, ...this.away(kx, kz, d));
+      else this.hurt(id, amount, tick, attacker);
     }
     // Copied first: a death changes the live lists.
     const people = [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? [])];
     for (const t of people) {
       const d = Math.hypot(t.x - x, 0.9 - y, t.z - z);
-      if (d < BLAST_RADIUS) this.hurt(t.id, BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS), tick, attacker);
+      const kx = t.x - x;
+      const kz = t.z - z;
+      if (d >= BLAST_RADIUS) continue;
+      const amount = BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS);
+      if (d < BLAST_RADIUS * KNOCKDOWN_BLAST_FRACTION) this.hurtKnock(t.id, amount, tick, attacker, ...this.away(kx, kz, d));
+      else this.hurt(t.id, amount, tick, attacker);
     }
     this.peds?.alarm(x, z, BLAST_RADIUS * 5, tick);
     for (const v of this.sim.vehicles.values()) {
@@ -338,7 +378,7 @@ export class Combat {
         if (Math.abs(along) > CHEETAH.halfLength + 0.35 || Math.abs(side) > CHEETAH.halfWidth + 0.35) return;
         if (tick - (this.runover.get(id) ?? -Infinity) < RUNOVER_COOLDOWN_TICKS) return;
         this.runover.set(id, tick);
-        this.hurt(id, pace * RUNOVER_DAMAGE_PER_MS, tick, v.driver);
+        this.hurtKnock(id, pace * RUNOVER_DAMAGE_PER_MS, tick, v.driver, fx * v.speed * KNOCKBACK_CAR_FRACTION, fz * v.speed * KNOCKBACK_CAR_FRACTION);
       };
       for (const [id, p] of this.sim.players) if (!p.vehicle && !isDead(p)) hit(id, p.x, p.z);
       for (const p of [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? [])]) hit(p.id, p.x, p.z);
@@ -375,19 +415,22 @@ export class Combat {
       const p = this.sim.players.get(id);
       if (!p) continue;
       if (isDead(p)) {
+        p.down = false;
         if (tick - arms.diedAt >= RESPAWN_TICKS) {
           const at = this.respawn(id);
-          this.sim.setPlayer(id, { x: at.x, y: 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0, health: MAX_HEALTH });
+          this.sim.setPlayer(id, { x: at.x, y: 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0, health: MAX_HEALTH, down: false });
           arms.ammo = WEAPONS.map((w) => w.magazine);
           arms.lastHit = -Infinity;
         }
         continue;
       }
-      if (arms.swing && (p.vehicle || WEAPONS[arms.weapon]!.kind !== 'melee')) arms.swing = null;
+      // Knocked down, in a car, or holding something else: the swing never lands.
+      if (arms.swing && (p.vehicle || p.down || WEAPONS[arms.weapon]!.kind !== 'melee')) arms.swing = null;
       if (arms.swing && tick >= arms.swing.at) {
         this.land(id, arms, tick);
         arms.swing = null;
       }
+      if (p.down && tick >= arms.downUntil) p.down = false;
       if (arms.reloadUntil && tick >= arms.reloadUntil) {
         arms.ammo[arms.weapon] = WEAPONS[arms.weapon]!.magazine;
         arms.reloadUntil = 0;
