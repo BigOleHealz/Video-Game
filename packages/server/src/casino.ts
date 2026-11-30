@@ -13,12 +13,18 @@ import {
   inCasinoRoom,
   MessageType,
   SEAT_REACH,
+  SLOT_COOLDOWN_TICKS,
+  SLOT_STAKES,
+  slotMachineAt,
+  slotPayout,
+  spinReels,
   createRng,
   shuffledDeck,
   TABLE_REACH,
   type CasinoRecord,
   type CasinoStateMessage,
   type Simulation,
+  type SlotSpinWire,
   type Wallet,
 } from '@game/shared';
 
@@ -34,10 +40,20 @@ export function seededDecks(seed: number): () => number[] {
   return () => shuffledDeck(() => rng.next());
 }
 
+/** A seeded source of [0, 1) for the slot reels. For tests only; never the default. */
+export function seededRandom(seed: number): () => number {
+  const rng = createRng(seed + 1);
+  return () => rng.next();
+}
+
 export interface CasinoOptions {
   /** Deck source. Tests hand in a stacked one. */
   makeDeck?: () => number[];
+  /** Source of [0, 1) for the slot reels. Tests hand in a fixed one. */
+  random?: () => number;
 }
+
+const NO_SPIN: SlotSpinWire = { seq: 0, machine: -1, reels: [0, 0, 0], stake: 0, payout: 0 };
 
 type Send = (playerId: number, message: CasinoStateMessage) => void;
 
@@ -54,6 +70,10 @@ export class Casino {
   private readonly pending = new Set<number>();
   /** Players who just left: they get one last message saying so. */
   private readonly left = new Set<number>();
+  /** Each player's last slot spin, and the tick they may spin again. */
+  private readonly spins = new Map<number, SlotSpinWire>();
+  private readonly spinAfter = new Map<number, number>();
+  private readonly random: () => number;
   private sentRevision = -1;
 
   constructor(
@@ -61,6 +81,7 @@ export class Casino {
     private readonly wallet: Wallet,
     options: CasinoOptions = {},
   ) {
+    this.random = options.random ?? secureRandom;
     this.table = new BlackjackTable(options.makeDeck ?? (() => shuffledDeck(secureRandom)));
   }
 
@@ -121,6 +142,9 @@ export class Casino {
         table.bet(id, arg, tick);
         break;
       }
+      case CasinoActionCode.Spin:
+        this.spin(id, arg, tick);
+        return;
       case CasinoActionCode.Hit:
         if (!table.hit(id, tick)) return this.notice(id, CasinoNotice.NotYourTurn);
         break;
@@ -137,6 +161,22 @@ export class Casino {
         return;
     }
     this.settleMoney();
+  }
+
+  /** One pull of the handle at the machine the player stands in front of: the stake goes in, the payout (if any) comes back. */
+  private spin(id: number, stake: number, tick: number): void {
+    const p = this.sim.players.get(id);
+    if (!p || this.table.seatOf(id) >= 0 || !SLOT_STAKES.includes(stake)) return this.notice(id, CasinoNotice.Busy);
+    const machine = slotMachineAt(p.x, p.z);
+    if (machine < 0) return this.notice(id, CasinoNotice.TooFar);
+    if (tick < (this.spinAfter.get(id) ?? 0)) return this.notice(id, CasinoNotice.Busy);
+    if (!this.wallet.pay(id, stake, 'Slot machine wager')) return this.notice(id, CasinoNotice.NoFunds);
+    const reels = spinReels(this.random);
+    const payout = slotPayout(reels, stake);
+    if (payout > 0) this.wallet.give(id, payout, 'Slot machine payout');
+    this.spinAfter.set(id, tick + SLOT_COOLDOWN_TICKS);
+    this.spins.set(id, { seq: ((this.spins.get(id)?.seq ?? 0) + 1) & 0xffff, machine, reels: [reels[0], reels[1], reels[2]], stake, payout });
+    this.pending.add(id);
   }
 
   /** Once per server tick, after movement. */
@@ -181,6 +221,8 @@ export class Casino {
     this.left.delete(id);
     this.notices.delete(id);
     this.records.delete(id);
+    this.spins.delete(id);
+    this.spinAfter.delete(id);
   }
 
   private enter(id: number): void {
@@ -264,7 +306,7 @@ export class Casino {
       active: view.active,
       dealer: view.dealer,
       seats: view.seats.map((s) => ({ player: s.player, bet: s.bet, state: s.state, outcome: s.outcome, payout: s.payout, doubled: s.doubled, cards: s.hand })),
-      you: { seat: this.table.seatOf(id), cash: this.wallet.cash(id), notice: this.notices.get(id) ?? CasinoNotice.None, record: { ...this.record(id) } },
+      you: { seat: this.table.seatOf(id), cash: this.wallet.cash(id), notice: this.notices.get(id) ?? CasinoNotice.None, record: { ...this.record(id) }, slot: this.spins.get(id) ?? NO_SPIN },
     };
   }
 }

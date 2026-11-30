@@ -11,6 +11,9 @@ import {
   handValue,
   isRed,
   SEAT_REACH,
+  SLOT_STAKES,
+  SLOT_SYMBOLS,
+  slotMachineAt,
   STAKES,
   TICK_HZ,
   type CasinoStateMessage,
@@ -38,6 +41,12 @@ const CSS = `
 .cj-msg{min-height:16px;font-size:12px;opacity:.95;margin-top:4px}
 @media (max-height:460px){.cj-card{min-width:22px;height:28px;font-size:12px}.cj-cards{min-height:28px}.cj-seat{min-height:62px;padding:3px 5px}.cj button{min-height:36px;padding:5px 10px}.cj-panel{padding:5px 8px}}
 body.casino-seated .tc-btn{display:none!important}
+.cj-slot{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 8px);transform:translateX(-50%);width:min(340px,calc(100vw - 24px));background:rgba(16,22,20,.86);border:1px solid rgba(232,196,106,.55);border-radius:12px;padding:8px 10px;display:none;box-sizing:border-box;text-align:center}
+.cj-slot .cj-top{justify-content:space-between}
+.cj-reels{display:flex;justify-content:center;gap:6px;margin:8px 0}
+.cj-reel{width:64px;height:64px;border-radius:8px;background:#faf6ea;color:#1b1b1b;display:flex;align-items:center;justify-content:center;font:800 30px system-ui,sans-serif;text-shadow:none;box-shadow:inset 0 0 0 3px #c9a64a,0 1px 3px rgba(0,0,0,.6)}
+.cj-reel.spinning{filter:blur(1.5px);opacity:.85}
+.cj-reel.win{box-shadow:inset 0 0 0 3px #ffd34d,0 0 12px #ffd34d}
 `;
 
 /** The table shows itself (to spectators) from this far; seated players always see it. */
@@ -50,6 +59,10 @@ const NOTICES: Record<number, string> = {
   [CasinoNotice.NotYourTurn]: 'Not your turn.',
   [CasinoNotice.Busy]: 'Wagers are closed until the next hand.',
 };
+
+/** What each reel symbol shows. */
+const SYMBOL_FACE: Record<string, string> = { cherry: '🍒', lemon: '🍋', bell: '🔔', bar: 'BAR', seven: '7', diamond: '💎' };
+const REEL_SPIN_MS = 1100;
 
 const OUTCOME_TEXT: Record<string, string> = { win: 'Win', lose: 'Lose', push: 'Push', blackjack: 'Blackjack!', bust: 'Bust', none: '' };
 
@@ -71,7 +84,9 @@ export function casinoPrompt(p: PromptInput): string | null {
   if (p.seated) return null;
   if (distance2(p.x, p.z, CASINO_EXIT_PAD.x, CASINO_EXIT_PAD.z) <= CASINO_EXIT_PAD.radius) return `${key} to leave the casino`;
   const free = BLACKJACK_SEATS.some((s, i) => !p.taken[i] && distance2(p.x, p.z, s.x, s.z) <= SEAT_REACH);
-  return free ? `${key} to sit at the blackjack table` : null;
+  if (free) return `${key} to sit at the blackjack table`;
+  if (slotMachineAt(p.x, p.z) >= 0) return 'Pick a stake to spin the slots';
+  return null;
 }
 
 const totalText = (cards: readonly number[]): string => {
@@ -102,6 +117,13 @@ export class CasinoUi {
   private readonly root = document.createElement('div');
   private readonly hint = document.createElement('div');
   private readonly panel = document.createElement('div');
+  private readonly slot = document.createElement('div');
+  private lastSpin = -1;
+  private spinUntil = 0;
+  private spinResult: { reels: number[]; payout: number; stake: number } | null = null;
+  private reelEls: HTMLElement[] = [];
+  private nextFlicker = 0;
+  private atMachine = false;
   private state: CasinoStateMessage | null = null;
   private notice = '';
   private noticeUntil = 0;
@@ -117,7 +139,8 @@ export class CasinoUi {
     this.root.className = 'cj';
     this.hint.className = 'cj-hint';
     this.panel.className = 'cj-panel';
-    this.root.append(this.hint, this.panel);
+    this.slot.className = 'cj-slot';
+    this.root.append(this.hint, this.panel, this.slot);
     document.body.appendChild(this.root);
     window.addEventListener('keydown', this.onKey);
   }
@@ -141,7 +164,17 @@ export class CasinoUi {
       this.noticeUntil = performance.now() + 2500;
     }
     document.body.classList.toggle('casino-seated', this.seat >= 0);
+    const sp = message.inside ? message.you.slot : null;
+    if (sp && sp.seq !== this.lastSpin) {
+      // The first state after joining carries the last spin of a previous visit: remember it, don't replay it.
+      if (this.lastSpin !== -1 && sp.seq !== 0) {
+        this.spinResult = { reels: [...sp.reels], payout: sp.payout, stake: sp.stake };
+        this.spinUntil = performance.now() + REEL_SPIN_MS;
+      }
+      this.lastSpin = sp.seq;
+    }
     this.render();
+    this.renderSlot();
   }
 
   /** Each frame: where the player is (for prompts and for whether to show the table), and the server tick for the countdowns. */
@@ -157,6 +190,7 @@ export class CasinoUi {
     this.hint.style.display = line ? 'block' : 'none';
     if (line) this.hint.textContent = line;
     if (this.state && changed) this.render();
+    this.frameSlot();
     if (this.timerEl && this.state) {
       const text = this.countdown();
       if (text !== this.lastTimer) {
@@ -175,6 +209,64 @@ export class CasinoUi {
     document.body.classList.remove('casino-seated');
     this.root.remove();
     this.style.remove();
+  }
+
+  /** Shows the slot panel while the player stands at a machine; flickers the reels until the server's result lands. */
+  private frameSlot(): void {
+    const at = !!this.state && this.seat < 0 && slotMachineAt(this.self.x, this.self.z) >= 0;
+    if (at !== this.atMachine) {
+      this.atMachine = at;
+      this.renderSlot();
+    }
+    const result = this.spinResult;
+    const now = performance.now();
+    if (!at || !result || now >= this.spinUntil || now < this.nextFlicker) return;
+    this.nextFlicker = now + 80;
+    this.reelEls.forEach((el, i) => {
+      // Reels stop left to right as the spin runs out.
+      if (now >= this.spinUntil - (2 - i) * 250) el.textContent = SYMBOL_FACE[SLOT_SYMBOLS[result.reels[i]!]!]!;
+      else el.textContent = SYMBOL_FACE[SLOT_SYMBOLS[Math.floor(Math.random() * SLOT_SYMBOLS.length)]!]!;
+    });
+  }
+
+  private renderSlot(): void {
+    const s = this.state;
+    const p = this.slot;
+    if (!s || !this.atMachine) {
+      p.style.display = 'none';
+      this.reelEls = [];
+      return;
+    }
+    const spinning = !!this.spinResult && performance.now() < this.spinUntil;
+    const result = this.spinResult;
+    p.replaceChildren();
+    p.style.display = 'block';
+    const top = document.createElement('div');
+    top.className = 'cj-top';
+    const title = document.createElement('span');
+    title.textContent = 'Slots';
+    const wallet = document.createElement('span');
+    wallet.textContent = `Wallet $${s.you.cash}`;
+    top.append(title, wallet);
+    const reels = document.createElement('div');
+    reels.className = 'cj-reels';
+    this.reelEls = [0, 1, 2].map((i) => {
+      const el = document.createElement('div');
+      el.className = `cj-reel${spinning ? ' spinning' : ''}${!spinning && result && result.payout > 0 ? ' win' : ''}`;
+      el.textContent = result && !spinning ? SYMBOL_FACE[SLOT_SYMBOLS[result.reels[i]!]!]! : '?';
+      reels.append(el);
+      return el;
+    });
+    const controls = document.createElement('div');
+    controls.className = 'cj-controls';
+    controls.style.justifyContent = 'center';
+    for (const stake of SLOT_STAKES) controls.append(this.button(`Spin $${stake}`, () => this.send(CasinoActionCode.Spin, stake), { disabled: spinning || stake > s.you.cash }));
+    const msg = document.createElement('div');
+    msg.className = 'cj-msg';
+    msg.textContent = this.notice || (spinning ? '' : result ? (result.payout > 0 ? `Win $${result.payout}!` : 'No win') : 'Three of a kind pays; two cherries pay too.');
+    p.append(top, reels, controls, msg);
+    // The panel is rebuilt when the spin ends so the buttons come back.
+    if (spinning) window.setTimeout(() => this.renderSlot(), Math.max(0, this.spinUntil - performance.now()) + 20);
   }
 
   private nearTable(): boolean {

@@ -6,6 +6,7 @@ import { EngineSounds, type CarSound } from './engines';
 import { StepTracker, type Walker } from './footsteps';
 import { Radio } from './radio';
 import { SirenSounds } from './sirens';
+import { HornSounds } from './horns';
 import { AUDIO_BASE, loadAudioManifest, SoundBank } from './sound-bank';
 import { distantBlend, nearestApproach, outdoorImpulse, PROFILES, placement, unit, type Listener, type Profile } from './spatial';
 
@@ -57,6 +58,7 @@ export class GameAudio {
   private engines: EngineSounds | null = null;
   private fires: FireSounds | null = null;
   private sirens: SirenSounds | null = null;
+  private horns: HornSounds | null = null;
   private radio: Radio | null = null;
   private club: ClubMusic | null = null;
   private ambience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
@@ -124,6 +126,7 @@ export class GameAudio {
     this.fires = new FireSounds(this.bus, this.bank);
     this.sirens = new SirenSounds(this.bus);
     this.club = new ClubMusic(this.bus, CLUB_TEMPO, CLUB_DJ);
+    this.horns = new HornSounds(this.bus);
     this.radio = new Radio(this.ctx, this.master!, manifest.music.map((m) => ({ id: m.id, url: AUDIO_BASE + m.file })));
     await this.bank.load(SOUND_NAMES);
     if (this.running) this.startAmbience();
@@ -255,6 +258,14 @@ export class GameAudio {
     this.play(vehicle ? 'metal-hit' : `${name}-hit`, at, PROFILES.melee);
   }
 
+  /**
+   * A bare-fist punch landing on someone. There's no punch recording yet: the bat's hit on a body, quieter and pitched
+   * up, reads as a fist (a stand-in until a CC0 punch take is added).
+   */
+  punch(at: { x: number; y: number; z: number }): void {
+    if (this.listener) this.play('bat-hit', at, PROFILES.melee, { level: 0.55, rate: 1.4 });
+  }
+
   /** Other players' shots and every explosion in a snapshot. */
   snapshot(snap: SnapshotAudio, selfId: number): void {
     const listener = this.listener;
@@ -290,6 +301,7 @@ export class GameAudio {
     this.engines?.update(frame.cars, frame.driving, frame.own, frame.listener, frame.dt);
     this.fires?.update(frame.cars, frame.listener);
     this.sirens?.update(frame.cars, frame.listener);
+    this.horns?.update(frame.cars, frame.listener, this.ctx?.currentTime ?? 0);
     this.radio?.setOn(frame.driving !== 0);
     if (frame.clock !== undefined) this.club?.update(frame.listener, frame.clock);
     this.crashes(frame);
@@ -320,7 +332,7 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; sirens: number; played: Record<string, number>; muted: boolean; radio: boolean } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
@@ -328,6 +340,7 @@ export class GameAudio {
       engines: this.engines?.active ?? 0,
       fires: this.fires?.active ?? 0,
       sirens: this.sirens?.active ?? 0,
+      horns: this.horns?.active ?? 0,
       played: this.played,
       muted: this.muted,
       radio: this.radio?.playing ?? false,
@@ -343,6 +356,7 @@ export class GameAudio {
     this.engines?.dispose();
     this.fires?.dispose();
     this.sirens?.dispose();
+    this.horns?.dispose();
     this.radio?.dispose();
     this.club?.dispose();
     try { this.ambience?.src.stop(); } catch { /* not started */ }

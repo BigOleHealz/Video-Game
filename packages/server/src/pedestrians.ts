@@ -1,4 +1,5 @@
 import {
+  PUNCH_WINDUP,
   buildSidewalks,
   CHEETAH,
   isDead,
@@ -46,11 +47,28 @@ const PUNCH_ESCAPE_SPEED = 3;
 export const PUNCH_REACH = 1.1;
 export const PUNCH_DAMAGE = 8;
 const PUNCH_TICKS = 33;
+/** A punch in the air still lands on someone this much further than PUNCH_REACH (they leaned back, not stepped away). */
+const PUNCH_FOLLOW = 1.25;
 /** Wall probe while chasing someone off the sidewalk: above kerbs, with a little skin. */
 const CHASE_PROBE = 0.5;
 const CHASE_SKIN = 0.35;
 /** Gunfire within this distance of someone scares them. */
 export const GUNFIRE_SCARE = 26;
+/** Someone this close to the danger when it starts may drop and cower instead of running, for a few seconds. */
+const COWER_RANGE = 9;
+export const COWER_CHANCE = 0.4;
+const COWER_MIN_TICKS = 75;
+const COWER_SPREAD_TICKS = 90;
+/** A witness this close with a clear view of a shooter phones the police, taking this long to get through. */
+export const WITNESS_RANGE = 32;
+export const CALL_TICKS = 6 * 30;
+/** After a call about a shooter, nobody else calls about them for this long. */
+const CALL_COOLDOWN_TICKS = 20 * 30;
+/** Eye height for a witness's view of the shooter's chest. */
+const WITNESS_EYE = 1.6;
+/** Whether this person cowers rather than runs when danger is close: COWER_CHANCE of people, fixed per person. */
+const freezes = (id: number): boolean => (Math.imul(id ^ 0x5bd1e995, 0x9e3779b1) >>> 0) / 4294967296 < COWER_CHANCE;
+const SHOOTER_CHEST = 1.2;
 
 interface Ped {
   id: number;
@@ -90,6 +108,12 @@ interface Ped {
   fight: number;
   fightUntil: number;
   nextPunch: number;
+  /** The tick a punch in the air lands, or 0. */
+  punchAt: number;
+  /** Tick cowering (crouched, hands over head) ends, 0 when not. They run once it does. */
+  cowerUntil?: number;
+  /** A shooter this person saw and is phoning the police about, and the tick the call gets through. */
+  calling?: { shooter: number; at: number } | undefined;
 }
 
 /**
@@ -107,6 +131,10 @@ export class Pedestrians {
   private alive: Ped[] = [];
   /** People at fixed posts, who don't count towards `count`. */
   private posts = 0;
+  /** Shooter id to the tick someone last phoned (or started phoning) about them. */
+  private reported = new Map<number, number>();
+  /** A witness got through to the police about `shooter`, who was last seen at (x, z). */
+  onCall?: (shooter: number, x: number, z: number, tick: number) => void;
 
   constructor(
     private sim: Simulation,
@@ -133,7 +161,7 @@ export class Pedestrians {
       id, x: node.x, y: 0, z: node.z, yaw: 0, from: at, to, s: force ? 0 : this.rng.next() * this.edgeLength(at, to) * 0.8,
       speed: PED_WALK_SPEED * (0.85 + this.rng.next() * 0.3), health: PED_HEALTH, look: this.rng.int(0, PED_LOOKS),
       lane: (this.rng.next() - 0.5) * 1.4, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0,
-      knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0,
+      knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0,
     };
     this.peds.set(id, ped);
     this.place(ped);
@@ -148,7 +176,7 @@ export class Pedestrians {
   post(x: number, z: number, yaw: number, look: number, y = 0): number {
     const id = this.nextId++;
     if (this.nextId >= OFFICER_ID_BASE) this.nextId = PED_ID_BASE;
-    const ped: Ped = { id, x, y, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look, lane: 0, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0, knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, posted: true };
+    const ped: Ped = { id, x, y, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look, lane: 0, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0, knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0, posted: true };
     this.peds.set(id, ped);
     this.alive.push(ped);
     this.posts++;
@@ -159,6 +187,8 @@ export class Pedestrians {
   fightChance = FIGHT_CHANCE;
   /** Called when a fighter lands a punch on a player: the room turns it into damage. */
   onPunch?: (ped: number, player: number, tick: number) => void;
+  /** Called when a fighter throws a punch (PUNCH_WINDUP ticks before it lands or misses), for the swing on clients. */
+  onSwing?: (ped: number, player: number, tick: number) => void;
 
   /**
    * A driver leaving their car at (x, z), facing `yaw`, with the street-cast body `look`. Thrown out
@@ -173,7 +203,7 @@ export class Pedestrians {
     const ped: Ped = {
       id, x, y: 0, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look: look % PED_LOOKS, lane: 0,
       fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0,
-      knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0,
+      knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0,
     };
     this.attach(ped);
     this.peds.set(id, ped);
@@ -184,7 +214,7 @@ export class Pedestrians {
       ped.kvz = shove.z;
       if (attacker && this.rng.next() < this.fightChance) ped.fight = attacker;
     } else {
-      this.scare(ped, x, z, tick);
+      this.scare(ped, x, z, tick, false);
     }
     return id;
   }
@@ -241,13 +271,23 @@ export class Pedestrians {
     const gone = !target || isDead(target) || dist > FIGHT_GIVE_UP || (car && Math.abs(car.speed) > PUNCH_ESCAPE_SPEED) || tick >= p.fightUntil;
     if (gone) {
       p.fight = 0;
+      p.punchAt = 0;
       this.attach(p);
-      this.scare(p, tx, tz, tick);
+      this.scare(p, tx, tz, tick, false);
       return;
     }
     p.yaw = Math.atan2(-dx, -dz);
     // At a car, reach the door (beside it), not its middle.
     const reach = car ? CAR_HALF_WIDTH + PUNCH_REACH * 0.6 : PUNCH_REACH;
+    // A punch thrown earlier lands now, if they're still there.
+    if (p.punchAt && tick >= p.punchAt) {
+      p.punchAt = 0;
+      if (dist <= reach * PUNCH_FOLLOW) this.onPunch?.(p.id, p.fight, tick);
+    }
+    if (p.punchAt) {
+      p.speed = 0;
+      return;
+    }
     if (dist > reach) {
       p.speed = PED_RUN_SPEED;
       const step = Math.min(dist - reach * 0.9, p.speed * TICK_DT);
@@ -260,7 +300,8 @@ export class Pedestrians {
     p.speed = 0;
     if (tick >= p.nextPunch) {
       p.nextPunch = tick + PUNCH_TICKS;
-      this.onPunch?.(p.id, p.fight, tick);
+      p.punchAt = tick + PUNCH_WINDUP;
+      this.onSwing?.(p.id, p.fight, tick);
     }
   }
 
@@ -313,9 +354,13 @@ export class Pedestrians {
     if (p.health === 0) {
       p.diedAt = tick;
       p.downUntil = 0;
+      // A witness silenced before they got through: someone else may still call.
+      if (p.calling) this.reported.delete(p.calling.shooter);
+      p.calling = undefined;
       return true;
     }
-    this.scare(p, p.x, p.z, tick);
+    p.cowerUntil = 0;
+    this.scare(p, p.x, p.z, tick, false);
     return false;
   }
 
@@ -325,6 +370,8 @@ export class Pedestrians {
     if (!p || p.health <= 0) return;
     p.downUntil = tick + ticks;
     p.speed = 0;
+    p.cowerUntil = 0;
+    p.calling = undefined;
     p.kvx = vx;
     p.kvz = vz;
   }
@@ -334,9 +381,51 @@ export class Pedestrians {
     for (const p of this.peds.values()) if (p.health > 0 && Math.hypot(p.x - x, p.z - z) < radius) this.scare(p, x, z, tick);
   }
 
-  private scare(p: Ped, x: number, z: number, tick: number): void {
+  /**
+   * A player fired from (x, z): the nearest person with a clear view of them, within WITNESS_RANGE, starts phoning
+   * the police (onCall once CALL_TICKS pass, unless they are killed or knocked down first). One call per shooter at
+   * a time, and none for CALL_COOLDOWN_TICKS after one.
+   */
+  witness(shooter: number, x: number, z: number, tick: number): void {
+    const last = this.reported.get(shooter);
+    if (last !== undefined && tick - last < CALL_COOLDOWN_TICKS) return;
+    let best: Ped | null = null;
+    let bd = WITNESS_RANGE;
+    for (const p of this.alive) {
+      if (p.posted || p.fight || p.calling || p.downUntil || p.knockAt) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d >= bd || d < 1) continue;
+      const dx = x - p.x;
+      const dy = SHOOTER_CHEST - WITNESS_EYE;
+      const dz = z - p.z;
+      const len = Math.hypot(dx, dy, dz);
+      if (this.sim.physics.raycast(p.x, WITNESS_EYE, p.z, dx / len, dy / len, dz / len, len - 0.5)) continue;
+      best = p;
+      bd = d;
+    }
+    if (!best) return;
+    best.calling = { shooter, at: tick + CALL_TICKS };
+    this.reported.set(shooter, tick);
+  }
+
+  /** Who is on the phone to the police (for tests and the client's debug view). */
+  callers(): number[] {
+    return [...this.peds.values()].filter((p) => p.calling && p.health > 0).map((p) => p.id);
+  }
+
+  private scare(p: Ped, x: number, z: number, tick: number, mayCower = true): void {
     if (p.posted) return;
+    if (p.cowerUntil && p.cowerUntil > tick) return;
     const calm = p.fleeUntil <= tick;
+    // Some people are the kind who freeze (a fixed share, by who they are), the rest run.
+    if (mayCower && calm && Math.hypot(p.x - x, p.z - z) < COWER_RANGE && freezes(p.id)) {
+      p.cowerUntil = tick + COWER_MIN_TICKS + this.rng.int(0, COWER_SPREAD_TICKS);
+      p.fleeUntil = p.cowerUntil + FLEE_TICKS;
+      p.fleeX = x;
+      p.fleeZ = z;
+      p.speed = 0;
+      return;
+    }
     p.fleeUntil = tick + FLEE_TICKS;
     p.fleeX = x;
     p.fleeZ = z;
@@ -381,11 +470,22 @@ export class Pedestrians {
         if (p.fight) {
           p.fightUntil = tick + FIGHT_TICKS;
           p.nextPunch = tick + PUNCH_TICKS;
-        } else this.scare(p, p.x, p.z, tick);
+          p.punchAt = 0;
+        } else this.scare(p, p.x, p.z, tick, false);
+      }
+      if (p.calling && tick >= p.calling.at) {
+        const shooter = this.sim.players.get(p.calling.shooter);
+        if (shooter && !isDead(shooter)) this.onCall?.(p.calling.shooter, shooter.x, shooter.z, tick);
+        p.calling = undefined;
       }
       if (p.fight) {
         this.brawl(p, tick);
         continue;
+      }
+      if (p.cowerUntil) {
+        if (tick < p.cowerUntil) continue;
+        p.cowerUntil = 0;
+        p.speed = PED_RUN_SPEED * (0.9 + this.rng.next() * 0.2);
       }
       if (p.posted) {
         // Back to their post once up (a slide moved them by exactly the offset).
@@ -445,7 +545,7 @@ export class Pedestrians {
 
   snapshot(): PedSnapshot[] {
     const out: PedSnapshot[] = [];
-    for (const p of this.peds.values()) out.push({ id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, health: p.health, running: p.health > 0 && !p.downUntil && !p.knockAt && p.speed > PED_WALK_SPEED * 1.5, look: p.look, down: p.health > 0 && p.downUntil > 0 });
+    for (const p of this.peds.values()) out.push({ id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, health: p.health, running: p.health > 0 && !p.downUntil && !p.knockAt && p.speed > PED_WALK_SPEED * 1.5, look: p.look, down: p.health > 0 && p.downUntil > 0, cower: p.health > 0 && !p.downUntil && (p.cowerUntil ?? 0) > 0 });
     return out;
   }
 }

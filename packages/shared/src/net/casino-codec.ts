@@ -1,15 +1,26 @@
 import type { Outcome, Phase, SeatState } from '../casino/blackjack';
 import { SEAT_COUNT } from '../casino/geometry';
+import { SLOT_SYMBOLS } from '../casino/slots';
 
 /** Wire bodies for the casino messages. codec.ts owns the header and dispatches here. */
 export const CASINO_ACTION_TYPE = 4;
 export const CASINO_STATE_TYPE = 5;
 
-/** Client → server, one per button press. `arg` is the wager for Bet and the seat for Sit. Doors and seats also answer to the Use button. */
-export const CasinoActionCode = { Bet: 1, Hit: 2, Stand: 3, Double: 4, Leave: 5, Sit: 6 } as const;
+/** Client → server, one per button press. `arg` is the wager for Bet and Spin (at the slot machine you are standing at) and the seat for Sit. Doors and seats also answer to the Use button. */
+export const CasinoActionCode = { Bet: 1, Hit: 2, Stand: 3, Double: 4, Leave: 5, Sit: 6, Spin: 7 } as const;
 
 /** Why the last action did nothing, shown to the player once. */
 export const CasinoNotice = { None: 0, NoFunds: 1, SeatTaken: 2, TooFar: 3, NotYourTurn: 4, Busy: 5 } as const;
+
+/** The last slot spin a player made: `seq` counts their spins (0 for none yet), so a client sees each result once. */
+export interface SlotSpinWire {
+  seq: number;
+  /** Index into SLOT_MACHINES. */
+  machine: number;
+  reels: [number, number, number];
+  stake: number;
+  payout: number;
+}
 
 export interface CasinoActionMessage {
   type: typeof CASINO_ACTION_TYPE;
@@ -52,7 +63,7 @@ export interface CasinoStateMessage {
   /** -1 is the face-down hole card. */
   dealer: number[];
   seats: CasinoSeatWire[];
-  you: { seat: number; cash: number; notice: number; record: CasinoRecord };
+  you: { seat: number; cash: number; notice: number; record: CasinoRecord; slot: SlotSpinWire };
 }
 
 export type CasinoMessage = CasinoActionMessage | CasinoStateMessage;
@@ -64,8 +75,9 @@ const MAX_CARDS = 12;
 const SEAT_FIXED = 2 + 2 + 1 + 1 + 1 + 2 + 1;
 /** inside, revision, phase, deadline, active, dealer count. */
 const STATE_HEAD = 1 + 4 + 1 + 4 + 1 + 1;
-/** seat, cash, notice, wins, losses, pushes, streak, net. */
-const STATE_TAIL = 1 + 4 + 1 + 2 * 4 + 4;
+/** seat, cash, notice, wins, losses, pushes, streak, net, then the last slot spin: seq, machine, three reels, stake, payout. */
+const SLOT_WIRE = 2 + 1 + 3 + 2 + 4;
+const STATE_TAIL = 1 + 4 + 1 + 2 * 4 + 4 + SLOT_WIRE;
 
 export class CasinoCodecError extends Error {}
 
@@ -115,7 +127,13 @@ export function writeCasino(m: CasinoMessage, view: DataView, start: number): vo
   view.setUint16(o, Math.min(65535, r.losses)); o += 2;
   view.setUint16(o, Math.min(65535, r.pushes)); o += 2;
   view.setUint16(o, Math.min(65535, r.streak)); o += 2;
-  view.setInt32(o, r.net);
+  view.setInt32(o, r.net); o += 4;
+  const sp = m.you.slot;
+  view.setUint16(o, sp.seq & 0xffff); o += 2;
+  view.setInt8(o++, sp.machine);
+  for (const reel of sp.reels) view.setUint8(o++, reel);
+  view.setUint16(o, sp.stake); o += 2;
+  view.setUint32(o, sp.payout >>> 0);
 }
 
 /** `need(n)` throws if fewer than n bytes remain after the cursor. */
@@ -155,7 +173,7 @@ export function readCasino(type: number, view: DataView, start: number, need: (b
     for (let k = 0; k < count; k++) cards.push(view.getInt8(o++));
     seats.push({ player, bet, state, outcome, payout, doubled, cards });
   }
-  check(1 + 4 + 1 + 2 * 4 + 4);
+  check(STATE_TAIL);
   const seat = view.getInt8(o++);
   const cash = view.getUint32(o); o += 4;
   const notice = view.getUint8(o++);
@@ -163,6 +181,12 @@ export function readCasino(type: number, view: DataView, start: number, need: (b
   const losses = view.getUint16(o); o += 2;
   const pushes = view.getUint16(o); o += 2;
   const streak = view.getUint16(o); o += 2;
-  const net = view.getInt32(o);
-  return { type: CASINO_STATE_TYPE, inside, revision, phase, deadline, active, dealer, seats, you: { seat, cash, notice, record: { wins, losses, pushes, streak, net } } };
+  const net = view.getInt32(o); o += 4;
+  const seq = view.getUint16(o); o += 2;
+  const machine = view.getInt8(o++);
+  const reels: [number, number, number] = [view.getUint8(o++), view.getUint8(o++), view.getUint8(o++)];
+  if (reels.some((r) => r >= SLOT_SYMBOLS.length)) throw new CasinoCodecError('bad slot reel');
+  const stake = view.getUint16(o); o += 2;
+  const payout = view.getUint32(o);
+  return { type: CASINO_STATE_TYPE, inside, revision, phase, deadline, active, dealer, seats, you: { seat, cash, notice, record: { wins, losses, pushes, streak, net }, slot: { seq, machine, reels, stake, payout } } };
 }
