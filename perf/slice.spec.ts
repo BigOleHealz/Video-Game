@@ -154,7 +154,8 @@ for (const tier of ['low', 'medium'] as const) {
       await game(page, `g.setTime(${hour})`);
       await page.waitForTimeout(300);
       frames[hour] = await worstFrame(page);
-      groups[hour] = await drawGroups(page);
+      // Low only: under SwiftShader a Medium frame takes seconds, and the per-PR report is for the phone tier.
+      if (tier === 'low') groups[hour] = await drawGroups(page);
     }
     const worst = Object.values(frames).reduce((a, b) => (b.drawCalls > a.drawCalls ? b : a));
     const result = {
@@ -163,7 +164,7 @@ for (const tier of ['low', 'medium'] as const) {
       loadMs,
       noon: frames[12],
       night: frames[21],
-      groups: { noon: groups[12], night: groups[21] },
+      ...(tier === 'low' ? { groups: { noon: groups[12], night: groups[21] } } : {}),
       textureMb: +(Math.max(frames[12]!.texturesSize, frames[21]!.texturesSize) / MB).toFixed(1),
       frameMs: await frameTimes(page),
     };
