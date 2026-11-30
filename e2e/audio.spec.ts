@@ -20,7 +20,7 @@ async function join(page: Page): Promise<void> {
 }
 
 test('a second player\'s gunfire is heard after the first tap', async ({ browser, request }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(240_000);
   // The sounds come from the asset build, which CI's e2e job does not run. Check before loading any page,
   // so a skipped run adds no cold page loads to the other specs.
   const manifest = await request.get('http://127.0.0.1:5173/game-assets/manifest.json').then((r) => r.json()).catch(() => null) as { audio?: unknown } | null;
@@ -37,14 +37,14 @@ test('a second player\'s gunfire is heard after the first tap', async ({ browser
   await b.mouse.click(480, 270);
   await expect.poll(async () => (await audio(b))?.state, { timeout: 30_000 }).toBe('running');
 
-  // A fires for a second; B should hear the shots, as the near take or the far one.
+  // A holds the trigger until B has heard it (a slow runner may sample a short hold with no fire input at all),
+  // as the near take or the far one.
   await a.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', true));
-  await a.waitForTimeout(3000);
-  await a.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', false));
   await expect.poll(async () => {
     const played = (await audio(b))?.played ?? {};
     return (played.carbine ?? 0) + (played['carbine-far'] ?? 0);
-  }, { timeout: 30_000 }).toBeGreaterThan(0);
+  }, { timeout: 60_000 }).toBeGreaterThan(0);
+  await a.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', false));
 
   // M mutes and unmutes.
   await b.keyboard.press('KeyM');
