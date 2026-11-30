@@ -16,7 +16,10 @@ export class Towers {
     const action = towerAction(p.x, p.z);
     if (!action) return false;
     if (action.kind === 'leave') this.place(id, action.tower.doorExit.x, action.tower.doorExit.z, action.tower.doorExit.yaw);
-    else this.place(id, action.to.arrive.x, action.to.arrive.z, action.to.arrive.yaw);
+    else {
+      const at = action.kind === 'lift' ? action.to.fromLift : action.to.arrive;
+      this.place(id, at.x, at.z, at.yaw);
+    }
     return true;
   }
 

@@ -26,6 +26,8 @@ export interface TowerRoom {
   height: number;
   /** Where the lift (or, for a lobby, the street door) leaves you, facing into the room. */
   arrive: { x: number; z: number; yaw: number };
+  /** Where a lift ride leaves you: just out of the lift doors, facing into the room. */
+  fromLift: { x: number; z: number; yaw: number };
   /** Stand here and Use to ride the lift to the next floor up (from the top, back down to the lobby). */
   lift: { x: number; z: number; radius: number };
   /** Lobbies only: the front doors back to the street. */
@@ -73,6 +75,7 @@ function room(tower: TowerId, floor: number, label: string, kind: RoomKind, x: n
     hz,
     height,
     arrive: exitSouth ? { x, z: z + hz - 2, yaw: NORTH } : { x, z: z - hz + 2.2, yaw: SOUTH },
+    fromLift: { x, z: z - hz + 2.2, yaw: SOUTH },
     lift: { x, z: z - hz + 1.1, radius: 1.5 },
     ...(exitSouth ? { exit: { x, z: z + hz - 0.9, radius: 2.2 } } : {}),
     props,

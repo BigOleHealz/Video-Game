@@ -297,6 +297,8 @@ async function main(): Promise<void> {
     get casinoRoom() { return !!casinoRoom; },
     /** The key of the tower room being drawn ("maravela:18"), or null. */
     get towerRoom() { return towerRoom?.room.key ?? null; },
+    /** Ids of the remote players whose avatars are drawn this frame (same side of the pocket-room walls, on foot). */
+    get shownRemotes() { return debug.remotes.filter((p) => avatars.get(p.id)?.visible).map((p) => p.id); },
     casinoAction: (action: number, arg = 0) => connection.sendCasino(action, arg),
     get snapshots() { return snapshotCount; },
     get pending() { return predictor?.pendingCount ?? 0; },
