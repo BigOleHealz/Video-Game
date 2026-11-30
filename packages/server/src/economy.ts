@@ -40,6 +40,7 @@ export class Economy {
   constructor(
     private sim: Simulation,
     private rng: Rng,
+    private startingCash = STARTING_CASH,
   ) {}
 
   cash(id: number): number {
@@ -63,7 +64,7 @@ export class Economy {
 
   /** A new player: their starting cash. */
   join(id: number): void {
-    this.give(id, STARTING_CASH, 'starting cash');
+    this.give(id, this.startingCash, 'starting cash');
   }
 
   /** Forget a player who left (their cash goes with them until accounts keep it). */

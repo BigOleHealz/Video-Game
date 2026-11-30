@@ -57,7 +57,7 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = MAINLAND, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; wallet?: Wallet; casino?: CasinoOptions } = {}) {
+  constructor(layout: BlockLayout = MAINLAND, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; startingCash?: number; wallet?: Wallet; casino?: CasinoOptions } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
@@ -69,7 +69,7 @@ export class Room {
     this.policeDefault = options.police ?? false;
     this.combat.police = this.police;
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
-    this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17));
+    this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
     this.combat.onDeath = (id, tick) => {
       const player = this.sim.players.get(id);
       if (player) return this.economy.playerDied(id, player.x, player.y, player.z, tick);

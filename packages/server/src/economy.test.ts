@@ -23,8 +23,7 @@ describe('economy', () => {
     const room = new Room(MAINLAND);
     const a = room.addPlayer();
     const e = room.economy;
-    expect(e.cash(a.id)).toBe(STARTING_CASH);
-    expect(e.pay(a.id, STARTING_CASH, 'stake')).toBe(true);
+    expect(e.cash(a.id)).toBe(0);
     expect(e.pay(a.id, 5, 'bet')).toBe(false);
     e.give(a.id, 100, 'win');
     e.give(a.id, 2.5, 'bad');
@@ -39,9 +38,11 @@ describe('economy', () => {
     ]);
   });
 
-  it('the casino charges and pays through the economy', () => {
-    const room = new Room(MAINLAND);
+  it('a wallet starts at $0 unless the room gives a stake, and the casino charges and pays through it', () => {
+    expect(STARTING_CASH).toBe(0);
+    const room = new Room(MAINLAND, { startingCash: 500 });
     expect(room.wallet).toBe(room.economy);
+    expect(room.economy.cash(room.addPlayer().id)).toBe(500);
   });
 
   it('a player who dies drops all their cash, and another player on foot picks it up', () => {
