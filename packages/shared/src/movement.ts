@@ -8,7 +8,7 @@ export interface PlayerState {
   vz: number;
   /** Facing, radians. 0 looks down -Z. */
   yaw: number;
-  /** On foot, swimming, partway over a seawall, or on the high-dive (MoveMode). Missing means walking. */
+  /** On foot, swimming, partway over a seawall, in the air, or on the high-dive (MoveMode). Missing means walking. */
   mode?: number;
   /** Seconds of breath left (swim.ts). Missing means full. */
   air?: number;
@@ -22,7 +22,7 @@ export interface PlayerState {
   push?: number;
 }
 
-export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Dive: 4 } as const;
+export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5 } as const;
 
 export const WALK_SPEED = 1.6;
 export const RUN_SPEED = 3.4;
@@ -49,6 +49,8 @@ export const Buttons = {
   Rise: 1 << 7,
   /** Held: dive down while swimming (C, or the touch DIVE button). */
   Dive: 1 << 8,
+  /** Edge event: Space or the touch JUMP button went down. On foot it jumps (jump.ts); at the water it vaults in. */
+  Jump: 1 << 9,
 } as const;
 
 export function createPlayerState(x = 0, z = 0): PlayerState {

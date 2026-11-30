@@ -1,5 +1,15 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const HEAVY = /(casino|bank|market|towers|marine|water-police|basketball|estates|helicopter|volleyball)\.spec/;
+
+// CI splits the heavy specs across runners (each spec has a server of its own, so they don't interfere). E2E_HEAVY_GROUP=1
+// and 2 pick the longest specs, paired to about four minutes a runner; 3 takes every other heavy spec, so a new one always
+// runs somewhere. Unset runs them all.
+const HEAVY_GROUPS = [/(casino|marine|basketball)\.spec/, /(water-police|bank|helicopter)\.spec/];
+const heavyGroup = Number(process.env.E2E_HEAVY_GROUP ?? 0);
+const heavyMatch = HEAVY_GROUPS[heavyGroup - 1] ?? HEAVY;
+const heavyIgnore = heavyGroup > HEAVY_GROUPS.length ? HEAVY_GROUPS : [];
+
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,
@@ -10,8 +20,8 @@ export default defineConfig({
   // has one too, which starts everyone on the court). Run them after the rest, so they don't starve the timing-sensitive specs
   // that share the default server.
   projects: [
-    { name: 'default', testIgnore: /(casino|bank|market|towers|marine|water-police|basketball|estates|helicopter|volleyball)\.spec/ },
-    { name: 'casino', testMatch: /(casino|bank|market|towers|marine|water-police|basketball|estates|helicopter|volleyball)\.spec/, dependencies: ['default'] },
+    { name: 'default', testIgnore: HEAVY },
+    { name: 'casino', testMatch: heavyMatch, testIgnore: heavyIgnore, dependencies: ['default'] },
   ],
   webServer: [
     {

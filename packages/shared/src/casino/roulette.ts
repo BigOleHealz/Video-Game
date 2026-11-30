@@ -84,6 +84,13 @@ export class RouletteTable {
     return [...(this.bets.get(id) ?? [])].map(([spot, amount]) => ({ spot, amount }));
   }
 
+  /** Every player's chips together, by spot, in spot order: what the felt shows. */
+  totals(): RouletteBet[] {
+    const sum = new Map<number, number>();
+    for (const spots of this.bets.values()) for (const [spot, amount] of spots) sum.set(spot, (sum.get(spot) ?? 0) + amount);
+    return [...sum].sort((a, b) => a[0] - b[0]).map(([spot, amount]) => ({ spot, amount }));
+  }
+
   totalOf(id: number): number {
     let n = 0;
     for (const a of this.bets.get(id)?.values() ?? []) n += a;

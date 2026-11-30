@@ -307,6 +307,29 @@ describe('Casino', () => {
       expect(lastSlot(ctx, id).seq).toBe(2);
     });
 
+    it('keeps the salon\'s stakes on the salon\'s machines and the floor\'s on the floor\'s', () => {
+      const ctx = setup(undefined, rolls(0, 0.5, 0.9));
+      const floorMachine = SLOT_MACHINES.findIndex((m) => !m.salon);
+      const salonMachine = SLOT_MACHINES.findIndex((m) => m.salon);
+      const id = atMachine(ctx, floorMachine);
+      ctx.room.wallet.give(id, 2000, 'test');
+      const before = ctx.room.wallet.cash(id);
+      // $100 is a salon stake: the floor's machine turns it down and keeps the money.
+      ctx.room.casino.action(id, Action.Spin, 100, ctx.room.tick);
+      expect(ctx.room.wallet.cash(id)).toBe(before);
+      const p = ctx.room.sim.players.get(id)!;
+      const m = SLOT_MACHINES[salonMachine]!;
+      Object.assign(p, { x: m.front.x, z: m.front.z });
+      ctx.room.sim.physics.placeCharacter(id, p.x, 0, p.z);
+      // And the salon's machine turns down $10.
+      ctx.room.casino.action(id, Action.Spin, 10, ctx.room.tick);
+      expect(ctx.room.wallet.cash(id)).toBe(before);
+      ctx.room.casino.action(id, Action.Spin, 250, ctx.room.tick);
+      ctx.flush();
+      expect(ctx.room.wallet.cash(id)).toBe(before - 250);
+      expect(lastSlot(ctx, id)).toMatchObject({ machine: salonMachine, stake: 250, payout: 0 });
+    });
+
     it('makes the reels settle before the next pull', () => {
       const ctx = setup(undefined, rolls(0.1));
       const id = atMachine(ctx);
@@ -407,6 +430,20 @@ describe('Casino', () => {
       ctx.room.casino.action(id, Action.Chip, 6, ctx.room.tick);
       expect(ctx.room.casino.roulette.totalOf(id)).toBe(100);
       expect(ctx.room.wallet.cash(id)).toBe(400);
+    });
+
+    it('shows every player the chips of everyone at the table, but only their own as theirs', () => {
+      const ctx = setup(undefined, wheel(1));
+      const a = atTable(ctx);
+      const b = atTable(ctx);
+      ctx.room.casino.action(a, Action.Chip, 17, ctx.room.tick);
+      ctx.room.casino.action(b, Action.Chip, 17, ctx.room.tick);
+      ctx.room.casino.action(b, Action.Chip, RouletteSpot.Odd, ctx.room.tick);
+      ctx.flush();
+      const seenByA = lastRoulette(ctx, a);
+      expect(seenByA.bets).toEqual([{ spot: 17, amount: 10 }]);
+      expect(seenByA.table).toEqual([{ spot: 17, amount: 20 }, { spot: RouletteSpot.Odd, amount: 10 }]);
+      expect(lastRoulette(ctx, b).bets).toHaveLength(2);
     });
 
     it('does not let a broke player bet', () => {

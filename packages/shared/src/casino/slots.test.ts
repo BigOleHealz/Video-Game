@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../rng';
-import { SLOT_MACHINES, SLOT_STAKES, slotMachineAt, slotPayout, slotReturnToPlayer, spinReels, reelStop } from './slots';
+import { SALON_COUNT, SLOT_MACHINES, SLOT_SALON_STAKES, SLOT_STAKES, slotStakesFor, slotMachineAt, slotPayout, slotReturnToPlayer, spinReels, reelStop } from './slots';
 import { CASINO_STATICS } from './geometry';
 
 describe('slots', () => {
@@ -31,7 +31,7 @@ describe('slots', () => {
   });
 
   it('places machines on clear floor in front of each screen, each reachable and none shared', () => {
-    expect(SLOT_MACHINES).toHaveLength(6 + 10 * 2);
+    expect(SLOT_MACHINES).toHaveLength(6 + 10 * 2 + SALON_COUNT);
     const seen = new Set<number>();
     for (const [i, m] of SLOT_MACHINES.entries()) {
       // A player standing at the front is nearest to that machine, and not inside any collision.
@@ -44,5 +44,25 @@ describe('slots', () => {
     }
     expect(seen.size).toBe(SLOT_MACHINES.length);
     expect(slotMachineAt(-62, 160)).toBe(-1);
+  });
+});
+
+describe('high-limit salon', () => {
+  it('has its own machines, which take bigger stakes and pay the same odds', () => {
+    const salon = SLOT_MACHINES.filter((m) => m.salon);
+    expect(salon).toHaveLength(SALON_COUNT);
+    expect(SLOT_MACHINES.filter((m) => !m.salon)).toHaveLength(SLOT_MACHINES.length - SALON_COUNT);
+    expect(slotStakesFor(true)).toBe(SLOT_SALON_STAKES);
+    expect(slotStakesFor(false)).toBe(SLOT_STAKES);
+    expect(Math.min(...SLOT_SALON_STAKES)).toBeGreaterThan(Math.max(...SLOT_STAKES));
+    for (const stake of SLOT_SALON_STAKES) expect(Number.isInteger(slotPayout([0, 0, 1], stake))).toBe(true);
+  });
+
+  it('keeps the salon on the floor side of the partition, apart from the floor machines', () => {
+    const floor = SLOT_MACHINES.filter((m) => !m.salon);
+    for (const m of SLOT_MACHINES.filter((s) => s.salon)) {
+      expect(m.z).toBeLessThan(158);
+      for (const f of floor) expect(Math.hypot(m.front.x - f.front.x, m.front.z - f.front.z)).toBeGreaterThan(2);
+    }
   });
 });

@@ -100,7 +100,7 @@ export function stepDive(pid: number, p: PlayerState, input: InputCommand, lands
     const sin = Math.sin(input.yaw);
     const cos = Math.cos(input.yaw);
     const north = -(-input.moveX * sin + input.moveZ * cos);
-    const go = (input.buttons & (Buttons.Use | Buttons.Rise)) !== 0 || north > 0.6;
+    const go = (input.buttons & (Buttons.Use | Buttons.Rise | Buttons.Jump)) !== 0 || north > 0.6;
     p.move = 0;
     if (go) {
       p.side = DivePhase.Jump;

@@ -1,0 +1,14 @@
+{
+  "jumpStart": {
+    "duration": 1.3333,
+    "groundSpeed": 0.0
+  },
+  "jump": {
+    "duration": 2.5,
+    "groundSpeed": 0.0
+  },
+  "land": {
+    "duration": 1.2667,
+    "groundSpeed": 0.0
+  }
+}

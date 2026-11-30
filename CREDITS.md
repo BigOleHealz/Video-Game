@@ -2,6 +2,34 @@
 
 CC BY 4.0 and CC BY 3.0 assets need visible attribution in the game.
 
+## barracuda-fish
+
+"Barracuda Fish" by BlueMesh (VapTor)
+https://sketchfab.com/3d-models/d67b17fefee840a7a120058e1181bcab
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid d67b17fefee840a7a120058e1181bcab)
+
+The great barracuda on the East Quay reef. Its rig and animation are baked to the rest pose and removed,
+it is oriented and scaled to 1 m, and its textures are re-encoded (tools/assets/src/import-model.ts).
+Swimming is applied in game.
+
+## bream-fish
+
+"Bream Fish" by BlueMesh (VapTor)
+https://sketchfab.com/3d-models/38b40ba469be42dfb319e01ce94df27f
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 38b40ba469be42dfb319e01ce94df27f)
+
+A sea bream, used as the Atlantic spadefish on the East Quay reef: the nearest realistic deep-bodied silver
+reef fish under a free licence. Rig and animation baked to the rest pose and removed, reduced to 3,500
+triangles, oriented and scaled to 1 m (tools/assets/src/import-model.ts).
+
 ## chainlink-fence
 
 chainlink fence (tileable) by ChoboiAssets

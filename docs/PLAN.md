@@ -74,7 +74,7 @@ tools/       perf harness, bot clients, asset audit
 | Slice first download | under 15 MB (about 10 s at 25 Mbit/s with parsing) | same, with Low textures |
 | Memory over 30 min | flat: JS heap and GPU resources within 5 % of the 5-minute mark | same |
 
-Server: at 0.5 CPU a 30 Hz tick has 33 ms of wall time but only about 16 ms of CPU. Target a mean tick under 4 ms and p99 under 8 ms with 16 bot players, leaving room for snapshots, GC and Node itself. Memory: one Node process for all rooms, using worker threads for extra rooms instead of forking (each fork costs about 50 MB of the 512 MB).
+Server: at 0.5 CPU a 30 Hz tick has 33 ms of wall time but only about 16 ms of CPU. Target a mean tick under 4 ms and p99 under 8 ms with 16 bot players, leaving room for snapshots, GC and Node itself. Memory: one Node process for all rooms, stepped by one scheduler with staggered snapshots. Not worker threads: at 0.5 CPU a worker adds no CPU and costs 30 to 50 MB. Measured 2026-11-30, a room costs about 20 MB of RSS and CPU is the limit, about 2 to 3 rooms of 10 players per instance (see `docs/ONLINE.md`).
 
 ### What the kept assets cost today
 
@@ -128,12 +128,33 @@ The estates with safes, the marina and yacht club, the superyacht, the jetty and
 The base, guards, the tank, helicopters with the cargo hook, jets with energy-based flight, the carrier deck, the rocket launcher and flamethrower, and fire spreading.
 
 **M6. Modes and venues**
-Team modes, Zombie Survival, Marina Sprint, the casino with blackjack, Club Lucero, accounts and stats, and direct arrival links.
+Team modes, Zombie Survival, Marina Sprint, the casino with blackjack, Club Lucero, and direct arrival links. Accounts and stats moved to the online track (O2). Modes run as rooms with a mode (O1).
 
 **M7. Polish**
 A credits screen (required by CC BY), Safari audio checks, phone controls, quality tuning, and a 30-minute soak test with 16 bot players.
 
 The rural Outpost map is out of scope unless you ask for it.
+
+### Online track (O1 to O5)
+
+This makes it a real online game. It runs alongside M5 to M7 and touches mostly the server's process wiring, the client's boot and new packages, so it can proceed in parallel with content work. Details, measurements, costs and the owner's decisions are in `docs/ONLINE.md`.
+
+**O1. Rooms, home screen and reconnect** (start now)
+A room manager (many rooms per process, one scheduler, `ROOM_CAPACITY` default 10, `MAX_ROOMS`), `Room.dispose()` with a leak test, a home screen with quick join (fullest room under its soft cap) and a room browser, a client world that starts and tears down without a reload, a 30 s reconnect grace, a graceful drain on deploy with automatic rejoin, a version-mismatch reload prompt, and a multi-room perf job (3 rooms of 10 bots at 0.5 CPU) that sets `MAX_ROOMS`.
+
+**O2. Accounts and persistence**
+Postgres behind a `Store` interface (in memory for dev and tests), Google sign-in, sessions, unique filtered usernames, guest play, signed join tickets, write-behind saves of cash, stats and unlocks, one session per account, privacy policy, terms and account deletion.
+
+**O3. Friends and presence**
+Friends, requests, blocks, presence from game-server heartbeats, join a friend's room when there's space, invites, join privacy settings, name tags, the Tab scoreboard and an AFK kick.
+
+**O4. Moderation and more servers** (before any public launch)
+Reports, mutes, admin kick, ban and rename, rate limits, then extra game services and regions registered with the directory when one instance fills.
+
+**O5. Player feature requests** (after O2)
+O5a: friends-only invite codes, a sandboxed triage step, owner approval, a sandboxed Claude build on its own branch, a preview and an owner merge. O5b: Stripe payments by tier with compute caps and refunds, once O5a has measured real build costs.
+
+Character customization follows O2, with M6 or M7, once the character pipeline supports outfits.
 
 ## Risks
 
