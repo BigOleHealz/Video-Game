@@ -143,6 +143,10 @@ test.afterAll(() => {
 
 for (const tier of ['low', 'medium'] as const) {
   test(`${tier}: first download, draw calls, triangles and texture memory`, async ({ page }) => {
+    // SwiftShader draws Medium at 720p at well under 1 fps, and every step below waits on frames: on CI the
+    // test has taken 2.2 to over 3 minutes for the same commit, and ran into the 3-minute config timeout
+    // inside the (reported, never gated) frame-time sample. The timeout only guards against a hang.
+    if (tier === 'medium') test.setTimeout(360_000);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const { bytes, loadMs } = await open(page, tier);

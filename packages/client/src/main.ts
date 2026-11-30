@@ -218,6 +218,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   let streamer: CellStreamer | null = null;
   let bay: BayWater | null = null;
   let causeway: Causeway | null = null;
+  /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
+  let dockWake: { x: number; z: number; r: number } | null = null;
   /** Shared by every cell, so the debug hook (and later a settings change) can move the switch. */
   const lod = { distance: profile.lodDistance };
   if (kit) {
@@ -236,6 +238,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // The East Quay marina's timber: deck boards, pilings, cleats, fenders, ladders.
     const docks = buildDocks(CITY, { deck: kit.material('deck'), timber: kit.material('piling') });
     world.scene.add(streets.group, skin.group, docks.group);
+    const dockBounds = new THREE.Box3().setFromObject(docks.group).getBoundingSphere(new THREE.Sphere());
+    dockWake = { x: dockBounds.center.x, z: dockBounds.center.z, r: dockBounds.radius };
     world.setGroundVisible(false);
     // The bay (with the kit's streets, as before; the dev grey box has none) and the causeway out of it.
     const { lands, shelves } = bayLands(CITY.lands, SEAWALL_THICKNESS, causewayFootprints());
@@ -1379,6 +1383,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       if (refracted) refracted.visible = !underwater.submerged;
     }
     world.follow(target, camera);
+    if (dockWake && kit && Math.hypot(camera.position.x - dockWake.x, camera.position.z - dockWake.z) - dockWake.r < profile.drawDistance) {
+      dockWake = null;
+      void kit.wake('deck');
+      void kit.wake('piling');
+    }
     // The distant city is a backdrop: it travels with the player, so no island ever walks into it.
     skyline.mesh.position.set(target.x, 0, target.z);
     // The screenshot camera streams in the cells round what it looks at.
