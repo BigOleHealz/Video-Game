@@ -18,6 +18,7 @@ import {
   type Target,
   type VehicleState,
 } from '@game/shared';
+import { PED_LOOKS } from './pedestrians';
 
 /** Traffic vehicle ids start here, clear of the layout's parked cars. */
 export const TRAFFIC_ID_BASE = 100;
@@ -134,8 +135,10 @@ export class Traffic {
     if (!force) for (const p of this.sim.players.values()) if (Math.hypot(p.x - x, p.z - z) < clearOfPlayers) return 0;
     const id = this.nextId++;
     if (this.nextId > 0xfff0) this.nextId = TRAFFIC_ID_BASE;
+    // Somebody from the street cast at the wheel: pulled out, they become a pedestrian with the same body.
+    const occupant = 1 + this.rng.int(0, PED_LOOKS);
     const pace = 0.88 + this.rng.next() * 0.22;
-    this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), speed: CRUISE_SPEED * pace * 0.6, health: VEHICLE_HEALTH, ai: true });
+    this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), speed: CRUISE_SPEED * pace * 0.6, health: VEHICLE_HEALTH, ai: true, occupant });
     this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, passing: 0, committed: false, pace });
     return id;
   }
