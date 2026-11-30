@@ -130,3 +130,63 @@ export function swordGeometry(): { blade: THREE.BufferGeometry; hilt: THREE.Buff
   const grip = merge([tube(0.015, 0.013, 0.065, -0.05), tube(0.013, 0.015, -0.05, -0.155)]);
   return { blade, hilt, grip };
 }
+
+/** A rod of radius `r` from point a to point b. */
+const rod = (a: readonly number[], b: readonly number[], r: number, segments = 8): THREE.BufferGeometry => {
+  const from = new THREE.Vector3(a[0], a[1], a[2]);
+  const to = new THREE.Vector3(b[0], b[1], b[2]);
+  const g = new THREE.CylinderGeometry(r, r, from.distanceTo(to), segments, 1);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize()));
+  return g.translate((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2);
+};
+
+/** Where the speargun's parts sit, in its own frame: the grip at the origin, the barrel along -Z. */
+export const SPEARGUN = {
+  /** The muzzle head's front, and the barrel's top line the shaft rides on. */
+  muzzleZ: -0.9,
+  shaftY: 0.083,
+  /** The shaft's notch the loaded bands hook into, and the shaft's length (its tip pokes past the muzzle). */
+  notchZ: -0.36,
+  shaftLength: 1.2,
+  /** Each band runs from the muzzle's side to the notch; scale its group along Z from about 0.1 (slack) to 1 (loaded). */
+  bandLength: 0.54,
+} as const;
+
+/**
+ * A 90 cm band speargun, the kind reef spearos carry: a teak barrel, a polymer pistol grip and
+ * muzzle head, a 1.2 m steel shaft riding a track on top, and one amber latex band loop. Real
+ * sizes. The grip is at the origin and the barrel runs along -Z, the butt at z +0.12. The shaft and
+ * the band come separately so the loading can move them: the shaft's tip is at z 0 in its own
+ * geometry (its tail at +shaftLength), and the band starts at z 0 (the muzzle) and runs back to +bandLength.
+ */
+export function speargunGeometry(): { wood: THREE.BufferGeometry; fittings: THREE.BufferGeometry; shaft: THREE.BufferGeometry; band: THREE.BufferGeometry } {
+  const { muzzleZ, shaftY, bandLength } = SPEARGUN;
+  const wood = merge([
+    // The barrel, 30 mm wide and 36 mm deep, from the butt to the muzzle head.
+    box(0.03, 0.036, 0.98, 0, 0.055, (0.12 + muzzleZ + 0.05) / 2),
+  ]);
+  const fittings = merge([
+    // Pistol grip raked back, the trigger guard and trigger, the butt cap, and the muzzle head with its band slots.
+    box(0.032, 0.11, 0.046, 0, -0.012, 0.005, 0.3),
+    box(0.012, 0.006, 0.07, 0, -0.045, -0.06),
+    box(0.012, 0.03, 0.006, 0, -0.03, -0.095),
+    box(0.006, 0.026, 0.006, 0, -0.02, -0.05),
+    box(0.034, 0.04, 0.025, 0, 0.055, 0.13),
+    box(0.056, 0.05, 0.06, 0, 0.06, muzzleZ + 0.03),
+    // The shaft's track along the barrel's top.
+    box(0.012, 0.006, 0.9, 0, 0.076, (0.06 + muzzleZ) / 2),
+  ]);
+  // A 6.5 mm shaft with a flopper-style tip, along +Z from the tip at the origin.
+  const shaft = merge([
+    tube(0.0045, 0.0001, 0.06, 0, 0, 0, 8),
+    tube(0.0033, 0.0033, SPEARGUN.shaftLength, 0.06, 0, 0, 8),
+    box(0.003, 0.012, 0.025, 0, 0.007, 0.08),
+  ]);
+  // Two strands of 16 mm latex from either side of the muzzle in to the shaft's notch, and the wishbone across it.
+  const band = merge([
+    rod([0.03, 0.06 - shaftY, 0], [0.007, 0.004, bandLength], 0.008),
+    rod([-0.03, 0.06 - shaftY, 0], [-0.007, 0.004, bandLength], 0.008),
+    box(0.02, 0.006, 0.006, 0, 0.006, bandLength),
+  ]);
+  return { wood, fittings, shaft, band };
+}

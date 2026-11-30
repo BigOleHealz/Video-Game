@@ -121,6 +121,13 @@ The whole downtown grid with streaming, towers with LOD and impostors, interiors
 **M3. Water, the causeway and Harbor Key**
 The bay water, swimming and diving, boats with wakes, the causeway drawbridge, the Harbor Key avenue and beach, the market and fuel station, the beach club, and the sports and skate mini games. Marine life.
 
+**Drawbridges (M3/M4, the user's spec, 2026-11-30).** The causeway and the Lantern Bridge are elevated bascule bridges that really open:
+- **Elevated decks.** The road climbs at 8% to 2.9 m above street level (3.8 m above the water), with smoothed crests. Closed, they clear 3.1 m: the jet ski, speedboat and RIB pass under, but the cruiser (3.6 m air draft) needs the span open. Piers stand in the water with the channel kept clear, and parapets run along the deck. Walkers, peds, traffic and cars follow the deck height. Boats are stopped by a bridge only where their air draft is taller than the clearance above them.
+- **Cars leave the ground.** Vehicles get vertical speed. A car that crests faster than the ground falls away flies ballistically (no grip, no steering) and lands with a pitch kick, taking damage on a hard landing. This is on the wire (vehicle vertical speed) and predicted like the rest of the drive.
+- **The bascule.** Each bridge has an 18 m opening at mid-span with two 9 m leaves that open to only 20 degrees, which gives about 6 m clearance mid-channel. That's low enough that a fast car can launch off the raised leaf and clear the 1.1 m gap onto the far leaf. The bridge state is server-authoritative and per room, carried in the snapshot as a phase and angle, with leaf surfaces and colliders moving with it. The sequence: lights and gates (about 4 s), raising (6 s), held open while the boat clears, then lowering (6 s). A span opens for a boat that needs the clearance and is heading for the channel, and on a schedule every few minutes as Miami's bridges do. Traffic stops at the gates. The gate arms break away, so players can run them.
+- **Layout.** Lantern Point and East Quay move 18 m north so the Lantern Bridge has room for 8% ramps (agreed with the mainland lane; one PR moves every dependent coordinate).
+- **Order.** (1) the island shift; (2) elevated decks with car flight and landing; (3) the opening spans, gates, lights and stopping traffic; (4) a seated rider on open boats.
+
 **M4. Lantern Point and East Quay**
 The estates with safes, the marina and yacht club, the superyacht, the jetty and high dive, the reef dive and spearfishing, and pier fishing.
 
@@ -145,6 +152,17 @@ Team modes, Zombie Survival, Marina Sprint, the casino with blackjack, Club Luce
 **M7. Polish**
 A credits screen (required by CC BY), Safari audio checks, phone controls, quality tuning, and a 30-minute soak test with 16 bot players.
 
+**M7a. Carjack animation realism** (after the 5-star SWAT work)
+The first carjack (#77) is a single 1.5 s mocap door pull. The pass makes it read like GTA, in beats the server drives and the client plays:
+1. Approach and grab: the player walks to the door and the hand lands on the handle (IK on the arm to the door-handle point, solved on the client from the car's door anchor; real mocap for the body).
+2. Door opens: the door swings on its hinge (a car-model node or a client-side rotation) and the driver reacts.
+3. Struggle: the driver resists for a short, seeded time (grab-and-hold mocap on both bodies, with the thief's pull synced so the two stay joined at the hands and shoulder).
+4. Drag out and fall: the driver is pulled out and goes to the existing client ragdoll with the pull's velocity (knockdown is already server state).
+5. Slide in and shut: the thief climbs in, the door closes, and the car is theirs.
+Variants: driver's side and passenger side (mirrored or separate clips, chosen from the thief's approach), and a driver who flees or begs (hands-up and run-away mocap) instead of fighting. Today's `FIGHT_CHANCE` splits fight from flee; this adds the begging branch.
+Constraints: real mocap only (Rocketbox, or free CC0 clip sets retargeted through `tools/rig`, with each source in `CREDITS.md`); no new per-tick server cost beyond the existing `jack` state; per-beat timings are shared constants so prediction and the server agree; clips load with the character set and dispose with it; verify on a phone-tier budget.
+Open question: Rocketbox has no seated-to-exit or grab-and-drag clips, so beats 3 and 4 need either a free CC0 pack (Quaternius/Mixamo-style clips are not allowed if licence-restricted) or a pose-driven fallback with IK and ragdoll. Scope the sources first.
+
 The rural Outpost map is out of scope unless you ask for it.
 
 ### Online track (O1 to O5)
@@ -155,7 +173,7 @@ This makes it a real online game. It runs alongside M5 to M7 and touches mostly 
 A room manager (many rooms per process, one scheduler, `ROOM_CAPACITY` default 10, `MAX_ROOMS`), `Room.dispose()` with a leak test, a home screen with quick join (fullest room under its soft cap) and a room browser, a client world that starts and tears down without a reload, a 30 s reconnect grace, a graceful drain on deploy with automatic rejoin, a version-mismatch reload prompt, and a multi-room perf job (3 rooms of 10 bots at 0.5 CPU) that sets `MAX_ROOMS`.
 
 **O2. Accounts and persistence**
-Postgres behind a `Store` interface (in memory for dev and tests), Google sign-in, sessions, unique filtered usernames, account roles (player, tester, admin, owner), guest play, signed join tickets, write-behind saves of cash, stats and unlocks, one session per account, privacy policy, terms and account deletion.
+Supabase Postgres behind a `Store` interface (in memory for dev and tests), Google sign-in through Supabase Auth, unique filtered usernames, account roles (player, tester, admin, owner), guest play, signed join tickets, write-behind saves of cash, stats and unlocks, one session per account, privacy policy, terms and account deletion.
 
 **O3. Friends and presence**
 Friends, requests, blocks, presence from game-server heartbeats, join a friend's room when there's space, invites, join privacy settings, name tags, the Tab scoreboard and an AFK kick.
