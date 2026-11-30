@@ -122,6 +122,8 @@ export interface PlayerSnapshot {
   jackTicks?: number;
   /** Where they aim, rad up positive (their view pitch), so everyone draws the gun pointing there. Left out means level. */
   aim?: number;
+  /** At the wheel with the sidearm out of the window (drive-by.ts): the yaw they aim along. Left out otherwise. */
+  driveBy?: number;
 }
 
 /** A shot fired since the last snapshot, for tracers and hit effects. `target` is the player hit, 0 for none. */
@@ -252,6 +254,8 @@ const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
 const SWIM_BYTES = 1 + 1 + 1 + 2;
 /** Riders only, after the swim fields: ride, bits, speed, vy, bars, trick ticks, takeoff. */
+/** A drive-by shooter's aim yaw (flag 0x20 of the weapon byte). */
+const DRIVE_BY_BYTES = 2;
 const RIDE_BYTES = 1 + 1 + 2 + 2 + 1 + 1 + 2;
 const RIDING = 0x40;
 const SCUBA = 0x80;
@@ -408,7 +412,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.BirdState) size += birdSize(message);
   else if (message.type === MessageType.PropState) size += propSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -473,7 +477,7 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, quantYaw(p.yaw)); o += 2;
       view.setUint16(o, p.vehicle); o += 2;
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(p.health))));
-      view.setUint8(o++, (p.weapon & 0x3f) | (p.down ? 0x40 : 0) | (p.reloading ? 0x80 : 0));
+      view.setUint8(o++, (p.weapon & 0x1f) | (p.driveBy !== undefined ? 0x20 : 0) | (p.down ? 0x40 : 0) | (p.reloading ? 0x80 : 0));
       view.setUint8(o++, Math.max(0, Math.min(255, p.ammo)));
       const wanted = p.wanted ?? WANTED_OFF;
       view.setUint8(o++, (Math.max(0, Math.min(7, wanted.stars)) & 7) | (HEAT_PHASES.indexOf(wanted.phase) << 3));
@@ -484,6 +488,9 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, p.jack ?? 0); o += 2;
       view.setUint8(o++, Math.max(0, Math.min(255, p.jackTicks ?? 0)));
       view.setInt8(o++, Math.max(-127, Math.min(127, Math.round((p.aim ?? 0) * AIM_SCALE))));
+      if (p.driveBy !== undefined) {
+        view.setUint16(o, quantYaw(p.driveBy)); o += 2;
+      }
     }
     if (message.vehicles.length > 255) throw new ProtocolError('too many vehicles in one snapshot');
     view.setUint8(o++, message.vehicles.length);
@@ -688,7 +695,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const wanted: WantedView = { stars: heat & 7, phase: HEAT_PHASES[(heat >> 3) & 3]!, escape };
       const cash = view.getUint32(o); o += 4;
       const owned = view.getUint8(o++);
-      const player: PlayerSnapshot = { id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x3f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted, cash, owned };
+      const player: PlayerSnapshot = { id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x1f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted, cash, owned };
       const [next, riding] = readSwim(view, o, player);
       o = next;
       if (riding) {
@@ -704,6 +711,10 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       }
       const aim = view.getInt8(o++) / AIM_SCALE;
       if (aim) player.aim = aim;
+      if (flags & 0x20) {
+        need(DRIVE_BY_BYTES + (count - 1 - i) * PLAYER_BYTES);
+        player.driveBy = yawFrom(view.getUint16(o)); o += 2;
+      }
       players.push(player);
     }
     need(1);
@@ -867,6 +878,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const flags = view.getUint8(o++);
       helis.push({ id, x, y, z, yaw, pitch, roll, health, light, down: (flags & 1) !== 0 });
     }
+    need(1);
     const treasureCount = view.getUint8(o++);
     if (treasureCount > MAX_TREASURES_PER_SNAPSHOT) throw new ProtocolError('too many treasures in one snapshot');
     need(treasureCount * TREASURE_BYTES);

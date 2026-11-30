@@ -8,6 +8,7 @@ export * from './net/codec';
 export * from './physics';
 export * from './vehicle';
 export * from './dents';
+export * from './drive-by';
 export * from './tyres';
 export * from './runover';
 export * from './sim';
