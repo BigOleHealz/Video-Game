@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
 import type { CarPose } from './car-fleet';
 
-/** Light bar on the cruiser roof, in the fitted car frame (forward -Z): centred, just behind the windscreen header. */
-const BAR = { y: 1.1, z: 0.12, width: 1.12, depth: 0.24, height: 0.08 };
+/** Light bar size (m). It sits on the roof top, centred across the car. */
+const BAR = { width: 1.0, depth: 0.26, base: 0.035, lens: 0.075 };
 /** One flash cycle (s): red double-flash, then blue, as LED bars run. */
 const CYCLE = 0.72;
 /** Lens brightness lit and unlit (lit is over 1, so it blooms where the tier has bloom). */
@@ -35,16 +35,21 @@ export class PoliceLights {
   private c = new THREE.Color();
   private p = new THREE.Vector3();
   private camPos = new THREE.Vector3();
+  /** Light bars drawn last frame. */
+  drawn = 0;
 
   constructor(
     readonly capacity: number,
     private bodyMatrix: (car: CarPose, out: THREE.Matrix4) => THREE.Matrix4,
     /** Real light from the nearest cruiser (off on the Low tier). */
     withLights: boolean,
+    /** The roof top in the fitted car frame (the fleet measures it once the model loads). */
+    private roof: () => { y: number; z: number } = () => ({ y: 1.1, z: 0.12 }),
   ) {
     this.group.name = 'police-lights';
-    const housingGeo = new THREE.BoxGeometry(BAR.width, BAR.height, BAR.depth).translate(0, BAR.height / 2, 0);
-    const lensGeo = (side: number) => new THREE.BoxGeometry(BAR.width * 0.44, BAR.height * 0.8, BAR.depth * 0.9).translate(side * BAR.width * 0.24, BAR.height * 0.55, 0);
+    // A dark base plate on the roof with the two lens domes standing on it, left and right of a small gap.
+    const housingGeo = new THREE.BoxGeometry(BAR.width, BAR.base, BAR.depth).translate(0, BAR.base / 2, 0);
+    const lensGeo = (side: number) => new THREE.BoxGeometry(BAR.width * 0.46, BAR.lens, BAR.depth * 0.9).translate(side * BAR.width * 0.255, BAR.base + BAR.lens / 2, 0);
     const redGeo = lensGeo(-1);
     const blueGeo = lensGeo(1);
     const housingMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.5, metalness: 0.3 });
@@ -63,7 +68,6 @@ export class PoliceLights {
     this.housing = make(housingGeo, housingMat, false);
     this.red = make(redGeo, lensMat, true);
     this.blue = make(blueGeo, lensMat, true);
-    this.local.makeTranslation(0, BAR.y, BAR.z);
     if (withLights) {
       for (const colour of [0xff1a1a, 0x1a4dff]) {
         const light = new THREE.PointLight(colour, 0, 16, 2);
@@ -75,6 +79,9 @@ export class PoliceLights {
 
   update(cars: readonly CarPose[], camera: THREE.Camera, time: number): void {
     camera.getWorldPosition(this.camPos);
+    // Sunk a centimetre into the roof so no gap shows on its curve.
+    const roof = this.roof();
+    this.local.makeTranslation(0, roof.y - 0.01, roof.z);
     let n = 0;
     let nearest: { car: CarPose; d: number } | null = null;
     for (const car of cars) {
@@ -92,6 +99,7 @@ export class PoliceLights {
       }
       n++;
     }
+    this.drawn = n;
     for (const mesh of [this.housing, this.red, this.blue]) {
       mesh.count = n;
       mesh.instanceMatrix.needsUpdate = true;

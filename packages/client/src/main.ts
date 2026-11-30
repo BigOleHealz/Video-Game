@@ -178,7 +178,7 @@ async function main(): Promise<void> {
   const fleet = new CarFleet(48, placeholderMaterial);
   world.scene.add(fleet.group);
   // Light bars on police cruisers; the nearest also throws real light, except on Low.
-  const policeLights = new PoliceLights(16, (car, out) => fleet.bodyMatrix(car, out), profile.tier !== 'low');
+  const policeLights = new PoliceLights(16, (car, out) => fleet.bodyMatrix(car, out), profile.tier !== 'low', () => fleet.roof);
   world.scene.add(policeLights.group);
   if (haveAssets && assets.has(CAR_MODEL)) void assets.instantiate(CAR_MODEL, profile.tier === 'high' ? 0 : 1).then((model) => fleet.setModel(model)).catch((e: unknown) => console.warn('car failed to load', e));
   const carPoses: CarPose[] = [];
@@ -364,6 +364,10 @@ async function main(): Promise<void> {
     view: null as number[] | null,
     /** For screenshots: seat a street-cast driver (1 + look) in a car by id. */
     occupants: {} as Record<number, number>,
+    get roof() { return fleet.roof; },
+    get policeBars() { return policeLights.drawn; },
+    /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
+    extraCars: [] as CarPose[],
   };
   (window as unknown as { __game: typeof debug }).__game = debug;
 
@@ -454,6 +458,7 @@ async function main(): Promise<void> {
       fx.car(predicted ? { ...v, x: predicted.x, z: predicted.z, yaw: predicted.yaw } : v, frameDt);
       carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, steer: v.steer, speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren });
     }
+    for (const c of debug.extraCars) carPoses.push(c);
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
     fxSeen.clear();
     for (const id of seenCars) fxSeen.add(id);

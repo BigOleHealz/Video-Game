@@ -57,6 +57,27 @@ export function carBounds(model: THREE.Object3D): THREE.Box3 {
   return box.isEmpty() ? box.setFromObject(model) : box;
 }
 
+/**
+ * The top of the car's roof in the frame the model sits in (its world matrices): the highest point
+ * within `halfX` of the centreline and between `zMin` and `zMax` along it, which keeps a rear wing
+ * out of it. A roof light bar sits there. Null if nothing is there.
+ */
+export function roofTop(model: THREE.Object3D, zMin = -1.2, zMax = 1, halfX = 0.3): { y: number; z: number } | null {
+  let top: { y: number; z: number } | null = null;
+  const v = new THREE.Vector3();
+  model.updateMatrixWorld(true);
+  model.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || (!Array.isArray(mesh.material) && mesh.material.name === SHADOW_MATERIAL)) return;
+    const pos = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      if (Math.abs(v.x) <= halfX && v.z >= zMin && v.z <= zMax && (!top || v.y > top.y)) top = { y: v.y, z: v.z };
+    }
+  });
+  return top;
+}
+
 export function paintFor(id: number): number {
   if (id === 1) return ORIGINAL;
   // Integer hash so neighbouring ids don't get neighbouring paints.
@@ -115,6 +136,8 @@ export class CarFleet {
   private one = new THREE.Vector3(1, 1, 1);
   private e = new THREE.Euler();
   /** Pivot the body about a point near its centre of mass, not the road. */
+  /** The fitted car's roof top (height above the road and place along the car, m): police light bars sit there. */
+  roof = { y: 1.1, z: 0.12 };
   private drop = new THREE.Matrix4().makeTranslation(0, -BODY_PIVOT, 0);
   private c = new THREE.Color();
 
@@ -143,6 +166,7 @@ export class CarFleet {
     root.updateMatrixWorld(true);
     model.position.y -= carBounds(model).min.y;
     root.updateMatrixWorld(true);
+    this.roof = roofTop(root) ?? this.roof;
     const groups = new Map<string, { material: THREE.Material; geometries: THREE.BufferGeometry[] }>();
     model.traverse((o) => {
       const mesh = o as THREE.Mesh;
