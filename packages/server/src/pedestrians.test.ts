@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, initPhysics, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH } from '@game/shared';
+import { Buttons, initPhysics, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, BLAST_RADIUS, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -128,5 +128,46 @@ describe('pedestrians', () => {
     });
     expect(room.sim.vehicles.get(car)!.speed).toBeLessThan(0.1);
     expect(ped.health).toBe(PED_HEALTH);
+  });
+
+  it('a car knocks a surviving pedestrian down: still, hittable, then up and running', () => {
+    const room = new Room();
+    const id = room.peds.spawn(room.peds.nodes[0]!.id, true);
+    const ped = room.peds.peds.get(id)!;
+    ped.speed = 0;
+    const car = room.sim.vehicles.get(1)!;
+    room.sim.setVehicle({ ...car, x: ped.x, z: ped.z + 6, yaw: 0, speed: 8 });
+    let hitTick = 0;
+    run(room, 20, () => {
+      ped.speed = ped.downUntil ? ped.speed : 0;
+      if (ped.downUntil && !hitTick) hitTick = room.tick;
+    });
+    expect(ped.health).toBeGreaterThan(0);
+    expect(hitTick).toBeGreaterThan(0);
+    expect(room.snapshotPeds().find((p) => p.id === id)!.down).toBe(true);
+    const at = { x: ped.x, z: ped.z };
+    run(room, 30);
+    expect({ x: ped.x, z: ped.z }).toEqual(at);
+    expect(room.combat.hurt(id, 1, room.tick)).toBeUndefined();
+    expect(ped.health).toBeLessThan(PED_HEALTH);
+    run(room, KNOCKDOWN_TICKS + 40);
+    expect(room.snapshotPeds().find((p) => p.id === id)!.down).toBe(false);
+    expect(ped.fleeUntil).toBeGreaterThan(room.tick);
+  });
+
+  it('a fatal hit is dead, not down; a blast knocks down only the near survivor', () => {
+    const room = new Room();
+    const near = room.peds.peds.get(room.peds.spawn(room.peds.nodes[0]!.id, true))!;
+    const far = room.peds.peds.get(room.peds.spawn(room.peds.nodes[5]!.id, true))!;
+    near.health = far.health = 1000;
+    room.combat.blast(near.x + 1, 0.7, near.z, room.tick);
+    expect(near.downUntil).toBeGreaterThan(0);
+    room.combat.blast(far.x + BLAST_RADIUS * KNOCKDOWN_BLAST_FRACTION + 0.5, 0.7, far.z, room.tick);
+    expect(far.health).toBeLessThan(1000);
+    expect(far.downUntil).toBe(0);
+    const dead = room.peds.peds.get(room.peds.spawn(room.peds.nodes[8]!.id, true))!;
+    room.combat.blast(dead.x + 1, 0.7, dead.z, room.tick);
+    expect(dead.health).toBe(0);
+    expect(room.snapshotPeds().find((p) => p.id === dead.id)!.down).toBe(false);
   });
 });

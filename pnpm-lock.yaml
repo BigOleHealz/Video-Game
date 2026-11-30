@@ -29,6 +29,9 @@ importers:
 
   packages/client:
     dependencies:
+      '@dimforge/rapier3d-deterministic-compat':
+        specifier: 0.21.0
+        version: 0.21.0
       '@game/shared':
         specifier: workspace:*
         version: link:../shared
