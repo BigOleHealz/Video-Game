@@ -121,6 +121,13 @@ The whole downtown grid with streaming, towers with LOD and impostors, interiors
 **M3. Water, the causeway and Harbor Key**
 The bay water, swimming and diving, boats with wakes, the causeway drawbridge, the Harbor Key avenue and beach, the market and fuel station, the beach club, and the sports and skate mini games. Marine life.
 
+**Drawbridges (M3/M4, the user's spec, 2026-11-30).** The causeway and the Lantern Bridge are elevated bascule bridges that really open:
+- **Elevated decks.** The road climbs at 8% to 2.9 m above street level (3.8 m above the water), with smoothed crests. Closed, they clear 3.1 m: the jet ski, speedboat and RIB pass under, but the cruiser (3.6 m air draft) needs the span open. Piers stand in the water with the channel kept clear, and parapets run along the deck. Walkers, peds, traffic and cars follow the deck height. Boats are stopped by a bridge only where their air draft is taller than the clearance above them.
+- **Cars leave the ground.** Vehicles get vertical speed. A car that crests faster than the ground falls away flies ballistically (no grip, no steering) and lands with a pitch kick, taking damage on a hard landing. This is on the wire (vehicle vertical speed) and predicted like the rest of the drive.
+- **The bascule.** Each bridge has an 18 m opening at mid-span with two 9 m leaves that open to only 20 degrees, which gives about 6 m clearance mid-channel. That's low enough that a fast car can launch off the raised leaf and clear the 1.1 m gap onto the far leaf. The bridge state is server-authoritative and per room, carried in the snapshot as a phase and angle, with leaf surfaces and colliders moving with it. The sequence: lights and gates (about 4 s), raising (6 s), held open while the boat clears, then lowering (6 s). A span opens for a boat that needs the clearance and is heading for the channel, and on a schedule every few minutes as Miami's bridges do. Traffic stops at the gates. The gate arms break away, so players can run them.
+- **Layout.** Lantern Point and East Quay move 18 m north so the Lantern Bridge has room for 8% ramps (agreed with the mainland lane; one PR moves every dependent coordinate).
+- **Order.** (1) the island shift; (2) elevated decks with car flight and landing; (3) the opening spans, gates, lights and stopping traffic; (4) a seated rider on open boats.
+
 **M4. Lantern Point and East Quay**
 The estates with safes, the marina and yacht club, the superyacht, the jetty and high dive, the reef dive and spearfishing, and pier fishing.
 
@@ -143,7 +150,7 @@ The base, guards, the tank, helicopters with the cargo hook, jets with energy-ba
 Team modes, Zombie Survival, Marina Sprint, the casino with blackjack, Club Lucero, and direct arrival links. Accounts and stats moved to the online track (O2). Modes run as rooms with a mode (O1).
 
 **M7. Polish**
-A credits screen (required by CC BY), Safari audio checks, phone controls, quality tuning, and a 30-minute soak test with 16 bot players.
+A credits screen (required by CC BY), phone controls, quality tuning, and a 30-minute soak test with 16 bot players.
 
 **M7a. Carjack animation realism** (after the 5-star SWAT work)
 The first carjack (#77) is a single 1.5 s mocap door pull. The pass makes it read like GTA, in beats the server drives and the client plays:
@@ -178,6 +185,44 @@ Reports, mutes, admin kick, ban and rename, rate limits, then extra game service
 O5a: free for accounts with the `tester` role or above (the owner promotes and demotes them), a sandboxed triage step, owner approval, a sandboxed Claude build on its own branch, a preview and an owner merge. O5b: Stripe payments by tier with compute caps and refunds, once O5a has measured real build costs.
 
 Character customization follows O2, with M6 or M7, once the character pipeline supports outfits.
+
+### Damage, gore and feel track (D1 to D5)
+
+The owner's asks from 2026-11-30. Each step is its own small PR. They touch combat and rendering, not the online plumbing, so they can run beside M5 and the online track. Sequenced by how much they hurt play today and how much later steps reuse.
+
+**Rules for every step.** World state stays per room (glass panes and car damage live on the room's objects; nothing module-level). Only what changes gameplay is server state: a broken pane (bullets and bodies pass it), a car's damage zones. Shards, blood, decals and dents are client-only and seeded from the event, like building debris. Nothing allocates in the tick: damage events reuse the existing snapshot event lists. Every client pool (decals, shards, pools) has a per-tier cap, recycles oldest first, and is freed by the world session's `dispose()`.
+
+**D1. Aim and audio fixes** (now)
+- The character faced the direction of travel while shots left along the camera, so strafing fired out of the shoulder. Fixed in the shared sim: the body faces the aim while firing or aiming (#129).
+- **Strafe and backpedal locomotion.** With the body facing the aim, strafing plays the forward run sideways. Add 8-way walk and run clips (Rocketbox if it has them, else Quaternius UAL, CC0), blended by velocity relative to facing, with an upper-body aim offset for pitch. Client only.
+- **Audio on iPhone.** Audio is live and works on desktop (26 sounds load, footsteps play). The likely iPhone gap is the ring/silent switch muting Web Audio; #131 keeps a silent media element playing where `navigator.audioSession` is unavailable. Verify on the owner's iPhone. Then fill what's missing: glass breaking (`plate-glass.ogg` is already in `assets/audio`), body hits and blood, car crumple and scrape, door and window sounds. Safari and Chrome-on-iOS audio checks move here from M7.
+
+**D2. Gore** (the owner considers it important)
+- Bullet hits on people: a seeded blood spray at the hit point (direction from the shot), heavier on headshots, using the snapshot's existing shot target and head flag. No new server state.
+- Decals: blood splats on the ground and the wall behind the target (one raycast on the client), blood pools that grow under a body down or dead, drag trails while a downed body slides. Projected decals on walls, flat quads on the ground.
+- Killing headshots burst the head (per HANDOFF), and explosion kills leave remains. Wounded bodies (ragdolls, peds) get a blood overlay on the skin material.
+- Per tier: Low 24 decals and 2 pools, no wall decals, half the spray particles; Medium 96 decals and 8 pools; High 256 decals and 24 pools, with wet normal maps. Decals fade over 60 s (Low 20 s).
+- Server cost: none beyond today. A `gore` setting (on by default, reduced, off) in the settings object, since some players will want it off.
+
+**D3. Breakable glass**
+- Every pane is breakable: kit windows and storefronts, tower glass, and car windows and windscreens. Melee, bullets, thrown or falling objects, blasts, cars and bodies break it.
+- Server: kit panes already come from layout data, so pane ids are a pure function of the building id and its plan. The room keeps a bitset of broken panes (about 1 bit per pane, a few KB per room), sends breaks as events and the bitset on join. Bullet traces and melee check intact panes; a broken pane stops blocking shots and movement. Falling objects: debris chunks from building collapses break the panes they land on, resolved from the coarse collapse shapes on the server, not per-shard physics.
+- Car glass: a few window zones per car (windscreen, sides, rear) as bits on the vehicle, in its snapshot. Bullets through a broken side window can hit the driver.
+- Client: break a pane into a seeded set of instanced shards with a short fall and fade, a frame left in place, and the glass sound. Per tier: shards per pane Low 6, Medium 20, High 40, and 64, 256 or 512 live shards. Shards don't collide with players.
+- Budget: a pane break is an event, not a body. The trace check is a lookup on the hit facade, so target under 0.02 ms per tick at 10 players.
+
+**D4. Car deformation and damage**
+- Both cars already lose health in a car-vs-car crash (the crash and bump hooks), but by closing speed alone, the same for each, and nothing shows except smoke. Scale each car's damage by the impulse it takes (a light car hit by a van takes more), from the impulse the contact solver already computes at the touching corner, and record where it hit.
+- Damage zones per car (front, rear, left, right, roof), each 0 to 255, in the vehicle snapshot (5 bytes, only while damaged). Health stays the sum that sets smoke, fire and the wreck. Heavy front damage lowers top speed and pulls the steering; a crushed corner drops that wheel's grip.
+- Client: crumple by moving vertices of the body mesh toward the car's centre within a zone, weighted by distance from the impact point (a precomputed per-vertex zone weight, applied in the vertex shader so it costs no CPU per frame). Panels hang or fall off past a threshold (bumper, bonnet, doors as separate parts once the models split them), headlights and windows break (D3), and wheels bend.
+- Per tier: Low uses three zones and no loose panels; Medium and High do all five zones and panels.
+- Budget: the impulse is already computed. Target no measurable tick cost.
+
+**Later: first-person mode** (distant future, the owner's ask; not scheduled)
+A first-person camera from the head bone, with a separate arms-and-weapon view model, toggled per player. To keep it cheap to add, every change until then keeps aim and camera apart from the third-person rig: shots and swings come from the input's yaw and pitch (`aimRay`), never from the avatar's bones or the camera's position, and the body facing the aim lives in the shared sim (#129), not in the camera. The third-person camera stays one module that a first-person one can replace. Open questions for then: hiding the head mesh on our own avatar, and how vehicles and the scope look from inside.
+
+**D5. More impacts**
+Hydrants, posts, signs, small trees and street furniture knock over (the HANDOFF list), reusing the glass event path. Blood and damage in the water reuse the sea-life blood cloud.
 
 ## Risks
 

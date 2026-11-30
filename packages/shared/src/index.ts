@@ -14,6 +14,8 @@ export * from './world/mainland';
 export * from './world/city';
 export * from './world/estates';
 export * from './world/cells';
+export * from './world/map';
+export * from './world/route';
 export * from './combat';
 export * from './pickups';
 export * from './world/lanes';
