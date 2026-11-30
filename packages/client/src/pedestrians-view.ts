@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { isBitingLook, isCrawlingLook, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, TICK_HZ, type PedSnapshot } from '@game/shared';
-import { infect, poseInfected } from './infected';
+import { POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
+import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infected';
 import { GAITS, Locomotion, type HoopPose } from './locomotion';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
@@ -159,8 +159,11 @@ export class PedestrianView {
 
   private create(id: number, look: number): View {
     const root = new THREE.Group();
-    // The infected wear the street's bodies (picked by id so a given one keeps its body), sickly and tinted.
-    const cast = isInfected(look) ? PED_CAST[(id * 7) % this.castSize]! : isOfficer(look) ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : PED_CAST[look % this.castSize]!;
+    // The infected wear the body the server names (the bitten person's own: a street body, or an officer's), sickly and tinted.
+    const body = isInfected(look) ? zombieBody(look) : -1;
+    const cast = isInfected(look)
+      ? body >= ZOMBIE_POLICE_BODY ? POLICE_CAST[(body - ZOMBIE_POLICE_BODY) % POLICE_CAST.length]! : PED_CAST[body % this.castSize]!
+      : isOfficer(look) ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : PED_CAST[look % this.castSize]!;
     const view: View = { root, loco: null, look, loading: true, clips: cast.clips, casters: [] };
     this.views.set(id, view);
     this.group.add(root);
@@ -295,6 +298,7 @@ export class PedestrianView {
           view.root.position.y = p.y + 0.12;
         }
         view.loco?.reset();
+        if (view.infected) dropInfectedPose(view.root);
         if (isOfficer(view.look)) this.armed?.remove(p.id);
         continue;
       }
@@ -306,7 +310,9 @@ export class PedestrianView {
         if (lift) view.root.position.set(p.x + lift.x, p.y + lift.y, p.z + lift.z);
       }
       const inf = view.infected;
-      if (inf && isCrawlingLook(p.look) && inf.crawl) {
+      // Last frame's infected pose comes off before the clips run again (see unposeInfected).
+      if (inf) unposeInfected(view.root);
+      if (inf && p.crawl && inf.crawl) {
         // A zombie with its legs gone drags itself along: the crawl clips replace the walk.
         const moving = p.running || Math.hypot(view.root.position.x - (inf.lastX ?? p.x), view.root.position.z - (inf.lastZ ?? p.z)) > 0.001;
         inf.lastX = view.root.position.x;
@@ -318,10 +324,10 @@ export class PedestrianView {
         view.loco?.update(dt, view.root.position);
       }
       this.ragdolls?.afterAnimation(key);
-      if (inf && !(isCrawlingLook(p.look) && inf.crawl)) {
+      if (inf && !(p.crawl && inf.crawl)) {
         inf.clock += dt;
         // The server flags a bite from the moment the lunge starts until it lands; ease in over that, and snap back after.
-        const lunging = isBitingLook(p.look);
+        const lunging = !!p.bite;
         inf.lunge = lunging ? Math.min(1, inf.lunge + dt / (ZOMBIE_LUNGE_TICKS / TICK_HZ)) : Math.max(0, inf.lunge - dt * 6);
         poseInfected(view.root, { yaw: p.yaw, time: inf.clock, seed: inf.seed, lunge: inf.lunge, running: p.running });
       }

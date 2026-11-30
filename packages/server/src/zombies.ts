@@ -19,6 +19,7 @@ import {
   ZOMBIE_ID_END,
   ZOMBIE_LUNGE_TICKS,
   zombieLook,
+  bodyFromLook,
   ZOMBIE_REACH,
   ZOMBIE_RUN_SPEED,
   ZOMBIE_RUNNER_HEALTH,
@@ -45,6 +46,7 @@ import {
   type WalkNode,
   type ZombieStateMessage,
 } from '@game/shared';
+import { PED_LOOKS } from './pedestrians';
 
 /** What the zombies need from the rest of the room. */
 export interface ZombieHost {
@@ -100,6 +102,8 @@ interface Zombie {
   diedAt: number;
   /** The look of the person it was, shown while it lies turning (rising as one of the infected); -1 once risen. */
   wore: number;
+  /** The body it wears (zombieLook): the bitten person's own, so every client draws the same one. */
+  body: number;
 }
 
 /** A police officer on outbreak duty: shoots the infected, and the infected go for them like a player. */
@@ -391,7 +395,7 @@ export class Zombies {
   private rise(id: number, from: Turned, tick: number): void {
     const runner = this.rng.next() < runnerShare(this.waves.wave);
     const health = runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH;
-    const z: Zombie = { id, x: from.x, y: from.y, z: from.z, yaw: from.yaw, health, runner, maxHealth: health, crawling: false, to: this.nearestNode(from.x, from.z), nextBite: 0, biteAt: 0, downUntil: tick + ZOMBIE_TURN_TICKS, diedAt: 0, wore: from.look };
+    const z: Zombie = { id, x: from.x, y: from.y, z: from.z, yaw: from.yaw, health, runner, maxHealth: health, crawling: false, to: this.nearestNode(from.x, from.z), nextBite: 0, biteAt: 0, downUntil: tick + ZOMBIE_TURN_TICKS, diedAt: 0, wore: from.look, body: from.look >= 0 ? bodyFromLook(from.look) : id % PED_LOOKS };
     this.zombies.set(id, z);
     this.living.push(z);
   }
@@ -461,7 +465,7 @@ export class Zombies {
       out.push({ id: a.id, x: a.x, y: a.y, z: a.z, yaw: a.yaw, health: a.health, running: a.health > 0 && !a.downUntil && a.speed > ALLY_WALK_SPEED * 1.5, look: POLICE_LOOK + (a.id & 1), down: a.health > 0 && a.downUntil > 0 });
     }
     for (const z of this.zombies.values()) {
-      out.push({ id: z.id, x: z.x, y: z.y, z: z.z, yaw: z.yaw, health: z.health, running: z.health > 0 && !z.downUntil && z.runner, look: z.wore >= 0 ? z.wore : zombieLook(z.id, z.crawling, z.biteAt > 0), down: z.health > 0 && z.downUntil > 0 });
+      out.push({ id: z.id, x: z.x, y: z.y, z: z.z, yaw: z.yaw, health: z.health, running: z.health > 0 && !z.downUntil && z.runner, look: z.wore >= 0 ? z.wore : zombieLook(z.body), down: z.health > 0 && z.downUntil > 0, crawl: z.crawling, bite: z.biteAt > 0 });
     }
     return out;
   }
@@ -506,7 +510,7 @@ export class Zombies {
       const id = this.nextId++;
       if (this.nextId >= ZOMBIE_ID_END) this.nextId = ZOMBIE_ID_BASE;
       const runner = this.rng.next() < runnerShare(this.waves.wave);
-      const z: Zombie = { id, x: node.x, y: 0, z: node.z, yaw: this.rng.next() * Math.PI * 2, health: runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH, runner, maxHealth: runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH, crawling: false, to: node.id, nextBite: 0, biteAt: 0, downUntil: 0, diedAt: 0, wore: -1 };
+      const z: Zombie = { id, x: node.x, y: 0, z: node.z, yaw: this.rng.next() * Math.PI * 2, health: runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH, runner, maxHealth: runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH, crawling: false, to: node.id, nextBite: 0, biteAt: 0, downUntil: 0, diedAt: 0, wore: -1, body: id % PED_LOOKS };
       this.zombies.set(id, z);
       this.living.push(z);
       return;

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, POLICE_LOOK, ZOMBIE_ALLIES, ZOMBIE_CAP, ZOMBIE_DESPAWN_FAR, ZOMBIE_PLAYER_RISE_TICKS, ZOMBIE_TURN_TICKS, ZOMBIE_ALLY_HEALTH, ZOMBIE_ALLY_RESPAWN_TICKS, initPhysics, isBitingLook, isCrawlingLook, MAX_HEALTH, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
+import { Buttons, CITY, POLICE_LOOK, ZOMBIE_ALLIES, ZOMBIE_CAP, ZOMBIE_DESPAWN_FAR, ZOMBIE_PLAYER_RISE_TICKS, ZOMBIE_TURN_TICKS, ZOMBIE_ALLY_HEALTH, ZOMBIE_ALLY_RESPAWN_TICKS, initPhysics, MAX_HEALTH, ZOMBIE_POLICE_BODY, zombieBody, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -156,13 +156,13 @@ describe('Zombie Survival in a Room', () => {
     const { room, player, run } = setup();
     run(ZOMBIE_COUNTDOWN_TICKS + 60);
     const [a, b] = [...room.zombies.zombies.values()];
-    expect(isCrawlingLook(room.snapshotPeds().find((p) => p.id === a!.id)!.look)).toBe(false);
+    expect(room.snapshotPeds().find((p) => p.id === a!.id)!.crawl).toBe(false);
     room.combat.hurt(a!.id, a!.maxHealth * 0.7, room.tick, player.id);
     expect(room.zombies.isAlive(a!.id)).toBe(true);
     expect(a!.crawling).toBe(true);
     const seen = room.snapshotPeds();
-    expect(isCrawlingLook(seen.find((p) => p.id === a!.id)!.look)).toBe(true);
-    expect(isCrawlingLook(seen.find((p) => p.id === b!.id)!.look)).toBe(false);
+    expect(seen.find((p) => p.id === a!.id)!.crawl).toBe(true);
+    expect(seen.find((p) => p.id === b!.id)!.crawl).toBe(false);
     // A light hit leaves it on its feet.
     room.combat.hurt(b!.id, 1, room.tick, player.id);
     expect(b!.crawling).toBe(false);
@@ -177,13 +177,13 @@ describe('Zombie Survival in a Room', () => {
     mine().health = MAX_HEALTH;
     run(1);
     expect(z.biteAt).toBeGreaterThan(0);
-    expect(isBitingLook(room.snapshotPeds().find((p) => p.id === z.id)!.look)).toBe(true);
+    expect(room.snapshotPeds().find((p) => p.id === z.id)!.bite).toBe(true);
     const before = mine().health!;
     run(ZOMBIE_LUNGE_TICKS - 2);
     expect(mine().health).toBe(before);
     run(4);
     expect(mine().health).toBeLessThanOrEqual(before - ZOMBIE_DAMAGE + 1);
-    expect(isBitingLook(room.snapshotPeds().find((p) => p.id === z.id)!.look)).toBe(false);
+    expect(room.snapshotPeds().find((p) => p.id === z.id)!.bite).toBe(false);
     expect(player.id).toBeGreaterThan(0);
   });
 
@@ -328,8 +328,10 @@ describe('Zombie Survival in a Room', () => {
     expect(seen().look).toBeGreaterThanOrEqual(POLICE_LOOK);
     expect(seen().look).toBeLessThan(ZOMBIE_LOOK);
     expect(seen().down).toBe(true);
+    const uniform = seen().look;
     run(ZOMBIE_TURN_TICKS + 2);
     expect(seen().look).toBeGreaterThanOrEqual(ZOMBIE_LOOK);
+    expect(zombieBody(seen().look)).toBe(ZOMBIE_POLICE_BODY + (uniform - POLICE_LOOK));
     expect(seen().down).toBe(false);
     // A replacement is sent (others may have been bitten meanwhile: the risen officer goes for them too).
     const first = new Set(room.zombies.allies.keys());
@@ -368,6 +370,8 @@ describe('Zombie Survival in a Room', () => {
     expect(seen()[0]!.down).toBe(true);
     run(room, ZOMBIE_TURN_TICKS + 2);
     expect(seen()[0]!.look).toBeGreaterThanOrEqual(ZOMBIE_LOOK);
+    // Wearing their own body, so a player who first sees them now draws the same person.
+    expect(zombieBody(seen()[0]!.look)).toBe(look);
     expect(seen()[0]!.health).toBeGreaterThan(0);
     // Killing what they became is no crime.
     room.combat.hurt(ped.id, 999, room.tick, p.id);

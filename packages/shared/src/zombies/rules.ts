@@ -1,5 +1,6 @@
 import { TICK_HZ } from '../constants';
 import { KNOCKDOWN_TICKS } from '../combat';
+import { POLICE_LOOK } from '../net/codec';
 
 /**
  * Zombie Survival: co-op waves in a living city. Pure and deterministic (the clock is the server tick), so the server
@@ -25,14 +26,17 @@ export const ZOMBIE_ALLY_ID_END = 0xf000;
 export const ZOMBIE_LOOK = 192;
 
 /**
- * What a snapshot `look` of ZOMBIE_LOOK and up says about an infected body: the low two bits pick which street body it
- * wears, and two flags ride above them (the wire has no per-zombie format, so the look carries what the client draws).
+ * A snapshot `look` of ZOMBIE_LOOK and up is an infected body, and what's above ZOMBIE_LOOK says which body it wears,
+ * so every client draws the same person (the one who was bitten, clothes and all): a street body (an index into the
+ * client's street cast, like a pedestrian's look) below ZOMBIE_POLICE_BODY, an officer's from it up. Crawling and
+ * biting ride in the snapshot's own flags (PedSnapshot.crawl and .bite).
  */
-export const ZOMBIE_LOOK_CRAWLING = 4;
-export const ZOMBIE_LOOK_BITING = 8;
-export const zombieLook = (id: number, crawling: boolean, biting: boolean): number => ZOMBIE_LOOK + (id & 3) + (crawling ? ZOMBIE_LOOK_CRAWLING : 0) + (biting ? ZOMBIE_LOOK_BITING : 0);
-export const isCrawlingLook = (look: number): boolean => look >= ZOMBIE_LOOK && ((look - ZOMBIE_LOOK) & ZOMBIE_LOOK_CRAWLING) !== 0;
-export const isBitingLook = (look: number): boolean => look >= ZOMBIE_LOOK && ((look - ZOMBIE_LOOK) & ZOMBIE_LOOK_BITING) !== 0;
+export const ZOMBIE_POLICE_BODY = 32;
+export const zombieLook = (body: number): number => ZOMBIE_LOOK + Math.max(0, Math.min(255 - ZOMBIE_LOOK, body));
+/** The body of an infected look (see zombieLook). */
+export const zombieBody = (look: number): number => look - ZOMBIE_LOOK;
+/** The infected body for someone who wore `look` (a pedestrian's street body, or POLICE_LOOK and up for an officer). */
+export const bodyFromLook = (look: number): number => (look >= POLICE_LOOK ? ZOMBIE_POLICE_BODY + (look - POLICE_LOOK) : look);
 
 /** The start marker, on the plaza crossing of Harbor Key's east avenue and middle street. */
 export const ZOMBIE_ZONE = { x: 30, z: -216, radius: 4 } as const;
