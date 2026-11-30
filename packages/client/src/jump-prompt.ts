@@ -12,7 +12,7 @@ const FACING = 0.5;
 export function jumpInPrompt(p: { x: number; z: number; yaw: number; mode?: number }, onFoot: boolean, touch: boolean, lands: readonly Land[], beenIn: boolean): string | null {
   if (!onFoot || beenIn || p.mode) return null;
   const shore = nearestShore(lands, p.x, p.z, NEAR);
-  if (!shore || shore.distance > 0 || -shore.distance > NEAR) return null;
+  if (!shore || shore.land.kind === 'bridge' || shore.distance > 0 || -shore.distance > NEAR) return null;
   const facing = -Math.sin(p.yaw) * shore.nx - Math.cos(p.yaw) * shore.nz;
   if (facing < FACING) return null;
   return touch ? 'Tap JUMP to jump in' : 'Press Space to jump in';

@@ -47,7 +47,8 @@ function heading(p: PlayerState, input: InputCommand): { dx: number; dz: number 
 /** The seawall a jump headed (dx, dz) from here would go over, if any. */
 function wallAhead(p: PlayerState, dx: number, dz: number, lands: readonly Land[], reach: number) {
   const shore = nearestShore(lands, p.x, p.z, reach);
-  if (!shore || shore.distance > 0 || -shore.distance > reach) return null;
+  // A bridge's deck is raised over the bay, behind a parapet: no going over it.
+  if (!shore || shore.land.kind === 'bridge' || shore.distance > 0 || -shore.distance > reach) return null;
   return dx * shore.nx + dz * shore.nz > TOWARD_WATER ? shore : null;
 }
 

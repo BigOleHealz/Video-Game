@@ -175,6 +175,7 @@ export class Zombies {
         continue;
       }
       this.move(z, up, tick);
+      z.y = this.sim.physics.roadAt(z.x, z.z);
     }
   }
 

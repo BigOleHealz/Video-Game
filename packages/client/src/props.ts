@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { color, mix, uniform, vertexColor } from 'three/tsl';
-import { createRng, HARBOR_BEACH, onLand, signalLight, type BlockLayout } from '@game/shared';
+import { bridgesOf, createRng, HARBOR_BEACH, onLand, overBridge, signalLight, type BlockLayout } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { assemble } from './kit/assemble';
 import type { Kit } from './kit/kit-view';
@@ -56,6 +56,7 @@ export function signalPoses(layout: BlockLayout): SignalPose[] {
 export function palmPoses(layout: BlockLayout, spacing = 20): (PropPose & { scale: number })[] {
   const out: (PropPose & { scale: number })[] = [];
   const rng = createRng(0x9a1e);
+  const bridges = bridgesOf(layout.lands);
   for (const road of layout.roads) {
     const crossings = layout.roads.filter((r) => r.axis !== road.axis).map((r) => [r.at - r.width / 2 - 5, r.at + r.width / 2 + 5] as const);
     for (const side of [-1, 1]) {
@@ -65,7 +66,11 @@ export function palmPoses(layout: BlockLayout, spacing = 20): (PropPose & { scal
         const x = road.axis === 'ns' ? offset : t;
         const z = road.axis === 'ns' ? t : offset;
         if (inBuilding(layout, x, z, 1.2)) continue;
-        out.push({ x, z, yaw: rng.next() * Math.PI * 2, scale: 1.1 + rng.next() * 0.45 });
+        const yaw = rng.next() * Math.PI * 2;
+        const scale = 1.1 + rng.next() * 0.45;
+        // No palms on a bridge's deck (drawn after the dice, so every other palm keeps its looks).
+        if (bridges.some((b) => overBridge(b, x, z))) continue;
+        out.push({ x, z, yaw, scale });
       }
     }
   }
