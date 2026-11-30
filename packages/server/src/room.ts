@@ -27,9 +27,11 @@ import {
   type PlayerSnapshot,
   type VehicleSnapshot,
   type VehicleState,
+  HARBOR_BEACH,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
+import { Basketball } from './basketball';
 import { Casino, type CasinoOptions } from './casino';
 import { Towers } from './towers';
 import { Combat } from './combat';
@@ -75,6 +77,10 @@ export class Room {
   readonly marina: Marina;
   readonly peds: Pedestrians;
   readonly casino: Casino;
+  /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
+  private readonly spawn: { x: number; z: number; yaw: number } | undefined;
+  /** Harbor Key's basketball court, where the layout has the beach. */
+  readonly basketball: Basketball | null;
   /** The hero towers' doors and lifts. */
   readonly towers: Towers;
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
@@ -90,11 +96,12 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; wallet?: Wallet; casino?: CasinoOptions } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number } } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
     this.peds.populate();
+    this.spawn = options.spawn;
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
     this.pickups = new WeaponPickups(this.sim, this.combat);
     this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds, options.police && (options.cruisers ?? true) ? Math.min(PATROL_COUNT, Math.floor((options.traffic ?? 0) / 4)) : 0);
@@ -167,6 +174,14 @@ export class Room {
       pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
     });
     this.economy.onItems = (id, items) => this.market.give(id, items);
+    this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
+      ? new Basketball(this.sim, {
+          post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
+          steer: (id, x, z, yaw) => this.peds.steer(id, x, z, yaw),
+          isAlive: (id) => this.peds.isAlive(id),
+          wallet: this.wallet,
+        })
+      : null;
     // Officers can't follow anyone into a pocket room; they go by the street door.
     this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : this.towers.doorOf(id));
   }
@@ -176,7 +191,7 @@ export class Room {
 
   /** Spawns spread along the sidewalk so two joiners don't stand inside each other. */
   spawnPoint(id: number): { x: number; z: number; yaw: number } {
-    const { spawn } = this.sim.layout;
+    const spawn = this.spawn ?? this.sim.layout.spawn;
     return { x: spawn.x, z: spawn.z + ((id - 1) % 8) * 1.2, yaw: spawn.yaw };
   }
 
@@ -197,6 +212,7 @@ export class Room {
   removePlayer(id: number): void {
     this.players.delete(id);
     this.casino.remove(id, this.tick);
+    this.basketball?.remove(id);
     this.bank.remove(id, this.tick);
     this.market.remove(id);
     this.combat.remove(id);
@@ -239,9 +255,13 @@ export class Room {
         if (input.buttons & Buttons.Use && !this.towers.use(player.id)) {
           this.casino.use(player.id, this.tick);
           this.bank.use(player.id);
+          this.basketball?.use(player.id, this.tick);
         }
-        // Nobody fires guns on the gaming floor, or while swimming (both hands are busy).
-        const unarmed = this.casino.isInside(player.id) || inWater(this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 });
+        // On the court, Fire shoots the ball.
+        const hooping = !!this.basketball?.isPlaying(player.id);
+        if (hooping) this.basketball!.fire(player.id, (input.buttons & Buttons.Fire) !== 0, this.tick);
+        // Nobody fires guns on the gaming floor, with a basketball in hand, or while swimming (both hands are busy).
+        const unarmed = hooping || this.casino.isInside(player.id) || inWater(this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 });
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
@@ -265,6 +285,7 @@ export class Room {
     this.economy.step(this.tick);
     this.pickups.step(this.tick);
     this.casino.step(this.tick);
+    this.basketball?.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);
     this.marina.step(this.tick);
