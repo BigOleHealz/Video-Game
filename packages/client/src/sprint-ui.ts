@@ -16,7 +16,7 @@ export interface SprintHud {
 }
 
 /**
- * What the Marina Sprint overlay says, or null when it has nothing to say (not racing and not near the start).
+ * What the Marina Sprint overlay says, or null when it has nothing to say (not racing and not driving near the start).
  * `tick` is the server tick as the client estimates it, `nearStart` whether the player is close to the first gate,
  * and `recentFinish` whether they crossed the line in the last few seconds.
  * Pure, so the wording is unit-tested.
@@ -29,12 +29,14 @@ export function sprintHud(state: SprintStateMessage | null, tick: number, player
     const gates = SPRINT_GATES.length;
     return { title: `${formatLap(Math.max(0, tick - you.startTick))}   gate ${Math.min(you.gate, gates - 1)} of ${gates - 1}`, lines: you.best ? [`Best ${formatLap(you.best)}`, ...board] : board };
   }
-  if (you.lastTime > 0 && ((you.phase === 'finished' && recentFinish) || nearStart)) {
+  // On foot the course is just a street corner: the board and the invitation wait until you drive up.
+  const atStart = nearStart && inCar;
+  if (you.lastTime > 0 && ((you.phase === 'finished' && recentFinish) || atStart)) {
     const place = you.rank > 0 ? ` · #${you.rank} in the room` : '';
     return { title: `Finished ${formatLap(you.lastTime)}`, lines: [`Best ${formatLap(you.best)}${place}`, ...board] };
   }
-  if (nearStart) {
-    return { title: inCar ? 'Marina Sprint: drive through the gate to start' : 'Marina Sprint: get in a car and drive through the gate', lines: you.best ? [`Best ${formatLap(you.best)}`, ...board] : board };
+  if (atStart) {
+    return { title: 'Marina Sprint: drive through the gate to start', lines: you.best ? [`Best ${formatLap(you.best)}`, ...board] : board };
   }
   return null;
 }
