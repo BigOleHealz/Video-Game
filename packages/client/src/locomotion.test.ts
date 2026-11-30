@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CROUCH_FADE, crouchStep, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, PULL_END, PULL_FADE, PULL_START, pullStep, PUNCH_CLIPS, PUNCH_FADE_IN, PUNCH_FADE_OUT, punchWeight, SpeedEstimator, type CrouchState, type PullState } from './locomotion';
+import { CROUCH_FADE, crouchStep, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, PULL_END, PULL_FADE, PULL_START, pullStep, PUNCH_CLIPS, PUNCH_FADE_IN, PUNCH_FADE_OUT, punchWeight, HIT_CLIPS, upperBody, upperWeight, SpeedEstimator, type CrouchState, type PullState } from './locomotion';
 
 // Values the asset build reports for the Quaternius clips on our rig.
 const clips = {
@@ -199,5 +199,63 @@ describe('Locomotion punches', () => {
     expect(punchWeight(0.5, 0.5, 1)).toBe(1);
     expect(punchWeight(1, 1 - PUNCH_FADE_OUT / 2, 1)).toBeCloseTo(0.5, 5);
     expect(punchWeight(2, 1, 1)).toBe(0);
+  });
+});
+
+describe('Locomotion upper-body overlays', () => {
+  /** A hips bone and a spine bone: idle and the gaits hold both at 1; the flinch clips set both to 5. */
+  function rig() {
+    const root = new THREE.Group();
+    const hips = new THREE.Bone();
+    hips.name = 'Bip01_Pelvis';
+    const spine = new THREE.Bone();
+    spine.name = 'Bip01_Spine1';
+    root.add(hips, spine);
+    const both = (name: string, y: number, d = 1) =>
+      new THREE.AnimationClip(name, d, ['Bip01_Pelvis', 'Bip01_Spine1'].map((b) => new THREE.VectorKeyframeTrack(`${b}.position`, [0, d], [0, y, 0, 0, y, 0])));
+    const set = new Map<string, THREE.AnimationClip>(['idle', ...GAITS].map((n) => [n, both(n, 1)]));
+    for (const n of HIT_CLIPS) set.set(n, both(n, 5, 0.5));
+    for (const c of PUNCH_CLIPS) set.set(c.name, both(c.name, 5));
+    return { root, hips, spine, loco: new Locomotion(root, set, clips) };
+  }
+  const step = (loco: Locomotion, root: THREE.Object3D, seconds: number) => {
+    for (let t = 0; t < seconds - 1e-9; t += 1 / 120) loco.update(1 / 120, root.position);
+  };
+
+  it('keeps hip and leg tracks out of an upper-body clip', () => {
+    const clip = new THREE.AnimationClip('x', 1, ['Bip01', 'Bip01_Pelvis', 'Bip01_L_Thigh', 'Bip01_R_Calf', 'Bip01_L_Foot', 'Bip01_R_Toe0', 'Bip01_Spine', 'Bip01_Head', 'Bip01_R_Hand'].map((b) => new THREE.VectorKeyframeTrack(`${b}.position`, [0], [0, 0, 0])));
+    expect(upperBody(clip).tracks.map((t) => t.name.split('.')[0])).toEqual(['Bip01_Spine', 'Bip01_Head', 'Bip01_R_Hand']);
+  });
+
+  it('weights an overlay to cover its share of the bones under the mixer\'s averaging', () => {
+    expect(upperWeight(0)).toBe(0);
+    expect(upperWeight(0.5)).toBeCloseTo(1, 5);
+    expect(upperWeight(1)).toBeCloseTo(19, 5);
+  });
+
+  it('a flinch moves the spine and leaves the hips to locomotion, then settles', () => {
+    const { root, hips, spine, loco } = rig();
+    loco.update(1 / 120, root.position);
+    loco.flinch();
+    step(loco, root, 0.2);
+    expect(hips.position.y).toBeCloseTo(1, 5);
+    expect(spine.position.y).toBeGreaterThan(4.5);
+    step(loco, root, 0.5);
+    expect(spine.position.y).toBeCloseTo(1, 5);
+  });
+
+  it('a player punches from the waist up; a pedestrian plants their feet', () => {
+    const player = rig();
+    player.loco.upperBodyPunches = true;
+    player.loco.update(1 / 120, player.root.position);
+    player.loco.punch(0.27);
+    step(player.loco, player.root, 0.3);
+    expect(player.hips.position.y).toBeCloseTo(1, 5);
+    expect(player.spine.position.y).toBeGreaterThan(4.5);
+    const ped = rig();
+    ped.loco.update(1 / 120, ped.root.position);
+    ped.loco.punch(0.27);
+    step(ped.loco, ped.root, 0.3);
+    expect(ped.hips.position.y).toBeCloseTo(5, 5);
   });
 });
