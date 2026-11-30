@@ -8,6 +8,7 @@ import { SWIM_REST_Y } from './swim';
 import { BEACH_SLOPE, BEACH_WATERLINE, beachGround, beachProfile, beachSlabs, nearestShore, seabedY, WATER_LEVEL } from './water';
 import { CITY, HARBOR_BEACH, HARBOR_KEY } from './world/city';
 import { Predictor } from './prediction';
+import { CHEETAH, createVehicle, FLOOD_DEPTH, type VehicleState } from './vehicle';
 
 beforeAll(() => initPhysics());
 
@@ -133,17 +134,107 @@ describe('wading in from the beach', () => {
   });
 });
 
-describe('vehicles at the beach', () => {
-  it('stops a car at the top of the slope and a boat in the shallows, and neither stops a swimmer or a shot', () => {
-    const physics = new PhysicsWorld(CITY);
-    const car = { halfWidth: 0.9, halfHeight: 0.7, halfLength: 2.2 };
-    physics.addBox(1, car, EDGE - 4, -215, Math.PI / 2);
-    // yaw π/2 faces -x; drive it east, backwards, to keep the shape simple: the sweep is a translation.
-    const hit = physics.sweepBox(1, EDGE - 4, -215, Math.PI / 2, 10, 0);
-    expect(hit).not.toBeNull();
-    expect(EDGE - 4 + 10 * hit!.fraction).toBeLessThan(EDGE);
-    physics.removeBox(1);
+function drive(x: number, z: number, yaw: number) {
+  const sim = new Simulation(CITY);
+  sim.setVehicle({ ...createVehicle(900, x, z, yaw), driver: 1 });
+  sim.setPlayer(1, { x, y: 0, z, vx: 0, vz: 0, yaw, vehicle: 900 });
+  let seq = 0;
+  const car = () => sim.vehicles.get(900)!;
+  const run = (throttle: number, ticks: number, each?: (v: VehicleState) => void) => {
+    for (let i = 0; i < ticks; i++) {
+      sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -throttle, yaw, buttons: 0 }, TICK_DT);
+      each?.(car());
+    }
+    return car();
+  };
+  return { sim, run, car };
+}
 
+/** Facing east (+x): forward is (-sin, -cos). */
+const EAST = -Math.PI / 2;
+
+describe('cars at the beach', () => {
+  it('drive off the sand down the slope into the sea, flood, and go no further than the shallows line', () => {
+    const { sim, run } = drive(EDGE - 3, -215, EAST);
+    let deepest = 0;
+    let furthest = 0;
+    let v = run(1, 10 * 30, (c) => {
+      deepest = Math.min(deepest, c.y);
+      furthest = Math.max(furthest, c.x);
+      // Standing on the slope wherever it is.
+      if (c.x > EDGE + 0.1) expect(c.y).toBeCloseTo(beachGround(CITY.lands, c.x, c.z)!, 4);
+    });
+    expect(deepest).toBeLessThan(WATER_LEVEL - FLOOD_DEPTH);
+    expect(furthest + CHEETAH.halfLength).toBeLessThan(EDGE + BOAT_SHOAL + 0.1);
+    // Flooded: reverse does nothing, and the car stays put in the water.
+    const at = v.x;
+    v = run(-1, 4 * 30);
+    expect(v.x).toBeGreaterThan(at - 0.3);
+    expect(v.y).toBeLessThan(WATER_LEVEL - FLOOD_DEPTH);
+    // The driver gets out into the sea, chest deep, and wades or swims on from there.
+    sim.applyInput(1, { seq: 10_000, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }, TICK_DT);
+    sim.applyInput(1, { seq: 10_001, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }, TICK_DT);
+    const p = sim.players.get(1)!;
+    expect(p.vehicle).toBe(0);
+    expect(p.y).toBeLessThan(WATER_LEVEL - FLOOD_DEPTH);
+    expect(p.y).toBeCloseTo(beachGround(CITY.lands, p.x, p.z) ?? 0, 4);
+    sim.dispose();
+  });
+
+  it('back out of the shallows before the water floods the engine', () => {
+    const { sim, run } = drive(EDGE - 3, -215, EAST);
+    // Easing in at a crawl, then backing out with the wheels in the water.
+    let v = run(0.2, 1);
+    while (v.y > WATER_LEVEL - 0.3) v = run(0.2, 1);
+    v = run(-1, 8 * 30);
+    expect(v.x).toBeLessThan(EDGE);
+    expect(v.y).toBe(0);
+    sim.dispose();
+  });
+
+  it('roll on down the slope in neutral, and hold on the brakes', () => {
+    const { sim, run } = drive(EDGE - 3, -215, EAST);
+    let v = run(1, 1);
+    while (v.x < EDGE + 3) v = run(1, 1);
+    // Off the pedal: the slope keeps it rolling, into the water.
+    const x = v.x;
+    v = run(0, 3 * 30);
+    expect(v.x).toBeGreaterThan(x + 1);
+    sim.dispose();
+  });
+
+  it('pull away slower on sand than on the street', () => {
+    const sand = drive(EDGE - 6, -215, EAST);
+    const street = drive(0, -40, 0);
+    expect(sand.run(1, 30).speed).toBeLessThan(street.run(1, 30).speed * 0.75);
+    sand.sim.dispose();
+    street.sim.dispose();
+  });
+
+  it('are reproduced exactly by the client\'s prediction, down into the water and back', () => {
+    const server = drive(EDGE - 3, -215, EAST);
+    const client = new Simulation(CITY);
+    client.setVehicle({ ...server.car() });
+    client.setPlayer(1, { ...server.sim.players.get(1)! });
+    const predictor = new Predictor(client, 1);
+    for (let i = 0; i < 300; i++) {
+      const input = { seq: i + 1, moveX: i % 40 < 20 ? 0.3 : 0, moveZ: i < 120 ? -0.6 : 0.8, yaw: EAST, buttons: 0 };
+      predictor.apply(input);
+      server.sim.applyInput(1, input, TICK_DT);
+      if (i % 30 === 29) {
+        const before = { ...client.vehicles.get(900)! };
+        predictor.reconcile({ ...server.sim.players.get(1)! }, [{ ...server.car() }], input.seq);
+        expect(client.vehicles.get(900)).toEqual(before);
+      }
+    }
+    server.sim.dispose();
+    client.dispose();
+  });
+});
+
+describe('boats at the beach', () => {
+  it('stop in the shallows, which stop neither a swimmer nor a shot', () => {
+    const physics = new PhysicsWorld(CITY);
     const boat = { halfWidth: 1.4, halfHeight: 0.8, halfLength: 4 };
     physics.addBox(2, boat, EDGE + 60, -215, Math.PI / 2, WATER_LEVEL);
     const run = physics.sweepBox(2, EDGE + 60, -215, Math.PI / 2, -60, 0);
@@ -153,7 +244,7 @@ describe('vehicles at the beach', () => {
     expect(WATER_LEVEL - seabedY(CITY.lands, stop, -215)).toBeGreaterThan(1.3);
     physics.removeBox(2);
 
-    // A shot along the shallows line and across the top of the slope passes.
+    // A shot along the shallows line passes.
     expect(physics.raycast(EDGE + 40, 0.5, -215, -1, 0, 0, 39.9)).toBeNull();
     physics.dispose();
   });
