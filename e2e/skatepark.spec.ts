@@ -4,8 +4,10 @@ import { devices, expect as baseExpect, test, type Page } from '@playwright/test
 // Two software-rendered pages on a busy CI runner can stall for seconds between messages.
 const expect = baseExpect.configure({ timeout: 30_000 });
 
-// A world of its own that starts everyone at Harbor Key Skate Park's rack (SPAWN): the first joiner just north of the
-// boards, the second just south. No traffic, pedestrians or police.
+// A world of its own that starts everyone at Harbor Key Skate Park's rack (SPAWN). Spawn slots go by player id, 1.2 m
+// apart southward, so only ids 1 and 2 stand within reach of the middle board: the phone test (id 1) runs first and
+// leaves the board where it was, then the two-player test's A (id 2) takes it while B (id 3) watches. No traffic,
+// pedestrians or police.
 const PORT = 8793;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
@@ -61,6 +63,27 @@ async function tap(page: Page, code: string): Promise<void> {
   await page.evaluate((c) => (window as unknown as { __game: GameDebug }).__game.press(c, false), code);
 }
 
+test('phone: by the rack the button reads RIDE; on a board OFF, OLLIE, FLIP and SHOVE', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext({ ...devices['iPhone 13 landscape'] });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await join(page);
+  await expect(page.locator('.tc-use')).toHaveText('RIDE');
+  await page.locator('.tc-use').tap();
+  await expect(page.locator('.tc-use')).toHaveText('OFF');
+  await expect(page.locator('.tc-rise')).toHaveText('OLLIE');
+  await expect(page.locator('.tc-rise')).toBeVisible();
+  await expect(page.locator('.tc-fire')).toHaveText('FLIP');
+  await expect(page.locator('.tc-dive')).toHaveText('SHOVE');
+  await expect(page.locator('.tc-sprint')).toBeHidden();
+  await page.locator('.tc-use').tap();
+  await expect(page.locator('.tc-use')).toHaveText('RIDE');
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
 test('one player takes a skateboard and pops an ollie; the other sees the board go, the ride and the air', async ({ browser }) => {
   test.setTimeout(180_000);
   const viewport = { width: 480, height: 270 };
@@ -111,25 +134,4 @@ test('one player takes a skateboard and pops an ollie; the other sees the board 
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
-});
-
-test('phone: by the rack the button reads RIDE; on a board OFF, OLLIE, FLIP and SHOVE', async ({ browser }) => {
-  test.setTimeout(120_000);
-  const context = await browser.newContext({ ...devices['iPhone 13 landscape'] });
-  const page = await context.newPage();
-  const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  await join(page);
-  await expect(page.locator('.tc-use')).toHaveText('RIDE');
-  await page.locator('.tc-use').tap();
-  await expect(page.locator('.tc-use')).toHaveText('OFF');
-  await expect(page.locator('.tc-rise')).toHaveText('OLLIE');
-  await expect(page.locator('.tc-rise')).toBeVisible();
-  await expect(page.locator('.tc-fire')).toHaveText('FLIP');
-  await expect(page.locator('.tc-dive')).toHaveText('SHOVE');
-  await expect(page.locator('.tc-sprint')).toBeHidden();
-  await page.locator('.tc-use').tap();
-  await expect(page.locator('.tc-use')).toHaveText('RIDE');
-  expect(errors).toEqual([]);
-  await context.close();
 });
