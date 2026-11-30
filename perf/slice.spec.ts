@@ -43,9 +43,6 @@ async function open(page: Page, tier: 'low' | 'medium'): Promise<{ cdp: CDPSessi
   expect(await game<boolean>(page, 'return g.assets')).toBe(true);
   // Buildings must come from the kit, never the grey-box fallback.
   expect(await game<boolean>(page, 'return g.kit'), 'buildings drawn from the kit').toBe(true);
-  // The pedestrian and officer cast loads and compiles in the background, which takes a while under
-  // SwiftShader. Counting before it lands made a late warm-up look like growth between laps.
-  await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 120_000 }).toBe(true);
   // Let late loads (textures, clips) land before counting.
   await page.waitForTimeout(3000);
   return { cdp, bytes: () => bytes, loadMs: Date.now() - started };
@@ -177,6 +174,9 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   test.setTimeout(600_000);
   await page.setViewportSize({ width: 480, height: 270 });
   const { cdp } = await open(page, 'medium');
+  // The pedestrian and officer cast loads and compiles in the background, which takes a while under
+  // SwiftShader. Counting before it lands made a late warm-up look like growth between laps.
+  await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 180_000 }).toBe(true);
   const heapStart = await heapMb(cdp);
 
   // A bot on its own socket drives the Cheetah into the café while this page watches and walks.
