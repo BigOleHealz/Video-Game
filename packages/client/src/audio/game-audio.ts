@@ -133,7 +133,9 @@ export class GameAudio {
     this.fires = new FireSounds(this.bus, this.bank);
     this.rotors = new RotorSounds(this.bus, this.bank);
     this.sirens = new SirenSounds(this.bus);
-    this.club = new ClubMusic(this.bus, CLUB_TEMPO, CLUB_DJ);
+    // The club streams the same songs as the car radio, scheduled from the world clock; no durations means the house loop.
+    const playlist = manifest.music.every((m) => m.duration && m.duration > 0) ? manifest.music.map((m) => ({ url: AUDIO_BASE + m.file, duration: m.duration! })) : [];
+    this.club = new ClubMusic(this.bus, CLUB_TEMPO, CLUB_DJ, 0.9, playlist);
     this.horns = new HornSounds(this.bus);
     this.radio = new Radio(this.ctx, this.master!, manifest.music.map((m) => ({ id: m.id, url: AUDIO_BASE + m.file })));
     await this.bank.load(SOUND_NAMES);
@@ -157,6 +159,7 @@ export class GameAudio {
       }).catch(() => undefined);
     }
     this.radio?.prime();
+    this.club?.prime();
   }
 
   private get running(): boolean {
@@ -375,7 +378,7 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; keepAlive: boolean | null } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
@@ -388,6 +391,7 @@ export class GameAudio {
       played: this.played,
       muted: this.muted,
       radio: this.radio?.playing ?? false,
+      club: this.club?.current ?? '',
       keepAlive: this.keepAlive ? this.keepAlive.playing : null,
     };
   }
