@@ -66,6 +66,13 @@ const SPAWN_CLEAR = 35;
 export const EJECT_DOWN_TICKS = 45;
 /** Share of drivers pulled from their car who get up and go for the thief rather than run. */
 export const FIGHT_CHANCE = 0.35;
+/**
+ * Share of thrown-out drivers who don't fight but beg: back on their feet they kneel with their hands up for a few
+ * seconds (the cower pose), then run. Rolled from the same draw as FIGHT_CHANCE, so the shares add up.
+ */
+export const BEG_CHANCE = 0.3;
+const BEG_MIN_TICKS = 3 * 30;
+const BEG_SPREAD_TICKS = 2 * 30;
 /** A fighter gives up after this long (15 s), or once the thief is out of reach. */
 const FIGHT_TICKS = 15 * 30;
 /** A fighter gives up when the thief is further than this, or drives off faster than PUNCH_ESCAPE_SPEED. */
@@ -143,6 +150,8 @@ interface Ped {
   nextPunch: number;
   /** The tick a punch in the air lands, or 0. */
   punchAt: number;
+  /** A thrown-out driver who begs rather than fights or runs: kneels once up (see BEG_CHANCE). */
+  begs?: boolean;
   /** Tick cowering (crouched, hands over head) ends, 0 when not. They run once it does. */
   cowerUntil?: number;
   /** Tick a stop on the sidewalk ends, unset or 0 when walking. The client shows the idle clip since they don't move. */
@@ -228,6 +237,8 @@ export class Pedestrians {
 
   /** Share of thrown-out drivers who fight (FIGHT_CHANCE; tests pin it to 0 or 1). */
   fightChance = FIGHT_CHANCE;
+  /** Share who beg (BEG_CHANCE; tests pin it). */
+  begChance = BEG_CHANCE;
   /** Called when a fighter lands a punch on a player: the room turns it into damage. */
   onPunch?: (ped: number, player: number, tick: number) => void;
   /** Called when a fighter throws a punch (PUNCH_WINDUP ticks before it lands or misses), for the swing on clients. */
@@ -255,7 +266,11 @@ export class Pedestrians {
       ped.knockAt = tick + 1;
       ped.kvx = shove.x;
       ped.kvz = shove.z;
-      if (attacker && this.rng.next() < this.fightChance) ped.fight = attacker;
+      if (attacker) {
+        const roll = this.rng.next();
+        if (roll < this.fightChance) ped.fight = attacker;
+        else if (roll < this.fightChance + this.begChance) ped.begs = true;
+      }
     } else {
       this.scare(ped, x, z, tick, false);
     }
@@ -515,6 +530,14 @@ export class Pedestrians {
           p.fightUntil = tick + FIGHT_TICKS;
           p.nextPunch = tick + PUNCH_TICKS;
           p.punchAt = 0;
+        } else if (p.begs) {
+          // On their knees with their hands up, then they run.
+          p.begs = false;
+          p.cowerUntil = tick + BEG_MIN_TICKS + this.rng.int(0, BEG_SPREAD_TICKS);
+          p.fleeUntil = p.cowerUntil + FLEE_TICKS;
+          p.fleeX = p.x;
+          p.fleeZ = p.z;
+          p.speed = 0;
         } else this.scare(p, p.x, p.z, tick, false);
       }
       if (p.calling && tick >= p.calling.at) {
