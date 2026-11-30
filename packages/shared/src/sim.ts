@@ -8,6 +8,7 @@ import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
+import { TICK_DT } from './constants';
 import { stepFuel } from './fuel';
 import { CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type VehicleHooks, type VehicleState } from './vehicle';
 import type { BlockLayout, Pose } from './world/block';
@@ -27,6 +28,52 @@ export interface SimPlayer extends PlayerState {
   health?: number;
   /** Knocked down (server-owned, in the snapshot): alive but can't move, drive or fire until they get up. */
   down?: boolean;
+  /**
+   * Carjacking: the car whose driver they are pulling out, and ticks left. Above JACK_TICKS they are still walking
+   * round to the driver's door (see JACK_APPROACH_TICKS); from JACK_TICKS down they are at it, pulling.
+   */
+  jack?: number;
+  jackTicks?: number;
+}
+
+/** Pulling a driver out of their seat takes this long (1.5 s) once at the door: the door, a grab, a yank. */
+export const JACK_TICKS = 45;
+/** Longest walk round to the driver's door (2 s) before the carjack is called off (blocked, or the car got away). */
+export const JACK_APPROACH_TICKS = 60;
+/** Walking pace round the car to its door, m/s (a brisk jog). */
+const JACK_WALK = 3.5;
+/** Close enough to the door to start pulling, m. */
+const JACK_AT_DOOR = 0.2;
+/** Mid-pull, the door moves away further than this (the car drove off) and the carjack is off. */
+const JACK_SLIP = 2.5;
+/** How far a body stays off the car's sides and bumpers while walking round it, m. */
+const JACK_CLEAR = 0.4;
+
+/** 0..1 through the pull at the door for a snapshot's carjack fields, or null when not pulling (none, or still walking up). */
+export function jackPull(p: { jack?: number; jackTicks?: number }): number | null {
+  if (!p.jack || p.jackTicks === undefined || p.jackTicks > JACK_TICKS) return null;
+  return 1 - p.jackTicks / JACK_TICKS;
+}
+
+/**
+ * Where someone walking round a car to its driver's door heads next: straight to the door from the driver's side,
+ * via the near corner from in front or behind, and via the near end from the passenger side, so the path never
+ * cuts through the body.
+ */
+export function jackWaypoint(v: VehicleState, x: number, z: number): { x: number; z: number } {
+  const rx = Math.cos(v.yaw);
+  const rz = -Math.sin(v.yaw);
+  const fx = -Math.sin(v.yaw);
+  const fz = -Math.cos(v.yaw);
+  const lx = (x - v.x) * rx + (z - v.z) * rz;
+  const lz = (x - v.x) * fx + (z - v.z) * fz;
+  const side = CHEETAH.halfWidth + CHEETAH.exitSide * 0.5;
+  const end = CHEETAH.halfLength + JACK_CLEAR + 0.3;
+  const toWorld = (ax: number, az: number) => ({ x: v.x + rx * ax + fx * az, z: v.z + rz * ax + fz * az });
+  if (lx <= -(CHEETAH.halfWidth + JACK_CLEAR)) return toWorld(-side, 0);
+  const s = lz < 0 ? -1 : 1;
+  if (Math.abs(lz) >= CHEETAH.halfLength + JACK_CLEAR) return toWorld(-side, s * end);
+  return toWorld(side, s * end);
 }
 
 export const isDead = (p: SimPlayer): boolean => p.health !== undefined && p.health <= 0;
@@ -156,8 +203,10 @@ export class Simulation {
   setPlayer(id: number, state: SimPlayer): void {
     const existing = this.players.get(id);
     if (existing) {
-      // An overwrite: swim fields the new state leaves out are gone (a respawn, a snapshot on dry land).
+      // An overwrite: swim and carjack fields the new state leaves out are gone (a respawn, a snapshot on dry land).
       resetSwim(existing);
+      delete existing.jack;
+      delete existing.jackTicks;
       Object.assign(existing, state);
     } else {
       this.players.set(id, { ...state });
@@ -208,7 +257,9 @@ export class Simulation {
       p.z = resolved.z;
       return;
     }
+    if (p.jack) return this.stepJack(id, p);
     if (input.buttons & Buttons.Use) this.toggleVehicle(id, p);
+    if (p.jack) return;
     const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
     if (v && v.driver === id && isBoat(v)) {
       stepBoat(v, { throttle: -input.moveZ, steer: input.moveX }, dt, this.physics, this.hooks);
@@ -299,6 +350,66 @@ export class Simulation {
       }
     }
     if (!best) return;
+    // Someone at the wheel (traffic or police): get the door open and drag them out first.
+    if (best.occupant && !isBoat(best)) {
+      p.jack = best.id;
+      p.jackTicks = JACK_TICKS + JACK_APPROACH_TICKS;
+      p.vx = p.vz = 0;
+      return;
+    }
+    this.board(id, p, best);
+  }
+
+  /**
+   * One tick of a carjack (the car is braking to a stop: the server's traffic sees `jack`). First a walk round to the
+   * driver's door, then held there facing it for the pull, then into the seat. Off if the car is gone, taken by
+   * someone else or wrecked, if the walk takes too long, or if the car drives off mid-pull.
+   */
+  private stepJack(id: number, p: SimPlayer): void {
+    const v = this.vehicles.get(p.jack!);
+    const ticks = p.jackTicks ?? 0;
+    const door = v ? exitPoint(v) : null;
+    const away = door ? Math.hypot(door.x - p.x, door.z - p.z) : Infinity;
+    const walking = ticks > JACK_TICKS && away > JACK_AT_DOOR;
+    if (!v || !door || v.driver !== 0 || v.wrecked || (walking && ticks === JACK_TICKS + 1) || (!walking && away > JACK_SLIP)) {
+      p.jack = 0;
+      p.jackTicks = 0;
+      p.vx = p.vz = 0;
+      return;
+    }
+    if (walking) {
+      const to = jackWaypoint(v, p.x, p.z);
+      const dx = to.x - p.x;
+      const dz = to.z - p.z;
+      const d = Math.hypot(dx, dz);
+      const step = Math.min(d, JACK_WALK * TICK_DT);
+      const moved = this.physics.moveCharacter(id, d > 0 ? (dx / d) * step : 0, d > 0 ? (dz / d) * step : 0);
+      p.vx = (moved.x - p.x) / TICK_DT;
+      p.vz = (moved.z - p.z) / TICK_DT;
+      p.x = moved.x;
+      p.y = moved.y;
+      p.z = moved.z;
+      if (d > 0.01) p.yaw = Math.atan2(-dx, -dz);
+      p.jackTicks = ticks - 1;
+      return;
+    }
+    // At the door: the pull starts from the top whenever the walk got here.
+    if (ticks > JACK_TICKS) p.jackTicks = JACK_TICKS;
+    const moved = this.physics.moveCharacter(id, door.x - p.x, door.z - p.z);
+    p.x = moved.x;
+    p.y = moved.y;
+    p.z = moved.z;
+    p.vx = p.vz = 0;
+    // Face the car's side: its left door looks out along the car's left, so face its right.
+    p.yaw = v.yaw - Math.PI / 2;
+    p.jackTicks = (p.jackTicks ?? 0) - 1;
+    if (p.jackTicks > 0) return;
+    p.jack = 0;
+    p.jackTicks = 0;
+    this.board(id, p, v);
+  }
+
+  private board(id: number, p: SimPlayer, best: VehicleState): void {
     best.driver = id;
     best.ai = false;
     p.vehicle = best.id;

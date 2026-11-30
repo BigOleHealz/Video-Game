@@ -71,6 +71,9 @@ export interface PlayerSnapshot {
   push?: number;
   /** Cash in their wallet, in whole dollars. Left out when sending means $0. */
   cash?: number;
+  /** Pulling the driver out of this car (sim.ts carjack), and ticks until they're in. Left out when not. */
+  jack?: number;
+  jackTicks?: number;
 }
 
 /** A shot fired since the last snapshot, for tracers and hit effects. `target` is the player hit, 0 for none. */
@@ -182,7 +185,7 @@ const HEADER = 2;
 const SWIM_BYTES = 1 + 1 + 1 + 2;
 const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 2 + 1;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
-const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 1 + SWIM_BYTES;
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 1 + SWIM_BYTES + 2 + 1;
 const SWING_KINDS: readonly SwingKind[] = ['swing', 'person', 'vehicle'];
 const SWING_BYTES = 2 + 1 + 2;
 export const MAX_SWINGS_PER_SNAPSHOT = 255;
@@ -316,6 +319,8 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint32(o, Math.max(0, Math.min(0xffffffff, Math.floor(p.cash ?? 0)))); o += 4;
       view.setUint8(o++, (p.owned ?? STARTING_WEAPONS) & 0xff);
       o = writeSwim(view, o, p);
+      view.setUint16(o, p.jack ?? 0); o += 2;
+      view.setUint8(o++, Math.max(0, Math.min(255, p.jackTicks ?? 0)));
     }
     if (message.vehicles.length > 255) throw new ProtocolError('too many vehicles in one snapshot');
     view.setUint8(o++, message.vehicles.length);
@@ -467,6 +472,12 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const owned = view.getUint8(o++);
       const player: PlayerSnapshot = { id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x3f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted, cash, owned };
       o = readSwim(view, o, player);
+      const jack = view.getUint16(o); o += 2;
+      const jackTicks = view.getUint8(o++);
+      if (jack) {
+        player.jack = jack;
+        player.jackTicks = jackTicks;
+      }
       players.push(player);
     }
     need(1);

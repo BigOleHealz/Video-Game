@@ -324,6 +324,10 @@ export class Room {
       if (s.move) snap.move = s.move;
       if (s.side !== undefined) snap.side = s.side;
       if (s.push) snap.push = s.push;
+      if (s.jack) {
+        snap.jack = s.jack;
+        snap.jackTicks = s.jackTicks ?? 0;
+      }
       return snap;
     });
   }

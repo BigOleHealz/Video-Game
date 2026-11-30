@@ -256,6 +256,8 @@ export class Traffic {
     const ahead = this.ahead(v.x, v.z, v.yaw, v.id, d.unstick > 0, d.passing);
     const gap = this.overtake(v, d, lane, turn, ahead);
     if (gap < Infinity) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, gap - STANDING_GAP)));
+    // Someone has the driver's door open and is dragging them out: stand on the brake.
+    for (const p of this.sim.players.values()) if (p.jack === v.id) target = 0;
     const dv = target - v.speed;
     v.speed = Math.max(0, v.speed + Math.max(-MAX_BRAKE * TICK_DT, Math.min(ACCELERATION * TICK_DT, dv)));
     if (v.speed < 0.1) d.stopped++;

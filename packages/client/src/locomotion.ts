@@ -134,6 +134,41 @@ export function crouchWeight(c: CrouchState, outDuration: number): number {
 
 /** Seconds a ragdoll blends into the crouch before the stand-up plays, and the hand-back to walking at its end. */
 export const GETUP_INTO_CROUCH = 0.4;
+
+/**
+ * The carjack door pull (Rocketbox m/f_try_door_outwards). Sampled from the clip: the right hand is on the handle by
+ * 0.6 s, the left joins it by 1.8 s, and both hands haul with the hips dropping back until 3.4 s; after that it lets go,
+ * which a carjack never shows (the thief is in the seat by then). So the layer plays 0 → PULL_END over the pull.
+ */
+export const PULL_END = 3.4;
+/** Seconds the pull fades in over locomotion, and back out if the carjack is called off. */
+export const PULL_FADE = 0.15;
+/** Snap the layer to the server's progress when it has drifted more than this far into the clip (s). */
+const PULL_RESYNC = 0.3;
+
+export interface PullState {
+  /** Seconds into the clip, or -1 when not pulling. */
+  time: number;
+  /** Layer weight over locomotion, 0..1. */
+  weight: number;
+}
+
+/**
+ * Advances the door-pull layer one frame. `progress` is the carjack's 0..1 progress (from the snapshot's ticks left),
+ * or null when nobody is pulling. `seconds` is how long the whole pull lasts. The clip runs smoothly at the rate that
+ * fits PULL_END into the pull and only snaps to `progress` when it falls well out of step (a late join, a lost packet).
+ */
+export function pullStep(s: PullState, progress: number | null, dt: number, seconds: number): PullState {
+  if (progress === null) {
+    if (s.time < 0) return s;
+    const weight = Math.max(0, s.weight - dt / PULL_FADE);
+    return weight > 0 ? { time: s.time, weight } : { time: -1, weight: 0 };
+  }
+  const want = Math.min(1, Math.max(0, progress)) * PULL_END;
+  let time = s.time < 0 ? want : Math.min(PULL_END, s.time + (dt * PULL_END) / seconds);
+  if (Math.abs(time - want) > PULL_RESYNC) time = want;
+  return { time, weight: Math.min(1, s.weight + dt / PULL_FADE) };
+}
 const GETUP_HANDBACK = 0.25;
 
 /** Plays idle and blended gaits on one avatar, driven by how fast it actually moves. */
@@ -156,6 +191,12 @@ export class Locomotion {
   private crouchState: CrouchState = { phase: 'stand', t: 0 };
   /** Crouch (hostages, cover) when the clip set has the crouch clips; otherwise ignored. */
   crouch = false;
+  private pullClip: THREE.AnimationAction | null = null;
+  private pull: PullState = { time: -1, weight: 0 };
+  /** Carjack door pull: 0..1 progress while pulling a driver out, null otherwise. Ignored without the clip. */
+  doorPull: number | null = null;
+  /** How long a door pull lasts, s (the shared sim's JACK_TICKS). */
+  pullSeconds = 1.5;
 
   /** Smoothed horizontal speed, m/s. */
   get speed(): number {
@@ -200,6 +241,11 @@ export class Locomotion {
         into.setEffectiveWeight(0);
         this.crouchClips = { in: into, hold: this.rise.idle, out: this.rise.out };
       }
+    }
+    if (clips.has('doorPull')) {
+      this.pullClip = action('doorPull');
+      this.pullClip.timeScale = 0; // timed by hand from the carjack's progress
+      this.pullClip.setEffectiveWeight(0);
     }
   }
 
@@ -252,6 +298,15 @@ export class Locomotion {
       }
     }
 
+    let pulling = 0;
+    if (this.pullClip) {
+      this.pull = pullStep(this.pull, this.rising < 0 ? this.doorPull : null, dt, this.pullSeconds);
+      pulling = this.pull.weight * (1 - crouched);
+      this.pullClip.setEffectiveWeight(pulling);
+      if (this.pull.time >= 0) this.pullClip.time = this.pull.time;
+    }
+    const stand = (1 - crouched) * (1 - pulling);
+
     const blend = gaitBlend(this.speed, this.info);
     this.phase = (this.phase + dt / blend.cycle) % 1;
     // Getting up: hold the crouch while the ragdoll blends into it, play the stand-up, and fade back to the gaits over its last moment.
@@ -273,9 +328,9 @@ export class Locomotion {
         gait = 1;
       }
     }
-    this.idle.setEffectiveWeight(blend.idle * gait * land * (1 - crouched));
+    this.idle.setEffectiveWeight(blend.idle * gait * land * stand);
     this.gaits.forEach((a, i) => {
-      a.setEffectiveWeight(blend.gaits[i]! * gait * land * (1 - crouched));
+      a.setEffectiveWeight(blend.gaits[i]! * gait * land * stand);
       a.time = this.phase * a.getClip().duration;
     });
     if (this.swim && this.tread) {
