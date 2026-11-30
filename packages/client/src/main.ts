@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, bailVelocity, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
-import { COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
+import { poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { BirdsView } from './birds-view';
@@ -1507,7 +1507,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const distance = scoped ? 0.05 : onBoat ? 13 : driving ? 7.5 : seatedNow ? 3.2 : casino || bankRoom || indoors ? 3.6 : 5;
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
-    const lowest = swimmer ? seabedY(CITY.lands, target.x, target.z) + 0.4 : 0.3;
+    const inPool = poolSurfaceAt(target.x, target.z) !== undefined;
+    const lowest = swimmer ? (inPool ? poolFloor(target.z) : seabedY(CITY.lands, target.x, target.z)) + 0.4 : 0.3;
     // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
     const ceiling = casino ? CASINO_ROOM.height - 0.4 : bankRoom ? BANK_ROOM.height - 0.4 : indoors ? indoors.room.ceiling - 0.35 : Infinity;
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.

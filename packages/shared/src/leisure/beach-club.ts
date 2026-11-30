@@ -13,8 +13,11 @@ import type { StaticBox } from '../casino/geometry';
 
 /** The deck: a slab of paving `y` high, a step up from the sand (the walk's controller steps up 0.3 m). */
 export const CLUB_DECK = { x: 52, z: -204, w: 17.8, d: 20.2, y: 0.12 } as const;
-/** The pool, `depth` below the deck's top: waist deep, its floor a metre down into the sand. */
-export const CLUB_POOL = { x: 52.9, z: -200.6, w: 6.8, d: 7.4, depth: 1.12 } as const;
+/**
+ * The pool: steps down at the north end into a waist-deep shallow end `depth` below the deck's top, then two more
+ * steps down to a deep end `deep` below it, deep enough to swim (swim.ts: the water there is over the swim draft).
+ */
+export const CLUB_POOL = { x: 52.9, z: -200.6, w: 6.8, d: 7.4, depth: 1.12, deep: 2.42 } as const;
 /** The pool's water, a little below the deck's paving. */
 export const CLUB_POOL_SURFACE = CLUB_DECK.y - 0.07;
 export const CLUB_STAGE = { x: 52.9, z: -210.8, w: 7.6, d: 3, rise: 0.28 } as const;
@@ -44,13 +47,16 @@ export const CLUB_PIT: Pit = {
   east: CLUB_POOL.x + CLUB_POOL.w / 2,
   north: CLUB_POOL.z - CLUB_POOL.d / 2,
   south: CLUB_POOL.z + CLUB_POOL.d / 2,
-  floor: CLUB_DECK.y - CLUB_POOL.depth,
+  floor: CLUB_DECK.y - CLUB_POOL.deep,
 };
 /** Steps down into the pool at its north end (towards the dance floor): this many treads, each this deep. */
 export const POOL_TREADS = 4;
 export const POOL_TREAD_RUN = 0.5;
-/** Each step's rise: the deck to the pool's floor in POOL_TREADS + 1 equal steps, under the controller's 0.3 m. */
+/** Each step's rise: the deck to the shallow end in POOL_TREADS + 1 equal steps, under the controller's 0.3 m. */
 const POOL_RISE = CLUB_POOL.depth / (POOL_TREADS + 1);
+/** The shallow end's length (m) past the treads, and the two steps down to the deep end, each this deep. */
+const SHALLOW_RUN = 1.2;
+const DEEP_STEP_RUN = 0.4;
 
 export type FixtureKind =
   | 'pylon' | 'lintel' | 'planter' | 'shelf' | 'counter' | 'return' | 'stool' | 'post' | 'pergola'
@@ -111,16 +117,41 @@ export const fixtureBase = (f: Pick<Fixture, 'x' | 'z'>): number => CLUB_DECK.y 
 
 const ROOFS = new Set<FixtureKind>(['pergola', 'cabana', 'lintel', 'portal']);
 
-/** The pool's treads, top first: their north and south edges (z) and the height of each one's top. */
-export function poolTreads(): { north: number; south: number; top: number }[] {
-  return Array.from({ length: POOL_TREADS }, (_, i) => ({ north: CLUB_PIT.north + i * POOL_TREAD_RUN, south: CLUB_PIT.north + (i + 1) * POOL_TREAD_RUN, top: CLUB_DECK.y - (i + 1) * POOL_RISE }));
+/**
+ * The pool's floor from north to south as bands (north and south edges in z, and the height of each one's top): the
+ * entry treads, the shallow end, two steps down and the deep end, which runs on to the south wall.
+ */
+export function poolBands(): { north: number; south: number; top: number }[] {
+  const out: { north: number; south: number; top: number }[] = [];
+  let z = CLUB_PIT.north;
+  const band = (run: number, top: number) => {
+    out.push({ north: z, south: z + run, top });
+    z += run;
+  };
+  for (let i = 1; i <= POOL_TREADS; i++) band(POOL_TREAD_RUN, CLUB_DECK.y - i * POOL_RISE);
+  band(SHALLOW_RUN, CLUB_DECK.y - CLUB_POOL.depth);
+  const drop = (CLUB_POOL.deep - CLUB_POOL.depth) / 3;
+  for (let i = 1; i <= 2; i++) band(DEEP_STEP_RUN, CLUB_DECK.y - CLUB_POOL.depth - i * drop);
+  band(CLUB_PIT.south - z, CLUB_PIT.floor);
+  return out;
 }
+const BANDS = poolBands();
 
-/** The pool's floor at z: down its treads from the north end, then the bottom. */
-function poolFloor(z: number): number {
-  for (const t of poolTreads()) if (z < t.south) return t.top;
+/** The pool's floor at z: down its treads from the north end, the shallow end, then the deep end. */
+export function poolFloor(z: number): number {
+  for (const b of BANDS) if (z < b.south) return b.top;
   return CLUB_PIT.floor;
 }
+
+/** The pool's floor and steps as colliders. Walkers stand on them; swimmers pass over them (physics.ts). */
+export const CLUB_POOL_FLOORS: readonly StaticBox[] = BANDS.map((b) => ({
+  x: CLUB_POOL.x,
+  y: (CLUB_PIT.floor - 0.5 + b.top) / 2,
+  z: (b.north + b.south) / 2,
+  hx: CLUB_POOL.w / 2,
+  hy: (b.top - (CLUB_PIT.floor - 0.5)) / 2,
+  hz: (b.south - b.north) / 2,
+}));
 
 /** Loose furniture a car can knock about (shared/props.ts): the stools, sofas, daybeds and the bar-side table. The fire bowl's table stays put. */
 export const knockableFixture = (f: Fixture): boolean => (f.kind === 'stool' || f.kind === 'sofa' || f.kind === 'daybed' || f.kind === 'table') && !f.fireBowl;
@@ -132,9 +163,9 @@ export function clubDeckSlabs(): StaticBox[] {
 }
 
 /**
- * Colliders: the deck (as four slabs round the pool), the pool's floor and treads down in its pit (the sand's slab has
- * the pit cut out of it: physics.ts), the stage, and every fixture people can bump into. Roofs stand above head height
- * and have none. The loose furniture only with `all` (it's knockable props otherwise).
+ * Colliders: the deck (as four slabs round the pool), the walls of the pool's pit below the sand's slab (which has the
+ * pit cut out of it: physics.ts; the pool's floor is CLUB_POOL_FLOORS), the stage, and every fixture people can bump
+ * into. Roofs stand above head height and have none. The loose furniture only with `all` (it's knockable props otherwise).
  */
 export function clubStatics(all = false): StaticBox[] {
   const D = CLUB_DECK;
@@ -146,8 +177,11 @@ export function clubStatics(all = false): StaticBox[] {
     box(pe, de, dn, ds, 0, D.y),
     box(pw, pe, dn, pn, 0, D.y),
     box(pw, pe, ps, ds, 0, D.y),
-    box(pw, pe, pn, ps, floor - 0.5, floor),
-    ...poolTreads().map((t) => box(pw, pe, t.north, t.south, floor, t.top)),
+    // The pit's walls below the sand's slab (which is a metre deep), down past the deep end's floor.
+    box(pw - 0.5, pw, pn - 0.5, ps + 0.5, floor - 0.5, -1),
+    box(pe, pe + 0.5, pn - 0.5, ps + 0.5, floor - 0.5, -1),
+    box(pw, pe, pn - 0.5, pn, floor - 0.5, -1),
+    box(pw, pe, ps, ps + 0.5, floor - 0.5, -1),
   ];
   const S = CLUB_STAGE;
   out.push(box(S.x - S.w / 2, S.x + S.w / 2, S.z - S.d / 2, S.z + S.d / 2, D.y, D.y + S.rise));
