@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
+import { aimRay, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
 import { poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -96,7 +96,7 @@ import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
 import { GameAudio } from './audio/game-audio';
-import { Marine } from './marine';
+import { Marine, waterlineFootprint } from './marine';
 import { Underwater } from './underwater';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
@@ -1956,7 +1956,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     skyline.setNight(world.night);
     bay?.update(camera);
     // Keep the bay out of the hulls afloat (a sinking one fills).
-    bay?.setHulls(boatPoses.filter((v) => !v.wrecked).map((v) => ({ x: v.x, z: v.z, yaw: v.yaw, halfLength: boatSpec(v).halfLength, halfWidth: boatSpec(v).halfWidth })), camera.position);
+    bay?.setHulls(boatPoses.filter((v) => !v.wrecked).map(waterlineFootprint), camera.position);
     causeway?.setNight(world.night);
     // The drawbridges' leaves where the prediction has them (the own car drives on them), the gates on game time.
     causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);

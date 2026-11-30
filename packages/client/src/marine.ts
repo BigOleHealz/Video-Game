@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
 import { boatSpec, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
+import type { HullFootprint } from './water/hull-mask';
 
 /**
  * Boats on the bay, client only: each hull (the Paloma cruiser, jet ski, speedboat, RIB) riding the swell with the trim and
@@ -27,13 +28,14 @@ export const POLICE_HULL = 100;
 /** The police RHIB's light bar on the crossbar of its stern A-frame, in the model (its keel at y = 0): the bar's top and its place along the hull. */
 const POLICE_BAR = { y: 3.31, z: 3.78 };
 /**
- * The police RHIB's livery over the model's own flat colours: its gelcoat (one material for hull, collar, deck and
- * console) goes a matte charcoal, as marine units paint them (the model's near-mirror finish read white under the
- * sky), and the rubbing strake along the top of the collar goes police blue. By material name, so a re-import keeps it.
+ * The police RHIB's livery over the model's own flat colours: its gelcoat (one material for hull, deck and console)
+ * goes a matte charcoal, as marine units paint them (the model's near-mirror finish read white under the sky), and
+ * its inflatable collar (`Rubber`) a near-black matte Hypalon, so the tube reads apart from the hull it sits on.
+ * By material name, so a re-import keeps it.
  */
 export const POLICE_LIVERY: Readonly<Record<string, { color: number; roughness: number }>> = {
   Carbon_Fiber: { color: 0x3b4047, roughness: 0.62 },
-  Rubber: { color: 0x1d4fa8, roughness: 0.5 },
+  Rubber: { color: 0x1e2124, roughness: 0.82 },
 };
 
 export function policeLivery(model: THREE.Object3D): void {
@@ -51,10 +53,14 @@ export function policeLivery(model: THREE.Object3D): void {
 }
 
 /**
- * Where the lettering panel sits on each side of the RHIB's collar, in the model (keel at y = 0, bow -Z): just
- * outside the tube's outer line (x 1.80), over its upper half, along the straight run between bow and stern.
+ * Where the lettering sits on each side of the RHIB's collar, in the model (keel at y = 0, bow -Z): a band wrapped
+ * round the tube's outboard side, from `a0` below its widest line to `a1` above it (radians round the tube's axis,
+ * which runs at x ±1.43, y 1.32 along the straight run), between `z0` and `z1`, `lift` off the tube's skin. The
+ * band's points are cast onto the loaded collar, so the lettering sits on the tube and not on a flat panel beside it.
  */
-export const POLICE_DECAL = { x: 1.84, y0: 1.13, y1: 1.47, z0: -2.7, z1: 2.5 };
+export const POLICE_DECAL = { axis: { x: 1.43, y: 1.32 }, radius: 0.34, a0: -0.6, a1: 0.8, z0: -0.6, z1: 2.6, lift: 0.008 } as const;
+const DECAL_ALONG = 16;
+const DECAL_ROUND = 8;
 
 /** The side panel's artwork: a police-blue band with a white pinstripe either edge and POLICE in white capitals. */
 export function drawPoliceDecal(ctx: CanvasRenderingContext2D, w: number, h: number): void {
@@ -70,24 +76,75 @@ export function drawPoliceDecal(ctx: CanvasRenderingContext2D, w: number, h: num
 }
 
 /**
- * The lettering on both sides of the police RHIB: one mesh, two quads facing outboard, each read bow-left on the
- * port side and bow-right on starboard as real hull lettering is (so the starboard quad's texture runs the other way).
- * The canvas is drawn once; without a DOM (tests) the band is a flat blue.
+ * Where the band's point at (z, angle) on one side (`side` ±1) lands: the first hit on the collar (`collar`, the loaded
+ * model's tube meshes) of a ray cast in towards the tube's axis, lifted off the skin; without a hit or a model, a
+ * point on a round tube of the decal's radius.
  */
-export function policeDecals(): { mesh: THREE.Mesh; dispose(): void } {
-  const { x, y0, y1, z0, z1 } = POLICE_DECAL;
+function bandPoint(collar: readonly THREE.Mesh[], ray: THREE.Raycaster, toWorld: THREE.Matrix4, toModel: THREE.Matrix4, side: number, z: number, a: number): THREE.Vector3 {
+  const { axis, radius, lift } = POLICE_DECAL;
+  const dir = new THREE.Vector3(side * Math.cos(a), Math.sin(a), 0);
+  const centre = new THREE.Vector3(side * axis.x, axis.y, z);
+  if (collar.length) {
+    // Cast in the world frame the model's meshes are in, and bring the hit back to the model's frame.
+    ray.set(centre.clone().addScaledVector(dir, 1).applyMatrix4(toWorld), dir.clone().transformDirection(toWorld).negate());
+    const hit = ray.intersectObjects(collar as THREE.Mesh[], false)[0];
+    if (hit) return hit.point.applyMatrix4(toModel).addScaledVector(dir, lift);
+  }
+  return centre.addScaledVector(dir, radius + lift);
+}
+
+/**
+ * The lettering on both sides of the police RHIB: one mesh, a band wrapped round each side of the collar (`model`,
+ * the loaded boat at the origin, whose `Rubber` meshes are the tube), each read bow-left on the port side and
+ * bow-right on starboard as real hull lettering is (so the starboard band's texture runs the other way). The canvas
+ * is drawn once; without a DOM (tests) the band is a flat blue.
+ */
+export function policeDecals(model?: THREE.Object3D): { mesh: THREE.Mesh; dispose(): void } {
+  const { a0, a1, z0, z1, radius } = POLICE_DECAL;
+  const collar: THREE.Mesh[] = [];
+  model?.updateMatrixWorld(true);
+  model?.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh && (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m.name === 'Rubber')) collar.push(mesh);
+  });
+  const toWorld = model ? model.matrixWorld.clone() : new THREE.Matrix4();
+  const toModel = toWorld.clone().invert();
+  const ray = new THREE.Raycaster();
+  const position: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  for (const side of [1, -1]) {
+    const base = position.length / 3;
+    for (let j = 0; j <= DECAL_ROUND; j++) {
+      for (let i = 0; i <= DECAL_ALONG; i++) {
+        const z = z0 + ((z1 - z0) * i) / DECAL_ALONG;
+        const p = bandPoint(collar, ray, toWorld, toModel, side, z, a0 + ((a1 - a0) * j) / DECAL_ROUND);
+        position.push(p.x, p.y, p.z);
+        // Starboard: u runs bow (-z) to stern so the word reads left to right from outside. Port runs it the other way.
+        uv.push(side > 0 ? i / DECAL_ALONG : 1 - i / DECAL_ALONG, j / DECAL_ROUND);
+      }
+    }
+    const row = DECAL_ALONG + 1;
+    for (let j = 0; j < DECAL_ROUND; j++) {
+      for (let i = 0; i < DECAL_ALONG; i++) {
+        const k = base + j * row + i;
+        // Wound to face outboard on each side.
+        if (side > 0) index.push(k, k + row, k + 1, k + 1, k + row, k + row + 1);
+        else index.push(k, k + 1, k + row, k + 1, k + row + 1, k + row);
+      }
+    }
+  }
   const g = new THREE.BufferGeometry();
-  // Starboard (+x, facing +x): u runs bow (-z) to stern so the word reads left to right from outside. Port mirrors it.
-  g.setAttribute('position', new THREE.Float32BufferAttribute([x, y0, z1, x, y0, z0, x, y1, z0, x, y1, z1, -x, y0, z0, -x, y0, z1, -x, y1, z1, -x, y1, z0], 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute([1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0], 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1], 2));
-  g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
-  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2 });
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 });
   let texture: THREE.CanvasTexture | undefined;
   if (typeof document !== 'undefined') {
     const canvas = document.createElement('canvas');
     canvas.width = 1024;
-    canvas.height = Math.round((1024 * (y1 - y0)) / (z1 - z0));
+    canvas.height = Math.round((1024 * radius * (a1 - a0)) / (z1 - z0));
     const ctx = canvas.getContext('2d');
     if (ctx) {
       drawPoliceDecal(ctx, canvas.width, canvas.height);
@@ -121,6 +178,30 @@ const HULLS: Record<number, { asset: string; scale: number; turn: number }> = {
   [VehicleModel.Rib]: { asset: 'boat-rib', scale: 1, turn: 0 },
   [POLICE_HULL]: { asset: 'boat-police', scale: 1, turn: 0 },
 };
+/**
+ * Each hull drawing's waterline, in the hull frame (bow -Z): the centre of its run along Z, its half-length and a
+ * half-beam a little inside its widest point at the waterline, measured from the models at their spec's keel. The
+ * water is kept out of this footprint (water/hull-mask.ts), not the collision box: a hull flares above the water, so
+ * a box as wide as the deck cut a hole in the bay round the hull and showed the seabed through it as a flat pale
+ * shape (the cruiser's bow, the RHIB's stern).
+ */
+export const HULL_WATERLINE: Readonly<Record<number, { centre: number; halfLength: number; halfWidth: number }>> = {
+  // Waterline 1.26 m half-beam, from the stem at z -4.38 to the swim platform at +6.07.
+  [VehicleModel.Paloma]: { centre: 0.75, halfLength: 5.15, halfWidth: 1.18 },
+  [VehicleModel.JetSki]: { centre: 0.1, halfLength: 1.5, halfWidth: 0.5 },
+  [VehicleModel.Speedboat]: { centre: 0.2, halfLength: 3.7, halfWidth: 1.1 },
+  // A deep vee under its tubes: only 0.3 m half-beam where it meets the water.
+  [VehicleModel.Rib]: { centre: 0.5, halfLength: 3.2, halfWidth: 0.27 },
+  [POLICE_HULL]: { centre: 0.12, halfLength: 4.15, halfWidth: 0.8 },
+};
+
+/** The water mask's footprint for a boat at its pose: its drawing's waterline, carried forward or aft of its centre. */
+export function waterlineFootprint(v: { x: number; z: number; yaw: number; model?: number | undefined; police?: boolean | undefined }): HullFootprint {
+  const w = HULL_WATERLINE[hullModel(v)] ?? HULL_WATERLINE[VehicleModel.Paloma]!;
+  // +Z in the hull frame is astern; forward is (-sin yaw, -cos yaw).
+  return { x: v.x + Math.sin(v.yaw) * w.centre, z: v.z + Math.cos(v.yaw) * w.centre, yaw: v.yaw, halfLength: w.halfLength, halfWidth: w.halfWidth };
+}
+
 /** How far beyond the draw distance a hull's model starts loading (m), so it's in before it shows. */
 const LOAD_MARGIN = 120;
 const hullOf = (model: number | undefined) => HULLS[model ?? VehicleModel.Paloma] ?? HULLS[VehicleModel.Paloma]!;
@@ -376,7 +457,7 @@ export class Marine {
         });
         if (model === POLICE_HULL) {
           policeLivery(m);
-          this.decals ??= policeDecals();
+          this.decals ??= policeDecals(m);
           m.add(this.decals.mesh);
         }
         this.models.set(model, m);

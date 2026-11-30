@@ -57,15 +57,16 @@ describe('players at the controls of a vehicle', () => {
     expect(police.grip.z).toBeLessThan(police.hip.z);
   });
 
-  it('paints the police RHIB matte charcoal with a blue strake, leaving its other parts alone', async () => {
+  it('paints the police RHIB matte charcoal with a near-black collar, leaving its other parts alone', async () => {
     const { policeLivery, POLICE_LIVERY } = await import('./marine');
     const mat = (name: string) => Object.assign(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.1 }), { name });
     const boat = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(), [mat('Carbon_Fiber'), mat('Rubber'), mat('Glass')]));
     policeLivery(boat);
-    const [hull, strake, glass] = ((boat.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial[]);
+    const [hull, tube, glass] = ((boat.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial[]);
     expect(hull!.color.getHex()).toBe(POLICE_LIVERY.Carbon_Fiber!.color);
     expect(hull!.roughness).toBeGreaterThan(0.5);
-    expect(strake!.color.getHex()).toBe(POLICE_LIVERY.Rubber!.color);
+    expect(tube!.color.getHex()).toBe(POLICE_LIVERY.Rubber!.color);
+    expect(tube!.roughness).toBeGreaterThan(0.7);
     expect(glass!.color.getHex()).toBe(0xffffff);
   });
 
@@ -76,8 +77,9 @@ describe('players at the controls of a vehicle', () => {
     const normal = decals.mesh.geometry.getAttribute('normal');
     const sides = new Set<number>();
     for (let i = 0; i < pos.count; i++) {
-      // Each panel stands just outside the collar and faces away from the hull.
-      expect(Math.abs(pos.getX(i))).toBeCloseTo(POLICE_DECAL.x, 5);
+      // Each band wraps the outboard side of the collar (the tube's skin runs out to x 1.77) and faces away from the hull.
+      expect(Math.abs(pos.getX(i))).toBeGreaterThan(POLICE_DECAL.axis.x);
+      expect(Math.abs(pos.getX(i))).toBeLessThan(1.8);
       expect(Math.sign(normal.getX(i))).toBe(Math.sign(pos.getX(i)));
       sides.add(Math.sign(pos.getX(i)));
     }
@@ -87,6 +89,26 @@ describe('players at the controls of a vehicle', () => {
     const ctx = { fillRect: () => {}, fillText: (t: string) => text.push(t) } as unknown as CanvasRenderingContext2D;
     drawPoliceDecal(ctx, 1024, 64);
     expect(text).toEqual(['POLICE']);
+  });
+
+  it('wraps the lettering onto the loaded collar, in the model\'s frame wherever the model is placed', async () => {
+    const { policeDecals, POLICE_DECAL } = await import('./marine');
+    // Two straight tubes of radius 0.3 on the decal's axes, in a model sat at the keel's depth as marine.ts places it.
+    const model = new THREE.Group();
+    const tube = new THREE.CylinderGeometry(0.3, 0.3, 6, 32).rotateX(Math.PI / 2);
+    for (const side of [1, -1]) {
+      const mesh = new THREE.Mesh(tube, Object.assign(new THREE.MeshStandardMaterial(), { name: 'Rubber' }));
+      mesh.position.set(side * POLICE_DECAL.axis.x, POLICE_DECAL.axis.y, 1);
+      model.add(mesh);
+    }
+    model.position.y = -1.68;
+    const decals = policeDecals(model);
+    const pos = decals.mesh.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      const r = Math.hypot(Math.abs(pos.getX(i)) - POLICE_DECAL.axis.x, pos.getY(i) - POLICE_DECAL.axis.y);
+      expect(r).toBeCloseTo(0.3 + POLICE_DECAL.lift, 2);
+    }
+    decals.dispose();
   });
 
   it('puts the pelvis on the seat of a turned and tipped car, and the hands on the wheel', () => {
