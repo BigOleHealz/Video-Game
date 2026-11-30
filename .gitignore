@@ -5,5 +5,5 @@ coverage/
 test-results/
 playwright-report/
 .DS_Store
-dist-assets/
+/dist-assets
 perf-results/

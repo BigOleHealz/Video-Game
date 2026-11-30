@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CROUCH_FADE, crouchStep, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, PULL_END, PULL_FADE, PULL_START, pullStep, PUNCH_CLIPS, PUNCH_FADE_IN, PUNCH_FADE_OUT, punchWeight, HIT_CLIPS, upperBody, upperWeight, SpeedEstimator, type CrouchState, type PullState } from './locomotion';
+import { CROUCH_FADE, crouchStep, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, PULL_END, PULL_FADE, PULL_START, pullStep, PUNCH_CLIPS, PUNCH_FADE_IN, PUNCH_FADE_OUT, punchWeight, HIT_CLIPS, upperBody, upperWeight, SpeedEstimator, type CrouchState, type PullState, strafeBlend } from './locomotion';
 
 // Values the asset build reports for the Quaternius clips on our rig.
 const clips = {
@@ -257,5 +257,32 @@ describe('Locomotion upper-body overlays', () => {
     ped.loco.punch(0.27);
     step(ped.loco, ped.root, 0.3);
     expect(ped.hips.position.y).toBeCloseTo(5, 5);
+  });
+});
+
+describe('strafeBlend', () => {
+  const total = (b: ReturnType<typeof strafeBlend>): number => b.forward + Object.values(b.clips).reduce((a, w) => a + w, 0);
+
+  it('runs forward when travel and facing agree', () => {
+    expect(strafeBlend(0)).toEqual({ forward: 1, clips: {} });
+    expect(strafeBlend(2 * Math.PI).forward).toBeCloseTo(1, 6);
+  });
+
+  it('picks the clip for each direction (+ is to the left)', () => {
+    expect(strafeBlend(Math.PI / 2).clips.jogLeft).toBeCloseTo(1, 6);
+    expect(strafeBlend(-Math.PI / 2).clips.jogRight).toBeCloseTo(1, 6);
+    expect(strafeBlend(Math.PI).clips.jogBack).toBeCloseTo(1, 6);
+    expect(strafeBlend(-Math.PI).clips.jogBack).toBeCloseTo(1, 6);
+    expect(strafeBlend(-Math.PI / 4).clips.jogFwdRight).toBeCloseTo(1, 6);
+  });
+
+  it('blends neighbours linearly and always sums to 1', () => {
+    const b = strafeBlend(Math.PI / 8);
+    expect(b.forward).toBeCloseTo(0.5, 6);
+    expect(b.clips.jogFwdLeft).toBeCloseTo(0.5, 6);
+    const back = strafeBlend((3 * Math.PI) / 4);
+    expect(back.clips.jogLeft).toBeCloseTo(0.5, 6);
+    expect(back.clips.jogBack).toBeCloseTo(0.5, 6);
+    for (let a = -7; a <= 7; a += 0.13) expect(total(strafeBlend(a))).toBeCloseTo(1, 6);
   });
 });

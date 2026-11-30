@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
-import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage } from '@game/shared';
+import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type GearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { Room } from './room';
@@ -83,11 +83,11 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     for (const [id, ws] of sockets) {
       if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_BUFFERED) continue;
       const ack = room.players.get(id)?.ack ?? 0;
-      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles, chunks: room.takeChunks(id), shots, blasts, peds, drops: room.dropsFor(id), swings, pickups, marine: room.snapshotMarine(id), helis }));
+      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles, chunks: room.takeChunks(id), shots, blasts, peds, drops: room.dropsFor(id), swings, pickups, marine: room.snapshotMarine(id), helis, treasures: room.treasuresFor(id) }));
     }
   };
 
-  const sendEvent = (id: number, message: CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SprintStateMessage): void => {
+  const sendEvent = (id: number, message: CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SprintStateMessage | GearStateMessage | ZombieStateMessage): void => {
     const ws = sockets.get(id);
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(encode(message));
   };
@@ -100,7 +100,9 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     room.skatePark?.flush(sendEvent);
     room.estates.flush(room.players.keys(), sendEvent);
     room.sprint.flush(room.players.keys(), sendEvent);
+    room.zombies.flush(room.players.keys(), sendEvent);
     room.spearfish.flush(room.players.keys(), sendEvent);
+    room.gear.flush(room.players.keys(), sendEvent);
     ticksSinceSnapshot += ran;
     if (ticksSinceSnapshot >= SNAPSHOT_EVERY_TICKS) {
       ticksSinceSnapshot = 0;
@@ -141,7 +143,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const rides = room.skatePark?.takeRides(true);
     if (rides) ws.send(encode({ type: MessageType.Rides, rides }));
     // Send a baseline at once so the joiner doesn't wait for the next snapshot.
-    ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack: 0, players: room.snapshotPlayers(), vehicles: room.snapshotVehicles(), chunks: room.takeChunks(player.id), shots: [], blasts: [], peds: room.snapshotPeds(), drops: room.dropsFor(player.id), pickups: room.pickups.list(), marine: room.snapshotMarine(player.id), helis: room.helis.snapshot() }));
+    ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack: 0, players: room.snapshotPlayers(), vehicles: room.snapshotVehicles(), chunks: room.takeChunks(player.id), shots: [], blasts: [], peds: room.snapshotPeds(), drops: room.dropsFor(player.id), pickups: room.pickups.list(), marine: room.snapshotMarine(player.id), helis: room.helis.snapshot(), treasures: room.treasuresFor(player.id) }));
     let alive = true;
     ws.on('pong', () => { alive = true; });
     const ping = setInterval(() => {
@@ -158,6 +160,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         else if (message.type === MessageType.CasinoAction) room.casino.action(player.id, message.action, message.arg, room.tick);
         else if (message.type === MessageType.BankAction) room.bank.action(player.id, message.action, message.item, room.tick);
         else if (message.type === MessageType.MarketAction) room.market.action(player.id, message.action, message.stall, message.item);
+        else if (message.type === MessageType.GearAction) room.gear.action(player.id, message.action, message.item);
       } catch (error) {
         if (error instanceof ProtocolError) ws.close(1002, error.message.slice(0, 100));
         else throw error;
