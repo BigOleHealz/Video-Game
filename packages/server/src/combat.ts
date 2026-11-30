@@ -9,6 +9,7 @@ import {
   CHEETAH,
   boatSpec,
   isBoat,
+  isDiving,
   SWIM_HEIGHT,
   CRASH_DAMAGE_PER_MS,
   CRASH_DAMAGE_SPEED,
@@ -269,6 +270,8 @@ export class Combat {
     else if (this.police?.isOfficer(id)) this.police.knockDown(id, tick, kvx, kvz);
     else {
       const p = this.sim.players.get(id)!;
+      // On the high-dive's ladder or board the move is scripted: a blast hurts but doesn't knock them off it.
+      if (isDiving(p)) return;
       p.down = true;
       p.vx = kvx;
       p.vz = kvz;

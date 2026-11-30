@@ -12,6 +12,8 @@ import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
+import { DiveView, divePose, divePrompt } from './dive-view';
+import { PromptLine } from './prompt-line';
 import { CasinoForecourtView } from './casino-forecourt';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
@@ -184,6 +186,13 @@ async function main(): Promise<void> {
   const fuelView = new FuelView(profile.tier !== 'low');
   world.scene.add(fuelView.group);
   disposers.push(() => fuelView.dispose());
+  // The East Quay high-dive, and its climb and jump prompt.
+  const diveView = new DiveView(profile.tier !== 'low');
+  world.scene.add(diveView.group);
+  disposers.push(() => diveView.dispose());
+  const divePromptLine = new PromptLine();
+  const touchUi = detectTouch(location.search);
+  disposers.push(() => divePromptLine.dispose());
   const forecourt = new CasinoForecourtView(profile.tier !== 'low');
   world.scene.add(forecourt.group);
   disposers.push(() => forecourt.dispose());
@@ -512,6 +521,8 @@ async function main(): Promise<void> {
     get court() { return hoops.latest; },
     get courtCharge() { return hoops.localCharge; },
     get courtPrompt() { return hoops.prompting; },
+    get divePrompt() { return divePromptLine.text; },
+    get dive() { const s = predictor?.state; return s ? { mode: s.mode ?? 0, phase: s.side ?? 0, y: s.y } : null; },
     get courtToast() { return hoops.toast; },
     get ball() { const b = courtView.ball.position; return { x: b.x, y: b.y, z: b.z }; },
     get snapshots() { return snapshotCount; },
@@ -883,6 +894,8 @@ async function main(): Promise<void> {
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
       loco.doorPull = pulls.get(id) ?? null;
+      const diver = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
+      loco.dive = diver ? divePose(diver) : null;
       loco.pullSeconds = JACK_TICKS * TICK_DT;
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
       else loco.update(frameDt, avatar.position, swimmers.has(id));
@@ -976,7 +989,9 @@ async function main(): Promise<void> {
       marketUi.frame(predictor.state.x, predictor.state.z, !car);
       hoops.frame(playerId, predictor.state.x, predictor.state.z, !car, now);
       // The touch buttons say what they do on the court.
-      input.touch.useLabel = hoops.isPlaying(playerId) ? 'LEAVE' : hoops.prompting ? 'PLAY' : '';
+      const dive = divePrompt(predictor.state, !car, touchUi);
+      divePromptLine.show(dive);
+      input.touch.useLabel = hoops.isPlaying(playerId) ? 'LEAVE' : hoops.prompting ? 'PLAY' : dive ? (predictor.state.mode ? 'JUMP' : 'CLIMB') : '';
       input.touch.fireLabel = hoops.isPlaying(playerId) ? 'SHOOT' : '';
     }
     frame.setNight(world.night);

@@ -13,6 +13,7 @@ import {
   STARTING_WEAPONS,
   createRng,
   inWater,
+  isDiving,
   VEHICLE_HEALTH,
   fuelOf,
   CRASH_DAMAGE_PER_MS,
@@ -261,7 +262,9 @@ export class Room {
         const hooping = !!this.basketball?.isPlaying(player.id);
         if (hooping) this.basketball!.fire(player.id, (input.buttons & Buttons.Fire) !== 0, this.tick);
         // Nobody fires guns on the gaming floor, with a basketball in hand, or while swimming (both hands are busy).
-        const unarmed = hooping || this.casino.isInside(player.id) || inWater(this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 });
+        const me = this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
+        // Hands on the high-dive's ladder (or arms out off the board) count as busy too.
+        const unarmed = hooping || this.casino.isInside(player.id) || inWater(me) || isDiving(me as { mode?: number });
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.

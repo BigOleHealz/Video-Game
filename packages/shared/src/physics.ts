@@ -4,6 +4,7 @@ import { CASINO_STATICS, FORECOURT_STATICS } from './casino/geometry';
 import { TOWER_STATICS } from './towers/geometry';
 import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
 import { FUEL_STATICS } from './fuel';
+import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
 import { COURT_STATICS } from './leisure/basketball';
 import { HARBOR_BEACH } from './world/city';
@@ -134,6 +135,8 @@ export class PhysicsWorld {
     if (layout.buildings.some((b) => b.kind === 'fuel')) {
       for (const b of FUEL_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     }
+    // The East Quay high-dive tower, where the layout has the marina spine.
+    if (hasDiveTower(layout.lands)) for (const b of DIVE_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     this.controller = this.world.createCharacterController(CONTROLLER_OFFSET);
     this.controller.setSlideEnabled(true);
     this.controller.enableAutostep(0.3, 0.2, false);

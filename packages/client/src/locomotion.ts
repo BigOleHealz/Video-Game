@@ -177,6 +177,29 @@ export function pullStep(s: PullState, progress: number | null, dt: number, seco
  * Street-fight punches (Quaternius jab and cross, CC0, retargeted onto Bip01 by tools/rig), with each clip's contact
  * moment: the hand is furthest out at 0.2 s in the jab and 0.27 s in the cross (sampled from the built clips).
  */
+/** The high-dive's clips: hand over hand up the ladder, the spring off the board, and the drop. */
+export const DIVE_FADE = 0.2;
+export interface DivePose {
+  /** DivePhase: 0 up the ladder, 1 out along the board, 2 waiting at its end, 3 off it. */
+  phase: number;
+  /** Seconds into the phase. */
+  seconds: number;
+  /** The spring's length before the drop, s. */
+  spring: number;
+  /** In the water already (the swim clips take over). */
+  wet: boolean;
+}
+
+/** Which dive clip shows and at what weight: climb on the ladder, the spring, then the drop until the water. Pure, for tests. */
+export function diveWeights(d: DivePose | null): { climb: number; spring: number; drop: number } {
+  if (!d || d.wet) return { climb: 0, spring: 0, drop: 0 };
+  if (d.phase === 0) return { climb: 1, spring: 0, drop: 0 };
+  if (d.phase !== 3) return { climb: 0, spring: 0, drop: 0 };
+  // Crossfade from the spring into the drop around take-off.
+  const k = Math.min(1, Math.max(0, (d.seconds - d.spring + DIVE_FADE / 2) / DIVE_FADE));
+  return { climb: 0, spring: 1 - k, drop: k };
+}
+
 export const PUNCH_CLIPS = [
   { name: 'punchJab', contact: 0.2 },
   { name: 'punchCross', contact: 0.27 },
@@ -245,6 +268,10 @@ export class Locomotion {
   doorPull: number | null = null;
   /** How long a door pull lasts, s (the shared sim's JACK_TICKS). */
   pullSeconds = 1.5;
+  /** On the high-dive: where in the climb or the jump, or null. Ignored without the clips. */
+  dive: DivePose | null = null;
+  private diveClips: { climb: THREE.AnimationAction; spring: THREE.AnimationAction; drop: THREE.AnimationAction } | null = null;
+  private diveWeight = { climb: 0, spring: 0, drop: 0 };
   /**
    * A one-shot over locomotion (a punch or a flinch): its action, seconds since it started, clip time (negative while
    * holding the start), its fades, and whether it plays from the waist up only.
@@ -301,6 +328,13 @@ export class Locomotion {
         into.timeScale = 0;
         into.setEffectiveWeight(0);
         this.crouchClips = { in: into, hold: this.rise.idle, out: this.rise.out };
+      }
+    }
+    if (clips.has('climb') && clips.has('jumpStart') && clips.has('jump')) {
+      this.diveClips = { climb: action('climb'), spring: action('jumpStart'), drop: action('jump') };
+      for (const a of Object.values(this.diveClips)) {
+        a.timeScale = 0; // timed by hand from the dive's ticks
+        a.setEffectiveWeight(0);
       }
     }
     if (clips.has('doorPull')) {
@@ -445,7 +479,33 @@ export class Locomotion {
       this.overlay.action.setEffectiveWeight(0);
       this.overlay = null;
     }
-    const stand = (1 - crouched) * (1 - pulling) * (1 - punched);
+    // The high-dive: the climb and the jump own the body; the walk out and the wait on the board are ordinary walking and idle.
+    let diving = 0;
+    if (this.diveClips) {
+      const target = diveWeights(this.dive);
+      const k = 1 - Math.exp(-dt / (DIVE_FADE / 3));
+      const c = this.diveClips;
+      for (const key of ['climb', 'spring', 'drop'] as const) {
+        this.diveWeight[key] += (target[key] - this.diveWeight[key]) * k;
+        if (Math.abs(target[key] - this.diveWeight[key]) < 0.01) this.diveWeight[key] = target[key];
+        c[key].setEffectiveWeight(this.diveWeight[key]);
+      }
+      diving = Math.min(1, this.diveWeight.climb + this.diveWeight.spring + this.diveWeight.drop);
+      const d = this.dive;
+      if (d) {
+        const climb = c.climb.getClip().duration;
+        // About one climb cycle per 0.8 m: the ladder takes 1.5 m/s.
+        if (d.phase === 0) c.climb.time = ((d.seconds * 1.5) / 0.8 * climb) % climb;
+        if (d.phase === 3) {
+          const spring = c.spring.getClip().duration;
+          // The clip's crouch and push fill the spring; its own landing half never shows.
+          c.spring.time = Math.min(spring * 0.55, (d.seconds / Math.max(0.1, d.spring)) * spring * 0.5);
+          const drop = c.drop.getClip().duration;
+          c.drop.time = Math.max(0, d.seconds - d.spring) % drop;
+        }
+      }
+    }
+    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - diving);
     this.idle.setEffectiveWeight(blend.idle * gait * land * stand);
     this.gaits.forEach((a, i) => {
       a.setEffectiveWeight(blend.gaits[i]! * gait * land * stand);

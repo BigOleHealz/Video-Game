@@ -16,12 +16,13 @@ R=assets/animations/rocketbox
   doorPull=$R/f_try_door_outwards.max.fbx \
   swim=assets/animations/quaternius/swim-fwd.glb tread=assets/animations/quaternius/swim-idle.glb \
   punchJab=assets/animations/quaternius/punch-jab.glb punchCross=assets/animations/quaternius/punch-cross.glb \
-  hitHead=assets/animations/quaternius/hit-head.glb hitChest=assets/animations/quaternius/hit-chest.glb hitStomach=assets/animations/quaternius/hit-stomach.glb
+  hitHead=assets/animations/quaternius/hit-head.glb hitChest=assets/animations/quaternius/hit-chest.glb hitStomach=assets/animations/quaternius/hit-stomach.glb \
+  climb=assets/animations/quaternius/climb-up.glb jumpStart=assets/animations/quaternius/jump-start.glb jump=assets/animations/quaternius/jump.glb
 ```
 
 The male set is the same with `m_` files on `Male_Adult_09.fbx`. Rocketbox has no kneel, hands-up or
 get-up clips; the crouch clips are the closest (hostages, getting up after a ragdoll), and `doorPull` stands in for opening a car door.
-It has no swimming or fighting either: `swim`, `tread`, the punches and the `hit*` flinches are Quaternius's (CC0) clips, retargeted from their
+It has no swimming, fighting, climbing or jumping either: `swim`, `tread`, the punches, the `hit*` flinches, and the high-dive's `climb`, `jumpStart` and `jump` are Quaternius's (CC0) clips, retargeted from their
 T-posed UE rig onto the A-posed Bip01 rig. Their root sits at the waterline, so the client lifts a swimmer by `SWIM_DRAFT`.
 
 The second argument supplies materials by name; the committed character itself works.

@@ -72,7 +72,7 @@ export interface Hull {
 
 export const isSwimming = (p: PlayerState): boolean => p.mode === MoveMode.Swim;
 /** In the water, or on the way in or out: not walking. */
-export const inWater = (p: PlayerState): boolean => !!p.mode && p.mode !== MoveMode.Walk;
+export const inWater = (p: PlayerState): boolean => p.mode === MoveMode.Swim || p.mode === MoveMode.Vault || p.mode === MoveMode.Climb;
 
 /** Metres below floating (0 at the surface). */
 export const swimDepth = (p: PlayerState): number => Math.max(0, SWIM_REST_Y - p.y);
