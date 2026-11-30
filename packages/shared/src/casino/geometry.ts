@@ -85,16 +85,31 @@ export const CASINO_WINGS = {
 } as const;
 /** The wall between the two wings. */
 export const WINGS_DIVIDER = { z: 157.5, hz: 0.25 } as const;
-/** The Fan Hall's bar along its north wall and the Supper Club's tables, for collision and for the view. */
+/** The Fan Hall's bar along its north wall, for collision and for the view. */
 export const FAN_HALL_BAR = { x: -86, z: 143.4, hx: 6, hz: 0.6, height: 1.1 } as const;
+/**
+ * The Fan Hall's two lounge groups in its south half (a sofa facing a sofa across a low table, an armchair at each
+ * end): the footprint each takes, clear of the walk across the room at z 152.
+ */
+export const FAN_HALL_LOUNGES: readonly { x: number; z: number; hx: number; hz: number }[] = [
+  { x: -92, z: 155, hx: 2.4, hz: 1.7 },
+  { x: -80, z: 155, hx: 2.4, hz: 1.7 },
+];
+/** The Supper Club's free-standing tables (each with four tub chairs round it), in a row across the room. */
 export const SUPPER_TABLES: readonly { x: number; z: number; r: number }[] = [
   { x: -93, z: 163.5, r: 0.8 },
   { x: -86, z: 163.5, r: 0.8 },
   { x: -79, z: 163.5, r: 0.8 },
-  { x: -93, z: 168.5, r: 0.8 },
-  { x: -86, z: 168.5, r: 0.8 },
-  { x: -79, z: 168.5, r: 0.8 },
 ];
+/** How far a table's chairs reach past its edge: tables and chairs are one solid block. */
+export const SUPPER_CHAIR_REACH = 0.75;
+/**
+ * Horseshoe booths along the Supper Club's south wall, open to the north: `r` is the table's radius, and the booth's
+ * curved seat wraps it at `seat` metres from the centre, its back reaching out to `back`.
+ */
+export const SUPPER_BOOTHS: readonly { x: number; z: number; r: number; seat: number; back: number }[] = [-93, -86, -79].map((x) => ({ x, z: 169.6, r: 0.75, seat: 1.3, back: 1.62 }));
+/** The grand piano on its round dais in the Supper Club's north-west corner. */
+export const SUPPER_PIANO = { x: -95.6, z: 160.1, r: 1.7, height: 0.2 } as const;
 /** The bounds of everything casino: the gaming room, the lobby and the two wings. */
 export const CASINO_BOUNDS = { west: -98, east: -50, north: 142, south: 172 } as const;
 
@@ -159,10 +174,11 @@ function wingShell(): StaticBox[] {
   const wall = 0.5;
   const west = f.x - f.hx;
   const out: StaticBox[] = [];
-  for (const w of [f, s]) {
-    out.push({ x: w.x, y: -0.5, z: w.z, hx: w.hx, hy: 0.5, hz: w.hz });
-    out.push({ x: west - wall / 2, y: height / 2, z: w.z, hx: wall / 2, hy: height / 2, hz: w.hz });
-  }
+  // One floor under both wings and the divider, out under their walls, so there is no seam to fall through.
+  const north = f.z - f.hz - wall;
+  const south = s.z + s.hz + wall;
+  out.push({ x: f.x - wall / 2, y: -0.5, z: (north + south) / 2, hx: f.hx + wall / 2, hy: 0.5, hz: (south - north) / 2 });
+  for (const w of [f, s]) out.push({ x: west - wall / 2, y: height / 2, z: w.z, hx: wall / 2, hy: height / 2, hz: w.hz + wall });
   // North wall of the Fan Hall, south wall of the Supper Club, the divider between them.
   out.push({ x: f.x, y: height / 2, z: f.z - f.hz - wall / 2, hx: f.hx + wall, hy: height / 2, hz: wall / 2 });
   out.push({ x: s.x, y: height / 2, z: s.z + s.hz + wall / 2, hx: s.hx + wall, hy: height / 2, hz: wall / 2 });
@@ -170,11 +186,19 @@ function wingShell(): StaticBox[] {
   return out;
 }
 
-/** The Fan Hall's bar and the Supper Club's tables. */
+/** The Fan Hall's bar and lounges, the Supper Club's tables with their chairs, its booths and the piano's dais. */
 function wingFurniture(): StaticBox[] {
   return [
     { x: FAN_HALL_BAR.x, y: FAN_HALL_BAR.height / 2, z: FAN_HALL_BAR.z, hx: FAN_HALL_BAR.hx, hy: FAN_HALL_BAR.height / 2, hz: FAN_HALL_BAR.hz },
-    ...SUPPER_TABLES.map((t): StaticBox => ({ x: t.x, y: 0.4, z: t.z, hx: t.r, hy: 0.4, hz: t.r })),
+    ...FAN_HALL_LOUNGES.map((l): StaticBox => ({ x: l.x, y: 0.45, z: l.z, hx: l.hx, hy: 0.45, hz: l.hz })),
+    ...SUPPER_TABLES.map((t): StaticBox => ({ x: t.x, y: 0.4, z: t.z, hx: t.r + SUPPER_CHAIR_REACH, hy: 0.4, hz: t.r + SUPPER_CHAIR_REACH })),
+    // A booth and its table are one block, from the seat's front edge to the wall behind.
+    ...SUPPER_BOOTHS.map((b): StaticBox => {
+      const north = b.z - b.r - 0.15;
+      const south = CASINO_WINGS.supperClub.z + CASINO_WINGS.supperClub.hz;
+      return { x: b.x, y: 0.6, z: (north + south) / 2, hx: b.back, hy: 0.6, hz: (south - north) / 2 };
+    }),
+    { x: SUPPER_PIANO.x, y: 0.55, z: SUPPER_PIANO.z, hx: SUPPER_PIANO.r * 0.8, hy: 0.55, hz: SUPPER_PIANO.r * 0.8 },
   ];
 }
 

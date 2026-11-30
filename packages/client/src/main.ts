@@ -785,13 +785,15 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       casinoUi.update(state);
       if (state.inside) {
         if (!casinoRoom) {
-          casinoRoom = new CasinoRoom(profile.tier !== 'low', haveAssets ? assets : null);
+          casinoRoom = new CasinoRoom(profile.tier !== 'low', haveAssets ? assets : null, profile.kitTextureSize);
           world.scene.add(casinoRoom.group);
+          world.setIndoors(true);
         }
         casinoRoom.showTable(state);
       } else if (casinoRoom) {
         casinoRoom.dispose();
         casinoRoom = null;
+        world.setIndoors(false);
       }
     },
     onBank(state) {

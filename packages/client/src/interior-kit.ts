@@ -1,0 +1,391 @@
+import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { AssetLibrary } from './assets';
+
+/**
+ * Shared pieces for the casino's interiors: PBR materials from the asset build's texture sets (loaded only when a room
+ * is built, so they cost nothing at spawn), a builder that merges everything per material into one draw each, and
+ * library models drawn as instances. Every UV here is in metres, so a texture set's `tile` is the size of one repeat.
+ */
+
+export interface SurfaceOptions {
+  /** Multiplies the texture (white keeps it as it is). */
+  color?: number;
+  roughness?: number;
+  metalness?: number;
+  emissive?: number;
+  emissiveIntensity?: number;
+  /** How far the normal map bends the light (1 = as authored). */
+  normalScale?: number;
+  /** Use only the set's relief (normal and roughness), not its colour: a fabric's weave in a colour of our own. */
+  reliefOnly?: boolean;
+  /** Let the colour map glow too, as backlit stone does (with `emissive` as the light behind it). */
+  backlit?: boolean;
+}
+
+interface TextureSet {
+  map: THREE.Texture;
+  normal: THREE.Texture;
+  orm: THREE.Texture;
+}
+
+/** One room's materials. Texture sets are shared between the materials that use them and freed with the room. */
+export class InteriorMaterials {
+  private readonly sets = new Map<string, Promise<TextureSet | null>>();
+  private readonly owned: { dispose(): void }[] = [];
+  private readonly loader = new THREE.TextureLoader();
+  private disposed = false;
+
+  constructor(
+    private readonly assets: AssetLibrary | null,
+    private readonly size: 512 | 1024,
+    private readonly anisotropy: number,
+  ) {}
+
+  private textures(name: string): Promise<TextureSet | null> {
+    let set = this.sets.get(name);
+    if (set) return set;
+    const entry = this.assets?.material(name);
+    if (!entry || !this.assets) {
+      set = Promise.resolve(null);
+    } else {
+      const files = entry.sizes[this.size];
+      const load = async (file: string, srgb: boolean): Promise<THREE.Texture> => {
+        const t = await this.loader.loadAsync(this.assets!.url(file));
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.repeat.setScalar(1 / entry.tile);
+        t.anisotropy = this.anisotropy;
+        if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+        if (this.disposed) t.dispose();
+        else this.owned.push(t);
+        return t;
+      };
+      set = Promise.all([load(files.color, true), load(files.normal, false), load(files.orm, false)])
+        .then(([map, normal, orm]) => ({ map, normal, orm }))
+        .catch((e: unknown) => {
+          console.warn(`interior material ${name} failed to load`, e);
+          return null;
+        });
+    }
+    this.sets.set(name, set);
+    return set;
+  }
+
+  /**
+   * A textured surface. It draws at once in `fallback` (the texture's average colour, tinted) and picks the maps up
+   * when they arrive; without the asset build it stays plain.
+   */
+  surface(name: string, fallback: number, o: SurfaceOptions = {}): THREE.MeshStandardNodeMaterial {
+    const m = this.plain(fallback, o);
+    void this.textures(name).then((set) => {
+      if (!set || this.disposed) return;
+      m.normalMap = set.normal;
+      m.normalScale.setScalar(o.normalScale ?? 1);
+      m.roughnessMap = set.orm;
+      if ((o.metalness ?? 0) > 0) m.metalnessMap = set.orm;
+      if (!o.reliefOnly) {
+        m.map = set.map;
+        m.aoMap = set.orm;
+        m.color.set(o.color ?? 0xffffff);
+      }
+      if (o.backlit) m.emissiveMap = set.map;
+      m.needsUpdate = true;
+    });
+    return m;
+  }
+
+  /** A surface with only another set's relief: its normal and roughness under a map of our own (a patterned carpet). */
+  relief(name: string, map: THREE.Texture, o: SurfaceOptions = {}): THREE.MeshStandardNodeMaterial {
+    const m = this.plain(o.color ?? 0xffffff, o);
+    m.map = map;
+    this.owned.push(map);
+    void this.textures(name).then((set) => {
+      if (!set || this.disposed) return;
+      m.normalMap = set.normal;
+      m.normalScale.setScalar(o.normalScale ?? 1);
+      m.roughnessMap = set.orm;
+      m.needsUpdate = true;
+    });
+    return m;
+  }
+
+  plain(color: number, o: SurfaceOptions = {}): THREE.MeshStandardNodeMaterial {
+    const m = new THREE.MeshStandardNodeMaterial({
+      color,
+      roughness: o.roughness ?? 0.7,
+      metalness: o.metalness ?? 0,
+      emissive: o.emissive ?? 0x000000,
+      emissiveIntensity: o.emissiveIntensity ?? 1,
+    });
+    this.owned.push(m);
+    return m;
+  }
+
+  /** Something this room made and must free: a canvas texture, a material made elsewhere. */
+  own<T extends { dispose(): void }>(thing: T): T {
+    this.owned.push(thing);
+    return thing;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const d of this.owned) d.dispose();
+    this.owned.length = 0;
+  }
+}
+
+/** Scales a geometry's UVs per face so they run in metres along each face (BoxGeometry's are 0..1 per face). */
+export function metreBox(w: number, h: number, d: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+  // Faces in order +x, -x, +y, -y, +z, -z, four vertices each.
+  const spans: [number, number][] = [
+    [d, h],
+    [d, h],
+    [w, d],
+    [w, d],
+    [w, h],
+    [w, h],
+  ];
+  for (let f = 0; f < 6; f++) {
+    const [su, sv] = spans[f]!;
+    for (let i = 0; i < 4; i++) {
+      const k = f * 4 + i;
+      uv.setXY(k, uv.getX(k) * su, uv.getY(k) * sv);
+    }
+  }
+  return g;
+}
+
+/** Cylinder UVs in metres: around the circumference and up the height. */
+export function metreCylinder(r0: number, r1: number, h: number, segments: number, open = false): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(r0, r1, h, segments, 1, open);
+  const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const r = Math.max(r0, r1);
+  for (let i = 0; i < uv.count; i++) {
+    // Caps keep a planar mapping from x and z; the side wraps.
+    if (Math.abs(Math.abs(pos.getY(i)) - h / 2) < 1e-5 && (Math.hypot(pos.getX(i), pos.getZ(i)) < r - 1e-4 || uv.getY(i) % 1 !== 0)) {
+      uv.setXY(i, pos.getX(i), pos.getZ(i));
+    } else {
+      uv.setXY(i, uv.getX(i) * Math.PI * 2 * r, uv.getY(i) * h);
+    }
+  }
+  return g;
+}
+
+/**
+ * Collects geometry per material and merges each material's pieces into one mesh: a room of hundreds of parts draws
+ * in as many calls as it has materials. Geometries are transformed as they're added, so callers place pieces in room
+ * space.
+ */
+export class MergeBuilder {
+  private readonly buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  private readonly m = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+  private readonly e = new THREE.Euler();
+  private readonly s = new THREE.Vector3(1, 1, 1);
+  private readonly p = new THREE.Vector3();
+
+  add(material: THREE.Material, g: THREE.BufferGeometry, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, roll = 0): void {
+    // Merging needs matching attributes: keep position, normal and uv only.
+    const geometry = g;
+    if (yaw || pitch || roll || x || y || z) {
+      this.e.set(pitch, yaw, roll, 'YXZ');
+      this.m.compose(this.p.set(x, y, z), this.q.setFromEuler(this.e), this.s);
+      geometry.applyMatrix4(this.m);
+    }
+    for (const name of Object.keys(geometry.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') geometry.deleteAttribute(name);
+    if (!geometry.getAttribute('uv')) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geometry.getAttribute('position').count * 2), 2));
+    const list = this.buckets.get(material) ?? [];
+    list.push(geometry);
+    this.buckets.set(material, list);
+  }
+
+  /** A box centred at (x, y, z), turned `yaw` about its centre. */
+  box(material: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number, yaw = 0): void {
+    this.add(material, metreBox(w, h, d), x, y, z, yaw);
+  }
+
+  /** A box from y0 up to y1 (easier for walls and trims). */
+  slab(material: THREE.Material, w: number, y0: number, y1: number, d: number, x: number, z: number, yaw = 0): void {
+    this.box(material, w, y1 - y0, d, x, (y0 + y1) / 2, z, yaw);
+  }
+
+  /** A cylinder standing on y. */
+  cyl(material: THREE.Material, r0: number, r1: number, h: number, x: number, y: number, z: number, segments = 16): void {
+    this.add(material, metreCylinder(r0, r1, h, segments), x, y + h / 2, z);
+  }
+
+  /** Builds one mesh per material into `group`; returns the merged geometries for the owner to free. */
+  build(group: THREE.Group): THREE.BufferGeometry[] {
+    const out: THREE.BufferGeometry[] = [];
+    for (const [material, list] of this.buckets) {
+      // mergeGeometries needs all indexed or none.
+      const parts = list.every((g) => g.index) ? list : list.map((g) => (g.index ? g.toNonIndexed() : g));
+      const merged = mergeGeometries(parts, false);
+      for (const g of list) g.dispose();
+      for (const g of parts) g.dispose();
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, material);
+      mesh.name = material.name || 'interior';
+      group.add(mesh);
+      out.push(merged);
+    }
+    this.buckets.clear();
+    return out;
+  }
+}
+
+export interface Placement {
+  x: number;
+  y?: number;
+  z: number;
+  /** Turn about +Y, radians. */
+  yaw?: number;
+  /** Extra uniform scale on top of the fitted size. */
+  scale?: number;
+}
+
+/**
+ * Draws a library model at many places as instances: one draw per primitive however many copies. The model is fitted
+ * once (its height or its longest side scaled to `fit`, its footprint centred and its base on y = 0) and turned by
+ * `turn` so its front faces +Z before each placement's yaw. Geometry and materials stay the library's: freeing the
+ * returned group frees only the instance buffers.
+ */
+export async function instanceModel(
+  assets: AssetLibrary,
+  id: string,
+  placements: readonly Placement[],
+  fit: { height?: number; length?: number; turn?: number; centre?: 'base' | 'middle' },
+  lod = 0,
+): Promise<THREE.Group | null> {
+  if (!assets.has(id) || placements.length === 0) return null;
+  const gltf = await assets.gltf(id, lod);
+  const root = gltf.scene;
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  const k = fit.height ? fit.height / size.y : fit.length ? fit.length / Math.max(size.x, size.z) : 1;
+  const centre = box.getCenter(new THREE.Vector3());
+  const base = new THREE.Matrix4()
+    .makeRotationY(fit.turn ?? 0)
+    .multiply(new THREE.Matrix4().makeScale(k, k, k))
+    .multiply(new THREE.Matrix4().makeTranslation(-centre.x, fit.centre === 'middle' ? -centre.y : -box.min.y, -centre.z));
+  const group = new THREE.Group();
+  group.name = `instances:${id}`;
+  const place = new THREE.Matrix4();
+  const tmp = new THREE.Matrix4();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, placements.length);
+    placements.forEach((p, i) => {
+      const s = p.scale ?? 1;
+      place.compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw ?? 0), new THREE.Vector3(s, s, s));
+      tmp.copy(place).multiply(base).multiply(mesh.matrixWorld);
+      inst.setMatrixAt(i, tmp);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    inst.frustumCulled = false;
+    group.add(inst);
+  });
+  return group;
+}
+
+/** Frees the instance buffers in a group made by `instanceModel`, leaving the library's geometry and materials. */
+export function disposeInstances(group: THREE.Object3D): void {
+  group.traverse((o) => {
+    if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
+  });
+  group.removeFromParent();
+}
+
+/**
+ * The casino's own carpet: a woven medallion pattern on a deep ground, drawn once on a canvas. Real casino carpets are
+ * bespoke prints, so there is no texture set to borrow; the pile comes from the carpet set's normal map.
+ */
+export function carpetTexture(palette: { ground: string; field: string; accent: string; line: string; dot: string }, repeatMetres: number, anisotropy: number): THREE.CanvasTexture {
+  const S = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = S;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = palette.ground;
+  g.fillRect(0, 0, S, S);
+  // A lattice of ogee diamonds.
+  g.strokeStyle = palette.line;
+  g.lineWidth = 6;
+  for (const [ox, oy] of [
+    [0, 0],
+    [S, 0],
+    [0, S],
+    [S, S],
+    [S / 2, S / 2],
+  ] as const) {
+    g.beginPath();
+    g.moveTo(ox, oy - S / 2);
+    g.bezierCurveTo(ox + S * 0.18, oy - S * 0.32, ox + S * 0.32, oy - S * 0.18, ox + S / 2, oy);
+    g.bezierCurveTo(ox + S * 0.32, oy + S * 0.18, ox + S * 0.18, oy + S * 0.32, ox, oy + S / 2);
+    g.bezierCurveTo(ox - S * 0.18, oy + S * 0.32, ox - S * 0.32, oy + S * 0.18, ox - S / 2, oy);
+    g.bezierCurveTo(ox - S * 0.32, oy - S * 0.18, ox - S * 0.18, oy - S * 0.32, ox, oy - S / 2);
+    g.stroke();
+  }
+  // Medallions: a rosette at each lattice centre and corner.
+  const rosette = (cx: number, cy: number, r: number): void => {
+    g.fillStyle = palette.field;
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = palette.accent;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      g.beginPath();
+      g.ellipse(cx + Math.cos(a) * r * 0.55, cy + Math.sin(a) * r * 0.55, r * 0.34, r * 0.14, a, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.strokeStyle = palette.line;
+    g.lineWidth = 4;
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.stroke();
+    g.fillStyle = palette.dot;
+    g.beginPath();
+    g.arc(cx, cy, r * 0.22, 0, Math.PI * 2);
+    g.fill();
+  };
+  for (const [cx, cy] of [
+    [0, 0],
+    [S, 0],
+    [0, S],
+    [S, S],
+  ] as const)
+    rosette(cx, cy, S * 0.16);
+  rosette(S / 2, S / 2, S * 0.16);
+  // Small leaves on the lattice's sides.
+  g.fillStyle = palette.accent;
+  for (const [cx, cy] of [
+    [S / 4, S / 4],
+    [(3 * S) / 4, S / 4],
+    [S / 4, (3 * S) / 4],
+    [(3 * S) / 4, (3 * S) / 4],
+  ] as const) {
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      g.beginPath();
+      g.ellipse(cx + Math.cos(a) * 14, cy + Math.sin(a) * 14, 14, 6, a, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = palette.dot;
+    g.beginPath();
+    g.arc(cx, cy, 6, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = palette.accent;
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.setScalar(1 / repeatMetres);
+  tex.anisotropy = anisotropy;
+  return tex;
+}
