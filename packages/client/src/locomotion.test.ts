@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, SpeedEstimator } from './locomotion';
+import { CROUCH_FADE, crouchStep, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, SpeedEstimator, type CrouchState } from './locomotion';
 
 // Values the asset build reports for the Quaternius clips on our rig.
 const clips = {
@@ -59,6 +59,43 @@ describe('SpeedEstimator', () => {
     est.update(1 / 60, 40, 0);
     for (let i = 0; i < 30; i++) est.update(1 / 60, 40, 0);
     expect(est.speed).toBeLessThan(0.1);
+  });
+});
+
+describe('crouchStep', () => {
+  const IN = 2.5;
+  const OUT = 2.6;
+  const run = (start: CrouchState, down: boolean, seconds: number): CrouchState => {
+    let c = start;
+    for (let t = 0; t < seconds - 1e-9; t += 1 / 60) c = crouchStep(c, down, 1 / 60, IN, OUT);
+    return c;
+  };
+
+  it('crouches down once, holds, then stands back up', () => {
+    const down = run({ phase: 'stand', t: 0 }, true, 1);
+    expect(down.phase).toBe('in');
+    const held = run(down, true, 5);
+    expect(held.phase).toBe('hold');
+    expect(crouchWeight(held, OUT)).toBe(1);
+    const up = run(held, false, 1);
+    expect(up.phase).toBe('out');
+    expect(run(up, false, 3)).toEqual({ phase: 'stand', t: 0 });
+  });
+
+  it('reverses half way from the matching point of the other clip', () => {
+    const half = { phase: 'in' as const, t: IN / 2 };
+    expect(crouchStep(half, false, 0, IN, OUT)).toEqual({ phase: 'out', t: OUT / 2 });
+    expect(crouchStep({ phase: 'out', t: OUT / 4 }, true, 0, IN, OUT)).toEqual({ phase: 'in', t: IN * 0.75 });
+  });
+
+  it('fades the layer in and out over locomotion with no jump', () => {
+    expect(crouchWeight({ phase: 'stand', t: 0 }, OUT)).toBe(0);
+    expect(crouchWeight({ phase: 'in', t: 0 }, OUT)).toBe(0);
+    expect(crouchWeight({ phase: 'in', t: CROUCH_FADE / 2 }, OUT)).toBeCloseTo(0.5);
+    expect(crouchWeight({ phase: 'out', t: OUT }, OUT)).toBe(0);
+    // A crouch abandoned right at the start fades back out from the same small weight.
+    const early = { phase: 'in' as const, t: 0.05 };
+    expect(crouchWeight(crouchStep(early, false, 0, IN, OUT), OUT)).toBeCloseTo(crouchWeight(early, OUT), 1);
   });
 });
 

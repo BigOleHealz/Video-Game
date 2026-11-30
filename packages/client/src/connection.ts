@@ -1,9 +1,10 @@
-import { decode, encode, MessageType, PROTOCOL_VERSION, type CasinoStateMessage, type InputCommand, type SnapshotMessage } from '@game/shared';
+import { decode, encode, MessageType, PROTOCOL_VERSION, type BankStateMessage, type CasinoStateMessage, type InputCommand, type SnapshotMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number): void;
   onSnapshot(snapshot: SnapshotMessage): void;
   onCasino?(state: CasinoStateMessage): void;
+  onBank?(state: BankStateMessage): void;
   onClose(reason: string): void;
 }
 
@@ -36,6 +37,11 @@ export class Connection {
     if (this.open) this.ws.send(encode({ type: MessageType.CasinoAction, action, arg }));
   }
 
+  /** A bank prompt button (Rob, Collect, Drill, Charge, Restart, Cut, Grab); `item` is the loot id for Grab. */
+  sendBank(action: number, item = 0): void {
+    if (this.open) this.ws.send(encode({ type: MessageType.BankAction, action, item }));
+  }
+
   dispose(): void {
     this.ws.removeEventListener('message', this.onMessage);
     this.ws.removeEventListener('close', this.onCloseEvent);
@@ -47,6 +53,7 @@ export class Connection {
     if (message.type === MessageType.Hello) this.events.onHello(message.playerId, message.tick);
     else if (message.type === MessageType.Snapshot) this.events.onSnapshot(message);
     else if (message.type === MessageType.CasinoState) this.events.onCasino?.(message);
+    else if (message.type === MessageType.BankState) this.events.onBank?.(message);
   };
 
   private onCloseEvent = (event: CloseEvent): void => {

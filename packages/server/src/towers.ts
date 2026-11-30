@@ -1,4 +1,4 @@
-import { towerAction, towerRoomAt, type Simulation, type TowerRoom } from '@game/shared';
+import { TOWERS, towerAction, towerRoomAt, type Simulation, type TowerRoom } from '@game/shared';
 
 /**
  * The hero towers' doors and lifts on the server. Use at a tower's street door takes a player to
@@ -27,6 +27,12 @@ export class Towers {
   roomOf(id: number): TowerRoom | null {
     const p = this.sim.players.get(id);
     return p ? towerRoomAt(p.x, p.z) : null;
+  }
+
+  /** The street door of the tower a player is inside (where police wait for them), or undefined outdoors. */
+  doorOf(id: number): { x: number; z: number } | undefined {
+    const room = this.roomOf(id);
+    return room ? TOWERS.find((t) => t.id === room.tower)!.door : undefined;
   }
 
   private place(id: number, x: number, z: number, yaw: number): void {
