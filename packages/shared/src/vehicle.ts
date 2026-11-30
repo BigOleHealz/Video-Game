@@ -646,6 +646,33 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
   physics.placeBox(v.id, v.x, v.z, v.yaw);
 }
 
+/**
+ * How far two car footprints (the Cheetah's box, at x, z, yaw each) overlap, in metres along the axis of least
+ * overlap, or 0 when they don't touch. A separating-axis test on the two rectangles: cheap enough to run per pair.
+ */
+export function carOverlap(ax: number, az: number, ayaw: number, bx: number, bz: number, byaw: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const hw = CHEETAH.halfWidth;
+  const hl = CHEETAH.halfLength;
+  let least = Infinity;
+  // Each box's right (cos, -sin) and forward (-sin, -cos) axes.
+  for (const yaw of [ayaw, byaw]) {
+    const axes: [number, number][] = [
+      [Math.cos(yaw), -Math.sin(yaw)],
+      [-Math.sin(yaw), -Math.cos(yaw)],
+    ];
+    for (const [ux, uz] of axes) {
+      const ra = hw * Math.abs(Math.cos(ayaw) * ux - Math.sin(ayaw) * uz) + hl * Math.abs(-Math.sin(ayaw) * ux - Math.cos(ayaw) * uz);
+      const rb = hw * Math.abs(Math.cos(byaw) * ux - Math.sin(byaw) * uz) + hl * Math.abs(-Math.sin(byaw) * ux - Math.cos(byaw) * uz);
+      const depth = ra + rb - Math.abs(dx * ux + dz * uz);
+      if (depth <= 0) return 0;
+      least = Math.min(least, depth);
+    }
+  }
+  return least;
+}
+
 /** The street: full grip, nothing holding the car back, no slope. */
 const STREET = { traction: 1, roll: 0, drag: 0, pull: 0, flooded: false } as const;
 /** Water this deep over the wheels (m), up over the bonnet, floods the engine: the car stalls until it's back in the shallows. */
