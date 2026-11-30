@@ -73,6 +73,8 @@ export interface VehicleState {
   fuel?: number;
   /** Server only: driven by traffic. Not sent; cleared for good when a player takes the car. */
   ai?: boolean;
+  /** The person at the wheel when no player is (a traffic driver): 0 or missing for nobody, else 1 + their look. Sent, so clients draw them. */
+  occupant?: number;
 }
 
 export const VEHICLE_HEALTH = 250;
