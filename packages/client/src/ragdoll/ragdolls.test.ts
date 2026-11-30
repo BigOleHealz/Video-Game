@@ -115,10 +115,17 @@ describe('ragdolls', () => {
     expect(Math.abs(at(bones.get('L_Thigh')!).distanceTo(at(bones.get('L_Calf')!)) - thighLength)).toBeLessThan(0.03);
     // It landed near where they stood.
     expect(Math.hypot(pelvis.x - spawn.x, pelvis.z - spawn.z)).toBeLessThan(1.6);
-    expect([...Array(r.world.bodies.len())].length).toBeGreaterThan(0);
-    let awake = 0;
-    r.world.bodies.forEach((b) => { if (b.isDynamic() && !b.isSleeping() && b.linvel().y ** 2 + b.linvel().x ** 2 > 0.01) awake++; });
-    expect(awake).toBe(0);
+    // Settled, it freezes where it lies and hands its bodies back.
+    expect(r.limp).toBe(1);
+    expect(r.active).toBe(0);
+    let bodies = 0;
+    r.world.bodies.forEach(() => bodies++);
+    expect(bodies).toBe(0);
+    // A shot wakes it again.
+    r.shot({ tick: 300, target: 7, from: [spawn.x + 5, 1, spawn.z], to: [pelvis.x, pelvis.y, pelvis.z], head: false });
+    expect(r.active).toBe(1);
+    run(r, root, person({ alive: false }), 0.3);
+    expect(at(bones.get('Pelvis')!).distanceTo(pelvis)).toBeGreaterThan(0.01);
     r.dispose();
   });
 

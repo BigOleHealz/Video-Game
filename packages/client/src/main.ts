@@ -190,7 +190,7 @@ async function main(): Promise<void> {
   if (haveAssets) void pedView.warm(renderer, world.scene, camera).finally(() => { pedsWarm = true; });
   const fxSeen = new Set<number>();
   /** Bodies go limp on death and knockdowns. Only so many simulate at once (older ones freeze where they lie). */
-  const ragdolls = new Ragdolls(sim.physics, profile.tier === 'low' ? 4 : profile.tier === 'high' ? 12 : 8);
+  const ragdolls = new Ragdolls(sim.physics, profile.tier === 'low' ? 3 : profile.tier === 'high' ? 10 : 6);
   pedView.ragdolls = ragdolls;
   const pelvis = new THREE.Vector3();
 

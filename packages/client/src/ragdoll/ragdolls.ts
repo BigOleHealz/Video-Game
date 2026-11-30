@@ -24,6 +24,8 @@ const SHOVE_READ = 0.12;
 const SHOVE_MAX = 8;
 /** Seconds down before a body starts settling. */
 const SETTLE_AFTER = 1.6;
+/** A body still moving this long after its last throw freezes anyway. */
+const FREEZE_AFTER = 7;
 /** Joint friction (a velocity motor toward zero): dead weight, not a rubber doll. */
 const JOINT_FRICTION = 0.6;
 
@@ -54,6 +56,8 @@ interface Limp {
   age: number;
   /** Seconds since it was last thrown: drives settling. */
   still: number;
+  /** Seconds it has been asleep: then it freezes. */
+  asleep: number;
   rootY: number;
   rootYaw: number;
   /** Bones need one write (restored from cache onto a fresh model). */
@@ -131,6 +135,22 @@ export class Ragdolls {
   constructor(private source: PhysicsWorld, private maxActive: number) {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = RAGDOLL_STEP;
+    this.warm();
+  }
+
+  /** Runs the engine's body, joint, contact and query paths once at load, so the first death doesn't pay for them mid-fight. */
+  private warm(): void {
+    const ground = this.world.createCollider(RAPIER.ColliderDesc.cuboid(2, 0.5, 2).setTranslation(0, -0.5, 0));
+    const a = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.3, 0));
+    const b = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.6, 0));
+    for (const body of [a, b]) this.world.createCollider(RAPIER.ColliderDesc.capsule(0.1, 0.1), body);
+    const j = this.world.createImpulseJoint(RAPIER.JointData.spherical({ x: 0, y: 0.15, z: 0 }, { x: 0, y: -0.15, z: 0 }), a, b, true);
+    (j as unknown as RawJoints).rawSet.jointSetLimits(j.handle, RAPIER.JointAxis.AngX, -1, 1);
+    for (let i = 0; i < 3; i++) this.world.step();
+    this.world.removeRigidBody(a);
+    this.world.removeRigidBody(b);
+    this.world.removeCollider(ground, false);
+    this.world.step();
   }
 
   get active(): number {
@@ -165,11 +185,13 @@ export class Ragdolls {
     this.shots.push(s);
     // Shooting a body that's already down moves it.
     for (const p of this.people.values()) {
-      if (!p.limp?.bodies || personId(p) !== s.target) continue;
+      if (!p.limp || personId(p) !== s.target || !this.thaw(p)) continue;
       const dir = tmp.v.set(s.to[0] - s.from[0], s.to[1] - s.from[1], s.to[2] - s.from[2]).normalize();
-      loosen(p.limp.bodies);
+      const bodies = p.limp.bodies!;
+      loosen(bodies);
       p.limp.still = Math.min(p.limp.still, SETTLE_AFTER - 0.6);
-      const body = nearestBody(p.limp.bodies, s.to[0], s.to[1], s.to[2]);
+      p.limp.asleep = 0;
+      const body = nearestBody(bodies, s.to[0], s.to[1], s.to[2]);
       const lv = body.linvel();
       body.setLinvel({ x: lv.x + dir.x * SHOT_PUSH, y: lv.y + dir.y * SHOT_PUSH, z: lv.z + dir.z * SHOT_PUSH }, true);
     }
@@ -178,13 +200,14 @@ export class Ragdolls {
   blast(b: BlastRecord): void {
     this.blasts.push(b);
     for (const p of this.people.values()) {
-      const bodies = p.limp?.bodies;
-      if (!bodies) continue;
-      const pelvis = bodies[0]!.translation();
-      const strength = 1 - Math.hypot(pelvis.x - b.x, pelvis.z - b.z) / BLAST_RADIUS;
-      if (strength <= 0) continue;
+      if (!p.limp) continue;
+      const lie = p.limp.poses[0]!.p;
+      const strength = 1 - Math.hypot(lie.x - b.x, lie.z - b.z) / BLAST_RADIUS;
+      if (strength <= 0 || !this.thaw(p)) continue;
+      const bodies = p.limp.bodies!;
       loosen(bodies);
-      p.limp!.still = 0;
+      p.limp.still = 0;
+      p.limp.asleep = 0;
       applyImpact(bodies, { kind: 'blast', x: b.x, y: b.y, z: b.z, strength }, p.key);
     }
   }
@@ -229,8 +252,12 @@ export class Ragdolls {
         setCarContact(limp.bodies!, p.rig!, true);
       }
       limp.still += dt;
-      settle(limp.bodies!, limp.still);
+      const still = settle(limp.bodies!, limp.still);
       readPoses(limp.bodies!, limp.poses);
+      // Still a moment (or flailing far too long): freeze where it lies and give the bodies back.
+      if (still || limp.still > FREEZE_AFTER || limp.bodies!.every((b) => b.isSleeping())) limp.asleep += dt;
+      else limp.asleep = 0;
+      if (limp.asleep > 0.3) this.dropBodies(p);
     }
   }
 
@@ -324,8 +351,7 @@ export class Ragdolls {
       const pelvis = limp.poses[0]!.p;
       root.position.set(pelvis.x, limp.rootY, pelvis.z);
       root.rotation.set(0, limp.rootYaw, 0);
-      const moving = !!limp.bodies && limp.bodies.some((b) => !b.isSleeping());
-      if (moving || limp.dirty) {
+      if (limp.bodies || limp.dirty) {
         writeBones(p.rig, root, limp.poses, limp.scales, true);
         limp.dirty = false;
       }
@@ -423,7 +449,7 @@ export class Ragdolls {
         pose.q.premultiply(tip);
       }
     }
-    const limp: Limp = { bodies: null, scales, poses, age: lying ? 1 : 0, still: 0, rootY: s.y, rootYaw: s.yaw, dirty: true, groupsOn: false, shove: !lying && impact.kind === 'none' && s.alive ? { t: 0, x: s.x, z: s.z } : null };
+    const limp: Limp = { bodies: null, scales, poses, age: lying ? 1 : 0, still: 0, asleep: 0, rootY: s.y, rootYaw: s.yaw, dirty: true, groupsOn: false, shove: !lying && impact.kind === 'none' && s.alive ? { t: 0, x: s.x, z: s.z } : null };
     p.limp = limp;
     this.makeRoom();
     limp.bodies = this.createBodies(rig, poses, scales);
@@ -438,7 +464,7 @@ export class Ragdolls {
   }
 
   private restore(p: Person, cached: { poses: Pose[]; scales: THREE.Vector3[]; rootY: number; rootYaw: number }): void {
-    p.limp = { bodies: null, scales: cached.scales.map((s) => s.clone()), poses: cached.poses.map(clonePose), age: 1e3, still: 1e3, rootY: cached.rootY, rootYaw: cached.rootYaw, dirty: true, groupsOn: true, shove: null };
+    p.limp = { bodies: null, scales: cached.scales.map((s) => s.clone()), poses: cached.poses.map(clonePose), age: 1e3, still: 1e3, asleep: 0, rootY: cached.rootY, rootYaw: cached.rootYaw, dirty: true, groupsOn: true, shove: null };
     this.cache.delete(p.key);
   }
 
@@ -469,6 +495,18 @@ export class Ragdolls {
     if (!bodies) return;
     for (const b of bodies) this.world.removeRigidBody(b);
     p.limp!.bodies = null;
+  }
+
+  /** Gives a frozen body its bodies back (it was shot or caught in a blast). False if it can't move. */
+  private thaw(p: Person): boolean {
+    const limp = p.limp;
+    if (!limp || !p.rig) return false;
+    if (limp.bodies) return true;
+    this.makeRoom();
+    limp.bodies = this.createBodies(p.rig, limp.poses, limp.scales);
+    limp.groupsOn = true;
+    this.copyStatics(limp.poses[0]!.p.x, limp.poses[0]!.p.z);
+    return true;
   }
 
   /** Freezes the oldest simulating bodies to stay within the budget. */
@@ -616,12 +654,12 @@ function yawQuat(yaw: number): { x: number; y: number; z: number; w: number } {
 }
 
 /**
- * Once down, a body thickens up so the last small wobbles die out, then sleeps once it's nearly
- * still (stacked joint limits and ground contacts otherwise creep for ever and never let Rapier
- * put it to sleep). A car or a blast wakes it again.
+ * Once down, a body thickens up so the last small wobbles die out. True once it's nearly still:
+ * stacked joint limits and ground contacts otherwise creep for ever, so it's frozen then rather
+ * than left for Rapier to put to sleep. A shot or a blast thaws it again.
  */
-function settle(bodies: RAPIER.RigidBody[], age: number): void {
-  if (age < SETTLE_AFTER) return;
+function settle(bodies: RAPIER.RigidBody[], age: number): boolean {
+  if (age < SETTLE_AFTER) return false;
   const k = Math.min(1, (age - SETTLE_AFTER) / 1);
   let fastest = 0;
   for (const b of bodies) {
@@ -632,7 +670,7 @@ function settle(bodies: RAPIER.RigidBody[], age: number): void {
     const w = b.angvel();
     fastest = Math.max(fastest, Math.hypot(v.x, v.y, v.z), Math.hypot(w.x, w.y, w.z) * 0.15);
   }
-  if (k >= 1 && fastest < 0.12) for (const b of bodies) b.sleep();
+  return k >= 1 && fastest < 0.12;
 }
 
 /** A body that was woken (by a car or a blast) after settling goes back to loose damping. */
