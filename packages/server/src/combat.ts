@@ -763,5 +763,8 @@ export class Combat {
 
 /** A pedestrian, officer or zombie as a standing target, with its facing when it has one (for hit zones). */
 function standing(t: Target): Target {
-  return t.yaw === undefined ? { id: t.id, x: t.x, y: t.y, z: t.z } : { id: t.id, x: t.x, y: t.y, z: t.z, yaw: t.yaw };
+  const out: Target = { id: t.id, x: t.x, y: t.y, z: t.z };
+  if (t.yaw !== undefined) out.yaw = t.yaw;
+  if (t.stance !== undefined) out.stance = t.stance;
+  return out;
 }

@@ -63,6 +63,9 @@ export function poolRadius(age: number, full = 0.9): number {
 }
 
 /** The oldest-first slot ring both layers use: the next slot to write, wrapping once full. */
+/** How far a mark on the ground is raised: over road paint (0.03 m, over the ground the physics casts against). */
+export const GROUND_LIFT = 0.025;
+
 export class Ring {
   private next = 0;
   count = 0;
@@ -123,6 +126,8 @@ class MarkLayer {
   }
 
   add(mark: Mark): void {
+    // On the ground, ride over the road paint (3 cm up, block-view.ts) so crosswalks and lines don't hide it.
+    if (mark.ny > 0.7) mark.y += GROUND_LIFT;
     this.marks[this.ring.take()] = mark;
   }
 

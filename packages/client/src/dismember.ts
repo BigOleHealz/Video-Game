@@ -619,6 +619,7 @@ export interface Bodies {
   isLimpDead(key: string): boolean;
   sever(key: string, part: string, living?: boolean): { cap: THREE.Object3D | null } | null;
   severed(key: string): string[];
+  remember(key: string, part: string): void;
 }
 
 /** A cut the server called, waiting for the body to go limp here (deaths draw about 100 ms behind). */
@@ -726,6 +727,8 @@ export class Dismember {
       c.wait -= dt;
       if (bodies.isLimpDead(c.key)) this.cut(bodies, c.key, c.part, c.dir, c.force);
       else if (c.wait > 0) continue;
+      // Never drawn here (out of view, past the draw limit): it's missing the part when it is.
+      else if (!bodies.rigOf(c.key)) bodies.remember(c.key, c.part);
       this.pending.splice(i--, 1);
     }
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ELBOW_Y, HEAD_Y, HitZone, hitZone, KNEE_Y, severs, swordCut } from './combat';
+import { aimedZone, ELBOW_Y, HEAD_Y, HIT_ZONES, HitZone, hitZone, KNEE_Y, severs, swordCut, zonePoint, type HitZone as Zone } from './combat';
 
 describe('hit zones', () => {
   // Facing -Z (yaw 0): their right is +X.
@@ -25,8 +25,14 @@ describe('hit zones', () => {
     expect(hitZone(noYaw, 10.3, 1.3, 5, false, { dx: 0, dz: -1 })).toBe(HitZone.LUpperArm);
   });
 
-  it('prone bodies only tell head from body; crouched ones scale the heights down', () => {
-    expect(hitZone({ ...t, stance: 2 }, 10, 0.2, 5, false)).toBe(HitZone.Torso);
+  it('prone bodies lie along their facing (arms ahead, legs behind); crouched ones scale the heights down', () => {
+    // Facing -Z: ahead is -Z, their right +X.
+    const prone = { ...t, stance: 2 };
+    expect(hitZone(prone, 10, 0.2, 5, false)).toBe(HitZone.Torso);
+    expect(hitZone(prone, 10.1, 0.2, 5 - 0.5, false)).toBe(HitZone.RForearm);
+    expect(hitZone(prone, 9.9, 0.2, 5 - 0.35, false)).toBe(HitZone.LUpperArm);
+    expect(hitZone(prone, 9.9, 0.2, 5 + 0.3, false)).toBe(HitZone.LThigh);
+    expect(hitZone(prone, 10.1, 0.2, 5 + 0.7, false)).toBe(HitZone.RCalf);
     expect(hitZone({ ...t, stance: 1 }, 10.01, 0.2, 5, false)).toBe(HitZone.RCalf);
     expect(hitZone({ ...t, stance: 1 }, 10.01, 0.5, 5, false)).toBe(HitZone.RThigh);
   });
@@ -46,5 +52,30 @@ describe('hit zones', () => {
     }
     expect(heads).toBeGreaterThan(120);
     expect(heads).toBeLessThan(280);
+  });
+
+  it('an aimed point reads back as its zone, standing, crouched, prone and turned', () => {
+    for (const stance of [undefined, 1, 2]) {
+      for (const yaw of [0, 1.1, -2.5]) {
+        const body = stance === undefined ? { id: 1, x: 3, y: 0.5, z: -4, yaw } : { id: 1, x: 3, y: 0.5, z: -4, yaw, stance };
+        for (let zone = 0 as Zone; zone < HIT_ZONES; zone++) {
+          const [x, y, z] = zonePoint(body, zone);
+          expect(hitZone(body, x, y, z, zone === HitZone.Head)).toBe(zone);
+        }
+      }
+    }
+  });
+
+  it('NPC rounds land mostly on the torso, often on a limb, sometimes the head, the same every time', () => {
+    const seen = new Map<HitZone, number>();
+    for (let tick = 0; tick < 2000; tick++) {
+      const zone = aimedZone(5003, 2, tick);
+      seen.set(zone, (seen.get(zone) ?? 0) + 1);
+    }
+    expect(seen.size).toBe(HIT_ZONES);
+    expect(seen.get(HitZone.Torso)!).toBeGreaterThan(500);
+    expect(seen.get(HitZone.Head)!).toBeGreaterThan(120);
+    expect(seen.get(HitZone.Head)!).toBeLessThan(400);
+    expect(aimedZone(5003, 2, 77)).toBe(aimedZone(5003, 2, 77));
   });
 });
