@@ -9,6 +9,8 @@ import type { InputCommand } from './input';
 import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
 import { stepFuel } from './fuel';
+import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
+import { skateParkFloor } from './leisure/skate-park';
 import { CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type VehicleHooks, type VehicleState } from './vehicle';
 import type { BlockLayout, Pose } from './world/block';
 
@@ -46,6 +48,10 @@ export class Simulation {
   onCrash?: CrashHandler;
   /** Server only: one car hitting another (traffic lets go of a car that's knocked hard). */
   onBump?: BumpHandler;
+  /** Skateboards and bicycles, by id. The server owns them; the client mirrors them to predict getting on. */
+  readonly rides = new Map<number, Ride>();
+  /** Server only: a rider's landings, grinds and bails, for the skate park's scoring and knockdowns. */
+  onRide?: (id: number, event: RideEvent) => void;
   /** What every driving step may touch: breakable walls, crash reports and the other cars. */
   private hooks: VehicleHooks = {
     impact: (v, hit, incoming) => this.impact(v, hit, incoming),
@@ -156,8 +162,9 @@ export class Simulation {
   setPlayer(id: number, state: SimPlayer): void {
     const existing = this.players.get(id);
     if (existing) {
-      // An overwrite: swim fields the new state leaves out are gone (a respawn, a snapshot on dry land).
+      // An overwrite: swim and ride fields the new state leaves out are gone (a respawn, a snapshot on dry land).
       resetSwim(existing);
+      resetRide(existing);
       Object.assign(existing, state);
     } else {
       this.players.set(id, { ...state });
@@ -171,6 +178,7 @@ export class Simulation {
     const p = this.players.get(id);
     const v = p?.vehicle ? this.vehicles.get(p.vehicle) : undefined;
     if (v && v.driver === id) v.driver = 0;
+    if (p && isRiding(p)) dismountRide(p, this.rides);
     this.players.delete(id);
     this.physics.removeCharacter(id);
   }
@@ -184,6 +192,8 @@ export class Simulation {
   }
 
   private step(id: number, p: SimPlayer, input: InputCommand, dt: number): void {
+    // Knocked down or killed on a ride: it's dropped where they fell.
+    if (isRiding(p) && (isDead(p) || p.down)) dismountRide(p, this.rides);
     // The dead don't move or drive; both sides know from the health in the snapshot.
     if (isDead(p)) {
       p.vx = 0;
@@ -208,7 +218,25 @@ export class Simulation {
       p.z = resolved.z;
       return;
     }
-    if (input.buttons & Buttons.Use) this.toggleVehicle(id, p);
+    if (input.buttons & Buttons.Use) {
+      if (isRiding(p)) {
+        // Off only with the wheels on the ground (not in the air, not on a rail).
+        if (!p.airborne && !p.grind) dismountRide(p, this.rides);
+      } else {
+        const ride = !p.vehicle && !inWater(p) && !p.mode ? rideInReach(this.rides, id, p.x, p.y, p.z) : undefined;
+        if (ride) {
+          mountRide(id, p, ride);
+          this.physics.placeCharacter(id, p.x, p.y, p.z);
+        }
+        else this.toggleVehicle(id, p);
+      }
+    }
+    if (isRiding(p)) {
+      const event = stepRide(id, p, input, { physics: this.physics, rides: this.rides }, dt);
+      if (event?.kind === 'bail') dismountRide(p, this.rides);
+      if (event) this.onRide?.(id, event);
+      return;
+    }
     const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
     if (v && v.driver === id && isBoat(v)) {
       stepBoat(v, { throttle: -input.moveZ, steer: input.moveX }, dt, this.physics, this.hooks);
@@ -245,6 +273,12 @@ export class Simulation {
     p.y = resolved.y;
     p.z = resolved.z;
     p.yaw = next.yaw;
+    // The skate park's fun boxes have no colliders: walkers stand on its surface.
+    const park = skateParkFloor(p.x, p.z);
+    if (park !== undefined) {
+      p.y = Math.fround(park);
+      this.physics.placeCharacter(id, p.x, p.y, p.z);
+    }
   }
 
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */
