@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { BRIDGE_RISE, DECK_DEPTH, LEAF_LENGTH, LEAF_OPEN, bridgeSurface, bridgesOf, clearanceAt, deckAt, rampGrade } from './bridge';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { BRIDGE_PARAPET, BRIDGE_RISE, DECK_DEPTH, LEAF_LENGTH, LEAF_OPEN, bridgeSurface, bridgesOf, clearanceAt, deckAt, overBridge, rampGrade } from './bridge';
+import { initPhysics } from './physics';
+import { Simulation } from './sim';
+import { TICK_DT } from './constants';
+import { Buttons } from './movement';
+import { Predictor } from './prediction';
+import { createVehicle } from './vehicle';
 import { JET_SKI, PALOMA, RIB, SPEEDBOAT } from './boat';
 import { CITY } from './world/city';
 
@@ -58,5 +64,68 @@ describe('bridges', () => {
     // The cruiser fits under the raised leaves across its beam either side of the middle.
     const angles = bridges.map((x) => (x === b ? LEAF_OPEN : 0));
     for (const off of [-PALOMA.halfWidth, PALOMA.halfWidth]) expect(clearanceAt(bridges, b.x, mid + off, angles)).toBeGreaterThan(PALOMA.airDraft);
+  });
+});
+
+describe('walking, driving and shooting on the raised decks', () => {
+  beforeAll(() => initPhysics());
+  const crest = (causeway.openSouth + causeway.openNorth) / 2;
+
+  it('carries a walker up the ramp and over the crest on the deck', () => {
+    const sim = new Simulation(CITY);
+    sim.setPlayer(1, { x: 3, y: 0, z: -50, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    let top = 0;
+    for (let i = 1; i < 30 * 20; i++) {
+      sim.applyInput(1, { seq: i, moveX: 0, moveZ: -1, yaw: 0, buttons: Buttons.Sprint }, TICK_DT);
+      const p = sim.players.get(1)!;
+      if (overBridge(causeway, p.x, p.z)) expect(p.y).toBeCloseTo(deckAt(causeway, p.z)!.h, 4);
+      top = Math.max(top, p.y);
+    }
+    expect(top).toBeCloseTo(BRIDGE_RISE, 4);
+    expect(sim.players.get(1)!.z).toBeLessThan(causeway.north);
+    sim.dispose();
+  });
+
+  it('drives a car over it on the deck, and the client predicts it exactly', () => {
+    const server = new Simulation(CITY);
+    server.setVehicle({ ...createVehicle(900, 3, -45, 0), driver: 1 });
+    server.setPlayer(1, { x: 3, y: 0, z: -45, vx: 0, vz: 0, yaw: 0, vehicle: 900 });
+    const client = new Simulation(CITY);
+    client.setVehicle({ ...server.vehicles.get(900)! });
+    client.setPlayer(1, { ...server.players.get(1)! });
+    const predictor = new Predictor(client, 1);
+    let top = 0;
+    for (let i = 0; i < 30 * 8; i++) {
+      const input = { seq: i + 1, moveX: 0, moveZ: -0.7, yaw: 0, buttons: 0 };
+      predictor.apply(input);
+      server.applyInput(1, input, TICK_DT);
+      const v = server.vehicles.get(900)!;
+      if (overBridge(causeway, v.x, v.z)) expect(v.y).toBeCloseTo(deckAt(causeway, v.z)!.h, 4);
+      top = Math.max(top, v.y);
+      if (i % 30 === 29) {
+        const before = { ...client.vehicles.get(900)! };
+        predictor.reconcile({ ...server.players.get(1)! }, [{ ...v }], input.seq);
+        expect(client.vehicles.get(900)).toEqual(before);
+      }
+    }
+    expect(top).toBeCloseTo(BRIDGE_RISE, 4);
+    server.dispose();
+    client.dispose();
+  });
+
+  it('stops a walker at a car parked on the crest, and shots at the deck and the parapets', () => {
+    const sim = new Simulation(CITY);
+    sim.setVehicle(createVehicle(900, 3, crest - 6, Math.PI / 2));
+    expect(sim.vehicles.get(900)!.y).toBeCloseTo(BRIDGE_RISE, 4);
+    sim.setPlayer(1, { x: 3, y: BRIDGE_RISE, z: crest, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    for (let i = 1; i < 60; i++) sim.applyInput(1, { seq: i, moveX: 0, moveZ: -1, yaw: 0, buttons: 0 }, TICK_DT);
+    expect(sim.players.get(1)!.z).toBeGreaterThan(crest - 6 + 0.9);
+    // Straight down onto the crest from above: the road, not the water.
+    const down = sim.physics.raycast(3, 10, crest + 0.3, 0, -1, 0, 20)!;
+    expect(10 - down.t).toBeCloseTo(BRIDGE_RISE, 1);
+    // Level across the deck at chest height: the parapet stops it.
+    const across = sim.physics.raycast(0, BRIDGE_RISE + 0.8, crest + 0.3, 1, 0, 0, 30)!;
+    expect(across.t).toBeCloseTo(causeway.width / 2 - BRIDGE_PARAPET, 1);
+    sim.dispose();
   });
 });

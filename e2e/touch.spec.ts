@@ -14,7 +14,7 @@ test('phone: left stick walks, right drag looks, buttons show', async ({ browser
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('http://127.0.0.1:5173/?quality=low');
+  await page.goto('http://127.0.0.1:5173/?play&quality=low');
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
 
   await expect(page.locator('.tc-layer')).toBeVisible();
@@ -47,7 +47,7 @@ test('phone: the WEAPON button switches weapons and RELOAD shows for guns', asyn
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('http://127.0.0.1:5173/?quality=low');
+  await page.goto('http://127.0.0.1:5173/?play&quality=low');
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
   const weapon = () => page.evaluate(() => (window as unknown as { __game: { weapon: number } }).__game.weapon);
 

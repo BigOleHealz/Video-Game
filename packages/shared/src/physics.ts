@@ -16,7 +16,7 @@ import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
 import { edgeOf, shoreEdges, type BlockLayout, type Land } from './world/block';
 import { BRIDGE_PARAPET, bridgesOf, deckHeight, deckSlabs, PARAPET_HEIGHT, type Bridge } from './bridge';
-import { BAY_BOUNDS, BEACH_SLOPE, beachGround, FLOOR_DEPTH, SEAWALL_THICKNESS, SEAWALL_TOP, WATER_LEVEL } from './water';
+import { BAY_BOUNDS, BEACH_SLOPE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, SEAWALL_TOP, WATER_LEVEL } from './water';
 
 let ready: Promise<void> | null = null;
 
@@ -92,7 +92,7 @@ export class PhysicsWorld {
   private characters = new Map<number, { x: number; y: number; z: number }>();
   private probe: RAPIER.Collider;
   /**
-   * `centre` is the box's height: a car's sits on the road (`road`: it rides up a bridge's deck), a boat's
+   * `centre` is the box's height: a car's sits on the ground (`road`: it rides up a bridge's deck or down a beach's slope), a boat's
    * straddles the waterline.
    */
   private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid; centre: number; road: boolean }>();
@@ -107,7 +107,7 @@ export class PhysicsWorld {
   private ground = new Set<number>();
   /** The invisible walls over the seawalls' parapets, by handle: shots and sight lines pass through them. */
   private rails = new Set<number>();
-  /** Walls only vehicles meet, by handle: the top of a beach for cars, its shallows for boats. People, swimmers and shots pass. */
+  /** Walls only vehicles meet, by handle: a beach's shallows, for boats and cars. People, swimmers and shots pass. */
   private vehicleWalls = new Set<number>();
   readonly lands: readonly Land[];
   /** The layout's bridges, whose raised decks people and cars stand on (bridge.ts). */
@@ -233,8 +233,8 @@ export class PhysicsWorld {
   }
 
   /**
-   * A beach's vehicle-only walls: along the top of its slope (cars stay on the sand; nothing models a car
-   * driving down into the sea) and out in its shallows, BOAT_SHOAL off the sand, where boats run aground.
+   * A beach's vehicle-only walls, out in its shallows BOAT_SHOAL off the sand: boats run aground there, and a car
+   * driven down the slope into the sea (flooded long before, vehicle.ts) goes no further.
    * The shallows line runs on past each end of the beach by as much and, where the beach meets a neighbouring
    * land, turns in to that land's seawall, so a boat can't come round into the sand that wraps onto it.
    */
@@ -251,10 +251,6 @@ export class PhysicsWorld {
     const point = (e: (typeof edges)[number], v: number): [number, number] => (e.axis === 'x' ? [v, e.at] : [e.at, v]);
     for (const e of edges) {
       const out = e.at + e.out * reach;
-      // The car wall over the first half metre of the slope, where the seawall would have been.
-      const inner = e.at + e.out * SEAWALL_THICKNESS;
-      if (e.axis === 'x') wall(e.from, e.to, e.at, inner, -2, top);
-      else wall(e.at, inner, e.from, e.to, -2, top);
       // The shallows line, past both ends.
       if (e.axis === 'x') wall(e.from - reach, e.to + reach, out, out, bottom, top);
       else wall(out, out, e.from - reach, e.to + reach, bottom, top);
@@ -368,9 +364,9 @@ export class PhysicsWorld {
     return deckHeight(this.bridges, x, z) ?? beachGround(this.lands, x, z);
   }
 
-  /** Where a car's wheels stand at (x, z): a bridge's deck, else the street. */
+  /** Where a car's wheels (or a pedestrian's feet) stand at (x, z): a bridge's deck, a beach, else the street. */
   roadAt(x: number, z: number): number {
-    return deckHeight(this.bridges, x, z) ?? 0;
+    return this.carGround(x, z).y;
   }
 
   private character(id: number): { x: number; y: number; z: number } {
@@ -416,7 +412,7 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  /** `centre` defaults to resting on the road (y = halfHeight over the street or a bridge's deck); given, it's fixed. */
+  /** `centre` defaults to resting on the ground (y = halfHeight over the street, a bridge's deck or a beach's slope); given, it's fixed. */
   addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre?: number): void {
     const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
     const collider = this.world.createCollider(desc);
@@ -425,9 +421,15 @@ export class PhysicsWorld {
     this.placeBox(id, x, z, yaw);
   }
 
-  /** A box's centre height at (x, z): a car's rides on the road there. */
+  /** A box's centre height at (x, z): a car's rides on the ground there. */
   private boxY(box: { centre: number; road: boolean }, x: number, z: number): number {
-    return box.road ? box.centre + this.roadAt(x, z) : box.centre;
+    return box.road ? box.centre + this.carGround(x, z).y : box.centre;
+  }
+
+  /** What a car's wheels stand on at (x, z): a bridge's deck, else water.ts carGround (a beach, or the street). */
+  carGround(x: number, z: number): CarGround {
+    const deck = deckHeight(this.bridges, x, z);
+    return deck === undefined ? carGround(this.lands, x, z) : { y: deck ?? 0, sand: false };
   }
 
   removeBox(id: number): void {
