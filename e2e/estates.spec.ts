@@ -4,8 +4,8 @@ import { expect as baseExpect, test, type BrowserContext, type Page } from '@pla
 const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own: no traffic or pedestrians, police off (an alarm would bring officers into the test), and players
-// start in Casa Luma's front court on Lantern Point, a few metres from its door (estateDoors(CITY): -25, -417.8),
-// facing it (yaw 0 looks down -z).
+// start in Casa Luma's front court on Lantern Point, a few metres south of its front door (-25, -419), facing it (yaw 0
+// looks down -z). The house is walk-in: no Use at the door.
 const PORT = 8794;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
@@ -27,6 +27,7 @@ interface GameDebug {
   snapshots: number;
   self: { x: number; z: number; vx: number; vz: number } | null;
   estateRoom: string | null;
+  estateInteriors: string[];
   estates: { safes: { phase: string; cracker: number; progress: number }[] } | null;
   cash: number;
   shownRemotes: number[];
@@ -77,7 +78,7 @@ const tapUse = async (page: Page): Promise<void> => {
   await game(page, (g) => g.press('KeyE', false));
 };
 
-test('a player cracks the Casa Luma safe and is paid; the other only sees them outside', async ({ browser }) => {
+test('a player walks into Casa Luma, cracks its safe and is paid, and walks out to the court', async ({ browser }) => {
   test.setTimeout(240_000);
   const viewport = { width: 480, height: 270 };
   const open = async () => {
@@ -93,15 +94,22 @@ test('a player cracks the Casa Luma safe and is paid; the other only sees them o
   await join(b);
   await expect.poll(() => game(b, (g) => g.shownRemotes)).toContain(idA);
 
-  // Casa Luma's front door.
-  await walkTo(a, -25, -417.8, 1.5);
-  await tapUse(a);
+  // Casa Luma's interior is built as A comes near; A walks in through the front door and on into the den (the west
+  // wing) by its door from the gallery, without pressing anything. B, outside, still sees A through the glass.
+  await expect.poll(() => game(a, (g) => g.estateInteriors)).toContain('casa');
+  await walkTo(a, -25, -417.5, 0.8);
+  await walkTo(a, -25, -421, 0.8);
   await expect.poll(() => game(a, (g) => g.estateRoom)).toBe('casa');
-  await expect.poll(() => game(b, (g) => g.shownRemotes)).not.toContain(idA);
+  // Behind the sofa (the living room's chairs stand between the door and the den), then into the den.
+  await walkTo(a, -25, -424.6, 0.8);
+  await walkTo(a, -36.45, -424.6, 0.8);
+  await walkTo(a, -36.45, -420.5, 0.8);
+  await walkTo(a, -36.45, -417, 0.8);
+  expect(await game(b, (g) => g.shownRemotes)).toContain(idA);
 
-  // The safe's pad in the study's west wall (shared/estates ESTATES[1].safe.pad), then keep still at the dial.
+  // The safe's pad in the den's end wall (shared/estates/houses.ts), then keep still at the dial.
   const cash = await game(a, (g) => g.cash);
-  await walkTo(a, 148.1, 165.7, 0.8);
+  await walkTo(a, -34.7, -403.45, 0.8);
   await tapUse(a);
   await expect.poll(() => game(a, (g) => g.estates?.safes[1]?.cracker)).toBe(idA);
   await expect.poll(() => game(a, (g) => g.estates?.safes[1]?.phase), { timeout: 60_000 }).toBe('empty');
@@ -109,10 +117,9 @@ test('a player cracks the Casa Luma safe and is paid; the other only sees them o
   // B gets the safes too.
   await expect.poll(() => game(b, (g) => g.estates?.safes[1]?.phase)).toBe('empty');
 
-  // Out by the front door.
-  await walkTo(a, 155, 175.6, 1.2);
-  await tapUse(a);
+  // Out onto the court through the den's sliding door.
+  await walkTo(a, -34.4, -405.05, 0.8);
+  await walkTo(a, -30.4, -405.05, 0.8);
   await expect.poll(() => game(a, (g) => g.estateRoom)).toBeNull();
-  await expect.poll(() => game(b, (g) => g.shownRemotes)).toContain(idA);
   expect(errors).toEqual([]);
 });
