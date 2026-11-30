@@ -12,6 +12,18 @@ const NOSE_TURN = -0.755;
 /** The main rotor in the source model: triangles wholly above this height, within this radius of the mast (model units). */
 const ROTOR_Y = 0.31;
 const ROTOR_R = 1.35;
+/**
+ * The source is the military AH-6: its stub wings, rocket pods and miniguns are cut away (triangles
+ * outboard of this half-width, between these heights and fore-aft limits, in the nose-forward model
+ * frame) so it reads as a police MD 500. The skids sit lower and stay.
+ */
+const ARMS = { halfWidth: 0.26, low: -0.36, high: -0.08, fore: -0.75, aft: 0.15 };
+/** Police livery: navy below this height (model units, nose-forward frame), white above. */
+const LIVERY_SPLIT = -0.02;
+const LIVERY_WHITE = new THREE.Color(0xf2f3f5);
+const LIVERY_NAVY = new THREE.Color(0x14213d);
+/** "POLICE" on each side of the cabin, on the navy band: centre and size (model units). */
+const DECAL = { x: 0.212, y: -0.13, z: 0.02, w: 0.34, h: 0.075 };
 /** Main rotor speed for drawing (rev/s): slower than the real 8, so the five blades read as turning rather than strobing. */
 const ROTOR_REV = 4.4;
 /** Searchlight: beam half-angle (rad), colour, and the real light's reach (m). */
@@ -105,6 +117,75 @@ export function toFloat(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   return out;
 }
 
+/** Turns model-frame (x, z) into the nose-forward frame (the model turned by NOSE_TURN about Y). */
+function noseFrame(x: number, z: number): { x: number; z: number } {
+  const c = Math.cos(NOSE_TURN);
+  const s = Math.sin(NOSE_TURN);
+  return { x: x * c + z * s, z: -x * s + z * c };
+}
+
+/** Drops the weapons (stub wings, pods, guns) from a model-frame geometry. Pure, for tests. */
+export function stripWeapons(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry;
+  const pos = g.getAttribute('position');
+  const keep: number[] = [];
+  for (let t = 0; t < pos.count / 3; t++) {
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (let k = 0; k < 3; k++) {
+      x += pos.getX(t * 3 + k) / 3;
+      y += pos.getY(t * 3 + k) / 3;
+      z += pos.getZ(t * 3 + k) / 3;
+    }
+    const f = noseFrame(x, z);
+    const arm = Math.abs(f.x) > ARMS.halfWidth && y > ARMS.low && y < ARMS.high && f.z > ARMS.fore && f.z < ARMS.aft;
+    if (!arm) keep.push(t);
+  }
+  const out = new THREE.BufferGeometry();
+  for (const [name, attr] of Object.entries(g.attributes)) {
+    const a = attr as THREE.BufferAttribute;
+    const data = new Float32Array(keep.length * 3 * a.itemSize);
+    let o = 0;
+    for (const t of keep) for (let k = 0; k < 3; k++) for (let c = 0; c < a.itemSize; c++) data[o++] = component(a, t * 3 + k, c);
+    out.setAttribute(name, new THREE.BufferAttribute(data, a.itemSize));
+  }
+  if (g !== geometry) g.dispose();
+  return out;
+}
+
+/** Paints a model-frame geometry in police livery as vertex colours: navy below the split, white above. */
+function paintLivery(geometry: THREE.BufferGeometry): void {
+  const pos = geometry.getAttribute('position');
+  const colours = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const c = pos.getY(i) < LIVERY_SPLIT ? LIVERY_NAVY : LIVERY_WHITE;
+    colours[i * 3] = c.r;
+    colours[i * 3 + 1] = c.g;
+    colours[i * 3 + 2] = c.b;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+}
+
+/** The "POLICE" side lettering: white on clear, drawn once. Null where there is no canvas (tests). */
+function decalTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 112;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 92px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('POLICE', 256, 60);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
 interface Parts {
   /** Per source mesh: body geometry, rotor geometry (centred on the mast), material. */
   meshes: { body: THREE.BufferGeometry; rotor: THREE.BufferGeometry; material: THREE.Material; rotorMaterial: THREE.Material }[];
@@ -138,6 +219,9 @@ export class HeliView {
   private discGeo = new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2);
   private discMat = new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
   private spot: THREE.SpotLight | null = null;
+  private decal: THREE.CanvasTexture | null = null;
+  private decalMat: THREE.MeshBasicMaterial | null = null;
+  private decalGeo = new THREE.PlaneGeometry(DECAL.w, DECAL.h);
   private v = new THREE.Vector3();
   private w = new THREE.Vector3();
   private q = new THREE.Quaternion();
@@ -239,6 +323,19 @@ export class HeliView {
     d.rotor.add(disc);
     fit.add(d.rotor);
     d.root.add(fit);
+    if (this.decalMat) {
+      // Lettering in the nose-forward frame (the same scale and lift as the hull, without the turn).
+      const side = new THREE.Group();
+      side.scale.setScalar(SCALE);
+      side.position.y = -parts.base;
+      for (const s of [-1, 1]) {
+        const plate = new THREE.Mesh(this.decalGeo, this.decalMat);
+        plate.position.set(s * DECAL.x, DECAL.y, DECAL.z);
+        plate.rotation.y = s * Math.PI / 2;
+        side.add(plate);
+      }
+      d.root.add(side);
+    }
     d.built = true;
   }
 
@@ -255,16 +352,27 @@ export class HeliView {
       gltf.scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
-        const geo = toFloat(mesh.geometry).applyMatrix4(mesh.matrixWorld);
-        geo.computeBoundingBox();
-        box.union(geo.boundingBox!);
+        const whole = toFloat(mesh.geometry).applyMatrix4(mesh.matrixWorld);
+        whole.computeBoundingBox();
+        box.union(whole.boundingBox!);
+        const geo = stripWeapons(whole);
+        whole.dispose();
         const split = splitRotor(geo);
         geo.dispose();
         if (split.rotor.getAttribute('position').count && !hub) hub = split.hub;
-        const material = mesh.material as THREE.Material;
-        const rotorMaterial = material.clone();
-        rotorMaterial.transparent = true;
-        rotorMaterial.opacity = 0.7;
+        const source = mesh.material as THREE.MeshStandardMaterial;
+        // The textured hull takes the police livery; the glass keeps its own material, tinted cooler.
+        const glass = !source.map;
+        let material: THREE.Material;
+        if (glass) {
+          const tinted = source.clone();
+          tinted.color.multiply(new THREE.Color(0x6f8fa8));
+          material = tinted;
+        } else {
+          paintLivery(split.body);
+          material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.25 });
+        }
+        const rotorMaterial = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.6, metalness: 0.3, transparent: true, opacity: 0.7 });
         meshes.push({ body: split.body, rotor: split.rotor, material, rotorMaterial });
       });
       const h = (hub ?? { x: 0, z: 0 }) as { x: number; z: number };
@@ -281,6 +389,8 @@ export class HeliView {
         }
       }
       this.parts = { meshes, hub: new THREE.Vector3(h.x, rotorY, h.z), rotorRadius: reach, base: box.min.y * SCALE };
+      this.decal = decalTexture();
+      if (this.decal) this.decalMat = new THREE.MeshBasicMaterial({ map: this.decal, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
     } catch (e) {
       console.warn('helicopter failed to load', e);
     } finally {
@@ -300,6 +410,7 @@ export class HeliView {
         m.body.dispose();
         m.rotor.dispose();
         m.rotorMaterial.dispose();
+        m.material.dispose();
       }
       this.parts = null;
     }
@@ -308,6 +419,9 @@ export class HeliView {
     this.placeholderGeo.dispose();
     this.discGeo.dispose();
     this.discMat.dispose();
+    this.decalGeo.dispose();
+    this.decal?.dispose();
+    this.decalMat?.dispose();
     this.spot?.dispose();
   }
 }
