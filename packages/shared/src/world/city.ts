@@ -1,5 +1,6 @@
 import { boatSpec, JET_SKI, VehicleModel } from '../boat';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
+import { PALMA_QUAY, RESORT_BUILDINGS } from './resort';
 import { MAINLAND, MAINLAND_BUILDINGS, MAINLAND_LAND, MAINLAND_ROADS, ROAD_WIDTH, SIDEWALK } from './mainland';
 
 /**
@@ -144,8 +145,8 @@ export const LANTERN_BUILDINGS: Footprint[] = [
 const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP, to: MAINLAND_LAND.south };
 
 const ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS, ...LANTERN_ROADS];
-const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS];
-const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, ...EAST_QUAY];
+const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...RESORT_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS];
+const LANDS: Land[] = [MAINLAND_LAND, PALMA_QUAY, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, ...EAST_QUAY];
 
 /** The playable world: the mainland, the causeway, Harbor Key, the Lantern Bridge, Lantern Point and East Quay. */
 export const CITY: BlockLayout = {
