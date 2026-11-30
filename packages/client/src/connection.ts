@@ -1,7 +1,7 @@
-import { decode, encode, MessageType, PROTOCOL_VERSION, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type GearStateMessage, type ZombieStateMessage } from '@game/shared';
+import { CloseCode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage } from '@game/shared';
 
 export interface ConnectionEvents {
-  onHello(playerId: number, tick: number): void;
+  onHello(playerId: number, tick: number, hello: HelloMessage): void;
   onSnapshot(snapshot: SnapshotMessage): void;
   onCasino?(state: CasinoStateMessage): void;
   onBank?(state: BankStateMessage): void;
@@ -15,7 +15,8 @@ export interface ConnectionEvents {
   onZombie?(state: ZombieStateMessage): void;
   onRides?(message: RidesMessage): void;
   onSkateRun?(run: SkateRunMessage): void;
-  onClose(reason: string): void;
+  /** `code` is the WebSocket close code (CloseCode for the server's reasons: full, restarting, new version...). */
+  onClose(reason: string, code: number): void;
 }
 
 /** How many recent inputs ride along in each send, so one lost or late packet costs nothing. */
@@ -25,9 +26,12 @@ export class Connection {
   private ws: WebSocket;
   private recent: InputCommand[] = [];
 
-  constructor(url: string, private readonly events: ConnectionEvents) {
+  /** Joins `room` ('' for quick join), taking back an earlier player with `resume` when it is still in its grace. */
+  constructor(url: string, private readonly events: ConnectionEvents, join: { room?: string; resume?: string } = {}) {
     this.ws = new WebSocket(url);
     this.ws.binaryType = 'arraybuffer';
+    // The first message says where we're going; the server answers with Hello or a close code saying why not.
+    this.ws.addEventListener('open', () => this.ws.send(encode({ type: MessageType.Join, room: join.room ?? '', resume: join.resume ?? '', ticket: '' })), { once: true });
     this.ws.addEventListener('message', this.onMessage);
     this.ws.addEventListener('close', this.onCloseEvent);
   }
@@ -61,15 +65,17 @@ export class Connection {
     if (this.open) this.ws.send(encode({ type: MessageType.MarketAction, action, stall, item }));
   }
 
-  dispose(): void {
+  /** Closes for good. `leave` (the default) tells the server we left on purpose, so it frees our slot at once. */
+  dispose(leave = true): void {
     this.ws.removeEventListener('message', this.onMessage);
     this.ws.removeEventListener('close', this.onCloseEvent);
-    this.ws.close();
+    if (leave) this.ws.close(CloseCode.Leave, 'leave');
+    else this.ws.close();
   }
 
   private onMessage = (event: MessageEvent<ArrayBuffer>): void => {
     const message = decode(event.data);
-    if (message.type === MessageType.Hello) this.events.onHello(message.playerId, message.tick);
+    if (message.type === MessageType.Hello) this.events.onHello(message.playerId, message.tick, message);
     else if (message.type === MessageType.Snapshot) this.events.onSnapshot(message);
     else if (message.type === MessageType.CasinoState) this.events.onCasino?.(message);
     else if (message.type === MessageType.BankState) this.events.onBank?.(message);
@@ -86,15 +92,21 @@ export class Connection {
   };
 
   private onCloseEvent = (event: CloseEvent): void => {
-    this.events.onClose(event.reason || `closed (${event.code}, protocol v${PROTOCOL_VERSION})`);
+    this.events.onClose(event.reason || `closed (${event.code}, protocol v${PROTOCOL_VERSION})`, event.code);
   };
 }
 
-/** The server URL: same host in dev (Vite proxies /ws), or VITE_SERVER_URL in production. */
-export function serverUrl(): string {
+/** The game server's origin: same host in dev (Vite proxies /ws and /api), or VITE_SERVER_URL in production. */
+export function serverOrigin(): string {
   const override = new URLSearchParams(location.search).get('server');
   const base = override ?? (import.meta.env.VITE_SERVER_URL as string | undefined) ?? location.origin;
-  const url = new URL('/ws', base.includes('://') ? base : `https://${base}`);
+  return new URL(base.includes('://') ? base : `https://${base}`).origin;
+}
+
+/** The socket URL. `?v=` tells the server we send a Join first, and lets it refuse another build with CloseCode.Version. */
+export function serverUrl(): string {
+  const url = new URL('/ws', serverOrigin());
   url.protocol = url.protocol === 'http:' ? 'ws:' : url.protocol === 'https:' ? 'wss:' : url.protocol;
+  url.searchParams.set('v', String(PROTOCOL_VERSION));
   return url.toString();
 }

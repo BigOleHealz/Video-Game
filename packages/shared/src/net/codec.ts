@@ -13,6 +13,7 @@ import { RIDES_TYPE, SKATE_RUN_TYPE, SkateCodecError, readRides, readSkateRun, r
 import { VOLLEY_STATE_TYPE, VolleyCodecError, readVolley, volleySize, writeVolley, type VolleyStateMessage } from './volley-codec';
 import { readSpear, SPEAR_STATE_TYPE, SpearCodecError, spearSize, writeSpear, type SpearStateMessage } from './spear-codec';
 import { GEAR_ACTION_TYPE, GEAR_STATE_TYPE, GearCodecError, gearSize, readGear, writeGear, type GearActionMessage, type GearStateMessage } from './gear-codec';
+import { HELLO_TYPE, helloSize, JOIN_TYPE, joinSize, readHello, readJoin, SessionCodecError, writeHello, writeJoin, type HelloMessage, type JoinMessage } from './session-codec';
 import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, readMarket, writeMarket, type MarketActionMessage, type MarketStateMessage } from './market-codec';
 
 export * from './casino-codec';
@@ -26,6 +27,7 @@ export * from './volley-codec';
 export * from './skate-codec';
 export * from './spear-codec';
 export * from './gear-codec';
+export * from './session-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
 import { MAX_PICKUPS_PER_SNAPSHOT, type WeaponPickup } from '../pickups';
 import { HELI_HEALTH, MAX_HELIS, type HeliSnapshot } from '../heli';
@@ -34,7 +36,7 @@ import { MAX_MARINE_PER_SNAPSHOT, type MarinePhase, type MarineSnapshot, type Sp
 import { MAX_DROPS_PER_SNAPSHOT, type CashDrop } from '../economy';
 
 export const MessageType = {
-  Hello: 1,
+  Hello: HELLO_TYPE,
   Input: 2,
   Snapshot: 3,
   CasinoAction: CASINO_ACTION_TYPE,
@@ -53,14 +55,8 @@ export const MessageType = {
   SkateRun: SKATE_RUN_TYPE,
   GearAction: GEAR_ACTION_TYPE,
   GearState: GEAR_STATE_TYPE,
+  Join: JOIN_TYPE,
 } as const;
-
-/** Server → client on connect: who you are and where the world clock is. */
-export interface HelloMessage {
-  type: typeof MessageType.Hello;
-  playerId: number;
-  tick: number;
-}
 
 /** Client → server: a batch of the most recent inputs (redundant, so a lost packet costs nothing). */
 export interface InputMessage {
@@ -232,7 +228,7 @@ export interface SnapshotMessage {
   glass?: number[];
 }
 
-export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | ZombieStateMessage;
+export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | ZombieStateMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -364,7 +360,8 @@ function readSwim(view: DataView, o: number, p: PlayerSnapshot): [number, boolea
 
 export function encode(message: Message): ArrayBuffer {
   let size = HEADER;
-  if (message.type === MessageType.Hello) size += 4 + 4;
+  if (message.type === MessageType.Hello) size += helloSize(message);
+  else if (message.type === MessageType.Join) size += joinSize(message);
   else if (message.type === MessageType.Input) size += 1 + message.inputs.length * INPUT_BYTES;
   else if (message.type === MessageType.CasinoAction || message.type === MessageType.CasinoState) size += casinoSize(message);
   else if (message.type === MessageType.BankAction || message.type === MessageType.BankState) size += bankSize(message);
@@ -385,8 +382,9 @@ export function encode(message: Message): ArrayBuffer {
   view.setUint8(1, message.type);
   let o = HEADER;
   if (message.type === MessageType.Hello) {
-    view.setUint32(o, message.playerId); o += 4;
-    view.setUint32(o, message.tick);
+    writeHello(message, view, o);
+  } else if (message.type === MessageType.Join) {
+    writeJoin(message, view, o);
   } else if (message.type === MessageType.Input) {
     if (message.inputs.length > 255) throw new ProtocolError('too many inputs in one message');
     view.setUint8(o++, message.inputs.length);
@@ -593,9 +591,13 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
   const need = (bytes: number): void => {
     if (o + bytes > view.byteLength) throw new ProtocolError('message truncated');
   };
-  if (type === MessageType.Hello) {
-    need(8);
-    return { type, playerId: view.getUint32(o), tick: view.getUint32(o + 4) };
+  if (type === MessageType.Hello || type === MessageType.Join) {
+    try {
+      return type === MessageType.Hello ? readHello(view, o) : readJoin(view, o);
+    } catch (error) {
+      if (error instanceof SessionCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
   }
   if (type === MessageType.Input) {
     need(1);

@@ -123,6 +123,17 @@ describe('breakable glass', () => {
     expect(room.glass.count).toBeGreaterThan(0);
   });
 
+  it('a player who reconnects is sent the whole log again (their page may have reloaded)', () => {
+    const room = new Room();
+    const p = room.addPlayer();
+    const [first] = room.glass.map.ids();
+    room.glass.breakNear(...middle(room.glass.map.rect(first!)!), 0.01);
+    expect(room.takeGlass(p.id)).toEqual([first]);
+    expect(room.takeGlass(p.id)).toEqual([]);
+    room.resetConnection(p.id);
+    expect(room.takeGlass(p.id)).toEqual([first]);
+  });
+
   it('a joiner catches up on a long log a snapshot-sized piece at a time', () => {
     const room = new Room();
     for (const id of room.glass.map.ids().slice(0, MAX_GLASS_PER_SNAPSHOT + 10)) room.glass.breakNear(...middle(room.glass.map.rect(id)!), 0.01);
