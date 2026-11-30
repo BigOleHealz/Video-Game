@@ -139,6 +139,24 @@ describe('codec', () => {
     expect(decoded.players[1]?.jackTicks).toBeUndefined();
   });
 
+  it('round-trips a dented car\'s crumple zones between plain cars, and leaves them off an untouched one', () => {
+    const car = { id: 1, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100 };
+    const vehicles = [car, { ...car, id: 2, model: 3, wheelspin: 1, dents: [255, 0, 40, 3, 128] }, { ...car, id: 3, dents: [0, 0, 0, 0, 0] }, { ...car, id: 4, x: 9 }];
+    const bytes = encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles, chunks: [], shots: [], blasts: [], peds: [] });
+    const decoded = decode(bytes);
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.vehicles.map((v) => v.dents)).toEqual([undefined, [255, 0, 40, 3, 128], undefined, undefined]);
+    expect(decoded.vehicles[3]).toMatchObject({ id: 4, x: 9 });
+    // The dent bit shares the model byte, and wheelspin the flags byte: neither bleeds into the other.
+    expect(decoded.vehicles[1]).toMatchObject({ model: 3, wheelspin: 1 });
+    expect(decoded.vehicles[0]!.model).toBeUndefined();
+    // Cut inside the dents: a protocol error, not a read past the end.
+    const raw = new Uint8Array(bytes);
+    const at = raw.findIndex((_, i) => [255, 0, 40, 3, 128].every((b, k) => raw[i + k] === b));
+    expect(at).toBeGreaterThan(0);
+    expect(() => decode(bytes.slice(0, at + 2))).toThrow(ProtocolError);
+  });
+
   it('round-trips a player\'s aim pitch to under a degree, and leaves level aim off', () => {
     const base = { x: 1, y: 0, z: 2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false };
     const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [{ ...base, id: 1, aim: 1.4 }, { ...base, id: 2 }, { ...base, id: 3, aim: -1.4, ride: 1, speed: 2, steer: 0 }, { ...base, id: 4, aim: 0.3 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));

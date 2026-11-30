@@ -4,6 +4,7 @@ import { CITY } from '@game/shared';
 import { PROFILES } from '../quality';
 import { BayWater } from './water';
 import { bayLands } from './lands';
+import { deckAt } from '@game/shared';
 import { bentPositions, BRIDGES, Causeway, CAUSEWAY, causewayFootprints, LANTERN_SPAN } from './causeway';
 
 /** Every geometry, material and texture reachable from a group, and a check that each fired 'dispose'. */
@@ -47,13 +48,13 @@ describe('bay water', () => {
 });
 
 describe('causeway', () => {
-  it('runs on the shared bridge lands, at street level where the physics deck is', () => {
+  it('runs on the shared bridge lands, on the physics deck\'s raised profile', () => {
     const lands = CITY.lands.filter((l) => l.kind === 'bridge');
     expect(lands).toHaveLength(2);
     for (const [spec, land] of [[CAUSEWAY, lands[0]!], [LANTERN_SPAN, lands[1]!]] as const) {
       expect([spec.south, spec.north, spec.x - spec.width / 2, spec.x + spec.width / 2]).toEqual([land.south, land.north, land.west, land.east]);
-      // The deck's underside clears the water at rest plus the highest swell.
-      expect(-spec.deckDepth).toBeGreaterThan(-0.9 + 0.2);
+      // Past the abutments, the deck's underside clears the water at rest plus the highest swell.
+      for (let z = spec.south - 2; z > spec.north + 2; z -= 0.5) expect(deckAt(spec, z)!.h - spec.deckDepth).toBeGreaterThan(-0.9 + 0.2);
     }
     expect([CAUSEWAY.openSouth, CAUSEWAY.openNorth]).toEqual([-97, -115]);
   });

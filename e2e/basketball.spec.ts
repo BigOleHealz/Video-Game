@@ -110,24 +110,54 @@ test('two players take a side each on the Harbor Key court, pass with their regu
   await expect.poll(() => game(b, (g) => g.court?.pass?.serial ?? 0)).toBeGreaterThanOrEqual(serial);
   await expect.poll(() => game(a, (g) => g.court?.holder)).toBe(idA);
 
-  // Whoever has the ball faces the hoop and shoots: hold Fire, then let go.
-  await expect.poll(() => game(a, (g) => g.court?.holder)).toBeGreaterThan(0);
-  const holder = await game(a, (g) => g.court!.holder);
-  const shooter = holder === idA ? a : b;
-  const watcher = holder === idA ? b : a;
-  const me = (await game(shooter, (g) => g.self))!;
-  await shooter.evaluate(([yaw]) => (window as unknown as { __game: GameDebug }).__game.setYaw(yaw!), [Math.atan2(-(HOOP.x - me.x), -(HOOP.z - me.z))]);
-  await shooter.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', true));
-  await expect.poll(() => game(shooter, (g) => g.courtCharge), { intervals: [50] }).toBeGreaterThan(0.3);
-  await shooter.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', false));
-
+  // Whoever has the ball faces the hoop and shoots: hold Fire, then let go. A guard reaches in 2.2 s after the catch
+  // and every 2.25 s after that, and on a slow runner (a few frames a second) the charge rises slowly, so let go as
+  // soon as it starts: any charge launches a shot. If the ball is stolen first anyway, wait for a player to have it
+  // again and shoot then. (Charging to 0.3 from the test's side lost to the guard every time at 3 fps.)
+  let shooter = a;
+  let watcher = b;
+  let holder = 0;
+  type Shot = NonNullable<NonNullable<GameDebug['court']>['shot']>;
+  let shot: Shot | null = null;
+  await expect(async () => {
+    await expect.poll(async () => [idA, idB].includes((await game(a, (g) => g.court?.holder)) ?? 0), { timeout: 60_000 }).toBe(true);
+    holder = (await game(a, (g) => g.court!.holder))!;
+    [shooter, watcher] = holder === idA ? [a, b] : [b, a];
+    const before = await game(shooter, (g) => Math.max(g.court?.shot?.serial ?? 0, g.court?.result?.serial ?? 0));
+    // Face the hoop, hold Fire and let go on the first frame that counts a charge, all in the page: a round trip per
+    // step from here takes longer than the guard's grace on a slow runner.
+    const charged = await shooter.evaluate(async ([id, hx, hz]) => {
+      const g = (window as unknown as { __game: GameDebug }).__game;
+      const me = g.self!;
+      g.setYaw(Math.atan2(-(hx! - me.x), -(hz! - me.z)));
+      g.press('Mouse0', true);
+      try {
+        const end = performance.now() + 8_000;
+        while (performance.now() < end) {
+          if (g.court?.holder !== id) return false;
+          if (g.courtCharge > 0) return true;
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+        return false;
+      } finally {
+        g.press('Mouse0', false);
+      }
+    }, [holder, HOOP.x, HOOP.z]);
+    expect(charged, 'the shot charged before a steal').toBe(true);
+    // The player's own shot launches (kept as soon as it's seen: a quick make can settle before the next look).
+    await expect
+      .poll(async () => {
+        const s = await game(shooter, (g) => g.court?.shot ?? null);
+        if (s && s.by === holder && s.serial > before) shot = s;
+        return shot !== null;
+      }, { intervals: [50], timeout: 5_000 })
+      .toBe(true);
+  }).toPass({ timeout: 150_000 });
   // Both clients get the same launch, so they fly the same ball, and the same result.
-  await expect.poll(() => game(shooter, (g) => g.court?.shot?.serial ?? 0)).toBeGreaterThan(0);
-  const shot = (await game(shooter, (g) => g.court!.shot))!;
-  await expect.poll(() => game(watcher, (g) => g.court?.shot?.serial ?? g.court?.result?.serial)).toBe(shot.serial);
+  await expect.poll(() => game(watcher, (g) => g.court?.shot?.serial ?? g.court?.result?.serial)).toBe(shot!.serial);
   // The watcher draws the ball up in the air on its way to the rim.
   await expect.poll(() => game(watcher, (g) => g.ball.y), { intervals: [50], timeout: 20_000 }).toBeGreaterThan(2.2);
-  for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.court?.result?.serial)).toBe(shot.serial);
+  for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.court?.result?.serial)).toBe(shot!.serial);
   const scores = await game(shooter, (g) => g.court!.scores);
   await expect.poll(() => game(watcher, (g) => g.court?.scores)).toEqual(scores);
   // Then the ball goes to the other side.

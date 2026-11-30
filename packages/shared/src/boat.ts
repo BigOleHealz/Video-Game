@@ -42,6 +42,8 @@ export interface BoatSpec {
   heel: number;
   /** Most heel, rad: a cruiser stays nearly level, a jet ski leans hard into its turns. */
   maxHeel: number;
+  /** Height over the waterline of the highest part (m): what a bridge has to clear. */
+  airDraft: number;
   /** Getting aboard: how close to the hull (m), and where the helmsman steps off (to port). */
   boardRange: number;
   exitSide: number;
@@ -71,6 +73,7 @@ export const PALOMA: BoatSpec = {
   trim: 0.055,
   heel: 0.012,
   maxHeel: 0.14,
+  airDraft: 3.6,
   boardRange: 2,
   exitSide: 1,
 };
@@ -101,6 +104,7 @@ export const JET_SKI: BoatSpec = {
   trim: 0.07,
   heel: 0.03,
   maxHeel: 0.38,
+  airDraft: 0.85,
   boardRange: 1.4,
   exitSide: 0.8,
 };
@@ -129,6 +133,7 @@ export const SPEEDBOAT: BoatSpec = {
   trim: 0.08,
   heel: 0.016,
   maxHeel: 0.18,
+  airDraft: 1.75,
   boardRange: 2,
   exitSide: 1,
 };
@@ -157,6 +162,7 @@ export const RIB: BoatSpec = {
   trim: 0.06,
   heel: 0.02,
   maxHeel: 0.2,
+  airDraft: 2.3,
   boardRange: 1.8,
   exitSide: 1,
 };
@@ -263,6 +269,8 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
   let mx = vx * dt;
   let mz = vz * dt;
   let hardest = 0;
+  let hardestX = 0;
+  let hardestZ = 0;
   for (let pass = 0; pass < 3; pass++) {
     const hit = physics.sweepBox(v.id, v.x, v.z, v.yaw, mx, mz);
     const fraction = hit ? hit.fraction : 1;
@@ -271,7 +279,7 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
     if (!hit) break;
     const into = -(vx * hit.nx + vz * hit.nz);
     if (into > 0) {
-      hardest = Math.max(hardest, into);
+      if (into > hardest) [hardest, hardestX, hardestZ] = [into, hit.nx, hit.nz];
       // Take out the speed into the wall (and a little back), and some of the speed along it.
       vx += hit.nx * into * (1 + BOUNCE);
       vz += hit.nz * into * (1 + BOUNCE);
@@ -294,7 +302,7 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
           other.speed = grid(-Math.sin(other.yaw) * ox - Math.cos(other.yaw) * oz, SPEED_GRID);
           other.lateral = grid(Math.cos(other.yaw) * ox - Math.sin(other.yaw) * oz, SPEED_GRID);
         }
-        hooks?.bump?.(v, other, into);
+        hooks?.bump?.(v, other, into, hit.nx, hit.nz);
       }
     }
     const rest = 1 - fraction;
@@ -305,7 +313,7 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
   v.speed = grid(-Math.sin(v.yaw) * vx - Math.cos(v.yaw) * vz, SPEED_GRID);
   v.lateral = grid(Math.cos(v.yaw) * vx - Math.sin(v.yaw) * vz, SPEED_GRID);
   v.spin = grid(v.spin, SPIN_GRID);
-  if (hardest > 0) hooks?.crash?.(v, hardest);
+  if (hardest > 0) hooks?.crash?.(v, hardest, hardestX, hardestZ);
   physics.placeBox(v.id, v.x, v.z, v.yaw);
 }
 
