@@ -11,8 +11,8 @@ export interface CarPose {
   /** Body attitude from the suspension, rad: pitch positive nose down, roll positive leaning right. */
   pitch?: number;
   roll?: number;
-  /** Front wheel steer -1..1 and road speed (m/s), for the wheels. */
-  steer?: number;
+  /** Front road-wheel angle (rad, positive right; shared `wheelAngle`) and road speed (m/s), for the wheels. */
+  wheel?: number;
   speed?: number;
   wrecked: boolean;
 }
@@ -60,9 +60,31 @@ export function toFloatGeometry(source: THREE.BufferGeometry): THREE.BufferGeome
   return out;
 }
 
+/** Where a part rides: the sprung body, or one corner's wheel (spinning) or brake caliper (steering only). */
+type Corner = 'FL' | 'FR' | 'RL' | 'RR';
+type Mount = { kind: 'body' } | { kind: 'wheel' | 'caliper'; corner: Corner };
+
 interface Part {
   mesh: THREE.InstancedMesh;
   body: boolean;
+  mount: Mount;
+}
+
+const CORNERS: readonly Corner[] = ['FL', 'FR', 'RL', 'RR'];
+
+/** Which part of the car a mesh belongs to, from the model's node names (Wheel_FL > Wh_FL, Static_FL). */
+export function mountOf(o: THREE.Object3D): Mount {
+  for (let n: THREE.Object3D | null = o; n; n = n.parent) {
+    const m = /^(Wh|Static)_(FL|FR|RL|RR)$/.exec(n.name);
+    if (m) return { kind: m[1] === 'Wh' ? 'wheel' : 'caliper', corner: m[2] as Corner };
+  }
+  return { kind: 'body' };
+}
+
+/** Each corner's hub in the car's frame (metres, road at y = 0), and its tyre's radius. */
+interface Hub {
+  at: THREE.Vector3;
+  radius: number;
 }
 
 /**
@@ -70,6 +92,10 @@ interface Part {
  * load, and each of those is an InstancedMesh over all cars, so ten cars cost the same draws as
  * one. Paint is the instance colour on the body material; wrecks darken every part. Until the
  * model loads (or without assets) a dev-only box stands in.
+ *
+ * The wheels and calipers are split out per corner (about a dozen more draws, still independent
+ * of the car count) so they stay on the road while the body pitches and rolls on its springs: the
+ * fronts steer to the physics' wheel angle and every wheel spins with road speed.
  */
 export class CarFleet {
   readonly group = new THREE.Group();
@@ -86,6 +112,16 @@ export class CarFleet {
   /** Pivot the body about a point near its centre of mass, not the road. */
   private drop = new THREE.Matrix4().makeTranslation(0, -BODY_PIVOT, 0);
   private c = new THREE.Color();
+  private hubs = new Map<Corner, Hub>();
+  /** Each car's wheel rotation (rad) per corner, by car id: rolled on from its speed every frame. */
+  private rolled = new Map<number, Float64Array>();
+  private seen = new Set<number>();
+  private base = new THREE.Matrix4();
+  private wheelM = new THREE.Matrix4();
+  private steerQ = new THREE.Quaternion();
+  private spinQ = new THREE.Quaternion();
+  private up = new THREE.Vector3(0, 1, 0);
+  private axle = new THREE.Vector3(1, 0, 0);
 
   constructor(readonly capacity: number, placeholderMaterial: THREE.Material) {
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
@@ -110,25 +146,56 @@ export class CarFleet {
     root.updateMatrixWorld(true);
     model.position.y -= new THREE.Box3().setFromObject(model).min.y;
     root.updateMatrixWorld(true);
-    const groups = new Map<string, { material: THREE.Material; geometries: THREE.BufferGeometry[] }>();
+    // Hubs: the Wheel_XX pivots, in the fitted car frame.
+    const hubAt = new Map<Corner, THREE.Vector3>();
+    model.traverse((o) => {
+      const m = /^Wheel_(FL|FR|RL|RR)$/.exec(o.name);
+      if (m) hubAt.set(m[1] as Corner, o.getWorldPosition(new THREE.Vector3()));
+    });
+    const groups = new Map<string, { material: THREE.Material; mount: Mount; geometries: THREE.BufferGeometry[] }>();
+    const wheelBox = new Map<Corner, THREE.Box3>();
     model.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+      let mount = mountOf(mesh);
+      // A wheel part without its hub pivot can't move on its own: it rides with the body.
+      const hub = mount.kind === 'body' ? undefined : hubAt.get(mount.corner);
+      if (!hub) mount = { kind: 'body' };
       const g = toFloatGeometry(mesh.geometry).applyMatrix4(mesh.matrixWorld);
-      const key = `${mesh.material.uuid}:${Object.keys(g.attributes).sort().join(',')}`;
-      const entry = groups.get(key) ?? { material: mesh.material, geometries: [] };
+      if (hub && mount.kind !== 'body') {
+        g.translate(-hub.x, -hub.y, -hub.z);
+        if (mount.kind === 'wheel') {
+          g.computeBoundingBox();
+          const box = wheelBox.get(mount.corner) ?? new THREE.Box3();
+          wheelBox.set(mount.corner, box.union(g.boundingBox!));
+        }
+      }
+      const where = mount.kind === 'body' ? 'body' : `${mount.kind}:${mount.corner}`;
+      const key = `${where}:${mesh.material.uuid}:${Object.keys(g.attributes).sort().join(',')}`;
+      const entry = groups.get(key) ?? { material: mesh.material, mount, geometries: [] };
       entry.geometries.push(g);
       groups.set(key, entry);
     });
-    for (const { material, geometries } of groups.values()) {
+    for (const [corner, at] of hubAt) {
+      const box = wheelBox.get(corner);
+      if (box) this.hubs.set(corner, { at, radius: Math.max(0.05, (box.max.y - box.min.y) / 2) });
+    }
+    // One clone per material, shared by the body and every corner that uses it.
+    const clones = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+    for (const { material, mount, geometries } of groups.values()) {
       const merged = mergeGeometries(geometries);
       for (const g of geometries) g.dispose();
       if (!merged) continue;
       const body = material.name === BODY_MATERIAL;
-      const mat = material.clone() as THREE.MeshStandardMaterial;
-      if (body && mat.color) {
-        this.bodyBase.copy(mat.color);
-        mat.color.set(0xffffff);
+      let mat = clones.get(material);
+      if (!mat) {
+        mat = material.clone() as THREE.MeshStandardMaterial;
+        if (body && mat.color) {
+          this.bodyBase.copy(mat.color);
+          mat.color.set(0xffffff);
+        }
+        clones.set(material, mat);
+        this.owned.push(mat);
       }
       const mesh = new THREE.InstancedMesh(merged, mat, this.capacity);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -138,25 +205,33 @@ export class CarFleet {
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       this.group.add(mesh);
-      this.parts.push({ mesh, body });
-      this.owned.push(merged, mat);
+      const placed: Mount = mount.kind !== 'body' && this.hubs.has(mount.corner) ? mount : { kind: 'body' };
+      mesh.name = placed.kind === 'body' ? `body:${material.name}` : `${placed.kind}:${placed.corner}`;
+      this.parts.push({ mesh, body, mount: placed });
+      this.owned.push(merged);
     }
     this.placeholder.count = 0;
   }
 
-  update(cars: readonly CarPose[]): void {
+  /** Draws the cars; `dt` (s) rolls the wheels on by each car's speed. */
+  update(cars: readonly CarPose[], dt = 0): void {
     const n = Math.min(cars.length, this.capacity);
-    const meshes = this.parts.length ? this.parts : [{ mesh: this.placeholder, body: true }];
+    const meshes: readonly Part[] = this.parts.length ? this.parts : [{ mesh: this.placeholder, body: true, mount: { kind: 'body' } }];
+    this.seen.clear();
     for (let i = 0; i < n; i++) {
       const car = cars[i]!;
+      this.seen.add(car.id);
       // Yaw, then the body's pitch (about its right axis) and roll (about its length). The car's
       // forward is -Z, so a nose-down pitch is a negative rotation about +X, and a lean to the
       // right a negative one about +Z.
+      this.base.compose(this.p.set(car.x, car.y, car.z), this.q.setFromAxisAngle(this.up, car.yaw), this.one);
       this.e.set(-(car.pitch ?? 0), car.yaw, -(car.roll ?? 0), 'YXZ');
       this.m.compose(this.p.set(car.x, car.y + BODY_PIVOT, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
+      const turns = this.roll(car, dt);
       const paint = paintFor(car.id);
       for (const part of meshes) {
-        part.mesh.setMatrixAt(i, this.m);
+        if (part.mount.kind === 'body') part.mesh.setMatrixAt(i, this.m);
+        else part.mesh.setMatrixAt(i, this.wheelMatrix(part.mount.kind, part.mount.corner, car, turns));
         if (car.wrecked) this.c.copy(BURNT);
         else if (part.body && this.parts.length) this.c.set(paint === ORIGINAL ? this.bodyBase : paint);
         else if (part.body) this.c.set(paint === ORIGINAL ? 0xffffff : paint);
@@ -164,11 +239,36 @@ export class CarFleet {
         part.mesh.setColorAt(i, this.c);
       }
     }
+    for (const id of this.rolled.keys()) if (!this.seen.has(id)) this.rolled.delete(id);
     for (const part of meshes) {
       part.mesh.count = n;
       part.mesh.instanceMatrix.needsUpdate = true;
       if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
     }
+  }
+
+  /** Rolls a car's wheels on by its speed this frame and returns their angles (rad, per corner). */
+  private roll(car: CarPose, dt: number): Float64Array {
+    let turns = this.rolled.get(car.id);
+    if (!turns) this.rolled.set(car.id, (turns = new Float64Array(CORNERS.length)));
+    if (dt > 0 && !car.wrecked && car.speed) {
+      for (let k = 0; k < CORNERS.length; k++) {
+        const hub = this.hubs.get(CORNERS[k]!);
+        // Forward (-Z) rolls the top of the tyre forward: a negative turn about the axle (+X).
+        if (hub) turns[k] = (turns[k]! - (car.speed * dt) / hub.radius) % (Math.PI * 2);
+      }
+    }
+    return turns;
+  }
+
+  /** A wheel or caliper: on its hub (so it stays on the road under the moving body), steered if at the front, spun if a wheel. */
+  private wheelMatrix(kind: 'wheel' | 'caliper', corner: Corner, car: CarPose, turns: Float64Array): THREE.Matrix4 {
+    const hub = this.hubs.get(corner)!;
+    // Positive wheel angle steers right: from forward -Z toward +X, a negative turn about +Y.
+    this.steerQ.setFromAxisAngle(this.up, corner[0] === 'F' && !car.wrecked ? -(car.wheel ?? 0) : 0);
+    if (kind === 'wheel') this.steerQ.multiply(this.spinQ.setFromAxisAngle(this.axle, turns[CORNERS.indexOf(corner)]!));
+    this.wheelM.compose(hub.at, this.steerQ, this.one);
+    return this.wheelM.premultiply(this.base);
   }
 
   dispose(): void {
