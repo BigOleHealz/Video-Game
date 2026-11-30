@@ -316,7 +316,7 @@ test('pedestrians walk the sidewalks and both players see the same people', asyn
   await b.context().close();
 });
 
-test('killing a pedestrian brings a wanted star and an officer both players see', async ({ browser }) => {
+test('killing a pedestrian brings a wanted star, an officer and a bag of cash both players see', async ({ browser }) => {
   type Ped = { id: number; x: number; z: number; health: number; look: number };
   type Debug = GameDebug & { peds: Ped[]; wanted: { stars: number; phase: string } | null; setYaw(v: number): void; setPitch(v: number): void };
   const a = await (await browser.newContext()).newPage();
@@ -348,6 +348,24 @@ test('killing a pedestrian brings a wanted star and an officer both players see'
   await expect.poll(async () => (await officers(a)).length, { timeout: 10_000 }).toBeGreaterThan(0);
   const [cop] = await officers(a);
   await expect.poll(async () => (await officers(b)).includes(cop!), { timeout: 5_000 }).toBe(true);
+  // The pedestrian dropped a bag of cash that both players see; walking over it puts it in the wallet.
+  type Bags = { drops: { id: number; x: number; z: number }[]; cash: number };
+  await expect.poll(() => game(a, (g) => (g as unknown as Bags).drops.length), { timeout: 5_000 }).toBeGreaterThan(0);
+  const bag = await game(a, (g) => (g as unknown as Bags).drops[0]!.id);
+  await expect.poll(() => game(b, (g) => (g as unknown as Bags).drops.some((d) => d.id === bag)), { timeout: 5_000 }).toBe(true);
+  await expect.poll(async () => {
+    await a.evaluate((id) => {
+      const g = (window as unknown as { __game: Debug & Bags }).__game;
+      const me = g.self!;
+      const d = g.drops.find((q) => q.id === id);
+      if (!d) return g.press('KeyW', false);
+      g.setYaw(Math.atan2(-(d.x - me.x), -(d.z - me.z)));
+      g.press('KeyW', true);
+    }, bag);
+    return game(a, (g) => (g as unknown as Bags).cash);
+  }, { timeout: 30_000, intervals: [100] }).toBeGreaterThanOrEqual(12);
+  await game(a, (g) => g.press('KeyW', false));
+  await expect.poll(() => game(b, (g) => (g as unknown as Bags).drops.some((d) => d.id === bag)), { timeout: 5_000 }).toBe(false);
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();

@@ -12,6 +12,7 @@ import {
   TICK_DT,
   type BlockLayout,
   type InputCommand,
+  type CashDrop,
   type PedSnapshot,
   type PlayerSnapshot,
   type VehicleSnapshot,
@@ -20,6 +21,7 @@ import { Combat } from './combat';
 import { Traffic } from './traffic';
 import { Pedestrians } from './pedestrians';
 import { Police } from './police';
+import { Economy } from './economy';
 import { TRAFFIC_ID_BASE } from './traffic';
 
 export interface RoomPlayer {
@@ -42,6 +44,8 @@ export class Room {
   readonly traffic: Traffic;
   readonly peds: Pedestrians;
   readonly police: Police;
+  /** Cash wallets and bags on the ground. */
+  readonly economy: Economy;
   tick = 0;
   private nextId = 1;
 
@@ -58,6 +62,13 @@ export class Room {
     this.policeDefault = options.police ?? false;
     this.combat.police = this.police;
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
+    this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17));
+    this.combat.onDeath = (id, tick) => {
+      const player = this.sim.players.get(id);
+      if (player) return this.economy.playerDied(id, player.x, player.y, player.z, tick);
+      const npc = this.peds.peds.get(id) ?? this.police.officers.get(id);
+      if (npc) this.economy.npcDied(npc.x, 0, npc.z, tick);
+    };
     this.police.shoot = (_officer, target, shot, damage, tick) => {
       this.combat.addShot(shot);
       const p = this.sim.players.get(target);
@@ -92,6 +103,7 @@ export class Room {
     this.players.delete(id);
     this.combat.remove(id);
     this.police.leave(id);
+    this.economy.remove(id);
     this.sim.removePlayer(id);
   }
 
@@ -139,6 +151,7 @@ export class Room {
     this.peds.step(this.tick);
     this.police.step(this.tick);
     this.combat.step(this.tick);
+    this.economy.step(this.tick);
   }
 
   /** Destroyed chunks this player hasn't been sent yet (a joiner gets the whole log, in pieces). Marks them sent. */
@@ -155,8 +168,14 @@ export class Room {
     return [...this.sim.players.entries()].map(([id, s]) => {
       const arms = this.combat.arms.get(id);
       const weapon = arms?.weapon ?? 0;
-      return { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, wanted: this.police.view(id, this.tick) };
+      return { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, wanted: this.police.view(id, this.tick), cash: this.economy.cash(id) };
     });
+  }
+
+  /** The cash bags near a player, for their snapshot. */
+  dropsFor(id: number): CashDrop[] {
+    const p = this.sim.players.get(id);
+    return p ? this.economy.near(p.x, p.z) : [];
   }
 
   /** Pedestrians and police officers: both are people walking the streets on the client. */

@@ -16,3 +16,4 @@ export * from './combat';
 export * from './world/lanes';
 export * from './world/sidewalks';
 export * from './heat';
+export * from './economy';
