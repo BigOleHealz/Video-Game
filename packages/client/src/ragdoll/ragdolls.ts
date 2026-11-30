@@ -96,6 +96,7 @@ const tmp = {
   s: new THREE.Vector3(),
   v: new THREE.Vector3(),
   w: new THREE.Vector3(),
+  s2: new THREE.Vector3(),
 };
 
 /** Raw access to joint limits: rapier.js only exposes setLimits on one-axis joints, but the engine takes limits on any axis. */
@@ -163,6 +164,16 @@ export class Ragdolls {
     let n = 0;
     for (const p of this.people.values()) if (p.limp) n++;
     return n;
+  }
+
+  /** Every limp body's pelvis, for tests and screenshots. */
+  bodies(): { key: string; x: number; y: number; z: number; simulating: boolean }[] {
+    const out: { key: string; x: number; y: number; z: number; simulating: boolean }[] = [];
+    for (const p of this.people.values()) {
+      const pose = p.limp?.poses[0];
+      if (pose) out.push({ key: p.key, x: pose.p.x, y: pose.p.y, z: pose.p.z, simulating: !!p.limp!.bodies });
+    }
+    return out;
   }
 
   /** The body's pelvis, while limp: the camera follows it when it's ours. */
@@ -358,6 +369,9 @@ export class Ragdolls {
     } else if (p.blend) {
       p.mode = 'blend';
       p.blend.t += dt;
+      // Lying put the pelvis bone near the ground; the clips (which only rotate it) blend from its standing height.
+      const pelvis = p.rig.parts[0]!;
+      pelvis.bone.position.copy(pelvis.local);
       const a = smooth(p.blend.t / GETUP_SECONDS);
       root.position.x += p.blend.offX * (1 - a);
       root.position.z += p.blend.offZ * (1 - a);
@@ -383,7 +397,7 @@ export class Ragdolls {
       const from = p.blend.from[part.index]!;
       tmp.p.lerpVectors(from.p, tmp.p, a);
       tmp.q.slerpQuaternions(from.q, tmp.q, a);
-      setBoneWorld(bone, tmp.p, tmp.q, tmp.s);
+      setBoneWorld(bone, part.parent < 0 ? tmp.p : null, tmp.q, tmp.s);
     }
   }
 
@@ -452,7 +466,7 @@ export class Ragdolls {
     const limp: Limp = { bodies: null, scales, poses, age: lying ? 1 : 0, still: 0, asleep: 0, rootY: s.y, rootYaw: s.yaw, dirty: true, groupsOn: false, shove: !lying && impact.kind === 'none' && s.alive ? { t: 0, x: s.x, z: s.z } : null };
     p.limp = limp;
     this.makeRoom();
-    limp.bodies = this.createBodies(rig, poses, scales);
+    limp.bodies = this.createBodies(rig, poses);
     this.spawned++;
     this.copyStatics(poses[0]!.p.x, poses[0]!.p.z);
     const inherit = lying ? { x: 0, z: 0 } : { x: p.vx, z: p.vz };
@@ -485,6 +499,7 @@ export class Ragdolls {
 
   private release(p: Person): void {
     this.dropBodies(p);
+    if (p.rig) p.rig.parts[0]!.bone.position.copy(p.rig.parts[0]!.local);
     p.limp = null;
     p.blend = null;
     p.root.rotation.set(0, p.root.rotation.y, 0);
@@ -503,7 +518,7 @@ export class Ragdolls {
     if (!limp || !p.rig) return false;
     if (limp.bodies) return true;
     this.makeRoom();
-    limp.bodies = this.createBodies(p.rig, limp.poses, limp.scales);
+    limp.bodies = this.createBodies(p.rig, limp.poses);
     limp.groupsOn = true;
     this.copyStatics(limp.poses[0]!.p.x, limp.poses[0]!.p.z);
     return true;
@@ -515,11 +530,12 @@ export class Ragdolls {
     while (active.length >= this.maxActive) this.dropBodies(active.shift()!);
   }
 
-  private createBodies(rig: Rig, poses: Pose[], scales: THREE.Vector3[]): RAPIER.RigidBody[] {
+  private createBodies(rig: Rig, poses: Pose[]): RAPIER.RigidBody[] {
+    // Rig shapes are in model units; the bones' own scale (Rocketbox armatures are in centimetres) doesn't apply.
+    const k = rig.model.getWorldScale(tmp.s).x;
     const bodies: RAPIER.RigidBody[] = [];
     for (const part of rig.parts) {
       const pose = poses[part.index]!;
-      const k = scales[part.index]!.x;
       const torso = part.def.kind === 'torso';
       const body = this.world.createRigidBody(
         RAPIER.RigidBodyDesc.dynamic()
@@ -768,16 +784,22 @@ function writeBones(rig: Rig, root: THREE.Object3D, poses: Pose[], scales: THREE
   for (const part of rig.parts) {
     const pose = poses[part.index]!;
     tmp.q.copy(pose.q).multiply(part.rest);
-    setBoneWorld(part.bone, pose.p, tmp.q, scales[part.index]!);
+    setBoneWorld(part.bone, part.parent < 0 ? pose.p : null, tmp.q, scales[part.index]!);
   }
 }
 
-function setBoneWorld(bone: THREE.Bone, p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3): void {
+/**
+ * Sets a bone's world rotation, and its position too for the root of the chain (the pelvis). The
+ * other bones keep their local offsets and scale, so the skeleton never stretches with joint drift
+ * and the clips (which only rotate them) find it as they left it.
+ */
+function setBoneWorld(bone: THREE.Bone, p: THREE.Vector3 | null, q: THREE.Quaternion, s: THREE.Vector3): void {
   const parent = bone.parent!;
   parent.updateWorldMatrix(true, false);
-  tmp.m.compose(p, q, s);
+  tmp.m.compose(p ?? tmp.w.setFromMatrixPosition(bone.matrixWorld), q, s);
   tmp.inv.copy(parent.matrixWorld).invert();
   tmp.m.premultiply(tmp.inv);
-  tmp.m.decompose(bone.position, bone.quaternion, bone.scale);
+  tmp.m.decompose(tmp.v, bone.quaternion, tmp.s2);
+  if (p) bone.position.copy(tmp.v);
   bone.updateWorldMatrix(false, false);
 }

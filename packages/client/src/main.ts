@@ -304,7 +304,7 @@ async function main(): Promise<void> {
     peds: [] as PedSnapshot[],
     get pedsDrawn() { return pedView.drawn; },
     /** Ragdolls: limp bodies drawn, how many of them simulate, and how many have gone limp since load. */
-    get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned }; },
+    get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
