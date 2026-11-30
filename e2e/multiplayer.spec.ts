@@ -264,6 +264,8 @@ test('at 150 ms round trip the mover never snaps back and the other player still
 });
 
 test('traffic drives the grid and both players see the same cars', async ({ browser }) => {
+  // Two joins, cars moving, and up to a minute for a car to pass near the spawn.
+  test.setTimeout(120_000);
   type Car = { id: number; x: number; z: number };
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
@@ -295,7 +297,14 @@ test('traffic drives the grid and both players see the same cars', async ({ brow
     const other = ob.find(([bid]) => bid === id);
     if (other) expect(other[1]).toBe(o);
   }
-  await expect.poll(() => game(a, (g) => (g as unknown as { driversDrawn: number }).driversDrawn), { timeout: 10_000 }).toBeGreaterThan(0);
+  // Ten cars share the whole road network, so none may be near the spawn for 25 s at a time: wait for one to come
+  // within 30 m of A (low tier draws drivers within 40 m of the camera), then its driver must be drawn.
+  const nearest = () => game(a, (g) => {
+    const d = g as unknown as { self: { x: number; z: number }; vehicles: (Car & { occupant: number })[] };
+    return Math.min(Infinity, ...d.vehicles.filter((v) => v.id >= 100 && v.occupant > 0).map((v) => Math.hypot(v.x - d.self.x, v.z - d.self.z)));
+  });
+  await expect.poll(nearest, { timeout: 60_000, message: 'no traffic car came within 30 m of A' }).toBeLessThan(30);
+  await expect.poll(() => game(a, (g) => (g as unknown as { driversDrawn: number }).driversDrawn), { timeout: 5_000 }).toBeGreaterThan(0);
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
