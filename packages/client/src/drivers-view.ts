@@ -6,6 +6,34 @@ import { POLICE_LOOK } from '@game/shared';
 import { PED_CAST, POLICE_CAST } from './pedestrians-view';
 import { fitToRoof, headRise, HEADROOM, leanBody, MAX_LEAN, seatBody } from './seated-pose';
 
+/**
+ * The two officers drawn in a police boat (marine.ts draws it as the patrol RHIB), in its frame (the waterline
+ * amidships, bow along -Z): the helmsman on the jockey seat behind the console at the wheel, which is to port, and
+ * the second officer on the forward jockey seat to starboard. The model's frame less 0.78 m (the RHIB's keel sits at
+ * the cruiser's keel): its seat tops are 1.76 m up.
+ */
+export const BOAT_CREW_SEATS: readonly THREE.Vector3[] = [new THREE.Vector3(-0.29, 0.98, 1.7), new THREE.Vector3(0.3, 0.98, -0.3)];
+
+/**
+ * The crew to draw for the police boats among `boats`: a helmsman (the boat's own `occupant`) and a second officer
+ * (the next look in the police cast, under the boat's id negated) in each patrol boat that has a crew and no player
+ * at the helm. The server sends only the helmsman's look, so the second officer's is derived from it.
+ */
+export function boatCrew(boats: readonly { id: number; x: number; y: number; z: number; yaw: number; wrecked?: boolean; police?: boolean; driver?: number; occupant?: number }[]): CarPose[] {
+  const out: CarPose[] = [];
+  for (const b of boats) {
+    const occupant = b.occupant ?? 0;
+    if (!b.police || b.driver || b.wrecked || occupant - 1 < POLICE_LOOK) continue;
+    const pose = { x: b.x, y: b.y, z: b.z, yaw: b.yaw, wrecked: false, police: true };
+    out.push({ id: b.id, occupant, ...pose });
+    out.push({ id: -b.id, occupant: 1 + POLICE_LOOK + ((occupant - 1 - POLICE_LOOK + 1) % POLICE_CAST.length), ...pose });
+  }
+  return out;
+}
+
+/** The seat a `boatCrew` pose sits in: the helm for the boat's id, the forward seat for its negation. */
+export const boatCrewSeat = (crew: CarPose): THREE.Vector3 => BOAT_CREW_SEATS[crew.id < 0 ? 1 : 0]!;
+
 /** Metres of grace a seated driver gets before a nearer car takes their place. */
 const HOLD = 4;
 
@@ -51,6 +79,8 @@ export class DriversView {
     private carStyles = STYLES.length,
     /** The roof top of the car this pose is drawn in (its fleet's, which is only measured once its model loads). */
     private roofOf: (car: CarPose) => number = () => Infinity,
+    /** Where the body sits in the car's frame; by default the driver's seat of the car's traffic style. */
+    private seatOf?: (car: CarPose) => THREE.Vector3,
   ) {
     this.group.name = 'drivers';
     this.castSize = Math.max(1, Math.min(PED_CAST.length, castSize));
@@ -59,7 +89,7 @@ export class DriversView {
   private create(id: number, look: number, car: CarPose): Seated {
     const root = new THREE.Group();
     root.matrixAutoUpdate = false;
-    const seatAt = styleFor(car.id, !!car.police, this.carStyles).seat;
+    const seatAt = this.seatOf?.(car) ?? styleFor(car.id, !!car.police, this.carStyles).seat;
     const seat: Seated = { root, look, loading: true, seat: seatAt };
     this.seated.set(id, seat);
     this.group.add(root);
