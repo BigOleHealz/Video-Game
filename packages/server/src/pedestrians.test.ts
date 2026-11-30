@@ -153,10 +153,13 @@ describe('pedestrians', () => {
     room.sim.setVehicle({ ...car, x: ped.x, z: ped.z + 6, yaw: 0, speed: 12 });
     run(room, 20, () => (ped.speed = 0));
     expect(ped.health).toBeLessThan(PED_HEALTH);
+    // The hit itself dents the car a little; the blast, far from it, doesn't touch it.
+    const dented = room.sim.vehicles.get(1)!.health ?? VEHICLE_HEALTH;
+    expect(dented).toBeGreaterThan(VEHICLE_HEALTH * 0.95);
     const other = room.peds.peds.get(room.peds.spawn(room.peds.nodes[5]!.id, true))!;
     room.combat.blast(other.x + 2, 0.7, other.z, room.tick);
     expect(other.health).toBe(0);
-    expect(room.sim.vehicles.get(1)!.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+    expect(room.sim.vehicles.get(1)!.health ?? VEHICLE_HEALTH).toBe(dented);
   });
 
   it('traffic brakes for a pedestrian in the road', () => {

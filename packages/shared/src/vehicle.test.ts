@@ -4,7 +4,7 @@ import { initPhysics } from './physics';
 import { Buttons } from './movement';
 import { createRng } from './rng';
 import { Simulation } from './sim';
-import { CAR_CLASSES, CHEETAH, POLICE_CAR, TRAFFIC_SHARES, carClassIndex, carSpec, coastSpeed, createVehicle, stepVehicle, type DriveInput, type VehicleState } from './vehicle';
+import { CAR_CLASSES, CHEETAH, POLICE_CAR, TRAFFIC_SHARES, carClassIndex, carSpec, coastSpeed, hitPerson, createVehicle, stepVehicle, type DriveInput, type VehicleState } from './vehicle';
 import { MAINLAND } from './world/mainland';
 
 beforeAll(() => initPhysics());
@@ -400,6 +400,16 @@ describe('car classes, wheelspin and power oversteer', () => {
       expect(tail, `${carSpec({ id, police }).id}`).toBeGreaterThan(30 * DEG);
       expect(tail).toBeGreaterThan(plain + 15 * DEG);
     }
+  });
+
+  it('hitting a person slows a light car more than a heavy one, and never reverses it', () => {
+    const lost = (cls: string) => hitPerson({ ...createVehicle(idOf(cls), 0, 0, 0), speed: 15 }, 15);
+    expect(lost('compact')).toBeGreaterThan(lost('pickup') * 1.4);
+    expect(lost('cheetah')).toBeGreaterThan(0.7);
+    expect(lost('cheetah')).toBeLessThan(1.3);
+    const crawl = { ...createVehicle(1, 0, 0, 0), speed: -0.3 };
+    hitPerson(crawl, 15);
+    expect(crawl.speed).toBe(0);
   });
 
   it('a heavy car shoves a light one harder than the other way round', () => {

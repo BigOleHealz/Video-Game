@@ -454,6 +454,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Bodies go limp on death and knockdowns. Only so many simulate at once (older ones freeze where they lie). */
   const ragdolls = new Ragdolls(sim.physics, profile.tier === 'low' ? 3 : profile.tier === 'high' ? 10 : 6);
   pedView.ragdolls = ragdolls;
+  // A car knocking someone down: a thud from the spot, and a jolt through the camera if it's the car we're driving.
+  ragdolls.onCarHit = (car, x, z, speed) => {
+    audio.personHit({ x, y: 1, z }, speed);
+    if (car === (predictor?.state?.vehicle ?? 0)) fx.jolt(Math.min(0.35, 0.1 + speed / 60));
+  };
   const pelvis = new THREE.Vector3();
 
   const input = new InputSampler(renderer.domElement);

@@ -112,6 +112,21 @@ export const WRECK_RESPAWN_TICKS = 900;
 /** A car moving faster than this hurts people it drives through. */
 export const RUNOVER_SPEED = 4;
 export const RUNOVER_DAMAGE_PER_MS = 4.5;
+/** A person's mass (kg) for a car hitting them: the car gives up that much momentum, and a bit more as the body folds onto the bonnet. */
+export const PERSON_MASS = 80;
+/** Car damage per m/s of the hit over RUNOVER_SPEED: a person at 15 m/s costs a car about 2% of its health. */
+export const PERSON_HIT_DAMAGE_PER_MS = 0.45;
+
+/**
+ * A car hitting a person at `pace` (m/s along its heading): the car slows by the momentum it hands over (the person
+ * leaves at about the car's speed, plus a little bounce), a heavier car less than a light one. Returns the speed lost.
+ */
+export function hitPerson(v: VehicleState, pace: number): number {
+  const mass = carSpec(v).mass;
+  const lost = Math.min(Math.abs(v.speed), (PERSON_MASS * 1.2 * pace) / (mass + PERSON_MASS));
+  v.speed -= Math.sign(v.speed) * lost;
+  return lost;
+}
 
 /** Cheetah: a Ferrari 296 GTB-sized footprint, from the old supercarLayout. */
 export const CHEETAH = {

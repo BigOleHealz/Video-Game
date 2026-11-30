@@ -69,7 +69,7 @@ const EJECT_SHOVE = 3.2;
 /** The driver's seat sits this far ahead of the car's centre (the client draws them there too). */
 const DRIVER_SEAT_FORWARD = 0.22;
 /** Closing speed (m/s) at which a rammed traffic car loses its driver's control and is left to the physics. */
-export const TRAFFIC_KNOCKOUT_SPEED = 4;
+export const TRAFFIC_KNOCKOUT_SPEED = 2;
 
 export interface RoomPlayer {
   id: number;
