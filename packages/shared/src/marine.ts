@@ -1,4 +1,4 @@
-import { BAY_BOUNDS, FLOOR_DEPTH, SEAWALL_THICKNESS, SHELF_DEPTH, SHELF_REACH } from './water';
+import { BAY_BOUNDS, FLOOR_DEPTH, LAND_REACH, nearLands, SEAWALL_THICKNESS, SHELF_DEPTH, SHELF_REACH } from './water';
 import type { Land } from './world/block';
 
 /**
@@ -79,7 +79,8 @@ export function openWater(lands: readonly Land[], x: number, z: number, depth: n
   // One pass over the lands for both tests (sea life calls this several times an animal a tick): the square-cornered
   // distance outside the nearest land's edge. Within `pad` is onLandOrWall; less the seawall it is seabedY's shelf distance.
   let near = Infinity;
-  for (const l of lands) {
+  // nearLands leaves out only lands past LAND_REACH, which can't be within `pad` either.
+  for (const l of pad <= LAND_REACH ? nearLands(lands, x, z) : lands) {
     const d = Math.max(l.west - x, 0, x - l.east, l.north - z, z - l.south);
     if (d <= pad) return false;
     if (d < near) near = d;
