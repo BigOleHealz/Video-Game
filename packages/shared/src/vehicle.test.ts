@@ -351,15 +351,6 @@ describe('car classes, wheelspin and power oversteer', () => {
     expect(v.wheelspin).toBeUndefined();
   });
 
-  it('a part-pressed pedal pulls away gently without spinning the wheels', () => {
-    let spin = 0;
-    const v = script(at(1, 0), 1, () => ({ throttle: 0.25, steer: 0 }), (car) => (spin = Math.max(spin, car.wheelspin ?? 0)));
-    expect(spin).toBe(0);
-    // Flat out the Cheetah is grip-limited off the line, so a quarter of the pedal is still a brisk launch.
-    const full = script(at(1, 0), 1, () => ({ throttle: 1, steer: 0 }));
-    expect(v.speed).toBeLessThan(full.speed * 0.7);
-  });
-
   it('floored at full lock on a slow corner, the Cheetah steps out and spins; a family car just turns', () => {
     let turned = 0;
     let worst = 0;

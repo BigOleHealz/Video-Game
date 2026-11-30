@@ -349,8 +349,7 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
     if (handbrake) want = 0;
     else if (throttle && !braking && empty) want = (coastSpeed(v.speed, h) - v.speed) / h;
     else if (throttle && !braking) {
-      // A part-pressed pedal (a touch stick) asks for part of the power.
-      const pull = (Math.min(spec.driveForce, spec.power / Math.max(1, Math.abs(v.speed))) / spec.mass) * Math.abs(throttle);
+      const pull = Math.min(spec.driveForce, spec.power / Math.max(1, Math.abs(v.speed))) / spec.mass;
       const target = throttle * (direction < 0 ? CHEETAH.reverseSpeed : top);
       want = clamp(target - v.speed, -pull * h, pull * h) / h;
       drive = v.speed * throttle >= 0;
