@@ -39,7 +39,7 @@ import { BankRoom } from './bank-room';
 import { MarketUi } from './market-ui';
 import { MarketView } from './market-view';
 import { CourtView } from './court-view';
-import { Hoops, liftFor, type Pose } from './hoops';
+import { handBallOf, Hoops, liftFor, type HandBall, type Pose } from './hoops';
 import { Volley, VOLLEY_WATCH_RADIUS } from './volley';
 import { VolleyView } from './volley-view';
 import { BeachClubView } from './beach-club-view';
@@ -52,6 +52,7 @@ import { Tracers } from './tracers';
 import { CashBags } from './cash-bags';
 import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
+import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { CarFleet, type CarPose } from './car-fleet';
 import { STYLES, styleIndexFor } from './car-styles';
 import { PedestrianView } from './pedestrians-view';
@@ -97,6 +98,8 @@ const JUMP_CLIPS = 'rocketbox/female-jump';
 /** Strafing and backpedalling clips for players aiming on the move, fetched alongside the jump clips. */
 const STRAFE_CLIPS = 'rocketbox/female-strafe';
 const JUMP_CLIPS_AFTER = 8;
+/** Dribbling and the jump shot for the same skeleton (CMU mocap), fetched the first time anyone plays basketball. */
+const HOOPS_CLIPS = 'rocketbox/female-hoops';
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
 /** The bank's teller and customers are drawn by the pedestrian view under these ids (client-only, never on the wire). */
@@ -243,6 +246,8 @@ async function main(): Promise<void> {
   let jumpAnims: Map<string, THREE.AnimationClip> | null = null;
   let strafeAnims: { clips: Map<string, THREE.AnimationClip>; info: Record<string, { duration: number; groundSpeed: number }> } | null = null;
   let jumpAnimsRequested = false;
+  let hoopsAnims: Map<string, THREE.AnimationClip> | null = null;
+  let hoopsAnimsRequested = false;
   /** Seconds since the first snapshot drew, for fetching late clip sets. */
   let playSeconds = 0;
   /** Once the player has been in the water, the seawall stops telling them how to get in. */
@@ -289,6 +294,7 @@ async function main(): Promise<void> {
           const loco = new Locomotion(model, anims.clips, gaitInfo);
           if (diveAnims) loco.addDiveClips(diveAnims);
           if (jumpAnims) loco.addJumpClips(jumpAnims);
+          if (hoopsAnims) loco.addHoopsClips(hoopsAnims);
           if (strafeAnims) loco.addStrafeClips(strafeAnims.clips, strafeAnims.info);
           loco.upperBodyPunches = true; // players throw punches on the move
           locomotion.set(id, loco);
@@ -505,6 +511,11 @@ async function main(): Promise<void> {
   const jawHeld = new Set<string>();
   const jaw = new THREE.Vector3();
   world.scene.add(fx.group);
+  // Blood: splats where shots hit people and pools under bodies, client-only, per tier (?gore=reduced|off).
+  const goreSettings = goreProfile(profile.tier, loadGoreSetting(location.search));
+  const gore = goreSettings ? new Gore(goreSettings, (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max)?.t ?? null) : null;
+  if (gore) world.scene.add(gore.group);
+  const debugBodies: { key: string; x: number; y: number; z: number }[] = [];
   /** Our last snapshot entry: health, weapon and ammo for the HUD. */
   let selfSnap: PlayerSnapshot | null = null;
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
@@ -542,6 +553,17 @@ async function main(): Promise<void> {
       for (const shot of snapshot.shots) {
         shotsSeen++;
         ragdolls.shot({ tick: snapshot.tick, target: shot.target, from: shot.from, to: shot.to, head: shot.head });
+        if (gore && shot.target) {
+          const body = whereIs(shot.target, snapshot);
+          const dx = shot.to[0] - shot.from[0];
+          const dy = shot.to[1] - shot.from[1];
+          const dz = shot.to[2] - shot.from[2];
+          const len = Math.hypot(dx, dy, dz) || 1;
+          const dir = [dx / len, dy / len, dz / len] as const;
+          const flat = Math.hypot(dir[0], dir[2]) || 1;
+          fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
+          gore.hit(shot.to, dir, body ? body.y - 1.1 : shot.to[1] - 1.1, shot.head);
+        }
         // Our own tracers were drawn when we fired; the server's word only adds the hit marker.
         if (shot.shooter === playerId) {
           lastOwnShot = { tick: snapshot.tick, from: shot.from, to: shot.to, target: shot.target };
@@ -812,6 +834,18 @@ async function main(): Promise<void> {
     get destroyed() { return sim.destruction.destroyedCount; },
     get debris() { return destructionView.debrisCount; },
     /** Local avatar's animated speed (m/s), or null without baked animations. */
+    /** Gore marks alive (splats, pools) and hits seen; null with ?gore=off. */
+    /** For screenshots and tuning: a bullet hit at a point (spray and splats), and a still body to pool under. */
+    goreHit: (x: number, y: number, z: number, dx: number, dz: number, head = false) => {
+      if (!gore) return;
+      fx.spray(x, y, z, dx, dz, (head ? 1.8 : 1) * gore.profile.spray);
+      gore.hit([x, y, z], [dx, 0, dz], y - 1.3, head);
+    },
+    goreBody: (x: number, y: number, z: number, on = true) => {
+      debugBodies.length = 0;
+      if (on) debugBodies.push({ key: 'debug', x, y, z });
+    },
+    get gore() { return gore ? { ...gore.marks, hits: gore.hits } : null; },
     get gaitSpeed() { return locomotion.get(playerId)?.speed ?? null; },
     get strafeWeights() { return locomotion.get(playerId)?.strafeWeights ?? null; },
     remotes: [] as PlayerSnapshot[],
@@ -1240,6 +1274,7 @@ async function main(): Promise<void> {
     jawHeld.clear();
     for (const key of jawHolding) jawHeld.add(key);
     ragdolls.step(frameDt);
+    gore?.update(frameDt, [...ragdolls.bodies().filter((b) => !b.simulating), ...debugBodies]);
     const modes = new Map<number, Mode>();
     const viewTick = Math.round(estimatedTick - INTERP_DELAY_TICKS);
     const swimmers = new Set<number>(remotes.filter(swimmingPose).map((p) => p.id));
@@ -1280,6 +1315,15 @@ async function main(): Promise<void> {
     if (predictor?.state) pulls.set(playerId, jackPull(predictor.state));
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
+      loco.hoop = hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
+      if (loco.hoop && haveAssets && !hoopsAnimsRequested) {
+        hoopsAnimsRequested = true;
+        void assets.clipSet(HOOPS_CLIPS).then((set) => {
+          if (!set) return;
+          hoopsAnims = set.clips;
+          for (const l of locomotion.values()) l.addHoopsClips(set.clips);
+        }).catch((e: unknown) => console.warn('basketball clips failed to load', e));
+      }
       loco.doorPull = pulls.get(id) ?? null;
       const diver = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       loco.dive = diver ? divePose(diver) : null;
@@ -1299,6 +1343,8 @@ async function main(): Promise<void> {
     const court = hoops.latest;
     const holding = (id: number): number | null => {
       if (!court?.players.includes(id)) return volley.poseFor(id, viewTick);
+      // With the basketball clips the arms dribble and shoot by themselves; without them, the hands hold the ball up.
+      if (locomotion.get(id)?.hasHoops) return -1;
       return court.holder === id ? liftFor(id === playerId ? hoops.localCharge : court.charge) : -1;
     };
     for (const p of remotes) {
@@ -1366,12 +1412,6 @@ async function main(): Promise<void> {
       const ped = peds.find((p) => p.id === id);
       return ped ? { x: ped.x, y: ped.y, z: ped.z, yaw: ped.yaw } : null;
     };
-    const ballAt = hoops.ballAt(estimatedTick - INTERP_DELAY_TICKS, playerId, poseOf);
-    courtView.ball.visible = !!ballAt;
-    if (ballAt) {
-      courtView.ball.position.set(ballAt.x, ballAt.y, ballAt.z);
-      courtView.ball.rotation.x = -ballAt.spin;
-    }
     // The volleyball: on the flight the server is judging, sampled at the same render tick as everyone on the sand.
     const volleyAt = volley.ballAt(estimatedTick - INTERP_DELAY_TICKS, poseOf);
     volleyView.ball.visible = !!volleyAt;
@@ -1414,7 +1454,23 @@ async function main(): Promise<void> {
       return pose ? { x: pose.x, y: pose.y + 1, z: pose.z } : null;
     }, camera);
     const hostagesDown = bank?.hostages === 'down';
+    pedView.hoop = (id) => hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.update(bankRoom ? [...peds, ...bankCast(bank?.hostages ?? 'calm')] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));
+    // The basketball, once everyone is posed: in its holder's hands as the clips drew them (bouncing on the dribble),
+    // or replaying the server's shot.
+    const handBall = (id: number): HandBall | null => {
+      const avatar = avatars.get(id);
+      const loco = locomotion.get(id);
+      if (avatar && loco) return loco.hasHoops ? handBallOf(avatar, loco.hoop, loco.dribbleTime) : null;
+      const ped = pedView.drawnAs(id);
+      return ped?.loco.hasHoops ? handBallOf(ped.root, ped.loco.hoop, ped.loco.dribbleTime) : null;
+    };
+    const ballAt = hoops.ballAt(estimatedTick - INTERP_DELAY_TICKS, playerId, poseOf, handBall, INTERP_DELAY_TICKS * TICK_DT);
+    courtView.ball.visible = !!ballAt;
+    if (ballAt) {
+      courtView.ball.position.set(ballAt.x, ballAt.y, ballAt.z);
+      courtView.ball.rotation.x = -ballAt.spin;
+    }
     ragdolls.sweep();
     bankRoom?.update(frameDt);
     heistBags.sync(bank?.carriers ?? [], (id) => {
@@ -1503,6 +1559,7 @@ async function main(): Promise<void> {
     spears.dispose();
     bags.dispose();
     fx.dispose();
+    gore?.dispose();
     for (const f of fleets) f.dispose();
     marine.dispose();
     underwater.dispose();
