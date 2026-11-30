@@ -1,10 +1,11 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
 import { COURT, towerRoomAt, VOLLEY_COURT } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
 import { Causeway, causewayFootprints } from './water/causeway';
+import { heightAt } from './water/waves';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
@@ -31,6 +32,7 @@ import { Effects } from './fx';
 import { CarFleet, type CarPose } from './car-fleet';
 import { PedestrianView } from './pedestrians-view';
 import { DriversView } from './drivers-view';
+import { PoliceLights } from './police-lights';
 import { CARBINE_MODEL, Weapons } from './weapons';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl } from './connection';
@@ -47,6 +49,9 @@ import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
 import { GameAudio } from './audio/game-audio';
+import { Marine } from './marine';
+import { Underwater } from './underwater';
+import { Wetness } from './wetness';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
 
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
@@ -235,11 +240,45 @@ async function main(): Promise<void> {
     locomotion.get(id)?.dispose();
     locomotion.delete(id);
     weapons.remove(id);
+    wetness.remove(id);
   };
 
   /** Every car (traffic and parked) in one instanced set of draws: the scanned supercar once loaded, a dev box until then. */
   const fleet = new CarFleet(48, placeholderMaterial);
   world.scene.add(fleet.group);
+  /** Boats, their wakes and bow waves. */
+  const marine = new Marine(
+    haveAssets ? assets : null,
+    // The cruiser's LOD0 is 187k triangles; LOD1 (75k) is plenty on High, LOD2 (58k) elsewhere.
+    profile.tier === 'high' ? 1 : 2,
+    placeholderMaterial,
+    (x, z) => onLandOrWall(CITY.lands, x, z),
+    profile.propShadows,
+  );
+  world.scene.add(marine.group);
+  // Hulls and wakes ride the swell the water draws (it only lifts the surface on tiers with a grid).
+  // Its clock is the renderer's node time, the same one the water shader animates on.
+  if (bay && profile.water.grid > 0) {
+    const nodes = (renderer as unknown as { _nodes?: { nodeFrame?: { time: number } } })._nodes;
+    marine.surface = (x, z) => heightAt(x, z, nodes?.nodeFrame?.time ?? 0);
+  }
+  // Under the surface: a seabed with caustics, and fog that closes in when the camera dives.
+  const underwater = new Underwater(CITY.lands);
+  world.scene.add(underwater.group);
+  world.scene.fog = underwater.fog;
+  const wetness = new Wetness();
+  const boatPoses: VehicleSnapshot[] = [];
+  /** How far above its feet a person in the water is drawn: the swim clips put the waterline at the root. */
+  const swimLift = (p: { y: number; mode?: number }): number => {
+    if (!p.mode) return 0;
+    if (p.mode === MoveMode.Swim) return SWIM_DRAFT;
+    // Over the seawall: from the water's height at the bottom of the move to none on the promenade.
+    return SWIM_DRAFT * Math.max(0, Math.min(1, p.y / SWIM_REST_Y));
+  };
+  const swimmingPose = (p: { y: number; mode?: number }): boolean => p.mode === MoveMode.Swim || (!!p.mode && p.y < SWIM_REST_Y * 0.5);
+  // Light bars on police cruisers; the nearest also throws real light, except on Low.
+  const policeLights = new PoliceLights(16, (car, out) => fleet.bodyMatrix(car, out), profile.tier !== 'low', () => fleet.roof);
+  world.scene.add(policeLights.group);
   if (haveAssets && assets.has(CAR_MODEL)) void assets.instantiate(CAR_MODEL, profile.tier === 'high' ? 0 : 1).then((model) => fleet.setModel(model)).catch((e: unknown) => console.warn('car failed to load', e));
   const carPoses: CarPose[] = [];
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
@@ -546,6 +585,10 @@ async function main(): Promise<void> {
     view: null as number[] | null,
     /** For screenshots: seat a street-cast driver (1 + look) in a car by id. */
     occupants: {} as Record<number, number>,
+    get roof() { return fleet.roof; },
+    get policeBars() { return policeLights.drawn; },
+    /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
+    extraCars: [] as CarPose[],
   };
   (window as unknown as { __game: typeof debug }).__game = debug;
 
@@ -581,13 +624,15 @@ async function main(): Promise<void> {
     // Fixed-rate input: each sample is one simulation step on both client and server.
     accumulator += frameDt;
     input.touch.driving = (predictor?.state?.vehicle ?? 0) !== 0;
+    input.touch.swimming = !!predictor?.state && inWater(predictor.state);
     while (accumulator >= TICK_DT) {
       accumulator -= TICK_DT;
       if (!predictor || !connection.open) continue;
       const raw = input.sample();
       // On the gaming floor nobody fires; at the table you stay put (the server holds the seat too).
       const seated = casinoUi.seat >= 0;
-      const cmd = quantizeInput(casino ? { ...raw, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: raw.buttons & ~(Buttons.Fire | (seated ? Buttons.Sprint : 0)) } : raw);
+      const unarmed = predictor.state && inWater(predictor.state) ? { ...raw, buttons: raw.buttons & ~Buttons.Fire } : raw;
+      const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | (seated ? Buttons.Sprint : 0)) } : unarmed);
       previous = predictor.visual;
       const body = predictor.vehicle;
       previousBody = { pitch: body?.pitch ?? 0, roll: body?.roll ?? 0 };
@@ -622,12 +667,13 @@ async function main(): Promise<void> {
     for (const p of remotes) {
       seen.add(p.id);
       const avatar = avatarFor(p.id);
-      avatar.position.set(p.x, p.y, p.z);
+      avatar.position.set(p.x, p.y + swimLift(p), p.z);
       avatar.rotation.y = p.yaw;
     }
     for (const id of [...avatars.keys()]) if (id !== playerId && id !== DEALER_ID && !seen.has(id)) removeAvatar(id);
     // The dealer stands behind the table while the gaming room is loaded.
     if (casinoRoom) {
+      casinoRoom.update(frameDt);
       const dealer = avatarFor(DEALER_ID);
       dealer.position.set(BLACKJACK_DEALER.x, 0, BLACKJACK_DEALER.z);
       dealer.rotation.y = BLACKJACK_DEALER.yaw;
@@ -659,14 +705,20 @@ async function main(): Promise<void> {
     const vehicles = buffer.sampleVehicles(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.vehicles = vehicles;
     carPoses.length = 0;
+    boatPoses.length = 0;
     const seenCars = new Set<number>();
     for (const v of vehicles) {
       seenCars.add(v.id);
       const predicted = v.id === driving ? sim.vehicles.get(driving) : undefined;
       // Our own car is drawn where prediction puts it (set below), and its smoke starts there too.
       fx.car(predicted ? { ...v, x: predicted.x, z: predicted.z, yaw: predicted.yaw } : v, frameDt);
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant) });
+      if (isBoat(v)) {
+        boatPoses.push(v);
+        continue;
+      }
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren });
     }
+    for (const c of debug.extraCars) carPoses.push(c);
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
     fxSeen.clear();
     for (const id of seenCars) fxSeen.add(id);
@@ -681,8 +733,15 @@ async function main(): Promise<void> {
       const visual = blendPose(previous, predictor.visual, accumulator / TICK_DT);
       const avatar = avatarFor(playerId);
       avatar.visible = !driving;
-      avatar.position.set(visual.x, self.y, visual.z);
+      avatar.position.set(visual.x, self.y + swimLift(self), visual.z);
       avatar.rotation.y = visual.yaw;
+      // Our own boat: where prediction puts it, its trim and heel from the predicted hull.
+      const ownBoat = driving ? boatPoses.findIndex((b) => b.id === driving) : -1;
+      const hull = predictor.vehicle;
+      if (ownBoat >= 0 && hull) {
+        const t = Math.min(1, accumulator / TICK_DT);
+        boatPoses[ownBoat] = { ...boatPoses[ownBoat]!, x: visual.x, z: visual.z, yaw: visual.yaw, speed: hull.speed, lateral: hull.lateral, pitch: previousBody.pitch + (hull.pitch - previousBody.pitch) * t, roll: previousBody.roll + (hull.roll - previousBody.roll) * t };
+      }
       const own = driving ? carPoses.find((c) => c.id === driving) : undefined;
       if (own) {
         own.x = visual.x;
@@ -698,7 +757,8 @@ async function main(): Promise<void> {
           own.speed = car.speed;
         }
       }
-      target.set(visual.x, self.y + (driving ? 1.2 : 1.5), visual.z);
+      // In the water the camera follows the swimmer's head, not a standing height.
+      target.set(visual.x, self.y + (driving ? (hull && isBoat(hull) ? 2.4 : 1.2) : inWater(self) ? swimLift(self) + 0.45 : 1.5), visual.z);
       // Down or dead, the camera watches the body wherever it was thrown.
       const body = !driving && ragdolls.mode(`p${playerId}`) === 'limp' ? ragdolls.pelvis(`p${playerId}`, pelvis) : null;
       if (body) target.set(body.x, body.y + 0.9, body.z);
@@ -720,10 +780,11 @@ async function main(): Promise<void> {
       document.exitPointerLock?.();
     }
     wasSeated = seatedNow;
+    const onBoat = !!driving && !!predictor?.vehicle && isBoat(predictor.vehicle);
     // Aiming through a scope: the camera moves up to the aim point (the start of the server's aim
     // ray, so the reticle is exactly where the round goes) and zooms; the body is hidden.
     const held = WEAPONS[selfSnap?.weapon ?? 0];
-    const scoped = !!held?.scopeFov && input.wantsScope && !driving && !casino && (selfSnap?.health ?? 0) > 0 && !selfSnap?.reloading;
+    const scoped = !!held?.scopeFov && input.wantsScope && !driving && !casino && !(self && inWater(self)) && (selfSnap?.health ?? 0) > 0 && !selfSnap?.reloading;
     const fov = scoped ? held!.scopeFov! : 60;
     if (Math.abs(camera.fov - fov) > 0.01) {
       camera.fov += (fov - camera.fov) * Math.min(1, frameDt * 18);
@@ -734,10 +795,14 @@ async function main(): Promise<void> {
     input.touch.weapon = { name: held?.name ?? '', melee: held?.kind === 'melee', scope: !!held?.scopeFov };
     const body = avatars.get(playerId);
     if (scoped && body) body.visible = false;
-    const distance = scoped ? 0.05 : driving ? 7.5 : seatedNow ? 3.2 : casino || bankRoom ? 3.6 : 5;
+    const distance = scoped ? 0.05 : onBoat ? 13 : driving ? 7.5 : seatedNow ? 3.2 : casino || bankRoom ? 3.6 : 5;
+    // Over water the camera may follow a diver down, but stays clear of the seabed.
+    const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
+    const lowest = swimmer ? seabedY(CITY.lands, target.x, target.z) + 0.4 : 0.3;
     camera.position.set(
       target.x + Math.sin(input.yaw) * Math.cos(input.pitch) * distance,
-      Math.max(0.3, target.y - Math.sin(input.pitch) * distance),
+      // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
+      Math.max(lowest, target.y - Math.sin(input.pitch) * distance + (onBoat ? 3 : 0)),
       target.z + Math.cos(input.yaw) * Math.cos(input.pitch) * distance,
     );
     // Inside the gaming room the orbit camera stays within its walls and ceiling.
@@ -758,6 +823,14 @@ async function main(): Promise<void> {
       camera.position.fromArray(debug.view);
       camera.lookAt(debug.view[3]!, debug.view[4]!, debug.view[5]!);
     }
+    const wasSubmerged = underwater.submerged;
+    const murk = underwater.update(camera);
+    if (underwater.submerged !== wasSubmerged) {
+      world.setUnderwater(underwater.submerged ? underwater.color : null);
+      // Below the surface our own seabed (with caustics) takes over from the one the water refracts.
+      const refracted = bay?.group.getObjectByName('seabed');
+      if (refracted) refracted.visible = !underwater.submerged;
+    }
     world.follow(target);
     // The distant city is a backdrop: it travels with the player, so no island ever walks into it.
     skyline.mesh.position.set(target.x, 0, target.z);
@@ -771,6 +844,8 @@ async function main(): Promise<void> {
     ragdolls.step(frameDt);
     const modes = new Map<number, Mode>();
     const viewTick = Math.round(estimatedTick - INTERP_DELAY_TICKS);
+    const swimmers = new Set<number>(remotes.filter(swimmingPose).map((p) => p.id));
+    if (predictor?.state && swimmingPose(predictor.state)) swimmers.add(playerId);
     for (const p of remotes) {
       const avatar = avatars.get(p.id);
       if (avatar?.visible) modes.set(p.id, ragdolls.track(`p${p.id}`, avatar, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick: viewTick }, frameDt, () => locomotion.get(p.id)?.getUp() ?? null));
@@ -780,7 +855,8 @@ async function main(): Promise<void> {
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
-      else loco.update(frameDt, avatar.position);
+      else loco.update(frameDt, avatar.position, swimmers.has(id));
+      if (avatar) wetness.update(id, avatar, swimmers.has(id), frameDt);
       if (modes.has(id)) ragdolls.afterAnimation(`p${id}`);
     }
     // Guns go on after the clips, so the arm IK overrides the clip's arms and nothing else. Nobody holds one while down or getting up.
@@ -793,14 +869,15 @@ async function main(): Promise<void> {
     for (const p of remotes) {
       const avatar = avatars.get(p.id);
       const ball = holding(p.id);
-      if (avatar && locomotion.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') {
+      // Swimmers holster: no gun, and no arm IK fighting the stroke.
+      if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') {
         if (ball === null) weapons.pose(p.id, avatar, p.weapon, 0, p.reloading, frameDt);
         else if (ball >= 0) weapons.ball(p.id, avatar, ball);
         else weapons.remove(p.id);
       } else weapons.remove(p.id);
     }
     const myBall = holding(playerId);
-    if (mine && locomotion.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') {
+    if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') {
       if (myBall === null) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt);
       else if (myBall >= 0) weapons.ball(playerId, mine, myBall);
       else weapons.remove(playerId);
@@ -814,7 +891,7 @@ async function main(): Promise<void> {
     tracers.update(frameDt);
     bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
-    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own)?.name : undefined, owned: selfSnap.owned, scoped, cash: selfSnap.cash });
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own && !isBoat(own) ? fuelOf(own) : undefined, pump: own && !isBoat(own) ? fuelSiteAt(own)?.name : undefined, owned: selfSnap.owned, scoped, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk });
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.peds = peds;
     // The basketball: in its holder's hands as they're drawn, or replaying the server's shot.
@@ -844,11 +921,13 @@ async function main(): Promise<void> {
       dt: frameDt,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
       walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: driving }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
-      cars: vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, driver: v.driver, wrecked: v.wrecked, health: v.health })),
+      cars: vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren })),
       driving,
       own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
     fleet.update(carPoses, frameDt);
+    marine.update(boatPoses, frameDt, target);
+    policeLights.update(carPoses, camera, now / 1000);
     drivers.update(carPoses, camera);
     const hostagesDown = bank?.hostages === 'down';
     pedView.update(bankRoom ? [...peds, ...bankCast(bank?.hostages ?? 'calm')] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));
@@ -920,6 +999,10 @@ async function main(): Promise<void> {
     bags.dispose();
     fx.dispose();
     fleet.dispose();
+    marine.dispose();
+    underwater.dispose();
+    wetness.dispose();
+    policeLights.dispose();
     drivers.dispose();
     pedView.dispose();
     pickupsView.dispose();

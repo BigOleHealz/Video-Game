@@ -15,6 +15,8 @@ export interface CarSound {
   wrecked: boolean;
   /** 0..VEHICLE_HEALTH, for crash sounds. */
   health?: number;
+  /** A police car with its lights and siren on. */
+  siren?: boolean;
 }
 
 /** Engine loops, and tyre squeal, for the nearest cars. */

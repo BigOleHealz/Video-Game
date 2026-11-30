@@ -30,5 +30,13 @@
   "doorPull": {
     "duration": 7.5333,
     "groundSpeed": 0.0
+  },
+  "swim": {
+    "duration": 1.3333,
+    "groundSpeed": 0.0
+  },
+  "tread": {
+    "duration": 3.3333,
+    "groundSpeed": 0.0
   }
 }

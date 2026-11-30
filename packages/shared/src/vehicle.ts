@@ -73,8 +73,14 @@ export interface VehicleState {
   fuel?: number;
   /** Server only: driven by traffic. Not sent; cleared for good when a player takes the car. */
   ai?: boolean;
+  /** What it is (VehicleModel in boat.ts). Missing means the Cheetah. */
+  model?: number;
   /** The person at the wheel when no player is (a traffic driver): 0 or missing for nobody, else 1 + their look. Sent, so clients draw them. */
   occupant?: number;
+  /** A police cruiser (drawn in police paint with a light bar). Sent. */
+  police?: boolean;
+  /** Lights and siren on. Sent. */
+  siren?: boolean;
 }
 
 export const VEHICLE_HEALTH = 250;

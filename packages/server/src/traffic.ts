@@ -17,11 +17,15 @@ import {
   type Simulation,
   type Target,
   type VehicleState,
+  POLICE_LOOK,
 } from '@game/shared';
 import { PED_LOOKS } from './pedestrians';
+import { POLICE_LOOKS } from './police';
 
 /** Traffic vehicle ids start here, clear of the layout's parked cars. */
 export const TRAFFIC_ID_BASE = 100;
+/** Traffic ids wrap below here; police cruisers use the range above. */
+export const TRAFFIC_ID_END = 0xe000;
 /** Cars on the mainland grid at once. */
 export const TRAFFIC_COUNT = 10;
 /** Town cruising speed, m/s (about 40 km/h); each driver keeps their own pace around it. */
@@ -50,6 +54,16 @@ const SPAWN_CLEAR_OF_PLAYERS = 30;
 /** Top-up traffic appears at least this far from every player, mid-block, so nobody sees it pop in. */
 const SPAWN_OUT_OF_VIEW = 45;
 const SPAWN_CLEAR_OF_CARS = 12;
+/** Police patrol cars among the traffic when the police are on. */
+export const PATROL_COUNT = 2;
+/** A siren closing in within this range makes drivers pull over to the kerb and stop. */
+export const YIELD_RANGE = 45;
+/** Any moving siren this close keeps drivers pulled over, closing or not. */
+const YIELD_CLOSE = 12;
+/** How far right of the lane centre a driver pulls over: to the kerb, leaving the middle of the road clear. */
+export const YIELD_SHIFT = 1.3;
+/** Drivers stay pulled over this long after the last siren goes by. */
+const YIELD_HOLD_TICKS = 30;
 
 interface Driver {
   lane: number;
@@ -69,6 +83,10 @@ interface Driver {
   committed: boolean;
   /** This driver's cruising speed as a share of CRUISE_SPEED: some people drive a little faster. */
   pace: number;
+  /** Ticks left pulled over for a siren, 0 when not yielding. */
+  yielding: number;
+  /** A police patrol car: drives with the traffic, never yields, and can be called to a chase. */
+  patrol: boolean;
 }
 
 /** How fast a calm driver takes `turn`: a sideways-acceleration limit on its tightest curve. */
@@ -106,6 +124,8 @@ export class Traffic {
     seed = 1,
     readonly count = TRAFFIC_COUNT,
     private peds?: { targets(): readonly Target[] },
+    /** How many of the cars are police patrols. */
+    readonly patrols = 0,
   ) {
     this.lanes = buildLanes(sim.layout);
     this.routable = routableLanes(this.lanes);
@@ -134,12 +154,16 @@ export class Traffic {
     if (!force) for (const v of this.sim.vehicles.values()) if (Math.hypot(v.x - x, v.z - z) < SPAWN_CLEAR_OF_CARS) return 0;
     if (!force) for (const p of this.sim.players.values()) if (Math.hypot(p.x - x, p.z - z) < clearOfPlayers) return 0;
     const id = this.nextId++;
-    if (this.nextId > 0xfff0) this.nextId = TRAFFIC_ID_BASE;
-    // Somebody from the street cast at the wheel: pulled out, they become a pedestrian with the same body.
-    const occupant = 1 + this.rng.int(0, PED_LOOKS);
-    const pace = 0.88 + this.rng.next() * 0.22;
-    this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), speed: CRUISE_SPEED * pace * 0.6, health: VEHICLE_HEALTH, ai: true, occupant });
-    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, passing: 0, committed: false, pace });
+    if (this.nextId >= TRAFFIC_ID_END) this.nextId = TRAFFIC_ID_BASE;
+    let patrols = 0;
+    for (const d of this.drivers.values()) if (d.patrol) patrols++;
+    const patrol = patrols < this.patrols;
+    // Somebody from the street cast at the wheel: pulled out, they become a pedestrian with the same
+    // body. A patrol car has an officer from the police cast.
+    const occupant = patrol ? 1 + POLICE_LOOK + this.rng.int(0, POLICE_LOOKS) : 1 + this.rng.int(0, PED_LOOKS);
+    const pace = patrol ? 0.92 : 0.88 + this.rng.next() * 0.22;
+    this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), speed: CRUISE_SPEED * pace * 0.6, health: VEHICLE_HEALTH, ai: true, occupant, police: patrol });
+    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, passing: 0, committed: false, pace, yielding: 0, patrol });
     return id;
   }
 
@@ -154,6 +178,21 @@ export class Traffic {
     const straight = options.find((i) => lane.turns[i]!.kind === 'straight');
     if (straight !== undefined && this.rng.next() < 0.55) return straight;
     return options[this.rng.int(0, options.length)]!;
+  }
+
+  /** Patrol cars still driving with the traffic. */
+  patrolCars(): VehicleState[] {
+    const out: VehicleState[] = [];
+    for (const [id, d] of this.drivers) {
+      const v = d.patrol ? this.sim.vehicles.get(id) : undefined;
+      if (v) out.push(v);
+    }
+    return out;
+  }
+
+  /** Hands a patrol car over (to the pursuit): traffic stops driving it. */
+  release(id: number): void {
+    this.drivers.delete(id);
   }
 
   private remove(id: number): void {
@@ -208,6 +247,11 @@ export class Traffic {
       // Turning left across oncoming traffic: wait at the line until the other side is clear.
       else if (next?.kind === 'left' && toStop < 6 && this.oncoming(v)) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, toStop - 0.3)));
     }
+    // A siren coming: pull over to the kerb and stop until it has gone by (not in the middle of a junction).
+    if (!d.patrol && this.sirenNear(v)) d.yielding = YIELD_HOLD_TICKS;
+    else if (d.yielding > 0) d.yielding--;
+    // Easing off at a comfortable 4 m/s², not an emergency stop.
+    if (d.yielding > 0 && !turn) target = Math.min(target, Math.max(0, v.speed - 4 * TICK_DT));
     // Whatever is ahead: cars, wrecks, people in the road.
     const ahead = this.ahead(v.x, v.z, v.yaw, v.id, d.unstick > 0, d.passing);
     const gap = this.overtake(v, d, lane, turn, ahead);
@@ -253,14 +297,34 @@ export class Traffic {
       const headOn = ahead.id !== 0 && ahead.id !== d.passing && ahead.gap < 14;
       if (past || (stillAhead && ((toStop < 8 && !turning && !d.committed) || headOn))) d.passing = 0;
     }
-    let want = d.passing ? PASS_OFFSET : 0;
+    let want = d.passing ? PASS_OFFSET : d.yielding > 0 && !turning ? -YIELD_SHIFT : 0;
     // Pull back in only where our own lane is free beside us.
-    if (!d.passing && d.offset > 0.01 && !this.laneFree(v, d.offset)) want = d.offset;
+    if (!d.passing && !d.yielding && Math.abs(d.offset) > 0.01 && !this.laneFree(v, d.offset)) want = d.offset;
     const rate = (0.8 + 0.3 * v.speed) * TICK_DT;
     d.offset += Math.max(-rate, Math.min(rate, want - d.offset));
     // Creep while pulling out, so the car doesn't nose into what it's passing.
     if (d.passing && d.offset < PASS_OFFSET * 0.7) return Math.min(ahead.gap, STANDING_GAP + 0.6);
     return ahead.gap;
+  }
+
+  /** A police car with its siren on, closing on this car within YIELD_RANGE, or right by it. */
+  private sirenNear(v: VehicleState): boolean {
+    const vx = -Math.sin(v.yaw) * v.speed;
+    const vz = -Math.cos(v.yaw) * v.speed;
+    for (const o of this.sim.vehicles.values()) {
+      if (!o.siren || o.id === v.id || o.wrecked) continue;
+      const dx = o.x - v.x;
+      const dz = o.z - v.z;
+      const d = Math.hypot(dx, dz);
+      if (d > YIELD_RANGE) continue;
+      // A cruiser parked at a scene is passed like any stopped car, not waited for.
+      if (Math.abs(o.speed) < 2) continue;
+      if (d < YIELD_CLOSE) return true;
+      // Closing: the gap is shrinking.
+      const closing = -(dx * (-Math.sin(o.yaw) * o.speed - vx) + dz * (-Math.cos(o.yaw) * o.speed - vz)) / d;
+      if (closing > 1) return true;
+    }
+    return false;
   }
 
   /** No other vehicle overlapping the spot in our lane that we'd move back into. */

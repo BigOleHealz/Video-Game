@@ -178,7 +178,7 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   await game(b, (g) => g.casinoAction(5));
   for (const page of [a, b]) {
     await expect.poll(() => game(page, (g) => g.casino?.you.seat)).toBe(-1);
-    await walkTo(page, -62, 156.6, 0.9);
+    await walkTo(page, -62, 170.8, 0.9);
     await page.waitForTimeout(600);
     await tapUse(page);
     await expect.poll(() => game(page, (g) => g.casino === null), { timeout: 30_000 }).toBe(true);

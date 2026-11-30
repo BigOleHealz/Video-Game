@@ -81,6 +81,12 @@ export class World {
     }
   }
 
+  /** Under water the sky is never visible: anything that would show it shows the murk instead. */
+  setUnderwater(color: THREE.Color | null): void {
+    this.sky.visible = !color;
+    this.scene.background = color;
+  }
+
   /** The plain test ground, hidden once real streets and ground are built. */
   setGroundVisible(visible: boolean): void {
     this.ground.visible = visible;
