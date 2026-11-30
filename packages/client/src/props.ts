@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { color, mix, uniform, vertexColor } from 'three/tsl';
-import { createRng, onLand, signalLight, type BlockLayout } from '@game/shared';
+import { createRng, HARBOR_BEACH, onLand, signalLight, type BlockLayout } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { assemble } from './kit/assemble';
 import type { Kit } from './kit/kit-view';
@@ -72,6 +72,21 @@ export function palmPoses(layout: BlockLayout, spacing = 20): (PropPose & { scal
   return out;
 }
 
+/**
+ * Palms on Harbor Key's beach, in loose groups: along the inland side of the sunbed rows, at the north end
+ * behind the basketball court and round the skate park's seaward side. Clear of the courts, the club deck and the rows.
+ */
+const BEACH_PALMS: readonly [x: number, z: number][] = [
+  [64.6, -268.5], [66.1, -263.2], [63.9, -247.4], [65.4, -244.8], [64.4, -215.6], [63.6, -190.4], [66.0, -185.1],
+  [63.9, -170.2], [65.7, -164.6], [44.2, -275.4], [51.3, -276.6], [57.8, -171.0], [60.4, -158.8],
+];
+
+export function beachPalmPoses(layout: BlockLayout): (PropPose & { scale: number })[] {
+  if (!layout.lands.some((l) => l.name === HARBOR_BEACH.name)) return [];
+  const rng = createRng(0xb7a1);
+  return BEACH_PALMS.map(([x, z]) => ({ x, z, yaw: rng.next() * Math.PI * 2, scale: 1.2 + rng.next() * 0.5 }));
+}
+
 export const PALM_MODEL = 'marina-palm';
 
 /**
@@ -122,7 +137,7 @@ export class StreetProps {
   /** Adds palms once the palm model has loaded. */
   async addPalms(assets: AssetLibrary, layout: BlockLayout): Promise<void> {
     if (!assets.has(PALM_MODEL)) return;
-    const poses = palmPoses(layout, this.quality.palmSpacing);
+    const poses = [...palmPoses(layout, this.quality.palmSpacing), ...beachPalmPoses(layout)];
     if (!poses.length) return;
     const gltf = await assets.gltf(PALM_MODEL);
     gltf.scene.updateMatrixWorld(true);

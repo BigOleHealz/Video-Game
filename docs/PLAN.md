@@ -121,6 +121,10 @@ The whole downtown grid with streaming, towers with LOD and impostors, interiors
 **M3. Water, the causeway and Harbor Key**
 The bay water, swimming and diving, boats with wakes, the causeway drawbridge, the Harbor Key avenue and beach, the market and fuel station, the beach club, and the sports and skate mini games. Marine life.
 
+*Harbor Key beach and courts polish (the user's asks, 2026-11-30):*
+- **Beach look.** Sand instead of paving (ambientCG Ground093C, toned warm), a dune ridge over the seawall's collider that slopes wet into the water with the foam on its waterline, dune grass, palms, and rows of sunbeds with umbrellas (colliders shared with the server). Next step if wanted: walking down into the surf, which needs a wading mode in the shared sim instead of the seawall vault.
+- **Basketball quality.** Players dribble with the ball bouncing in sync with the hand (in-place mocap), shoot with a real jump-shot and set-shot motion, pass with a chest pass, and the ball reads right off the rim, backboard and floor (spin, damping, a proper bounce sound).
+
 **Drawbridges (M3/M4, the user's spec, 2026-11-30).** The causeway and the Lantern Bridge are elevated bascule bridges that really open:
 - **Elevated decks.** The road climbs at 8% to 2.9 m above street level (3.8 m above the water), with smoothed crests. Closed, they clear 3.1 m: the jet ski, speedboat and RIB pass under, but the cruiser (3.6 m air draft) needs the span open. Piers stand in the water with the channel kept clear, and parapets run along the deck. Walkers, peds, traffic and cars follow the deck height. Boats are stopped by a bridge only where their air draft is taller than the clearance above them.
 - **Cars leave the ground.** Vehicles get vertical speed. A car that crests faster than the ground falls away flies ballistically (no grip, no steering) and lands with a pitch kick, taking damage on a hard landing. This is on the wire (vehicle vertical speed) and predicted like the rest of the drive.
