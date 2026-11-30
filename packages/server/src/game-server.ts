@@ -16,7 +16,7 @@ export interface GameServerOptions {
   allowedOrigins?: string[];
   /** Players per room (ROOM_CAPACITY, default 10). */
   roomCapacity?: number | undefined;
-  /** Rooms this process runs at once (MAX_ROOMS, default 3). */
+  /** Rooms this process runs at once (MAX_ROOMS, default 2, set by perf/rooms.ts). */
   maxRooms?: number | undefined;
   /** Slots quick join leaves free per room for friends and reconnects (default 2). */
   roomReserve?: number | undefined;

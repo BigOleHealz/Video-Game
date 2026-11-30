@@ -67,7 +67,7 @@ export class BeachClubView {
   private readonly portal: THREE.MeshStandardNodeMaterial;
   private readonly bulbs: THREE.MeshStandardNodeMaterial;
 
-  constructor(shadows: boolean) {
+  constructor(shadows: boolean, private readonly drawDistance = Infinity) {
     this.group.name = 'beach-club';
     const D = CLUB_DECK;
     const P = CLUB_POOL;
@@ -245,7 +245,15 @@ export class BeachClubView {
   }
 
   /** Pulses the portal and the bulbs on the beat (`seconds` on the world clock, so every client is in step). */
-  update(seconds: number): void {
+  update(seconds: number, camera?: { x: number; z: number }): void {
+    // Past the draw distance (to the deck's nearest edge) the club isn't drawn: a dozen draws saved on the far side of the bay.
+    if (camera) {
+      const D = CLUB_DECK;
+      const dx = Math.max(0, Math.abs(camera.x - D.x) - D.w / 2);
+      const dz = Math.max(0, Math.abs(camera.z - D.z) - D.d / 2);
+      this.group.visible = Math.hypot(dx, dz) < this.drawDistance;
+      if (!this.group.visible) return;
+    }
     const beat = (seconds * CLUB_TEMPO) / 60;
     const kick = Math.exp(-(beat % 1) * 5);
     this.portal.emissiveIntensity = 0.9 + 0.8 * kick;

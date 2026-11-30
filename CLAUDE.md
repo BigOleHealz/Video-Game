@@ -36,7 +36,7 @@ KTX2 textures need `toktx` from KTX-Software on the build machine; without it th
 
 `render.yaml` defines `game-server` (Docker, starter plan = 0.5 CPU / 512 MB, health check `/healthz`) and `game-client` (static site on Render's CDN, which runs `pnpm assets` and builds the client with `VITE_SERVER_URL` from the server's host). Set `ALLOWED_ORIGINS` on the server to the client's URL.
 
-Rooms: `ROOM_CAPACITY` (players per room, default 10), `MAX_ROOMS` (rooms per process, default 3) and `ROOM_NAME` (default `Bay`, giving rooms `bay-1`, `bay-2`...). A browser client opens `/ws?v=<protocol>` and sends a Join (room id or quick join, resume token, O2 ticket); a bare `/ws` quick-joins at once for bots and tests. `GET /api/rooms` lists rooms. Dropped players keep their character for 30 s; `SIGTERM` drains (close code `Restarting`) so clients rejoin the same room id on the new instance. Close codes are `CloseCode` in `shared/net/session-codec.ts`.
+Rooms: `ROOM_CAPACITY` (players per room, default 10), `MAX_ROOMS` (rooms per process, default 2, from `pnpm --filter @game/server perf:rooms`) and `ROOM_NAME` (default `Bay`, giving rooms `bay-1`, `bay-2`...). A browser client opens `/ws?v=<protocol>` and sends a Join (room id or quick join, resume token, O2 ticket); a bare `/ws` quick-joins at once for bots and tests. `GET /api/rooms` lists rooms. Dropped players keep their character for 30 s; `SIGTERM` drains (close code `Restarting`) so clients rejoin the same room id on the new instance. Close codes are `CloseCode` in `shared/net/session-codec.ts`.
 
 ## CI
 

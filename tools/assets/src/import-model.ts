@@ -6,7 +6,7 @@
  * result.
  *
  *   tsx src/import-model.ts <in.glb> <out.glb> [--tris 12000] [--tex 1024] [--length 5.8] [--rx 0] [--ry 0] [--rz 0]
- *                           [--ground] [--no-join] [--car]
+ *                           [--ground] [--no-join] [--car] [--mirror [--flip-u]]
  *
  * --rx/--ry/--rz: rotations in degrees (applied X, then Y, then Z) to put the model's nose on -Z (or -X for the
  * reef fish: see packages/client/src/reef-fish.ts) and its up on +Y. --length scales the longest axis to that many
@@ -104,7 +104,7 @@ function bake(node: Node, prim: Primitive, extra: Mat): void {
 }
 
 /** Parts of a car nobody sees from the street. */
-const CAR_HIDDEN = /^(Door_?inner|Door_.*_Inner|Doorcard|Hood_?inner|Trunk_?(door|lid)?_?inner|Trunkdoor_(inner|card)|Engine|Transfer|Sweepers|pusher|Exhaust|Suspension|Brakes?_|Numberplate|Front_plate|Rear_plate|Badge|.*badges?_|Body_badge|Grill_badge|gearknob|Steering_column|Rarview|Rearview|Front_Splitter)/i;
+const CAR_HIDDEN = /^(Door_?inner|Door_.*_Inner|Doorcard|Hood_?inner|Trunk_?(door|lid)?_?inner|Trunkdoor_(inner|card)|Engine|Transfer|Sweepers|pusher|Exhaust|Suspension|Brakes?_|Numberplate|Front_plate|Rear_plate|Badge|.*badges?_|Body_badge|Grill_badge|gearknob|Steering_column|Rarview|Rearview|Front_Splitter|Lightbar|Anthena|Antenna)/i;
 const WHEEL = /^Wheel_(FL|FR|RL|RR)(_|$)/;
 
 export interface ImportOptions {
@@ -117,6 +117,10 @@ export interface ImportOptions {
   ground: boolean;
   join: boolean;
   car?: boolean;
+  /** Mirror the model left to right (a right-hand-drive car becomes left-hand drive): positions, normals, tangents and winding. */
+  mirror?: boolean;
+  /** With `mirror`: also flip the texture coordinates, which reads mirrored text the right way round. */
+  flipU?: boolean;
 }
 
 export async function importModel(input: Uint8Array, opts: ImportOptions): Promise<Uint8Array> {
@@ -173,6 +177,42 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
       for (let i = 0; i < position.getCount(); i++) {
         position.getElement(i, v);
         position.setElement(i, apply(fit, v[0]!, v[1]!, v[2]!));
+      }
+    }
+  }
+
+  if (opts.mirror) {
+    for (const node of nodes) {
+      for (const prim of node.getMesh()!.listPrimitives()) {
+        const flip = (name: string, w?: boolean): void => {
+          const a = prim.getAttribute(name);
+          if (!a) return;
+          const e = a.getElementSize();
+          const tmp = new Array<number>(e).fill(0);
+          for (let i = 0; i < a.getCount(); i++) {
+            a.getElement(i, tmp);
+            tmp[0] = -tmp[0]!;
+            if (w && e === 4) tmp[3] = -tmp[3]!;
+            a.setElement(i, tmp);
+          }
+        };
+        flip('POSITION');
+        flip('NORMAL');
+        flip('TANGENT', true);
+        if (opts.flipU) {
+          const uv = prim.getAttribute('TEXCOORD_0');
+          if (uv) for (let i = 0; i < uv.getCount(); i++) {
+            const t = [0, 0];
+            uv.getElement(i, t);
+            uv.setElement(i, [1 - t[0]!, t[1]!]);
+          }
+        }
+        const idx = prim.getIndices();
+        if (idx) for (let i = 0; i + 2 < idx.getCount(); i += 3) {
+          const b = idx.getScalar(i + 1);
+          idx.setScalar(i + 1, idx.getScalar(i + 2));
+          idx.setScalar(i + 2, b);
+        }
       }
     }
   }
@@ -297,6 +337,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     ground: args.includes('--ground'),
     join: !args.includes('--no-join'),
     car: args.includes('--car'),
+    mirror: args.includes('--mirror'),
+    flipU: args.includes('--flip-u'),
   });
   writeFileSync(output, bytes);
   console.error(`${output}: ${(bytes.byteLength / 1024).toFixed(0)} KB`);
