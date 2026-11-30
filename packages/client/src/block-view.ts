@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bridgesOf, CUL_DE_SAC_RADIUS, deckAt, deckStations, EAST_QUAY, edgeOf, shoreEdges, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { sandParts, shoreMaterial } from './beach-shore';
+import { lawnEdges, lawnRects } from './ground-zones';
 
 /**
  * GREYBOX for the slice while the building kit is made: plain massing boxes,
@@ -135,7 +136,7 @@ const SEAWALL_FOOT = WATER_LEVEL - 2.6;
  * The mainland's ground: sidewalk paving over the land, asphalt along each road's own span, paint,
  * and a concrete seawall round the edge. The bay itself is water/water.ts.
  */
-export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Material; sidewalk: THREE.Material; concrete: THREE.Material; sand: THREE.Material }): { group: THREE.Group; dispose(): void } {
+export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Material; sidewalk: THREE.Material; concrete: THREE.Material; sand: THREE.Material; grass: THREE.Material }): { group: THREE.Group; dispose(): void } {
   const group = new THREE.Group();
   group.name = 'streets';
   // Over a bridge the road, sidewalks and paint ride its raised deck.
@@ -166,8 +167,14 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     }),
     ...layout.roads.flatMap((r) => (r.culDeSac ? [turningCircle(r)] : [])),
   ], materials.asphalt, 'roads');
-  // Kerb stones along every road edge (dropped at the crossings) and a concrete gutter at their foot.
-  add(kerbParts(layout.roads, layout.lands.filter((l) => l.kind === 'bridge')), materials.concrete, 'kerbs');
+  // Lawns on the open ground (ground-zones.ts), a few centimetres proud of the paving, inside a low concrete edging.
+  const lawns = lawnRects(layout);
+  if (lawns.length) add(lawns.map(([w, n, e, so]) => rect(w, e, n, so, LAWN_TOP)), materials.grass, 'lawns');
+  const edging = lawnEdges(layout).map((e) =>
+    e.z0 === e.z1 ? slab(e.x0 - EDGING / 2, e.x1 + EDGING / 2, e.z0 - EDGING / 2, e.z0 + EDGING / 2, -0.02, LAWN_TOP + 0.04) : slab(e.x0 - EDGING / 2, e.x0 + EDGING / 2, e.z0 - EDGING / 2, e.z1 + EDGING / 2, -0.02, LAWN_TOP + 0.04),
+  );
+  // Kerb stones along every road edge (dropped at the crossings), a concrete gutter at their foot, and the lawn edging.
+  add([...kerbParts(layout.roads, layout.lands.filter((l) => l.kind === 'bridge')), ...edging], materials.concrete, 'kerbs');
   // Seawall: a concrete wall just outside the land's edge, from below the water up to a low parapet.
   const t = SEAWALL_THICKNESS;
   const wall = (x0: number, x1: number, z0: number, z1: number) => new THREE.BoxGeometry(x1 - x0, SEAWALL_TOP - SEAWALL_FOOT, z1 - z0).translate((x0 + x1) / 2, (SEAWALL_TOP + SEAWALL_FOOT) / 2, (z0 + z1) / 2);
@@ -180,7 +187,13 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     const [b0, b1] = e.out > 0 ? [e.at, e.at + t] : [e.at - t, e.at];
     return e.axis === 'x' ? wall(a0, a1, b0, b1) : wall(b0, b1, a0, a1);
   });
-  add(walls.map(metreUvs), materials.concrete, 'seawall');
+  // A coping along the top: a slightly wider, heavier stone that reads as a finished edge, not a box.
+  const coping = shoreEdges(layout.lands).filter((e) => !alongBridge(e) && !sands.some((l) => edgeOf(e, l)) && !isDockEdge(e, EAST_QUAY)).map((e) => {
+    const [a0, a1] = [e.from - t - COPING_LIP, e.to + t + COPING_LIP];
+    const [b0, b1] = e.out > 0 ? [e.at - COPING_LIP, e.at + t + COPING_LIP] : [e.at - t - COPING_LIP, e.at + COPING_LIP];
+    return e.axis === 'x' ? slab(a0, a1, b0, b1, SEAWALL_TOP - 0.02, SEAWALL_TOP + COPING_HEIGHT) : slab(b0, b1, a0, a1, SEAWALL_TOP - 0.02, SEAWALL_TOP + COPING_HEIGHT);
+  });
+  add([...walls.map(metreUvs), ...coping], materials.concrete, 'seawall');
 
   // Paint: per-vertex colour so white and yellow share one draw call.
   const paint: THREE.BufferGeometry[] = [];
@@ -237,6 +250,13 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     },
   };
 }
+
+/** Lawn surface height, and the concrete edging strip round each lawn. */
+const LAWN_TOP = 0.03;
+const EDGING = 0.14;
+/** The seawall's coping: how far it overhangs each face, and its height over the wall's top. */
+const COPING_LIP = 0.06;
+const COPING_HEIGHT = 0.08;
 
 /** Kerb stone: width (on the pavement side of the road's edge) and height over the street; lower where a crosswalk meets it. */
 export const KERB_WIDTH = 0.25;

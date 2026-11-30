@@ -28,6 +28,7 @@ const SURFACES: Record<string, { tinted?: boolean; metal?: boolean; roughness?: 
   tile: { roughness: 0.6 },
   metal: { tinted: true, metal: true, roughness: 0.5 },
   sidewalk: {},
+  grass: { roughness: 0.95 },
   asphalt: { offset: true },
   sand: {},
   deck: { tinted: true, roughness: 0.92, lazy: true, base: 0x8c7a66 },

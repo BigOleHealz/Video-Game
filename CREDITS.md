@@ -759,6 +759,7 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 | concrete | Concrete034 | https://ambientcg.com/view?id=Concrete034 |
 | roof | Concrete044C | https://ambientcg.com/view?id=Concrete044C |
 | sidewalk | PavingStones136 | https://ambientcg.com/view?id=PavingStones136 |
+| grass | Grass004 | https://ambientcg.com/view?id=Grass004 |
 | asphalt | Asphalt031 | https://ambientcg.com/view?id=Asphalt031 |
 | tile | Tiles107 | https://ambientcg.com/view?id=Tiles107 |
 | metal | Metal049A | https://ambientcg.com/view?id=Metal049A |
