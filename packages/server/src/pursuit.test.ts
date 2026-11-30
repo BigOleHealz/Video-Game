@@ -210,6 +210,28 @@ describe('police pursuit', () => {
     expect(down.length).toBe(2);
   });
 
+  it('picks a cruiser spawn with a handful of sight rays, not one per road spot', () => {
+    // Regression: every spot on every lane within reach cast a ray from each player, about 2 to 3 ms in the tick that
+    // spawned a cruiser, the server perf run's worst ticks. Only spots that could still win are checked now.
+    const { room } = suspect();
+    const physics = room.sim.physics;
+    const cast = physics.raycast.bind(physics);
+    let rays = 0;
+    let spawnRays = -1;
+    physics.raycast = (...args: Parameters<typeof cast>) => {
+      rays++;
+      return cast(...args);
+    };
+    for (let i = 0; i < 30 * 2 && spawnRays < 0; i++) {
+      rays = 0;
+      room.step();
+      if (cruisers(room).length) spawnRays = rays;
+    }
+    physics.raycast = cast;
+    expect(spawnRays).toBeGreaterThanOrEqual(0);
+    expect(spawnRays).toBeLessThan(10);
+  });
+
   it('keeps chase speed sane and a tick of three cruisers cheap', () => {
     const { room, p, car } = suspect('defeat', 2);
     let fastest = 0;
