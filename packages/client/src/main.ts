@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, wheelAngle, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
+import { FuelView } from './fuel-view';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
@@ -126,6 +127,9 @@ async function main(): Promise<void> {
     world.scene.add(block.group);
     disposers.push(() => block.dispose());
   }
+  const fuelView = new FuelView(profile.tier !== 'low');
+  world.scene.add(fuelView.group);
+  disposers.push(() => fuelView.dispose());
   const placeholder = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8).translate(0, 0.9, 0);
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
@@ -292,6 +296,8 @@ async function main(): Promise<void> {
     get visual() { return predictor?.state ? predictor.visual : null; },
     get driving() { return predictor?.state?.vehicle ?? 0; },
     get health() { return selfSnap?.health ?? 0; },
+    /** The predicted tank of the car we drive, 0..100, or null on foot. */
+    get fuel() { const id = predictor?.state?.vehicle ?? 0; const v = id ? sim.vehicles.get(id) : undefined; return v ? fuelOf(v) : null; },
     get wanted() { return selfSnap?.wanted ?? null; },
     get ammo() { return selfSnap?.ammo ?? 0; },
     get shots() { return shotsSeen; },
@@ -555,7 +561,7 @@ async function main(): Promise<void> {
     destructionView.update(frameDt, movers);
     tracers.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
-    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted });
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own)?.name : undefined, wanted: selfSnap.wanted });
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.peds = peds;
     audio.update({

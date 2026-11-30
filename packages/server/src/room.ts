@@ -10,6 +10,7 @@ import {
   createRng,
   PED_ID_BASE,
   VEHICLE_HEALTH,
+  fuelOf,
   CRASH_DAMAGE_PER_MS,
   CRASH_DAMAGE_SPEED,
   Simulation,
@@ -195,7 +196,7 @@ export class Room {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
-      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked,
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, fuel: fuelOf(v),
     }));
   }
 }

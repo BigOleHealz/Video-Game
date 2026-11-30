@@ -396,6 +396,12 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
     const v = await game(b, (g) => (g as unknown as { vehicles: Car[] }).vehicles.find((v) => v.id === 1)!);
     return Math.hypot(v.x - car.x, v.z - car.z);
   }).toBeGreaterThan(8);
+  // Driving burned fuel: A's predicted tank and the one B is sent agree within a tenth or two.
+  const fuelA = (await game(a, (g) => (g as unknown as { fuel: number | null }).fuel))!;
+  expect(fuelA).toBeLessThan(100);
+  const fuelB = await game(b, (g) => (g as unknown as { vehicles: { id: number; fuel: number }[] }).vehicles.find((v) => v.id === 1)!.fuel);
+  expect(fuelB).toBeLessThan(100);
+  expect(Math.abs(fuelA - fuelB)).toBeLessThan(0.3);
 
   // A looks back over the boot and lets go: the camera stays looking back, with no snap behind the car.
   type Look = { yaw: number; setYaw(y: number): void; vehicles: Car[] };
