@@ -363,6 +363,11 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   await join(a);
   await join(b);
   await expect.poll(() => game(b, (g) => (g as unknown as { pedsDrawn: number }).pedsDrawn), { timeout: 30_000 }).toBeGreaterThan(0);
+  // Then B's page is frozen (no scripts, no frames; its socket stays open) while A hunts: even a small second client
+  // rendering took enough of the runner that A's rounds missed for the whole 45 s (#260's first runs). B thaws once
+  // the pedestrian is down and catches up on the snapshots it was sent meanwhile.
+  const cdpB = await b.context().newCDPSession(b);
+  await cdpB.send('Page.setWebLifecycleState', { state: 'frozen' });
   await expect.poll(() => game(a, (g) => (g as unknown as Debug).wanted?.phase ?? ''), { timeout: 10_000 }).toBe('clear');
   // Hunt the nearest pedestrian in plain sight (no wall, car or the other player in the way): walk at them until
   // they're 3 to 12 m away, then shoot until the police take notice. Close enough that two carbine hits land before they
@@ -443,6 +448,7 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
     throw new Error(`${e.message}\nlast look: ${lastLook[0]}`);
   });
   expect(await game(a, (g) => (g as unknown as Debug).wanted?.stars ?? 0)).toBeGreaterThan(0);
+  await cdpB.send('Page.setWebLifecycleState', { state: 'active' });
   await game(a, (g) => g.press('KeyW', false));
   await game(a, (g) => g.press('ShiftLeft', false));
   await game(a, (g) => g.press('Mouse0', false));

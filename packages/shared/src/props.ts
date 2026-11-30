@@ -5,6 +5,7 @@ import { HARBOR_BEACH } from './world/city';
 import { beachClubFloor, CLUB_LOOSE, type Fixture } from './leisure/beach-club';
 import { onLand, type BlockLayout, type Land } from './world/block';
 import { bridgeSurface, bridgesOf, overBridge } from './bridge';
+import { onBase } from './world/military';
 import { beachGround, WATER_LEVEL } from './water';
 import { createRng } from './rng';
 import { TICK_HZ } from './constants';
@@ -308,7 +309,8 @@ export function streetFurniture(layout: BlockLayout): { kind: PropKind; x: numbe
       if (along < r.from - 1 || along > r.to + 1) continue;
       if (Math.abs(across) < r.width / 2 + (i === own ? 0.3 : 4)) return false;
     }
-    if (!onLand(layout, x, z, 1) || bridges.some((b) => overBridge(b, x, z))) return false;
+    // No street furniture on the military island: the base is dressed by its own module.
+    if (!onLand(layout, x, z, 1) || bridges.some((b) => overBridge(b, x, z)) || onBase(x, z)) return false;
     return !layout.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 + reach && Math.abs(z - b.z) < b.d / 2 + reach);
   };
   layout.lamps.forEach((lamp) => {

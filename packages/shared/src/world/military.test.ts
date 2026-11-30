@@ -1,0 +1,210 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { BRIDGE_RISE, bridgeFootprints, bridgeSurface, bridgesOf, deckAt, LEAF_LENGTH, LEAF_OPEN, LeafPhase, overBridge, rampGrade, roadTilt, toLocal } from '../bridge';
+import { TICK_DT } from '../constants';
+import { Buttons } from '../movement';
+import { initPhysics } from '../physics';
+import { Predictor } from '../prediction';
+import { Simulation } from '../sim';
+import { createVehicle } from '../vehicle';
+import { createBoat, VehicleModel } from '../boat';
+import { WATER_LEVEL } from '../water';
+import { buildLanes, routableLanes } from './lanes';
+import { CITY, HARBOR_KEY } from './city';
+import { BASE_BUILDINGS, BASE_ROAD_Z, BASE_STATICS, CITY_WITH_BASE, hasBase, MILITARY_BRIDGE, MILITARY_ISLAND, SPINE_X } from './military';
+
+const bridges = bridgesOf(CITY_WITH_BASE.lands);
+const span = bridges.find((b) => b.name === MILITARY_BRIDGE.name)!;
+/** World x along the military bridge's centre line at its local z. */
+const xAt = (lz: number) => -lz;
+
+describe('the military island layout', () => {
+  it('leaves the default city alone and adds the island only to its own layout', () => {
+    expect(hasBase(CITY)).toBe(false);
+    expect(hasBase(CITY_WITH_BASE)).toBe(true);
+    // Everything the city has keeps its index, so per-index ids (glass panes, boats) match the default rooms'.
+    CITY.buildings.forEach((b, i) => expect(CITY_WITH_BASE.buildings[i]).toBe(b));
+    CITY.lands.forEach((l, i) => expect(CITY_WITH_BASE.lands[i]).toBe(l));
+    expect(CITY_WITH_BASE.boats).toBe(CITY.boats);
+    expect(bridgesOf(CITY.lands).map((b) => b.name)).toEqual(['Causeway', 'Lantern Bridge']);
+  });
+
+  it('joins Harbor Key to the island with an east-west drawbridge no steeper than the others', () => {
+    expect(span.axis).toBe('ew');
+    expect(MILITARY_BRIDGE.east).toBe(HARBOR_KEY.west);
+    expect(MILITARY_BRIDGE.west).toBe(MILITARY_ISLAND.east);
+    expect(rampGrade(span)).toBeLessThan(0.086);
+    expect(span.width).toBe(20);
+    // Centred on the street it carries.
+    expect(span.x).toBe(BASE_ROAD_Z);
+    // Street level at both ends, the crest at mid-span.
+    expect(bridgeSurface(bridges, MILITARY_BRIDGE.east - 0.01, BASE_ROAD_Z)!.h).toBeCloseTo(0, 3);
+    expect(bridgeSurface(bridges, MILITARY_BRIDGE.west + 0.01, BASE_ROAD_Z)!.h).toBeCloseTo(0, 3);
+    expect(bridgeSurface(bridges, (MILITARY_BRIDGE.east + MILITARY_BRIDGE.west) / 2, BASE_ROAD_Z)!.h).toBe(BRIDGE_RISE);
+    // Its piers stand in the water off both shores, under the bridge.
+    for (const f of bridgeFootprints(span)) {
+      expect(f.x0).toBeGreaterThan(MILITARY_BRIDGE.west);
+      expect(f.x1).toBeLessThan(MILITARY_BRIDGE.east);
+    }
+  });
+
+  it('tilts a car nose-up climbing the ramp westward, and level crossing it', () => {
+    const x = MILITARY_BRIDGE.east - 20;
+    // Heading west (yaw +90 degrees) from Harbor Key: climbing.
+    expect(roadTilt(bridges, x, BASE_ROAD_Z, Math.PI / 2).pitch).toBeGreaterThan(0.05);
+    expect(roadTilt(bridges, x, BASE_ROAD_Z, -Math.PI / 2).pitch).toBeLessThan(-0.05);
+    expect(Math.abs(roadTilt(bridges, x, BASE_ROAD_Z, 0).pitch)).toBeLessThan(1e-9);
+    // Crossing it northward, the west (left) side is higher: rolled left side up.
+    expect(roadTilt(bridges, x, BASE_ROAD_Z, 0).roll).toBeLessThan(-0.05);
+  });
+
+  it('puts every building on the island, clear of the roads and of each other', () => {
+    const roads = CITY_WITH_BASE.roads;
+    for (const b of BASE_BUILDINGS) {
+      expect(b.x - b.w / 2).toBeGreaterThan(MILITARY_ISLAND.west + 3);
+      expect(b.x + b.w / 2).toBeLessThan(MILITARY_ISLAND.east - 3);
+      expect(b.z - b.d / 2).toBeGreaterThan(MILITARY_ISLAND.north + 3);
+      expect(b.z + b.d / 2).toBeLessThan(MILITARY_ISLAND.south - 3);
+      for (const r of roads) {
+        const [lo, hi, a0, a1] = r.axis === 'ns' ? [b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2] : [b.z - b.d / 2, b.z + b.d / 2, b.x - b.w / 2, b.x + b.w / 2];
+        const crosses = hi > r.at - r.width / 2 - CITY_WITH_BASE.sidewalk && lo < r.at + r.width / 2 + CITY_WITH_BASE.sidewalk && a1 > r.from && a0 < r.to;
+        expect(crosses, `${b.id} on a road`).toBe(false);
+      }
+      for (const o of BASE_BUILDINGS) {
+        if (o === b) continue;
+        expect(Math.abs(o.x - b.x) >= (o.w + b.w) / 2 || Math.abs(o.z - b.z) >= (o.d + b.d) / 2).toBe(true);
+      }
+    }
+  });
+
+  it('keeps every fence post, barrier and tower off the base roads and the gate lane', () => {
+    const roads = CITY_WITH_BASE.roads.filter((r) => (r.axis === 'ns' ? r.at : r.from) < HARBOR_KEY.west);
+    expect(roads.length).toBeGreaterThan(2);
+    for (const s of BASE_STATICS) {
+      for (const r of roads) {
+        const [across, along] = r.axis === 'ns' ? [[s.x - s.hx, s.x + s.hx], [s.z - s.hz, s.z + s.hz]] : [[s.z - s.hz, s.z + s.hz], [s.x - s.hx, s.x + s.hx]];
+        const hit = across[1]! > r.at - r.width / 2 && across[0]! < r.at + r.width / 2 && along[1]! > r.from && along[0]! < r.to;
+        expect(hit, `static at ${s.x.toFixed(1)}, ${s.z.toFixed(1)} on a road`).toBe(false);
+      }
+    }
+  });
+
+  it('keeps traffic out: no turn from the city leads onto the island or its bridge', () => {
+    const lanes = buildLanes(CITY_WITH_BASE);
+    const ok = routableLanes(lanes);
+    const west = new Set(lanes.filter((l) => Math.min(l.ax, l.bx) < HARBOR_KEY.west - 1).map((l) => l.id));
+    expect(west.size).toBeGreaterThan(0);
+    for (const l of lanes) {
+      if (!ok[l.id] || west.has(l.id)) continue;
+      for (const t of l.turns) if (ok[t.to]) expect(west.has(t.to)).toBe(false);
+    }
+    // Westbound lanes on the island dead-end, so they're never routable.
+    for (const l of lanes) if (west.has(l.id) && l.dx < 0) expect(ok[l.id]).toBe(false);
+  });
+});
+
+describe('crossing the military bridge', () => {
+  beforeAll(() => initPhysics());
+  const y = BASE_ROAD_Z - 2.5;
+
+  it('carries a walker over the crest and onto the island', () => {
+    const sim = new Simulation(CITY_WITH_BASE);
+    sim.setPlayer(1, { x: HARBOR_KEY.west + 4, y: 0, z: BASE_ROAD_Z - 7.5, vx: 0, vz: 0, yaw: Math.PI / 2, vehicle: 0 });
+    let top = 0;
+    for (let i = 1; i < 30 * 25; i++) {
+      sim.applyInput(1, { seq: i, moveX: -1, moveZ: 0, yaw: 0, buttons: Buttons.Sprint }, TICK_DT);
+      const p = sim.players.get(1)!;
+      if (overBridge(span, p.x, p.z)) expect(p.y).toBeCloseTo(deckAt(span, toLocal(span, p.x, p.z)[1])!.h, 3);
+      top = Math.max(top, p.y);
+    }
+    expect(top).toBeCloseTo(BRIDGE_RISE, 3);
+    expect(sim.players.get(1)!.x).toBeLessThan(MILITARY_ISLAND.east);
+    sim.dispose();
+  });
+
+  it('drives a car over it on the deck, and the client predicts it exactly', () => {
+    const server = new Simulation(CITY_WITH_BASE);
+    const x0 = HARBOR_KEY.west + 20;
+    server.setVehicle({ ...createVehicle(900, x0, y, Math.PI / 2), driver: 1 });
+    server.setPlayer(1, { x: x0, y: 0, z: y, vx: 0, vz: 0, yaw: Math.PI / 2, vehicle: 900 });
+    const client = new Simulation(CITY_WITH_BASE);
+    client.setVehicle({ ...server.vehicles.get(900)! });
+    client.setPlayer(1, { ...server.players.get(1)! });
+    const predictor = new Predictor(client, 1);
+    let top = 0;
+    for (let i = 0; i < 30 * 8; i++) {
+      const input = { seq: i + 1, moveX: 0, moveZ: -0.7, yaw: 0, buttons: 0 };
+      predictor.apply(input);
+      server.applyInput(1, input, TICK_DT);
+      const v = server.vehicles.get(900)!;
+      if (overBridge(span, v.x, v.z)) expect(v.y).toBeCloseTo(deckAt(span, toLocal(span, v.x, v.z)[1])!.h, 3);
+      expect(v.vy).toBeUndefined();
+      top = Math.max(top, v.y);
+      if (i % 30 === 29) {
+        const before = { ...client.vehicles.get(900)! };
+        predictor.reconcile({ ...server.players.get(1)! }, [{ ...v }], input.seq);
+        expect(client.vehicles.get(900)).toEqual(before);
+      }
+    }
+    expect(top).toBeCloseTo(BRIDGE_RISE, 3);
+    expect(server.vehicles.get(900)!.x).toBeLessThan(MILITARY_ISLAND.east);
+    server.dispose();
+    client.dispose();
+  });
+
+  it('drives a car from Harbor Key through the gate to the spine road without hitting anything', () => {
+    const sim = new Simulation(CITY_WITH_BASE);
+    const x0 = HARBOR_KEY.west + 20;
+    sim.setVehicle({ ...createVehicle(900, x0, y, Math.PI / 2), driver: 1 });
+    sim.setPlayer(1, { x: x0, y: 0, z: y, vx: 0, vz: 0, yaw: Math.PI / 2, vehicle: 900 });
+    let slowest = Infinity;
+    let reached = false;
+    for (let i = 0; i < 30 * 20 && !reached; i++) {
+      sim.applyInput(1, { seq: i + 1, moveX: 0, moveZ: -0.6, yaw: 0, buttons: 0 }, TICK_DT);
+      const v = sim.vehicles.get(900)!;
+      if (i > 30 * 3) slowest = Math.min(slowest, Math.abs(v.speed));
+      reached = v.x < SPINE_X + 8;
+    }
+    expect(reached).toBe(true);
+    // Never brought up short by a fence post, barrier or the booth.
+    expect(slowest).toBeGreaterThan(5);
+    expect(Math.abs(sim.vehicles.get(900)!.z - y)).toBeLessThan(1);
+    sim.dispose();
+  });
+
+  it('launches a fast car off the raised east leaf over the gap', () => {
+    const s = new Simulation(CITY_WITH_BASE);
+    const index = bridges.indexOf(span);
+    s.bridgeStates[index] = { phase: LeafPhase.Open, since: 0 };
+    s.setBridgeTick(1000);
+    // Local z grows westward: the leaf on the Harbor Key side hinges at openNorth.
+    const x0 = xAt(span.openNorth) + 4;
+    s.setVehicle({ ...createVehicle(900, x0, y, Math.PI / 2), y: BRIDGE_RISE, speed: 22, driver: 1 });
+    s.setPlayer(1, { x: x0, y: 0, z: y, vx: 0, vz: 0, yaw: Math.PI / 2, vehicle: 900 });
+    let flew = 0;
+    let top = 0;
+    for (let i = 0; i < 30 * 5; i++) {
+      s.setBridgeTick(1001 + i);
+      s.applyInput(1, { seq: i + 1, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }, TICK_DT);
+      const v = s.vehicles.get(900)!;
+      if (v.vy !== undefined) flew++;
+      top = Math.max(top, v.y);
+    }
+    const v = s.vehicles.get(900)!;
+    expect(flew).toBeGreaterThan(5);
+    expect(top).toBeGreaterThan(BRIDGE_RISE + LEAF_LENGTH * Math.sin(LEAF_OPEN));
+    // Over the gap and down beyond it, on the island side.
+    expect(v.x).toBeLessThan(xAt(span.openSouth));
+    expect(v.vy).toBeUndefined();
+    s.dispose();
+  });
+
+  it('takes a small boat under the closed deck north to south', () => {
+    const sim = new Simulation(CITY_WITH_BASE);
+    const x = (MILITARY_BRIDGE.east + MILITARY_BRIDGE.west) / 2;
+    sim.setVehicle({ ...createBoat(900, x, BASE_ROAD_Z - 40, Math.PI, VehicleModel.JetSki), driver: 1 });
+    sim.setPlayer(1, { x, y: WATER_LEVEL, z: BASE_ROAD_Z - 40, vx: 0, vz: 0, yaw: Math.PI, vehicle: 900 });
+    for (let i = 1; i < 30 * 12; i++) sim.applyInput(1, { seq: i, moveX: 0, moveZ: -0.5, yaw: 0, buttons: 0 }, TICK_DT);
+    expect(sim.vehicles.get(900)!.z).toBeGreaterThan(BASE_ROAD_Z + 20);
+    sim.dispose();
+  });
+});
