@@ -84,6 +84,16 @@ describe('players at the controls of a vehicle', () => {
       sides.add(Math.sign(pos.getX(i)));
     }
     expect([...sides].sort()).toEqual([-1, 1]);
+    // Read from outside, the word runs left to right: the stern end of the starboard band (bow on the viewer's right)
+    // and the bow end of the port band start the line (u 0), and the band's top edge is the canvas's top row (v 0).
+    const uv = decals.mesh.geometry.getAttribute('uv');
+    for (let i = 0; i < pos.count; i++) {
+      const starboard = pos.getX(i) > 0;
+      if (Math.abs(pos.getZ(i) - POLICE_DECAL.z1) < 1e-6) expect(uv.getX(i)).toBeCloseTo(starboard ? 0 : 1, 5);
+      if (Math.abs(pos.getZ(i) - POLICE_DECAL.z0) < 1e-6) expect(uv.getX(i)).toBeCloseTo(starboard ? 1 : 0, 5);
+    }
+    const top = [...Array(pos.count).keys()].reduce((a, b) => (pos.getY(b) > pos.getY(a) ? b : a));
+    expect(uv.getY(top)).toBeCloseTo(0, 5);
     decals.dispose();
     const text: string[] = [];
     const ctx = { fillRect: () => {}, fillText: (t: string) => text.push(t) } as unknown as CanvasRenderingContext2D;

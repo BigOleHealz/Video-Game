@@ -54,11 +54,12 @@ export function policeLivery(model: THREE.Object3D): void {
 
 /**
  * Where the lettering sits on each side of the RHIB's collar, in the model (keel at y = 0, bow -Z): a band wrapped
- * round the tube's outboard side, from `a0` below its widest line to `a1` above it (radians round the tube's axis,
+ * round the tube's upper outboard side, above the rubbing strakes, from `a0` (just below its widest line) to `a1`
+ * (radians round the tube's axis,
  * which runs at x ±1.43, y 1.32 along the straight run), between `z0` and `z1`, `lift` off the tube's skin. The
  * band's points are cast onto the loaded collar, so the lettering sits on the tube and not on a flat panel beside it.
  */
-export const POLICE_DECAL = { axis: { x: 1.43, y: 1.32 }, radius: 0.34, a0: -0.6, a1: 0.8, z0: -0.6, z1: 2.6, lift: 0.008 } as const;
+export const POLICE_DECAL = { axis: { x: 1.43, y: 1.32 }, radius: 0.34, a0: -0.1, a1: 0.9, z0: -0.3, z1: 2.3, lift: 0.008 } as const;
 const DECAL_ALONG = 16;
 const DECAL_ROUND = 8;
 
@@ -120,8 +121,9 @@ export function policeDecals(model?: THREE.Object3D): { mesh: THREE.Mesh; dispos
         const z = z0 + ((z1 - z0) * i) / DECAL_ALONG;
         const p = bandPoint(collar, ray, toWorld, toModel, side, z, a0 + ((a1 - a0) * j) / DECAL_ROUND);
         position.push(p.x, p.y, p.z);
-        // Starboard: u runs bow (-z) to stern so the word reads left to right from outside. Port runs it the other way.
-        uv.push(side > 0 ? i / DECAL_ALONG : 1 - i / DECAL_ALONG, j / DECAL_ROUND);
+        // From outside, starboard has the bow on the right, so its u runs stern to bow and the word reads left to
+        // right; port runs bow to stern. v runs from the canvas's top row (the band's top edge), with flipY off.
+        uv.push(side > 0 ? 1 - i / DECAL_ALONG : i / DECAL_ALONG, 1 - j / DECAL_ROUND);
       }
     }
     const row = DECAL_ALONG + 1;
@@ -149,6 +151,8 @@ export function policeDecals(model?: THREE.Object3D): { mesh: THREE.Mesh; dispos
     if (ctx) {
       drawPoliceDecal(ctx, canvas.width, canvas.height);
       texture = new THREE.CanvasTexture(canvas);
+      // Not every backend honours flipY on a canvas upload the same way: the band's v is laid out for none.
+      texture.flipY = false;
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.anisotropy = 4;
       material.map = texture;
