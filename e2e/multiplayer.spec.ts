@@ -342,27 +342,40 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   // its shots arrive more than the server's rewind window after what it aimed at.
   await join(a);
   await expect.poll(() => game(a, (g) => (g as unknown as Debug).wanted?.phase ?? ''), { timeout: 10_000 }).toBe('clear');
-  // Shoot whoever is nearest on the sidewalk with a clear line (no wall, car or the other player in the way) until the police take notice.
-  // The bag drops where they fall, a client is sent bags within DROP_VIEW_RADIUS (60 m), and A has to walk there, so
-  // prefer someone 4 to 30 m away: with no limit the kill could land 67 m out (bag never sent) or 46 m across the road
-  // (walk timed out), and closer than 4 m A would pick the bag up the moment it dropped. Gunfire scatters people,
-  // though, and with nobody in range for 45 s the test failed too (#70), so after 20 s anyone out to 50 m will do.
-  const shootingFrom = Date.now();
+  // Hunt the nearest pedestrian in plain sight (no wall, car or the other player in the way): walk at them until
+  // they're 3 to 12 m away, then shoot until the police take notice. Close enough that two carbine hits land before they
+  // run, and the bag drops a short walk away (a client is only sent bags within 60 m). From a standing start the
+  // nearest clear shot could be 67 m out (bag never sent), 46 m across the road (walk timed out), or nobody at all
+  // for 45 s once gunfire had scattered everyone (#70: one hit in all that time). Closer than 3 m and A could pick
+  // the bag up the moment it dropped.
   const lastLook: string[] = [];
   await expect.poll(async () => {
-    const reach = Date.now() - shootingFrom < 20_000 ? 30 : 50;
-    lastLook[0] = await a.evaluate((reach) => {
+    lastLook[0] = await a.evaluate(() => {
       const g = (window as unknown as { __game: Debug }).__game;
       const me = g.self!;
       const away = (q: Ped) => Math.hypot(q.x - me.x, q.z - me.z);
-      const order = g.peds.filter((q) => q.health > 0 && q.look < 128 && away(q) > 4 && away(q) < reach).sort((m, n) => away(m) - away(n));
-      g.press('Mouse0', order.some((q) => g.aim(q.x, 1.2, q.z)));
-      return JSON.stringify({ me: [me.x, me.z], reach, peds: g.peds.map((q) => [q.id, Math.round(away(q)), q.health, q.look]) });
-    }, reach);
+      const living = g.peds.filter((q) => q.health > 0 && q.look < 128).sort((m, n) => away(m) - away(n));
+      // aim() turns A to face whoever it checks, so check the close ones first and leave A facing the prey.
+      const shot = living.find((q) => away(q) > 3 && away(q) < 12 && g.aim(q.x, 1.2, q.z));
+      g.press('Mouse0', !!shot);
+      // Walk only at someone in plain sight: a straight line at anyone else runs into the building between.
+      const prey = shot ? undefined : living.find((q) => away(q) < 50 && g.aim(q.x, 1.2, q.z));
+      if (shot || !prey) {
+        g.press('KeyW', false);
+        g.press('ShiftLeft', false);
+      } else {
+        g.setYaw(Math.atan2(-(prey.x - me.x), -(prey.z - me.z)));
+        g.press('ShiftLeft', away(prey) > 20);
+        g.press('KeyW', true);
+      }
+      return JSON.stringify({ me: [me.x, me.z], shot: shot?.id, prey: prey && [prey.id, Math.round(away(prey))], peds: g.peds.map((q) => [q.id, Math.round(away(q)), q.health, q.look]) });
+    });
     return game(a, (g) => (g as unknown as Debug).wanted?.stars ?? 0);
   }, { timeout: 45_000, intervals: [250] }).toBeGreaterThan(0).catch((e: Error) => {
     throw new Error(`${e.message}\nlast look: ${lastLook[0]}`);
   });
+  await game(a, (g) => g.press('KeyW', false));
+  await game(a, (g) => g.press('ShiftLeft', false));
   await game(a, (g) => g.press('Mouse0', false));
   await join(b);
   // An officer turns up, and the other player sees the same one.
