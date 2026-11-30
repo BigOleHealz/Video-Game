@@ -322,6 +322,8 @@ export class ChunkSkin {
     geometry.setAttribute('color', new THREE.InterleavedBufferAttribute(buffer, 3, 8));
     const index = new THREE.BufferAttribute(new Uint32Array(part.vertices.length / VERTEX_STRIDE), 1);
     geometry.setIndex(index);
+    // Three vertices a triangle, in order: the index only picks which triangles draw (glass-view reads this).
+    geometry.userData.soup = true;
     geometry.computeBoundingSphere();
     this.geometries.push(geometry);
     const mesh = new THREE.Mesh(geometry, material);

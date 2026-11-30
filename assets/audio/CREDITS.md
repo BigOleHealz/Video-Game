@@ -27,3 +27,5 @@ The sound effects listed below use edited mono recordings. Their source recordin
 | Crowd cries | [Screaming, Shouting, Yelling by tonsil5](https://freesound.org/people/tonsil5/packs/23509/), [Woman Screaming by DanJFilms](https://freesound.org/people/DanJFilms/sounds/845164/), [Female RPG Voice Starter Pack by cicifyre](https://opengameart.org/content/female-rpg-voice-starter-pack), and [Male Adventurer by Brandon Song](https://opengameart.org/content/voice-clip-pack-male-adventurer-rpg) | Trimmed individual performances, level-matched and faded them, then packed the cries and warnings into one mono Opus track. |
 
 `outdoor-net.mp3` is an MP3 copy of `outdoor-net.ogg` (the basketball net, above), made with ffmpeg so Safari plays it everywhere. Nothing else changed.
+
+`plate-glass.mp3` is an MP3 copy of `plate-glass.ogg` (above), made with ffmpeg for the same reason.

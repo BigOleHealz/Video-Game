@@ -49,6 +49,7 @@ import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
 import { Gear } from './gear';
 import { Combat } from './combat';
+import { FALL_GLASS_MARGIN, Glass } from './glass';
 import { WeaponPickups } from './pickups';
 import { PATROL_COUNT, Traffic } from './traffic';
 import { Pedestrians, PUNCH_DAMAGE } from './pedestrians';
@@ -131,6 +132,10 @@ export class Room {
   readonly market: Market;
   /** Gear players own and wear (the scuba set). */
   readonly gear: Gear;
+  /** Broken windows on the kit buildings. */
+  readonly glass: Glass;
+  /** How far into the destruction log glass has been broken for. */
+  private fallenSeen = 0;
   tick = 0;
   private nextId = 1;
 
@@ -143,6 +148,8 @@ export class Room {
     this.spawn = options.spawn;
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
     this.combat.armory = options.armory ?? 'testing';
+    this.glass = new Glass(layout);
+    this.combat.glass = this.glass;
     this.pickups = new WeaponPickups(this.sim, this.combat, this.combat.armory);
     this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds, options.police && (options.cruisers ?? true) ? Math.min(PATROL_COUNT, Math.floor((options.traffic ?? 0) / 4)) : 0);
     this.traffic.populate();
@@ -318,6 +325,7 @@ export class Room {
     this.gear.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
+    this.glass.forget(id);
     this.police.leave(id);
     this.economy.remove(id);
     this.sim.removePlayer(id);
@@ -414,6 +422,16 @@ export class Room {
     this.gear.step();
     this.marina.step(this.tick);
     this.treasure.step(this.tick);
+    this.breakFallenGlass();
+  }
+
+  /** A chunk coming down takes the glass round it with it. */
+  private breakFallenGlass(): void {
+    const { order, chunks } = this.sim.destruction;
+    for (; this.fallenSeen < order.length; this.fallenSeen++) {
+      const c = chunks[order[this.fallenSeen]!]!;
+      this.glass.breakNear(c.x, c.y, c.z, Math.max(c.hx, c.hy, c.hz) + FALL_GLASS_MARGIN);
+    }
   }
 
   private keepWanted(): void {
@@ -506,6 +524,11 @@ export class Room {
     const next = order.slice(player.chunksSent, player.chunksSent + MAX_CHUNKS_PER_SNAPSHOT);
     player.chunksSent += next.length;
     return next;
+  }
+
+  /** Broken panes this player hasn't been sent yet. */
+  takeGlass(id: number): number[] {
+    return this.players.has(id) ? this.glass.take(id) : [];
   }
 
   snapshotPlayers(): PlayerSnapshot[] {

@@ -1,0 +1,67 @@
+import { expect, test, type Page } from '@playwright/test';
+
+interface Pane {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dz: number;
+  width: number;
+  broken: boolean;
+}
+
+interface GameDebug {
+  snapshots: number;
+  self: { x: number; z: number } | null;
+  glass: { broken: number; shards: number; panes: number };
+  panes(x: number, y: number, z: number, r: number): Pane[];
+  aim(x: number, y: number, z: number): boolean;
+  press(code: string, down: boolean): void;
+}
+
+const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
+
+async function join(page: Page): Promise<void> {
+  await page.goto('http://127.0.0.1:5173/?quality=low');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
+}
+
+const brokenOn = (page: Page, pane: Pane) =>
+  page.evaluate((p) => (window as unknown as { __game: GameDebug }).__game.panes(p.x, 2, p.z, 6).find((q) => q.id === p.id)?.broken ?? null, pane);
+
+test('a shot window breaks for the shooter, for someone watching, and for someone who joins later', async ({ browser }) => {
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  const errors: string[] = [];
+  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  await join(a);
+  await join(b);
+
+  // The nearest ground-floor pane A has a clear shot at that nobody broke yet (the server outlives tests).
+  const pane = await game(a, (g) => {
+    const me = g.self!;
+    const near = g.panes(me.x, 1.5, me.z, 40).filter((p) => p.y === 0 && !p.broken);
+    near.sort((p, q) => Math.hypot(p.x - me.x, p.z - me.z) - Math.hypot(q.x - me.x, q.z - me.z));
+    for (const p of near) {
+      const mx = p.x + (p.dx * p.width) / 2;
+      const mz = p.z + (p.dz * p.width) / 2;
+      if (Math.hypot(mx - me.x, mz - me.z) > 4 && g.aim(mx, 1.8, mz)) return p;
+    }
+    return null;
+  });
+  expect(pane).not.toBeNull();
+  expect(await brokenOn(b, pane!)).toBe(false);
+
+  await game(a, (g) => g.press('Mouse0', true));
+  await expect.poll(() => brokenOn(a, pane!), { timeout: 10_000 }).toBe(true);
+  await game(a, (g) => g.press('Mouse0', false));
+  await expect.poll(() => brokenOn(b, pane!), { timeout: 10_000 }).toBe(true);
+
+  // A joiner is caught up on the log.
+  const c = await (await browser.newContext()).newPage();
+  c.on('pageerror', (e) => errors.push(e.message));
+  await join(c);
+  await expect.poll(() => brokenOn(c, pane!), { timeout: 10_000 }).toBe(true);
+  expect(errors).toEqual([]);
+});

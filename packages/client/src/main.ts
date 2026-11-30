@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, isJumping, boatSpec } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, isJumping, boatSpec, GlassMap } from '@game/shared';
 import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -12,6 +12,7 @@ import { bayLands } from './water/lands';
 import { Causeway, causewayFootprints } from './water/causeway';
 import { heightAt } from './water/waves';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
+import { GlassView } from './glass-view';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
@@ -159,6 +160,10 @@ async function main(): Promise<void> {
   const sim = new Simulation(CITY);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   world.scene.add(destructionView.group);
+  // Broken windows: the server's list of panes, drawn into every kit mesh that has them.
+  const glassMap = new GlassMap(CITY);
+  const glassView = new GlassView(glassMap, CITY, profile.tier);
+  world.scene.add(glassView.group);
   let hour = Number(params.get('time') ?? 17.5);
   world.setTimeOfDay(hour);
 
@@ -184,7 +189,10 @@ async function main(): Promise<void> {
     const byCell = buildingsByCell(CITY);
     streamer = new CellStreamer((cx, cz) => {
       const buildings = byCell.get(cellKey(cx, cz))?.filter((b) => !b.destructible);
-      return buildings?.length ? buildCity(kit, { ...CITY, buildings }, lod) : null;
+      if (!buildings?.length) return null;
+      const city = buildCity(kit, { ...CITY, buildings }, lod);
+      glassView.attach(city.group);
+      return { ...city, dispose: () => { glassView.detach(city.group); city.dispose(); } };
     }, profile.drawDistance);
     // Everything in range of the spawn is built before the first frame, so nothing pops in.
     streamer.update(CITY.spawn.x, CITY.spawn.z);
@@ -208,6 +216,7 @@ async function main(): Promise<void> {
     world.scene.add(signs.group);
     void props.addPalms(assets, CITY).catch((e: unknown) => console.warn('palms failed to load', e));
     destructionView.useSkin(skin);
+    glassView.attach(skin.group);
     disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => skin?.dispose(), () => props?.dispose(), () => signs?.dispose(), () => kit.dispose());
   } else {
     const block = buildBlockGreybox(CITY);
@@ -525,6 +534,8 @@ async function main(): Promise<void> {
       }
       // Chunk losses first, so replaying our inputs sees the same walls the server did.
       sim.applyDestroyed(snapshot.chunks);
+      // The first few snapshots catch a joiner up on windows broken before they came: no shards or sound for those.
+      if (snapshot.glass?.length) audio.glass(glassView.apply(snapshot.glass, snapshotCount > 5));
       for (const shot of snapshot.shots) {
         shotsSeen++;
         ragdolls.shot({ tick: snapshot.tick, target: shot.target, from: shot.from, to: shot.to, head: shot.head });
@@ -795,6 +806,12 @@ async function main(): Promise<void> {
     get kit() { return !!kit; },
     get destroyed() { return sim.destruction.destroyedCount; },
     get debris() { return destructionView.debrisCount; },
+    /** Broken windows, live shards. */
+    get glass() { return { broken: glassView.brokenCount, shards: glassView.liveShards, panes: glassMap.count }; },
+    /** Breaks panes on this client only (screenshots): every pane within `r` of a point. */
+    breakGlass(x: number, y: number, z: number, r = 2) { return glassView.apply(glassMap.panesNear(x, y, z, r)).length; },
+    /** Panes with their middle within `r` of a point, with where they sit and which are broken (tests aim at them). */
+    panes(x: number, y: number, z: number, r: number) { return glassMap.panesNear(x, y, z, r).map((id) => ({ id, ...glassMap.rect(id)!, broken: glassView.isBroken(id) })); },
     /** Local avatar's animated speed (m/s), or null without baked animations. */
     get gaitSpeed() { return locomotion.get(playerId)?.speed ?? null; },
     get strafeWeights() { return locomotion.get(playerId)?.strafeWeights ?? null; },
@@ -1304,6 +1321,7 @@ async function main(): Promise<void> {
     const own = driving ? sim.vehicles.get(driving) : undefined;
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
     destructionView.update(frameDt, movers);
+    glassView.update(frameDt);
     tracers.update(frameDt);
     spears.update(frameDt);
     bags.update(frameDt);
@@ -1495,6 +1513,7 @@ async function main(): Promise<void> {
     for (const d of disposers) d();
     lamps.dispose();
     destructionView.dispose();
+    glassView.dispose();
     frame.dispose();
     sim.dispose();
     placeholderMaterial.dispose();

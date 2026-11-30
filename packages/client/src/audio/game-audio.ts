@@ -42,7 +42,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor'];
+const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'bullet-glass', 'plate-glass'];
 const MUTE_KEY = 'audio.muted';
 
 function readMuted(): boolean {
@@ -306,6 +306,18 @@ export class GameAudio {
    */
   punch(at: { x: number; y: number; z: number }): void {
     if (this.listener) this.play('bat-hit', at, PROFILES.melee, { level: 0.55, rate: 1.4 });
+  }
+
+  /**
+   * Panes breaking this snapshot: one sound per spot (a blast takes out dozens at once, and they'd pile up into noise).
+   * A single pane is a bullet or a blow through it; several together are a whole window wall coming down.
+   */
+  glass(spots: readonly { x: number; y: number; z: number; panes: number }[]): void {
+    if (!this.listener) return;
+    for (const s of spots.slice(0, 4)) {
+      this.play('plate-glass', s, PROFILES.impact, { level: Math.min(1.3, 0.75 + s.panes * 0.1), rate: 0.95 + (s.panes % 3) * 0.05 });
+      if (s.panes === 1) this.play('bullet-glass', s, PROFILES.impact, { level: 0.8 });
+    }
   }
 
   /** Other players' shots and every explosion in a snapshot. */
