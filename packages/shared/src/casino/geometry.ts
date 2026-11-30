@@ -62,6 +62,30 @@ export const COURTYARD_TOPIARY: readonly { x: number; z: number }[] = [
   { x: -113, z: 40 }, { x: -113, z: 48 }, { x: -106.6, z: 40 }, { x: -106.6, z: 48 },
 ];
 
+/**
+ * The casino gardens: the mainland block east of the forecourt (x -76..-46, z 35..53, where the old arcade stood) taken
+ * over as a formal garden. A long reflecting pool lies down its middle with a marble statue at each end, boxwood parterres
+ * with rose borders run along both sides behind a walk, rose arches span the cross walks and palms line the edges.
+ */
+export const CASINO_GARDEN = { west: -76, east: -46, north: 35, south: 53 } as const;
+export const GARDEN_POOL = { x: -61, z: 44, hx: 10, hz: 2.4 } as const;
+/** Statue plinths at the pool's two ends (the statues face the water). */
+export const GARDEN_STATUES: readonly { x: number; z: number; yaw: number }[] = [
+  { x: -73.6, z: 44, yaw: -Math.PI / 2 },
+  { x: -48.4, z: 44, yaw: Math.PI / 2 },
+];
+/** The two parterre beds (clipped boxwood with a rose border), north and south of the walks. Solid. */
+export const GARDEN_BEDS: readonly StaticBox[] = [
+  { x: -61, y: 0.5, z: 37.3, hx: 12, hy: 0.5, hz: 1.3 },
+  { x: -61, y: 0.5, z: 50.7, hx: 12, hy: 0.5, hz: 1.3 },
+];
+/** Collision for the gardens: the pool's coping, the two beds and the statue plinths. */
+export const GARDEN_STATICS: readonly StaticBox[] = [
+  { x: GARDEN_POOL.x, y: 0.2, z: GARDEN_POOL.z, hx: GARDEN_POOL.hx + 0.4, hy: 0.2, hz: GARDEN_POOL.hz + 0.4 },
+  ...GARDEN_BEDS,
+  ...GARDEN_STATUES.map((p): StaticBox => ({ x: p.x, y: 1.1, z: p.z, hx: 0.7, hy: 1.1, hz: 0.7 })),
+];
+
 /** Collision for the forecourt: the fountain's pool (a box inside the circle), and the valet booth. */
 export const FORECOURT_STATICS: readonly StaticBox[] = [
   { x: FOUNTAIN.x, y: 0.25, z: FOUNTAIN.z, hx: 5.6, hy: 0.25, hz: 5.6 },

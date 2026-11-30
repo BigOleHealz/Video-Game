@@ -29,6 +29,7 @@ import { TreasureView } from './treasure-view';
 import { DockUi, rentalBerths } from './dock-ui';
 import { jumpInPrompt } from './jump-prompt';
 import { CasinoForecourtView } from './casino-forecourt';
+import { CasinoGardenView } from './casino-garden';
 import { EstateGroundsView } from './estate-grounds';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
@@ -322,6 +323,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const forecourt = new CasinoForecourtView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(forecourt.group);
   disposers.push(() => forecourt.dispose());
+  const garden = new CasinoGardenView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
+  world.scene.add(garden.group);
+  disposers.push(() => garden.dispose());
   const estateGrounds = new EstateGroundsView(profile.tier !== 'low');
   world.scene.add(estateGrounds.group);
   disposers.push(() => estateGrounds.dispose());
@@ -1620,6 +1624,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
     forecourt.update(frameDt);
+    garden.update(frameDt);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
     const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.marine = animals;

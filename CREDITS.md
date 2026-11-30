@@ -1183,3 +1183,19 @@ https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. A photoscanned single-head meter on its post, 1.45 m tall, floor at y = 0. A knockable curbside prop that bends over at its foot.
 Converted by tools/assets/src/import-model.ts (512 px textures, 2,000 triangles).
+
+## props/casino/statue-marble-amphora
+
+"Girl With Amphora - Statue" by 3dhdscan
+https://sketchfab.com/3d-models/71edd9efc26548758924ec455ac4a197
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+A marble garden statue for the casino's garden. Reduced from 15,900 to 12,000 triangles, 2.3 m tall, 1024 px textures, feet on y = 0. Converted by tools/assets/src/import-model.ts.
+
+## props/casino/urn-garden
+
+"Garden Urn" by longtail
+https://sketchfab.com/3d-models/c0c7f5fa24704a23b0f3cbdd689b8176
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+A stone urn for the casino's garden walks. 4,300 triangles, 1.2 m tall, 512 px textures. Converted by tools/assets/src/import-model.ts.
