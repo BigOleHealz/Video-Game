@@ -34,6 +34,8 @@ export interface RouletteWire {
   history: number[];
   /** This player's chips on the table now. */
   bets: { spot: number; amount: number }[];
+  /** Everyone's chips together, by spot, for drawing the felt. */
+  table: { spot: number; amount: number }[];
   /** What this player staked and got back in the round that just finished (both 0 when they sat it out). */
   staked: number;
   returned: number;
@@ -99,7 +101,7 @@ const STATE_TAIL = 1 + 4 + 1 + 2 * 4 + 4 + SLOT_WIRE;
 const ROULETTE_PHASES: readonly RoulettePhase[] = ['idle', 'betting', 'spin', 'result'];
 /** phase, deadline, winning, history count, bet count (the lists follow), then staked and returned. */
 const ROULETTE_FIXED = 1 + 4 + 1 + 1 + 1 + 2 + 4;
-const roulette_size = (r: RouletteWire): number => ROULETTE_FIXED + r.history.length + r.bets.length * 3;
+const roulette_size = (r: RouletteWire): number => ROULETTE_FIXED + 1 + r.history.length + r.bets.length * 3 + r.table.length * 3;
 
 export class CasinoCodecError extends Error {}
 
@@ -167,6 +169,12 @@ export function writeCasino(m: CasinoMessage, view: DataView, start: number): vo
   for (const b of ro.bets) {
     view.setUint8(o++, b.spot);
     view.setUint16(o, b.amount); o += 2;
+  }
+  if (ro.table.length > ROULETTE_SPOTS) throw new CasinoCodecError('too much roulette');
+  view.setUint8(o++, ro.table.length);
+  for (const b of ro.table) {
+    view.setUint8(o++, b.spot);
+    view.setUint16(o, Math.min(65535, b.amount)); o += 2;
   }
   view.setUint16(o, Math.min(65535, ro.staked)); o += 2;
   view.setUint32(o, ro.returned >>> 0);
@@ -247,6 +255,17 @@ export function readCasino(type: number, view: DataView, start: number, need: (b
     bets.push({ spot, amount: view.getUint16(o) });
     o += 2;
   }
+  check(1);
+  const tableCount = view.getUint8(o++);
+  if (tableCount > ROULETTE_SPOTS) throw new CasinoCodecError('too many roulette spots');
+  check(tableCount * 3 + 6);
+  const table: { spot: number; amount: number }[] = [];
+  for (let i = 0; i < tableCount; i++) {
+    const spot = view.getUint8(o++);
+    if (spot >= ROULETTE_SPOTS) throw new CasinoCodecError('bad roulette spot');
+    table.push({ spot, amount: view.getUint16(o) });
+    o += 2;
+  }
   const staked = view.getUint16(o); o += 2;
   const returned = view.getUint32(o);
   return {
@@ -259,6 +278,6 @@ export function readCasino(type: number, view: DataView, start: number, need: (b
     dealer,
     seats,
     you: { seat, cash, notice, record: { wins, losses, pushes, streak, net }, slot: { seq, machine, reels, stake, payout } },
-    roulette: { phase: rphase, deadline: rdeadline, winning, history, bets, staked, returned },
+    roulette: { phase: rphase, deadline: rdeadline, winning, history, bets, table, staked, returned },
   };
 }

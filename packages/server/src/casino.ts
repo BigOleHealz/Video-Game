@@ -335,7 +335,7 @@ export class Casino {
   private rouletteFor(id: number): RouletteWire {
     const r = this.roulette;
     const round = r.roundOf(id);
-    return { phase: r.phase, deadline: r.deadline, winning: r.phase === 'spin' || r.phase === 'result' ? r.winning : -1, history: [...r.history], bets: r.betsOf(id), staked: round?.staked ?? 0, returned: round?.returned ?? 0 };
+    return { phase: r.phase, deadline: r.deadline, winning: r.phase === 'spin' || r.phase === 'result' ? r.winning : -1, history: [...r.history], bets: r.betsOf(id), table: r.totals(), staked: round?.staked ?? 0, returned: round?.returned ?? 0 };
   }
 
   private stateFor(id: number, inside: boolean): CasinoStateMessage {
