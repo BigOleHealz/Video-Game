@@ -1,0 +1,10 @@
+"2012 Sea-Doo GTI SE 130" by BoatUS Foundation (boatusfoundation)
+https://sketchfab.com/3d-models/d7b3e903d7dc43a694720bd347f4fadf
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid d7b3e903d7dc43a694720bd347f4fadf)
+
+A Sea-Doo-style jet ski (3.3 m, nose to -Z). Converted by tools/assets/src/import-model.ts: rig and animation baked to the rest pose and removed, oriented,
+scaled to its real length with the lowest point at y = 0, reduced to about 9,000 triangles, textures re-encoded as 1024 px WebP.
