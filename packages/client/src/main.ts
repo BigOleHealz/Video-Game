@@ -290,7 +290,7 @@ async function main(): Promise<void> {
    * only the styles in view are drawn. fleets[0] is the scanned supercar (the layout's own car and the police); until a
    * style's model loads its cars ride in that fleet (a dev box until even that loads).
    */
-  const fleets = STYLES.slice(0, profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style));
+  const fleets = STYLES.slice(0, profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low'));
   const fleet = fleets[0]!;
   for (const f of fleets) world.scene.add(f.group);
   const fleetCars = fleets.map(() => [] as CarPose[]);
@@ -770,6 +770,8 @@ async function main(): Promise<void> {
     remotes: [] as PlayerSnapshot[],
     press: (code: string, down: boolean) => input.press(code, down),
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
+    /** The scene, for draw-call profiling in perf scripts. */
+    get scene() { return world.scene; },
     /** Loaded streaming cells, and a way to change the radius that loads or unloads at once (a negative radius unloads them all). */
     get cells() { return streamer?.loaded ?? []; },
     setStreamRadius: (r: number) => { if (!streamer) return; streamer.radius = r; streamer.settle(); },

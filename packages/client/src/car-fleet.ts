@@ -217,6 +217,8 @@ export class CarFleet {
     placeholderMaterial: THREE.Material,
     /** What this fleet draws: one model, its paint and glass materials. The default is the Cheetah. */
     readonly style: CarStyle = CHEETAH_STYLE,
+    /** False keeps the wheels out of the shadow pass (Low): four small draws per style, and a wheel's shadow is lost in the car's. */
+    private readonly wheelShadows = true,
   ) {
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
     this.placeholder.count = 0;
@@ -324,7 +326,7 @@ export class CarFleet {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
       mesh.count = 0;
-      mesh.castShadow = true;
+      mesh.castShadow = mount.kind === 'body' || this.wheelShadows;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       this.group.add(mesh);
