@@ -1039,3 +1039,53 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
 Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/street/bin
+
+"Metal Trash Can" by GurJas Studios, from Poly Haven
+https://polyhaven.com/a/metal_trash_can
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A knockable sidewalk bin (shared/props.ts streetFurniture). 1k glTF, the clean can only (the rusted copy dropped), floor at y = 0.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated to 2,000 triangles).
+
+## props/street/hydrant
+
+"Fire Hydrant" by Gonçalo Felício, from Poly Haven
+https://polyhaven.com/a/fire_hydrant
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A knockable curbside hydrant. 1k glTF, the clean hydrant with its caps and chain (the aged copy dropped), 0.8 m tall, floor at y = 0.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated to 2,500 triangles).
+
+## props/street/bench
+
+"Painted Wooden Bench" by Kirill Sannikov, from Poly Haven
+https://polyhaven.com/a/painted_wooden_bench
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A knockable sidewalk bench. 1k glTF, 1.16 m long along X, floor at y = 0.
+Converted by tools/assets/src/import-model.ts (512 px textures).
+
+## props/street/cafe-table, props/street/cafe-chair
+
+"Outdoor Table Chair Set 01" by James Ray Cock, from Poly Haven
+https://polyhaven.com/a/outdoor_table_chair_set_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Knockable sidewalk café tables, each with two chairs. 1k glTF split into the table and one chair, floor at y = 0.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/street/parking-meter
+
+"Parking Meter Scan LOWPOLY" by evan4129
+https://sketchfab.com/3d-models/parking-meter-scan-lowpoly-c0f5e3e1c8a64ab3b64d4b077bd09210
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. A photoscanned single-head meter on its post, 1.45 m tall, floor at y = 0. A knockable curbside prop that bends over at its foot.
+Converted by tools/assets/src/import-model.ts (512 px textures, 2,000 triangles).

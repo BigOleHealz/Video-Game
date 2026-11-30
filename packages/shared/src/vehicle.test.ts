@@ -1,3 +1,4 @@
+import { STREET_MODEL } from './props';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_DT } from './constants';
 import { initPhysics } from './physics';
@@ -199,6 +200,8 @@ describe('impacts', () => {
   /** A sim with car 9 placed, plus any extra cars. Each tick steps every moving car through the Simulation hooks. */
   function world(car: VehicleState, ...others: VehicleState[]) {
     const sim = new Simulation(MAINLAND);
+    // The walls' doing alone: no sidewalk bins or meters in the way (props.test.ts covers those).
+    for (const p of sim.props.props) if (STREET_MODEL[p.kind]) sim.physics.setPropStanding(p.id, false);
     for (const v of [car, ...others]) sim.setVehicle(v);
     const crashes: number[] = [];
     sim.onCrash = (_v, incoming) => crashes.push(incoming);

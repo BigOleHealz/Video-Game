@@ -4,6 +4,7 @@ import { VOLLEY_COURT, VOLLEY_POSTS } from './leisure/volleyball';
 import { HARBOR_BEACH } from './world/city';
 import { beachClubFloor, CLUB_LOOSE, type Fixture } from './leisure/beach-club';
 import { onLand, type BlockLayout, type Land } from './world/block';
+import { bridgesOf, overBridge } from './bridge';
 import { beachGround, WATER_LEVEL } from './water';
 import { createRng } from './rng';
 import { TICK_HZ } from './constants';
@@ -21,7 +22,7 @@ import { TICK_HZ } from './constants';
  * knockableProps(). The client draws each prop from a vertex range of a merged mesh (props-mesh.ts) or an instance.
  */
 
-export const PropKind = { Lounger: 0, Umbrella: 1, LampPost: 2, Hoop: 3, VolleyNet: 4, Stool: 5, ClubTable: 6, Sofa: 7, Daybed: 8 } as const;
+export const PropKind = { Lounger: 0, Umbrella: 1, LampPost: 2, Hoop: 3, VolleyNet: 4, Stool: 5, ClubTable: 6, Sofa: 7, Daybed: 8, Bin: 9, Hydrant: 10, Bench: 11, Meter: 12, CafeTable: 13, CafeChair: 14 } as const;
 export type PropKind = (typeof PropKind)[keyof typeof PropKind];
 
 /** A collider box in a prop's own frame: foot at the origin, unturned (half sizes, centre). */
@@ -96,21 +97,46 @@ const NET_FOOT = { x: VOLLEY_COURT.x, z: VOLLEY_COURT.z } as const;
 /** A car closing faster than this (m/s) knocks a prop over: any real push. Below it the prop is a resting contact. */
 export const PROP_KNOCK_SPEED = 0.05;
 
+/** The street furniture's models (manifest ids) and sizes (m, as imported: x across, y up, z deep; foot at the origin). */
+export const STREET = {
+  bin: { model: 'props/street/bin', w: 0.78, h: 0.91, d: 0.56 },
+  hydrant: { model: 'props/street/hydrant', w: 0.28, h: 0.8, d: 0.32 },
+  bench: { model: 'props/street/bench', w: 1.16, h: 0.89, d: 0.5 },
+  meter: { model: 'props/street/parking-meter', w: 0.2, h: 1.45, d: 0.22 },
+  cafeTable: { model: 'props/street/cafe-table', w: 0.7, h: 0.73, d: 0.7 },
+  cafeChair: { model: 'props/street/cafe-chair', w: 0.56, h: 0.84, d: 0.65 },
+} as const;
+
+/** Which model draws each street kind. */
+export const STREET_MODEL: Partial<Record<PropKind, string>> = {
+  [PropKind.Bin]: STREET.bin.model,
+  [PropKind.Hydrant]: STREET.hydrant.model,
+  [PropKind.Bench]: STREET.bench.model,
+  [PropKind.Meter]: STREET.meter.model,
+  [PropKind.CafeTable]: STREET.cafeTable.model,
+  [PropKind.CafeChair]: STREET.cafeChair.model,
+};
+
 /** The kind each piece of the Beach Club's loose furniture becomes. */
 const CLUB_KIND: Record<string, PropKind> = { stool: PropKind.Stool, table: PropKind.ClubTable, sofa: PropKind.Sofa, daybed: PropKind.Daybed };
 
 /** A light box of furniture `w` × `h` × `d`: one collider over it, tumbling as a solid box. */
 function furniture(kind: Fixture['kind'], keep: number, launch: number): PropKindSpec {
   const { w, h, d } = CLUB_LOOSE.find((f) => f.kind === kind)!;
+  return boxBody(w, h, d, keep, launch);
+}
+
+/** A box-shaped thing `w` × `h` × `d` (x, y, z) standing on its foot: one collider, tumbling as a solid box. */
+function boxBody(w: number, h: number, d: number, keep: number, launch: number, heavy?: { minSpeed: number; damage: number }): PropKindSpec {
   const com = h * 0.45;
   const contacts: [number, number, number][] = [];
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const y of [0, h]) contacts.push([(sx * w) / 2, y - com, (sz * d) / 2]);
   return {
     colliders: [{ x: 0, y: h / 2, z: 0, hx: w / 2, hy: h / 2, hz: d / 2 }],
     keep,
-    minSpeed: PROP_KNOCK_SPEED,
+    minSpeed: heavy?.minSpeed ?? PROP_KNOCK_SPEED,
     launch,
-    damage: 0,
+    damage: heavy?.damage ?? 0,
     com,
     inertia: [(h * h + d * d) / 12, (w * w + d * d) / 12, (w * w + h * h) / 12],
     contacts,
@@ -182,6 +208,25 @@ export const PROP_KINDS: Readonly<Record<PropKind, PropKindSpec>> = {
   [PropKind.ClubTable]: furniture('table', 0.95, 1.0),
   [PropKind.Sofa]: furniture('sofa', 0.85, 0.8),
   [PropKind.Daybed]: furniture('daybed', 0.85, 0.75),
+  // Street furniture (sourced models, props/street/*: the boxes are their bounds).
+  [PropKind.Bin]: boxBody(STREET.bin.w, STREET.bin.h, STREET.bin.d, 0.92, 1.0),
+  // A hydrant is cast iron bolted to a main: it takes a real hit, and snaps off low.
+  [PropKind.Hydrant]: boxBody(STREET.hydrant.w, STREET.hydrant.h, STREET.hydrant.d, 0.65, 0.35, { minSpeed: 5, damage: 6 }),
+  [PropKind.Bench]: boxBody(STREET.bench.w, STREET.bench.h, STREET.bench.d, 0.85, 0.7, { minSpeed: 1, damage: 1 }),
+  [PropKind.Meter]: {
+    colliders: [{ x: 0, y: STREET.meter.h / 2, z: 0, hx: STREET.meter.w / 2, hy: STREET.meter.h / 2, hz: STREET.meter.d / 2 }],
+    keep: 0.8,
+    minSpeed: 2.5,
+    launch: 0.5,
+    damage: 2,
+    com: 0.95,
+    inertia: [0.22, 0.02, 0.22],
+    contacts: [[0, -0.95, 0], [0, STREET.meter.h - 0.95, 0], [0.1, STREET.meter.h - 1.1, 0.1], [-0.1, STREET.meter.h - 1.1, -0.1]],
+    tip: 1,
+    hinge: { minLean: 0.35, maxLean: 1.35, snap: 8 },
+  },
+  [PropKind.CafeTable]: boxBody(STREET.cafeTable.w, STREET.cafeTable.h, STREET.cafeTable.d, 0.96, 1.1),
+  [PropKind.CafeChair]: boxBody(STREET.cafeChair.w, STREET.cafeChair.h, STREET.cafeChair.d, 0.97, 1.2),
 };
 
 /** One knockable prop where it stands: its foot at (x, z) on the ground, turned by `yaw` (0 faces -Z, like everything else). */
@@ -212,7 +257,8 @@ export const PROP_RESPAWN_VEHICLE_CLEAR = 3.5;
 /**
  * Every knockable prop on this layout, in a fixed order (the order is the wire id): Harbor Key beach's sunbed rows
  * (each set's two loungers, then its umbrella), the basketball hoop, the volleyball net, the Beach Club's
- * loose furniture (CLUB_LOOSE order), then the street lamps (in layout.lamps order).
+ * loose furniture (CLUB_LOOSE order), the street lamps (in layout.lamps order), then the street furniture
+ * (streetFurniture order).
  */
 export function knockableProps(layout: BlockLayout): KnockableProp[] {
   const out: KnockableProp[] = [];
@@ -230,6 +276,54 @@ export function knockableProps(layout: BlockLayout): KnockableProp[] {
     for (const f of CLUB_LOOSE) add(CLUB_KIND[f.kind]!, f.x, f.z, 0);
   }
   for (const lamp of layout.lamps) add(PropKind.LampPost, lamp.x, lamp.z, lamp.yaw);
+  for (const f of streetFurniture(layout)) add(f.kind, f.x, f.z, f.yaw);
+  return out;
+}
+
+/** How far each street item stands in from the road's edge (m): bins and hydrants at the curb, benches and café tables back. */
+const SETBACK: Partial<Record<PropKind, number>> = { [PropKind.Bin]: 0.75, [PropKind.Hydrant]: 0.6, [PropKind.Meter]: 0.45, [PropKind.Bench]: 1.9, [PropKind.CafeTable]: 2.2 };
+
+/**
+ * Bins, hydrants, parking meters, benches and café tables along the sidewalks: beside most street lamps, 5 m along
+ * the curb from it (away from the palms halfway between lamps), picked by a seeded roll so every layout gets the
+ * same street. Kept off roads, bridges, intersections, building fronts and the water's edge.
+ */
+export function streetFurniture(layout: BlockLayout): { kind: PropKind; x: number; z: number; yaw: number }[] {
+  const out: { kind: PropKind; x: number; z: number; yaw: number }[] = [];
+  const rng = createRng(0x57ee7);
+  const bridges = bridgesOf(layout.lands);
+  // Clear of the roadway (and well back from any crossing road, where the signals and crosswalks are).
+  const clear = (x: number, z: number, reach: number, own: number): boolean => {
+    for (const [i, r] of layout.roads.entries()) {
+      const [across, along] = r.axis === 'ns' ? [x - r.at, z] : [z - r.at, x];
+      if (along < r.from - 1 || along > r.to + 1) continue;
+      if (Math.abs(across) < r.width / 2 + (i === own ? 0.3 : 4)) return false;
+    }
+    if (!onLand(layout, x, z, 1) || bridges.some((b) => overBridge(b, x, z))) return false;
+    return !layout.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 + reach && Math.abs(z - b.z) < b.d / 2 + reach);
+  };
+  layout.lamps.forEach((lamp) => {
+    const roll = rng.next();
+    const side = rng.next() < 0.5 ? -1 : 1;
+    const kind = roll < 0.22 ? PropKind.Bin : roll < 0.42 ? PropKind.Meter : roll < 0.55 ? PropKind.Hydrant : roll < 0.75 ? PropKind.Bench : roll < 0.85 ? PropKind.CafeTable : null;
+    if (kind === null) return;
+    // The lamp's frame: `along` the curb, `back` away from the road (the arm reaches the other way).
+    const [ax, az] = [Math.cos(lamp.yaw), -Math.sin(lamp.yaw)];
+    const [bx, bz] = [Math.sin(lamp.yaw), Math.cos(lamp.yaw)];
+    const own = layout.roads.findIndex((r) => (r.axis === 'ns' ? Math.abs(Math.abs(lamp.x - r.at) - r.width / 2 - 0.6) < 0.01 : Math.abs(Math.abs(lamp.z - r.at) - r.width / 2 - 0.6) < 0.01));
+    const back = SETBACK[kind]! - 0.6;
+    const at = (s: number, b: number) => ({ x: lamp.x + ax * s + bx * b, z: lamp.z + az * s + bz * b });
+    const c = at(5 * side, back);
+    if (!clear(c.x, c.z, kind === PropKind.CafeTable ? 1.4 : 0.8, own)) return;
+    if (kind === PropKind.CafeTable) {
+      // A table with a chair either side of it along the sidewalk, facing it.
+      out.push({ kind, x: c.x, z: c.z, yaw: lamp.yaw });
+      for (const s of [-0.8, 0.8]) {
+        const p = at(5 * side + s, back);
+        out.push({ kind: PropKind.CafeChair, x: p.x, z: p.z, yaw: lamp.yaw + (s < 0 ? -Math.PI / 2 : Math.PI / 2) });
+      }
+    } else out.push({ kind, x: c.x, z: c.z, yaw: lamp.yaw });
+  });
   return out;
 }
 
