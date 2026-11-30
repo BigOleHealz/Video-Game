@@ -1,7 +1,7 @@
 import { FISH, FISH_TOTAL, SCHOOLS, type Catch, type FishKind, type Startle } from '../spearfish';
 
 /** Wire body for the reef's spearfishing state. codec.ts owns the header and dispatches here. Fire does everything: no action message. */
-export const SPEAR_STATE_TYPE = 12;
+export const SPEAR_STATE_TYPE = 13;
 
 /** What a spear shot ended on. */
 export const SpearHit = { Miss: 0, Fish: 1, Animal: 2 } as const;

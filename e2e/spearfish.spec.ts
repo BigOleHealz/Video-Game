@@ -5,7 +5,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own: no traffic, pedestrians, police or sea life (a shark would make it a different test), and players
 // start on the East Quay jetty head (x 85..90, z -410..-405), facing the reef to the east (yaw -π/2 looks down +x).
-const PORT = 8796;
+const PORT = 8798;
 const SERVER = `http://127.0.0.1:${PORT}`;
 const MODE_SWIM = 1;
 let server: ChildProcess | undefined;
