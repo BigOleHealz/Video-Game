@@ -7,3 +7,5 @@ playwright-report/
 .DS_Store
 /dist-assets
 perf-results/
+__pycache__/
+*.pyc
