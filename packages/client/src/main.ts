@@ -15,7 +15,7 @@ import { FuelView } from './fuel-view';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
-import { TowerRoomView, towerDoors } from './tower-room';
+import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
 import { BankUi } from './bank-ui';
 import { BankRoom } from './bank-room';
 import { MarketUi } from './market-ui';
@@ -305,6 +305,8 @@ async function main(): Promise<void> {
   let casinoRoom: CasinoRoom | null = null;
   /** The hero-tower room the local player is in, built on the way in and disposed on the way out. */
   let towerRoom: TowerRoomView | null = null;
+  /** The views out of the current tower's windows, captured on the way in and freed on the way out. */
+  let towerViews = new Map<string, THREE.RenderTarget>();
   const doors = towerDoors();
   world.scene.add(doors.group);
   let wasSeated = false;
@@ -429,6 +431,26 @@ async function main(): Promise<void> {
     get casinoRoom() { return !!casinoRoom; },
     /** The key of the tower room being drawn ("maravela:18"), or null. */
     get towerRoom() { return towerRoom?.room.key ?? null; },
+    /** Keys of the tower floors whose window view was captured. */
+    get towerViews() { return [...towerViews.keys()]; },
+    /** Mean brightness of the top and bottom thirds of a captured window view (sky should be above ground), and its spread. */
+    async towerViewStats(key: string) {
+      const t = towerViews.get(key);
+      if (!t) return null;
+      const w = t.width, h = t.height;
+      const px = (await renderer.readRenderTargetPixelsAsync(t, 0, 0, w, h)) as ArrayLike<number>;
+      // Half floats arrive as Uint16 bits; three's DataUtils decodes them.
+      const val = (i: number): number => (px instanceof Uint16Array ? THREE.DataUtils.fromHalfFloat(px[i]!) : Number(px[i]));
+      const rowMean = (y0: number, y1: number): number => {
+        let sum = 0, n = 0;
+        for (let y = y0; y < y1; y += 2) for (let x = 0; x < w; x += 4) { const i = (y * w + x) * 4; sum += val(i) + val(i + 1) + val(i + 2); n += 3; }
+        return sum / n;
+      };
+      let min = Infinity, max = -Infinity;
+      for (let i = 0; i < w * h * 4; i += 64) { const v = val(i); min = Math.min(min, v); max = Math.max(max, v); }
+      // Row 0 is the bottom of the image in a render target read-back.
+      return { firstRows: rowMean(0, Math.floor(h / 3)), lastRows: rowMean(Math.floor((2 * h) / 3), h), min, max, w, h };
+    },
     /** Ids of the remote players whose avatars are drawn this frame (same side of the pocket-room walls, on foot). */
     get shownRemotes() { return debug.remotes.filter((p) => avatars.get(p.id)?.visible).map((p) => p.id); },
     casinoAction: (action: number, arg = 0) => connection.sendCasino(action, arg),
@@ -625,8 +647,13 @@ async function main(): Promise<void> {
     }
     const inTower = predictor?.state ? towerRoomAt(predictor.state.x, predictor.state.z) : null;
     if (inTower !== (towerRoom?.room ?? null)) {
+      const wasTower = towerRoom?.room.tower;
       towerRoom?.dispose();
-      towerRoom = inTower ? new TowerRoomView(inTower, profile.tier !== 'low') : null;
+      if (inTower?.tower !== wasTower) {
+        for (const t of towerViews.values()) t.dispose();
+        towerViews = inTower && profile.towerView > 0 ? captureTowerViews(renderer, world.scene, inTower.tower, profile.towerView) : new Map();
+      }
+      towerRoom = inTower ? new TowerRoomView(inTower, profile.tier !== 'low', towerViews.get(inTower.key)?.texture) : null;
       if (towerRoom) world.scene.add(towerRoom.group);
     }
 
@@ -867,6 +894,7 @@ async function main(): Promise<void> {
     casinoUi.dispose();
     casinoRoom?.dispose();
     towerRoom?.dispose();
+    for (const t of towerViews.values()) t.dispose();
     doors.dispose();
     bankUi.dispose();
     bankRoom?.dispose();
