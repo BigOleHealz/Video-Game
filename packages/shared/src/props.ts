@@ -4,7 +4,7 @@ import { VOLLEY_COURT, VOLLEY_POSTS } from './leisure/volleyball';
 import { HARBOR_BEACH } from './world/city';
 import { beachClubFloor, CLUB_LOOSE, type Fixture } from './leisure/beach-club';
 import { onLand, type BlockLayout, type Land } from './world/block';
-import { bridgesOf, overBridge } from './bridge';
+import { bridgeSurface, bridgesOf, overBridge } from './bridge';
 import { beachGround, WATER_LEVEL } from './water';
 import { createRng } from './rng';
 import { TICK_HZ } from './constants';
@@ -44,7 +44,7 @@ export interface PropKindSpec {
   minSpeed: number;
   /** How fast it leaves, as a share of the car's speed. Light things fly further. */
   launch: number;
-  /** Damage to the car that knocks it over at 15 m/s or more (less when slower). Heavy things dent it. */
+  /** Damage to the car that knocks it over at 15 m/s, in proportion to the speed (knockDamage). Heavy things dent it. */
   damage: number;
   /** The tumbling body: centre of mass above the foot, inertia per unit mass, and the points that meet the ground (relative to the centre of mass). */
   com: number;
@@ -173,7 +173,7 @@ export const PROP_KINDS: Readonly<Record<PropKind, PropKindSpec>> = {
     keep: 0.6,
     minSpeed: 4,
     launch: 0.45,
-    damage: 8,
+    damage: 12,
     com: 3.2,
     inertia: [4.2, 0.2, 4.2],
     contacts: [[0, -3.2, 0], [0, LAMP_POST.height - 3.2, 0], [0, LAMP_POST.height - 3.3, -LAMP_POST.arm]],
@@ -275,9 +275,18 @@ export function knockableProps(layout: BlockLayout): KnockableProp[] {
     add(PropKind.VolleyNet, NET_FOOT.x, NET_FOOT.z, 0);
     for (const f of CLUB_LOOSE) add(CLUB_KIND[f.kind]!, f.x, f.z, 0);
   }
-  for (const lamp of layout.lamps) add(PropKind.LampPost, lamp.x, lamp.z, lamp.yaw);
+  for (const lamp of streetLamps(layout)) add(PropKind.LampPost, lamp.x, lamp.z, lamp.yaw);
   for (const f of streetFurniture(layout)) add(f.kind, f.x, f.z, f.yaw);
   return out;
+}
+
+/**
+ * The street lamps that stand on the street, in layout.lamps order: not those over a bridge, whose own lamp posts
+ * stand on its parapets (client water/causeway.ts). The client draws exactly these, so prop ids line up with its lamps.
+ */
+export function streetLamps(layout: BlockLayout): BlockLayout['lamps'] {
+  const bridges = bridgesOf(layout.lands);
+  return layout.lamps.filter((l) => bridgeSurface(bridges, l.x, l.z) === undefined);
 }
 
 /** How far each street item stands in from the road's edge (m): bins and hydrants at the curb, benches and café tables back. */
@@ -335,8 +344,11 @@ export function propColliders(prop: KnockableProp): (PropBox & { yaw: number })[
   return PROP_KINDS[prop.kind].colliders.map((b) => ({ ...b, x: prop.x + b.x * c + b.z * s, y: base + b.y, z: prop.z - b.x * s + b.z * c, yaw: prop.yaw }));
 }
 
-/** Damage a car takes knocking `kind` over at `speed` (m/s). */
-export const knockDamage = (kind: PropKind, speed: number): number => PROP_KINDS[kind].damage * Math.min(1, speed / 15);
+/**
+ * Damage a car takes knocking `kind` over at `speed` (m/s): in proportion to the speed, `damage` at 15 m/s. A lamp
+ * post at the Cheetah's top speed (55 m/s) costs 44 of its 250, about a third of the same hit into a wall.
+ */
+export const knockDamage = (kind: PropKind, speed: number): number => (PROP_KINDS[kind].damage * Math.max(0, speed)) / 15;
 
 /**
  * The push a prop takes from a car moving at (cvx, cvz) whose contact normal (on the prop, facing the car) is

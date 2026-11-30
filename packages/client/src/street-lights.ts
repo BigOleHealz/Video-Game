@@ -83,6 +83,21 @@ export class StreetLights {
     this.heads.boundingSphere = null;
   }
 
+  /** Whether a lamp post is drawn standing upright within `r` of (x, z), read from the instances (for tests). */
+  uprightNear(x: number, z: number, r = 0.5): boolean {
+    const m = new THREE.Matrix4();
+    const at = new THREE.Vector3();
+    const up = new THREE.Vector3();
+    for (let i = 0; i < this.posts.count; i++) {
+      this.posts.getMatrixAt(i, m);
+      at.setFromMatrixPosition(m);
+      if (Math.hypot(at.x - x, at.z - z) > r) continue;
+      up.set(0, 1, 0).transformDirection(m);
+      if (up.y > 0.9) return true;
+    }
+    return false;
+  }
+
   private readonly scratch = new THREE.Matrix4();
   private readonly at = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();

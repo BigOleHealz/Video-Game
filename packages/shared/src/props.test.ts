@@ -7,7 +7,8 @@ import { CITY } from './world/city';
 import { MAINLAND } from './world/mainland';
 import { BEACH_SETS } from './leisure/beach';
 import { CLUB_DECK, CLUB_LOOSE } from './leisure/beach-club';
-import { knockableProps, knockDamage, knockPush, propColliders, STREET_MODEL, streetFurniture, PROP_KINDS, PROP_MAX_LAUNCH, PropField, PropKind, propGround, simulateKnock, simulateTumble, tumbleLength, tumblePose, type KnockableProp, type PropPose } from './props';
+import { bridgeSurface, bridgesOf } from './bridge';
+import { knockableProps, knockDamage, streetLamps, knockPush, propColliders, STREET_MODEL, streetFurniture, PROP_KINDS, PROP_MAX_LAUNCH, PropField, PropKind, propGround, simulateKnock, simulateTumble, tumbleLength, tumblePose, type KnockableProp, type PropPose } from './props';
 
 beforeAll(() => initPhysics());
 
@@ -29,7 +30,7 @@ const topOf = (p: PropPose, h: number) => ({ x: p.x + h * 2 * (p.qx * p.qy - p.q
 describe('knockable props', () => {
   it('are the beach sunbeds (two loungers and an umbrella a set), the hoop, the net, the club furniture and every street lamp, ids in order', () => {
     const props = knockableProps(CITY);
-    expect(props).toHaveLength(BEACH_SETS.length * 3 + 2 + CLUB_LOOSE.length + CITY.lamps.length + streetFurniture(CITY).length);
+    expect(props).toHaveLength(BEACH_SETS.length * 3 + 2 + CLUB_LOOSE.length + streetLamps(CITY).length + streetFurniture(CITY).length);
     expect(CLUB_LOOSE.length).toBe(4 + 3 + 4 + 1); // stools, daybeds, sofas, the bar-side table
     props.forEach((p, i) => expect(p.id).toBe(i));
     expect(props.filter((p) => p.kind === PropKind.Umbrella)).toHaveLength(BEACH_SETS.length);
@@ -37,7 +38,28 @@ describe('knockable props', () => {
     expect(props.filter((p) => p.kind === PropKind.VolleyNet)).toHaveLength(1);
     // The mainland has lamps and street furniture but no beach.
     expect(knockableProps(MAINLAND).every((p) => p.kind === PropKind.LampPost || STREET_MODEL[p.kind])).toBe(true);
-    expect(knockableProps(MAINLAND)).toHaveLength(MAINLAND.lamps.length + streetFurniture(MAINLAND).length);
+    expect(knockableProps(MAINLAND)).toHaveLength(streetLamps(MAINLAND).length + streetFurniture(MAINLAND).length);
+  });
+
+  it('the lamp props are the street lamps the client draws, in its order, with none over a bridge', () => {
+    // The client draws streetLamps(CITY) and indexes them by prop id minus the first lamp's: with a bridge's lamps
+    // counted here too, knocking a lamp past the first bridge felled a different one and left the hit one standing.
+    const lamps = knockableProps(CITY).filter((p) => p.kind === PropKind.LampPost);
+    const drawn = streetLamps(CITY);
+    expect(lamps.length).toBe(drawn.length);
+    expect(drawn.length).toBeLessThan(CITY.lamps.length); // the city does have lamps over its bridges
+    const first = lamps[0]!.id;
+    for (const p of lamps) expect([p.x, p.z, p.yaw]).toEqual([drawn[p.id - first]!.x, drawn[p.id - first]!.z, drawn[p.id - first]!.yaw]);
+    lamps.forEach((p, i) => expect(p.id).toBe(first + i));
+    const bridges = bridgesOf(CITY.lands);
+    for (const p of lamps) expect(bridgeSurface(bridges, p.x, p.z)).toBeUndefined();
+  });
+
+  it('damage grows with speed: twice as fast, twice the damage, with no cap', () => {
+    expect(knockDamage(PropKind.LampPost, 30)).toBeCloseTo(2 * knockDamage(PropKind.LampPost, 15), 6);
+    expect(knockDamage(PropKind.LampPost, 55)).toBeGreaterThan(40);
+    expect(knockDamage(PropKind.LampPost, 5)).toBeGreaterThan(3);
+    expect(knockDamage(PropKind.Lounger, 40)).toBe(0);
   });
 
   it('a car drives through a sunbed set, knocks it flying and keeps most of its speed', () => {
