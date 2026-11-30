@@ -30,3 +30,13 @@ The second argument supplies materials by name; the committed character itself w
 Use `-I` so the script's folder can't shadow Python's standard library. Every female avatar
 shares the female Bip01 proportions, and every male avatar shares the male ones, so one clip set
 per gender serves all characters of that gender. Record each new character in `CREDITS.md`.
+
+Basketball (`female-hoops.glb` and `male-hoops.glb`, fetched near the court) come from CMU motion capture (see
+CREDITS.md). A source written `take.bvh@from-to` is a span of a CMU BVH take in seconds, retargeted and made in place:
+
+```
+curl -LO https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/086/86_14.bvh
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-hoops.glb dribble=86_14.bvh@17.20-20.75 shot=86_14.bvh@5.5-7.1
+```
+
+The dribble's beats and the shot's set point and release (`hoops.ts`) are read off the right hand's height in that take.
