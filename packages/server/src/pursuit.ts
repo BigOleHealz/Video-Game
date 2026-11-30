@@ -2,11 +2,14 @@ import {
   CHEETAH,
   createRng,
   createVehicle,
+  inWater,
+  isBoat,
   isDead,
   officersFor,
   POLICE_LOOK,
   routableLanes,
   starsFor,
+  submerged,
   TICK_DT,
   turnPose,
   VEHICLE_HEALTH,
@@ -43,6 +46,8 @@ export const CRUISER_SIGHT = 70;
 const HEAR_RANGE = 14;
 /** Within this, and in clear view at bumper height, a cruiser drives straight at the suspect instead of following roads. */
 const DIRECT_RANGE = 35;
+/** With the suspect in the bay, cruisers stop on the road this close to the point nearest them. */
+const SHORE_ARRIVE = 6;
 /** What turning round in the road costs in route planning, in metres of driving. */
 const U_TURN_COST = 18;
 /** The route is replanned this often (ticks). */
@@ -219,7 +224,7 @@ export class Pursuit {
     const sx = car ? car.x : p!.x;
     const sz = car ? car.z : p!.z;
     const dist = Math.hypot(sx - v.x, sz - v.z);
-    this.look(c, v, sx, p!.y, sz, tick);
+    this.look(c, v, sx, p!.y, sz, tick, submerged(p!));
     const still = !car || Math.abs(car.speed) < 1.5;
     c.stopped = still && dist < STOP_RANGE && c.seen ? c.stopped + 1 : 0;
 
@@ -247,6 +252,13 @@ export class Pursuit {
 
     // Chase.
     v.siren = true;
+    // In the bay (swimming, or at a boat's helm): no driving at them. Pull up on the road nearest them and
+    // let the officers out, who walk to the seawall and shoot from there; the patrol boats do the chasing.
+    if (inWater(p!) || (car && isBoat(car))) {
+      const seen = c.seen || (s!.lastContact > 0 && tick - s!.lastContact < 45);
+      this.shore(c, v, seen ? sx : s!.lastX, seen ? sz : s!.lastZ, tick);
+      return;
+    }
     if (c.stopped > STOPPED_TICKS) {
       this.pullUp(c, v, sx, sz, tick);
       return;
@@ -294,12 +306,12 @@ export class Pursuit {
   }
 
   /** Sight check: reports contact to the police while the suspect is in clear view. */
-  private look(c: Cruiser, v: VehicleState, x: number, y: number, z: number, tick: number): void {
+  private look(c: Cruiser, v: VehicleState, x: number, y: number, z: number, tick: number, hidden = false): void {
     if (tick < c.nextSight) return;
     c.nextSight = tick + SIGHT_TICKS;
     const d = Math.hypot(x - v.x, z - v.z);
-    // Close by, they know where you are (round the corner, behind a van) without a clear line.
-    c.seen = d < HEAR_RANGE || (d < CRUISER_SIGHT && this.clearLine(v.x, EYE, v.z, x, y + CHEST, z, c.id));
+    // Close by, they know where you are (round the corner, behind a van) without a clear line. A diver deep enough under is gone.
+    c.seen = !hidden && (d < HEAR_RANGE || (d < CRUISER_SIGHT && this.clearLine(v.x, EYE, v.z, x, y + CHEST, z, c.id)));
     if (c.seen) this.police.spot(c.target, x, z, tick);
   }
 
@@ -312,6 +324,40 @@ export class Pursuit {
     }
     this.brake(v);
     if (Math.abs(v.speed) > 0.6) return;
+    this.deployCrew(c, v, sx, sz, tick);
+  }
+
+  /** The suspect is in the bay at (x, z): drive to the road point nearest them, stop, and let the officers out. */
+  private shore(c: Cruiser, v: VehicleState, x: number, z: number, tick: number): void {
+    const goal = this.roadPoint(x, z);
+    const d = goal ? Math.hypot(goal.x - v.x, goal.z - v.z) : 0;
+    // Another cruiser already parked there: stop behind it rather than pushing at it.
+    const taken = !!goal && [...this.cruisers.values()].some((o) => o !== c && o.mode === 'parked' && this.near(o.id, goal.x, goal.z, CHEETAH.halfLength * 2 + 2));
+    if (goal && d > (taken ? SHORE_ARRIVE * 3 : SHORE_ARRIVE)) {
+      this.driveTo(c, v, goal.x, goal.z, Math.min(CHASE_SPEED, 4 + (d - SHORE_ARRIVE) * 0.8), tick, false);
+      return;
+    }
+    this.brake(v);
+    if (Math.abs(v.speed) > 0.6) return;
+    this.deployCrew(c, v, x, z, tick);
+  }
+
+  private near(id: number, x: number, z: number, r: number): boolean {
+    const v = this.sim.vehicles.get(id);
+    return !!v && Math.hypot(v.x - x, v.z - z) < r;
+  }
+
+  /** The nearest point on the road network to (x, z), or null when there are no roads. */
+  private roadPoint(x: number, z: number): { x: number; z: number } | null {
+    const id = this.nearestLane(x, z, null);
+    if (id < 0) return null;
+    const l = this.lanes[id]!;
+    const t = Math.max(0, Math.min(l.length, (x - l.ax) * l.dx + (z - l.az) * l.dz));
+    return { x: l.ax + l.dx * t, z: l.az + l.dz * t };
+  }
+
+  /** Stopped: officers get out (as many as officersFor allows, at least one), facing the suspect at (sx, sz). The cruiser is parked. */
+  private deployCrew(c: Cruiser, v: VehicleState, sx: number, sz: number, tick: number): void {
     const [fx, fz] = forward(v.yaw);
     const yaw = Math.atan2(-(sx - v.x), -(sz - v.z));
     // Officers on foot stay at what the stars call for (officersFor), counting those already after this suspect:

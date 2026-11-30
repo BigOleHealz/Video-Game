@@ -37,6 +37,7 @@ import { Traffic } from './traffic';
 import { Pedestrians, PUNCH_DAMAGE } from './pedestrians';
 import { Police } from './police';
 import { Economy } from './economy';
+import { PatrolBoats } from './patrol-boats';
 import { Pursuit } from './pursuit';
 
 /** Sideways speed (m/s) a driver is thrown from their door at. */
@@ -66,6 +67,8 @@ export class Room {
   readonly pickups: WeaponPickups;
   readonly traffic: Traffic;
   readonly pursuit: Pursuit;
+  /** The marine unit: police boats after suspects in the bay. */
+  readonly patrol: PatrolBoats;
   readonly peds: Pedestrians;
   readonly casino: Casino;
   /** The hero towers' doors and lifts. */
@@ -98,6 +101,10 @@ export class Room {
     this.pursuit = new Pursuit(this.sim, this.police, this.traffic.lanes, (options.seed ?? 1) + 17);
     this.pursuit.people = this.peds;
     this.pursuit.enabled = options.cruisers ?? true;
+    this.patrol = new PatrolBoats(this.sim, this.police, (options.seed ?? 1) + 23);
+    this.patrol.enabled = options.cruisers ?? true;
+    // A patrol boat's gunner is one of the officers the stars call for.
+    this.police.seated = (id) => this.patrol.gunners(id);
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
     this.combat.onDeath = (id, tick) => {
@@ -231,6 +238,7 @@ export class Room {
     this.bailOut();
     this.peds.step(this.tick);
     this.pursuit.step(this.tick);
+    this.patrol.step(this.tick);
     this.police.step(this.tick);
     this.combat.step(this.tick);
     this.economy.step(this.tick);
@@ -258,7 +266,14 @@ export class Room {
   private pullOutDriver(id: number, thief: number): void {
     const v = this.sim.vehicles.get(id);
     if (!v) return;
-    if (v.occupant || (v.police && this.pursuit.cruisers.has(id))) this.police.record(thief, 'theft', this.tick);
+    if (v.occupant || (v.police && (this.pursuit.cruisers.has(id) || this.patrol.boats.has(id)))) this.police.record(thief, 'theft', this.tick);
+    if (v.police && this.patrol.isPatrol(id)) {
+      // A patrol boat's crew go over the side and swim for the shore: out of the game.
+      this.patrol.takeCrew(id);
+      v.occupant = 0;
+      v.siren = false;
+      return;
+    }
     if (v.police) {
       // A cruiser's officers come out fighting: knocked down by the door, then after the thief.
       const crew = this.pursuit.takeCrew(id);
@@ -288,6 +303,11 @@ export class Room {
       const door = this.driverDoor(v);
       const look = v.occupant - 1;
       v.occupant = 0;
+      if (v.police && this.patrol.isPatrol(v.id)) {
+        // A burning patrol boat's crew jump for it: they're gone.
+        this.patrol.takeCrew(v.id);
+        continue;
+      }
       if (v.police) {
         // Officers bail out of a burning cruiser and carry on on foot.
         const target = this.pursuit.cruisers.get(v.id)?.target ?? 0;
