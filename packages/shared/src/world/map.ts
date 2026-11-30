@@ -1,6 +1,8 @@
 import { COURT } from '../leisure/basketball';
 import { CLUB_DECK } from '../leisure/beach-club';
+import { SKATE_PARK } from '../leisure/skate-park';
 import { VOLLEY_COURT } from '../leisure/volleyball';
+import { SPRINT_GATES } from '../sprint/rules';
 import { BANK_DOOR } from '../bank/geometry';
 import { CASINO_DOOR } from '../casino/geometry';
 import { FUEL_SITES } from '../fuel';
@@ -42,8 +44,7 @@ export interface MapPoi {
 }
 
 /**
- * Places from features whose own code is still on an open pull request (the high dive, the reef, Marina Sprint, the
- * skate park). They are placed by an offset from a named land instead of by world coordinates, so a shifted island
+ * Places from features whose own code is still on an open pull request (the high dive and the reef). They are placed by an offset from a named land instead of by world coordinates, so a shifted island
  * takes them along; when each feature merges, replace its entry with its own constants.
  */
 const spine = (lands: readonly Land[]): Land | undefined => lands.find((l) => l.name === 'East Quay spine');
@@ -68,15 +69,14 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
     out.push({ id: 'basketball', kind: PoiKind.Court, name: 'Basketball court', x: COURT.x, z: COURT.z });
     out.push({ id: 'volleyball', kind: PoiKind.Court, name: 'Beach volleyball', x: VOLLEY_COURT.x, z: VOLLEY_COURT.z });
     out.push({ id: 'beach-club', kind: PoiKind.Club, name: 'Beach Club', x: CLUB_DECK.x, z: CLUB_DECK.z });
-    // The skate park's rectangle on the beach, from its own pull request (x 41.5..49.7, z -182.5..-156.5).
-    out.push({ id: 'skate-park', kind: PoiKind.Skate, name: 'Skate Park', x: 45.6, z: -169.5 });
+    out.push({ id: 'skate-park', kind: PoiKind.Skate, name: 'Skate Park', x: (SKATE_PARK.west + SKATE_PARK.east) / 2, z: (SKATE_PARK.north + SKATE_PARK.south) / 2 });
   }
   for (const f of FUEL_SITES) {
     const here = f.kind === 'road' ? hasHarbor : !!land('East Quay jetty head');
     if (here) out.push({ id: f.kind === 'road' ? 'fuel-pelican' : 'fuel-dock', kind: PoiKind.Fuel, name: f.name, x: f.x, z: f.z, ...(f.kind === 'marine' ? { sea: true } : {}) });
   }
   const mainland = land('Brickell mainland');
-  if (mainland) out.push({ id: 'marina-sprint', kind: PoiKind.Race, name: 'Marina Sprint start', x: 0, z: 27 });
+  if (mainland) out.push({ id: 'marina-sprint', kind: PoiKind.Race, name: 'Marina Sprint start', x: SPRINT_GATES[0]!.x, z: SPRINT_GATES[0]!.z });
 
   const quay = spine(lands);
   if (quay) {
