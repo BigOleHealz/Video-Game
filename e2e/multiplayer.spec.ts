@@ -377,15 +377,18 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
       const fired = g as unknown as { shots: number; lastOwnShot: unknown };
       return JSON.stringify({ me: [me.x, me.z], ammo: (me as unknown as { ammo: number }).ammo, shots: fired.shots, lastOwnShot: fired.lastOwnShot, shot: shot && [shot.id, shot.x, shot.z], crowd: crowd?.id, prey: prey && [prey.id, Math.round(away(prey))], peds: g.peds.map((q) => [q.id, Math.round(away(q)), q.health, q.look]) });
     });
-    return game(a, (g) => (g as unknown as Debug).wanted?.stars ?? 0);
+    // Until someone falls. Not until the first star: a witness phoning in the gunfire brings one with nobody hurt
+    // (#74: a star after 4 rounds, then no body and no bag).
+    return game(a, (g) => (g as unknown as Debug).peds.filter((q) => q.health <= 0 && q.look < 128).length);
   }, { timeout: 45_000, intervals: [250] }).toBeGreaterThan(0).catch((e: Error) => {
     throw new Error(`${e.message}\nlast look: ${lastLook[0]}`);
   });
+  expect(await game(a, (g) => (g as unknown as Debug).wanted?.stars ?? 0)).toBeGreaterThan(0);
   await game(a, (g) => g.press('KeyW', false));
   await game(a, (g) => g.press('ShiftLeft', false));
   await game(a, (g) => g.press('Mouse0', false));
-  // Where the pedestrian fell (the body stays 20 s). A round that misses the one A aimed at flies on and can kill
-  // someone far behind them, beyond the 60 m a client is sent bags from: then A walks back towards the body below.
+  // Where the pedestrian fell (the body stays 20 s). A round that misses the one A aimed at flies on and could kill
+  // someone beyond the 60 m a client is sent bags from: then A walks back towards the body below.
   const corpse = await game(a, (g) => {
     const me = g.self!;
     const dead = (g as unknown as Debug).peds.filter((q) => q.health <= 0);
