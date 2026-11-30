@@ -36,6 +36,7 @@ import {
   weaponBit,
   MELEE_HEIGHT,
   STARTING_WEAPONS,
+  Weapon,
   WEAPONS,
   isDead,
   KNOCKBACK_BLAST_SPEED,
@@ -173,14 +174,18 @@ export class Combat {
     arms.nextShot = Math.max(arms.nextShot, tick + 8);
   }
 
-  /** Gives a player a weapon and puts it in their hands. False if they already carry it (or can't take it). */
+  /**
+   * Gives a player a weapon. It goes into their hands only if they had nothing out (fists); a drawn weapon stays drawn,
+   * so walking over a pickup never swaps out the gun someone is shooting with. False if they already carry it (or
+   * can't take it).
+   */
   give(id: number, weapon: number, tick: number): boolean {
     const arms = this.arms.get(id);
     const p = this.sim.players.get(id);
     if (!arms || !p || isDead(p) || p.vehicle || !WEAPONS[weapon] || arms.owned & weaponBit(weapon)) return false;
     arms.owned |= weaponBit(weapon);
     arms.ammo[weapon] = WEAPONS[weapon]!.magazine;
-    this.equip(arms, weapon, tick);
+    if (arms.weapon === Weapon.Fists) this.equip(arms, weapon, tick);
     return true;
   }
 
