@@ -42,6 +42,7 @@ import {
   type VolleyShot,
   type VolleyStateMessage,
   type Wallet,
+  PropKind,
 } from '@game/shared';
 
 /** What the court needs from the room: the athletes are pedestrians it posts and steers, and the prize is cash. */
@@ -244,6 +245,8 @@ export class Volleyball {
 
   /** Gets a side ready to serve: one of its players if it has any (taking turns), else one of its athletes. */
   private prepare(side: number): void {
+    // A car knocked the net over mid-game: it's back up for the next serve.
+    this.sim.restoreKind(PropKind.VolleyNet);
     const team = teamSlots(side);
     const humans = team.filter((s) => this.players[s] !== 0);
     const choices = humans.length ? humans : team;

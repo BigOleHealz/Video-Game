@@ -35,6 +35,7 @@ import {
   type VehicleSnapshot,
   type VehicleState,
   HARBOR_BEACH,
+  knockDamage,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -192,6 +193,11 @@ export class Room {
       if (closing > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (closing - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver);
       // Police cruisers keep driving through contact (ramming is the point); roadblock cars get shunted.
       if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED && (!other.police || this.pursuit.isRoadblock(other.id))) other.ai = false;
+    };
+    // Knocking over a lamp post or the hoop dents the car a little (sunbeds and umbrellas don't).
+    this.sim.onKnock = (id, _knock, v, incoming) => {
+      const damage = knockDamage(this.sim.props.props[id]!.kind, incoming);
+      if (damage > 0) this.combat.damageVehicle(v.id, damage, this.tick);
     };
     this.police.shoot = (_officer, target, shot, damage, tick) => {
       this.combat.addShot(shot);
