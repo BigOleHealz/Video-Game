@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Weapon, WEAPONS } from '@game/shared';
+import { AIM_HEIGHT, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, Weapon, WEAPONS } from '@game/shared';
 import { batGeometry, rifleGeometry, SPEARGUN, speargunGeometry, swordGeometry } from './weapon-models';
 import { speargunPose } from './speargun';
 import { READY, swingPose } from './swing';
@@ -41,6 +41,12 @@ export interface Hold {
   flash: number;
   /** How far each finger joint closes round the gun (radians per joint), right then left. */
   curl: [number, number];
+  /**
+   * Guns you aim down: a point on the line of sight at the rear sight (the aperture or notch, or a scope's eyepiece), in
+   * the gun root's frame as this hold places the gun, and how far behind it the eye sits. Aiming down the sights moves
+   * the gun so that line runs straight out from the eye (SIGHT_EYE_*) along the aim.
+   */
+  sight?: { at: Vec3; relief: number };
 }
 
 /** Where the handle sits ahead of the melee pivot: halfway between the hands. */
@@ -53,12 +59,16 @@ function MELEE_HOLD(tip: number): Hold {
 export const HOLDS: readonly Hold[] = [
   // Carbine: stock in the right shoulder pocket, barrel level, left hand forward on the handguard.
   // Right hand on the pistol grip, palm left, fingers forward and down; left hand under the handguard, palm up.
-  { pivot: [0.13, 1.4, 0.02], right: [0, -0.06, -0.28], left: [-0.01, -0.02, -0.46], muzzle: [0, 0.0, -0.86], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.22 },
+  // Its sights (measured off the model and checked through them): the rear aperture at z -0.307 and the front post at
+  // z -0.685, both about 66 mm over the bore. The eye sits a hand's width behind the aperture, the cheek on the stock.
+  { pivot: [0.13, 1.4, 0.02], right: [0, -0.06, -0.28], left: [-0.01, -0.02, -0.46], muzzle: [0, 0.0, -0.86], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.22, sight: { at: [0, 0.0663, -0.307], relief: 0.12 } },
   // Sidearm: both hands together, arms out in front of the chest.
   // The wrists sit behind and either side of the grip; the left hand wraps over the right's fingers.
-  { pivot: [0.13, 1.4, 0.02], right: [-0.08, -0.12, -0.38], left: [-0.15, -0.14, -0.38], muzzle: [-0.11, -0.04, -0.62], grip: [[-0.35, -0.35, -0.87], [0, 1, 0], [0.45, -0.3, -0.84], [0, 0.9, -0.3]], curl: [0.95, 0.85], flash: 0.12 },
+  // Down the sights the arms push it out to about 28 cm from the eye (as far as the arms reach), the tops of the notch and the front post level.
+  { pivot: [0.13, 1.4, 0.02], right: [-0.08, -0.12, -0.38], left: [-0.15, -0.14, -0.38], muzzle: [-0.11, -0.04, -0.62], grip: [[-0.35, -0.35, -0.87], [0, 1, 0], [0.45, -0.3, -0.84], [0, 0.9, -0.3]], curl: [0.95, 0.85], flash: 0.12, sight: { at: [-0.11, -0.041, -0.418], relief: 0.28 } },
   // Rifle: shouldered like the carbine, the left hand further out under the longer forend.
-  { pivot: [0.13, 1.4, 0.02], right: [0, -0.08, -0.29], left: [-0.01, -0.045, -0.56], muzzle: [0, 0, -1.06], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.26 },
+  // Through the scope: the eye 8 cm behind its eyepiece, on the tube's axis.
+  { pivot: [0.13, 1.4, 0.02], right: [0, -0.08, -0.29], left: [-0.01, -0.045, -0.56], muzzle: [0, 0, -1.06], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.26, sight: { at: [0, 0.058, -0.2], relief: 0.08 } },
   // Bat and sword: both hands on the handle, the left nearest the knob, fingers wrapped under it and thumbs along it.
   MELEE_HOLD(-0.75),
   MELEE_HOLD(-0.93),
@@ -66,6 +76,41 @@ export const HOLDS: readonly Hold[] = [
 
 /** Where the pistol sits in the standing two-handed hold: in the right palm (left of the wrist, ahead of it, its top above it). */
 const PISTOL_AT: [number, number, number] = [HOLDS[1]!.right[0] - 0.03, HOLDS[1]!.right[1] + 0.05, HOLDS[1]!.right[2] - 0.05];
+
+/** Where each gun's model sits in the gun root in its usual hold (the carbine and rifle at the root itself). */
+const GUN_AT: readonly (readonly [number, number, number])[] = [[0, 0, 0], PISTOL_AT, [0, 0, 0]];
+
+/** Seconds to bring the gun up to the eye (or back down): quick, as a trained shooter does. */
+export const ADS_TIME = 0.18;
+
+/** How far the support hand's finger joints close aiming down the sights (rad per joint). */
+const ADS_SUPPORT_CURL = 1.35;
+
+/** Where the eye sits while aiming down the sights, in the body's frame, for a stance's aim height. */
+export function sightEye(aimHeight: number, out = new THREE.Vector3()): THREE.Vector3 {
+  return out.set(SIGHT_EYE_RIGHT, aimHeight + SIGHT_EYE_LIFT, -SIGHT_EYE_FORWARD);
+}
+
+/**
+ * The hold aiming down the sights, `k` of the way there (0 the usual hold, 1 fully up): the gun root pivots at the eye
+ * and everything in it shifts so the sight line runs out along the root's -Z from `relief` ahead of the eye. Writes
+ * `out` (and returns the shift applied to the gun's model), so a frame allocates nothing.
+ */
+export function aimedHold(hold: Hold, k: number, eye: THREE.Vector3, out: Hold, shift = new THREE.Vector3()): THREE.Vector3 {
+  const sight = hold.sight!;
+  shift.set(-sight.at[0], -sight.at[1], -sight.relief - sight.at[2]).multiplyScalar(k);
+  const lerp = (a: number, b: number): number => a + (b - a) * k;
+  out.pivot = [lerp(hold.pivot[0], eye.x), lerp(hold.pivot[1], eye.y), lerp(hold.pivot[2], eye.z)];
+  const move = (v: readonly number[]): [number, number, number] => [v[0]! + shift.x, v[1]! + shift.y, v[2]! + shift.z];
+  out.right = move(hold.right);
+  out.left = move(hold.left);
+  out.muzzle = move(hold.muzzle);
+  out.grip = hold.grip;
+  // The support hand closes round the handguard as it's pulled in tight (seen from the eye, open fingers splay).
+  out.curl = [hold.curl[0], hold.curl[1] + (ADS_SUPPORT_CURL - hold.curl[1]) * Math.max(0, k)];
+  out.flash = hold.flash;
+  return shift;
+}
 
 /**
  * Out of a car window: the sidearm one-handed at arm's length along the aim from the shoulder (the pivot, placed on
@@ -115,7 +160,9 @@ function sidearmGeometry(): { frame: THREE.BufferGeometry; slide: THREE.BufferGe
     box(0.026, 0.03, 0.186, 0, 0.008, -0.07),
     // Sights, and the barrel crown showing at the muzzle.
     box(0.006, 0.006, 0.008, 0, 0.026, -0.155),
-    box(0.02, 0.006, 0.008, 0, 0.026, 0.012),
+    // The rear sight's two blades, a 6 mm notch between them for the front post.
+    box(0.007, 0.006, 0.008, -0.0065, 0.026, 0.012),
+    box(0.007, 0.006, 0.008, 0.0065, 0.026, 0.012),
     box(0.012, 0.012, 0.004, 0, 0.006, -0.165),
   ])!;
   const frame = mergeGeometries([
@@ -170,6 +217,21 @@ interface View {
   spearPitch: number;
   /** The hips, which give a diver's body line whatever the clip does with it. */
   pelvis?: THREE.Bone | null;
+  /** How far up to the eye the gun is (0..1, before easing), and the hold it's in this frame (null: HOLDS[weapon]). */
+  ads: number;
+  aimed: Hold | null;
+  /** The head, which tips onto the stock aiming down the sights (null on a rig without one), and its bend state. */
+  head?: THREE.Bone | null;
+  headBend: BoneBend;
+  /** The head is shrunk away: the local player looking through the sights from inside it. */
+  headHidden?: boolean;
+}
+
+/** What pose() needs to aim a gun down its sights: whether to, the stance's aim height, and whether this is the view from the eye. */
+export interface AimDown {
+  on: boolean;
+  aimHeight: number;
+  firstPerson: boolean;
 }
 
 /** The weapon slot a diver's speargun takes in a view (no Weapon has it). */
@@ -402,7 +464,7 @@ export class Weapons {
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
-    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, bend: boneBend(), swingAge: Infinity, spear: null, spearAge: Infinity, spearPitch: 0 };
+    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, bend: boneBend(), swingAge: Infinity, spear: null, spearAge: Infinity, spearPitch: 0, ads: 0, aimed: null, headBend: boneBend() };
     this.views.set(id, v);
     return v;
   }
@@ -427,9 +489,24 @@ export class Weapons {
    * transform and animation are set. `pitch` is the aim, up positive; `reloading` dips the gun. `low` (crouched or
    * prone) moves the gun with the shoulder from where it sits standing, so it stays in the shoulder however low the body.
    */
-  pose(id: number, avatar: THREE.Object3D, weapon: number, pitch: number, reloading: boolean, dt: number, low = false): void {
+  pose(id: number, avatar: THREE.Object3D, weapon: number, pitch: number, reloading: boolean, dt: number, low = false, aim?: AimDown): void {
     const v = this.view(id, avatar);
-    const hold = HOLDS[weapon] ?? HOLDS[0]!;
+    const base = HOLDS[weapon] ?? HOLDS[0]!;
+    // Aiming down the sights: the gun comes up to the eye over ADS_TIME (and goes back down for a reload).
+    const up = !!aim?.on && !!base.sight && !reloading && WEAPONS[weapon]?.kind === 'gun';
+    v.ads = Math.max(0, Math.min(1, v.ads + (up ? dt : -dt) / ADS_TIME));
+    if (!base.sight) v.ads = 0;
+    const k = v.ads * v.ads * (3 - 2 * v.ads);
+    let hold = base;
+    const gunAt = GUN_AT[weapon];
+    if (k > 0) {
+      v.aimed ??= { ...base };
+      const shift = aimedHold(base, k, sightEye(aim?.aimHeight ?? AIM_HEIGHT, tmp.g), v.aimed, tmp.v1);
+      hold = v.aimed;
+      if (gunAt) v.guns[weapon]!.position.set(gunAt[0] + shift.x, gunAt[1] + shift.y, gunAt[2] + shift.z);
+    } else if (gunAt) v.guns[weapon]!.position.set(...gunAt);
+    v.aimed = k > 0 ? v.aimed : null;
+    this.tipHead(v, avatar, k, !!aim?.firstPerson);
     if (v.weapon !== weapon) {
       v.weapon = weapon;
       v.swingAge = Infinity;
@@ -447,7 +524,6 @@ export class Weapons {
     const melee = def?.kind === 'melee';
     if (this.carbine && v.guns[0]!.children.length === 0) v.guns[0]!.add(...this.model(Weapon.Carbine).children);
     v.root.position.set(...hold.pivot);
-    v.guns[Weapon.Sidearm]!.position.set(...PISTOL_AT);
     v.swingAge += dt * this.timeScale;
     const swing = melee ? swingPose(def, v.swingAge) : READY;
     if (melee) v.root.rotation.set(swing.pitch, swing.yaw, swing.roll, 'YXZ');
@@ -479,10 +555,38 @@ export class Weapons {
     avatar.worldToLocal(tmp.v0);
     if (!low) (v.standShoulder ??= new THREE.Vector3()).copy(tmp.v0);
     else if (v.standShoulder) {
-      v.root.position.set(...hold.pivot).add(tmp.v0).sub(v.standShoulder);
+      // Down the sights the gun is at the eye, which already sits at the stance's aim height.
+      v.root.position.set(...hold.pivot).addScaledVector(tmp.v0.sub(v.standShoulder), 1 - k);
       v.root.updateMatrixWorld(true);
     }
     this.reachArms(v, avatar, hold);
+  }
+
+  /** How far up to the eye this player's gun is, eased (0 the usual hold, 1 looking down the sights). */
+  aimedDown(id: number): number {
+    const a = this.views.get(id)?.ads ?? 0;
+    return a * a * (3 - 2 * a);
+  }
+
+  /**
+   * Down the sights the head tips forward and over onto the stock (`k` of the way). From the local player's own eye the
+   * head is shrunk away instead, so the camera inside it sees the sights and not the inside of the face.
+   */
+  private tipHead(v: View, avatar: THREE.Object3D, k: number, firstPerson: boolean): void {
+    v.head ??= (avatar.getObjectByName('Bip01_Head') as THREE.Bone | undefined) ?? null;
+    const head = v.head;
+    if (!head) return;
+    const hide = firstPerson && k > 0.4;
+    if (hide !== !!v.headHidden) {
+      head.scale.setScalar(hide ? 0.001 : 1);
+      v.headHidden = hide;
+    }
+    if (k === 0 && !v.headBend.bent) return;
+    avatar.updateMatrixWorld(true);
+    avatar.getWorldQuaternion(tmp.pq);
+    // Forward and down onto the comb, then rolled toward the right cheek: one bend about an axis between the two.
+    bendBone(head, v.headBend, tmp.v0.set(-0.55, 0, -0.85).normalize().applyQuaternion(tmp.pq), 0.3 * k);
+    if (k === 0) v.headBend.bent = false;
   }
 
   /**
@@ -712,7 +816,7 @@ export class Weapons {
     const v = this.views.get(id);
     if (!v) return null;
     v.root.updateMatrixWorld(true);
-    const hold = v.weapon === DRIVE_BY_SLOT ? (v.driveBySide === -1 ? DRIVE_BY_LEFT : DRIVE_BY_HOLD) : HOLDS[v.weapon] ?? HOLDS[0]!;
+    const hold = v.weapon === DRIVE_BY_SLOT ? (v.driveBySide === -1 ? DRIVE_BY_LEFT : DRIVE_BY_HOLD) : v.aimed ?? HOLDS[v.weapon] ?? HOLDS[0]!;
     return v.root.localToWorld(out.set(...hold.muzzle));
   }
 
@@ -742,6 +846,7 @@ export class Weapons {
   remove(id: number): void {
     const v = this.views.get(id);
     if (!v) return;
+    if (v.headHidden && v.head) v.head.scale.setScalar(1);
     v.avatar.remove(v.root);
     this.views.delete(id);
   }

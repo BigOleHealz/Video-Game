@@ -23,8 +23,19 @@ export interface WeaponDef {
   arc?: number;
   /** Melee only: damage to a car the swing lands on. */
   vehicleDamage?: number;
-  /** Guns with a scope: the camera's field of view (degrees) while aiming through it. */
-  scopeFov?: number;
+  /** Guns you can aim down (right-click, or the touch AIM button): how the view changes. Melee weapons have none. */
+  ads?: AdsDef;
+}
+
+/**
+ * Aiming down a gun's sights. `sights`: first person, the eye behind the gun's own iron sights or optic (the client
+ * lines the model's sight up with the screen centre). `scope`: first person through a magnified scope, drawn as the
+ * full-screen scope picture. `shoulder`: no sights to look through (a flamethrower), so the third-person camera just
+ * comes in tighter over the shoulder. `fov` is the camera's field of view (degrees) while aiming; the usual view is 60.
+ */
+export interface AdsDef {
+  fov: number;
+  view: 'sights' | 'scope' | 'shoulder';
 }
 
 /** Index into WEAPONS for each weapon, so code never relies on the list's order by number. */
@@ -45,11 +56,11 @@ export const PUNCH_WINDUP = 8;
 
 export const WEAPONS: readonly WeaponDef[] = [
   // Field carbine: 10 rounds a second, 5 body hits or 2 headshots to kill.
-  { name: 'carbine', kind: 'gun', damage: 22, headshot: 2.5, interval: 3, magazine: 30, reloadTicks: Math.round(2.2 * TICK_HZ), range: 250 },
+  { name: 'carbine', kind: 'gun', damage: 22, headshot: 2.5, interval: 3, magazine: 30, reloadTicks: Math.round(2.2 * TICK_HZ), range: 250, ads: { fov: 42, view: 'sights' } },
   // Police sidearm: slower and shorter, a little harder hitting.
-  { name: 'sidearm', kind: 'gun', damage: 28, headshot: 2.2, interval: 7, magazine: 12, reloadTicks: Math.round(1.5 * TICK_HZ), range: 120 },
+  { name: 'sidearm', kind: 'gun', damage: 28, headshot: 2.2, interval: 7, magazine: 12, reloadTicks: Math.round(1.5 * TICK_HZ), range: 120, ads: { fov: 50, view: 'sights' } },
   // Meridian scoped rifle: a round a second, 2 body hits or 1 headshot, a five-round box and a long reload.
-  { name: 'rifle', kind: 'gun', damage: 60, headshot: 2, interval: 30, magazine: 5, reloadTicks: Math.round(3 * TICK_HZ), range: 450, scopeFov: 16 },
+  { name: 'rifle', kind: 'gun', damage: 60, headshot: 2, interval: 30, magazine: 5, reloadTicks: Math.round(3 * TICK_HZ), range: 450, ads: { fov: 16, view: 'scope' } },
   // Baseball bat: 3 hits to drop someone, a slow wind-up you can see coming.
   { name: 'bat', kind: 'melee', damage: 34, headshot: 1, interval: 22, magazine: 0, reloadTicks: 0, range: 1.5, windup: 8, arc: 0.95, vehicleDamage: 10 },
   // Arcade sword: quicker and longer than the bat, 2 hits.
@@ -144,6 +155,21 @@ export const BODY_TOP = 1.1;
 export const HEAD_Y = 1.62;
 export const HEAD_RADIUS = 0.14;
 
+/**
+ * Where the eye sits while aiming down the sights, from the feet in the body's frame (it faces the aim): a little right
+ * of centre with the cheek on the stock, ahead of the neck, and this far above the stance's aim height. Shots leave
+ * from here along the view, so the round goes where the sights point.
+ */
+export const SIGHT_EYE_RIGHT = 0.07;
+export const SIGHT_EYE_FORWARD = 0.1;
+export const SIGHT_EYE_LIFT = 0.08;
+
+/** Aiming down this weapon puts the eye behind its sights (not just a closer over-the-shoulder camera). */
+export const sightsAtEye = (weapon: number): boolean => {
+  const view = WEAPONS[weapon]?.ads?.view;
+  return view === 'sights' || view === 'scope';
+};
+
 export interface Ray {
   ox: number;
   oy: number;
@@ -157,12 +183,15 @@ export interface Ray {
  * The ray through the crosshair: it starts at the point the camera looks at (over the shoulder)
  * and runs along the camera's forward vector, so shots land where the crosshair is.
  */
-export function aimRay(x: number, y: number, z: number, yaw: number, pitch: number, height = AIM_HEIGHT): Ray {
+export function aimRay(x: number, y: number, z: number, yaw: number, pitch: number, height = AIM_HEIGHT, sights = false): Ray {
   const cp = Math.cos(pitch);
+  // Down the sights the ray leaves from the eye (SIGHT_EYE_*) instead of the over-the-shoulder point.
+  const right = sights ? SIGHT_EYE_RIGHT : SHOULDER_OFFSET;
+  const forward = sights ? SIGHT_EYE_FORWARD : 0;
   return {
-    ox: x + Math.cos(yaw) * SHOULDER_OFFSET,
-    oy: y + height,
-    oz: z - Math.sin(yaw) * SHOULDER_OFFSET,
+    ox: x + Math.cos(yaw) * right - Math.sin(yaw) * forward,
+    oy: y + height + (sights ? SIGHT_EYE_LIFT : 0),
+    oz: z - Math.sin(yaw) * right - Math.cos(yaw) * forward,
     dx: -Math.sin(yaw) * cp,
     dy: Math.sin(pitch),
     dz: -Math.cos(yaw) * cp,

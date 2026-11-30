@@ -2,6 +2,7 @@ import {
   bailDamage,
   fallDamage,
   aimRay,
+  sightsAtEye,
   driveByRay,
   DRIVE_BY_WEAPON,
   type WeaponDef,
@@ -101,6 +102,8 @@ export interface Arms {
   reloadSlot?: number;
   /** At the wheel, aiming the sidearm out of the window (drive-by.ts). Sent, so others draw it. */
   driveBy?: boolean;
+  /** On foot, aiming down the sights of a gun that has them (Buttons.Sights). Sent, so others draw the gun at the eye. */
+  sights?: boolean;
 }
 
 import type { Pedestrians } from './pedestrians';
@@ -208,6 +211,7 @@ export class Combat {
     // At the wheel the only gun is the sidearm, out of the window while aiming (drive-by.ts).
     const seat = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
     arms.driveBy = !!seat && !p.down && (input.buttons & Buttons.Aim) !== 0 && (arms.owned & weaponBit(DRIVE_BY_WEAPON)) !== 0;
+    arms.sights = !p.vehicle && !p.down && (input.buttons & Buttons.Sights) !== 0 && !!WEAPONS[arms.weapon]?.ads;
     if (p.vehicle && !arms.driveBy) return;
     const slot = arms.driveBy ? DRIVE_BY_WEAPON : arms.weapon;
     const weapon = WEAPONS[slot]!;
@@ -220,7 +224,7 @@ export class Combat {
     }
     if (input.buttons & Buttons.Reload && !arms.reloadUntil && arms.ammo[slot]! < weapon.magazine) this.reload(arms, slot, tick);
     if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || arms.reloadUntil || tick < arms.nextShot) return;
-    const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
+    const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p), arms.sights && sightsAtEye(slot));
     // Straight ahead out of a car is its own windscreen: the trigger does nothing there.
     if (!ray) return;
     if (arms.ammo[slot]! <= 0) {

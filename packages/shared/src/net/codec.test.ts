@@ -165,6 +165,19 @@ describe('codec', () => {
     expect(() => decode(bytes.slice(0, at + 2))).toThrow(ProtocolError);
   });
 
+  it('round-trips aiming down the sights alongside the stance and its ticks', () => {
+    const base = { x: 1, y: 0, z: 2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false };
+    const bytes = encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [{ ...base, id: 1, sights: true }, { ...base, id: 2, sights: true, stance: 2, stanceTicks: 18 }, { ...base, id: 3, stance: 1 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] });
+    const decoded = decode(bytes);
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    const [a, b, c] = decoded.players;
+    expect(a!.sights).toBe(true);
+    expect(a!.stance).toBeUndefined();
+    expect(b).toMatchObject({ sights: true, stance: 2, stanceTicks: 18 });
+    expect(c!.sights).toBeUndefined();
+    expect(c!.stance).toBe(1);
+  });
+
   it('round-trips a drive-by shooter\'s aim yaw between other players, and cuts inside it cleanly', () => {
     const base = { x: 1, y: 0, z: 2, vx: 0, vz: 0, yaw: 0, vehicle: 4, health: 100, weapon: 1, ammo: 12, reloading: false, down: false };
     const bytes = encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [{ ...base, id: 1 }, { ...base, id: 2, driveBy: -2.5, aim: 0.2 }, { ...base, id: 3, vehicle: 0 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] });
