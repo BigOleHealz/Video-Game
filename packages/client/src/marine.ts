@@ -162,7 +162,7 @@ class WakeMesh {
   }
 
   /** Rebuilds the ribbons at most 30 times a second. */
-  build(dt: number, dry?: (x: number, z: number) => boolean): void {
+  build(dt: number, dry?: (x: number, z: number) => boolean, surface?: ((x: number, z: number) => number) | null): void {
     const trail = this.trail;
     this.mesh.visible = trail.count > 1;
     this.refresh -= dt;
@@ -183,7 +183,8 @@ class WakeMesh {
           const lateral = spread + (side ? width : -width);
           const x = q.x + q.c * lateral;
           const z = q.z - q.s * lateral;
-          this.pos.setXYZ(n, x, y, z);
+          // Ride the swell, or the crests swallow the foam.
+          this.pos.setXYZ(n, x, y + (surface ? surface(x, z) : 0), z);
           this.uvs.setXY(n, side, q.time * 2.5 + k * 5.31);
           // A crest that runs into a seawall stops there instead of spreading over the promenade.
           const wet = i < trail.count && !dry?.(x, z);
@@ -216,6 +217,8 @@ export class Marine {
   private bowGeometry = bowWaveGeometry();
   private placeholder = new THREE.BoxGeometry(1, 1, 1);
   private time = 0;
+  /** The water's height offset at a point (the bay's swell), when the water renders one; else the hulls bob on their own. */
+  surface: ((x: number, z: number) => number) | null = null;
 
   constructor(
     assets: AssetLibrary | null,
@@ -279,6 +282,21 @@ export class Marine {
   }
 
   /** `boats` are this frame's boat poses (the driven one already from prediction). */
+  /** Heave, pitch and roll from the rendered swell under the hull: its height amidships and its slope bow to stern and beam to beam. */
+  private ride(v: VehicleSnapshot, halfLength: number, halfWidth: number): { heave: number; pitch: number; roll: number } {
+    const h = this.surface!;
+    const fx = -Math.sin(v.yaw) * halfLength;
+    const fz = -Math.cos(v.yaw) * halfLength;
+    const rx = Math.cos(v.yaw) * halfWidth;
+    const rz = -Math.sin(v.yaw) * halfWidth;
+    return {
+      heave: h(v.x, v.z),
+      // Bow higher than stern pitches her bow up (negative); starboard higher rolls her to port (negative).
+      pitch: -(h(v.x + fx, v.z + fz) - h(v.x - fx, v.z - fz)) / (2 * halfLength),
+      roll: -(h(v.x + rx, v.z + rz) - h(v.x - rx, v.z - rz)) / (2 * halfWidth),
+    };
+  }
+
   update(boats: readonly VehicleSnapshot[], dt: number, viewer: { x: number; z: number }): void {
     this.time += dt;
     const seen = new Set<number>();
@@ -289,7 +307,7 @@ export class Marine {
       if (v.wrecked) b.wreckedAt ??= this.time;
       else b.wreckedAt = null;
       const sink = b.wreckedAt === null ? null : sinkingHull((this.time - b.wreckedAt) / SINK_SECONDS);
-      const sw = swell(v.x, v.z, this.time);
+      const sw = this.surface ? this.ride(v, spec.halfLength, spec.halfWidth) : swell(v.x, v.z, this.time);
       // Under way, the hull rides over the swell rather than with it.
       const calm = 1 / (1 + Math.abs(v.speed) * 0.25);
       b.root.position.set(v.x, WATER_LEVEL + sw.heave * calm - (sink?.drop ?? 0), v.z);
@@ -302,7 +320,7 @@ export class Marine {
       const near = Math.hypot(v.x - viewer.x, v.z - viewer.z) < WAKE_RANGE;
       if (near) {
         b.wake.trail.step(v, spec.halfLength, spec.halfWidth, spec.ahead, dt);
-        b.wake.build(dt, this.dry);
+        b.wake.build(dt, this.dry, this.surface);
       } else {
         b.wake.trail.reset();
         b.wake.mesh.visible = false;

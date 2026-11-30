@@ -81,6 +81,8 @@ interface Ped {
   /** Where a slide left them off their path; place() adds it and it fades once they're up. */
   ox: number;
   oz: number;
+  /** A shopkeeper or the like: stands at their post, never walks or flees. */
+  posted?: boolean;
   /** Tick a pending shove lands (a driver pulled out falls a moment after appearing at the door), 0 for none. */
   knockAt: number;
   /** The player this person is fighting (off the sidewalk graph while they are), 0 for nobody. */
@@ -102,6 +104,8 @@ export class Pedestrians {
   private nextId = PED_ID_BASE;
   /** The living, rebuilt once per step: traffic and combat read it every tick, so it isn't allocated per caller. */
   private alive: Ped[] = [];
+  /** People at fixed posts, who don't count towards `count`. */
+  private posts = 0;
 
   constructor(
     private sim: Simulation,
@@ -113,7 +117,7 @@ export class Pedestrians {
   }
 
   populate(): void {
-    for (let tries = 0; this.peds.size < this.count && tries < this.count * 20; tries++) this.spawn(this.rng.int(0, this.nodes.length), false);
+    for (let tries = 0; this.peds.size - this.posts < this.count && tries < this.count * 20; tries++) this.spawn(this.rng.int(0, this.nodes.length), false);
   }
 
   /** Puts a person on node `at`, heading to a random neighbour. Returns the id, or 0 when a player is too close (unless `force`). */
@@ -133,6 +137,20 @@ export class Pedestrians {
     this.peds.set(id, ped);
     this.place(ped);
     this.alive.push(ped);
+    return id;
+  }
+
+  /**
+   * Puts someone at a fixed post (a shopkeeper): they stand there facing `yaw`, can be shot and run over like
+   * anyone, and don't count towards the walkers. Returns their id.
+   */
+  post(x: number, z: number, yaw: number, look: number): number {
+    const id = this.nextId++;
+    if (this.nextId >= OFFICER_ID_BASE) this.nextId = PED_ID_BASE;
+    const ped: Ped = { id, x, y: 0, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look, lane: 0, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0, knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, posted: true };
+    this.peds.set(id, ped);
+    this.alive.push(ped);
+    this.posts++;
     return id;
   }
 
@@ -307,6 +325,7 @@ export class Pedestrians {
   }
 
   private scare(p: Ped, x: number, z: number, tick: number): void {
+    if (p.posted) return;
     const calm = p.fleeUntil <= tick;
     p.fleeUntil = tick + FLEE_TICKS;
     p.fleeX = x;
@@ -326,7 +345,10 @@ export class Pedestrians {
     const seconds = tick * TICK_DT;
     for (const p of this.peds.values()) {
       if (p.health <= 0) {
-        if (tick - p.diedAt >= BODY_TICKS) this.peds.delete(p.id);
+        if (tick - p.diedAt >= BODY_TICKS) {
+          this.peds.delete(p.id);
+          if (p.posted) this.posts--;
+        }
         continue;
       }
       if (p.knockAt && tick >= p.knockAt) {
@@ -355,6 +377,13 @@ export class Pedestrians {
         this.brawl(p, tick);
         continue;
       }
+      if (p.posted) {
+        // Back to their post once up (a slide moved them by exactly the offset).
+        p.x -= p.ox;
+        p.z -= p.oz;
+        p.ox = p.oz = 0;
+        continue;
+      }
       if (p.ox || p.oz) {
         p.ox *= 0.92;
         p.oz *= 0.92;
@@ -380,7 +409,7 @@ export class Pedestrians {
     }
     this.alive.length = 0;
     for (const p of this.peds.values()) if (p.health > 0) this.alive.push(p);
-    if (this.peds.size < this.count && tick % 20 === 0) this.spawn(this.rng.int(0, this.nodes.length), false);
+    if (this.peds.size - this.posts < this.count && tick % 20 === 0) this.spawn(this.rng.int(0, this.nodes.length), false);
   }
 
   /** Next node: calm people wander (not straight back unless it's a dead end); frightened ones go away from the danger. */

@@ -4,7 +4,7 @@ import { expect as baseExpect, test, type Page } from '@playwright/test';
 const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own with no traffic, so nothing runs the walker down on the way to the promenade.
-const PORT = 8790;
+const PORT = 8791;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 
