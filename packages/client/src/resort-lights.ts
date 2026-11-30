@@ -72,7 +72,7 @@ export function resortLamps(buildings: readonly Footprint[] = RESORT_BUILDINGS):
       out.push({ x: RESORT_TOWER.x, y: CROWN_TOP + 16.6, z: RESORT_TOWER.z, w: 1.2, h: 1.2, d: 1.2, color: WARM, rate: 1.6 });
     } else {
       // The wings are outlined in neon at the roof and the first floor, each its own colour.
-      const color = b.id === 'casino-arcade' ? GOLD : WARM;
+      const color = WARM;
       ring(out, b, b.h + 0.15, color, 1.1, b.x * 0.1, 0.4);
       ring(out, b, 4.2, WARM, 0, 0, 0.25, 0.2);
     }
