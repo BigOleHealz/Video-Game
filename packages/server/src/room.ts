@@ -586,7 +586,7 @@ export class Room {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
-      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, fuel: fuelOf(v),
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, ...(v.wheelspin ? { wheelspin: v.wheelspin } : {}), fuel: fuelOf(v),
       ...(v.model ? { model: v.model } : {}),
     }));
   }
