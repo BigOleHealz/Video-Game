@@ -160,7 +160,9 @@ export class Marine {
       }
     }
     for (let i = 0; i < (counts.manatees ?? MANATEE_COUNT); i++) {
-      const home = this.shorePoint();
+      // The first grazes off the seawall nearest the spawn, so a new player sees sea life from the start; the rest
+      // anywhere along the shores (more islands mean the random ones rarely land by the mainland).
+      const home = i === 0 ? this.shorePointNear(this.sim.layout.spawn) : this.shorePoint();
       const m = this.create(id++, Species.Manatee, home.x, home.z);
       m.next = toTicks(this.between(BREATHE_EVERY));
       this.animals.push(m);
@@ -208,6 +210,16 @@ export class Marine {
       if (openWater(this.lands, x, z, SPECIES[Species.Manatee].minDepth, 4)) return { x, z };
     }
     return this.deepPoint(4, 2);
+  }
+
+  /** Of a dozen shore points, the one closest to `at`. */
+  private shorePointNear(at: { x: number; z: number }): { x: number; z: number } {
+    let best = this.shorePoint();
+    for (let i = 0; i < 11; i++) {
+      const p = this.shorePoint();
+      if (Math.hypot(p.x - at.x, p.z - at.z) < Math.hypot(best.x - at.x, best.z - at.z)) best = p;
+    }
+    return best;
   }
 
   /** The bay less a 20 m margin inside its invisible walls. */

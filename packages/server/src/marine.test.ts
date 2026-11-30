@@ -153,6 +153,14 @@ describe('sea life', () => {
     expect(sent.length).toBeLessThan(room.marine.animals.length);
   });
 
+  it('keeps a manatee by the spawn, so a player who just joined is sent some sea life', () => {
+    const room = new Room(CITY, { marine: true });
+    const id = room.addPlayer().id;
+    for (let i = 0; i < 30 * 30; i++) room.step();
+    const sent = room.snapshotMarine(id);
+    expect(sent.some((m) => m.species === Species.Manatee)).toBe(true);
+  });
+
   it('costs little: well under 0.05 ms a tick for the whole bay', () => {
     const room = new Room(CITY);
     const marine = new Marine(room.sim, createRng(9));
