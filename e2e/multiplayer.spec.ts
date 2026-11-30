@@ -223,7 +223,10 @@ test('at 150 ms round trip the mover never snaps back and the other player still
     maxPending = Math.max(maxPending, s.p);
   };
   for (let i = 0; i < 30; i++) {
-    if (i === 15) await game(a, (g) => (g as unknown as { setYaw(y: number): void }).setYaw(Math.PI / 2));
+    // Turn east, away from the avenue: turning west ran A off the kerb into the northbound lane,
+    // where a passing traffic car could push it (CI caught x going 3.39 -> 3.64), and a car's shove
+    // is the server's call, not a netcode snapback. East is sidewalk or a building wall, both static.
+    if (i === 15) await game(a, (g) => (g as unknown as { setYaw(y: number): void }).setYaw(-Math.PI / 2));
     await a.waitForTimeout(50);
     await sample();
   }
@@ -237,12 +240,12 @@ test('at 150 ms round trip the mover never snaps back and the other player still
   expect(maxPending).toBeGreaterThanOrEqual(4);
   // What the player sees is the drawn pose: a reconcile may shift the raw prediction by a few
   // millimetres (quantized velocity and yaw in snapshots), but the drawn pose must ease, never jump.
-  // Before the turn A walks -Z, after it -X. Neither leg moves backwards by more than a centimetre:
+  // Before the turn A walks -Z, after it +X. Neither leg moves backwards by more than a centimetre:
   // a snapback a player would notice is at least one tick of walking (about 11 cm). CI has shown
   // 2 to 3 mm of easing right after the turn, which nobody can see.
   const VISIBLE = 0.01;
   for (let i = 1; i < 15; i++) expect(track[i]!.z).toBeLessThanOrEqual(track[i - 1]!.z + VISIBLE);
-  for (let i = 17; i < track.length; i++) expect(track[i]!.x).toBeLessThanOrEqual(track[i - 1]!.x + VISIBLE);
+  for (let i = 17; i < track.length; i++) expect(track[i]!.x).toBeGreaterThanOrEqual(track[i - 1]!.x - VISIBLE);
   expect(startSelf.z - track[14]!.z).toBeGreaterThan(1);
 
   // After stopping, A's prediction holds still (no late correction), and B converges on it.
@@ -396,6 +399,20 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
     const v = await game(b, (g) => (g as unknown as { vehicles: Car[] }).vehicles.find((v) => v.id === 1)!);
     return Math.hypot(v.x - car.x, v.z - car.z);
   }).toBeGreaterThan(8);
+
+  // A looks back over the boot and lets go: the camera stays looking back, with no snap behind the car.
+  type Look = { yaw: number; setYaw(y: number): void; vehicles: Car[] };
+  const offset = () => game(a, (g) => {
+    const l = g as unknown as Look & { vehicles: (Car & { yaw: number })[] };
+    const yaw = l.vehicles.find((v) => v.id === 1)!.yaw;
+    return Math.atan2(Math.sin(l.yaw - yaw), Math.cos(l.yaw - yaw));
+  });
+  await game(a, (g) => {
+    const l = g as unknown as Look & { vehicles: (Car & { yaw: number })[] };
+    l.setYaw(l.vehicles.find((v) => v.id === 1)!.yaw + Math.PI);
+  });
+  await a.waitForTimeout(2500);
+  expect(Math.abs(await offset())).toBeGreaterThan(Math.PI - 0.3);
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();

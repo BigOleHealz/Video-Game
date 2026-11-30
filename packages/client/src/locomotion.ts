@@ -92,11 +92,19 @@ export class SpeedEstimator {
   }
 }
 
+/** Seconds a ragdoll blends into the crouch before the stand-up plays, and the hand-back to walking at its end. */
+export const GETUP_INTO_CROUCH = 0.4;
+const GETUP_HANDBACK = 0.25;
+
 /** Plays idle and blended gaits on one avatar, driven by how fast it actually moves. */
 export class Locomotion {
   private mixer: THREE.AnimationMixer;
   private idle: THREE.AnimationAction;
   private gaits: THREE.AnimationAction[];
+  /** Crouch-to-stand clips, when the clip set has them: a body getting up off the ground ends with these. */
+  private rise: { idle: THREE.AnimationAction; out: THREE.AnimationAction } | null = null;
+  /** Seconds into a get-up, or -1 when not getting up. */
+  private rising = -1;
   private phase = 0;
   private estimator = new SpeedEstimator();
 
@@ -124,6 +132,26 @@ export class Locomotion {
       a.timeScale = 0; // timed by the shared phase
       return a;
     });
+    if (clips.has('crouchIdle') && clips.has('crouchOut')) {
+      this.rise = { idle: action('crouchIdle'), out: action('crouchOut') };
+      this.rise.idle.setEffectiveWeight(0);
+      this.rise.out.setEffectiveWeight(0);
+      this.rise.out.setLoop(THREE.LoopOnce, 1);
+      this.rise.out.clampWhenFinished = true;
+    }
+  }
+
+  /**
+   * Starts getting up off the ground: the crouch, then the stand-up clip, then back to walking.
+   * Returns how long the ragdoll should blend into the clips and how long the whole get-up lasts,
+   * or null when this clip set has no crouch clips (the ragdoll then blends straight into idle).
+   */
+  getUp(): { blend: number; total: number } | null {
+    if (!this.rise) return null;
+    this.rising = 0;
+    this.rise.out.reset().play();
+    this.rise.out.paused = true;
+    return { blend: GETUP_INTO_CROUCH, total: GETUP_INTO_CROUCH + this.rise.out.getClip().duration };
   }
 
   /** Call once per frame with the avatar's current world position. */
@@ -133,12 +161,31 @@ export class Locomotion {
 
     const blend = gaitBlend(this.speed, this.info);
     this.phase = (this.phase + dt / blend.cycle) % 1;
-    this.idle.setEffectiveWeight(blend.idle);
+    // Getting up: hold the crouch while the ragdoll blends into it, play the stand-up, and fade back to the gaits over its last moment.
+    let gait = 1;
+    if (this.rise && this.rising >= 0) {
+      this.rising += dt;
+      const out = this.rise.out;
+      const length = out.getClip().duration;
+      const into = this.rising < GETUP_INTO_CROUCH;
+      out.paused = into;
+      if (!into) out.time = Math.min(length, this.rising - GETUP_INTO_CROUCH);
+      const left = GETUP_INTO_CROUCH + length - this.rising;
+      gait = left < GETUP_HANDBACK ? 1 - Math.max(0, left) / GETUP_HANDBACK : 0;
+      this.rise.idle.setEffectiveWeight(into ? 1 : 0);
+      out.setEffectiveWeight(into ? 0 : 1 - gait);
+      if (left <= 0) {
+        this.rising = -1;
+        out.setEffectiveWeight(0);
+        gait = 1;
+      }
+    }
+    this.idle.setEffectiveWeight(blend.idle * gait);
     this.gaits.forEach((a, i) => {
-      a.setEffectiveWeight(blend.gaits[i]!);
+      a.setEffectiveWeight(blend.gaits[i]! * gait);
       a.time = this.phase * a.getClip().duration;
     });
-    this.mixer.update(dt);
+    this.mixer.update(this.rise && this.rising >= 0 ? 0 : dt);
   }
 
   /** Forget the last position, e.g. after the avatar was hidden in a car. */

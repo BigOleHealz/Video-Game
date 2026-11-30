@@ -30,6 +30,18 @@ export const MAX_REWIND_TICKS = 12;
 /** Damage that breaks a destructible wall chunk (about 14 carbine hits). */
 export const CHUNK_HEALTH = 300;
 
+/** Ticks a person hit by a car or blast (and surviving) stays on the ground before getting up. */
+export const KNOCKDOWN_TICKS = Math.round(2.6 * TICK_HZ);
+/** Deceleration (m/s^2) of a knocked-down body sliding along the ground. */
+export const KNOCKBACK_DECEL = 7;
+/** Share of a car's velocity a run-over survivor is thrown with. */
+export const KNOCKBACK_CAR_FRACTION = 0.7;
+/** Knockback speed (m/s) right at a blast's centre; it falls off linearly to the edge of BLAST_RADIUS. */
+export const KNOCKBACK_BLAST_SPEED = 7;
+
+/** A survivor within BLAST_RADIUS times this of a blast is knocked down. */
+export const KNOCKDOWN_BLAST_FRACTION = 0.6;
+
 /** Explosions: damage falls off linearly to zero at BLAST_RADIUS from the centre. */
 export const BLAST_RADIUS = 9;
 /** Damage to a person at the centre. Lethal within about 3.5 m. */
