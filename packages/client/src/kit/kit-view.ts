@@ -22,6 +22,7 @@ const SURFACES: Record<string, { tinted?: boolean; metal?: boolean; roughness?: 
   metal: { tinted: true, metal: true, roughness: 0.5 },
   sidewalk: {},
   asphalt: { offset: true },
+  sand: {},
 };
 
 /** The loaded kit: piece geometry and one shared material per kit surface. */
