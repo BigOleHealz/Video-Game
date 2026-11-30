@@ -134,10 +134,10 @@ export class Combat {
     const reach = wall ? wall.t : weapon.range;
     // Others as this shooter saw them: rewound to the tick their client was drawing.
     const view = input.view ? Math.max(tick - MAX_REWIND_TICKS, Math.min(tick, input.view)) : tick;
-    const targets = this.rewound(view).filter((t) => t.id !== id);
-    // Pedestrians walk slowly enough to trace where they are now.
-    if (this.peds) targets.push(...this.peds.targets());
-    if (this.police) targets.push(...this.police.targets());
+    // Pedestrians and officers are rewound too: one fleeing at a run covers a body width in the
+    // 100 ms a client draws behind, so tracing where they are now misses what the shooter aimed at.
+    // Anyone who has died since that tick is left out.
+    const targets = this.rewound(view).filter((t) => t.id !== id && this.alive(t.id));
     const hit = traceTargets(ray, targets, reach);
     const t = hit ? hit.t : reach;
     const to: [number, number, number] = [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t];
@@ -307,11 +307,21 @@ export class Combat {
     }
     const players: Target[] = [];
     for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) players.push({ id, x: p.x, y: p.y, z: p.z });
+    for (const t of this.peds?.targets() ?? []) players.push({ id: t.id, x: t.x, y: t.y, z: t.z });
+    for (const t of this.police?.targets() ?? []) players.push({ id: t.id, x: t.x, y: t.y, z: t.z });
     this.history.push({ tick, players });
     if (this.history.length > HISTORY) this.history.shift();
   }
 
-  /** Living players on foot as they stood at `tick` (the nearest recorded tick at or before it). */
+  /** Whether a rewound target can still take a hit: on foot and alive now. */
+  private alive(id: number): boolean {
+    if (this.peds?.isPed(id)) return this.peds.isAlive(id);
+    if (this.police?.isOfficer(id)) return this.police.isAlive(id);
+    const p = this.sim.players.get(id);
+    return !!p && !isDead(p) && !p.vehicle;
+  }
+
+  /** Living players on foot, pedestrians and officers as they stood at `tick` (the nearest recorded tick at or before it). */
   private rewound(tick: number): Target[] {
     for (let i = this.history.length - 1; i >= 0; i--) if (this.history[i]!.tick <= tick) return this.history[i]!.players;
     return this.history[0]?.players ?? [];
