@@ -19,8 +19,9 @@ const NO_SHADOW = new Set(['shopglass', 'glass']);
 /**
  * `lazy`: the surface's textures download only when `Kit.wake` asks (the marina's timber is far from the
  * spawn: its 2 MB of maps stay out of the first download). Until then it draws flat in `base` colour.
+ * `shade`: a colour the textures are multiplied by once loaded (darkens a set without re-authoring it).
  */
-const SURFACES: Record<string, { tinted?: boolean; metal?: boolean; roughness?: number; offset?: boolean; lazy?: boolean; base?: number }> = {
+const SURFACES: Record<string, { tinted?: boolean; metal?: boolean; roughness?: number; offset?: boolean; lazy?: boolean; base?: number; shade?: number }> = {
   stucco: { tinted: true },
   plaster: {},
   concrete: {},
@@ -28,7 +29,9 @@ const SURFACES: Record<string, { tinted?: boolean; metal?: boolean; roughness?: 
   tile: { roughness: 0.6 },
   metal: { tinted: true, metal: true, roughness: 0.5 },
   sidewalk: {},
-  asphalt: { offset: true },
+  grass: { roughness: 0.95 },
+  // AmbientCG's asphalt read as pale, freshly swept concrete in the sun; shaded toward worn blacktop.
+  asphalt: { offset: true, shade: 0x9c9c9c },
   sand: {},
   deck: { tinted: true, roughness: 0.92, lazy: true, base: 0x8c7a66 },
   piling: { tinted: true, roughness: 0.95, lazy: true, base: 0x6f5f50 },
@@ -98,7 +101,7 @@ export class Kit {
             material.roughnessMap = orm;
             material.aoMap = orm;
             if (s.metal) material.metalnessMap = orm;
-            material.color.set(0xffffff);
+            material.color.set(s.shade ?? 0xffffff);
             material.needsUpdate = true;
           };
           if (s.lazy) {
