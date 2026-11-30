@@ -1,0 +1,80 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { expect as baseExpect, test, type BrowserContext, type Page } from '@playwright/test';
+
+const expect = baseExpect.configure({ timeout: 30_000 });
+
+// A world of its own: no traffic, pedestrians, police or sea life. Players start on Harbor Key beach beside a car parked
+// facing east (yaw -π/2) at the first sunbed set (shared/props: loungers 0 and 1 and umbrella 2, about x 68.4, z -272).
+const PORT = 8807;
+const SERVER = `http://127.0.0.1:${PORT}`;
+let server: ChildProcess | undefined;
+// Every context the spec opens, closed in afterAll even when the test fails: a page left running starves the next spec on this runner.
+const contexts: BrowserContext[] = [];
+
+test.beforeAll(async () => {
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], {
+    env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', MARINE: '0', SPAWN: '58,-270,0', CAR_AT: '58,-272.4,-1.5708' },
+    stdio: 'ignore',
+  });
+  await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
+});
+
+test.afterAll(async () => {
+  await Promise.all(contexts.map((c) => c.close().catch(() => undefined)));
+  server?.kill('SIGTERM');
+});
+
+interface GameDebug {
+  playerId: number;
+  snapshots: number;
+  self: { x: number; z: number; vehicle?: number } | null;
+  props: { down: number; moving: number; knocked: number[]; standing: number };
+  press(code: string, down: boolean): void;
+}
+
+const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
+
+async function join(page: Page): Promise<number> {
+  await page.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(SERVER)}`);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
+  return game(page, (g) => g.playerId);
+}
+
+test('a car drives through the beach sunbeds: they go flying for both players and come to rest', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const viewport = { width: 480, height: 270 };
+  const open = async () => {
+    const context = await browser.newContext({ viewport });
+    contexts.push(context);
+    return context.newPage();
+  };
+  const a = await open();
+  const b = await open();
+  const errors: string[] = [];
+  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  await join(a);
+  await join(b);
+
+  // Every sunbed stands for both on joining.
+  for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.props.knocked.length)).toBe(0);
+  const total = await game(a, (g) => g.props.standing);
+  expect(total).toBeGreaterThan(60);
+
+  // A gets in and floors it east into the first set.
+  await game(a, (g) => g.press('KeyE', true));
+  await a.waitForTimeout(100);
+  await game(a, (g) => g.press('KeyE', false));
+  await expect.poll(() => game(a, (g) => g.self?.vehicle ?? 0)).toBeGreaterThan(0);
+  await game(a, (g) => g.press('KeyW', true));
+  await expect.poll(() => game(a, (g) => g.props.knocked.filter((id) => id <= 2).length), { timeout: 20_000, intervals: [200] }).toBeGreaterThan(0);
+  await game(a, (g) => g.press('KeyW', false));
+
+  // The server knocked the same ones over, and B (who never touched them) sees them down and tumbling, then at rest.
+  const knockedA = await game(a, (g) => g.props.knocked.filter((id) => id <= 2).sort());
+  await expect.poll(() => game(b, (g) => g.props.knocked.filter((id) => id <= 2).sort())).toEqual(knockedA);
+  await expect.poll(() => game(b, (g) => g.props.down)).toBeGreaterThan(0);
+  await expect.poll(() => game(b, (g) => g.props.moving), { timeout: 20_000 }).toBe(0);
+  // A's prediction and the server agree (nothing A knocked was stood back up).
+  expect(await game(a, (g) => g.props.knocked.filter((id) => id <= 2).sort())).toEqual(knockedA);
+  expect(errors).toEqual([]);
+});
