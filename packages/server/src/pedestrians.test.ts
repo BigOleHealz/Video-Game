@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Buttons, initPhysics, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, BLAST_RADIUS, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH } from '@game/shared';
 import { Room } from './room';
+import { HONK_AFTER_TICKS } from './traffic';
 import { CALL_TICKS, COWER_CHANCE } from './pedestrians';
 
 /** Minutes of simulated world in one test: ~2.5 s here, about twice that on a CI runner, so the 5 s default is too tight. */
@@ -194,6 +195,46 @@ describe('pedestrians', () => {
     expect(dead.health).toBe(0);
     expect(room.snapshotPeds().find((p) => p.id === dead.id)!.down).toBe(false);
   });
+  it('a driver held up by someone standing in the road sounds the horn after a moment, in short blasts', () => {
+    const room = new Room();
+    const lane = room.traffic.lanes.find((l) => l.dz === -1 && l.ax === 2.5 && l.turns.length && l.length > 20)!;
+    for (let i = 0; i < 1000 && signalLight(lane.group, room.tick * TICK_DT) !== 'green'; i++) room.step();
+    const ped = room.peds.peds.get(room.peds.spawn(room.peds.nodes[0]!.id, true))!;
+    const at = { x: lane.ax, z: lane.az + lane.dz * (lane.length - 2) };
+    const car = room.traffic.spawn(lane, 1, true);
+    const horn = () => room.snapshotVehicles().find((v) => v.id === car)!.horn;
+    let stoppedAt = -1;
+    let firstHorn = -1;
+    const blasts: number[] = [];
+    let was = false;
+    run(room, 30 * 16, () => {
+      ped.x = at.x;
+      ped.z = at.z;
+      ped.speed = 0;
+      const v = room.sim.vehicles.get(car)!;
+      if (stoppedAt < 0 && v.speed < 0.1) stoppedAt = room.tick;
+      const h = !!horn();
+      if (h && firstHorn < 0) firstHorn = room.tick;
+      if (h && !was) blasts.push(room.tick);
+      was = h;
+    });
+    expect(ped.health).toBe(PED_HEALTH);
+    expect(stoppedAt).toBeGreaterThan(0);
+    // Not straight away: after the driver has waited, and more than once (but not leaning on it).
+    expect(firstHorn - stoppedAt).toBeGreaterThanOrEqual(HONK_AFTER_TICKS);
+    expect(blasts.length).toBeGreaterThanOrEqual(2);
+    expect(blasts.length).toBeLessThanOrEqual(4);
+  });
+
+  it('nobody honks while waiting in a queue at a red light', () => {
+    const room = new Room(undefined, { traffic: 10 });
+    let honks = 0;
+    run(room, 30 * 60, () => {
+      honks += room.snapshotVehicles().filter((v) => v.horn).length;
+    });
+    expect(honks).toBe(0);
+  });
+
   it('some people close to gunfire cower where they stand for a few seconds, then run', () => {
     const room = new Room(MAINLAND, { peds: 16 });
     const people = [...room.peds.peds.values()];
