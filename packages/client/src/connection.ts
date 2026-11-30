@@ -1,4 +1,4 @@
-import { decode, encode, MessageType, PROTOCOL_VERSION, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage } from '@game/shared';
+import { decode, encode, MessageType, PROTOCOL_VERSION, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number): void;
@@ -10,6 +10,8 @@ export interface ConnectionEvents {
   onCourt?(state: CourtStateMessage): void;
   onSpear?(state: SpearStateMessage): void;
   onVolley?(state: VolleyStateMessage): void;
+  onRides?(message: RidesMessage): void;
+  onSkateRun?(run: SkateRunMessage): void;
   onClose(reason: string): void;
 }
 
@@ -69,6 +71,8 @@ export class Connection {
     else if (message.type === MessageType.CourtState) this.events.onCourt?.(message);
     else if (message.type === MessageType.SpearState) this.events.onSpear?.(message);
     else if (message.type === MessageType.VolleyState) this.events.onVolley?.(message);
+    else if (message.type === MessageType.Rides) this.events.onRides?.(message);
+    else if (message.type === MessageType.SkateRun) this.events.onSkateRun?.(message);
   };
 
   private onCloseEvent = (event: CloseEvent): void => {
