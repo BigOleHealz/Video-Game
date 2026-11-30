@@ -122,7 +122,8 @@ interface Pod {
 }
 
 const TAU = Math.PI * 2;
-const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+/** An angle brought into [-π, π] by whole turns (cheaper than atan2(sin, cos), and the same angle). */
+const wrap = (a: number): number => a - TAU * Math.round(a / TAU);
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 /** Heading from (x, z) towards (tx, tz): 0 is -Z. */
 const headingTo = (x: number, z: number, tx: number, tz: number): number => Math.atan2(-(tx - x), -(tz - z));
