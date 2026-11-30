@@ -39,7 +39,6 @@ import { EstateUi } from './estate-ui';
 import { SprintUi } from './sprint-ui';
 import { SprintView } from './sprint-view';
 import { ZombieUi } from './zombie-ui';
-import { ZombieView } from './zombie-view';
 import { BankUi } from './bank-ui';
 import { BankRoom } from './bank-room';
 import { MarketUi } from './market-ui';
@@ -73,7 +72,7 @@ import { CARBINE_MODEL, Weapons } from './weapons';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { CloseCode } from '@game/shared';
+import { CloseCode, isGameMode, type GameMode } from '@game/shared';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
@@ -175,7 +174,9 @@ function blendPose(from: { x: number; z: number; yaw: number } | null, to: { x: 
 
 /** Where a world session goes: a room id ('' for quick join), and an earlier player to take back. */
 export interface WorldJoin {
+  /** '' for quick join into `mode`. */
   room: string;
+  mode: GameMode;
   resume?: string;
   /** The world ended without a page reload: back to the home screen, saying why (a full room, a stale build). */
   onExit(notice?: HomeNotice): void;
@@ -536,8 +537,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const sprintView = new SprintView();
   world.scene.add(sprintView.group);
   const sprintUi = new SprintUi(() => playerId);
-  const zombieView = new ZombieView();
-  world.scene.add(zombieView.group);
   const zombieUi = new ZombieUi();
   let wasSeated = false;
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
@@ -690,6 +689,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       resume = hello.resume;
       reconnectTries = 0;
       badge.joined(hello.roomName, hello.capacity);
+      hud.police = hello.mode !== 'zombies';
       // Remembered for this tab only, so a reload (or iOS discarding the tab) comes back to the same player.
       saveRejoin({ room: hello.room, resume: hello.resume });
       try { sessionStorage.removeItem('reloadedForVersion'); } catch { /* storage off */ }
@@ -886,14 +886,14 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       holdReconnect = 0;
       reconnectTimer = window.setTimeout(() => {
         if (ended) return;
-        connection = new Connection(serverUrl(), events, { room: roomId, resume });
+        connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume });
         connection.connect();
       }, wait);
     },
   };
   // Opened after the first frame (below): that frame compiles every shader, which can hold the page for longer than
   // the server waits for our Join on a slow device.
-  let connection = new Connection(serverUrl(), events, { room: roomId, resume });
+  let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume });
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
   const end = (notice?: HomeNotice): void => {
     if (ended) return;
@@ -1859,8 +1859,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       input.touch.reloadLabel = !me.ride && hoops.isPlaying(playerId) ? 'PASS' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
-      zombieUi.frame(estimatedTick, predictor.state.x, predictor.state.z);
-      zombieView.update(predictor.state.x, predictor.state.z);
+      zombieUi.frame(estimatedTick);
     }
     frame.setNight(world.night);
     lamps.update(target);
@@ -1905,7 +1904,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     estateUi.dispose();
     sprintUi.dispose();
     zombieUi.dispose();
-    zombieView.dispose();
     sprintView.dispose();
     bankUi.dispose();
     bankRoom?.dispose();
@@ -1974,19 +1972,20 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
 
 /**
  * The page: the home screen, or straight into a room when the URL or this tab asks for one. `?play` quick-joins
- * (tests and links), `?room=bay-2` joins that room, and a rejoin saved before a reload (a deploy, a drop) goes back.
+ * (tests and links; `?play=zombies` into Zombie Survival), `?room=bay-2` joins that room, and a rejoin saved before a reload (a deploy, a drop) goes back.
  */
 function boot(): void {
   const params = new URLSearchParams(location.search);
   let session: WorldSession | null = null;
   let starting = false;
-  const enter = (room: string, resume?: string): void => {
+  const enter = (room: string, mode: GameMode, resume?: string): void => {
     if (starting || session) return;
     starting = true;
     hideHome?.();
     hideHome = null;
     void startWorld({
       room,
+      mode,
       ...(resume ? { resume } : {}),
       // The world has already torn itself down.
       onExit: (notice) => {
@@ -2006,11 +2005,13 @@ function boot(): void {
   let hideHome: (() => void) | null = null;
   const home = (notice?: HomeNotice): void => {
     hideHome?.();
-    hideHome = showHome({ onPlay: (room) => enter(room), ...(notice ? { notice } : {}) });
+    hideHome = showHome({ onPlay: (room, mode) => enter(room, mode), ...(notice ? { notice } : {}) });
   };
   const rejoin = takeRejoin();
-  if (rejoin) enter(rejoin.room, rejoin.resume);
-  else if (params.has('play') || params.has('room')) enter(params.get('room') ?? '');
+  // A rejoin names its room, and a room has its own mode, so the mode here only matters for quick join.
+  const playMode = params.get('play');
+  if (rejoin) enter(rejoin.room, 'free', rejoin.resume);
+  else if (params.has('play') || params.has('room')) enter(params.get('room') ?? '', isGameMode(playMode) ? playMode : 'free');
   else home();
 }
 
