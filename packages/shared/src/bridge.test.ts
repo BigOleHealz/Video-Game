@@ -288,15 +288,55 @@ describe('the drawbridge', () => {
       if (deck) expect(v.y).toBeGreaterThan(deck.h - 1e-3);
     });
     const v = server.vehicles.get(900)!;
-    // Flat out off a 20 degree ramp it really flies: well clear of the leaves, and down hard past the far end.
+    // Off the 20 degree leaf it flies: a little over the tip, clear of the gap, and down hard past the far leaf.
     expect(airborne).toBeGreaterThan(10);
-    expect(top).toBeGreaterThan(BRIDGE_RISE + LEAF_LENGTH * Math.sin(LEAF_OPEN) + 2);
+    expect(top).toBeGreaterThan(BRIDGE_RISE + LEAF_LENGTH * Math.sin(LEAF_OPEN));
     expect(v.z).toBeLessThan(causeway.openNorth - 10);
     expect(v.vy).toBeUndefined();
     expect(crashed).toBeGreaterThan(6);
     expect(server.players.get(1)!.vehicle).toBe(900);
     server.dispose();
     client.dispose();
+  });
+
+  it('jumps the gap a plausible distance at any speed: onto the bridge at city speeds, never far past its end flat out', () => {
+    const tip = causeway.openSouth - LEAF_LENGTH * Math.cos(LEAF_OPEN);
+    // Where each launch speed (m/s) lands, measured from the south leaf's tip.
+    const landing = (speed: number) => {
+      const s = new Simulation(CITY);
+      s.bridgeStates[0] = { phase: LeafPhase.Open, since: 0 };
+      s.setBridgeTick(1000);
+      const z0 = causeway.openSouth + 4;
+      s.setVehicle({ ...createVehicle(900, 3, z0, 0), y: BRIDGE_RISE, speed, driver: 1 });
+      s.setPlayer(1, { x: 3, y: 0, z: z0, vx: 0, vz: 0, yaw: 0, vehicle: 900 });
+      let flew = false;
+      let top = 0;
+      for (let i = 0; i < 30 * 6; i++) {
+        s.setBridgeTick(1001 + i);
+        s.applyInput(1, { seq: i + 1, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }, TICK_DT);
+        const v = s.vehicles.get(900)!;
+        if (v.vy !== undefined) {
+          flew = true;
+          top = Math.max(top, v.y);
+        } else if (flew) {
+          s.dispose();
+          return { past: tip - v.z, top };
+        }
+      }
+      s.dispose();
+      throw new Error(`no landing at ${speed} m/s`);
+    };
+    const tipHeight = BRIDGE_RISE + LEAF_LENGTH * Math.sin(LEAF_OPEN);
+    // Slow, it still clears the metre-wide gap; at 80 km/h it lands on the far side's crest or ramp.
+    expect(landing(10).past).toBeGreaterThan(tip - (causeway.openNorth + LEAF_LENGTH * Math.cos(LEAF_OPEN)));
+    expect(landing(22).past).toBeLessThan(25);
+    // Flat out (the Cheetah's 55 m/s and a little over), it lands within a car park's length of the bridge's end, not
+    // the ~190 m a full-strength ballistic launch threw it, and never more than a couple of metres over the leaf's tip.
+    for (const speed of [40, 55, 60]) {
+      const { past, top } = landing(speed);
+      expect(past).toBeLessThan(tip - causeway.north + 30);
+      expect(top).toBeLessThan(tipHeight + 2.5);
+    }
   });
 
   it('drops a car that creeps off a raised leaf into the water, and it sinks; it does not climb the far leaf from below', () => {
