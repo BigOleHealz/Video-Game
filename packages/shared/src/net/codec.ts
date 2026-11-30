@@ -65,6 +65,13 @@ export interface PlayerSnapshot {
   down: boolean;
   /** Police heat as this player's HUD shows it. Left out when sending means off. */
   wanted?: WantedView;
+  /** Swimming (PlayerState's fields of the same names). Left out on foot. */
+  mode?: number;
+  air?: number;
+  surfacing?: boolean;
+  move?: number;
+  side?: number;
+  push?: number;
   /** Cash in their wallet, in whole dollars. Left out when sending means $0. */
   cash?: number;
 }
@@ -99,6 +106,8 @@ export interface VehicleSnapshot {
   /** 0..VEHICLE_HEALTH (250). */
   health: number;
   wrecked: boolean;
+  /** VehicleModel; left out for the Cheetah. */
+  model?: number;
   /** Who sits at the wheel when no player does (a traffic driver): 0 nobody, else 1 + a street-cast look. */
   occupant: number;
   /** A police cruiser, and whether its lights and siren are on. */
@@ -172,9 +181,11 @@ export interface SnapshotMessage {
 export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | EstateStateMessage;
 
 const HEADER = 2;
-const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 1 + 1;
+/** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
+const SWIM_BYTES = 1 + 1 + 1 + 2;
+const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 2 + 1;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
-const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 1;
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 1 + SWIM_BYTES;
 const SWING_KINDS: readonly SwingKind[] = ['swing', 'person', 'vehicle'];
 const SWING_BYTES = 2 + 1 + 2;
 export const MAX_SWINGS_PER_SNAPSHOT = 255;
@@ -183,7 +194,7 @@ const DROP_BYTES = 2 + 4 * 3;
 const HEAT_PHASES: readonly HeatPhase[] = ['off', 'clear', 'pursuit', 'search'];
 const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
 export const MAX_SHOTS_PER_SNAPSHOT = 255;
-const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 2 + 1 + 2 * 4 + 2 + 1 + 1 + 1 + 1 + 2;
+const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 2 + 1 + 2 * 4 + 2 + 1 + 1 + 1 + 1 + 1 + 2;
 const BLAST_BYTES = 4 * 3;
 const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
@@ -193,15 +204,15 @@ const TWO_PI = Math.PI * 2;
 export const MAX_CHUNKS_PER_SNAPSHOT = 1024;
 
 const quantAxis = (v: number): number => Math.round(Math.max(-1, Math.min(1, v)) * 127);
-const quantYaw = (yaw: number): number => Math.round((((yaw % TWO_PI) + TWO_PI) % TWO_PI) / TWO_PI * 65536) & 0xffff;
-const yawFrom = (q: number): number => {
+export const quantYaw = (yaw: number): number => Math.round((((yaw % TWO_PI) + TWO_PI) % TWO_PI) / TWO_PI * 65536) & 0xffff;
+export const yawFrom = (q: number): number => {
   const yaw = (q / 65536) * TWO_PI;
   return yaw > Math.PI ? yaw - TWO_PI : yaw;
 };
 /** A weapon select on the wire: 0 for none, else the index + 1. */
 const quantSelect = (w: number | undefined): number => (w === undefined || w < 0 || w > 254 || !Number.isInteger(w) ? 0 : w + 1);
 const quantPitch = (p: number): number => Math.max(-15708, Math.min(15708, Math.round(p * 10000)));
-const quantVel = (v: number): number => Math.max(-32768, Math.min(32767, Math.round(v * 100)));
+export const quantVel = (v: number): number => Math.max(-32768, Math.min(32767, Math.round(v * 100)));
 /** Signed 16-bit fixed point at `scale` steps per unit. */
 const quant16 = (v: number, scale: number): number => Math.max(-32768, Math.min(32767, Math.round(v * scale)));
 const SPIN_SCALE = 1000;
@@ -209,6 +220,47 @@ const ATTITUDE_SCALE = 10000;
 const ATTITUDE_RATE_SCALE = 1000;
 
 export class ProtocolError extends Error {}
+
+/**
+ * Puts a player's state on the snapshot's grid (float32 position, centimetre-per-second velocity,
+ * the wire's yaw steps). The simulation does this after every step, so a snapshot carries the
+ * server's state exactly and the client's replay starts from the very same numbers: walking along a
+ * wall, a few micrometres' difference could otherwise turn into a different slide.
+ */
+export function snapPlayerToWire(p: { x: number; y: number; z: number; vx: number; vz: number; yaw: number }): void {
+  p.x = Math.fround(p.x);
+  p.y = Math.fround(p.y);
+  p.z = Math.fround(p.z);
+  p.vx = quantVel(p.vx) / 100;
+  p.vz = quantVel(p.vz) / 100;
+  p.yaw = yawFrom(quantYaw(p.yaw));
+}
+
+/** The sim keeps breath on this grid (swim.ts), so it crosses the wire exactly. */
+const AIR_SCALE = 1200;
+const AIR_FULL = 0xffff;
+
+function writeSwim(view: DataView, o: number, p: PlayerSnapshot): number {
+  view.setUint8(o++, ((p.mode ?? 0) & 3) | (p.surfacing ? 4 : 0) | (((p.side ?? 0) & 3) << 3));
+  view.setUint8(o++, Math.max(0, Math.min(255, p.move ?? 0)));
+  view.setUint8(o++, Math.max(0, Math.min(255, p.push ?? 0)));
+  view.setUint16(o, p.air === undefined ? AIR_FULL : Math.max(0, Math.min(AIR_FULL - 1, Math.round(p.air * AIR_SCALE)))); o += 2;
+  return o;
+}
+
+function readSwim(view: DataView, o: number, p: PlayerSnapshot): number {
+  const bits = view.getUint8(o++);
+  const move = view.getUint8(o++);
+  const push = view.getUint8(o++);
+  const air = view.getUint16(o); o += 2;
+  if (bits & 3) p.mode = bits & 3;
+  if (bits & 4) p.surfacing = true;
+  if ((bits & 3) >= 2) p.side = (bits >> 3) & 3;
+  if (move) p.move = move;
+  if (push) p.push = push;
+  if (air !== AIR_FULL) p.air = air / AIR_SCALE;
+  return o;
+}
 
 export function encode(message: Message): ArrayBuffer {
   let size = HEADER;
@@ -237,7 +289,7 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, quantYaw(input.yaw)); o += 2;
       view.setInt16(o, quantPitch(input.pitch ?? 0)); o += 2;
       view.setUint32(o, (input.view ?? 0) >>> 0); o += 4;
-      view.setUint8(o++, input.buttons & 0xff);
+      view.setUint16(o, input.buttons & 0xffff); o += 2;
       view.setUint8(o++, quantSelect(input.select));
     }
   } else if (message.type === MessageType.CasinoAction || message.type === MessageType.CasinoState) {
@@ -269,6 +321,7 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint8(o++, Math.max(0, Math.min(255, wanted.escape)));
       view.setUint32(o, Math.max(0, Math.min(0xffffffff, Math.floor(p.cash ?? 0)))); o += 4;
       view.setUint8(o++, (p.owned ?? STARTING_WEAPONS) & 0xff);
+      o = writeSwim(view, o, p);
     }
     if (message.vehicles.length > 255) throw new ProtocolError('too many vehicles in one snapshot');
     view.setUint8(o++, message.vehicles.length);
@@ -290,6 +343,7 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint8(o++, Math.min(255, Math.round(v.shift * 100)));
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(v.health))));
       view.setUint8(o++, (v.wrecked ? 1 : 0) | (v.police ? 2 : 0) | (v.siren ? 4 : 0));
+      view.setUint8(o++, (v.model ?? 0) & 0xff);
       view.setUint8(o++, Math.max(0, Math.min(255, v.occupant)));
       view.setUint16(o, fuelTenths(v)); o += 2;
     }
@@ -385,7 +439,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const yaw = yawFrom(view.getUint16(o)); o += 2;
       const pitch = view.getInt16(o) / 10000; o += 2;
       const viewTick = view.getUint32(o); o += 4;
-      const buttons = view.getUint8(o++);
+      const buttons = view.getUint16(o); o += 2;
       const select = view.getUint8(o++);
       const input: InputCommand = { seq, moveX, moveZ, yaw, pitch, view: viewTick, buttons };
       if (select) input.select = select - 1;
@@ -417,7 +471,9 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const wanted: WantedView = { stars: heat & 7, phase: HEAT_PHASES[(heat >> 3) & 3]!, escape };
       const cash = view.getUint32(o); o += 4;
       const owned = view.getUint8(o++);
-      players.push({ id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x3f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted, cash, owned });
+      const player: PlayerSnapshot = { id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x3f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted, cash, owned };
+      o = readSwim(view, o, player);
+      players.push(player);
     }
     need(1);
     const vehicleCount = view.getUint8(o++);
@@ -444,9 +500,10 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const wrecked = (flags & 1) !== 0;
       const police = (flags & 2) !== 0;
       const siren = (flags & 4) !== 0;
+      const model = view.getUint8(o++);
       const occupant = view.getUint8(o++);
       const fuel = Math.min(1000, view.getUint16(o)) / 10; o += 2;
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, fuel });
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, fuel, ...(model ? { model } : {}) });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;
@@ -575,7 +632,7 @@ export function quantizeInput(input: InputCommand): InputCommand {
     yaw: yawFrom(quantYaw(input.yaw)),
     pitch: quantPitch(input.pitch ?? 0) / 10000,
     view: (input.view ?? 0) >>> 0,
-    buttons: input.buttons & 0xff,
+    buttons: input.buttons & 0xffff,
     ...(input.select !== undefined && quantSelect(input.select) ? { select: quantSelect(input.select) - 1 } : {}),
   };
 }

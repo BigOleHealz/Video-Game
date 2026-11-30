@@ -13,8 +13,12 @@ existing build of the same character, turned to face -Z like every character in 
 clips: Rocketbox mocap clips on the same rig, made in place. Forward travel is removed from
 the root and recorded as the clip's ground speed in <out>.json, so the client can match
 playback rate to movement speed. Hip sway and bob are kept.
+
+A clip given as a .glb is a Quaternius Universal Animation Library clip (UE-style 65-bone rig,
+T-pose, in place). It is retargeted onto Bip01 (see retarget()); fingers keep their rest pose.
 """
 import bpy, json, math, sys
+from mathutils import Quaternion, Vector
 
 
 def imported(fn):
@@ -105,6 +109,93 @@ def transfer(clip, avatar, name):
     return target, start, end, travel
 
 
+# Quaternius (UE-style) bone -> Bip01 bone.
+UE_TO_BIP = {
+    'pelvis': 'Bip01 Pelvis', 'spine_01': 'Bip01 Spine', 'spine_02': 'Bip01 Spine1', 'spine_03': 'Bip01 Spine2',
+    'neck_01': 'Bip01 Neck', 'Head': 'Bip01 Head',
+    **{f'{ue}_{s}': f'Bip01 {s.upper()} {bip}' for s in 'lr' for ue, bip in [
+        ('clavicle', 'Clavicle'), ('upperarm', 'UpperArm'), ('lowerarm', 'Forearm'), ('hand', 'Hand'),
+        ('thigh', 'Thigh'), ('calf', 'Calf'), ('foot', 'Foot'), ('ball', 'Toe0')]},
+}
+
+
+def bone_direction(arm, bone, mapped):
+    """A bone's rest direction in world space: toward its mapped child where it has one, else along the bone."""
+    rot = arm.matrix_world.to_quaternion()
+    child = next((c for c in bone.children if c.name in mapped), None)
+    if child is not None:
+        d = child.head_local - bone.head_local
+        if d.length > 1e-6:
+            return (rot @ d).normalized()
+    return (rot @ (bone.tail_local - bone.head_local)).normalized()
+
+
+def retarget(clip, avatar, name):
+    """
+    Bakes a Quaternius clip onto the Bip01 avatar. Rocketbox rests in an A-pose and Quaternius in a
+    T-pose, so each mapped bone's world rotation is the clip's change from its own rest, applied to
+    the avatar's rest turned to lie along the clip's rest direction:
+        W_avatar = (W_clip R_clip^-1) A R_avatar
+    where A swings the avatar bone's rest direction onto the clip bone's. Bones off the map (fingers,
+    face) keep their rest pose relative to their parent. The pelvis follows the clip's pelvis offset,
+    scaled by hip height.
+    """
+    act = clip.animation_data.action
+    start, end = (int(round(v)) for v in act.frame_range)
+    target = bpy.data.actions.new(name)
+    avatar.animation_data_create()
+    avatar.animation_data.action = target
+    for pb in avatar.pose.bones:
+        pb.rotation_mode = 'QUATERNION'
+    clip_rot = clip.matrix_world.to_quaternion()
+    av_rot = avatar.matrix_world.to_quaternion()
+    bip_to_ue = {v: k for k, v in UE_TO_BIP.items() if k in clip.data.bones}
+    mapped_ue = set(bip_to_ue.values())
+    mapped_bip = set(bip_to_ue)
+    align = {}
+    for bip, ue in bip_to_ue.items():
+        ds = bone_direction(clip, clip.data.bones[ue], mapped_ue)
+        dt = bone_direction(avatar, avatar.data.bones[bip], mapped_bip)
+        align[bip] = dt.rotation_difference(ds)
+    order = sorted(avatar.data.bones, key=lambda b: len(b.parent_recursive))
+    pelvis_ue = clip.data.bones['pelvis']
+    pelvis_bip = avatar.data.bones['Bip01 Pelvis']
+    scale = (avatar.matrix_world @ pelvis_bip.head_local).z / (clip.matrix_world @ pelvis_ue.head_local).z
+    rest_loc = avatar.location.copy()
+    scene = bpy.context.scene
+    previous = {}
+    for f in range(start, end + 1):
+        scene.frame_set(f)
+        offset = clip.matrix_world @ clip.pose.bones['pelvis'].head - clip.matrix_world @ pelvis_ue.head_local
+        avatar.location = rest_loc + offset * scale
+        avatar.keyframe_insert('location', frame=f)
+        posed = {}
+        for b in order:
+            rest = b.matrix_local if b.parent is None else b.parent.matrix_local.inverted() @ b.matrix_local
+            parent = posed[b.parent.name] if b.parent and b.parent.name in posed else (None if b.parent is None else b.parent.matrix_local.to_quaternion())
+            frame = rest.to_quaternion() if parent is None else parent @ rest.to_quaternion()
+            if b.name in bip_to_ue:
+                ue = bip_to_ue[b.name]
+                w_clip = clip_rot @ clip.pose.bones[ue].matrix.to_quaternion()
+                r_clip = clip_rot @ clip.data.bones[ue].matrix_local.to_quaternion()
+                r_av = av_rot @ b.matrix_local.to_quaternion()
+                want = av_rot.inverted() @ (w_clip @ r_clip.inverted() @ align[b.name] @ r_av)
+                q = frame.inverted() @ want
+            else:
+                q = Quaternion()
+            if b.name in previous and previous[b.name].dot(q) < 0:
+                q.negate()
+            previous[b.name] = q
+            posed[b.name] = frame @ q
+            pb = avatar.pose.bones[b.name]
+            pb.rotation_quaternion = q
+            pb.keyframe_insert('rotation_quaternion', frame=f)
+    avatar.location = rest_loc
+    target.use_fake_user = True
+    avatar.animation_data.action = None
+    return target, start, end, 0.0
+
+
 def clips(fbx, out, sources):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     arm, mesh = load_avatar(fbx)
@@ -114,11 +205,12 @@ def clips(fbx, out, sources):
     info = {}
     baked = []
     for name, path in sources.items():
-        co = imported(lambda: bpy.ops.import_scene.fbx(filepath=path))
+        quaternius = path.lower().endswith('.glb')
+        co = imported(lambda: bpy.ops.import_scene.gltf(filepath=path) if quaternius else bpy.ops.import_scene.fbx(filepath=path))
         clip = next(o for o in co if o.type == 'ARMATURE')
         act = clip.animation_data.action
         scene.frame_start, scene.frame_end = (int(round(v)) for v in act.frame_range)
-        target, start, end, travel = transfer(clip, arm, name)
+        target, start, end, travel = (retarget if quaternius else transfer)(clip, arm, name)
         duration = (end - start) / fps
         info[name] = {'duration': round(duration, 4), 'groundSpeed': round(travel / duration, 3)}
         baked.append((target, start))

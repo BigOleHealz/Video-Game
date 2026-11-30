@@ -7,6 +7,9 @@ import {
   BURN_TICKS,
   CHAIN_DELAY_TICKS,
   CHEETAH,
+  boatSpec,
+  isBoat,
+  SWIM_HEIGHT,
   CRASH_DAMAGE_PER_MS,
   CRASH_DAMAGE_SPEED,
   createVehicle,
@@ -376,6 +379,7 @@ export class Combat {
     for (const v of this.sim.vehicles.values()) {
       const pace = Math.abs(v.speed);
       if (v.wrecked || pace < RUNOVER_SPEED) continue;
+      const shape = isBoat(v) ? boatSpec(v) : CHEETAH;
       const fx = -Math.sin(v.yaw);
       const fz = -Math.cos(v.yaw);
       const hit = (id: number, x: number, z: number): void => {
@@ -383,12 +387,13 @@ export class Combat {
         const dz = z - v.z;
         const along = dx * fx + dz * fz;
         const side = dx * -fz + dz * fx;
-        if (Math.abs(along) > CHEETAH.halfLength + 0.35 || Math.abs(side) > CHEETAH.halfWidth + 0.35) return;
+        if (Math.abs(along) > shape.halfLength + 0.35 || Math.abs(side) > shape.halfWidth + 0.35) return;
         if (tick - (this.runover.get(id) ?? -Infinity) < RUNOVER_COOLDOWN_TICKS) return;
         this.runover.set(id, tick);
         this.hurtKnock(id, pace * RUNOVER_DAMAGE_PER_MS, tick, v.driver, fx * v.speed * KNOCKBACK_CAR_FRACTION, fz * v.speed * KNOCKBACK_CAR_FRACTION);
       };
-      for (const [id, p] of this.sim.players) if (!p.vehicle && !isDead(p)) hit(id, p.x, p.z);
+      // A swimmer deep enough to pass under a hull is missed.
+      for (const [id, p] of this.sim.players) if (!p.vehicle && !isDead(p) && !(isBoat(v) && p.y + SWIM_HEIGHT < boatSpec(v).keel)) hit(id, p.x, p.z);
       for (const p of [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? [])]) hit(p.id, p.x, p.z);
     }
   }
@@ -397,14 +402,14 @@ export class Combat {
   private respawnWrecks(tick: number): void {
     for (const [id, at] of this.wrecks) {
       if (tick - at < WRECK_RESPAWN_TICKS) continue;
-      const pose = this.sim.layout.vehicles[id - 1];
+      const pose = this.sim.spawns.get(id);
       if (!pose) continue;
       let clear = true;
       for (const p of this.sim.players.values()) if (!isDead(p) && Math.hypot(p.x - pose.x, p.z - pose.z) < CHEETAH.halfLength + 1.5) clear = false;
       for (const o of this.sim.vehicles.values()) if (o.id !== id && Math.hypot(o.x - pose.x, o.z - pose.z) < CHEETAH.halfLength * 2 + 0.5) clear = false;
       if (!clear) continue;
       this.wrecks.delete(id);
-      this.sim.setVehicle({ ...createVehicle(id, pose.x, pose.z, pose.yaw), health: VEHICLE_HEALTH, wrecked: false });
+      this.sim.setVehicle({ ...(this.sim.respawnVehicle(id) ?? createVehicle(id, pose.x, pose.z, pose.yaw)), health: VEHICLE_HEALTH, wrecked: false });
     }
   }
 

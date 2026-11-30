@@ -8,7 +8,21 @@ export interface PlayerState {
   vz: number;
   /** Facing, radians. 0 looks down -Z. */
   yaw: number;
+  /** On foot, swimming, or partway over a seawall (MoveMode). Missing means walking. */
+  mode?: number;
+  /** Seconds of breath left (swim.ts). Missing means full. */
+  air?: number;
+  /** Out of breath: rising to the surface whatever the input, until breath is back. */
+  surfacing?: boolean;
+  /** Ticks left in a vault into the water or a climb out of it. */
+  move?: number;
+  /** Which side of its land the shore being vaulted or climbed faces (0 north, 1 south, 2 west, 3 east). */
+  side?: number;
+  /** Ticks spent pressing into a seawall: a short push vaults it, or climbs out over it. */
+  push?: number;
 }
+
+export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3 } as const;
 
 export const WALK_SPEED = 1.6;
 export const RUN_SPEED = 3.4;
@@ -31,6 +45,10 @@ export const Buttons = {
   Police: 1 << 6,
   /** Held: the handbrake (Space, or the touch DRIFT button). */
   Handbrake: 1 << 7,
+  /** Held: the same key as the handbrake (Space). Swimming, it rises; at a seawall, it vaults or climbs out. */
+  Rise: 1 << 7,
+  /** Held: dive down while swimming (C, or the touch DIVE button). */
+  Dive: 1 << 8,
 } as const;
 
 export function createPlayerState(x = 0, z = 0): PlayerState {
