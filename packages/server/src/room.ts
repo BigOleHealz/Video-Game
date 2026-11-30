@@ -427,6 +427,10 @@ export class Room {
         if (s.trickTicks) snap.trickTicks = s.trickTicks;
         if (s.takeoff !== undefined) snap.takeoff = s.takeoff;
       }
+      if (s.jack) {
+        snap.jack = s.jack;
+        snap.jackTicks = s.jackTicks ?? 0;
+      }
       return snap;
     });
   }

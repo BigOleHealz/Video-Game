@@ -92,6 +92,9 @@ export interface PlayerSnapshot {
   trick?: number;
   trickTicks?: number;
   takeoff?: number;
+  /** Pulling the driver out of this car (sim.ts carjack), and ticks until they're in. Left out when not. */
+  jack?: number;
+  jackTicks?: number;
 }
 
 /** A shot fired since the last snapshot, for tracers and hit effects. `target` is the player hit, 0 for none. */
@@ -210,7 +213,9 @@ const RIDE_BYTES = 1 + 1 + 2 + 2 + 1 + 1 + 2;
 const RIDING = 0x20;
 const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 2 + 1;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
-const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 1 + SWIM_BYTES;
+/** Carjack: the car being pulled open (u16) and ticks left (u8). */
+const JACK_BYTES = 2 + 1;
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 1 + SWIM_BYTES + JACK_BYTES;
 const SWING_KINDS: readonly SwingKind[] = ['swing', 'person', 'vehicle'];
 const SWING_BYTES = 2 + 1 + 2;
 export const MAX_SWINGS_PER_SNAPSHOT = 255;
@@ -383,6 +388,8 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint32(o, Math.max(0, Math.min(0xffffffff, Math.floor(p.cash ?? 0)))); o += 4;
       view.setUint8(o++, (p.owned ?? STARTING_WEAPONS) & 0xff);
       o = writeSwim(view, o, p);
+      view.setUint16(o, p.jack ?? 0); o += 2;
+      view.setUint8(o++, Math.max(0, Math.min(255, p.jackTicks ?? 0)));
     }
     if (message.vehicles.length > 255) throw new ProtocolError('too many vehicles in one snapshot');
     view.setUint8(o++, message.vehicles.length);
@@ -536,8 +543,15 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const [next, riding] = readSwim(view, o, player);
       o = next;
       if (riding) {
-        need(RIDE_BYTES + (count - 1 - i) * PLAYER_BYTES);
+        // The ride block sits between the swim block and the carjack bytes.
+        need(RIDE_BYTES + JACK_BYTES + (count - 1 - i) * PLAYER_BYTES);
         o = readRide(view, o, player);
+      }
+      const jack = view.getUint16(o); o += 2;
+      const jackTicks = view.getUint8(o++);
+      if (jack) {
+        player.jack = jack;
+        player.jackTicks = jackTicks;
       }
       players.push(player);
     }

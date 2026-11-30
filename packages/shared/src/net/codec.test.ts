@@ -88,6 +88,17 @@ describe('codec', () => {
     expect(decoded.peds[2]).toMatchObject({ id: 1005, down: false, cower: true });
   });
 
+  it('round-trips a carjack in progress, and leaves it off otherwise', () => {
+    const base = { x: 1, y: 0, z: 2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false };
+    const jacking = { ...base, id: 7, jack: 312, jackTicks: 104 };
+    const walking = { ...base, id: 8 };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [jacking, walking], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.players[0]).toMatchObject({ jack: 312, jackTicks: 104 });
+    expect(decoded.players[1]?.jack).toBeUndefined();
+    expect(decoded.players[1]?.jackTicks).toBeUndefined();
+  });
+
   it('round-trips swim state exactly, and a boat\'s model', () => {
     const swimmer = { id: 5, x: 50, y: -3.4, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 1, air: 12 + 7 / 30, surfacing: true, push: 3 };
     const vaulting = { id: 6, x: 43, y: 0.5, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 2, move: 12, side: 0 };
@@ -238,14 +249,16 @@ describe('codec', () => {
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
-  it('round-trips a rider between two walkers, and the rides and a skate run', () => {
+  it('round-trips a rider between a walker and a carjacker, and the rides and a skate run', () => {
     const walker = { id: 1, x: 40, y: 0, z: -160, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false };
     const rider = { ...walker, id: 2, y: 0.45, ride: 3, speed: 4.21, steer: -0.5, airborne: true, vy: -1.3, fakie: true, grind: 1, trick: 2, trickTicks: 9, takeoff: -1.25 };
-    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [walker, rider, { ...walker, id: 3 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [walker, rider, { ...walker, id: 3, jack: 88, jackTicks: 40 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     const [a, b, c] = decoded.players;
     expect(a?.ride).toBeUndefined();
-    expect(c?.id).toBe(3);
+    expect(c).toMatchObject({ id: 3, jack: 88, jackTicks: 40 });
+    expect(c?.ride).toBeUndefined();
+    expect(b?.jack).toBeUndefined();
     expect(b).toMatchObject({ ride: 3, speed: 4.21, airborne: true, vy: -1.3, fakie: true, grind: 1, trick: 2, trickTicks: 9 });
     expect(b?.steer).toBeCloseTo(-0.5, 2);
     expect(b?.takeoff).toBeCloseTo(-1.25, 4);
