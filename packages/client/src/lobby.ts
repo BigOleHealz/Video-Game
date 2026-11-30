@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from '@game/shared';
+import { GAME_MODES, isGameMode, PROTOCOL_VERSION, type GameMode } from '@game/shared';
 
 /** Why the home screen came back, when it wasn't the player's choice. */
 export type HomeNotice = { kind: 'full' | 'gone' | 'version' | 'replaced' | 'lost' | 'error' };
@@ -7,7 +7,7 @@ export type HomeNotice = { kind: 'full' | 'gone' | 'version' | 'replaced' | 'los
 export interface LobbyRoom {
   id: string;
   name: string;
-  mode: string;
+  mode: GameMode;
   players: number;
   capacity: number;
 }
@@ -18,6 +18,17 @@ export interface LobbyState {
   maxRooms: number;
   draining: boolean;
   rooms: LobbyRoom[];
+}
+
+/** The home screen's mode cards, in GAME_MODES order. */
+export const MODE_CARDS: Record<GameMode, { title: string; blurb: string }> = {
+  free: { title: 'Free Roam', blurb: 'The open city: cars, heists, the casino, and the police on your tail.' },
+  zombies: { title: 'Zombie Survival', blurb: 'Waves of the infected on empty streets. No police. Last as long as you can.' },
+};
+
+/** The mode a home screen opens on: the one this browser played last, if it's one we know. */
+export function initialMode(stored: string | null): GameMode {
+  return isGameMode(stored) ? stored : GAME_MODES[0];
 }
 
 export function noticeText(notice: HomeNotice): string {
@@ -41,17 +52,23 @@ export function parseLobby(value: unknown): LobbyState | null {
     if (!r || typeof r !== 'object') continue;
     const room = r as Record<string, unknown>;
     if (typeof room.id !== 'string' || typeof room.name !== 'string' || typeof room.players !== 'number' || typeof room.capacity !== 'number') continue;
-    rooms.push({ id: room.id, name: room.name, mode: typeof room.mode === 'string' ? room.mode : 'free', players: room.players, capacity: room.capacity });
+    // A mode this build doesn't know (a newer server) isn't one it can play.
+    const mode = room.mode === undefined ? 'free' : room.mode;
+    if (!isGameMode(mode)) continue;
+    rooms.push({ id: room.id, name: room.name, mode, players: room.players, capacity: room.capacity });
   }
   return { protocol: v.protocol, capacity: typeof v.capacity === 'number' ? v.capacity : 0, maxRooms: typeof v.maxRooms === 'number' ? v.maxRooms : rooms.length, draining: v.draining === true, rooms };
 }
 
-/** What the home screen can offer: Play, each room's Join, or a reload when this page is an older build. */
-export function lobbyView(state: LobbyState | null, protocol = PROTOCOL_VERSION) {
+/**
+ * What the home screen can offer for `mode`: Play, the Join of each of that mode's rooms, or a reload when this page is
+ * an older build. Play can start a new room while the server has room for one (all modes share the limit).
+ */
+export function lobbyView(state: LobbyState | null, mode: GameMode = 'free', protocol = PROTOCOL_VERSION) {
   if (!state) return { stale: false, canPlay: true, rooms: [] as (LobbyRoom & { full: boolean })[], note: '' };
   const stale = state.protocol !== protocol;
-  const rooms = state.rooms.map((r) => ({ ...r, full: r.players >= r.capacity }));
-  const everyFull = rooms.length >= state.maxRooms && rooms.every((r) => r.full);
-  const note = state.draining ? 'The server is restarting. Try again in a moment.' : everyFull ? 'Every room is full right now.' : '';
+  const rooms = state.rooms.filter((r) => r.mode === mode).map((r) => ({ ...r, full: r.players >= r.capacity }));
+  const everyFull = state.rooms.length >= state.maxRooms && rooms.every((r) => r.full);
+  const note = state.draining ? 'The server is restarting. Try again in a moment.' : everyFull ? (rooms.length ? `Every ${MODE_CARDS[mode].title} room is full right now.` : `No room for a ${MODE_CARDS[mode].title} game right now. Try again soon.`) : '';
   return { stale, canPlay: !stale && !state.draining && !everyFull, rooms, note };
 }

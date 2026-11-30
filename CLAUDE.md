@@ -28,7 +28,7 @@ pnpm build             # assets, client bundle, server bundle (packages/server/d
 pnpm perf              # frame-time and memory check for the slice (M1)
 ```
 
-Client URL flags: `?quality=low|medium|high`, `?stats` (frame-time readout: fps, p95, worst frame, draw calls), `?webgl` (force the WebGL2 backend), `?time=18.5` (hour of day), `?cycle` (run the day cycle), `?server=host` (another game server), `?audio` (audio context state under the sound button), `?footsteps` (footstep sounds, off by default), `?play` (skip the home screen and quick-join; every e2e spec uses it), `?room=bay-2` (join that room). `window.__game` exposes debug state for tests.
+Client URL flags: `?quality=low|medium|high`, `?stats` (frame-time readout: fps, p95, worst frame, draw calls), `?webgl` (force the WebGL2 backend), `?time=18.5` (hour of day), `?cycle` (run the day cycle), `?server=host` (another game server), `?audio` (audio context state under the sound button), `?footsteps` (footstep sounds, off by default), `?play` (skip the home screen and quick-join free roam; every e2e spec uses it; `?play=zombies` for Zombie Survival), `?room=bay-2` (join that room). `window.__game` exposes debug state for tests.
 
 KTX2 textures need `toktx` from KTX-Software on the build machine; without it the pipeline writes WebP and warns.
 
@@ -36,7 +36,7 @@ KTX2 textures need `toktx` from KTX-Software on the build machine; without it th
 
 `render.yaml` defines `game-server` (Docker, starter plan = 0.5 CPU / 512 MB, health check `/healthz`) and `game-client` (static site on Render's CDN, which runs `pnpm assets` and builds the client with `VITE_SERVER_URL` from the server's host). Set `ALLOWED_ORIGINS` on the server to the client's URL.
 
-Rooms: `ROOM_CAPACITY` (players per room, default 10), `MAX_ROOMS` (rooms per process, default 2, from `pnpm --filter @game/server perf:rooms`) and `ROOM_NAME` (default `Bay`, giving rooms `bay-1`, `bay-2`...). A browser client opens `/ws?v=<protocol>` and sends a Join (room id or quick join, resume token, O2 ticket); a bare `/ws` quick-joins at once for bots and tests. `GET /api/rooms` lists rooms. Dropped players keep their character for 30 s; `SIGTERM` drains (close code `Restarting`) so clients rejoin the same room id on the new instance. Close codes are `CloseCode` in `shared/net/session-codec.ts`.
+Rooms: each room plays one mode (`GAME_MODES` in `shared/net/session-codec.ts`: free roam `bay-N`, Zombie Survival `zombies-N`, which runs waves for everyone with no police, pedestrians or traffic), picked on the home screen. `ROOM_CAPACITY` (players per room, default 10), `MAX_ROOMS` (rooms per process across all modes, default 2, from `pnpm --filter @game/server perf:rooms`) and `ROOM_NAME` (default `Bay`, giving rooms `bay-1`, `bay-2`...). A browser client opens `/ws?v=<protocol>` and sends a Join (room id or quick join, resume token, O2 ticket); a bare `/ws` quick-joins at once for bots and tests. `GET /api/rooms` lists rooms. Dropped players keep their character for 30 s; `SIGTERM` drains (close code `Restarting`) so clients rejoin the same room id on the new instance. Close codes are `CloseCode` in `shared/net/session-codec.ts`.
 
 ## CI
 

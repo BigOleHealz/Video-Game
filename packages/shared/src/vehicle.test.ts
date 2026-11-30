@@ -5,7 +5,7 @@ import { initPhysics } from './physics';
 import { Buttons } from './movement';
 import { createRng } from './rng';
 import { Simulation } from './sim';
-import { CAR_CLASSES, CHEETAH, POLICE_CAR, TRAFFIC_SHARES, carClassIndex, carSpec, coastSpeed, createVehicle, stepVehicle, type DriveInput, type VehicleState } from './vehicle';
+import { CAR_CLASSES, CHEETAH, POLICE_CAR, TRAFFIC_SHARES, carClassIndex, carHitSeverity, carSpec, coastSpeed, hitPerson, createVehicle, stepVehicle, type DriveInput, type VehicleState } from './vehicle';
 import { MAINLAND } from './world/mainland';
 
 beforeAll(() => initPhysics());
@@ -265,7 +265,8 @@ describe('impacts', () => {
     expect(hit.speed).toBeGreaterThan(6);
     expect(w.car().speed).toBeGreaterThan(3);
     expect(w.car().speed).toBeLessThan(hit.speed);
-    expect(w.crashes.some((c) => c > 12)).toBe(true);
+    // A hard crash for the rammer, as hard as the closing speed shared by the two cars' masses (15 m/s between equals).
+    expect(w.crashes.some((c) => c > 0.8 * carHitSeverity(15, carSpec({ id: 9 }).mass, carSpec({ id: 10 }).mass))).toBe(true);
   });
 
   it('an offset hit on a rear corner turns both cars', () => {
@@ -403,6 +404,44 @@ describe('car classes, wheelspin and power oversteer', () => {
       expect(tail, `${carSpec({ id, police }).id}`).toBeGreaterThan(30 * DEG);
       expect(tail).toBeGreaterThan(plain + 15 * DEG);
     }
+  });
+
+  it('hitting a person slows a light car more than a heavy one, and never reverses it', () => {
+    const lost = (cls: string) => hitPerson({ ...createVehicle(idOf(cls), 0, 0, 0), speed: 15 }, 15);
+    expect(lost('compact')).toBeGreaterThan(lost('pickup') * 1.4);
+    expect(lost('cheetah')).toBeGreaterThan(0.7);
+    expect(lost('cheetah')).toBeLessThan(1.3);
+    const crawl = { ...createVehicle(1, 0, 0, 0), speed: -0.3 };
+    hitPerson(crawl, 15);
+    expect(crawl.speed).toBe(0);
+  });
+
+  it('reports where a car hit another and how hard, the heavier car taking the lighter share', () => {
+    const sim = new Simulation(MAINLAND);
+    const pickup = idOf('pickup');
+    const compact = idOf('compact');
+    sim.setVehicle({ ...createVehicle(pickup, 32, 12, 0), speed: 15 });
+    sim.setVehicle(createVehicle(compact, 32, 0, 0));
+    const crashes: { id: number; incoming: number; x: number; z: number; impulse: number }[] = [];
+    const bumps: { closing: number; x: number; z: number; impulse: number }[] = [];
+    sim.onCrash = (v, incoming, _nx, _nz, c) => crashes.push({ id: v.id, incoming, ...c });
+    sim.onBump = (_v, _o, closing, _nx, _nz, c) => bumps.push({ closing, ...c });
+    const before = sim.vehicles.get(compact)!.speed;
+    for (let i = 0; i < 24 && !bumps.length; i++) sim.stepUnoccupied(TICK_DT);
+    const hit = bumps[0]!;
+    // At the compact's rear bumper (it faces -Z, so its tail is at +Z), across the car's width.
+    expect(hit.z).toBeGreaterThan(CHEETAH.halfLength - 0.3);
+    expect(hit.z).toBeLessThan(CHEETAH.halfLength + 0.3);
+    expect(Math.abs(hit.x - 32)).toBeLessThan(CHEETAH.halfWidth + 0.05);
+    // The impulse is the momentum the compact picked up.
+    const compactMass = carSpec({ id: compact }).mass;
+    const gained = (sim.vehicles.get(compact)!.speed - before) * compactMass;
+    expect(Math.abs(hit.impulse - gained) / gained).toBeLessThan(0.02);
+    // The rammer's own crash is softened by the mass difference; equal cars would match the closing speed.
+    const own = crashes.find((c) => c.id === pickup)!;
+    expect(own.incoming).toBeLessThan(hit.closing * 0.8);
+    expect(carHitSeverity(10, 1500, 1500)).toBe(10);
+    expect(carHitSeverity(10, compactMass, carSpec({ id: pickup }).mass)).toBeGreaterThan(12);
   });
 
   it('a heavy car shoves a light one harder than the other way round', () => {

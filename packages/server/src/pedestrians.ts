@@ -10,6 +10,7 @@ import {
   PED_RUN_SPEED,
   PED_WALK_SPEED,
   signalLight,
+  barred,
   KNOCKDOWN_TICKS,
   TICK_DT,
   type PedSnapshot,
@@ -87,6 +88,13 @@ const PUNCH_FOLLOW = 1.25;
 /** Wall probe while chasing someone off the sidewalk: above kerbs, with a little skin. */
 const CHASE_PROBE = 0.5;
 const CHASE_SKIN = 0.35;
+/** Body contact: centres this close (m) touch. Faster than SHOVE_KNOCK_SPEED (m/s, a sprint) the person is knocked down,
+ * sliding at SHOVE_CARRY of the runner's velocity, for SHOVE_DOWN_TICKS; from SHOVE_SPOOK_SPEED (a jog) they're startled aside. */
+export const SHOVE_REACH = 0.75;
+export const SHOVE_KNOCK_SPEED = 5;
+export const SHOVE_SPOOK_SPEED = 2.5;
+export const SHOVE_CARRY = 0.7;
+export const SHOVE_DOWN_TICKS = Math.round(1.8 * 30);
 /** Gunfire within this distance of someone scares them. */
 export const GUNFIRE_SCARE = 26;
 /** Someone this close to the danger when it starts may drop and cower instead of running, for a few seconds. */
@@ -369,6 +377,15 @@ export class Pedestrians {
     return Math.hypot(nb.x - na.x, nb.z - na.z);
   }
 
+  /** Whether the next half metre of a walker's edge takes them past a bridge's lowered gates, or off a raised leaf. */
+  private gated(p: Ped): boolean {
+    const a = this.nodes[p.from]!;
+    const b = this.nodes[p.to]!;
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const sim = this.sim;
+    return barred(sim.physics.bridges, sim.bridgeStates, sim.physics.bridgeAngles, p.x, p.z, p.x + ((b.x - a.x) / len) * 0.6, p.z + ((b.z - a.z) / len) * 0.6);
+  }
+
   private place(p: Ped): void {
     const a = this.nodes[p.from]!;
     const b = this.nodes[p.to]!;
@@ -383,6 +400,11 @@ export class Pedestrians {
   }
 
   /** Living people as hit targets (live objects, not copies: read them, don't keep them). Someone killed this tick stays listed until the next step; damage ignores the dead. */
+  /** Everyone lying on the ground (dead, or knocked down), for cars rolling over them. */
+  lying(out: Target[]): void {
+    for (const p of this.peds.values()) if (p.health <= 0 || p.downUntil) out.push(p);
+  }
+
   targets(): readonly Target[] {
     return this.alive;
   }
@@ -432,6 +454,30 @@ export class Pedestrians {
     p.calling = undefined;
     p.kvx = vx;
     p.kvz = vz;
+  }
+
+  /**
+   * Someone on foot at (x, y, z) moving at (vx, vz) runs into people in their way. At a sprint (SHOVE_KNOCK_SPEED) a
+   * person they meet is knocked flying the way they were going; at a run they're startled out of the way. Returns how
+   * many were knocked down. People at a post (shopkeepers, the bar staff) and anyone already down are left alone.
+   */
+  shove(x: number, y: number, z: number, vx: number, vz: number, tick: number): number {
+    const speed = Math.hypot(vx, vz);
+    if (speed < SHOVE_SPOOK_SPEED) return 0;
+    let knocked = 0;
+    for (const p of this.alive) {
+      if (p.posted || p.downUntil || p.knockAt || Math.abs(p.y - y) > 1) continue;
+      const dx = p.x - x;
+      const dz = p.z - z;
+      const d = Math.hypot(dx, dz);
+      // In reach, and ahead of the runner rather than beside or behind them.
+      if (d > SHOVE_REACH || dx * vx + dz * vz < 0) continue;
+      if (speed >= SHOVE_KNOCK_SPEED) {
+        this.knockDown(p.id, tick, vx * SHOVE_CARRY, vz * SHOVE_CARRY, SHOVE_DOWN_TICKS);
+        knocked++;
+      } else this.scare(p, x, z, tick, false);
+    }
+    return knocked;
   }
 
   /** Everyone within `radius` of (x, z) runs away from it. */
@@ -584,6 +630,8 @@ export class Pedestrians {
       const edge = this.nodes[p.from]!.edges.find((e) => e.to === p.to);
       // Wait at the kerb for the walk signal (the crossed traffic on red); the frightened just run.
       if (edge?.cross !== undefined && p.s < 0.05 && !fleeing && signalLight(edge.cross, seconds) !== 'red') continue;
+      // A bridge's gates down ahead (or a raised leaf's end): wait there until it's down and they lift.
+      if (this.gated(p)) continue;
       p.s += p.speed * TICK_DT;
       const spot = p.errand === undefined ? undefined : this.spots[p.errand];
       if (spot && p.from === spot.from && p.to === spot.to && p.s >= spot.s) {

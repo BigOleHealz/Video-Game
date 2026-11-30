@@ -19,7 +19,6 @@ const BY_KIND: Record<string, PoiStyle> = {
   skate: { glyph: '🛹', colour: '#d1702f' },
   club: { glyph: '🍸', colour: '#c04fa8' },
   race: { glyph: '🏁', colour: '#d8d8d8' },
-  zombie: { glyph: '🧟', colour: '#6fa84a' },
   fuel: { glyph: '⛽', colour: '#c9a227' },
 };
 const BY_ID: Record<string, PoiStyle> = {
