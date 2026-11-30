@@ -11,6 +11,7 @@ const peds = Number(process.env.PEDS ?? PED_COUNT);
 const police = process.env.POLICE !== '0';
 const casinoSeed = process.env.CASINO_SEED === undefined ? undefined : Number(process.env.CASINO_SEED);
 const marine = process.env.MARINE !== '0';
+const drawbridges = process.env.BRIDGES !== '0';
 const startingCash = Number(process.env.STARTING_CASH ?? 0) || 0;
 const startingHeat = Number(process.env.STARTING_HEAT ?? 0) || 0;
 // SPAWN=x,z[,yaw] starts players somewhere else (an e2e server that begins on the basketball court).
@@ -30,7 +31,7 @@ const roomCapacity = positive(process.env.ROOM_CAPACITY);
 const maxRooms = positive(process.env.MAX_ROOMS);
 const roomName = process.env.ROOM_NAME || undefined;
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, startingCash, startingHeat, casinoSeed, spawn, carAt, marine, armory, roomCapacity, maxRooms, roomName });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, startingCash, startingHeat, casinoSeed, spawn, carAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,
