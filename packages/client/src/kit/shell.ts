@@ -1,6 +1,6 @@
 import type { BlockLayout, Footprint } from '@game/shared';
 import { hexToLinear } from './assemble';
-import { crownTiers, planBuilding, storeys, styleFor } from './plan';
+import { planBuilding, storeys, styleFor } from './plan';
 
 /**
  * The far level of detail for kit buildings: each building as one box (walls and roof, ten
@@ -33,7 +33,7 @@ export function shellGeometry(layout: BlockLayout, buildings: readonly Footprint
   const col: number[] = [];
   const shell: number[] = [];
   const idx: number[] = [];
-  const boxes = buildings.flatMap((b) => [{ b, x: b.x, z: b.z, w: b.w, d: b.d, h: b.h, base: 0 }, ...crownTiers(b).map((t) => ({ b, ...t }))]);
+  const boxes = buildings.map((b) => ({ b, x: b.x, z: b.z, w: b.w, d: b.d, h: b.h, base: 0 }));
   for (const { b, x, z, w, d, h, base } of boxes) {
     const s = storeys(h);
     // The tint the kit gives this building: the first placement carries it.

@@ -225,7 +225,7 @@ function meshes(group: THREE.Group, kit: Kit, parts: Map<string, MergedPart>, ge
 export function buildCity(kit: Kit, layout: BlockLayout, lod: { distance: number } = { distance: Infinity }): { group: THREE.Group; triangles: number; dispose(): void; update(distance: number): void } {
   const group = new THREE.Group();
   group.name = 'kit-city';
-  const buildings = layout.buildings.filter((b) => !b.destructible);
+  const buildings = layout.buildings.filter((b) => !b.destructible && !b.bespoke);
   const placements = buildings.flatMap((b) => planBuilding(b, layout));
   const parts = assemble(kit.pieces, placements);
   const geometries: THREE.BufferGeometry[] = [];
