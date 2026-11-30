@@ -1,12 +1,13 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRng, EAST_QUAY, type BlockLayout } from '@game/shared';
+import type { AssetLibrary } from './assets';
 import { DECK_TOP, FASCIA_DROP, FASCIA_RISE, FASCIA_THICKNESS, LADDER_HALF_WIDTH, PILE_FOOT, PILE_RADIUS, PILE_TOP, PLANK_THICKNESS, STRINGER_DROP, planDock, type Fixture, type Rect } from './dock-plan';
 
 /**
  * The East Quay marina as timber: boards of weathered deck (ambientCG Wood059) with a gap between
  * each, stringers under them, fascia boards along the open edges, pilings outboard of the fascia,
- * galvanised cleats, black rubber fenders and steel ladders. Everything merges per material, so the
+ * sourced horn cleats (props/docks/cleat, CC BY, instanced), black rubber fenders and steel ladders. Everything merges per material, so the
  * whole marina is four draw calls whatever the tier. The walking surface and collision are the land
  * rectangles' own (shared/world/city.ts); this only dresses them.
  */
@@ -67,12 +68,6 @@ function piling(x: number, z: number, rng: ReturnType<typeof createRng>): THREE.
   return tint(g, dark, dark * 0.97, dark * 0.93);
 }
 
-/** A horn cleat in the edge frame, lying along the edge on the deck. */
-function cleat(): THREE.BufferGeometry[] {
-  const horn = (s: 1 | -1) => new THREE.BoxGeometry(0.15, 0.032, 0.05).rotateZ(s * 0.32).translate(s * 0.09, 0.068, 0);
-  return [new THREE.BoxGeometry(0.3, 0.016, 0.085).translate(0, 0.008, 0), new THREE.BoxGeometry(0.07, 0.05, 0.05).translate(0, 0.04, 0), horn(1), horn(-1)].map((g) => g.translate(0, DECK_TOP, -0.14));
-}
-
 /** A steel ladder in the edge frame: two rails down the fascia with a grab handle over the deck, and rungs into the water. */
 function ladder(): THREE.BufferGeometry[] {
   const out = FASCIA_THICKNESS + 0.045;
@@ -88,7 +83,9 @@ function ladder(): THREE.BufferGeometry[] {
   return parts;
 }
 
-export function buildDocks(layout: Pick<BlockLayout, 'lands'>, materials: { deck: THREE.Material; timber: THREE.Material }): { group: THREE.Group; dispose(): void } {
+export const CLEAT_MODEL = 'props/docks/cleat';
+
+export function buildDocks(layout: Pick<BlockLayout, 'lands'>, materials: { deck: THREE.Material; timber: THREE.Material }): { group: THREE.Group; addCleats(assets: AssetLibrary): Promise<void>; dispose(): void } {
   const plan = planDock(layout.lands, EAST_QUAY);
   const group = new THREE.Group();
   group.name = 'docks';
@@ -131,14 +128,14 @@ export function buildDocks(layout: Pick<BlockLayout, 'lands'>, materials: { deck
   for (const p of plan.piles) timber.push(piling(p.x, p.z, rng));
   add(timber, materials.timber, 'dock-timber');
 
-  // Galvanised cleats and steel ladders.
+  // Steel ladders (the cleats are the sourced model, added by addCleats).
   const steel = new THREE.MeshStandardNodeMaterial({ color: 0xa9afb3, roughness: 0.42, metalness: 0.85 });
   steel.name = 'dock-steel';
   const rubber = new THREE.MeshStandardNodeMaterial({ color: 0x1a1a1b, roughness: 0.86, metalness: 0 });
   rubber.name = 'dock-rubber';
   owned.push(steel, rubber);
   add(
-    [...plan.cleats.flatMap((f) => cleat().map((g) => place(g, f))), ...plan.ladders.flatMap((f) => ladder().map((g) => place(g, f)))],
+    plan.ladders.flatMap((f) => ladder().map((g) => place(g, f))),
     steel,
     'dock-steel',
   );
@@ -149,9 +146,37 @@ export function buildDocks(layout: Pick<BlockLayout, 'lands'>, materials: { deck
     'dock-rubber',
   );
 
+  const instances: THREE.InstancedMesh[] = [];
   return {
     group,
+    /** One instanced draw of the sourced cleat model along every berth edge (geometry and material stay the asset library's). */
+    async addCleats(assets: AssetLibrary): Promise<void> {
+      if (!assets.has(CLEAT_MODEL) || !plan.cleats.length) return;
+      const gltf = await assets.gltf(CLEAT_MODEL);
+      gltf.scene.updateMatrixWorld(true);
+      const m = new THREE.Matrix4();
+      const r = new THREE.Matrix4();
+      gltf.scene.traverse((o) => {
+        const src = o as THREE.Mesh;
+        if (!src.isMesh) return;
+        const inst = new THREE.InstancedMesh(src.geometry, src.material, plan.cleats.length);
+        inst.name = 'dock-cleats';
+        plan.cleats.forEach((f, i) => {
+          const theta = f.axis === 'x' ? (f.out > 0 ? 0 : Math.PI) : f.out > 0 ? Math.PI / 2 : -Math.PI / 2;
+          // In the edge frame (X along it, +Z to the water): 0.14 m in from the edge, on the deck.
+          m.makeTranslation(0, DECK_TOP, -0.14);
+          r.makeRotationY(theta);
+          r.setPosition(f.x, 0, f.z);
+          inst.setMatrixAt(i, r.clone().multiply(m).multiply(src.matrixWorld));
+        });
+        inst.receiveShadow = true;
+        inst.computeBoundingSphere();
+        group.add(inst);
+        instances.push(inst);
+      });
+    },
     dispose() {
+      for (const i of instances) i.dispose();
       for (const g of geometries) g.dispose();
       for (const m of owned) m.dispose();
     },
