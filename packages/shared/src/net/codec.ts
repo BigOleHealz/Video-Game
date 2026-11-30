@@ -4,6 +4,7 @@ import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, re
 
 export * from './casino-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
+import { MAX_DROPS_PER_SNAPSHOT, type CashDrop } from '../economy';
 
 export const MessageType = {
   Hello: 1,
@@ -43,8 +44,12 @@ export interface PlayerSnapshot {
   /** Rounds in the magazine. */
   ammo: number;
   reloading: boolean;
+  /** Knocked down: alive but on the ground, can't move or fire. */
+  down: boolean;
   /** Police heat as this player's HUD shows it. Left out when sending means off. */
   wanted?: WantedView;
+  /** Cash in their wallet, in whole dollars. Left out when sending means $0. */
+  cash?: number;
 }
 
 /** A shot fired since the last snapshot, for tracers and hit effects. `target` is the player hit, 0 for none. */
@@ -92,6 +97,8 @@ export interface PedSnapshot {
   /** 0..PED_HEALTH; 0 is dead (the body stays a while). */
   health: number;
   running: boolean;
+  /** Knocked down: alive but on the ground (the client plays a ragdoll). */
+  down: boolean;
   /** Which body: an index into the client's street cast, or POLICE_LOOK and up for officers. */
   look: number;
 }
@@ -118,6 +125,8 @@ export interface SnapshotMessage {
   shots: ShotEvent[];
   blasts: BlastEvent[];
   peds: PedSnapshot[];
+  /** Bags of cash near this client (each client gets its own). Left out when sending means none. */
+  drops?: CashDrop[];
 }
 
 export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage;
@@ -125,13 +134,14 @@ export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActi
 const HEADER = 2;
 const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 1;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
-const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1;
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4;
+const DROP_BYTES = 2 + 4 * 3;
 const HEAT_PHASES: readonly HeatPhase[] = ['off', 'clear', 'pursuit', 'search'];
 const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
 export const MAX_SHOTS_PER_SNAPSHOT = 255;
 const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 2 + 1 + 2 * 4 + 2 + 1 + 1 + 1;
 const BLAST_BYTES = 4 * 3;
-const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1;
+const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
 export const MAX_BLASTS_PER_SNAPSHOT = 255;
 const TWO_PI = Math.PI * 2;
@@ -159,7 +169,7 @@ export function encode(message: Message): ArrayBuffer {
   if (message.type === MessageType.Hello) size += 4 + 4;
   else if (message.type === MessageType.Input) size += 1 + message.inputs.length * INPUT_BYTES;
   else if (message.type === MessageType.CasinoAction || message.type === MessageType.CasinoState) size += casinoSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -196,11 +206,12 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, quantYaw(p.yaw)); o += 2;
       view.setUint16(o, p.vehicle); o += 2;
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(p.health))));
-      view.setUint8(o++, (p.weapon & 0x7f) | (p.reloading ? 0x80 : 0));
+      view.setUint8(o++, (p.weapon & 0x3f) | (p.down ? 0x40 : 0) | (p.reloading ? 0x80 : 0));
       view.setUint8(o++, Math.max(0, Math.min(255, p.ammo)));
       const wanted = p.wanted ?? WANTED_OFF;
       view.setUint8(o++, (Math.max(0, Math.min(7, wanted.stars)) & 7) | (HEAT_PHASES.indexOf(wanted.phase) << 3));
       view.setUint8(o++, Math.max(0, Math.min(255, wanted.escape)));
+      view.setUint32(o, Math.max(0, Math.min(0xffffffff, Math.floor(p.cash ?? 0)))); o += 4;
     }
     if (message.vehicles.length > 255) throw new ProtocolError('too many vehicles in one snapshot');
     view.setUint8(o++, message.vehicles.length);
@@ -255,6 +266,16 @@ export function encode(message: Message): ArrayBuffer {
       // Health in the low 7 bits (rounded up, so a sliver never reads as dead), running in the top bit.
       view.setUint8(o++, Math.max(0, Math.min(127, Math.ceil(p.health))) | (p.running ? 0x80 : 0));
       view.setUint8(o++, p.look & 0xff);
+      view.setUint8(o++, p.down ? 1 : 0);
+    }
+    const drops = message.drops ?? [];
+    if (drops.length > MAX_DROPS_PER_SNAPSHOT) throw new ProtocolError('too many cash drops in one snapshot');
+    view.setUint8(o++, drops.length);
+    for (const d of drops) {
+      view.setUint16(o, d.id); o += 2;
+      view.setFloat32(o, d.x); o += 4;
+      view.setFloat32(o, d.y); o += 4;
+      view.setFloat32(o, d.z); o += 4;
     }
   }
   return buffer;
@@ -314,7 +335,8 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const heat = view.getUint8(o++);
       const escape = view.getUint8(o++);
       const wanted: WantedView = { stars: heat & 7, phase: HEAT_PHASES[(heat >> 3) & 3]!, escape };
-      players.push({ id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x7f, ammo, reloading: (flags & 0x80) !== 0, wanted });
+      const cash = view.getUint32(o); o += 4;
+      players.push({ id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x3f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted, cash });
     }
     need(1);
     const vehicleCount = view.getUint8(o++);
@@ -383,9 +405,21 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const yaw = yawFrom(view.getUint16(o)); o += 2;
       const bits = view.getUint8(o++);
       const look = view.getUint8(o++);
-      peds.push({ id, x, y: 0, z, yaw, health: bits & 0x7f, running: (bits & 0x80) !== 0, look });
+      const down = (view.getUint8(o++) & 1) !== 0;
+      peds.push({ id, x, y: 0, z, yaw, health: bits & 0x7f, running: (bits & 0x80) !== 0, down, look });
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds };
+    need(1);
+    const dropCount = view.getUint8(o++);
+    need(dropCount * DROP_BYTES);
+    const drops: CashDrop[] = [];
+    for (let i = 0; i < dropCount; i++) {
+      const id = view.getUint16(o); o += 2;
+      const x = view.getFloat32(o); o += 4;
+      const y = view.getFloat32(o); o += 4;
+      const z = view.getFloat32(o); o += 4;
+      drops.push({ id, x, y, z });
+    }
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {

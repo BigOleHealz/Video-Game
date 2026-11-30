@@ -13,7 +13,9 @@ const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 
 test.beforeAll(async () => {
-  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', CASINO_SEED: '1' }, stdio: 'ignore' });
+  // Real players start at $0; the test bets from a $500 stake. The deck is seeded (seed 1 deals no naturals), so the deal
+  // is the same every run.
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', STARTING_CASH: '500', CASINO_SEED: '1' }, stdio: 'ignore' });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
 });
 
@@ -124,25 +126,35 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   await a.waitForTimeout(300);
   expect(await game(a, (g) => g.casino?.phase)).toBe('betting');
   await game(b, (g) => g.casinoAction(1, 10));
+  // The deal is immediate. A dealer blackjack (about 1 deal in 21) settles it in the same tick, so the table can go
+  // straight from betting to result; that round shows for 3.5 s, so poll fast.
+  // Two player naturals skip to the dealer the same way.
+  let dealt: string | undefined;
   try {
-    await expect.poll(() => game(a, (g) => g.casino?.phase)).toBe('playing');
+    await expect
+      .poll(async () => (dealt = await game(a, (g) => g.casino?.phase)), { intervals: [100] })
+      .not.toBe('betting');
   } catch (error) {
     // If this ever flakes again, say what both clients saw (table, seats, the server's notice code) instead of just a timeout.
     const seen = await Promise.all([a, b].map((page) => game(page, (g) => g.casino)));
-    throw new Error(`the table never reached 'playing' after both bets: ${JSON.stringify(seen)}`, { cause: error });
+    throw new Error(`the table never dealt after both bets: ${JSON.stringify(seen)}`, { cause: error });
   }
-  await expect.poll(() => game(b, (g) => g.casino?.you.cash)).toBe(490);
+  expect(['playing', 'dealer', 'result']).toContain(dealt);
 
-  // Both clients see the same table, with the dealer's hole card hidden.
-  for (const page of [a, b]) {
-    const view = (await game(page, (g) => g.casino))!;
-    expect(view.dealer).toHaveLength(2);
-    expect(view.dealer[1]).toBe(-1);
-    expect(view.seats[0]!.cards.length).toBeGreaterThanOrEqual(2);
+  if (dealt === 'playing') {
+    // B's $10 is on the table while the hand is live.
+    await expect.poll(() => game(b, (g) => g.casino?.you.cash)).toBe(490);
+    // Both clients see the same table, with the dealer's hole card hidden.
+    for (const page of [a, b]) {
+      const view = (await game(page, (g) => g.casino))!;
+      expect(view.dealer).toHaveLength(2);
+      expect(view.dealer[1]).toBe(-1);
+      expect(view.seats[0]!.cards.length).toBeGreaterThanOrEqual(2);
+    }
+    const viewA = (await game(a, (g) => g.casino))!;
+    const viewB = (await game(b, (g) => g.casino))!;
+    expect(viewB.seats.map((s) => s.cards)).toEqual(viewA.seats.map((s) => s.cards));
   }
-  const viewA = (await game(a, (g) => g.casino))!;
-  const viewB = (await game(b, (g) => g.casino))!;
-  expect(viewB.seats.map((s) => s.cards)).toEqual(viewA.seats.map((s) => s.cards));
 
   // Play it through: whoever's turn it is stands, until the dealer has played.
   await expect

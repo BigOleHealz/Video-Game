@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, wheelAngle, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
@@ -10,6 +10,7 @@ import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
 import { Tracers } from './tracers';
+import { CashBags } from './cash-bags';
 import { Effects } from './fx';
 import { CarFleet, type CarPose } from './car-fleet';
 import { PedestrianView } from './pedestrians-view';
@@ -21,6 +22,7 @@ import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
 import { GAITS, Locomotion } from './locomotion';
 import { SnapshotBuffer } from './interpolation';
+import { ChaseYaw } from './chase-camera';
 import { loadQualitySetting, resolveQuality, type DeviceHints } from './quality';
 import { World } from './world';
 import { createFrame } from './post';
@@ -28,6 +30,7 @@ import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
 import { GameAudio } from './audio/game-audio';
+import { Ragdolls, type Mode } from './ragdoll/ragdolls';
 
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
 const INTERP_DELAY_TICKS = 3;
@@ -188,6 +191,10 @@ async function main(): Promise<void> {
   let pedsWarm = !haveAssets;
   if (haveAssets) void pedView.warm(renderer, world.scene, camera).finally(() => { pedsWarm = true; });
   const fxSeen = new Set<number>();
+  /** Bodies go limp on death and knockdowns. Only so many simulate at once (older ones freeze where they lie). */
+  const ragdolls = new Ragdolls(sim.physics, profile.tier === 'low' ? 3 : profile.tier === 'high' ? 10 : 6);
+  pedView.ragdolls = ragdolls;
+  const pelvis = new THREE.Vector3();
 
   const input = new InputSampler(renderer.domElement);
   const unmountTouch = detectTouch(location.search) ? mountTouchControls(input.touch) : null;
@@ -201,6 +208,8 @@ async function main(): Promise<void> {
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
+  const bags = new CashBags();
+  world.scene.add(bags.mesh);
   const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28 });
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low');
   world.scene.add(fx.group);
@@ -233,6 +242,7 @@ async function main(): Promise<void> {
       sim.applyDestroyed(snapshot.chunks);
       for (const shot of snapshot.shots) {
         shotsSeen++;
+        ragdolls.shot({ tick: snapshot.tick, target: shot.target, from: shot.from, to: shot.to, head: shot.head });
         // Our own tracers were drawn when we fired; the server's word only adds the hit marker.
         if (shot.shooter === playerId) {
           if (shot.target) hud.marker(shot.head);
@@ -241,7 +251,11 @@ async function main(): Promise<void> {
           tracers.add(tracerFrom(shot.shooter, shot.from), shot.to);
         }
       }
-      for (const b of snapshot.blasts) fx.blast(b.x, b.y, b.z, camera);
+      for (const b of snapshot.blasts) {
+        fx.blast(b.x, b.y, b.z, camera);
+        ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
+      }
+      bags.set(snapshot.drops ?? []);
       audio.snapshot(snapshot, playerId);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
@@ -283,6 +297,10 @@ async function main(): Promise<void> {
     get driving() { return predictor?.state?.vehicle ?? 0; },
     get health() { return selfSnap?.health ?? 0; },
     get wanted() { return selfSnap?.wanted ?? null; },
+    get cash() { return selfSnap?.cash ?? 0; },
+    /** Cash bags this client is drawing. */
+    get bags() { return bags.count; },
+    get drops() { return bags.list; },
     get ammo() { return selfSnap?.ammo ?? 0; },
     get shots() { return shotsSeen; },
     get blasts() { return fx.blasts; },
@@ -294,6 +312,8 @@ async function main(): Promise<void> {
     vehicles: [] as VehicleSnapshot[],
     peds: [] as PedSnapshot[],
     get pedsDrawn() { return pedView.drawn; },
+    /** Ragdolls: limp bodies drawn, how many of them simulate, and how many have gone limp since load. */
+    get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
@@ -313,7 +333,9 @@ async function main(): Promise<void> {
     /** Moves the kit/shell switch distance (metres), e.g. 0 to see every cell as shells. */
     setLodDistance: (d: number) => { lod.distance = d; },
     setTime: (h: number) => { hour = h; world.setTimeOfDay(h); },
-    setYaw: (yaw: number) => { input.yaw = yaw; },
+    setYaw: (yaw: number) => { input.yaw = yaw; input.noteLook(); },
+    /** The camera's heading (the orbit yaw), for tests of the free-look camera. */
+    get yaw() { return input.yaw; },
     setPitch: (pitch: number) => { input.pitch = pitch; },
     /**
      * For tests: aims at a point (over the shoulder, as the server traces the shot) and reports
@@ -349,6 +371,7 @@ async function main(): Promise<void> {
   let previous: { x: number; z: number; yaw: number } | null = null;
   /** The driven car's body attitude before the last predicted step, blended like `previous`. */
   let previousBody = { pitch: 0, roll: 0 };
+  const chaseYaw = new ChaseYaw();
   let last = performance.now();
 
   // `?stats`: frame-time readout for checking the budget on a real device.
@@ -428,13 +451,13 @@ async function main(): Promise<void> {
       const predicted = v.id === driving ? sim.vehicles.get(driving) : undefined;
       // Our own car is drawn where prediction puts it (set below), and its smoke starts there too.
       fx.car(predicted ? { ...v, x: predicted.x, z: predicted.z, yaw: predicted.yaw } : v, frameDt);
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, steer: v.steer, speed: v.speed, wrecked: v.wrecked });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked });
     }
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
     fxSeen.clear();
     for (const id of seenCars) fxSeen.add(id);
-    // Remote drivers sit inside their car, so hide their avatar; the dead vanish until ragdolls arrive.
-    for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0 && p.health > 0 && inCasinoRoom(p.x, p.z) === selfRoom;
+    // Remote drivers sit inside their car, so hide their avatar. The dead and knocked down lie as ragdolls.
+    for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0 && inCasinoRoom(p.x, p.z) === selfRoom;
 
     // Local player: prediction plus smoothed correction.
     const self = predictor?.state;
@@ -443,7 +466,7 @@ async function main(): Promise<void> {
       // Prediction steps at 30 Hz; blend between the last two steps so motion is smooth at any refresh rate.
       const visual = blendPose(previous, predictor.visual, accumulator / TICK_DT);
       const avatar = avatarFor(playerId);
-      avatar.visible = !driving && (selfSnap?.health ?? 1) > 0;
+      avatar.visible = !driving;
       avatar.position.set(visual.x, self.y, visual.z);
       avatar.rotation.y = visual.yaw;
       const own = driving ? carPoses.find((c) => c.id === driving) : undefined;
@@ -457,21 +480,21 @@ async function main(): Promise<void> {
           const t = Math.min(1, accumulator / TICK_DT);
           own.pitch = previousBody.pitch + (car.pitch - previousBody.pitch) * t;
           own.roll = previousBody.roll + (car.roll - previousBody.roll) * t;
-          own.steer = car.steer;
+          own.wheel = wheelAngle(car);
           own.speed = car.speed;
         }
       }
       target.set(visual.x, self.y + (driving ? 1.2 : 1.5), visual.z);
+      // Down or dead, the camera watches the body wherever it was thrown.
+      const body = !driving && ragdolls.mode(`p${playerId}`) === 'limp' ? ragdolls.pelvis(`p${playerId}`, pelvis) : null;
+      if (body) target.set(body.x, body.y + 0.9, body.z);
       // On foot the camera orbits a point over the right shoulder, matching the server's aim ray.
-      if (!driving) {
+      else if (!driving) {
         target.x += Math.cos(input.yaw) * SHOULDER_OFFSET;
         target.z -= Math.sin(input.yaw) * SHOULDER_OFFSET;
       }
-      // In a car the camera swings round behind it unless the mouse is moving it.
-      if (driving) {
-        const behind = Math.atan2(Math.sin(visual.yaw - input.yaw), Math.cos(visual.yaw - input.yaw));
-        input.yaw += behind * (1 - Math.exp(-2.5 * frameDt));
-      }
+      // In a car the camera turns with it and keeps wherever the player pointed it: no snapping back.
+      input.yaw = chaseYaw.update(input.yaw, driving ? visual.yaw : null, input.takeLooked(), frameDt);
     }
 
     // Third-person orbit camera, further back in a car.
@@ -506,38 +529,53 @@ async function main(): Promise<void> {
       hour = (hour + frameDt / 10) % 24;
       world.setTimeOfDay(hour);
     }
-    for (const [id, loco] of locomotion) {
-      const avatar = avatars.get(id);
-      if (!avatar?.visible) loco.reset();
-      else loco.update(frameDt, avatar.position);
-    }
-    // Guns go on after the clips, so the arm IK overrides the clip's arms and nothing else.
+    // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
+    ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
+    ragdolls.step(frameDt);
+    const modes = new Map<number, Mode>();
+    const viewTick = Math.round(estimatedTick - INTERP_DELAY_TICKS);
     for (const p of remotes) {
       const avatar = avatars.get(p.id);
-      if (avatar && locomotion.has(p.id)) weapons.pose(p.id, avatar, p.weapon, 0, p.reloading, frameDt);
+      if (avatar?.visible) modes.set(p.id, ragdolls.track(`p${p.id}`, avatar, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick: viewTick }, frameDt, () => locomotion.get(p.id)?.getUp() ?? null));
     }
     const mine = avatars.get(playerId);
-    if (mine && locomotion.has(playerId)) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt);
+    if (mine?.visible && self && selfSnap) modes.set(playerId, ragdolls.track(`p${playerId}`, mine, { id: playerId, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y, alive: selfSnap.health > 0, down: selfSnap.down, tick: buffer.latestTick }, frameDt, () => locomotion.get(playerId)?.getUp() ?? null));
+    for (const [id, loco] of locomotion) {
+      const avatar = avatars.get(id);
+      if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
+      else loco.update(frameDt, avatar.position);
+      if (modes.has(id)) ragdolls.afterAnimation(`p${id}`);
+    }
+    // Guns go on after the clips, so the arm IK overrides the clip's arms and nothing else. Nobody holds one while down or getting up.
+    for (const p of remotes) {
+      const avatar = avatars.get(p.id);
+      if (avatar && locomotion.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') weapons.pose(p.id, avatar, p.weapon, 0, p.reloading, frameDt);
+      else weapons.remove(p.id);
+    }
+    if (mine && locomotion.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt);
+    else weapons.remove(playerId);
     weapons.update(frameDt);
     const movers = vehicles.map((v) => ({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed }));
     const own = driving ? sim.vehicles.get(driving) : undefined;
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
     destructionView.update(frameDt, movers);
     tracers.update(frameDt);
+    bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
-    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted });
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, cash: selfSnap.cash });
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.peds = peds;
     audio.update({
       dt: frameDt,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
-      walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: driving }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 }))),
+      walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: driving }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
       cars: vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, driver: v.driver, wrecked: v.wrecked, health: v.health })),
       driving,
       own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
-    fleet.update(carPoses);
-    pedView.update(peds, camera, frameDt);
+    fleet.update(carPoses, frameDt);
+    pedView.update(peds, camera, frameDt, viewTick);
+    ragdolls.sweep();
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night));
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
@@ -570,9 +608,11 @@ async function main(): Promise<void> {
     casinoUi.dispose();
     casinoRoom?.dispose();
     tracers.dispose();
+    bags.dispose();
     fx.dispose();
     fleet.dispose();
     pedView.dispose();
+    ragdolls.dispose();
     weapons.dispose();
     audio.dispose();
     for (const id of [...avatars.keys()]) removeAvatar(id);

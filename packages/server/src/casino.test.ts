@@ -23,7 +23,7 @@ const T = 9, N6 = 5, N7 = 6, N9 = 8, K = 12, A = 0;
 const stacked = (cards: number[]) => () => [...Array.from({ length: 52 }, (_, i) => (i * 7) % 52).filter((c) => !cards.includes(c)), ...[...cards].reverse()];
 
 function setup(cards: number[] = [T, T, N9, N7]) {
-  const room = new Room(undefined, { casino: { makeDeck: stacked(cards) } });
+  const room = new Room(undefined, { startingCash: 500, casino: { makeDeck: stacked(cards) } });
   const sent: { id: number; message: CasinoStateMessage }[] = [];
   const flush = () => room.casino.flush((id, message) => sent.push({ id, message }));
   const join = () => {
