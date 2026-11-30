@@ -1,9 +1,11 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
-import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type GearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage } from '@game/shared';
+import { randomBytes } from 'node:crypto';
+import { CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { Room } from './room';
+import { DEFAULT_ROOM_OPTIONS, RoomManager, type RoomSlot } from './room-manager';
 import { createStaticHandler } from './static';
 
 export interface GameServerOptions {
@@ -12,7 +14,20 @@ export interface GameServerOptions {
   clock?: Clock;
   /** Origins allowed to open a socket. Empty allows any (dev). */
   allowedOrigins?: string[];
-  maxPlayers?: number;
+  /** Players per room (ROOM_CAPACITY, default 10). */
+  roomCapacity?: number | undefined;
+  /** Rooms this process runs at once (MAX_ROOMS, default 3). */
+  maxRooms?: number | undefined;
+  /** Slots quick join leaves free per room for friends and reconnects (default 2). */
+  roomReserve?: number | undefined;
+  /** Room name stem (default "Bay": rooms "Bay 1", "Bay 2", ids "bay-1", "bay-2"). */
+  roomName?: string | undefined;
+  /** How long an empty room other than the first lives (default 60 s). */
+  roomIdleMs?: number | undefined;
+  /** How long a dropped player's character waits for its client to come back (default 30 s). */
+  reconnectGraceMs?: number | undefined;
+  /** How long a socket opened with `?v=` has to send its Join (default 30 s: a phone building the world can hold its main thread for seconds before the socket's open event runs). */
+  joinTimeoutMs?: number | undefined;
   /** AI cars on the grid (default none, which keeps tests deterministic; main.ts turns them on). */
   traffic?: number;
   /** Pedestrians on the sidewalks (default none, like traffic). */
@@ -37,23 +52,70 @@ export interface GameServerOptions {
 
 export interface GameServer {
   http: Server;
-  room: Room;
+  rooms: RoomManager;
+  /** The first room, which always exists (tests and perf drive the world through it). */
+  readonly room: Room;
+  /** One scheduler steps every room that has players. */
   loop: FixedLoop;
   url: string;
+  /** Stops taking joins and tells every client to rejoin in a moment (a deploy is replacing this process). */
+  drain(): void;
   close(): Promise<void>;
 }
 
 /** A send queue this deep means the client can't keep up; skip its snapshot rather than buffer forever. */
 const MAX_BUFFERED = 64 * 1024;
+/** Closes that mean the player left on purpose (closed the tab, went back to the menu): no reconnect grace. */
+const LEAVE_CODES = new Set([1000, 1001, 1005, CloseCode.Leave]);
+const HOUSEKEEPING_MS = 1000;
+
+/** The sockets and send cadence of one room. */
+interface RoomNet {
+  sockets: Map<number, WebSocket>;
+  /** Players whose socket dropped, and when (server clock) their grace runs out. */
+  away: Map<number, number>;
+  tokens: Map<number, string>;
+  ticksSinceSnapshot: number;
+  /** Rolling mean tick cost of this room, ms. */
+  meanTickMs: number;
+}
+
+type StateMessage = CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SprintStateMessage | GearStateMessage | ZombieStateMessage;
 
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
-  const room = new Room(undefined, { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }), ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.armory ? { armory: options.armory } : {}) });
-  const sockets = new Map<number, WebSocket>();
-  const maxPlayers = options.maxPlayers ?? 16;
-  let ticksSinceSnapshot = 0;
+  const clock = options.clock ?? systemClock;
+  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.armory ? { armory: options.armory } : {}) };
+  const rooms = new RoomManager(
+    () => new Room(undefined, { ...roomOptions, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),
+    {
+      capacity: options.roomCapacity ?? DEFAULT_ROOM_OPTIONS.capacity,
+      maxRooms: options.maxRooms ?? DEFAULT_ROOM_OPTIONS.maxRooms,
+      reserve: options.roomReserve ?? DEFAULT_ROOM_OPTIONS.reserve,
+      baseName: options.roomName ?? DEFAULT_ROOM_OPTIONS.baseName,
+      idleMs: options.roomIdleMs ?? DEFAULT_ROOM_OPTIONS.idleMs,
+    },
+    () => clock.now(),
+  );
+  const firstRoom = rooms.first.room;
+  const graceMs = options.reconnectGraceMs ?? 30_000;
+  const joinTimeoutMs = options.joinTimeoutMs ?? 30_000;
+  const nets = new Map<string, RoomNet>();
+  /** Resume token → the room and player it reattaches. */
+  const resumable = new Map<string, { room: string; player: number }>();
+  let draining = false;
 
-  const publish = (): void => {
+  const netOf = (slot: RoomSlot): RoomNet => {
+    let net = nets.get(slot.id);
+    if (!net) {
+      // Rooms send snapshots on different ticks, so two rooms' sends don't land together.
+      net = { sockets: new Map(), away: new Map(), tokens: new Map(), ticksSinceSnapshot: slot.index % SNAPSHOT_EVERY_TICKS, meanTickMs: 0 };
+      nets.set(slot.id, net);
+    }
+    return net;
+  };
+
+  const publish = (room: Room, sockets: Map<number, WebSocket>): void => {
     const players = room.snapshotPlayers();
     const vehicles = room.snapshotVehicles();
     // Shots are cosmetic (tracers, hit markers): a client that skips this snapshot misses them.
@@ -87,63 +149,87 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     }
   };
 
-  const sendEvent = (id: number, message: CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SprintStateMessage | GearStateMessage | ZombieStateMessage): void => {
-    const ws = sockets.get(id);
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(encode(message));
+  const loop = new FixedLoop(TICK_DT * 1000, () => {
+    for (const slot of rooms.slots.values()) {
+      if (slot.room.players.size === 0) continue;
+      const started = clock.now();
+      slot.room.step();
+      const net = netOf(slot);
+      net.meanTickMs += (clock.now() - started - net.meanTickMs) * 0.02;
+    }
+  }, (ran) => {
+    for (const slot of rooms.slots.values()) {
+      const { room } = slot;
+      if (room.players.size === 0) continue;
+      const net = netOf(slot);
+      const sendEvent = (id: number, message: StateMessage): void => {
+        const ws = net.sockets.get(id);
+        if (ws && ws.readyState === WebSocket.OPEN) ws.send(encode(message));
+      };
+      // Table changes go out at once (they are events, not a stream); costs nothing when nobody is inside.
+      room.casino.flush(sendEvent);
+      room.bank.flush(room.players.keys(), sendEvent);
+      room.market.flush(room.players.keys(), sendEvent);
+      room.skatePark?.flush(sendEvent);
+      room.estates.flush(room.players.keys(), sendEvent);
+      room.sprint.flush(room.players.keys(), sendEvent);
+      room.zombies.flush(room.players.keys(), sendEvent);
+      room.spearfish.flush(room.players.keys(), sendEvent);
+      room.gear.flush(room.players.keys(), sendEvent);
+      net.ticksSinceSnapshot += ran;
+      if (net.ticksSinceSnapshot >= SNAPSHOT_EVERY_TICKS) {
+        net.ticksSinceSnapshot -= SNAPSHOT_EVERY_TICKS * Math.floor(net.ticksSinceSnapshot / SNAPSHOT_EVERY_TICKS);
+        publish(room, net.sockets);
+      }
+    }
+  }, clock);
+
+  const removePlayer = (slot: RoomSlot, id: number): void => {
+    const net = netOf(slot);
+    const token = net.tokens.get(id);
+    if (token) resumable.delete(token);
+    net.tokens.delete(id);
+    net.away.delete(id);
+    net.sockets.delete(id);
+    slot.room.removePlayer(id);
+    rooms.touch(slot);
+    // An empty server costs no CPU.
+    if (rooms.players === 0) loop.stop();
   };
 
-  const loop = new FixedLoop(TICK_DT * 1000, () => room.step(), (ran) => {
-    // Table changes go out at once (they are events, not a stream); costs nothing when nobody is inside.
-    room.casino.flush(sendEvent);
-    room.bank.flush(room.players.keys(), sendEvent);
-    room.market.flush(room.players.keys(), sendEvent);
-    room.skatePark?.flush(sendEvent);
-    room.estates.flush(room.players.keys(), sendEvent);
-    room.sprint.flush(room.players.keys(), sendEvent);
-    room.zombies.flush(room.players.keys(), sendEvent);
-    room.spearfish.flush(room.players.keys(), sendEvent);
-    room.gear.flush(room.players.keys(), sendEvent);
-    ticksSinceSnapshot += ran;
-    if (ticksSinceSnapshot >= SNAPSHOT_EVERY_TICKS) {
-      ticksSinceSnapshot = 0;
-      publish();
+  // Housekeeping: drop players whose grace ran out, and dispose rooms that stayed empty.
+  let housekeeping: unknown = null;
+  const keepHouse = (): void => {
+    const now = clock.now();
+    for (const slot of rooms.slots.values()) {
+      const net = netOf(slot);
+      for (const [id, until] of net.away) if (now >= until) removePlayer(slot, id);
     }
-  }, options.clock ?? systemClock);
+    for (const id of rooms.reap()) nets.delete(id);
+    housekeeping = clock.setTimeout(keepHouse, HOUSEKEEPING_MS);
+  };
+  housekeeping = clock.setTimeout(keepHouse, HOUSEKEEPING_MS);
 
-  const serveStatic = options.staticDir ? createStaticHandler(options.staticDir) : undefined;
-  const http = createServer((req: IncomingMessage, res: ServerResponse) => {
-    const path = req.url?.split('?')[0];
-    if (path === '/healthz' || (path === '/' && !serveStatic)) {
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      res.end(JSON.stringify({ ok: true, players: room.players.size, tick: room.tick, meanTickMs: +loop.stats.meanTickMs.toFixed(3), maxTickMs: +loop.stats.maxTickMs.toFixed(3) }));
-      return;
+  const attach = (slot: RoomSlot, id: number, ws: WebSocket, resumed: boolean): void => {
+    const { room } = slot;
+    const net = netOf(slot);
+    const previous = net.sockets.get(id);
+    if (previous && previous !== ws) previous.close(CloseCode.Replaced, 'resumed elsewhere');
+    net.sockets.set(id, ws);
+    net.away.delete(id);
+    let token = net.tokens.get(id);
+    if (!token) {
+      token = randomBytes(16).toString('hex');
+      net.tokens.set(id, token);
+      resumable.set(token, { room: slot.id, player: id });
     }
-    const respond404 = (): void => { if (!res.headersSent) res.writeHead(404).end(); else res.end(); };
-    if (!serveStatic) return respond404();
-    serveStatic(req, res).then((handled) => { if (!handled) respond404(); }, () => respond404());
-  });
-
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
-  http.on('upgrade', (req, socket, head) => {
-    const origin = req.headers.origin;
-    const allowed = options.allowedOrigins ?? [];
-    if (req.url !== '/ws' || (allowed.length > 0 && (!origin || !allowed.includes(origin))) || room.players.size >= maxPlayers) {
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-      return;
-    }
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
-  });
-
-  wss.on('connection', (ws: WebSocket) => {
-    ws.binaryType = 'arraybuffer';
-    const player = room.addPlayer();
-    sockets.set(player.id, ws);
+    rooms.touch(slot);
     if (!loop.running) loop.start();
-    ws.send(encode({ type: MessageType.Hello, playerId: player.id, tick: room.tick }));
+    ws.send(encode({ type: MessageType.Hello, playerId: id, tick: room.tick, room: slot.id, roomName: slot.name, capacity: rooms.options.capacity, resume: token, resumed }));
     const rides = room.skatePark?.takeRides(true);
     if (rides) ws.send(encode({ type: MessageType.Rides, rides }));
     // Send a baseline at once so the joiner doesn't wait for the next snapshot.
-    ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack: 0, players: room.snapshotPlayers(), vehicles: room.snapshotVehicles(), chunks: room.takeChunks(player.id), shots: [], blasts: [], peds: room.snapshotPeds(), drops: room.dropsFor(player.id), pickups: room.pickups.list(), marine: room.snapshotMarine(player.id), helis: room.helis.snapshot(), treasures: room.treasuresFor(player.id) }));
+    ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack: room.players.get(id)?.ack ?? 0, players: room.snapshotPlayers(), vehicles: room.snapshotVehicles(), chunks: room.takeChunks(id), shots: [], blasts: [], peds: room.snapshotPeds(), drops: room.dropsFor(id), pickups: room.pickups.list(), marine: room.snapshotMarine(id), helis: room.helis.snapshot(), treasures: room.treasuresFor(id) }));
     let alive = true;
     ws.on('pong', () => { alive = true; });
     const ping = setInterval(() => {
@@ -156,22 +242,106 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       if (!isBinary) return ws.close(1003, 'binary only');
       try {
         const message = decode(data instanceof ArrayBuffer ? data : new Uint8Array(data as Buffer));
-        if (message.type === MessageType.Input) room.receiveInputs(player.id, message.inputs);
-        else if (message.type === MessageType.CasinoAction) room.casino.action(player.id, message.action, message.arg, room.tick);
-        else if (message.type === MessageType.BankAction) room.bank.action(player.id, message.action, message.item, room.tick);
-        else if (message.type === MessageType.MarketAction) room.market.action(player.id, message.action, message.stall, message.item);
-        else if (message.type === MessageType.GearAction) room.gear.action(player.id, message.action, message.item);
+        if (message.type === MessageType.Input) room.receiveInputs(id, message.inputs);
+        else if (message.type === MessageType.CasinoAction) room.casino.action(id, message.action, message.arg, room.tick);
+        else if (message.type === MessageType.BankAction) room.bank.action(id, message.action, message.item, room.tick);
+        else if (message.type === MessageType.MarketAction) room.market.action(id, message.action, message.stall, message.item);
+        else if (message.type === MessageType.GearAction) room.gear.action(id, message.action, message.item);
       } catch (error) {
         if (error instanceof ProtocolError) ws.close(1002, error.message.slice(0, 100));
         else throw error;
       }
     });
-    ws.on('close', () => {
+    ws.on('close', (code: number) => {
       clearInterval(ping);
-      sockets.delete(player.id);
-      room.removePlayer(player.id);
-      // An empty room costs no CPU.
-      if (room.players.size === 0) loop.stop();
+      // Replaced by a resume on another socket: the player carries on there.
+      if (net.sockets.get(id) !== ws || !rooms.slots.has(slot.id)) return;
+      net.sockets.delete(id);
+      if (LEAVE_CODES.has(code) || draining || graceMs <= 0) removePlayer(slot, id);
+      // Dropped (a phone that lost signal, Safari backgrounding the tab): the character waits for its client.
+      else net.away.set(id, clock.now() + graceMs);
+    });
+  };
+
+  /** Where a Join goes: back to its own player, into the named room, or quick join. */
+  const join = (ws: WebSocket, message: Pick<JoinMessage, 'room' | 'resume' | 'ticket'>): void => {
+    // O2: verify `message.ticket` (a signed join ticket) here and key the player by account. Guests have none.
+    if (draining) return ws.close(CloseCode.Restarting, 'restarting');
+    const back = message.resume ? resumable.get(message.resume) : undefined;
+    const home = back && rooms.slots.get(back.room);
+    if (back && home?.room.players.has(back.player)) {
+      home.room.resetConnection(back.player);
+      return attach(home, back.player, ws, true);
+    }
+    const target = message.room ? rooms.named(message.room) : rooms.quick();
+    if (target === null || target === CloseCode.Full) return ws.close(CloseCode.Full, 'room full');
+    if (target === CloseCode.NoRoom) return ws.close(CloseCode.NoRoom, 'no such room');
+    attach(target, target.room.addPlayer().id, ws, false);
+  };
+
+  const cors = (req: IncomingMessage): Record<string, string> => {
+    const origin = req.headers.origin;
+    const allowed = options.allowedOrigins ?? [];
+    if (!origin) return {};
+    if (allowed.length === 0) return { 'access-control-allow-origin': '*' };
+    return allowed.includes(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {};
+  };
+
+  const serveStatic = options.staticDir ? createStaticHandler(options.staticDir) : undefined;
+  const http = createServer((req: IncomingMessage, res: ServerResponse) => {
+    const path = req.url?.split('?')[0];
+    const json = (body: unknown): void => {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors(req) });
+      res.end(JSON.stringify(body));
+    };
+    if (path === '/healthz' || (path === '/' && !serveStatic)) {
+      const first = rooms.first.room;
+      return json({
+        ok: true,
+        players: rooms.players,
+        tick: first.tick,
+        meanTickMs: +loop.stats.meanTickMs.toFixed(3),
+        maxTickMs: +loop.stats.maxTickMs.toFixed(3),
+        draining,
+        rooms: [...rooms.slots.values()].map((slot) => ({ id: slot.id, players: slot.room.players.size, away: netOf(slot).away.size, meanTickMs: +netOf(slot).meanTickMs.toFixed(3) })),
+      });
+    }
+    // The home screen's room browser.
+    if (path === '/api/rooms') return json({ protocol: PROTOCOL_VERSION, capacity: rooms.options.capacity, maxRooms: rooms.options.maxRooms, draining, rooms: rooms.list() });
+    const respond404 = (): void => { if (!res.headersSent) res.writeHead(404).end(); else res.end(); };
+    if (!serveStatic) return respond404();
+    serveStatic(req, res).then((handled) => { if (!handled) respond404(); }, () => respond404());
+  });
+
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
+  http.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url ?? '/', 'http://x');
+    const origin = req.headers.origin;
+    const allowed = options.allowedOrigins ?? [];
+    if (url.pathname !== '/ws' || (allowed.length > 0 && (!origin || !allowed.includes(origin)))) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      return;
+    }
+    // `?v=<protocol>` means the client sends a Join first. A bare /ws quick-joins at once (dev tools, bots, tests).
+    const version = url.searchParams.get('v');
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      ws.binaryType = 'arraybuffer';
+      if (version === null) return join(ws, { room: '', resume: '', ticket: '' });
+      // A client from another build gets told so before it decodes anything (close codes don't depend on the protocol).
+      if (version !== String(PROTOCOL_VERSION)) return ws.close(CloseCode.Version, `server protocol v${PROTOCOL_VERSION}`);
+      const timer = setTimeout(() => ws.close(CloseCode.Timeout, 'no join'), joinTimeoutMs);
+      ws.once('close', () => clearTimeout(timer));
+      ws.once('message', (data: RawData, isBinary: boolean) => {
+        clearTimeout(timer);
+        try {
+          const message = isBinary ? decode(data instanceof ArrayBuffer ? data : new Uint8Array(data as Buffer)) : null;
+          if (message?.type !== MessageType.Join) return ws.close(1002, 'expected join');
+          join(ws, message);
+        } catch (error) {
+          if (error instanceof ProtocolError) ws.close(1002, error.message.slice(0, 100));
+          else throw error;
+        }
+      });
     });
   });
 
@@ -181,14 +351,26 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
 
   return {
     http,
-    room,
+    rooms,
+    // The first room is never reaped, so this stays readable after close() (perf reads its results then).
+    room: firstRoom,
     loop,
     url: `http://127.0.0.1:${port}`,
+    drain: () => {
+      if (draining) return;
+      draining = true;
+      // O2: flush every account's save here, before the sockets close.
+      for (const slot of rooms.slots.values()) {
+        for (const ws of [...netOf(slot).sockets.values()]) ws.close(CloseCode.Restarting, 'restarting');
+      }
+    },
     close: async () => {
       loop.stop();
+      clock.clearTimeout(housekeeping);
       for (const ws of wss.clients) ws.terminate();
       wss.close();
       await new Promise<void>((resolve) => http.close(() => resolve()));
+      rooms.dispose();
     },
   };
 }

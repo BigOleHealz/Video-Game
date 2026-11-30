@@ -148,10 +148,21 @@ export function stepFlight(f: Flight, dt: number): Contact[] {
   const b = f.ball;
   const { x, y, z } = b;
   f.age += dt;
-  b.x += b.vx * dt;
-  b.z += b.vz * dt;
-  b.y += b.vy * dt - BALL_GRAVITY * dt * dt * 0.5;
-  b.vy -= BALL_GRAVITY * dt;
+  // Near the hoop, in small steps so the ball can't pass through the rim's thin ring between ticks.
+  const near = Math.hypot(x - HOOP.x, z - HOOP.z) < 1.6 && Math.abs(y - HOOP.y) < 1.6;
+  const n = near ? RIM_SUBSTEPS : 1;
+  const h = dt / n;
+  for (let i = 0; i < n; i++) {
+    b.x += b.vx * h;
+    b.z += b.vz * h;
+    b.y += b.vy * h - BALL_GRAVITY * h * h * 0.5;
+    b.vy -= BALL_GRAVITY * h;
+    if (near && f.made !== true && rimBounce(b, f.made === null)) {
+      if (!contacts.includes('rim')) contacts.push('rim');
+      // Off the iron is a miss, whatever it does next (no rattling in).
+      f.made = false;
+    }
+  }
   const board = HOOP.boardZ + BALL_RADIUS;
   if (z > board && b.z <= board && Math.abs(b.x - HOOP.x) < 0.92 && b.y > HOOP.y - 0.19 && b.y < HOOP.y + 1.06) {
     b.z = board;
@@ -169,18 +180,12 @@ export function stepFlight(f: Flight, dt: number): Contact[] {
       b.vx *= 0.3;
       b.vz *= 0.3;
       b.vy *= 0.5;
-    } else if (crossing < HOOP.radius + BALL_RADIUS) {
-      contacts.push('rim');
-      b.y = HOOP.y + 0.02;
-      b.vx = (-dx / crossing) * 1.45;
-      b.vz = (-dz / crossing) * 1.45;
-      b.vy = 2.35;
     }
   }
   if (b.y < COURT.y + BALL_RADIUS) {
     b.y = COURT.y + BALL_RADIUS;
     if (b.vy < -1.1) {
-      b.vy *= -0.58;
+      b.vy *= -0.72; // a basketball on a hard court
       b.vx *= 0.77;
       b.vz *= 0.77;
       contacts.push('floor');
@@ -193,6 +198,58 @@ export function stepFlight(f: Flight, dt: number): Contact[] {
   }
   if (f.made === null && f.age > FLIGHT_RESOLVE) f.made = false;
   return contacts;
+}
+
+/** Sub-steps per tick near the hoop: at 9 m/s a 30 Hz tick moves the ball 30 cm, more than the ring is thick. */
+const RIM_SUBSTEPS = 6;
+/** The rim's tube radius (m): the ring the ball bounces off. */
+export const RIM_TUBE = 0.01;
+/** Share of the speed into the rim that comes back out, and of the speed along it that's kept. */
+const RIM_RESTITUTION = 0.6;
+const RIM_GRIP = 0.85;
+
+/** Where the ball would come down through the rim's height on its own, as a distance from the rim's centre (Infinity if it won't). */
+function dropPoint(b: Ball): number {
+  const a = BALL_GRAVITY / 2;
+  const disc = b.vy * b.vy + 4 * a * (b.y - HOOP.y);
+  if (disc < 0) return Infinity;
+  const t = (b.vy + Math.sqrt(disc)) / (2 * a);
+  if (t < 0) return Infinity;
+  return Math.hypot(b.x + b.vx * t - HOOP.x, b.z + b.vz * t - HOOP.z);
+}
+
+/**
+ * The ball against the rim, a ring of tube radius RIM_TUBE: where they touch, the speed into the ring reflects (with
+ * some lost) and the speed along it is damped, so a miss comes off the front, the back or the side the way it hit.
+ * A ball on its way cleanly through (dropping inside the swish zone, as stepFlight scores it) never touches it, so
+ * the shot window decides makes exactly as before. Returns true on a bounce.
+ */
+export function rimBounce(b: Ball, pending: boolean): boolean {
+  if (pending && dropPoint(b) <= HOOP.radius - BALL_RADIUS + 0.024) return false;
+  const hx = b.x - HOOP.x;
+  const hz = b.z - HOOP.z;
+  const hd = Math.hypot(hx, hz);
+  const [ux, uz] = hd > 1e-6 ? [hx / hd, hz / hd] : [1, 0];
+  let nx = b.x - (HOOP.x + ux * HOOP.radius);
+  let ny = b.y - HOOP.y;
+  let nz = b.z - (HOOP.z + uz * HOOP.radius);
+  const d = Math.hypot(nx, ny, nz);
+  const reach = BALL_RADIUS + RIM_TUBE;
+  if (d >= reach || d < 1e-6) return false;
+  nx /= d;
+  ny /= d;
+  nz /= d;
+  const vn = b.vx * nx + b.vy * ny + b.vz * nz;
+  // Out of the iron, even when it's already moving away (no sinking into it).
+  b.x += nx * (reach - d);
+  b.y += ny * (reach - d);
+  b.z += nz * (reach - d);
+  if (vn >= 0) return false;
+  const [tx, ty, tz] = [b.vx - vn * nx, b.vy - vn * ny, b.vz - vn * nz];
+  b.vx = tx * RIM_GRIP - vn * RIM_RESTITUTION * nx;
+  b.vy = ty * RIM_GRIP - vn * RIM_RESTITUTION * ny;
+  b.vz = tz * RIM_GRIP - vn * RIM_RESTITUTION * nz;
+  return true;
 }
 
 /** The play is over: long enough after the release, or the ball has rolled off the court. */

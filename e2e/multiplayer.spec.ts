@@ -369,8 +369,8 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   // Who was already down when the hunt began (run over by traffic earlier in the shard: the body stays 20 s), and
   // whom A has shot at since. A body from before the hunt is nobody's crime and brings no star.
   await a.evaluate(() => {
-    const g = window as unknown as { __game: Debug; __hunt: { before: number[]; aimed: number[] } };
-    g.__hunt = { before: g.__game.peds.filter((q) => q.health <= 0).map((q) => q.id), aimed: [] };
+    const g = window as unknown as { __game: Debug; __hunt: { before: number[]; aimed: number[]; last: number[]; stuck: number; detour: number; detourYaw: number } };
+    g.__hunt = { before: g.__game.peds.filter((q) => q.health <= 0).map((q) => q.id), aimed: [], last: [0, 0], stuck: 0, detour: 0, detourYaw: 0 };
   });
   await expect.poll(async () => {
     lastLook[0] = await a.evaluate(() => {
@@ -387,7 +387,7 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
       // aim() turns A to face whoever it checks, so check the close ones first and leave A facing the prey.
       const shot = living.find((q) => away(q) > 3 && away(q) < 12 && g.aim(q.x, 1.2, q.z));
       g.press('Mouse0', !!shot);
-      const hunt = (window as unknown as { __hunt: { before: number[]; aimed: number[] } }).__hunt;
+      const hunt = (window as unknown as { __hunt: { before: number[]; aimed: number[]; last: number[]; stuck: number; detour: number; detourYaw: number } }).__hunt;
       if (shot && !hunt.aimed.includes(shot.id)) hunt.aimed.push(shot.id);
       // Walk only at someone in plain sight: a straight line at anyone else runs into the building between.
       const prey = shot ? undefined : living.find((q) => away(q) < 50 && g.aim(q.x, 1.2, q.z));
@@ -397,9 +397,25 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
         g.setYaw(Math.atan2(crowd.x - me.x, crowd.z - me.z));
         g.press('ShiftLeft', false);
         g.press('KeyW', true);
-      } else if (shot || !prey) {
+      } else if (shot) {
         g.press('KeyW', false);
         g.press('ShiftLeft', false);
+      } else if (!prey) {
+        // Nobody in plain sight (the nearest people are round a corner, #147: stood still at the spawn for the full 45 s):
+        // head for the nearest person anyway, and when a wall stops that, turn a quarter and walk on for a few seconds.
+        hunt.stuck = Math.hypot(me.x - hunt.last[0]!, me.z - hunt.last[1]!) < 0.15 ? hunt.stuck + 1 : 0;
+        hunt.last = [me.x, me.z];
+        if (hunt.stuck >= 3 && !hunt.detour) {
+          hunt.detour = 12;
+          hunt.detourYaw = (Math.floor(Math.random() * 4) * Math.PI) / 2 + Math.PI / 2;
+        }
+        const nearest = living.find((q) => away(q) < 80);
+        if (hunt.detour > 0) {
+          hunt.detour--;
+          g.setYaw(hunt.detourYaw);
+        } else if (nearest) g.setYaw(Math.atan2(-(nearest.x - me.x), -(nearest.z - me.z)));
+        g.press('ShiftLeft', false);
+        g.press('KeyW', !!nearest || hunt.detour > 0);
       } else {
         g.setYaw(Math.atan2(-(prey.x - me.x), -(prey.z - me.z)));
         g.press('ShiftLeft', away(prey) > 20);
