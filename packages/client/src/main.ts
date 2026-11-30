@@ -1208,7 +1208,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       seenCars.add(v.id);
       const predicted = v.id === driving ? sim.vehicles.get(driving) : undefined;
       // Our own car is drawn where prediction puts it (set below), and its smoke starts there too.
-      fx.car(predicted ? { ...v, x: predicted.x, z: predicted.z, yaw: predicted.yaw } : v, frameDt);
+      fx.car(predicted ? { ...v, x: predicted.x, z: predicted.z, yaw: predicted.yaw, speed: predicted.speed, lateral: predicted.lateral, wheelspin: predicted.wheelspin } : v, frameDt);
       if (isBoat(v)) {
         boatPoses.push(v);
         continue;
@@ -1573,10 +1573,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       clock: (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
       walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: driving }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
-      cars: vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn })),
+      cars: vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn })),
       driving,
       helis: helis.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, stopped: h.down && h.y < 0.5 })),
-      own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
+      own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, wheelspin: own.wheelspin, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
     for (const list of fleetCars) list.length = 0;
     for (const car of carPoses) {

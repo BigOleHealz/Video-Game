@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { engineState, squealLevel, trafficEngine } from './vehicle-sound';
+import { engineState, squealLevel, trafficEngine, tyreLevel } from './vehicle-sound';
 
 describe('engineState', () => {
   it('idles when occupied and stopped, and is silent when empty', () => {
@@ -40,5 +40,12 @@ describe('traffic and squeal', () => {
     expect(squealLevel(6, 20)).toBeGreaterThan(0.8);
     expect(squealLevel(6, 1)).toBeLessThan(0.2);
     expect(squealLevel(-6, 20)).toBe(squealLevel(6, 20));
+  });
+
+  it('screeches for a burnout as well as a slide', () => {
+    expect(tyreLevel(0, 0.5, 1)).toBe(1);
+    expect(tyreLevel(0, 0.5, 0.4)).toBeCloseTo(0.4);
+    expect(tyreLevel(6, 20)).toBe(squealLevel(6, 20));
+    expect(tyreLevel(0, 20)).toBe(0);
   });
 });
