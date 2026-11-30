@@ -710,9 +710,9 @@ Files are unmodified FBX. `female.glb` is built from them by `tools/rig/rocketbo
 
 ## animations/rocketbox/female-hoops and male-hoops (CMU Graphics Lab Motion Capture Database)
 
-Basketball dribble and jump shot from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu (subject 86, take 86_14: "bouncing basketball, shooting basketball, dribble basketball, two handed dribble"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
-Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/086/86_14.bvh`).
-`tools/rig/rocketbox.py clips` retargets two spans onto the Rocketbox Bip01 rigs, in place: `dribble` (17.20 to 20.75 s, four right-handed beats) and `shot` (5.5 to 7.1 s, gather, jump shot and landing).
+Basketball dribble and jump shot from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu (subject 86, take 86_14: "bouncing basketball, shooting basketball, dribble basketball, two handed dribble"), the chest pass from subject 15, take 15_12 ("basketball - dribble, lay-up shot, pass"), and the lay-up used for the dunk from subject 124, take 124_06 ("Basketball Lay Up"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/086/86_14.bvh`, `data/015/15_12.bvh`, `data/124/124_06.bvh`).
+`tools/rig/rocketbox.py clips` retargets four spans onto the Rocketbox Bip01 rigs, in place: `dribble` (86_14, 17.20 to 20.75 s, four right-handed beats), `shot` (86_14, 5.5 to 7.1 s, gather, jump shot and landing), `pass` (15_12, 16.8 to 18.0 s, a two-handed chest pass) and `dunk` (124_06, 2.4 to 4.4 s, the last steps, take-off, one-handed lay-up and landing).
 
 ## models/characters (Microsoft Rocketbox, MIT)
 
