@@ -5,7 +5,8 @@ import {
   MAX_PICKUPS_PER_SNAPSHOT,
   WEAPON_PICKUP_RADIUS,
   PICKUP_RESPAWN_TICKS,
-  PICKUP_SPOTS,
+  pickupSpots,
+  type Armory,
   type Simulation,
   type WeaponPickup,
 } from '@game/shared';
@@ -20,27 +21,30 @@ interface Dropped extends WeaponPickup {
   until: number;
 }
 
-/** Dropped weapons kept at once; the oldest goes first. Leaves room in the snapshot for the placed ones. */
-const MAX_DROPPED = MAX_PICKUPS_PER_SNAPSHOT - PICKUP_SPOTS.length;
 
 /**
  * Weapons on the ground: the placed ones (back 30 s after they're taken) and ones that fell from
  * people who died. Walking over one you don't carry picks it up and puts it in your hands.
  */
 export class WeaponPickups {
-  private placed: Placed[] = PICKUP_SPOTS.map((s, i) => ({ ...s, id: i + 1, back: 0 }));
+  private placed: Placed[];
   private dropped: Dropped[] = [];
+  /** Dropped weapons kept at once; the oldest goes first. Leaves room in the snapshot for the placed ones. */
+  private readonly maxDropped: number;
   private nextDropId = DROPPED_PICKUP_BASE;
 
   constructor(
     private sim: Simulation,
     private combat: Combat,
+    armory: Armory = 'testing',
   ) {
+    this.placed = pickupSpots(armory).map((s, i) => ({ ...s, id: i + 1, back: 0 }));
+    this.maxDropped = MAX_PICKUPS_PER_SNAPSHOT - this.placed.length;
     combat.onDrop = (weapon, x, y, z, tick) => this.drop(weapon, x, y, z, tick);
   }
 
   drop(weapon: number, x: number, y: number, z: number, tick: number): void {
-    if (this.dropped.length >= MAX_DROPPED) this.dropped.shift();
+    if (this.dropped.length >= this.maxDropped) this.dropped.shift();
     this.dropped.push({ id: this.nextDropId, weapon, x, y, z, until: tick + DROPPED_PICKUP_TICKS });
     this.nextDropId = this.nextDropId >= 0xffff ? DROPPED_PICKUP_BASE : this.nextDropId + 1;
   }
