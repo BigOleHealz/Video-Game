@@ -281,7 +281,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     bay = new BayWater({ level: WATER_LEVEL, lands, shelves, quality: profile.water });
     world.scene.add(bay.group);
     disposers.push(() => bay?.dispose());
-    causeway = new Causeway({ concrete: kit.material('concrete'), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL));
+    causeway = new Causeway({ concrete: kit.material('concrete'), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), undefined, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
     world.scene.add(causeway.group);
     disposers.push(() => causeway?.dispose());
     props = new StreetProps(kit, CITY, profile);
