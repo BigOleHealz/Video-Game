@@ -33,7 +33,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery'];
+const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net'];
 const MUTE_KEY = 'audio.muted';
 
 function readMuted(): boolean {
@@ -223,6 +223,17 @@ export class GameAudio {
   }
 
   /** A melee hit landing on a person, or on a car's bodywork. */
+  /**
+   * The basketball meeting something. The swish is the recorded net; the rim rings like light metal. We have no
+   * ball-bounce recording yet, so the floor and backboard borrow a concrete footstep's thud.
+   */
+  ball(contact: 'swish' | 'rim' | 'backboard' | 'floor', at: { x: number; y: number; z: number }): void {
+    if (!this.listener) return;
+    if (contact === 'swish') this.play('ball-net', at, PROFILES.melee);
+    else if (contact === 'rim') this.play('metal-hit', at, PROFILES.melee, { level: 0.45, rate: 1.5 });
+    else this.play('step/concrete', at, PROFILES.step, { level: contact === 'backboard' ? 1.2 : 1.6, rate: 0.8 });
+  }
+
   meleeHit(weapon: number, at: { x: number; y: number; z: number }, vehicle: boolean): void {
     const name = WEAPONS[weapon]?.name;
     if (!name || !this.listener) return;

@@ -152,14 +152,14 @@ export function mountTouchControls(state: TouchState): () => void {
   const sync = window.setInterval(() => {
     layer.classList.toggle('tc-car', state.driving);
     layer.classList.toggle('tc-foot', !state.driving);
-    use.textContent = state.driving ? 'EXIT' : 'ENTER';
+    use.textContent = state.useLabel || (state.driving ? 'EXIT' : 'ENTER');
     const w = state.weapon;
     // The scope switches off with a weapon that has none.
     if (!w.scope) state.scope = false;
     layer.classList.toggle('tc-gun', !w.melee);
     layer.classList.toggle('tc-scoped', w.scope);
     scope.classList.toggle('on', state.scope);
-    fire.textContent = w.melee ? 'SWING' : 'FIRE';
+    fire.textContent = state.fireLabel || (w.melee ? 'SWING' : 'FIRE');
     const label = w.name.toUpperCase() || 'WEAPON';
     if (swap.textContent !== label) swap.textContent = label;
   }, 100);

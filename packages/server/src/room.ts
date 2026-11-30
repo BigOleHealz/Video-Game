@@ -67,6 +67,8 @@ export class Room {
   readonly traffic: Traffic;
   readonly peds: Pedestrians;
   readonly casino: Casino;
+  /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
+  private readonly spawn: { x: number; z: number; yaw: number } | undefined;
   /** Harbor Key's basketball court, where the layout has the beach. */
   readonly basketball: Basketball | null;
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
@@ -82,11 +84,12 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; startingCash?: number; wallet?: Wallet; casino?: CasinoOptions } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; startingCash?: number; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number } } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
     this.peds.populate();
+    this.spawn = options.spawn;
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
     this.pickups = new WeaponPickups(this.sim, this.combat);
     this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds);
@@ -154,7 +157,7 @@ export class Room {
 
   /** Spawns spread along the sidewalk so two joiners don't stand inside each other. */
   spawnPoint(id: number): { x: number; z: number; yaw: number } {
-    const { spawn } = this.sim.layout;
+    const spawn = this.spawn ?? this.sim.layout.spawn;
     return { x: spawn.x, z: spawn.z + ((id - 1) % 8) * 1.2, yaw: spawn.yaw };
   }
 

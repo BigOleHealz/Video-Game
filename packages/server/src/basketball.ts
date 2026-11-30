@@ -48,6 +48,11 @@ const BENCH = [
   { x: COURT.x - COURT.width / 2 - 1.2, z: COURT.z + 3.2 },
   { x: COURT.x + COURT.width / 2 + 1.2, z: COURT.z + 3.2 },
 ] as const;
+/**
+ * Seconds a holder has before the guard first reaches in. The old game gave 1.15 s, which with a network round trip
+ * left too little time to charge a long shot standing still (the window's centre needs up to 1.2 s of charge).
+ */
+const FIRST_REACH = 2.2;
 /** The radius (m) around the court within which players get its state. */
 export const COURT_VIEW_RADIUS = 80;
 
@@ -91,7 +96,7 @@ export class Basketball {
   private final: CourtStateMessage['final'] = null;
   private reach: { side: number; age: number } | null = null;
   /** Seconds into the possession before the guard may reach again. */
-  private reachReady = 1.15;
+  private reachReady = FIRST_REACH;
   private tick = 0;
 
   constructor(
@@ -188,7 +193,7 @@ export class Basketball {
     this.holding = false;
     this.since = this.tick;
     this.reach = null;
-    this.reachReady = 1.15;
+    this.reachReady = FIRST_REACH;
   }
 
   private finish(): void {

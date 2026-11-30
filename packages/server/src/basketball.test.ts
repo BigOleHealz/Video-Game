@@ -154,9 +154,10 @@ describe('Basketball', () => {
     put(a, SPOT.x, SPOT.z);
     court.use(a, room.tick);
     room.step();
-    for (let k = 0; k < 40 && court.phase !== CourtPhase.Final; k++) {
-      for (let i = 0; i < 20 * S && !(court.turn === 0 && court.phase === CourtPhase.Held) && court.phase !== CourtPhase.Final; i++) room.step();
-      if (court.phase === CourtPhase.Final) break;
+    const over = (): boolean => court.state().phase === CourtPhase.Final;
+    for (let k = 0; k < 40 && !over(); k++) {
+      for (let i = 0; i < 20 * S && !(court.turn === 0 && court.phase === CourtPhase.Held) && !over(); i++) room.step();
+      if (over()) break;
       put(a, SPOT.x, SPOT.z);
       shoot(a, shotWindow(SPOT.x, SPOT.z).center);
       settle();
