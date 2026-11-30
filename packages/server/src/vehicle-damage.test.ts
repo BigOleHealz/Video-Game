@@ -96,6 +96,33 @@ describe('vehicle damage', () => {
     expect(car().dents).toBeUndefined();
   });
 
+  it('rolling over a body bumps the car twice, front then rear: a little speed lost and the nose kicked up then down', () => {
+    const { room, b, car } = scene();
+    // B lies dead 8 m ahead of the parked car (it faces -Z); the car rolls at them at 8 m/s with nobody at the wheel.
+    room.sim.setPlayer(b.id, { x: CAR.x + 0.3, y: 0, z: CAR.z - 8, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 0 });
+    room.step();
+    car().speed = 8;
+    const kicks: number[] = [];
+    let before = car().pitchRate;
+    let lastSpeed = car().speed;
+    let lost = 0;
+    for (let t = 0; t < 45; t++) {
+      room.step();
+      const v = car();
+      const kick = v.pitchRate - before;
+      if (Math.abs(kick) > 0.3) kicks.push(Math.sign(kick));
+      // Coasting loses a little each tick; a bump loses a lot more in one.
+      if (lastSpeed - v.speed > 0.2) lost += lastSpeed - v.speed;
+      before = v.pitchRate;
+      lastSpeed = v.speed;
+    }
+    expect(kicks).toEqual([-1, 1]);
+    expect(lost).toBeGreaterThan(0.3);
+    expect(lost).toBeLessThan(1.2);
+    // Nobody alive was hit: no damage to the car.
+    expect(car().health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+  });
+
   it('kills whoever is still inside, and nobody can get into the wreck', () => {
     const { room, a, b, send, run, car } = scene();
     stand(room, a.id, CAR.x - 2, CAR.z);

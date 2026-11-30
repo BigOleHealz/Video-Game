@@ -474,6 +474,13 @@ export class GameAudio {
     this.play('metal-hit', at, PROFILES.impact, { level: 0.25, rate: 1.3 });
   }
 
+  /** A wheel rolling over a body: a dull, heavy thump, louder the faster the car (once per axle: thump-thump). */
+  bodyBump(at: { x: number; y?: number; z: number }, speed: number): void {
+    if (!this.listener) return;
+    const hard = Math.max(0, Math.min(1, speed / 15));
+    this.play('bat-hit', at, PROFILES.impact, { level: 0.35 + 0.5 * hard, rate: 0.45 });
+  }
+
   /** Other players' shots and every explosion in a snapshot. */
   snapshot(snap: SnapshotAudio, selfId: number): void {
     const listener = this.listener;
