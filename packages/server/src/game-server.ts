@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
-import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage } from '@game/shared';
+import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { Room } from './room';
@@ -87,7 +87,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     }
   };
 
-  const sendEvent = (id: number, message: CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage): void => {
+  const sendEvent = (id: number, message: CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SprintStateMessage): void => {
     const ws = sockets.get(id);
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(encode(message));
   };
@@ -99,6 +99,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     room.market.flush(room.players.keys(), sendEvent);
     room.skatePark?.flush(sendEvent);
     room.estates.flush(room.players.keys(), sendEvent);
+    room.sprint.flush(room.players.keys(), sendEvent);
     room.spearfish.flush(room.players.keys(), sendEvent);
     ticksSinceSnapshot += ran;
     if (ticksSinceSnapshot >= SNAPSHOT_EVERY_TICKS) {

@@ -25,6 +25,8 @@ import { CasinoRoom } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
 import { EstateRoomView, estateDoorMarkers } from './estate-room';
 import { EstateUi } from './estate-ui';
+import { SprintUi } from './sprint-ui';
+import { SprintView } from './sprint-view';
 import { BankUi } from './bank-ui';
 import { BankRoom } from './bank-room';
 import { MarketUi } from './market-ui';
@@ -381,6 +383,10 @@ async function main(): Promise<void> {
   world.scene.add(estateMarkers.group);
   let estateRoom: EstateRoomView | null = null;
   const estateUi = new EstateUi(detectTouch(location.search));
+  /** Marina Sprint: the gates on the road and the lap clock. */
+  const sprintView = new SprintView();
+  world.scene.add(sprintView.group);
+  const sprintUi = new SprintUi(() => playerId);
   let wasSeated = false;
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
@@ -569,6 +575,10 @@ async function main(): Promise<void> {
     onEstate(state) {
       estateUi.update(state);
       estateRoom?.show(state.safes[estateRoom.estate.index]);
+    },
+    onSprint(state) {
+      sprintUi.update(state);
+      sprintView.show(state.you);
     },
     onCourt(state) {
       hoops.update(state, playerId);
@@ -1317,6 +1327,7 @@ async function main(): Promise<void> {
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : '';
       input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, estateEntrances);
+      sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
     }
     frame.setNight(world.night);
     lamps.update(target);
@@ -1345,6 +1356,8 @@ async function main(): Promise<void> {
     estateRoom?.dispose();
     estateMarkers.dispose();
     estateUi.dispose();
+    sprintUi.dispose();
+    sprintView.dispose();
     bankUi.dispose();
     bankRoom?.dispose();
     heistBags.dispose();

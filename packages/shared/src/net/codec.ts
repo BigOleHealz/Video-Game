@@ -5,6 +5,7 @@ import { STARTING_WEAPONS } from '../combat';
 import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
 
 import { BANK_ACTION_TYPE, BANK_STATE_TYPE, bankSize, BankCodecError, readBank, writeBank, type BankActionMessage, type BankStateMessage } from './bank-codec';
+import { SPRINT_STATE_TYPE, sprintSize, SprintCodecError, readSprint, writeSprint, type SprintStateMessage } from './sprint-codec';
 import { ESTATE_STATE_TYPE, estateSize, EstateCodecError, readEstate, writeEstate, type EstateStateMessage } from './estate-codec';
 import { COURT_STATE_TYPE, courtSize, CourtCodecError, readCourt, writeCourt, type CourtStateMessage } from './court-codec';
 import { RIDES_TYPE, SKATE_RUN_TYPE, SkateCodecError, readRides, readSkateRun, ridesSize, skateRunSize, writeRides, writeSkateRun, type RidesMessage, type SkateRunMessage } from './skate-codec';
@@ -15,6 +16,7 @@ import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, re
 export * from './casino-codec';
 export * from './bank-codec';
 export * from './market-codec';
+export * from './sprint-codec';
 export * from './estate-codec';
 export * from './court-codec';
 export * from './volley-codec';
@@ -39,6 +41,7 @@ export const MessageType = {
   EstateState: ESTATE_STATE_TYPE,
   CourtState: COURT_STATE_TYPE,
   VolleyState: VOLLEY_STATE_TYPE,
+  SprintState: SPRINT_STATE_TYPE,
   SpearState: SPEAR_STATE_TYPE,
   Rides: RIDES_TYPE,
   SkateRun: SKATE_RUN_TYPE,
@@ -215,7 +218,7 @@ export interface SnapshotMessage {
   helis?: HeliSnapshot[];
 }
 
-export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage;
+export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -348,6 +351,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.BankAction || message.type === MessageType.BankState) size += bankSize(message);
   else if (message.type === MessageType.MarketAction || message.type === MessageType.MarketState) size += marketSize(message);
   else if (message.type === MessageType.EstateState) size += estateSize(message);
+  else if (message.type === MessageType.SprintState) size += sprintSize(message);
   else if (message.type === MessageType.CourtState) size += courtSize(message);
   else if (message.type === MessageType.VolleyState) size += volleySize(message);
   else if (message.type === MessageType.Rides) size += ridesSize(message);
@@ -381,6 +385,8 @@ export function encode(message: Message): ArrayBuffer {
     writeBank(message, view, o);
   } else if (message.type === MessageType.MarketAction || message.type === MessageType.MarketState) {
     writeMarket(message, view, o);
+  } else if (message.type === MessageType.SprintState) {
+    writeSprint(message, view, o);
   } else if (message.type === MessageType.EstateState) {
     writeEstate(message, view, o);
   } else if (message.type === MessageType.CourtState) {
@@ -779,6 +785,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readMarket(type, view, o, need);
     } catch (error) {
       if (error instanceof MarketCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.SprintState) {
+    try {
+      return readSprint(view, o, need);
+    } catch (error) {
+      if (error instanceof SprintCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }
