@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BLAST_RADIUS, Buttons, initPhysics, isDead, isDown, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, MAINLAND, MAX_HEALTH, MAX_REWIND_TICKS, REGEN_DELAY_TICKS, RESPAWN_TICKS, WEAPONS, type InputCommand } from '@game/shared';
+import { carSubmerged, CITY, createVehicle, HARBOR_BEACH, isBoat, seabedY } from '@game/shared';
+import { SUNK_TICKS } from './combat';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -201,5 +203,28 @@ describe('combat', () => {
       room.combat.blast(-2 + 4.5, 0.7, -20, room.tick);
       expect(room.combat.arms.get(b.id)!.downUntil).toBeGreaterThan(until);
     });
+  });
+});
+
+describe('cars sunk in the bay', () => {
+  it('go back to their spot (a parked car) or are cleared away (anything else) once they have lain on the seabed a while', () => {
+    const room = new Room();
+    room.step();
+    const parked = [...room.sim.spawns.keys()].find((id) => !isBoat(room.sim.vehicles.get(id)!))!;
+    const pose = room.sim.spawns.get(parked)!;
+    // Out in the bay off Harbor Key's beach, on the seabed, nobody aboard.
+    const x = HARBOR_BEACH.east + 40;
+    const sea = (id: number) => room.sim.setVehicle({ ...room.sim.vehicles.get(id)!, x, z: -215, y: seabedY(CITY.lands, x, -215), speed: 0, driver: 0 });
+    sea(parked);
+    room.sim.setVehicle({ ...createVehicle(0xe000, x, -230, 0), y: seabedY(CITY.lands, x, -230) });
+    expect(carSubmerged(room.sim.vehicles.get(parked)!)).toBe(true);
+    for (let i = 0; i < SUNK_TICKS - 5; i++) room.step();
+    expect(room.sim.vehicles.get(parked)!.x).toBeCloseTo(x, 0);
+    expect(room.sim.vehicles.has(0xe000)).toBe(true);
+    for (let i = 0; i < 10; i++) room.step();
+    expect(room.sim.vehicles.has(0xe000)).toBe(false);
+    const back = room.sim.vehicles.get(parked)!;
+    expect([back.x, back.z]).toEqual([pose.x, pose.z]);
+    expect(back.y).toBe(0);
   });
 });

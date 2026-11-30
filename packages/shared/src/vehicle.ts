@@ -72,6 +72,8 @@ export interface VehicleState {
   wrecked?: boolean;
   /** Tank, 0..100 (see fuel.ts). Missing means full. Empty: the car rolls and brakes but won't drive. */
   fuel?: number;
+  /** Afloat over deep water, sinking to the seabed (not sent: the height is, and the client's own car works it out again). */
+  sinking?: boolean;
   /** Server only: driven by traffic. Not sent; cleared for good when a player takes the car. */
   ai?: boolean;
   /** What it is (VehicleModel in boat.ts). Missing means the Cheetah. */
@@ -304,8 +306,29 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
     v.z += dz;
   }
   settleBody(v, wx0, wz0, yaw0, dt);
+  if (physics) settle(v, physics, dt);
   return v;
 }
+
+/** How fast a car that drove off into deep water sinks to the seabed (m/s): a few seconds afloat, bubbling. */
+export const SINK_RATE = 0.45;
+/** Water deeper than this over the ground (m) floats a car for a while: it settles rather than following the bed down. */
+const FLOAT_DEPTH = 1;
+/** Height of a car's roof over its wheels (m): under the surface, the driver bails out. */
+export const CAR_ROOF = 1.25;
+
+/**
+ * Puts the wheels on the ground: up a bridge's ramp or down a beach's slope at once, but over deep water the car
+ * goes down at SINK_RATE until it rests on the seabed. On the wire's float32 grid.
+ */
+function settle(v: VehicleState, physics: PhysicsWorld, dt: number): void {
+  const g = physics.carGround(v.x, v.z).y;
+  v.y = Math.fround(g < v.y && g < WATER_LEVEL - FLOAT_DEPTH ? Math.max(g, v.y - SINK_RATE * dt) : g);
+  v.sinking = v.y > g + 1e-3;
+}
+
+/** Whether a car's roof is under the water: nobody stays at the wheel. */
+export const carSubmerged = (v: VehicleState): boolean => v.y + CAR_ROOF < WATER_LEVEL;
 
 /** One dynamics substep: tyre forces, the friction circles, assists, then the chassis moves. */
 function integrate(v: VehicleState, want: number, drive: boolean, braking: boolean, handbrake: boolean, power: boolean, h: number, traction = 1): void {
@@ -477,25 +500,25 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
     if (hooks?.crash && hardest > 0) hooks.crash(v, hardest);
   }
   physics.placeBox(v.id, v.x, v.z, v.yaw);
-  // The wheels stand on the ground: down a beach's slope into the water (on the wire's float32 grid).
-  v.y = Math.fround(physics.carGround(v.x, v.z).y);
 }
 
 /** The street: full grip, nothing holding the car back, no slope. */
 const STREET = { traction: 1, roll: 0, drag: 0, pull: 0, flooded: false } as const;
-/** Water this deep over the wheels (m) floods the engine: the car stalls until it's back in the shallows. */
-export const FLOOD_DEPTH = 0.7;
+/** Water this deep over the wheels (m), up over the bonnet, floods the engine: the car stalls until it's back in the shallows. */
+export const FLOOD_DEPTH = 1;
 /** Dry sand: less grip, and the wheels sink in (a rolling drag, m/s², and a quadratic one, per m). */
 const SAND = { traction: 0.6, roll: 1.2, drag: 0.014 };
 /** Wet sand down a beach's slope is firmer; the water adds its own drag as it gets deeper. */
 const WET = { traction: 0.7, roll: 0.5, drag: 0.01 };
-const WATER = { roll: 3, drag: 0.15 };
+const WATER = { roll: 2, drag: 0.05 };
 
 /** What a car's wheels are on at its position: grip, drags, the slope's pull along its heading, and whether it's flooded. */
 function groundUnder(v: VehicleState, physics: PhysicsWorld): { traction: number; roll: number; drag: number; pull: number; flooded: boolean } {
   const g = physics.carGround(v.x, v.z);
   if (!g.sand) return STREET;
   if (g.y >= 0) return { ...SAND, pull: 0, flooded: false };
+  // Afloat over deep water: the wheels touch nothing, and the water holds it back.
+  if (v.sinking) return { traction: 0.02, roll: WATER.roll, drag: WATER.drag, pull: 0, flooded: true };
   const depth = Math.max(0, WATER_LEVEL - g.y);
   const wet = Math.min(1, depth / FLOOD_DEPTH);
   const tilt = carTilt(physics.lands, v.x, v.z, v.yaw, CHEETAH.halfLength, CHEETAH.halfWidth);
@@ -638,7 +661,7 @@ export function settleBody(v: VehicleState, wx0: number, wz0: number, yaw0: numb
 
 /** True while the car is moving or its body is still settling, so an empty car needs stepping. */
 export function vehicleActive(v: VehicleState): boolean {
-  return v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.pitch !== 0 || v.roll !== 0 || v.pitchRate !== 0 || v.rollRate !== 0;
+  return !!v.sinking || v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.pitch !== 0 || v.roll !== 0 || v.pitchRate !== 0 || v.rollRate !== 0;
 }
 
 function wrap(a: number): number {
