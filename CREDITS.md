@@ -30,6 +30,45 @@ A sea bream, used as the Atlantic spadefish on the East Quay reef: the nearest r
 reef fish under a free licence. Rig and animation baked to the rest pose and removed, reduced to 3,500
 triangles, oriented and scaled to 1 m (tools/assets/src/import-model.ts).
 
+## boat-jetski
+
+"2012 Sea-Doo GTI SE 130" by BoatUS Foundation (boatusfoundation)
+https://sketchfab.com/3d-models/d7b3e903d7dc43a694720bd347f4fadf
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid d7b3e903d7dc43a694720bd347f4fadf)
+
+A Sea-Doo-style jet ski (3.3 m, nose to -Z). Converted by tools/assets/src/import-model.ts: rig and animation baked to the rest pose and removed, oriented,
+scaled to its real length with the lowest point at y = 0, reduced to about 9,000 triangles, textures re-encoded as 1024 px WebP.
+
+## boat-speedboat
+
+"ZEFIRO" by angelo raffaele catalano (angeloraffaelecatalano)
+https://sketchfab.com/3d-models/5c29921a556346f09684eadfbc51a91d
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 5c29921a556346f09684eadfbc51a91d)
+
+A sport motor yacht used as the speedboat (8.5 m, nose to -Z). Converted by tools/assets/src/import-model.ts: rig and animation baked to the rest pose and removed, oriented,
+scaled to its real length with the lowest point at y = 0, reduced to about 9,000 triangles, textures re-encoded as 1024 px WebP.
+
+## boat-rib
+
+"Patrol Speed Boat" by bartolt (bartolt)
+https://sketchfab.com/3d-models/0177025d02f44def9b252a36d5fd70f8
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 0177025d02f44def9b252a36d5fd70f8)
+
+A rigid inflatable patrol boat, white and untextured so it can be tinted (8 m, nose to -Z). Converted by tools/assets/src/import-model.ts: rig and animation baked to the rest pose and removed, oriented,
+scaled to its real length with the lowest point at y = 0, reduced to about 9,000 triangles, textures re-encoded as 1024 px WebP.
+
 ## chainlink-fence
 
 chainlink fence (tileable) by ChoboiAssets
