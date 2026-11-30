@@ -178,6 +178,23 @@ describe('codec', () => {
     expect(decode(encode(out))).toEqual(out);
   });
 
+  it('round-trips the Marina Sprint state and refuses a bad one', () => {
+    const state = {
+      type: MessageType.SprintState,
+      board: [{ player: 3, time: 2100 }, { player: 9, time: 2250 }],
+      you: { phase: 'running' as const, gate: 3, startTick: 400_000, lastTime: 2300, best: 2100, rank: 1 },
+    };
+    expect(decode(encode(state))).toEqual(state);
+    const empty = { type: MessageType.SprintState, board: [], you: { phase: 'idle' as const, gate: 0, startTick: 0, lastTime: 0, best: 0, rank: 0 } };
+    expect(decode(encode(empty))).toEqual(empty);
+    const bytes = new Uint8Array(encode(state));
+    expect(() => decode(bytes.slice(0, bytes.length - 2))).toThrow(ProtocolError);
+    // A phase that isn't one of ours is refused: it sits 15 bytes from the end.
+    const bad = bytes.slice();
+    bad[bytes.length - 15] = 99;
+    expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+
   it('rejects truncated and malformed casino messages', () => {
     const bytes = new Uint8Array(encode({ type: MessageType.CasinoAction, action: 2, arg: 0 }));
     expect(() => decode(bytes.slice(0, 3))).toThrow(ProtocolError);
@@ -296,6 +313,31 @@ describe('codec', () => {
     const bad = state.slice();
     bad[bad.length - 2] = 250; // notice
     expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+
+  it('round-trips a rider between a walker and a carjacker, and the rides and a skate run', () => {
+    const walker = { id: 1, x: 40, y: 0, z: -160, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false };
+    const rider = { ...walker, id: 2, y: 0.45, ride: 3, speed: 4.21, steer: -0.5, airborne: true, vy: -1.3, fakie: true, grind: 1, trick: 2, trickTicks: 9, takeoff: -1.25 };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [walker, rider, { ...walker, id: 3, jack: 88, jackTicks: 40 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    const [a, b, c] = decoded.players;
+    expect(a?.ride).toBeUndefined();
+    expect(c).toMatchObject({ id: 3, jack: 88, jackTicks: 40 });
+    expect(c?.ride).toBeUndefined();
+    expect(b?.jack).toBeUndefined();
+    expect(b).toMatchObject({ ride: 3, speed: 4.21, airborne: true, vy: -1.3, fakie: true, grind: 1, trick: 2, trickTicks: 9 });
+    expect(b?.steer).toBeCloseTo(-0.5, 2);
+    expect(b?.takeoff).toBeCloseTo(-1.25, 4);
+    const rides = { type: MessageType.Rides, rides: [{ id: 1, kind: 1, x: 42.5, y: 0, z: -157.5, yaw: 1.5, rider: 0 }, { id: 4, kind: 2, x: 47, y: 0.25, z: -160, yaw: 0, rider: 7 }] } as const;
+    const r = decode(encode({ ...rides, rides: [...rides.rides] }));
+    expect(r.type === MessageType.Rides && r.rides[1]).toEqual(rides.rides[1]);
+    expect(r.type === MessageType.Rides && r.rides[0]?.yaw).toBeCloseTo(1.5, 4);
+    const run = { type: MessageType.SkateRun, left: 312, score: 1450, best: 2200, pending: 110, last: 2, award: 35, serial: 9, prize: 0 } as const;
+    expect(decode(encode(run))).toEqual(run);
+    const bytes = new Uint8Array(encode(run));
+    expect(() => decode(bytes.slice(0, bytes.length - 1))).toThrow(ProtocolError);
+    bytes[2 + 2 + 4 + 4 + 2] = 99;
+    expect(() => decode(bytes)).toThrow(ProtocolError);
   });
 });
 

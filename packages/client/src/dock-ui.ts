@@ -1,4 +1,4 @@
-import { BOAT_ID_BASE, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE, RENTAL_RETURN_RADIUS, type Pose } from '@game/shared';
+import { BOAT_ID_BASE, boatSpec, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE, RENTAL_RETURN_RADIUS, type Mooring } from '@game/shared';
 
 /** What boarding a hire boat costs, and what comes back on return (the server charges the same, in marina.ts). */
 const HIRE_PRICE = RENTAL_FEE + RENTAL_DEPOSIT;
@@ -7,9 +7,6 @@ const HIRE_DEPOSIT = RENTAL_DEPOSIT;
 const NEAR = 3;
 const BERTH = RENTAL_RETURN_RADIUS;
 const STILL = 1;
-/** The Paloma's half length and half beam (shared boat spec). */
-const HALF_LENGTH = 5.79;
-const HALF_WIDTH = 1.58;
 
 export interface RentalBoat {
   id: number;
@@ -17,12 +14,12 @@ export interface RentalBoat {
   z: number;
   yaw: number;
   speed: number;
-  berth: Pose;
+  berth: Mooring;
 }
 
 /** The rental boats' ids and berths in a layout's mooring list. */
-export function rentalBerths(boats: readonly Pose[] | undefined): { id: number; berth: Pose }[] {
-  const out: { id: number; berth: Pose }[] = [];
+export function rentalBerths(boats: readonly Mooring[] | undefined): { id: number; berth: Mooring }[] {
+  const out: { id: number; berth: Mooring }[] = [];
   (boats ?? []).forEach((pose, i) => {
     if (RENTAL_BERTHS.some((b) => b.x === pose.x && b.z === pose.z)) out.push({ id: BOAT_ID_BASE + i, berth: pose });
   });
@@ -37,8 +34,10 @@ function toHull(b: RentalBoat, x: number, z: number): number {
   const dz = z - b.z;
   const c = Math.cos(b.yaw);
   const s = Math.sin(b.yaw);
-  const side = Math.abs(dx * c - dz * s) - HALF_WIDTH;
-  const along = Math.abs(dx * s + dz * c) - HALF_LENGTH;
+  // The hull is the berth's kind (shared boat spec).
+  const spec = boatSpec(b.berth);
+  const side = Math.abs(dx * c - dz * s) - spec.halfWidth;
+  const along = Math.abs(dx * s + dz * c) - spec.halfLength;
   return Math.hypot(Math.max(0, side), Math.max(0, along));
 }
 
