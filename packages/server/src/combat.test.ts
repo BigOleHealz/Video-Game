@@ -44,6 +44,15 @@ describe('combat', () => {
     expect(room.combat.takeShots().at(-1)).toMatchObject({ target: b.id, head: true });
   });
 
+  it('sends where each player aims, so everyone draws their gun pointing there', () => {
+    const { room, a, b, tick } = duel();
+    tick({ seq: 0, moveX: 0, moveZ: 0, yaw: 0, pitch: 1.3, view: 0, buttons: 0 });
+    const players = room.snapshotPlayers();
+    expect(players.find((p) => p.id === a.id)?.aim).toBeCloseTo(1.3, 6);
+    // B never looked up or down: level, and left off the wire.
+    expect(players.find((p) => p.id === b.id)?.aim).toBeUndefined();
+  });
+
   it('keeps to the fire rate and magazine, then reloads', () => {
     const { room, a, aimAt, tick } = duel();
     const w = WEAPONS[0]!;

@@ -16,7 +16,8 @@ import { stepFuel } from './fuel';
 import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
-import { CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type VehicleHooks, type VehicleState } from './vehicle';
+import { CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
+import { knockPush, PROP_KINDS, PROP_KNOCK_SPEED, PropField, type Knock } from './props';
 import type { BlockLayout, Pose } from './world/block';
 
 /** Boats take ids from here (cars count up from 1, traffic from 100). */
@@ -105,9 +106,16 @@ export class Simulation {
   readonly rides = new Map<number, Ride>();
   /** Server only: a rider's landings, grinds and bails, for the skate park's scoring and knockdowns. */
   onRide?: (id: number, event: RideEvent) => void;
-  /** What every driving step may touch: breakable walls, crash reports and the other cars. */
+  /** Knockable props (sunbeds, umbrellas): which stand and which were knocked flying. */
+  readonly props: PropField;
+  /** The tick a knock is stamped with: the server's tick, or the client's estimate of it. */
+  clock: () => number = () => 0;
+  /** Told whenever a car knocks a prop over (the server bumps the props' state; the client starts the tumble early). */
+  onKnock?: (id: number, knock: Knock) => void;
+  /** What every driving step may touch: breakable walls, knockable props, crash reports and the other cars. */
   private hooks: VehicleHooks = {
     impact: (v, hit, incoming) => this.impact(v, hit, incoming),
+    knock: (v, hit, vx, vz, incoming) => this.knock(v, hit, vx, vz, incoming),
     crash: (v, incoming) => this.onCrash?.(v, incoming),
     vehicle: (id) => this.vehicles.get(id),
     bump: (v, other, closing) => this.onBump?.(v, other, closing),
@@ -126,6 +134,11 @@ export class Simulation {
     this.physics = new PhysicsWorld(layout);
     this.destruction = new Destruction(layout);
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
+    this.props = new PropField(layout);
+    for (const p of this.props.props) {
+      const k = PROP_KINDS[p.kind];
+      this.physics.addProp(p.id, k.hx, k.hy, k.hz, p.x, k.cy, p.z, p.yaw);
+    }
     this.water = { physics: this.physics, lands: layout.lands, hulls: () => this.hulls() };
   }
 
@@ -146,6 +159,34 @@ export class Simulation {
     this.breakChunks([hit.chunk, ...near]);
     return true;
   };
+
+  /** A car running into a sunbed knocks it flying (any real push does) and keeps most of its speed. */
+  private knock: KnockHandler = (_v, hit, vx, vz, incoming) => {
+    const prop = this.props.props[hit.prop];
+    if (!prop || incoming < PROP_KNOCK_SPEED) return null;
+    const push = knockPush(prop.kind, vx, vz, hit.nx, hit.nz, incoming);
+    const knock = { at: this.clock(), vx: push.vx, vz: push.vz };
+    if (this.props.knock(prop.id, knock)) {
+      this.physics.setPropStanding(prop.id, false);
+      this.onKnock?.(prop.id, knock);
+    }
+    return PROP_KINDS[prop.kind].keep;
+  };
+
+  /** Stands a knocked prop up again (the server's respawn). */
+  restoreProp(id: number): boolean {
+    if (!this.props.restore(id)) return false;
+    this.physics.setPropStanding(id, true);
+    return true;
+  }
+
+  /** Client: takes the server's props state (see PropField.applyServer). Returns the props that fell or stood up here. */
+  applyProps(knocked: readonly ({ id: number } & Knock)[], now: number, grace: number): { down: number[]; up: number[] } {
+    const changed = this.props.applyServer(knocked, now, grace);
+    for (const id of changed.down) this.physics.setPropStanding(id, false);
+    for (const id of changed.up) this.physics.setPropStanding(id, true);
+    return changed;
+  }
 
   /** Breaks chunks (with collapse) and removes their collision. Returns every chunk that fell. */
   breakChunks(ids: readonly number[]): number[] {
@@ -172,6 +213,16 @@ export class Simulation {
       this.spawns.set(id, { ...pose, model: boat.model ?? 0 });
       this.setVehicle(boat);
     });
+  }
+
+  /** One more car parked at `pose`, after the layout's (it respawns there like theirs). Returns its id. */
+  parkVehicle(pose: Pose): number {
+    let id = 1;
+    while (this.spawns.has(id)) id++;
+    if (id >= BOAT_ID_BASE) throw new Error('no car ids left');
+    this.spawns.set(id, pose);
+    this.setVehicle(createVehicle(id, pose.x, pose.z, pose.yaw));
+    return id;
   }
 
   /** A fresh vehicle at its spawn (a wreck's replacement), or undefined for one that has none (traffic). */
