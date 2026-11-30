@@ -64,6 +64,27 @@ export const HOLDS: readonly Hold[] = [
   MELEE_HOLD(-0.93),
 ];
 
+/** Where the pistol sits in the standing two-handed hold: in the right palm (left of the wrist, ahead of it, its top above it). */
+const PISTOL_AT: [number, number, number] = [HOLDS[1]!.right[0] - 0.03, HOLDS[1]!.right[1] + 0.05, HOLDS[1]!.right[2] - 0.05];
+
+/**
+ * Out of a car window: the sidearm one-handed at arm's length along the aim from the shoulder (the pivot, placed on
+ * the shoulder each frame), the other hand staying on the wheel. Aiming to the driver's side it's the left hand out of
+ * the driver's window, as a real drive-by goes; to the other side the right hand across the cabin. Same grip and curl
+ * as the two-handed hold, mirrored for the left hand.
+ */
+export const DRIVE_BY_HOLD: Hold = { ...HOLDS[1]!, pivot: [0, 0, 0], right: [0, -0.03, -0.52], left: [0, -0.03, -0.52], muzzle: [-0.03, 0.05, -0.76] };
+const mirror = (v: readonly number[]): [number, number, number] => [-v[0]!, v[1]!, v[2]!];
+const DRIVE_BY_LEFT: Hold = { ...DRIVE_BY_HOLD, muzzle: mirror(DRIVE_BY_HOLD.muzzle), grip: [DRIVE_BY_HOLD.grip[0], DRIVE_BY_HOLD.grip[1], mirror(DRIVE_BY_HOLD.grip[0]), mirror(DRIVE_BY_HOLD.grip[1])], curl: [DRIVE_BY_HOLD.curl[0], DRIVE_BY_HOLD.curl[0]] };
+/** The pistol in the right palm, or mirrored into the left. */
+const DRIVE_BY_PISTOL: [number, number, number] = [DRIVE_BY_HOLD.right[0] - 0.03, DRIVE_BY_HOLD.right[1] + 0.05, DRIVE_BY_HOLD.right[2] - 0.05];
+const DRIVE_BY_PISTOL_LEFT = mirror(DRIVE_BY_PISTOL);
+/** The hand a driver shoots with for an aim `turn` rad from the bonnet (+ to the left): the left out of their own window. */
+export const driveByHand = (turn: number): 1 | -1 => (turn > 0 ? -1 : 1);
+/** Share of the aim's turn from the bonnet the seated chest twists with (the arm does the rest), and the most it twists (rad). */
+export const DRIVE_BY_TWIST = 0.35;
+export const DRIVE_BY_TWIST_MAX = 0.6;
+
 /** Offset that puts the carbine model (barrel along +X, muzzle at x = 0) into the hold: muzzle forward, stock at the pivot. */
 const CARBINE_OFFSET = new THREE.Matrix4().compose(new THREE.Vector3(0, 0.0, -0.86), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), new THREE.Vector3(1, 1, 1));
 
@@ -136,6 +157,8 @@ interface View {
   guns: THREE.Object3D[];
   flash: THREE.Mesh;
   flashAge: number;
+  /** The hand out of the window while shooting from a seat (1 right, -1 left). */
+  driveBySide?: 1 | -1;
   arms: Arm[] | null;
   weapon: number;
   /** The speargun, built the first time this avatar dives with it: the gun, its shaft and its band. */
@@ -149,6 +172,10 @@ interface View {
 
 /** The weapon slot a diver's speargun takes in a view (no Weapon has it). */
 const SPEARGUN_SLOT = -2;
+
+/** A view's weapon slot while shooting out of a car window (not a WEAPONS index), so the next standing pose re-shows its gun. */
+const DRIVE_BY_SLOT = -3;
+const driveByMatrix = new THREE.Matrix4();
 
 const tmp = {
   s: new THREE.Vector3(),
@@ -359,9 +386,7 @@ export class Weapons {
     const root = new THREE.Group();
     root.name = 'gun-root';
     const pistol = this.model(Weapon.Sidearm);
-    const hold = HOLDS[Weapon.Sidearm]!;
-    // The grip sits in the palm: left of the right wrist, ahead of it, its top above it.
-    pistol.position.set(hold.right[0] - 0.03, hold.right[1] + 0.05, hold.right[2] - 0.05);
+    pistol.position.set(...PISTOL_AT);
     const carbine = new THREE.Group();
     const flash = new THREE.Mesh(this.flashGeometry, this.flashMaterial);
     flash.visible = false;
@@ -419,6 +444,7 @@ export class Weapons {
     const melee = def?.kind === 'melee';
     if (this.carbine && v.guns[0]!.children.length === 0) v.guns[0]!.add(...this.model(Weapon.Carbine).children);
     v.root.position.set(...hold.pivot);
+    v.guns[Weapon.Sidearm]!.position.set(...PISTOL_AT);
     v.swingAge += dt * this.timeScale;
     const swing = melee ? swingPose(def, v.swingAge) : READY;
     if (melee) v.root.rotation.set(swing.pitch, swing.yaw, swing.roll, 'YXZ');
@@ -480,8 +506,54 @@ export class Weapons {
     this.reachArms(v, avatar, hold);
   }
 
-  private reachArms(v: View, avatar: THREE.Object3D, hold: Hold): void {
+  /**
+   * A driver's sidearm out of the window for this frame: the right arm out along the aim (`yaw` in the world, `pitch`
+   * up), the chest twisted part of the way toward it. Call after seatAvatar, which put the hands on the wheel; this
+   * takes the right one off it.
+   */
+  driveBy(id: number, avatar: THREE.Object3D, yaw: number, pitch: number, dt: number): void {
+    const v = this.view(id, avatar);
+    if (v.weapon !== DRIVE_BY_SLOT) {
+      v.weapon = DRIVE_BY_SLOT;
+      v.guns.forEach((g, i) => (g.visible = i === Weapon.Sidearm));
+      if (v.spear) v.spear.gun.visible = false;
+    }
+    // Which hand: from the aim in the avatar's own frame (it's turned, tipped and scaled with the vehicle).
+    avatar.getWorldQuaternion(tmp.pq);
+    const cp = Math.cos(pitch);
+    tmp.g.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp).applyQuaternion(tmp.wq.copy(tmp.pq).invert());
+    const turn = Math.atan2(-tmp.g.x, -tmp.g.z);
+    const side = driveByHand(turn);
+    const hold = side === 1 ? DRIVE_BY_HOLD : DRIVE_BY_LEFT;
+    v.driveBySide = side;
+    v.guns[Weapon.Sidearm]!.position.set(...(side === 1 ? DRIVE_BY_PISTOL : DRIVE_BY_PISTOL_LEFT));
+    v.flash.position.set(...hold.muzzle);
+    v.flashAge += dt;
+    v.flash.visible = v.flashAge < FLASH_LIFE && avatar.visible;
+    if (v.flash.visible) {
+      const k = DRIVE_BY_HOLD.flash * (1 - v.flashAge / FLASH_LIFE * 0.5);
+      v.flash.scale.set(k, k, k * 1.4);
+    }
+    if (!avatar.visible) return;
+    v.arms ??= this.findArms(avatar);
+    if (!v.arms) return;
+    avatar.updateMatrixWorld(true);
+    v.spine ??= (avatar.getObjectByName('Bip01_Spine1') as THREE.Bone | undefined) ?? null;
+    if (v.spine) bendBone(v.spine, v.bend, tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq), Math.max(-DRIVE_BY_TWIST_MAX, Math.min(DRIVE_BY_TWIST_MAX, turn * DRIVE_BY_TWIST)));
+    const arm = v.arms.find((a) => a.side === side);
+    if (!arm) return;
+    // The gun pivots on the shooting shoulder, pointing along the aim.
+    v.root.position.copy(avatar.worldToLocal(arm.upper.getWorldPosition(tmp.t)));
+    driveByMatrix.lookAt(tmp.s.set(0, 0, 0), tmp.g, tmp.h.set(0, 1, 0));
+    v.root.quaternion.setFromRotationMatrix(driveByMatrix);
+    v.root.updateMatrixWorld(true);
+    this.reachArms(v, avatar, hold, side);
+  }
+
+  /** Two-bone IK for the arms onto `hold` (in the gun root's frame); `only` limits it to one side. */
+  private reachArms(v: View, avatar: THREE.Object3D, hold: Hold, only?: 1 | -1): void {
     for (const arm of v.arms ?? []) {
+      if (only && arm.side !== only) continue;
       const local = arm.side === 1 ? hold.right : hold.left;
       tmp.t.set(...local);
       v.root.localToWorld(tmp.t);
@@ -627,7 +699,8 @@ export class Weapons {
     const v = this.views.get(id);
     if (!v) return null;
     v.root.updateMatrixWorld(true);
-    return v.root.localToWorld(out.set(...(HOLDS[v.weapon] ?? HOLDS[0]!).muzzle));
+    const hold = v.weapon === DRIVE_BY_SLOT ? (v.driveBySide === -1 ? DRIVE_BY_LEFT : DRIVE_BY_HOLD) : HOLDS[v.weapon] ?? HOLDS[0]!;
+    return v.root.localToWorld(out.set(...hold.muzzle));
   }
 
   /** A melee swing starting: the wind-up, the whip through and the follow-through play from now. */

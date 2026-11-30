@@ -157,6 +157,21 @@ describe('codec', () => {
     expect(() => decode(bytes.slice(0, at + 2))).toThrow(ProtocolError);
   });
 
+  it('round-trips a drive-by shooter\'s aim yaw between other players, and cuts inside it cleanly', () => {
+    const base = { x: 1, y: 0, z: 2, vx: 0, vz: 0, yaw: 0, vehicle: 4, health: 100, weapon: 1, ammo: 12, reloading: false, down: false };
+    const bytes = encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [{ ...base, id: 1 }, { ...base, id: 2, driveBy: -2.5, aim: 0.2 }, { ...base, id: 3, vehicle: 0 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] });
+    const decoded = decode(bytes);
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.players.map((p) => p.id)).toEqual([1, 2, 3]);
+    expect(decoded.players[0]!.driveBy).toBeUndefined();
+    expect(decoded.players[1]!.driveBy).toBeCloseTo(-2.5, 3);
+    expect(decoded.players[1]!.weapon).toBe(1);
+    expect(decoded.players[2]!.driveBy).toBeUndefined();
+    // Cut anywhere past the header: a protocol error, never a read past the end. (Cutting off the last byte, the
+    // treasure count, read past the end before this test.)
+    for (let cut = 10; cut < bytes.byteLength; cut++) expect(() => decode(bytes.slice(0, cut))).toThrow(ProtocolError);
+  });
+
   it('round-trips a player\'s aim pitch to under a degree, and leaves level aim off', () => {
     const base = { x: 1, y: 0, z: 2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false };
     const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [{ ...base, id: 1, aim: 1.4 }, { ...base, id: 2 }, { ...base, id: 3, aim: -1.4, ride: 1, speed: 2, steer: 0 }, { ...base, id: 4, aim: 0.3 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));

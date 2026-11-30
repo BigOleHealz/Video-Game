@@ -8,6 +8,7 @@ export * from './net/codec';
 export * from './physics';
 export * from './vehicle';
 export * from './dents';
+export * from './drive-by';
 export * from './sim';
 export * from './destruction';
 export * from './world/block';
