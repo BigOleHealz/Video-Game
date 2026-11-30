@@ -1292,7 +1292,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const hull = predictor.vehicle;
       if (ownBoat >= 0 && hull) {
         const t = Math.min(1, accumulator / TICK_DT);
-        boatPoses[ownBoat] = { ...boatPoses[ownBoat]!, x: visual.x, z: visual.z, yaw: visual.yaw, speed: hull.speed, lateral: hull.lateral, pitch: previousBody.pitch + (hull.pitch - previousBody.pitch) * t, roll: previousBody.roll + (hull.roll - previousBody.roll) * t };
+        boatPoses[ownBoat] = { ...boatPoses[ownBoat]!, x: visual.x, y: hull.y, z: visual.z, yaw: visual.yaw, speed: hull.speed, lateral: hull.lateral, pitch: previousBody.pitch + (hull.pitch - previousBody.pitch) * t, roll: previousBody.roll + (hull.roll - previousBody.roll) * t };
       }
       const own = driving ? carPoses.find((c) => c.id === driving) : undefined;
       if (own) {
