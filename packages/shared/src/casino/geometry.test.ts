@@ -8,7 +8,9 @@ import {
   CASINO_DOOR,
   CASINO_DOOR_EXIT,
   FORECOURT_SLAB,
+  CASINO_GARDEN,
   COURTYARD_HEDGES,
+  GARDEN_STATICS,
   COURTYARD_POOLS,
   FORECOURT_STATICS,
   FOUNTAIN,
@@ -151,5 +153,25 @@ describe('the resort wings', () => {
     expect(clear(fan.x, 157.5)).toBe(false);
     expect(clear(fan.x, 141.7)).toBe(false);
     expect(clear(CASINO_BOUNDS.west + 0.2, 150)).toBe(false);
+  });
+});
+
+describe('casino gardens', () => {
+  it('lie inside their block, clear of the forecourt and its valet loop', () => {
+    for (const b of GARDEN_STATICS) {
+      expect(b.x - b.hx).toBeGreaterThanOrEqual(CASINO_GARDEN.west);
+      expect(b.x + b.hx).toBeLessThanOrEqual(CASINO_GARDEN.east);
+      expect(b.z - b.hz).toBeGreaterThanOrEqual(CASINO_GARDEN.north);
+      expect(b.z + b.hz).toBeLessThanOrEqual(CASINO_GARDEN.south);
+    }
+    expect(CASINO_GARDEN.west).toBeGreaterThanOrEqual(FOUNTAIN.x + FOUNTAIN.loopOuter);
+  });
+
+  it('leave a walk open on each side of the pool', () => {
+    // Between a bed and the pool's coping there is room to walk: no solid on the pool's long sides within 1.5 m of the coping.
+    for (const dz of [-1, 1]) {
+      const z = 44 + dz * (2.4 + 0.4 + 1.6);
+      for (let x = -73; x <= -49; x += 0.5) for (const b of GARDEN_STATICS) expect(blocked(b, x, z), `${x},${z}`).toBe(false);
+    }
   });
 });

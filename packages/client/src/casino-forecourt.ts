@@ -32,7 +32,7 @@ const PLANTER_SPOTS: readonly { x: number; z: number }[] = [
 ];
 
 /** Soft vertical streaks, scrolled along the jets to read as moving water. */
-function streaks(): THREE.CanvasTexture {
+export function streaks(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 32;
   canvas.height = 128;
