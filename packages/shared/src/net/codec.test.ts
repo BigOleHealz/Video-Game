@@ -14,27 +14,34 @@ describe('codec', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('round-trips a hello with its room and resume token', () => {
-    const hello = { type: MessageType.Hello, playerId: 7, tick: 12345, room: 'bay-2', roomName: 'Bay 2', capacity: 10, resume: '00ff10a0b1c2d3e4f5061728394a5b6c', resumed: true } as const;
+  it('round-trips a hello with its room, mode and resume token', () => {
+    const hello = { type: MessageType.Hello, playerId: 7, tick: 12345, room: 'bay-2', roomName: 'Bay 2', mode: 'free', capacity: 10, resume: '00ff10a0b1c2d3e4f5061728394a5b6c', resumed: true } as const;
     expect(decode(encode(hello))).toEqual(hello);
+    const zombies = { ...hello, room: 'zombies-1', roomName: 'Zombies 1', mode: 'zombies' } as const;
+    expect(decode(encode(zombies))).toEqual(zombies);
   });
 
   it('round-trips a join: quick join as a guest, and a named room with a resume token and a ticket', () => {
-    const quick = { type: MessageType.Join, room: '', resume: '', ticket: '' } as const;
+    const quick = { type: MessageType.Join, room: '', mode: 'free', resume: '', ticket: '' } as const;
     expect(decode(encode(quick))).toEqual(quick);
-    const named = { type: MessageType.Join, room: 'bay-3', resume: 'abcdef0123456789abcdef0123456789', ticket: 'eyJhIjoxfQ.sig-_' } as const;
+    const zombies = { ...quick, mode: 'zombies' } as const;
+    expect(decode(encode(zombies))).toEqual(zombies);
+    const named = { type: MessageType.Join, room: 'bay-3', mode: 'free', resume: 'abcdef0123456789abcdef0123456789', ticket: 'eyJhIjoxfQ.sig-_' } as const;
     expect(decode(encode(named))).toEqual(named);
   });
 
-  it('refuses a join with a bad room id, token or a truncated body', () => {
-    expect(() => encode({ type: MessageType.Join, room: 'Bay 2', resume: '', ticket: '' })).toThrow();
-    expect(() => encode({ type: MessageType.Join, room: '', resume: 'xyz', ticket: '' })).toThrow();
-    expect(() => encode({ type: MessageType.Join, room: '', resume: '', ticket: 'caf\u00e9' })).toThrow();
-    const bytes = new Uint8Array(encode({ type: MessageType.Join, room: 'bay-1', resume: '', ticket: 'abc' }));
+  it('refuses a join with a bad room id, mode, token or a truncated body', () => {
+    expect(() => encode({ type: MessageType.Join, room: 'Bay 2', mode: 'free', resume: '', ticket: '' })).toThrow();
+    expect(() => encode({ type: MessageType.Join, room: '', mode: 'free', resume: 'xyz', ticket: '' })).toThrow();
+    expect(() => encode({ type: MessageType.Join, room: '', mode: 'free', resume: '', ticket: 'caf\u00e9' })).toThrow();
+    const bytes = new Uint8Array(encode({ type: MessageType.Join, room: 'bay-1', mode: 'free', resume: '', ticket: 'abc' }));
     expect(() => decode(bytes.slice(0, bytes.length - 1))).toThrow(ProtocolError);
     // A room id smuggling spaces or capitals past a hand-made encoder.
-    const forged = new Uint8Array([PROTOCOL_VERSION, MessageType.Join, 3, 0x42, 0x20, 0x31, 0, 0, 0]);
+    const forged = new Uint8Array([PROTOCOL_VERSION, MessageType.Join, 3, 0x42, 0x20, 0x31, 0, 0, 0, 0]);
     expect(() => decode(forged)).toThrow(ProtocolError);
+    // A mode this build doesn't know.
+    const unknown = new Uint8Array([PROTOCOL_VERSION, MessageType.Join, 0, 9, 0, 0, 0]);
+    expect(() => decode(unknown)).toThrow(ProtocolError);
   });
 
   it('round-trips inputs to their quantised values', () => {
@@ -209,7 +216,7 @@ describe('codec', () => {
   });
 
   it('rejects another protocol version', () => {
-    const bytes = new Uint8Array(encode({ type: MessageType.Join, room: '', resume: '', ticket: '' }));
+    const bytes = new Uint8Array(encode({ type: MessageType.Join, room: '', mode: 'free', resume: '', ticket: '' }));
     bytes[0] = PROTOCOL_VERSION + 1;
     expect(() => decode(bytes)).toThrow(ProtocolError);
   });

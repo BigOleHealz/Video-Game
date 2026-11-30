@@ -106,4 +106,37 @@ describe('RoomManager', () => {
     advance(600);
     expect(rooms.reap()).toEqual([]);
   });
+
+  it('quick join stays in the picked mode: zombie rooms are their own, named and numbered apart, and share the cap', () => {
+    const { rooms, fill, empty, advance } = setup({ maxRooms: 3 });
+    const made: string[] = [];
+    const tracked = new RoomManager((index, mode) => { made.push(`${mode}:${index}`); return fakeRoom(); }, rooms.options, () => 0);
+    expect(made).toEqual(['free:1']);
+    const z = tracked.quick('zombies')!;
+    expect(z).toMatchObject({ id: 'zombies-1', name: 'Zombies 1', mode: 'zombies', index: 1 });
+    expect(made).toEqual(['free:1', 'zombies:1']);
+    // A free-roam quick join never lands in a zombie room, even an empty one.
+    expect(tracked.quick('free')!.id).toBe('bay-1');
+    expect(tracked.list().map((r) => [r.id, r.mode])).toEqual([['bay-1', 'free'], ['zombies-1', 'zombies']]);
+
+    // All modes count towards maxRooms: with bay-1 and zombies-1 full, one more room of either kind, then none.
+    fill('bay-1', 4);
+    expect(rooms.quick('zombies')!.id).toBe('zombies-1');
+    fill('zombies-1', 4);
+    expect(rooms.quick('free')!.id).toBe('bay-2');
+    fill('bay-2', 1);
+    expect(rooms.quick('zombies')).toBeNull();
+    // A zombie room comes back by name after a deploy, while there's room for it.
+    empty('zombies-1');
+    advance(1000);
+    expect(rooms.reap()).toEqual(['zombies-1']);
+    const back = rooms.named('zombies-1');
+    expect(back).toMatchObject({ id: 'zombies-1', mode: 'zombies' });
+    expect(rooms.named('zombies-0')).toBe(CloseCode.NoRoom);
+    expect(rooms.named('zombie-1')).toBe(CloseCode.NoRoom);
+  });
+
+  it('refuses a free-roam name that would clash with another mode\'s rooms', () => {
+    expect(() => setup({ baseName: 'Zombies' })).toThrow(/clashes/);
+  });
 });

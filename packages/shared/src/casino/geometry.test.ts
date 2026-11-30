@@ -8,6 +8,8 @@ import {
   CASINO_DOOR,
   CASINO_DOOR_EXIT,
   FORECOURT_SLAB,
+  COURTYARD_HEDGES,
+  COURTYARD_POOLS,
   FORECOURT_STATICS,
   FOUNTAIN,
   VALET_STAND,
@@ -100,6 +102,17 @@ describe('Palma de Sal forecourt', () => {
     for (let x = -77; x >= -111.6; x -= 0.1) for (const b of FORECOURT_STATICS) expect(blocked(b, x, 70), `x ${x.toFixed(1)}`).toBe(false);
     for (let z = 70; z >= 54; z -= 0.1) for (const b of FORECOURT_STATICS) expect(blocked(b, -111.6, z), `z ${z.toFixed(1)}`).toBe(false);
     expect(Math.hypot(-111.6 - CASINO_DOOR.x, 54 - CASINO_DOOR.z)).toBeLessThan(CASINO_DOOR.radius);
+  });
+});
+
+describe('courtyard landscaping', () => {
+  it('keeps the valet loop clear so cars can still drive round to the valet', () => {
+    for (const b of [...COURTYARD_HEDGES, ...COURTYARD_POOLS]) {
+      for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]] as const) {
+        const d = Math.hypot(b.x + dx * b.hx - FOUNTAIN.x, b.z + dz * b.hz - FOUNTAIN.z);
+        expect(d, `${b.x},${b.z}`).toBeGreaterThan(FOUNTAIN.loopOuter);
+      }
+    }
   });
 });
 
