@@ -17,6 +17,8 @@ import {
   type Simulation,
   type Target,
   type WalkNode,
+  type BlockLayout,
+  type FootprintKind,
 } from '@game/shared';
 
 import { slide } from './knockback';
@@ -32,6 +34,28 @@ const CAR_HALF_WIDTH = CHEETAH.halfWidth;
 export const PED_COUNT = 22;
 /** How many bodies the client's cast has; `look` indexes it. */
 export const PED_LOOKS = 15;
+/** Places people go to and linger at: shopfronts, cafés and the like. */
+const ERRAND_KINDS: ReadonlySet<FootprintKind> = new Set(['storefront', 'cafe', 'market', 'bank', 'fuel', 'beachclub', 'casino', 'club', 'hero']);
+/** A spot is where a sidewalk edge passes a building's face: no further from the face than this (m). */
+const ERRAND_REACH = 9;
+/** Calm people out wandering pick an errand at a corner this often; after one they go straight to the next this often. */
+const ERRAND_CHANCE = 0.2;
+const NEXT_ERRAND_CHANCE = 0.6;
+/** An errand is somewhere within this walk (m), so people stay in their neighbourhood. */
+const ERRAND_RANGE = 220;
+/** How long someone lingers at a shopfront: 8 to 30 s. */
+const DWELL_MIN_TICKS = 8 * 30;
+const DWELL_SPREAD_TICKS = 22 * 30;
+
+/** Somewhere to stop on an errand: `s` metres along the sidewalk edge `from` to `to`, facing `yaw` (the shopfront). */
+export interface ErrandSpot {
+  from: number;
+  to: number;
+  s: number;
+  yaw: number;
+  building: string;
+}
+
 /** Seconds a frightened pedestrian keeps running. */
 const FLEE_TICKS = 8 * 30;
 /** A body lies this long before it's cleared (ragdolls come later). */
@@ -70,6 +94,11 @@ export const CALL_TICKS = 6 * 30;
 const CALL_COOLDOWN_TICKS = 20 * 30;
 /** Eye height for a witness's view of the shooter's chest. */
 const WITNESS_EYE = 1.6;
+/** Chance a calm walker stops at a sidewalk corner to idle (look around, wait for someone) rather than walking on. */
+export const LOITER_CHANCE = 0.3;
+/** How long they stand there: between these many ticks (4 s to 14 s). */
+export const LOITER_MIN_TICKS = 4 * 30;
+export const LOITER_SPREAD_TICKS = 10 * 30;
 /** Whether this person cowers rather than runs when danger is close: COWER_CHANCE of people, fixed per person. */
 const freezes = (id: number): boolean => (Math.imul(id ^ 0x5bd1e995, 0x9e3779b1) >>> 0) / 4294967296 < COWER_CHANCE;
 const SHOOTER_CHEST = 1.2;
@@ -116,8 +145,14 @@ interface Ped {
   punchAt: number;
   /** Tick cowering (crouched, hands over head) ends, 0 when not. They run once it does. */
   cowerUntil?: number;
+  /** Tick a stop on the sidewalk ends, unset or 0 when walking. The client shows the idle clip since they don't move. */
+  pauseUntil?: number;
   /** A shooter this person saw and is phoning the police about, and the tick the call gets through. */
   calling?: { shooter: number; at: number } | undefined;
+  /** The errand they're on (an index into `spots`), the corners still to pass on the way, and the tick lingering there ends. */
+  errand?: number | undefined;
+  route?: number[] | undefined;
+  dwellUntil?: number | undefined;
 }
 
 /**
@@ -140,12 +175,16 @@ export class Pedestrians {
   /** A witness got through to the police about `shooter`, who was last seen at (x, z). */
   onCall?: (shooter: number, x: number, z: number, tick: number) => void;
 
+  /** Shopfronts and the like on the sidewalk graph, where people go on errands and linger. */
+  readonly spots: ErrandSpot[];
+
   constructor(
     private sim: Simulation,
     seed = 7,
     readonly count = PED_COUNT,
   ) {
     this.nodes = buildSidewalks(sim.layout);
+    this.spots = errandSpots(sim.layout, this.nodes);
     this.rng = createRng(seed);
   }
 
@@ -420,6 +459,7 @@ export class Pedestrians {
   private scare(p: Ped, x: number, z: number, tick: number, mayCower = true): void {
     if (p.posted) return;
     if (p.cowerUntil && p.cowerUntil > tick) return;
+    p.pauseUntil = 0;
     const calm = p.fleeUntil <= tick;
     // Some people are the kind who freeze (a fixed share, by who they are), the rest run.
     if (mayCower && calm && Math.hypot(p.x - x, p.z - z) < COWER_RANGE && freezes(p.id)) {
@@ -504,12 +544,33 @@ export class Pedestrians {
         if (Math.abs(p.ox) + Math.abs(p.oz) < 0.02) p.ox = p.oz = 0;
       }
       const fleeing = p.fleeUntil > tick;
+      if (p.pauseUntil) {
+        // Standing about; fear or the end of the wait gets them moving.
+        if (!fleeing && tick < p.pauseUntil) continue;
+        p.pauseUntil = 0;
+      }
+      if (fleeing && p.errand !== undefined) p.errand = p.route = p.dwellUntil = undefined;
+      if (p.dwellUntil !== undefined) {
+        if (tick < p.dwellUntil) continue;
+        // Done here: on to the next errand, or off wandering from this edge.
+        p.dwellUntil = p.errand = p.route = undefined;
+        if (this.rng.next() < NEXT_ERRAND_CHANCE) this.plan(p);
+      }
       if (!fleeing && p.speed > PED_WALK_SPEED * 1.2) p.speed = PED_WALK_SPEED * (0.85 + this.rng.next() * 0.3);
       const len = this.edgeLength(p.from, p.to);
       const edge = this.nodes[p.from]!.edges.find((e) => e.to === p.to);
       // Wait at the kerb for the walk signal (the crossed traffic on red); the frightened just run.
       if (edge?.cross !== undefined && p.s < 0.05 && !fleeing && signalLight(edge.cross, seconds) !== 'red') continue;
       p.s += p.speed * TICK_DT;
+      const spot = p.errand === undefined ? undefined : this.spots[p.errand];
+      if (spot && p.from === spot.from && p.to === spot.to && p.s >= spot.s) {
+        // There: stop at the shopfront and face it for a while.
+        p.s = spot.s;
+        this.place(p);
+        p.yaw = spot.yaw;
+        p.dwellUntil = tick + DWELL_MIN_TICKS + this.rng.int(0, DWELL_SPREAD_TICKS);
+        continue;
+      }
       if (p.s >= len) {
         p.s -= len;
         const prev = p.from;
@@ -518,6 +579,9 @@ export class Pedestrians {
         // Arriving at a crosswalk kerb: stop on it rather than carrying the overshoot across.
         const next = this.nodes[p.from]!.edges.find((e) => e.to === p.to);
         if (next?.cross !== undefined && !fleeing) p.s = 0;
+        else if (!fleeing && p.errand === undefined && !this.nodes[prev]!.edges.find((e) => e.to === p.from)?.cross && this.rng.next() < LOITER_CHANCE) {
+          p.pauseUntil = tick + LOITER_MIN_TICKS + this.rng.int(0, LOITER_SPREAD_TICKS);
+        }
       }
       this.place(p);
     }
@@ -542,9 +606,38 @@ export class Pedestrians {
       }
       return best;
     }
+    if (p.route?.length) {
+      const next = p.route.shift()!;
+      if (edges.some((e) => e.to === next)) return next;
+      p.errand = p.route = undefined;
+    } else if (p.errand !== undefined) {
+      // Walked past the spot without stopping (spawned beyond it on its edge): give it up.
+      p.errand = p.route = undefined;
+    } else if (this.rng.next() < ERRAND_CHANCE && this.plan(p, p.from)) {
+      return p.route!.shift()!;
+    }
     const options = edges.filter((e) => e.to !== prev);
     const pick = options.length ? options : edges;
     return pick[this.rng.int(0, pick.length)]!.to;
+  }
+
+  /**
+   * Sends `p` on an errand to a spot within ERRAND_RANGE: the shortest walk from `start` (by default the corner
+   * they're heading for) to the spot's edge. Returns false, leaving them wandering, when there's none in reach.
+   */
+  private plan(p: Ped, start = p.to): boolean {
+    if (!this.spots.length) return false;
+    const dist = shortestWalks(this.nodes, start);
+    const near: number[] = [];
+    this.spots.forEach((spot, i) => { if ((dist.d[spot.from] ?? Infinity) < ERRAND_RANGE && !(p.from === spot.from && p.to === spot.to)) near.push(i); });
+    if (!near.length) return false;
+    const pick = near[this.rng.int(0, near.length)]!;
+    const spot = this.spots[pick]!;
+    const route: number[] = [spot.to];
+    for (let n = spot.from; n !== start; n = dist.prev[n]!) route.unshift(n);
+    p.errand = pick;
+    p.route = route;
+    return true;
   }
 
   snapshot(): PedSnapshot[] {
@@ -552,4 +645,63 @@ export class Pedestrians {
     for (const p of this.peds.values()) out.push({ id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, health: p.health, running: p.health > 0 && !p.downUntil && !p.knockAt && p.speed > PED_WALK_SPEED * 1.5, look: p.look, down: p.health > 0 && p.downUntil > 0, cower: p.health > 0 && !p.downUntil && (p.cowerUntil ?? 0) > 0 });
     return out;
   }
+}
+
+/** The sidewalk spots in front of every errand building: where a sidewalk edge runs along its face, at the middle of the face. */
+export function errandSpots(layout: BlockLayout, nodes: readonly WalkNode[]): ErrandSpot[] {
+  const spots: ErrandSpot[] = [];
+  for (const b of layout.buildings) {
+    if (!ERRAND_KINDS.has(b.kind)) continue;
+    let best: ErrandSpot | null = null;
+    let bestGap = ERRAND_REACH;
+    for (const a of nodes) {
+      for (const e of a.edges) {
+        if (e.cross !== undefined) continue;
+        const n = nodes[e.to]!;
+        const len = Math.hypot(n.x - a.x, n.z - a.z);
+        if (len < 4) continue;
+        const dx = (n.x - a.x) / len;
+        const dz = (n.z - a.z) / len;
+        // The point on the edge level with the building's centre, kept off the corners.
+        const s = Math.max(2, Math.min(len - 2, (b.x - a.x) * dx + (b.z - a.z) * dz));
+        const x = a.x + dx * s;
+        const z = a.z + dz * s;
+        // Distance from that point to the building's face (0 inside it).
+        const gap = Math.hypot(Math.max(0, Math.abs(x - b.x) - b.w / 2), Math.max(0, Math.abs(z - b.z) - b.d / 2));
+        if (gap < bestGap) {
+          bestGap = gap;
+          // Face the shopfront: towards the nearest point of the footprint.
+          const fx = Math.max(b.x - b.w / 2, Math.min(b.x + b.w / 2, x));
+          const fz = Math.max(b.z - b.d / 2, Math.min(b.z + b.d / 2, z));
+          best = { from: a.id, to: e.to, s, yaw: Math.atan2(-(fx - x), -(fz - z)), building: b.id };
+        }
+      }
+    }
+    if (best) spots.push(best);
+  }
+  return spots;
+}
+
+/** Shortest walking distances from `start` over the sidewalk graph, with each node's predecessor on the way. */
+export function shortestWalks(nodes: readonly WalkNode[], start: number): { d: Float64Array; prev: Int32Array } {
+  const d = new Float64Array(nodes.length).fill(Infinity);
+  const prev = new Int32Array(nodes.length).fill(-1);
+  const done = new Uint8Array(nodes.length);
+  d[start] = 0;
+  for (;;) {
+    let u = -1;
+    for (let i = 0; i < nodes.length; i++) if (!done[i] && d[i]! < Infinity && (u < 0 || d[i]! < d[u]!)) u = i;
+    if (u < 0 || d[u]! > ERRAND_RANGE) break;
+    done[u] = 1;
+    const a = nodes[u]!;
+    for (const e of a.edges) {
+      const n = nodes[e.to]!;
+      const w = d[u]! + Math.hypot(n.x - a.x, n.z - a.z);
+      if (w < d[e.to]!) {
+        d[e.to] = w;
+        prev[e.to] = u;
+      }
+    }
+  }
+  return { d, prev };
 }

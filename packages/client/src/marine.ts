@@ -1,11 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
-import { boatSpec, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
+import { boatSpec, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
 import { roofTop } from './car-fleet';
 
 /**
- * Boats on the bay, client only: the Paloma hull (SS Minnow III) riding the swell with the trim and
+ * Boats on the bay, client only: each hull (the Paloma cruiser, jet ski, speedboat, RIB) riding the swell with the trim and
  * heel the simulation gives it, a foam wake left on the water behind it, a bow wave, and a slow
  * sinking for wrecks. Ported from the old game's marina-fleet-view.js, boat-wakes.js,
  * boat-wake-view.js and sinking-hull.js; nothing here is synced.
@@ -14,8 +14,22 @@ import { roofTop } from './car-fleet';
 export const PALOMA_MODEL = 'ss-minnow-iii';
 /** The imported mesh is 8.577 units long; the real 38 ft Wheeler is 11.58 m. */
 const MINNOW_SCALE = 11.5824 / 8.57723;
-/** The model's keel sits this far under the waterline. */
-const MINNOW_DRAFT = 0.78;
+
+/**
+ * Each hull's model, its scale and its turn onto the hull frame (bow along -Z). Every model's lowest point
+ * is its keel, set at the boat spec's keel under the waterline. The newer models were converted at their
+ * real length with the bow on -Z and the keel at y = 0 (tools/assets/src/import-model.ts).
+ */
+const HULLS: Record<number, { asset: string; scale: number; turn: number }> = {
+  // The Sketchfab scene faces +Z.
+  [VehicleModel.Paloma]: { asset: PALOMA_MODEL, scale: MINNOW_SCALE, turn: Math.PI },
+  [VehicleModel.JetSki]: { asset: 'boat-jetski', scale: 1, turn: 0 },
+  [VehicleModel.Speedboat]: { asset: 'boat-speedboat', scale: 1, turn: 0 },
+  [VehicleModel.Rib]: { asset: 'boat-rib', scale: 1, turn: 0 },
+};
+/** How far beyond the draw distance a hull's model starts loading (m), so it's in before it shows. */
+const LOAD_MARGIN = 120;
+const hullOf = (model: number | undefined) => HULLS[model ?? VehicleModel.Paloma] ?? HULLS[VehicleModel.Paloma]!;
 /** How deep a wreck goes before it's hidden, and how long it takes (s). */
 const SINK_DEPTH = 6;
 const SINK_SECONDS = 6;
@@ -208,12 +222,15 @@ interface BoatView {
   bow: THREE.Mesh;
   /** Client clock when it was first seen wrecked. */
   wreckedAt: number | null;
+  /** VehicleModel. */
+  model: number;
 }
 
 export class Marine {
   readonly group = new THREE.Group();
   private boats = new Map<number, BoatView>();
-  private model: THREE.Object3D | null = null;
+  /** Each hull's loaded model, fetched the first time a boat of that kind is seen; null while it loads or if it failed. */
+  private models = new Map<number, THREE.Object3D | null>();
   private foam = foamMaterial();
   private bowGeometry = bowWaveGeometry();
   private placeholder = new THREE.BoxGeometry(1, 1, 1);
@@ -222,8 +239,12 @@ export class Marine {
   surface: ((x: number, z: number) => number) | null = null;
   /** Top of the cabin roof in the hull's frame (height above the waterline, place along it): a patrol boat's light bar sits there. */
   roof = { y: 2.9, z: -0.5 };
-  /** Hulls further than this from the viewer aren't drawn (the tier's draw distance): a moored marina is six cruisers. */
+  /** Hulls further than this from the viewer aren't drawn (the tier's draw distance): a moored marina is six boats. */
   drawDistance = Infinity;
+  private assets: AssetLibrary | null;
+  private lod: number;
+  private shadows: boolean;
+  private disposed = false;
 
   constructor(
     assets: AssetLibrary | null,
@@ -235,34 +256,44 @@ export class Marine {
     shadows = true,
   ) {
     this.group.name = 'marine';
-    if (assets?.has(PALOMA_MODEL)) {
-      void assets
-        .instantiate(PALOMA_MODEL, lod)
-        .then((m) => {
-          m.scale.setScalar(MINNOW_SCALE);
-          // The Sketchfab scene faces +Z; the hull's bow is local -Z.
-          m.rotation.y = Math.PI;
-          m.position.y = -MINNOW_DRAFT;
-          m.traverse((o) => {
-            o.castShadow = shadows;
-            o.receiveShadow = true;
-          });
-          this.model = m;
-          // The cabin roof forward of the flybridge (the mast behind it rises to 5 m).
-          this.roof = roofTop(m, -1.5, 0.6, 0.5) ?? this.roof;
-          for (const b of this.boats.values()) this.dress(b);
-        })
-        .catch((e: unknown) => console.warn('boat failed to load', e));
-    }
+    this.assets = assets;
+    this.lod = lod;
+    this.shadows = shadows;
+  }
+
+  /** Starts fetching a hull's model the first time a boat of that kind turns up. */
+  private load(model: number): void {
+    if (this.models.has(model)) return;
+    this.models.set(model, null);
+    const hull = hullOf(model);
+    if (!this.assets?.has(hull.asset)) return;
+    void this.assets
+      .instantiate(hull.asset, this.lod)
+      .then((m) => {
+        if (this.disposed) return disposeObject(m);
+        m.scale.setScalar(hull.scale);
+        m.rotation.y = hull.turn;
+        m.position.y = boatSpec({ model }).keel - WATER_LEVEL;
+        m.traverse((o) => {
+          o.castShadow = this.shadows;
+          o.receiveShadow = true;
+        });
+        this.models.set(model, m);
+        // The cruiser's cabin roof forward of the flybridge (the mast behind it rises to 5 m): a patrol boat's light bar.
+        if (model === VehicleModel.Paloma) this.roof = roofTop(m, -1.5, 0.6, 0.5) ?? this.roof;
+        for (const b of this.boats.values()) if (b.model === model) this.dress(b);
+      })
+      .catch((e: unknown) => console.warn('boat failed to load', hull.asset, e));
   }
 
   private dress(b: BoatView): void {
     for (const c of [...b.hull.children]) b.hull.remove(c);
-    if (this.model) {
-      b.hull.add(this.model.clone());
+    const model = this.models.get(b.model);
+    if (model) {
+      b.hull.add(model.clone());
       return;
     }
-    const spec = boatSpec({ model: 1 });
+    const spec = boatSpec({ model: b.model });
     const box = new THREE.Mesh(this.placeholder, this.placeholderMaterial);
     box.scale.set(spec.halfWidth * 2, spec.halfHeight * 2, spec.halfLength * 2);
     box.position.y = spec.centre - WATER_LEVEL;
@@ -282,7 +313,7 @@ export class Marine {
     bow.renderOrder = 1;
     root.add(bow);
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, wreckedAt: null };
+    b = { root, hull, wake, bow, wreckedAt: null, model: v.model ?? VehicleModel.Paloma };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
@@ -325,6 +356,8 @@ export class Marine {
       b.root.rotateZ(-(v.roll + sw.roll * calm) + (sink?.list ?? 0));
       const far = Math.hypot(v.x - viewer.x, v.z - viewer.z);
       b.root.visible = (!sink || this.time - b.wreckedAt! < SINK_SECONDS + 1) && far < this.drawDistance + spec.halfLength;
+      // A hull's model is fetched once one of its kind comes within sight, not with the first download.
+      if (far < this.drawDistance + LOAD_MARGIN) this.load(b.model);
       const near = far < WAKE_RANGE;
       if (near) {
         b.wake.trail.step(v, spec.halfLength, spec.halfWidth, spec.ahead, dt);
@@ -367,7 +400,9 @@ export class Marine {
     this.foam.dispose();
     this.bowGeometry.dispose();
     this.placeholder.dispose();
-    if (this.model) disposeObject(this.model);
+    this.disposed = true;
+    for (const m of this.models.values()) if (m) disposeObject(m);
+    this.models.clear();
   }
 }
 
