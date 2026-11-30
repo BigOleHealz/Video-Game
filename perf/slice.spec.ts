@@ -64,6 +64,52 @@ async function worstFrame(page: Page, ms = 1500): Promise<RenderInfo> {
   }, ms);
 }
 
+/**
+ * Draws in one frame by top-level scene group, split into the view and shadow passes, so a report
+ * can say where draws went (perf/draw-report.mjs). Counts each render item as three issues it.
+ */
+async function drawGroups(page: Page): Promise<Record<string, { main: number; shadow: number }>> {
+  return page.evaluate(async () => {
+    type Obj = { name: string; type: string; parent: Obj | null; isMesh?: boolean; onBeforeRender: (...a: unknown[]) => void };
+    const scene = (window as unknown as { __game: { scene: Obj & { traverse(f: (o: Obj) => void): void } } }).__game.scene;
+    let proto: Record<string, unknown> | null = null;
+    scene.traverse((o) => {
+      if (proto || !o.isMesh) return;
+      let p = Object.getPrototypeOf(o) as Record<string, unknown> | null;
+      while (p && !Object.prototype.hasOwnProperty.call(p, 'onBeforeRender')) p = Object.getPrototypeOf(p) as Record<string, unknown> | null;
+      proto = p;
+    });
+    const counts: Record<string, { main: number; shadow: number }> = {};
+    if (!proto) return counts;
+    const topOf = (o: Obj): Obj => {
+      let top = o;
+      while (top.parent && top.parent !== scene) top = top.parent;
+      return top;
+    };
+    const hooked = proto as { onBeforeRender: (...a: unknown[]) => void };
+    const original = hooked.onBeforeRender;
+    let on = false;
+    hooked.onBeforeRender = function (this: Obj, _r: unknown, _s: unknown, camera: { isOrthographicCamera?: boolean }) {
+      if (!on) return;
+      const top = topOf(this);
+      const key = top.name || top.type;
+      const c = (counts[key] ??= { main: 0, shadow: 0 });
+      // The sun's shadow camera is the only orthographic one in the world.
+      if (camera.isOrthographicCamera) c.shadow++;
+      else c.main++;
+    };
+    try {
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      on = true;
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      on = false;
+    } finally {
+      hooked.onBeforeRender = original;
+    }
+    return counts;
+  });
+}
+
 async function frameTimes(page: Page, ms = 4000): Promise<{ p50: number; p95: number; fps: number }> {
   return page.evaluate(async (ms) => {
     const deltas: number[] = [];
@@ -102,11 +148,14 @@ for (const tier of ['low', 'medium'] as const) {
     const { bytes, loadMs } = await open(page, tier);
     const budget = BUDGETS[tier];
     const frames: Record<string, RenderInfo> = {};
+    const groups: Record<string, Record<string, { main: number; shadow: number }>> = {};
     // Noon (sun shadows) and night (street lights on) are the two expensive looks.
     for (const hour of [12, 21]) {
       await game(page, `g.setTime(${hour})`);
       await page.waitForTimeout(300);
       frames[hour] = await worstFrame(page);
+      // Low only: under SwiftShader a Medium frame takes seconds, and the per-PR report is for the phone tier.
+      if (tier === 'low') groups[hour] = await drawGroups(page);
     }
     const worst = Object.values(frames).reduce((a, b) => (b.drawCalls > a.drawCalls ? b : a));
     const result = {
@@ -115,6 +164,7 @@ for (const tier of ['low', 'medium'] as const) {
       loadMs,
       noon: frames[12],
       night: frames[21],
+      ...(tier === 'low' ? { groups: { noon: groups[12], night: groups[21] } } : {}),
       textureMb: +(Math.max(frames[12]!.texturesSize, frames[21]!.texturesSize) / MB).toFixed(1),
       frameMs: await frameTimes(page),
     };
