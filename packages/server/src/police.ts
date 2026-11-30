@@ -4,6 +4,7 @@ import {
   DISPATCH_TICKS,
   ESCAPE_TICKS,
   isDead,
+  KNOCKDOWN_TICKS,
   MAX_OFFICERS,
   OFFICER_BODY_TICKS,
   OFFICER_FIRE_RANGE,
@@ -31,6 +32,8 @@ import {
   type WalkNode,
   type WantedView,
 } from '@game/shared';
+
+import { slide } from './knockback';
 
 /** How many bodies the client's police cast has. */
 export const POLICE_LOOKS = 2;
@@ -68,6 +71,11 @@ interface Officer {
   nextSense: number;
   nextShot: number;
   diedAt: number;
+  /** Tick the officer gets up, 0 when standing. */
+  downUntil: number;
+  /** Knockback velocity while down. */
+  kvx: number;
+  kvz: number;
   /** Sidewalk nodes still to walk when the suspect isn't in a straight line. */
   route: number[];
 }
@@ -167,7 +175,18 @@ export class Police {
     o.health = Math.max(0, o.health - amount);
     if (o.health > 0) return false;
     o.diedAt = tick;
+    o.downUntil = 0;
     return true;
+  }
+
+  /** Knocks a living officer to the ground for `ticks` (hit again, it restarts), sliding at (vx, vz); they resume when up. */
+  knockDown(id: number, tick: number, vx = 0, vz = 0, ticks = KNOCKDOWN_TICKS): void {
+    const o = this.officers.get(id);
+    if (!o || o.health <= 0) return;
+    o.downUntil = tick + ticks;
+    o.speed = 0;
+    o.kvx = vx;
+    o.kvz = vz;
   }
 
   step(tick: number): void {
@@ -181,6 +200,13 @@ export class Police {
       if (!s || !p) {
         this.officers.delete(o.id);
         continue;
+      }
+      if (o.downUntil) {
+        if (tick < o.downUntil) {
+          if (o.kvx || o.kvz) slide(this.sim, o);
+          continue;
+        }
+        o.downUntil = 0;
       }
       this.act(o, s, tick);
     }
@@ -221,7 +247,7 @@ export class Police {
   snapshot(): PedSnapshot[] {
     const out: PedSnapshot[] = [];
     for (const o of this.officers.values()) {
-      out.push({ id: o.id, x: o.x, y: 0, z: o.z, yaw: o.yaw, health: o.health, running: o.health > 0 && o.speed > OFFICER_WALK_SPEED * 1.5, look: POLICE_LOOK + o.look });
+      out.push({ id: o.id, x: o.x, y: 0, z: o.z, yaw: o.yaw, health: o.health, running: o.health > 0 && !o.downUntil && o.speed > OFFICER_WALK_SPEED * 1.5, look: POLICE_LOOK + o.look, down: o.health > 0 && o.downUntil > 0 });
     }
     return out;
   }
@@ -369,7 +395,7 @@ export class Police {
     if (this.nextId > 0xfff0) this.nextId = OFFICER_ID_BASE;
     this.officers.set(id, {
       id, x: n.x, y: 0, z: n.z, yaw: Math.atan2(-(x - n.x), -(z - n.z)), health: OFFICER_HEALTH, target, look: this.rng.int(0, POLICE_LOOKS),
-      speed: 0, visible: false, nextSense: tick, nextShot: tick + OFFICER_FIRST_SHOT_TICKS, diedAt: 0, route: [],
+      speed: 0, visible: false, nextSense: tick, nextShot: tick + OFFICER_FIRST_SHOT_TICKS, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, route: [],
     });
   }
 

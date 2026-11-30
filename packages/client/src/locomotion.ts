@@ -129,11 +129,19 @@ export function crouchWeight(c: CrouchState, outDuration: number): number {
   return 1;
 }
 
+/** Seconds a ragdoll blends into the crouch before the stand-up plays, and the hand-back to walking at its end. */
+export const GETUP_INTO_CROUCH = 0.4;
+const GETUP_HANDBACK = 0.25;
+
 /** Plays idle and blended gaits on one avatar, driven by how fast it actually moves. */
 export class Locomotion {
   private mixer: THREE.AnimationMixer;
   private idle: THREE.AnimationAction;
   private gaits: THREE.AnimationAction[];
+  /** Crouch-to-stand clips, when the clip set has them: a body getting up off the ground ends with these. */
+  private rise: { idle: THREE.AnimationAction; out: THREE.AnimationAction } | null = null;
+  /** Seconds into a get-up, or -1 when not getting up. */
+  private rising = -1;
   private phase = 0;
   private estimator = new SpeedEstimator();
   private crouchClips: { in: THREE.AnimationAction; hold: THREE.AnimationAction; out: THREE.AnimationAction } | null = null;
@@ -165,15 +173,35 @@ export class Locomotion {
       a.timeScale = 0; // timed by the shared phase
       return a;
     });
-    if (clips.has('crouchIn') && clips.has('crouchIdle') && clips.has('crouchOut')) {
-      const timed = (name: string): THREE.AnimationAction => {
-        const a = action(name);
-        a.timeScale = 0; // timed by crouchStep
-        a.setEffectiveWeight(0);
-        return a;
-      };
-      this.crouchClips = { in: timed('crouchIn'), hold: timed('crouchIdle'), out: timed('crouchOut') };
+    if (clips.has('crouchIdle') && clips.has('crouchOut')) {
+      this.rise = { idle: action('crouchIdle'), out: action('crouchOut') };
+      this.rise.idle.setEffectiveWeight(0);
+      this.rise.out.setEffectiveWeight(0);
+      this.rise.out.setLoop(THREE.LoopOnce, 1);
+      this.rise.out.clampWhenFinished = true;
+      // The crouch layer shares the get-up's crouchIdle and crouchOut actions (a mixer has one action per clip) and times them by hand.
+      if (clips.has('crouchIn')) {
+        const into = action('crouchIn');
+        into.timeScale = 0;
+        into.setEffectiveWeight(0);
+        this.crouchClips = { in: into, hold: this.rise.idle, out: this.rise.out };
+      }
     }
+  }
+
+  /**
+   * Starts getting up off the ground: the crouch, then the stand-up clip, then back to walking.
+   * Returns how long the ragdoll should blend into the clips and how long the whole get-up lasts,
+   * or null when this clip set has no crouch clips (the ragdoll then blends straight into idle).
+   */
+  getUp(): { blend: number; total: number } | null {
+    if (!this.rise) return null;
+    this.rising = 0;
+    this.crouchState = { phase: 'stand', t: 0 };
+    this.crouchClips?.in.setEffectiveWeight(0);
+    this.rise.out.reset().play();
+    this.rise.out.paused = true;
+    return { blend: GETUP_INTO_CROUCH, total: GETUP_INTO_CROUCH + this.rise.out.getClip().duration };
   }
 
   /** Call once per frame with the avatar's current world position. */
@@ -183,7 +211,8 @@ export class Locomotion {
 
     let crouched = 0;
     const c = this.crouchClips;
-    if (c) {
+    // A get-up owns the shared crouch actions while it runs.
+    if (c && this.rising < 0) {
       const inD = c.in.getClip().duration;
       const outD = c.out.getClip().duration;
       this.crouchState = crouchStep(this.crouchState, this.crouch, dt, inD, outD);
@@ -194,17 +223,39 @@ export class Locomotion {
       c.out.setEffectiveWeight(phase === 'out' ? crouched : 0);
       if (phase === 'in') c.in.time = t;
       if (phase === 'hold') c.hold.time = t % c.hold.getClip().duration;
-      if (phase === 'out') c.out.time = t;
+      if (phase === 'out') {
+        c.out.paused = false;
+        c.out.time = t;
+      }
     }
 
     const blend = gaitBlend(this.speed, this.info);
     this.phase = (this.phase + dt / blend.cycle) % 1;
-    this.idle.setEffectiveWeight(blend.idle * (1 - crouched));
+    // Getting up: hold the crouch while the ragdoll blends into it, play the stand-up, and fade back to the gaits over its last moment.
+    let gait = 1;
+    if (this.rise && this.rising >= 0) {
+      this.rising += dt;
+      const out = this.rise.out;
+      const length = out.getClip().duration;
+      const into = this.rising < GETUP_INTO_CROUCH;
+      out.paused = into;
+      if (!into) out.time = Math.min(length, this.rising - GETUP_INTO_CROUCH);
+      const left = GETUP_INTO_CROUCH + length - this.rising;
+      gait = left < GETUP_HANDBACK ? 1 - Math.max(0, left) / GETUP_HANDBACK : 0;
+      this.rise.idle.setEffectiveWeight(into ? 1 : 0);
+      out.setEffectiveWeight(into ? 0 : 1 - gait);
+      if (left <= 0) {
+        this.rising = -1;
+        out.setEffectiveWeight(0);
+        gait = 1;
+      }
+    }
+    this.idle.setEffectiveWeight(blend.idle * gait * (1 - crouched));
     this.gaits.forEach((a, i) => {
-      a.setEffectiveWeight(blend.gaits[i]! * (1 - crouched));
+      a.setEffectiveWeight(blend.gaits[i]! * gait * (1 - crouched));
       a.time = this.phase * a.getClip().duration;
     });
-    this.mixer.update(dt);
+    this.mixer.update(this.rise && this.rising >= 0 ? 0 : dt);
   }
 
   /** Forget the last position, e.g. after the avatar was hidden in a car. */
