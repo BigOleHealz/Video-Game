@@ -189,15 +189,17 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   }));
   let peakDebris = 0;
   /** Walks a fixed pattern of turns through noon and night. The first lap creates whatever GPU resources the views need; later laps must add none. */
+  // Each step is one round trip into the page: under SwiftShader a frame takes seconds and every
+  // evaluate waits for the frame in progress, so the debris count after each step is read in the
+  // same call that starts the next one instead of a call of its own.
   const lap = async (): Promise<void> => {
-    await game(page, `g.press('KeyW', true)`);
     for (let i = 0; i < 12; i++) {
       // Out and back: the same views and looks every lap.
-      await game(page, `g.setYaw(${(i < 6 ? i : 11 - i) * (Math.PI / 3)}); g.setTime(${i % 2 ? 20.5 : 13})`);
+      const debris = await game<number>(page, `const d = g.debris; ${i === 0 ? `g.press('KeyW', true); ` : ''}g.setYaw(${(i < 6 ? i : 11 - i) * (Math.PI / 3)}); g.setTime(${i % 2 ? 20.5 : 13}); return d`);
+      peakDebris = Math.max(peakDebris, debris);
       await page.waitForTimeout(1500);
-      peakDebris = Math.max(peakDebris, await game<number>(page, 'return g.debris'));
     }
-    await game(page, `g.press('KeyW', false); g.setTime(12)`);
+    peakDebris = Math.max(peakDebris, await game<number>(page, `const d = g.debris; g.press('KeyW', false); g.setTime(12); return d`));
     await page.waitForTimeout(1000);
   };
   await lap();
