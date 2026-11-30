@@ -59,6 +59,7 @@ import { CashBags } from './cash-bags';
 import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
+import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { CarFleet, type CarPose } from './car-fleet';
 import { orbitPosition } from './orbit-camera';
 import { stylesFor, styleIndexFor } from './car-styles';
@@ -614,6 +615,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const goreSettings = goreProfile(profile.tier, loadGoreSetting(location.search));
   const gore = goreSettings ? new Gore(goreSettings, (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max)?.t ?? null) : null;
   if (gore) world.scene.add(gore.group);
+  // Speargun hits bleed into the water for everyone (a trail behind a wounded animal); none with gore off.
+  const waterBlood = new WaterBlood((x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT), goreSettings ? (goreSettings.spray >= 1 ? 1 : 0.6) : null);
   const debugBodies: { key: string; x: number; y: number; z: number }[] = [];
   /** Our last snapshot entry: health, weapon and ammo for the HUD. */
   let selfSnap: PlayerSnapshot | null = null;
@@ -809,6 +812,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     onSpear(state) {
       spearUi.update(state);
       for (const shot of state.shots) {
+        waterBlood.shot(shot);
         // Our own shot was drawn when we fired: move that shaft to where the server says it stopped.
         const drawn = shot.shooter === playerId ? spears.pending(playerId, 1) : null;
         if (drawn) {
@@ -1474,6 +1478,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       }
     }
     seaLife.update(animals, camera, frameDt);
+    waterBlood.update(frameDt, animals);
     reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position);
     birds.frame(estimatedTick - INTERP_DELAY_TICKS, camera.position, frameDt);
     spearUi.frame(predictor?.state ?? null, estimatedTick);
