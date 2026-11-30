@@ -13,7 +13,7 @@ function onFinger() {
   const room = new Room(CITY, { police: true, traffic: 0, peds: 0, cruisers: false });
   const p = room.addPlayer();
   const berth = MARINA_BERTHS[1]!;
-  room.sim.setPlayer(p.id, { x: berth.x, y: 0, z: -446 + 0.9, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+  room.sim.setPlayer(p.id, { x: berth.x, y: 0, z: -464 + 0.9, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
   room.step();
   let seq = 1;
   const use = () => {
@@ -96,7 +96,7 @@ function atRentals(cash: number) {
   const p = room.addPlayer();
   if (cash) room.economy.give(p.id, cash, 'test');
   const berth = RENTAL_BERTHS[0]!;
-  room.sim.setPlayer(p.id, { x: berth.x, y: 0, z: -406.5 - 0.4, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+  room.sim.setPlayer(p.id, { x: berth.x, y: 0, z: -424.5 - 0.4, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
   room.step();
   let seq = 1;
   const press = (buttons: number, moveZ = 0) => {
@@ -191,10 +191,10 @@ describe('East Quay rental dock and fuel dock', () => {
     expect(fuelOf(v)).toBeLessThan(FUEL_FULL);
     expect(fuelOf(v)).toBeGreaterThan(FUEL_FULL - 3);
     // Run dry out in the bay: full throttle no longer drives her.
-    room.sim.setVehicle({ ...v, x: 120, z: -380, yaw: 0, speed: 0, lateral: 0, spin: 0, fuel: 0 });
+    room.sim.setVehicle({ ...v, x: 120, z: -398, yaw: 0, speed: 0, lateral: 0, spin: 0, fuel: 0 });
     const dry = room.sim.vehicles.get(boat)!;
     for (let i = 0; i < 30 * 3; i++) press(0, -1);
-    expect(Math.hypot(dry.x - 120, dry.z + 380)).toBeLessThan(0.05);
+    expect(Math.hypot(dry.x - 120, dry.z + 398)).toBeLessThan(0.05);
     // Alongside the fuel dock, stopped: she fills at PUMP_RATE.
     room.sim.setVehicle({ ...dry, x: FUEL_DOCK.x, z: FUEL_DOCK.z, yaw: Math.PI / 2, speed: 0, lateral: 0, spin: 0, fuel: 10 });
     const fill = room.sim.vehicles.get(boat)!;

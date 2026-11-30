@@ -48,6 +48,7 @@ import { Estates } from './estates';
 import { Sprint } from './sprint';
 import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
+import { Birds } from './birds';
 import { Gear } from './gear';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
@@ -120,6 +121,8 @@ export class Room {
   readonly zombies: Zombies;
   /** Spearfishing over the East Quay reef. */
   readonly spearfish: Spearfishing;
+  /** Gulls over the water: posed from the tick; the room keeps their scares and who's been shot. */
+  readonly birds = new Birds();
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
@@ -203,6 +206,7 @@ export class Room {
     const sea = options.marine ? {} : { sharks: 0, pods: 0, manatees: 0 };
     this.marine = new Marine(this.sim, createRng((options.seed ?? 1) + 17), sea, { hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick), wound: (id, tick) => this.combat.wound(id, tick) });
     this.combat.marine = this.marine;
+    this.combat.birds = this.birds;
     this.spearfish = new Spearfishing(this.sim, {
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
       traceAnimal: (ray, max) => this.marine.trace(ray, max),
@@ -298,6 +302,7 @@ export class Room {
     this.sprint.join(id);
     this.zombies.join(id);
     this.spearfish.join(id);
+    this.birds.join(id);
     this.gear.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
@@ -316,6 +321,7 @@ export class Room {
     this.sprint.remove(id);
     this.zombies.remove(id);
     this.spearfish.remove(id);
+    this.birds.remove(id);
     this.gear.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
@@ -379,10 +385,13 @@ export class Room {
           this.basketball?.use(player.id, this.tick);
           this.volleyball?.use(player.id, this.tick);
         }
-        // On a court, Fire shoots (or hits) the ball.
+        // On a court, Fire shoots (or hits) the ball, and on the basketball court Reload passes it.
         const fire = (input.buttons & Buttons.Fire) !== 0;
         const hooping = !!this.basketball?.isPlaying(player.id);
-        if (hooping) this.basketball!.fire(player.id, fire, this.tick);
+        if (hooping) {
+          this.basketball!.fire(player.id, fire, this.tick);
+          if (input.buttons & Buttons.Reload) this.basketball!.passInput(player.id, this.tick);
+        }
         const volleying = !!this.volleyball?.isPlaying(player.id);
         if (volleying) this.volleyball!.fire(player.id, fire, input.view ?? 0, this.tick);
         // Head under with breath left, Fire fires the speargun.
@@ -391,7 +400,7 @@ export class Room {
         // on a board, Fire is the kickflip). Hands on the high-dive's ladder (or arms out off the board) count as busy too.
         const self: PlayerState = this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
         const unarmed = spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
-        this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
+        this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping ? Buttons.Reload : 0)) } : input, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
@@ -430,6 +439,7 @@ export class Room {
     this.sprint.step(this.tick);
     this.zombies.step(this.tick);
     this.spearfish.step(this.tick);
+    this.birds.step(this.tick);
     this.gear.step();
     this.marina.step(this.tick);
     this.treasure.step(this.tick);

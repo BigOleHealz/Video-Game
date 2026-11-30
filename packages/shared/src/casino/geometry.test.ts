@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BANK_ROOM } from '../bank/geometry';
-import { MAINLAND_BUILDINGS, SIDEWALK, STREETS_Z, ROAD_WIDTH } from '../world/mainland';
+import { PALMA_QUAY, RESORT_BUILDINGS } from '../world/resort';
 import {
   BLACKJACK_DEALER,
   BLACKJACK_SEATS,
@@ -70,13 +70,13 @@ describe('roulette table', () => {
 });
 
 describe('Palma de Sal forecourt', () => {
-  const tower = MAINLAND_BUILDINGS.find((b) => b.id === 'casino')!;
+  const tower = RESORT_BUILDINGS.find((b) => b.id === 'casino')!;
   const face = tower.z + tower.d / 2;
-  const sidewalkStart = STREETS_Z[3]! - ROAD_WIDTH / 2 - SIDEWALK;
+  const quayEdge = PALMA_QUAY.south;
 
   it('lies between the tower and the sidewalk, with the door on the tower face', () => {
     expect(face).toBeLessThan(FOUNTAIN.z - FOUNTAIN.loopInner);
-    expect(FOUNTAIN.z + FOUNTAIN.loopOuter).toBeLessThanOrEqual(sidewalkStart + 1);
+    expect(FOUNTAIN.z + FOUNTAIN.loopOuter).toBeLessThanOrEqual(quayEdge);
     expect(CASINO_DOOR.z).toBeGreaterThan(face);
     expect(CASINO_DOOR.z - face).toBeLessThan(2);
     // The valet stand and the fountain stay clear of the tower and of each other.
@@ -87,9 +87,9 @@ describe('Palma de Sal forecourt', () => {
   it('leaves clear standing room at the door, where you step out, and along the walk in from the west', () => {
     for (const s of [CASINO_DOOR, CASINO_DOOR_EXIT]) for (const b of FORECOURT_STATICS) expect(blocked(b, s.x, s.z), `${s.x},${s.z}`).toBe(false);
     // The route the e2e takes: west of the fountain, then along the tower face.
-    const route: [number, number][] = [[-66, 54.5], [-66, 47.6], [-63.8, 47.2]];
+    const route: [number, number][] = [[-124, 74], [-124.4, 72.6], [-120, 70.4]];
     for (const [x, z] of route) for (const b of FORECOURT_STATICS) expect(blocked(b, x, z), `${x},${z}`).toBe(false);
-    for (let z = 54.5; z >= 47.6; z -= 0.1) for (const b of FORECOURT_STATICS) expect(blocked(b, -66, z), `z ${z.toFixed(1)}`).toBe(false);
-    expect(Math.hypot(-63.8 - CASINO_DOOR.x, 47.2 - CASINO_DOOR.z)).toBeLessThan(CASINO_DOOR.radius);
+    for (let x = -128; x <= -120; x += 0.1) for (const b of FORECOURT_STATICS) expect(blocked(b, x, 72.2), `x ${x.toFixed(1)}`).toBe(false);
+    expect(Math.hypot(-120 - CASINO_DOOR.x, 70.4 - CASINO_DOOR.z)).toBeLessThan(CASINO_DOOR.radius);
   });
 });

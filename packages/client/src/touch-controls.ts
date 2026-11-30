@@ -64,6 +64,8 @@ export class TouchState {
   /** Set by the game each frame: what the use and fire buttons do here, when not their usual job ('' for usual). */
   useLabel = '';
   fireLabel = '';
+  /** Set (e.g. PASS on the basketball court) to show the reload button under that name whatever is held. */
+  reloadLabel = '';
   /** Set by the game each frame: what's in hand, for the button labels and which buttons show. */
   weapon = { name: '', melee: false, scope: false };
   /** The SCOPE button is a toggle (holding it would tie up the thumb that aims). */

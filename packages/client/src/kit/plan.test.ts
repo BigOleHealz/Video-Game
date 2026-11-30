@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Destruction, MAINLAND } from '@game/shared';
+import { Destruction, CITY, MAINLAND } from '@game/shared';
 import { assemble, type KitPieces } from './assemble';
 import { buildCaps, chunkPart, compactIndex } from './chunk-skin';
 import { planBuilding, storeys, styleFor } from './plan';
@@ -85,15 +85,15 @@ describe('planBuilding', () => {
   });
 
   it('gives each landmark its own look', () => {
-    const find = (id: string) => MAINLAND.buildings.find((b) => b.id === id)!;
-    const pieces = (id: string) => new Set(planBuilding(find(id), MAINLAND).map((p) => p.piece));
+    const find = (id: string) => CITY.buildings.find((b) => b.id === id)!;
+    const pieces = (id: string) => new Set(planBuilding(find(id), CITY).map((p) => p.piece));
     expect(styleFor(find('hero-maravela'))).toBe('hotel');
     expect(pieces('hero-maravela').has('fin-top')).toBe(true);
     expect(pieces('garage').has('ground-garage-door')).toBe(true);
     expect(pieces('casino').has('canopy')).toBe(true);
     expect(pieces('bank').has('pilaster')).toBe(true);
     expect(pieces('club').has('ground-storefront')).toBe(false);
-    const tints = new Set(['bank', 'club', 'casino', 'garage', 'hero-maravela'].map((id) => planBuilding(find(id), MAINLAND)[0]!.tint));
+    const tints = new Set(['bank', 'club', 'casino', 'garage', 'hero-maravela'].map((id) => planBuilding(find(id), CITY)[0]!.tint));
     expect(tints.size).toBe(5);
   });
 

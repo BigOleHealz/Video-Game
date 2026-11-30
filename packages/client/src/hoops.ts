@@ -6,14 +6,21 @@ import {
   CHARGE_RATE,
   COURT,
   CourtPhase,
+  DUNK_LANDING,
+  DUNK_RELEASE,
+  dunkFeet,
   flightOver,
+  inDunkRange,
   JOIN_PAD,
   onCourt,
+  PASS_WINDUP,
+  regularName,
   ResultFlag,
   shotWindow,
   SIDES,
   startFlight,
   stepFlight,
+  teamOf,
   TICK_DT,
   type Ball,
   type Contact,
@@ -26,6 +33,12 @@ export const DRIBBLE = { catches: [0, 0.9, 1.75, 2.63, 3.53], releases: [0.38, 1
 export const SHOT_SET = 0.7;
 export const SHOT_RELEASE = 0.88;
 export const SHOT_END = 1.6;
+/** The pass clip: its push lets go at `release`; it starts PASS_WINDUP before that, as the server's pass does. */
+export const PASS_CLIP = { release: 0.65, end: 1.2 } as const;
+const PASS_START = PASS_CLIP.release - PASS_WINDUP;
+/** The dunk clip (a lay-up): the ball over the rim at `release`, and its end after the landing. */
+export const DUNK_CLIP = { release: 1.05, end: 2.0 } as const;
+const DUNK_START = DUNK_CLIP.release - DUNK_RELEASE;
 /** Seconds after the release during which a drawn shot eases from the hands onto the server's flight. */
 const RELEASE_BLEND = 0.2;
 
@@ -70,7 +83,7 @@ const other = new THREE.Vector3();
  * bone, then down a palm and a ball's radius), between both palms in the shot. Null without the hand bones or a pose.
  */
 export function handBallOf(root: THREE.Object3D, pose: HoopPose | null, dribbleTime: number): HandBall | null {
-  if (!pose || (!pose.dribble && pose.shot === null) || !root.visible) return null;
+  if (!pose || (!pose.dribble && pose.shot === null && pose.pass === null && pose.dunk === null) || !root.visible) return null;
   let h = hands.get(root);
   if (h === undefined) {
     const r = root.getObjectByName('Bip01_R_Hand');
@@ -83,7 +96,9 @@ export function handBallOf(root: THREE.Object3D, pose: HoopPose | null, dribbleT
   h.r.getWorldPosition(wrist);
   const yaw = root.rotation.y;
   const [fx, fz] = [-Math.sin(yaw), -Math.cos(yaw)];
-  if (pose.shot === null) return { x: wrist.x + fx * 0.06, y: wrist.y - 0.17, z: wrist.z + fz * 0.06, dribble: dribbleTime };
+  // The dunk is one-handed: the ball sits on the right palm, up over the wrist.
+  if (pose.dunk !== null) return { x: wrist.x + fx * 0.05, y: wrist.y + 0.12, z: wrist.z + fz * 0.05, dribble: null };
+  if (pose.shot === null && pose.pass === null) return { x: wrist.x + fx * 0.06, y: wrist.y - 0.17, z: wrist.z + fz * 0.06, dribble: dribbleTime };
   h.l.getWorldPosition(other);
   return { x: (wrist.x + other.x) / 2 + fx * 0.11, y: (wrist.y + other.y) / 2 + 0.04, z: (wrist.z + other.z) / 2 + fz * 0.11, dribble: null };
 }
@@ -114,32 +129,53 @@ export function heldBall(p: Pose, lift: number): { x: number; y: number; z: numb
 export function courtPrompt(state: CourtStateMessage | null, me: number, x: number, z: number, onFoot: boolean, touch: boolean): string | null {
   if (!state || !onFoot) return null;
   const playing = state.players.includes(me);
-  if (playing) return touch ? 'Hold SHOOT, let go in the gold · LEAVE to stop' : 'Hold click, let go in the gold · E to leave';
+  if (playing) {
+    const shoot = state.holder === me && inDunkRange(x, COURT.y, z) ? 'let go to dunk' : 'let go in the gold';
+    return touch ? `Hold SHOOT, ${shoot} · PASS · LEAVE to stop` : `Hold click, ${shoot} · R to pass · E to leave`;
+  }
   if (!onCourt(x, z, JOIN_PAD) || !state.players.includes(0)) return null;
   return touch ? 'Tap PLAY for pickup basketball' : 'Press E to play pickup basketball';
 }
 
-/** The toasts a new court state brings: a shot's result, a steal, a final score. */
+/** What `id` is called on the court as `me` sees it: You, a regular by name, or the side of another player. */
+function nameOf(state: CourtStateMessage, id: number, me: number): string {
+  if (id === me) return 'You';
+  const regular = state.regulars.indexOf(id);
+  if (regular >= 0) return regularName(regular);
+  const slot = state.players.indexOf(id);
+  return slot >= 0 ? `${SIDES[teamOf(slot)]!.name} player` : 'Someone';
+}
+
+/** The toasts a new court state brings: a shot's result (ours or our side's), an assist, a steal, a final score. */
 export function courtNews(prev: CourtStateMessage | null, next: CourtStateMessage, me: number): string[] {
   const out: string[] = [];
-  const mine = next.players.indexOf(me);
-  const sideName = (s: number): string => (next.players[s] === me ? 'You' : next.players[s] ? SIDES[s]!.name : SIDES[s]!.regular);
-  if (next.result && next.result.serial !== prev?.result?.serial && mine >= 0) {
+  const slot = next.players.indexOf(me);
+  if (slot < 0) return out;
+  const mine = teamOf(slot);
+  if (next.result && next.result.serial !== prev?.result?.serial) {
     const r = next.result;
-    const shooter = prev?.shot?.serial === r.serial ? prev.shot : next.shot?.serial === r.serial ? next.shot : null;
-    const side = shooter?.side ?? -1;
-    if (side === mine) {
-      if (r.flags & ResultFlag.Made) out.push(`${shooter?.timing ?? 'Good'} · +${r.points}${r.flags & ResultFlag.Bonus ? ' (hot)' : ''}`);
-      else out.push(shooter?.timing === 'Perfect' ? 'Rimmed out' : `${shooter?.timing ?? 'Missed'} · no good`);
+    const shot = prev?.shot?.serial === r.serial ? prev.shot : next.shot?.serial === r.serial ? next.shot : null;
+    const made = (r.flags & ResultFlag.Made) !== 0;
+    if (shot?.side === mine) {
+      const kind = shot.dunk ? 'Dunk' : shot.timing;
+      const bonus = r.flags & ResultFlag.Bonus ? ' (hot)' : '';
+      if (shot.by === me) {
+        if (made) out.push(`${kind} · +${r.points}${bonus}`);
+        else out.push(shot.dunk ? 'Dunk rimmed out' : shot.timing === 'Perfect' ? 'Rimmed out' : `${shot.timing} · no good`);
+      } else if (made) out.push(r.assist === me ? `Assist · ${nameOf(next, shot.by, me)} +${r.points}` : `${nameOf(next, shot.by, me)} · +${r.points}${bonus}`);
       if (r.flags & ResultFlag.Heated) out.push('Heating up! Makes are worth a bonus point');
       if (r.flags & ResultFlag.Cooled) out.push('Cooled off');
     }
   }
-  if (next.steal && next.steal.serial !== prev?.steal?.serial && prev && mine >= 0) out.push(next.steal.side === mine ? 'Steal!' : `${sideName(next.steal.side)} stole it`);
-  if (next.final && next.final.serial !== prev?.final?.serial && prev && mine >= 0) {
+  if (next.steal && next.steal.serial !== prev?.steal?.serial && prev) {
+    const by = nameOf(next, next.steal.by, me);
+    out.push(next.steal.side === mine ? `Steal! ${by} took it` : `${by} stole it`);
+  }
+  if (next.final && next.final.serial !== prev?.final?.serial && prev) {
     const f = next.final;
     const score = `${f.scores[f.winner]}–${f.scores[1 - f.winner]}`;
-    out.push(f.winner === mine ? `You win ${score}${f.prize ? ` · +$${f.prize}` : ''}` : `${sideName(f.winner)} wins ${score}`);
+    const paid = f.paid & (1 << slot) && f.prize ? ` · +$${f.prize}` : '';
+    out.push(f.winner === mine ? `You win ${score}${paid}` : `${SIDES[f.winner]!.name} wins ${score}`);
   }
   return out;
 }
@@ -176,6 +212,13 @@ export class Hoops {
   private toastUntil = 0;
   /** When we let go of our own shot (ms), so our shooter's clip starts on the release, not when the server answers. */
   private myReleaseAt: number | null = null;
+  /** Whether that release was a dunk (we stood under the rim). */
+  private myDunk = false;
+  /** When we passed (ms), so our pass clip starts on the press. */
+  private myPassAt: number | null = null;
+  /** Where the pass left the passer's hands. */
+  private passFrom: { x: number; y: number; z: number } | null = null;
+  private passSerial = -1;
   /** Where the dribble's push let the ball go, and whether it is in the air (for the bounce and its sound). */
   private dribbleFrom: { x: number; y: number; z: number } | null = null;
   private dribbleS = -1;
@@ -265,56 +308,88 @@ export class Hoops {
   /** True while it's our ball to shoot. */
   myShot(me: number): boolean {
     const s = this.latest;
-    return !!s && s.phase === CourtPhase.Held && me !== 0 && s.players[s.turn] === me;
+    return !!s && s.phase === CourtPhase.Held && me !== 0 && s.holder === me;
   }
 
-  /** One input sample: count our own charge the way the server does. */
-  sample(me: number, fire: boolean, now = performance.now()): void {
-    if (this.myShot(me) && fire) this.localCharge = Math.min(1, this.localCharge + CHARGE_RATE * TICK_DT);
+  /**
+   * One input sample: count our own charge the way the server does, and note when we let go of a shot (or a dunk,
+   * from where we stand) or pass, so our clips start then rather than when the server answers.
+   */
+  sample(me: number, fire: boolean, pass = false, at: { x: number; z: number } | null = null, now = performance.now()): void {
+    const mine = this.myShot(me);
+    if (mine && fire) this.localCharge = Math.min(1, this.localCharge + CHARGE_RATE * TICK_DT);
     else {
-      if (this.localCharge > 0 && this.myShot(me)) this.myReleaseAt = now;
+      if (this.localCharge > 0 && mine) {
+        this.myReleaseAt = now;
+        this.myDunk = !!at && inDunkRange(at.x, COURT.y, at.z);
+      }
       this.localCharge = 0;
+      if (pass && mine && this.myReleaseAt === null) this.myPassAt = now;
     }
-  }
-
-  /** The id drawn as a side's player: the human on it, else its court regular (a pedestrian id). */
-  private sideId(side: number): number {
-    const s = this.latest!;
-    return s.players[side] || s.regulars[side]!;
   }
 
   /**
    * What `id`'s clips should do with the ball at `renderTick`: dribble while it's theirs, the shot's gather while they
-   * charge (rising with the charge), and the jump shot from the set point once they let go. Our own shot starts when
-   * we let go; everyone else's when their release reaches the drawn time. Null off the court.
+   * charge (rising with the charge), then the jump shot (or the dunk) from the release, and the chest pass. Our own
+   * shot and pass start when we let go; everyone else's when theirs reaches the drawn time. Null off the court.
    */
   poseFor(id: number, renderTick: number, me: number, now = performance.now()): HoopPose | null {
     const s = this.latest;
     if (!s || !id || !(s.players.includes(id) || s.regulars.includes(id))) return null;
-    const shotFor = (t: number): HoopPose | null => (t < SHOT_END - SHOT_SET ? { dribble: false, shot: SHOT_SET + Math.max(0, t) } : null);
+    const pose = (over: Partial<HoopPose>): HoopPose => ({ dribble: false, shot: null, pass: null, dunk: null, ...over });
+    const shotFor = (t: number, dunk: boolean): HoopPose | null => {
+      if (dunk) return DUNK_START + t < DUNK_CLIP.end ? pose({ dunk: DUNK_START + Math.max(0, t) }) : null;
+      return t < SHOT_END - SHOT_SET ? pose({ shot: SHOT_SET + Math.max(0, t) }) : null;
+    };
     if (id === me && this.myReleaseAt !== null) {
-      const pose = shotFor((now - this.myReleaseAt) / 1000);
-      if (pose) return pose;
+      const p = shotFor((now - this.myReleaseAt) / 1000, this.myDunk);
+      if (p) return p;
       this.myReleaseAt = null;
     }
+    if (id === me && this.myPassAt !== null) {
+      const t = PASS_START + (now - this.myPassAt) / 1000;
+      if (t < PASS_CLIP.end) return pose({ pass: t });
+      this.myPassAt = null;
+    }
     const f = this.flight;
-    if (f && s.shot && this.sideId(s.shot.side) === id && id !== me) {
+    if (f && s.shot && s.shot.by === id && id !== me) {
       const t = (renderTick - this.flightTick) * TICK_DT;
-      if (t < 0 && s.phase === CourtPhase.Flight) return { dribble: false, shot: SHOT_SET };
-      const pose = t >= 0 ? shotFor(t) : null;
-      if (pose) return pose;
+      if (t < 0 && s.phase === CourtPhase.Flight) return pose({ shot: SHOT_SET });
+      const p = t >= 0 ? shotFor(t, s.shot.dunk) : null;
+      if (p) return p;
+    }
+    const pass = s.pass;
+    if (pass && pass.from === id && id !== me) {
+      const t = (renderTick - pass.tick) * TICK_DT;
+      if (t < 0 && s.phase === CourtPhase.Pass) return pose({ dribble: true });
+      if (t >= 0 && PASS_START + t < PASS_CLIP.end) return pose({ pass: PASS_START + t });
     }
     if (s.phase === CourtPhase.Held && s.holder === id) {
       const charge = id === me ? this.localCharge : s.charge;
-      return charge > 0 ? { dribble: false, shot: SHOT_SET * liftFor(charge) } : { dribble: true, shot: null };
+      return charge > 0 ? pose({ shot: SHOT_SET * liftFor(charge) }) : pose({ dribble: true });
     }
-    return { dribble: false, shot: null };
+    return pose({});
+  }
+
+  /**
+   * How far a dunker is drawn off where they stand, `age` into their dunk: on toward the rim and up (on top of the
+   * clip's own jump), and back down to where they took off. Null for anyone not dunking.
+   */
+  dunkOffset(id: number, at: { x: number; z: number }, renderTick: number, me: number, now = performance.now()): { x: number; y: number; z: number } | null {
+    const s = this.latest;
+    const shot = s?.shot;
+    if (!shot?.dunk || shot.by !== id) return null;
+    const age = id === me && this.myReleaseAt !== null ? (now - this.myReleaseAt) / 1000 : (renderTick - shot.tick) * TICK_DT;
+    if (age < 0 || age > DUNK_LANDING) return null;
+    const feet = dunkFeet(at, shot, age);
+    return { x: feet.x - at.x, y: feet.lift, z: feet.z - at.z };
   }
 
   /**
    * Where to draw the ball at `renderTick` (fractional server ticks, as everything else is drawn), given where its
    * holder is drawn. A shot replays from its launch with the shared stepFlight until the play is over, exactly as the
-   * server ran it, then the ball goes to whoever has it next.
+   * server ran it, then the ball goes to whoever has it next. A pass leaves the passer's hands at the clip's push and
+   * flies to the receiver's.
    */
   ballAt(
     renderTick: number,
@@ -326,12 +401,14 @@ export class Hoops {
     const s = this.latest;
     if (!s) return null;
     const f = this.flight;
-    if (f && !flightOver(f)) {
-      const shooter = s.shot ? this.sideId(s.shot.side) : 0;
+    if (f && !flightOver(f) && s.shot) {
+      const shooter = s.shot.by;
       const held = shooter ? hands(shooter) : null;
       // With the shot clip, the ball leaves the hands at its release: the flight is drawn that much later (ours less,
-      // since we're drawn without the render delay and our clip started when we let go).
-      const lag = held ? Math.max(0, SHOT_RELEASE - SHOT_SET - (shooter === me ? renderDelay : 0)) : 0;
+      // since we're drawn without the render delay and our clip started when we let go). A dunk's ball leaves the
+      // hand over the rim, DUNK_RELEASE after the dunker let go, on the server too.
+      const mine = shooter === me ? renderDelay : 0;
+      const lag = s.shot.dunk ? DUNK_RELEASE - mine : held ? Math.max(0, SHOT_RELEASE - SHOT_SET - mine) : 0;
       const age = (renderTick - this.flightTick) * TICK_DT - lag;
       if (age < 0 && held) {
         this.releaseFrom = { x: held.x, y: held.y, z: held.z };
@@ -363,8 +440,39 @@ export class Hoops {
         }
       } else if (s.phase === CourtPhase.Flight) {
         // The release hasn't reached our drawn time yet: keep it in the shooter's hands, up at the set point.
-        const p = holderPose(s.players[s.shot?.side ?? s.turn] || s.regulars[s.shot?.side ?? s.turn]!);
+        const p = holderPose(shooter);
         if (p) return { ...heldBall(p, 1), spin: 0 };
+      }
+    }
+    const pass = s.pass;
+    if (pass && pass.serial !== this.passSerial) {
+      this.passSerial = pass.serial;
+      this.passFrom = null;
+    }
+    if (pass) {
+      const t = (renderTick - pass.tick) * TICK_DT + (pass.from === me ? renderDelay : 0);
+      const total = pass.ticks * TICK_DT;
+      const live = s.phase === CourtPhase.Pass || (t >= 0 && t < total);
+      if (live && t < PASS_WINDUP) {
+        const held = hands(pass.from);
+        const p = held ?? (holderPose(pass.from) ? heldBall(holderPose(pass.from)!, 0) : null);
+        if (p) {
+          this.passFrom = { x: p.x, y: p.y, z: p.z };
+          return { x: p.x, y: p.y, z: p.z, spin: 0 };
+        }
+      } else if (live) {
+        const to = holderPose(pass.to);
+        const from = this.passFrom ?? (holderPose(pass.from) ? heldBall(holderPose(pass.from)!, 0) : null);
+        if (to && from) {
+          const catchAt = heldBall(to, 0);
+          const k = Math.max(0, Math.min(1, (t - PASS_WINDUP) / Math.max(0.05, total - PASS_WINDUP)));
+          return {
+            x: from.x + (catchAt.x - from.x) * k,
+            y: from.y + (catchAt.y - from.y) * k + Math.sin(k * Math.PI) * 0.18,
+            z: from.z + (catchAt.z - from.z) * k,
+            spin: k * 6,
+          };
+        }
       }
     }
     if (s.phase === CourtPhase.Held && s.holder) {
