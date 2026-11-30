@@ -4,10 +4,15 @@ import { DRIVER_SEAT, type CarPose } from './car-fleet';
 import { PED_CAST } from './pedestrians-view';
 import { seatBody } from './seated-pose';
 
+/** Metres of grace a seated driver gets before a nearer car takes their place. */
+const HOLD = 4;
+
 interface Seated {
   root: THREE.Group;
   look: number;
   loading: boolean;
+  /** The posed body, once loaded (kept for reuse when the seat is freed). */
+  body?: THREE.Object3D;
 }
 
 /**
@@ -22,6 +27,9 @@ export class DriversView {
   private camPos = new THREE.Vector3();
   private m = new THREE.Matrix4();
   private capsule = new THREE.CapsuleGeometry(0.22, 0.5, 4, 8).rotateX(-0.5).translate(0, 0.35, 0.12);
+  /** Posed bodies by look, freed from cars that left the drawn set, for the next car with that look. */
+  private spare = new Map<number, THREE.Object3D[]>();
+  private spareCount = 0;
   drawn = 0;
 
   constructor(
@@ -45,7 +53,13 @@ export class DriversView {
     this.seated.set(id, seat);
     this.group.add(root);
     const cast = PED_CAST[look % this.castSize]!;
-    if (this.assets?.has(cast.model)) {
+    const reuse = this.spare.get(look)?.pop();
+    if (reuse) {
+      this.spareCount--;
+      seat.body = reuse;
+      root.add(reuse);
+      seat.loading = false;
+    } else if (this.assets?.has(cast.model)) {
       void this.assets
         .instantiate(cast.model, this.lod)
         .then((model) => {
@@ -54,6 +68,7 @@ export class DriversView {
           if (!hip) return;
           model.position.copy(DRIVER_SEAT).sub(hip);
           model.traverse((o) => { o.castShadow = true; });
+          seat.body = model;
           root.add(model);
         })
         .catch((e: unknown) => console.warn('driver failed to load', e))
@@ -61,6 +76,7 @@ export class DriversView {
     } else {
       const mesh = new THREE.Mesh(this.capsule, this.placeholderMaterial);
       mesh.position.copy(DRIVER_SEAT).setY(DRIVER_SEAT.y - 0.1);
+      seat.body = mesh;
       root.add(mesh);
       seat.loading = false;
     }
@@ -71,8 +87,23 @@ export class DriversView {
     const seat = this.seated.get(id);
     if (!seat) return;
     this.group.remove(seat.root);
-    seat.root.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
     this.seated.delete(id);
+    // Cars pass in and out of the nearest few all the time: keep their bodies (posed already) for
+    // reuse rather than cloning a skinned model each time. The pool is capped at the draw limit.
+    if (seat.body && this.spareCount < this.limit) {
+      seat.root.remove(seat.body);
+      const list = this.spare.get(seat.look) ?? [];
+      list.push(seat.body);
+      this.spare.set(seat.look, list);
+      this.spareCount++;
+    } else {
+      seat.root.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
+    }
+  }
+
+  /** Bodies held for reuse (for tests). */
+  get spares(): number {
+    return this.spareCount;
   }
 
   /** `cars` are the drawn car poses; those with an occupant and no wreck get a driver. */
@@ -80,7 +111,8 @@ export class DriversView {
     camera.getWorldPosition(this.camPos);
     const near = cars
       .filter((c) => (c.occupant ?? 0) > 0 && !c.wrecked)
-      .map((c) => ({ c, d: Math.hypot(c.x - this.camPos.x, c.z - this.camPos.z) }))
+      // Drivers already seated get a few metres' grace, so cars at the edge of the set don't swap in and out every frame.
+      .map((c) => ({ c, d: Math.hypot(c.x - this.camPos.x, c.z - this.camPos.z) - (this.seated.has(c.id) ? HOLD : 0) }))
       .filter((e) => e.d < this.range)
       .sort((a, b) => a.d - b.d)
       .slice(0, this.limit);
@@ -101,6 +133,9 @@ export class DriversView {
 
   dispose(): void {
     for (const id of [...this.seated.keys()]) this.remove(id);
+    for (const list of this.spare.values()) for (const body of list) body.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
+    this.spare.clear();
+    this.spareCount = 0;
     this.capsule.dispose();
   }
 }
