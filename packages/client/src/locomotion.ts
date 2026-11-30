@@ -9,6 +9,9 @@ export interface ClipInfo {
 /** Gait clips, slowest first. Walk, jog and sprint share one phase so blending them keeps the feet in step. */
 export const GAITS = ['walk', 'jog', 'sprint'] as const;
 const STILL = 0.05;
+/** Crossfade between land and water clips (s), and the swimming pace the stroke clip looks right at (m/s). */
+const SWIM_FADE = 0.12;
+const SWIM_CLIP_SPEED = 1.9;
 
 export interface GaitBlend {
   idle: number;
@@ -99,6 +102,11 @@ export class Locomotion {
   private gaits: THREE.AnimationAction[];
   private phase = 0;
   private estimator = new SpeedEstimator();
+  /** Treading water and the swimming stroke, when the clip set has them. */
+  private tread: THREE.AnimationAction | null = null;
+  private swim: THREE.AnimationAction | null = null;
+  /** 0 on land, 1 in the water: eases over a short crossfade. */
+  private water = 0;
 
   /** Smoothed horizontal speed, m/s. */
   get speed(): number {
@@ -124,20 +132,42 @@ export class Locomotion {
       a.timeScale = 0; // timed by the shared phase
       return a;
     });
+    if (clips.has('swim') && clips.has('tread')) {
+      this.tread = action('tread');
+      this.swim = action('swim');
+      this.tread.setEffectiveWeight(0);
+      this.swim.setEffectiveWeight(0);
+    }
   }
 
-  /** Call once per frame with the avatar's current world position. */
-  update(dt: number, position: THREE.Vector3): void {
+  /** True when the clip set can swim. */
+  get canSwim(): boolean {
+    return this.swim !== null;
+  }
+
+  /** Call once per frame with the avatar's current world position, and whether it is swimming. */
+  update(dt: number, position: THREE.Vector3, swimming = false): void {
     if (dt <= 0) return;
     this.estimator.update(dt, position.x, position.z);
+    const target = swimming && this.swim ? 1 : 0;
+    this.water += (target - this.water) * (1 - Math.exp(-dt / SWIM_FADE));
+    if (Math.abs(target - this.water) < 0.01) this.water = target;
+    const land = 1 - this.water;
 
     const blend = gaitBlend(this.speed, this.info);
     this.phase = (this.phase + dt / blend.cycle) % 1;
-    this.idle.setEffectiveWeight(blend.idle);
+    this.idle.setEffectiveWeight(blend.idle * land);
     this.gaits.forEach((a, i) => {
-      a.setEffectiveWeight(blend.gaits[i]!);
+      a.setEffectiveWeight(blend.gaits[i]! * land);
       a.time = this.phase * a.getClip().duration;
     });
+    if (this.swim && this.tread) {
+      // Treading water at rest, the stroke once moving; the stroke's rate follows the pace.
+      const stroke = Math.min(1, this.speed / 0.6);
+      this.tread.setEffectiveWeight(this.water * (1 - stroke));
+      this.swim.setEffectiveWeight(this.water * stroke);
+      this.swim.timeScale = Math.max(0.6, Math.min(1.8, this.speed / SWIM_CLIP_SPEED));
+    }
     this.mixer.update(dt);
   }
 

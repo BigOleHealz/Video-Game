@@ -48,6 +48,11 @@ export class TouchState {
   handbrake = false;
   /** True while the local player is in a car; set by the game each frame. */
   driving = false;
+  /** True while the local player is in the water; set by the game each frame. */
+  swimming = false;
+  /** DIVE and RISE, held while swimming. */
+  dive = false;
+  rise = false;
   usePressed = false;
   /** Look deltas accumulated since the last read, in pixels. */
   lookDx = 0;
@@ -63,7 +68,10 @@ export class TouchState {
       if (this.handbrake) buttons |= Buttons.Handbrake;
     } else {
       if (this.sprint) buttons = (buttons & ~Buttons.Walk) | Buttons.Sprint;
-      if (this.fire) buttons |= Buttons.Fire;
+      if (this.swimming) {
+        if (this.dive) buttons |= Buttons.Dive;
+        if (this.rise) buttons |= Buttons.Rise;
+      } else if (this.fire) buttons |= Buttons.Fire;
     }
     return { moveX: a.moveX, moveZ, buttons };
   }
@@ -77,7 +85,7 @@ export class TouchState {
 
   reset(): void {
     this.stickX = this.stickY = 0;
-    this.sprint = this.fire = this.gas = this.brake = this.handbrake = false;
+    this.sprint = this.fire = this.gas = this.brake = this.handbrake = this.dive = this.rise = false;
   }
 }
 

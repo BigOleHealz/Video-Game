@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, BREATH, inWater, isBoat, MoveMode, seabedY, SWIM_DRAFT, SWIM_REST_Y, WATER_LEVEL, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
@@ -28,6 +28,7 @@ import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
 import { GameAudio } from './audio/game-audio';
+import { Marine } from './marine';
 
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
 const INTERP_DELAY_TICKS = 3;
@@ -174,6 +175,18 @@ async function main(): Promise<void> {
   /** Every car (traffic and parked) in one instanced set of draws: the scanned supercar once loaded, a dev box until then. */
   const fleet = new CarFleet(48, placeholderMaterial);
   world.scene.add(fleet.group);
+  /** Boats, their wakes and bow waves. */
+  const marine = new Marine(haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1, placeholderMaterial);
+  world.scene.add(marine.group);
+  const boatPoses: VehicleSnapshot[] = [];
+  /** How far above its feet a person in the water is drawn: the swim clips put the waterline at the root. */
+  const swimLift = (p: { y: number; mode?: number }): number => {
+    if (!p.mode) return 0;
+    if (p.mode === MoveMode.Swim) return SWIM_DRAFT;
+    // Over the seawall: from the water's height at the bottom of the move to none on the promenade.
+    return SWIM_DRAFT * Math.max(0, Math.min(1, p.y / SWIM_REST_Y));
+  };
+  const swimmingPose = (p: { y: number; mode?: number }): boolean => p.mode === MoveMode.Swim || (!!p.mode && p.y < SWIM_REST_Y * 0.5);
   if (haveAssets && assets.has(CAR_MODEL)) void assets.instantiate(CAR_MODEL, profile.tier === 'high' ? 0 : 1).then((model) => fleet.setModel(model)).catch((e: unknown) => console.warn('car failed to load', e));
   const carPoses: CarPose[] = [];
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
@@ -374,13 +387,15 @@ async function main(): Promise<void> {
     // Fixed-rate input: each sample is one simulation step on both client and server.
     accumulator += frameDt;
     input.touch.driving = (predictor?.state?.vehicle ?? 0) !== 0;
+    input.touch.swimming = !!predictor?.state && inWater(predictor.state);
     while (accumulator >= TICK_DT) {
       accumulator -= TICK_DT;
       if (!predictor || !connection.open) continue;
       const raw = input.sample();
       // On the gaming floor nobody fires; at the table you stay put (the server holds the seat too).
       const seated = casinoUi.seat >= 0;
-      const cmd = quantizeInput(casino ? { ...raw, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: raw.buttons & ~(Buttons.Fire | (seated ? Buttons.Sprint : 0)) } : raw);
+      const unarmed = predictor.state && inWater(predictor.state) ? { ...raw, buttons: raw.buttons & ~Buttons.Fire } : raw;
+      const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | (seated ? Buttons.Sprint : 0)) } : unarmed);
       previous = predictor.visual;
       const body = predictor.vehicle;
       previousBody = { pitch: body?.pitch ?? 0, roll: body?.roll ?? 0 };
@@ -404,7 +419,7 @@ async function main(): Promise<void> {
     for (const p of remotes) {
       seen.add(p.id);
       const avatar = avatarFor(p.id);
-      avatar.position.set(p.x, p.y, p.z);
+      avatar.position.set(p.x, p.y + swimLift(p), p.z);
       avatar.rotation.y = p.yaw;
     }
     for (const id of [...avatars.keys()]) if (id !== playerId && id !== DEALER_ID && !seen.has(id)) removeAvatar(id);
@@ -422,12 +437,17 @@ async function main(): Promise<void> {
     const vehicles = buffer.sampleVehicles(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.vehicles = vehicles;
     carPoses.length = 0;
+    boatPoses.length = 0;
     const seenCars = new Set<number>();
     for (const v of vehicles) {
       seenCars.add(v.id);
       const predicted = v.id === driving ? sim.vehicles.get(driving) : undefined;
       // Our own car is drawn where prediction puts it (set below), and its smoke starts there too.
       fx.car(predicted ? { ...v, x: predicted.x, z: predicted.z, yaw: predicted.yaw } : v, frameDt);
+      if (isBoat(v)) {
+        boatPoses.push(v);
+        continue;
+      }
       carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, steer: v.steer, speed: v.speed, wrecked: v.wrecked });
     }
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
@@ -444,8 +464,15 @@ async function main(): Promise<void> {
       const visual = blendPose(previous, predictor.visual, accumulator / TICK_DT);
       const avatar = avatarFor(playerId);
       avatar.visible = !driving && (selfSnap?.health ?? 1) > 0;
-      avatar.position.set(visual.x, self.y, visual.z);
+      avatar.position.set(visual.x, self.y + swimLift(self), visual.z);
       avatar.rotation.y = visual.yaw;
+      // Our own boat: where prediction puts it, its trim and heel from the predicted hull.
+      const ownBoat = driving ? boatPoses.findIndex((b) => b.id === driving) : -1;
+      const hull = predictor.vehicle;
+      if (ownBoat >= 0 && hull) {
+        const t = Math.min(1, accumulator / TICK_DT);
+        boatPoses[ownBoat] = { ...boatPoses[ownBoat]!, x: visual.x, z: visual.z, yaw: visual.yaw, speed: hull.speed, lateral: hull.lateral, pitch: previousBody.pitch + (hull.pitch - previousBody.pitch) * t, roll: previousBody.roll + (hull.roll - previousBody.roll) * t };
+      }
       const own = driving ? carPoses.find((c) => c.id === driving) : undefined;
       if (own) {
         own.x = visual.x;
@@ -461,7 +488,8 @@ async function main(): Promise<void> {
           own.speed = car.speed;
         }
       }
-      target.set(visual.x, self.y + (driving ? 1.2 : 1.5), visual.z);
+      // In the water the camera follows the swimmer's head, not a standing height.
+      target.set(visual.x, self.y + (driving ? (hull && isBoat(hull) ? 2.4 : 1.2) : inWater(self) ? swimLift(self) + 0.45 : 1.5), visual.z);
       // On foot the camera orbits a point over the right shoulder, matching the server's aim ray.
       if (!driving) {
         target.x += Math.cos(input.yaw) * SHOULDER_OFFSET;
@@ -483,10 +511,14 @@ async function main(): Promise<void> {
       document.exitPointerLock?.();
     }
     wasSeated = seatedNow;
-    const distance = driving ? 7.5 : seatedNow ? 3.2 : casino ? 3.6 : 5;
+    const onBoat = !!driving && !!predictor?.vehicle && isBoat(predictor.vehicle);
+    const distance = onBoat ? 13 : driving ? 7.5 : seatedNow ? 3.2 : casino ? 3.6 : 5;
+    // Over water the camera may follow a diver down, but stays clear of the seabed.
+    const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
+    const lowest = swimmer ? seabedY(CITY.lands, target.x, target.z) + 0.4 : 0.3;
     camera.position.set(
       target.x + Math.sin(input.yaw) * Math.cos(input.pitch) * distance,
-      Math.max(0.3, target.y - Math.sin(input.pitch) * distance),
+      Math.max(lowest, target.y - Math.sin(input.pitch) * distance),
       target.z + Math.cos(input.yaw) * Math.cos(input.pitch) * distance,
     );
     // Inside the gaming room the orbit camera stays within its walls and ceiling.
@@ -508,10 +540,12 @@ async function main(): Promise<void> {
       hour = (hour + frameDt / 10) % 24;
       world.setTimeOfDay(hour);
     }
+    const swimmers = new Set<number>(remotes.filter(swimmingPose).map((p) => p.id));
+    if (predictor?.state && swimmingPose(predictor.state)) swimmers.add(playerId);
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
       if (!avatar?.visible) loco.reset();
-      else loco.update(frameDt, avatar.position);
+      else loco.update(frameDt, avatar.position, swimmers.has(id));
     }
     // Guns go on after the clips, so the arm IK overrides the clip's arms and nothing else.
     for (const p of remotes) {
@@ -527,7 +561,7 @@ async function main(): Promise<void> {
     destructionView.update(frameDt, movers);
     tracers.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
-    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted });
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: Math.max(0, Math.min(1, (WATER_LEVEL - camera.position.y) * 1.5)) });
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.peds = peds;
     audio.update({
@@ -539,6 +573,7 @@ async function main(): Promise<void> {
       own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
     fleet.update(carPoses);
+    marine.update(boatPoses, frameDt, target);
     pedView.update(peds, camera, frameDt);
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night));
     fx.shakeCamera(camera, frameDt);
@@ -574,6 +609,7 @@ async function main(): Promise<void> {
     tracers.dispose();
     fx.dispose();
     fleet.dispose();
+    marine.dispose();
     pedView.dispose();
     weapons.dispose();
     audio.dispose();
