@@ -227,7 +227,7 @@ export class Room {
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
     this.towers = new Towers(this.sim);
-    this.estates = new Estates(this.sim, layout, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
+    this.estates = new Estates(this.sim, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.sprint = new Sprint(this.sim);
     this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
       hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick),
@@ -289,7 +289,7 @@ export class Room {
       : null;
     this.sim.onRide = (id, event) => this.skatePark?.onRide(id, event, this.tick);
     // Officers can't follow anyone into a pocket room; they go by the street door.
-    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : (this.towers.doorOf(id) ?? this.estates.doorOf(id)));
+    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : this.towers.doorOf(id));
   }
 
   /** Whether new players start with police heat on (off in tests unless asked for, like traffic). */

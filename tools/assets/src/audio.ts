@@ -43,6 +43,9 @@ export const SOUNDS: Record<string, SoundSource> = {
   /** Herring gulls: everyday calls, and the shriek a flock gives when gunfire scatters it. */
   gull: { files: n('birds', 'gull', 3) },
   'gull-alarm': { files: ['birds/gull-alarm'], gain: 1.2 },
+  /** A swimmer screaming as a shark takes them, and the water bubbling out over it. */
+  'drown-scream': { files: n('voice', 'drown-scream', 3) },
+  gurgle: { files: n('water', 'gurgle', 2) },
 };
 
 /** Recordings that exist in one format only (MP3 plays everywhere). Paths under assets/audio. */

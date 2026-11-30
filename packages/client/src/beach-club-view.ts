@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CLUB_DECK, CLUB_FIXTURES, CLUB_POOL, CLUB_STAGE, CLUB_STAIRS, CLUB_TEMPO, fixtureBase, stairTreads, type Fixture } from '@game/shared';
+import { CLUB_DECK, CLUB_FIXTURES, CLUB_PIT, CLUB_POOL, CLUB_POOL_SURFACE, CLUB_STAGE, CLUB_TEMPO, fixtureBase, poolTreads, type Fixture } from '@game/shared';
 
 const std = (params: THREE.MeshStandardNodeMaterialParameters): THREE.MeshStandardNodeMaterial => new THREE.MeshStandardNodeMaterial({ metalness: 0, ...params });
 
@@ -81,7 +81,6 @@ export class BeachClubView {
     const slab = (w: number, e: number, n: number, s: number, t: number, b = 0): Box => [e - w, t - b, s - n, (w + e) / 2, (t + b) / 2, (n + s) / 2];
     stone.push(slab(dw, pw, dn, ds, D.y - 0.02), slab(pe, de, dn, ds, D.y - 0.02), slab(pw, pe, dn, pn, D.y - 0.02), slab(pw, pe, ps, ds, D.y - 0.02));
     stone.push(slab(S.x - S.w / 2, S.x + S.w / 2, S.z - S.d / 2, S.z + S.d / 2, D.y + S.rise, D.y));
-    for (const s of CLUB_STAIRS) for (const t of stairTreads(s)) stone.push([t.hx * 2, t.top, t.hz * 2, t.x, t.top / 2, t.z]);
     for (const f of CLUB_FIXTURES) {
       if (f.kind === 'pylon' || f.kind === 'planter') stone.push([f.w, f.h, f.d, f.x, top(f) + f.h / 2, f.z]);
       if (f.kind === 'lintel') stone.push([f.w, f.h - f.bottom!, f.d, f.x, top(f) + (f.bottom! + f.h) / 2, f.z]);
@@ -111,20 +110,24 @@ export class BeachClubView {
     for (const g of strips) g.dispose();
     this.add(paved, std({ map: paving, roughness: 0.8 }), false, true);
 
-    // The pool: tiled basin (floor and treads) and the water.
+    // The pool, sunk into the sand: a tiled basin (floor, treads and their risers, walls) and the water.
+    const deep = D.y - CLUB_PIT.floor;
     const tile: Box[] = [
-      [P.w, 0.02, P.d, P.x, D.y - P.depth, P.z],
-      [P.w, 0.02, 0.7, P.x, D.y - 0.2, pn + 0.35],
-      [P.w, 0.02, 0.7, P.x, D.y - 0.4, pn + 1.05],
-      [P.w, 0.2, 0.02, P.x, D.y - 0.1, pn + 0.7],
-      [P.w, 0.2, 0.02, P.x, D.y - 0.3, pn + 1.4],
-      [0.02, P.depth, P.d, pw + 0.01, D.y - P.depth / 2, P.z],
-      [0.02, P.depth, P.d, pe - 0.01, D.y - P.depth / 2, P.z],
-      [P.w, P.depth, 0.02, P.x, D.y - P.depth / 2, ps - 0.01],
-      [P.w, 0.2, 0.02, P.x, D.y - 0.1, pn + 0.01],
+      [P.w, 0.02, P.d, P.x, CLUB_PIT.floor, P.z],
+      [0.02, deep, P.d, pw + 0.01, CLUB_PIT.floor + deep / 2, P.z],
+      [0.02, deep, P.d, pe - 0.01, CLUB_PIT.floor + deep / 2, P.z],
+      [P.w, deep, 0.02, P.x, CLUB_PIT.floor + deep / 2, ps - 0.01],
     ];
+    let above: number = D.y;
+    for (const t of poolTreads()) {
+      tile.push([P.w, 0.02, t.south - t.north, P.x, t.top, (t.north + t.south) / 2]);
+      tile.push([P.w, above - t.top, 0.02, P.x, (above + t.top) / 2, t.north + 0.01]);
+      above = t.top;
+    }
+    const last = poolTreads().at(-1)!;
+    tile.push([P.w, last.top - CLUB_PIT.floor, 0.02, P.x, (last.top + CLUB_PIT.floor) / 2, last.south]);
     this.boxes(tile, std({ color: 0x67c4c8, roughness: 0.35 }), false);
-    const water = new THREE.PlaneGeometry(P.w, P.d).rotateX(-Math.PI / 2).translate(P.x, D.y - 0.07, P.z);
+    const water = new THREE.PlaneGeometry(P.w, P.d).rotateX(-Math.PI / 2).translate(P.x, CLUB_POOL_SURFACE, P.z);
     this.add(water, std({ color: 0x3fb7c9, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.55, emissive: 0x1a6f7a, emissiveIntensity: 0.25, depthWrite: false }), false, false);
 
     // Teak: the pergola's slats, posts, back bar, stools, daybeds, tables and sofa frames.
