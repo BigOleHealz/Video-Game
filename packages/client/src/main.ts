@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
-import { PUNCH_WINDUP, towerRoomAt } from '@game/shared';
+import { jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -837,8 +837,14 @@ async function main(): Promise<void> {
     }
     const mine = avatars.get(playerId);
     if (mine?.visible && self && selfSnap) modes.set(playerId, ragdolls.track(`p${playerId}`, mine, { id: playerId, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y, alive: selfSnap.health > 0, down: selfSnap.down, tick: buffer.latestTick }, frameDt, () => locomotion.get(playerId)?.getUp() ?? null));
+    // Carjack door pull: progress through the pull from the ticks left (ours from prediction, so it starts on time).
+    // The walk round to the door is ordinary locomotion; the pull layer covers only the time at the door.
+    const pulls = new Map<number, number | null>(remotes.map((p) => [p.id, jackPull(p)]));
+    if (predictor?.state) pulls.set(playerId, jackPull(predictor.state));
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
+      loco.doorPull = pulls.get(id) ?? null;
+      loco.pullSeconds = JACK_TICKS * TICK_DT;
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
       else loco.update(frameDt, avatar.position, swimmers.has(id));
       if (avatar) wetness.update(id, avatar, swimmers.has(id), frameDt);
