@@ -391,12 +391,48 @@ export class Police {
     }
     if (pick < 0) return;
     const n = this.nodes[pick]!;
+    this.deploy(target, n.x, n.z, Math.atan2(-(x - n.x), -(z - n.z)), tick);
+  }
+
+  /**
+   * Puts an officer after `target` at (x, z): out of a cruiser or at a roadblock, as well as the
+   * corner dispatch above. `look` picks the body (a cruiser's seated officer keeps theirs). Returns the id.
+   */
+  deploy(target: number, x: number, z: number, yaw: number, tick: number, look = this.rng.int(0, POLICE_LOOKS)): number {
     const id = this.nextId++;
     if (this.nextId > 0xfff0) this.nextId = OFFICER_ID_BASE;
     this.officers.set(id, {
-      id, x: n.x, y: 0, z: n.z, yaw: Math.atan2(-(x - n.x), -(z - n.z)), health: OFFICER_HEALTH, target, look: this.rng.int(0, POLICE_LOOKS),
+      id, x, y: 0, z, yaw, health: OFFICER_HEALTH, target, look: look % POLICE_LOOKS,
       speed: 0, visible: false, nextSense: tick, nextShot: tick + OFFICER_FIRST_SHOT_TICKS, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, route: [],
     });
+    this.alive.push(this.officers.get(id)!);
+    return id;
+  }
+
+  /** Takes a living officer off the street (back into their cruiser). */
+  remove(id: number): void {
+    const o = this.officers.get(id);
+    if (!o || o.health <= 0) return;
+    this.officers.delete(id);
+    const i = this.alive.indexOf(o);
+    if (i >= 0) this.alive.splice(i, 1);
+  }
+
+  /** Where a living officer stands, or null (dead or gone). */
+  officer(id: number): { x: number; z: number; look: number } | null {
+    const o = this.officers.get(id);
+    return o && o.health > 0 ? o : null;
+  }
+
+  /** A cruiser or roadblock saw `id` at (x, z): the same contact an officer on foot reports. */
+  spot(id: number, x: number, z: number, tick: number): void {
+    const s = this.sessions.get(id);
+    if (s?.enabled) this.contact(s, x, z, tick);
+  }
+
+  /** The officers on foot after `target` (the crew the dispatcher keeps topped up). */
+  crewSize(target: number): number {
+    return this.crew(target).length;
   }
 
   private crew(target: number): Officer[] {

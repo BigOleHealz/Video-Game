@@ -22,6 +22,8 @@ import { PED_LOOKS } from './pedestrians';
 
 /** Traffic vehicle ids start here, clear of the layout's parked cars. */
 export const TRAFFIC_ID_BASE = 100;
+/** Traffic ids wrap below here; police cruisers use the range above. */
+export const TRAFFIC_ID_END = 0xe000;
 /** Cars on the mainland grid at once. */
 export const TRAFFIC_COUNT = 10;
 /** Town cruising speed, m/s (about 40 km/h); each driver keeps their own pace around it. */
@@ -134,7 +136,7 @@ export class Traffic {
     if (!force) for (const v of this.sim.vehicles.values()) if (Math.hypot(v.x - x, v.z - z) < SPAWN_CLEAR_OF_CARS) return 0;
     if (!force) for (const p of this.sim.players.values()) if (Math.hypot(p.x - x, p.z - z) < clearOfPlayers) return 0;
     const id = this.nextId++;
-    if (this.nextId > 0xfff0) this.nextId = TRAFFIC_ID_BASE;
+    if (this.nextId >= TRAFFIC_ID_END) this.nextId = TRAFFIC_ID_BASE;
     // Somebody from the street cast at the wheel: pulled out, they become a pedestrian with the same body.
     const occupant = 1 + this.rng.int(0, PED_LOOKS);
     const pace = 0.88 + this.rng.next() * 0.22;
