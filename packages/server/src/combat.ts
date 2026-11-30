@@ -109,6 +109,7 @@ import type { Zombies } from './zombies';
 import type { Marine } from './marine';
 import type { Birds } from './birds';
 import { GUNFIRE_SCARE } from './pedestrians';
+import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, type Glass } from './glass';
 
 /** How long a sunk car with nobody aboard stays on the seabed before it's cleared (30 Hz ticks): 20 s. */
 export const SUNK_TICKS = 600;
@@ -168,6 +169,8 @@ export class Combat {
   onPersonHit?: (v: VehicleState, pace: number, nx: number, nz: number) => void;
   /** Someone (player, pedestrian or officer) was just killed: they drop their cash. */
   onDeath?: (id: number, tick: number) => void;
+  /** The room's windows: shots, blows, blasts and crashes break them. */
+  glass?: Glass;
   /** Where guns come from (shared combat.ts): what people start and respawn with, and whether officers drop one. */
   armory: Armory = 'testing';
 
@@ -181,6 +184,8 @@ export class Combat {
       // The hit came from against the contact normal.
       if (incoming > DENT_SPEED && !isBoat(v)) dentVehicle(v, -nx, -nz, (incoming - DENT_SPEED) * DENT_PER_MS);
       if (incoming > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, (incoming - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.clock());
+      // Driven into a shopfront: the glass the car body reaches goes.
+      if (incoming > CAR_GLASS_SPEED) this.glass?.breakNear(v.x, CAR_GLASS_HEIGHT, v.z, CAR_GLASS_REACH);
     };
   }
 
@@ -293,7 +298,7 @@ export class Combat {
     if (wall?.vehicle !== undefined) {
       if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'vehicle', target: wall.vehicle });
       this.damageVehicle(wall.vehicle, weapon.vehicleDamage ?? 0, tick, id);
-    }
+    } else if (wall) this.glass?.hitAt(p.x + fx * wall.t, y, p.z + fz * wall.t);
   }
 
   /** A round along `ray`; `own` is the vehicle it's fired from, which it leaves through the window. */
@@ -334,6 +339,8 @@ export class Combat {
     else if (wall?.vehicle !== undefined) {
       this.damageVehicle(wall.vehicle, weapon.damage, tick, id);
       this.shootTyre(wall.vehicle, to);
+    } else if (wall && this.glass?.hitAt(...to)) {
+      // Through the glass: the pane takes the round.
     } else if (wall?.chunk !== undefined) {
       const total = (this.chunkDamage.get(wall.chunk) ?? 0) + weapon.damage;
       if (total >= CHUNK_HEALTH) {
@@ -474,10 +481,12 @@ export class Combat {
   /** An explosion effect only (the caller works out its own damage), for every client to draw. */
   addBlast(x: number, y: number, z: number): void {
     if (this.blasts.length < 255) this.blasts.push({ x, y, z });
+    this.glass?.breakNear(x, y, z, BLAST_GLASS_RADIUS);
   }
 
   blast(x: number, y: number, z: number, tick: number, source = 0, attacker = 0): void {
     if (this.blasts.length < 255) this.blasts.push({ x, y, z });
+    this.glass?.breakNear(x, y, z, BLAST_GLASS_RADIUS);
     for (const [id, p] of this.sim.players) {
       if (isDead(p) || p.vehicle) continue;
       const d = Math.hypot(p.x - x, p.y + 0.9 - y, p.z - z);
