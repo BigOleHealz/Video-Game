@@ -34,6 +34,7 @@ import { Hoops, liftFor, type Pose } from './hoops';
 import { Volley, VOLLEY_WATCH_RADIUS } from './volley';
 import { VolleyView } from './volley-view';
 import { BeachClubView } from './beach-club-view';
+import { BeachView } from './beach-view';
 import { rideAttitude, RidesView, SkateParkView, type RidePose } from './ride-view';
 import { poseRider, riderPlacement, type RiderFrame } from './ride-pose';
 import { SkateUi } from './skate';
@@ -178,7 +179,7 @@ async function main(): Promise<void> {
     streamer.update(CITY.spawn.x, CITY.spawn.z);
     streamer.settle();
     world.scene.add(streamer.group);
-    const streets = buildStreets(CITY, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete') });
+    const streets = buildStreets(CITY, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand') });
     skin = new ChunkSkin(kit, CITY, sim.destruction);
     world.scene.add(streets.group, skin.group);
     world.setGroundVisible(false);
@@ -410,6 +411,9 @@ async function main(): Promise<void> {
   /** Harbor Key Beach Club: the deck, pool, bar, cabanas and DJ stage (its cast are posted pedestrians). */
   const beachClubView = new BeachClubView(profile.tier !== 'low');
   world.scene.add(beachClubView.group);
+  /** Harbor Key beach's sunbeds, umbrellas and dune grass. */
+  const beachView = new BeachView(CITY, profile);
+  world.scene.add(beachView.group);
   /** Harbor Key Skate Park: the pad and its fun boxes and rails, the boards and bikes, and the run's line and calls. */
   const skateParkView = new SkateParkView();
   world.scene.add(skateParkView.group);
@@ -1227,6 +1231,7 @@ async function main(): Promise<void> {
       if (floor !== undefined) p.y = floor;
     }
     beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT);
+    beachView.update(camera.position);
     debug.peds = peds;
     // The basketball: in its holder's hands as they're drawn, or replaying the server's shot.
     const poseOf = (id: number): Pose | null => {
@@ -1353,6 +1358,7 @@ async function main(): Promise<void> {
     volley.dispose();
     volleyView.dispose();
     beachClubView.dispose();
+    beachView.dispose();
     skateParkView.dispose();
     ridesView.dispose();
     skateUi.dispose();

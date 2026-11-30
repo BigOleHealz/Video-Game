@@ -121,6 +121,10 @@ The whole downtown grid with streaming, towers with LOD and impostors, interiors
 **M3. Water, the causeway and Harbor Key**
 The bay water, swimming and diving, boats with wakes, the causeway drawbridge, the Harbor Key avenue and beach, the market and fuel station, the beach club, and the sports and skate mini games. Marine life.
 
+*Harbor Key beach and courts polish (the user's asks, 2026-11-30):*
+- **Beach look.** Sand instead of paving (ambientCG Ground093C, toned warm), a dune ridge over the seawall's collider that slopes wet into the water with the foam on its waterline, dune grass, palms, and rows of sunbeds with umbrellas (colliders shared with the server). Next step if wanted: walking down into the surf, which needs a wading mode in the shared sim instead of the seawall vault.
+- **Basketball quality.** Players dribble with the ball bouncing in sync with the hand (in-place mocap), shoot with a real jump-shot and set-shot motion, pass with a chest pass, and the ball reads right off the rim, backboard and floor (spin, damping, a proper bounce sound).
+
 **M4. Lantern Point and East Quay**
 The estates with safes, the marina and yacht club, the superyacht, the jetty and high dive, the reef dive and spearfishing, and pier fishing.
 
