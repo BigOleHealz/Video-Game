@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { float, instancedDynamicBufferAttribute, positionLocal, sin, smoothstep, vec3 } from 'three/tsl';
+import { float, instancedDynamicBufferAttribute, positionGeometry, positionLocal, sin, smoothstep, vec3 } from 'three/tsl';
 import { CHEETAH, Dent, DENT_FULL } from '@game/shared';
 import { CHEETAH_STYLE, type CarStyle } from './car-styles';
 
@@ -214,13 +214,14 @@ export class CarFleet {
   private axle = new THREE.Vector3(1, 0, 0);
   /** Per car: how dented its front, rear, left and right are (0..1), and its roof. Read by every body part's vertex stage. */
   private dentSides: THREE.InstancedBufferAttribute;
-  private dentRoof: THREE.InstancedBufferAttribute;
+  /** Per car: roof dent (0..1), then the cosine and sine of its yaw (to turn the push into the instanced frame). */
+  private dentMore: THREE.InstancedBufferAttribute;
   private frustum = new THREE.Frustum();
   private viewProj = new THREE.Matrix4();
   private sphere = new THREE.Sphere();
   /** A car's dents as last written (front, rear, left, right, roof; 0..1), for tests. */
   dentsAt(i: number): number[] {
-    return [this.dentSides.getX(i), this.dentSides.getY(i), this.dentSides.getZ(i), this.dentSides.getW(i), this.dentRoof.getX(i)];
+    return [this.dentSides.getX(i), this.dentSides.getY(i), this.dentSides.getZ(i), this.dentSides.getW(i), this.dentMore.getX(i)];
   }
 
   /** Cars drawn last frame (for tests and the perf readout). */
@@ -235,7 +236,7 @@ export class CarFleet {
     private readonly wheelShadows = true,
   ) {
     this.dentSides = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    this.dentRoof = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage);
+    this.dentMore = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
     this.placeholder.count = 0;
     this.placeholder.castShadow = true;
@@ -366,29 +367,32 @@ export class CarFleet {
    * without passing through the cabin, a door caves in most at its middle, and the roof sinks over
    * the cabin. A ripple scaled by the damage breaks the flat push into creases. Normals are left as
    * they were: the shading reads the creases only through the moved silhouette and reflections.
+   *
+   * The instance matrix is applied before a material's positionNode, so the zones are found from
+   * the raw geometry (the car frame) and the push is turned by the car's yaw into the instanced
+   * position. (Its pitch and roll, a few degrees, are left out of the push.)
    */
   private crumple(box: THREE.Box3): THREE.Node {
-    const p = positionLocal;
+    const p = positionGeometry;
     const length = Math.max(box.max.z, -box.min.z);
     const width = Math.max(box.max.x, -box.min.x);
     const height = box.max.y;
     const sides = instancedDynamicBufferAttribute(this.dentSides, 'vec4' as const);
-    const roof = instancedDynamicBufferAttribute(this.dentRoof, 'float' as const);
+    // Roof dent, then the cosine and sine of the car's yaw.
+    const more = instancedDynamicBufferAttribute(this.dentMore, 'vec4' as const);
     const doors = float(1).sub(p.z.div(length).mul(p.z.div(length))).clamp(0, 1);
     const front = sides.x.mul(smoothstep(length * 0.3, length, p.z.negate()));
     const rear = sides.y.mul(smoothstep(length * 0.3, length, p.z));
     const left = sides.z.mul(smoothstep(width * 0.15, width, p.x.negate())).mul(doors);
     const right = sides.w.mul(smoothstep(width * 0.15, width, p.x)).mul(doors);
-    const top = roof.mul(smoothstep(height * 0.6, height, p.y));
+    const top = more.x.mul(smoothstep(height * 0.6, height, p.y));
     const crush = front.add(rear).add(left).add(right).add(top);
     const ripple = sin(p.x.mul(11).add(p.z.mul(6))).mul(sin(p.y.mul(14).add(p.z.mul(9)))).mul(crush);
-    return p.add(
-      vec3(
-        left.sub(right).mul(CRUMPLE.side).add(ripple.mul(0.025)),
-        top.mul(-CRUMPLE.roof).sub(front.mul(0.1)).sub(rear.mul(0.06)).add(ripple.mul(0.04)),
-        front.mul(CRUMPLE.front).sub(rear.mul(CRUMPLE.rear)).add(ripple.mul(0.025)),
-      ),
-    );
+    const ox = left.sub(right).mul(CRUMPLE.side).add(ripple.mul(0.025));
+    const oy = top.mul(-CRUMPLE.roof).sub(front.mul(0.1)).sub(rear.mul(0.06)).add(ripple.mul(0.04));
+    const oz = front.mul(CRUMPLE.front).sub(rear.mul(CRUMPLE.rear)).add(ripple.mul(0.025));
+    // A turn about +Y by the yaw: x' = x cos + z sin, z' = z cos - x sin.
+    return positionLocal.add(vec3(ox.mul(more.y).add(oz.mul(more.z)), oy, oz.mul(more.y).sub(ox.mul(more.z))));
   }
 
   /** The matrix that places a car's body (fitted frame) in the world: yaw, then suspension pitch and roll about its pivot. */
@@ -429,7 +433,7 @@ export class CarFleet {
       const paint = car.police ? POLICE_PAINT : this.style.repaint ? paintFor(car.id) : ORIGINAL;
       const d = car.dents;
       this.dentSides.setXYZW(i, (d?.[Dent.Front] ?? 0) / DENT_FULL, (d?.[Dent.Rear] ?? 0) / DENT_FULL, (d?.[Dent.Left] ?? 0) / DENT_FULL, (d?.[Dent.Right] ?? 0) / DENT_FULL);
-      this.dentRoof.setX(i, (d?.[Dent.Roof] ?? 0) / DENT_FULL);
+      this.dentMore.setXYZW(i, (d?.[Dent.Roof] ?? 0) / DENT_FULL, Math.cos(car.yaw), Math.sin(car.yaw), 0);
       for (const part of meshes) {
         if (part.mount.kind === 'body') part.mesh.setMatrixAt(i, this.m);
         else part.mesh.setMatrixAt(i, this.wheelMatrix(part.mount.kind, part.mount.corner, car, turns));
@@ -445,7 +449,7 @@ export class CarFleet {
     this.group.visible = n > 0;
     for (const id of this.rolled.keys()) if (!this.seen.has(id)) this.rolled.delete(id);
     this.dentSides.needsUpdate = true;
-    this.dentRoof.needsUpdate = true;
+    this.dentMore.needsUpdate = true;
     for (const part of meshes) {
       part.mesh.count = n;
       part.mesh.instanceMatrix.needsUpdate = true;
