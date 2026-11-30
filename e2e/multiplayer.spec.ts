@@ -452,7 +452,6 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
     dead.sort((m, n) => rank(m) - rank(n));
     return dead[0] ? { x: dead[0].x, z: dead[0].z, away: Math.round(Math.hypot(dead[0].x - me.x, dead[0].z - me.z)) } : null;
   });
-  await join(b);
   // An officer turns up, and the other player sees the same one.
   const officers = (page: Page) => game(page, (g) => (g as unknown as Debug).peds.filter((q) => q.look >= 128 && q.health > 0).map((q) => q.id));
   await expect.poll(async () => (await officers(a)).length, { timeout: 10_000 }).toBeGreaterThan(0).catch(async (e: Error) => {
@@ -461,9 +460,20 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
     const seen = await game(a, (g) => JSON.stringify({ me: g.self && [g.self.x, g.self.z], wanted: (g as unknown as Debug).wanted, officers: (g as unknown as Debug).peds.filter((q) => q.look >= 128).map((q) => [q.id, q.x, q.z, q.health]), cars: (g as unknown as { vehicles: { id: number; x: number; z: number; police?: boolean }[] }).vehicles.filter((v) => v.police).map((v) => [v.id, v.x, v.z]) }));
     throw new Error(`${e.message}\n${seen}`);
   });
-  const [cop] = await officers(a);
-  // B has only just joined: its first frames wait on loading and compiling, so give it longer.
-  await expect.poll(async () => (await officers(b)).includes(cop!), { timeout: 20_000 }).toBe(true);
+  // B joins only once A has an officer on them. One star with no officer in sight lapses after 10 s (ESCAPE_TICKS), and
+  // a software-rendered join can take longer than that: joining first let A's star lapse and the police stand down
+  // before anyone was counted (A back at 'clear' with no officers, twice on slow shards).
+  await join(b);
+  // B has only just joined: its first frames wait on loading and compiling, so give it longer. Both see the same officer:
+  // any one A sees (the first can fall or be replaced while B loads, so not just the one A saw first).
+  let both = '';
+  await expect.poll(async () => {
+    const [mine, theirs] = await Promise.all([officers(a), officers(b)]);
+    both = JSON.stringify({ a: mine, b: theirs, wanted: await game(a, (g) => (g as unknown as Debug).wanted) });
+    return mine.some((id) => theirs.includes(id));
+  }, { timeout: 20_000 }).toBe(true).catch((e: Error) => {
+    throw new Error(`${e.message}\n${both}`);
+  });
   // The pedestrian dropped a bag of cash that both players see; walking over it puts it in the wallet.
   type Bags = { drops: { id: number; x: number; z: number }[]; cash: number };
   // Stand the police down (P) so the officers stop shooting at A on the way to the bag.
@@ -580,17 +590,21 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
     const c = (await cheetah()) ?? car;
     last = { me: s, car: c };
     const d = Math.hypot(s.x - c.x, s.z - c.z);
-    await a.evaluate(([dx, dz, far]) => {
+    // On-foot momentum (#230) carves a sprint's turns wide: sprinting to within 6 m left A circling the car at 4.6 m on
+    // a slow runner. Sprint only while far off, and take the last few metres at a walk (Alt).
+    await a.evaluate(([dx, dz, far, near]) => {
       const g = (window as unknown as { __game: { setYaw(y: number): void; press(code: string, down: boolean): void } }).__game;
       g.setYaw(Math.atan2(-dx!, -dz!));
       g.press('ShiftLeft', far === 1);
-    }, [c.x - s.x, c.z - s.z, d > 6 ? 1 : 0]);
+      g.press('AltLeft', near === 1);
+    }, [c.x - s.x, c.z - s.z, d > 14 ? 1 : 0, d < 7 ? 1 : 0]);
     return d;
   }, { timeout: walkMs, intervals: [200], message: 'A never reached the Cheetah' }).toBeLessThan(4).catch((e: Error) => {
     throw new Error(`${e.message}\n${JSON.stringify(last)}`);
   });
   await game(a, (g) => g.press('KeyW', false));
   await game(a, (g) => g.press('ShiftLeft', false));
+  await game(a, (g) => g.press('AltLeft', false));
   const parked = (await cheetah())!;
 
   await game(a, (g) => g.press('KeyE', true));
@@ -604,7 +618,17 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   await expect.poll(async () => {
     const s = (await game(a, (g) => g.self))!;
     return Math.hypot(s.x - parked.x, s.z - parked.z);
-  }, { timeout: 15_000, intervals: [200] }).toBeGreaterThan(12);
+  }, { timeout: 15_000, intervals: [200] }).toBeGreaterThan(12).catch(async (e: Error) => {
+    // Where the car stopped and what was round it: a CI run stalled at 10.7 m with nothing to show why.
+    type Near = { id: number; x: number; z: number; speed?: number; health?: number };
+    const dbg = await game(a, (g) => {
+      const G = g as unknown as { self: { x: number; z: number; vehicle: number }; vehicles: Near[]; remotes: Near[]; peds: Near[] };
+      const me = G.self;
+      const close = (o: Near) => Math.hypot(o.x - me.x, o.z - me.z) < 15;
+      return JSON.stringify({ me: [me.x, me.z, me.vehicle], car: G.vehicles.find((v) => v.id === 1), cars: G.vehicles.filter((o) => o.id !== 1 && close(o)).map((o) => [o.id, o.x, o.z, o.speed]), remotes: G.remotes.filter(close), peds: G.peds.filter(close).map((q) => [q.id, q.x, q.z, q.health]) });
+    });
+    throw new Error(`${e.message}\nparked ${JSON.stringify(parked)}\n${dbg}`);
+  });
   await game(a, (g) => g.press('KeyW', false));
 
   // B sees the car well away from where it was parked.
@@ -619,19 +643,24 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   expect(fuelB).toBeLessThan(100);
   expect(Math.abs(fuelA - fuelB)).toBeLessThan(0.3);
 
-  // A looks back over the boot and lets go: the camera stays looking back, with no snap behind the car.
-  type Look = { yaw: number; setYaw(y: number): void; vehicles: Car[] };
+  // A looks back over the boot and lets go: the camera stays looking back, with no snap behind the car. Measure against
+  // the car A drives (its predicted pose, which the camera turns with), not the interpolated one 100 ms behind it: the
+  // car can still be turning as it rolls to a stop, and that lag alone read as a 0.4 rad drift on a slow runner.
+  type Look = { yaw: number; setYaw(y: number): void; visual: { yaw: number } | null };
   const offset = () => game(a, (g) => {
-    const l = g as unknown as Look & { vehicles: (Car & { yaw: number })[] };
-    const yaw = l.vehicles.find((v) => v.id === 1)!.yaw;
+    const l = g as unknown as Look;
+    const yaw = l.visual!.yaw;
     return Math.atan2(Math.sin(l.yaw - yaw), Math.cos(l.yaw - yaw));
   });
+  const carYaw = () => game(a, (g) => (g as unknown as Look).visual!.yaw);
   await game(a, (g) => {
-    const l = g as unknown as Look & { vehicles: (Car & { yaw: number })[] };
-    l.setYaw(l.vehicles.find((v) => v.id === 1)!.yaw + Math.PI);
+    const l = g as unknown as Look;
+    l.setYaw(l.visual!.yaw + Math.PI);
   });
+  const yawBefore = await carYaw();
   await a.waitForTimeout(2500);
-  expect(Math.abs(await offset())).toBeGreaterThan(Math.PI - 0.3);
+  const look = await offset();
+  expect(Math.abs(look), `camera offset from the car; the car turned ${((await carYaw()) - yawBefore).toFixed(2)} rad meanwhile`).toBeGreaterThan(Math.PI - 0.3);
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();

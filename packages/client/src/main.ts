@@ -1219,6 +1219,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     /** Each fleet's roof top in its car's frame (road at y = 0), for checking that seated heads clear it. */
     get carRoofs() { return fleets.map((f) => ({ id: f.style.id, y: f.roof.y, loaded: f.loaded })); },
     get carsDrawn() { return fleets.reduce((n, f) => n + f.drawn, 0); },
+    /** Loads every car style this tier draws now instead of on first sight (perf soak: a police cruiser that turned up mid-soak read as growth). */
+    loadCarStyles() { fleets.forEach((_, i) => loadFleet(i)); },
     get policeBars() { return policeLights.drawn; },
     get boatBars() { return boatLights.drawn; },
     /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */

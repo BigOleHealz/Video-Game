@@ -293,12 +293,18 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // step waits on a frame, so its wall time follows the runner's CPU: the same commit has taken 3.4
   // and over 5 minutes on different runners. Frame time is reported, not gated (see the top of this
   // file), so the timeout only guards against a hang and leaves room for a slow runner.
-  test.setTimeout(600_000);
+  // Raised from 600 s on 2026-11-30: with the resort tower, raised bridges and car crumple in the Medium scene, CI runs hit
+  // 600 s in the last lap (a slow frame, not a hang). The job's own 20-minute limit still bounds it.
+  test.setTimeout(900_000);
   await page.setViewportSize({ width: 480, height: 270 });
   const { cdp } = await open(page, 'medium');
   // The pedestrian and officer cast loads and compiles in the background, which takes a while under
   // SwiftShader. Counting before it lands made a late warm-up look like growth between laps.
   await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 180_000 }).toBe(true);
+  // Car styles load on first sight, and the police cruiser's (10 geometries, 6 textures) arrives with the first patrol, which
+  // the crash can bring in any lap. Load them all before counting so a late patrol isn't read as a leak.
+  await game(page, 'g.loadCarStyles()');
+  await expect.poll(() => game<boolean>(page, 'return g.carRoofs.every((f) => f.loaded)'), { timeout: 120_000 }).toBe(true);
   // The street furniture loads once the first download is well over (eight seconds of play, which under SwiftShader
   // is many more on the clock); its geometry and textures land on the GPU with its first drawn frame. Count after that.
   await expect.poll(() => game<boolean>(page, 'return g.props.furnitureReady'), { timeout: 120_000 }).toBe(true);
