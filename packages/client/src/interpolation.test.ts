@@ -19,7 +19,7 @@ describe('SnapshotBuffer', () => {
   });
 
   it('blends a car body\'s pitch and roll between snapshots, and extrapolates a slide sideways', () => {
-    const car = (x: number, pitch: number, roll: number) => ({ id: 5, x, y: 0, z: 0, yaw: 0, speed: 0, lateral: 4, spin: 0, steer: 0, pitch, pitchRate: 0, roll, rollRate: 0, driver: 0, shift: 0, health: 250, wrecked: false });
+    const car = (x: number, pitch: number, roll: number) => ({ id: 5, x, y: 0, z: 0, yaw: 0, speed: 0, lateral: 4, spin: 0, steer: 0, pitch, pitchRate: 0, roll, rollRate: 0, driver: 0, shift: 0, health: 250, wrecked: false, occupant: 0 });
     const buffer = new SnapshotBuffer();
     buffer.push(10, [], [car(0, 0.02, -0.04)]);
     buffer.push(12, [], [car(1, 0.04, 0)]);

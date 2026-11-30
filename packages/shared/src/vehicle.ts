@@ -73,6 +73,8 @@ export interface VehicleState {
   ai?: boolean;
   /** What it is (VehicleModel in boat.ts). Missing means the Cheetah. */
   model?: number;
+  /** The person at the wheel when no player is (a traffic driver): 0 or missing for nobody, else 1 + their look. Sent, so clients draw them. */
+  occupant?: number;
 }
 
 export const VEHICLE_HEALTH = 250;

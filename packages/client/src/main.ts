@@ -17,6 +17,7 @@ import { CashBags } from './cash-bags';
 import { Effects } from './fx';
 import { CarFleet, type CarPose } from './car-fleet';
 import { PedestrianView } from './pedestrians-view';
+import { DriversView } from './drivers-view';
 import { CARBINE_MODEL, Weapons } from './weapons';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl } from './connection';
@@ -243,6 +244,11 @@ async function main(): Promise<void> {
   /** True once the pedestrian and officer cast is loaded and compiled (or there is nothing to warm). */
   let pedsWarm = !haveAssets;
   if (haveAssets) void pedView.warm(renderer, world.scene, camera).finally(() => { pedsWarm = true; });
+  /** Traffic drivers seated in their cars: posed once, no mixer, so cheaper than walkers. */
+  const driverLimit = profile.tier === 'low' ? 4 : profile.tier === 'high' ? 10 : 8;
+  const driverRange = profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60;
+  const drivers = new DriversView(haveAssets ? assets : null, placeholderMaterial, driverLimit, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (car, out) => fleet.bodyMatrix(car, out));
+  world.scene.add(drivers.group);
   const fxSeen = new Set<number>();
   /** Bodies go limp on death and knockdowns. Only so many simulate at once (older ones freeze where they lie). */
   const ragdolls = new Ragdolls(sim.physics, profile.tier === 'low' ? 3 : profile.tier === 'high' ? 10 : 6);
@@ -385,6 +391,7 @@ async function main(): Promise<void> {
     vehicles: [] as VehicleSnapshot[],
     peds: [] as PedSnapshot[],
     get pedsDrawn() { return pedView.drawn; },
+    get driversDrawn() { return drivers.drawn; },
     /** Ragdolls: limp bodies drawn, how many of them simulate, and how many have gone limp since load. */
     get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
@@ -435,6 +442,8 @@ async function main(): Promise<void> {
     },
     /** Screenshot camera: [x, y, z, targetX, targetY, targetZ], or null to follow the player again. */
     view: null as number[] | null,
+    /** For screenshots: seat a street-cast driver (1 + look) in a car by id. */
+    occupants: {} as Record<number, number>,
   };
   (window as unknown as { __game: typeof debug }).__game = debug;
 
@@ -539,7 +548,7 @@ async function main(): Promise<void> {
         boatPoses.push(v);
         continue;
       }
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant) });
     }
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
     fxSeen.clear();
@@ -692,6 +701,7 @@ async function main(): Promise<void> {
     });
     fleet.update(carPoses, frameDt);
     marine.update(boatPoses, frameDt, target);
+    drivers.update(carPoses, camera);
     const hostagesDown = bank?.hostages === 'down';
     pedView.update(bankRoom ? [...peds, ...bankCast(bank?.hostages ?? 'calm')] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));
     ragdolls.sweep();
@@ -745,6 +755,7 @@ async function main(): Promise<void> {
     marine.dispose();
     underwater.dispose();
     wetness.dispose();
+    drivers.dispose();
     pedView.dispose();
     ragdolls.dispose();
     weapons.dispose();
