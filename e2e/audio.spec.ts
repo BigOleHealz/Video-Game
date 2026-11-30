@@ -15,7 +15,7 @@ interface GameDebug {
 const audio = (page: Page): Promise<AudioStats | undefined> => page.evaluate(() => (window as unknown as { __audio?: AudioStats }).__audio);
 
 async function join(page: Page): Promise<void> {
-  await page.goto('http://127.0.0.1:5173/?quality=low');
+  await page.goto('http://127.0.0.1:5173/?play&quality=low');
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 60_000 }).toBeGreaterThan(2);
 }
 

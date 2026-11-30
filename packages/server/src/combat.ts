@@ -270,7 +270,8 @@ export class Combat {
     if (this.peds) {
       this.peds.alarm(ray.ox, ray.oz, GUNFIRE_SCARE, tick);
       this.peds.alarm(to[0], to[2], GUNFIRE_SCARE * 0.5, tick);
-      this.peds.witness(id, p.x, p.z, tick);
+      // Gunfire in a zombie game is the game: nobody phones the police about someone fighting off the infected.
+      if (!this.zombies?.isPlaying(id)) this.peds.witness(id, p.x, p.z, tick);
     }
     if (this.birds) {
       this.birds.alarm(ray.ox, ray.oz, tick);

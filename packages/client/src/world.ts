@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import type { QualityProfile } from './quality';
+import { enableShadowProxies } from './shadow-casters';
 
 /**
  * M0 test world: a sky driven by the time of day, a sun with soft shadows,
@@ -13,6 +14,8 @@ export class World {
   private hemi = new THREE.HemisphereLight(0xbfd8ff, 0x6b5a45, 0.6);
   private ground: THREE.Mesh;
   private sunDirection = new THREE.Vector3();
+  private shadowCentre = new THREE.Vector3();
+  private shadowLead: number;
   private pmrem: THREE.PMREMGenerator;
   private envTarget: THREE.RenderTarget | null = null;
   private envHour = -1;
@@ -34,6 +37,8 @@ export class World {
     s.far = 300;
     this.sun.shadow.bias = -0.0005;
     this.sun.shadow.normalBias = 0.02;
+    enableShadowProxies(s);
+    this.shadowLead = profile.shadowLead;
     this.scene.add(this.sun, this.sun.target, this.hemi);
 
     this.ground = new THREE.Mesh(
@@ -92,10 +97,21 @@ export class World {
     this.ground.visible = visible;
   }
 
-  /** Keeps the shadow frustum centred on whatever the camera follows. */
-  follow(target: THREE.Vector3): void {
-    this.sun.target.position.copy(target);
-    this.sun.position.copy(target).addScaledVector(this.sunDirection, 120);
+  /**
+   * Keeps the shadow frustum on whatever the camera follows. With a shadow lead (Low) the frustum
+   * moves that far ahead of the target along the view, so its area goes to what's on screen and
+   * casters behind the camera aren't drawn into the shadow map.
+   */
+  follow(target: THREE.Vector3, camera?: THREE.Camera): void {
+    const c = this.shadowCentre.copy(target);
+    if (camera && this.shadowLead > 0) {
+      const dx = target.x - camera.position.x;
+      const dz = target.z - camera.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 1e-3) c.set(target.x + (dx / d) * this.shadowLead, target.y, target.z + (dz / d) * this.shadowLead);
+    }
+    this.sun.target.position.copy(c);
+    this.sun.position.copy(c).addScaledVector(this.sunDirection, 120);
   }
 
   private refreshEnvironment(): void {

@@ -6,11 +6,14 @@ import type { QualityProfile } from '../quality';
 import { assemble, hexToLinear, type KitPieces, type MergedPart, type PiecePart } from './assemble';
 import { buildCaps, chunkPart, compactIndex, VERTEX_STRIDE, type Caps, type ChunkedPart } from './chunk-skin';
 import { planBuilding, storeys } from './plan';
+import { shadowProxy } from '../shadow-casters';
 import { lodLevel, shellGeometry } from './shell';
 
 export const KIT_MODEL = 'kit/building-kit';
 /** Interior light strength at full night, in candela. */
 const CAFE_CANDELA = 120;
+/** Glass casts no shadow (it would black out rooms). */
+const NO_SHADOW = new Set(['shopglass', 'glass']);
 
 /** Base settings per kit material; texture sets come from the manifest by the same name. */
 const SURFACES: Record<string, { tinted?: boolean; metal?: boolean; roughness?: number; offset?: boolean }> = {
@@ -23,11 +26,15 @@ const SURFACES: Record<string, { tinted?: boolean; metal?: boolean; roughness?: 
   sidewalk: {},
   asphalt: { offset: true },
   sand: {},
+  deck: { tinted: true, roughness: 0.92 },
+  piling: { tinted: true, roughness: 0.95 },
 };
 
 /** The loaded kit: piece geometry and one shared material per kit surface. */
 export class Kit {
   readonly materials = new Map<string, THREE.Material>();
+  /** What shadow-only proxies wear: the shadow pass draws them with its own depth material, so this one is never shaded. */
+  readonly shadowCasterMaterial = new THREE.MeshBasicNodeMaterial();
   private textures: THREE.Texture[] = [];
   /** 0 by day, 1 at night: drives the window glow. */
   readonly night = uniform(0);
@@ -162,6 +169,7 @@ export class Kit {
   dispose(): void {
     for (const t of this.textures) t.dispose();
     for (const m of this.materials.values()) m.dispose();
+    this.shadowCasterMaterial.dispose();
   }
 }
 
@@ -203,7 +211,7 @@ function meshes(group: THREE.Group, kit: Kit, parts: Map<string, MergedPart>, ge
     const mesh = new THREE.Mesh(g, kit.material(name));
     mesh.name = `kit:${name}`;
     // Glass casts no shadow (it would black out rooms), and transparent shop glass draws last.
-    mesh.castShadow = name !== 'shopglass' && name !== 'glass';
+    mesh.castShadow = !NO_SHADOW.has(name);
     mesh.receiveShadow = true;
     if (name === 'shopglass') mesh.renderOrder = 1;
     group.add(mesh);
@@ -224,6 +232,11 @@ export function buildCity(kit: Kit, layout: BlockLayout, lod: { distance: number
   const full = new THREE.Group();
   full.name = 'kit-city:full';
   meshes(full, kit, parts, geometries);
+  // The shadow pass ignores materials: one merged proxy casts for every kit surface in the cell.
+  for (const m of full.children) (m as THREE.Mesh).castShadow = false;
+  const proxy = shadowProxy([...parts].filter(([name]) => !NO_SHADOW.has(name)).map(([, p]) => p), kit.shadowCasterMaterial);
+  geometries.push(proxy.geometry);
+  full.add(proxy);
   group.add(full);
   let triangles = 0;
   for (const p of parts.values()) triangles += p.index.length / 3;
