@@ -36,6 +36,7 @@ import { Bank } from './bank';
 import { Market } from './market';
 import { Basketball } from './basketball';
 import { Volleyball } from './volleyball';
+import { BeachClub } from './beach-club';
 import { Casino, type CasinoOptions } from './casino';
 import { Towers } from './towers';
 import { Estates } from './estates';
@@ -93,6 +94,8 @@ export class Room {
   readonly basketball: Basketball | null;
   /** Harbor Key's beach volleyball court, alongside it. */
   readonly volleyball: Volleyball | null;
+  /** The Beach Club's cast on its deck. */
+  readonly beachClub: BeachClub | null;
   /** The hero towers' doors and lifts. */
   readonly towers: Towers;
   /** Lantern Point's estate safes. */
@@ -210,6 +213,13 @@ export class Room {
           steer: (id, x, z, yaw) => this.peds.steer(id, x, z, yaw),
           isAlive: (id) => this.peds.isAlive(id),
           wallet: this.wallet,
+        })
+      : null;
+    this.beachClub = this.basketball
+      ? new BeachClub({
+          post: (x, z, yaw, look, y) => this.peds.post(x, z, yaw, look, y),
+          steer: (id, x, z, yaw) => this.peds.steer(id, x, z, yaw),
+          isAlive: (id) => this.peds.isAlive(id),
         })
       : null;
     this.volleyball = this.basketball
@@ -339,6 +349,7 @@ export class Room {
     this.casino.step(this.tick);
     this.basketball?.step(this.tick);
     this.volleyball?.step(this.tick);
+    this.beachClub?.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);
     this.estates.step(this.tick);

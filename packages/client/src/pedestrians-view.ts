@@ -168,17 +168,17 @@ export class PedestrianView {
     for (const id of [...this.views.keys()]) if (!keep.has(id)) this.remove(id);
     for (const { p } of near) {
       const view = this.views.get(p.id) ?? this.create(p.id, p.look);
-      view.root.position.set(p.x, 0, p.z);
+      view.root.position.set(p.x, p.y, p.z);
       view.root.rotation.set(0, p.yaw, 0);
       const key = `n${p.id}`;
       const mode = this.ragdolls
-        ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: 0, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick }, dt, () => view.loco?.getUp() ?? null)
+        ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick }, dt, () => view.loco?.getUp() ?? null)
         : p.health <= 0 ? 'limp' : 'anim';
       if (mode === 'limp') {
         if (!this.ragdolls) {
           // No ragdolls: lie on the back, pivoting about the feet.
           view.root.rotation.set(-Math.PI / 2, p.yaw, 0, 'YXZ');
-          view.root.position.y = 0.12;
+          view.root.position.y = p.y + 0.12;
         }
         view.loco?.reset();
         if (view.look >= POLICE_LOOK) this.armed?.remove(p.id);
