@@ -343,19 +343,26 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   await join(a);
   await expect.poll(() => game(a, (g) => (g as unknown as Debug).wanted?.phase ?? ''), { timeout: 10_000 }).toBe('clear');
   // Shoot whoever is nearest on the sidewalk with a clear line (no wall, car or the other player in the way) until the police take notice.
-  // Only someone 4 to 30 m away: the bag drops where they fall, a client is sent bags within DROP_VIEW_RADIUS (60 m),
-  // and A has to walk there. With no limit the nearest clear shot could be 67 m out (bag never sent) or 46 m across
-  // the road (walk timed out); closer than 4 m and A would pick the bag up the moment it dropped.
+  // The bag drops where they fall, a client is sent bags within DROP_VIEW_RADIUS (60 m), and A has to walk there, so
+  // prefer someone 4 to 30 m away: with no limit the kill could land 67 m out (bag never sent) or 46 m across the road
+  // (walk timed out), and closer than 4 m A would pick the bag up the moment it dropped. Gunfire scatters people,
+  // though, and with nobody in range for 45 s the test failed too (#70), so after 20 s anyone out to 50 m will do.
+  const shootingFrom = Date.now();
+  const lastLook: string[] = [];
   await expect.poll(async () => {
-    await a.evaluate(() => {
+    const reach = Date.now() - shootingFrom < 20_000 ? 30 : 50;
+    lastLook[0] = await a.evaluate((reach) => {
       const g = (window as unknown as { __game: Debug }).__game;
       const me = g.self!;
       const away = (q: Ped) => Math.hypot(q.x - me.x, q.z - me.z);
-      const order = g.peds.filter((q) => q.health > 0 && q.look < 128 && away(q) > 4 && away(q) < 30).sort((m, n) => away(m) - away(n));
+      const order = g.peds.filter((q) => q.health > 0 && q.look < 128 && away(q) > 4 && away(q) < reach).sort((m, n) => away(m) - away(n));
       g.press('Mouse0', order.some((q) => g.aim(q.x, 1.2, q.z)));
-    });
+      return JSON.stringify({ me: [me.x, me.z], reach, peds: g.peds.map((q) => [q.id, Math.round(away(q)), q.health, q.look]) });
+    }, reach);
     return game(a, (g) => (g as unknown as Debug).wanted?.stars ?? 0);
-  }, { timeout: 45_000, intervals: [250] }).toBeGreaterThan(0);
+  }, { timeout: 45_000, intervals: [250] }).toBeGreaterThan(0).catch((e: Error) => {
+    throw new Error(`${e.message}\nlast look: ${lastLook[0]}`);
+  });
   await game(a, (g) => g.press('Mouse0', false));
   await join(b);
   // An officer turns up, and the other player sees the same one.
