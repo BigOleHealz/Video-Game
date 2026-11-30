@@ -235,10 +235,10 @@ export class Hoops {
     return null;
   }
 
-  /** Per frame: the scoreboard and meter, the prompt where we stand, and the next toast. */
-  frame(me: number, x: number, z: number, onFoot: boolean, now: number): void {
+  /** Per frame: the scoreboard and meter (unless another court's board is showing), the prompt where we stand, and the next toast. */
+  frame(me: number, x: number, z: number, onFoot: boolean, now: number, show = true): void {
     const s = this.latest;
-    const near = !!s && Math.hypot(x - COURT.x, z - COURT.z) < WATCH_RADIUS;
+    const near = !!s && show && Math.hypot(x - COURT.x, z - COURT.z) < WATCH_RADIUS;
     this.board.style.display = near ? 'flex' : 'none';
     if (s && near) {
       for (const side of [0, 1]) {
