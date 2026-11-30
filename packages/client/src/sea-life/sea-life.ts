@@ -26,6 +26,8 @@ interface Look {
   pace: number;
 }
 
+const ALL_SPECIES: readonly Species[] = [Species.Shark, Species.Dolphin, Species.Manatee];
+
 const LOOKS: Partial<Record<Species, Look>> = {
   // Nose at +Z in the file (the pectoral fins are ahead of the dorsal), so turned half round.
   [Species.Shark]: { model: SHARK_MODEL, length: 2.49, yaw: Math.PI, lift: -0.6, swim: 'Swim', pace: 1.3 },
@@ -70,6 +72,7 @@ export class SeaLife {
   private clips = new Map<string, Promise<THREE.AnimationClip[]>>();
   private camPos = new THREE.Vector3();
   private disposed = false;
+  private readonly warmed = new Set<Species>();
   drawn = 0;
   /** Bites seen (for tests), and where blood goes. */
   bites = 0;
@@ -82,22 +85,40 @@ export class SeaLife {
     this.group.name = 'sea-life';
   }
 
-  /** Loads both models and compiles them against `scene`, so the first shark doesn't hitch. */
-  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+  /**
+   * Loads the models for `species` (all of them by default) and compiles them against `scene`, so the first shark
+   * doesn't hitch. Each species warms once: the manatee is built in code and downloads nothing, so a manatee in range
+   * doesn't pull the shark and dolphin models into the first download.
+   */
+  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, species: readonly Species[] = ALL_SPECIES): Promise<void> {
+    const todo = species.filter((s) => !this.warmed.has(s));
+    if (todo.length === 0) return;
+    for (const s of todo) this.warmed.add(s);
     const assets = this.assets;
     const holder = new THREE.Group();
-    for (const look of Object.values(LOOKS)) {
-      if (!assets?.has(look.model)) continue;
+    for (const s of todo) {
+      const look = LOOKS[s];
+      if (!look || !assets?.has(look.model)) continue;
       const model = await assets.instantiate(look.model, this.lod(look)).catch(() => null);
       await this.animations(look.model, this.lod(look));
       if (model) holder.add(model);
     }
-    holder.add(createManatee(3).root);
+    if (todo.includes(Species.Manatee)) holder.add(createManatee(3).root);
     holder.traverse((o) => { o.frustumCulled = false; });
     if (this.disposed) return;
     await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('sea life warm-up failed', e));
     holder.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
     holder.clear();
+  }
+
+  /** `species` has been (or is being) warmed up. */
+  isWarm(species: Species): boolean {
+    return this.warmed.has(species);
+  }
+
+  /** Every species has been warmed up. */
+  get allWarm(): boolean {
+    return ALL_SPECIES.every((s) => this.warmed.has(s));
   }
 
   private lod(look: Look): number {

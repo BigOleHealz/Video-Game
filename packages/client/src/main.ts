@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type MarineSnapshot, MarinePhase, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
 import { jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, Weapon } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
@@ -354,15 +354,12 @@ async function main(): Promise<void> {
   seaLife.onBlood = (x, y, z, amount) => fx.blood(x, y, z, amount);
   // Sea life downloads when the first animal comes within drawing range, not with the first load: the server sends
   // animals from further out (the bay's edge), and warming up for one that isn't drawn stalls a slow device for nothing.
-  let seaWarmed = !haveAssets;
-  /** Sea life's models are loaded and on the GPU (set once warm-up finishes, or at once without assets). */
-  let seaWarm = !haveAssets;
+  // Warm-ups in flight; seaWarm is true once every species is warm (or there are no assets).
   let seaWarming: Promise<void> = Promise.resolve();
-  const warmSea = (): Promise<void> => {
-    if (!seaWarmed) {
-      seaWarmed = true;
-      seaWarming = seaLife.warm(renderer, world.scene, camera).finally(() => { seaWarm = true; });
-    }
+  const warmSea = (species?: readonly Species[]): Promise<void> => {
+    if (!haveAssets) return seaWarming;
+    const next = seaLife.warm(renderer, world.scene, camera, species);
+    seaWarming = Promise.all([seaWarming, next]).then(() => undefined);
     return seaWarming;
   };
   /** Bodies a shark has hold of, by ragdoll key, so they're let go when it does. */
@@ -571,9 +568,9 @@ async function main(): Promise<void> {
     marine: [] as MarineSnapshot[],
     get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
-    get seaWarm() { return seaWarm; },
+    get seaWarm() { return !haveAssets || seaLife.allWarm; },
     /** Warms sea life up now (tests that count GPU resources), resolving once it's done. */
-    warmSea,
+    warmSea: () => warmSea(),
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },
@@ -887,7 +884,12 @@ async function main(): Promise<void> {
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
     const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.marine = animals;
-    if (!seaWarmed && animals.some((a) => Math.hypot(a.x - target.x, a.z - target.z) < profile.marine.range)) void warmSea();
+    if (haveAssets) {
+      // Warm each species the first time one comes within drawing range.
+      for (const a of animals) {
+        if (!seaLife.isWarm(a.species) && Math.hypot(a.x - target.x, a.z - target.z) < profile.marine.range) void warmSea([a.species]);
+      }
+    }
     seaLife.update(animals, camera, frameDt);
     const jawHolding = new Set<string>();
     for (const a of animals) {
