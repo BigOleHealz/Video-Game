@@ -225,14 +225,15 @@ export interface CarGround {
   sand: boolean;
 }
 
-/** The ground under a car: a beach's slope (below the sand, into the water), a beach's flat sand, or the street at 0. */
+/** The ground under a car: a beach's slope (below the sand, into the water), a beach's flat sand, the street at 0, or the seabed out in the bay. */
 export function carGround(lands: readonly Land[], x: number, z: number): CarGround {
   const slope = beachGround(lands, x, z);
   if (slope !== undefined) return { y: slope, sand: true };
   for (const l of nearLands(lands, x, z)) {
     if (x >= l.west && x <= l.east && z >= l.north && z <= l.south) return { y: 0, sand: l.kind === 'sand' };
   }
-  return { y: 0, sand: false };
+  // Out in the bay (driven off a beach): the seabed.
+  return { y: seabedY(lands, x, z), sand: true };
 }
 
 /**

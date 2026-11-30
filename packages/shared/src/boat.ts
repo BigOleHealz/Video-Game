@@ -42,6 +42,8 @@ export interface BoatSpec {
   heel: number;
   /** Most heel, rad: a cruiser stays nearly level, a jet ski leans hard into its turns. */
   maxHeel: number;
+  /** Height over the waterline of the highest part (m): what a bridge has to clear. */
+  airDraft: number;
   /** Getting aboard: how close to the hull (m), and where the helmsman steps off (to port). */
   boardRange: number;
   exitSide: number;
@@ -71,6 +73,7 @@ export const PALOMA: BoatSpec = {
   trim: 0.055,
   heel: 0.012,
   maxHeel: 0.14,
+  airDraft: 3.6,
   boardRange: 2,
   exitSide: 1,
 };
@@ -101,6 +104,7 @@ export const JET_SKI: BoatSpec = {
   trim: 0.07,
   heel: 0.03,
   maxHeel: 0.38,
+  airDraft: 0.85,
   boardRange: 1.4,
   exitSide: 0.8,
 };
@@ -129,6 +133,7 @@ export const SPEEDBOAT: BoatSpec = {
   trim: 0.08,
   heel: 0.016,
   maxHeel: 0.18,
+  airDraft: 1.75,
   boardRange: 2,
   exitSide: 1,
 };
@@ -157,6 +162,7 @@ export const RIB: BoatSpec = {
   trim: 0.06,
   heel: 0.02,
   maxHeel: 0.2,
+  airDraft: 2.3,
   boardRange: 1.8,
   exitSide: 1,
 };

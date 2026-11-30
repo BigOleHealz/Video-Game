@@ -8,7 +8,7 @@ import { SWIM_REST_Y } from './swim';
 import { BEACH_SLOPE, BEACH_WATERLINE, beachGround, beachProfile, beachSlabs, nearestShore, seabedY, WATER_LEVEL } from './water';
 import { CITY, HARBOR_BEACH, HARBOR_KEY } from './world/city';
 import { Predictor } from './prediction';
-import { CHEETAH, createVehicle, FLOOD_DEPTH, type VehicleState } from './vehicle';
+import { carSubmerged, createVehicle, FLOOD_DEPTH, type VehicleState } from './vehicle';
 
 beforeAll(() => initPhysics());
 
@@ -154,30 +154,37 @@ function drive(x: number, z: number, yaw: number) {
 const EAST = -Math.PI / 2;
 
 describe('cars at the beach', () => {
-  it('drive off the sand down the slope into the sea, flood, and go no further than the shallows line', () => {
+  it('drive off the sand down the slope and on into the sea, flood, sink to the seabed, and the driver swims', () => {
     const { sim, run } = drive(EDGE - 3, -215, EAST);
-    let deepest = 0;
     let furthest = 0;
-    let v = run(1, 10 * 30, (c) => {
-      deepest = Math.min(deepest, c.y);
-      furthest = Math.max(furthest, c.x);
-      // Standing on the slope wherever it is.
-      if (c.x > EDGE + 0.1) expect(c.y).toBeCloseTo(beachGround(CITY.lands, c.x, c.z)!, 4);
-    });
-    expect(deepest).toBeLessThan(WATER_LEVEL - FLOOD_DEPTH);
-    expect(furthest + CHEETAH.halfLength).toBeLessThan(EDGE + BOAT_SHOAL + 0.1);
-    // Flooded: reverse does nothing, and the car stays put in the water.
-    const at = v.x;
-    v = run(-1, 4 * 30);
-    expect(v.x).toBeGreaterThan(at - 0.3);
-    expect(v.y).toBeLessThan(WATER_LEVEL - FLOOD_DEPTH);
-    // The driver gets out into the sea, chest deep, and wades or swims on from there.
-    sim.applyInput(1, { seq: 10_000, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }, TICK_DT);
-    sim.applyInput(1, { seq: 10_001, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }, TICK_DT);
+    let flooded = false;
+    let last = 0;
+    for (let i = 0; i < 20 * 30 && sim.players.get(1)!.vehicle; i++) {
+      const v = run(1, 1);
+      furthest = Math.max(furthest, v.x);
+      const ground = sim.physics.carGround(v.x, v.z).y;
+      // Never in the air: on the slope or the seabed, or afloat over it and sinking.
+      expect(v.y).toBeGreaterThanOrEqual(ground - 1e-4);
+      expect(v.y).toBeLessThanOrEqual(Math.max(ground, last) + 1e-4);
+      if (v.y > ground + 1e-3) expect(v.sinking).toBe(true);
+      if (WATER_LEVEL - v.y > FLOOD_DEPTH) flooded = true;
+      last = v.y;
+    }
+    expect(flooded).toBe(true);
+    // On past the line where boats run aground.
+    expect(furthest).toBeGreaterThan(EDGE + BOAT_SHOAL);
+    // Gone under: the driver is out and swimming.
     const p = sim.players.get(1)!;
     expect(p.vehicle).toBe(0);
-    expect(p.y).toBeLessThan(WATER_LEVEL - FLOOD_DEPTH);
-    expect(p.y).toBeCloseTo(beachGround(CITY.lands, p.x, p.z) ?? 0, 4);
+    expect(p.mode).toBe(MoveMode.Swim);
+    const v = sim.vehicles.get(900)!;
+    expect(v.driver).toBe(0);
+    expect(carSubmerged(v)).toBe(true);
+    // Left to itself it settles on the seabed.
+    for (let i = 0; i < 10 * 30; i++) sim.stepUnoccupied(TICK_DT);
+    expect(v.sinking).toBe(false);
+    expect(v.y).toBeCloseTo(sim.physics.carGround(v.x, v.z).y, 4);
+    expect(v.y).toBeLessThan(WATER_LEVEL - 2);
     sim.dispose();
   });
 
