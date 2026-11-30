@@ -81,13 +81,19 @@ test('a car drives through the beach sunbeds: they go flying for both players an
 
 test('a lamp post past the first bridge falls where it was hit, with nothing left standing there, and dents the car by speed', async ({ browser }) => {
   test.setTimeout(180_000);
+  // The sunbed test's two pages would still be rendering: close them, so this page's load doesn't queue behind them on a CI runner.
+  await Promise.all(contexts.splice(0).map((c) => c.close().catch(() => undefined)));
   // Its own world: a car parked on the curb lane 13 m short of street lamp 38 (-5.6, -239), facing it. Lamps over the
   // bridges come earlier in the layout's list, so this one's prop id and its drawn instance used to disagree.
   const port = 8811;
   const lampServer = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], {
     env: { ...process.env, PORT: String(port), TRAFFIC: '0', PEDS: '0', POLICE: '0', MARINE: '0', SPAWN: '-4.1,-226,0', CAR_AT: '-5.6,-226,0' },
-    stdio: 'ignore',
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
+  // The server's output and the page's console, printed if joining fails.
+  let log = '';
+  lampServer.stdout?.on('data', (d: Buffer) => { log += d.toString(); });
+  lampServer.stderr?.on('data', (d: Buffer) => { log += d.toString(); });
   try {
     const url = `http://127.0.0.1:${port}`;
     await expect.poll(async () => (await fetch(`${url}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
@@ -96,8 +102,11 @@ test('a lamp post past the first bridge falls where it was hit, with nothing lef
     const a = await context.newPage();
     const errors: string[] = [];
     a.on('pageerror', (e) => errors.push(e.message));
+    a.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') log += `[page ${m.type()}] ${m.text()}\n`; });
     await a.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(url)}`);
-    await expect.poll(() => a.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
+    await expect.poll(() => a.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2).catch((e: Error) => {
+      throw new Error(`${e.message}\nserver exited: ${lampServer.exitCode}\n${log.slice(-3000)}`);
+    });
     type LampDebug = GameDebug & { lampStanding(x: number, z: number): boolean; vehicles: { id: number; health: number }[] };
     const lamp = (page: Page) => page.evaluate(() => (window as unknown as { __game: LampDebug }).__game.lampStanding(-5.6, -239));
     expect(await lamp(a)).toBe(true);
