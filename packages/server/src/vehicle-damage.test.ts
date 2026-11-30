@@ -127,6 +127,8 @@ describe('vehicle damage', () => {
     expect(roof).toBe(0);
     // Square on: the sides barely take any of it.
     expect(left! + right!).toBeLessThan(front! / 4);
+    // Regression: the dents never went out in the snapshot, so nobody saw a crumpled car.
+    expect(room.snapshotVehicles().find((v) => v.id === 1)!.dents).toEqual(car().dents);
   });
 
   it('a T-bone dents the rammer\'s front and the side of the car it hits', () => {
