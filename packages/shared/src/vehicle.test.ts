@@ -4,7 +4,7 @@ import { initPhysics } from './physics';
 import { Buttons } from './movement';
 import { createRng } from './rng';
 import { Simulation } from './sim';
-import { CHEETAH, coastSpeed, createVehicle, stepVehicle, type DriveInput, type VehicleState } from './vehicle';
+import { CAR_CLASSES, CHEETAH, POLICE_CAR, TRAFFIC_SHARES, carClassIndex, carSpec, coastSpeed, createVehicle, stepVehicle, type DriveInput, type VehicleState } from './vehicle';
 import { MAINLAND } from './world/mainland';
 
 beforeAll(() => initPhysics());
@@ -238,7 +238,9 @@ describe('impacts', () => {
     const t = tower();
     const wall = t.x + t.w / 2;
     for (const steer of [1, -1, 0]) {
-      const w = world({ ...createVehicle(9, wall + CHEETAH.halfWidth + 0.012, t.z + 6, 0.004), speed: 6 });
+      // A police interceptor: traction control holds its wheels, so this is the wall's doing alone (a floored Cheetah
+      // at full lock would spin its wheels and power-oversteer away instead; see the wheelspin tests).
+      const w = world({ ...createVehicle(9, wall + CHEETAH.halfWidth + 0.012, t.z + 6, 0.004), speed: 6, police: true });
       for (let i = 0; i < 30; i++) w.step({ throttle: 1, steer });
       // A second of throttle covers well over the 6 m it would at a constant 6 m/s.
       expect(Math.hypot(w.car().x - (wall + 1), w.car().z - (t.z + 6))).toBeGreaterThan(7);
@@ -291,5 +293,127 @@ describe('impacts', () => {
         expect(Math.abs(v.spin)).toBeLessThan(8);
       }
     }
+  });
+});
+
+describe('car classes, wheelspin and power oversteer', () => {
+  /** The first car id of each class (the layout's own car, id 1, is the Cheetah). */
+  const idOf = (cls: string) => {
+    for (let id = 2; id < 1000; id++) if (CAR_CLASSES[carClassIndex(id)]!.id === cls) return id;
+    throw new Error(cls);
+  };
+  const at = (id: number, speed: number, police = false): VehicleState => ({ ...createVehicle(id, 0, 0, 0), speed, police });
+  const everyCar = () => [...CAR_CLASSES.map((c) => (c.id === 'cheetah' ? 1 : idOf(c.id))).map((id) => ({ id, police: false })), { id: idOf('sedan'), police: true }];
+
+  it('gives each car id a stable class by traffic share; the layout car is the Cheetah and police are interceptors', () => {
+    expect(carSpec(createVehicle(1, 0, 0, 0)).id).toBe('cheetah');
+    expect(carSpec({ id: 5, police: true })).toBe(POLICE_CAR);
+    const counts = CAR_CLASSES.map(() => 0);
+    for (let id = 2; id < 6002; id++) counts[carClassIndex(id)]!++;
+    const total = TRAFFIC_SHARES.reduce((a, b) => a + b, 0);
+    counts.forEach((n, i) => expect(n / 6000).toBeCloseTo(TRAFFIC_SHARES[i]! / total, 1));
+    // Only the Cheetah has the power to overpower its tyres.
+    for (const c of [...CAR_CLASSES, POLICE_CAR]) expect(Number.isFinite(c.spinAt), c.id).toBe(c.id === 'cheetah');
+  });
+
+  it('the supercar is far quicker than the family cars: 0-100 km/h in about 3.5 s and on to 200', () => {
+    const timeTo = (id: number, target: number) => {
+      const v = at(id, 0);
+      for (let t = 0; t < 30; t += TICK_DT) {
+        stepVehicle(v, { throttle: 1, steer: 0 }, TICK_DT);
+        if (v.speed >= target) return t;
+      }
+      return Infinity;
+    };
+    const kmh = (n: number) => n / 3.6;
+    const cheetah = timeTo(1, kmh(100));
+    expect(cheetah).toBeGreaterThan(2.8);
+    expect(cheetah).toBeLessThan(4.2);
+    expect(timeTo(1, kmh(195))).toBeLessThan(12);
+    expect(CAR_CLASSES[0]!.maxSpeed).toBeGreaterThan(1.5 * Math.max(...CAR_CLASSES.slice(1).map((c) => c.maxSpeed)));
+    for (const cls of ['sedan', 'wagon', 'compact', 'pickup', 'taxi']) expect(timeTo(idOf(cls), kmh(100)), cls).toBeGreaterThan(2 * cheetah);
+    // A cruiser can't keep up with a supercar flat out.
+    expect(POLICE_CAR.maxSpeed).toBeLessThan(CAR_CLASSES[0]!.maxSpeed * 0.8);
+  });
+
+  it('the Cheetah peels out from a standstill, straight, and the wheels hook up by ~20 km/h', () => {
+    let early = 0;
+    let last = 0;
+    const v = script(at(1, 0), 3, () => ({ throttle: 1, steer: 0 }), (car, t) => {
+      if (t <= 0.3) early = Math.max(early, car.wheelspin ?? 0);
+      if ((car.wheelspin ?? 0) > 0) last = t;
+    });
+    expect(early).toBeGreaterThan(0.8);
+    expect(last).toBeGreaterThan(0.4);
+    expect(last).toBeLessThan(1.2);
+    expect(Math.abs(v.yaw)).toBeLessThan(0.5 * DEG);
+    expect(Math.abs(v.lateral)).toBeLessThan(0.01);
+    expect(v.wheelspin).toBeUndefined();
+  });
+
+  it('floored at full lock on a slow corner, the Cheetah steps out and spins; a family car just turns', () => {
+    let turned = 0;
+    let worst = 0;
+    script(at(1, 8), 2, () => ({ throttle: 1, steer: 1 }), (car) => {
+      turned += car.spin * TICK_DT;
+      worst = Math.max(worst, Math.abs(slip(car)));
+    });
+    expect(worst).toBeGreaterThan(60 * DEG);
+    expect(turned).toBeGreaterThan(200 * DEG);
+    for (const cls of ['sedan', 'wagon', 'compact', 'pickup', 'taxi']) {
+      let calm = 0;
+      script(at(idOf(cls), 8), 2, () => ({ throttle: 1, steer: 1 }), (car) => (calm = Math.max(calm, Math.abs(slip(car)))));
+      expect(calm, cls).toBeLessThan(12 * DEG);
+    }
+  });
+
+  it('the Cheetah kicks its tail out on the throttle and is caught by lifting and straightening', () => {
+    let worst = 0;
+    const v = script(at(1, 8), 3, (t) => (t < 0.8 ? { throttle: 1, steer: 1 } : { throttle: 0, steer: 0 }), (car) => (worst = Math.max(worst, Math.abs(slip(car)))));
+    expect(worst).toBeGreaterThan(12 * DEG);
+    expect(Math.abs(slip(v))).toBeLessThan(2 * DEG);
+    expect(Math.abs(v.spin)).toBeLessThan(0.05);
+  });
+
+  it('turning at speed stays planted, floored or not, and half lock on a slow exit only chirps the tyres', () => {
+    for (const throttle of [1, 0.5]) {
+      let worst = 0;
+      let spun = 0;
+      script(at(1, 20), 3, () => ({ throttle, steer: 1 }), (car) => {
+        worst = Math.max(worst, Math.abs(slip(car)));
+        spun = Math.max(spun, car.wheelspin ?? 0);
+      });
+      expect(worst, `throttle ${throttle}`).toBeLessThan(15 * DEG);
+      expect(spun).toBe(0);
+    }
+    let exit = 0;
+    script(at(1, 8), 2, () => ({ throttle: 1, steer: 0.5 }), (car) => (exit = Math.max(exit, Math.abs(slip(car)))));
+    expect(exit).toBeLessThan(8 * DEG);
+  });
+
+  it('every car, police included, has the handbrake: a flick swings the tail out for a sharper turn', () => {
+    for (const { id, police } of everyCar()) {
+      let tail = 0;
+      script(at(id, 16, police), 1.2, (t) => ({ throttle: 0, steer: 1, handbrake: t > 0.1 && t < 0.6 }), (car) => (tail = Math.max(tail, Math.abs(slip(car)))));
+      let plain = 0;
+      script(at(id, 16, police), 1.2, () => ({ throttle: 0, steer: 1 }), (car) => (plain = Math.max(plain, Math.abs(slip(car)))));
+      expect(tail, `${carSpec({ id, police }).id}`).toBeGreaterThan(30 * DEG);
+      expect(tail).toBeGreaterThan(plain + 15 * DEG);
+    }
+  });
+
+  it('a heavy car shoves a light one harder than the other way round', () => {
+    const ram = (rammer: string, parked: string) => {
+      const sim = new Simulation(MAINLAND);
+      sim.setVehicle({ ...createVehicle(idOf(rammer), 32, 12, 0), speed: 15 });
+      sim.setVehicle(createVehicle(idOf(parked), 32, 0, 0));
+      for (let i = 0; i < 24; i++) sim.stepUnoccupied(TICK_DT);
+      return sim.vehicles.get(idOf(parked))!.speed;
+    };
+    expect(carSpec({ id: idOf('pickup') }).mass).toBeGreaterThan(1.5 * carSpec({ id: idOf('compact') }).mass);
+    const truckIntoCompact = ram('pickup', 'compact');
+    const compactIntoTruck = ram('compact', 'pickup');
+    expect(truckIntoCompact).toBeGreaterThan(6);
+    expect(truckIntoCompact).toBeGreaterThan(compactIntoTruck * 1.3);
   });
 });

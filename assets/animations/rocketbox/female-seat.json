@@ -1,0 +1,10 @@
+{
+  "drive": {
+    "duration": 1.6667,
+    "groundSpeed": 0.0
+  },
+  "sit": {
+    "duration": 1.6667,
+    "groundSpeed": 0.0
+  }
+}

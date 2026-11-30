@@ -339,6 +339,12 @@ export interface HoopPose {
 }
 
 /** Plays idle and blended gaits on one avatar, driven by how fast it actually moves. */
+/** The seated clips: at a wheel or bars (`drive`), or sat with the hands free (`sit`). */
+export const SEAT_CLIPS = ['drive', 'sit'] as const;
+export type SeatClip = (typeof SEAT_CLIPS)[number];
+/** Easing into and out of the seated clip, s (the time constant). */
+const SEAT_FADE = 0.08;
+
 export class Locomotion {
   private mixer: THREE.AnimationMixer;
   private idle: THREE.AnimationAction;
@@ -434,6 +440,32 @@ export class Locomotion {
     };
     this.jumpClips = { start: play(start), air: play(air), land: play(land) };
   }
+
+  /**
+   * The seated clips (`drive`, `sit`), from their own small set fetched the first time anyone takes the controls of a
+   * vehicle; a set without them is ignored. While `seated` names one, it owns the whole body.
+   */
+  addSeatClips(clips: Map<string, THREE.AnimationClip>): void {
+    if (this.seatClips) return;
+    const found = SEAT_CLIPS.map((n) => [n, clips.get(n)] as const).filter((e): e is readonly [SeatClip, THREE.AnimationClip] => !!e[1]);
+    if (found.length === 0) return;
+    this.seatClips = new Map(found.map(([n, clip]) => {
+      const a = this.mixer.clipAction(clip);
+      a.play();
+      a.setEffectiveWeight(0);
+      return [n, a];
+    }));
+  }
+
+  /** True once the seated clips are in. */
+  get hasSeat(): boolean {
+    return this.seatClips !== null;
+  }
+
+  /** At the controls of a vehicle: the seated clip to hold, or null on foot (or standing at a console, which is the idle). */
+  seated: SeatClip | null = null;
+  private seatClips: Map<SeatClip, THREE.AnimationAction> | null = null;
+  private seatWeight = 0;
 
   /** The strafing clips (STRAFES), from their own small set fetched with the jump clips; a set without them is ignored. */
   addStrafeClips(clips: Map<string, THREE.AnimationClip>, info: Record<string, ClipInfo>): void {
@@ -760,7 +792,16 @@ export class Locomotion {
       }
       d.setEffectiveWeight(upperWeight(this.dribbleWeight * (1 - shooting) * (1 - passing)));
     }
-    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - diving) * (1 - jumping) * (1 - shooting);
+    // In a vehicle: the seated clip owns the body, eased in and out over a moment as the body sits and stands.
+    let sitting = 0;
+    if (this.seatClips) {
+      const target = this.seated && this.seatClips.has(this.seated) ? 1 : 0;
+      this.seatWeight += (target - this.seatWeight) * (1 - Math.exp(-dt / SEAT_FADE));
+      if (Math.abs(target - this.seatWeight) < 0.01) this.seatWeight = target;
+      sitting = this.seatWeight;
+      for (const [name, a] of this.seatClips) a.setEffectiveWeight(name === this.seated || (target === 0 && a.getEffectiveWeight() > 0) ? sitting : 0);
+    }
+    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - diving) * (1 - jumping) * (1 - shooting) * (1 - sitting);
     // Running one way while facing another (aiming): share the moving weight out between the forward gaits and the strafes.
     let forward = 1;
     if (this.strafes) {
@@ -793,8 +834,8 @@ export class Locomotion {
     if (this.swim && this.tread) {
       // Treading water at rest, the stroke once moving; the stroke's rate follows the pace.
       const stroke = Math.min(1, this.speed / 0.6);
-      this.tread.setEffectiveWeight(this.water * (1 - stroke));
-      this.swim.setEffectiveWeight(this.water * stroke);
+      this.tread.setEffectiveWeight(this.water * (1 - stroke) * (1 - sitting));
+      this.swim.setEffectiveWeight(this.water * stroke * (1 - sitting));
       this.swim.timeScale = Math.max(0.6, Math.min(1.8, this.speed / SWIM_CLIP_SPEED));
     }
     this.mixer.update(this.rise && this.rising >= 0 ? 0 : dt);

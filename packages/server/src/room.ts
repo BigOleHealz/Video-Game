@@ -51,6 +51,7 @@ import { Sprint } from './sprint';
 import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
 import { Birds } from './birds';
+import { Props } from './props';
 import { Gear } from './gear';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
@@ -127,6 +128,8 @@ export class Room {
   readonly spearfish: Spearfishing;
   /** Gulls over the water: posed from the tick; the room keeps their scares and who's been shot. */
   readonly birds = new Birds();
+  /** Knockable props (the beach's sunbeds): the simulation knocks them; this stands them up again and syncs them. */
+  readonly props: Props;
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
@@ -143,9 +146,12 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; armory?: Armory; mode?: GameMode } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number }; armory?: Armory; mode?: GameMode } = {}) {
     this.sim = new Simulation(layout);
+    this.sim.clock = () => this.tick;
+    this.props = new Props(this.sim);
     this.sim.spawnVehicles();
+    if (options.carAt) this.sim.parkVehicle(options.carAt);
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
     this.peds.populate();
     this.mode = options.mode ?? 'free';
@@ -310,6 +316,7 @@ export class Room {
     this.zombies.join(id);
     this.spearfish.join(id);
     this.birds.join(id);
+    this.props.join(id);
     this.gear.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
@@ -329,6 +336,7 @@ export class Room {
     this.zombies.remove(id);
     this.spearfish.remove(id);
     this.birds.remove(id);
+    this.props.remove(id);
     this.gear.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
@@ -347,6 +355,7 @@ export class Room {
     player.queue.length = 0;
     player.ack = 0;
     player.chunksSent = 0;
+    this.props.join(id);
   }
 
   /** Frees the room's physics world. The room is unusable afterwards; the room manager drops it. */
@@ -448,6 +457,7 @@ export class Room {
     this.zombies.step(this.tick);
     this.spearfish.step(this.tick);
     this.birds.step(this.tick);
+    this.props.step(this.tick);
     this.gear.step();
     this.marina.step(this.tick);
     this.treasure.step(this.tick);
@@ -549,7 +559,7 @@ export class Room {
     return [...this.sim.players.entries()].map(([id, s]) => {
       const arms = this.combat.arms.get(id);
       const weapon = arms?.weapon ?? 0;
-      const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? LOADOUTS[this.combat.armory].owned };
+      const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? LOADOUTS[this.combat.armory].owned, ...(arms?.pitch ? { aim: arms.pitch } : {}) };
       if (s.mode) snap.mode = s.mode;
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;
@@ -604,7 +614,7 @@ export class Room {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
-      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, fuel: fuelOf(v),
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, ...(v.wheelspin ? { wheelspin: v.wheelspin } : {}), fuel: fuelOf(v),
       ...(v.model ? { model: v.model } : {}),
     }));
   }

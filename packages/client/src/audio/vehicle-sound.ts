@@ -43,3 +43,8 @@ export function squealLevel(lateral: number, speed: number): number {
   const t = Math.min(1, Math.max(0, (slip - 1.6) / 4));
   return t * t * Math.min(1, Math.abs(speed) / 8);
 }
+
+/** How hard the tyres are working against the road, 0..1: a sideways slide, or driven wheels spinning (a burnout). For squeal and tyre smoke. */
+export function tyreLevel(lateral: number, speed: number, wheelspin = 0): number {
+  return Math.max(squealLevel(lateral, speed), Math.min(1, wheelspin));
+}
