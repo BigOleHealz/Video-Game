@@ -253,9 +253,6 @@ test('low: unloading every streaming cell returns GPU resources to baseline, eve
   // Sea life isn't owned by a cell: each species' geometry goes on the GPU once, when its models warm up (the first
   // time an animal comes within drawing range). Warm it up first, or a warm-up mid-cycle reads as a leak.
   await game<void>(page, 'return g.warmSea()');
-  // Likewise the pedestrian and officer bodies and the officers' sidearm: officers walk the streets from the start, and a body
-  // first drawn mid-cycle would read as a leak.
-  await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 180_000 }).toBe(true);
   const memory = () => game<RenderInfo>(page, 'return g.renderInfo()');
   const cells = () => game<string[]>(page, 'return g.cells');
   const settle = async (radius: number) => {
