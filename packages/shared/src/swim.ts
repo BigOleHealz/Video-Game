@@ -77,6 +77,10 @@ export const inWater = (p: PlayerState): boolean => !!p.mode && p.mode !== MoveM
 /** Metres below floating (0 at the surface). */
 export const swimDepth = (p: PlayerState): number => Math.max(0, SWIM_REST_Y - p.y);
 
+/** A diver this deep (m below floating, head about a metre under) can't be seen from above or hit by gunfire: water stops bullets within a metre or so. */
+export const HIDDEN_DEPTH = 1.2;
+export const submerged = (p: PlayerState): boolean => p.mode === MoveMode.Swim && swimDepth(p) > HIDDEN_DEPTH;
+
 /** Breath is kept on a 1/1200 s grid (a tick's loss and gain are whole steps), so snapshots carry it exactly. */
 export const quantizeAir = (air: number): number => Math.round(air * 1200) / 1200;
 
