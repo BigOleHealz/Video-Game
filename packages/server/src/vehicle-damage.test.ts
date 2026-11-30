@@ -162,7 +162,8 @@ describe('vehicle damage', () => {
     at(4);
     run(45);
     expect(car().health).toBe(VEHICLE_HEALTH);
-    at(25);
+    // About 125 km/h into the wall: a fifth of the car or more (a full 200 km/h hit costs about half).
+    at(35);
     run(15);
     expect(car().health).toBeLessThan(VEHICLE_HEALTH - 50);
     expect(car().health).toBeGreaterThan(0);
