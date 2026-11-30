@@ -516,6 +516,8 @@ async function main(): Promise<void> {
     get bags() { return bags.count; },
     get drops() { return bags.list; },
     get ammo() { return selfSnap?.ammo ?? 0; },
+    /** For test diagnostics: what the server says we hold, and the local fire-rate gate. */
+    get arms() { return selfSnap ? { weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, health: selfSnap.health, owned: selfSnap.owned, localTick, nextLocalShot } : null; },
     get weapon() { return selfSnap?.weapon ?? 0; },
     get owned() { return selfSnap?.owned ?? 0; },
     /** Weapon pickups drawn on the ground, by id. */

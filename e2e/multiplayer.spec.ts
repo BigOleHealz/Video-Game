@@ -375,7 +375,7 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
         g.press('KeyW', true);
       }
       const fired = g as unknown as { shots: number; lastOwnShot: unknown };
-      return JSON.stringify({ me: [me.x, me.z], snapshots: (g as unknown as { snapshots: number }).snapshots, pending: g.pending, ammo: (me as unknown as { ammo: number }).ammo, shots: fired.shots, lastOwnShot: fired.lastOwnShot, shot: shot && [shot.id, shot.x, shot.z], crowd: crowd?.id, prey: prey && [prey.id, Math.round(away(prey))], peds: g.peds.map((q) => [q.id, Math.round(away(q)), q.health, q.look]) });
+      return JSON.stringify({ me: [me.x, me.z], snapshots: (g as unknown as { snapshots: number }).snapshots, pending: g.pending, arms: (g as unknown as { arms: unknown }).arms, shots: fired.shots, lastOwnShot: fired.lastOwnShot, shot: shot && [shot.id, shot.x, shot.z], crowd: crowd?.id, prey: prey && [prey.id, Math.round(away(prey))], peds: g.peds.map((q) => [q.id, Math.round(away(q)), q.health, q.look]) });
     });
     // Until someone falls. Not until the first star: a witness phoning in the gunfire brings one with nobody hurt
     // (#74: a star after 4 rounds, then no body and no bag).
