@@ -550,10 +550,10 @@ Taken from the third-party mirror https://github.com/sprited-ai/sprute (`motions
 
 ## animations/rocketbox
 
-Microsoft Rocketbox Avatar Library animations (male and female idle, walk, run, fast run)
+Microsoft Rocketbox Avatar Library animations (male and female idle, walk, run, fast run, crouch in, crouch idle, crouch out)
 https://github.com/microsoft/Microsoft-Rocketbox, `Assets/Animations`
 Copyright (c) 2020 Microsoft. MIT License, see `assets/animations/rocketbox/LICENSE.md`.
-Files are unmodified FBX. `female.glb` is built from them by `tools/rig/rocketbox.py clips`: the clips are made in place (forward travel removed, hip sway and bob kept) and rebaked onto the Female_Adult_03 rig.
+Files are unmodified FBX. `female.glb` is built from them by `tools/rig/rocketbox.py clips`: the clips are made in place (forward travel removed, hip sway and bob kept) and rebaked onto the Female_Adult_03 rig; `male.glb` the same way onto the Male_Adult_09 rig. The crouch clips come from the library's `all_animations_max_motextr_static` folder, except the male crouch in and out, which only exist in `all_animations_max_motextr_xy`.
 
 ## models/characters (Microsoft Rocketbox, MIT)
 

@@ -14,5 +14,17 @@
   "sprint": {
     "duration": 0.7,
     "groundSpeed": 5.379
+  },
+  "crouchIn": {
+    "duration": 2.5,
+    "groundSpeed": 0.013
+  },
+  "crouchIdle": {
+    "duration": 9.9333,
+    "groundSpeed": 0.0
+  },
+  "crouchOut": {
+    "duration": 2.6667,
+    "groundSpeed": 0.012
   }
 }
