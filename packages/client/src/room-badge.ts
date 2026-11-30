@@ -1,0 +1,65 @@
+const CSS = `.rb{position:absolute;left:calc(env(safe-area-inset-left) + 138px);top:calc(env(safe-area-inset-top) + 10px);display:flex;align-items:center;gap:8px;z-index:6;font:600 13px system-ui,sans-serif;color:#f2f4f0}
+.rb button{width:40px;height:40px;border:0;border-radius:10px;background:rgba(8,14,16,.6);color:#f2f4f0;font-size:18px;line-height:40px;padding:0;cursor:pointer;touch-action:manipulation}
+.rb span{background:rgba(8,14,16,.45);border-radius:999px;padding:4px 10px;white-space:nowrap}
+.rb em{font-style:normal;color:#ffd27a;margin-left:6px}
+@media (max-height:429px){.rb{left:calc(env(safe-area-inset-left) + 118px)}}
+@media (max-width:420px){.rb{left:calc(env(safe-area-inset-left) + 12px)}}`;
+
+/**
+ * Top-left, beside the minimap (map-ui.ts: 112 px, 92 px below 430 px tall, hidden below 421 px wide) so the
+ * minimap never covers it: a menu button that leaves for the home screen, the room's name and head count, and a
+ * connection note.
+ */
+export class RoomBadge {
+  readonly root = document.createElement('div');
+  private readonly style = document.createElement('style');
+  private readonly label = document.createElement('span');
+  private readonly note = document.createElement('em');
+  private name = '';
+  private capacity = 0;
+  private count = 0;
+
+  constructor(onMenu: () => void) {
+    this.style.textContent = CSS;
+    this.root.className = 'rb';
+    const menu = document.createElement('button');
+    menu.type = 'button';
+    menu.textContent = '☰';
+    menu.title = 'Leave to menu';
+    menu.setAttribute('aria-label', 'Leave to menu');
+    menu.addEventListener('click', onMenu);
+    this.label.textContent = 'Joining…';
+    this.label.append(this.note);
+    this.root.append(menu, this.label);
+    document.head.append(this.style);
+    document.body.append(this.root);
+  }
+
+  joined(name: string, capacity: number): void {
+    this.name = name;
+    this.capacity = capacity;
+    this.note.textContent = '';
+    this.render();
+  }
+
+  players(count: number): void {
+    if (count === this.count) return;
+    this.count = count;
+    this.render();
+  }
+
+  /** "Reconnecting…" and the like; cleared when the room greets us again. */
+  status(text: string): void {
+    this.note.textContent = text;
+  }
+
+  private render(): void {
+    if (!this.name) return;
+    this.label.firstChild!.textContent = `${this.name} · ${this.count}/${this.capacity}`;
+  }
+
+  dispose(): void {
+    this.root.remove();
+    this.style.remove();
+  }
+}

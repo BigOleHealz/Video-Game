@@ -45,7 +45,7 @@ export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5
 
 export const WALK_SPEED = 1.6;
 export const RUN_SPEED = 3.4;
-export const SPRINT_SPEED = 8.4;
+export const SPRINT_SPEED = 7.14;
 /** How quickly velocity reaches its target, per second. Higher feels snappier. */
 const ACCELERATION = 12;
 

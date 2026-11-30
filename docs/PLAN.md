@@ -74,6 +74,12 @@ tools/       perf harness, bot clients, asset audit
 | Slice first download | under 15 MB (about 10 s at 25 Mbit/s with parsing) | same, with Low textures |
 | Memory over 30 min | flat: JS heap and GPU resources within 5 % of the 5-minute mark | same |
 
+**Low draw calls are shared: keep main under 270 at the perf spawn**, so the next feature has room under the 300 budget. Every PR that touches the client gets a "Draw calls" report (`.github/workflows/draw-calls.yml`): Low's total against main's, and draws per scene group in the view and shadow passes. What keeps Low down, and what new content should use:
+
+- **Shadows:** the shadow pass ignores materials, so a static group casts through one merged, position-only `shadowProxy` (`client/src/shadow-casters.ts`) instead of a mesh per material. On Low the sun's shadow box leads the view (`shadowLead`), props cast no shadows (`propShadows`), and people out of view cast none (`offscreenCharacterShadows`). Drivers never cast, since the car's shadow covers them.
+- **Small features:** on Low a mesh under `minFeatureSize` (bounding radius over distance) isn't drawn in any pass (`client/src/small-cull.ts`). Merge small props into larger meshes or instances if they must read from far away.
+- **Big new places** get a draw budget before they're built. The casino resort (PR #153): at most 25 Low draws seen from the mainland (a far-LOD shell past about 60 m, one emissive signage mesh) and under 60 up close.
+
 Server: at 0.5 CPU a 30 Hz tick has 33 ms of wall time but only about 16 ms of CPU. Target a mean tick under 4 ms and p99 under 8 ms with 16 bot players, leaving room for snapshots, GC and Node itself. Memory: one Node process for all rooms, stepped by one scheduler with staggered snapshots. Not worker threads: at 0.5 CPU a worker adds no CPU and costs 30 to 50 MB. Measured 2026-11-30, a room costs about 20 MB of RSS and CPU is the limit, about 2 to 3 rooms of 10 players per instance (see `docs/ONLINE.md`).
 
 ### What the kept assets cost today
