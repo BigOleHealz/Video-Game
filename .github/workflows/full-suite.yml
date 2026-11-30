@@ -1,0 +1,246 @@
+name: Full suite
+
+# End-to-end, performance budget and production image: everything too slow to gate every
+# merge. It runs:
+#   - on a push to main, once FULL_EVERY or more merges have landed since the `ci-full-green`
+#     tag (the last commit the full suite passed on) and FULL_GAP_MINUTES have passed since
+#     the last full run on main started (the annotated `ci-full-started` tag records that);
+#   - daily, if main changed since the last green run (same gap rule);
+#   - on demand (Actions > Full suite > Run workflow), on any branch;
+#   - on a PR labelled `full-ci`, for changes to tests, netcode or perf that should prove
+#     themselves before merging.
+# On main, green moves `ci-full-green` to the tested commit and closes the "Full CI failing
+# on main" issue; red leaves the tag, so the next push to main runs it again, and opens or
+# updates that issue with the failed tests and the merges since the last green run.
+#
+# Every job starts at once and the browser suites are split across runners, so the slowest
+# piece (the soak, bound by SwiftShader's frame rate) sets the wall clock, not their sum.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize, labeled]
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+
+# A labelled PR's new push cancels its older full run. Everything else gets a group of its
+# own (so adding some other label never cancels a run); on main the gap rule keeps full runs
+# apart, and only the plan step is serialised (below).
+concurrency:
+  group: full-${{ (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci') }}
+
+permissions:
+  contents: read
+
+env:
+  FULL_EVERY: 10 # merges to main since the last green full run
+  FULL_GAP_MINUTES: 60 # since the last full run on main started
+  GREEN_TAG: ci-full-green
+  STARTED_TAG: ci-full-started
+
+jobs:
+  plan:
+    name: Plan
+    if: github.event_name != 'pull_request' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Two pushes moments apart must not both start a full run: each plan reads the start tag
+    # the previous one wrote.
+    concurrency:
+      group: full-plan-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    outputs:
+      full: ${{ steps.decide.outputs.full }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          git fetch --quiet --force origin "+refs/tags/ci-full-*:refs/tags/ci-full-*" || true
+          case "$EVENT" in
+            pull_request|workflow_dispatch) full=true ;;
+            *)
+              # First-parent: a merge commit counts once, not once per commit on its branch.
+              if git rev-parse --quiet --verify "refs/tags/$GREEN_TAG" >/dev/null; then
+                merges=$(git rev-list --first-parent --count "$GREEN_TAG..HEAD")
+              else
+                merges=$FULL_EVERY
+              fi
+              started=$(git for-each-ref --format='%(taggerdate:unix)' "refs/tags/$STARTED_TAG")
+              gap=$(( ( $(date +%s) - ${started:-0} ) / 60 ))
+              need=$FULL_EVERY; [ "$EVENT" = schedule ] && need=1
+              echo "Merges since $GREEN_TAG: $merges (need $need). Minutes since the last full run started: $gap (need $FULL_GAP_MINUTES)."
+              if [ "$merges" -ge "$need" ] && [ "$gap" -ge "$FULL_GAP_MINUTES" ]; then full=true; else full=false; fi ;;
+          esac
+          echo "Full suite: $full"
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          if [ "$full" = true ] && [ "$ON_MAIN" = true ]; then
+            git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+              tag -f -a "$STARTED_TAG" -m "Full suite started: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" HEAD
+            git push --force origin "refs/tags/$STARTED_TAG"
+          fi
+
+  # Multiplayer end-to-end tests with real browser clients. The default project is
+  # sharded test by test (every shard starts its own game server and Vite), and the
+  # casino spec, which runs a game server of its own, gets a runner to itself. One
+  # worker per shard: the specs share their shard's game server and count its players.
+  e2e:
+    name: End-to-end (${{ matrix.name }})
+    needs: plan
+    if: needs.plan.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: shard 1 of 3
+            args: --project=default --workers=1 --fully-parallel --shard=1/3
+          - name: shard 2 of 3
+            args: --project=default --workers=1 --fully-parallel --shard=2/3
+          - name: shard 3 of 3
+            args: --project=default --workers=1 --fully-parallel --shard=3/3
+          - name: casino
+            args: --project=casino --no-deps --workers=1
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e --trace off ${{ matrix.args }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ strategy.job-index }}
+          path: playwright-report/
+          retention-days: 7
+
+  # Server tick budget, then the client's frame-time, memory and leak checks against
+  # the production build, split by test. The soak is the long pole: its wall time is
+  # set by SwiftShader's frame rate.
+  perf:
+    name: Performance budget (${{ matrix.name }})
+    needs: plan
+    if: needs.plan.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: server, low tier, streaming
+            server: true
+            args: "-g 'low:'"
+          - name: medium tier
+            args: "-g 'medium: first download'"
+          # Everything the entries above don't match, so a new perf test always runs somewhere.
+          - name: soak
+            args: "--grep-invert 'low:|medium: first download'"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.server
+        run: pnpm perf:server
+      # The asset pipeline's output depends only on the source assets, the pipeline and
+      # the lockfile. An exact-key hit makes `pnpm assets` a no-op; any change rebuilds.
+      - uses: actions/cache@v4
+        with:
+          path: dist-assets
+          key: dist-assets-${{ runner.os }}-${{ hashFiles('assets/**', 'tools/assets/**', 'pnpm-lock.yaml') }}
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm perf:client ${{ matrix.args }}
+
+  # Ported from the old game's CI: build the production Docker image, start it
+  # with Render's limits (0.5 CPU, 512 MB) and check it serves. Once the server has
+  # a multiplayer smoke script, run it against this container (the old game ran
+  # test/multiplayer.mjs here).
+  image:
+    name: Production image
+    needs: plan
+    if: needs.plan.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PORT: 4173
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build production image
+        run: docker build --progress=plain -t game-under-test .
+      - name: Start it with Render's CPU and memory limits
+        run: |
+          docker run -d --name game --cpus=0.5 --memory=512m -e PORT="$PORT" -p 127.0.0.1:$PORT:$PORT game-under-test
+          curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 "http://127.0.0.1:$PORT/" -o /dev/null
+      - name: Check the container is still up
+        run: test "$(docker inspect -f '{{.State.Running}}' game)" = true
+      - if: failure()
+        name: Show game logs on failure
+        run: docker logs game || true
+
+  # The full suite's verdict. On main it moves the green tag or files the failure.
+  verdict:
+    name: Full suite passed
+    if: always() && needs.plan.outputs.full == 'true'
+    needs: [plan, e2e, perf, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESULTS: ${{ needs.e2e.result }} ${{ needs.perf.result }} ${{ needs.image.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+      TITLE: Full CI failing on main
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Record the result
+        run: |
+          echo "Job results: $RESULTS"
+          verdict=success
+          for r in $RESULTS; do [ "$r" = success ] || verdict=failure; done
+          echo "Verdict: $verdict"
+          if [ "$ON_MAIN" != true ]; then [ "$verdict" = success ]; exit $?; fi
+          git fetch --quiet --force origin "+refs/tags/ci-full-*:refs/tags/ci-full-*" || true
+          issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title --jq ".[] | select(.title == env.TITLE) | .number" | head -1)
+          if [ "$verdict" = success ]; then
+            git push --force origin "$GITHUB_SHA:refs/tags/$GREEN_TAG"
+            if [ -n "$issue" ]; then gh issue close "$issue" --comment "Full suite passed on ${GITHUB_SHA:0:7}: $RUN_URL"; fi
+            exit 0
+          fi
+          if git rev-parse --quiet --verify "refs/tags/$GREEN_TAG" >/dev/null; then
+            merges=$(git log --first-parent --format='- %h %s' "$GREEN_TAG..$GITHUB_SHA")
+            since="since the last green run ($(git rev-parse --short "$GREEN_TAG"))"
+          else
+            merges="(none recorded: this is the first full run with a tag)"; since=""
+          fi
+          jobs=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | "- [\(.name)](\(.url))"')
+          tests=$(for id in $(gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[] | select(.conclusion == "failure") | .databaseId'); do
+            gh run view --job "$id" --log-failed 2>/dev/null | grep -oE '✘ .*'
+          done | sed 's/^/- /' | sort -u | head -10)
+          body=$(printf 'The full suite failed on %s (%s).\n\nRun: %s\n\nFailed jobs:\n%s\n\nFailed tests:\n%s\n\nMerges %s:\n%s\n\nThis is a top-priority fix. Each push to main re-runs the full suite (at most once an hour) until it passes, and the next green run closes this issue.' \
+            "${GITHUB_SHA:0:7}" "$GITHUB_EVENT_NAME" "$RUN_URL" "$jobs" "${tests:-(see the job logs)}" "$since" "$merges")
+          if [ -n "$issue" ]; then gh issue comment "$issue" --body "$body"; else gh issue create --title "$TITLE" --body "$body"; fi
+          exit 1

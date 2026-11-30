@@ -402,6 +402,24 @@ export class PhysicsWorld {
     if (this.dirty) this.refresh();
   }
 
+  /**
+   * Calls `fn` for every static collider (ground, edge walls, buildings, wall chunks, rubble)
+   * whose bounds touch the box around (x, y, z). Characters and vehicles are left out. The
+   * client copies these into its cosmetic ragdoll world; nothing in the simulation uses it.
+   */
+  forEachStaticNear(x: number, y: number, z: number, hx: number, hy: number, hz: number, fn: (collider: RAPIER.Collider) => void): void {
+    this.flush();
+    this.world.collidersWithAabbIntersectingAabb({ x, y, z }, { x: hx, y: hy, z: hz }, (c) => {
+      if (!this.isCharacter(c) && !this.boxByHandle.has(c.handle)) fn(c);
+      return true;
+    });
+  }
+
+  /** Whether a collider handle from `forEachStaticNear` is still in the world (a chunk that fell is not). */
+  hasCollider(handle: number): boolean {
+    return !!this.world.getCollider(handle);
+  }
+
   private isCharacter(collider: RAPIER.Collider): boolean {
     return this.characterHandles.has(collider.handle);
   }
