@@ -22,6 +22,7 @@ import {
   type VehicleSnapshot,
 } from '@game/shared';
 import { Casino, type CasinoOptions } from './casino';
+import { Towers } from './towers';
 import { Combat } from './combat';
 import { Traffic } from './traffic';
 import { Pedestrians } from './pedestrians';
@@ -54,6 +55,8 @@ export class Room {
   readonly traffic: Traffic;
   readonly peds: Pedestrians;
   readonly casino: Casino;
+  /** The hero towers' doors and lifts. */
+  readonly towers: Towers;
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
@@ -98,6 +101,7 @@ export class Room {
     };
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
+    this.towers = new Towers(this.sim);
   }
 
   /** Whether new players start with police heat on (off in tests unless asked for, like traffic). */
@@ -161,7 +165,7 @@ export class Room {
         const input = player.queue.shift()!;
         const was = this.sim.players.get(player.id)?.vehicle ?? 0;
         this.sim.applyInput(player.id, input, TICK_DT);
-        if (input.buttons & Buttons.Use) this.casino.use(player.id, this.tick);
+        if (input.buttons & Buttons.Use && !this.towers.use(player.id)) this.casino.use(player.id, this.tick);
         // Nobody fires guns on the gaming floor.
         this.combat.input(player.id, this.casino.isInside(player.id) ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);

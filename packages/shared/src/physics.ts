@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { rubbleBox, rubbleHull, type Chunk } from './destruction';
 import { CASINO_STATICS } from './casino/geometry';
+import { TOWER_STATICS } from './towers/geometry';
 import type { BlockLayout } from './world/block';
 
 let ready: Promise<void> | null = null;
@@ -79,7 +80,8 @@ export class PhysicsWorld {
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z));
     }
     // The casino's pocket room, south of the map: floor, walls and the blackjack table.
-    for (const b of CASINO_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // The hero towers' pocket rooms beside it: a lobby and floors each.
+    for (const b of [...CASINO_STATICS, ...TOWER_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     this.controller = this.world.createCharacterController(CONTROLLER_OFFSET);
     this.controller.setSlideEnabled(true);
     this.controller.enableAutostep(0.3, 0.2, false);
