@@ -737,20 +737,25 @@ export function carOverlap(ax: number, az: number, ayaw: number, bx: number, bz:
   const dz = bz - az;
   const hw = CHEETAH.halfWidth;
   const hl = CHEETAH.halfLength;
+  // Further apart than two corner-to-centre reaches: they can't touch (the common case, so skip the axis tests).
+  const reach = 2 * Math.hypot(hw, hl);
+  if (dx * dx + dz * dz >= reach * reach) return 0;
+  const ac = Math.cos(ayaw);
+  const as = Math.sin(ayaw);
+  const bc = Math.cos(byaw);
+  const bs = Math.sin(byaw);
   let least = Infinity;
   // Each box's right (cos, -sin) and forward (-sin, -cos) axes.
-  for (const yaw of [ayaw, byaw]) {
-    const axes: [number, number][] = [
-      [Math.cos(yaw), -Math.sin(yaw)],
-      [-Math.sin(yaw), -Math.cos(yaw)],
-    ];
-    for (const [ux, uz] of axes) {
-      const ra = hw * Math.abs(Math.cos(ayaw) * ux - Math.sin(ayaw) * uz) + hl * Math.abs(-Math.sin(ayaw) * ux - Math.cos(ayaw) * uz);
-      const rb = hw * Math.abs(Math.cos(byaw) * ux - Math.sin(byaw) * uz) + hl * Math.abs(-Math.sin(byaw) * ux - Math.cos(byaw) * uz);
-      const depth = ra + rb - Math.abs(dx * ux + dz * uz);
-      if (depth <= 0) return 0;
-      least = Math.min(least, depth);
-    }
+  for (let i = 0; i < 4; i++) {
+    const c = i < 2 ? ac : bc;
+    const sn = i < 2 ? as : bs;
+    const ux = i % 2 === 0 ? c : -sn;
+    const uz = i % 2 === 0 ? -sn : -c;
+    const ra = hw * Math.abs(ac * ux - as * uz) + hl * Math.abs(-as * ux - ac * uz);
+    const rb = hw * Math.abs(bc * ux - bs * uz) + hl * Math.abs(-bs * ux - bc * uz);
+    const depth = ra + rb - Math.abs(dx * ux + dz * uz);
+    if (depth <= 0) return 0;
+    if (depth < least) least = depth;
   }
   return least;
 }

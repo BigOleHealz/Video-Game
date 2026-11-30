@@ -202,6 +202,8 @@ const PASS_CLEAR = 35;
 export class Traffic {
   readonly lanes: Lane[];
   readonly drivers = new Map<number, Driver>();
+  /** Scratch: this tick's cars (not boats), for advance. */
+  private cars: VehicleState[] = [];
   /** Lanes a driver can keep going from forever (see routableLanes): turns never lead anywhere else. */
   readonly routable: boolean[];
   /** Where top-up traffic appears: routable lanes away from the map edge, long enough to pull in on. */
@@ -327,6 +329,10 @@ export class Traffic {
 
   step(tick: number): void {
     const seconds = tick * TICK_DT;
+    // The cars a traffic move is checked against (advance), gathered once a tick rather than walked per car.
+    const cars = this.cars;
+    cars.length = 0;
+    for (const o of this.sim.vehicles.values()) if (!o.model) cars.push(o);
     for (const [id, d] of this.drivers) {
       const v = this.sim.vehicles.get(id);
       // Taken by a player, burning or blown up: no longer traffic's to drive.
@@ -650,24 +656,34 @@ export class Traffic {
    * A car already touching another may still move, as long as it doesn't press further in.
    */
   private advance(v: VehicleState, d: Driver, step: number): void {
-    const before = { x: v.x, z: v.z, yaw: v.yaw };
-    const was = { ...d };
+    const bx = v.x;
+    const bz = v.z;
+    const byaw = v.yaw;
+    // What place() changes, to put back if the move is refused.
+    const { s, lane, turn, next, tilt, offset } = d;
     this.blocked.delete(v.id);
     this.place(v, d, step);
     if (!this.sim.vehicles.has(v.id)) return;
+    // Standing still (a queue, a red light) can't press into anything.
+    if (Math.abs(v.x - bx) < 1e-6 && Math.abs(v.z - bz) < 1e-6 && Math.abs(v.yaw - byaw) < 1e-6) return;
     const reach = CHEETAH.halfLength * 2 + 0.5;
-    for (const o of this.sim.vehicles.values()) {
-      if (o.id === v.id || o.model || Math.abs(o.x - v.x) > reach || Math.abs(o.z - v.z) > reach) continue;
+    for (const o of this.cars) {
+      if (o.id === v.id || Math.abs(o.x - v.x) > reach || Math.abs(o.z - v.z) > reach) continue;
       const now = carOverlap(v.x, v.z, v.yaw, o.x, o.z, o.yaw);
       if (now <= OVERLAP_SLOP) continue;
-      const then = carOverlap(before.x, before.z, before.yaw, o.x, o.z, o.yaw);
+      const then = carOverlap(bx, bz, byaw, o.x, o.z, o.yaw);
       if (now <= then + 1e-6) continue;
-      Object.assign(d, was);
+      d.s = s;
+      d.lane = lane;
+      d.turn = turn;
+      d.next = next;
+      d.tilt = tilt;
+      d.offset = offset;
       d.dOffset = 0;
       this.blocked.set(v.id, o.id);
-      v.x = before.x;
-      v.z = before.z;
-      v.yaw = before.yaw;
+      v.x = bx;
+      v.z = bz;
+      v.yaw = byaw;
       v.speed = 0;
       this.sim.physics.placeBox(v.id, v.x, v.z, v.yaw);
       return;
