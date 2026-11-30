@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, isJumping, boatSpec } from '@game/shared';
-import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors, SPEAR_HEIGHT, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
+import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
+import { holdsSpeargun, Spears } from './speargun';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -25,6 +26,8 @@ import { CasinoRoom } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
 import { EstateRoomView, estateDoorMarkers } from './estate-room';
 import { EstateUi } from './estate-ui';
+import { SprintUi } from './sprint-ui';
+import { SprintView } from './sprint-view';
 import { BankUi } from './bank-ui';
 import { BankRoom } from './bank-room';
 import { MarketUi } from './market-ui';
@@ -54,6 +57,7 @@ import { Connection, serverUrl } from './connection';
 import { InputSampler } from './input';
 import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
+import { MapUi } from './map-ui';
 import { GAITS, Locomotion } from './locomotion';
 import { SnapshotBuffer } from './interpolation';
 import { ChaseYaw } from './chase-camera';
@@ -366,7 +370,10 @@ async function main(): Promise<void> {
 
   const input = new InputSampler(renderer.domElement);
   const touchUi = detectTouch(location.search);
-  const unmountTouch = touchUi ? mountTouchControls(input.touch) : null;
+  // The minimap and the full map (M, or the MAP button on a phone), drawn from the layout.
+  const mapUi = new MapUi(CITY);
+  disposers.push(() => mapUi.dispose());
+  const unmountTouch = touchUi ? mountTouchControls(input.touch, () => mapUi.toggle()) : null;
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
   const hud = new Hud();
@@ -385,6 +392,10 @@ async function main(): Promise<void> {
   world.scene.add(estateMarkers.group);
   let estateRoom: EstateRoomView | null = null;
   const estateUi = new EstateUi(detectTouch(location.search));
+  /** Marina Sprint: the gates on the road and the lap clock. */
+  const sprintView = new SprintView();
+  world.scene.add(sprintView.group);
+  const sprintUi = new SprintUi(() => playerId);
   let wasSeated = false;
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
@@ -424,6 +435,11 @@ async function main(): Promise<void> {
   const strokes = new Map<number, { speed: number; phase: number; pushing: number }>();
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
+  // Spear shafts in flight; each leaves its diver's speargun muzzle.
+  const spears = new Spears();
+  world.scene.add(spears.mesh);
+  const spearMuzzle = new THREE.Vector3();
+  const spearFrom = (id: number, fallback: readonly number[]): number[] => (weapons.spearMuzzle(id, spearMuzzle) ? [spearMuzzle.x, spearMuzzle.y, spearMuzzle.z] : [...fallback]);
   const bags = new CashBags();
   world.scene.add(bags.mesh);
   const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28 });
@@ -454,6 +470,8 @@ async function main(): Promise<void> {
   let selfSnap: PlayerSnapshot | null = null;
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
   let nextLocalShot = 0;
+  /** The local tick the speargun is loaded again: a shot is drawn at once and the server's shot then says where it stopped. */
+  let nextLocalSpear = 0;
   let localTick = 0;
   let shotsSeen = 0;
   /** Recent mispredictions of our own position (see onSnapshot), for test diagnostics. */
@@ -574,12 +592,26 @@ async function main(): Promise<void> {
       estateUi.update(state);
       estateRoom?.show(state.safes[estateRoom.estate.index]);
     },
+    onSprint(state) {
+      sprintUi.update(state);
+      sprintView.show(state.you);
+    },
     onCourt(state) {
       hoops.update(state, playerId);
     },
     onSpear(state) {
       spearUi.update(state);
-      for (const shot of state.shots) tracers.add(shot.from, shot.to);
+      for (const shot of state.shots) {
+        // Our own shot was drawn when we fired: move that shaft to where the server says it stopped.
+        const drawn = shot.shooter === playerId ? spears.pending(playerId, 1) : null;
+        if (drawn) {
+          spears.retarget(drawn, shot.to);
+          continue;
+        }
+        const [dx, dy, dz] = [shot.to[0] - shot.from[0], shot.to[1] - shot.from[1], shot.to[2] - shot.from[2]];
+        if (shot.shooter !== playerId) weapons.spearFired(shot.shooter, Math.atan2(dy, Math.hypot(dx, dz)));
+        spears.launch(shot.shooter, spearFrom(shot.shooter, shot.from), shot.to);
+      }
     },
     onVolley(state) {
       volley.update(state, playerId);
@@ -789,6 +821,8 @@ async function main(): Promise<void> {
     get boatBars() { return boatLights.drawn; },
     /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
     extraCars: [] as CarPose[],
+    /** The map: open state, waypoint and route (e2e and screenshots). */
+    map: mapUi,
   };
   (window as unknown as { __game: typeof debug }).__game = debug;
 
@@ -855,6 +889,16 @@ async function main(): Promise<void> {
       const weapon = WEAPONS[selfSnap?.weapon ?? 0]!;
       // In the water Fire is the speargun (or nothing): the server's shot draws it.
       const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot && !(predictor.state && inWater(predictor.state));
+      if ((cmd.buttons & Buttons.Fire) !== 0 && me && !me.vehicle && canSpearfish(me) && localTick >= nextLocalSpear) {
+        // The speargun fires as the server will (it reloads on the same clock): kick, and a shaft out along the aim.
+        nextLocalSpear = localTick + SPEAR_RELOAD_TICKS;
+        const pitch = cmd.pitch ?? 0;
+        const cp = Math.cos(pitch);
+        const ray = { ox: me.x, oy: me.y + SPEAR_HEIGHT, oz: me.z, dx: -Math.sin(cmd.yaw) * cp, dy: Math.sin(pitch), dz: -Math.cos(cmd.yaw) * cp };
+        const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, SPEAR_RANGE)?.t ?? SPEAR_RANGE;
+        weapons.spearFired(playerId, pitch);
+        spears.launch(playerId, spearFrom(playerId, [ray.ox, ray.oy, ray.oz]), [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
+      }
       if (hooping) {
         // Nothing: the ball's flight comes from the server.
       } else if (me?.ride) {
@@ -1190,15 +1234,17 @@ async function main(): Promise<void> {
     for (const p of remotes) {
       const avatar = avatars.get(p.id);
       const ball = holding(p.id);
-      // Swimmers holster: no gun, and no arm IK fighting the stroke.
-      if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && !riderFrames.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') {
+      // Swimmers holster: no gun, and no arm IK fighting the stroke. A diver with their head under holds the speargun instead.
+      if (avatar && locomotion.has(p.id) && swimmers.has(p.id) && holdsSpeargun(p) && (modes.get(p.id) ?? 'anim') === 'anim') weapons.speargun(p.id, avatar, null, frameDt);
+      else if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && !riderFrames.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') {
         if (ball === null) weapons.pose(p.id, avatar, p.weapon, 0, p.reloading, frameDt);
         else if (ball >= 0) weapons.ball(p.id, avatar, ball);
         else weapons.remove(p.id);
       } else weapons.remove(p.id);
     }
     const myBall = holding(playerId);
-    if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && !riderFrames.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') {
+    if (mine && locomotion.has(playerId) && swimmers.has(playerId) && predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state) && (modes.get(playerId) ?? 'anim') === 'anim') weapons.speargun(playerId, mine, input.pitch, frameDt);
+    else if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && !riderFrames.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') {
       if (myBall === null) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt);
       else if (myBall >= 0) weapons.ball(playerId, mine, myBall);
       else weapons.remove(playerId);
@@ -1210,6 +1256,7 @@ async function main(): Promise<void> {
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
     destructionView.update(frameDt, movers);
     tracers.update(frameDt);
+    spears.update(frameDt);
     bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
     if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk });
@@ -1221,9 +1268,10 @@ async function main(): Promise<void> {
       dockUi.update(self.x, self.z, driving, selfSnap?.cash ?? 0, boats);
       const me = predictor?.state;
       if (me && inWater(me)) beenInWater = true;
+      mapUi.update({ x: self.x, z: self.z, yaw: input.yaw, driving: driving !== 0, speed: own?.speed ?? 0 }, frameDt);
       // The dock's hire prompt sits in the same spot and wins where both apply.
       jumpLine.show(me && !dockUi.prompting ? jumpInPrompt(me, !driving, touchUi, CITY.lands, beenInWater) : null);
-    }
+    } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     // Snapshots carry no height for people on foot: the Beach Club's cast stand on its deck.
     for (const p of peds) {
@@ -1322,6 +1370,7 @@ async function main(): Promise<void> {
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : '';
       input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, estateEntrances);
+      sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
     }
     frame.setNight(world.night);
     lamps.update(target);
@@ -1350,6 +1399,8 @@ async function main(): Promise<void> {
     estateRoom?.dispose();
     estateMarkers.dispose();
     estateUi.dispose();
+    sprintUi.dispose();
+    sprintView.dispose();
     bankUi.dispose();
     bankRoom?.dispose();
     heistBags.dispose();
@@ -1362,6 +1413,7 @@ async function main(): Promise<void> {
     ridesView.dispose();
     skateUi.dispose();
     tracers.dispose();
+    spears.dispose();
     bags.dispose();
     fx.dispose();
     for (const f of fleets) f.dispose();

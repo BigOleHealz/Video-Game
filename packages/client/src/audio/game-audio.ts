@@ -10,6 +10,7 @@ import { SirenSounds } from './sirens';
 import { HornSounds } from './horns';
 import { AUDIO_BASE, loadAudioManifest, SoundBank } from './sound-bank';
 import { distantBlend, nearestApproach, outdoorImpulse, PROFILES, placement, unit, type Listener, type Profile } from './spatial';
+import { hasAudioSession, SilentKeepAlive } from './keep-alive';
 
 export interface AudioOptions {
   /** Outdoor reverb costs a convolver, so the Low tier goes without it. */
@@ -64,6 +65,8 @@ export class GameAudio {
   private sirens: SirenSounds | null = null;
   private horns: HornSounds | null = null;
   private radio: Radio | null = null;
+  /** Only where the page can't set its own audio session: see keep-alive.ts. */
+  private keepAlive = hasAudioSession() ? null : new SilentKeepAlive();
   private club: ClubMusic | null = null;
   private ambience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private listener: Listener | null = null;
@@ -141,6 +144,7 @@ export class GameAudio {
   private unlock(): void {
     const ctx = this.ctx;
     if (!ctx || this.disposed) return;
+    this.keepAlive?.start();
     if (ctx.state !== 'running') {
       void ctx.resume().then(() => {
         // A silent one-sample buffer finishes the unlock on older iOS.
@@ -371,7 +375,7 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; keepAlive: boolean | null } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
@@ -384,12 +388,14 @@ export class GameAudio {
       played: this.played,
       muted: this.muted,
       radio: this.radio?.playing ?? false,
+      keepAlive: this.keepAlive ? this.keepAlive.playing : null,
     };
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.keepAlive?.dispose();
     for (const e of this.unlockEvents) window.removeEventListener(e, this.onGesture, { capture: true });
     window.removeEventListener('keydown', this.onKey);
     document.removeEventListener('visibilitychange', this.onVisibility);

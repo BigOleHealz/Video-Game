@@ -25,6 +25,7 @@ const CSS = `
 .tc-reload{right:calc(env(safe-area-inset-right) + 30px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:54px;height:54px;font-size:10px}
 .tc-scope{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 186px);width:54px;height:54px;font-size:10px}
 .tc-foot .tc-switch{display:flex}.tc-foot.tc-gun .tc-reload{display:flex}.tc-foot.tc-scoped .tc-scope{display:flex}
+.tc-map{left:calc(env(safe-area-inset-left) + 12px);top:calc(env(safe-area-inset-top) + 12px + var(--mm,134px));width:auto;height:30px;padding:0 14px;border-radius:15px;font-size:12px;letter-spacing:.06em;display:flex}
 .tc-fs{top:calc(env(safe-area-inset-top) + 12px);right:calc(env(safe-area-inset-right) + 12px);width:44px;height:44px;font-size:18px}
 .tc-rotate{position:fixed;inset:0;z-index:20;background:#0b0d10;color:#fff;font:600 18px system-ui,sans-serif;display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
 @media (orientation:portrait){.tc-rotate{display:flex}}
@@ -33,7 +34,7 @@ const CSS = `
 type LockableOrientation = ScreenOrientation & { lock?: (o: string) => Promise<void> };
 
 /** Builds the on-screen controls. Returns a dispose function that removes every listener and element. */
-export function mountTouchControls(state: TouchState): () => void {
+export function mountTouchControls(state: TouchState, onMap?: () => void): () => void {
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.appendChild(style);
@@ -55,9 +56,11 @@ export function mountTouchControls(state: TouchState): () => void {
   const rise = button('tc-rise', 'RISE');
   const jump = button('tc-jump', 'JUMP');
   const fs = button('tc-fs', '⛶');
+  const map = button('tc-map', 'MAP');
   const swap = button('tc-switch', 'WEAPON');
   const reload = button('tc-reload', 'RELOAD');
   const scope = button('tc-scope', 'SCOPE');
+  if (onMap) layer.append(map);
   layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, dive, rise, jump);
   const rotate = el('div', 'tc-rotate');
   rotate.textContent = 'Rotate your phone to landscape to play';
@@ -151,6 +154,10 @@ export function mountTouchControls(state: TouchState): () => void {
   on(scope, 'pointerdown', (e: PointerEvent) => {
     e.stopPropagation();
     state.scope = !state.scope;
+  });
+  on(map, 'pointerdown', (e: PointerEvent) => {
+    e.stopPropagation();
+    onMap?.();
   });
   on(fs, 'pointerdown', (e: PointerEvent) => {
     e.stopPropagation();
