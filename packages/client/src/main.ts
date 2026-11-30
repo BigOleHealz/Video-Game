@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
-import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
+import { COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { BirdsView } from './birds-view';
@@ -22,6 +22,7 @@ import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
 import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
+import { pedFloor } from './ped-height';
 import { DiveView, divePose, divePrompt } from './dive-view';
 import { PromptLine } from './prompt-line';
 import { TreasureView } from './treasure-view';
@@ -1648,11 +1649,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !driving, touchUi, CITY.lands, beenInWater) : null);
     } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
-    // Snapshots carry no height for people on foot: the Beach Club's cast stand on its deck.
-    for (const p of peds) {
-      const floor = beachClubFloor(p.x, p.z);
-      if (floor !== undefined) p.y = floor;
-    }
+    // Snapshots carry no height for people on foot: stand them on the Beach Club's deck, a bridge's deck, a beach.
+    for (const p of peds) p.y = pedFloor(sim.physics, p.x, p.z);
     beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT, camera.position);
     beachView.update(camera.position);
     propsView.frame(serverTick());
