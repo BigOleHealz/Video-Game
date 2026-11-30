@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
 import { STARTING_WEAPONS } from '../combat';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -63,7 +63,7 @@ describe('codec', () => {
     const players = [{ id: 3, x: 250.123, y: 1.5, z: -299.87, vx: 3.21, vz: -5.6, yaw: 0.75, vehicle: 1, health: 37.2, weapon: 1, ammo: 11, reloading: true, down: true, wanted: { stars: 3, phase: 'search' as const, escape: 7 }, cash: 123456, owned: 0b10101 }, { id: 4, x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false }];
     const shots = [{ shooter: 3, from: [1, 2, 3] as [number, number, number], to: [-40.5, 0.25, 60.125] as [number, number, number], target: 9, head: true }];
     const vehicles = [
-      { id: 1, x: 28.4, y: 0, z: 4.25, yaw: -1.2, speed: 22.31, lateral: -1.5, spin: -0.731, steer: 0.5, pitch: 0.0412, pitchRate: -0.35, roll: -0.0633, rollRate: 1.25, driver: 3, shift: 0.3, health: 120.4, wrecked: false, occupant: 0, police: false, siren: false, fuel: 37.43 },
+      { id: 1, x: 28.4, y: 0, z: 4.25, yaw: -1.2, speed: 22.31, lateral: -1.5, spin: -0.731, steer: 0.5, pitch: 0.0412, pitchRate: -0.35, roll: -0.0633, rollRate: 1.25, driver: 3, shift: 0.3, health: 120.4, wrecked: false, occupant: 0, police: false, siren: false, wheelspin: 0.62, fuel: 37.43 },
       { id: 2, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 0, wrecked: true, occupant: 7, police: true, siren: true, horn: true, fuel: 0 },
     ];
     const blasts = [{ x: -12.5, y: 0.75, z: 44.125 }];
@@ -118,6 +118,9 @@ describe('codec', () => {
     expect(v).toMatchObject({ health: 121, wrecked: false, fuel: 37.5 });
     expect(decoded.vehicles[1]).toMatchObject({ id: 2, health: 0, wrecked: true, occupant: 7, police: true, siren: true, horn: true, fuel: 0 });
     expect(decoded.vehicles[0]!.horn).toBe(false);
+    // Wheelspin shares the flags byte: sixteenths, and absent when the wheels grip.
+    expect(decoded.vehicles[0]!.wheelspin).toBeCloseTo(0.62, 1);
+    expect(decoded.vehicles[1]!.wheelspin).toBeUndefined();
     expect(decoded.blasts).toEqual(blasts);
     expect(decoded.peds[0]).toMatchObject({ id: 1003, x: 6.5, z: -2.25, health: 40, running: true, down: true, look: 7 });
     expect(decoded.peds[0]!.yaw).toBeCloseTo(1.25, 3);
@@ -134,6 +137,17 @@ describe('codec', () => {
     expect(decoded.players[0]).toMatchObject({ jack: 312, jackTicks: 104 });
     expect(decoded.players[1]?.jack).toBeUndefined();
     expect(decoded.players[1]?.jackTicks).toBeUndefined();
+  });
+
+  it('round-trips a player\'s aim pitch to under a degree, and leaves level aim off', () => {
+    const base = { x: 1, y: 0, z: 2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [{ ...base, id: 1, aim: 1.4 }, { ...base, id: 2 }, { ...base, id: 3, aim: -1.4, ride: 1, speed: 2, steer: 0 }, { ...base, id: 4, aim: 0.3 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.players.map((p) => p.id)).toEqual([1, 2, 3, 4]);
+    expect(decoded.players[0]!.aim).toBeCloseTo(1.4, 1);
+    expect(decoded.players[1]!.aim).toBeUndefined();
+    expect(decoded.players[2]!.aim).toBeCloseTo(-1.4, 1);
+    expect(Math.abs(decoded.players[3]!.aim! - 0.3)).toBeLessThan(Math.PI / 180);
   });
 
   it('round-trips swim state exactly, and a boat\'s model', () => {
@@ -442,6 +456,16 @@ describe('bird state', () => {
     bytes[at] = 0xff;
     bytes[at + 1] = 0xff;
     expect(() => decode(bytes.buffer)).toThrow(ProtocolError);
+  });
+});
+
+describe('prop state', () => {
+  it('round-trips knocked props on the centimetre grid, and refuses a truncated list', () => {
+    const m: PropStateMessage = { type: MessageType.PropState, revision: 12, knocked: [{ id: 0, at: 4000, vx: 10.25, vz: -3.5 }, { id: 83, at: 4100, vx: -0.01, vz: 0 }] };
+    expect(decode(encode(m))).toEqual(m);
+    expect(decode(encode({ ...m, knocked: [] }))).toEqual({ ...m, knocked: [] });
+    const bytes = new Uint8Array(encode(m));
+    expect(() => decode(bytes.slice(0, bytes.length - 3).buffer)).toThrow(ProtocolError);
   });
 });
 

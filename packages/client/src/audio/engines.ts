@@ -1,7 +1,7 @@
 import { Chain, type Bus } from './chain';
 import type { SoundBank } from './sound-bank';
 import { closingSpeed, dopplerFactor, PROFILES, placement, type Listener } from './spatial';
-import { engineState, squealLevel, trafficEngine } from './vehicle-sound';
+import { engineState, trafficEngine, tyreLevel } from './vehicle-sound';
 
 export interface CarSound {
   id: number;
@@ -15,6 +15,8 @@ export interface CarSound {
   wrecked: boolean;
   /** 0..VEHICLE_HEALTH, for crash sounds. */
   health?: number;
+  /** Driven wheels spinning, 0..1: a burnout screeches. */
+  wheelspin?: number | undefined;
   /** A police car with its lights and siren on. */
   siren?: boolean;
   /** Its horn is sounding. */
@@ -75,7 +77,7 @@ class Voice {
       only!.src.playbackRate.setTargetAtTime(e.rate * doppler, t, 0.08);
       only!.gain.gain.setTargetAtTime(e.level, t, 0.08);
     }
-    if (this.squeal) this.squeal.gain.gain.setTargetAtTime(squealLevel(c.lateral, c.speed) * 0.7, t, 0.04);
+    if (this.squeal) this.squeal.gain.gain.setTargetAtTime(tyreLevel(c.lateral, c.speed, c.wheelspin) * 0.7, t, 0.04);
   }
 
   /** Fades out, then frees the nodes. */

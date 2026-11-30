@@ -11,6 +11,16 @@ describe('SnapshotBuffer', () => {
     expect(buffer.sample(11, 1 / 30)[0]?.x).toBeCloseTo(1);
   });
 
+  it('blends a player\'s aim between snapshots, and leaves level aim off', () => {
+    const buffer = new SnapshotBuffer();
+    buffer.push(10, [{ ...p(0), aim: 0.2 }]);
+    buffer.push(12, [{ ...p(2), aim: 1.0 }]);
+    expect(buffer.sample(11, 1 / 30)[0]?.aim).toBeCloseTo(0.6);
+    buffer.push(14, [p(4)]);
+    buffer.push(16, [p(6)]);
+    expect(buffer.sample(15, 1 / 30)[0]?.aim).toBeUndefined();
+  });
+
   it('extrapolates a little when the next snapshot is late, then holds', () => {
     const buffer = new SnapshotBuffer();
     buffer.push(10, [p(0)]);
