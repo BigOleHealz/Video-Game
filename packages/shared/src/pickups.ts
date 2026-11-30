@@ -1,5 +1,5 @@
 import { TICK_HZ } from './constants';
-import { Weapon } from './combat';
+import { Weapon, type Armory } from './combat';
 import { AVENUES_X, ROAD_WIDTH, SIDEWALK } from './world/mainland';
 
 /** A weapon lying on the ground, picked up by walking over it. */
@@ -35,3 +35,18 @@ export const PICKUP_SPOTS: readonly Omit<WeaponPickup, 'id'>[] = [
   { weapon: Weapon.Sword, x: sidewalk(0, 1), y: 0, z: 2 },
   { weapon: Weapon.Rifle, x: sidewalk(2, -1), y: 0, z: -24 },
 ];
+
+/**
+ * Guns on the map, placed only under the street armory (combat.ts), where nobody starts with one: a sidearm a short
+ * walk from the spawn, a carbine further up avenue 0, and a second sidearm on avenue 2's far sidewalk.
+ */
+export const STREET_GUN_SPOTS: readonly Omit<WeaponPickup, 'id'>[] = [
+  { weapon: Weapon.Sidearm, x: sidewalk(0, -1), y: 0, z: 18 },
+  { weapon: Weapon.Carbine, x: sidewalk(1, -1), y: 0, z: -30 },
+  { weapon: Weapon.Sidearm, x: sidewalk(2, 1), y: 0, z: 10 },
+];
+
+/** Every placed pickup under an armory, in id order (id = index + 1): the melee and rifle spots, then street guns. */
+export function pickupSpots(armory: Armory): readonly Omit<WeaponPickup, 'id'>[] {
+  return armory === 'street' ? [...PICKUP_SPOTS, ...STREET_GUN_SPOTS] : PICKUP_SPOTS;
+}
