@@ -45,6 +45,7 @@ import { PATROL_COUNT, Traffic } from './traffic';
 import { Pedestrians, PUNCH_DAMAGE } from './pedestrians';
 import { Police, POLICE_LOOKS } from './police';
 import { Economy } from './economy';
+import { PatrolBoats } from './patrol-boats';
 import { Pursuit } from './pursuit';
 
 /** Sideways speed (m/s) a driver is thrown from their door at. */
@@ -74,6 +75,8 @@ export class Room {
   readonly pickups: WeaponPickups;
   readonly traffic: Traffic;
   readonly pursuit: Pursuit;
+  /** The marine unit: police boats after suspects in the bay. */
+  readonly patrol: PatrolBoats;
   readonly peds: Pedestrians;
   readonly casino: Casino;
   /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
@@ -118,7 +121,12 @@ export class Room {
     this.pursuit.people = this.peds;
     this.pursuit.enabled = options.cruisers ?? true;
     this.pursuit.patrols = this.traffic;
+    this.patrol = new PatrolBoats(this.sim, this.police, (options.seed ?? 1) + 23);
+    this.patrol.enabled = options.cruisers ?? true;
+    // A patrol boat's gunner is one of the officers the stars call for.
+    this.police.seated = (id) => this.patrol.gunners(id);
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
+    this.peds.onCall = (id, x, z, tick) => this.police.report(id, x, z, tick);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
     this.combat.onDeath = (id, tick) => {
       const player = this.sim.players.get(id);
@@ -145,7 +153,12 @@ export class Room {
       else this.combat.hurt(target, damage, tick);
     };
     // A driver who went for the carjacker lands punches; in a car, the punch reaches through the door.
-    this.peds.onPunch = (_ped, player, tick) => this.combat.hurt(player, PUNCH_DAMAGE, tick);
+    // A fighter's punch: the swing goes out as it's thrown, the hit (and the damage) as it lands.
+    this.peds.onSwing = (ped) => this.combat.addSwing({ attacker: ped, kind: 'swing', target: 0 });
+    this.peds.onPunch = (ped, player, tick) => {
+      this.combat.hurt(player, PUNCH_DAMAGE, tick);
+      this.combat.addSwing({ attacker: ped, kind: 'person', target: player });
+    };
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
     this.towers = new Towers(this.sim);
@@ -294,6 +307,7 @@ export class Room {
     this.bailOut();
     this.peds.step(this.tick);
     this.pursuit.step(this.tick);
+    this.patrol.step(this.tick);
     this.police.step(this.tick);
     this.combat.step(this.tick);
     this.economy.step(this.tick);
@@ -325,7 +339,14 @@ export class Room {
   private pullOutDriver(id: number, thief: number): void {
     const v = this.sim.vehicles.get(id);
     if (!v) return;
-    if (v.occupant || (v.police && this.pursuit.cruisers.has(id))) this.police.record(thief, 'theft', this.tick);
+    if (v.occupant || (v.police && (this.pursuit.cruisers.has(id) || this.patrol.boats.has(id)))) this.police.record(thief, 'theft', this.tick);
+    if (v.police && this.patrol.isPatrol(id)) {
+      // A patrol boat's crew go over the side and swim for the shore: out of the game.
+      this.patrol.takeCrew(id);
+      v.occupant = 0;
+      v.siren = false;
+      return;
+    }
     if (v.police) {
       // A cruiser's officers come out fighting: knocked down by the door, then after the thief.
       // A patrol car off the traffic has its officer at the wheel and a partner beside them.
@@ -357,6 +378,11 @@ export class Room {
       const door = this.driverDoor(v);
       const look = v.occupant - 1;
       v.occupant = 0;
+      if (v.police && this.patrol.isPatrol(v.id)) {
+        // A burning patrol boat's crew jump for it: they're gone.
+        this.patrol.takeCrew(v.id);
+        continue;
+      }
       if (v.police) {
         // Officers bail out of a burning cruiser and carry on on foot.
         const target = this.pursuit.cruisers.get(v.id)?.target ?? 0;
@@ -420,7 +446,7 @@ export class Room {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
-      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, fuel: fuelOf(v),
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, fuel: fuelOf(v),
       ...(v.model ? { model: v.model } : {}),
     }));
   }

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
-import { beachClubFloor, COURT, RIDE_SPECS, RideKind, towerRoomAt, VOLLEY_COURT, type PlayerState } from '@game/shared';
+import { beachClubFloor, COURT, PUNCH_WINDUP, RIDE_SPECS, RideKind, towerRoomAt, VOLLEY_COURT, type PlayerState } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -12,6 +12,7 @@ import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
+import { CasinoForecourtView } from './casino-forecourt';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
@@ -189,6 +190,9 @@ async function main(): Promise<void> {
   const fuelView = new FuelView(profile.tier !== 'low');
   world.scene.add(fuelView.group);
   disposers.push(() => fuelView.dispose());
+  const forecourt = new CasinoForecourtView(profile.tier !== 'low');
+  world.scene.add(forecourt.group);
+  disposers.push(() => forecourt.dispose());
   const placeholder = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8).translate(0, 0.9, 0);
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
@@ -283,6 +287,9 @@ async function main(): Promise<void> {
   // Light bars on police cruisers; the nearest also throws real light, except on Low.
   const policeLights = new PoliceLights(16, (car, out) => fleet.bodyMatrix(car, out), profile.tier !== 'low', () => fleet.roof);
   world.scene.add(policeLights.group);
+  // Patrol boats carry a bar on the cabin roof. No real light from these: two more point lights would change every shader.
+  const boatLights = new PoliceLights(4, (boat, out) => marine.matrixOf(boat.id, out), false, () => marine.roof);
+  world.scene.add(boatLights.group);
   if (haveAssets && assets.has(CAR_MODEL)) void assets.instantiate(CAR_MODEL, profile.tier === 'high' ? 0 : 1).then((model) => fleet.setModel(model)).catch((e: unknown) => console.warn('car failed to load', e));
   const carPoses: CarPose[] = [];
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
@@ -403,6 +410,13 @@ async function main(): Promise<void> {
       bags.set(snapshot.drops ?? []);
       pickupsView.sync(snapshot.pickups ?? []);
       for (const s of snapshot.swings ?? []) {
+        // A street fighter's punch: the swing as it's thrown (landing after the server's wind-up), the thud as it lands.
+        if (snapshot.peds.some((p) => p.id === s.attacker)) {
+          if (s.kind === 'swing') pedView.punch(s.attacker, PUNCH_WINDUP * TICK_DT);
+          const at = s.kind === 'person' ? whereIs(s.target, snapshot) : null;
+          if (at) audio.punch(at);
+          continue;
+        }
         const weapon = snapshot.players.find((p) => p.id === s.attacker)?.weapon ?? 0;
         if (s.kind === 'swing') {
           // Ours started the moment we pressed.
@@ -623,6 +637,7 @@ async function main(): Promise<void> {
     occupants: {} as Record<number, number>,
     get roof() { return fleet.roof; },
     get policeBars() { return policeLights.drawn; },
+    get boatBars() { return boatLights.drawn; },
     /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
     extraCars: [] as CarPose[],
   };
@@ -939,6 +954,7 @@ async function main(): Promise<void> {
     }
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
+    forecourt.update(frameDt);
     ragdolls.step(frameDt);
     const modes = new Map<number, Mode>();
     const viewTick = Math.round(estimatedTick - INTERP_DELAY_TICKS);
@@ -1028,12 +1044,13 @@ async function main(): Promise<void> {
       clock: (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
       walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: driving }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
-      cars: vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren })),
+      cars: vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn })),
       driving,
       own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
     fleet.update(carPoses, frameDt);
     marine.update(boatPoses, frameDt, target);
+    boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(carPoses, camera, now / 1000);
     drivers.update(carPoses, camera);
     const hostagesDown = bank?.hostages === 'down';
@@ -1115,6 +1132,7 @@ async function main(): Promise<void> {
     underwater.dispose();
     wetness.dispose();
     policeLights.dispose();
+    boatLights.dispose();
     drivers.dispose();
     pedView.dispose();
     pickupsView.dispose();
