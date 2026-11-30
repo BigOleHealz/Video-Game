@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY, initPhysics, isBitingLook, isCrawlingLook, MAX_HEALTH, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
+import { Buttons, CITY, initPhysics, isBitingLook, isCrawlingLook, MAX_HEALTH, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -176,6 +176,35 @@ describe('Zombie Survival in a Room', () => {
     expect(room.zombies.waves.phase).toBe('countdown');
     expect(room.zombies.zombies.size).toBe(0);
     expect(room.zombies.isPlaying(player.id)).toBe(true);
+  });
+  it('shooting in a zombie game is not phoned in to the police; the same shot off the marker is', () => {
+    // A witness stands 6 m from the shooter, who fires into the air.
+    const shoot = (onMarker: boolean) => {
+      const room = new Room(CITY, { peds: 16, police: true });
+      const a = room.addPlayer();
+      room.police.sessions.get(a.id)!.enabled = true;
+      const x = ZOMBIE_ZONE.x;
+      const z = onMarker ? ZOMBIE_ZONE.z : ZOMBIE_ZONE.z + 12;
+      room.sim.setPlayer(a.id, { x, y: 0, z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+      for (let i = 0; i < 30; i++) room.step();
+      const witness = [...room.peds.peds.values()][0]!;
+      witness.x = x + 6;
+      witness.z = z;
+      room.receiveInputs(a.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, pitch: 1.2, view: room.tick, buttons: Buttons.Fire }]);
+      room.step();
+      room.receiveInputs(a.id, [{ seq: 2, moveX: 0, moveZ: 0, yaw: 0, pitch: 1.2, view: room.tick, buttons: 0 }]);
+      const callers = room.peds.callers();
+      for (let i = 0; i < 30 * 8; i++) room.step();
+      return { playing: room.zombies.isPlaying(a.id), callers, stars: room.police.view(a.id, room.tick).stars };
+    };
+    const off = shoot(false);
+    expect(off.playing).toBe(false);
+    expect(off.callers.length).toBe(1);
+    expect(off.stars).toBe(1);
+    const on = shoot(true);
+    expect(on.playing).toBe(true);
+    expect(on.callers).toEqual([]);
+    expect(on.stars).toBe(0);
   });
 });
 

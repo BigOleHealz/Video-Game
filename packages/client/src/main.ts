@@ -7,12 +7,14 @@ import { BirdsView } from './birds-view';
 import { holdsSpeargun, Spears } from './speargun';
 import { GearUi } from './gear-ui';
 import { ScubaView } from './scuba-view';
+import { buildDocks } from './dock-view';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
 import { Causeway, causewayFootprints } from './water/causeway';
 import { heightAt } from './water/waves';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
+import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
@@ -163,11 +165,15 @@ async function main(): Promise<void> {
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, profile.drawDistance * 4);
   const world = new World(renderer, profile);
   const lamps = new StreetLights(CITY.lamps, profile.streetLights, profile.shadowsSoft);
+  lamps.group.name = 'street-lamps';
   world.scene.add(lamps.group);
+  /** Low: meshes a few pixels across aren't drawn (see small-cull.ts). */
+  const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize);
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
   const sim = new Simulation(CITY);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
+  destructionView.group.name = 'destruction';
   world.scene.add(destructionView.group);
   let hour = Number(params.get('time') ?? 17.5);
   world.setTimeOfDay(hour);
@@ -184,7 +190,7 @@ async function main(): Promise<void> {
   // Distant tower silhouettes ring the map, inside the Low tier's far plane.
   const skyline = new Skyline({ inner: profile.drawDistance * 2.2, outer: profile.drawDistance * 3.4, count: 110 });
   world.scene.add(skyline.mesh);
-  disposers.push(() => skyline.dispose());
+  disposers.push(() => skyline.dispose(), () => smallCull.dispose());
   let streamer: CellStreamer | null = null;
   let bay: BayWater | null = null;
   let causeway: Causeway | null = null;
@@ -203,7 +209,9 @@ async function main(): Promise<void> {
     world.scene.add(streamer.group);
     const streets = buildStreets(CITY, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand') });
     skin = new ChunkSkin(kit, CITY, sim.destruction);
-    world.scene.add(streets.group, skin.group);
+    // The East Quay marina's timber: deck boards, pilings, cleats, fenders, ladders.
+    const docks = buildDocks(CITY, { deck: kit.material('deck'), timber: kit.material('piling') });
+    world.scene.add(streets.group, skin.group, docks.group);
     world.setGroundVisible(false);
     // The bay (with the kit's streets, as before; the dev grey box has none) and the causeway out of it.
     const { lands, shelves } = bayLands(CITY.lands, SEAWALL_THICKNESS, causewayFootprints());
@@ -221,7 +229,7 @@ async function main(): Promise<void> {
     world.scene.add(resortLights.group);
     void props.addPalms(assets, CITY).catch((e: unknown) => console.warn('palms failed to load', e));
     destructionView.useSkin(skin);
-    disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => skin?.dispose(), () => props?.dispose(), () => signs?.dispose(), () => resortLights?.dispose(), () => kit.dispose());
+    disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => docks.dispose(), () => skin?.dispose(), () => props?.dispose(), () => signs?.dispose(), () => resortLights?.dispose(), () => kit.dispose());
   } else {
     const block = buildBlockGreybox(CITY);
     world.scene.add(block.group);
@@ -287,6 +295,7 @@ async function main(): Promise<void> {
     let avatar = avatars.get(id);
     if (avatar) return avatar;
     avatar = new THREE.Group();
+    avatar.name = id === playerId ? 'player' : 'remote-player';
     avatars.set(id, avatar);
     world.scene.add(avatar);
     const holder = avatar;
@@ -386,7 +395,7 @@ async function main(): Promise<void> {
   const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
   const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
-  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, profile.tier === 'high' ? 0 : 1);
+  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, profile.tier === 'high' ? 0 : 1, profile.offscreenCharacterShadows);
   pedView.infectedShadows = profile.tier !== 'low';
   world.scene.add(pedView.group);
   // Officers carry the sidearm, posed like a player's.
@@ -428,10 +437,12 @@ async function main(): Promise<void> {
   /** The views out of the current tower's windows, captured on the way in and freed on the way out. */
   let towerViews = new Map<string, THREE.RenderTarget>();
   const doors = towerDoors();
+  doors.group.name = 'tower-doors';
   world.scene.add(doors.group);
   /** Lantern Point's estates: front doors (where their buildings are in the layout), the study you're in, the overlay. */
   const estateEntrances = estateDoors(CITY);
   const estateMarkers = estateDoorMarkers(estateEntrances);
+  estateMarkers.group.name = 'estate-doors';
   world.scene.add(estateMarkers.group);
   let estateRoom: EstateRoomView | null = null;
   const estateUi = new EstateUi(detectTouch(location.search));
@@ -506,6 +517,7 @@ async function main(): Promise<void> {
   const spearUi = new SpearUi(detectTouch(location.search));
   // Gulls over the water: posed from the tick; the server says which were shot (they burst in feathers) and when a flock is scared.
   const birds = new BirdsView(profile.tier === 'low' ? 110 : 170, profile.tier !== 'low', (x, y, z) => fx.spatter(x, y, z));
+  birds.onCall = (x, y, z, alarm) => audio.gull({ x, y, z }, alarm);
   world.scene.add(birds.group);
   // Sea life downloads when the first animal comes within drawing range, not with the first load: the server sends
   // animals from further out (the bay's edge), and warming up for one that isn't drawn stalls a slow device for nothing.
@@ -869,6 +881,9 @@ async function main(): Promise<void> {
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
     /** The scene, for draw-call profiling in perf scripts. */
     get scene() { return world.scene; },
+    /** Meshes small-feature culling hides right now; `setMinFeatureSize(0)` turns it off. */
+    get smallCulled() { return smallCull.hidden; },
+    setMinFeatureSize: (ratio: number) => smallCull.reset(ratio),
     /** Loaded streaming cells, and a way to change the radius that loads or unloads at once (a negative radius unloads them all). */
     get cells() { return streamer?.loaded ?? []; },
     setStreamRadius: (r: number) => { if (!streamer) return; streamer.radius = r; streamer.settle(); },
@@ -1264,7 +1279,7 @@ async function main(): Promise<void> {
       const refracted = bay?.group.getObjectByName('seabed');
       if (refracted) refracted.visible = !underwater.submerged;
     }
-    world.follow(target);
+    world.follow(target, camera);
     // The distant city is a backdrop: it travels with the player, so no island ever walks into it.
     skyline.mesh.position.set(target.x, 0, target.z);
     // The screenshot camera streams in the cells round what it looks at.
@@ -1550,6 +1565,7 @@ async function main(): Promise<void> {
     frame.setNight(world.night);
     lamps.update(target);
     diveView.update(camera.position);
+    smallCull.update(camera);
     frame.render();
   });
 

@@ -8,6 +8,10 @@ export interface QualityProfile {
   maxPixelRatio: number;
   shadowMapSize: number;
   shadowsSoft: boolean;
+  /** Whether people out of view still cast shadows (the shadow box reaches past the screen's edges). */
+  offscreenCharacterShadows: boolean;
+  /** Metres the sun's shadow frustum sits ahead of the player along the view (0 centres it on the player). */
+  shadowLead: number;
   antialias: boolean;
   /** Post-processing switches. */
   ssao: boolean;
@@ -19,6 +23,8 @@ export interface QualityProfile {
   /** Metres between curbside palms, and whether props (palms, signals) cast sun shadows. */
   palmSpacing: number;
   propShadows: boolean;
+  /** Smallest mesh drawn, as bounding radius over distance from the camera (0 draws everything in range). See small-cull.ts. */
+  minFeatureSize: number;
   /** Metres beyond which world cells unload. */
   drawDistance: number;
   /** Cells farther than this (metres, to the cell's nearest edge) draw buildings as shells instead of kit pieces. */
@@ -55,9 +61,9 @@ export interface WaterQuality {
 }
 
 export const PROFILES: Record<QualityTier, QualityProfile> = {
-  low: { tier: 'low', carStyles: 2, carRange: 140, maxPixelRatio: 1, shadowMapSize: 1024, shadowsSoft: false, antialias: false, ssao: false, bloom: false, maxTextureSize: 1024, kitTextureSize: 512, palmSpacing: 40, propShadows: false, drawDistance: 180, lodDistance: 60, maxDebris: 80, streetLights: 4, water: { reflection: 0, reflectionInterval: 1, refraction: false, grid: 0, chopLayers: 2, chopSize: 64 }, towerView: 0, marine: { count: 5, range: 90, lod: 1 } },
-  medium: { tier: 'medium', carStyles: 2, carRange: 200, maxPixelRatio: 1.5, shadowMapSize: 2048, shadowsSoft: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, kitTextureSize: 1024, palmSpacing: 20, propShadows: true, drawDistance: 320, lodDistance: 110, maxDebris: 300, streetLights: 8, water: { reflection: 0.35, reflectionInterval: 2, refraction: true, grid: 96, chopLayers: 3, chopSize: 128 }, towerView: 640, marine: { count: 8, range: 140, lod: 1 } },
-  high: { tier: 'high', carStyles: 6, carRange: 320, maxPixelRatio: 2, shadowMapSize: 4096, shadowsSoft: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, kitTextureSize: 1024, palmSpacing: 20, propShadows: true, drawDistance: 500, lodDistance: 170, maxDebris: 600, streetLights: 12, water: { reflection: 0.6, reflectionInterval: 1, refraction: true, grid: 160, chopLayers: 3, chopSize: 128 }, towerView: 1024, marine: { count: 13, range: 170, lod: 0 } },
+  low: { tier: 'low', carStyles: 2, carRange: 140, maxPixelRatio: 1, shadowMapSize: 1024, shadowsSoft: false, shadowLead: 20, offscreenCharacterShadows: false, antialias: false, ssao: false, bloom: false, maxTextureSize: 1024, kitTextureSize: 512, palmSpacing: 40, propShadows: false, minFeatureSize: 0.015, drawDistance: 180, lodDistance: 60, maxDebris: 80, streetLights: 4, water: { reflection: 0, reflectionInterval: 1, refraction: false, grid: 0, chopLayers: 2, chopSize: 64 }, towerView: 0, marine: { count: 5, range: 90, lod: 1 } },
+  medium: { tier: 'medium', carStyles: 2, carRange: 200, maxPixelRatio: 1.5, shadowMapSize: 2048, shadowsSoft: true, shadowLead: 0, offscreenCharacterShadows: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, kitTextureSize: 1024, palmSpacing: 20, propShadows: true, minFeatureSize: 0, drawDistance: 320, lodDistance: 110, maxDebris: 300, streetLights: 8, water: { reflection: 0.35, reflectionInterval: 2, refraction: true, grid: 96, chopLayers: 3, chopSize: 128 }, towerView: 640, marine: { count: 8, range: 140, lod: 1 } },
+  high: { tier: 'high', carStyles: 6, carRange: 320, maxPixelRatio: 2, shadowMapSize: 4096, shadowsSoft: true, shadowLead: 0, offscreenCharacterShadows: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, kitTextureSize: 1024, palmSpacing: 20, propShadows: true, minFeatureSize: 0, drawDistance: 500, lodDistance: 170, maxDebris: 600, streetLights: 12, water: { reflection: 0.6, reflectionInterval: 1, refraction: true, grid: 160, chopLayers: 3, chopSize: 128 }, towerView: 1024, marine: { count: 13, range: 170, lod: 0 } },
 };
 
 export interface DeviceHints {

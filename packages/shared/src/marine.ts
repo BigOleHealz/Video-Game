@@ -1,4 +1,4 @@
-import { BAY_BOUNDS, FLOOR_DEPTH, LAND_REACH, nearLands, SEAWALL_THICKNESS, SHELF_DEPTH, SHELF_REACH } from './water';
+import { BAY_BOUNDS, FLOOR_DEPTH, LAND_REACH, nearLands, SEAWALL_THICKNESS, seabedY, SHELF_DEPTH, SHELF_REACH, WATER_LEVEL } from './water';
 import type { Land } from './world/block';
 
 /**
@@ -79,12 +79,16 @@ export function openWater(lands: readonly Land[], x: number, z: number, depth: n
   // One pass over the lands for both tests (sea life calls this several times an animal a tick): the square-cornered
   // distance outside the nearest land's edge. Within `pad` is onLandOrWall; less the seawall it is seabedY's shelf distance.
   let near = Infinity;
+  let beach = false;
   // nearLands leaves out only lands past LAND_REACH, which can't be within `pad` either.
   for (const l of pad <= LAND_REACH ? nearLands(lands, x, z) : lands) {
     const d = Math.max(l.west - x, 0, x - l.east, l.north - z, z - l.south);
     if (d <= pad) return false;
-    if (d < near) near = d;
+    // A beach shelves in its own way: answered from seabedY below.
+    if (l.kind === 'sand') beach = true;
+    else if (d < near) near = d;
   }
+  if (beach) return WATER_LEVEL - seabedY(lands, x, z) >= depth;
   const t = Math.min(1, Math.max(near - SEAWALL_THICKNESS, 0) / SHELF_REACH);
   return SHELF_DEPTH + (FLOOR_DEPTH - SHELF_DEPTH) * t >= depth;
 }
