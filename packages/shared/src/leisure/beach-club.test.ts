@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CITY } from '../world/city';
-import { BAR_ENDS, beachClubFloor, CLUB_CAST, CLUB_DECK, CLUB_PIT, CLUB_POOL, CLUB_STAGE, CLUB_STATICS, guestAt, poolTreads } from './beach-club';
+import { BAR_ENDS, beachClubFloor, CLUB_CAST, CLUB_DECK, CLUB_PIT, CLUB_POOL, CLUB_STAGE, clubStatics, guestAt, poolTreads } from './beach-club';
 import { COURT } from './basketball';
 import { VOLLEY_COURT } from './volleyball';
 
@@ -36,7 +36,7 @@ describe('Beach Club layout', () => {
   });
 
   it('the cast stand clear of the furniture, and the guests’ walk to the bar never crosses it or the pool', () => {
-    const furniture = CLUB_STATICS.filter((b) => b.y > CLUB_DECK.y && b.hx < 3); // not the deck, the pool or the stage
+    const furniture = clubStatics(true).filter((b) => b.y > CLUB_DECK.y && b.hx < 3); // not the deck, the pool or the stage
     for (const c of CLUB_CAST) for (const b of furniture) expect(inside(c.x, c.z, b, 0.15)).toBe(false);
     for (const i of [0, 1]) {
       for (let t = 0; t < 68; t += 0.25) {
