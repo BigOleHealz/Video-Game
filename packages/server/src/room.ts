@@ -10,7 +10,8 @@ import {
   MAX_QUEUED_INPUTS,
   CITY,
   MAX_HEALTH,
-  STARTING_WEAPONS,
+  LOADOUTS,
+  type Armory,
   createRng,
   inWater,
   VEHICLE_HEALTH,
@@ -103,14 +104,15 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number } } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; armory?: Armory } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
     this.peds.populate();
     this.spawn = options.spawn;
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
-    this.pickups = new WeaponPickups(this.sim, this.combat);
+    this.combat.armory = options.armory ?? 'testing';
+    this.pickups = new WeaponPickups(this.sim, this.combat, this.combat.armory);
     this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds, options.police && (options.cruisers ?? true) ? Math.min(PATROL_COUNT, Math.floor((options.traffic ?? 0) / 4)) : 0);
     this.traffic.populate();
     this.police = new Police(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 11));
@@ -397,7 +399,7 @@ export class Room {
     return [...this.sim.players.entries()].map(([id, s]) => {
       const arms = this.combat.arms.get(id);
       const weapon = arms?.weapon ?? 0;
-      const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? STARTING_WEAPONS };
+      const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? LOADOUTS[this.combat.armory].owned };
       if (s.mode) snap.mode = s.mode;
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;

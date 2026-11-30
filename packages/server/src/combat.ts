@@ -35,7 +35,9 @@ import {
   nextWeapon,
   weaponBit,
   MELEE_HEIGHT,
-  STARTING_WEAPONS,
+  LOADOUTS,
+  OFFICER_DROP,
+  type Armory,
   WEAPONS,
   isDead,
   KNOCKBACK_BLAST_SPEED,
@@ -115,6 +117,8 @@ export class Combat {
   onCrime?: (player: number, crime: Crime, tick: number) => void;
   /** Someone (player, pedestrian or officer) was just killed: they drop their cash. */
   onDeath?: (id: number, tick: number) => void;
+  /** Where guns come from (shared combat.ts): what people start and respawn with, and whether officers drop one. */
+  armory: Armory = 'testing';
 
   constructor(
     private sim: Simulation,
@@ -128,7 +132,8 @@ export class Combat {
   }
 
   add(id: number): void {
-    this.arms.set(id, { weapon: 0, ammo: WEAPONS.map((w) => w.magazine), reloadUntil: 0, nextShot: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: STARTING_WEAPONS, aim: 0, swing: null });
+    const start = LOADOUTS[this.armory];
+    this.arms.set(id, { weapon: start.weapon, ammo: WEAPONS.map((w) => w.magazine), reloadUntil: 0, nextShot: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: start.owned, aim: 0, swing: null });
     const p = this.sim.players.get(id);
     if (p) p.health = MAX_HEALTH;
   }
@@ -262,8 +267,11 @@ export class Combat {
     let crime: Crime = 'defeat';
     if (this.peds?.isPed(id)) killed = this.peds.damage(id, amount, tick);
     else if (this.police?.isOfficer(id)) {
+      const at = this.police.officer(id);
       killed = this.police.damage(id, amount, tick);
       crime = 'officer';
+      // Under the street armory, an officer who goes down drops their sidearm: the way to a gun is through the police.
+      if (killed && at && this.armory === 'street') this.onDrop?.(OFFICER_DROP, at.x, 0, at.z, tick);
     } else killed = this.damage(id, amount, tick);
     if (killed) this.onDeath?.(id, tick);
     if (killed && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
@@ -311,9 +319,10 @@ export class Combat {
     arms.reloadUntil = 0;
     arms.swing = null;
     // Picked-up weapons are lost on death; the one in hand falls where they stood.
-    if (!(STARTING_WEAPONS & weaponBit(arms.weapon))) this.onDrop?.(arms.weapon, p.x, p.y, p.z, tick);
-    arms.owned = STARTING_WEAPONS;
-    if (!(arms.owned & weaponBit(arms.weapon))) arms.weapon = 0;
+    const start = LOADOUTS[this.armory];
+    if (!(start.owned & weaponBit(arms.weapon))) this.onDrop?.(arms.weapon, p.x, p.y, p.z, tick);
+    arms.owned = start.owned;
+    if (!(arms.owned & weaponBit(arms.weapon))) arms.weapon = start.weapon;
     arms.downUntil = 0;
     p.down = false;
     this.sim.exitVehicle(id);
