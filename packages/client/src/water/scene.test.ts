@@ -81,3 +81,23 @@ describe('causeway', () => {
     expect(leftover().length).toBe(Object.keys(shared).length);
   });
 });
+
+describe('what the reflection draws', () => {
+  it('keeps lights and tall things, drops street-level clutter and people', async () => {
+    const { reflects } = await import('./water');
+    const at = (h: number, y = 0) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(2, h, 2).translate(0, h / 2, 0));
+      m.position.y = y;
+      m.updateMatrixWorld();
+      return m;
+    };
+    expect(reflects(new THREE.DirectionalLight())).toBe(true);
+    expect(reflects(at(20))).toBe(true);
+    expect(reflects(at(1.4))).toBe(false);
+    // A low thing raised high (a lamp head on its post) still reflects.
+    expect(reflects(at(0.3, 7))).toBe(true);
+    const skinned = new THREE.SkinnedMesh(new THREE.BoxGeometry(1, 20, 1));
+    expect(reflects(skinned)).toBe(false);
+    expect(reflects(new THREE.Group())).toBe(false);
+  });
+});

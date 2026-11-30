@@ -334,7 +334,7 @@ export class BayWater {
       this.group.add(mirror.target);
       mirror.uvNode = mirror.uvNode!.add(normal.xz.mul(float(1.6).div(max(distance, 2))));
       material.planarRadiance = mirror.rgb;
-      skipShadowsInReflection(mirror.reflector);
+      trimReflection(mirror.reflector, quality.reflectionInterval);
       this.disposables.push(mirror.reflector);
     }
 
@@ -368,27 +368,56 @@ export class BayWater {
 }
 
 interface ReflectorInternals {
-  updateBefore(frame: { scene: THREE.Scene }): unknown;
+  updateBefore(frame: { scene: THREE.Scene; camera: THREE.Camera }): unknown;
+  getVirtualCamera(camera: THREE.Camera): THREE.Camera;
+}
+
+/** The layer the reflection camera draws: lights and everything tall enough to show in the water. */
+export const REFLECTED_LAYER = 5;
+/** Objects whose top stands lower than this (streets, paint, cars, people, debris) stay out of the reflection. */
+const REFLECTED_MIN_TOP = 3.5;
+const box = new THREE.Box3();
+
+/** Whether an object belongs in the reflection: every light, and meshes that rise above street clutter. */
+export function reflects(object: THREE.Object3D): boolean {
+  if ((object as THREE.Light).isLight) return true;
+  const mesh = object as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; boundingBox?: THREE.Box3 | null; computeBoundingBox?: () => void };
+  if (!mesh.isMesh || mesh.isSkinnedMesh) return false;
+  if (mesh.isInstancedMesh) {
+    mesh.computeBoundingBox!();
+    box.copy(mesh.boundingBox!);
+  } else {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    box.copy(mesh.geometry.boundingBox!);
+  }
+  return !box.isEmpty() && box.applyMatrix4(mesh.matrixWorld).max.y > REFLECTED_MIN_TOP;
 }
 
 /**
- * The reflection renders the scene a second time from below. Shadow maps don't depend on the
- * camera, so it reuses the ones the main view draws instead of drawing them again for its own
- * camera (three.js keys shadow updates per camera). That keeps its cost to the reflected draws.
+ * The reflection renders the scene a second time from below, so it is kept to what shows in the
+ * water from street level: the sky, the skyline, buildings, lamps, palms and the causeway, not
+ * the streets, cars, people and debris that the seawall hides anyway. It reuses the shadow maps
+ * the main view draws instead of drawing them again for its own camera (three.js keys shadow
+ * updates per camera), and on tiers that ask for it redraws every other frame.
  */
-function skipShadowsInReflection(node: unknown): void {
+function trimReflection(node: unknown, interval: number): void {
   const reflector = node as ReflectorInternals;
   const draw = reflector.updateBefore.bind(reflector);
   let shadows: THREE.LightShadow[] = [];
   let frame = 0;
   reflector.updateBefore = (state) => {
-    if (frame++ % 120 === 0) {
+    // Re-sort every half second or so: cells stream in and out, and lights come and go.
+    if (frame % 30 === 0) {
       shadows = [];
       state.scene.traverse((o) => {
+        if (reflects(o)) o.layers.enable(REFLECTED_LAYER);
+        else o.layers.disable(REFLECTED_LAYER);
         const light = o as THREE.DirectionalLight;
         if (light.isLight && light.castShadow && light.shadow) shadows.push(light.shadow);
       });
     }
+    if (frame++ % interval !== 0) return undefined;
+    reflector.getVirtualCamera(state.camera).layers.set(REFLECTED_LAYER);
     const auto = shadows.map((s) => s.autoUpdate);
     for (const s of shadows) s.autoUpdate = false;
     try {

@@ -34,6 +34,8 @@ export interface QualityProfile {
 export interface WaterQuality {
   /** Planar reflection of the city as a fraction of screen resolution; 0 reflects only the sky. */
   reflection: number;
+  /** Frames between reflection redraws (1 = every frame). */
+  reflectionInterval: number;
   /** See the seawall and seabed through the water, tinted by its depth (reads the scene behind it). */
   refraction: boolean;
   /** Vertices per side of the camera-centred surface grid that the swell lifts; 0 keeps the water flat (one quad). */
@@ -45,9 +47,9 @@ export interface WaterQuality {
 }
 
 export const PROFILES: Record<QualityTier, QualityProfile> = {
-  low: { tier: 'low', maxPixelRatio: 1, shadowMapSize: 1024, shadowsSoft: false, antialias: false, ssao: false, bloom: false, maxTextureSize: 1024, kitTextureSize: 512, palmSpacing: 40, propShadows: false, drawDistance: 180, lodDistance: 60, maxDebris: 80, streetLights: 4, water: { reflection: 0, refraction: false, grid: 0, chopLayers: 2, chopSize: 64 } },
-  medium: { tier: 'medium', maxPixelRatio: 1.5, shadowMapSize: 2048, shadowsSoft: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, kitTextureSize: 1024, palmSpacing: 20, propShadows: true, drawDistance: 320, lodDistance: 110, maxDebris: 300, streetLights: 8, water: { reflection: 0.35, refraction: true, grid: 96, chopLayers: 3, chopSize: 128 } },
-  high: { tier: 'high', maxPixelRatio: 2, shadowMapSize: 4096, shadowsSoft: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, kitTextureSize: 1024, palmSpacing: 20, propShadows: true, drawDistance: 500, lodDistance: 170, maxDebris: 600, streetLights: 12, water: { reflection: 0.6, refraction: true, grid: 160, chopLayers: 3, chopSize: 128 } },
+  low: { tier: 'low', maxPixelRatio: 1, shadowMapSize: 1024, shadowsSoft: false, antialias: false, ssao: false, bloom: false, maxTextureSize: 1024, kitTextureSize: 512, palmSpacing: 40, propShadows: false, drawDistance: 180, lodDistance: 60, maxDebris: 80, streetLights: 4, water: { reflection: 0, reflectionInterval: 1, refraction: false, grid: 0, chopLayers: 2, chopSize: 64 } },
+  medium: { tier: 'medium', maxPixelRatio: 1.5, shadowMapSize: 2048, shadowsSoft: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, kitTextureSize: 1024, palmSpacing: 20, propShadows: true, drawDistance: 320, lodDistance: 110, maxDebris: 300, streetLights: 8, water: { reflection: 0.35, reflectionInterval: 2, refraction: true, grid: 96, chopLayers: 3, chopSize: 128 } },
+  high: { tier: 'high', maxPixelRatio: 2, shadowMapSize: 4096, shadowsSoft: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, kitTextureSize: 1024, palmSpacing: 20, propShadows: true, drawDistance: 500, lodDistance: 170, maxDebris: 600, streetLights: 12, water: { reflection: 0.6, reflectionInterval: 1, refraction: true, grid: 160, chopLayers: 3, chopSize: 128 } },
 };
 
 export interface DeviceHints {
