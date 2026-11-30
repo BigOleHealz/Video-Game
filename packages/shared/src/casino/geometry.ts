@@ -29,8 +29,6 @@ export const FOUNTAIN = { x: -92, z: 44, basin: 2.4, pool: 8, loopInner: 9, loop
 export const FORECOURT_SLAB = { x: -95, z: 44, hx: 19, hz: 22 } as const;
 /** The valet stand: a small booth at the loop's south edge, with an awning. */
 export const VALET_STAND = { x: -84, z: 56.5, hx: 0.6, hz: 0.6, height: 2.3 } as const;
-/** The porte-cochere's trumpet column: a bronze stem that flares into the fan-ribbed canopy over the door. */
-export const CANOPY_COLUMN = { x: -109.5, z: 38, radius: 0.9, height: 5.2, spread: 9.5 } as const;
 /** The bronze statues that flank the approach: where each plinth stands. */
 export const FORECOURT_STATUES: readonly { x: number; z: number }[] = [
   { x: -104, z: 29 },
@@ -59,10 +57,9 @@ export const COURTYARD_TOPIARY: readonly { x: number; z: number }[] = [
   { x: -113, z: 40 }, { x: -113, z: 48 }, { x: -106.6, z: 40 }, { x: -106.6, z: 48 },
 ];
 
-/** Collision for the forecourt: the fountain's pool (a box inside the circle), the canopy's column and the valet booth. */
+/** Collision for the forecourt: the fountain's pool (a box inside the circle), and the valet booth. */
 export const FORECOURT_STATICS: readonly StaticBox[] = [
   { x: FOUNTAIN.x, y: 0.25, z: FOUNTAIN.z, hx: 5.6, hy: 0.25, hz: 5.6 },
-  { x: CANOPY_COLUMN.x, y: CANOPY_COLUMN.height / 2, z: CANOPY_COLUMN.z, hx: CANOPY_COLUMN.radius * 0.8, hy: CANOPY_COLUMN.height / 2, hz: CANOPY_COLUMN.radius * 0.8 },
   ...FORECOURT_STATUES.map((p): StaticBox => ({ x: p.x, y: 1.2, z: p.z, hx: 0.65, hy: 1.2, hz: 0.65 })),
   ...COURTYARD_HEDGES,
   ...COURTYARD_POOLS,
