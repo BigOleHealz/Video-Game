@@ -107,7 +107,13 @@ jobs:
               gap=$(( ( $(date +%s) - ${started:-0} ) / 60 ))
               need=$FULL_EVERY; [ "$EVENT" = schedule ] && need=1
               echo "Merges since $GREEN_TAG: $merges (need $need). Minutes since the last full run started: $gap (need $FULL_GAP_MINUTES)."
-              if [ "$merges" -ge "$need" ] && [ "$gap" -ge "$FULL_GAP_MINUTES" ]; then full=true; else full=false; fi ;;
+              if [ "$merges" -ge "$need" ] && [ "$gap" -ge "$FULL_GAP_MINUTES" ]; then full=true; else full=false; fi
+              # A run that isn't due skips every job, and GitHub shows it green. Say so, and where main's last real
+              # verdict is, so a green tick on a skipped run isn't read as main passing.
+              if [ "$full" = false ]; then
+                green=$(git rev-parse --short "refs/tags/$GREEN_TAG" 2>/dev/null || echo none)
+                echo "::notice title=Full suite not due::Skipped: $merges merge(s) since the last green full run ($green; need $need) and $gap min since the last full run started (need $FULL_GAP_MINUTES). Nothing was tested in this run."
+              fi ;;
           esac
           echo "Full suite: $full"
           echo "full=$full" >> "$GITHUB_OUTPUT"
