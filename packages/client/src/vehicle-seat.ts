@@ -1,0 +1,196 @@
+import * as THREE from 'three/webgpu';
+import { VehicleModel } from '@game/shared';
+import { reach, riderRig } from './ride-pose';
+import { aimBone, fitToRoof, turnBone } from './seated-pose';
+
+/**
+ * Players at the controls of a vehicle: where their body sits in the vehicle's frame (forward -Z, y up), what their
+ * hands hold, and the pose laid over the seated clip each frame. The clip (`drive`, Quaternius's seated driving take
+ * retargeted onto the Rocketbox rig) gives the body its weight and life; two-bone IK then puts the hands on the
+ * wheel or bars wherever they are in this vehicle, turning with the helm, and on a jet ski puts the feet in the
+ * footwells either side of the saddle. A RIB is driven standing at its console, over the idle clip.
+ */
+export const enum SeatKind {
+  /** Sitting at a wheel: cars, the cruiser's flybridge helm, the speedboat. */
+  Wheel = 0,
+  /** Astride a saddle with handlebars: the jet ski. */
+  Straddle = 1,
+  /** Standing at a console wheel: the RIB. */
+  Stand = 2,
+}
+
+export interface Seat {
+  kind: SeatKind;
+  /** Where the pelvis goes (standing: where the feet go), in the vehicle's frame. */
+  hip: THREE.Vector3;
+  /** The middle of the wheel or the bars, in the vehicle's frame. */
+  grip: THREE.Vector3;
+  /** Half the spread of the hands. */
+  spread: number;
+  /** The wheel's tilt back from upright toward the driver, rad (0 for bars, which turn about the vertical). */
+  tilt: number;
+  /** How far the body leans forward from the clip's seated pose to reach the controls, rad. */
+  lean?: number;
+  /** Feet in a straddle's footwells: out from the middle, height, and place along. */
+  feet?: { x: number; y: number; z: number };
+}
+
+/** The wheel from a car seat's hip point, m: forward and up, from the traffic drivers' measurements (seated-pose.ts). */
+const CAR_WHEEL = { forward: 0.42, up: 0.33, spread: 0.19, tilt: 0.45 };
+
+/** A car's seat from its style's hip point (car-styles.ts). */
+export function carSeat(hip: THREE.Vector3): Seat {
+  return { kind: SeatKind.Wheel, hip, grip: new THREE.Vector3(hip.x, hip.y + CAR_WHEEL.up, hip.z - CAR_WHEEL.forward), spread: CAR_WHEEL.spread, tilt: CAR_WHEEL.tilt };
+}
+
+const v3 = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
+
+/**
+ * The helm of each hull, in the frame marine.ts draws it in (the waterline amidships, bow along -Z). Measured off the
+ * models (each model's keel sits at its spec's keel, under the waterline).
+ */
+const BOAT_SEATS: Record<number, Seat> = {
+  // On the flybridge, in the middle chair at the wheel.
+  [VehicleModel.Paloma]: { kind: SeatKind.Wheel, hip: v3(-0.05, 2.5, 1.3), grip: v3(-0.05, 2.62, 0.95), spread: 0.17, tilt: 0.6 },
+  // Astride the saddle behind the bars; feet on the footwells.
+  [VehicleModel.JetSki]: { kind: SeatKind.Straddle, hip: v3(0, 0.62, 0.3), grip: v3(0, 0.82, -0.12), spread: 0.28, tilt: 0, lean: 0.35, feet: { x: 0.27, y: 0.27, z: 0.15 } },
+  // The helm seat to starboard, behind the windscreen.
+  [VehicleModel.Speedboat]: { kind: SeatKind.Wheel, hip: v3(0.5, 0.55, 0.6), grip: v3(0.5, 0.9, 0.17), spread: 0.16, tilt: 0.55 },
+  // Standing at the centre console.
+  [VehicleModel.Rib]: { kind: SeatKind.Stand, hip: v3(0, -0.1, 1.45), grip: v3(0, 0.75, 1.02), spread: 0.15, tilt: 0.9 },
+};
+
+/**
+ * The police RHIB (marine.ts POLICE_HULL, drawn for a patrol boat): standing behind its centre console at the wheel,
+ * which is to port of the middle. Model frame less 0.78 m (its keel sits at the cruiser's keel): deck 0.96 m, wheel
+ * at (-0.29, 2.06, 1.25).
+ */
+const POLICE_SEAT: Seat = { kind: SeatKind.Stand, hip: v3(-0.29, 0.18, 1.85), grip: v3(-0.29, 1.28, 1.27), spread: 0.15, tilt: 0.9 };
+
+/** The helm of a hull model (the cruiser's for anything unknown); a patrol boat is drawn as the police boat. */
+export function boatSeat(model: number | undefined, police = false): Seat {
+  if (police) return POLICE_SEAT;
+  return BOAT_SEATS[model ?? VehicleModel.Paloma] ?? BOAT_SEATS[VehicleModel.Paloma]!;
+}
+
+/** How far the hands turn the wheel or bars for a full helm, rad. A car's wheel turns further than a jet ski's bars. */
+export const HELM_TURN: Record<SeatKind, number> = { [SeatKind.Wheel]: 1.2, [SeatKind.Straddle]: 0.35, [SeatKind.Stand]: 1.2 };
+
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const v = {
+  up: new THREE.Vector3(),
+  head: new THREE.Vector3(),
+  hip: new THREE.Vector3(),
+  local: new THREE.Vector3(),
+  goal: new THREE.Vector3(),
+  pole: new THREE.Vector3(),
+  axis: new THREE.Vector3(),
+  side: new THREE.Vector3(),
+  q: new THREE.Quaternion(),
+  s: new THREE.Vector3(),
+  m: new THREE.Matrix4(),
+};
+
+/** Where a hand grips, in the vehicle's frame: out from the middle of the wheel by `spread`, turned by `turn` about its axis. */
+export function gripPoint(seat: Seat, side: -1 | 1, turn: number, out: THREE.Vector3): THREE.Vector3 {
+  // The wheel's axis points back at the driver, tilted up from horizontal; bars turn about the vertical.
+  if (seat.kind === SeatKind.Straddle) {
+    // Bars pivot about the steering column: turning right swings the right grip back and the left one forward.
+    out.set(side * seat.spread * Math.cos(turn), 0, side * seat.spread * Math.sin(turn));
+  } else {
+    // Ten and two on the rim: out to the side and a little up, turned about the column (clockwise for a right turn, as seen by the driver).
+    const a = (side > 0 ? 0.35 : Math.PI - 0.35) - turn;
+    const r = seat.spread / Math.cos(0.35);
+    out.set(Math.cos(a) * r, Math.sin(a) * r, 0);
+    // Tip the rim back toward the driver: its up leans back by `tilt`.
+    out.applyAxisAngle(X_AXIS, seat.tilt);
+  }
+  return out.add(seat.grip);
+}
+
+/** The scale a seated body takes so its head clears `roof` (vehicle frame y), never under the 80% floor (seated-pose `fitToRoof`). */
+export function seatedScale(seat: Seat, headAboveHip: number, roof: number): number {
+  if (seat.kind !== SeatKind.Wheel || !Number.isFinite(roof)) return 1;
+  return fitToRoof(seat.hip.y, headAboveHip, roof);
+}
+
+/**
+ * Seats `avatar` (its seated clip already applied this frame) in a vehicle drawn with `matrix`: its pelvis on the
+ * seat (standing, its feet on the deck), turned and tipped with the vehicle, scaled to clear `roof`; then hands on
+ * the controls turned by `steer` (-1..1, positive right) and a straddler's feet in the footwells.
+ */
+export function seatAvatar(avatar: THREE.Object3D, seat: Seat, matrix: THREE.Matrix4, steer: number, roof = Infinity): void {
+  const rig = riderRig(avatar);
+  matrix.decompose(v.local, v.q, v.s);
+  avatar.quaternion.copy(v.q);
+  if (!rig) {
+    // A dev capsule (or the body still loading): sit it where the hip goes.
+    avatar.scale.setScalar(1);
+    avatar.position.copy(seat.hip).setY(seat.kind === SeatKind.Stand ? seat.hip.y : seat.hip.y - 0.5).applyMatrix4(matrix);
+    avatar.updateMatrixWorld(true);
+    return;
+  }
+  // The pelvis and the head as the clip holds them, in the avatar's own frame.
+  avatar.position.set(0, 0, 0);
+  avatar.scale.setScalar(1);
+  avatar.updateMatrixWorld(true);
+  const pelvis = avatar.worldToLocal(rig.pelvis.getWorldPosition(v.local));
+  const head = rig.head ? avatar.worldToLocal(rig.head.getWorldPosition(v.head)).y + 0.2 - pelvis.y : 0;
+  const scale = seatedScale(seat, head, roof);
+  avatar.scale.setScalar(scale);
+  // Standing, the feet (the avatar's origin) go on the deck under the hip point; seated, the pelvis goes on the seat.
+  const anchor = seat.kind === SeatKind.Stand ? v.goal.set(0, 0, 0) : v.goal.copy(pelvis).multiplyScalar(scale);
+  v.hip.copy(seat.hip).applyMatrix4(matrix);
+  avatar.position.copy(v.hip).sub(anchor.applyQuaternion(v.q));
+  avatar.updateMatrixWorld(true);
+
+  const turn = Math.max(-1, Math.min(1, steer)) * HELM_TURN[seat.kind];
+  // The vehicle's right and forward in the world, for the poles.
+  const right = v.side.set(1, 0, 0).applyQuaternion(v.q);
+  const forward = v.axis.set(0, 0, -1).applyQuaternion(v.q);
+  if (seat.lean) leanSpine(rig.spine, right, seat.lean);
+  if (seat.kind === SeatKind.Straddle && seat.feet) {
+    for (const side of [-1, 1] as const) {
+      const leg = rig.legs[side > 0 ? 'R' : 'L'];
+      if (!leg) continue;
+      v.goal.set(side * seat.feet.x, seat.feet.y, seat.feet.z).applyMatrix4(matrix);
+      // Knees forward and out round the hull.
+      v.pole.copy(forward).addScaledVector(right, side * 0.8);
+      reach(leg, v.goal, v.pole);
+    }
+  }
+  for (const side of [-1, 1] as const) {
+    const arm = rig.arms[side > 0 ? 'R' : 'L'];
+    if (!arm) continue;
+    gripPoint(seat, side, turn, v.goal).applyMatrix4(matrix);
+    // Elbows down and out.
+    v.pole.copy(right).multiplyScalar(side * 0.7);
+    v.pole.y -= 1;
+    reach(arm, v.goal, v.pole);
+    // Fingers over the grip: forward and down round the bar or rim, not pointing up out of the clip's wheel hold.
+    const finger = rig.fingers[side > 0 ? 'R' : 'L'];
+    if (finger) {
+      v.pole.copy(forward).multiplyScalar(0.8).addScaledVector(v.up.set(0, 1, 0).applyQuaternion(v.q), -0.6).add(v.goal);
+      aimBone(arm[2], finger.getWorldPosition(v.head), v.pole);
+    }
+  }
+}
+
+/**
+ * Leans the spine forward over the clip's pose. The mixer only writes a bone when the clip's value changes, so on a
+ * held pose the spine still carries last frame's lean: start again from the clip's own rotation then, or the lean
+ * would add up frame on frame until the rider lay on the bars.
+ */
+function leanSpine(spine: THREE.Object3D, right: THREE.Vector3, lean: number): void {
+  const ud = spine.userData as { clipQ?: THREE.Quaternion; leanQ?: THREE.Quaternion };
+  if (ud.leanQ && ud.clipQ && spine.quaternion.equals(ud.leanQ)) spine.quaternion.copy(ud.clipQ);
+  ud.clipQ = (ud.clipQ ?? new THREE.Quaternion()).copy(spine.quaternion);
+  turnBone(spine, right, -lean);
+  ud.leanQ = (ud.leanQ ?? new THREE.Quaternion()).copy(spine.quaternion);
+}
+
+/** Puts an avatar back to standing after it leaves a vehicle: upright and full size (its position and yaw are set each frame anyway). */
+export function unseatAvatar(avatar: THREE.Object3D): void {
+  avatar.rotation.set(0, avatar.rotation.y, 0);
+  avatar.scale.setScalar(1);
+}

@@ -1,4 +1,5 @@
 import {
+  isBoat,
   buildLanes,
   CHEETAH,
   CITY,
@@ -8,6 +9,9 @@ import {
   isDead,
   routableLanes,
   signalLight,
+  gateLines,
+  gatesDown,
+  LeafPhase,
   TICK_DT,
   turnPose,
   VEHICLE_HEALTH,
@@ -20,6 +24,7 @@ import {
   type Target,
   type VehicleState,
   POLICE_LOOK,
+  carOverlap,
 } from '@game/shared';
 import { PED_LOOKS } from './pedestrians';
 import { POLICE_LOOKS } from './police';
@@ -64,6 +69,29 @@ const COMFORT_BRAKE = 3.5;
 const MAX_BRAKE = 8;
 /** Bumper-to-bumper gap a car keeps when queued. */
 const STANDING_GAP = 2.2;
+/** Two car footprints may touch by this much (m) before a traffic car stops short of moving further in. */
+const OVERLAP_SLOP = 0.02;
+/** Out in the other lane, passing something or not yet back. */
+const outOfLane = (d: { passing: number; offset: number }): boolean => !!d.passing || Math.abs(d.offset) > 0.5;
+/** Held nose to nose with another car this long (ticks), a driver backs up a little to let one of them through. */
+const BACK_UP_AFTER_TICKS = 45;
+/** How long (ticks) and how fast (m/s) they back up. */
+const BACK_UP_TICKS = 30;
+const BACK_UP_SPEED = 1.2;
+/** Still tangled after this long (ticks) with nobody near enough to see: the car drives off the map (it's replaced elsewhere). */
+const TANGLE_CLEAR_TICKS = 30 * 20;
+/** Stopped this long (ticks, longer than any red light) for any reason, out of sight: the car is cleared away. */
+const STALLED_TICKS = 30 * 45;
+/** How far from the stop line a driver looks round the corner for a parked car blocking the way they meant to go (m). */
+const REROUTE_AT = 25;
+/** A parked car this close to the start of a lane (m) leaves too little room to queue behind it clear of the junction. */
+const OBSTRUCTED_REACH = 15;
+/** Metres a car must cover to count as getting somewhere, for STALLED_TICKS. */
+const STALL_HEADWAY = 6;
+/** Having backed off for a car, hold back this long (ticks) while it's still close by. */
+const GIVE_WAY_TICKS = 30 * 4;
+/** Traffic heeds a bridge's gates from this far off either end of the bridge (m). */
+const GATE_REACH = 60;
 /** A car stopped this long behind other traffic (gridlock in a box) ignores traffic briefly. */
 const STUCK_TICKS = 300;
 /** Stopped this long behind a parked car near a junction, a car goes round it anyway. */
@@ -127,6 +155,21 @@ interface Driver {
   /** Ticks the horn has left to sound, and ticks before this driver will sound it again. */
   honk?: number;
   honkWait?: number;
+  /** Ticks in a row this car has stopped short of driving into another (see advance). */
+  blockedTicks?: number;
+  /** Where the car was when it last made real headway, and ticks since (see untangle): shuffling back and forth isn't progress. */
+  markX?: number;
+  markZ?: number;
+  stalled?: number;
+  /** The lane whose exit was last checked for a parked car in the way (avoidObstructed). */
+  rerouted?: number;
+  /** Ticks left backing up out of a tangle, 0 when not. */
+  backing?: number;
+  /** After backing off, the car being let through, and ticks left holding back for it. */
+  giveWay?: number;
+  giveWayTicks?: number;
+  /** Tried to back up and couldn't (the start of its lane, or a car behind): the other car of a tangle backs instead. */
+  cornered?: boolean;
 }
 
 /** How fast a calm driver takes `turn`: a sideways-acceleration limit on its tightest curve. */
@@ -159,6 +202,8 @@ const PASS_CLEAR = 35;
 export class Traffic {
   readonly lanes: Lane[];
   readonly drivers = new Map<number, Driver>();
+  /** Scratch: this tick's cars (not boats), for advance. */
+  private cars: VehicleState[] = [];
   /** Lanes a driver can keep going from forever (see routableLanes): turns never lead anywhere else. */
   readonly routable: boolean[];
   /** Where top-up traffic appears: routable lanes away from the map edge, long enough to pull in on. */
@@ -166,6 +211,10 @@ export class Traffic {
   private rng: Rng;
   private nextId = TRAFFIC_ID_BASE;
   private abandonedSince = new Map<number, number>();
+  /** The car each driver last stopped short of driving into (advance), for as long as it holds them up. */
+  readonly blocked = new Map<number, number>();
+  /** The car each driver is stopped against inside a junction, nose to it, for as long as it holds them up. */
+  private heldUp = new Map<number, number>();
 
   constructor(
     private sim: Simulation,
@@ -229,6 +278,29 @@ export class Traffic {
     return options[this.rng.int(0, options.length)]!;
   }
 
+  /** Swaps the driver's planned turn for another when a stopped car nobody's driving sits near the start of its exit. */
+  private avoidObstructed(lane: Lane, d: Driver): void {
+    const planned = lane.turns[d.next];
+    if (!planned || !this.exitObstructed(planned)) return;
+    const options: number[] = [];
+    lane.turns.forEach((t, i) => { if (i !== d.next && this.routable[t.to] && !this.exitObstructed(t)) options.push(i); });
+    if (options.length) d.next = options[this.rng.int(0, options.length)]!;
+  }
+
+  /** A stopped car with no traffic driver within OBSTRUCTED_REACH of the start of the turn's exit lane, in the lane. */
+  private exitObstructed(turn: TurnPath): boolean {
+    const exit = this.lanes[turn.to]!;
+    for (const o of this.sim.vehicles.values()) {
+      if (this.drivers.has(o.id) || Math.abs(o.speed) > 0.5 || isBoat(o)) continue;
+      const dx = o.x - exit.ax;
+      const dz = o.z - exit.az;
+      const along = dx * exit.dx + dz * exit.dz;
+      if (along < -CHEETAH.halfLength || along > OBSTRUCTED_REACH) continue;
+      if (Math.abs(dx * exit.dz - dz * exit.dx) < CHEETAH.halfWidth * 2) return true;
+    }
+    return false;
+  }
+
   /** Patrol cars still driving with the traffic. */
   patrolCars(): VehicleState[] {
     const out: VehicleState[] = [];
@@ -248,6 +320,8 @@ export class Traffic {
 
   private remove(id: number): void {
     this.drivers.delete(id);
+    this.blocked.delete(id);
+    this.heldUp.delete(id);
     this.abandonedSince.delete(id);
     this.wrecks.delete(id);
     this.sim.removeVehicle(id);
@@ -255,6 +329,10 @@ export class Traffic {
 
   step(tick: number): void {
     const seconds = tick * TICK_DT;
+    // The cars a traffic move is checked against (advance), gathered once a tick rather than walked per car.
+    const cars = this.cars;
+    cars.length = 0;
+    for (const o of this.sim.vehicles.values()) if (!o.model) cars.push(o);
     for (const [id, d] of this.drivers) {
       const v = this.sim.vehicles.get(id);
       // Taken by a player, burning or blown up: no longer traffic's to drive.
@@ -281,8 +359,102 @@ export class Traffic {
     const yaw0 = v.yaw;
     const wx0 = -Math.sin(yaw0) * v.speed;
     const wz0 = -Math.cos(yaw0) * v.speed;
-    this.steerLane(v, d, seconds);
+    if (d.backing) this.backUp(v, d);
+    else this.steerLane(v, d, seconds);
+    if (!d.backing && v.speed > 0.2) d.cornered = false;
+    if (!this.sim.vehicles.has(v.id)) return;
+    this.untangle(v, d);
     settleBody(v, wx0, wz0, yaw0, TICK_DT);
+    // On a flat, pulled over and stopped: the driver sits it out, and the traffic drives round it.
+    if (v.flats && d.turn < 0 && v.speed < 0.05) {
+      this.release(v.id);
+      v.ai = false;
+    }
+  }
+
+  /**
+   * Two cars that have met nose to nose (crossing paths in a junction, or pulling out round a parked car too close
+   * behind it) would wait for each other for ever. After a moment one of them backs up a car's length or so: of two
+   * cars holding each other up, the one with the higher id, so they don't both back off and meet again. A tangle that
+   * still won't clear, out of everyone's sight, is cleared away (traffic refills elsewhere).
+   */
+  private untangle(v: VehicleState, d: Driver): void {
+    const by = this.blocked.get(v.id) ?? this.heldUp.get(v.id);
+    if (d.markX === undefined || Math.hypot(v.x - d.markX, v.z - (d.markZ ?? 0)) > STALL_HEADWAY) {
+      d.markX = v.x;
+      d.markZ = v.z;
+      d.stalled = 0;
+    } else d.stalled = (d.stalled ?? 0) + 1;
+    // Stopped far longer than any light: whatever the jam, out of everyone's sight it's cleared away. In sight, a car
+    // stuck in a tangle (or out in the other lane) is given up by its driver: it stays put as a parked car, which the
+    // rest of the traffic drives round, and is cleared once nobody is near (clearUp).
+    if ((d.stalled ?? 0) > STALLED_TICKS) {
+      if (this.unseen(v)) {
+        this.remove(v.id);
+        return;
+      }
+    }
+    d.blockedTicks = by === undefined ? 0 : (d.blockedTicks ?? 0) + 1;
+    if (by === undefined || d.backing) return;
+    if (d.blockedTicks >= TANGLE_CLEAR_TICKS && this.unseen(v)) {
+      this.remove(v.id);
+      return;
+    }
+    if (d.blockedTicks % BACK_UP_AFTER_TICKS !== 0) return;
+    const mutual = (this.blocked.get(by) ?? this.heldUp.get(by)) === v.id;
+    // Of two cars holding each other up, one backs off: the one out of its lane passing something, else the higher id.
+    const other = this.drivers.get(by);
+    const mine = outOfLane(d);
+    const theirs = !!other && outOfLane(other);
+    // The one that should back off can't (it's at the very start of its lane): the other does instead.
+    const yields = !mutual || (other?.cornered ? true : d.cornered ? false : mine !== theirs ? mine : v.id > by);
+    if (yields) {
+      d.backing = BACK_UP_TICKS;
+      d.giveWay = by;
+      d.giveWayTicks = GIVE_WAY_TICKS;
+      // The latest to give way wins: the other stops waiting for this one, or both would wait for ever.
+      if (other?.giveWay === v.id) other.giveWayTicks = 0;
+      // Met by traffic coming the other way: give up a pass. Stuck on a parked car's corner: back up and keep at it.
+      if (other && d.passing) d.passing = 0;
+    }
+  }
+
+  /** Backs slowly along the way the car came (not past the start of the lane or turn it's on). */
+  private backUp(v: VehicleState, d: Driver): void {
+    d.backing = (d.backing ?? 1) - 1;
+    const step = Math.min(BACK_UP_SPEED * TICK_DT, Math.max(0, d.s - 0.5));
+    v.speed = 0;
+    // Backing out of a pass given up: ease back into the lane.
+    if (!d.passing && Math.abs(d.offset) > 0.01 && this.laneFree(v, d.offset)) d.offset -= Math.sign(d.offset) * Math.min(Math.abs(d.offset), step * MAX_LATERAL_SLOPE);
+    if (step > 0) this.advance(v, d, -step);
+    d.cornered = step <= 0 || this.blocked.has(v.id);
+    if (d.cornered) d.backing = 0;
+    v.horn = false;
+  }
+
+  /**
+   * Room to take `turn` without stopping in the junction: a car's length free at the start of the lane it leads to.
+   */
+  private boxClear(v: VehicleState, turn: TurnPath): boolean {
+    const exit = this.lanes[turn.to]!;
+    const room = CHEETAH.halfLength * 2 + STANDING_GAP + 1;
+    // Traffic only: a parked car or one a player left there is driven round, not waited for.
+    for (const id of this.drivers.keys()) {
+      const o = this.sim.vehicles.get(id);
+      if (!o || o.id === v.id) continue;
+      const dx = o.x - exit.ax;
+      const dz = o.z - exit.az;
+      const along = dx * exit.dx + dz * exit.dz;
+      const side = Math.abs(dx * exit.dz - dz * exit.dx);
+      if (along > -CHEETAH.halfLength && along < room + CHEETAH.halfLength && side < CHEETAH.halfWidth + 0.6 && Math.abs(o.speed) < 3) return false;
+    }
+    return true;
+  }
+
+  /** Nobody on foot or at a wheel is close enough to see this car. */
+  private unseen(v: VehicleState): boolean {
+    for (const p of this.sim.players.values()) if (Math.hypot(p.x - v.x, p.z - v.z) < SPAWN_OUT_OF_VIEW) return false;
+    return true;
   }
 
   private steerLane(v: VehicleState, d: Driver, seconds: number): void {
@@ -293,6 +465,11 @@ export class Traffic {
     // Slow for the coming turn, and stop for the light.
     if (!turn && lane.turns.length) {
       const toStop = lane.length - d.s;
+      // Coming up to the junction: a parked car or wreck just round the corner means taking another way.
+      if (toStop < REROUTE_AT && d.rerouted !== d.lane) {
+        d.rerouted = d.lane;
+        this.avoidObstructed(lane, d);
+      }
       const next = lane.turns[d.next];
       if (next && next.kind !== 'straight') target = Math.min(target, Math.sqrt(turnSpeed(next) ** 2 + 2 * COMFORT_BRAKE * toStop));
       const light = signalLight(lane.group, seconds);
@@ -300,17 +477,37 @@ export class Traffic {
       if (light === 'red' || (light === 'amber' && canStop)) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, toStop - 0.3)));
       // Turning left across oncoming traffic: wait at the line until the other side is clear.
       else if (next?.kind === 'left' && toStop < 6 && this.oncoming(v)) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, toStop - 0.3)));
+      // Don't block the box: wait at the line unless there's room on the far side.
+      else if (next && toStop < 8 && !this.boxClear(v, next)) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, toStop - 0.3)));
     }
+    // A bridge's gates coming down or down: stop at them (just too close to stop as they start down, carry on across).
+    const gate = this.gateAhead(v);
+    if (gate < Infinity) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, gate - 0.3)));
     // A siren coming: pull over to the kerb and stop until it has gone by (not in the middle of a junction).
-    if (!d.patrol && this.sirenNear(v)) d.yielding = YIELD_HOLD_TICKS;
+    // A tyre shot out: pull over to the kerb and stop for good (drive() then leaves the car there).
+    if (v.flats) d.yielding = YIELD_HOLD_TICKS;
+    else if (!d.patrol && this.sirenNear(v)) d.yielding = YIELD_HOLD_TICKS;
     else if (d.yielding > 0) d.yielding--;
     // Easing off at a comfortable 4 m/s², not an emergency stop.
     if (d.yielding > 0 && !turn) target = Math.min(target, Math.max(0, v.speed - 4 * TICK_DT));
     // Whatever is ahead: cars, wrecks, people in the road.
     const ahead = this.ahead(v.x, v.z, v.yaw, v.id, d.unstick > 0, d.passing);
+    // Stopped right up against another car in a junction, or nose to nose with one while passing: that car is
+    // holding this one up (see untangle). A queue in a lane keeps a standing gap, so it never counts.
+    const ahd = this.drivers.get(ahead.id);
+    const passer = outOfLane(d) || (!!ahd && outOfLane(ahd));
+    if (v.speed < 0.1 && ahead.id && ((turn && ahead.gap < 0.5) || (passer && ahead.gap < STANDING_GAP))) this.heldUp.set(v.id, ahead.id);
+    else this.heldUp.delete(v.id);
     const gap = this.overtake(v, d, lane, turn, ahead);
     if (gap < Infinity) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, gap - STANDING_GAP)));
     this.horn(v, d, ahead, gap);
+    // Backed off to let a car through: hold back while it's still close by.
+    if (d.giveWayTicks) {
+      d.giveWayTicks--;
+      const o = this.sim.vehicles.get(d.giveWay ?? 0);
+      if (o && Math.hypot(o.x - v.x, o.z - v.z) < CHEETAH.halfLength * 2 + 4) target = 0;
+      else d.giveWayTicks = 0;
+    }
     // Someone has the driver's door open and is dragging them out: stand on the brake.
     for (const p of this.sim.players.values()) if (p.jack === v.id) target = 0;
     // Rolling out round a blocker needs forward motion to steer into the next lane.
@@ -323,6 +520,26 @@ export class Traffic {
     // Only gridlock inside a junction box: a queue at a red light waits its turn (ignoring it rammed the car in front).
     else if (d.stopped > STUCK_TICKS && gap < Infinity && d.turn >= 0) d.unstick = UNSTICK_TICKS;
     this.advance(v, d, v.speed * TICK_DT);
+  }
+
+  /**
+   * Distance (m) to a bridge's gate line ahead this car must stop at, or Infinity: on a bridge's approach heading for
+   * its opening with the gates down, unless the gates have only just started down and it couldn't stop in time.
+   */
+  private gateAhead(v: VehicleState): number {
+    const bridges = this.sim.physics.bridges;
+    const north = -Math.cos(v.yaw);
+    for (let i = 0; i < bridges.length; i++) {
+      const b = bridges[i]!;
+      const s = this.sim.bridgeStates[i];
+      if (!s || !gatesDown(s) || Math.abs(v.x - b.x) > b.width / 2 || v.z > b.south + GATE_REACH || v.z < b.north - GATE_REACH) continue;
+      const lines = gateLines(b);
+      const d = north < -0.5 ? v.z - lines.south : north > 0.5 ? lines.north - v.z : -1;
+      if (d < 0) continue;
+      if (s.phase === LeafPhase.Warning && v.speed * v.speed > 2 * MAX_BRAKE * 0.6 * d) continue;
+      return d;
+    }
+    return Infinity;
   }
 
   /**
@@ -439,8 +656,49 @@ export class Traffic {
     return d.tilt;
   }
 
-  /** Moves a car `step` metres along its lane or turn, handing over to the next piece at the end. */
+  /**
+   * Moves a car `step` metres along its lane or turn, unless that would push it into another car: then it holds
+   * where it is, stopped. Traffic is placed on its lanes rather than simulated, so this is what keeps two AI cars
+   * (or an AI car and a parked one) from driving into each other at a junction, in a queue or pulling out to pass.
+   * A car already touching another may still move, as long as it doesn't press further in.
+   */
   private advance(v: VehicleState, d: Driver, step: number): void {
+    const bx = v.x;
+    const bz = v.z;
+    const byaw = v.yaw;
+    // What place() changes, to put back if the move is refused.
+    const { s, lane, turn, next, tilt, offset } = d;
+    this.blocked.delete(v.id);
+    this.place(v, d, step);
+    if (!this.sim.vehicles.has(v.id)) return;
+    // Standing still (a queue, a red light) can't press into anything.
+    if (Math.abs(v.x - bx) < 1e-6 && Math.abs(v.z - bz) < 1e-6 && Math.abs(v.yaw - byaw) < 1e-6) return;
+    const reach = CHEETAH.halfLength * 2 + 0.5;
+    for (const o of this.cars) {
+      if (o.id === v.id || Math.abs(o.x - v.x) > reach || Math.abs(o.z - v.z) > reach) continue;
+      const now = carOverlap(v.x, v.z, v.yaw, o.x, o.z, o.yaw);
+      if (now <= OVERLAP_SLOP) continue;
+      const then = carOverlap(bx, bz, byaw, o.x, o.z, o.yaw);
+      if (now <= then + 1e-6) continue;
+      d.s = s;
+      d.lane = lane;
+      d.turn = turn;
+      d.next = next;
+      d.tilt = tilt;
+      d.offset = offset;
+      d.dOffset = 0;
+      this.blocked.set(v.id, o.id);
+      v.x = bx;
+      v.z = bz;
+      v.yaw = byaw;
+      v.speed = 0;
+      this.sim.physics.placeBox(v.id, v.x, v.z, v.yaw);
+      return;
+    }
+  }
+
+  /** Moves a car `step` metres along its lane or turn, handing over to the next piece at the end. */
+  private place(v: VehicleState, d: Driver, step: number): void {
     d.s += step;
     for (let guard = 0; guard < 3; guard++) {
       const lane = this.lanes[d.lane]!;
@@ -479,6 +737,7 @@ export class Traffic {
     v.spin = 0;
     v.steer = 0;
     this.sim.physics.placeBox(v.id, v.x, v.z, v.yaw);
+    v.y = Math.fround(this.sim.physics.roadAt(v.x, v.z));
   }
 
   /**

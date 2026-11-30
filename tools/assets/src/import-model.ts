@@ -5,8 +5,8 @@
  * modelled or repainted here. The pipeline (`pnpm assets`) still builds the LODs and compressed textures from the
  * result.
  *
- *   tsx src/import-model.ts <in.glb> <out.glb> [--tris 12000] [--tex 1024] [--length 5.8] [--rx 0] [--ry 0] [--rz 0]
- *                           [--ground] [--no-join] [--car] [--mirror [--flip-u]]
+ *   tsx src/import-model.ts <in.glb> <out.glb> [--tris 12000] [--error 0.02] [--tex 1024] [--length 5.8] [--rx 0] [--ry 0] [--rz 0]
+ *                           [--ground] [--no-join] [--car [--prefix Name_]] [--mirror [--flip-u]]
  *
  * --rx/--ry/--rz: rotations in degrees (applied X, then Y, then Z) to put the model's nose on -Z (or -X for the
  * reef fish: see packages/client/src/reef-fish.ts) and its up on +Y. --length scales the longest axis to that many
@@ -105,10 +105,12 @@ function bake(node: Node, prim: Primitive, extra: Mat): void {
 
 /** Parts of a car nobody sees from the street. */
 const CAR_HIDDEN = /^(Door_?inner|Door_.*_Inner|Doorcard|Hood_?inner|Trunk_?(door|lid)?_?inner|Trunkdoor_(inner|card)|Engine|Transfer|Sweepers|pusher|Exhaust|Suspension|Brakes?_|Numberplate|Front_plate|Rear_plate|Badge|.*badges?_|Body_badge|Grill_badge|gearknob|Steering_column|Rarview|Rearview|Front_Splitter|Lightbar|Anthena|Antenna)/i;
-const WHEEL = /^Wheel_(FL|FR|RL|RR)(_|$)/;
+const WHEEL = /^Wheel(?:Stock)?_(FL|FR|RL|RR)(_|$)/;
 
 export interface ImportOptions {
   tris: number;
+  /** Most simplification error, relative to the model's size (default 0.02): raise it for a dense source that stalls above `tris`. */
+  error?: number;
   tex: number;
   length: number;
   rx: number;
@@ -117,6 +119,8 @@ export interface ImportOptions {
   ground: boolean;
   join: boolean;
   car?: boolean;
+  /** With `car`: a prefix the source puts on every node name ("Negotiator80_"), cut off so the part names below match. */
+  prefix?: string | undefined;
   /** Mirror the model left to right (a right-hand-drive car becomes left-hand drive): positions, normals, tangents and winding. */
   mirror?: boolean;
   /** With `mirror`: also flip the texture coordinates of the body paint (the material named like "body"), which reads mirrored text the right way round. */
@@ -129,6 +133,8 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
   const doc: Document = await io.readBinary(input);
   const root = doc.getRoot();
   const scene = root.listScenes()[0]!;
+
+  if (opts.prefix) for (const n of root.listNodes()) if (n.getName().startsWith(opts.prefix)) n.setName(n.getName().slice(opts.prefix.length));
 
   // Orientation first, so the bounds are measured in the final axes.
   const orient = mul(rotation(2, opts.rz), mul(rotation(1, opts.ry), rotation(0, opts.rx)));
@@ -280,7 +286,7 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
       const lo = [Infinity, Infinity, Infinity];
       const hi = [-Infinity, -Infinity, -Infinity];
       for (const node of nodes) {
-        if (!node.getName().startsWith(part) || !node.getMesh()) continue;
+        if (!node.getName().toLowerCase().startsWith(part.toLowerCase()) || !node.getMesh()) continue;
         for (const prim of node.getMesh()!.listPrimitives()) {
           const position = prim.getAttribute('POSITION')!;
           for (let i = 0; i < position.getCount(); i++) {
@@ -300,6 +306,8 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
     // draws a car at a few dozen pixels. Plain factors stand in for them.
     for (const material of root.listMaterials()) {
       const name = material.getName();
+      // Clearcoat and specular carry their own textures (100 KB each here) a phone could not tell from plain factors.
+      for (const ext of material.listExtensions()) material.setExtension(ext.extensionName, null);
       material.setNormalTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null).setEmissiveTexture(null);
       if (/glass/i.test(name)) material.setMetallicFactor(0).setRoughnessFactor(0.05);
       else if (/body|bodycolo/i.test(name)) material.setMetallicFactor(0.3).setRoughnessFactor(0.35);
@@ -313,8 +321,9 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
   const total = (): number => root.listMeshes().flatMap((m) => m.listPrimitives()).reduce((n, p) => n + Math.floor((p.getIndices()?.getCount() ?? p.getAttribute('POSITION')!.getCount()) / 3), 0);
   const before = total();
   if (before > opts.tris) {
-    await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: opts.tris / before, error: 0.02, lockBorder: false }));
+    await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: opts.tris / before, error: opts.error ?? 0.02, lockBorder: false }));
   }
+  for (const t of root.listTextures()) if (t.listParents().every((p) => p.propertyType === 'Root')) t.dispose();
   await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [opts.tex, opts.tex] }), prune({ keepLeaves: true }));
   console.error(`${before} -> ${total()} triangles, ${root.listMaterials().length} materials, ${root.listTextures().length} textures`);
   return io.writeBinary(doc);
@@ -330,6 +339,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const [input, output] = args as [string, string];
   const bytes = await importModel(readFileSync(input), {
     tris: flag(args, 'tris', 12000),
+    error: flag(args, 'error', 0.02),
     tex: flag(args, 'tex', 1024),
     length: flag(args, 'length', 0),
     rx: flag(args, 'rx', 0),
@@ -338,6 +348,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     ground: args.includes('--ground'),
     join: !args.includes('--no-join'),
     car: args.includes('--car'),
+    prefix: args.includes('--prefix') ? args[args.indexOf('--prefix') + 1] : undefined,
     mirror: args.includes('--mirror'),
     flipU: args.includes('--flip-u'),
   });

@@ -338,7 +338,48 @@ export interface HoopPose {
   dunk: number | null;
 }
 
+/** The crouch-walk clips by direction of travel relative to the facing, forward first (from their own set). */
+export const CROUCH_WALKS = ['crouchWalk', 'crouchBack', 'crouchLeft', 'crouchRight'] as const;
+/** Easing onto the belly and back up (s, the time constant): about the sim's PRONE_DOWN_TICKS all told. */
+export const PRONE_FADE = 0.18;
+/**
+ * How far the crawl clips hold the pelvis over where a body lying on the ground has it (m): the retargeted crawl keeps a
+ * standing pelvis height, so the body is lowered by this while prone.
+ */
+export const PRONE_DROP = 0.75;
+/** Speed (m/s) at which a low body is fully into its moving clip rather than its idle. */
+const LOW_MOVING = 0.4;
+/** The fastest and slowest a low body's moving clip plays against its own pace, so the feet and hands keep up. */
+const LOW_RATE = [0.5, 2.2] as const;
+
+/**
+ * Weights for the crouch walks travelling at `relative` radians from the facing (+ to the left), over whichever of them
+ * the set has: forward, back, left and right share by how much the travel points their way. Exported for tests.
+ */
+export function crouchWalkBlend(relative: number, have: ReadonlySet<string>): Record<string, number> {
+  const c = Math.cos(relative);
+  const sn = Math.sin(relative);
+  const raw: Record<string, number> = { crouchWalk: Math.max(0, c), crouchBack: Math.max(0, -c), crouchLeft: Math.max(0, sn), crouchRight: Math.max(0, -sn) };
+  // A direction the set lacks plays as the forward walk (the body turns to it unless aiming).
+  for (const name of CROUCH_WALKS.slice(1)) {
+    if (!have.has(name)) {
+      raw.crouchWalk! += raw[name]!;
+      raw[name] = 0;
+    }
+  }
+  const sum = CROUCH_WALKS.reduce((n, k) => n + raw[k]!, 0) || 1;
+  const out: Record<string, number> = {};
+  for (const k of CROUCH_WALKS) out[k] = raw[k]! / sum;
+  return out;
+}
+
 /** Plays idle and blended gaits on one avatar, driven by how fast it actually moves. */
+/** The seated clips: at a wheel or bars (`drive`), or sat with the hands free (`sit`). */
+export const SEAT_CLIPS = ['drive', 'sit'] as const;
+export type SeatClip = (typeof SEAT_CLIPS)[number];
+/** Easing into and out of the seated clip, s (the time constant). */
+const SEAT_FADE = 0.08;
+
 export class Locomotion {
   private mixer: THREE.AnimationMixer;
   private idle: THREE.AnimationAction;
@@ -358,6 +399,13 @@ export class Locomotion {
   private crouchState: CrouchState = { phase: 'stand', t: 0 };
   /** Crouch (hostages, cover) when the clip set has the crouch clips; otherwise ignored. */
   crouch = false;
+  /** A player's stance (stance.ts): 1 crouches (walking with the crouch walks once loaded), 2 lies prone and crawls. */
+  stance = 0;
+  private crouchWalks: Map<string, { action: THREE.AnimationAction; info: ClipInfo }> | null = null;
+  private crawlClips: { moving: THREE.AnimationAction; idle: THREE.AnimationAction; groundSpeed: number } | null = null;
+  private proneWeight = 0;
+  private crouchedWeight = 0;
+  private crouchPhase = 0;
   private pullClip: THREE.AnimationAction | null = null;
   private pull: PullState = { time: -1, weight: 0 };
   /** Carjack door pull: 0..1 progress while pulling a driver out, null otherwise. Ignored without the clip. */
@@ -435,6 +483,62 @@ export class Locomotion {
     this.jumpClips = { start: play(start), air: play(air), land: play(land) };
   }
 
+  /**
+   * The seated clips (`drive`, `sit`), from their own small set fetched the first time anyone takes the controls of a
+   * vehicle; a set without them is ignored. While `seated` names one, it owns the whole body.
+   */
+  addSeatClips(clips: Map<string, THREE.AnimationClip>): void {
+    if (this.seatClips) return;
+    const found = SEAT_CLIPS.map((n) => [n, clips.get(n)] as const).filter((e): e is readonly [SeatClip, THREE.AnimationClip] => !!e[1]);
+    if (found.length === 0) return;
+    this.seatClips = new Map(found.map(([n, clip]) => {
+      const a = this.mixer.clipAction(clip);
+      a.play();
+      a.setEffectiveWeight(0);
+      return [n, a];
+    }));
+  }
+
+  /**
+   * The stance clips (the crouch walks and the crawl), from their own small set fetched the first time anyone crouches
+   * or goes prone; a set without them is ignored. Without them a crouch holds the crouch idle and prone isn't drawn.
+   */
+  addStanceClips(clips: Map<string, THREE.AnimationClip>, info: Record<string, ClipInfo>): void {
+    const play = (clip: THREE.AnimationClip): THREE.AnimationAction => {
+      const a = this.mixer.clipAction(clip);
+      a.play();
+      a.timeScale = 0; // timed by hand
+      a.setEffectiveWeight(0);
+      return a;
+    };
+    if (!this.crouchWalks && clips.has('crouchWalk') && info.crouchWalk) {
+      this.crouchWalks = new Map(CROUCH_WALKS.filter((n) => clips.has(n) && info[n]).map((n) => [n, { action: play(clips.get(n)!), info: info[n]! }]));
+    }
+    const crawl = clips.get('crawl');
+    const crawlIdle = clips.get('crawlIdle');
+    if (!this.crawlClips && crawl && crawlIdle) this.crawlClips = { moving: play(crawl), idle: play(crawlIdle), groundSpeed: info.crawl?.groundSpeed || 0.25 };
+  }
+
+  /** True once the stance clips are in. */
+  get hasStance(): boolean {
+    return this.crawlClips !== null;
+  }
+
+  /** How far the body is into a crouch or onto the belly, 0..1 (the gun follows the shoulder while above 0). */
+  get low(): number {
+    return Math.max(this.crouchedWeight, this.proneWeight);
+  }
+
+  /** True once the seated clips are in. */
+  get hasSeat(): boolean {
+    return this.seatClips !== null;
+  }
+
+  /** At the controls of a vehicle: the seated clip to hold, or null on foot (or standing at a console, which is the idle). */
+  seated: SeatClip | null = null;
+  private seatClips: Map<SeatClip, THREE.AnimationAction> | null = null;
+  private seatWeight = 0;
+
   /** The strafing clips (STRAFES), from their own small set fetched with the jump clips; a set without them is ignored. */
   addStrafeClips(clips: Map<string, THREE.AnimationClip>, info: Record<string, ClipInfo>): void {
     if (this.strafes || !STRAFES.every((s) => clips.has(s.name) && info[s.name])) return;
@@ -470,6 +574,8 @@ export class Locomotion {
   }
 
   private clipSet: Map<string, THREE.AnimationClip>;
+  /** The avatar's model, lowered onto the ground while prone. */
+  private readonly model: THREE.Object3D;
 
   constructor(
     root: THREE.Object3D,
@@ -477,6 +583,7 @@ export class Locomotion {
     private info: Record<(typeof GAITS)[number], ClipInfo>,
   ) {
     this.mixer = new THREE.AnimationMixer(root);
+    this.model = root;
     const action = (name: string): THREE.AnimationAction => {
       const clip = clips.get(name);
       if (!clip) throw new Error(`animation clip ${name} is missing`);
@@ -605,17 +712,51 @@ export class Locomotion {
     if (Math.abs(target - this.water) < 0.01) this.water = target;
     const land = 1 - this.water;
 
+    // Prone: the crawl owns the body, eased in and out as the body gets down onto the belly and back up.
+    const proneTarget = this.stance === 2 && this.crawlClips && this.rising < 0 ? 1 : 0;
+    this.proneWeight += (proneTarget - this.proneWeight) * (1 - Math.exp(-dt / PRONE_FADE));
+    if (Math.abs(proneTarget - this.proneWeight) < 0.01) this.proneWeight = proneTarget;
+    const prone = this.proneWeight;
+    if (this.crawlClips) {
+      const moving = Math.min(1, this.speed / LOW_MOVING);
+      const k = this.crawlClips;
+      k.moving.setEffectiveWeight(prone * moving);
+      k.idle.setEffectiveWeight(prone * (1 - moving));
+      k.moving.time = (k.moving.time + dt * Math.max(LOW_RATE[0], Math.min(LOW_RATE[1], this.speed / k.groundSpeed))) % k.moving.getClip().duration;
+      k.idle.time = (k.idle.time + dt) % k.idle.getClip().duration;
+    }
+
     let crouched = 0;
     const c = this.crouchClips;
     // A get-up owns the shared crouch actions while it runs.
     if (c && this.rising < 0) {
       const inD = c.in.getClip().duration;
       const outD = c.out.getClip().duration;
-      this.crouchState = crouchStep(this.crouchState, this.crouch, dt, inD, outD);
+      this.crouchState = crouchStep(this.crouchState, this.crouch || this.stance === 1, dt, inD, outD);
       const { phase, t } = this.crouchState;
-      crouched = crouchWeight(this.crouchState, outD);
+      crouched = crouchWeight(this.crouchState, outD) * (1 - prone);
+      // Moving in a crouch: the crouch walks take over from the crouch idle, by direction, at the pace of the travel.
+      let walking = 0;
+      if (this.crouchWalks && phase === 'hold') {
+        walking = Math.min(1, this.speed / LOW_MOVING);
+        const way = this.travel;
+        const relative = way && Math.hypot(way.vx, way.vz) > STILL ? Math.atan2(-way.vx, -way.vz) - way.yaw : 0;
+        const dirs = crouchWalkBlend(relative, new Set(this.crouchWalks.keys()));
+        let ground = 0;
+        let duration = 0;
+        for (const [name, w] of this.crouchWalks) {
+          ground += (dirs[name] ?? 0) * w.info.groundSpeed;
+          duration += (dirs[name] ?? 0) * w.info.duration;
+        }
+        const rate = ground > 0.05 ? Math.max(LOW_RATE[0], Math.min(LOW_RATE[1], this.speed / ground)) : 1;
+        this.crouchPhase = (this.crouchPhase + (dt * rate) / Math.max(0.1, duration)) % 1;
+        for (const [name, w] of this.crouchWalks) {
+          w.action.setEffectiveWeight(crouched * walking * (dirs[name] ?? 0));
+          w.action.time = this.crouchPhase * w.action.getClip().duration;
+        }
+      } else if (this.crouchWalks) for (const w of this.crouchWalks.values()) w.action.setEffectiveWeight(0);
       c.in.setEffectiveWeight(phase === 'in' ? crouched : 0);
-      c.hold.setEffectiveWeight(phase === 'hold' ? crouched : 0);
+      c.hold.setEffectiveWeight(phase === 'hold' ? crouched * (1 - walking) : 0);
       c.out.setEffectiveWeight(phase === 'out' ? crouched : 0);
       if (phase === 'in') c.in.time = t;
       if (phase === 'hold') c.hold.time = t % c.hold.getClip().duration;
@@ -624,6 +765,10 @@ export class Locomotion {
         c.out.time = t;
       }
     }
+
+    this.crouchedWeight = crouched;
+    // From here on, what a crouch covers a prone body covers too.
+    crouched = Math.min(1, crouched + prone);
 
     let pulling = 0;
     if (this.pullClip) {
@@ -760,7 +905,16 @@ export class Locomotion {
       }
       d.setEffectiveWeight(upperWeight(this.dribbleWeight * (1 - shooting) * (1 - passing)));
     }
-    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - diving) * (1 - jumping) * (1 - shooting);
+    // In a vehicle: the seated clip owns the body, eased in and out over a moment as the body sits and stands.
+    let sitting = 0;
+    if (this.seatClips) {
+      const target = this.seated && this.seatClips.has(this.seated) ? 1 : 0;
+      this.seatWeight += (target - this.seatWeight) * (1 - Math.exp(-dt / SEAT_FADE));
+      if (Math.abs(target - this.seatWeight) < 0.01) this.seatWeight = target;
+      sitting = this.seatWeight;
+      for (const [name, a] of this.seatClips) a.setEffectiveWeight(name === this.seated || (target === 0 && a.getEffectiveWeight() > 0) ? sitting : 0);
+    }
+    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - diving) * (1 - jumping) * (1 - shooting) * (1 - sitting);
     // Running one way while facing another (aiming): share the moving weight out between the forward gaits and the strafes.
     let forward = 1;
     if (this.strafes) {
@@ -793,11 +947,13 @@ export class Locomotion {
     if (this.swim && this.tread) {
       // Treading water at rest, the stroke once moving; the stroke's rate follows the pace.
       const stroke = Math.min(1, this.speed / 0.6);
-      this.tread.setEffectiveWeight(this.water * (1 - stroke));
-      this.swim.setEffectiveWeight(this.water * stroke);
+      this.tread.setEffectiveWeight(this.water * (1 - stroke) * (1 - sitting));
+      this.swim.setEffectiveWeight(this.water * stroke * (1 - sitting));
       this.swim.timeScale = Math.max(0.6, Math.min(1.8, this.speed / SWIM_CLIP_SPEED));
     }
     this.mixer.update(this.rise && this.rising >= 0 ? 0 : dt);
+    // Down onto the ground with the crawl (only once there are crawl clips to lower).
+    if (this.crawlClips) this.model.position.y = -PRONE_DROP * prone;
   }
 
   /** Forget the last position, e.g. after the avatar was hidden in a car. */

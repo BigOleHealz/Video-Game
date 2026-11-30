@@ -22,6 +22,10 @@ export interface Footprint {
   destructible?: boolean;
   /** The face that is the building's front, where it has no road to say so: its door, canopy and signs go there. */
   front?: 'n' | 'e' | 's' | 'w';
+  /** Walk-in: drawn and collided by its own module (Lantern Point's mansions, estates/houses.ts), not as a solid kit block. */
+  open?: boolean;
+  /** Drawn by a mesh of its own (not the kit): the kit's city and its far shell leave it out. Collision and the map still use the footprint. */
+  bespoke?: boolean;
 }
 
 export interface Road {
@@ -33,7 +37,17 @@ export interface Road {
   /** Where it runs along its axis (z for ns, x for ew). */
   from: number;
   to: number;
+  /**
+   * A dead end that finishes in a turning circle (a cul-de-sac) at this end, not at a crossing. The circle's
+   * centre stands CUL_DE_SAC_RADIUS back from the end, on the centre line.
+   */
+  culDeSac?: 'from' | 'to';
+  /** Where its lamp spacing counts from (a road cut back from the shore keeps its lamps where they stood). */
+  lampAnchor?: number;
 }
+
+/** Radius of a cul-de-sac's turning circle, to its kerb. */
+export const CUL_DE_SAC_RADIUS = 8;
 
 /** Axis-aligned playable area. An invisible wall stands at each edge. */
 export interface Bounds {
@@ -85,7 +99,11 @@ export function curbLamps(roads: Road[], buildings: Footprint[]): Pose[] {
     const crossings = roads.filter((r) => r.axis !== road.axis).map((r) => [r.at - r.width / 2 - 2, r.at + r.width / 2 + 2] as const);
     for (const side of [-1, 1]) {
       const offset = road.at + side * (road.width / 2 + 0.6);
-      for (let t = road.from + 10; t <= road.to - 6; t += LAMP_SPACING) {
+      // Not inside a cul-de-sac's turning circle.
+      let first = road.from + (road.culDeSac === 'from' ? 2 * CUL_DE_SAC_RADIUS + 1 : 10);
+      if (road.lampAnchor !== undefined) first = road.lampAnchor + Math.ceil((first - road.lampAnchor) / LAMP_SPACING - 1e-9) * LAMP_SPACING;
+      const last = road.to - (road.culDeSac === 'to' ? 2 * CUL_DE_SAC_RADIUS + 1 : 6);
+      for (let t = first; t <= last; t += LAMP_SPACING) {
         if (crossings.some(([a, b]) => t > a && t < b)) continue;
         const x = road.axis === 'ns' ? offset : t;
         const z = road.axis === 'ns' ? t : offset;

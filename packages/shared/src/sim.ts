@@ -1,20 +1,26 @@
 import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
 import { isJumping, stepJump, tryJump } from './jump';
-import { breathe, inWater, isSwimming, resetSwim, startSwimming, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
-import { nearestShore, onLandOrWall } from './water';
+import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
+import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
+import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
+import { poolSurfaceAt } from './leisure/beach-club';
 import { onLand } from './world/block';
 import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
+import { initialBridgeStates, leafAngle, type BridgeState } from './bridge';
 import { TICK_DT } from './constants';
 import { stepFuel } from './fuel';
 import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
-import { CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type VehicleHooks, type VehicleState } from './vehicle';
+import { carSubmerged, CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
+import { bailVelocity } from './bail';
+import { clearStance, stanceBusy, stepStance } from './stance';
+import { knockPush, PROP_KINDS, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, type PropKind } from './props';
 import type { BlockLayout, Pose } from './world/block';
 
 /** Boats take ids from here (cars count up from 1, traffic from 100). */
@@ -103,13 +109,34 @@ export class Simulation {
   readonly rides = new Map<number, Ride>();
   /** Server only: a rider's landings, grinds and bails, for the skate park's scoring and knockdowns. */
   onRide?: (id: number, event: RideEvent) => void;
-  /** What every driving step may touch: breakable walls, crash reports and the other cars. */
+  /** Server only: someone landed hard after a drop of `drop` metres (they're down; the server hurts them and holds them down). */
+  onHardLanding?: (id: number, drop: number) => void;
+  /** Server only: a driver bailed out of a car moving at `speed` m/s (they're down and sliding; the server hurts them and holds them down). */
+  onBail?: (id: number, speed: number) => void;
+  /** Knockable props (sunbeds, umbrellas, lamp posts, the hoop and the net): which stand and which were knocked over. */
+  readonly props: PropField;
+  /** The tick a knock is stamped with: the server's tick, or the client's estimate of it. */
+  clock: () => number = () => 0;
+  /** Told whenever a car knocks a prop over (the server bumps the props' state; the client starts the tumble early). */
+  onKnock?: (id: number, knock: Knock, v: VehicleState, incoming: number) => void;
+  /** What every driving step may touch: breakable walls, knockable props, crash reports and the other cars. */
   private hooks: VehicleHooks = {
     impact: (v, hit, incoming) => this.impact(v, hit, incoming),
-    crash: (v, incoming) => this.onCrash?.(v, incoming),
+    knock: (v, hit, vx, vz, incoming) => this.knock(v, hit, vx, vz, incoming),
+    crash: (v, incoming, nx, nz, contact) => this.onCrash?.(v, incoming, nx, nz, contact),
     vehicle: (id) => this.vehicles.get(id),
-    bump: (v, other, closing) => this.onBump?.(v, other, closing),
+    bump: (v, other, closing, nx, nz, contact) => this.onBump?.(v, other, closing, nx, nz, contact),
   };
+
+  /**
+   * Each bridge's leaf cycle (bridge.ts), by index into physics.bridges: the server's controller moves it on, and
+   * snapshots bring it to the client, which works out the leaves' angle at every tick it predicts.
+   */
+  readonly bridgeStates: BridgeState[];
+  /** The tick the leaves stand at (setBridgeTick). */
+  bridgeTick = 0;
+  /** The leaves moved this tick: parked cars on them ride up or down with them. */
+  private leavesMoving = false;
 
   /** Where each spawned vehicle belongs (wrecks go back there), and what it is. */
   readonly spawns = new Map<number, Pose & { model?: number }>();
@@ -122,8 +149,11 @@ export class Simulation {
 
   constructor(readonly layout: BlockLayout) {
     this.physics = new PhysicsWorld(layout);
+    this.bridgeStates = initialBridgeStates(this.physics.bridges.length);
     this.destruction = new Destruction(layout);
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
+    this.props = new PropField(layout);
+    for (const p of this.props.props) this.physics.addProp(p.id, propColliders(p));
     this.water = { physics: this.physics, lands: layout.lands, hulls: () => this.hulls() };
   }
 
@@ -144,6 +174,50 @@ export class Simulation {
     this.breakChunks([hit.chunk, ...near]);
     return true;
   };
+
+  /**
+   * A car running into a sunbed knocks it flying (any real push does) and keeps most of its speed. A lamp post or the
+   * hoop takes a proper hit to go over, and costs the car more of its speed; slower, it's a wall.
+   */
+  private knock: KnockHandler = (v, hit, vx, vz, incoming) => {
+    const prop = this.props.props[hit.prop];
+    if (!prop || incoming < PROP_KINDS[prop.kind].minSpeed) return null;
+    const push = knockPush(prop.kind, vx, vz, hit.nx, hit.nz, incoming);
+    const knock = { at: this.clock(), vx: push.vx, vz: push.vz };
+    if (this.props.knock(prop.id, knock)) {
+      this.physics.setPropStanding(prop.id, false);
+      this.onKnock?.(prop.id, knock, v, incoming);
+    }
+    return PROP_KINDS[prop.kind].keep;
+  };
+
+  /** Stands a knocked prop up again (the server's respawn). */
+  restoreProp(id: number): boolean {
+    if (!this.props.restore(id)) return false;
+    this.physics.setPropStanding(id, true);
+    return true;
+  }
+
+  /** Stands up every knocked prop of `kind` that no vehicle is parked over (the hoop and the net before a point). */
+  restoreKind(kind: PropKind): number[] {
+    const up: number[] = [];
+    for (const id of [...this.props.knocked.keys()]) {
+      const p = this.props.props[id]!;
+      if (p.kind !== kind) continue;
+      let blocked = false;
+      for (const v of this.vehicles.values()) if (Math.hypot(v.x - p.x, v.z - p.z) < PROP_RESPAWN_VEHICLE_CLEAR) blocked = true;
+      if (!blocked && this.restoreProp(id)) up.push(id);
+    }
+    return up;
+  }
+
+  /** Client: takes the server's props state (see PropField.applyServer). Returns the props that fell or stood up here. */
+  applyProps(knocked: readonly ({ id: number } & Knock)[], now: number, grace: number): { down: number[]; up: number[] } {
+    const changed = this.props.applyServer(knocked, now, grace);
+    for (const id of changed.down) this.physics.setPropStanding(id, false);
+    for (const id of changed.up) this.physics.setPropStanding(id, true);
+    return changed;
+  }
 
   /** Breaks chunks (with collapse) and removes their collision. Returns every chunk that fell. */
   breakChunks(ids: readonly number[]): number[] {
@@ -172,6 +246,16 @@ export class Simulation {
     });
   }
 
+  /** One more car parked at `pose`, after the layout's (it respawns there like theirs). Returns its id. */
+  parkVehicle(pose: Pose): number {
+    let id = 1;
+    while (this.spawns.has(id)) id++;
+    if (id >= BOAT_ID_BASE) throw new Error('no car ids left');
+    this.spawns.set(id, pose);
+    this.setVehicle(createVehicle(id, pose.x, pose.z, pose.yaw));
+    return id;
+  }
+
   /** A fresh vehicle at its spawn (a wreck's replacement), or undefined for one that has none (traffic). */
   respawnVehicle(id: number): VehicleState | undefined {
     const at = this.spawns.get(id);
@@ -182,7 +266,11 @@ export class Simulation {
   /** Adds or overwrites a vehicle (spawn, or a snapshot on the client). */
   setVehicle(v: VehicleState): void {
     const existing = this.vehicles.get(v.id);
-    if (existing) Object.assign(existing, v);
+    if (existing) {
+      Object.assign(existing, v);
+      // On the ground in this copy (the wire leaves vy out then).
+      if (!('vy' in v)) delete existing.vy;
+    }
     else {
       this.vehicles.set(v.id, { ...v });
       if (isBoat(v)) {
@@ -190,6 +278,7 @@ export class Simulation {
         this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
       } else {
         this.physics.addBox(v.id, CHEETAH, v.x, v.z, v.yaw);
+        // Spawned on a bridge or a beach: on its deck or the sand.
         this.vehicles.get(v.id)!.y = Math.fround(this.physics.carGround(v.x, v.z).y);
       }
     }
@@ -217,11 +306,12 @@ export class Simulation {
   setPlayer(id: number, state: SimPlayer): void {
     const existing = this.players.get(id);
     if (existing) {
-      // An overwrite: swim, ride and carjack fields the new state leaves out are gone (a respawn, a snapshot on dry land).
+      // An overwrite: swim, ride, carjack and stance fields the new state leaves out are gone (a respawn, a snapshot on dry land).
       resetSwim(existing);
       resetRide(existing);
       delete existing.jack;
       delete existing.jackTicks;
+      clearStance(existing);
       Object.assign(existing, state);
     } else {
       this.players.set(id, { ...state });
@@ -250,6 +340,8 @@ export class Simulation {
   private step(id: number, p: SimPlayer, input: InputCommand, dt: number): void {
     // Knocked down or killed on a ride: it's dropped where they fell.
     if (isRiding(p) && (isDead(p) || p.down)) dismountRide(p, this.rides);
+    // Only plain walking keeps a crouch or prone: a car, a ride, the water, the air or a knockdown stands them up.
+    if ((p.stance !== undefined || p.stanceTicks !== undefined) && (isDead(p) || p.down || p.vehicle || p.jack || isRiding(p) || p.mode)) clearStance(p);
     // The dead don't move or drive; both sides know from the health in the snapshot.
     if (isDead(p)) {
       p.vx = 0;
@@ -264,6 +356,8 @@ export class Simulation {
         delete p.move;
         delete p.side;
       }
+      // Knocked off a ledge, or down while falling: the fall carries on.
+      if (isFalling(p)) return this.fall(id, p, dt);
       const speed = Math.hypot(p.vx, p.vz);
       if (speed === 0) return;
       const k = Math.max(0, speed - KNOCKBACK_DECEL * dt) / speed;
@@ -278,6 +372,7 @@ export class Simulation {
       p.x = resolved.x;
       p.y = resolved.y;
       p.z = resolved.z;
+      checkFall(id, p, this.physics);
       return;
     }
     if (p.jack) return this.stepJack(id, p);
@@ -286,6 +381,7 @@ export class Simulation {
     if (!p.vehicle && tryDive(p, input, this.layout.lands)) return stepDive(id, p, input, this.layout.lands, this.physics);
     // In the air: no getting into cars, no new jumps, until the landing.
     if (isJumping(p)) return stepJump(id, p, this.layout.lands, this.physics, dt);
+    if (isFalling(p)) return this.fall(id, p, dt);
     if (input.buttons & Buttons.Use) {
       if (isRiding(p)) {
         // Off only with the wheels on the ground (not in the air, not on a rail).
@@ -323,6 +419,8 @@ export class Simulation {
     if (v && v.driver === id) {
       stepVehicle(v, { throttle: -input.moveZ, steer: input.moveX, handbrake: (input.buttons & Buttons.Handbrake) !== 0 }, dt, this.physics, this.hooks);
       stepFuel(v, -input.moveZ, dt);
+      // Gone under: the driver bails out and swims for the surface.
+      if (carSubmerged(v)) return this.toggleVehicle(id, p);
       p.x = v.x;
       p.y = v.y;
       p.z = v.z;
@@ -334,11 +432,14 @@ export class Simulation {
     if (p.mode === MoveMode.Vault) return stepVault(id, p, this.water, dt);
     if (p.mode === MoveMode.Climb) return stepClimb(id, p, this.water, dt);
     if (isSwimming(p)) return stepSwim(id, p, input, this.water, dt);
-    if (tryJump(p, input, this.layout.lands)) return isJumping(p) ? stepJump(id, p, this.layout.lands, this.physics, dt) : stepVault(id, p, this.water, dt);
-    if (tryVault(p, input, this.water)) return stepVault(id, p, this.water, dt);
+    // Crouch and prone (C and Z): a jump or sprint from a crouch stands them up instead, and low bodies go slower.
+    const low = stepStance(p, input);
+    const walk = low.buttons === input.buttons ? input : { ...input, buttons: low.buttons };
+    if (tryJump(p, walk, this.layout.lands)) return isJumping(p) ? stepJump(id, p, this.layout.lands, this.physics, dt) : stepVault(id, p, this.water, dt);
+    if (!p.stance && !stanceBusy(p) && tryVault(p, walk, this.water)) return stepVault(id, p, this.water, dt);
     breathe(p, dt);
-    // Wading on a beach: slower the deeper the water.
-    const next = stepPlayer(p, input, dt, wadeSpeed(p.y));
+    // Wading on a beach or in the Beach Club's pool: slower the deeper the water.
+    const next = stepPlayer(p, walk, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL), low.speed);
     const resolved = this.physics.moveCharacter(id, next.x - p.x, next.z - p.z);
     // Velocity follows what actually happened, so walking into a wall doesn't build speed.
     p.vx = (resolved.x - p.x) / dt;
@@ -360,7 +461,23 @@ export class Simulation {
     if (park !== undefined) {
       p.y = Math.fround(park);
       this.physics.placeCharacter(id, p.x, p.y, p.z);
-    }
+    } else checkFall(id, p, this.physics);
+  }
+
+  /** Puts the bridges' leaves where they stand at `tick` (once a tick, before anyone moves). */
+  setBridgeTick(tick: number): void {
+    this.bridgeTick = tick;
+    const angles = this.bridgeStates.map((s) => leafAngle(s, tick));
+    this.leavesMoving = angles.some((a, i) => a !== this.physics.bridgeAngles[i]);
+    this.physics.setBridgeAngles(angles);
+  }
+
+  /** Takes the bridges' states from a snapshot taken at `tick`. */
+  setBridges(states: readonly BridgeState[], tick: number): void {
+    states.forEach((s, i) => {
+      if (this.bridgeStates[i]) Object.assign(this.bridgeStates[i]!, s);
+    });
+    this.setBridgeTick(tick);
   }
 
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */
@@ -370,8 +487,22 @@ export class Simulation {
       if (v.driver !== 0 || v.wrecked || v.ai) continue;
       if (isBoat(v)) {
         if (boatActive(v)) stepBoat(v, IDLE, dt, this.physics, this.hooks);
-      } else if (vehicleActive(v)) stepVehicle(v, IDLE, dt, this.physics, this.hooks);
+      } else if (vehicleActive(v) || (this.leavesMoving && this.physics.carGround(v.x, v.z).y !== v.y)) stepVehicle(v, IDLE, dt, this.physics, this.hooks);
     }
+  }
+
+  /**
+   * One tick of a fall. A hard landing on the ground knocks them down (here, so prediction agrees) and tells the
+   * server, which hurts them by the drop; coming down in the bay is soft.
+   */
+  private fall(id: number, p: SimPlayer, dt: number): void {
+    const landing = stepFall(id, p, this.physics, dt);
+    if (!landing || landing.drop < HARD_LANDING) return;
+    if (landing.floor && !onLand(this.layout, p.x, p.z)) return;
+    p.vx *= 0.5;
+    p.vz *= 0.5;
+    p.down = true;
+    this.onHardLanding?.(id, landing.drop);
   }
 
   /** Puts a driver out beside their car (the dead can't drive). */
@@ -391,11 +522,20 @@ export class Simulation {
           const out = exitPoint(v);
           p.x = out.x;
           p.z = out.z;
-          // Out onto the street, or the sand (or into the shallows) where the car stands on a beach.
+          // Out onto the street, a bridge's deck, or the sand (or into the shallows) where the car stands on a beach.
           p.y = Math.fround(this.physics.carGround(out.x, out.z).y);
+          // Out of a car in deep water: swimming.
+          if (p.y < SWIM_REST_Y) startSwimming(p, out.x, out.z);
         }
-        p.vx = p.vz = 0;
-      }
+        // Out of a moving car onto the ground: thrown down with part of its momentum, tumbling along the road.
+        const bail = !isBoat(v) && !inWater(p) ? bailVelocity(v) : null;
+        if (bail) {
+          p.vx = bail.vx;
+          p.vz = bail.vz;
+          p.down = true;
+          this.onBail?.(id, bail.speed);
+        } else p.vx = p.vz = 0;
+      } else p.vx = p.vz = 0;
       this.physics.placeCharacter(id, p.x, p.y, p.z);
       return;
     }

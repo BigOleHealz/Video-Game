@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { engineState, squealLevel, trafficEngine } from './vehicle-sound';
+import { boatEngine, engineState, hullWash, squealLevel, trafficEngine, tyreLevel } from './vehicle-sound';
 
 describe('engineState', () => {
   it('idles when occupied and stopped, and is silent when empty', () => {
@@ -40,5 +40,48 @@ describe('traffic and squeal', () => {
     expect(squealLevel(6, 20)).toBeGreaterThan(0.8);
     expect(squealLevel(6, 1)).toBeLessThan(0.2);
     expect(squealLevel(-6, 20)).toBe(squealLevel(6, 20));
+  });
+
+  it('screeches for a burnout as well as a slide', () => {
+    expect(tyreLevel(0, 0.5, 1)).toBe(1);
+    expect(tyreLevel(0, 0.5, 0.4)).toBeCloseTo(0.4);
+    expect(tyreLevel(6, 20)).toBe(squealLevel(6, 20));
+    expect(tyreLevel(0, 20)).toBe(0);
+  });
+});
+
+describe('boat sound', () => {
+  it('idles at the helm, revs with speed, and the jet ski screams above an outboard, the cruiser below', () => {
+    expect(boatEngine('outboard', 0, false).level).toBe(0);
+    expect(boatEngine('outboard', 0, true).level).toBeGreaterThan(0.2);
+    for (const kind of ['inboard', 'jetski', 'outboard'] as const) {
+      expect(boatEngine(kind, 1, true).rate).toBeGreaterThan(boatEngine(kind, 0.2, true).rate);
+      expect(boatEngine(kind, 1, true).level).toBeGreaterThan(boatEngine(kind, 0.2, true).level);
+    }
+    expect(boatEngine('jetski', 1, true).rate).toBeGreaterThan(boatEngine('outboard', 1, true).rate);
+    expect(boatEngine('inboard', 1, true).rate).toBeLessThan(boatEngine('outboard', 1, true).rate);
+  });
+
+  it('washes louder with speed, slaps on the waves more often the faster it goes, and is silent at rest', () => {
+    expect(hullWash(0, 3)).toBe(0);
+    const peak = (v: number) => Math.max(...Array.from({ length: 400 }, (_, i) => hullWash(v, i / 100)));
+    const slaps = (v: number) => Array.from({ length: 400 }, (_, i) => hullWash(v, i / 100)).filter((w, i, a) => i > 0 && w > 0.6 * peak(v) && a[i - 1]! <= 0.6 * peak(v)).length;
+    expect(peak(12)).toBeGreaterThan(peak(3));
+    expect(slaps(12)).toBeGreaterThan(slaps(4));
+    for (let i = 0; i < 100; i++) expect(hullWash(20, i / 37)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('boat engines', () => {
+  it('give each boat its own engine, not the car recording', async () => {
+    const { boatKind } = await import('./engines');
+    const { VehicleModel } = await import('@game/shared');
+    expect(boatKind(VehicleModel.Paloma)).toBe('inboard');
+    expect(boatKind(VehicleModel.JetSki)).toBe('jetski');
+    expect(boatKind(VehicleModel.Speedboat)).toBe('outboard');
+    expect(boatKind(VehicleModel.Rib)).toBe('outboard');
+    // The jet ski screams above the outboard at the same pace; the cruiser's diesel stays lowest.
+    expect(boatEngine('jetski', 1, true).rate).toBeGreaterThan(boatEngine('outboard', 1, true).rate);
+    expect(boatEngine('inboard', 1, true).rate).toBeLessThan(boatEngine('outboard', 1, true).rate);
   });
 });

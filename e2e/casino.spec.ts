@@ -55,17 +55,31 @@ async function join(page: Page): Promise<void> {
 async function walkTo(page: Page, x: number, z: number, reach = 1, sprint = false): Promise<void> {
   if (sprint) await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
+  let tick = 0;
   await expect
     .poll(
       async () => {
         const s = (await game(page, (g) => g.self))!;
-        await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
-        return Math.hypot(s.x - x, s.z - z);
+        const d = Math.hypot(s.x - x, s.z - z);
+        // Each poll waits on a frame, which takes a few hundred ms on a slow runner: at running pace (3.4 m/s) one poll
+        // steps past a small reach and the player circles the point. Close in, walk (Alt) and step in taps.
+        const near = d < reach + 1.5;
+        await page.evaluate(
+          ([dx, dz, slow, hold]) => {
+            const g = (window as unknown as { __game: GameDebug }).__game;
+            g.setYaw(Math.atan2(-dx!, -dz!));
+            g.press('AltLeft', slow === 1);
+            g.press('KeyW', hold === 1);
+          },
+          [x - s.x, z - s.z, near && !sprint ? 1 : 0, near && d < reach + 0.6 && (tick++ & 1) === 1 ? 0 : 1],
+        );
+        return d;
       },
       { timeout: 90_000, intervals: [100] },
     )
     .toBeLessThan(reach);
   await game(page, (g) => g.press('KeyW', false));
+  await game(page, (g) => g.press('AltLeft', false));
   if (sprint) await game(page, (g) => g.press('ShiftLeft', false));
 }
 
@@ -92,10 +106,9 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
     await walkTo(page, -48, 54.5, 4, true);
     await page.waitForTimeout(500);
     // Round the fountain: down the sidewalk, in along the west side of the forecourt, to the door.
-    await walkTo(page, -77, 54.5, 1.5);
-    await walkTo(page, -77, 72, 1.5);
-    await walkTo(page, -112, 72.4, 1.5);
-    await walkTo(page, -118, 70.4, 0.9);
+    await walkTo(page, -77, 70, 1.5);
+    await walkTo(page, -108, 70, 1.5);
+    await walkTo(page, -111.6, 54, 0.9);
     await page.waitForTimeout(600);
     // One at a time, so the second player isn't blocked by the first standing at the door.
     await tapUse(page);
@@ -240,7 +253,9 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   await walkTo(a, -58, 150.2, 1);
   await walkTo(a, -58, 154.5, 1);
   // The high-limit salon on the south wall: its machines take $100, not the floor's $10.
-  await walkTo(a, -57.5, 156.3, 0.6);
+  // The machines play from 1.5 m of their fronts (SLOT_REACH) and the nearest salon machine is 2 m along, so 1 m of the
+  // spot in front of the first is plenty; 0.6 m was tighter than a slow runner's step and stalled at 0.8 m.
+  await walkTo(a, -57.5, 156.3, 1);
   await a.waitForTimeout(1200);
   const salonBefore = (await game(a, (g) => g.casino!.you))!;
   await game(a, (g) => g.casinoAction(7, 10));

@@ -4,7 +4,8 @@ import { CITY } from '@game/shared';
 import { PROFILES } from '../quality';
 import { BayWater } from './water';
 import { bayLands } from './lands';
-import { bentPositions, BRIDGES, Causeway, CAUSEWAY, causewayFootprints, LANTERN_SPAN } from './causeway';
+import { BRIDGE_PARAPET, deckAt, LEAF_LENGTH, LEAF_OPEN, LeafPhase, ROAD_WIDTH } from '@game/shared';
+import { bentPositions, BRIDGES, Causeway, CAUSEWAY, causewayFootprints, LANTERN_SPAN, LEAF_GROUPS, leafGeometry } from './causeway';
 
 /** Every geometry, material and texture reachable from a group, and a check that each fired 'dispose'. */
 function trackDisposal(group: THREE.Object3D): () => string[] {
@@ -47,13 +48,13 @@ describe('bay water', () => {
 });
 
 describe('causeway', () => {
-  it('runs on the shared bridge lands, at street level where the physics deck is', () => {
+  it('runs on the shared bridge lands, on the physics deck\'s raised profile', () => {
     const lands = CITY.lands.filter((l) => l.kind === 'bridge');
     expect(lands).toHaveLength(2);
     for (const [spec, land] of [[CAUSEWAY, lands[0]!], [LANTERN_SPAN, lands[1]!]] as const) {
       expect([spec.south, spec.north, spec.x - spec.width / 2, spec.x + spec.width / 2]).toEqual([land.south, land.north, land.west, land.east]);
-      // The deck's underside clears the water at rest plus the highest swell.
-      expect(-spec.deckDepth).toBeGreaterThan(-0.9 + 0.2);
+      // Past the abutments, the deck's underside clears the water at rest plus the highest swell.
+      for (let z = spec.south - 2; z > spec.north + 2; z -= 0.5) expect(deckAt(spec, z)!.h - spec.deckDepth).toBeGreaterThan(-0.9 + 0.2);
     }
     expect([CAUSEWAY.openSouth, CAUSEWAY.openNorth]).toEqual([-97, -115]);
   });
@@ -76,14 +77,95 @@ describe('causeway', () => {
     const causeway = new Causeway(shared, -9.9);
     const meshes: THREE.Mesh[] = [];
     causeway.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
-    expect(meshes.length).toBeLessThanOrEqual(4);
-    const triangles = meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count / 3, 0);
+    // Four for the fixed structure, and one instanced draw each for every bridge's leaves, gate arms and gate lights.
+    expect(meshes.length).toBeLessThanOrEqual(7);
+    const triangles = meshes.reduce((n, m) => n + ((m.geometry.index?.count ?? m.geometry.getAttribute('position').count) / 3) * ((m as THREE.InstancedMesh).count ?? 1), 0);
     // Low has little triangle budget to spare: both bridges together.
     expect(triangles).toBeLessThan(12000);
     const leftover = trackDisposal(causeway.group);
     causeway.dispose();
     // The kit's shared materials are the kit's to free; everything else must go.
     expect(leftover().length).toBe(Object.keys(shared).length);
+  });
+
+  it('lays the street itself across the leaves: its asphalt and paving at its own heights, in its own materials', () => {
+    const leaf = leafGeometry(20, 1.2);
+    expect(leaf.groups.map((g) => g.materialIndex)).toEqual(LEAF_GROUPS.map((_, i) => i));
+    const pos = leaf.getAttribute('position');
+    const span = (k: (typeof LEAF_GROUPS)[number]) => {
+      const g = leaf.groups[LEAF_GROUPS.indexOf(k)]!;
+      let [x0, x1, y1] = [Infinity, -Infinity, -Infinity];
+      for (let i = g.start; i < g.start + g.count; i++) [x0, x1, y1] = [Math.min(x0, pos.getX(i)), Math.max(x1, pos.getX(i)), Math.max(y1, pos.getY(i))];
+      return { x0, x1, y1 };
+    };
+    // The roadway is the street's width at the street's asphalt height (block-view.ts), the paving out to the parapets.
+    expect(span('asphalt')).toEqual({ x0: -ROAD_WIDTH / 2, x1: ROAD_WIDTH / 2, y1: expect.closeTo(0.02, 5) });
+    expect(span('sidewalk').x1).toBeCloseTo(10 - BRIDGE_PARAPET, 5);
+    expect(span('sidewalk').y1).toBeCloseTo(0.01, 5);
+    leaf.dispose();
+    // In the game the leaves take the street's own asphalt and paving.
+    const material = () => new THREE.MeshStandardNodeMaterial();
+    const street = { asphalt: material(), sidewalk: material() };
+    const causeway = new Causeway({ concrete: material(), metal: material(), stucco: material() }, -9.9, undefined, street);
+    const leaves = causeway.group.getObjectByName('causeway-leaves') as THREE.InstancedMesh;
+    expect((leaves.material as THREE.Material[]).slice(0, 2)).toEqual([street.sidewalk, street.asphalt]);
+    causeway.dispose();
+  });
+
+  it('keeps the leaf piers under the road, so no concrete band shows across the asphalt where the ramp starts down', () => {
+    const material = () => new THREE.MeshStandardNodeMaterial();
+    const concrete = material();
+    const causeway = new Causeway({ concrete, metal: material(), stucco: material() }, -9.9);
+    const mesh = causeway.group.getObjectByName('causeway-concrete') as THREE.Mesh;
+    const pos = mesh.geometry.getAttribute('position');
+    for (const b of BRIDGES) {
+      const kerb = b.width / 2 - BRIDGE_PARAPET - 0.05;
+      let worst = -Infinity;
+      const piers = [[b.openSouth, b.openSouth + b.pierLength], [b.openNorth - b.pierLength, b.openNorth]] as const;
+      for (let t = 0; t < pos.count; t += 3) {
+        const v = [0, 1, 2].map((k) => [pos.getX(t + k), pos.getY(t + k), pos.getZ(t + k)] as const);
+        const [x0, x1] = [Math.min(...v.map((p) => p[0])), Math.max(...v.map((p) => p[0]))];
+        const [z0, z1] = [Math.min(...v.map((p) => p[2])), Math.max(...v.map((p) => p[2]))];
+        if (x1 < b.x - kerb || x0 > b.x + kerb) continue;
+        for (const [p0, p1] of piers) {
+          const [a0, a1] = [Math.max(z0, p0), Math.min(z1, p1)];
+          if (a1 < a0) continue;
+          // The triangle's lowest point against the road's lowest point over the stretch of pier it covers.
+          let road = Infinity;
+          for (let i = 0; i <= 8; i++) road = Math.min(road, deckAt(b, a0 + ((a1 - a0) * i) / 8)!.h);
+          worst = Math.max(worst, Math.min(...v.map((p) => p[1])) - road);
+        }
+      }
+      expect(worst, b.name ?? String(b.x)).toBeLessThanOrEqual(0.02);
+    }
+    causeway.dispose();
+  });
+
+  it('lifts the leaves about their hinges and lowers the gates while the bridge is open', () => {
+    const material = () => new THREE.MeshStandardNodeMaterial();
+    const causeway = new Causeway({ concrete: material(), metal: material(), stucco: material() }, -9.9);
+    const leaves = causeway.group.getObjectByName('causeway-leaves') as THREE.InstancedMesh;
+    const arms = causeway.group.getObjectByName('causeway-gates') as THREE.InstancedMesh;
+    const tip = (k: number) => new THREE.Vector3(0, 0, -LEAF_LENGTH).applyMatrix4(new THREE.Matrix4().fromArray(leaves.instanceMatrix.array, k * 16));
+    const armTop = (k: number) => new THREE.Vector3(0, 3, 0).applyMatrix4(new THREE.Matrix4().fromArray(arms.instanceMatrix.array, k * 16));
+    const rise = deckAt(CAUSEWAY, CAUSEWAY.openSouth)!.h;
+    // Closed: both tips meet at mid-span at road height, and the arms stand up.
+    const mid = (CAUSEWAY.openSouth + CAUSEWAY.openNorth) / 2;
+    expect(tip(0).z).toBeCloseTo(mid, 3);
+    expect(tip(1).z).toBeCloseTo(mid, 3);
+    expect(tip(0).y).toBeCloseTo(rise, 3);
+    expect(armTop(0).y).toBeGreaterThan(rise + 3);
+    // Open: the tips stand where the shared deck has them, and the arms are down across the road.
+    causeway.update([{ phase: LeafPhase.Open, since: 0 }, { phase: LeafPhase.Closed, since: 0 }], 10, [LEAF_OPEN, 0]);
+    for (const k of [0, 1]) {
+      const t = tip(k);
+      expect(deckAt(CAUSEWAY, t.z + (k ? -0.01 : 0.01), LEAF_OPEN)!.h).toBeCloseTo(t.y, 1);
+    }
+    expect(tip(0).y).toBeGreaterThan(rise + 3);
+    expect(armTop(0).y).toBeLessThan(rise + 1.2);
+    // The other bridge stays closed.
+    expect(tip(2).y).toBeCloseTo(deckAt(LANTERN_SPAN, LANTERN_SPAN.openSouth)!.h, 3);
+    causeway.dispose();
   });
 });
 

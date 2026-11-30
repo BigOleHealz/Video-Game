@@ -1,4 +1,4 @@
-import { estateAction, estateAt, SAFE_NOTICES, type EstateDoor, type EstateStateMessage, type SafeView } from '@game/shared';
+import { estateAction, estateAt, SAFE_NOTICES, type EstateStateMessage, type SafeView } from '@game/shared';
 
 const CSS = `
 .es{position:fixed;inset:0;z-index:29;pointer-events:none;font:600 13px system-ui,sans-serif;color:#f4efe4;text-shadow:0 1px 2px rgba(0,0,0,.6)}
@@ -16,17 +16,15 @@ const NOTICE_TEXT: Partial<Record<(typeof SAFE_NOTICES)[number], string>> = {
   empty: 'The safe is empty',
 };
 
-/** What Use would do here at an estate, as a line for the player; null when nothing. Pure, so it is unit-tested. */
-export function estatePrompt(x: number, z: number, touch: boolean, self: number, doors: readonly EstateDoor[], safes: readonly SafeView[]): string | null {
-  const action = estateAction(x, z, doors);
+/** What Use would do here at an estate (only a safe: the houses are walked into), as a line for the player; null when nothing. Pure, so it is unit-tested. */
+export function estatePrompt(x: number, z: number, touch: boolean, self: number, safes: readonly SafeView[]): string | null {
+  const action = estateAction(x, z);
   const key = touch ? 'Tap ENTER' : 'Press E';
   if (!action) {
     // Working the dial but stepped off the pad: say why it stopped turning.
     const inside = estateAt(x, z);
     return inside && safes[inside.index]?.cracker === self ? 'Get back to the safe to keep working the dial' : null;
   }
-  if (action.kind === 'enter') return `${key} to go into ${action.door.estate.name}`;
-  if (action.kind === 'leave') return `${key} to leave ${action.estate.name}`;
   const safe = safes[action.estate.index];
   if (!safe || safe.phase === 'empty') return 'The safe is empty';
   if (safe.cracker === self) return `Working the dial… ${Math.floor(safe.progress * 100)}% · keep still · ${key} to stop`;
@@ -79,9 +77,9 @@ export class EstateUi {
   }
 
   /** Each frame, with the local player's id and position, and whether they're on foot. */
-  frame(self: number, x: number, z: number, onFoot: boolean, doors: readonly EstateDoor[]): void {
+  frame(self: number, x: number, z: number, onFoot: boolean): void {
     const safes = this.state?.safes ?? [];
-    const line = onFoot ? estatePrompt(x, z, this.touch, self, doors, safes) : null;
+    const line = onFoot ? estatePrompt(x, z, this.touch, self, safes) : null;
     this.prompting = line;
     if (line !== this.shown) {
       this.shown = line ?? '';

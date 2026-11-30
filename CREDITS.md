@@ -69,6 +69,18 @@ https://huggingface.co/datasets/allenai/objaverse (uid 0177025d02f44def9b252a36d
 A rigid inflatable patrol boat, white and untextured so it can be tinted (8 m, nose to -Z). Converted by tools/assets/src/import-model.ts: rig and animation baked to the rest pose and removed, oriented,
 scaled to its real length with the lowest point at y = 0, reduced to about 9,000 triangles, textures re-encoded as 1024 px WebP.
 
+## boat-police
+
+"Zodiac" by DenisGLabrecque
+https://sketchfab.com/3d-models/c95fc3bf29e947bfb9f12a8d68066ccc
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from Sketchfab with its download API.
+
+A rigid-hull inflatable patrol boat (RHIB) with a collar, centre console, twin outboards and a stern A-frame, drawn for the marine unit's patrol boats (10.2 m, nose to -Z). Two stray nodes (Object_44, Object_49) were removed with gltf-transform, then converted by tools/assets/src/import-model.ts:
+scaled with the lowest point at y = 0, simplified to about 14,000 triangles. Untextured (flat-colour materials).
+
 ## chainlink-fence
 
 chainlink fence (tileable) by ChoboiAssets
@@ -587,6 +599,17 @@ The molotov takes layer a bottle smash with a slice of the flamethrower loop cre
 
 Four herring-gull calls cut from one close recording: [Seagull by Vurca](https://freesound.org/people/Vurca/sounds/318092/) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), fetched through the LAION Freesound mirror). `gull-1` to `gull-3` are single calls and `gull-alarm` is a two-second run of agitated calls. Each was trimmed, mixed to mono, high-passed at 350 Hz, level-matched and faded, with an AAC (`.m4a`) copy for browsers that cannot decode Opus. Attribution is not required.
 
+## Shark-kill voices and gurgles (`voice/`, `water/`)
+
+All four sources are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) Freesound recordings, fetched through the LAION Freesound mirror. Attribution is not required. Each clip was trimmed, mixed to mono, level-matched and faded, with an AAC (`.m4a`) copy for browsers that cannot decode Opus.
+
+| Clip | Source | Processing |
+| --- | --- | --- |
+| `voice/drown-scream-1`, `drown-scream-2` | [39-gritos hombre by Tomycatts](https://freesound.org/people/Tomycatts/sounds/429336/) | Two separate screams, band-limited to 120 Hz to 1.5 kHz with a 9 Hz tremolo so they sound submerged. |
+| `voice/drown-scream-3` | [muffled angry screaming by Reitanna](https://freesound.org/people/Reitanna/sounds/343900/) | The whole take, with the same underwater filtering. |
+| `water/gurgle-1` | [Drowning by sarson](https://freesound.org/people/sarson/sounds/144201/) | The opening 2.6 s, high-passed at 80 Hz. |
+| `water/gurgle-2` | [Bubbles Short 1 by SilentStrikeZ](https://freesound.org/people/SilentStrikeZ/sounds/389626/) | 2.2 s of blown bubbles, high-passed at 80 Hz. |
+
 ## tank-car-crush
 
 Metal smash recording: "QUICK_SMASH_003.wav"
@@ -610,8 +633,8 @@ https://sketchfab.com/3d-models/892b2684fb37442299bfad9222cf331c
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 892b2684fb37442299bfad9222cf331c)
+Downloaded from Sketchfab's download API (the original model; an earlier copy from the Objaverse mirror,
+uid 892b2684fb37442299bfad9222cf331c, had been decimated into a torn hood).
 
 A 1980s American four-door sedan, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
 collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
@@ -703,7 +726,7 @@ https://quaternius.com, store page https://quaternius.itch.io/universal-animatio
 Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
 These are single-clip splits of the library's `UAL1.glb` (sha256 d1cb4537efa4c06a953ca951e5935062f88c2580ac68e45045592d587bddb43d), unmodified, in place (no root motion).
 Taken from the third-party mirror https://github.com/sprited-ai/sprute (`motions/quaternius`), not from Quaternius directly. Re-download from the store page to confirm the license before the game is public.
-Used in the game: swim-fwd and swim-idle (swimming), punch-jab and punch-cross (street fights and players' fists), hit-head, hit-chest and hit-stomach (flinches), all retargeted onto the Rocketbox Bip01 rig by `tools/rig/rocketbox.py` into `animations/rocketbox/female.glb` and `male.glb`. Also crawl-fwd and crawl-idle (the infected who have lost their legs), retargeted the same way into their own sets, `animations/rocketbox/female-zombie.glb` and `male-zombie.glb`, loaded only when a crawling infected is drawn.
+Used in the game: swim-fwd and swim-idle (swimming), punch-jab and punch-cross (street fights and players' fists), hit-head, hit-chest and hit-stomach (flinches), all retargeted onto the Rocketbox Bip01 rig by `tools/rig/rocketbox.py` into `animations/rocketbox/female.glb` and `male.glb`. Also crawl-fwd and crawl-idle (the infected who have lost their legs), retargeted the same way into their own sets, `animations/rocketbox/female-zombie.glb` and `male-zombie.glb`, loaded only when a crawling infected is drawn. Players' crouch and prone use crouch-fwd, crouch-bwd, crouch-left, crouch-right, crawl-fwd and crawl-idle, retargeted the same way into `animations/rocketbox/female-stance.glb` (fetched with the jump clips, or the first time anyone crouches or goes prone).
 
 ## animations/rocketbox
 
@@ -735,7 +758,8 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 | plaster | PaintedPlaster017 | https://ambientcg.com/view?id=PaintedPlaster017 |
 | concrete | Concrete034 | https://ambientcg.com/view?id=Concrete034 |
 | roof | Concrete044C | https://ambientcg.com/view?id=Concrete044C |
-| sidewalk | Concrete031 | https://ambientcg.com/view?id=Concrete031 |
+| sidewalk | PavingStones136 | https://ambientcg.com/view?id=PavingStones136 |
+| grass | Grass004 | https://ambientcg.com/view?id=Grass004 |
 | asphalt | Asphalt031 | https://ambientcg.com/view?id=Asphalt031 |
 | tile | Tiles107 | https://ambientcg.com/view?id=Tiles107 |
 | metal | Metal049A | https://ambientcg.com/view?id=Metal049A |
@@ -838,3 +862,243 @@ A stainless two-step ladder with grab rails, used as the marina boarding ladder:
 ## Not credited
 
 marina-palm.glb has no recorded source. Confirm its license before shipping it.
+
+## props/estate/sofa-classic
+
+"Sofa 01" from Poly Haven
+https://polyhaven.com/a/Sofa_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/armchair-classic
+
+"Arm Chair 01" from Poly Haven
+https://polyhaven.com/a/ArmChair_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/armchair-green
+
+"Green Chair 01" from Poly Haven
+https://polyhaven.com/a/GreenChair_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/coffee-table-carved
+
+"Coffee Table 01" from Poly Haven
+https://polyhaven.com/a/CoffeeTable_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/console-carved
+
+"Classic Console 01" from Poly Haven
+https://polyhaven.com/a/ClassicConsole_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/table-round-pedestal
+
+"Round Wooden Table 01" from Poly Haven
+https://polyhaven.com/a/round_wooden_table_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/dining-chair-tufted
+
+"Dining Chair 02" from Poly Haven
+https://polyhaven.com/a/dining_chair_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/chandelier-brass
+
+"Chandelier 01" from Poly Haven
+https://polyhaven.com/a/Chandelier_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/bust-marble
+
+"Marble Bust 01" from Poly Haven
+https://polyhaven.com/a/marble_bust_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/vase-blue-white
+
+"Antique Ceramic Vase 01" from Poly Haven
+https://polyhaven.com/a/antique_ceramic_vase_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/sofa-chesterfield
+
+"Sofa 02" from Poly Haven
+https://polyhaven.com/a/sofa_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/lounge-chair-mid-century
+
+"Mid Century Lounge Chair" from Poly Haven
+https://polyhaven.com/a/mid_century_lounge_chair
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/armchair-modern
+
+"Modern Arm Chair 01" from Poly Haven
+https://polyhaven.com/a/modern_arm_chair_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/coffee-table-modern
+
+"Modern Coffee Table 01" from Poly Haven
+https://polyhaven.com/a/modern_coffee_table_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/sideboard-modern
+
+"Modern Wooden Cabinet" from Poly Haven
+https://polyhaven.com/a/modern_wooden_cabinet
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/pendant-globe
+
+"Modern Ceiling Lamp 01" from Poly Haven
+https://polyhaven.com/a/modern_ceiling_lamp_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/ottoman-leather
+
+"Ottoman 01" from Poly Haven
+https://polyhaven.com/a/Ottoman_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/stool-metal
+
+"Metal Stool 02" from Poly Haven
+https://polyhaven.com/a/metal_stool_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/plant-potted
+
+"Potted Plant 04" from Poly Haven
+https://polyhaven.com/a/potted_plant_04
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/street/bin
+
+"Metal Trash Can" by GurJas Studios, from Poly Haven
+https://polyhaven.com/a/metal_trash_can
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A knockable sidewalk bin (shared/props.ts streetFurniture). 1k glTF, the clean can only (the rusted copy dropped), floor at y = 0.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated to 2,000 triangles).
+
+## props/street/hydrant
+
+"Fire Hydrant" by Gonçalo Felício, from Poly Haven
+https://polyhaven.com/a/fire_hydrant
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A knockable curbside hydrant. 1k glTF, the clean hydrant with its caps and chain (the aged copy dropped), 0.8 m tall, floor at y = 0.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated to 2,500 triangles).
+
+## props/street/bench
+
+"Painted Wooden Bench" by Kirill Sannikov, from Poly Haven
+https://polyhaven.com/a/painted_wooden_bench
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A knockable sidewalk bench. 1k glTF, 1.16 m long along X, floor at y = 0.
+Converted by tools/assets/src/import-model.ts (512 px textures).
+
+## props/street/cafe-table, props/street/cafe-chair
+
+"Outdoor Table Chair Set 01" by James Ray Cock, from Poly Haven
+https://polyhaven.com/a/outdoor_table_chair_set_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Knockable sidewalk café tables, each with two chairs. 1k glTF split into the table and one chair, floor at y = 0.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/street/parking-meter
+
+"Parking Meter Scan LOWPOLY" by evan4129
+https://sketchfab.com/3d-models/parking-meter-scan-lowpoly-c0f5e3e1c8a64ab3b64d4b077bd09210
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. A photoscanned single-head meter on its post, 1.45 m tall, floor at y = 0. A knockable curbside prop that bends over at its foot.
+Converted by tools/assets/src/import-model.ts (512 px textures, 2,000 triangles).

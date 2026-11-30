@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CHEETAH } from '@game/shared';
+import { float, instancedDynamicBufferAttribute, positionGeometry, positionLocal, sin, smoothstep, vec3 } from 'three/tsl';
+import { CHEETAH, Dent, DENT_FULL, Wheel } from '@game/shared';
 import { CHEETAH_STYLE, type CarStyle } from './car-styles';
 
 export interface CarPose {
@@ -21,7 +22,25 @@ export interface CarPose {
   /** A police cruiser, and whether its lights and siren are on. */
   police?: boolean;
   siren?: boolean;
+  /** Crumple zones from the server (shared dents.ts), 0..255 each; missing while untouched. */
+  dents?: readonly number[];
+  /** Tyres shot out (shared tyres.ts Wheel bits); missing with none. */
+  flats?: number;
 }
+
+/** A flat corner sits lower: the body leans toward it (rad per flat, along and across) and drops (m per flat). */
+const FLAT_SAG_PITCH = 0.022;
+const FLAT_SAG_ROLL = 0.03;
+const FLAT_SAG_DROP = 0.025;
+/** The rim and the flapping rubber shake the body (rad at speed). */
+const FLAT_WOBBLE = 0.012;
+/** How far a flat tyre squashes (share of its height), and how far its hub drops (m). */
+const FLAT_SQUASH = 0.82;
+const FLAT_HUB_DROP = 0.07;
+const CORNER_BIT: Record<Corner, number> = { FL: Wheel.FrontLeft, FR: Wheel.FrontRight, RL: Wheel.RearLeft, RR: Wheel.RearRight };
+
+/** How far (m) each zone caves in when fully dented: the nose folds back further than the boot or a door. */
+export const CRUMPLE = { front: 0.5, rear: 0.38, side: 0.24, roof: 0.3 } as const;
 
 /** Police cruisers: a near-black livery so they read as police at a glance among the traffic paints. */
 const POLICE_PAINT = 0x0e1117;
@@ -32,12 +51,28 @@ const POLICE_PAINT = 0x0e1117;
  */
 export const DRIVER_SEAT = CHEETAH_STYLE.seat;
 
+/**
+ * The `max` cars nearest `eye` (on the ground plane) within `range` that `inView` accepts, nearest
+ * first. A tier that caps its cars draws these, so the cost of a frame doesn't follow the traffic.
+ * `pinned` cars (a player at the wheel or in a seat) come first, so a seated player never floats.
+ */
+export function nearestCars<T extends { x: number; z: number }>(cars: readonly T[], eye: { x: number; z: number }, range: number, max: number, inView: (car: T) => boolean, pinned: (car: T) => boolean = () => false): T[] {
+  const near: { car: T; d: number }[] = [];
+  for (const car of cars) {
+    const d = Math.hypot(car.x - eye.x, car.z - eye.z);
+    if (d <= range && inView(car)) near.push({ car, d: pinned(car) ? -1 : d });
+  }
+  near.sort((a, b) => a.d - b.d);
+  return near.slice(0, max).map((n) => n.car);
+}
+
 /** Real-world car paints. Traffic picks one by id; the layout's own car (id 1) keeps the model's blue. */
 const PAINTS = [0xf2f2ef, 0xb9bcc0, 0x1b1c1e, 0x8f1d1d, 0x5a5f66, 0x2b3a4f, 0x2f4a3a, 0xc9b99a, 0x7a1f2b, 0x3c6e9e, 0xe8e2d0, 0x4b4f54];
 const ORIGINAL = -1;
 /** Height (m) the body pitches and rolls about: roughly the centre of mass. */
 /** A culled car's bounding sphere (m): its half-length plus room for its shadow to fall into view. */
-const CULL_RADIUS = 6;
+export const CAR_CULL_RADIUS = 6;
+const CULL_RADIUS = CAR_CULL_RADIUS;
 const BODY_PIVOT = 0.45;
 /** Wrecks: every part darkened to burnt metal. */
 const BURNT = new THREE.Color(0x161412);
@@ -202,13 +237,25 @@ export class CarFleet {
   private seen = new Set<number>();
   private base = new THREE.Matrix4();
   private wheelM = new THREE.Matrix4();
+  private flatAt = new THREE.Vector3();
+  private flatScale = new THREE.Matrix4();
+  private flatSquash = new THREE.Matrix4().makeScale(1, FLAT_SQUASH, 1);
   private steerQ = new THREE.Quaternion();
   private spinQ = new THREE.Quaternion();
   private up = new THREE.Vector3(0, 1, 0);
   private axle = new THREE.Vector3(1, 0, 0);
+  /** Per car: how dented its front, rear, left and right are (0..1), and its roof. Read by every body part's vertex stage. */
+  private dentSides: THREE.InstancedBufferAttribute;
+  /** Per car: roof dent (0..1), then the cosine and sine of its yaw (to turn the push into the instanced frame). */
+  private dentMore: THREE.InstancedBufferAttribute;
   private frustum = new THREE.Frustum();
   private viewProj = new THREE.Matrix4();
   private sphere = new THREE.Sphere();
+  /** A car's dents as last written (front, rear, left, right, roof; 0..1), for tests. */
+  dentsAt(i: number): number[] {
+    return [this.dentSides.getX(i), this.dentSides.getY(i), this.dentSides.getZ(i), this.dentSides.getW(i), this.dentMore.getX(i)];
+  }
+
   /** Cars drawn last frame (for tests and the perf readout). */
   drawn = 0;
 
@@ -220,6 +267,8 @@ export class CarFleet {
     /** False keeps the wheels out of the shadow pass (Low): four small draws per style, and a wheel's shadow is lost in the car's. */
     private readonly wheelShadows = true,
   ) {
+    this.dentSides = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.dentMore = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
     this.placeholder.count = 0;
     this.placeholder.castShadow = true;
@@ -295,14 +344,18 @@ export class CarFleet {
       const box = wheelBox.get(corner);
       if (box) this.hubs.set(corner, { at, radius: Math.max(0.05, (box.max.y - box.min.y) / 2) });
     }
-    // One clone per material, shared by the body and every corner that uses it.
-    const clones = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+    // The fitted body's extent, for where its crumple zones start.
+    const fitted = carBounds(root, this.style.shadow);
+    // One clone per material and per kind of mount: body clones crumple, wheel clones (on their hubs) don't.
+    const clones = new Map<string, THREE.MeshStandardMaterial>();
     for (const { material, mount, geometries } of groups.values()) {
       const merged = mergeGeometries(geometries);
       for (const g of geometries) g.dispose();
       if (!merged) continue;
       const body = this.style.body.includes(material.name);
-      let mat = clones.get(material);
+      const crumples = mount.kind === 'body' && material.name !== this.style.shadow;
+      const cloneKey = `${material.uuid}:${crumples}`;
+      let mat = clones.get(cloneKey);
       if (!mat) {
         mat = material.clone() as THREE.MeshStandardMaterial;
         // The scan's windows are half-opaque smoked glass: light the tint so the driver shows through.
@@ -319,7 +372,9 @@ export class CarFleet {
           this.bodyBase.copy(mat.color);
           mat.color.set(0xffffff);
         }
-        clones.set(material, mat);
+        // Read when the renderer turns the material into a node material (NodeLibrary.fromMaterial copies every key).
+        if (crumples) mat.positionNode = this.crumple(fitted);
+        clones.set(cloneKey, mat);
         this.owned.push(mat);
       }
       const mesh = new THREE.InstancedMesh(merged, mat, this.capacity);
@@ -339,6 +394,40 @@ export class CarFleet {
   }
 
   /**
+   * The vertex stage that caves a body in by its car's dents, in the fitted car frame (forward -Z,
+   * road at y = 0). Each zone fades in from about a third of the way out, so the nose folds back
+   * without passing through the cabin, a door caves in most at its middle, and the roof sinks over
+   * the cabin. A ripple scaled by the damage breaks the flat push into creases. Normals are left as
+   * they were: the shading reads the creases only through the moved silhouette and reflections.
+   *
+   * The instance matrix is applied before a material's positionNode, so the zones are found from
+   * the raw geometry (the car frame) and the push is turned by the car's yaw into the instanced
+   * position. (Its pitch and roll, a few degrees, are left out of the push.)
+   */
+  private crumple(box: THREE.Box3): THREE.Node {
+    const p = positionGeometry;
+    const length = Math.max(box.max.z, -box.min.z);
+    const width = Math.max(box.max.x, -box.min.x);
+    const height = box.max.y;
+    const sides = instancedDynamicBufferAttribute(this.dentSides, 'vec4' as const);
+    // Roof dent, then the cosine and sine of the car's yaw.
+    const more = instancedDynamicBufferAttribute(this.dentMore, 'vec4' as const);
+    const doors = float(1).sub(p.z.div(length).mul(p.z.div(length))).clamp(0, 1);
+    const front = sides.x.mul(smoothstep(length * 0.3, length, p.z.negate()));
+    const rear = sides.y.mul(smoothstep(length * 0.3, length, p.z));
+    const left = sides.z.mul(smoothstep(width * 0.15, width, p.x.negate())).mul(doors);
+    const right = sides.w.mul(smoothstep(width * 0.15, width, p.x)).mul(doors);
+    const top = more.x.mul(smoothstep(height * 0.6, height, p.y));
+    const crush = front.add(rear).add(left).add(right).add(top);
+    const ripple = sin(p.x.mul(11).add(p.z.mul(6))).mul(sin(p.y.mul(14).add(p.z.mul(9)))).mul(crush);
+    const ox = left.sub(right).mul(CRUMPLE.side).add(ripple.mul(0.025));
+    const oy = top.mul(-CRUMPLE.roof).sub(front.mul(0.1)).sub(rear.mul(0.06)).add(ripple.mul(0.04));
+    const oz = front.mul(CRUMPLE.front).sub(rear.mul(CRUMPLE.rear)).add(ripple.mul(0.025));
+    // A turn about +Y by the yaw: x' = x cos + z sin, z' = z cos - x sin.
+    return positionLocal.add(vec3(ox.mul(more.y).add(oz.mul(more.z)), oy, oz.mul(more.y).sub(ox.mul(more.z))));
+  }
+
+  /**
    * The ground's tilt under a car (nose-up pitch, right-side-up roll), where it isn't flat: a beach's slope. Unset,
    * every car stands level.
    */
@@ -347,8 +436,25 @@ export class CarFleet {
   /** The matrix that places a car's body (fitted frame) in the world: yaw, the ground's tilt, then suspension pitch and roll about its pivot. */
   bodyMatrix(car: CarPose, out: THREE.Matrix4): THREE.Matrix4 {
     const tilt = this.ground?.(car.x, car.z, car.yaw);
-    this.e.set((tilt?.pitch ?? 0) - (car.pitch ?? 0), car.yaw, (tilt?.roll ?? 0) - (car.roll ?? 0), 'YXZ');
-    return out.compose(this.p.set(car.x, car.y + BODY_PIVOT, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
+    let pitch = car.pitch ?? 0;
+    let roll = car.roll ?? 0;
+    let drop = 0;
+    if (car.flats) {
+      const f = car.flats;
+      const n = (bit: number): number => (f & bit ? 1 : 0);
+      const front = n(Wheel.FrontLeft) + n(Wheel.FrontRight);
+      const rear = n(Wheel.RearLeft) + n(Wheel.RearRight);
+      const left = n(Wheel.FrontLeft) + n(Wheel.RearLeft);
+      const right = n(Wheel.FrontRight) + n(Wheel.RearRight);
+      // Nose down over flat fronts, leaning toward the flat side, and a shake that follows the rims round.
+      const turn = this.rolled.get(car.id)?.[0] ?? 0;
+      const shake = FLAT_WOBBLE * Math.min(1, Math.abs(car.speed ?? 0) / 8) * Math.sin(turn * 2);
+      pitch += (front - rear) * FLAT_SAG_PITCH + shake * 0.5;
+      roll += (right - left) * FLAT_SAG_ROLL + shake;
+      drop = (front + rear) * FLAT_SAG_DROP;
+    }
+    this.e.set((tilt?.pitch ?? 0) - pitch, car.yaw, (tilt?.roll ?? 0) - roll, 'YXZ');
+    return out.compose(this.p.set(car.x, car.y + BODY_PIVOT - drop, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
   }
 
   /**
@@ -383,6 +489,9 @@ export class CarFleet {
       this.bodyMatrix(car, this.m);
       const turns = this.roll(car, dt);
       const paint = car.police ? POLICE_PAINT : this.style.repaint ? paintFor(car.id) : ORIGINAL;
+      const d = car.dents;
+      this.dentSides.setXYZW(i, (d?.[Dent.Front] ?? 0) / DENT_FULL, (d?.[Dent.Rear] ?? 0) / DENT_FULL, (d?.[Dent.Left] ?? 0) / DENT_FULL, (d?.[Dent.Right] ?? 0) / DENT_FULL);
+      this.dentMore.setXYZW(i, (d?.[Dent.Roof] ?? 0) / DENT_FULL, Math.cos(car.yaw), Math.sin(car.yaw), 0);
       for (const part of meshes) {
         if (part.mount.kind === 'body') part.mesh.setMatrixAt(i, this.m);
         else part.mesh.setMatrixAt(i, this.wheelMatrix(part.mount.kind, part.mount.corner, car, turns));
@@ -397,6 +506,8 @@ export class CarFleet {
     // A style with no car in view costs nothing.
     this.group.visible = n > 0;
     for (const id of this.rolled.keys()) if (!this.seen.has(id)) this.rolled.delete(id);
+    this.dentSides.needsUpdate = true;
+    this.dentMore.needsUpdate = true;
     for (const part of meshes) {
       part.mesh.count = n;
       part.mesh.instanceMatrix.needsUpdate = true;
@@ -424,7 +535,14 @@ export class CarFleet {
     // Positive wheel angle steers right: from forward -Z toward +X, a negative turn about +Y.
     this.steerQ.setFromAxisAngle(this.up, corner[0] === 'F' && !car.wrecked ? -(car.wheel ?? 0) : 0);
     if (kind === 'wheel') this.steerQ.multiply(this.spinQ.setFromAxisAngle(this.axle, turns[CORNERS.indexOf(corner)]!));
-    this.wheelM.compose(hub.at, this.steerQ, this.one);
+    const flat = ((car.flats ?? 0) & CORNER_BIT[corner]) !== 0;
+    if (!flat) {
+      this.wheelM.compose(hub.at, this.steerQ, this.one);
+      return this.wheelM.premultiply(this.base);
+    }
+    // Down on its rim: the hub drops and the tyre squashes top to bottom (in the car's frame, so it stays squashed as it spins).
+    this.wheelM.compose(this.flatAt.copy(hub.at).setY(hub.at.y - FLAT_HUB_DROP), this.steerQ, this.one);
+    this.wheelM.premultiply(this.flatScale.makeTranslation(0, -hub.at.y + FLAT_HUB_DROP, 0)).premultiply(this.flatSquash).premultiply(this.flatScale.makeTranslation(0, hub.at.y - FLAT_HUB_DROP, 0));
     return this.wheelM.premultiply(this.base);
   }
 

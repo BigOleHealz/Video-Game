@@ -127,6 +127,53 @@ async function frameTimes(page: Page, ms = 4000): Promise<{ p50: number; p95: nu
   }, ms);
 }
 
+/**
+ * The geometries and textures each top-level scene group holds, by name, so a soak that grows can say
+ * where. Only what is in the scene: something uploaded and dropped without disposing won't show here.
+ */
+async function sceneResources(page: Page): Promise<Record<string, string[]>> {
+  return page.evaluate(() => {
+    type Obj = { name: string; type: string; parent: Obj | null; geometry?: { uuid: string; name: string }; material?: unknown };
+    const scene = (window as unknown as { __game: { scene: Obj & { traverse(f: (o: Obj) => void): void } } }).__game.scene;
+    const seen = new Set<string>();
+    const out: Record<string, string[]> = {};
+    scene.traverse((o) => {
+      let top = o;
+      while (top.parent && top.parent !== scene) top = top.parent;
+      const list = (out[top.name || top.type] ??= []);
+      if (o.geometry && !seen.has(o.geometry.uuid)) {
+        seen.add(o.geometry.uuid);
+        list.push(`geo ${o.parent?.name ?? ''}/${o.name || o.geometry.name}`);
+      }
+      for (const m of (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) as Record<string, { isTexture?: boolean; uuid: string; name: string } | undefined>[]) {
+        for (const v of Object.values(m)) {
+          if (v?.isTexture && !seen.has(v.uuid)) {
+            seen.add(v.uuid);
+            list.push(`tex ${v.name || o.name}`);
+          }
+        }
+      }
+    });
+    return out;
+  });
+}
+
+/** What each group gained between two {@link sceneResources} readings. */
+function gained(before: Record<string, string[]>, after: Record<string, string[]>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [group, list] of Object.entries(after)) {
+    const had = new Map<string, number>();
+    for (const k of before[group] ?? []) had.set(k, (had.get(k) ?? 0) + 1);
+    const extra = list.filter((k) => {
+      const n = had.get(k) ?? 0;
+      had.set(k, n - 1);
+      return n <= 0;
+    });
+    if (extra.length) out[group] = extra;
+  }
+  return out;
+}
+
 async function heapMb(cdp: CDPSession): Promise<number> {
   await cdp.send('HeapProfiler.collectGarbage');
   const { usedSize } = (await cdp.send('Runtime.getHeapUsage')) as { usedSize: number };
@@ -143,6 +190,10 @@ test.afterAll(() => {
 
 for (const tier of ['low', 'medium'] as const) {
   test(`${tier}: first download, draw calls, triangles and texture memory`, async ({ page }) => {
+    // SwiftShader draws Medium at 720p at well under 1 fps, and every step below waits on frames: on CI the
+    // test has taken 2.2 to over 3 minutes for the same commit, and ran into the 3-minute config timeout
+    // inside the (reported, never gated) frame-time sample. The timeout only guards against a hang.
+    if (tier === 'medium') test.setTimeout(360_000);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const { bytes, loadMs } = await open(page, tier);
@@ -157,6 +208,20 @@ for (const tier of ['low', 'medium'] as const) {
       // Low only: under SwiftShader a Medium frame takes seconds, and the per-PR report is for the phone tier.
       if (tier === 'low') groups[hour] = await drawGroups(page);
     }
+    // Traffic moves, so what's on screen at the spawn changes from run to run (708k and 810k triangles on one
+    // commit). Low caps its cars and people, so count the world without them and add the most they can add.
+    let worldTriangles = 0;
+    let trafficWorst = 0;
+    if (tier === 'low') {
+      trafficWorst = await game<number>(page, 'return g.trafficWorst()');
+      await game(page, 'g.hideTraffic = true');
+      for (const hour of [12, 21]) {
+        await game(page, `g.setTime(${hour})`);
+        await page.waitForTimeout(300);
+        worldTriangles = Math.max(worldTriangles, (await worstFrame(page)).triangles);
+      }
+      await game(page, 'g.hideTraffic = false');
+    }
     const worst = Object.values(frames).reduce((a, b) => (b.drawCalls > a.drawCalls ? b : a));
     const result = {
       backend: await game<string>(page, 'return g.backend'),
@@ -164,7 +229,7 @@ for (const tier of ['low', 'medium'] as const) {
       loadMs,
       noon: frames[12],
       night: frames[21],
-      ...(tier === 'low' ? { groups: { noon: groups[12], night: groups[21] } } : {}),
+      ...(tier === 'low' ? { groups: { noon: groups[12], night: groups[21] }, worldTriangles, trafficWorst } : {}),
       textureMb: +(Math.max(frames[12]!.texturesSize, frames[21]!.texturesSize) / MB).toFixed(1),
       frameMs: await frameTimes(page),
     };
@@ -173,6 +238,10 @@ for (const tier of ['low', 'medium'] as const) {
     expect(result.firstDownloadMb, 'first download (MB)').toBeLessThan(FIRST_DOWNLOAD_MB);
     expect(worst.drawCalls, 'draw calls').toBeLessThan(budget.drawCalls);
     expect(Math.max(frames[12]!.triangles, frames[21]!.triangles), 'triangles').toBeLessThan(budget.triangles);
+    if (tier === 'low') {
+      expect(trafficWorst, 'Low caps traffic').toBeLessThan(Infinity);
+      expect(worldTriangles + trafficWorst, 'triangles: the world without traffic, plus the most capped traffic can add').toBeLessThan(budget.triangles);
+    }
     expect(result.textureMb, 'texture memory (MB)').toBeLessThan(budget.textureMb);
   });
 }
@@ -224,12 +293,21 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // step waits on a frame, so its wall time follows the runner's CPU: the same commit has taken 3.4
   // and over 5 minutes on different runners. Frame time is reported, not gated (see the top of this
   // file), so the timeout only guards against a hang and leaves room for a slow runner.
-  test.setTimeout(600_000);
+  // Raised from 600 s on 2026-11-30: with the resort tower, raised bridges and car crumple in the Medium scene, CI runs hit
+  // 600 s in the last lap (a slow frame, not a hang). The job's own 20-minute limit still bounds it.
+  test.setTimeout(900_000);
   await page.setViewportSize({ width: 480, height: 270 });
   const { cdp } = await open(page, 'medium');
   // The pedestrian and officer cast loads and compiles in the background, which takes a while under
   // SwiftShader. Counting before it lands made a late warm-up look like growth between laps.
   await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 180_000 }).toBe(true);
+  // Car styles load on first sight, and the police cruiser's (10 geometries, 6 textures) arrives with the first patrol, which
+  // the crash can bring in any lap. Load them all before counting so a late patrol isn't read as a leak.
+  await game(page, 'g.loadCarStyles()');
+  await expect.poll(() => game<boolean>(page, 'return g.carRoofs.every((f) => f.loaded)'), { timeout: 120_000 }).toBe(true);
+  // The street furniture loads once the first download is well over (eight seconds of play, which under SwiftShader
+  // is many more on the clock); its geometry and textures land on the GPU with its first drawn frame. Count after that.
+  await expect.poll(() => game<boolean>(page, 'return g.props.furnitureReady'), { timeout: 120_000 }).toBe(true);
   const heapStart = await heapMb(cdp);
 
   // A bot on its own socket drives the Cheetah into the café while this page watches and walks.
@@ -258,12 +336,14 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await lap();
   expect(await crashed, 'the crash bot hit the café').toBe(0);
   const before = await worstFrame(page, 300);
+  const sceneBefore = await sceneResources(page);
   const heapBefore = await heapMb(cdp);
   await lap();
   await lap();
   const destroyed = await game<number>(page, 'return g.destroyed');
   const after = await worstFrame(page, 300);
   const heapAfter = await heapMb(cdp);
+  const sceneGained = gained(sceneBefore, await sceneResources(page));
 
   // GPU resources are created on first use, so compare the end of lap 1 with the end of lap 3.
   results.soak = {
@@ -274,6 +354,8 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
       before: { geometries: before.geometries, textures: before.textures, renderTargets: before.renderTargets, programs: before.programs },
       after: { geometries: after.geometries, textures: after.textures, renderTargets: after.renderTargets, programs: after.programs },
     },
+    // Geometries and textures new in the scene since lap 1, by group: where to look when the counts grow.
+    sceneGained,
   };
   expect(errors).toEqual([]);
   expect(destroyed, 'chunks destroyed seen by the client').toBeGreaterThan(0);

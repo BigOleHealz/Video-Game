@@ -16,7 +16,12 @@ const CAFE_CANDELA = 120;
 const NO_SHADOW = new Set(['shopglass', 'glass']);
 
 /** Base settings per kit material; texture sets come from the manifest by the same name. */
-const SURFACES: Record<string, { tinted?: boolean; metal?: boolean; roughness?: number; offset?: boolean }> = {
+/**
+ * `lazy`: the surface's textures download only when `Kit.wake` asks (the marina's timber is far from the
+ * spawn: its 2 MB of maps stay out of the first download). Until then it draws flat in `base` colour.
+ * `shade`: a colour the textures are multiplied by once loaded (darkens a set without re-authoring it).
+ */
+const SURFACES: Record<string, { tinted?: boolean; metal?: boolean; roughness?: number; offset?: boolean; lazy?: boolean; base?: number; shade?: number }> = {
   stucco: { tinted: true },
   plaster: {},
   concrete: {},
@@ -24,10 +29,12 @@ const SURFACES: Record<string, { tinted?: boolean; metal?: boolean; roughness?: 
   tile: { roughness: 0.6 },
   metal: { tinted: true, metal: true, roughness: 0.5 },
   sidewalk: {},
-  asphalt: { offset: true },
+  grass: { roughness: 0.95 },
+  // AmbientCG's asphalt read as pale, freshly swept concrete in the sun; shaded toward worn blacktop.
+  asphalt: { offset: true, shade: 0x9c9c9c },
   sand: {},
-  deck: { tinted: true, roughness: 0.92 },
-  piling: { tinted: true, roughness: 0.95 },
+  deck: { tinted: true, roughness: 0.92, lazy: true, base: 0x8c7a66 },
+  piling: { tinted: true, roughness: 0.95, lazy: true, base: 0x6f5f50 },
 };
 
 /** The loaded kit: piece geometry and one shared material per kit surface. */
@@ -36,6 +43,10 @@ export class Kit {
   /** What shadow-only proxies wear: the shadow pass draws them with its own depth material, so this one is never shaded. */
   readonly shadowCasterMaterial = new THREE.MeshBasicNodeMaterial();
   private textures: THREE.Texture[] = [];
+  /** Lazy surfaces' texture loads, run once by `wake`. */
+  private deferred = new Map<string, () => Promise<void>>();
+  private woken = new Map<string, Promise<void>>();
+  private disposed = false;
   /** 0 by day, 1 at night: drives the window glow. */
   readonly night = uniform(0);
 
@@ -78,15 +89,27 @@ export class Kit {
             t.repeat.setScalar(1 / set.tile);
             t.anisotropy = profile.tier === 'low' ? 2 : 8;
             if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-            this.textures.push(t);
+            if (this.disposed) t.dispose();
+            else this.textures.push(t);
             return t;
           };
-          const [map, normalMap, orm] = await Promise.all([load(maps.color, true), load(maps.normal, false), load(maps.orm, false)]);
-          material.map = map;
-          material.normalMap = normalMap;
-          material.roughnessMap = orm;
-          material.aoMap = orm;
-          if (s.metal) material.metalnessMap = orm;
+          const apply = async () => {
+            const [map, normalMap, orm] = await Promise.all([load(maps.color, true), load(maps.normal, false), load(maps.orm, false)]);
+            if (this.disposed) return;
+            material.map = map;
+            material.normalMap = normalMap;
+            material.roughnessMap = orm;
+            material.aoMap = orm;
+            if (s.metal) material.metalnessMap = orm;
+            material.color.set(s.shade ?? 0xffffff);
+            material.needsUpdate = true;
+          };
+          if (s.lazy) {
+            if (s.base !== undefined) material.color.set(s.base);
+            this.deferred.set(name, apply);
+          } else {
+            await apply();
+          }
         }
         this.materials.set(name, material);
       }),
@@ -148,6 +171,16 @@ export class Kit {
     return m;
   }
 
+  /** Starts a lazy surface's texture download (once); resolves when its maps are on the material. */
+  wake(name: string): Promise<void> {
+    let job = this.woken.get(name);
+    if (!job) {
+      job = (this.deferred.get(name)?.() ?? Promise.resolve()).catch((e: unknown) => console.warn(`kit surface ${name} failed to load`, e));
+      this.woken.set(name, job);
+    }
+    return job;
+  }
+
   material(name: string): THREE.Material {
     const m = this.materials.get(name);
     if (!m) throw new Error(`no kit material "${name}"`);
@@ -167,6 +200,7 @@ export class Kit {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const t of this.textures) t.dispose();
     for (const m of this.materials.values()) m.dispose();
     this.shadowCasterMaterial.dispose();
@@ -225,7 +259,8 @@ function meshes(group: THREE.Group, kit: Kit, parts: Map<string, MergedPart>, ge
 export function buildCity(kit: Kit, layout: BlockLayout, lod: { distance: number } = { distance: Infinity }): { group: THREE.Group; triangles: number; dispose(): void; update(distance: number): void } {
   const group = new THREE.Group();
   group.name = 'kit-city';
-  const buildings = layout.buildings.filter((b) => !b.destructible);
+  // Walk-in buildings (Lantern Point's mansions) and bespoke ones draw themselves.
+  const buildings = layout.buildings.filter((b) => !b.destructible && !b.open && !b.bespoke);
   const placements = buildings.flatMap((b) => planBuilding(b, layout));
   const parts = assemble(kit.pieces, placements);
   const geometries: THREE.BufferGeometry[] = [];

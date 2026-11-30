@@ -1,4 +1,6 @@
 import {
+  POLICE_CAR,
+  flatCount,
   CHEETAH,
   createRng,
   createVehicle,
@@ -33,8 +35,15 @@ export const ROADBLOCK_STARS = 4;
 /** Stars from which cruisers ram and PIT a fleeing car; below it they follow and box. */
 export const RAM_STARS = 2;
 
-/** Top chase speed, m/s: a touch under the car's own top speed, so a clean run can get away. */
-export const CHASE_SPEED = CHEETAH.maxSpeed * 0.9;
+/**
+ * How fast a cruiser chases on an open road (m/s, about 130 km/h): 85% of the interceptor's own top speed, so it
+ * runs down a family car (34 m/s flat out) but a supercar flat out on a long road can still get away.
+ */
+export const CHASE_SPEED = POLICE_CAR.maxSpeed * 0.85;
+/** Share of CHASE_SPEED a cruiser with one flat tyre still chases at; each more flat takes another 0.15. */
+export const FLAT_CHASE_SHARE = 0.55;
+/** The fastest a cruiser on `flats` still chases (m/s). */
+export const flatChaseSpeed = (flats: number): number => CHASE_SPEED * Math.max(0.25, FLAT_CHASE_SHARE - 0.15 * (flatCount(flats) - 1));
 /** Cornering they allow on the route, m/s² (they drive hard, about 0.9 g). */
 const CHASE_LATERAL = 9;
 /** Speed through the sharpest corner, m/s. */
@@ -247,7 +256,7 @@ export class Pursuit {
       v.siren = true;
       const far = !wanted || Math.hypot(p!.x - v.x, p!.z - v.z) > ROADBLOCK_CLEAR;
       if (!far) c.held = tick;
-      if (wanted) this.look(c, v, p!.x, p!.y, p!.z, tick);
+      if (wanted) this.look(c, v, p!.x, p!.y, p!.z, tick, false, p!.vehicle);
       if (far && tick - c.held > 60 && !this.seenByPlayers(v.x, v.z)) this.remove(c);
       return;
     }
@@ -266,7 +275,7 @@ export class Pursuit {
     const sx = car ? car.x : p!.x;
     const sz = car ? car.z : p!.z;
     const dist = Math.hypot(sx - v.x, sz - v.z);
-    this.look(c, v, sx, p!.y, sz, tick, submerged(p!));
+    this.look(c, v, sx, p!.y, sz, tick, submerged(p!), p!.vehicle);
     const still = !car || Math.abs(car.speed) < 1.5;
     c.stopped = still && dist < STOP_RANGE && c.seen ? c.stopped + 1 : 0;
 
@@ -338,6 +347,8 @@ export class Pursuit {
       // Closing on a suspect on foot or stopped: come in slow and stop short of them.
       want = Math.min(want, Math.max(0, (dist - PULL_UP) * 0.9));
     }
+    // On a flat the cruiser limps on, slower with each tyre gone, so it can still steer against the pull.
+    if (v.flats) want = Math.min(want, flatChaseSpeed(v.flats));
     // Close and in clear view: straight at them (at the suspect itself when the aim point is round a corner).
     const direct = known && dist < DIRECT_RANGE && this.clearLine(v.x, 0.8, v.z, sx, 0.8, sz, c.id, p!.vehicle);
     if (direct && !this.clearLine(v.x, 0.8, v.z, gx, 0.8, gz, c.id, p!.vehicle)) {
@@ -348,12 +359,13 @@ export class Pursuit {
   }
 
   /** Sight check: reports contact to the police while the suspect is in clear view. */
-  private look(c: Cruiser, v: VehicleState, x: number, y: number, z: number, tick: number, hidden = false): void {
+  private look(c: Cruiser, v: VehicleState, x: number, y: number, z: number, tick: number, hidden = false, target = 0): void {
     if (tick < c.nextSight) return;
     c.nextSight = tick + SIGHT_TICKS;
     const d = Math.hypot(x - v.x, z - v.z);
     // Close by, they know where you are (round the corner, behind a van) without a clear line. A diver deep enough under is gone.
-    c.seen = !hidden && (d < HEAR_RANGE || (d < CRUISER_SIGHT && this.clearLine(v.x, EYE, v.z, x, y + CHEST, z, c.id)));
+    // A driver's own car (`target`) doesn't hide them.
+    c.seen = !hidden && (d < HEAR_RANGE || (d < CRUISER_SIGHT && this.clearLine(v.x, EYE, v.z, x, y + CHEST, z, c.id, target)));
     if (c.seen) this.police.spot(c.target, x, z, tick);
   }
 
@@ -628,7 +640,10 @@ export class Pursuit {
 
   /** A lane point far from every player (out of their sight when one exists), nearest the suspect within SPAWN_MAX. */
   private spawnCruiser(target: number, x: number, z: number, role: number, tick: number): void {
-    let best: { lane: Lane; s: number; score: number } | null = null;
+    // Every free spot on the roads near the suspect, scored by distance and heading first (cheap). Whether players
+    // can see a spot takes a ray from each of them, so those are cast only for spots that could still win: from the
+    // best base score up, stopping once a spot is worse than the best found (a seen spot costs 200 more).
+    const spots: { lane: Lane; s: number; base: number; order: number }[] = [];
     for (const lane of this.lanes) {
       if (!this.routable[lane.id] || lane.entry || lane.length < 10) continue;
       for (let s = 4; s < lane.length - 4; s += 6) {
@@ -637,11 +652,17 @@ export class Pursuit {
         const d = Math.hypot(px - x, pz - z);
         if (d > SPAWN_MAX || !this.clearOfPlayers(px, pz, SPAWN_MIN) || !this.spotFree(px, pz)) continue;
         // Prefer hidden spots, then close ones; heading towards the suspect breaks ties.
-        const hidden = !this.seenByPlayers(px, pz);
         const toward = (x - px) * lane.dx + (z - pz) * lane.dz > 0 ? 0 : 15;
-        const score = d + (hidden ? 0 : 200) + toward;
-        if (!best || score < best.score) best = { lane, s, score };
+        spots.push({ lane, s, base: d + toward, order: spots.length });
       }
+    }
+    spots.sort((a, b) => a.base - b.base || a.order - b.order);
+    let best: { lane: Lane; s: number; score: number; order: number } | null = null;
+    for (const spot of spots) {
+      if (best && spot.base > best.score) break;
+      const score = spot.base + (this.seenByPlayers(spot.lane.ax + spot.lane.dx * spot.s, spot.lane.az + spot.lane.dz * spot.s) ? 200 : 0);
+      // Ties go to the spot met first on the roads, as when every spot was scored in road order.
+      if (!best || score < best.score || (score === best.score && spot.order < best.order)) best = { lane: spot.lane, s: spot.s, score, order: spot.order };
     }
     if (!best) return;
     const { lane, s } = best;

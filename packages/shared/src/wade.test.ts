@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BOAT_SHOAL, initPhysics, PhysicsWorld } from './physics';
+import { boatActive, createBoat, hullGrounding, PALOMA, stepBoat, VehicleModel } from './boat';
 import { Simulation } from './sim';
 import { TICK_DT } from './constants';
 import { Buttons, MoveMode } from './movement';
@@ -8,7 +9,7 @@ import { SWIM_REST_Y } from './swim';
 import { BEACH_SLOPE, BEACH_WATERLINE, beachGround, beachProfile, beachSlabs, nearestShore, seabedY, WATER_LEVEL } from './water';
 import { CITY, HARBOR_BEACH, HARBOR_KEY } from './world/city';
 import { Predictor } from './prediction';
-import { CHEETAH, createVehicle, FLOOD_DEPTH, type VehicleState } from './vehicle';
+import { carSubmerged, createVehicle, FLOOD_DEPTH, type VehicleState } from './vehicle';
 
 beforeAll(() => initPhysics());
 
@@ -154,30 +155,37 @@ function drive(x: number, z: number, yaw: number) {
 const EAST = -Math.PI / 2;
 
 describe('cars at the beach', () => {
-  it('drive off the sand down the slope into the sea, flood, and go no further than the shallows line', () => {
+  it('drive off the sand down the slope and on into the sea, flood, sink to the seabed, and the driver swims', () => {
     const { sim, run } = drive(EDGE - 3, -215, EAST);
-    let deepest = 0;
     let furthest = 0;
-    let v = run(1, 10 * 30, (c) => {
-      deepest = Math.min(deepest, c.y);
-      furthest = Math.max(furthest, c.x);
-      // Standing on the slope wherever it is.
-      if (c.x > EDGE + 0.1) expect(c.y).toBeCloseTo(beachGround(CITY.lands, c.x, c.z)!, 4);
-    });
-    expect(deepest).toBeLessThan(WATER_LEVEL - FLOOD_DEPTH);
-    expect(furthest + CHEETAH.halfLength).toBeLessThan(EDGE + BOAT_SHOAL + 0.1);
-    // Flooded: reverse does nothing, and the car stays put in the water.
-    const at = v.x;
-    v = run(-1, 4 * 30);
-    expect(v.x).toBeGreaterThan(at - 0.3);
-    expect(v.y).toBeLessThan(WATER_LEVEL - FLOOD_DEPTH);
-    // The driver gets out into the sea, chest deep, and wades or swims on from there.
-    sim.applyInput(1, { seq: 10_000, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }, TICK_DT);
-    sim.applyInput(1, { seq: 10_001, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }, TICK_DT);
+    let flooded = false;
+    let last = 0;
+    for (let i = 0; i < 20 * 30 && sim.players.get(1)!.vehicle; i++) {
+      const v = run(1, 1);
+      furthest = Math.max(furthest, v.x);
+      const ground = sim.physics.carGround(v.x, v.z).y;
+      // Never in the air: on the slope or the seabed, or afloat over it and sinking.
+      expect(v.y).toBeGreaterThanOrEqual(ground - 1e-4);
+      expect(v.y).toBeLessThanOrEqual(Math.max(ground, last) + 1e-4);
+      if (v.y > ground + 1e-3) expect(v.sinking).toBe(true);
+      if (WATER_LEVEL - v.y > FLOOD_DEPTH) flooded = true;
+      last = v.y;
+    }
+    expect(flooded).toBe(true);
+    // On past the line where boats run aground.
+    expect(furthest).toBeGreaterThan(EDGE + BOAT_SHOAL);
+    // Gone under: the driver is out and swimming.
     const p = sim.players.get(1)!;
     expect(p.vehicle).toBe(0);
-    expect(p.y).toBeLessThan(WATER_LEVEL - FLOOD_DEPTH);
-    expect(p.y).toBeCloseTo(beachGround(CITY.lands, p.x, p.z) ?? 0, 4);
+    expect(p.mode).toBe(MoveMode.Swim);
+    const v = sim.vehicles.get(900)!;
+    expect(v.driver).toBe(0);
+    expect(carSubmerged(v)).toBe(true);
+    // Left to itself it settles on the seabed.
+    for (let i = 0; i < 10 * 30; i++) sim.stepUnoccupied(TICK_DT);
+    expect(v.sinking).toBe(false);
+    expect(v.y).toBeCloseTo(sim.physics.carGround(v.x, v.z).y, 4);
+    expect(v.y).toBeLessThan(WATER_LEVEL - 2);
     sim.dispose();
   });
 
@@ -233,19 +241,51 @@ describe('cars at the beach', () => {
 });
 
 describe('boats at the beach', () => {
-  it('stop in the shallows, which stop neither a swimmer nor a shot', () => {
-    const physics = new PhysicsWorld(CITY);
-    const boat = { halfWidth: 1.4, halfHeight: 0.8, halfLength: 4 };
-    physics.addBox(2, boat, EDGE + 60, -215, Math.PI / 2, WATER_LEVEL);
-    const run = physics.sweepBox(2, EDGE + 60, -215, Math.PI / 2, -60, 0);
-    expect(run).not.toBeNull();
-    const stop = EDGE + 60 - 60 * run!.fraction - boat.halfWidth;
-    expect(stop).toBeGreaterThan(EDGE + BOAT_SHOAL - 1);
-    expect(WATER_LEVEL - seabedY(CITY.lands, stop, -215)).toBeGreaterThan(1.3);
-    physics.removeBox(2);
+  const run = (model: number, x: number, ticks: number, throttle: number, physics: PhysicsWorld, boat = createBoat(2, x, -215, Math.PI / 2, model)) => {
+    // Heading west (yaw pi/2 faces -X), at the beach on Harbor Key's east side.
+    for (let i = 0; i < ticks; i++) stepBoat(boat, { throttle, steer: 0 }, TICK_DT, physics);
+    return boat;
+  };
 
-    // A shot along the shallows line passes.
-    expect(physics.raycast(EDGE + 40, 0.5, -215, -1, 0, 0, 39.9)).toBeNull();
+  it('drive up onto the sand flat out, and stay there aground', () => {
+    const physics = new PhysicsWorld(CITY);
+    const ski = run(VehicleModel.JetSki, EDGE + 80, 30 * 8, 1, physics);
+    // Past where the old invisible shallows line stood, out of the water and up the slope.
+    expect(ski.x).toBeLessThan(EDGE + BEACH_WATERLINE);
+    expect(ski.y).toBeGreaterThan(WATER_LEVEL + 0.3);
+    expect(ski.speed).toBe(0);
+    // Not flung far inland: the sand stops her within a few hull lengths of the waterline.
+    expect(ski.x).toBeGreaterThan(EDGE - 40);
+    // High and dry: the drive has no bite, so full astern doesn't move her.
+    const x = ski.x;
+    run(VehicleModel.JetSki, 0, 30 * 3, -1, physics, ski);
+    expect(Math.abs(ski.x - x)).toBeLessThan(0.05);
+    physics.dispose();
+  });
+
+  it('nosed gently into the shallows, can back off again', () => {
+    const physics = new PhysicsWorld(CITY);
+    const boat = run(VehicleModel.Paloma, EDGE + 40, 30 * 30, 0.25, physics);
+    expect(boat.y).toBeGreaterThan(WATER_LEVEL);
+    expect(boat.speed).toBe(0);
+    run(VehicleModel.Paloma, 0, 30 * 10, -1, physics, boat);
+    expect(boat.y).toBe(WATER_LEVEL);
+    expect(boat.x).toBeGreaterThan(EDGE + 30);
+    physics.dispose();
+  });
+
+  it('rest once aground: an empty beached hull needs no more stepping', () => {
+    const physics = new PhysicsWorld(CITY);
+    const ski = run(VehicleModel.JetSki, EDGE + 80, 30 * 8, 1, physics);
+    run(VehicleModel.JetSki, 0, 30, 0, physics, ski);
+    expect(boatActive(ski)).toBe(false);
+    physics.dispose();
+  });
+
+  it('stays afloat in open water', () => {
+    const physics = new PhysicsWorld(CITY);
+    const g = hullGrounding(CITY.lands, PALOMA, EDGE + 80, -215, Math.PI / 2);
+    expect(g).toEqual({ y: WATER_LEVEL, pitch: 0, aground: 0 });
     physics.dispose();
   });
 });

@@ -3,6 +3,7 @@ import { Buttons, MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
 import { beachGround, nearestShore, seabedY, SEAWALL_THICKNESS, sideNormal, WATER_LEVEL, type ShoreSide } from './water';
 import type { Land } from './world/block';
+import { poolFloor, poolSurfaceAt } from './leisure/beach-club';
 
 /**
  * Swimming and diving, from the old game's world.js and scuba.js: a swimmer floats with the head
@@ -48,14 +49,14 @@ const WADE_DRAG = 0.45;
 const STAND_MARGIN = 0.1;
 
 /** Walking speed for feet at `y`: full on dry ground, falling to WADE_DRAG of it as the water reaches swimming depth. */
-export function wadeSpeed(y: number): number {
-  const depth = WATER_LEVEL - y;
+export function wadeSpeed(y: number, surface: number = WATER_LEVEL): number {
+  const depth = surface - y;
   return depth <= 0 ? 1 : 1 - (1 - WADE_DRAG) * Math.min(1, depth / SWIM_DRAFT);
 }
 
 /** After a walker's move: deep enough to float, they're swimming now. Returns true when they started. */
 export function wadeIntoSwim(p: PlayerState, lands: readonly Land[]): boolean {
-  if (p.y >= SWIM_REST_Y || beachGround(lands, p.x, p.z) === undefined) return false;
+  if (p.y >= swimRestY(p.x, p.z) || groundUnder(lands, p.x, p.z) === undefined) return false;
   const [vx, vz] = [p.vx, p.vz];
   startSwimming(p, p.x, p.z);
   p.vx = vx;
@@ -100,7 +101,19 @@ export const isSwimming = (p: PlayerState): boolean => p.mode === MoveMode.Swim;
 export const inWater = (p: PlayerState): boolean => p.mode === MoveMode.Swim || p.mode === MoveMode.Vault || p.mode === MoveMode.Climb;
 
 /** Metres below floating (0 at the surface). */
-export const swimDepth = (p: PlayerState): number => Math.max(0, SWIM_REST_Y - p.y);
+export const swimDepth = (p: PlayerState): number => Math.max(0, swimRestY(p.x, p.z) - p.y);
+
+/**
+ * A swimmer's resting height at (x, z): SWIM_DRAFT under the water's surface there, which is the Beach Club pool's
+ * inside it and the bay's everywhere else.
+ */
+export const swimRestY = (x: number, z: number): number => {
+  const pool = poolSurfaceAt(x, z);
+  return pool === undefined ? SWIM_REST_Y : Math.fround(pool - SWIM_DRAFT);
+};
+
+/** The ground under the water a swimmer can stand up on, if any: a beach's slope or the pool's floor. */
+const groundUnder = (lands: readonly Land[], x: number, z: number): number | undefined => (poolSurfaceAt(x, z) !== undefined ? poolFloor(z) : beachGround(lands, x, z));
 
 /** A diver this deep (m below floating, head about a metre under) can't be seen from above or hit by gunfire: water stops bullets within a metre or so. */
 export const HIDDEN_DEPTH = 1.2;
@@ -135,7 +148,7 @@ export function startSwimming(p: PlayerState, x: number, z: number): void {
   if (air !== undefined && air < BREATH) p.air = air;
   p.x = x;
   p.z = z;
-  p.y = SWIM_REST_Y;
+  p.y = swimRestY(x, z);
 }
 
 /** The camera-relative stick as a world direction and its strength (0..1). */
@@ -160,7 +173,7 @@ export function stick(input: InputCommand): { dx: number; dz: number; amount: nu
 export function tryVault(p: PlayerState, input: InputCommand, world: SwimWorld): boolean {
   const s = stick(input);
   const shore = s.amount > 0.5 ? nearestShore(world.lands, p.x, p.z, VAULT_REACH) : null;
-  const pressing = !!shore && shore.distance <= 0 && s.dx * shore.nx + s.dz * shore.nz > 0.7;
+  const pressing = !!shore && shore.land.kind !== 'bridge' && shore.distance <= 0 && s.dx * shore.nx + s.dz * shore.nz > 0.7;
   if (!pressing) {
     delete p.push;
     return false;
@@ -261,8 +274,8 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
 
   // Swum in to a beach: stand up and wade from here.
   if (atSurface) {
-    const ground = beachGround(world.lands, p.x, p.z);
-    if (ground !== undefined && ground >= SWIM_REST_Y + STAND_MARGIN) {
+    const ground = groundUnder(world.lands, p.x, p.z);
+    if (ground !== undefined && ground >= swimRestY(p.x, p.z) + STAND_MARGIN) {
       const air = p.air;
       resetSwim(p);
       if (air !== undefined && air < BREATH) p.air = air;
@@ -299,16 +312,19 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   const rise = surfacing ? 1 : (input.buttons & Buttons.Rise ? 1 : 0) - (input.buttons & Buttons.Dive ? 1 : 0);
 
   // Vertical: the swimmer holds whatever depth they leave it at, between the surface and the seabed.
-  const floor = seabedY(world.lands, p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT;
-  let y = Math.min(SWIM_REST_Y, Math.max(floor, p.y + rise * DIVE_SPEED * dt));
+  // In the Beach Club's pool, its own surface and floor.
+  const rest = swimRestY(p.x, p.z);
+  const pool = poolSurfaceAt(p.x, p.z) !== undefined;
+  const floor = (pool ? poolFloor(p.z) : seabedY(world.lands, p.x, p.z)) + SEABED_CLEARANCE - SWIM_DRAFT;
+  let y = Math.min(rest, Math.max(floor, p.y + rise * DIVE_SPEED * dt));
   // Never up into a hull: at a boat, the head stops under its keel.
   for (const h of world.hulls()) {
     if (!underHull(h, p.x, p.z)) continue;
     const ceiling = h.keel - SWIM_HEIGHT - 0.05;
     if (p.y <= ceiling + 1e-6 && y > ceiling) y = Math.max(p.y, ceiling);
   }
-  if (Math.abs(SWIM_REST_Y - y) < 1e-4) y = SWIM_REST_Y;
-  const under = SWIM_REST_Y - y > UNDERWATER;
+  if (Math.abs(rest - y) < 1e-4) y = rest;
+  const under = rest - y > UNDERWATER;
   // On scuba the tank breathes: air only ever comes back.
   air = quantizeAir(under && !p.scuba ? Math.max(0, air - dt) : Math.min(BREATH, air + BREATH_RECOVERY * dt));
   if (air === 0) surfacing = true;

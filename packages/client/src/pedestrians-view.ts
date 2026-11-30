@@ -117,6 +117,15 @@ export class PedestrianView {
     }
     if (this.disposed) return;
     await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('pedestrian warm-up failed', e));
+    // Compiling builds the pipelines but uploads no buffers or textures: those wait for a body's first drawn frame,
+    // which for a rare look (or a traffic driver, who shares the cast) can be minutes in, as a hitch and as GPU memory
+    // that seems to grow. Draw the cast once, far under the world, so every body is on the GPU from the start.
+    if (!this.disposed) {
+      holder.position.y = -1000;
+      scene.add(holder);
+      await framesDrawn(renderer, 2);
+      scene.remove(holder);
+    }
     holder.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
     holder.clear();
   }
@@ -304,4 +313,17 @@ export class PedestrianView {
     for (const id of [...this.views.keys()]) this.remove(id);
     this.capsule.dispose();
   }
+}
+
+/**
+ * Resolves once the game loop has drawn `n` more frames. Counted by the renderer, not by
+ * animation frames: under a software GPU one frame can take seconds. A hidden tab draws
+ * nothing, so this waits until it is shown.
+ */
+function framesDrawn(renderer: THREE.WebGPURenderer, n: number): Promise<void> {
+  const until = renderer.info.frame + n;
+  return new Promise((resolve) => {
+    const check = (): void => { if (renderer.info.frame >= until) resolve(); else requestAnimationFrame(check); };
+    requestAnimationFrame(check);
+  });
 }

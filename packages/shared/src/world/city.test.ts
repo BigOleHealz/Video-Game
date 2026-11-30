@@ -3,9 +3,10 @@ import { initPhysics } from '../physics';
 import { Simulation } from '../sim';
 import { TICK_DT } from '../constants';
 import { Buttons, MoveMode } from '../movement';
-import { onLand, shoreEdges, type Footprint } from './block';
+import { BRIDGE_PARAPET } from '../bridge';
+import { CUL_DE_SAC_RADIUS, onLand, shoreEdges, type Footprint } from './block';
 import { CAUSEWAY, CITY, EAST_QUAY, HARBOR_BEACH, HARBOR_KEY, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_STREETS_Z } from './city';
-import { MAINLAND_LAND } from './mainland';
+import { MAINLAND_LAND, STREETS_Z } from './mainland';
 import { buildSidewalks } from './sidewalks';
 
 beforeAll(() => initPhysics());
@@ -49,7 +50,34 @@ describe('city layout', () => {
     const avenue = roads.filter((r) => r.axis === 'ns' && r.at === 0);
     expect(avenue).toHaveLength(1);
     expect(avenue[0]!.from).toBe(LANTERN_STREETS_Z[0]! - avenue[0]!.width / 2);
-    expect(avenue[0]!.to).toBe(MAINLAND_LAND.south);
+    expect(avenue[0]!.to).toBe(STREETS_Z[STREETS_Z.length - 1]! + avenue[0]!.width / 2);
+  });
+
+  it('runs no road into the bay or onto the beach: each end meets a crossing, carries on over land, or turns in a cul-de-sac', () => {
+    const solid = (x: number, z: number) => lands.some((l) => l.kind !== 'sand' && x > l.west && x < l.east && z > l.north && z < l.south);
+    for (const r of roads) {
+      for (const [end, dir] of [[r.from, -1], [r.to, 1]] as const) {
+        const label = `${r.axis} ${r.at} end ${end}`;
+        // Ends at a crossing road's far kerb (a T-junction or a corner).
+        const atCrossing = roads.some((o) => o.axis !== r.axis && Math.abs(o.at + dir * (o.width / 2) - end) < 1e-9 && r.at >= o.from && r.at <= o.to);
+        if (atCrossing) continue;
+        if (r.culDeSac === (dir < 0 ? 'from' : 'to')) {
+          // The turning circle and a strip of pavement round it stand on land.
+          const c = end - dir * CUL_DE_SAC_RADIUS;
+          for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) {
+            const along = c + Math.cos(a) * (CUL_DE_SAC_RADIUS + 1.5);
+            const across = r.at + Math.sin(a) * (CUL_DE_SAC_RADIUS + 1.5);
+            expect(r.axis === 'ns' ? solid(across, along) : solid(along, across), label).toBe(true);
+          }
+          continue;
+        }
+        // Otherwise the road carries on onto land (a bridge, the quay): its whole width just past the end is ground.
+        for (const off of [-r.width / 2 + 0.5, 0, r.width / 2 - 0.5]) {
+          const t = end + dir * 1;
+          expect(r.axis === 'ns' ? solid(r.at + off, t) : solid(t, r.at + off), label).toBe(true);
+        }
+      }
+    }
   });
 
   it('has a shore everywhere except where the causeway and the beach join', () => {
@@ -142,16 +170,20 @@ describe('city layout', () => {
     for (let i = 0; i < 30 * 30; i++) sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: 0, buttons: Buttons.Sprint }, TICK_DT);
     const p = sim.players.get(1)!;
     expect(p.z).toBeLessThan(HARBOR_KEY.south - 5);
-    // East off the causeway's side: the parapet stops them, and pressing on vaults it into the water
-    // (swim.ts). Nobody ever walks out over the bay.
-    sim.setPlayer(1, { x: 7, y: 0, z: -100, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
-    sim.physics.placeCharacter(1, 7, 0, -100);
+    // East off the causeway's side: the parapet stops them. The deck is raised over the bay, so pressing on (or
+    // jumping at it) doesn't go over: nobody walks out over the water or drops off the bridge.
+    const y = sim.physics.slopeAt(7, -100)!;
+    sim.setPlayer(1, { x: 7, y, z: -100, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    sim.physics.placeCharacter(1, 7, y, -100);
     for (let i = 0; i < 5 * 30; i++) {
-      sim.applyInput(1, { seq: ++seq, moveX: 1, moveZ: 0, yaw: 0, buttons: Buttons.Sprint }, TICK_DT);
+      sim.applyInput(1, { seq: ++seq, moveX: 1, moveZ: 0, yaw: 0, buttons: Buttons.Sprint | (i < 100 && i % 20 === 0 ? Buttons.Jump : 0) }, TICK_DT);
       const q = sim.players.get(1)!;
-      if (!q.mode) expect(q.x).toBeLessThan(CAUSEWAY.east);
+      expect(q.x).toBeLessThan(CAUSEWAY.east - BRIDGE_PARAPET);
+      expect(q.mode ?? 0).not.toBe(MoveMode.Vault);
     }
-    expect(sim.players.get(1)!.mode).toBe(MoveMode.Swim);
+    const q = sim.players.get(1)!;
+    expect(q.mode ?? 0).not.toBe(MoveMode.Swim);
+    expect(q.y).toBeCloseTo(sim.physics.slopeAt(q.x, q.z)!, 4);
     sim.dispose();
   });
 });

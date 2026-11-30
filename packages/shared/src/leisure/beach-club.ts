@@ -1,16 +1,25 @@
 import type { StaticBox } from '../casino/geometry';
 
 /**
- * Harbor Key Beach Club, ported from the old game's beach-club.js: an open-air limestone deck on the sand, 0.99 m up,
- * with a bar and pergola on the promenade (west) side, a lit wading pool in the middle, cabanas along the bay side,
- * and a DJ stage with a dance floor at the north end. Stairs lead up from the promenade gateway and from the courts.
+ * Harbor Key Beach Club, ported from the old game's beach-club.js: an open-air limestone deck laid on the sand, with a
+ * bar and pergola on the promenade (west) side, a lit pool sunk into the sand in the middle, cabanas along the bay side,
+ * and a DJ stage with a dance floor at the north end.
  *
- * The old layout is kept piece for piece, moved onto this map's footprint (centre 52, -204). Everything here is
- * geometry: the deck and fixtures' colliders, the floor height peds stand at, and the cast's marks.
+ * The old layout is kept piece for piece, moved onto this map's footprint (centre 52, -204). The old deck stood a
+ * metre up on stairs; here it's a paving slab a step high, so you walk straight on from the sand and off again.
+ * Everything here is geometry: the deck and fixtures' colliders, the pool's pit, the floor height peds stand at, and
+ * the cast's marks.
  */
 
-export const CLUB_DECK = { x: 52, z: -204, w: 17.8, d: 20.2, y: 0.99 } as const;
-export const CLUB_POOL = { x: 52.9, z: -200.6, w: 6.8, d: 7.4, depth: 0.6 } as const;
+/** The deck: a slab of paving `y` high, a step up from the sand (the walk's controller steps up 0.3 m). */
+export const CLUB_DECK = { x: 52, z: -204, w: 17.8, d: 20.2, y: 0.12 } as const;
+/**
+ * The pool: steps down at the north end into a waist-deep shallow end `depth` below the deck's top, then two more
+ * steps down to a deep end `deep` below it, deep enough to swim (swim.ts: the water there is over the swim draft).
+ */
+export const CLUB_POOL = { x: 52.9, z: -200.6, w: 6.8, d: 7.4, depth: 1.12, deep: 2.42 } as const;
+/** The pool's water, a little below the deck's paving. */
+export const CLUB_POOL_SURFACE = CLUB_DECK.y - 0.07;
 export const CLUB_STAGE = { x: 52.9, z: -210.8, w: 7.6, d: 3, rise: 0.28 } as const;
 export const DANCE_FLOOR = { x: 52.9, z: -207, w: 8.8, d: 3.8 } as const;
 /** The bar counter's guest-side face (x), and where the club's music plays from. */
@@ -19,21 +28,35 @@ export const CLUB_DJ = { x: CLUB_STAGE.x, z: -210.85, y: CLUB_DECK.y + CLUB_STAG
 export const CLUB_TEMPO = 118;
 export const CABANA_ROWS = [-196.9, -200.6, -204.3] as const;
 
-/** Stairs up to the deck: three 0.2475 m treads, 0.35 m deep, outside the deck's edge. */
-export interface ClubStairs {
-  /** Which edge: the west (promenade) or north (towards the courts). */
-  edge: 'west' | 'north';
-  /** Centre along the edge, and the flight's width. */
-  at: number;
-  width: number;
+/** The pool's water height at (x, z) when that's in the pool, else undefined (walkers wade there: swim.ts wadeSpeed). */
+export function poolSurfaceAt(x: number, z: number): number | undefined {
+  return x > CLUB_PIT.west && x < CLUB_PIT.east && z > CLUB_PIT.north && z < CLUB_PIT.south ? CLUB_POOL_SURFACE : undefined;
 }
-export const CLUB_STAIRS: readonly ClubStairs[] = [
-  { edge: 'west', at: -195.3, width: 2.8 },
-  { edge: 'north', at: 59, width: 2.4 },
-];
-const TREADS = 3;
-const RUN = 0.35;
-const RISE = CLUB_DECK.y / (TREADS + 1);
+
+/** A hole cut into a land's ground slab, down to `floor` (physics.ts). */
+export interface Pit {
+  west: number;
+  east: number;
+  north: number;
+  south: number;
+  floor: number;
+}
+/** The pool's pit in the beach's sand. */
+export const CLUB_PIT: Pit = {
+  west: CLUB_POOL.x - CLUB_POOL.w / 2,
+  east: CLUB_POOL.x + CLUB_POOL.w / 2,
+  north: CLUB_POOL.z - CLUB_POOL.d / 2,
+  south: CLUB_POOL.z + CLUB_POOL.d / 2,
+  floor: CLUB_DECK.y - CLUB_POOL.deep,
+};
+/** Steps down into the pool at its north end (towards the dance floor): this many treads, each this deep. */
+export const POOL_TREADS = 4;
+export const POOL_TREAD_RUN = 0.5;
+/** Each step's rise: the deck to the shallow end in POOL_TREADS + 1 equal steps, under the controller's 0.3 m. */
+const POOL_RISE = CLUB_POOL.depth / (POOL_TREADS + 1);
+/** The shallow end's length (m) past the treads, and the two steps down to the deep end, each this deep. */
+const SHALLOW_RUN = 1.2;
+const DEEP_STEP_RUN = 0.4;
 
 export type FixtureKind =
   | 'pylon' | 'lintel' | 'planter' | 'shelf' | 'counter' | 'return' | 'stool' | 'post' | 'pergola'
@@ -94,63 +117,91 @@ export const fixtureBase = (f: Pick<Fixture, 'x' | 'z'>): number => CLUB_DECK.y 
 
 const ROOFS = new Set<FixtureKind>(['pergola', 'cabana', 'lintel', 'portal']);
 
-/** The stairs' treads as boxes (centre, half sizes), top tread first. */
-export function stairTreads(s: ClubStairs): { x: number; z: number; hx: number; hz: number; top: number }[] {
-  const D = CLUB_DECK;
-  const out: { x: number; z: number; hx: number; hz: number; top: number }[] = [];
-  for (let k = 1; k <= TREADS; k++) {
-    const out_ = (k - 0.5) * RUN;
-    const top = D.y - k * RISE;
-    if (s.edge === 'west') out.push({ x: D.x - D.w / 2 - out_, z: s.at, hx: RUN / 2, hz: s.width / 2, top });
-    else out.push({ x: s.at, z: D.z - D.d / 2 - out_, hx: s.width / 2, hz: RUN / 2, top });
-  }
+/**
+ * The pool's floor from north to south as bands (north and south edges in z, and the height of each one's top): the
+ * entry treads, the shallow end, two steps down and the deep end, which runs on to the south wall.
+ */
+export function poolBands(): { north: number; south: number; top: number }[] {
+  const out: { north: number; south: number; top: number }[] = [];
+  let z = CLUB_PIT.north;
+  const band = (run: number, top: number) => {
+    out.push({ north: z, south: z + run, top });
+    z += run;
+  };
+  for (let i = 1; i <= POOL_TREADS; i++) band(POOL_TREAD_RUN, CLUB_DECK.y - i * POOL_RISE);
+  band(SHALLOW_RUN, CLUB_DECK.y - CLUB_POOL.depth);
+  const drop = (CLUB_POOL.deep - CLUB_POOL.depth) / 3;
+  for (let i = 1; i <= 2; i++) band(DEEP_STEP_RUN, CLUB_DECK.y - CLUB_POOL.depth - i * drop);
+  band(CLUB_PIT.south - z, CLUB_PIT.floor);
   return out;
 }
+const BANDS = poolBands();
 
-/** Where the pool's floor steps down: two 0.2 m treads at its north end, onto the dance floor. */
-function poolFloor(z: number): number {
-  const north = CLUB_POOL.z - CLUB_POOL.d / 2;
-  return z < north + 0.7 ? CLUB_DECK.y - 0.2 : z < north + 1.4 ? CLUB_DECK.y - 0.4 : CLUB_DECK.y - CLUB_POOL.depth;
+/** The pool's floor at z: down its treads from the north end, the shallow end, then the deep end. */
+export function poolFloor(z: number): number {
+  for (const b of BANDS) if (z < b.south) return b.top;
+  return CLUB_PIT.floor;
+}
+
+/** The pool's floor and steps as colliders. Walkers stand on them; swimmers pass over them (physics.ts). */
+export const CLUB_POOL_FLOORS: readonly StaticBox[] = BANDS.map((b) => ({
+  x: CLUB_POOL.x,
+  y: (CLUB_PIT.floor - 0.5 + b.top) / 2,
+  z: (b.north + b.south) / 2,
+  hx: CLUB_POOL.w / 2,
+  hy: (b.top - (CLUB_PIT.floor - 0.5)) / 2,
+  hz: (b.south - b.north) / 2,
+}));
+
+/** Loose furniture a car can knock about (shared/props.ts): the stools, sofas, daybeds and the bar-side table. The fire bowl's table stays put. */
+export const knockableFixture = (f: Fixture): boolean => (f.kind === 'stool' || f.kind === 'sofa' || f.kind === 'daybed' || f.kind === 'table') && !f.fireBowl;
+export const CLUB_LOOSE: readonly Fixture[] = CLUB_FIXTURES.filter(knockableFixture);
+
+/** The deck's paving slabs round the pool: a step up from the sand that cars drive up onto (physics.ts carGround). */
+export function clubDeckSlabs(): StaticBox[] {
+  return clubStatics(true).slice(0, 4);
 }
 
 /**
- * Colliders: the deck (as four slabs round the pool), the pool's floor and treads, the stage, both flights of stairs,
- * and every fixture people can bump into. Roofs stand above head height and have none.
+ * Colliders: the deck (as four slabs round the pool), the walls of the pool's pit below the sand's slab (which has the
+ * pit cut out of it: physics.ts; the pool's floor is CLUB_POOL_FLOORS), the stage, and every fixture people can bump
+ * into. Roofs stand above head height and have none. The loose furniture only with `all` (it's knockable props otherwise).
  */
-export function clubStatics(): StaticBox[] {
+export function clubStatics(all = false): StaticBox[] {
   const D = CLUB_DECK;
-  const P = CLUB_POOL;
   const box = (west: number, east: number, north: number, south: number, bottom: number, top: number): StaticBox => ({ x: (west + east) / 2, y: (bottom + top) / 2, z: (north + south) / 2, hx: (east - west) / 2, hy: (top - bottom) / 2, hz: (south - north) / 2 });
   const [dw, de, dn, ds] = [D.x - D.w / 2, D.x + D.w / 2, D.z - D.d / 2, D.z + D.d / 2];
-  const [pw, pe, pn, ps] = [P.x - P.w / 2, P.x + P.w / 2, P.z - P.d / 2, P.z + P.d / 2];
+  const { west: pw, east: pe, north: pn, south: ps, floor } = CLUB_PIT;
   const out: StaticBox[] = [
     box(dw, pw, dn, ds, 0, D.y),
     box(pe, de, dn, ds, 0, D.y),
     box(pw, pe, dn, pn, 0, D.y),
     box(pw, pe, ps, ds, 0, D.y),
-    box(pw, pe, pn, ps, 0, D.y - P.depth),
-    box(pw, pe, pn, pn + 0.7, 0, D.y - 0.2),
-    box(pw, pe, pn + 0.7, pn + 1.4, 0, D.y - 0.4),
+    // The pit's walls below the sand's slab (which is a metre deep), down past the deep end's floor.
+    box(pw - 0.5, pw, pn - 0.5, ps + 0.5, floor - 0.5, -1),
+    box(pe, pe + 0.5, pn - 0.5, ps + 0.5, floor - 0.5, -1),
+    box(pw, pe, pn - 0.5, pn, floor - 0.5, -1),
+    box(pw, pe, ps, ps + 0.5, floor - 0.5, -1),
   ];
   const S = CLUB_STAGE;
   out.push(box(S.x - S.w / 2, S.x + S.w / 2, S.z - S.d / 2, S.z + S.d / 2, D.y, D.y + S.rise));
-  for (const s of CLUB_STAIRS) for (const t of stairTreads(s)) out.push({ x: t.x, y: t.top / 2, z: t.z, hx: t.hx, hy: t.top / 2, hz: t.hz });
   for (const f of CLUB_FIXTURES) {
-    if (ROOFS.has(f.kind)) continue;
+    if (ROOFS.has(f.kind) || (!all && knockableFixture(f))) continue;
     const base = fixtureBase(f);
     out.push({ x: f.x, y: base + f.h / 2, z: f.z, hx: f.w / 2, hy: f.h / 2, hz: f.d / 2 });
   }
   return out;
 }
 
-export const CLUB_STATICS: readonly StaticBox[] = clubStatics();
+/** Everything solid at the club but the deck's slabs (clubDeckSlabs) and the loose furniture (knockable props). */
+export const CLUB_STATICS: readonly StaticBox[] = clubStatics().slice(4);
+export const CLUB_DECK_SLABS: readonly StaticBox[] = clubDeckSlabs();
 
 /**
- * The floor height someone standing at (x, z) is on, or undefined off the club: the deck, the pool's floor, the stage
- * or a stair tread. (Peds are drawn at it; fixtures are ignored, as nobody stands on them.)
+ * The floor height someone standing at (x, z) is on, or undefined off the club: the deck, the pool's floor or treads,
+ * or the stage. (Peds are drawn at it; fixtures are ignored, as nobody stands on them.)
  */
 export function beachClubFloor(x: number, z: number): number | undefined {
-  for (const s of CLUB_STAIRS) for (const t of stairTreads(s)) if (Math.abs(x - t.x) <= t.hx && Math.abs(z - t.z) <= t.hz) return t.top;
   if (!within(x, z, CLUB_DECK)) return undefined;
   if (within(x, z, CLUB_POOL)) return poolFloor(z);
   return within(x, z, CLUB_STAGE) ? CLUB_DECK.y + CLUB_STAGE.rise : CLUB_DECK.y;

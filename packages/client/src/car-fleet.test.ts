@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { CHEETAH } from '@game/shared';
-import { CarFleet, mountOf, roofTop, toFloatGeometry, wheelToe, type CarPose } from './car-fleet';
+import { CarFleet, mountOf, nearestCars, roofTop, toFloatGeometry, wheelToe, type CarPose } from './car-fleet';
 
 /** A box mesh stored the way the asset pipeline writes it: int16 normalized positions, int8 normals, the node scale undoing the quantization. */
 function quantizedBox(name: string, w: number, h: number, d: number, at: THREE.Vector3): THREE.Mesh {
@@ -98,6 +98,41 @@ describe('car fleet', () => {
     expect([...kinds].sort()).toEqual(['body', 'caliper:FL', 'caliper:FR', 'caliper:RL', 'caliper:RR', 'wheel:FL', 'wheel:FR', 'wheel:RL', 'wheel:RR']);
   });
 
+  it('crumples the body by each car\'s dents, and leaves the wheels and a material they share round', () => {
+    const car = wheeledCar();
+    // A chrome trim on the body that shares the wheels' material: it gets its own crumpling clone.
+    const trim = quantizedBox('Cheetah_Chrome', 1.9, 0.1, 0.1, new THREE.Vector3(0, 0.5, 2.1));
+    let chrome: THREE.Material | undefined;
+    car.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (m?.name === 'Cheetah_Chrome') chrome ??= m;
+    });
+    trim.material = chrome!;
+    car.add(trim);
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    fleet.setModel(car);
+    const meshes = fleet.group.children as THREE.InstancedMesh[];
+    const crumpling = (name: string) => !!(meshes.find((m) => m.name === name)!.material as THREE.MeshStandardMaterial).positionNode;
+    expect(crumpling('body:Cheetah_Body')).toBe(true);
+    expect(crumpling('body:Cheetah_Chrome')).toBe(true);
+    for (const corner of ['FL', 'FR', 'RL', 'RR']) {
+      expect(crumpling(`wheel:${corner}`)).toBe(false);
+      expect(crumpling(`caliper:${corner}`)).toBe(false);
+    }
+    fleet.update([pose({ id: 1 }), pose({ id: 2, dents: [255, 0, 51, 0, 102] })]);
+    expect(fleet.dentsAt(0)).toEqual([0, 0, 0, 0, 0]);
+    const [front, rear, left, right, roof] = fleet.dentsAt(1);
+    expect(front).toBeCloseTo(1, 5);
+    expect(rear).toBe(0);
+    expect(left).toBeCloseTo(0.2, 5);
+    expect(right).toBe(0);
+    expect(roof).toBeCloseTo(0.4, 5);
+    // The next frame's car in that slot is untouched: its dents don't carry over.
+    fleet.update([pose({ id: 1 }), pose({ id: 3 })]);
+    expect(fleet.dentsAt(1)).toEqual([0, 0, 0, 0, 0]);
+    fleet.dispose();
+  });
+
   it('keeps the wheels on the road while the body pitches and rolls', () => {
     const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
     fleet.setModel(wheeledCar());
@@ -125,6 +160,35 @@ describe('car fleet', () => {
     for (const y of leaning.wheels) expect(y).toBeCloseTo(0, 2);
     // ...while the body really does tilt (its bounding box grows taller).
     expect(leaning.bodyTop).toBeGreaterThan(level.bodyTop + 0.05);
+    fleet.dispose();
+  });
+
+  it('draws a shot-out tyre squashed on its rim, still on the road, with the body sagging toward it', () => {
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    fleet.setModel(wheeledCar());
+    const wheels = (p: CarPose) => {
+      fleet.update([p]);
+      const out: { bottom: number; height: number }[] = [];
+      let bodyTop = 0;
+      for (const child of fleet.group.children) {
+        const mesh = child as THREE.InstancedMesh;
+        if (mesh.material instanceof THREE.MeshBasicMaterial) continue;
+        const m = new THREE.Matrix4();
+        mesh.getMatrixAt(0, m);
+        mesh.geometry.computeBoundingBox();
+        const box = mesh.geometry.boundingBox!.clone().applyMatrix4(m);
+        if ((mesh.material as THREE.Material).name === 'Cheetah_Chrome') out.push({ bottom: box.min.y, height: box.max.y - box.min.y });
+        else if ((mesh.material as THREE.Material).name === 'Cheetah_Body') bodyTop = (box.max.y + box.min.y) / 2;
+      }
+      return { out, bodyTop };
+    };
+    const whole = wheels(pose());
+    const flat = wheels(pose({ flats: 1 }));
+    const tall = Math.max(...whole.out.map((w) => w.height));
+    expect(flat.out.filter((w) => w.height < tall * 0.9)).toHaveLength(1);
+    for (const w of flat.out) expect(Math.abs(w.bottom)).toBeLessThan(0.04);
+    // The body's middle sits lower.
+    expect(flat.bodyTop).toBeLessThan(whole.bodyTop - 0.01);
     fleet.dispose();
   });
 
@@ -231,5 +295,29 @@ describe('wheelToe', () => {
       g.computeBoundingBox();
       expect(g.boundingBox!.max.x - g.boundingBox!.min.x, `${deg} deg`).toBeCloseTo(0.2, 2);
     }
+  });
+});
+
+describe('nearestCars', () => {
+  const at = (x: number, z: number) => ({ x, z });
+  it('keeps the nearest cars in range and in view, nearest first, up to the cap', () => {
+    const cars = [at(50, 0), at(5, 0), at(300, 0), at(-20, 0), at(10, 10), at(0, 30)];
+    const ahead = (c: { x: number }) => c.x >= 0;
+    expect(nearestCars(cars, at(0, 0), 140, 3, ahead)).toEqual([at(5, 0), at(10, 10), at(0, 30)]);
+    // Out of view (behind) and out of range never count against the cap.
+    expect(nearestCars(cars, at(0, 0), 140, 10, ahead)).toEqual([at(5, 0), at(10, 10), at(0, 30), at(50, 0)]);
+  });
+
+  it('draws the same number of cars however busy the street is', () => {
+    const busy = Array.from({ length: 200 }, (_, i) => at((i % 20) * 4, Math.floor(i / 20) * 4));
+    expect(nearestCars(busy, at(0, 0), 140, 10, () => true)).toHaveLength(10);
+  });
+
+  it('always keeps a car with a player in it, even past nearer traffic', () => {
+    const busy = Array.from({ length: 30 }, (_, i) => at(i * 3, 0));
+    const ridden = busy[29]!;
+    const shown = nearestCars(busy, at(0, 0), 140, 10, () => true, (c) => c === ridden);
+    expect(shown).toHaveLength(10);
+    expect(shown[0]).toBe(ridden);
   });
 });

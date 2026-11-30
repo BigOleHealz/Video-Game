@@ -68,8 +68,8 @@ interface Session {
 interface Officer {
   id: number;
   x: number;
-  /** Always 0: officers stand on the street, so an Officer serves as a hit Target directly. */
-  y: 0;
+  /** Feet height: the street, or a bridge's deck. An Officer serves as a hit Target directly. */
+  y: number;
   z: number;
   yaw: number;
   health: number;
@@ -185,6 +185,11 @@ export class Police {
   }
 
   /** Living officers as hit targets (live objects; someone killed this tick stays until the next step). */
+  /** Everyone lying on the ground (dead, or knocked down), for cars rolling over them. */
+  lying(out: Target[]): void {
+    for (const o of this.officers.values()) if (o.health <= 0 || o.downUntil) out.push(o);
+  }
+
   targets(): readonly Target[] {
     return this.alive;
   }
@@ -270,13 +275,16 @@ export class Police {
       }
     }
     this.alive.length = 0;
-    for (const o of this.officers.values()) if (o.health > 0) this.alive.push(o);
+    for (const o of this.officers.values()) {
+      o.y = this.sim.physics.roadAt(o.x, o.z);
+      if (o.health > 0) this.alive.push(o);
+    }
   }
 
   snapshot(): PedSnapshot[] {
     const out: PedSnapshot[] = [];
     for (const o of this.officers.values()) {
-      out.push({ id: o.id, x: o.x, y: 0, z: o.z, yaw: o.yaw, health: o.health, running: o.health > 0 && !o.downUntil && o.speed > OFFICER_WALK_SPEED * 1.5, look: POLICE_LOOK + o.look, down: o.health > 0 && o.downUntil > 0 });
+      out.push({ id: o.id, x: o.x, y: o.y, z: o.z, yaw: o.yaw, health: o.health, running: o.health > 0 && !o.downUntil && o.speed > OFFICER_WALK_SPEED * 1.5, look: POLICE_LOOK + o.look, down: o.health > 0 && o.downUntil > 0 });
     }
     return out;
   }
@@ -288,7 +296,7 @@ export class Police {
     if (tick >= o.nextSense) {
       o.nextSense = tick + SENSE_TICKS;
       // Someone inside a pocket room is out of sight, however close the numbers say they are, and so is a diver deep enough under.
-      o.visible = !isDead(p) && !this.locate?.(o.target) && !submerged(p) && dist < SIGHT_RANGE && this.clear(o.x, EYE, o.z, p.x, p.y + CHEST, p.z);
+      o.visible = !isDead(p) && !this.locate?.(o.target) && !submerged(p) && dist < SIGHT_RANGE && this.clear(o.x, o.y + EYE, o.z, p.x, p.y + CHEST, p.z);
       if (o.visible) this.contact(s, p.x, p.z, tick);
       if (o.visible) {
         o.route = [];
@@ -338,7 +346,7 @@ export class Police {
     }
     if (o.visible && dist <= OFFICER_FIRE_RANGE && tick >= o.nextShot && !isDead(p)) {
       o.nextShot = tick + officerShotCooldown(stars);
-      const from: [number, number, number] = [o.x, EYE, o.z];
+      const from: [number, number, number] = [o.x, o.y + EYE, o.z];
       const to: [number, number, number] = [p.x, p.y + CHEST, p.z];
       this.shoot?.(o.id, o.target, { shooter: o.id, from, to, target: p.vehicle ? 0 : o.target, head: false }, officerShotDamage(stars), tick);
     }

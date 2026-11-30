@@ -3,7 +3,7 @@ import { BLAST_RADIUS, CHEETAH, RUNOVER_SPEED } from '@game/shared';
 /** What threw someone down, worked out on the client from the events and cars around them. */
 export type Impact =
   | { kind: 'blast'; x: number; y: number; z: number; strength: number }
-  | { kind: 'car'; vx: number; vz: number }
+  | { kind: 'car'; vx: number; vz: number; car?: number | undefined }
   | { kind: 'shot'; dx: number; dy: number; dz: number; head: boolean; x: number; y: number; z: number }
   | { kind: 'none' };
 
@@ -56,7 +56,7 @@ export function chooseImpact(
     const d = carDistance(c, person.x, person.z);
     if (d < 1 + Math.abs(c.speed) * 0.12 && d < nearest) {
       nearest = d;
-      best = { kind: 'car', vx: -Math.sin(c.yaw) * c.speed, vz: -Math.cos(c.yaw) * c.speed };
+      best = { kind: 'car', vx: -Math.sin(c.yaw) * c.speed, vz: -Math.cos(c.yaw) * c.speed, car: (c as { id?: number }).id };
     }
   }
   if (best.kind === 'car') return best;

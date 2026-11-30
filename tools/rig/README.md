@@ -21,12 +21,20 @@ R=assets/animations/rocketbox
   climb=assets/animations/quaternius/climb-up.glb jumpStart=assets/animations/quaternius/jump-start.glb jump=assets/animations/quaternius/jump.glb
 .venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-jump.glb \
   jumpStart=assets/animations/quaternius/jump-start.glb jump=assets/animations/quaternius/jump.glb land=assets/animations/quaternius/jump-land.glb
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-seat.glb \
+  drive=assets/animations/quaternius/driving.glb sit=assets/animations/quaternius/sitting-idle.glb
 .venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-strafe.glb \
   jogFwdLeft=assets/animations/quaternius/jog-fwd-l.glb jogFwdRight=assets/animations/quaternius/jog-fwd-r.glb \
   jogLeft=assets/animations/quaternius/jog-left.glb jogRight=assets/animations/quaternius/jog-right.glb jogBack=assets/animations/quaternius/jog-bwd.glb
+Q=assets/animations/quaternius
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-stance.glb \
+  crouchWalk=$Q/crouch-fwd.glb crouchBack=$Q/crouch-bwd.glb crouchLeft=$Q/crouch-left.glb crouchRight=$Q/crouch-right.glb \
+  crawl=$Q/crawl-fwd.glb crawlIdle=$Q/crawl-idle.glb
 ```
 
-The strafe set (fetched with the jump set) is what a player aiming on the move runs with. Quaternius clips are in place, so the
+The stance set (players crouching and prone, `stance.ts`) is fetched with the jump set. The retargeted crawl keeps a standing pelvis height, so the client lowers a prone body by `PRONE_DROP` (locomotion.ts).
+
+The seat set (fetched with the jump set, or the first time anyone drives) is what players play at the controls of a vehicle; `vehicle-seat.ts` puts the hands on the wheel or bars over it. The strafe set (fetched with the jump set) is what a player aiming on the move runs with. Quaternius clips are in place, so the
 script measures their ground speed from how fast each planted foot slides back (`stance_speed`).
 
 The male set is the same with `m_` files on `Male_Adult_09.fbx`. Rocketbox has no kneel, hands-up or

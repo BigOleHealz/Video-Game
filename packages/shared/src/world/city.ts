@@ -91,11 +91,12 @@ export const RENTAL_DESK: Pose = { x: 86.2, z: -423.7, yaw: Math.PI };
 export const LANTERN_STREETS_Z = [-484, -437, -388];
 export const LANTERN_AVENUES_X = [-49, 49];
 
-const { west, east, north, south } = HARBOR_KEY;
 
+// A closed loop: the outer avenues end at the outer streets' far kerbs and the streets at the avenues', so no
+// road runs into the bay or onto the beach.
 const HARBOR_ROADS: Road[] = [
-  ...HARBOR_AVENUES_X.map((at): Road => ({ axis: 'ns', at, width: ROAD_WIDTH, from: north, to: south })),
-  ...HARBOR_STREETS_Z.map((at): Road => ({ axis: 'ew', at, width: ROAD_WIDTH, from: west, to: east })),
+  ...HARBOR_AVENUES_X.map((at): Road => ({ axis: 'ns', at, width: ROAD_WIDTH, from: HARBOR_STREETS_Z[0]! - ROAD_WIDTH / 2, to: HARBOR_STREETS_Z[2]! + ROAD_WIDTH / 2, lampAnchor: HARBOR_KEY.north + 10 })),
+  ...HARBOR_STREETS_Z.map((at): Road => ({ axis: 'ew', at, width: ROAD_WIDTH, from: HARBOR_AVENUES_X[0]! - ROAD_WIDTH / 2, to: HARBOR_AVENUES_X[1]! + ROAD_WIDTH / 2, lampAnchor: HARBOR_KEY.west + 10 })),
 ];
 
 /**
@@ -131,18 +132,19 @@ const LANTERN_ROADS: Road[] = [
  * lantern-buildings-layout.js, palazzo-mare.js and casa-luma.js. The safe heists find the two estates by these ids.
  */
 export const LANTERN_BUILDINGS: Footprint[] = [
-  // Palazzo Mare's limestone body (the old game's ground floor; its upper tiers step back from it).
-  { id: 'estate-palazzo-mare', kind: 'hero', name: 'Palazzo Mare', x: 25, z: -462, w: 29, d: 14, h: 11 },
+  // Palazzo Mare's limestone body (the old game's ground floor; its upper tiers step back from it). The mansions are
+  // walk-in (`open`): estates/houses.ts has their walls, rooms and furniture.
+  { id: 'estate-palazzo-mare', kind: 'hero', name: 'Palazzo Mare', x: 25, z: -462, w: 29, d: 14, h: 11, open: true },
   // Casa Luma: the long gallery, and the two wings that run south from it either side of the court.
-  { id: 'estate-casa-luma', kind: 'hero', name: 'Casa Luma', x: -25, z: -423, w: 30, d: 8, h: 7.5 },
-  { id: 'luma-wing-west', kind: 'hero', x: -36.3, z: -410.5, w: 7.4, d: 17, h: 5.5 },
-  { id: 'luma-wing-east', kind: 'hero', x: -13.7, z: -410.5, w: 7.4, d: 17, h: 5.5 },
+  { id: 'estate-casa-luma', kind: 'hero', name: 'Casa Luma', x: -25, z: -423, w: 30, d: 8, h: 7.5, open: true },
+  { id: 'luma-wing-west', kind: 'hero', x: -36.3, z: -410.5, w: 7.4, d: 17, h: 4.1, open: true },
+  { id: 'luma-wing-east', kind: 'hero', x: -13.7, z: -410.5, w: 7.4, d: 17, h: 4.1, open: true },
   { id: 'lantern-yacht-club', kind: 'storefront', name: 'Lantern Yacht Club', x: 25, z: -413, w: 24, d: 10, h: 6 },
   { id: 'lantern-service', kind: 'garage', name: 'Lantern Yacht Club Service', x: 61.5, z: -410, w: 8, d: 10, h: 6 },
 ];
 
-/** Avenue 0 runs unbroken from Lantern Point's north street, over both bridges, to the mainland's south edge. */
-const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP, to: MAINLAND_LAND.south };
+/** Avenue 0 runs unbroken from Lantern Point's north street, over both bridges, to the mainland's south street. */
+const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP, to: MAINLAND_ROADS.find((r) => r.axis === 'ns' && r.at === 0)!.to };
 
 const ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS, ...LANTERN_ROADS];
 const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS];

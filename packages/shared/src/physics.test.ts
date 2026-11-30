@@ -59,3 +59,33 @@ describe('characters against the seawall', () => {
     expect(run.highest).toBeLessThan(0.05);
   });
 });
+
+describe('refreshing the query structures', () => {
+  it('sees moved, added and removed colliders, and skips the soft-body wrapping pass', () => {
+    const sim = new Simulation(CITY);
+    sim.spawnVehicles();
+    const physics = sim.physics;
+    const world = (physics as unknown as { world: { mapNewSoftBodies(): void } }).world;
+    let wraps = 0;
+    const wrap = world.mapNewSoftBodies.bind(world);
+    world.mapNewSoftBodies = () => {
+      wraps++;
+      wrap();
+    };
+    // A car moved onto an open stretch of the plaza is what a ray down the street meets now, not where it was.
+    const v = [...sim.vehicles.values()][0]!;
+    const down = (x: number, z: number) => physics.raycast(x, 0.6, z + 12, 0, 0, -1, 24);
+    physics.placeBox(v.id, 30, -216, 0);
+    expect(down(30, -216)?.vehicle).toBe(v.id);
+    physics.placeBox(v.id, 30, -260, 0);
+    expect(down(30, -216)?.vehicle).toBeUndefined();
+    expect(down(30, -260)?.vehicle).toBe(v.id);
+    // A wall chunk added is hit; removed, it's gone.
+    physics.addChunk({ id: 9_999_001, building: 'test', x: 30, y: 1, z: -230, hx: 2, hy: 1, hz: 0.2 });
+    expect(physics.raycast(30, 0.6, -220, 0, 0, -1, 20)?.chunk).toBe(9_999_001);
+    physics.removeChunk(9_999_001);
+    expect(physics.raycast(30, 0.6, -220, 0, 0, -1, 20)?.chunk).toBeUndefined();
+    expect(wraps).toBe(0);
+    sim.dispose();
+  });
+});

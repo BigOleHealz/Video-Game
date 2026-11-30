@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { beachGround, CITY, HARBOR_BEACH, initPhysics, KNOCKDOWN_TICKS, MAINLAND, PhysicsWorld, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { Axle, beachGround, CITY, HARBOR_BEACH, initPhysics, KNOCKDOWN_TICKS, MAINLAND, PhysicsWorld, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { buildRig, PARTS } from './rig';
 import { GETUP_SECONDS, Ragdolls, type PersonState } from './ragdolls';
 import { chooseImpact } from './impact';
@@ -221,6 +221,38 @@ describe('ragdolls', () => {
     r.dispose();
   });
 
+  it('bailing out of a fast car tumbles along the server\'s slide, isn\'t hit by that car, and gets up where it ends', () => {
+    const r = new Ragdolls(physics, 8);
+    const hits: number[] = [];
+    r.onCarHit = (car) => hits.push(car);
+    const { root, bones } = avatar(21);
+    const z0 = spawn.z + 12;
+    run(r, root, person({ z: z0 }), 0.05, 'p7');
+    // Their own car, doing 20 m/s down -Z, right beside them as they go out of the door.
+    r.setCars([{ id: 3, x: spawn.x + 1, z: z0, yaw: 0, speed: 20 }]);
+    const launch = { vx: 0, vz: -8 };
+    let z = z0;
+    let v = 8;
+    let top = 0;
+    for (let t = 0; t < 2; t += 1 / 60) {
+      z -= v / 60;
+      v = Math.max(0, v - 7 / 60);
+      run(r, root, person({ down: true, z, launch }), 1 / 60, 'p7');
+      top = Math.max(top, at(bones.get('Pelvis')!).y);
+    }
+    expect(hits).toEqual([]);
+    // A roll along the road, not a flight: the pelvis never gets far above standing height.
+    expect(top).toBeLessThan(1.4);
+    const pelvis = at(bones.get('Pelvis')!);
+    expect(pelvis.z).toBeLessThan(z0 - 2);
+    expect(Math.hypot(pelvis.x - spawn.x, pelvis.z - z)).toBeLessThan(1.5);
+    // Getting up blends from where the body lies, with nothing to snap back over.
+    run(r, root, person({ down: true, z, launch }), KNOCKDOWN_TICKS * TICK_DT - 2, 'p7');
+    run(r, root, person({ z }), GETUP_SECONDS, 'p7');
+    expect(Math.hypot(root.position.x - spawn.x, root.position.z - z)).toBeLessThan(0.05);
+    r.dispose();
+  });
+
   it('with a stand-up clip, the body blends into it and stays out of its gun until the clip ends', () => {
     const r = new Ragdolls(physics, 8);
     const { root } = avatar(12);
@@ -322,6 +354,55 @@ describe('ragdolls', () => {
     run(r, b.root, person({ alive: false }), 1 / 60);
     expect(at(b.bones.get('Pelvis')!).distanceTo(lay)).toBeLessThan(0.01);
     expect(r.active).toBe(0);
+    r.dispose();
+  });
+});
+
+describe('car hits', () => {
+  it('reports a car knocking a standing person down, once, rig or not; a fall with no car near is not one', async () => {
+    await initPhysics();
+    const r = new Ragdolls(new PhysicsWorld(MAINLAND), 4);
+    const hits: [number, number][] = [];
+    r.onCarHit = (car, _x, _z, speed) => hits.push([car, speed]);
+    const root = new THREE.Group();
+    r.setCars([{ id: 42, x: spawn.x, z: spawn.z + 2, yaw: 0, speed: 14 }]);
+    run(r, root, person(), 0.1);
+    run(r, root, person({ down: true }), 0.5);
+    expect(hits).toEqual([[42, 14]]);
+    r.setCars([]);
+    run(r, root, person({ id: 8 }), 0.1, 'p8');
+    run(r, root, person({ id: 8, down: true }), 0.5, 'p8');
+    expect(hits).toHaveLength(1);
+  });
+});
+
+describe('running over a body', () => {
+  it('a car rolling over a body that has settled wakes it, reports the front axle then the rear, and shoves it', async () => {
+    await initPhysics();
+    const r = new Ragdolls(new PhysicsWorld(MAINLAND), 4);
+    const axles: number[] = [];
+    r.onRunOver = (car, _x, _z, speed, axle) => {
+      expect(car).toBe(5);
+      expect(speed).toBeCloseTo(10);
+      axles.push(axle);
+    };
+    const { root, bones } = avatar(11);
+    run(r, root, person(), 0.1);
+    run(r, root, person({ alive: false }), 4.5);
+    expect(r.active).toBe(0);
+    const lay = at(bones.get('Pelvis')!);
+    // A car at 10 m/s heading -Z (yaw 0) straight over where they lie, from 7 m behind them to 7 m past.
+    let z = lay.z + 7;
+    for (let t = 0; t < 1.4; t += 1 / 60) {
+      r.setCars([{ id: 5, x: lay.x, z, yaw: 0, speed: 10 }]);
+      r.step(1 / 60);
+      root.position.set(spawn.x, 0, spawn.z);
+      r.track('p7', root, person({ alive: false }), 1 / 60);
+      r.afterAnimation('p7');
+      z -= 10 / 60;
+    }
+    expect(axles).toEqual([Axle.Front, Axle.Rear]);
+    expect(at(bones.get('Pelvis')!).distanceTo(lay)).toBeGreaterThan(0.1);
     r.dispose();
   });
 });

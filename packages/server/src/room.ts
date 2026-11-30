@@ -1,4 +1,8 @@
 import {
+  boatSpec,
+  stepBridge,
+  tallBoatAt,
+  type Bridge,
   BANK_DOOR,
   isDown,
   isDead,
@@ -12,6 +16,7 @@ import {
   CITY,
   MAX_HEALTH,
   LOADOUTS,
+  DRIVE_BY_WEAPON,
   type Armory,
   createRng,
   inWater,
@@ -35,6 +40,15 @@ import {
   type VehicleSnapshot,
   type VehicleState,
   HARBOR_BEACH,
+  knockDamage,
+  ZOMBIE_ZONE,
+  type GameMode,
+  dentVehicle,
+  carHitSeverity,
+  carSpec,
+  DENT_PER_MS,
+  DENT_SPEED,
+  isBoat,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -49,6 +63,7 @@ import { Sprint } from './sprint';
 import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
 import { Birds } from './birds';
+import { Props } from './props';
 import { Gear } from './gear';
 import { Combat } from './combat';
 import { FALL_GLASS_MARGIN, Glass } from './glass';
@@ -64,12 +79,15 @@ import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
 
+/** Dent (shared/dents.ts) per point of damage a heavy knockable prop does to the car that knocks it over. */
+const KNOCK_DENT_PER_DAMAGE = 9;
+
 /** Sideways speed (m/s) a driver is thrown from their door at. */
 const EJECT_SHOVE = 3.2;
 /** The driver's seat sits this far ahead of the car's centre (the client draws them there too). */
 const DRIVER_SEAT_FORWARD = 0.22;
 /** Closing speed (m/s) at which a rammed traffic car loses its driver's control and is left to the physics. */
-export const TRAFFIC_KNOCKOUT_SPEED = 4;
+export const TRAFFIC_KNOCKOUT_SPEED = 2;
 
 export interface RoomPlayer {
   id: number;
@@ -102,6 +120,8 @@ export class Room {
   readonly treasure: ReefTreasure;
   readonly peds: Pedestrians;
   readonly casino: Casino;
+  /** What this room plays: free roam, or Zombie Survival (waves for everyone in the room, no police). */
+  readonly mode: GameMode;
   /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
   private readonly spawn: { x: number; z: number; yaw: number } | undefined;
   /** Harbor Key's basketball court, where the layout has the beach. */
@@ -124,9 +144,13 @@ export class Room {
   readonly spearfish: Spearfishing;
   /** Gulls over the water: posed from the tick; the room keeps their scares and who's been shot. */
   readonly birds = new Birds();
+  /** Knockable props (the beach's sunbeds): the simulation knocks them; this stands them up again and syncs them. */
+  readonly props: Props;
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
+  /** Whether the drawbridges open (false holds them down: a test that walks the causeway). */
+  readonly drawbridges: boolean;
   readonly marine: Marine;
   /** Cash wallets and bags on the ground. */
   readonly economy: Economy;
@@ -144,12 +168,17 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; armory?: Armory } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode } = {}) {
     this.sim = new Simulation(layout);
+    this.sim.clock = () => this.tick;
+    this.props = new Props(this.sim);
     this.sim.spawnVehicles();
+    if (options.carAt) this.sim.parkVehicle(options.carAt);
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
     this.peds.populate();
-    this.spawn = options.spawn;
+    this.mode = options.mode ?? 'free';
+    // Zombie Survival starts everyone at the plaza its waves were laid out around.
+    this.spawn = options.spawn ?? (this.mode === 'zombies' ? { x: ZOMBIE_ZONE.x, z: ZOMBIE_ZONE.z, yaw: 0 } : undefined);
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
     this.combat.armory = options.armory ?? 'testing';
     this.glass = new Glass(layout);
@@ -189,10 +218,23 @@ export class Room {
     };
     // A car rammed by another takes damage too (credited to the rammer), and traffic knocked hard
     // stops being driven: it slides and spins off under the physics, then coasts to a stop.
-    this.sim.onBump = (v, other, closing) => {
-      if (closing > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (closing - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver);
+    this.sim.onBump = (v, other, closing, nx, nz) => {
+      // How hard it lands on the struck car: harder from a heavier car (equal cars take the closing speed).
+      const hard = carHitSeverity(closing, carSpec(other).mass, carSpec(v).mass);
+      // The car that was hit dents where it was struck (the hitter dents through its own crash hook).
+      if (hard > DENT_SPEED && !isBoat(other)) dentVehicle(other, nx, nz, (hard - DENT_SPEED) * DENT_PER_MS);
+      if (hard > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (hard - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver);
       // Police cruisers keep driving through contact (ramming is the point); roadblock cars get shunted.
       if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED && (!other.police || this.pursuit.isRoadblock(other.id))) other.ai = false;
+    };
+    // Knocking over a lamp post or the hoop dents the car a little (sunbeds and umbrellas don't).
+    this.sim.onKnock = (id, _knock, v, incoming) => {
+      const prop = this.sim.props.props[id]!;
+      const damage = knockDamage(prop.kind, incoming);
+      if (damage <= 0) return;
+      this.combat.damageVehicle(v.id, damage, this.tick);
+      // And a visible dent where it hit (shared/dents.ts), about a 10 m/s wall hit's for a lamp at speed.
+      if (!isBoat(v)) dentVehicle(v, prop.x - v.x, prop.z - v.z, damage * KNOCK_DENT_PER_DAMAGE);
     };
     this.police.shoot = (_officer, target, shot, damage, tick) => {
       this.combat.addShot(shot);
@@ -210,6 +252,7 @@ export class Room {
       this.combat.addSwing({ attacker: ped, kind: 'person', target: player });
     };
     // Sea life; tests ask for it (or build their own) so sharks don't come for every swimmer.
+    this.drawbridges = options.drawbridges ?? true;
     const sea = options.marine ? {} : { sharks: 0, pods: 0, manatees: 0 };
     this.marine = new Marine(this.sim, createRng((options.seed ?? 1) + 17), sea, { hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick), wound: (id, tick) => this.combat.wound(id, tick) });
     this.combat.marine = this.marine;
@@ -222,12 +265,14 @@ export class Room {
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
     this.towers = new Towers(this.sim);
-    this.estates = new Estates(this.sim, layout, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
+    this.estates = new Estates(this.sim, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.sprint = new Sprint(this.sim);
+    // Only a Zombie Survival room runs waves, and everyone in it plays.
     this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
       hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick),
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
-    });
+      shot: (shot) => this.combat.addShot(shot),
+    }, this.mode === 'zombies');
     this.combat.zombies = this.zombies;
     this.bank = new Bank(this.sim, {
       record: (id, crime, tick) => this.police.record(id, crime, tick),
@@ -283,8 +328,10 @@ export class Room {
         })
       : null;
     this.sim.onRide = (id, event) => this.skatePark?.onRide(id, event, this.tick);
+    this.sim.onHardLanding = (id, drop) => this.combat.hardLanding(id, drop, this.tick);
+    this.sim.onBail = (id, speed) => this.combat.bail(id, speed, this.tick);
     // Officers can't follow anyone into a pocket room; they go by the street door.
-    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : (this.towers.doorOf(id) ?? this.estates.doorOf(id)));
+    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : this.towers.doorOf(id));
   }
 
   /** Whether new players start with police heat on (off in tests unless asked for, like traffic). */
@@ -310,6 +357,7 @@ export class Room {
     this.zombies.join(id);
     this.spearfish.join(id);
     this.birds.join(id);
+    this.props.join(id);
     this.gear.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
@@ -329,6 +377,7 @@ export class Room {
     this.zombies.remove(id);
     this.spearfish.remove(id);
     this.birds.remove(id);
+    this.props.remove(id);
     this.gear.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
@@ -349,6 +398,7 @@ export class Room {
     player.ack = 0;
     player.chunksSent = 0;
     this.glass.forget(id);
+    this.props.join(id);
   }
 
   /** Frees the room's physics world. The room is unusable afterwards; the room manager drops it. */
@@ -377,6 +427,9 @@ export class Room {
 
   step(): void {
     this.tick++;
+    // The bridges' leaves: up on their schedule, or early for a tall boat at the opening; everything moves on them.
+    if (this.drawbridges) this.sim.physics.bridges.forEach((b, i) => stepBridge(this.sim.bridgeStates[i]!, this.tick, this.tallBoatAt(b)));
+    this.sim.setBridgeTick(this.tick);
     for (const player of this.players.values()) {
       // Normally one input per tick. After a stall, catch up on the backlog a few at a
       // time rather than dropping it (old game issue #470: dropping caused snapbacks).
@@ -410,7 +463,8 @@ export class Room {
         const self: PlayerState = this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
         const unarmed = spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping ? Buttons.Reload : 0)) } : input, this.tick);
-        if (input.buttons & Buttons.Police) this.police.toggle(player.id);
+        // No police in Zombie Survival: the switch that turns heat on does nothing there.
+        if (input.buttons & Buttons.Police && this.mode !== 'zombies') this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
         if (now && now !== was) {
@@ -427,6 +481,7 @@ export class Room {
     this.traffic.step(this.tick);
     this.bailOut();
     this.peds.step(this.tick);
+    this.shoves();
     this.pursuit.step(this.tick);
     this.patrol.step(this.tick);
     this.helis.step(this.tick);
@@ -449,6 +504,7 @@ export class Room {
     this.zombies.step(this.tick);
     this.spearfish.step(this.tick);
     this.birds.step(this.tick);
+    this.props.step(this.tick);
     this.gear.step();
     this.marina.step(this.tick);
     this.treasure.step(this.tick);
@@ -524,6 +580,14 @@ export class Room {
   }
 
   /** Traffic drivers abandon a burning car and run. */
+  /** Players on foot running into pedestrians: a sprint knocks them flying, a jog startles them aside. */
+  private shoves(): void {
+    for (const p of this.sim.players.values()) {
+      if (p.vehicle || p.down || isDead(p) || p.mode || isRiding(p)) continue;
+      this.peds.shove(p.x, p.y, p.z, p.vx, p.vz, this.tick);
+    }
+  }
+
   private bailOut(): void {
     for (const v of this.sim.vehicles.values()) {
       if (!v.occupant || ((v.health ?? VEHICLE_HEALTH) > 0 && !v.wrecked)) continue;
@@ -564,8 +628,11 @@ export class Room {
   snapshotPlayers(): PlayerSnapshot[] {
     return [...this.sim.players.entries()].map(([id, s]) => {
       const arms = this.combat.arms.get(id);
-      const weapon = arms?.weapon ?? 0;
+      // Shooting out of a car window: the sidearm is what they hold, and others are told where it points.
+      const driveBy = !!arms?.driveBy && !!s.vehicle;
+      const weapon = driveBy ? DRIVE_BY_WEAPON : arms?.weapon ?? 0;
       const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? LOADOUTS[this.combat.armory].owned, ...(arms?.pitch ? { aim: arms.pitch } : {}) };
+      if (driveBy) snap.driveBy = arms!.aim;
       if (s.mode) snap.mode = s.mode;
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;
@@ -585,6 +652,8 @@ export class Room {
         if (s.trickTicks) snap.trickTicks = s.trickTicks;
         if (s.takeoff !== undefined) snap.takeoff = s.takeoff;
       }
+      if (s.stance) snap.stance = s.stance;
+      if (s.stanceTicks) snap.stanceTicks = s.stanceTicks;
       if (s.jack) {
         snap.jack = s.jack;
         snap.jackTicks = s.jackTicks ?? 0;
@@ -616,12 +685,23 @@ export class Room {
     return this.marine.snapshot(p?.x ?? 0, p?.z ?? 0, id);
   }
 
+  /** A boat too tall for the closed deck at a bridge's opening, waiting or passing under. */
+  private tallBoatAt(b: Bridge): boolean {
+    for (const v of this.sim.vehicles.values()) {
+      if (isBoat(v) && !v.wrecked && tallBoatAt(b, v.x, v.z, boatSpec(v).airDraft)) return true;
+    }
+    return false;
+  }
+
   snapshotVehicles(): VehicleSnapshot[] {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
-      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, fuel: fuelOf(v),
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, ...(v.wheelspin ? { wheelspin: v.wheelspin } : {}), fuel: fuelOf(v),
       ...(v.model ? { model: v.model } : {}),
+      ...(v.dents ? { dents: v.dents } : {}),
+      ...(v.flats ? { flats: v.flats } : {}),
+      ...(v.vy !== undefined ? { vy: v.vy } : {}),
     }));
   }
 }

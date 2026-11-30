@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
 import { STARTING_WEAPONS } from '../combat';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
+import { LeafPhase } from '../bridge';
 
 describe('codec', () => {
   it('gives every message type its own id, so two features merged side by side cannot decode as each other', () => {
@@ -13,27 +14,34 @@ describe('codec', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('round-trips a hello with its room and resume token', () => {
-    const hello = { type: MessageType.Hello, playerId: 7, tick: 12345, room: 'bay-2', roomName: 'Bay 2', capacity: 10, resume: '00ff10a0b1c2d3e4f5061728394a5b6c', resumed: true } as const;
+  it('round-trips a hello with its room, mode and resume token', () => {
+    const hello = { type: MessageType.Hello, playerId: 7, tick: 12345, room: 'bay-2', roomName: 'Bay 2', mode: 'free', capacity: 10, resume: '00ff10a0b1c2d3e4f5061728394a5b6c', resumed: true } as const;
     expect(decode(encode(hello))).toEqual(hello);
+    const zombies = { ...hello, room: 'zombies-1', roomName: 'Zombies 1', mode: 'zombies' } as const;
+    expect(decode(encode(zombies))).toEqual(zombies);
   });
 
   it('round-trips a join: quick join as a guest, and a named room with a resume token and a ticket', () => {
-    const quick = { type: MessageType.Join, room: '', resume: '', ticket: '' } as const;
+    const quick = { type: MessageType.Join, room: '', mode: 'free', resume: '', ticket: '' } as const;
     expect(decode(encode(quick))).toEqual(quick);
-    const named = { type: MessageType.Join, room: 'bay-3', resume: 'abcdef0123456789abcdef0123456789', ticket: 'eyJhIjoxfQ.sig-_' } as const;
+    const zombies = { ...quick, mode: 'zombies' } as const;
+    expect(decode(encode(zombies))).toEqual(zombies);
+    const named = { type: MessageType.Join, room: 'bay-3', mode: 'free', resume: 'abcdef0123456789abcdef0123456789', ticket: 'eyJhIjoxfQ.sig-_' } as const;
     expect(decode(encode(named))).toEqual(named);
   });
 
-  it('refuses a join with a bad room id, token or a truncated body', () => {
-    expect(() => encode({ type: MessageType.Join, room: 'Bay 2', resume: '', ticket: '' })).toThrow();
-    expect(() => encode({ type: MessageType.Join, room: '', resume: 'xyz', ticket: '' })).toThrow();
-    expect(() => encode({ type: MessageType.Join, room: '', resume: '', ticket: 'caf\u00e9' })).toThrow();
-    const bytes = new Uint8Array(encode({ type: MessageType.Join, room: 'bay-1', resume: '', ticket: 'abc' }));
+  it('refuses a join with a bad room id, mode, token or a truncated body', () => {
+    expect(() => encode({ type: MessageType.Join, room: 'Bay 2', mode: 'free', resume: '', ticket: '' })).toThrow();
+    expect(() => encode({ type: MessageType.Join, room: '', mode: 'free', resume: 'xyz', ticket: '' })).toThrow();
+    expect(() => encode({ type: MessageType.Join, room: '', mode: 'free', resume: '', ticket: 'caf\u00e9' })).toThrow();
+    const bytes = new Uint8Array(encode({ type: MessageType.Join, room: 'bay-1', mode: 'free', resume: '', ticket: 'abc' }));
     expect(() => decode(bytes.slice(0, bytes.length - 1))).toThrow(ProtocolError);
     // A room id smuggling spaces or capitals past a hand-made encoder.
-    const forged = new Uint8Array([PROTOCOL_VERSION, MessageType.Join, 3, 0x42, 0x20, 0x31, 0, 0, 0]);
+    const forged = new Uint8Array([PROTOCOL_VERSION, MessageType.Join, 3, 0x42, 0x20, 0x31, 0, 0, 0, 0]);
     expect(() => decode(forged)).toThrow(ProtocolError);
+    // A mode this build doesn't know.
+    const unknown = new Uint8Array([PROTOCOL_VERSION, MessageType.Join, 0, 9, 0, 0, 0]);
+    expect(() => decode(unknown)).toThrow(ProtocolError);
   });
 
   it('round-trips inputs to their quantised values', () => {
@@ -63,7 +71,7 @@ describe('codec', () => {
     const players = [{ id: 3, x: 250.123, y: 1.5, z: -299.87, vx: 3.21, vz: -5.6, yaw: 0.75, vehicle: 1, health: 37.2, weapon: 1, ammo: 11, reloading: true, down: true, wanted: { stars: 3, phase: 'search' as const, escape: 7 }, cash: 123456, owned: 0b10101 }, { id: 4, x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false }];
     const shots = [{ shooter: 3, from: [1, 2, 3] as [number, number, number], to: [-40.5, 0.25, 60.125] as [number, number, number], target: 9, head: true }];
     const vehicles = [
-      { id: 1, x: 28.4, y: 0, z: 4.25, yaw: -1.2, speed: 22.31, lateral: -1.5, spin: -0.731, steer: 0.5, pitch: 0.0412, pitchRate: -0.35, roll: -0.0633, rollRate: 1.25, driver: 3, shift: 0.3, health: 120.4, wrecked: false, occupant: 0, police: false, siren: false, fuel: 37.43 },
+      { id: 1, x: 28.4, y: 0, z: 4.25, yaw: -1.2, speed: 22.31, lateral: -1.5, spin: -0.731, steer: 0.5, pitch: 0.0412, pitchRate: -0.35, roll: -0.0633, rollRate: 1.25, driver: 3, shift: 0.3, health: 120.4, wrecked: false, occupant: 0, police: false, siren: false, wheelspin: 0.62, fuel: 37.43 },
       { id: 2, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 0, wrecked: true, occupant: 7, police: true, siren: true, horn: true, fuel: 0 },
     ];
     const blasts = [{ x: -12.5, y: 0.75, z: 44.125 }];
@@ -119,6 +127,9 @@ describe('codec', () => {
     expect(v).toMatchObject({ health: 121, wrecked: false, fuel: 37.5 });
     expect(decoded.vehicles[1]).toMatchObject({ id: 2, health: 0, wrecked: true, occupant: 7, police: true, siren: true, horn: true, fuel: 0 });
     expect(decoded.vehicles[0]!.horn).toBe(false);
+    // Wheelspin shares the flags byte: sixteenths, and absent when the wheels grip.
+    expect(decoded.vehicles[0]!.wheelspin).toBeCloseTo(0.62, 1);
+    expect(decoded.vehicles[1]!.wheelspin).toBeUndefined();
     expect(decoded.blasts).toEqual(blasts);
     expect(decoded.peds[0]).toMatchObject({ id: 1003, x: 6.5, z: -2.25, health: 40, running: true, down: true, look: 7 });
     expect(decoded.peds[0]!.yaw).toBeCloseTo(1.25, 3);
@@ -135,6 +146,48 @@ describe('codec', () => {
     expect(decoded.players[0]).toMatchObject({ jack: 312, jackTicks: 104 });
     expect(decoded.players[1]?.jack).toBeUndefined();
     expect(decoded.players[1]?.jackTicks).toBeUndefined();
+  });
+
+  it('round-trips a dented car\'s crumple zones between plain cars, and leaves them off an untouched one', () => {
+    const car = { id: 1, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100 };
+    const vehicles = [car, { ...car, id: 2, model: 3, wheelspin: 1, dents: [255, 0, 40, 3, 128] }, { ...car, id: 3, dents: [0, 0, 0, 0, 0] }, { ...car, id: 4, x: 9 }];
+    const bytes = encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles, chunks: [], shots: [], blasts: [], peds: [] });
+    const decoded = decode(bytes);
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.vehicles.map((v) => v.dents)).toEqual([undefined, [255, 0, 40, 3, 128], undefined, undefined]);
+    expect(decoded.vehicles[3]).toMatchObject({ id: 4, x: 9 });
+    // The dent bit shares the model byte, and wheelspin the flags byte: neither bleeds into the other.
+    expect(decoded.vehicles[1]).toMatchObject({ model: 3, wheelspin: 1 });
+    expect(decoded.vehicles[0]!.model).toBeUndefined();
+    // Cut inside the dents: a protocol error, not a read past the end.
+    const raw = new Uint8Array(bytes);
+    const at = raw.findIndex((_, i) => [255, 0, 40, 3, 128].every((b, k) => raw[i + k] === b));
+    expect(at).toBeGreaterThan(0);
+    expect(() => decode(bytes.slice(0, at + 2))).toThrow(ProtocolError);
+  });
+
+  it('round-trips a drive-by shooter\'s aim yaw between other players, and cuts inside it cleanly', () => {
+    const base = { x: 1, y: 0, z: 2, vx: 0, vz: 0, yaw: 0, vehicle: 4, health: 100, weapon: 1, ammo: 12, reloading: false, down: false };
+    const bytes = encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [{ ...base, id: 1 }, { ...base, id: 2, driveBy: -2.5, aim: 0.2 }, { ...base, id: 3, vehicle: 0 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] });
+    const decoded = decode(bytes);
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.players.map((p) => p.id)).toEqual([1, 2, 3]);
+    expect(decoded.players[0]!.driveBy).toBeUndefined();
+    expect(decoded.players[1]!.driveBy).toBeCloseTo(-2.5, 3);
+    expect(decoded.players[1]!.weapon).toBe(1);
+    expect(decoded.players[2]!.driveBy).toBeUndefined();
+    // Cut anywhere past the header: a protocol error, never a read past the end. (Cutting off the last byte, the
+    // treasure count, read past the end before this test.)
+    for (let cut = 10; cut < bytes.byteLength; cut++) expect(() => decode(bytes.slice(0, cut))).toThrow(ProtocolError);
+  });
+
+  it('round-trips shot-out tyres in the fuel word without touching the fuel', () => {
+    const car = { id: 1, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100 };
+    const vehicles = [car, { ...car, id: 2, flats: 15 }, { ...car, id: 3, flats: 5, fuel: 0 }, { ...car, id: 4, flats: 8, fuel: 42.3 }];
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles, chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.vehicles.map((v) => v.flats)).toEqual([undefined, 15, 5, 8]);
+    expect(decoded.vehicles.map((v) => v.fuel)).toEqual([100, 100, 0, 42.3]);
   });
 
   it('round-trips a player\'s aim pitch to under a degree, and leaves level aim off', () => {
@@ -165,13 +218,30 @@ describe('codec', () => {
     expect(decoded.vehicles[0]?.model).toBe(1);
   });
 
+  it('round-trips a car in the air (its vertical speed exactly) between cars on the ground, and the bridges\' leaf cycles', () => {
+    const car = { id: 7, x: 3, y: 6.25, z: -107, yaw: 0, speed: 30, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 5, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100 };
+    const flying = { ...car, id: 8, vy: Math.fround(-3.1418919563293457) };
+    const bridges = [{ phase: LeafPhase.Open, since: 4000 }, { phase: LeafPhase.Closed, since: -1500 }];
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 4321, ack: 1, players: [], vehicles: [car, flying, { ...car, id: 9 }], chunks: [], shots: [], blasts: [], peds: [], bridges }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.vehicles.map((v) => v.vy)).toEqual([undefined, flying.vy, undefined]);
+    expect(decoded.vehicles[2]!.id).toBe(9);
+    expect(decoded.bridges).toEqual(bridges);
+    // None sent: none read. A bad phase is refused.
+    const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    expect(none.type === MessageType.Snapshot && none.bridges).toEqual([]);
+    const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], bridges: [{ phase: LeafPhase.Open, since: 0 }] }));
+    bad[bad.length - 5] = 9; // the glass count (2 bytes) trails the bridges
+    expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+
   it('carries the dive button (above the first byte of buttons)', () => {
     const decoded = decode(encode({ type: MessageType.Input, inputs: [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: 1 << 8 | 1 << 7 }] }));
     expect(decoded.type === MessageType.Input && decoded.inputs[0]?.buttons).toBe(1 << 8 | 1 << 7);
   });
 
   it('rejects another protocol version', () => {
-    const bytes = new Uint8Array(encode({ type: MessageType.Join, room: '', resume: '', ticket: '' }));
+    const bytes = new Uint8Array(encode({ type: MessageType.Join, room: '', mode: 'free', resume: '', ticket: '' }));
     bytes[0] = PROTOCOL_VERSION + 1;
     expect(() => decode(bytes)).toThrow(ProtocolError);
   });
@@ -454,6 +524,16 @@ describe('bird state', () => {
     bytes[at] = 0xff;
     bytes[at + 1] = 0xff;
     expect(() => decode(bytes.buffer)).toThrow(ProtocolError);
+  });
+});
+
+describe('prop state', () => {
+  it('round-trips knocked props on the centimetre grid, and refuses a truncated list', () => {
+    const m: PropStateMessage = { type: MessageType.PropState, revision: 12, knocked: [{ id: 0, at: 4000, vx: 10.25, vz: -3.5 }, { id: 83, at: 4100, vx: -0.01, vz: 0 }] };
+    expect(decode(encode(m))).toEqual(m);
+    expect(decode(encode({ ...m, knocked: [] }))).toEqual({ ...m, knocked: [] });
+    const bytes = new Uint8Array(encode(m));
+    expect(() => decode(bytes.slice(0, bytes.length - 3).buffer)).toThrow(ProtocolError);
   });
 });
 

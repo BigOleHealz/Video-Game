@@ -2,7 +2,6 @@ import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
 import { boatSpec, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
-import { roofTop } from './car-fleet';
 
 /**
  * Boats on the bay, client only: each hull (the Paloma cruiser, jet ski, speedboat, RIB) riding the swell with the trim and
@@ -20,12 +19,107 @@ const MINNOW_SCALE = 11.5824 / 8.57723;
  * is its keel, set at the boat spec's keel under the waterline. The newer models were converted at their
  * real length with the bow on -Z and the keel at y = 0 (tools/assets/src/import-model.ts).
  */
+/**
+ * The marine unit's patrol boats sail on the cruiser's spec (VehicleModel.Paloma with `police`) but are drawn as a
+ * patrol RHIB (collar, centre console, stern A-frame): this key, outside the VehicleModel range, is only the drawing's.
+ */
+export const POLICE_HULL = 100;
+/** The police RHIB's light bar on the crossbar of its stern A-frame, in the model (its keel at y = 0): the bar's top and its place along the hull. */
+const POLICE_BAR = { y: 3.31, z: 3.78 };
+/**
+ * The police RHIB's livery over the model's own flat colours: its gelcoat (one material for hull, collar, deck and
+ * console) goes a matte charcoal, as marine units paint them (the model's near-mirror finish read white under the
+ * sky), and the rubbing strake along the top of the collar goes police blue. By material name, so a re-import keeps it.
+ */
+export const POLICE_LIVERY: Readonly<Record<string, { color: number; roughness: number }>> = {
+  Carbon_Fiber: { color: 0x3b4047, roughness: 0.62 },
+  Rubber: { color: 0x1d4fa8, roughness: 0.5 },
+};
+
+export function policeLivery(model: THREE.Object3D): void {
+  model.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const paint = POLICE_LIVERY[m.name];
+      const std = m as THREE.MeshStandardMaterial;
+      if (!paint || !std.color) continue;
+      std.color.setHex(paint.color);
+      std.roughness = paint.roughness;
+    }
+  });
+}
+
+/**
+ * Where the lettering panel sits on each side of the RHIB's collar, in the model (keel at y = 0, bow -Z): just
+ * outside the tube's outer line (x 1.80), over its upper half, along the straight run between bow and stern.
+ */
+export const POLICE_DECAL = { x: 1.84, y0: 1.13, y1: 1.47, z0: -2.7, z1: 2.5 };
+
+/** The side panel's artwork: a police-blue band with a white pinstripe either edge and POLICE in white capitals. */
+export function drawPoliceDecal(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  ctx.fillStyle = '#1d4fa8';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#f2f4f7';
+  ctx.fillRect(0, h * 0.06, w, h * 0.07);
+  ctx.fillRect(0, h * 0.87, w, h * 0.07);
+  ctx.font = `bold ${Math.round(h * 0.6)}px Arial, Helvetica, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('POLICE', w / 2, h * 0.52);
+}
+
+/**
+ * The lettering on both sides of the police RHIB: one mesh, two quads facing outboard, each read bow-left on the
+ * port side and bow-right on starboard as real hull lettering is (so the starboard quad's texture runs the other way).
+ * The canvas is drawn once; without a DOM (tests) the band is a flat blue.
+ */
+export function policeDecals(): { mesh: THREE.Mesh; dispose(): void } {
+  const { x, y0, y1, z0, z1 } = POLICE_DECAL;
+  const g = new THREE.BufferGeometry();
+  // Starboard (+x, facing +x): u runs bow (-z) to stern so the word reads left to right from outside. Port mirrors it.
+  g.setAttribute('position', new THREE.Float32BufferAttribute([x, y0, z1, x, y0, z0, x, y1, z0, x, y1, z1, -x, y0, z0, -x, y0, z1, -x, y1, z1, -x, y1, z0], 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute([1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0], 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1], 2));
+  g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2 });
+  let texture: THREE.CanvasTexture | undefined;
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = Math.round((1024 * (y1 - y0)) / (z1 - z0));
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      drawPoliceDecal(ctx, canvas.width, canvas.height);
+      texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = 4;
+      material.map = texture;
+    }
+  }
+  if (!texture) material.color.setHex(0x1d4fa8);
+  const mesh = new THREE.Mesh(g, material);
+  mesh.name = 'police-decals';
+  return {
+    mesh,
+    dispose: () => {
+      g.dispose();
+      texture?.dispose();
+      material.dispose();
+    },
+  };
+}
+
+/** Which hull model a boat is drawn with. */
+export const hullModel = (v: { model?: number | undefined; police?: boolean | undefined }): number => (v.police ? POLICE_HULL : (v.model ?? VehicleModel.Paloma));
+
 const HULLS: Record<number, { asset: string; scale: number; turn: number }> = {
   // The Sketchfab scene faces +Z.
   [VehicleModel.Paloma]: { asset: PALOMA_MODEL, scale: MINNOW_SCALE, turn: Math.PI },
   [VehicleModel.JetSki]: { asset: 'boat-jetski', scale: 1, turn: 0 },
   [VehicleModel.Speedboat]: { asset: 'boat-speedboat', scale: 1, turn: 0 },
   [VehicleModel.Rib]: { asset: 'boat-rib', scale: 1, turn: 0 },
+  [POLICE_HULL]: { asset: 'boat-police', scale: 1, turn: 0 },
 };
 /** How far beyond the draw distance a hull's model starts loading (m), so it's in before it shows. */
 const LOAD_MARGIN = 120;
@@ -222,7 +316,7 @@ interface BoatView {
   bow: THREE.Mesh;
   /** Client clock when it was first seen wrecked. */
   wreckedAt: number | null;
-  /** VehicleModel. */
+  /** The hull model it's drawn with: a VehicleModel, or POLICE_HULL. */
   model: number;
 }
 
@@ -237,14 +331,16 @@ export class Marine {
   private time = 0;
   /** The water's height offset at a point (the bay's swell), when the water renders one; else the hulls bob on their own. */
   surface: ((x: number, z: number) => number) | null = null;
-  /** Top of the cabin roof in the hull's frame (height above the waterline, place along it): a patrol boat's light bar sits there. */
-  roof = { y: 2.9, z: -0.5 };
+  /** Top of the police boat's light bar in the hull's frame (height above the waterline, place along it): the flashing lenses sit there. */
+  readonly roof = { y: POLICE_BAR.y + boatSpec({ model: POLICE_HULL }).keel - WATER_LEVEL, z: POLICE_BAR.z };
   /** Hulls further than this from the viewer aren't drawn (the tier's draw distance): a moored marina is six boats. */
   drawDistance = Infinity;
   private assets: AssetLibrary | null;
   private lod: number;
   private shadows: boolean;
   private disposed = false;
+  /** The police RHIB's side lettering, shared by every clone of its model and freed with the marine view. */
+  private decals?: ReturnType<typeof policeDecals>;
 
   constructor(
     assets: AssetLibrary | null,
@@ -278,9 +374,12 @@ export class Marine {
           o.castShadow = this.shadows;
           o.receiveShadow = true;
         });
+        if (model === POLICE_HULL) {
+          policeLivery(m);
+          this.decals ??= policeDecals();
+          m.add(this.decals.mesh);
+        }
         this.models.set(model, m);
-        // The cruiser's cabin roof forward of the flybridge (the mast behind it rises to 5 m): a patrol boat's light bar.
-        if (model === VehicleModel.Paloma) this.roof = roofTop(m, -1.5, 0.6, 0.5) ?? this.roof;
         for (const b of this.boats.values()) if (b.model === model) this.dress(b);
       })
       .catch((e: unknown) => console.warn('boat failed to load', hull.asset, e));
@@ -313,7 +412,7 @@ export class Marine {
     bow.renderOrder = 1;
     root.add(bow);
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, wreckedAt: null, model: v.model ?? VehicleModel.Paloma };
+    b = { root, hull, wake, bow, wreckedAt: null, model: hullModel(v) };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
@@ -347,8 +446,10 @@ export class Marine {
       const sink = b.wreckedAt === null ? null : sinkingHull((this.time - b.wreckedAt) / SINK_SECONDS);
       const sw = this.surface ? this.ride(v, spec.halfLength, spec.halfWidth) : swell(v.x, v.z, this.time);
       // Under way, the hull rides over the swell rather than with it.
-      const calm = 1 / (1 + Math.abs(v.speed) * 0.25);
-      b.root.position.set(v.x, WATER_LEVEL + sw.heave * calm - (sink?.drop ?? 0), v.z);
+      // Aground (her keel up on the sand) she doesn't ride the swell at all.
+      const afloat = Math.min(1, Math.max(0, 1 - ((v.y ?? WATER_LEVEL) - WATER_LEVEL) / 0.3));
+      const calm = afloat / (1 + Math.abs(v.speed) * 0.25);
+      b.root.position.set(v.x, (v.y ?? WATER_LEVEL) + sw.heave * calm - (sink?.drop ?? 0), v.z);
       b.root.rotation.set(0, 0, 0);
       b.root.rotateY(v.yaw);
       // pitch: positive bow down (rotation about +X tips -Z down); roll: positive to starboard.
@@ -403,6 +504,7 @@ export class Marine {
     this.disposed = true;
     for (const m of this.models.values()) if (m) disposeObject(m);
     this.models.clear();
+    this.decals?.dispose();
   }
 }
 

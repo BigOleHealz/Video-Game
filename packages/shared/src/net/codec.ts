@@ -1,5 +1,7 @@
 import { PROTOCOL_VERSION } from '../constants';
 import { fuelTenths } from '../fuel';
+import { ALL_WHEELS } from '../tyres';
+import { LeafPhase, type BridgeState } from '../bridge';
 import type { InputCommand } from '../input';
 import { STARTING_WEAPONS } from '../combat';
 import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
@@ -13,6 +15,7 @@ import { RIDES_TYPE, SKATE_RUN_TYPE, SkateCodecError, readRides, readSkateRun, r
 import { VOLLEY_STATE_TYPE, VolleyCodecError, readVolley, volleySize, writeVolley, type VolleyStateMessage } from './volley-codec';
 import { readSpear, SPEAR_STATE_TYPE, SpearCodecError, spearSize, writeSpear, type SpearStateMessage } from './spear-codec';
 import { BIRD_STATE_TYPE, BirdCodecError, birdSize, readBirds, writeBirds, type BirdStateMessage } from './bird-codec';
+import { PROP_STATE_TYPE, PropCodecError, propSize, readProps, writeProps, type PropStateMessage } from './prop-codec';
 import { GEAR_ACTION_TYPE, GEAR_STATE_TYPE, GearCodecError, gearSize, readGear, writeGear, type GearActionMessage, type GearStateMessage } from './gear-codec';
 import { HELLO_TYPE, helloSize, JOIN_TYPE, joinSize, readHello, readJoin, SessionCodecError, writeHello, writeJoin, type HelloMessage, type JoinMessage } from './session-codec';
 import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, readMarket, writeMarket, type MarketActionMessage, type MarketStateMessage } from './market-codec';
@@ -28,6 +31,7 @@ export * from './volley-codec';
 export * from './skate-codec';
 export * from './spear-codec';
 export * from './bird-codec';
+export * from './prop-codec';
 export * from './gear-codec';
 export * from './session-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
@@ -52,6 +56,7 @@ export const MessageType = {
   VolleyState: VOLLEY_STATE_TYPE,
   SprintState: SPRINT_STATE_TYPE,
   BirdState: BIRD_STATE_TYPE,
+  PropState: PROP_STATE_TYPE,
   ZombieState: ZOMBIE_STATE_TYPE,
   SpearState: SPEAR_STATE_TYPE,
   Rides: RIDES_TYPE,
@@ -117,6 +122,11 @@ export interface PlayerSnapshot {
   jackTicks?: number;
   /** Where they aim, rad up positive (their view pitch), so everyone draws the gun pointing there. Left out means level. */
   aim?: number;
+  /** Crouching or prone (stance.ts), and ticks left getting down or up. Left out standing. */
+  stance?: number;
+  stanceTicks?: number;
+  /** At the wheel with the sidearm out of the window (drive-by.ts): the yaw they aim along. Left out otherwise. */
+  driveBy?: number;
 }
 
 /** A shot fired since the last snapshot, for tracers and hit effects. `target` is the player hit, 0 for none. */
@@ -158,8 +168,16 @@ export interface VehicleSnapshot {
   siren: boolean;
   /** Its horn is sounding. */
   horn?: boolean;
+  /** Driven wheels spinning on the road, 0..1 in sixteenths (a burnout or power oversteer): smoke and squeal. */
+  wheelspin?: number;
   /** Tank, 0..100 in tenths (fuel.ts). */
   fuel: number;
+  /** In the air (off a raised leaf): vertical speed, m/s, float32. Left out on the ground. */
+  vy?: number;
+  /** Crumple zones (dents.ts), 0..255 each; left out while the car is untouched. */
+  dents?: number[];
+  /** Shot-out tyres (tyres.ts); left out with none. */
+  flats?: number;
 }
 
 /** A pedestrian (server NPC). `y` is always 0 on the wire. */
@@ -229,16 +247,20 @@ export interface SnapshotMessage {
   helis?: HeliSnapshot[];
   /** Treasure on the reef near this client. Left out when sending means none. */
   treasures?: Treasure[];
+  /** Each bridge's leaf cycle by layout index (bridge.ts): phase and the tick it began. Left out when sending means none. */
+  bridges?: BridgeState[];
   /** Panes newly broken that this client hasn't been sent (glass.ts ids; a joiner gets the room's whole log, in pieces). Left out means none. */
   glass?: number[];
 }
 
-export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | ZombieStateMessage | BirdStateMessage;
+export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
 const SWIM_BYTES = 1 + 1 + 1 + 2;
 /** Riders only, after the swim fields: ride, bits, speed, vy, bars, trick ticks, takeoff. */
+/** A drive-by shooter's aim yaw (flag 0x20 of the weapon byte). */
+const DRIVE_BY_BYTES = 2;
 const RIDE_BYTES = 1 + 1 + 2 + 2 + 1 + 1 + 2;
 const RIDING = 0x40;
 const SCUBA = 0x80;
@@ -246,7 +268,9 @@ const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 2 + 1;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
 /** Carjack: the car being pulled open (u16) and ticks left (u8). */
 const JACK_BYTES = 2 + 1;
-const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 1 + SWIM_BYTES + JACK_BYTES + 1;
+/** Stance in bits 0-1, its ticks left in bits 2-7. */
+const STANCE_BYTES = 1;
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 1 + SWIM_BYTES + JACK_BYTES + 1 + STANCE_BYTES;
 /** Aim pitch on the wire: a signed byte at this many steps per radian (±1.57 rad fits; 1/80 rad is under a degree). */
 const AIM_SCALE = 80;
 const SWING_KINDS: readonly SwingKind[] = ['swing', 'person', 'vehicle'];
@@ -260,8 +284,21 @@ const DROP_BYTES = 2 + 4 * 3;
 const HEAT_PHASES: readonly HeatPhase[] = ['off', 'clear', 'pursuit', 'search'];
 const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
 export const MAX_SHOTS_PER_SNAPSHOT = 255;
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 2 + 1 + 2 * 4 + 2 + 1 + 1 + 1 + 1 + 1 + 2;
+/** A dented car's crumple zones follow it (top bit of the model byte): one byte per zone. */
+const DENT_BYTES = 5;
+const DENTED_BIT = 0x80;
+/** A car in the air: its vertical speed follows (after any dents). */
+const AIRBORNE_BIT = 0x40;
+const MODEL_MASK = 0x3f;
+const FLATS_SHIFT = 12;
+const FUEL_MASK = 0x0fff;
+const dented = (v: { dents?: number[] }): boolean => !!v.dents?.some((d) => d > 0);
 const BLAST_BYTES = 4 * 3;
+/** A bridge's leaf phase and the ticks since it began. */
+const BRIDGE_BYTES = 1 + 2;
+export const MAX_BRIDGES = 8;
 const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
 /** id, species and phase, x and z (float32), y (cm), yaw, pitch, target. */
@@ -382,8 +419,9 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.SkateRun) size += skateRunSize();
   else if (message.type === MessageType.SpearState) size += spearSize(message);
   else if (message.type === MessageType.BirdState) size += birdSize(message);
+  else if (message.type === MessageType.PropState) size += propSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 2 + (message.glass?.length ?? 0) * 4;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -426,6 +464,8 @@ export function encode(message: Message): ArrayBuffer {
     writeSpear(message, view, o);
   } else if (message.type === MessageType.BirdState) {
     writeBirds(message, view, o);
+  } else if (message.type === MessageType.PropState) {
+    writeProps(message, view, o);
   } else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) {
     writeGear(message, view, o);
   } else if (message.type === MessageType.Rides) {
@@ -446,7 +486,7 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, quantYaw(p.yaw)); o += 2;
       view.setUint16(o, p.vehicle); o += 2;
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(p.health))));
-      view.setUint8(o++, (p.weapon & 0x3f) | (p.down ? 0x40 : 0) | (p.reloading ? 0x80 : 0));
+      view.setUint8(o++, (p.weapon & 0x1f) | (p.driveBy !== undefined ? 0x20 : 0) | (p.down ? 0x40 : 0) | (p.reloading ? 0x80 : 0));
       view.setUint8(o++, Math.max(0, Math.min(255, p.ammo)));
       const wanted = p.wanted ?? WANTED_OFF;
       view.setUint8(o++, (Math.max(0, Math.min(7, wanted.stars)) & 7) | (HEAT_PHASES.indexOf(wanted.phase) << 3));
@@ -457,6 +497,10 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, p.jack ?? 0); o += 2;
       view.setUint8(o++, Math.max(0, Math.min(255, p.jackTicks ?? 0)));
       view.setInt8(o++, Math.max(-127, Math.min(127, Math.round((p.aim ?? 0) * AIM_SCALE))));
+      view.setUint8(o++, ((p.stance ?? 0) & 3) | (Math.max(0, Math.min(63, p.stanceTicks ?? 0)) << 2));
+      if (p.driveBy !== undefined) {
+        view.setUint16(o, quantYaw(p.driveBy)); o += 2;
+      }
     }
     if (message.vehicles.length > 255) throw new ProtocolError('too many vehicles in one snapshot');
     view.setUint8(o++, message.vehicles.length);
@@ -477,10 +521,16 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, v.driver); o += 2;
       view.setUint8(o++, Math.min(255, Math.round(v.shift * 100)));
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(v.health))));
-      view.setUint8(o++, (v.wrecked ? 1 : 0) | (v.police ? 2 : 0) | (v.siren ? 4 : 0) | (v.horn ? 8 : 0));
-      view.setUint8(o++, (v.model ?? 0) & 0xff);
+      const dent = dented(v);
+      view.setUint8(o++, (v.wrecked ? 1 : 0) | (v.police ? 2 : 0) | (v.siren ? 4 : 0) | (v.horn ? 8 : 0) | (Math.round(clamp01(v.wheelspin ?? 0) * 15) << 4));
+      view.setUint8(o++, ((v.model ?? 0) & MODEL_MASK) | (dent ? DENTED_BIT : 0) | (v.vy !== undefined ? AIRBORNE_BIT : 0));
       view.setUint8(o++, Math.max(0, Math.min(255, v.occupant)));
-      view.setUint16(o, fuelTenths(v)); o += 2;
+      // Fuel needs 10 bits (0..1000 tenths); the top 4 carry the flat tyres.
+      view.setUint16(o, fuelTenths(v) | (((v.flats ?? 0) & ALL_WHEELS) << FLATS_SHIFT)); o += 2;
+      if (dent) for (let z = 0; z < DENT_BYTES; z++) view.setUint8(o++, Math.max(0, Math.min(255, Math.round(v.dents![z] ?? 0))));
+      if (v.vy !== undefined) {
+        view.setFloat32(o, v.vy); o += 4;
+      }
     }
     if (message.chunks.length > MAX_CHUNKS_PER_SNAPSHOT) throw new ProtocolError('too many chunks in one snapshot');
     view.setUint16(o, message.chunks.length); o += 2;
@@ -581,6 +631,13 @@ export function encode(message: Message): ArrayBuffer {
       view.setFloat32(o, t.y); o += 4;
       view.setFloat32(o, t.z); o += 4;
     }
+    const bridges = message.bridges ?? [];
+    if (bridges.length > MAX_BRIDGES) throw new ProtocolError('too many bridges in one snapshot');
+    view.setUint8(o++, bridges.length);
+    for (const b of bridges) {
+      view.setUint8(o++, b.phase);
+      view.setUint16(o, Math.max(0, Math.min(0xffff, message.tick - b.since))); o += 2;
+    }
     const glass = message.glass ?? [];
     if (glass.length > MAX_GLASS_PER_SNAPSHOT) throw new ProtocolError('too many panes in one snapshot');
     view.setUint16(o, glass.length); o += 2;
@@ -654,12 +711,12 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const wanted: WantedView = { stars: heat & 7, phase: HEAT_PHASES[(heat >> 3) & 3]!, escape };
       const cash = view.getUint32(o); o += 4;
       const owned = view.getUint8(o++);
-      const player: PlayerSnapshot = { id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x3f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted, cash, owned };
+      const player: PlayerSnapshot = { id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x1f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted, cash, owned };
       const [next, riding] = readSwim(view, o, player);
       o = next;
       if (riding) {
         // The ride block sits between the swim block and the carjack bytes.
-        need(RIDE_BYTES + JACK_BYTES + 1 + (count - 1 - i) * PLAYER_BYTES);
+        need(RIDE_BYTES + JACK_BYTES + 1 + STANCE_BYTES + (count - 1 - i) * PLAYER_BYTES);
         o = readRide(view, o, player);
       }
       const jack = view.getUint16(o); o += 2;
@@ -670,6 +727,13 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       }
       const aim = view.getInt8(o++) / AIM_SCALE;
       if (aim) player.aim = aim;
+      const stance = view.getUint8(o++);
+      if (stance & 3) player.stance = stance & 3;
+      if (stance >> 2) player.stanceTicks = stance >> 2;
+      if (flags & 0x20) {
+        need(DRIVE_BY_BYTES + (count - 1 - i) * PLAYER_BYTES);
+        player.driveBy = yawFrom(view.getUint16(o)); o += 2;
+      }
       players.push(player);
     }
     need(1);
@@ -698,10 +762,25 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const police = (flags & 2) !== 0;
       const siren = (flags & 4) !== 0;
       const horn = (flags & 8) !== 0;
-      const model = view.getUint8(o++);
+      const wheelspin = (flags >> 4) / 15;
+      const modelByte = view.getUint8(o++);
+      const model = modelByte & MODEL_MASK;
       const occupant = view.getUint8(o++);
-      const fuel = Math.min(1000, view.getUint16(o)) / 10; o += 2;
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(model ? { model } : {}) });
+      const fuelWord = view.getUint16(o); o += 2;
+      const fuel = Math.min(1000, fuelWord & FUEL_MASK) / 10;
+      const flats = fuelWord >> FLATS_SHIFT;
+      let dents: number[] | undefined;
+      if (modelByte & DENTED_BIT) {
+        need(DENT_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
+        dents = [];
+        for (let z = 0; z < DENT_BYTES; z++) dents.push(view.getUint8(o++));
+      }
+      let vy: number | undefined;
+      if (modelByte & AIRBORNE_BIT) {
+        need(4 + (vehicleCount - 1 - i) * VEHICLE_BYTES);
+        vy = view.getFloat32(o); o += 4;
+      }
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}) });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;
@@ -818,6 +897,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const flags = view.getUint8(o++);
       helis.push({ id, x, y, z, yaw, pitch, roll, health, light, down: (flags & 1) !== 0 });
     }
+    need(1);
     const treasureCount = view.getUint8(o++);
     if (treasureCount > MAX_TREASURES_PER_SNAPSHOT) throw new ProtocolError('too many treasures in one snapshot');
     need(treasureCount * TREASURE_BYTES);
@@ -830,6 +910,17 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const z = view.getFloat32(o); o += 4;
       treasures.push({ id, kind, x, y, z });
     }
+    need(1);
+    const bridgeCount = view.getUint8(o++);
+    if (bridgeCount > MAX_BRIDGES) throw new ProtocolError('too many bridges in one snapshot');
+    need(bridgeCount * BRIDGE_BYTES);
+    const bridges: BridgeState[] = [];
+    for (let i = 0; i < bridgeCount; i++) {
+      const phase = view.getUint8(o++);
+      if (phase > LeafPhase.Clearing) throw new ProtocolError('unknown bridge phase');
+      const age = view.getUint16(o); o += 2;
+      bridges.push({ phase: phase as LeafPhase, since: tick - age });
+    }
     need(2);
     const glassCount = view.getUint16(o); o += 2;
     if (glassCount > MAX_GLASS_PER_SNAPSHOT) throw new ProtocolError('too many panes in one snapshot');
@@ -838,7 +929,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
     for (let i = 0; i < glassCount; i++) {
       glass.push(view.getUint32(o)); o += 4;
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, glass };
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {
@@ -917,6 +1008,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readBirds(view, o, need);
     } catch (error) {
       if (error instanceof BirdCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.PropState) {
+    try {
+      return readProps(view, o, need);
+    } catch (error) {
+      if (error instanceof PropCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }

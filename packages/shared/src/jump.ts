@@ -14,10 +14,10 @@ import type { Land } from './world/block';
  * the water (near the edge and heading for it), or one that carries the player into the wall, becomes
  * the vault over it instead: jumping is how you get into the bay.
  */
-export const JUMP_SPEED = 3.2;
+export const JUMP_SPEED = 4.4;
 const GRAVITY = 9.81;
 const DT = 1 / 30;
-/** Ticks from take-off to landing (about 0.65 s, a 0.52 m hop). */
+/** Ticks from take-off to landing (about 0.9 s, a 1 m jump: enough to clear a waist-high wall or a car bonnet). */
 export const JUMP_TICKS = Math.round((2 * JUMP_SPEED) / GRAVITY / DT);
 export const JUMP_HEIGHT = (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY);
 /** A jump this close to a seawall (m from the land's edge), heading for the water, vaults it. */
@@ -47,7 +47,8 @@ function heading(p: PlayerState, input: InputCommand): { dx: number; dz: number 
 /** The seawall a jump headed (dx, dz) from here would go over, if any. */
 function wallAhead(p: PlayerState, dx: number, dz: number, lands: readonly Land[], reach: number) {
   const shore = nearestShore(lands, p.x, p.z, reach);
-  if (!shore || shore.distance > 0 || -shore.distance > reach) return null;
+  // A bridge's deck is raised over the bay, behind a parapet: no going over it.
+  if (!shore || shore.land.kind === 'bridge' || shore.distance > 0 || -shore.distance > reach) return null;
   return dx * shore.nx + dz * shore.nz > TOWARD_WATER ? shore : null;
 }
 

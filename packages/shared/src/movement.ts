@@ -8,7 +8,7 @@ export interface PlayerState {
   vz: number;
   /** Facing, radians. 0 looks down -Z. */
   yaw: number;
-  /** On foot, swimming, partway over a seawall, in the air, or on the high-dive (MoveMode). Missing means walking. */
+  /** On foot, swimming, partway over a seawall, jumping, on the high-dive or falling (MoveMode). Missing means walking. */
   mode?: number;
   /** Seconds of breath left (swim.ts). Missing means full. */
   air?: number;
@@ -39,15 +39,75 @@ export interface PlayerState {
   trickTicks?: number;
   /** Facing when an ollie popped: the turn in the air is measured from it (at most a half-turn either way). */
   takeoff?: number;
+  /** Crouching or prone (stance.ts Stance). Missing means standing. */
+  stance?: number;
+  /** Ticks left getting down onto the belly or back up off it (stance.ts). Missing when not. */
+  stanceTicks?: number;
 }
 
-export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5 } as const;
+export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5, Fall: 6 } as const;
 
 export const WALK_SPEED = 1.6;
 export const RUN_SPEED = 3.4;
 export const SPRINT_SPEED = 7.14;
-/** How quickly velocity reaches its target, per second. Higher feels snappier. */
+/** How quickly velocity reaches its target up to a run, and while aiming or firing, per second. Higher feels snappier. */
 const ACCELERATION = 12;
+
+/**
+ * On-foot momentum (not aiming). The body has weight: speed builds to a run quickly and to a sprint over about half a
+ * second, a stop skids a little, and the direction of travel swings round at a rate that falls with speed, so a
+ * sprinter carves a turn instead of pivoting on the spot. Asked to reverse at more than a run, they plant and brake
+ * first, facing the way they were going, then turn.
+ */
+/** m/s² from a run to a sprint. */
+export const SPRINT_ACCEL = 7;
+/** m/s² slowing down (letting go of the stick, or a slower gait). A sprint stops in about a third of a second. */
+export const STOP_DECEL = 22;
+/** How fast the direction of travel can swing (rad/s) at a run or slower, and at a full sprint. */
+export const TURN_RATE_RUN = 14;
+export const TURN_RATE_SPRINT = 3.2;
+/** Asked to turn further than this (rad) above a run: plant and brake instead of carving round. */
+export const PLANT_ANGLE = 2.1;
+
+/** The turn rate (rad/s) for the speed someone is moving at. */
+export function turnRate(speed: number): number {
+  const t = Math.max(0, Math.min(1, (speed - RUN_SPEED) / (SPRINT_SPEED - RUN_SPEED)));
+  return TURN_RATE_RUN + (TURN_RATE_SPRINT - TURN_RATE_RUN) * t;
+}
+
+/**
+ * One step of on-foot velocity toward the stick's (tx, tz). Up to a run it eases straight at the target, as it always
+ * has (responsive, and it slides along walls without stalling); from there on up it builds at SPRINT_ACCEL. Faster than
+ * a run, the momentum rules above take over.
+ */
+export function stepVelocity(vx: number, vz: number, tx: number, tz: number, dt: number): { vx: number; vz: number } {
+  const speed = Math.hypot(vx, vz);
+  if (speed <= RUN_SPEED) {
+    const blend = 1 - Math.exp(-ACCELERATION * dt);
+    let nx = vx + (tx - vx) * blend;
+    let nz = vz + (tz - vz) * blend;
+    const cap = Math.max(RUN_SPEED, speed + SPRINT_ACCEL * dt);
+    const n = Math.hypot(nx, nz);
+    if (n > cap) {
+      nx *= cap / n;
+      nz *= cap / n;
+    }
+    return { vx: nx, vz: nz };
+  }
+  const want = Math.hypot(tx, tz);
+  let dir = Math.atan2(vz, vx);
+  let target = want;
+  if (want > 1e-6) {
+    const off = wrapAngle(Math.atan2(tz, tx) - dir);
+    if (Math.abs(off) > PLANT_ANGLE && speed > RUN_SPEED * 1.1) target = 0;
+    else {
+      const max = turnRate(speed) * dt;
+      dir += Math.max(-max, Math.min(max, off));
+    }
+  }
+  const next = target > speed ? Math.min(target, speed + SPRINT_ACCEL * dt) : Math.max(target, speed - STOP_DECEL * dt);
+  return { vx: Math.cos(dir) * next, vz: Math.sin(dir) * next };
+}
 
 export const Buttons = {
   Sprint: 1 << 0,
@@ -72,6 +132,10 @@ export const Buttons = {
   Jump: 1 << 9,
   /** Held: aiming (right mouse, or the touch SCOPE button). On foot the body faces where the camera aims, as it does while firing. */
   Aim: 1 << 10,
+  /** Edge event: C went down. On foot it toggles a crouch (stance.ts); held, C is still Dive in the water. */
+  Crouch: 1 << 11,
+  /** Edge event: Z (or the touch PRONE button) went down: down onto the belly, or back up. */
+  Prone: 1 << 12,
 } as const;
 
 /** Firing or aiming on foot: the body turns to face the aim instead of the direction of travel, so the gun points where the shots go. */
@@ -88,10 +152,11 @@ export function createPlayerState(x = 0, z = 0): PlayerState {
  * authoritatively and the client runs the same code to predict itself.
  * M0 moves on a flat plane; collision against the world arrives with Rapier in M1.
  */
-export function stepPlayer(state: PlayerState, input: InputCommand, dt: number, speedScale = 1): PlayerState {
+export function stepPlayer(state: PlayerState, input: InputCommand, dt: number, speedScale = 1, gait?: number): PlayerState {
   const length = Math.hypot(input.moveX, input.moveZ);
   const scale = length > 1 ? 1 / length : 1;
-  const speed = speedScale * (input.buttons & Buttons.Sprint ? SPRINT_SPEED : input.buttons & Buttons.Walk ? WALK_SPEED : RUN_SPEED);
+  // `gait` is a crouch or a crawl's top speed (stance.ts), in place of the walk, run and sprint.
+  const speed = speedScale * (gait ?? (input.buttons & Buttons.Sprint ? SPRINT_SPEED : input.buttons & Buttons.Walk ? WALK_SPEED : RUN_SPEED));
   // Move input is relative to the camera yaw.
   const sin = Math.sin(input.yaw);
   const cos = Math.cos(input.yaw);
@@ -99,13 +164,17 @@ export function stepPlayer(state: PlayerState, input: InputCommand, dt: number, 
   const localZ = input.moveZ * scale;
   const targetVx = (localX * cos + localZ * sin) * speed;
   const targetVz = (-localX * sin + localZ * cos) * speed;
-  const blend = 1 - Math.exp(-ACCELERATION * dt);
-  const vx = state.vx + (targetVx - state.vx) * blend;
-  const vz = state.vz + (targetVz - state.vz) * blend;
-  const moving = Math.hypot(vx, vz) > 0.05;
   // Shots and swings leave along the camera yaw (combat.aimRay), so while firing or aiming the body faces that
   // way too. Facing the direction of travel instead let a strafing player shoot sideways out of their shoulder.
   const aiming = (input.buttons & FACE_AIM) !== 0;
+  let vx: number;
+  let vz: number;
+  if (aiming) {
+    const blend = 1 - Math.exp(-ACCELERATION * dt);
+    vx = state.vx + (targetVx - state.vx) * blend;
+    vz = state.vz + (targetVz - state.vz) * blend;
+  } else ({ vx, vz } = stepVelocity(state.vx, state.vz, targetVx, targetVz, dt));
+  const moving = Math.hypot(vx, vz) > 0.05;
   return {
     x: state.x + vx * dt,
     y: state.y,

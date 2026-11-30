@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CASINO_ARRIVE, CHEETAH, ESCAPE_TICKS, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, POLICE_LOOK, type VehicleState } from '@game/shared';
+import { Buttons, CASINO_ARRIVE, CHEETAH, ESCAPE_TICKS, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, POLICE_LOOK, TICK_DT, CAR_CLASSES, createVehicle, stepVehicle, type VehicleState } from '@game/shared';
 import { Room } from './room';
-import { CHASE_SPEED, CRUISER_ID_BASE, ROADBLOCK_STARS } from './pursuit';
+import { CHASE_SPEED, CRUISER_ID_BASE, FLAT_CHASE_SHARE, flatChaseSpeed, ROADBLOCK_STARS } from './pursuit';
 
 beforeAll(() => initPhysics());
 
@@ -96,12 +96,40 @@ describe('police pursuit', () => {
     // North up the middle avenue at a steady 9 m/s, stopping before its end.
     let rammed = 0;
     const prev = room.sim.onBump;
-    room.sim.onBump = (v, other, closing) => {
-      prev?.(v, other, closing);
+    room.sim.onBump = (v, other, closing, nx, nz, contact) => {
+      prev?.(v, other, closing, nx, nz, contact);
       if ((v.id === 1 && other.police) || (other.id === 1 && v.police)) rammed++;
     };
     run(room, 30 * 14, () => drive(room, p.id, car, car.z < -40 ? 0 : 9));
     expect(rammed).toBeGreaterThan(0);
+  });
+
+  it('sees a driver down a clear avenue, beyond earshot: their own car does not hide them', () => {
+    const { room, p, car } = suspect();
+    run(room, 30 * 3);
+    const v = cruisers(room)[0]!;
+    // Behind the suspect on the same avenue, 30 m back, well past hearing range and nothing in between.
+    v.x = car.x;
+    v.z = car.z + 30;
+    v.yaw = 0;
+    v.speed = 0;
+    let seen = false;
+    run(room, 12, () => {
+      drive(room, p.id, car, 0);
+      if (room.pursuit.cruisers.get(v.id)!.seen) seen = true;
+    });
+    expect(Math.hypot(v.x - car.x, v.z - car.z)).toBeGreaterThan(20);
+    expect(seen).toBe(true);
+  });
+
+  it('a cruiser with tyres shot out chases slower, and slower again with each one', () => {
+    expect(flatChaseSpeed(1)).toBeCloseTo(CHASE_SPEED * FLAT_CHASE_SHARE);
+    expect(flatChaseSpeed(1 | 4)).toBeLessThan(flatChaseSpeed(1));
+    expect(flatChaseSpeed(15)).toBeGreaterThan(0);
+    // The physics agrees: flat out on one flat, it can't reach its full chase speed anyway.
+    const v = { ...createVehicle(CRUISER_ID_BASE, 0, 0, 0), police: true, flats: 1 };
+    for (let i = 0; i < 30 * 20; i++) stepVehicle(v, { throttle: 1, steer: 0 }, TICK_DT);
+    expect(Math.abs(v.speed)).toBeLessThan(CHASE_SPEED);
   });
 
   it('loses the suspect once they are out of sight long enough: a star drops and the cruisers leave', () => {
@@ -208,6 +236,41 @@ describe('police pursuit', () => {
     room.step();
     const down = room.snapshotPeds().filter((o) => o.look >= POLICE_LOOK && o.down && Math.hypot(o.x - v.x, o.z - v.z) < 6);
     expect(down.length).toBe(2);
+  });
+
+  it('picks a cruiser spawn with a handful of sight rays, not one per road spot', () => {
+    // Regression: every spot on every lane within reach cast a ray from each player, about 2 to 3 ms in the tick that
+    // spawned a cruiser, the server perf run's worst ticks. Only spots that could still win are checked now.
+    const { room } = suspect();
+    const physics = room.sim.physics;
+    const cast = physics.raycast.bind(physics);
+    let rays = 0;
+    let spawnRays = -1;
+    physics.raycast = (...args: Parameters<typeof cast>) => {
+      rays++;
+      return cast(...args);
+    };
+    for (let i = 0; i < 30 * 2 && spawnRays < 0; i++) {
+      rays = 0;
+      room.step();
+      if (cruisers(room).length) spawnRays = rays;
+    }
+    physics.raycast = cast;
+    expect(spawnRays).toBeGreaterThanOrEqual(0);
+    expect(spawnRays).toBeLessThan(10);
+  });
+
+  it('on an open road a cruiser runs down a family car flat out, but not a supercar', () => {
+    // The cruiser's pedal law (steerAt) on its own interceptor, straight down an empty road.
+    const v = { ...createVehicle(CRUISER_ID_BASE, 0, 0, 0), police: true };
+    let at30 = Infinity;
+    for (let i = 0; i < 30 * 20; i++) {
+      stepVehicle(v, { throttle: Math.max(-1, Math.min(1, (CHASE_SPEED - v.speed) * 0.35)), steer: 0 }, TICK_DT);
+      if (v.speed > 30 && at30 === Infinity) at30 = i * TICK_DT;
+    }
+    expect(at30).toBeLessThan(10);
+    expect(v.speed).toBeGreaterThan(Math.max(...CAR_CLASSES.slice(1).map((c) => c.maxSpeed)) * 0.97);
+    expect(v.speed).toBeLessThan(CHEETAH.maxSpeed * 0.7);
   });
 
   it('keeps chase speed sane and a tick of three cruisers cheap', () => {

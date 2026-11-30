@@ -1,4 +1,4 @@
-import { CloseCode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type BirdStateMessage } from '@game/shared';
+import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type BirdStateMessage, type PropStateMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number, hello: HelloMessage): void;
@@ -10,6 +10,7 @@ export interface ConnectionEvents {
   onCourt?(state: CourtStateMessage): void;
   onSpear?(state: SpearStateMessage): void;
   onBirds?(state: BirdStateMessage): void;
+  onProps?(state: PropStateMessage): void;
   onGear?(state: GearStateMessage): void;
   onVolley?(state: VolleyStateMessage): void;
   onSprint?(state: SprintStateMessage): void;
@@ -28,12 +29,12 @@ export class Connection {
   private recent: InputCommand[] = [];
 
   /**
-   * Joins `room` ('' for quick join), taking back an earlier player with `resume` when it is still in its grace.
+   * Joins `room` ('' for quick join into `mode`), taking back an earlier player with `resume` when it is still in its grace.
    * Nothing is sent until `connect()`: the Join goes out from the socket's open event, so open it only once the page
    * can answer at once (the server gives a silent socket `joinTimeoutMs`, and a slow device's first frame can block
    * the page for longer than that while it compiles shaders).
    */
-  constructor(private readonly url: string, private readonly events: ConnectionEvents, private readonly join: { room?: string; resume?: string } = {}) {}
+  constructor(private readonly url: string, private readonly events: ConnectionEvents, private readonly join: { room?: string; mode?: GameMode; resume?: string } = {}) {}
 
   /** Opens the socket and joins. Once only. */
   connect(): void {
@@ -42,7 +43,7 @@ export class Connection {
     this.ws = ws;
     ws.binaryType = 'arraybuffer';
     // The first message says where we're going; the server answers with Hello or a close code saying why not.
-    ws.addEventListener('open', () => ws.send(encode({ type: MessageType.Join, room: this.join.room ?? '', resume: this.join.resume ?? '', ticket: '' })), { once: true });
+    ws.addEventListener('open', () => ws.send(encode({ type: MessageType.Join, room: this.join.room ?? '', mode: this.join.mode ?? 'free', resume: this.join.resume ?? '', ticket: '' })), { once: true });
     ws.addEventListener('message', this.onMessage);
     ws.addEventListener('close', this.onCloseEvent);
   }
@@ -107,6 +108,7 @@ export class Connection {
     else if (message.type === MessageType.CourtState) this.events.onCourt?.(message);
     else if (message.type === MessageType.SpearState) this.events.onSpear?.(message);
     else if (message.type === MessageType.BirdState) this.events.onBirds?.(message);
+    else if (message.type === MessageType.PropState) this.events.onProps?.(message);
     else if (message.type === MessageType.GearState) this.events.onGear?.(message);
     else if (message.type === MessageType.VolleyState) this.events.onVolley?.(message);
     else if (message.type === MessageType.SprintState) this.events.onSprint?.(message);
