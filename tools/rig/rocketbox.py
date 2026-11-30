@@ -164,6 +164,7 @@ def retarget(clip, avatar, name):
     rest_loc = avatar.location.copy()
     scene = bpy.context.scene
     previous = {}
+    feet = []
     for f in range(start, end + 1):
         scene.frame_set(f)
         offset = clip.matrix_world @ clip.pose.bones['pelvis'].head - clip.matrix_world @ pelvis_ue.head_local
@@ -190,10 +191,34 @@ def retarget(clip, avatar, name):
             pb = avatar.pose.bones[b.name]
             pb.rotation_quaternion = q
             pb.keyframe_insert('rotation_quaternion', frame=f)
+        bpy.context.view_layer.update()
+        feet.append([avatar.matrix_world @ avatar.pose.bones[n].head for n in FEET])
     avatar.location = rest_loc
     target.use_fake_user = True
     avatar.animation_data.action = None
-    return target, start, end, 0.0
+    return target, start, end, stance_speed(feet, scene.render.fps) * (end - start) / scene.render.fps
+
+
+FEET = ('Bip01 L Foot', 'Bip01 R Foot')
+
+
+def stance_speed(feet, fps):
+    """
+    How fast the ground would pass under an in-place clip: the distance each foot slides back while planted (within
+    3 cm of the lowest it gets), over the time it is planted. Quaternius clips have no root motion, so this is the pace
+    their feet are planted at (0 for clips that stand still). Used to time the strafing clips to the player's speed.
+    """
+    distance = 0.0
+    frames = 0
+    for i in range(2):
+        floor = min(f[i].z for f in feet)
+        for a, b in zip(feet, feet[1:]):
+            if a[i].z < floor + 0.03 and b[i].z < floor + 0.03:
+                d = b[i] - a[i]
+                distance += (d.x * d.x + d.y * d.y) ** 0.5
+                frames += 1
+    speed = distance * fps / frames if frames else 0.0
+    return speed if speed > 0.05 else 0.0
 
 
 def clips(fbx, out, sources):
