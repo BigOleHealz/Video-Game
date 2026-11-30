@@ -11,6 +11,8 @@ export class InputSampler {
   private seq = 0;
   /** Use was pressed since the last sample (sent once as an edge event). */
   private usePressed = false;
+  /** Space went down: a jump on foot, sent once per press (held, Space is still the handbrake and RISE). */
+  private jumpPressed = false;
   private reloadPressed = false;
   private switchPressed = false;
   /** P: switch police heat on or off for yourself. */
@@ -57,11 +59,12 @@ export class InputSampler {
       (this.switchPressed || this.touch.switchPressed ? Buttons.Switch : 0) |
       (this.policePressed ? Buttons.Police : 0) |
       t.buttons |
-      (this.usePressed || this.touch.usePressed ? Buttons.Use : 0);
+      (this.usePressed || this.touch.usePressed ? Buttons.Use : 0) |
+      (this.jumpPressed || this.touch.jumpPressed ? Buttons.Jump : 0);
     const select = this.select;
-    this.usePressed = this.reloadPressed = this.switchPressed = this.policePressed = false;
+    this.usePressed = this.reloadPressed = this.switchPressed = this.policePressed = this.jumpPressed = false;
     this.select = undefined;
-    this.touch.usePressed = this.touch.reloadPressed = this.touch.switchPressed = false;
+    this.touch.usePressed = this.touch.reloadPressed = this.touch.switchPressed = this.touch.jumpPressed = false;
     const look = this.touch.takeLook();
     if (look.dx !== 0 || look.dy !== 0) this.looked = true;
     this.yaw -= look.dx * this.lookScale;
@@ -88,6 +91,7 @@ export class InputSampler {
   press(code: string, down: boolean): void {
     if (down && !this.keys.has(code)) {
       if (code === 'KeyE') this.usePressed = true;
+      if (code === 'Space') this.jumpPressed = true;
       if (code === 'KeyR') this.reloadPressed = true;
       if (code === 'KeyQ') this.switchPressed = true;
       if (code === 'KeyP') this.policePressed = true;
