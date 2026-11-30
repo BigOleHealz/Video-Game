@@ -23,7 +23,7 @@ export interface LobbyState {
 /** The home screen's mode cards, in GAME_MODES order. */
 export const MODE_CARDS: Record<GameMode, { title: string; blurb: string }> = {
   free: { title: 'Free Roam', blurb: 'The open city: cars, heists, the casino, and the police on your tail.' },
-  zombies: { title: 'Zombie Survival', blurb: 'Waves of the infected on empty streets. No police. Last as long as you can.' },
+  zombies: { title: 'Zombie Survival', blurb: 'An outbreak in the living city. Anyone bitten turns. The police fight them too. Last as long as you can.' },
 };
 
 /** The mode a home screen opens on: the one this browser played last, if it's one we know. */

@@ -175,7 +175,7 @@ describe('rooms', () => {
     for (const c of clients) c.ws.close();
   });
 
-  it('quick join keeps to the picked mode: Zombie Survival gets its own room, without police, pedestrians or traffic', async () => {
+  it('quick join keeps to the picked mode: Zombie Survival gets its own room, with the same city of police, pedestrians and traffic', async () => {
     server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: 4, peds: 4, police: true });
     const free = enter(server.url);
     expect(await free.hello()).toMatchObject({ room: 'bay-1', roomName: 'Bay 1', mode: 'free' });
@@ -186,8 +186,9 @@ describe('rooms', () => {
     expect(list.rooms).toMatchObject([{ id: 'bay-1', mode: 'free', players: 1 }, { id: 'zombies-1', mode: 'zombies', players: 1 }]);
     const zombies = server.rooms.slots.get('zombies-1')!.room;
     expect(zombies.mode).toBe('zombies');
-    expect(zombies.peds.count).toBe(0);
-    expect(zombies.police.sessions.get(hello.playerId)?.enabled).toBe(false);
+    expect(zombies.peds.count).toBe(4);
+    expect(zombies.traffic.drivers.size).toBeGreaterThan(0);
+    expect(zombies.police.sessions.get(hello.playerId)?.enabled).toBe(true);
     // The free-roam room keeps its city, and never starts a zombie game.
     expect(server.room.peds.peds.size).toBeGreaterThan(0);
     // Everyone in a zombie room plays, with no marker to find.
