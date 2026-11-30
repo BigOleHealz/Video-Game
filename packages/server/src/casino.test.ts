@@ -12,7 +12,7 @@ import {
   type CasinoStateMessage,
   type InputCommand,
 } from '@game/shared';
-import { BlackjackTable } from '@game/shared';
+import { BlackjackTable, SLOT_COOLDOWN_TICKS, SLOT_MACHINES, slotPayout } from '@game/shared';
 import { seededDecks } from './casino';
 import { Room } from './room';
 
@@ -22,8 +22,8 @@ const T = 9, N6 = 5, N7 = 6, N9 = 8, K = 12, A = 0;
 /** Deals exactly `cards`, in order, first. */
 const stacked = (cards: number[]) => () => [...Array.from({ length: 52 }, (_, i) => (i * 7) % 52).filter((c) => !cards.includes(c)), ...[...cards].reverse()];
 
-function setup(cards: number[] = [T, T, N9, N7]) {
-  const room = new Room(undefined, { startingCash: 500, casino: { makeDeck: stacked(cards) } });
+function setup(cards: number[] = [T, T, N9, N7], random?: () => number) {
+  const room = new Room(undefined, { startingCash: 500, casino: { makeDeck: stacked(cards), ...(random ? { random } : {}) } });
   const sent: { id: number; message: CasinoStateMessage }[] = [];
   const flush = () => room.casino.flush((id, message) => sent.push({ id, message }));
   const join = () => {
@@ -265,5 +265,93 @@ describe('Casino', () => {
       }
     }
     expect(rounds).toBe(600);
+  });
+
+  describe('slot machines', () => {
+    /** Reels from fixed rolls: the first roll of each reel picks its stop, so [0, 0, 0] is three cherries. */
+    const rolls = (...r: number[]) => {
+      let i = 0;
+      return () => r[i++ % r.length]!;
+    };
+    const atMachine = (ctx: ReturnType<typeof setup>, n = 0) => {
+      const id = ctx.join();
+      ctx.press(id, 1);
+      const p = ctx.room.sim.players.get(id)!;
+      const m = SLOT_MACHINES[n]!;
+      Object.assign(p, { x: m.front.x, z: m.front.z });
+      ctx.room.sim.physics.placeCharacter(id, p.x, 0, p.z);
+      return id;
+    };
+    const lastSlot = (ctx: ReturnType<typeof setup>, id: number) => ctx.sent.filter((m) => m.id === id).at(-1)!.message.you.slot;
+
+    it('takes the stake, pays the win, and tells the player what came up', () => {
+      const ctx = setup(undefined, rolls(0, 0, 0));
+      const id = atMachine(ctx, 3);
+      const before = ctx.room.wallet.cash(id);
+      ctx.room.casino.action(id, Action.Spin, 10, ctx.room.tick);
+      ctx.flush();
+      expect(ctx.room.wallet.cash(id)).toBe(before - 10 + 50);
+      expect(lastSlot(ctx, id)).toEqual({ seq: 1, machine: 3, reels: [0, 0, 0], stake: 10, payout: 50 });
+    });
+
+    it('keeps the stake on a loss, and counts each player\'s spins', () => {
+      const ctx = setup(undefined, rolls(0, 0.5, 0.9));
+      const id = atMachine(ctx);
+      const before = ctx.room.wallet.cash(id);
+      ctx.room.casino.action(id, Action.Spin, 20, ctx.room.tick);
+      ctx.flush();
+      expect(ctx.room.wallet.cash(id)).toBe(before - 20);
+      expect(lastSlot(ctx, id)).toMatchObject({ seq: 1, payout: 0, reels: [0, 1, 4] });
+      ctx.room.casino.action(id, Action.Spin, 20, ctx.room.tick + SLOT_COOLDOWN_TICKS);
+      ctx.flush();
+      expect(lastSlot(ctx, id).seq).toBe(2);
+    });
+
+    it('makes the reels settle before the next pull', () => {
+      const ctx = setup(undefined, rolls(0.1));
+      const id = atMachine(ctx);
+      const before = ctx.room.wallet.cash(id);
+      ctx.room.casino.action(id, Action.Spin, 10, 100);
+      ctx.room.casino.action(id, Action.Spin, 10, 100 + SLOT_COOLDOWN_TICKS - 1);
+      ctx.flush();
+      expect(ctx.room.wallet.cash(id)).toBe(before - 10 + slotPayout([0, 0, 0], 10));
+      expect(ctx.sent.at(-1)?.message.you.notice).toBe(CasinoNotice.Busy);
+    });
+
+    it('does nothing from away from a machine, with a wager that isn\'t offered, without the cash, or from a seat', () => {
+      const ctx = setup(undefined, rolls(0, 0, 0));
+      const id = atMachine(ctx);
+      const wallet = ctx.room.wallet;
+      const cash = wallet.cash(id);
+      ctx.room.casino.action(id, Action.Spin, 15, 10);
+      expect(ctx.room.wallet.cash(id)).toBe(cash);
+      const p = ctx.room.sim.players.get(id)!;
+      Object.assign(p, { x: -62, z: 160 });
+      ctx.room.casino.action(id, Action.Spin, 10, 10);
+      ctx.flush();
+      expect(ctx.sent.at(-1)?.message.you.notice).toBe(CasinoNotice.TooFar);
+      expect(wallet.cash(id)).toBe(cash);
+      // Broke.
+      const m = SLOT_MACHINES[0]!;
+      Object.assign(p, { x: m.front.x, z: m.front.z });
+      wallet.pay(id, cash, 'spent');
+      ctx.room.casino.action(id, Action.Spin, 10, 10);
+      ctx.flush();
+      expect(ctx.sent.at(-1)?.message.you.notice).toBe(CasinoNotice.NoFunds);
+      // Seated at the blackjack table, a player can't play the slots.
+      wallet.give(id, 100, 'top up');
+      ctx.toTable(id);
+      ctx.room.casino.action(id, Action.Sit, 0, 10);
+      ctx.room.casino.action(id, Action.Spin, 10, 10);
+      expect(wallet.cash(id)).toBe(100);
+    });
+
+    it('ignores a spin from outside the casino', () => {
+      const ctx = setup(undefined, rolls(0, 0, 0));
+      const id = ctx.join();
+      const before = ctx.room.wallet.cash(id);
+      ctx.room.casino.action(id, Action.Spin, 10, 10);
+      expect(ctx.room.wallet.cash(id)).toBe(before);
+    });
   });
 });

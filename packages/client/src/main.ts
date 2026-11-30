@@ -342,7 +342,7 @@ async function main(): Promise<void> {
   // Sea life downloads when the first animal comes within range (the bay's edge), not with the first load.
   let seaWarmed = !haveAssets;
   /** Bodies a shark has hold of, by ragdoll key, so they're let go when it does. */
-  const held = new Set<string>();
+  const jawHeld = new Set<string>();
   const jaw = new THREE.Vector3();
   world.scene.add(fx.group);
   /** Our last snapshot entry: health, weapon and ammo for the HUD. */
@@ -839,9 +839,9 @@ async function main(): Promise<void> {
       holding.add(key);
       ragdolls.hold(key, jaw);
     }
-    for (const key of held) if (!holding.has(key)) ragdolls.hold(key, null);
-    held.clear();
-    for (const key of holding) held.add(key);
+    for (const key of jawHeld) if (!holding.has(key)) ragdolls.hold(key, null);
+    jawHeld.clear();
+    for (const key of holding) jawHeld.add(key);
     ragdolls.step(frameDt);
     const modes = new Map<number, Mode>();
     const viewTick = Math.round(estimatedTick - INTERP_DELAY_TICKS);

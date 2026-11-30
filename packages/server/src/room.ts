@@ -104,6 +104,7 @@ export class Room {
     this.pursuit.enabled = options.cruisers ?? true;
     this.pursuit.patrols = this.traffic;
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
+    this.peds.onCall = (id, x, z, tick) => this.police.report(id, x, z, tick);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
     this.combat.onDeath = (id, tick) => {
       const player = this.sim.players.get(id);
