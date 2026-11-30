@@ -882,7 +882,7 @@ async function main(): Promise<void> {
       const seated = casinoUi.seat >= 0;
       // In the water guns stay quiet; with the head under, Fire is the speargun's (the server decides what it hits).
       const unarmed = predictor.state && inWater(predictor.state) && !canSpearfish(predictor.state) ? { ...raw, buttons: raw.buttons & ~Buttons.Fire } : raw;
-      const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | (seated ? Buttons.Sprint : 0)) } : unarmed);
+      const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | Buttons.Aim | (seated ? Buttons.Sprint : 0)) } : unarmed);
       previous = predictor.visual;
       previousY = predictor.state?.y ?? 0;
       const body = predictor.vehicle;
