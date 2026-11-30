@@ -91,11 +91,12 @@ export const RENTAL_DESK: Pose = { x: 86.2, z: -423.7, yaw: Math.PI };
 export const LANTERN_STREETS_Z = [-484, -437, -388];
 export const LANTERN_AVENUES_X = [-49, 49];
 
-const { west, east, north, south } = HARBOR_KEY;
 
+// A closed loop: the outer avenues end at the outer streets' far kerbs and the streets at the avenues', so no
+// road runs into the bay or onto the beach.
 const HARBOR_ROADS: Road[] = [
-  ...HARBOR_AVENUES_X.map((at): Road => ({ axis: 'ns', at, width: ROAD_WIDTH, from: north, to: south })),
-  ...HARBOR_STREETS_Z.map((at): Road => ({ axis: 'ew', at, width: ROAD_WIDTH, from: west, to: east })),
+  ...HARBOR_AVENUES_X.map((at): Road => ({ axis: 'ns', at, width: ROAD_WIDTH, from: HARBOR_STREETS_Z[0]! - ROAD_WIDTH / 2, to: HARBOR_STREETS_Z[2]! + ROAD_WIDTH / 2 })),
+  ...HARBOR_STREETS_Z.map((at): Road => ({ axis: 'ew', at, width: ROAD_WIDTH, from: HARBOR_AVENUES_X[0]! - ROAD_WIDTH / 2, to: HARBOR_AVENUES_X[1]! + ROAD_WIDTH / 2 })),
 ];
 
 /**
@@ -142,8 +143,8 @@ export const LANTERN_BUILDINGS: Footprint[] = [
   { id: 'lantern-service', kind: 'garage', name: 'Lantern Yacht Club Service', x: 61.5, z: -410, w: 8, d: 10, h: 6 },
 ];
 
-/** Avenue 0 runs unbroken from Lantern Point's north street, over both bridges, to the mainland's south edge. */
-const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP, to: MAINLAND_LAND.south };
+/** Avenue 0 runs unbroken from Lantern Point's north street, over both bridges, to the mainland's south street. */
+const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP, to: MAINLAND_ROADS.find((r) => r.axis === 'ns' && r.at === 0)!.to };
 
 const ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS, ...LANTERN_ROADS];
 const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS];

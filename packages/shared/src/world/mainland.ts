@@ -11,10 +11,24 @@ export const MAINLAND_BOUNDS = { west: -76, east: 43, north: -60, south: 76 };
 export const AVENUES_X = [-38, 0, 32];
 export const STREETS_Z = [-45, -9, 27, 61];
 
-const { west, east, north, south } = MAINLAND_BOUNDS;
+const { west, north } = MAINLAND_BOUNDS;
+const HALF = ROAD_WIDTH / 2;
+/**
+ * No road runs into the bay. The outer avenues end at the north and south streets' far kerbs (T-junctions), and
+ * the streets at avenue 32's far kerb, leaving the east promenade and the south shopfronts to people on foot.
+ * Avenue 0 carries on north onto the causeway. West, streets 27 and 61 carry on onto Palma de Sal's quay;
+ * streets -45 and -9 end in cul-de-sacs short of the west seawall.
+ */
+const AVENUE_TOP = STREETS_Z[0]! - HALF;
+const AVENUE_FOOT = STREETS_Z[STREETS_Z.length - 1]! + HALF;
+const STREET_END = AVENUES_X[AVENUES_X.length - 1]! + HALF;
+/** Where the west cul-de-sacs stop: 2 m of pavement to the seawall. */
+const CUL_DE_SAC_END = west + 2;
 export const MAINLAND_ROADS: Road[] = [
-  ...AVENUES_X.map((at): Road => ({ axis: 'ns', at, width: ROAD_WIDTH, from: north, to: south })),
-  ...STREETS_Z.map((at): Road => ({ axis: 'ew', at, width: ROAD_WIDTH, from: west, to: east })),
+  ...AVENUES_X.map((at): Road => ({ axis: 'ns', at, width: ROAD_WIDTH, from: at === 0 ? north : AVENUE_TOP, to: AVENUE_FOOT })),
+  ...STREETS_Z.map((at, i): Road => (i < 2
+    ? { axis: 'ew', at, width: ROAD_WIDTH, from: CUL_DE_SAC_END, to: STREET_END, culDeSac: 'from' }
+    : { axis: 'ew', at, width: ROAD_WIDTH, from: west, to: STREET_END })),
 ];
 
 /**

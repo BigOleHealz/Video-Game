@@ -758,7 +758,7 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 | plaster | PaintedPlaster017 | https://ambientcg.com/view?id=PaintedPlaster017 |
 | concrete | Concrete034 | https://ambientcg.com/view?id=Concrete034 |
 | roof | Concrete044C | https://ambientcg.com/view?id=Concrete044C |
-| sidewalk | Concrete031 | https://ambientcg.com/view?id=Concrete031 |
+| sidewalk | PavingStones136 | https://ambientcg.com/view?id=PavingStones136 |
 | asphalt | Asphalt031 | https://ambientcg.com/view?id=Asphalt031 |
 | tile | Tiles107 | https://ambientcg.com/view?id=Tiles107 |
 | metal | Metal049A | https://ambientcg.com/view?id=Metal049A |

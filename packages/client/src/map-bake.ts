@@ -1,4 +1,4 @@
-import type { BlockLayout } from '@game/shared';
+import { CUL_DE_SAC_RADIUS, type BlockLayout } from '@game/shared';
 
 /** The map's palette. Water is the background, so a bay shows as the dark between the islands. */
 export const MAP_COLOURS = {
@@ -49,6 +49,12 @@ export function bakeMap(layout: BlockLayout, scale = 2): BakedMap {
   for (const r of layout.roads) {
     if (r.axis === 'ns') ctx.fillRect(r.at - r.width / 2, r.from, r.width, r.to - r.from);
     else ctx.fillRect(r.from, r.at - r.width / 2, r.to - r.from, r.width);
+    if (r.culDeSac) {
+      const t = r.culDeSac === 'from' ? r.from + CUL_DE_SAC_RADIUS : r.to - CUL_DE_SAC_RADIUS;
+      ctx.beginPath();
+      ctx.arc(r.axis === 'ns' ? r.at : t, r.axis === 'ns' ? t : r.at, CUL_DE_SAC_RADIUS, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   ctx.fillStyle = MAP_COLOURS.building;
   for (const b of layout.buildings) ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
