@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
-import { CloseCode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type Message } from '@game/shared';
+import { CloseCode, decode, encode, MessageType, PROTOCOL_VERSION, type GameMode, type HelloMessage, type Message } from '@game/shared';
 import { startGameServer, type GameServer } from './game-server';
 
 let server: GameServer | null = null;
@@ -22,12 +22,12 @@ function connect(url: string, origin?: string) {
 }
 
 /** A browser-style client: opens with `?v=` and sends a Join first. */
-function enter(url: string, room = '', resume = '', version = PROTOCOL_VERSION) {
+function enter(url: string, room = '', resume = '', version = PROTOCOL_VERSION, mode: GameMode = 'free') {
   const ws = new WebSocket(`${url.replace('http', 'ws')}/ws?v=${version}`);
   ws.binaryType = 'arraybuffer';
   const messages: Message[] = [];
   ws.on('message', (data) => messages.push(decode(data as ArrayBuffer)));
-  ws.on('open', () => ws.send(encode({ type: MessageType.Join, room, resume, ticket: '' })));
+  ws.on('open', () => ws.send(encode({ type: MessageType.Join, room, mode, resume, ticket: '' })));
   const closed = new Promise<{ code: number; reason: string }>((resolve) => ws.once('close', (code, reason) => resolve({ code, reason: reason.toString() })));
   const hello = async (): Promise<HelloMessage> => {
     await waitFor(() => messages.some((m) => m.type === MessageType.Hello));
@@ -173,6 +173,28 @@ describe('rooms', () => {
     const seen = clients[0]!.messages.flatMap((m) => (m.type === MessageType.Snapshot ? m.players.map((p) => p.id) : []));
     expect(new Set(seen)).toEqual(new Set([hellos[0]!.playerId, hellos[1]!.playerId]));
     for (const c of clients) c.ws.close();
+  });
+
+  it('quick join keeps to the picked mode: Zombie Survival gets its own room, without police, pedestrians or traffic', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: 4, peds: 4, police: true });
+    const free = enter(server.url);
+    expect(await free.hello()).toMatchObject({ room: 'bay-1', roomName: 'Bay 1', mode: 'free' });
+    const z = enter(server.url, '', '', PROTOCOL_VERSION, 'zombies');
+    const hello = await z.hello();
+    expect(hello).toMatchObject({ room: 'zombies-1', roomName: 'Zombies 1', mode: 'zombies' });
+    const list = (await (await fetch(server.url + '/api/rooms')).json()) as { rooms: unknown[] };
+    expect(list.rooms).toMatchObject([{ id: 'bay-1', mode: 'free', players: 1 }, { id: 'zombies-1', mode: 'zombies', players: 1 }]);
+    const zombies = server.rooms.slots.get('zombies-1')!.room;
+    expect(zombies.mode).toBe('zombies');
+    expect(zombies.peds.count).toBe(0);
+    expect(zombies.police.sessions.get(hello.playerId)?.enabled).toBe(false);
+    // The free-roam room keeps its city, and never starts a zombie game.
+    expect(server.room.peds.peds.size).toBeGreaterThan(0);
+    // Everyone in a zombie room plays, with no marker to find.
+    await waitFor(() => zombies.zombies.isPlaying(hello.playerId));
+    expect(server.room.zombies.waves.phase).toBe('idle');
+    free.ws.close();
+    z.ws.close();
   });
 
   it('joins a named room, and says why when it is full, unknown, or the client is another version', async () => {
