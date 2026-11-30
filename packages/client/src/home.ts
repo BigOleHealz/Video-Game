@@ -1,13 +1,20 @@
 import { loadQualitySetting, saveQualitySetting, type QualitySetting } from './quality';
 import { serverOrigin } from './connection';
-import { lobbyView, noticeText, parseLobby, type HomeNotice, type LobbyState } from './lobby';
+import { GAME_MODES, type GameMode } from '@game/shared';
+import { initialMode, lobbyView, MODE_CARDS, noticeText, parseLobby, type HomeNotice, type LobbyState } from './lobby';
 
 export type { HomeNotice } from './lobby';
 
 const CSS = `.home{position:fixed;inset:0;z-index:20;overflow-y:auto;-webkit-overflow-scrolling:touch;background:radial-gradient(120% 80% at 50% 0%,#1c3a44 0%,#0b0d10 70%);color:#f2f4f0;font:15px/1.4 system-ui,sans-serif}
 .home-in{max-width:440px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 40px) 16px calc(env(safe-area-inset-bottom) + 32px)}
 .home h1{margin:0 0 4px;font-size:34px;letter-spacing:.04em}
-.home-sub{margin:0 0 28px;opacity:.7}
+.home-sub{margin:0 0 24px;opacity:.7}
+.home-modes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 14px}
+.home .home-mode{text-align:left;padding:14px;background:rgba(255,255,255,.06);color:#f2f4f0;border:2px solid transparent}
+.home .home-mode[aria-pressed=true]{border-color:#ffd27a;background:rgba(255,210,122,.12)}
+.home-mode b{display:block;font-size:17px;margin-bottom:4px}
+.home-mode span{display:block;font-size:13px;opacity:.75}
+@media (max-width:360px){.home-modes{grid-template-columns:1fr}}
 .home button{font:inherit;border:0;border-radius:12px;cursor:pointer;touch-action:manipulation}
 .home-play{display:block;width:100%;padding:16px;font-size:20px;font-weight:700;background:#ffd27a;color:#1a1408}
 .home-play:disabled,.home-row button:disabled{opacity:.4;cursor:default}
@@ -25,13 +32,15 @@ const CSS = `.home{position:fixed;inset:0;z-index:20;overflow-y:auto;-webkit-ove
 const REFRESH_MS = 5000;
 
 export interface HomeOptions {
-  /** Start a room: '' for quick join, else a room id. */
-  onPlay(room: string): void;
+  /** Start a room: '' for quick join into `mode`, else a room id (whose mode is its own). */
+  onPlay(room: string, mode: GameMode): void;
   notice?: HomeNotice;
 }
 
+const MODE_KEY = 'mode';
+
 /**
- * The home screen: Play (quick join), the room browser, and settings. Plain DOM over an empty page, so it shows at
+ * The home screen: the game modes, Play (quick join into the picked mode), that mode's rooms, and settings. Plain DOM over an empty page, so it shows at
  * once while the 3D code waits. Returns a function that removes it.
  */
 export function showHome(options: HomeOptions): () => void {
@@ -42,6 +51,7 @@ export function showHome(options: HomeOptions): () => void {
   root.innerHTML = `<div class="home-in">
     <h1></h1><p class="home-sub">Open-world crime sandbox on the bay</p>
     <div class="home-notice" hidden></div>
+    <div class="home-modes" role="group" aria-label="Game mode"></div>
     <button type="button" class="home-play">Play</button>
     <h2>Rooms</h2><div class="home-rooms"><div class="home-empty">Looking for rooms…</div></div>
     <h2>Settings</h2>
@@ -55,11 +65,36 @@ export function showHome(options: HomeOptions): () => void {
   quality.value = loadQualitySetting();
   quality.addEventListener('change', () => saveQualitySetting(quality.value as QualitySetting));
 
+  // The mode cards. The pick is remembered in this browser (a convenience: without storage it starts on Free Roam).
+  let stored: string | null = null;
+  try { stored = localStorage.getItem(MODE_KEY); } catch { /* storage off */ }
+  let mode = initialMode(stored);
+  const modes = root.querySelector<HTMLDivElement>('.home-modes')!;
+  const cards = new Map<GameMode, HTMLButtonElement>();
+  for (const m of GAME_MODES) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'home-mode';
+    card.dataset.mode = m;
+    const title = document.createElement('b');
+    title.textContent = MODE_CARDS[m].title;
+    const blurb = document.createElement('span');
+    blurb.textContent = MODE_CARDS[m].blurb;
+    card.append(title, blurb);
+    card.addEventListener('click', () => {
+      mode = m;
+      try { localStorage.setItem(MODE_KEY, m); } catch { /* storage off */ }
+      render();
+    });
+    cards.set(m, card);
+    modes.append(card);
+  }
+
   let picked = false;
   const go = (room: string): void => {
     if (picked) return;
     picked = true;
-    options.onPlay(room);
+    options.onPlay(room, mode);
   };
   play.addEventListener('click', () => go(''));
 
@@ -80,7 +115,9 @@ export function showHome(options: HomeOptions): () => void {
   let latest: LobbyState | null = null;
   let unreachable = false;
   const render = (): void => {
-    const view = lobbyView(latest);
+    for (const [m, card] of cards) card.setAttribute('aria-pressed', String(m === mode));
+    play.textContent = `Play ${MODE_CARDS[mode].title}`;
+    const view = lobbyView(latest, mode);
     play.disabled = !view.canPlay;
     if (view.stale) showNotice(noticeText({ kind: 'version' }), true);
     else if (view.note) showNotice(view.note, false);
@@ -90,7 +127,7 @@ export function showHome(options: HomeOptions): () => void {
     if (!view.rooms.length) {
       const empty = document.createElement('div');
       empty.className = 'home-empty';
-      empty.textContent = latest ? 'No rooms open yet. Play starts one.' : 'Looking for rooms…';
+      empty.textContent = latest ? `No ${MODE_CARDS[mode].title} rooms open yet. Play starts one.` : 'Looking for rooms…';
       list.append(empty);
       return;
     }
@@ -128,6 +165,7 @@ export function showHome(options: HomeOptions): () => void {
   };
   document.head.append(style);
   document.body.append(root);
+  render();
   void refresh();
 
   return () => {

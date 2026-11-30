@@ -45,6 +45,8 @@ export interface HelloMessage {
   room: string;
   /** Its display name ("Bay 2"). */
   roomName: string;
+  /** What the room plays. */
+  mode: GameMode;
   capacity: number;
   /** Hex token that reattaches this socket's player within the reconnect grace. Keep it out of URLs. */
   resume: string;
@@ -57,10 +59,29 @@ export interface JoinMessage {
   type: typeof JOIN_TYPE;
   /** '' for quick join. */
   room: string;
+  /** For quick join: which mode's rooms to pick from. A named room has its own mode, so this is ignored then. */
+  mode: GameMode;
   /** '' for a fresh join, else the token from an earlier Hello. */
   resume: string;
   /** '' for a guest. O2: a signed join ticket from the directory. */
   ticket: string;
+}
+
+/**
+ * What a room plays. Every room runs one mode for its whole life, chosen from the home screen: free roam is the open
+ * city; zombie survival is waves of the infected with the police, pedestrians and traffic off. On the wire a mode is
+ * its index here, so new modes go at the end.
+ */
+export const GAME_MODES = ['free', 'zombies'] as const;
+export type GameMode = (typeof GAME_MODES)[number];
+
+export const isGameMode = (value: unknown): value is GameMode => typeof value === 'string' && (GAME_MODES as readonly string[]).includes(value);
+
+const modeByte = (mode: GameMode): number => GAME_MODES.indexOf(mode);
+function modeOf(byte: number): GameMode {
+  const mode = GAME_MODES[byte];
+  if (!mode) throw new SessionCodecError('unknown game mode');
+  return mode;
 }
 
 export class SessionCodecError extends Error {}
@@ -88,7 +109,7 @@ function tokenBytes(hex: string): Uint8Array {
 const hexOf = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
 export function helloSize(m: HelloMessage): number {
-  return 4 + 4 + 1 + bytesOf(m.room, 32, 'room id').length + 1 + bytesOf(m.roomName, MAX_ROOM_NAME, 'room name').length + 1 + 1 + tokenBytes(m.resume).length + 1;
+  return 4 + 4 + 1 + bytesOf(m.room, 32, 'room id').length + 1 + bytesOf(m.roomName, MAX_ROOM_NAME, 'room name').length + 1 + 1 + 1 + tokenBytes(m.resume).length + 1;
 }
 
 export function writeHello(m: HelloMessage, view: DataView, start: number): void {
@@ -97,6 +118,7 @@ export function writeHello(m: HelloMessage, view: DataView, start: number): void
   view.setUint32(o, m.tick); o += 4;
   o = writeBytes(view, o, bytesOf(m.room, 32, 'room id'));
   o = writeBytes(view, o, bytesOf(m.roomName, MAX_ROOM_NAME, 'room name'));
+  view.setUint8(o++, modeByte(m.mode));
   view.setUint8(o++, Math.max(0, Math.min(255, m.capacity)));
   o = writeBytes(view, o, tokenBytes(m.resume));
   view.setUint8(o, m.resumed ? 1 : 0);
@@ -108,19 +130,21 @@ export function readHello(view: DataView, start: number): HelloMessage {
   const tick = r.u32();
   const room = r.text(32);
   const roomName = r.text(MAX_ROOM_NAME);
+  const mode = modeOf(r.u8());
   const capacity = r.u8();
   const token = r.bytes(RESUME_BYTES);
   const resumed = r.u8() === 1;
-  return { type: HELLO_TYPE, playerId, tick, room, roomName, capacity, resume: hexOf(token), resumed };
+  return { type: HELLO_TYPE, playerId, tick, room, roomName, mode, capacity, resume: hexOf(token), resumed };
 }
 
 export function joinSize(m: JoinMessage): number {
-  return 1 + bytesOf(m.room, 32, 'room id').length + 1 + tokenBytes(m.resume).length + 2 + bytesOf(m.ticket, MAX_TICKET, 'ticket').length;
+  return 1 + bytesOf(m.room, 32, 'room id').length + 1 + 1 + tokenBytes(m.resume).length + 2 + bytesOf(m.ticket, MAX_TICKET, 'ticket').length;
 }
 
 export function writeJoin(m: JoinMessage, view: DataView, start: number): void {
   if (m.room !== '' && !ROOM_ID_PATTERN.test(m.room)) throw new SessionCodecError('bad room id');
   let o = writeBytes(view, start, bytesOf(m.room, 32, 'room id'));
+  view.setUint8(o++, modeByte(m.mode));
   o = writeBytes(view, o, tokenBytes(m.resume));
   const ticket = bytesOf(m.ticket, MAX_TICKET, 'ticket');
   view.setUint16(o, ticket.length); o += 2;
@@ -131,12 +155,13 @@ export function readJoin(view: DataView, start: number): JoinMessage {
   const r = new Reader(view, start);
   const room = r.text(32);
   if (room !== '' && !ROOM_ID_PATTERN.test(room)) throw new SessionCodecError('bad room id');
+  const mode = modeOf(r.u8());
   const token = r.bytes(RESUME_BYTES);
   if (token.length !== 0 && token.length !== RESUME_BYTES) throw new SessionCodecError('bad resume token');
   const ticketLength = r.u16();
   if (ticketLength > MAX_TICKET) throw new SessionCodecError('ticket too long');
   const ticket = r.decode(r.raw(ticketLength));
-  return { type: JOIN_TYPE, room, resume: hexOf(token), ticket };
+  return { type: JOIN_TYPE, room, mode, resume: hexOf(token), ticket };
 }
 
 /** A u8 length, then that many bytes. */

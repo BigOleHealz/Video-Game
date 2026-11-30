@@ -79,6 +79,8 @@ export function fuelLabel(fuel: number, pump?: string): string {
 
 /** Crosshair, health, ammo, hit markers, a damage flash and the death screen. DOM only; one dispose(). */
 export class Hud {
+  /** Whether this room has police at all (Zombie Survival has none): without them there's no switch to offer. */
+  police = true;
   private root = document.createElement('div');
   private style = document.createElement('style');
   private cross: HTMLElement;
@@ -203,7 +205,7 @@ export class Hud {
     this.wantedKey = key;
     this.wanted.className = `hud-wanted ${w?.phase ?? 'off'}`;
     if (!w || w.phase === 'off') {
-      this.wanted.innerHTML = matchMedia('(pointer:coarse)').matches ? '' : 'POLICE OFF · P';
+      this.wanted.innerHTML = !this.police || matchMedia('(pointer:coarse)').matches ? '' : 'POLICE OFF · P';
       return;
     }
     if (!w.stars) {

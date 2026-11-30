@@ -87,7 +87,8 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   const clock = options.clock ?? systemClock;
   const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.armory ? { armory: options.armory } : {}) };
   const rooms = new RoomManager(
-    () => new Room(undefined, { ...roomOptions, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),
+    // Zombie Survival clears the streets: no pedestrians, traffic or police, just the infected.
+    (_index, mode) => new Room(undefined, { ...roomOptions, ...(mode === 'zombies' ? { traffic: 0, peds: 0, police: false } : {}), mode, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),
     {
       capacity: options.roomCapacity ?? DEFAULT_ROOM_OPTIONS.capacity,
       maxRooms: options.maxRooms ?? DEFAULT_ROOM_OPTIONS.maxRooms,
@@ -226,7 +227,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     }
     rooms.touch(slot);
     if (!loop.running) loop.start();
-    ws.send(encode({ type: MessageType.Hello, playerId: id, tick: room.tick, room: slot.id, roomName: slot.name, capacity: rooms.options.capacity, resume: token, resumed }));
+    ws.send(encode({ type: MessageType.Hello, playerId: id, tick: room.tick, room: slot.id, roomName: slot.name, mode: slot.mode, capacity: rooms.options.capacity, resume: token, resumed }));
     const rides = room.skatePark?.takeRides(true);
     if (rides) ws.send(encode({ type: MessageType.Rides, rides }));
     // Send a baseline at once so the joiner doesn't wait for the next snapshot.
@@ -265,7 +266,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   };
 
   /** Where a Join goes: back to its own player, into the named room, or quick join. */
-  const join = (ws: WebSocket, message: Pick<JoinMessage, 'room' | 'resume' | 'ticket'>): void => {
+  const join = (ws: WebSocket, message: Pick<JoinMessage, 'room' | 'mode' | 'resume' | 'ticket'>): void => {
     // O2: verify `message.ticket` (a signed join ticket) here and key the player by account. Guests have none.
     if (draining) return ws.close(CloseCode.Restarting, 'restarting');
     const back = message.resume ? resumable.get(message.resume) : undefined;
@@ -274,7 +275,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       home.room.resetConnection(back.player);
       return attach(home, back.player, ws, true);
     }
-    const target = message.room ? rooms.named(message.room) : rooms.quick();
+    const target = message.room ? rooms.named(message.room) : rooms.quick(message.mode);
     if (target === null || target === CloseCode.Full) return ws.close(CloseCode.Full, 'room full');
     if (target === CloseCode.NoRoom) return ws.close(CloseCode.NoRoom, 'no such room');
     attach(target, target.room.addPlayer().id, ws, false);
@@ -327,7 +328,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const version = url.searchParams.get('v');
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.binaryType = 'arraybuffer';
-      if (version === null) return join(ws, { room: '', resume: '', ticket: '' });
+      if (version === null) return join(ws, { room: '', mode: 'free', resume: '', ticket: '' });
       // A client from another build gets told so before it decodes anything (close codes don't depend on the protocol).
       if (version !== String(PROTOCOL_VERSION)) return ws.close(CloseCode.Version, `server protocol v${PROTOCOL_VERSION}`);
       const timer = setTimeout(() => ws.close(CloseCode.Timeout, 'no join'), joinTimeoutMs);

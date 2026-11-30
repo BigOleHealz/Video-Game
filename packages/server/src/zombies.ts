@@ -17,7 +17,6 @@ import {
   ZOMBIE_WALK_SPEED,
   ZOMBIE_WALKER_HEALTH,
   ZOMBIE_WAVE_BONUS,
-  ZOMBIE_ZONE,
   runnerShare,
   TICK_DT,
   TICK_HZ,
@@ -79,8 +78,9 @@ const SPAWN_TRIES = 40;
 const TURN_RATE = 6;
 
 /**
- * Zombie Survival on the server: one game per room (rules in shared/zombies). Players join by walking onto the
- * marker on foot. The infected follow the sidewalk graph towards their nearest player (a breadth-first table per
+ * Zombie Survival on the server: one game per room (rules in shared/zombies), in rooms whose mode is Zombie Survival.
+ * Everyone in such a room plays: a game starts as soon as someone is there, a player who goes down sits out the rest
+ * of it, and the next game takes everyone in again. The infected follow the sidewalk graph towards their nearest player (a breadth-first table per
  * player, refreshed twice a second) and go straight at them once close, so a tick costs a few multiplies per
  * zombie (at most 20). They take hits through the room's combat like pedestrians do and ride the pedestrian
  * snapshot, so the wire has no per-zombie format.
@@ -89,6 +89,8 @@ export class Zombies {
   readonly waves = new ZombieWaves();
   readonly zombies = new Map<number, Zombie>();
   private readonly joined = new Set<number>();
+  /** Went down in this game: they sit it out (respawned) and play the next one. */
+  private readonly fallen = new Set<number>();
   private readonly routes = new Map<number, Route>();
   private readonly dirty = new Set<number>();
   private living: Zombie[] = [];
@@ -101,6 +103,8 @@ export class Zombies {
     private readonly nodes: readonly WalkNode[],
     private readonly rng: Rng,
     private readonly host: ZombieHost,
+    /** Whether this room plays at all (a Zombie Survival room). Elsewhere nobody is ever enrolled. */
+    private readonly on = true,
   ) {}
 
   /** A newcomer gets the room's state once. */
@@ -110,6 +114,7 @@ export class Zombies {
 
   remove(id: number): void {
     this.joined.delete(id);
+    this.fallen.delete(id);
     this.routes.delete(id);
     this.dirty.delete(id);
   }
@@ -155,10 +160,11 @@ export class Zombies {
   step(tick: number): void {
     if (this.lastPhase === 'over' && this.waves.phase === 'idle') {
       // The result screen is over: the street is cleared and the game forgets who played. This comes before enrolling,
-      // so a player still standing on the marker starts the next game on a clean street.
+      // so the room starts the next game on a clean street.
       this.zombies.clear();
       this.living = [];
       this.joined.clear();
+      this.fallen.clear();
       this.routes.clear();
       for (const id of this.sim.players.keys()) this.dirty.add(id);
     }
@@ -211,13 +217,12 @@ export class Zombies {
     return out;
   }
 
-  /** Players on foot and standing in the marker join the game, and the first one starts it. */
+  /** Everyone in the room who is up and hasn't gone down this game joins it; the first one starts it. */
   private enrol(tick: number): void {
     const phase = this.waves.phase;
-    if (phase === 'over') return;
+    if (!this.on || phase === 'over') return;
     for (const [id, p] of this.sim.players) {
-      if (this.joined.has(id) || p.vehicle || isDead(p)) continue;
-      if (Math.hypot(p.x - ZOMBIE_ZONE.x, p.z - ZOMBIE_ZONE.z) > ZOMBIE_ZONE.radius) continue;
+      if (this.joined.has(id) || this.fallen.has(id) || isDead(p)) continue;
       this.joined.add(id);
       this.dirty.add(id);
       this.waves.revision++;
@@ -230,9 +235,10 @@ export class Zombies {
     const out: { id: number; x: number; z: number; vehicle: boolean }[] = [];
     for (const id of this.joined) {
       const p = this.sim.players.get(id);
-      // Down for good: no respawning back into the fight, but they can walk onto the marker to join again.
+      // Down for good: no respawning back into the fight; they play the next game.
       if (!p || isDead(p)) {
         this.joined.delete(id);
+        if (p) this.fallen.add(id);
         this.dirty.add(id);
         continue;
       }
