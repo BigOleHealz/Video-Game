@@ -9,6 +9,7 @@ import { MARKET_STATICS } from './market';
 import { COURT_STATICS } from './leisure/basketball';
 import { VOLLEY_POSTS } from './leisure/volleyball';
 import { CLUB_STATICS } from './leisure/beach-club';
+import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
 import { shoreEdges, type BlockLayout } from './world/block';
@@ -83,6 +84,8 @@ export class PhysicsWorld {
   private rails = new Set<number>();
   /** Swimmers move with their own controller: no stepping up or snapping down, and the bay has no floor collider. */
   private swimController: RAPIER.KinematicCharacterController;
+  /** The skate park's rails, by handle: walkers meet them, riders grind them (ride.ts) and pass by them. */
+  private skateRails = new Set<number>();
   private dirty = true;
   private vaultDoor: RAPIER.Collider;
 
@@ -134,7 +137,11 @@ export class PhysicsWorld {
     if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of GROUNDS_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The basketball hoop's pole, the volleyball net's posts and the Beach Club's deck, stairs and furniture, where the
     // layout has Harbor Key's beach.
-    if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) for (const b of [...COURT_STATICS, ...VOLLEY_POSTS, ...CLUB_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) {
+      for (const b of [...COURT_STATICS, ...VOLLEY_POSTS, ...CLUB_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      // And the skate park's rails.
+      for (const b of SKATE_STATICS) this.skateRails.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
+    }
     const d = VAULT_DOOR_BOX;
     this.vaultDoor = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz).setTranslation(d.x, d.y, d.z));
     // Pelican Fuel's pump islands, where the layout has the station.
@@ -239,6 +246,27 @@ export class PhysicsWorld {
     }
     this.flush();
     this.swimController.computeColliderMovement(collider, { x: dx, y: 0, z: dz }, undefined, undefined, (other) => !this.isCharacter(other) && !this.boxByHandle.has(other.handle));
+    const move = this.swimController.computedMovement();
+    const next = { x: t0.x + move.x, y: y + CAPSULE_LIFT, z: t0.z + move.z };
+    collider.setTranslation(next);
+    return { x: next.x, z: next.z };
+  }
+
+  /**
+   * Moves a rider by `dx, dz` with their feet at `y` (set by the ride, not by the ground: ride.ts finds the floor),
+   * sliding along walls, cars and anything else at their height. The ground slabs, other people and the skate park's
+   * rails are left out. Returns the resolved position.
+   */
+  moveRider(id: number, dx: number, dz: number, y: number): { x: number; z: number } {
+    const collider = this.characters.get(id);
+    if (!collider) throw new Error(`no character ${id}`);
+    const t0 = collider.translation();
+    if (Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4) {
+      collider.setTranslation({ x: t0.x, y: y + CAPSULE_LIFT, z: t0.z });
+      this.dirty = true;
+    }
+    this.flush();
+    this.swimController.computeColliderMovement(collider, { x: dx, y: 0, z: dz }, undefined, undefined, (other) => !this.isCharacter(other) && !this.ground.has(other.handle) && !this.skateRails.has(other.handle));
     const move = this.swimController.computedMovement();
     const next = { x: t0.x + move.x, y: y + CAPSULE_LIFT, z: t0.z + move.z };
     collider.setTranslation(next);

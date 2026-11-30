@@ -9,6 +9,7 @@ import {
   OFFICER_BODY_TICKS,
   OFFICER_FIRE_RANGE,
   OFFICER_FIRST_SHOT_TICKS,
+  ARMOURED_HEALTH_FACTOR,
   OFFICER_HEALTH,
   OFFICER_ID_BASE,
   OFFICER_RUN_SPEED,
@@ -474,11 +475,17 @@ export class Police {
     const id = this.nextId++;
     if (this.nextId > 0xfff0) this.nextId = OFFICER_ID_BASE;
     this.officers.set(id, {
-      id, x, y: 0, z, yaw, health: OFFICER_HEALTH, target, look: look % POLICE_LOOKS,
+      id, x, y: 0, z, yaw, health: this.armoured(target) ? OFFICER_HEALTH * ARMOURED_HEALTH_FACTOR : OFFICER_HEALTH, target, look: look % POLICE_LOOKS,
       speed: 0, visible: false, nextSense: tick, nextShot: tick + OFFICER_FIRST_SHOT_TICKS, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, route: [], flank: null, flankAngle: null,
     });
     this.alive.push(this.officers.get(id)!);
     return id;
+  }
+
+  /** Whether this suspect has the five-star response. */
+  private armoured(target: number): boolean {
+    const s = this.sessions.get(target);
+    return !!s && starsFor(s.heat) >= 5;
   }
 
   /** Takes a living officer off the street (back into their cruiser). */

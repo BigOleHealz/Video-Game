@@ -9,6 +9,8 @@ import {
   MAINLAND,
   MAX_HEALTH,
   OFFICER_HEALTH,
+  officersFor,
+  ARMOURED_HEALTH_FACTOR,
   POLICE_LOOK,
   signalLight,
   starsFor,
@@ -79,6 +81,19 @@ describe('police', () => {
     const crew = ids.map((id) => room.police.officers.get(id)!).filter((o) => o.health > 0);
     expect(crew.length).toBeGreaterThan(1);
     for (const o of crew) for (const m of crew) if (o !== m) expect(Math.hypot(o.x - m.x, o.z - m.z)).toBeGreaterThan(1);
+  });
+
+  it('five stars sends a bigger, armoured response', () => {
+    expect(officersFor(5)).toBeGreaterThan(officersFor(4));
+    const { room, a } = scene();
+    for (let i = 0; i < 3; i++) room.police.record(a.id, 'bank', room.tick);
+    expect(room.police.view(a.id, room.tick).stars).toBe(5);
+    room.step();
+    const crew = [...room.police.officers.values()];
+    expect(crew.length).toBeGreaterThan(0);
+    for (const o of crew) expect(o.health).toBe(OFFICER_HEALTH * ARMOURED_HEALTH_FACTOR);
+    run(room, 30 * 6);
+    expect(room.police.officers.size).toBeGreaterThan(officersFor(4));
   });
 
   it('with heat switched off, crimes add nothing; switching it off mid-chase recalls the police', () => {
