@@ -3,7 +3,7 @@ import {
   DROPPED_PICKUP_TICKS,
   isDead,
   MAX_PICKUPS_PER_SNAPSHOT,
-  PICKUP_RADIUS,
+  WEAPON_PICKUP_RADIUS,
   PICKUP_RESPAWN_TICKS,
   PICKUP_SPOTS,
   type Simulation,
@@ -68,5 +68,5 @@ export class WeaponPickups {
 }
 
 function near(p: { x: number; y: number; z: number }, k: WeaponPickup): boolean {
-  return Math.abs(p.y - k.y) < 1.5 && Math.hypot(p.x - k.x, p.z - k.z) <= PICKUP_RADIUS;
+  return Math.abs(p.y - k.y) < 1.5 && Math.hypot(p.x - k.x, p.z - k.z) <= WEAPON_PICKUP_RADIUS;
 }

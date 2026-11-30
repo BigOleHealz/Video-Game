@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BODY_RADIUS, meleeTarget, nextWeapon, STARTING_WEAPONS, Weapon, weaponBit, WEAPONS } from './combat';
-import { PICKUP_RADIUS, PICKUP_SPOTS } from './pickups';
+import { WEAPON_PICKUP_RADIUS, PICKUP_SPOTS } from './pickups';
 import { MAINLAND } from './world/mainland';
 
 const bat = WEAPONS[Weapon.Bat]!;
@@ -73,7 +73,7 @@ describe('pickup spots', () => {
       for (const f of MAINLAND.buildings) expect(Math.abs(s.x - f.x) < f.w / 2 + 0.5 && Math.abs(s.z - f.z) < f.d / 2 + 0.5).toBe(false);
       for (const l of MAINLAND.lamps) expect(Math.hypot(s.x - l.x, s.z - l.z)).toBeGreaterThan(1.5);
       // Not underfoot at the spawn: a new player walks to it.
-      expect(Math.hypot(s.x - MAINLAND.spawn.x, s.z - MAINLAND.spawn.z)).toBeGreaterThan(PICKUP_RADIUS + 2);
+      expect(Math.hypot(s.x - MAINLAND.spawn.x, s.z - MAINLAND.spawn.z)).toBeGreaterThan(WEAPON_PICKUP_RADIUS + 2);
     }
   });
 });

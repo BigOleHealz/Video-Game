@@ -14,7 +14,7 @@ export interface WeaponPickup {
 }
 
 /** Walking this close (ground distance, centre to pickup) takes it. */
-export const PICKUP_RADIUS = 1.1;
+export const WEAPON_PICKUP_RADIUS = 1.1;
 /** A placed pickup comes back this long after it was taken. */
 export const PICKUP_RESPAWN_TICKS = 30 * TICK_HZ;
 /** A weapon dropped by someone who died lies there this long. */
