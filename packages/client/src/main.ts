@@ -71,6 +71,7 @@ import { HeliView } from './heli-view';
 import { PoliceLights } from './police-lights';
 import { CARBINE_MODEL, Weapons } from './weapons';
 import { AssetLibrary, disposeObject } from './assets';
+import { ScreenFade } from './screen-fade';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
 import { CloseCode } from '@game/shared';
 import { showHome } from './home';
@@ -227,6 +228,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // Kit-built buildings and textured streets when the asset build has the kit; the greybox otherwise (dev without `pnpm assets`).
   const kit = haveAssets ? await Kit.load(assets, profile).catch((e: unknown) => { console.warn('building kit failed to load', e); return null; }) : null;
   const disposers: (() => void)[] = [];
+  const fade = new ScreenFade();
+  disposers.push(() => fade.dispose());
   let skin: ChunkSkin | null = null;
   let props: StreetProps | null = null;
   let signs: Signs | null = null;
@@ -777,6 +780,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       }
     },
     onCasino(state) {
+      if (state.inside !== (casino !== null)) fade.flash();
       casino = state.inside ? state : null;
       casinoUi.update(state);
       if (state.inside) {

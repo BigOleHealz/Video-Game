@@ -4,6 +4,9 @@ import {
   Buttons,
   CASINO_ARRIVE,
   CASINO_DOOR,
+  CASINO_DOOR_WALK,
+  CASINO_DOOR_EXIT,
+  CASINO_EXIT_WALK,
   CASINO_EXIT_PAD,
   CasinoActionCode as Action,
   CasinoNotice,
@@ -66,6 +69,36 @@ describe('Casino', () => {
     expect(inCasinoRoom(p.x, p.z)).toBe(false);
     flush();
     expect(sent.at(-1)?.message.inside).toBe(false);
+  });
+
+  it('opens on approach: walking into the door goes in, walking into the lobby doorway comes out, and stepping out does not re-enter', () => {
+    const { room, join } = setup();
+    const id = join();
+    const p = room.sim.players.get(id)!;
+    const put = (x: number, z: number) => {
+      Object.assign(p, { x, z });
+      room.sim.physics.placeCharacter(id, x, 0, z);
+      room.step();
+    };
+    // Standing at the door, short of the tower's face: nothing happens.
+    put(CASINO_DOOR_WALK.x + 0.6, CASINO_DOOR.z);
+    expect(room.casino.isInside(id)).toBe(false);
+    // Beside the doorway, not in it.
+    put(CASINO_DOOR_WALK.x - 0.2, CASINO_DOOR.z + CASINO_DOOR_WALK.halfWidth + 1);
+    expect(room.casino.isInside(id)).toBe(false);
+    // Walk into the door.
+    put(CASINO_DOOR_WALK.x - 0.1, CASINO_DOOR.z);
+    expect(room.casino.isInside(id)).toBe(true);
+    expect(p.z).toBeCloseTo(CASINO_ARRIVE.z, 1);
+    // Arriving puts you short of the exit doorway, so you stay in.
+    room.step();
+    expect(room.casino.isInside(id)).toBe(true);
+    // Walk into the lobby doorway: out, onto the spot short of the door's walk-in line.
+    put(CASINO_EXIT_PAD.x, CASINO_EXIT_WALK.z + 0.2);
+    expect(room.casino.isInside(id)).toBe(false);
+    expect(p.x).toBeCloseTo(CASINO_DOOR_EXIT.x, 1);
+    room.step();
+    expect(room.casino.isInside(id)).toBe(false);
   });
 
   it('does nothing from far away, or from inside a car', () => {
