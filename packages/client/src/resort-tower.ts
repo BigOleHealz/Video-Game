@@ -153,8 +153,10 @@ function toBuffer(g: TowerGeometry): THREE.BufferGeometry {
  * the real scene: the bay, the city and the sky, captured from the tower's own position (see stepReflection), not a
  * painted gradient. At night a share of the rooms behind the glass glow warm.
  */
-/** The least time between the starts of two reflection captures (ms). */
-const RECAPTURE_MS = 30_000;
+/** The least time between the starts of two reflection captures (ms). Six face renders of the city are a real cost on a
+ * slow device (a capture on each step of the Medium soak, which scrubs the clock, slowed it by a third), and the sky moves
+ * slowly enough that a two-minute-old reflection reads the same. */
+const RECAPTURE_MS = 120_000;
 
 export class ResortTower {
   readonly group = new THREE.Group();
