@@ -23,6 +23,7 @@ export * from './heat';
 export * from './economy';
 export * from './towers';
 export * from './estates';
+export * from './sprint';
 export * from './bank';
 export * from './market';
 export * from './fuel';
