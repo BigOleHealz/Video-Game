@@ -10,6 +10,7 @@ import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
 import { Tracers } from './tracers';
+import { CashBags } from './cash-bags';
 import { Effects } from './fx';
 import { CarFleet, type CarPose } from './car-fleet';
 import { PedestrianView } from './pedestrians-view';
@@ -213,6 +214,8 @@ async function main(): Promise<void> {
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
+  const bags = new CashBags();
+  world.scene.add(bags.mesh);
   const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28 });
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low');
   world.scene.add(fx.group);
@@ -258,6 +261,7 @@ async function main(): Promise<void> {
         fx.blast(b.x, b.y, b.z, camera);
         ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
       }
+      bags.set(snapshot.drops ?? []);
       audio.snapshot(snapshot, playerId);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
@@ -299,6 +303,10 @@ async function main(): Promise<void> {
     get driving() { return predictor?.state?.vehicle ?? 0; },
     get health() { return selfSnap?.health ?? 0; },
     get wanted() { return selfSnap?.wanted ?? null; },
+    get cash() { return selfSnap?.cash ?? 0; },
+    /** Cash bags this client is drawing. */
+    get bags() { return bags.count; },
+    get drops() { return bags.list; },
     get ammo() { return selfSnap?.ammo ?? 0; },
     get shots() { return shotsSeen; },
     get blasts() { return fx.blasts; },
@@ -561,8 +569,9 @@ async function main(): Promise<void> {
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
     destructionView.update(frameDt, movers);
     tracers.update(frameDt);
+    bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
-    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted });
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, cash: selfSnap.cash });
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.peds = peds;
     audio.update({
@@ -609,6 +618,7 @@ async function main(): Promise<void> {
     casinoUi.dispose();
     casinoRoom?.dispose();
     tracers.dispose();
+    bags.dispose();
     fx.dispose();
     fleet.dispose();
     drivers.dispose();
