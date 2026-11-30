@@ -172,12 +172,22 @@ describe('causeway', () => {
 describe('bay lands', () => {
   it('foams against solid land, not along the bridge, and gives touching lands one shelf', () => {
     const { lands, shelves } = bayLands(CITY.lands, 0.5);
-    // Mainland, Harbor Key and its beach; the causeway is left to its piers.
-    expect(lands.length).toBe(CITY.lands.filter((l) => l.kind !== 'bridge').length);
+    // Mainland, Harbor Key and its beach; the causeway is left to its piers, and the marina's piers to the water under them.
+    expect(lands.length).toBe(CITY.lands.filter((l) => l.kind !== 'bridge' && !l.piled).length);
     // Harbor Key and the beach share an edge, so one shelf; Lantern Point and East Quay another; the mainland has its own.
     expect(shelves.length).toBe(3);
     // The channel under the causeway stays open water.
     expect(lands.some((r) => r.x0 < 0 && r.x1 > 0 && r.z0 < -100 && r.z1 > -100)).toBe(false);
+  });
+
+  it('leaves no surf line round the marina piers (a pale band hugged every pier)', async () => {
+    const { bakeShoreField, shoreDistance } = await import('./shore');
+    const piers = CITY.lands.filter((l) => l.piled);
+    expect(piers.length).toBeGreaterThan(0);
+    const field = bakeShoreField(bayLands(CITY.lands, 0.5).lands, 512, 40);
+    // Beside finger B (z -451, x 74 to 89), well out from Lantern Point's seawall at x 67, the water is far from any shore.
+    expect(shoreDistance(field, 85, -453)).toBeGreaterThan(5);
+    expect(shoreDistance(field, 85, -449)).toBeGreaterThan(5);
   });
 });
 
