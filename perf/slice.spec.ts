@@ -224,7 +224,9 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // step waits on a frame, so its wall time follows the runner's CPU: the same commit has taken 3.4
   // and over 5 minutes on different runners. Frame time is reported, not gated (see the top of this
   // file), so the timeout only guards against a hang and leaves room for a slow runner.
-  test.setTimeout(600_000);
+  // Raised from 600 s on 2026-11-30: with the resort tower, raised bridges and car crumple in the Medium scene, CI runs hit
+  // 600 s in the last lap (a slow frame, not a hang). The job's own 20-minute limit still bounds it.
+  test.setTimeout(900_000);
   await page.setViewportSize({ width: 480, height: 270 });
   const { cdp } = await open(page, 'medium');
   // The pedestrian and officer cast loads and compiles in the background, which takes a while under
