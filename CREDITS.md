@@ -693,6 +693,12 @@ https://github.com/microsoft/Microsoft-Rocketbox, `Assets/Animations`
 Copyright (c) 2020 Microsoft. MIT License, see `assets/animations/rocketbox/LICENSE.md`.
 Files are unmodified FBX. `female.glb` is built from them by `tools/rig/rocketbox.py clips`: the clips are made in place (forward travel removed, hip sway and bob kept) and rebaked onto the Female_Adult_03 rig; `male.glb` the same way onto the Male_Adult_09 rig. The crouch and door-pull (`try_door_outwards`, as `doorPull`) clips come from the library's `all_animations_max_motextr_static` folder, except the male crouch in and out, which only exist in `all_animations_max_motextr_xy`.
 
+## animations/rocketbox/female-hoops and male-hoops (CMU Graphics Lab Motion Capture Database)
+
+Basketball dribble and jump shot from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu (subject 86, take 86_14: "bouncing basketball, shooting basketball, dribble basketball, two handed dribble"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/086/86_14.bvh`).
+`tools/rig/rocketbox.py clips` retargets two spans onto the Rocketbox Bip01 rigs, in place: `dribble` (17.20 to 20.75 s, four right-handed beats) and `shot` (5.5 to 7.1 s, gather, jump shot and landing).
+
 ## models/characters (Microsoft Rocketbox, MIT)
 
 The Rocketbox pedestrians (formerly `models/civilians`, fitted to a 14-bone rig), rebuilt with their original 80-bone Bip01 rig and skin weights.
