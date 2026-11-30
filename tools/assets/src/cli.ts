@@ -9,6 +9,7 @@ import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 import { assetId, lodRatios, MATERIAL_SIZES, outputName, type Manifest, type MaterialEntry, type MaterialMaps } from './manifest';
 import { kitDocument } from './kit-gltf';
+import { buildAudio } from './audio';
 import { buildClipSet, clipSetKey, listClipSets } from './animations';
 
 const repo = resolve(import.meta.dirname, '../../..');
@@ -133,6 +134,7 @@ async function build(): Promise<void> {
     console.log(`${KIT_ID}: ${(bytes.byteLength / 1e3).toFixed(0)} KB / ${triangles(doc)} tris, ${doc.getRoot().listNodes().length} pieces`);
   }
   manifest.materials = await buildMaterials(cache as unknown as Record<string, { key: string; entry: MaterialEntry }>);
+  manifest.audio = buildAudio(repo, outRoot);
   writeFileSync(join(outRoot, 'manifest.json'), JSON.stringify(manifest, null, 2));
   writeFileSync(cacheFile, JSON.stringify(cache));
   const total = Object.values(manifest.models).reduce((sum, m) => sum + (m.lods[0]?.bytes ?? 0), 0);

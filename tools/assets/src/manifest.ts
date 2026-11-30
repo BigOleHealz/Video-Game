@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { relative, sep } from 'node:path';
+import type { AudioManifest } from './audio';
 
 /** Asset ids are the source path under assets/models without the extension, with forward slashes. */
 export function assetId(modelsRoot: string, file: string): string {
@@ -26,6 +27,8 @@ export interface Manifest {
   clips?: Record<string, { file: string; clips: Record<string, { duration: number; groundSpeed: number }> }>;
   /** PBR texture sets by name (assets/materials). `tile` is the metres one texture repeat covers. */
   materials?: Record<string, MaterialEntry>;
+  /** Recorded sounds by name and the songs, under content-hashed names in audio/. */
+  audio?: AudioManifest;
 }
 
 export const MATERIAL_SIZES = [1024, 512] as const;

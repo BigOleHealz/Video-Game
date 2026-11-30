@@ -1,0 +1,59 @@
+import { expect, test, type Page } from '@playwright/test';
+
+interface AudioStats {
+  state: string;
+  loaded: string[];
+  voices: number;
+  played: Record<string, number>;
+  muted: boolean;
+}
+interface GameDebug {
+  snapshots: number;
+  press(code: string, down: boolean): void;
+}
+
+const audio = (page: Page): Promise<AudioStats | undefined> => page.evaluate(() => (window as unknown as { __audio?: AudioStats }).__audio);
+
+async function join(page: Page): Promise<void> {
+  await page.goto('http://127.0.0.1:5173/?quality=low');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 60_000 }).toBeGreaterThan(2);
+}
+
+test('a second player\'s gunfire is heard after the first tap', async ({ browser, request }) => {
+  test.setTimeout(240_000);
+  // The sounds come from the asset build, which CI's e2e job does not run. Check before loading any page,
+  // so a skipped run adds no cold page loads to the other specs.
+  const manifest = await request.get('http://127.0.0.1:5173/game-assets/manifest.json').then((r) => r.json()).catch(() => null) as { audio?: unknown } | null;
+  test.skip(!manifest?.audio, 'needs `pnpm assets`');
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  const errors: string[] = [];
+  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  await join(a);
+  await join(b);
+
+  await expect.poll(async () => (await audio(b))?.loaded.length ?? 0, { timeout: 60_000 }).toBeGreaterThanOrEqual(15);
+  // Tap to unlock (a click on the page, as on a phone). Real browsers keep the context suspended until then.
+  await b.mouse.click(480, 270);
+  await expect.poll(async () => (await audio(b))?.state, { timeout: 30_000 }).toBe('running');
+
+  // A holds the trigger until B has heard it (a slow runner may sample a short hold with no fire input at all),
+  // as the near take or the far one.
+  await a.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', true));
+  await expect.poll(async () => {
+    const played = (await audio(b))?.played ?? {};
+    return (played.carbine ?? 0) + (played['carbine-far'] ?? 0);
+  }, { timeout: 60_000 }).toBeGreaterThan(0);
+  await a.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', false));
+
+  // M mutes and unmutes.
+  await b.keyboard.press('KeyM');
+  await expect.poll(async () => (await audio(b))?.muted, { timeout: 30_000 }).toBe(true);
+  await b.keyboard.press('KeyM');
+  await expect.poll(async () => (await audio(b))?.muted, { timeout: 30_000 }).toBe(false);
+
+  // Leaving the page frees the audio context.
+  await b.evaluate(() => dispatchEvent(new Event('pagehide')));
+  expect(await audio(b)).toBeUndefined();
+  expect(errors).toEqual([]);
+});

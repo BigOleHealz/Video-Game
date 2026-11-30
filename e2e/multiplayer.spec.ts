@@ -316,6 +316,43 @@ test('pedestrians walk the sidewalks and both players see the same people', asyn
   await b.context().close();
 });
 
+test('killing a pedestrian brings a wanted star and an officer both players see', async ({ browser }) => {
+  type Ped = { id: number; x: number; z: number; health: number; look: number };
+  type Debug = GameDebug & { peds: Ped[]; wanted: { stars: number; phase: string } | null; setYaw(v: number): void; setPitch(v: number): void };
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  const errors: string[] = [];
+  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  await join(a);
+  await join(b);
+  await expect.poll(() => game(a, (g) => (g as unknown as Debug).wanted?.phase ?? ''), { timeout: 10_000 }).toBe('clear');
+  // Shoot whoever is nearest on the sidewalk until the police take notice.
+  await expect.poll(async () => {
+    await a.evaluate(() => {
+      const g = (window as unknown as { __game: Debug }).__game;
+      const me = g.self!;
+      const near = g.peds.filter((q) => q.health > 0 && q.look < 128).map((q) => ({ q, d: Math.hypot(q.x - me.x, q.z - me.z) })).sort((m, n) => m.d - n.d)[0];
+      if (!near) return;
+      const { q, d } = near;
+      let yaw = Math.atan2(-(q.x - me.x), -(q.z - me.z));
+      for (let k = 0; k < 3; k++) yaw = Math.atan2(-(q.x - (me.x + Math.cos(yaw) * 0.55)), -(q.z - (me.z - Math.sin(yaw) * 0.55)));
+      g.setYaw(yaw);
+      g.setPitch(Math.atan2(1.2 - 1.5, d));
+      g.press('Mouse0', true);
+    });
+    return game(a, (g) => (g as unknown as Debug).wanted?.stars ?? 0);
+  }, { timeout: 30_000, intervals: [250] }).toBeGreaterThan(0);
+  await game(a, (g) => g.press('Mouse0', false));
+  // An officer turns up, and the other player sees the same one.
+  const officers = (page: Page) => game(page, (g) => (g as unknown as Debug).peds.filter((q) => q.look >= 128 && q.health > 0).map((q) => q.id));
+  await expect.poll(async () => (await officers(a)).length, { timeout: 10_000 }).toBeGreaterThan(0);
+  const [cop] = await officers(a);
+  await expect.poll(async () => (await officers(b)).includes(cop!), { timeout: 5_000 }).toBe(true);
+  expect(errors).toEqual([]);
+  await a.context().close();
+  await b.context().close();
+});
+
 // Runs last: it drives the Cheetah away up the avenue.
 test('a player gets into the Cheetah and the other player sees it drive off', async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
