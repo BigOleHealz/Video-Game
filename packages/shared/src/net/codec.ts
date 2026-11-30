@@ -168,6 +168,8 @@ export interface VehicleSnapshot {
   fuel: number;
   /** In the air (off a raised leaf): vertical speed, m/s, float32. Left out on the ground. */
   vy?: number;
+  /** Crumple zones (dents.ts), 0..255 each; left out while the car is untouched. */
+  dents?: number[];
 }
 
 /** A pedestrian (server NPC). `y` is always 0 on the wire. */
@@ -270,6 +272,13 @@ const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
 export const MAX_SHOTS_PER_SNAPSHOT = 255;
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 2 + 1 + 2 * 4 + 2 + 1 + 1 + 1 + 1 + 1 + 2;
+/** A dented car's crumple zones follow it (top bit of the model byte): one byte per zone. */
+const DENT_BYTES = 5;
+const DENTED_BIT = 0x80;
+/** A car in the air: its vertical speed follows (after any dents). */
+const AIRBORNE_BIT = 0x40;
+const MODEL_MASK = 0x3f;
+const dented = (v: { dents?: number[] }): boolean => !!v.dents?.some((d) => d > 0);
 const BLAST_BYTES = 4 * 3;
 /** A bridge's leaf phase and the ticks since it began. */
 const BRIDGE_BYTES = 1 + 2;
@@ -394,7 +403,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.BirdState) size += birdSize(message);
   else if (message.type === MessageType.PropState) size += propSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -490,11 +499,12 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, v.driver); o += 2;
       view.setUint8(o++, Math.min(255, Math.round(v.shift * 100)));
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(v.health))));
+      const dent = dented(v);
       view.setUint8(o++, (v.wrecked ? 1 : 0) | (v.police ? 2 : 0) | (v.siren ? 4 : 0) | (v.horn ? 8 : 0) | (Math.round(clamp01(v.wheelspin ?? 0) * 15) << 4));
-      // The model in the low 7 bits; the top bit says a vertical speed follows (a car in the air).
-      view.setUint8(o++, ((v.model ?? 0) & 0x7f) | (v.vy !== undefined ? 0x80 : 0));
+      view.setUint8(o++, ((v.model ?? 0) & MODEL_MASK) | (dent ? DENTED_BIT : 0) | (v.vy !== undefined ? AIRBORNE_BIT : 0));
       view.setUint8(o++, Math.max(0, Math.min(255, v.occupant)));
       view.setUint16(o, fuelTenths(v)); o += 2;
+      if (dent) for (let z = 0; z < DENT_BYTES; z++) view.setUint8(o++, Math.max(0, Math.min(255, Math.round(v.dents![z] ?? 0))));
       if (v.vy !== undefined) {
         view.setFloat32(o, v.vy); o += 4;
       }
@@ -718,15 +728,21 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const horn = (flags & 8) !== 0;
       const wheelspin = (flags >> 4) / 15;
       const modelByte = view.getUint8(o++);
-      const model = modelByte & 0x7f;
+      const model = modelByte & MODEL_MASK;
       const occupant = view.getUint8(o++);
       const fuel = Math.min(1000, view.getUint16(o)) / 10; o += 2;
+      let dents: number[] | undefined;
+      if (modelByte & DENTED_BIT) {
+        need(DENT_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
+        dents = [];
+        for (let z = 0; z < DENT_BYTES; z++) dents.push(view.getUint8(o++));
+      }
       let vy: number | undefined;
-      if (modelByte & 0x80) {
+      if (modelByte & AIRBORNE_BIT) {
         need(4 + (vehicleCount - 1 - i) * VEHICLE_BYTES);
         vy = view.getFloat32(o); o += 4;
       }
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(vy !== undefined ? { vy } : {}) });
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}) });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;

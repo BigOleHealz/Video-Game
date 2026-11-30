@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Destruction, CITY, MAINLAND } from '@game/shared';
 import { assemble, type KitPieces } from './assemble';
 import { buildCaps, chunkPart, compactIndex } from './chunk-skin';
-import { crownTiers, planBuilding, sides, storeys, styleFor } from './plan';
+import { planBuilding, sides, storeys, styleFor } from './plan';
 // The real kit, generated the way the asset build generates it.
 import { buildKit } from '../../../../tools/assets/src/kit';
 
@@ -90,7 +90,9 @@ describe('planBuilding', () => {
     expect(styleFor(find('hero-maravela'))).toBe('hotel');
     expect(pieces('hero-maravela').has('fin-top')).toBe(true);
     expect(pieces('garage').has('ground-garage-door')).toBe(true);
-    expect(pieces('casino').has('canopy')).toBe(true);
+    // The resort tower's porte-cochere is the forecourt's bronze canopy; the arcade keeps the kit's.
+    expect(pieces('casino-arcade').has('canopy')).toBe(true);
+    expect(pieces('casino').has('canopy')).toBe(false);
     expect(pieces('bank').has('pilaster')).toBe(true);
     expect(pieces('club').has('ground-storefront')).toBe(false);
     const tints = new Set(['bank', 'club', 'casino', 'garage', 'hero-maravela'].map((id) => planBuilding(find(id), CITY)[0]!.tint));
@@ -161,18 +163,9 @@ describe('café chunk skin', () => {
     expect(internal.filter((k) => (caps.across.get(k) ?? []).every((o) => o < 0)).length).toBe(0);
   });
 
-  it('puts the resort tower\'s front on its south face and crowns it with two setback tiers', () => {
+  it('puts the resort tower\'s front on its east face, and leaves the kit to the tower\'s own mesh', () => {
     const tower = CITY.buildings.find((b) => b.id === 'casino')!;
-    expect(sides(tower, CITY).map((x) => x.street)).toEqual([false, false, true, false]);
-    const tiers = crownTiers(tower);
-    expect(tiers).toHaveLength(2);
-    expect(tiers[0]!.base).toBe(tower.h);
-    expect(tiers[1]!.base).toBe(tower.h + tiers[0]!.h);
-    expect(tiers[1]!.w).toBeLessThan(tiers[0]!.w);
-    const placed = planBuilding(tower, CITY);
-    const top = Math.max(...placed.map((p) => p.y));
-    expect(top).toBeGreaterThan(tower.h + tiers[0]!.h);
-    // Small casino buildings get no crown.
-    expect(crownTiers(CITY.buildings.find((b) => b.id === 'casino-fan-hall')!)).toEqual([]);
+    expect(sides(tower, CITY).map((x) => x.street)).toEqual([false, true, false, false]);
+    expect(tower.bespoke).toBe(true);
   });
 });

@@ -98,6 +98,41 @@ describe('car fleet', () => {
     expect([...kinds].sort()).toEqual(['body', 'caliper:FL', 'caliper:FR', 'caliper:RL', 'caliper:RR', 'wheel:FL', 'wheel:FR', 'wheel:RL', 'wheel:RR']);
   });
 
+  it('crumples the body by each car\'s dents, and leaves the wheels and a material they share round', () => {
+    const car = wheeledCar();
+    // A chrome trim on the body that shares the wheels' material: it gets its own crumpling clone.
+    const trim = quantizedBox('Cheetah_Chrome', 1.9, 0.1, 0.1, new THREE.Vector3(0, 0.5, 2.1));
+    let chrome: THREE.Material | undefined;
+    car.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (m?.name === 'Cheetah_Chrome') chrome ??= m;
+    });
+    trim.material = chrome!;
+    car.add(trim);
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    fleet.setModel(car);
+    const meshes = fleet.group.children as THREE.InstancedMesh[];
+    const crumpling = (name: string) => !!(meshes.find((m) => m.name === name)!.material as THREE.MeshStandardMaterial).positionNode;
+    expect(crumpling('body:Cheetah_Body')).toBe(true);
+    expect(crumpling('body:Cheetah_Chrome')).toBe(true);
+    for (const corner of ['FL', 'FR', 'RL', 'RR']) {
+      expect(crumpling(`wheel:${corner}`)).toBe(false);
+      expect(crumpling(`caliper:${corner}`)).toBe(false);
+    }
+    fleet.update([pose({ id: 1 }), pose({ id: 2, dents: [255, 0, 51, 0, 102] })]);
+    expect(fleet.dentsAt(0)).toEqual([0, 0, 0, 0, 0]);
+    const [front, rear, left, right, roof] = fleet.dentsAt(1);
+    expect(front).toBeCloseTo(1, 5);
+    expect(rear).toBe(0);
+    expect(left).toBeCloseTo(0.2, 5);
+    expect(right).toBe(0);
+    expect(roof).toBeCloseTo(0.4, 5);
+    // The next frame's car in that slot is untouched: its dents don't carry over.
+    fleet.update([pose({ id: 1 }), pose({ id: 3 })]);
+    expect(fleet.dentsAt(1)).toEqual([0, 0, 0, 0, 0]);
+    fleet.dispose();
+  });
+
   it('keeps the wheels on the road while the body pitches and rolls', () => {
     const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
     fleet.setModel(wheeledCar());
