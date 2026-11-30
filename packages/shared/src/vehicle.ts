@@ -1,4 +1,5 @@
 import type { PhysicsWorld, SweepHit } from './physics';
+import { dentPull, dentSpeedScale } from './dents';
 import { carTilt, WATER_LEVEL } from './water';
 
 /**
@@ -7,11 +8,17 @@ import { carTilt, WATER_LEVEL } from './water';
  */
 export type ImpactHandler = (v: VehicleState, hit: SweepHit & { chunk: number }, incoming: number) => boolean;
 
-/** Told the hardest impact speed (m/s into the obstacle) of a step that hit something. The server turns it into damage. */
-export type CrashHandler = (v: VehicleState, incoming: number) => void;
+/**
+ * Told the hardest impact speed (m/s into the obstacle) of a step that hit something, and that
+ * contact's normal (pointing at the car, so the hit came from -nx, -nz). The server turns it into damage.
+ */
+export type CrashHandler = (v: VehicleState, incoming: number, nx: number, nz: number) => void;
 
-/** Told when a car hits another car, with the closing speed (m/s). The server lets go of traffic it knocks hard. */
-export type BumpHandler = (v: VehicleState, other: VehicleState, closing: number) => void;
+/**
+ * Told when a car hits another car, with the closing speed (m/s) and the contact normal (pointing at
+ * `v`, so `other` was hit from +nx, +nz). The server dents and damages it, and lets go of traffic it knocks hard.
+ */
+export type BumpHandler = (v: VehicleState, other: VehicleState, closing: number, nx: number, nz: number) => void;
 
 /**
  * Called when the car runs into a knockable prop (a sunbed, a bin), with the car's velocity and how fast it closes on
@@ -78,6 +85,8 @@ export interface VehicleState {
   health?: number;
   /** Blown up: nobody can get in, and it doesn't move until the server respawns it. */
   wrecked?: boolean;
+  /** Crumple zones, 0..255 each, indexed by Dent (dents.ts). Missing means untouched. The server owns them. */
+  dents?: number[];
   /** How hard the driven wheels are spinning on the road, 0..1 (a burnout or power oversteer). Sent, for smoke and squeal. */
   wheelspin?: number;
   /** Tank, 0..100 (see fuel.ts). Missing means full. Empty: the car rolls and brakes but won't drive. */
@@ -337,13 +346,14 @@ export function steerWheels(v: VehicleState, input: number, dt: number): void {
 export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, physics?: PhysicsWorld, hooks?: VehicleHooks): VehicleState {
   const throttle = clamp(input.throttle, -1, 1);
   const handbrake = !!input.handbrake;
-  steerWheels(v, input.steer, dt);
+  // A bent car pulls while it rolls (not at rest, so a parked wreck still settles).
+  steerWheels(v, clamp(input.steer + dentPull(v) * clamp(Math.abs(v.speed) / 5, 0, 1), -1, 1), dt);
   const yaw0 = v.yaw;
   const wx0 = -Math.sin(yaw0) * v.speed + Math.cos(yaw0) * v.lateral;
   const wz0 = -Math.cos(yaw0) * v.speed - Math.sin(yaw0) * v.lateral;
 
   const spec = carSpec(v);
-  const top = spec.maxSpeed;
+  const top = spec.maxSpeed * dentSpeedScale(v);
   const direction = Math.sign(throttle);
   const opposing = v.speed * direction < 0;
   const braking = opposing || v.shift > 0;
@@ -570,6 +580,8 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
   let breaks = 0;
   let knocks = 0;
   let hardest = 0;
+  let hardestX = 0;
+  let hardestZ = 0;
   for (let pass = 0; pass < 2 + breaks + knocks && remaining > 1e-7; pass++) {
     const hit = physics.sweepBox(v.id, v.x, v.z, v.yaw, mx * remaining, mz * remaining);
     const fraction = hit ? hit.fraction : 1;
@@ -594,7 +606,7 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
     if (hit.chunk !== undefined && hooks?.impact && breaks < 3) {
       if (hooks.impact(v, hit as SweepHit & { chunk: number }, into)) {
         // Smashing through a panel still hurts, but less than stopping dead against it.
-        hardest = Math.max(hardest, into * 0.6);
+        if (into * 0.6 > hardest) [hardest, hardestX, hardestZ] = [into * 0.6, hit.nx, hit.nz];
         breaks++;
         vx *= BREAK_THROUGH_KEEP;
         vz *= BREAK_THROUGH_KEEP;
@@ -607,8 +619,8 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
     const other = hit.vehicle !== undefined ? hooks?.vehicle?.(hit.vehicle) : undefined;
     const car = other && !other.wrecked ? other : undefined;
     const closing = contactImpulse(v, hit, car);
-    hardest = Math.max(hardest, closing);
-    if (car && closing > 0) hooks?.bump?.(v, car, closing);
+    if (closing > hardest) [hardest, hardestX, hardestZ] = [closing, hit.nx, hit.nz];
+    if (car && closing > 0) hooks?.bump?.(v, car, closing, hit.nx, hit.nz);
     vx = -Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.lateral;
     vz = -Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.lateral;
     // The impulse stops the touching corner; the centre must not keep pressing into a wall either,
@@ -629,7 +641,7 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
   }
   if (contacted) {
     setWorldVelocity(v, vx, vz);
-    if (hooks?.crash && hardest > 0) hooks.crash(v, hardest);
+    if (hooks?.crash && hardest > 0) hooks.crash(v, hardest, hardestX, hardestZ);
   }
   physics.placeBox(v.id, v.x, v.z, v.yaw);
 }

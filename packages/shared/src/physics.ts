@@ -7,7 +7,7 @@ import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
-import { CLUB_STATICS } from './leisure/beach-club';
+import { CLUB_PIT, CLUB_STATICS, type Pit } from './leisure/beach-club';
 import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
@@ -31,6 +31,9 @@ const CONTROLLER_OFFSET = 0.02;
 const CAPSULE_LIFT = PLAYER_HALF_HEIGHT + PLAYER_RADIUS + CONTROLLER_OFFSET;
 /** Where the probe capsule waits between sweeps, far below everything. */
 const PROBE_PARK = { x: 0, y: -10_000, z: 0 } as const;
+/** The capsule that looks for ground under someone's feet: a little slimmer than them, so a wall at their side isn't ground. */
+const FEELER_RADIUS = PLAYER_RADIUS - 0.04;
+const IDENTITY = { x: 0, y: 0, z: 0, w: 1 } as const;
 
 /** A capsule centre for feet at (x, y, z), rounded to float32 as Rapier would store it. */
 function centre(x: number, y: number, z: number): { x: number; y: number; z: number } {
@@ -104,6 +107,9 @@ export class PhysicsWorld {
   private rubbleKeys = new Set<string>();
   /** Ground slabs, by handle: vehicles ride on them, so their sweeps ignore them. */
   private ground = new Set<number>();
+  /** Holes cut into the ground slabs (the Beach Club's pool): inside one, the lowest floor is its bottom, not 0. */
+  private readonly pits: Pit[] = [];
+  private feeler = new RAPIER.Capsule(PLAYER_HALF_HEIGHT, FEELER_RADIUS);
   /** The invisible walls over the seawalls' parapets, by handle: shots and sight lines pass through them. */
   private rails = new Set<number>();
   /** Walls only boats meet, by handle: a beach's shallows. Cars, people, swimmers and shots pass. */
@@ -126,10 +132,19 @@ export class PhysicsWorld {
     // A ground slab under each land, and a seawall along every shore (not where lands join, so the
     // causeway connects): from the bay floor up to a parapet people can't step over and cars can't
     // drive through. Swimmers climb out over it and walkers vault it (swim.ts).
+    // Where the layout has Harbor Key's beach, the Beach Club's pool is sunk into it: a pit cut out of the sand's slab.
+    if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) this.pits.push(CLUB_PIT);
     for (const l of layout.lands) {
       if (l.kind === 'bridge') continue;
-      const [cx, cz, hx, hz] = [(l.west + l.east) / 2, (l.north + l.south) / 2, (l.east - l.west) / 2, (l.south - l.north) / 2];
-      this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz)).handle);
+      const pit = this.pits.find((p) => p.west >= l.west && p.east <= l.east && p.north >= l.north && p.south <= l.south);
+      // The slab, as four pieces round the pit when there is one.
+      const pieces: [number, number, number, number][] = pit
+        ? [[l.west, pit.west, l.north, l.south], [pit.east, l.east, l.north, l.south], [pit.west, pit.east, l.north, pit.north], [pit.west, pit.east, pit.south, l.south]]
+        : [[l.west, l.east, l.north, l.south]];
+      for (const [w, e, n, s] of pieces) {
+        const [cx, cz, hx, hz] = [(w + e) / 2, (n + s) / 2, (e - w) / 2, (s - n) / 2];
+        this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz)).handle);
+      }
     }
     this.bridges = bridgesOf(layout.lands);
     for (const b of this.bridges) this.addBridge(b);
@@ -327,10 +342,48 @@ export class PhysicsWorld {
     const nz = t.z + move.z;
     // Stepping off the sand's edge onto a beach's slope, or onto a bridge's ramp.
     const beach = this.slopeAt(nx, nz);
-    const feet = beach !== undefined ? Math.fround(beach) : Math.max(0, t.y + move.y - CAPSULE_LIFT);
+    const feet = beach !== undefined ? Math.fround(beach) : Math.max(this.floorAt(nx, nz), t.y + move.y - CAPSULE_LIFT);
     const next = centre(nx, feet, nz);
     this.characters.set(id, next);
     return { x: next.x, y: feet, z: next.z };
+  }
+
+  /**
+   * The lowest anyone can stand at (x, z): the top of the land's ground slab, 0, or a pit's floor. Feet never go
+   * below it, and a walker this close to it has nowhere to fall (fall.ts).
+   */
+  floorAt(x: number, z: number): number {
+    for (const p of this.pits) if (x > p.west && x < p.east && z > p.north && z < p.south) return p.floor;
+    return 0;
+  }
+
+  /**
+   * How far a character could drop before their feet meet something, looking at most `reach` down, or null when
+   * there's nothing that close: a slim capsule swept down from where they stand, against everything but people and
+   * vehicles (which move differently on the server and in prediction).
+   */
+  groundBelow(id: number, reach: number): number | null {
+    this.flush();
+    const t = this.character(id);
+    // The feeler's bottom sits where the character's does, CONTROLLER_OFFSET above the feet: the gap to the ground is
+    // the sweep's distance less that.
+    const at = { x: t.x, y: t.y - (PLAYER_RADIUS - FEELER_RADIUS), z: t.z };
+    const hit = this.world.castShape(at, IDENTITY, { x: 0, y: -1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle));
+    if (!hit) return null;
+    return Math.max(0, hit.time_of_impact - CONTROLLER_OFFSET);
+  }
+
+  /**
+   * Moves someone in the air by `dx, dz` with their feet at `y` (set by the fall, not by the ground), sliding along
+   * walls and anything else at their height. Returns the resolved position.
+   */
+  moveAirborne(id: number, dx: number, dz: number, y: number): { x: number; z: number } {
+    const t0 = this.character(id);
+    const at = Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4 ? centre(t0.x, y, t0.z) : t0;
+    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.boxByHandle.has(other.handle));
+    const next = centre(at.x + move.x, y, at.z + move.z);
+    this.characters.set(id, next);
+    return { x: next.x, z: next.z };
   }
 
   /**

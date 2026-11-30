@@ -1,8 +1,10 @@
 import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
 import { isJumping, stepJump, tryJump } from './jump';
+import { checkFall, isFalling, stepFall } from './fall';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
-import { nearestShore, onLandOrWall } from './water';
+import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
+import { poolSurfaceAt } from './leisure/beach-club';
 import { onLand } from './world/block';
 import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';
@@ -114,9 +116,9 @@ export class Simulation {
   private hooks: VehicleHooks = {
     impact: (v, hit, incoming) => this.impact(v, hit, incoming),
     knock: (v, hit, vx, vz, incoming) => this.knock(v, hit, vx, vz, incoming),
-    crash: (v, incoming) => this.onCrash?.(v, incoming),
+    crash: (v, incoming, nx, nz) => this.onCrash?.(v, incoming, nx, nz),
     vehicle: (id) => this.vehicles.get(id),
-    bump: (v, other, closing) => this.onBump?.(v, other, closing),
+    bump: (v, other, closing, nx, nz) => this.onBump?.(v, other, closing, nx, nz),
   };
 
   /** Where each spawned vehicle belongs (wrecks go back there), and what it is. */
@@ -329,6 +331,8 @@ export class Simulation {
         delete p.move;
         delete p.side;
       }
+      // Knocked off a ledge, or down while falling: the fall carries on.
+      if (isFalling(p)) return stepFall(id, p, this.physics, dt);
       const speed = Math.hypot(p.vx, p.vz);
       if (speed === 0) return;
       const k = Math.max(0, speed - KNOCKBACK_DECEL * dt) / speed;
@@ -343,6 +347,7 @@ export class Simulation {
       p.x = resolved.x;
       p.y = resolved.y;
       p.z = resolved.z;
+      checkFall(id, p, this.physics);
       return;
     }
     if (p.jack) return this.stepJack(id, p);
@@ -351,6 +356,7 @@ export class Simulation {
     if (!p.vehicle && tryDive(p, input, this.layout.lands)) return stepDive(id, p, input, this.layout.lands, this.physics);
     // In the air: no getting into cars, no new jumps, until the landing.
     if (isJumping(p)) return stepJump(id, p, this.layout.lands, this.physics, dt);
+    if (isFalling(p)) return stepFall(id, p, this.physics, dt);
     if (input.buttons & Buttons.Use) {
       if (isRiding(p)) {
         // Off only with the wheels on the ground (not in the air, not on a rail).
@@ -404,8 +410,8 @@ export class Simulation {
     if (tryJump(p, input, this.layout.lands)) return isJumping(p) ? stepJump(id, p, this.layout.lands, this.physics, dt) : stepVault(id, p, this.water, dt);
     if (tryVault(p, input, this.water)) return stepVault(id, p, this.water, dt);
     breathe(p, dt);
-    // Wading on a beach: slower the deeper the water.
-    const next = stepPlayer(p, input, dt, wadeSpeed(p.y));
+    // Wading on a beach or in the Beach Club's pool: slower the deeper the water.
+    const next = stepPlayer(p, input, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL));
     const resolved = this.physics.moveCharacter(id, next.x - p.x, next.z - p.z);
     // Velocity follows what actually happened, so walking into a wall doesn't build speed.
     p.vx = (resolved.x - p.x) / dt;
@@ -427,7 +433,7 @@ export class Simulation {
     if (park !== undefined) {
       p.y = Math.fround(park);
       this.physics.placeCharacter(id, p.x, p.y, p.z);
-    }
+    } else checkFall(id, p, this.physics);
   }
 
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */

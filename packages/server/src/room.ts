@@ -36,6 +36,10 @@ import {
   type VehicleState,
   HARBOR_BEACH,
   knockDamage,
+  dentVehicle,
+  DENT_PER_MS,
+  DENT_SPEED,
+  isBoat,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -64,6 +68,9 @@ import { ReefTreasure } from './treasure';
 import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
+
+/** Dent (shared/dents.ts) per point of damage a heavy knockable prop does to the car that knocks it over. */
+const KNOCK_DENT_PER_DAMAGE = 9;
 
 /** Sideways speed (m/s) a driver is thrown from their door at. */
 const EJECT_SHOVE = 3.2;
@@ -189,15 +196,21 @@ export class Room {
     };
     // A car rammed by another takes damage too (credited to the rammer), and traffic knocked hard
     // stops being driven: it slides and spins off under the physics, then coasts to a stop.
-    this.sim.onBump = (v, other, closing) => {
+    this.sim.onBump = (v, other, closing, nx, nz) => {
+      // The car that was hit dents where it was struck (the hitter dents through its own crash hook).
+      if (closing > DENT_SPEED && !isBoat(other)) dentVehicle(other, nx, nz, (closing - DENT_SPEED) * DENT_PER_MS);
       if (closing > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (closing - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver);
       // Police cruisers keep driving through contact (ramming is the point); roadblock cars get shunted.
       if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED && (!other.police || this.pursuit.isRoadblock(other.id))) other.ai = false;
     };
     // Knocking over a lamp post or the hoop dents the car a little (sunbeds and umbrellas don't).
     this.sim.onKnock = (id, _knock, v, incoming) => {
-      const damage = knockDamage(this.sim.props.props[id]!.kind, incoming);
-      if (damage > 0) this.combat.damageVehicle(v.id, damage, this.tick);
+      const prop = this.sim.props.props[id]!;
+      const damage = knockDamage(prop.kind, incoming);
+      if (damage <= 0) return;
+      this.combat.damageVehicle(v.id, damage, this.tick);
+      // And a visible dent where it hit (shared/dents.ts), about a 10 m/s wall hit's for a lamp at speed.
+      if (!isBoat(v)) dentVehicle(v, prop.x - v.x, prop.z - v.z, damage * KNOCK_DENT_PER_DAMAGE);
     };
     this.police.shoot = (_officer, target, shot, damage, tick) => {
       this.combat.addShot(shot);

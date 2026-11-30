@@ -36,6 +36,8 @@ describe('knockable props in a room', () => {
     const health = room.sim.vehicles.get(901)!.health ?? VEHICLE_HEALTH;
     expect(health).toBeLessThan(full);
     expect(health).toBeGreaterThan(full - 12);
+    // A dent at the front, where it hit.
+    expect(room.sim.vehicles.get(901)!.dents?.[0] ?? 0).toBeGreaterThan(0);
   });
 
   it('a car knocks a sunbed over; everyone hears it once, with the tick and the push', () => {
