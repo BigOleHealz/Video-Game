@@ -168,14 +168,16 @@ describe('sea life', () => {
     // measurement taken while V8 is still tiering up reports the compiler, not the bay (0.045 ms on CI after 10 s
     // of warm-up, against 0.013 ms steady here).
     for (let t = 1; t < 3000; t++) marine.step(t);
-    // The best of five batches: a shared CI runner's other jobs steal time from any single batch, which says
-    // nothing about what the bay costs.
+    // CPU time, not wall time: on a CI runner the other test files' workers take the cores in turns, and wall time
+    // counted their turns too (0.045 to 0.10 ms there, whatever the bay cost; 0.009 ms here). Each test file runs in
+    // its own process, so this process's CPU time is the bay's. The best of five batches.
     let ms = Infinity;
     let t = 3000;
     for (let batch = 0; batch < 5; batch++) {
-      const start = performance.now();
+      const start = process.cpuUsage();
       for (let i = 0; i < 600; i++) marine.step(t++);
-      ms = Math.min(ms, (performance.now() - start) / 600);
+      const used = process.cpuUsage(start);
+      ms = Math.min(ms, (used.user + used.system) / 1000 / 600);
     }
     console.log(`marine step ${ms.toFixed(4)} ms`);
     expect(ms).toBeLessThan(0.05);
