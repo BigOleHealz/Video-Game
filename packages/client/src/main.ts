@@ -394,6 +394,8 @@ async function main(): Promise<void> {
   let nextLocalShot = 0;
   let localTick = 0;
   let shotsSeen = 0;
+  /** Recent mispredictions of our own position (see onSnapshot), for test diagnostics. */
+  const corrections: { tick: number; ack: number; dx: number; dz: number; pending: number; at: number[] }[] = [];
   /** The server's trace of our latest shot, for test diagnostics. */
   let lastOwnShot: { tick: number; from: number[]; to: number[]; target: number } | null = null;
   let playerId = 0;
@@ -469,7 +471,15 @@ async function main(): Promise<void> {
       if (!self) return;
       selfSnap = self;
       predictor ??= new Predictor(sim, playerId);
+      const was = predictor.state ? { x: predictor.state.x, z: predictor.state.z } : null;
       predictor.reconcile({ ...self }, snapshot.vehicles, snapshot.ack);
+      // A reconcile that moves the raw prediction is a misprediction (no input runs in between). Keep the last
+      // few over 3 cm for tests: the netcode e2e prints them when the drawn pose jumps back.
+      const now = predictor.state;
+      if (was && now && Math.hypot(now.x - was.x, now.z - was.z) > 0.03) {
+        corrections.push({ tick: snapshot.tick, ack: snapshot.ack, dx: now.x - was.x, dz: now.z - was.z, pending: predictor.pendingCount, at: [now.x, now.z] });
+        if (corrections.length > 20) corrections.shift();
+      }
     },
     onCasino(state) {
       casino = state.inside ? state : null;
@@ -582,6 +592,7 @@ async function main(): Promise<void> {
     /** Holds the scope up, as the right mouse button does. */
     set aiming(on: boolean) { input.aiming = on; },
     get shots() { return shotsSeen; },
+    get corrections() { return corrections; },
     get lastOwnShot() { return lastOwnShot; },
     get blasts() { return fx.blasts; },
     get puffs() { return fx.puffs; },

@@ -23,10 +23,42 @@ export const SHELF_REACH = 45;
  */
 export const BAY_BOUNDS: Bounds = { west: -260, east: 260, north: -520, south: 125 };
 
+/** Lands further than this (square-cornered, from the land's edge) can't change seabedY: past the shelf the floor is flat. */
+export const LAND_REACH = SEAWALL_THICKNESS + SHELF_REACH;
+const CELL = 16;
+const COLS = Math.ceil((BAY_BOUNDS.east - BAY_BOUNDS.west) / CELL);
+const ROWS = Math.ceil((BAY_BOUNDS.south - BAY_BOUNDS.north) / CELL);
+const grids = new WeakMap<readonly Land[], (readonly Land[])[]>();
+
+/**
+ * The lands within LAND_REACH of (x, z), from a grid over the bay built once per lands array: every land
+ * outside the list is further than LAND_REACH, so seabedY and openWater answer exactly as over all of them.
+ * Outside the bay it is every land.
+ */
+export function nearLands(lands: readonly Land[], x: number, z: number): readonly Land[] {
+  const col = Math.floor((x - BAY_BOUNDS.west) / CELL);
+  const row = Math.floor((z - BAY_BOUNDS.north) / CELL);
+  if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return lands;
+  let grid = grids.get(lands);
+  if (!grid) {
+    grid = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const west = BAY_BOUNDS.west + c * CELL;
+        const north = BAY_BOUNDS.north + r * CELL;
+        // Distance between the cell and the land, both rectangles: no point in the cell is nearer the land than this.
+        grid.push(lands.filter((l) => Math.max(l.west - (west + CELL), west - l.east, l.north - (north + CELL), north - l.south, 0) <= LAND_REACH));
+      }
+    }
+    grids.set(lands, grid);
+  }
+  return grid[row * COLS + col]!;
+}
+
 /** Seabed height at (x, z): the shelf slopes from each land's seawall foot to the bay floor. */
 export function seabedY(lands: readonly Land[], x: number, z: number): number {
   let d = Infinity;
-  for (const l of lands) {
+  for (const l of nearLands(lands, x, z)) {
     // Distance outside the seawall's outer face, in the shelf's own (square-cornered) measure.
     const dx = Math.max(l.west - SEAWALL_THICKNESS - x, 0, x - l.east - SEAWALL_THICKNESS);
     const dz = Math.max(l.north - SEAWALL_THICKNESS - z, 0, z - l.south - SEAWALL_THICKNESS);
