@@ -12,10 +12,16 @@ import {
   distance2,
   inCasinoRoom,
   MessageType,
+  ROULETTE_CHIP,
+  ROULETTE_REACH,
+  ROULETTE_TABLE,
+  RouletteTable,
+  type RouletteWire,
   SEAT_REACH,
   SLOT_COOLDOWN_TICKS,
-  SLOT_STAKES,
+  SLOT_MACHINES,
   slotMachineAt,
+  slotStakesFor,
   slotPayout,
   spinReels,
   createRng,
@@ -64,6 +70,7 @@ type Send = (playerId: number, message: CasinoStateMessage) => void;
  */
 export class Casino {
   readonly table: BlackjackTable;
+  readonly roulette: RouletteTable;
   private readonly inside = new Set<number>();
   private readonly records = new Map<number, CasinoRecord>();
   private readonly notices = new Map<number, number>();
@@ -82,6 +89,7 @@ export class Casino {
     options: CasinoOptions = {},
   ) {
     this.random = options.random ?? secureRandom;
+    this.roulette = new RouletteTable(this.random);
     this.table = new BlackjackTable(options.makeDeck ?? (() => shuffledDeck(secureRandom)));
   }
 
@@ -145,6 +153,15 @@ export class Casino {
       case CasinoActionCode.Spin:
         this.spin(id, arg, tick);
         return;
+      case CasinoActionCode.Chip:
+        this.chip(id, arg, tick);
+        return;
+      case CasinoActionCode.ClearChips: {
+        const back = this.roulette.clear(id);
+        if (back > 0) this.wallet.give(id, back, 'Roulette bets returned');
+        this.pending.add(id);
+        return;
+      }
       case CasinoActionCode.Hit:
         if (!table.hit(id, tick)) return this.notice(id, CasinoNotice.NotYourTurn);
         break;
@@ -163,12 +180,24 @@ export class Casino {
     this.settleMoney();
   }
 
+  /** One $10 chip on a roulette spot, from anyone standing at the roulette table. */
+  private chip(id: number, spot: number, tick: number): void {
+    const p = this.sim.players.get(id);
+    if (!p || this.table.seatOf(id) >= 0) return this.notice(id, CasinoNotice.Busy);
+    if (distance2(p.x, p.z, ROULETTE_TABLE.x, ROULETTE_TABLE.z) > ROULETTE_REACH) return this.notice(id, CasinoNotice.TooFar);
+    if (!this.roulette.canBet(id, spot)) return this.notice(id, CasinoNotice.Busy);
+    if (!this.wallet.pay(id, ROULETTE_CHIP, 'Roulette chip')) return this.notice(id, CasinoNotice.NoFunds);
+    this.roulette.bet(id, spot, tick);
+  }
+
   /** One pull of the handle at the machine the player stands in front of: the stake goes in, the payout (if any) comes back. */
   private spin(id: number, stake: number, tick: number): void {
     const p = this.sim.players.get(id);
-    if (!p || this.table.seatOf(id) >= 0 || !SLOT_STAKES.includes(stake)) return this.notice(id, CasinoNotice.Busy);
+    if (!p || this.table.seatOf(id) >= 0) return this.notice(id, CasinoNotice.Busy);
     const machine = slotMachineAt(p.x, p.z);
     if (machine < 0) return this.notice(id, CasinoNotice.TooFar);
+    // The salon's machines take the salon's stakes and the floor's take the floor's.
+    if (!slotStakesFor(SLOT_MACHINES[machine]!.salon).includes(stake)) return this.notice(id, CasinoNotice.Busy);
     if (tick < (this.spinAfter.get(id) ?? 0)) return this.notice(id, CasinoNotice.Busy);
     if (!this.wallet.pay(id, stake, 'Slot machine wager')) return this.notice(id, CasinoNotice.NoFunds);
     const reels = spinReels(this.random);
@@ -181,8 +210,9 @@ export class Casino {
 
   /** Once per server tick, after movement. */
   step(tick: number): void {
-    if (this.inside.size === 0 && this.table.phase === 'idle') return;
+    if (this.inside.size === 0 && this.table.phase === 'idle' && this.roulette.phase === 'idle') return;
     this.table.step(tick);
+    this.roulette.step(tick);
     this.settleMoney();
     for (const id of [...this.inside]) {
       const p = this.sim.players.get(id);
@@ -201,8 +231,9 @@ export class Casino {
 
   /** Sends each player in the room the table if it changed (or they just arrived). */
   flush(send: Send): void {
-    if (this.table.revision !== this.sentRevision) {
-      this.sentRevision = this.table.revision;
+    const revision = this.table.revision + this.roulette.revision;
+    if (revision !== this.sentRevision) {
+      this.sentRevision = revision;
       for (const id of this.inside) this.pending.add(id);
     }
     for (const id of this.pending) if (this.inside.has(id)) send(id, this.stateFor(id, true));
@@ -215,6 +246,7 @@ export class Casino {
   /** A disconnect: stand up (a wager not yet dealt comes back), and forget them. */
   remove(id: number, tick: number): void {
     if (this.table.seatOf(id) >= 0) this.table.leave(id, tick);
+    this.refundChips(id);
     this.settleMoney();
     this.inside.delete(id);
     this.pending.delete(id);
@@ -231,8 +263,15 @@ export class Casino {
     this.pending.add(id);
   }
 
+  /** Chips still on the roulette table while betting is open go back to their owner (the wheel hasn't turned yet). */
+  private refundChips(id: number): void {
+    const back = this.roulette.clear(id);
+    if (back > 0) this.wallet.give(id, back, 'Roulette bets returned');
+  }
+
   private exit(id: number, tick: number, teleport: boolean): void {
     if (this.table.seatOf(id) >= 0) this.table.leave(id, tick);
+    this.refundChips(id);
     this.settleMoney();
     if (teleport) this.place(id, CASINO_DOOR_EXIT.x, CASINO_DOOR_EXIT.z, CASINO_DOOR_EXIT.yaw);
     this.inside.delete(id);
@@ -272,6 +311,7 @@ export class Casino {
   /** Pays out what the table owes and keeps each player's win/loss record. */
   private settleMoney(): void {
     for (const { player, amount } of this.table.takePayouts()) this.wallet.give(player, amount, 'Blackjack payout');
+    for (const { player, amount } of this.roulette.takePayouts()) this.wallet.give(player, amount, 'Roulette payout');
     for (const r of this.table.takeResults()) {
       const rec = this.record(r.player);
       if (r.outcome === 'win' || r.outcome === 'blackjack') {
@@ -295,18 +335,25 @@ export class Casino {
     return rec;
   }
 
+  private rouletteFor(id: number): RouletteWire {
+    const r = this.roulette;
+    const round = r.roundOf(id);
+    return { phase: r.phase, deadline: r.deadline, winning: r.phase === 'spin' || r.phase === 'result' ? r.winning : -1, history: [...r.history], bets: r.betsOf(id), table: r.totals(), staked: round?.staked ?? 0, returned: round?.returned ?? 0 };
+  }
+
   private stateFor(id: number, inside: boolean): CasinoStateMessage {
     const view = this.table.view();
     return {
       type: MessageType.CasinoState,
       inside,
-      revision: this.table.revision,
+      revision: this.table.revision + this.roulette.revision,
       phase: view.phase,
       deadline: view.deadline,
       active: view.active,
       dealer: view.dealer,
       seats: view.seats.map((s) => ({ player: s.player, bet: s.bet, state: s.state, outcome: s.outcome, payout: s.payout, doubled: s.doubled, cards: s.hand })),
       you: { seat: this.table.seatOf(id), cash: this.wallet.cash(id), notice: this.notices.get(id) ?? CasinoNotice.None, record: { ...this.record(id) }, slot: this.spins.get(id) ?? NO_SPIN },
+      roulette: this.rouletteFor(id),
     };
   }
 }

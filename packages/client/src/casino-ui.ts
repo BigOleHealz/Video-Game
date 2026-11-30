@@ -10,10 +10,16 @@ import {
   distance2,
   handValue,
   isRed,
+  isRedPocket,
+  ROULETTE_CHIP,
+  ROULETTE_REACH,
+  ROULETTE_TABLE,
+  RouletteSpot,
   SEAT_REACH,
-  SLOT_STAKES,
+  SLOT_MACHINES,
   SLOT_SYMBOLS,
   slotMachineAt,
+  slotStakesFor,
   STAKES,
   TICK_HZ,
   type CasinoStateMessage,
@@ -47,6 +53,20 @@ body.casino-seated .tc-btn{display:none!important}
 .cj-reel{width:64px;height:64px;border-radius:8px;background:#faf6ea;color:#1b1b1b;display:flex;align-items:center;justify-content:center;font:800 30px system-ui,sans-serif;text-shadow:none;box-shadow:inset 0 0 0 3px #c9a64a,0 1px 3px rgba(0,0,0,.6)}
 .cj-reel.spinning{filter:blur(1.5px);opacity:.85}
 .cj-reel.win{box-shadow:inset 0 0 0 3px #ffd34d,0 0 12px #ffd34d}
+
+.cj-rl{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 8px);transform:translateX(-50%);width:min(430px,calc(100vw - 16px));background:rgba(16,22,20,.88);border:1px solid rgba(232,196,106,.55);border-radius:12px;padding:6px 8px;display:none;box-sizing:border-box}
+.cj-rl .cj-top{justify-content:space-between}
+.cj-hist{display:flex;gap:3px;min-height:20px;margin:3px 0;align-items:center}
+.cj-n{min-width:22px;height:20px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font:700 11px system-ui,sans-serif;color:#fff;text-shadow:none}
+.cj-n.r{background:#a8231b}.cj-n.b{background:#17171b}.cj-n.g{background:#1d7a3f}
+.cj-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:2px;margin:3px 0}
+.cj button.sp{min-height:30px;min-width:0;padding:0;font-size:12px;color:#fff;position:relative;line-height:1}
+.cj button.sp.r{background:#a8231b}.cj button.sp.b{background:#17171b}.cj button.sp.g{background:#1d7a3f}.cj button.sp.o{background:#2b3d38}
+.cj button.sp.on{outline:2px solid #ffd34d}
+.cj button.sp i{position:absolute;right:1px;bottom:0;font:700 9px system-ui;font-style:normal;color:#ffd34d}
+.cj-out{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;margin:3px 0}
+.cj-out.six{grid-template-columns:repeat(6,1fr)}
+@media (max-height:460px){.cj button.sp{min-height:24px}}
 `;
 
 /** The table shows itself (to spectators) from this far; seated players always see it. */
@@ -85,7 +105,9 @@ export function casinoPrompt(p: PromptInput): string | null {
   if (distance2(p.x, p.z, CASINO_EXIT_PAD.x, CASINO_EXIT_PAD.z) <= CASINO_EXIT_PAD.radius) return `${key} to leave the casino`;
   const free = BLACKJACK_SEATS.some((s, i) => !p.taken[i] && distance2(p.x, p.z, s.x, s.z) <= SEAT_REACH);
   if (free) return `${key} to sit at the blackjack table`;
-  if (slotMachineAt(p.x, p.z) >= 0) return 'Pick a stake to spin the slots';
+  const machine = slotMachineAt(p.x, p.z);
+  if (machine >= 0) return SLOT_MACHINES[machine]!.salon ? 'High-limit slots: pick a stake' : 'Pick a stake to spin the slots';
+  if (distance2(p.x, p.z, ROULETTE_TABLE.x, ROULETTE_TABLE.z) <= ROULETTE_REACH) return 'Tap a spot to put a chip on the roulette table';
   return null;
 }
 
@@ -118,12 +140,16 @@ export class CasinoUi {
   private readonly hint = document.createElement('div');
   private readonly panel = document.createElement('div');
   private readonly slot = document.createElement('div');
+  private readonly roulette = document.createElement('div');
+  private atRoulette = false;
+  private rouletteTimer: HTMLElement | null = null;
   private lastSpin = -1;
   private spinUntil = 0;
   private spinResult: { reels: number[]; payout: number; stake: number } | null = null;
   private reelEls: HTMLElement[] = [];
   private nextFlicker = 0;
   private atMachine = false;
+  private machineIndex = -1;
   private state: CasinoStateMessage | null = null;
   private notice = '';
   private noticeUntil = 0;
@@ -140,7 +166,8 @@ export class CasinoUi {
     this.hint.className = 'cj-hint';
     this.panel.className = 'cj-panel';
     this.slot.className = 'cj-slot';
-    this.root.append(this.hint, this.panel, this.slot);
+    this.roulette.className = 'cj-rl';
+    this.root.append(this.hint, this.panel, this.slot, this.roulette);
     document.body.appendChild(this.root);
     window.addEventListener('keydown', this.onKey);
   }
@@ -175,6 +202,7 @@ export class CasinoUi {
     }
     this.render();
     this.renderSlot();
+    this.renderRoulette();
   }
 
   /** Each frame: where the player is (for prompts and for whether to show the table), and the server tick for the countdowns. */
@@ -191,6 +219,7 @@ export class CasinoUi {
     if (line) this.hint.textContent = line;
     if (this.state && changed) this.render();
     this.frameSlot();
+    this.frameRoulette();
     if (this.timerEl && this.state) {
       const text = this.countdown();
       if (text !== this.lastTimer) {
@@ -201,6 +230,7 @@ export class CasinoUi {
     if (this.notice && performance.now() > this.noticeUntil) {
       this.notice = '';
       this.render();
+      this.renderRoulette();
     }
   }
 
@@ -213,9 +243,11 @@ export class CasinoUi {
 
   /** Shows the slot panel while the player stands at a machine; flickers the reels until the server's result lands. */
   private frameSlot(): void {
-    const at = !!this.state && this.seat < 0 && slotMachineAt(this.self.x, this.self.z) >= 0;
-    if (at !== this.atMachine) {
+    const machine = this.state && this.seat < 0 ? slotMachineAt(this.self.x, this.self.z) : -1;
+    const at = machine >= 0;
+    if (at !== this.atMachine || machine !== this.machineIndex) {
       this.atMachine = at;
+      this.machineIndex = machine;
       this.renderSlot();
     }
     const result = this.spinResult;
@@ -244,7 +276,8 @@ export class CasinoUi {
     const top = document.createElement('div');
     top.className = 'cj-top';
     const title = document.createElement('span');
-    title.textContent = 'Slots';
+    const salon = SLOT_MACHINES[this.machineIndex]?.salon ?? false;
+    title.textContent = salon ? 'High-limit slots' : 'Slots';
     const wallet = document.createElement('span');
     wallet.textContent = `Wallet $${s.you.cash}`;
     top.append(title, wallet);
@@ -260,7 +293,7 @@ export class CasinoUi {
     const controls = document.createElement('div');
     controls.className = 'cj-controls';
     controls.style.justifyContent = 'center';
-    for (const stake of SLOT_STAKES) controls.append(this.button(`Spin $${stake}`, () => this.send(CasinoActionCode.Spin, stake), { disabled: spinning || stake > s.you.cash }));
+    for (const stake of slotStakesFor(salon)) controls.append(this.button(`Spin $${stake}`, () => this.send(CasinoActionCode.Spin, stake), { disabled: spinning || stake > s.you.cash }));
     const msg = document.createElement('div');
     msg.className = 'cj-msg';
     msg.textContent = this.notice || (spinning ? '' : result ? (result.payout > 0 ? `Win $${result.payout}!` : 'No win') : 'Three of a kind pays; two cherries pay too.');
@@ -269,7 +302,97 @@ export class CasinoUi {
     if (spinning) window.setTimeout(() => this.renderSlot(), Math.max(0, this.spinUntil - performance.now()) + 20);
   }
 
+  /** Shows the roulette panel while the player stands at the table and keeps its clock ticking. */
+  private frameRoulette(): void {
+    const at = !!this.state && this.seat < 0 && distance2(this.self.x, this.self.z, ROULETTE_TABLE.x, ROULETTE_TABLE.z) <= ROULETTE_REACH;
+    if (at !== this.atRoulette) {
+      this.atRoulette = at;
+      this.renderRoulette();
+      this.render();
+    }
+    const r = this.state?.roulette;
+    if (at && r && this.rouletteTimer) {
+      const text = r.deadline ? `${Math.max(0, Math.ceil((r.deadline - this.tickNow) / TICK_HZ))}s` : '';
+      if (this.rouletteTimer.textContent !== text) this.rouletteTimer.textContent = text;
+    }
+  }
+
+  private renderRoulette(): void {
+    const s = this.state;
+    const p = this.roulette;
+    if (!s || !this.atRoulette) {
+      p.style.display = 'none';
+      this.rouletteTimer = null;
+      return;
+    }
+    const r = s.roulette;
+    p.replaceChildren();
+    p.style.display = 'block';
+    const open = r.phase === 'idle' || r.phase === 'betting';
+    const mine = new Map(r.bets.map((b) => [b.spot, b.amount]));
+    const top = document.createElement('div');
+    top.className = 'cj-top';
+    const status = document.createElement('span');
+    status.className = 'cj-status';
+    status.textContent = { idle: 'Roulette: place a chip to start', betting: 'Place your chips', spin: 'No more bets', result: r.winning >= 0 ? `${r.winning} ${r.winning === 0 ? 'green' : isRedPocket(r.winning) ? 'red' : 'black'}` : '' }[r.phase];
+    const timer = document.createElement('span');
+    this.rouletteTimer = timer;
+    timer.textContent = r.deadline ? `${Math.max(0, Math.ceil((r.deadline - this.tickNow) / TICK_HZ))}s` : '';
+    const wallet = document.createElement('span');
+    const onTable = r.bets.reduce((n, b) => n + b.amount, 0);
+    wallet.textContent = `Wallet $${s.you.cash}${onTable ? ` · on table $${onTable}` : ''}`;
+    top.append(status, timer, wallet);
+    const hist = document.createElement('div');
+    hist.className = 'cj-hist';
+    for (const n of r.history) {
+      const el = document.createElement('span');
+      el.className = `cj-n ${n === 0 ? 'g' : isRedPocket(n) ? 'r' : 'b'}`;
+      el.textContent = String(n);
+      hist.append(el);
+    }
+    const spot = (label: string, code: number, cls: string): HTMLButtonElement => {
+      const b = this.button(label, () => this.send(CasinoActionCode.Chip, code), { disabled: !open || s.you.cash < ROULETTE_CHIP });
+      b.classList.add('sp', cls);
+      if (mine.has(code)) {
+        b.classList.add('on');
+        const amount = document.createElement('i');
+        amount.textContent = `$${mine.get(code)}`;
+        b.append(amount);
+      }
+      if (r.phase === 'result' && r.winning === code) b.classList.add('on');
+      return b;
+    };
+    const grid = document.createElement('div');
+    grid.className = 'cj-grid';
+    // The felt reads three rows by twelve columns, top row 3, 6, 9...; zero heads the grid.
+    const zero = spot('0', 0, 'g');
+    zero.style.gridColumn = '1 / -1';
+    grid.append(zero);
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 12; col++) {
+        const n = col * 3 + 3 - row;
+        grid.append(spot(String(n), n, isRedPocket(n) ? 'r' : 'b'));
+      }
+    }
+    const dozens = document.createElement('div');
+    dozens.className = 'cj-out';
+    dozens.append(spot('1st 12', RouletteSpot.Dozen1, 'o'), spot('2nd 12', RouletteSpot.Dozen2, 'o'), spot('3rd 12', RouletteSpot.Dozen3, 'o'));
+    const even = document.createElement('div');
+    even.className = 'cj-out six';
+    even.append(spot('1-18', RouletteSpot.Low, 'o'), spot('Even', RouletteSpot.Even, 'o'), spot('Red', RouletteSpot.Red, 'r'), spot('Black', RouletteSpot.Black, 'b'), spot('Odd', RouletteSpot.Odd, 'o'), spot('19-36', RouletteSpot.High, 'o'));
+    const controls = document.createElement('div');
+    controls.className = 'cj-controls';
+    controls.append(this.button('Clear chips', () => this.send(CasinoActionCode.ClearChips, 0), { disabled: r.phase !== 'betting' || r.bets.length === 0, alt: true }));
+    const msg = document.createElement('div');
+    msg.className = 'cj-msg';
+    const won = r.returned - r.staked;
+    msg.textContent = this.notice || (r.phase === 'result' && r.staked > 0 ? (r.returned > 0 ? `You won $${r.returned} on a $${r.staked} stake (${won >= 0 ? '+' : '-'}$${Math.abs(won)}).` : `No win this time. -$${r.staked}`) : `$${ROULETTE_CHIP} a chip, up to $100 a spot. Straight up pays 35 to 1.`);
+    controls.append(msg);
+    p.append(top, hist, grid, dozens, even, controls);
+  }
+
   private nearTable(): boolean {
+    if (this.atRoulette) return false;
     return distance2(this.self.x, this.self.z, BLACKJACK_TABLE.x, BLACKJACK_TABLE.z) < PANEL_RANGE;
   }
 

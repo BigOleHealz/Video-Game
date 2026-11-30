@@ -1,0 +1,205 @@
+/**
+ * Prepare a downloaded model for assets/models/: bake any skin to its rest pose, drop animations and lamps,
+ * flatten the node tree into world space, orient and size it, merge primitives that share a material, decimate to a
+ * triangle budget and downscale textures. This is a conversion of someone else's model, not authoring: nothing is
+ * modelled or repainted here. The pipeline (`pnpm assets`) still builds the LODs and compressed textures from the
+ * result.
+ *
+ *   tsx src/import-model.ts <in.glb> <out.glb> [--tris 12000] [--tex 1024] [--length 5.8] [--rx 0] [--ry 0] [--rz 0]
+ *                           [--ground] [--no-join]
+ *
+ * --rx/--ry/--rz: rotations in degrees (applied X, then Y, then Z) to put the model's nose on -Z (or -X for the
+ * reef fish: see packages/client/src/reef-fish.ts) and its up on +Y. --length scales the longest axis to that many
+ * metres. --ground sits the lowest point at y = 0; without it the model is centred on its bounding box.
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { Logger, NodeIO, type Document, type Node, type Primitive } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { dedup, join, prune, simplify, textureCompress, weld } from '@gltf-transform/functions';
+import { MeshoptSimplifier } from 'meshoptimizer';
+import sharp from 'sharp';
+
+type Mat = number[];
+const IDENTITY: Mat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+/** Column-major 4x4 product a * b. */
+function mul(a: ArrayLike<number>, b: ArrayLike<number>): Mat {
+  const o = new Array<number>(16).fill(0);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r]! += a[k * 4 + r]! * b[c * 4 + k]!;
+  return o;
+}
+
+function rotation(axis: 0 | 1 | 2, degrees: number): Mat {
+  const a = (degrees * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  if (axis === 0) return [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1];
+  if (axis === 1) return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1];
+  return [c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+}
+
+function apply(m: ArrayLike<number>, x: number, y: number, z: number): [number, number, number] {
+  return [m[0]! * x + m[4]! * y + m[8]! * z + m[12]!, m[1]! * x + m[5]! * y + m[9]! * z + m[13]!, m[2]! * x + m[6]! * y + m[10]! * z + m[14]!];
+}
+
+/** Inverse-transpose's rotation part is enough for normals once the matrix has no shear: re-normalise after. */
+function applyNormal(m: ArrayLike<number>, x: number, y: number, z: number): [number, number, number] {
+  const sx = Math.hypot(m[0]!, m[1]!, m[2]!) || 1;
+  const sy = Math.hypot(m[4]!, m[5]!, m[6]!) || 1;
+  const sz = Math.hypot(m[8]!, m[9]!, m[10]!) || 1;
+  const nx = (m[0]! * x) / (sx * sx) + (m[4]! * y) / (sy * sy) + (m[8]! * z) / (sz * sz);
+  const ny = (m[1]! * x) / (sx * sx) + (m[5]! * y) / (sy * sy) + (m[9]! * z) / (sz * sz);
+  const nz = (m[2]! * x) / (sx * sx) + (m[6]! * y) / (sy * sy) + (m[10]! * z) / (sz * sz);
+  const l = Math.hypot(nx, ny, nz) || 1;
+  return [nx / l, ny / l, nz / l];
+}
+
+/** Bake a primitive into `target` space: skinned primitives through their joints, the rest through the node's world matrix. */
+function bake(node: Node, prim: Primitive, extra: Mat): void {
+  const position = prim.getAttribute('POSITION')!;
+  const normal = prim.getAttribute('NORMAL');
+  const skin = node.getSkin();
+  const joints = prim.getAttribute('JOINTS_0');
+  const weights = prim.getAttribute('WEIGHTS_0');
+  let jointMats: Mat[] | null = null;
+  if (skin && joints && weights) {
+    const ibm = skin.getInverseBindMatrices();
+    jointMats = skin.listJoints().map((j, i) => {
+      const inv = ibm ? (ibm.getElement(i, new Array<number>(16).fill(0)) as number[]) : IDENTITY;
+      return mul(j.getWorldMatrix(), inv);
+    });
+  }
+  const world = jointMats ? IDENTITY : (node.getWorldMatrix() as number[]);
+  const p = [0, 0, 0];
+  const w = [0, 0, 0, 0];
+  const j = [0, 0, 0, 0];
+  for (let i = 0; i < position.getCount(); i++) {
+    position.getElement(i, p);
+    let out: [number, number, number];
+    let nout: [number, number, number] | null = null;
+    const n = [0, 0, 1];
+    if (normal) normal.getElement(i, n);
+    if (jointMats && joints && weights) {
+      joints.getElement(i, j);
+      weights.getElement(i, w);
+      const blend = new Array<number>(16).fill(0);
+      for (let k = 0; k < 4; k++) if (w[k]! > 0) for (let e = 0; e < 16; e++) blend[e]! += jointMats[j[k]!]![e]! * w[k]!;
+      out = apply(blend, p[0]!, p[1]!, p[2]!);
+      if (normal) nout = applyNormal(blend, n[0]!, n[1]!, n[2]!);
+    } else {
+      out = apply(world, p[0]!, p[1]!, p[2]!);
+      if (normal) nout = applyNormal(world, n[0]!, n[1]!, n[2]!);
+    }
+    out = apply(extra, out[0], out[1], out[2]);
+    position.setElement(i, out);
+    if (normal && nout) normal.setElement(i, applyNormal(extra, nout[0], nout[1], nout[2]));
+  }
+  if (jointMats) {
+    prim.setAttribute('JOINTS_0', null);
+    prim.setAttribute('WEIGHTS_0', null);
+  }
+}
+
+export async function importModel(input: Uint8Array, opts: { tris: number; tex: number; length: number; rx: number; ry: number; rz: number; ground: boolean; join: boolean }): Promise<Uint8Array> {
+  await MeshoptSimplifier.ready;
+  const io = new NodeIO().setLogger(new Logger(Logger.Verbosity.WARN)).registerExtensions(ALL_EXTENSIONS);
+  const doc: Document = await io.readBinary(input);
+  const root = doc.getRoot();
+  const scene = root.listScenes()[0]!;
+
+  // Orientation first, so the bounds are measured in the final axes.
+  const orient = mul(rotation(2, opts.rz), mul(rotation(1, opts.ry), rotation(0, opts.rx)));
+  const nodes = root.listNodes().filter((n) => n.getMesh());
+  // Give every mesh node its own copy of the mesh, so shared meshes bake once per use.
+  for (const node of nodes) {
+    const mesh = node.getMesh()!;
+    const copy = doc.createMesh(mesh.getName());
+    for (const prim of mesh.listPrimitives()) {
+      const p = doc.createPrimitive().setMode(prim.getMode()).setMaterial(prim.getMaterial());
+      if (prim.getIndices()) p.setIndices(prim.getIndices()!.clone());
+      for (const semantic of prim.listSemantics()) p.setAttribute(semantic, prim.getAttribute(semantic)!.clone());
+      copy.addPrimitive(p);
+    }
+    node.setMesh(copy);
+  }
+  for (const node of nodes) for (const prim of node.getMesh()!.listPrimitives()) bake(node, prim, orient);
+
+  // Bounds, then the normalising transform: scale to length and centre (or ground).
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  const v = [0, 0, 0];
+  for (const node of nodes) {
+    for (const prim of node.getMesh()!.listPrimitives()) {
+      const position = prim.getAttribute('POSITION')!;
+      for (let i = 0; i < position.getCount(); i++) {
+        position.getElement(i, v);
+        for (let a = 0; a < 3; a++) {
+          min[a] = Math.min(min[a]!, v[a]!);
+          max[a] = Math.max(max[a]!, v[a]!);
+        }
+      }
+    }
+  }
+  const longest = Math.max(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!);
+  const k = opts.length > 0 ? opts.length / longest : 1;
+  const cx = (min[0]! + max[0]!) / 2;
+  const cz = (min[2]! + max[2]!) / 2;
+  const cy = opts.ground ? min[1]! : (min[1]! + max[1]!) / 2;
+  const fit: Mat = [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, -cx * k, -cy * k, -cz * k, 1];
+  for (const node of nodes) {
+    for (const prim of node.getMesh()!.listPrimitives()) {
+      const position = prim.getAttribute('POSITION')!;
+      for (let i = 0; i < position.getCount(); i++) {
+        position.getElement(i, v);
+        position.setElement(i, apply(fit, v[0]!, v[1]!, v[2]!));
+      }
+    }
+  }
+
+  // Flatten: one node per mesh at the scene root with an identity transform; drop skins, animations and everything else.
+  for (const a of root.listAnimations()) a.dispose();
+  for (const s of root.listSkins()) s.dispose();
+  for (const node of root.listNodes()) {
+    if (!node.getMesh()) continue;
+    node.setSkin(null);
+    node.setTranslation([0, 0, 0]).setRotation([0, 0, 0, 1]).setScale([1, 1, 1]);
+    node.getParentNode()?.removeChild(node);
+    scene.addChild(node);
+  }
+  for (const node of root.listNodes()) if (!node.getMesh()) node.dispose();
+  for (const c of scene.listChildren()) if (!c.getMesh()) scene.removeChild(c);
+
+  const steps = [dedup(), prune(), weld()];
+  if (opts.join) steps.push(join({ keepMeshes: false, keepNamed: false }));
+  await doc.transform(...steps);
+  const total = (): number => root.listMeshes().flatMap((m) => m.listPrimitives()).reduce((n, p) => n + Math.floor((p.getIndices()?.getCount() ?? p.getAttribute('POSITION')!.getCount()) / 3), 0);
+  const before = total();
+  if (before > opts.tris) {
+    await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: opts.tris / before, error: 0.02, lockBorder: false }));
+  }
+  await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [opts.tex, opts.tex] }), prune());
+  console.error(`${before} -> ${total()} triangles, ${root.listMaterials().length} materials, ${root.listTextures().length} textures`);
+  return io.writeBinary(doc);
+}
+
+function flag(args: string[], name: string, fallback: number): number {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? Number(args[i + 1]) : fallback;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const args = process.argv.slice(2);
+  const [input, output] = args as [string, string];
+  const bytes = await importModel(readFileSync(input), {
+    tris: flag(args, 'tris', 12000),
+    tex: flag(args, 'tex', 1024),
+    length: flag(args, 'length', 0),
+    rx: flag(args, 'rx', 0),
+    ry: flag(args, 'ry', 0),
+    rz: flag(args, 'rz', 0),
+    ground: args.includes('--ground'),
+    join: !args.includes('--no-join'),
+  });
+  writeFileSync(output, bytes);
+  console.error(`${output}: ${(bytes.byteLength / 1024).toFixed(0)} KB`);
+}

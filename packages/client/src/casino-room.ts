@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { BLACKJACK_SEATS, BLACKJACK_TABLE, CASINO_EXIT_PAD, CASINO_PARTITION, CASINO_ROOM, COLUMN_RADIUS, GRAND_STAIRS, LOBBY_COLUMNS, LOBBY_POOL, SEAT_COUNT, SLOT_ISLANDS, SLOT_MACHINES, rankOf, suitOf, type CasinoStateMessage } from '@game/shared';
 import { disposeObject } from './assets';
+import { RouletteView } from './casino-roulette';
 
 const { x: CX, z: CZ, hx: HX, hz: HZ, height: H } = CASINO_ROOM;
 const TABLE = BLACKJACK_TABLE;
@@ -125,9 +126,11 @@ export class CasinoRoom {
   private readonly atlas = cardAtlas();
   private readonly dropGeometry = new THREE.ConeGeometry(0.05, 0.3, 5);
   private readonly waterTexture: THREE.CanvasTexture;
+  private readonly roulette = new RouletteView();
 
   constructor(lights: boolean) {
     const g = this.group;
+    g.add(this.roulette.group);
     const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, shadow = false): THREE.Mesh => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       m.position.set(x, y, z);
@@ -181,13 +184,28 @@ export class CasinoRoom {
     for (let i = -2; i <= 2; i++) box(2.4, 0.04, 1.2, CX + i * 4.4, 4.98, CZ - 1, panel);
     box(HX * 2, 0.15, 0.3, CX, 5.05, zSplit - 0.2, gold);
     box(HX * 2, 0.2, zSplit - zNorth, CX, 5.1, (zSplit + zNorth) / 2, wall);
-    const machine = (x: number, z: number, facing: 1 | -1, n: number): void => {
-      box(0.9, 1.7, 0.6, x, 0.85, z, machineBody, true);
-      box(0.7, 0.45, 0.04, x, 1.25, z + facing * 0.31, machineGlow[n % machineGlow.length]!);
+    const salonGlow = std(0xffe6a8, { emissive: 0xb86bff, emissiveIntensity: 2 });
+    const machine = (x: number, z: number, facing: 1 | -1, n: number, salon: boolean): void => {
+      box(0.9, 1.7, 0.6, x, 0.85, z, salon ? darkMarble : machineBody, true);
+      box(0.7, 0.45, 0.04, x, 1.25, z + facing * 0.31, salon ? salonGlow : machineGlow[n % machineGlow.length]!);
       box(0.8, 0.08, 0.5, x, 1.74, z, gold);
+      // High-limit machines wear a gold band.
+      if (salon) box(0.92, 0.06, 0.62, x, 0.7, z, gold);
     };
     // Machines come from the shared list, so the ones you can play are the ones you see.
-    SLOT_MACHINES.forEach((m, n) => machine(m.x, m.z, m.facing, n));
+    SLOT_MACHINES.forEach((m, n) => machine(m.x, m.z, m.facing, n, m.salon));
+    // The high-limit salon: a dark rug under its machines and a lit plaque over them.
+    const salonMachines = SLOT_MACHINES.filter((m) => m.salon);
+    if (salonMachines.length > 0) {
+      const west = salonMachines[0]!.x - 1.1;
+      const east = salonMachines[salonMachines.length - 1]!.x + 1.1;
+      const rugZ = salonMachines[0]!.z - 1.5;
+      box(east - west, 0.02, 3.4, (west + east) / 2, 0.012, rugZ, std(0x2a1238, { roughness: 0.95 }));
+      const plaque = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.5), new THREE.MeshBasicNodeMaterial({ map: textTexture(['HIGH LIMIT'], '#e8c46a', 512, 128, '700 64px system-ui'), transparent: true }));
+      plaque.rotation.y = Math.PI;
+      plaque.position.set((west + east) / 2, 2.55, salonMachines[0]!.z + 0.2);
+      g.add(plaque);
+    }
     for (const island of SLOT_ISLANDS) box(island.hx * 2 + 0.2, 0.08, island.hz * 2 + 0.2, island.x, 1.84, island.z, gold);
     // Chandeliers: a gold ring with crystal drops, over the gaming floor and in the lobby.
     const crystal = std(0xfff8e6, { emissive: 0xffeab8, emissiveIntensity: 2.4, roughness: 0.1 });
@@ -309,10 +327,12 @@ export class CasinoRoom {
   /** Scrolls the waterfall. `dt` is seconds. */
   update(dt: number): void {
     this.waterTexture.offset.y -= dt * 0.9;
+    this.roulette.update(dt);
   }
 
   /** Lays the cards and chips out the way the server says the table is. */
   showTable(state: CasinoStateMessage): void {
+    this.roulette.show(state.roulette);
     const layout = (slot: number, cards: readonly number[], x: number, z: number): void => {
       for (let i = 0; i < MAX_CARDS; i++) {
         const mesh = this.cards[slot * MAX_CARDS + i]!;
@@ -354,6 +374,7 @@ export class CasinoRoom {
     this.group.traverse(disposeObject);
     this.atlas.dispose();
     this.waterTexture.dispose();
+    this.roulette.dispose();
     this.dropGeometry.dispose();
     this.group.removeFromParent();
   }

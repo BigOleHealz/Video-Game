@@ -5,15 +5,20 @@ import { STARTING_WEAPONS } from '../combat';
 import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
 
 import { BANK_ACTION_TYPE, BANK_STATE_TYPE, bankSize, BankCodecError, readBank, writeBank, type BankActionMessage, type BankStateMessage } from './bank-codec';
+import { ESTATE_STATE_TYPE, estateSize, EstateCodecError, readEstate, writeEstate, type EstateStateMessage } from './estate-codec';
 import { COURT_STATE_TYPE, courtSize, CourtCodecError, readCourt, writeCourt, type CourtStateMessage } from './court-codec';
+import { VOLLEY_STATE_TYPE, VolleyCodecError, readVolley, volleySize, writeVolley, type VolleyStateMessage } from './volley-codec';
 import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, readMarket, writeMarket, type MarketActionMessage, type MarketStateMessage } from './market-codec';
 
 export * from './casino-codec';
 export * from './bank-codec';
 export * from './market-codec';
+export * from './estate-codec';
 export * from './court-codec';
+export * from './volley-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
 import { MAX_PICKUPS_PER_SNAPSHOT, type WeaponPickup } from '../pickups';
+import { HELI_HEALTH, MAX_HELIS, type HeliSnapshot } from '../heli';
 import { MAX_TREASURES_PER_SNAPSHOT, type Treasure } from '../reef';
 import { MAX_MARINE_PER_SNAPSHOT, type MarinePhase, type MarineSnapshot, type Species } from '../marine';
 import { MAX_DROPS_PER_SNAPSHOT, type CashDrop } from '../economy';
@@ -28,7 +33,9 @@ export const MessageType = {
   BankState: BANK_STATE_TYPE,
   MarketAction: MARKET_ACTION_TYPE,
   MarketState: MARKET_STATE_TYPE,
+  EstateState: ESTATE_STATE_TYPE,
   CourtState: COURT_STATE_TYPE,
+  VolleyState: VOLLEY_STATE_TYPE,
 } as const;
 
 /** Server → client on connect: who you are and where the world clock is. */
@@ -187,11 +194,13 @@ export interface SnapshotMessage {
   swings?: SwingEvent[];
   /** Every weapon lying on the ground (few, and small). Left out when sending means none. */
   pickups?: WeaponPickup[];
+  /** Police helicopters in the air (or coming down). Left out when sending means none. */
+  helis?: HeliSnapshot[];
   /** Treasure on the reef near this client. Left out when sending means none. */
   treasures?: Treasure[];
 }
 
-export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage;
+export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -203,6 +212,8 @@ const SWING_KINDS: readonly SwingKind[] = ['swing', 'person', 'vehicle'];
 const SWING_BYTES = 2 + 1 + 2;
 export const MAX_SWINGS_PER_SNAPSHOT = 255;
 const PICKUP_BYTES = 2 + 1 + 4 * 3;
+/** Id, position, yaw, pitch, roll, health, searchlight target, flags. */
+const HELI_BYTES = 2 + 4 * 3 + 2 + 2 + 2 + 2 + 2 + 1;
 const TREASURE_BYTES = 2 + 1 + 4 * 3;
 const DROP_BYTES = 2 + 4 * 3;
 const HEAT_PHASES: readonly HeatPhase[] = ['off', 'clear', 'pursuit', 'search'];
@@ -259,7 +270,9 @@ const AIR_SCALE = 1200;
 const AIR_FULL = 0xffff;
 
 function writeSwim(view: DataView, o: number, p: PlayerSnapshot): number {
-  view.setUint8(o++, ((p.mode ?? 0) & 3) | (p.surfacing ? 4 : 0) | (((p.side ?? 0) & 3) << 3));
+  // Mode in bits 0-1 and 5 (0..7), surfacing in bit 2, side (or the dive's phase) in bits 3-4.
+  const mode = p.mode ?? 0;
+  view.setUint8(o++, (mode & 3) | ((mode & 4) << 3) | (p.surfacing ? 4 : 0) | (((p.side ?? 0) & 3) << 3));
   view.setUint8(o++, Math.max(0, Math.min(255, p.move ?? 0)));
   view.setUint8(o++, Math.max(0, Math.min(255, p.push ?? 0)));
   view.setUint16(o, p.air === undefined ? AIR_FULL : Math.max(0, Math.min(AIR_FULL - 1, Math.round(p.air * AIR_SCALE)))); o += 2;
@@ -271,9 +284,10 @@ function readSwim(view: DataView, o: number, p: PlayerSnapshot): number {
   const move = view.getUint8(o++);
   const push = view.getUint8(o++);
   const air = view.getUint16(o); o += 2;
-  if (bits & 3) p.mode = bits & 3;
+  const mode = (bits & 3) | ((bits >> 3) & 4);
+  if (mode) p.mode = mode;
   if (bits & 4) p.surfacing = true;
-  if ((bits & 3) >= 2) p.side = (bits >> 3) & 3;
+  if (mode >= 2) p.side = (bits >> 3) & 3;
   if (move) p.move = move;
   if (push) p.push = push;
   if (air !== AIR_FULL) p.air = air / AIR_SCALE;
@@ -287,8 +301,10 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.CasinoAction || message.type === MessageType.CasinoState) size += casinoSize(message);
   else if (message.type === MessageType.BankAction || message.type === MessageType.BankState) size += bankSize(message);
   else if (message.type === MessageType.MarketAction || message.type === MessageType.MarketState) size += marketSize(message);
+  else if (message.type === MessageType.EstateState) size += estateSize(message);
   else if (message.type === MessageType.CourtState) size += courtSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES;
+  else if (message.type === MessageType.VolleyState) size += volleySize(message);
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -316,8 +332,12 @@ export function encode(message: Message): ArrayBuffer {
     writeBank(message, view, o);
   } else if (message.type === MessageType.MarketAction || message.type === MessageType.MarketState) {
     writeMarket(message, view, o);
+  } else if (message.type === MessageType.EstateState) {
+    writeEstate(message, view, o);
   } else if (message.type === MessageType.CourtState) {
     writeCourt(message, view, o);
+  } else if (message.type === MessageType.VolleyState) {
+    writeVolley(message, view, o);
   } else {
     view.setUint32(o, message.tick); o += 4;
     view.setUint32(o, message.ack >>> 0); o += 4;
@@ -440,6 +460,21 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, quantYaw(a.yaw)); o += 2;
       view.setInt8(o++, Math.round(Math.max(-2.54, Math.min(2.54, a.pitch)) * PITCH_SCALE));
       view.setUint16(o, a.target); o += 2;
+      }
+    const helis = message.helis ?? [];
+    if (helis.length > MAX_HELIS) throw new ProtocolError('too many helicopters in one snapshot');
+    view.setUint8(o++, helis.length);
+    for (const h of helis) {
+      view.setUint16(o, h.id); o += 2;
+      view.setFloat32(o, h.x); o += 4;
+      view.setFloat32(o, h.y); o += 4;
+      view.setFloat32(o, h.z); o += 4;
+      view.setUint16(o, quantYaw(h.yaw)); o += 2;
+      view.setInt16(o, quant16(h.pitch, ATTITUDE_SCALE)); o += 2;
+      view.setInt16(o, quant16(h.roll, ATTITUDE_SCALE)); o += 2;
+      view.setUint16(o, Math.max(0, Math.min(HELI_HEALTH, Math.round(h.health)))); o += 2;
+      view.setUint16(o, h.light); o += 2;
+      view.setUint8(o++, h.down ? 1 : 0);
     }
     const treasures = message.treasures ?? [];
     if (treasures.length > MAX_TREASURES_PER_SNAPSHOT) throw new ProtocolError('too many treasures in one snapshot');
@@ -653,6 +688,23 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       marine.push({ id, species: (kind & 3) as Species, phase: ((kind >> 2) & 15) as MarinePhase, x, y, z, yaw, pitch, target });
     }
     need(1);
+    const heliCount = view.getUint8(o++);
+    if (heliCount > MAX_HELIS) throw new ProtocolError('too many helicopters in one snapshot');
+    need(heliCount * HELI_BYTES);
+    const helis: HeliSnapshot[] = [];
+    for (let i = 0; i < heliCount; i++) {
+      const id = view.getUint16(o); o += 2;
+      const x = view.getFloat32(o); o += 4;
+      const y = view.getFloat32(o); o += 4;
+      const z = view.getFloat32(o); o += 4;
+      const yaw = yawFrom(view.getUint16(o)); o += 2;
+      const pitch = view.getInt16(o) / ATTITUDE_SCALE; o += 2;
+      const roll = view.getInt16(o) / ATTITUDE_SCALE; o += 2;
+      const health = view.getUint16(o); o += 2;
+      const light = view.getUint16(o); o += 2;
+      const flags = view.getUint8(o++);
+      helis.push({ id, x, y, z, yaw, pitch, roll, health, light, down: (flags & 1) !== 0 });
+    }
     const treasureCount = view.getUint8(o++);
     if (treasureCount > MAX_TREASURES_PER_SNAPSHOT) throw new ProtocolError('too many treasures in one snapshot');
     need(treasureCount * TREASURE_BYTES);
@@ -665,7 +717,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const z = view.getFloat32(o); o += 4;
       treasures.push({ id, kind, x, y, z });
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, treasures };
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {
@@ -691,11 +743,27 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       throw error;
     }
   }
+  if (type === MessageType.EstateState) {
+    try {
+      return readEstate(view, o, need);
+    } catch (error) {
+      if (error instanceof EstateCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
   if (type === MessageType.CourtState) {
     try {
       return readCourt(view, o, need);
     } catch (error) {
       if (error instanceof CourtCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.VolleyState) {
+    try {
+      return readVolley(view, o, need);
+    } catch (error) {
+      if (error instanceof VolleyCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }

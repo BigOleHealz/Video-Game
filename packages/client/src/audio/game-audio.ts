@@ -1,6 +1,8 @@
-import { WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
+import { CLUB_DJ, CLUB_TEMPO, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
 import { Chain, type Bus } from './chain';
+import { ClubMusic } from './club-music';
 import { FireSounds } from './fires';
+import { RotorSounds, type RotorSound } from './rotors';
 import { EngineSounds, type CarSound } from './engines';
 import { StepTracker, type Walker } from './footsteps';
 import { Radio } from './radio';
@@ -26,6 +28,10 @@ export interface AudioFrame {
   driving: number;
   /** That car's predicted state, which is drawn instead of the snapshot's. */
   own?: CarSound | undefined;
+  /** The world clock in seconds (server ticks), for music that everyone hears in step. */
+  clock?: number;
+  /** Police helicopters in the air. */
+  helis?: readonly RotorSound[];
 }
 
 /** What the audio reads from a snapshot. */
@@ -35,7 +41,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net'];
+const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor'];
 const MUTE_KEY = 'audio.muted';
 
 function readMuted(): boolean {
@@ -54,9 +60,11 @@ export class GameAudio {
   private master: GainNode | null = null;
   private engines: EngineSounds | null = null;
   private fires: FireSounds | null = null;
+  private rotors: RotorSounds | null = null;
   private sirens: SirenSounds | null = null;
   private horns: HornSounds | null = null;
   private radio: Radio | null = null;
+  private club: ClubMusic | null = null;
   private ambience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private listener: Listener | null = null;
   private steps = new StepTracker();
@@ -120,7 +128,9 @@ export class GameAudio {
     this.bank = new SoundBank(this.ctx, manifest);
     this.engines = new EngineSounds(this.bus, this.bank);
     this.fires = new FireSounds(this.bus, this.bank);
+    this.rotors = new RotorSounds(this.bus, this.bank);
     this.sirens = new SirenSounds(this.bus);
+    this.club = new ClubMusic(this.bus, CLUB_TEMPO, CLUB_DJ);
     this.horns = new HornSounds(this.bus);
     this.radio = new Radio(this.ctx, this.master!, manifest.music.map((m) => ({ id: m.id, url: AUDIO_BASE + m.file })));
     await this.bank.load(SOUND_NAMES);
@@ -240,6 +250,13 @@ export class GameAudio {
     else this.play('step/concrete', at, PROFILES.step, { level: contact === 'backboard' ? 1.2 : 1.6, rate: 0.8 });
   }
 
+  /** A volleyball being hit, spiked or landing in the sand. Placeholders from the existing bank until a recording. */
+  volley(kind: 'hit' | 'spike' | 'land', at: { x: number; y: number; z: number }): void {
+    if (!this.listener) return;
+    if (kind === 'land') this.play('step/concrete', at, PROFILES.step, { level: 1.3, rate: 0.6 });
+    else this.play('bat-hit', at, PROFILES.melee, { level: kind === 'spike' ? 0.8 : 0.4, rate: kind === 'spike' ? 1.25 : 1.6 });
+  }
+
   meleeHit(weapon: number, at: { x: number; y: number; z: number }, vehicle: boolean): void {
     const name = WEAPONS[weapon]?.name;
     if (!name || !this.listener) return;
@@ -289,9 +306,11 @@ export class GameAudio {
     }
     this.engines?.update(frame.cars, frame.driving, frame.own, frame.listener, frame.dt);
     this.fires?.update(frame.cars, frame.listener);
+    this.rotors?.update(frame.helis ?? [], frame.listener);
     this.sirens?.update(frame.cars, frame.listener);
     this.horns?.update(frame.cars, frame.listener, this.ctx?.currentTime ?? 0);
     this.radio?.setOn(frame.driving !== 0);
+    if (frame.clock !== undefined) this.club?.update(frame.listener, frame.clock);
     this.crashes(frame);
   }
 
@@ -320,13 +339,14 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
       voices: this.active,
       engines: this.engines?.active ?? 0,
       fires: this.fires?.active ?? 0,
+      rotors: this.rotors?.active ?? 0,
       sirens: this.sirens?.active ?? 0,
       horns: this.horns?.active ?? 0,
       played: this.played,
@@ -343,9 +363,11 @@ export class GameAudio {
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.engines?.dispose();
     this.fires?.dispose();
+    this.rotors?.dispose();
     this.sirens?.dispose();
     this.horns?.dispose();
     this.radio?.dispose();
+    this.club?.dispose();
     try { this.ambience?.src.stop(); } catch { /* not started */ }
     this.ambience?.src.disconnect();
     this.ambience?.gain.disconnect();
