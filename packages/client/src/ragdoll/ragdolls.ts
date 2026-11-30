@@ -211,6 +211,9 @@ export class Ragdolls {
     return this.people.get(key)?.mode ?? 'anim';
   }
 
+  /** Told when a car knocks down someone who was standing: the car's id, where they were, and the car's speed (m/s). */
+  onCarHit?: (car: number, x: number, z: number, speed: number) => void;
+
   /** Cars as drawn this frame: they push bodies and tell what ran someone over. */
   setCars(cars: readonly (CarPoseLite & { id: number })[]): void {
     this.carList = cars as (CarPoseLite & { id: number })[];
@@ -342,6 +345,12 @@ export class Ragdolls {
     const respawned = !p.alive && s.alive;
     p.alive = s.alive;
     p.down = s.down;
+    // Someone seen standing goes down under a car: tell the car (a thud, and a jolt if it's ours), rig or not.
+    let struck: Impact | null = null;
+    if (falls && wasUp && !fresh) {
+      struck = chooseImpact({ id: s.id, x: s.x, z: s.z }, s.tick, this.shots, this.blasts, this.carList);
+      if (struck.kind === 'car' && struck.car !== undefined) this.onCarHit?.(struck.car, s.x, s.z, Math.hypot(struck.vx, struck.vz));
+    }
 
     if (!p.rig) {
       // No ragdoll rig (a dev capsule, or still loading): tip over about the feet.
@@ -361,7 +370,7 @@ export class Ragdolls {
     if (!s.down) p.risen = false;
     if (falls && !p.limp && !(p.risen && s.alive)) {
       if (!fresh && !rigNew) {
-        this.goLimp(p, s, wasUp || p.blend ? chooseImpact({ id: s.id, x: s.x, z: s.z }, s.tick, this.shots, this.blasts, this.carList) : { kind: 'none' });
+        this.goLimp(p, s, wasUp || p.blend ? (struck ?? chooseImpact({ id: s.id, x: s.x, z: s.z }, s.tick, this.shots, this.blasts, this.carList)) : { kind: 'none' });
       } else {
         // Already down when first drawn: lie where they fell if we saw it, else on their back.
         const cached = this.cache.get(key);
