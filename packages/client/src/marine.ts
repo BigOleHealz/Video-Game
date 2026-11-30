@@ -110,10 +110,18 @@ function foamMaterial(): THREE.MeshBasicNodeMaterial {
   const strip = uv();
   // Streaky, broken foam: a soft band across the ribbon, eaten into by noise along it.
   const eddy = mx_noise_float(vec2(strip.x.mul(2.9), strip.y.mul(3.7))).mul(0.5).add(0.5);
-  const strand = strip.x.sub(0.5).add(eddy.sub(0.5).mul(0.24)).abs().smoothstep(0.52, 0.03);
-  const patches = eddy.mul(0.67).add(mx_noise_float(vec2(strip.x.mul(7), strip.y.mul(9))).mul(0.165).add(0.165)).smoothstep(0.24, 0.73);
+  // (smoothstep's edges must rise: reversed edges are undefined in GLSL and WGSL, and gave no foam at all.)
+  const strand = strip.x.sub(0.5).add(eddy.sub(0.5).mul(0.24)).abs().smoothstep(0.03, 0.52).oneMinus();
+  const patches = eddy.mul(0.67).add(mx_noise_float(vec2(strip.x.mul(7), strip.y.mul(9))).mul(0.165).add(0.165)).smoothstep(0.12, 0.6);
   m.colorNode = vec3(tint.x, tint.y, tint.z);
   m.opacityNode = strand.mul(patches).mul(tint.w);
+  // Blend the colour only: normal blending also thins the target's alpha under the foam, and the
+  // post pass then shows the whole ribbon as a dark band over the water.
+  m.blending = THREE.CustomBlending;
+  m.blendSrc = THREE.SrcAlphaFactor;
+  m.blendDst = THREE.OneMinusSrcAlphaFactor;
+  m.blendSrcAlpha = THREE.ZeroFactor;
+  m.blendDstAlpha = THREE.OneFactor;
   return m;
 }
 
@@ -135,11 +143,14 @@ class WakeMesh {
     g.setAttribute('position', this.pos);
     g.setAttribute('foamTint', this.tint);
     g.setAttribute('uv', this.uvs);
+    // Flat foam faces up. Without normals the AO pass reads garbage under the ribbons and shades them black.
+    g.setAttribute('normal', upNormals(verts));
     const index: number[] = [];
     for (let k = 0; k < WAKE_LANES; k++) {
       for (let i = 0; i < WAKE_SAMPLES - 1; i++) {
         const n = 2 * (k * WAKE_SAMPLES + i);
-        index.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
+        // Wound to face up (counter-clockwise seen from above), so the normals the AO pass reads agree.
+        index.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
       }
     }
     g.setIndex(index);
@@ -151,7 +162,7 @@ class WakeMesh {
   }
 
   /** Rebuilds the ribbons at most 30 times a second. */
-  build(dt: number): void {
+  build(dt: number, dry?: (x: number, z: number) => boolean): void {
     const trail = this.trail;
     this.mesh.visible = trail.count > 1;
     this.refresh -= dt;
@@ -170,9 +181,13 @@ class WakeMesh {
         for (let side = 0; side < 2; side++) {
           const n = (k * WAKE_SAMPLES + i) * 2 + side;
           const lateral = spread + (side ? width : -width);
-          this.pos.setXYZ(n, q.x + q.c * lateral, y, q.z - q.s * lateral);
+          const x = q.x + q.c * lateral;
+          const z = q.z - q.s * lateral;
+          this.pos.setXYZ(n, x, y, z);
           this.uvs.setXY(n, side, q.time * 2.5 + k * 5.31);
-          this.tint.setXYZW(n, 0.78, 0.86, 0.84, (i < trail.count ? fade : 0) * chop * q.power * (lane ? 0.65 : 0.42));
+          // A crest that runs into a seawall stops there instead of spreading over the promenade.
+          const wet = i < trail.count && !dry?.(x, z);
+          this.tint.setXYZW(n, 0.95, 0.98, 0.97, Math.min(1, (wet ? fade : 0) * chop * q.power * (lane ? 1.1 : 0.8)));
         }
       }
     }
@@ -206,6 +221,8 @@ export class Marine {
     assets: AssetLibrary | null,
     lod: number,
     private placeholderMaterial: THREE.Material,
+    /** True over land or a seawall, where no foam is drawn. */
+    private dry?: (x: number, z: number) => boolean,
   ) {
     this.group.name = 'marine';
     if (assets?.has(PALOMA_MODEL)) {
@@ -283,7 +300,7 @@ export class Marine {
       const near = Math.hypot(v.x - viewer.x, v.z - viewer.z) < WAKE_RANGE;
       if (near) {
         b.wake.trail.step(v, spec.halfLength, spec.halfWidth, spec.ahead, dt);
-        b.wake.build(dt);
+        b.wake.build(dt, this.dry);
       } else {
         b.wake.trail.reset();
         b.wake.mesh.visible = false;
@@ -322,6 +339,12 @@ export class Marine {
  * A bow wave in the hull's frame: a V of foam opening aft from the stem, a unit wide and a unit
  * long (scaled per boat by speed). Alpha fades out along it and toward its outer edge.
  */
+function upNormals(count: number): THREE.BufferAttribute {
+  const n = new Float32Array(count * 3);
+  for (let i = 1; i < n.length; i += 3) n[i] = 1;
+  return new THREE.BufferAttribute(n, 3);
+}
+
 function bowWaveGeometry(): THREE.BufferGeometry {
   const rows = 8;
   const positions: number[] = [];
@@ -343,12 +366,15 @@ function bowWaveGeometry(): THREE.BufferGeometry {
     }
     for (let i = 0; i < rows; i++) {
       const n = base + i * 2;
-      index.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
+      // Facing up on both sides: the starboard strip runs the other way across, so it winds the other way.
+      if (side > 0) index.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
+      else index.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setAttribute('normal', upNormals(positions.length / 3));
   g.setAttribute('foamTint', new THREE.Float32BufferAttribute(tints, 4));
   g.setIndex(index);
   return g;

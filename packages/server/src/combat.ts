@@ -94,6 +94,8 @@ export class Combat {
   marine?: Marine;
   /** A player committed a crime (police heat). */
   onCrime?: (player: number, crime: Crime, tick: number) => void;
+  /** Someone (player, pedestrian or officer) was just killed: they drop their cash. */
+  onDeath?: (id: number, tick: number) => void;
 
   constructor(
     private sim: Simulation,
@@ -183,6 +185,7 @@ export class Combat {
       killed = this.police.damage(id, amount, tick);
       crime = 'officer';
     } else killed = this.damage(id, amount, tick);
+    if (killed) this.onDeath?.(id, tick);
     if (killed && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
   }
 
@@ -246,6 +249,11 @@ export class Combat {
    * An explosion: people, vehicles and walls near it take damage that falls off with distance.
    * People inside a car are shielded by it (the car takes the hit instead).
    */
+  /** An explosion effect only (the caller works out its own damage), for every client to draw. */
+  addBlast(x: number, y: number, z: number): void {
+    if (this.blasts.length < 255) this.blasts.push({ x, y, z });
+  }
+
   blast(x: number, y: number, z: number, tick: number, source = 0, attacker = 0): void {
     if (this.blasts.length < 255) this.blasts.push({ x, y, z });
     for (const [id, p] of this.sim.players) {

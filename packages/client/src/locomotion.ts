@@ -95,6 +95,43 @@ export class SpeedEstimator {
   }
 }
 
+/** Crouch layer over locomotion: `in` plays crouchIn once, `hold` loops crouchIdle, `out` plays crouchOut once. */
+export type CrouchPhase = 'stand' | 'in' | 'hold' | 'out';
+export interface CrouchState {
+  phase: CrouchPhase;
+  /** Seconds into the phase's clip. */
+  t: number;
+}
+/** Seconds the crouch layer takes to fade in over locomotion, and back out at the end. */
+export const CROUCH_FADE = 0.25;
+
+/**
+ * Advances the crouch layer one frame. Changing your mind half way reverses from the matching
+ * point of the other clip (halfway down is halfway up), so the body never jumps.
+ */
+export function crouchStep(c: CrouchState, down: boolean, dt: number, inDuration: number, outDuration: number): CrouchState {
+  switch (c.phase) {
+    case 'stand':
+      return down ? { phase: 'in', t: 0 } : c;
+    case 'in':
+      if (!down) return { phase: 'out', t: outDuration * (1 - c.t / inDuration) };
+      return c.t + dt >= inDuration ? { phase: 'hold', t: 0 } : { phase: 'in', t: c.t + dt };
+    case 'hold':
+      return down ? { phase: 'hold', t: c.t + dt } : { phase: 'out', t: 0 };
+    case 'out':
+      if (down) return { phase: 'in', t: inDuration * (1 - c.t / outDuration) };
+      return c.t + dt >= outDuration ? { phase: 'stand', t: 0 } : { phase: 'out', t: c.t + dt };
+  }
+}
+
+/** How much the crouch layer covers locomotion, 0..1. */
+export function crouchWeight(c: CrouchState, outDuration: number): number {
+  if (c.phase === 'stand') return 0;
+  if (c.phase === 'in') return Math.min(1, c.t / CROUCH_FADE);
+  if (c.phase === 'out') return Math.min(1, (outDuration - c.t) / CROUCH_FADE);
+  return 1;
+}
+
 /** Seconds a ragdoll blends into the crouch before the stand-up plays, and the hand-back to walking at its end. */
 export const GETUP_INTO_CROUCH = 0.4;
 const GETUP_HANDBACK = 0.25;
@@ -115,6 +152,10 @@ export class Locomotion {
   private swim: THREE.AnimationAction | null = null;
   /** 0 on land, 1 in the water: eases over a short crossfade. */
   private water = 0;
+  private crouchClips: { in: THREE.AnimationAction; hold: THREE.AnimationAction; out: THREE.AnimationAction } | null = null;
+  private crouchState: CrouchState = { phase: 'stand', t: 0 };
+  /** Crouch (hostages, cover) when the clip set has the crouch clips; otherwise ignored. */
+  crouch = false;
 
   /** Smoothed horizontal speed, m/s. */
   get speed(): number {
@@ -152,6 +193,13 @@ export class Locomotion {
       this.rise.out.setEffectiveWeight(0);
       this.rise.out.setLoop(THREE.LoopOnce, 1);
       this.rise.out.clampWhenFinished = true;
+      // The crouch layer shares the get-up's crouchIdle and crouchOut actions (a mixer has one action per clip) and times them by hand.
+      if (clips.has('crouchIn')) {
+        const into = action('crouchIn');
+        into.timeScale = 0;
+        into.setEffectiveWeight(0);
+        this.crouchClips = { in: into, hold: this.rise.idle, out: this.rise.out };
+      }
     }
   }
 
@@ -163,6 +211,8 @@ export class Locomotion {
   getUp(): { blend: number; total: number } | null {
     if (!this.rise) return null;
     this.rising = 0;
+    this.crouchState = { phase: 'stand', t: 0 };
+    this.crouchClips?.in.setEffectiveWeight(0);
     this.rise.out.reset().play();
     this.rise.out.paused = true;
     return { blend: GETUP_INTO_CROUCH, total: GETUP_INTO_CROUCH + this.rise.out.getClip().duration };
@@ -181,6 +231,26 @@ export class Locomotion {
     this.water += (target - this.water) * (1 - Math.exp(-dt / SWIM_FADE));
     if (Math.abs(target - this.water) < 0.01) this.water = target;
     const land = 1 - this.water;
+
+    let crouched = 0;
+    const c = this.crouchClips;
+    // A get-up owns the shared crouch actions while it runs.
+    if (c && this.rising < 0) {
+      const inD = c.in.getClip().duration;
+      const outD = c.out.getClip().duration;
+      this.crouchState = crouchStep(this.crouchState, this.crouch, dt, inD, outD);
+      const { phase, t } = this.crouchState;
+      crouched = crouchWeight(this.crouchState, outD);
+      c.in.setEffectiveWeight(phase === 'in' ? crouched : 0);
+      c.hold.setEffectiveWeight(phase === 'hold' ? crouched : 0);
+      c.out.setEffectiveWeight(phase === 'out' ? crouched : 0);
+      if (phase === 'in') c.in.time = t;
+      if (phase === 'hold') c.hold.time = t % c.hold.getClip().duration;
+      if (phase === 'out') {
+        c.out.paused = false;
+        c.out.time = t;
+      }
+    }
 
     const blend = gaitBlend(this.speed, this.info);
     this.phase = (this.phase + dt / blend.cycle) % 1;
@@ -203,9 +273,9 @@ export class Locomotion {
         gait = 1;
       }
     }
-    this.idle.setEffectiveWeight(blend.idle * gait * land);
+    this.idle.setEffectiveWeight(blend.idle * gait * land * (1 - crouched));
     this.gaits.forEach((a, i) => {
-      a.setEffectiveWeight(blend.gaits[i]! * gait * land);
+      a.setEffectiveWeight(blend.gaits[i]! * gait * land * (1 - crouched));
       a.time = this.phase * a.getClip().duration;
     });
     if (this.swim && this.tread) {

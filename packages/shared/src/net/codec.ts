@@ -2,9 +2,13 @@ import { PROTOCOL_VERSION } from '../constants';
 import type { InputCommand } from '../input';
 import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
 
+import { BANK_ACTION_TYPE, BANK_STATE_TYPE, bankSize, BankCodecError, readBank, writeBank, type BankActionMessage, type BankStateMessage } from './bank-codec';
+
 export * from './casino-codec';
+export * from './bank-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
 import { MAX_MARINE_PER_SNAPSHOT, type MarinePhase, type MarineSnapshot, type Species } from '../marine';
+import { MAX_DROPS_PER_SNAPSHOT, type CashDrop } from '../economy';
 
 export const MessageType = {
   Hello: 1,
@@ -12,6 +16,8 @@ export const MessageType = {
   Snapshot: 3,
   CasinoAction: CASINO_ACTION_TYPE,
   CasinoState: CASINO_STATE_TYPE,
+  BankAction: BANK_ACTION_TYPE,
+  BankState: BANK_STATE_TYPE,
 } as const;
 
 /** Server → client on connect: who you are and where the world clock is. */
@@ -55,6 +61,8 @@ export interface PlayerSnapshot {
   move?: number;
   side?: number;
   push?: number;
+  /** Cash in their wallet, in whole dollars. Left out when sending means $0. */
+  cash?: number;
 }
 
 /** A shot fired since the last snapshot, for tracers and hit effects. `target` is the player hit, 0 for none. */
@@ -134,16 +142,19 @@ export interface SnapshotMessage {
   peds: PedSnapshot[];
   /** Sea life near the receiving player (marine.ts). Missing encodes as none. */
   marine?: MarineSnapshot[];
+  /** Bags of cash near this client (each client gets its own). Left out when sending means none. */
+  drops?: CashDrop[];
 }
 
-export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage;
+export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
 const SWIM_BYTES = 1 + 1 + 1 + 2;
 const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 2;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
-const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + SWIM_BYTES;
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + SWIM_BYTES;
+const DROP_BYTES = 2 + 4 * 3;
 const HEAT_PHASES: readonly HeatPhase[] = ['off', 'clear', 'pursuit', 'search'];
 const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
 export const MAX_SHOTS_PER_SNAPSHOT = 255;
@@ -222,7 +233,8 @@ export function encode(message: Message): ArrayBuffer {
   if (message.type === MessageType.Hello) size += 4 + 4;
   else if (message.type === MessageType.Input) size += 1 + message.inputs.length * INPUT_BYTES;
   else if (message.type === MessageType.CasinoAction || message.type === MessageType.CasinoState) size += casinoSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES;
+  else if (message.type === MessageType.BankAction || message.type === MessageType.BankState) size += bankSize(message);
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -245,6 +257,8 @@ export function encode(message: Message): ArrayBuffer {
     }
   } else if (message.type === MessageType.CasinoAction || message.type === MessageType.CasinoState) {
     writeCasino(message, view, o);
+  } else if (message.type === MessageType.BankAction || message.type === MessageType.BankState) {
+    writeBank(message, view, o);
   } else {
     view.setUint32(o, message.tick); o += 4;
     view.setUint32(o, message.ack >>> 0); o += 4;
@@ -264,6 +278,7 @@ export function encode(message: Message): ArrayBuffer {
       const wanted = p.wanted ?? WANTED_OFF;
       view.setUint8(o++, (Math.max(0, Math.min(7, wanted.stars)) & 7) | (HEAT_PHASES.indexOf(wanted.phase) << 3));
       view.setUint8(o++, Math.max(0, Math.min(255, wanted.escape)));
+      view.setUint32(o, Math.max(0, Math.min(0xffffffff, Math.floor(p.cash ?? 0)))); o += 4;
       o = writeSwim(view, o, p);
     }
     if (message.vehicles.length > 255) throw new ProtocolError('too many vehicles in one snapshot');
@@ -321,6 +336,15 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint8(o++, Math.max(0, Math.min(127, Math.ceil(p.health))) | (p.running ? 0x80 : 0));
       view.setUint8(o++, p.look & 0xff);
       view.setUint8(o++, p.down ? 1 : 0);
+    }
+    const drops = message.drops ?? [];
+    if (drops.length > MAX_DROPS_PER_SNAPSHOT) throw new ProtocolError('too many cash drops in one snapshot');
+    view.setUint8(o++, drops.length);
+    for (const d of drops) {
+      view.setUint16(o, d.id); o += 2;
+      view.setFloat32(o, d.x); o += 4;
+      view.setFloat32(o, d.y); o += 4;
+      view.setFloat32(o, d.z); o += 4;
     }
     const marine = message.marine ?? [];
     if (marine.length > MAX_MARINE_PER_SNAPSHOT) throw new ProtocolError('too many animals in one snapshot');
@@ -393,7 +417,8 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const heat = view.getUint8(o++);
       const escape = view.getUint8(o++);
       const wanted: WantedView = { stars: heat & 7, phase: HEAT_PHASES[(heat >> 3) & 3]!, escape };
-      const player: PlayerSnapshot = { id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x3f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted };
+      const cash = view.getUint32(o); o += 4;
+      const player: PlayerSnapshot = { id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x3f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted, cash };
       o = readSwim(view, o, player);
       players.push(player);
     }
@@ -469,6 +494,16 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       peds.push({ id, x, y: 0, z, yaw, health: bits & 0x7f, running: (bits & 0x80) !== 0, down, look });
     }
     need(1);
+    const dropCount = view.getUint8(o++);
+    need(dropCount * DROP_BYTES);
+    const drops: CashDrop[] = [];
+    for (let i = 0; i < dropCount; i++) {
+      const id = view.getUint16(o); o += 2;
+      const x = view.getFloat32(o); o += 4;
+      const y = view.getFloat32(o); o += 4;
+      const z = view.getFloat32(o); o += 4;
+      drops.push({ id, x, y, z });
+    }
     const marineCount = view.getUint8(o++);
     need(marineCount * MARINE_BYTES);
     const marine: MarineSnapshot[] = [];
@@ -483,13 +518,21 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const target = view.getUint16(o); o += 2;
       marine.push({ id, species: (kind & 3) as Species, phase: ((kind >> 2) & 15) as MarinePhase, x, y, z, yaw, pitch, target });
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, marine };
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, marine };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {
       return readCasino(type, view, o, need);
     } catch (error) {
       if (error instanceof CasinoCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.BankAction || type === MessageType.BankState) {
+    try {
+      return readBank(type, view, o, need);
+    } catch (error) {
+      if (error instanceof BankCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }
