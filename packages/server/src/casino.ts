@@ -5,6 +5,8 @@ import {
   BlackjackTable,
   CASINO_ARRIVE,
   CASINO_DOOR,
+  CASINO_DOOR_WALK,
+  CASINO_EXIT_WALK,
   CASINO_DOOR_EXIT,
   CASINO_EXIT_PAD,
   CasinoActionCode,
@@ -210,6 +212,7 @@ export class Casino {
 
   /** Once per server tick, after movement. */
   step(tick: number): void {
+    this.walkThroughDoors(tick);
     if (this.inside.size === 0 && this.table.phase === 'idle' && this.roulette.phase === 'idle') return;
     this.table.step(tick);
     this.roulette.step(tick);
@@ -225,6 +228,18 @@ export class Casino {
       if (seat >= 0) {
         const at = BLACKJACK_SEATS[seat]!;
         if (distance2(p.x, p.z, at.x, at.z) > SEAT_DRIFT) this.place(id, at.x, at.z, p.yaw);
+      }
+    }
+  }
+
+  /** Doors that open on approach: walking into the street door goes in, walking into the lobby's doorway comes out. */
+  private walkThroughDoors(tick: number): void {
+    for (const [id, p] of this.sim.players) {
+      if (p.vehicle !== 0 || (p.health ?? 1) <= 0) continue;
+      if (!this.inside.has(id)) {
+        if (p.x <= CASINO_DOOR_WALK.x && p.x > CASINO_DOOR_WALK.x - 2 && Math.abs(p.z - CASINO_DOOR.z) <= CASINO_DOOR_WALK.halfWidth) this.enter(id);
+      } else if (this.table.seatOf(id) < 0 && p.z >= CASINO_EXIT_WALK.z && Math.abs(p.x - CASINO_EXIT_PAD.x) <= CASINO_EXIT_WALK.halfWidth) {
+        this.exit(id, tick, true);
       }
     }
   }
