@@ -42,7 +42,8 @@ jobs:
 
   # Multiplayer end-to-end tests with real browser clients. The default project is
   # sharded test by test (every shard starts its own game server and Vite), and the
-  # casino spec, which runs a game server of its own, gets a runner to itself.
+  # casino spec, which runs a game server of its own, gets a runner to itself. One
+  # worker per shard: the specs share their shard's game server and count its players.
   e2e:
     name: End-to-end (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -52,13 +53,13 @@ jobs:
       matrix:
         include:
           - name: shard 1 of 3
-            args: --project=default --fully-parallel --shard=1/3
+            args: --project=default --workers=1 --fully-parallel --shard=1/3
           - name: shard 2 of 3
-            args: --project=default --fully-parallel --shard=2/3
+            args: --project=default --workers=1 --fully-parallel --shard=2/3
           - name: shard 3 of 3
-            args: --project=default --fully-parallel --shard=3/3
+            args: --project=default --workers=1 --fully-parallel --shard=3/3
           - name: casino
-            args: --project=casino --no-deps
+            args: --project=casino --no-deps --workers=1
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
