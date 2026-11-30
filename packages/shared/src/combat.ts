@@ -34,7 +34,14 @@ export const Weapon = {
   Rifle: 2,
   Bat: 3,
   Sword: 4,
+  Fists: 5,
 } as const;
+
+/**
+ * Ticks from a street fighter starting a punch to it landing (0.27 s): the contact frame of the Quaternius cross the
+ * client plays. Stepping out of reach in that time makes it miss.
+ */
+export const PUNCH_WINDUP = 8;
 
 export const WEAPONS: readonly WeaponDef[] = [
   // Field carbine: 10 rounds a second, 5 body hits or 2 headshots to kill.
@@ -47,12 +54,18 @@ export const WEAPONS: readonly WeaponDef[] = [
   { name: 'bat', kind: 'melee', damage: 34, headshot: 1, interval: 22, magazine: 0, reloadTicks: 0, range: 1.5, windup: 8, arc: 0.95, vehicleDamage: 10 },
   // Arcade sword: quicker and longer than the bat, 2 hits.
   { name: 'sword', kind: 'melee', damage: 52, headshot: 1, interval: 18, magazine: 0, reloadTicks: 0, range: 1.75, windup: 6, arc: 1.05, vehicleDamage: 14 },
+  // Bare fists, always to hand: a jab or a cross every half second, 10 to put someone down. Lands on the same
+  // wind-up as a street fighter's punch, so the client's jab and cross clips meet it on time.
+  { name: 'fists', kind: 'melee', damage: 10, headshot: 1, interval: 14, magazine: 0, reloadTicks: 0, range: 1.0, windup: PUNCH_WINDUP, arc: 0.8, vehicleDamage: 1 },
 ];
 
 /** Bit per weapon in a player's inventory. */
 export const weaponBit = (weapon: number): number => 1 << weapon;
-/** What everyone starts (and respawns) with: the carbine and the sidearm. The rest are picked up. */
-export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm);
+/**
+ * What everyone starts (and respawns) with: the carbine and the sidearm (kept for testing), and fists, which are
+ * never dropped. The rest are picked up.
+ */
+export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Fists);
 
 /** The next weapon in `owned` after `current`, wrapping round; `current` if it's the only one. */
 export function nextWeapon(owned: number, current: number): number {
@@ -64,11 +77,6 @@ export function nextWeapon(owned: number, current: number): number {
 }
 
 export const MAX_HEALTH = 100;
-/**
- * Ticks from a street fighter starting a punch to it landing (0.27 s): the contact frame of the Quaternius cross the
- * client plays. Stepping out of reach in that time makes it miss.
- */
-export const PUNCH_WINDUP = 8;
 /** Health comes back after this long without being hit, at REGEN_PER_SECOND. */
 export const REGEN_DELAY_TICKS = 5 * TICK_HZ;
 export const REGEN_PER_SECOND = 12;
