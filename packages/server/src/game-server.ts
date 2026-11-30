@@ -103,6 +103,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     room.zombies.flush(room.players.keys(), sendEvent);
     room.spearfish.flush(room.players.keys(), sendEvent);
     room.gear.flush(room.players.keys(), sendEvent);
+    room.birds.flush(room.players.keys(), sendEvent);
     ticksSinceSnapshot += ran;
     if (ticksSinceSnapshot >= SNAPSHOT_EVERY_TICKS) {
       ticksSinceSnapshot = 0;
