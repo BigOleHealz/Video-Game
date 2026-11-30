@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, wheelAngle, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, towerRoomAt, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
@@ -9,6 +9,7 @@ import { CellStreamer } from './streaming';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
+import { TowerRoomView, towerDoors } from './tower-room';
 import { Tracers } from './tracers';
 import { CashBags } from './cash-bags';
 import { Effects } from './fx';
@@ -204,6 +205,12 @@ async function main(): Promise<void> {
   /** The casino table as the server last described it, while we are inside the gaming room. */
   let casino: CasinoStateMessage | null = null;
   let casinoRoom: CasinoRoom | null = null;
+  /** The hero-tower room the local player is in, built on the way in and disposed on the way out. */
+  let towerRoom: TowerRoomView | null = null;
+  const doors = towerDoors();
+  world.scene.add(doors.group);
+  /** Which side of the pocket-room walls a point is: '' outdoors, 'casino', or a tower room's key. */
+  const roomKey = (x: number, z: number): string => (inCasinoRoom(x, z) ? 'casino' : towerRoomAt(x, z)?.key ?? '');
   let wasSeated = false;
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   const tracers = new Tracers();
@@ -288,6 +295,8 @@ async function main(): Promise<void> {
     /** The casino table state while inside the gaming room, else null; and a way to press its buttons. */
     get casino() { return casino; },
     get casinoRoom() { return !!casinoRoom; },
+    /** The key of the tower room being drawn ("maravela:18"), or null. */
+    get towerRoom() { return towerRoom?.room.key ?? null; },
     casinoAction: (action: number, arg = 0) => connection.sendCasino(action, arg),
     get snapshots() { return snapshotCount; },
     get pending() { return predictor?.pendingCount ?? 0; },
@@ -438,7 +447,13 @@ async function main(): Promise<void> {
       dealer.rotation.y = BLACKJACK_DEALER.yaw;
     } else if (avatars.has(DEALER_ID)) removeAvatar(DEALER_ID);
     // The gaming room is a pocket south of the map: only people in the same side of the wall are drawn.
-    const selfRoom = predictor?.state ? inCasinoRoom(predictor.state.x, predictor.state.z) : false;
+    const selfRoom = predictor?.state ? roomKey(predictor.state.x, predictor.state.z) : '';
+    const inTower = predictor?.state ? towerRoomAt(predictor.state.x, predictor.state.z) : null;
+    if (inTower !== (towerRoom?.room ?? null)) {
+      towerRoom?.dispose();
+      towerRoom = inTower ? new TowerRoomView(inTower, profile.tier !== 'low') : null;
+      if (towerRoom) world.scene.add(towerRoom.group);
+    }
 
     // Vehicles: the one we drive comes from prediction, the rest are interpolated.
     const driving = predictor?.state?.vehicle ?? 0;
@@ -457,7 +472,7 @@ async function main(): Promise<void> {
     fxSeen.clear();
     for (const id of seenCars) fxSeen.add(id);
     // Remote drivers sit inside their car, so hide their avatar. The dead and knocked down lie as ragdolls.
-    for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0 && inCasinoRoom(p.x, p.z) === selfRoom;
+    for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0 && roomKey(p.x, p.z) === selfRoom;
 
     // Local player: prediction plus smoothed correction.
     const self = predictor?.state;
@@ -607,6 +622,8 @@ async function main(): Promise<void> {
     hud.dispose();
     casinoUi.dispose();
     casinoRoom?.dispose();
+    towerRoom?.dispose();
+    doors.dispose();
     tracers.dispose();
     bags.dispose();
     fx.dispose();
