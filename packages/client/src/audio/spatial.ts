@@ -32,6 +32,8 @@ export const PROFILES = {
   flyby: { ref: 8, echo: 0.1, delay: false },
   fire: { ref: 14, echo: 0.3, delay: false },
   voice: { ref: 6, echo: 0.15, delay: false },
+  music: { ref: 10, echo: 0.25, delay: false },
+  rotor: { ref: 40, echo: 0.4, delay: false },
 } as const satisfies Record<string, Profile>;
 
 export interface Placement {

@@ -1,6 +1,7 @@
 import {
   BANK_DOOR,
   isDown,
+  isDead,
   CHEETAH,
   POLICE_LOOK,
   Buttons,
@@ -34,6 +35,8 @@ import {
 import { Bank } from './bank';
 import { Market } from './market';
 import { Basketball } from './basketball';
+import { Volleyball } from './volleyball';
+import { BeachClub } from './beach-club';
 import { Casino, type CasinoOptions } from './casino';
 import { Towers } from './towers';
 import { Estates } from './estates';
@@ -46,6 +49,7 @@ import { Marine } from './marine';
 import { Economy } from './economy';
 import { Marina } from './marina';
 import { PatrolBoats } from './patrol-boats';
+import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
 
 /** Sideways speed (m/s) a driver is thrown from their door at. */
@@ -77,6 +81,9 @@ export class Room {
   readonly pursuit: Pursuit;
   /** The marine unit: police boats after suspects in the bay. */
   readonly patrol: PatrolBoats;
+  /** Police heat every player is kept at, at least (an e2e knob; 0 in play). */
+  private startingHeat: number;
+  readonly helis: PoliceHelis;
   /** The East Quay marina's dockmaster and the boats' moorings. */
   readonly marina: Marina;
   readonly peds: Pedestrians;
@@ -85,6 +92,10 @@ export class Room {
   private readonly spawn: { x: number; z: number; yaw: number } | undefined;
   /** Harbor Key's basketball court, where the layout has the beach. */
   readonly basketball: Basketball | null;
+  /** Harbor Key's beach volleyball court, alongside it. */
+  readonly volleyball: Volleyball | null;
+  /** The Beach Club's cast on its deck. */
+  readonly beachClub: BeachClub | null;
   /** The hero towers' doors and lifts. */
   readonly towers: Towers;
   /** Lantern Point's estate safes. */
@@ -103,7 +114,7 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; armory?: Armory } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; armory?: Armory } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
@@ -116,6 +127,7 @@ export class Room {
     this.traffic.populate();
     this.police = new Police(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 11));
     this.policeDefault = options.police ?? false;
+    this.startingHeat = options.startingHeat ?? 0;
     this.combat.police = this.police;
     this.pursuit = new Pursuit(this.sim, this.police, this.traffic.lanes, (options.seed ?? 1) + 17);
     this.pursuit.people = this.peds;
@@ -125,6 +137,12 @@ export class Room {
     this.patrol.enabled = options.cruisers ?? true;
     // A patrol boat's gunner is one of the officers the stars call for.
     this.police.seated = (id) => this.patrol.gunners(id);
+    // From HELI_STARS a helicopter circles overhead. Shooting it down is a crime against its officers.
+    this.helis = new PoliceHelis(this.sim, this.police, (options.seed ?? 1) + 29);
+    this.helis.enabled = options.cruisers ?? true;
+    this.combat.aircraft = this.helis;
+    this.helis.onCrime = (id, tick) => this.police.record(id, 'officer', tick);
+    this.helis.onCrash = (x, y, z, tick, attacker) => this.combat.blast(x, y, z, tick, 0, attacker);
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
     this.peds.onCall = (id, x, z, tick) => this.police.report(id, x, z, tick);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
@@ -197,6 +215,21 @@ export class Room {
           wallet: this.wallet,
         })
       : null;
+    this.beachClub = this.basketball
+      ? new BeachClub({
+          post: (x, z, yaw, look, y) => this.peds.post(x, z, yaw, look, y),
+          steer: (id, x, z, yaw) => this.peds.steer(id, x, z, yaw),
+          isAlive: (id) => this.peds.isAlive(id),
+        })
+      : null;
+    this.volleyball = this.basketball
+      ? new Volleyball(this.sim, {
+          post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
+          steer: (id, x, z, yaw) => this.peds.steer(id, x, z, yaw),
+          isAlive: (id) => this.peds.isAlive(id),
+          wallet: this.wallet,
+        })
+      : null;
     // Officers can't follow anyone into a pocket room; they go by the street door.
     this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : (this.towers.doorOf(id) ?? this.estates.doorOf(id)));
   }
@@ -229,6 +262,7 @@ export class Room {
     this.players.delete(id);
     this.casino.remove(id, this.tick);
     this.basketball?.remove(id);
+    this.volleyball?.remove(id);
     this.bank.remove(id, this.tick);
     this.market.remove(id);
     this.estates.remove(id);
@@ -274,12 +308,16 @@ export class Room {
           this.casino.use(player.id, this.tick);
           this.bank.use(player.id);
           this.basketball?.use(player.id, this.tick);
+          this.volleyball?.use(player.id, this.tick);
         }
-        // On the court, Fire shoots the ball.
+        // On a court, Fire shoots (or hits) the ball.
+        const fire = (input.buttons & Buttons.Fire) !== 0;
         const hooping = !!this.basketball?.isPlaying(player.id);
-        if (hooping) this.basketball!.fire(player.id, (input.buttons & Buttons.Fire) !== 0, this.tick);
-        // Nobody fires guns on the gaming floor, with a basketball in hand, or while swimming (both hands are busy).
-        const unarmed = hooping || this.casino.isInside(player.id) || inWater(this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 });
+        if (hooping) this.basketball!.fire(player.id, fire, this.tick);
+        const volleying = !!this.volleyball?.isPlaying(player.id);
+        if (volleying) this.volleyball!.fire(player.id, fire, input.view ?? 0, this.tick);
+        // Nobody fires guns on the gaming floor, with a ball in hand, or while swimming (both hands are busy).
+        const unarmed = hooping || volleying || this.casino.isInside(player.id) || inWater(this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 });
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
@@ -300,6 +338,9 @@ export class Room {
     this.peds.step(this.tick);
     this.pursuit.step(this.tick);
     this.patrol.step(this.tick);
+    this.helis.step(this.tick);
+    // A test server can keep everyone wanted (the helicopter's e2e), seen where they stand, through deaths and respawns.
+    if (this.startingHeat) this.keepWanted();
     this.police.step(this.tick);
     this.marine.step(this.tick);
     this.combat.step(this.tick);
@@ -307,10 +348,21 @@ export class Room {
     this.pickups.step(this.tick);
     this.casino.step(this.tick);
     this.basketball?.step(this.tick);
+    this.volleyball?.step(this.tick);
+    this.beachClub?.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);
     this.estates.step(this.tick);
     this.marina.step(this.tick);
+  }
+
+  private keepWanted(): void {
+    for (const [id, session] of this.police.sessions) {
+      const p = this.sim.players.get(id);
+      if (!session.enabled || !p || isDead(p) || session.heat >= this.startingHeat) continue;
+      session.heat = this.startingHeat;
+      this.police.spot(id, p.x, p.z, this.tick);
+    }
   }
 
   /** Where a car's driver gets out: beside the driver's (left) door, level with the seat. */

@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { BLACKJACK_SEATS, BLACKJACK_TABLE, CASINO_EXIT_PAD, CASINO_PARTITION, CASINO_ROOM, COLUMN_RADIUS, GRAND_STAIRS, LOBBY_COLUMNS, LOBBY_POOL, SEAT_COUNT, SLOT_ISLANDS, SLOT_MACHINES, rankOf, suitOf, type CasinoStateMessage } from '@game/shared';
 import { disposeObject } from './assets';
+import { RouletteView } from './casino-roulette';
 
 const { x: CX, z: CZ, hx: HX, hz: HZ, height: H } = CASINO_ROOM;
 const TABLE = BLACKJACK_TABLE;
@@ -125,9 +126,11 @@ export class CasinoRoom {
   private readonly atlas = cardAtlas();
   private readonly dropGeometry = new THREE.ConeGeometry(0.05, 0.3, 5);
   private readonly waterTexture: THREE.CanvasTexture;
+  private readonly roulette = new RouletteView();
 
   constructor(lights: boolean) {
     const g = this.group;
+    g.add(this.roulette.group);
     const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, shadow = false): THREE.Mesh => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       m.position.set(x, y, z);
@@ -309,10 +312,12 @@ export class CasinoRoom {
   /** Scrolls the waterfall. `dt` is seconds. */
   update(dt: number): void {
     this.waterTexture.offset.y -= dt * 0.9;
+    this.roulette.update(dt);
   }
 
   /** Lays the cards and chips out the way the server says the table is. */
   showTable(state: CasinoStateMessage): void {
+    this.roulette.show(state.roulette);
     const layout = (slot: number, cards: readonly number[], x: number, z: number): void => {
       for (let i = 0; i < MAX_CARDS; i++) {
         const mesh = this.cards[slot * MAX_CARDS + i]!;
@@ -354,6 +359,7 @@ export class CasinoRoom {
     this.group.traverse(disposeObject);
     this.atlas.dispose();
     this.waterTexture.dispose();
+    this.roulette.dispose();
     this.dropGeometry.dispose();
     this.group.removeFromParent();
   }
