@@ -176,7 +176,6 @@ export class PhysicsWorld {
       this.rails.add(this.world.createCollider(rail).handle);
     }
     this.lands = layout.lands;
-    for (const l of sands) this.addBeachWalls(l, layout.lands);
     // The edge of the bay: invisible walls far out on the water, for swimmers and boats.
     {
       const { west, east, north, south } = BAY_BOUNDS;
@@ -250,40 +249,6 @@ export class PhysicsWorld {
       const [a, c] = [Math.min(inner, outer), Math.max(inner, outer)];
       const rail = RAPIER.ColliderDesc.cuboid((c - a) / 2, (top - foot) / 2, (b.south - b.north) / 2).setTranslation((a + c) / 2, (top + foot) / 2, (b.south + b.north) / 2);
       this.rails.add(this.world.createCollider(rail).handle);
-    }
-  }
-
-  /**
-   * A beach's boat-only walls, out in its shallows BOAT_SHOAL off the sand: boats run aground there. Cars pass (a car
-   * driven down the slope carries on into the sea and sinks, vehicle.ts).
-   * The shallows line runs on past each end of the beach by as much and, where the beach meets a neighbouring
-   * land, turns in to that land's seawall, so a boat can't come round into the sand that wraps onto it.
-   */
-  private addBeachWalls(l: Land, lands: readonly Land[]): void {
-    // Boxes given by their x and z ranges and their bottom and top.
-    const wall = (xa: number, xb: number, za: number, zb: number, y0: number, y1: number) => {
-      const [x0, x1, z0, z1] = [Math.min(xa, xb), Math.max(xa, xb), Math.min(za, zb), Math.max(za, zb)];
-      const desc = RAPIER.ColliderDesc.cuboid(Math.max(0.25, (x1 - x0) / 2), (y1 - y0) / 2, Math.max(0.25, (z1 - z0) / 2)).setTranslation((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-      this.vehicleWalls.add(this.world.createCollider(desc).handle);
-    };
-    const reach = BOAT_SHOAL;
-    const [bottom, top] = [WATER_LEVEL - 6, 3];
-    const edges = shoreEdges(lands).filter((k) => edgeOf(k, l));
-    const point = (e: (typeof edges)[number], v: number): [number, number] => (e.axis === 'x' ? [v, e.at] : [e.at, v]);
-    for (const e of edges) {
-      const out = e.at + e.out * reach;
-      // The shallows line, past both ends.
-      if (e.axis === 'x') wall(e.from - reach, e.to + reach, out, out, bottom, top);
-      else wall(out, out, e.from - reach, e.to + reach, bottom, top);
-      for (const [end, dir] of [[e.from, -1], [e.to, 1]] as const) {
-        const [px, pz] = point(e, end);
-        const turns = edges.some((o) => o !== e && [o.from, o.to].some((v) => { const [ox, oz] = point(o, v); return Math.abs(ox - px) < 1e-6 && Math.abs(oz - pz) < 1e-6; }));
-        if (turns) continue;
-        // Where the beach meets another land: in from the shallows line to that land's seawall.
-        const v = end + dir * reach;
-        if (e.axis === 'x') wall(v, v, e.at, out, bottom, top);
-        else wall(e.at, out, v, v, bottom, top);
-      }
     }
   }
 

@@ -218,6 +218,23 @@ describe('traffic', () => {
     expect(room.sim.vehicles.get(1)!.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
   });
 
+  it('a car rolling into traffic at a walking pace shoves it, and the driver lets the physics have it', () => {
+    const room = new Room();
+    const lane = northbound(room);
+    until(room, lane.group, 'red');
+    const id = room.traffic.spawn(lane, 4, true);
+    run(room, 30 * 6);
+    const v = room.sim.vehicles.get(id)!;
+    expect(Math.abs(v.speed)).toBeLessThan(0.1);
+    const z0 = v.z;
+    // A loose car rolls up behind it at 3 m/s (it faces north, -Z, as the queue does).
+    room.sim.setVehicle({ ...createVehicle(2, v.x, v.z + CHEETAH.halfLength * 2 + 1.5, v.yaw), speed: 3 });
+    run(room, 30 * 2);
+    expect(v.ai).toBe(false);
+    expect(room.traffic.drivers.has(id)).toBe(false);
+    expect(v.z).toBeLessThan(z0 - 0.3);
+  });
+
   it('a player who gets in takes the car over from traffic for good', () => {
     const room = new Room();
     const lane = northbound(room);
