@@ -72,7 +72,8 @@ function groundRect(x0: number, x1: number, z0: number, z1: number, y: number, b
 
 /**
  * A ground rectangle over a raised bridge: cut at the deck's stations and lifted onto its profile (bridge.ts), so the
- * road, sidewalks and paint ride up the ramps and over the crest. Off the bridge's ends it stays at street level.
+ * road, sidewalks and paint ride up the ramps and over the crest, and stop at the leaves' hinges. Off the bridge's
+ * ends it stays at street level.
  */
 function deckRect(b: Bridge, x0: number, x1: number, z0: number, z1: number, y: number): THREE.BufferGeometry {
   const zs = [z1, ...deckStations(b).filter((z) => z < z1 && z > z0), z0];
@@ -86,7 +87,8 @@ function deckRect(b: Bridge, x0: number, x1: number, z0: number, z1: number, y: 
     positions.push(x0, y + d.h, z, x1, y + d.h, z);
     normals.push(0, n, d.grade * n, 0, n, d.grade * n);
     uvs.push(x0, -z, x1, -z);
-    if (i > 0) {
+    // Not over the opening: the leaves carry their own deck (water/causeway.ts) and lift with it.
+    if (i > 0 && !((zs[i - 1]! + z) / 2 < b.openSouth && (zs[i - 1]! + z) / 2 > b.openNorth)) {
       const k = (i - 1) * 2;
       // Same winding as groundRect: (x0, z1), (x1, z1), (x1, z0) faces up.
       index.push(k, k + 1, k + 3, k, k + 3, k + 2);
