@@ -169,6 +169,38 @@ describe('vehicle damage', () => {
     expect(health).toBeGreaterThan(MAX_HEALTH - 15 * RUNOVER_DAMAGE_PER_MS - 1);
   });
 
+  it('hitting a person costs the car a little speed and a little health, and reports the hit from the front', () => {
+    const pass = (person: boolean) => {
+      const { room, b, run, car } = scene();
+      stand(room, b.id, person ? CAR.x : CAR.x + 40, CAR.z - 6);
+      const hits: [number, number, number][] = [];
+      room.combat.onPersonHit = (_v, pace, nx, nz) => hits.push([pace, nx, nz]);
+      room.sim.setVehicle({ ...car(), speed: 15 });
+      run(12);
+      return { speed: car().speed, health: car().health ?? VEHICLE_HEALTH, hits, dents: car().dents };
+    };
+    const clear = pass(false);
+    const hit = pass(true);
+    expect(clear.hits).toHaveLength(0);
+    expect(hit.hits).toHaveLength(1);
+    // Slowed by about a metre a second (a person is ~5% of a car's mass), not stopped.
+    expect(clear.speed - hit.speed).toBeGreaterThan(0.6);
+    expect(clear.speed - hit.speed).toBeLessThan(1.5);
+    // Slight damage: a couple of percent.
+    expect(hit.health).toBeLessThan(clear.health);
+    expect(hit.health).toBeGreaterThan(VEHICLE_HEALTH * 0.95);
+    // A small dent in the nose only.
+    expect(clear.dents).toBeUndefined();
+    expect(hit.dents![Dent.Front]).toBeGreaterThan(5);
+    expect(hit.dents![Dent.Front]).toBeLessThan(40);
+    expect(hit.dents![Dent.Rear]).toBe(0);
+    // The car faces -Z, so the normal pointing at it from a hit on its nose is +Z.
+    const [pace, nx, nz] = hit.hits[0]!;
+    expect(pace).toBeGreaterThan(13);
+    expect(nx).toBeCloseTo(0, 5);
+    expect(nz).toBeCloseTo(1, 5);
+  });
+
   it('a wreck respawns at its spawn with full health once nobody stands there', () => {
     const { room, a, run, car } = scene();
     room.combat.damageVehicle(1, VEHICLE_HEALTH, room.tick);
