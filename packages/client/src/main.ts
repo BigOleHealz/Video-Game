@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, WATER_LEVEL } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
@@ -34,6 +34,8 @@ import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
 import { GameAudio } from './audio/game-audio';
 import { Marine } from './marine';
+import { Underwater } from './underwater';
+import { Wetness } from './wetness';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
 
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
@@ -198,6 +200,7 @@ async function main(): Promise<void> {
     locomotion.get(id)?.dispose();
     locomotion.delete(id);
     weapons.remove(id);
+    wetness.remove(id);
   };
 
   /** Every car (traffic and parked) in one instanced set of draws: the scanned supercar once loaded, a dev box until then. */
@@ -206,6 +209,11 @@ async function main(): Promise<void> {
   /** Boats, their wakes and bow waves. */
   const marine = new Marine(haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1, placeholderMaterial, (x, z) => onLandOrWall(CITY.lands, x, z));
   world.scene.add(marine.group);
+  // Under the surface: a seabed with caustics, and fog that closes in when the camera dives.
+  const underwater = new Underwater(CITY.lands);
+  world.scene.add(underwater.group);
+  world.scene.fog = underwater.fog;
+  const wetness = new Wetness();
   const boatPoses: VehicleSnapshot[] = [];
   /** How far above its feet a person in the water is drawn: the swim clips put the waterline at the root. */
   const swimLift = (p: { y: number; mode?: number }): number => {
@@ -616,6 +624,9 @@ async function main(): Promise<void> {
       camera.position.fromArray(debug.view);
       camera.lookAt(debug.view[3]!, debug.view[4]!, debug.view[5]!);
     }
+    const wasSubmerged = underwater.submerged;
+    const murk = underwater.update(camera);
+    if (underwater.submerged !== wasSubmerged) world.setUnderwater(underwater.submerged ? underwater.color : null);
     world.follow(target);
     // The distant city is a backdrop: it travels with the player, so no island ever walks into it.
     skyline.mesh.position.set(target.x, 0, target.z);
@@ -641,6 +652,7 @@ async function main(): Promise<void> {
       const avatar = avatars.get(id);
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
       else loco.update(frameDt, avatar.position, swimmers.has(id));
+      if (avatar) wetness.update(id, avatar, swimmers.has(id), frameDt);
       if (modes.has(id)) ragdolls.afterAnimation(`p${id}`);
     }
     // Guns go on after the clips, so the arm IK overrides the clip's arms and nothing else. Nobody holds one while down or getting up.
@@ -660,7 +672,7 @@ async function main(): Promise<void> {
     tracers.update(frameDt);
     bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
-    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: Math.max(0, Math.min(1, (WATER_LEVEL - camera.position.y) * 1.5)) });
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk });
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.peds = peds;
     audio.update({
@@ -724,6 +736,8 @@ async function main(): Promise<void> {
     fx.dispose();
     fleet.dispose();
     marine.dispose();
+    underwater.dispose();
+    wetness.dispose();
     pedView.dispose();
     ragdolls.dispose();
     weapons.dispose();
