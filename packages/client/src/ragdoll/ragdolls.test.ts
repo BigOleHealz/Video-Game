@@ -1,0 +1,253 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import * as THREE from 'three/webgpu';
+import { initPhysics, KNOCKDOWN_TICKS, MAINLAND, PhysicsWorld, TICK_DT } from '@game/shared';
+import { buildRig, PARTS } from './rig';
+import { GETUP_SECONDS, Ragdolls, type PersonState } from './ragdolls';
+import { chooseImpact } from './impact';
+
+/** Bip01 joint positions (model space, metres) from civilian-1, with parents. */
+const JOINTS: [string, string | null, [number, number, number]][] = [
+  ['Pelvis', null, [0, 0.923, 0]],
+  ['Spine', 'Pelvis', [0, 1.044, 0.002]],
+  ['L_Thigh', 'Spine', [-0.088, 0.923, 0]],
+  ['L_Calf', 'L_Thigh', [-0.104, 0.499, 0.032]],
+  ['L_Foot', 'L_Calf', [-0.118, 0.1, 0.063]],
+  ['R_Thigh', 'Spine', [0.088, 0.923, 0]],
+  ['R_Calf', 'R_Thigh', [0.104, 0.499, 0.032]],
+  ['R_Foot', 'R_Calf', [0.118, 0.1, 0.063]],
+  ['Spine1', 'Spine', [0, 1.168, 0.004]],
+  ['Spine2', 'Spine1', [0, 1.289, 0.018]],
+  ['Neck', 'Spine2', [0, 1.454, 0.072]],
+  ['Head', 'Neck', [0, 1.522, 0.056]],
+  ['L_Clavicle', 'Neck', [-0.077, 1.403, 0.056]],
+  ['L_UpperArm', 'L_Clavicle', [-0.172, 1.38, 0.061]],
+  ['L_Forearm', 'L_UpperArm', [-0.359, 1.21, 0.063]],
+  ['L_Hand', 'L_Forearm', [-0.524, 1.063, -0.031]],
+  ['R_Clavicle', 'Neck', [0.077, 1.403, 0.056]],
+  ['R_UpperArm', 'R_Clavicle', [0.172, 1.38, 0.061]],
+  ['R_Forearm', 'R_UpperArm', [0.359, 1.21, 0.063]],
+  ['R_Hand', 'R_Forearm', [0.524, 1.063, -0.031]],
+];
+
+/**
+ * A skinned stand-in for a Rocketbox avatar. Each bone gets an arbitrary rest rotation (as the
+ * real rig's bones have), so the tests show the ragdoll doesn't depend on the rig's bone axes.
+ */
+function avatar(seed = 1): { root: THREE.Group; model: THREE.Group; bones: Map<string, THREE.Bone> } {
+  const bones = new Map<string, THREE.Bone>();
+  const world = new Map<string, THREE.Matrix4>();
+  let r = seed;
+  const rand = () => ((r = (r * 16807) % 2147483647) / 2147483647) * 2 - 1;
+  for (const [name, parent, pos] of JOINTS) {
+    const bone = new THREE.Bone();
+    bone.name = `Bip01_${name}`;
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rand() * 3, rand() * 3, rand() * 3));
+    const w = new THREE.Matrix4().compose(new THREE.Vector3(...pos), q, new THREE.Vector3(1, 1, 1));
+    world.set(name, w);
+    const local = parent ? world.get(parent)!.clone().invert().multiply(w) : w;
+    local.decompose(bone.position, bone.quaternion, bone.scale);
+    if (parent) bones.get(parent)!.add(bone);
+    bones.set(name, bone);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 1, 0, 1, 0, 0], 3));
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4));
+  const mesh = new THREE.SkinnedMesh(geometry);
+  const model = new THREE.Group();
+  model.add(bones.get('Pelvis')!, mesh);
+  model.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton([...bones.values()]));
+  const root = new THREE.Group();
+  root.add(model);
+  return { root, model, bones };
+}
+
+const at = (bone: THREE.Bone): THREE.Vector3 => bone.getWorldPosition(new THREE.Vector3());
+const spawn = MAINLAND.spawn;
+
+function person(over: Partial<PersonState> = {}): PersonState {
+  return { id: 7, x: spawn.x, y: 0, z: spawn.z, yaw: 0, alive: true, down: false, tick: 100, ...over };
+}
+
+/** Runs frames at 60 fps: step, then track (the root placed where the snapshot says first). */
+function run(r: Ragdolls, root: THREE.Object3D, s: PersonState, seconds: number, key = 'p7'): string {
+  let mode = '';
+  for (let t = 0; t < seconds; t += 1 / 60) {
+    r.step(1 / 60);
+    root.position.set(s.x, s.y, s.z);
+    root.rotation.set(0, s.yaw, 0);
+    mode = r.track(key, root, s, 1 / 60);
+    r.afterAnimation(key);
+  }
+  return mode;
+}
+
+describe('ragdolls', () => {
+  let physics: PhysicsWorld;
+  beforeAll(async () => {
+    await initPhysics();
+    physics = new PhysicsWorld(MAINLAND);
+  });
+
+  it('builds a body for each part from the bind pose', () => {
+    const { model } = avatar();
+    const rig = buildRig(model)!;
+    expect(rig.parts.map((p) => p.def.name)).toEqual(PARTS.map((p) => p.name));
+    const thigh = rig.parts.find((p) => p.def.name === 'Lthigh')!;
+    // Thigh capsule spans most of the 0.42 m bone, pointing down.
+    expect(thigh.capsule.halfHeight * 2 + thigh.capsule.radius * 2).toBeGreaterThan(0.38);
+    expect(new THREE.Vector3(0, 1, 0).applyQuaternion(thigh.capsule.rotation).y).toBeLessThan(-0.9);
+    expect(buildRig(new THREE.Group())).toBeNull();
+  });
+
+  it('falls on death, lies on the ground with its joints together, and goes to sleep', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root, bones } = avatar(3);
+    const thighLength = at(bones.get('L_Thigh')!).distanceTo(at(bones.get('L_Calf')!));
+    expect(run(r, root, person(), 0.1)).toBe('anim');
+    expect(run(r, root, person({ alive: false }), 4.5)).toBe('limp');
+    const pelvis = at(bones.get('Pelvis')!);
+    expect(pelvis.y).toBeLessThan(0.4);
+    expect(pelvis.y).toBeGreaterThan(0.02);
+    expect(at(bones.get('Head')!).y).toBeLessThan(0.5);
+    for (const b of bones.values()) expect(Number.isFinite(at(b).x + at(b).y + at(b).z)).toBe(true);
+    expect(Math.abs(at(bones.get('L_Thigh')!).distanceTo(at(bones.get('L_Calf')!)) - thighLength)).toBeLessThan(0.03);
+    // It landed near where they stood.
+    expect(Math.hypot(pelvis.x - spawn.x, pelvis.z - spawn.z)).toBeLessThan(1.6);
+    expect([...Array(r.world.bodies.len())].length).toBeGreaterThan(0);
+    let awake = 0;
+    r.world.bodies.forEach((b) => { if (b.isDynamic() && !b.isSleeping() && b.linvel().y ** 2 + b.linvel().x ** 2 > 0.01) awake++; });
+    expect(awake).toBe(0);
+    r.dispose();
+  });
+
+  it('knees and elbows bend only the way they should', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root, bones } = avatar(5);
+    run(r, root, person(), 0.05);
+    // Thrown hard by a blast in front of them, so the limbs flail.
+    r.blast({ tick: 100, x: spawn.x, y: 0.7, z: spawn.z - 1.5 });
+    run(r, root, person({ alive: false }), 0.02);
+    for (let i = 0; i < 150; i++) {
+      run(r, root, person({ alive: false }), 1 / 60);
+      for (const s of ['L', 'R']) {
+        const thigh = at(bones.get(`${s}_Thigh`)!);
+        const knee = at(bones.get(`${s}_Calf`)!);
+        const ankle = at(bones.get(`${s}_Foot`)!);
+        // Model axes travel with the thigh body: the shin may fold back (+Z of the thigh frame), never forward past straight.
+        const rig = buildRig(root.children[0]!)!;
+        const part = rig.parts.find((p) => p.def.name === `${s}thigh`)!;
+        const q = part.bone.getWorldQuaternion(new THREE.Quaternion()).multiply(part.restInv);
+        const inv = q.clone().invert();
+        const upper = knee.clone().sub(thigh).applyQuaternion(inv).normalize();
+        const lower = ankle.clone().sub(knee).applyQuaternion(inv).normalize();
+        const bend = Math.atan2(upper.clone().cross(lower).x * -1, upper.dot(lower));
+        expect(bend).toBeGreaterThan(-0.2);
+      }
+    }
+    r.dispose();
+  });
+
+  it('a blast throws the body away from it; a car carries it along', () => {
+    const r = new Ragdolls(physics, 8);
+    const a = avatar(7);
+    run(r, a.root, person(), 0.05, 'p7');
+    r.blast({ tick: 100, x: spawn.x + 3, y: 0.7, z: spawn.z });
+    run(r, a.root, person({ alive: false }), 0.4, 'p7');
+    expect(at(a.bones.get('Pelvis')!).x).toBeLessThan(spawn.x - 1);
+
+    const b = avatar(9);
+    const s = person({ id: 8, z: spawn.z + 6 });
+    run(r, b.root, s, 0.05, 'p8');
+    // A car doing 15 m/s down -Z (yaw 0), on top of them.
+    r.setCars([{ id: 1, x: s.x, z: s.z + 1.8, yaw: 0, speed: 15 }]);
+    run(r, b.root, { ...s, alive: false, tick: 140 }, 0.3, 'p8');
+    expect(at(b.bones.get('Pelvis')!).z).toBeLessThan(s.z - 2);
+    r.dispose();
+  });
+
+  it('a knocked-down body gets up and goes back to its animation', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root } = avatar(11);
+    run(r, root, person(), 0.05);
+    expect(run(r, root, person({ down: true }), 0.5)).toBe('limp');
+    // Starts getting up before the server lets go, and is standing again by then.
+    const before = KNOCKDOWN_TICKS * TICK_DT - 0.5;
+    expect(run(r, root, person({ down: true }), before - 0.1)).toBe('blend');
+    expect(r.active).toBe(0);
+    expect(run(r, root, person({ down: false }), GETUP_SECONDS)).toBe('anim');
+    expect(root.position.x).toBeCloseTo(spawn.x, 5);
+    r.dispose();
+  });
+
+  it('a shove nobody saw the cause of is read off the server\'s slide', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root, bones } = avatar(15);
+    run(r, root, person(), 0.05);
+    // Thrown out of a car door: the server slides them +X at 6 m/s, decelerating.
+    let x = spawn.x;
+    let v = 6;
+    for (let t = 0; t < 0.5; t += 1 / 60) {
+      x += v / 60;
+      v = Math.max(0, v - 7 / 60);
+      run(r, root, person({ down: true, x }), 1 / 60);
+    }
+    expect(at(bones.get('Pelvis')!).x).toBeGreaterThan(spawn.x + 1);
+    r.dispose();
+  });
+
+  it('respawning drops the body at once', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root } = avatar(13);
+    run(r, root, person(), 0.05);
+    run(r, root, person({ alive: false }), 0.5);
+    expect(run(r, root, person({ x: spawn.x + 20 }), 1 / 60)).toBe('anim');
+    expect(r.limp).toBe(0);
+    r.dispose();
+  });
+
+  it('keeps only the newest bodies simulating, and frees everything it made', () => {
+    const r = new Ragdolls(physics, 2);
+    const people = [0, 1, 2].map((i) => ({ ...avatar(20 + i), s: person({ id: 10 + i, x: spawn.x + i * 2 }) }));
+    for (const p of people) run(r, p.root, p.s, 0.03, `p${p.s.id}`);
+    for (const p of people) run(r, p.root, { ...p.s, alive: false }, 0.2, `p${p.s.id}`);
+    expect(r.limp).toBe(3);
+    expect(r.active).toBe(2);
+    for (const p of people) r.forget(`p${p.s.id}`);
+    r.step(1 / 60);
+    let bodies = 0;
+    r.world.bodies.forEach(() => bodies++);
+    expect(bodies).toBe(0);
+    expect(r.world.impulseJoints.len?.() ?? 0).toBe(0);
+    r.dispose();
+  });
+
+  it('a dead body drawn again later lies where it fell', () => {
+    const r = new Ragdolls(physics, 8);
+    const a = avatar(30);
+    run(r, a.root, person(), 0.05);
+    r.blast({ tick: 100, x: spawn.x + 3, y: 0.7, z: spawn.z });
+    run(r, a.root, person({ alive: false }), 2);
+    const lay = at(a.bones.get('Pelvis')!);
+    r.forget('p7');
+    const b = avatar(31);
+    run(r, b.root, person({ alive: false }), 1 / 60);
+    expect(at(b.bones.get('Pelvis')!).distanceTo(lay)).toBeLessThan(0.01);
+    expect(r.active).toBe(0);
+    r.dispose();
+  });
+});
+
+describe('chooseImpact', () => {
+  const me = { id: 5, x: 0, z: 0 };
+  it('prefers a nearby blast, then a fast car, then a shot that hit them', () => {
+    const shot = { tick: 10, target: 5, from: [0, 1.4, 10] as const, to: [0, 1.4, 0] as const, head: false };
+    const car = { x: 0, z: 2.5, yaw: 0, speed: 12 };
+    expect(chooseImpact(me, 10, [shot], [{ tick: 9, x: 2, y: 0.7, z: 0 }], [car]).kind).toBe('blast');
+    expect(chooseImpact(me, 10, [shot], [{ tick: 9, x: 20, y: 0.7, z: 0 }], [car]).kind).toBe('car');
+    expect(chooseImpact(me, 10, [shot], [], [{ ...car, speed: 1 }])).toMatchObject({ kind: 'shot', dz: -1 });
+    expect(chooseImpact(me, 60, [shot], [], []).kind).toBe('none');
+    expect(chooseImpact({ ...me, id: 6 }, 10, [shot], [], []).kind).toBe('none');
+  });
+});

@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { POLICE_LOOK, type PedSnapshot } from '@game/shared';
 import { GAITS, Locomotion } from './locomotion';
 import type { AssetLibrary } from './assets';
+import type { Ragdolls } from './ragdoll/ragdolls';
 
 type ClipSet = NonNullable<Awaited<ReturnType<AssetLibrary['clipSet']>>>;
 type GaitInfo = Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>;
@@ -45,7 +46,7 @@ interface View {
 /**
  * Draws the server's pedestrians with the scanned bodies and the shared locomotion clips. Only the
  * nearest `limit` within `range` are drawn (a quality setting); the rest are dropped, freeing their
- * mixers. The dead lie flat until ragdolls arrive.
+ * mixers. The dead and knocked down go limp as ragdolls (when `ragdolls` is set).
  *
  * Lower tiers use the first `castSize` bodies of the cast at a lower LOD, so a phone holds fewer
  * scans (a person may wear a different body there than on a desktop: cosmetic only). `warm()` loads
@@ -62,6 +63,7 @@ export class PedestrianView {
   private disposed = false;
   /** Puts a sidearm in officers' hands (the players' gun poser); removed with the officer. */
   armed?: { pose(id: number, avatar: THREE.Object3D, dt: number): void; remove(id: number): void };
+  ragdolls?: Ragdolls;
 
   constructor(
     private assets: AssetLibrary | null,
@@ -136,11 +138,13 @@ export class PedestrianView {
     this.group.remove(view.root);
     if (view.look >= POLICE_LOOK) this.armed?.remove(id);
     view.loco?.dispose();
+    this.ragdolls?.forget(`n${id}`);
     view.root.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
     this.views.delete(id);
   }
 
-  update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number): void {
+  /** `tick` is the server tick the people are drawn at, to match deaths with the shots and blasts that caused them. */
+  update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number, tick = 0): void {
     camera.getWorldPosition(this.camPos);
     const near = peds
       .map((p) => ({ p, d: Math.hypot(p.x - this.camPos.x, p.z - this.camPos.z) }))
@@ -153,15 +157,26 @@ export class PedestrianView {
       const view = this.views.get(p.id) ?? this.create(p.id, p.look);
       view.root.position.set(p.x, 0, p.z);
       view.root.rotation.set(0, p.yaw, 0);
-      if (p.health <= 0) {
-        // Lying on their back until ragdolls: pivot about the feet, body along the old facing.
-        view.root.rotation.set(-Math.PI / 2, p.yaw, 0, 'YXZ');
-        view.root.position.y = 0.12;
+      const key = `n${p.id}`;
+      const mode = this.ragdolls
+        ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: 0, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick }, dt)
+        : p.health <= 0 ? 'limp' : 'anim';
+      if (mode === 'limp') {
+        if (!this.ragdolls) {
+          // No ragdolls: lie on the back, pivoting about the feet.
+          view.root.rotation.set(-Math.PI / 2, p.yaw, 0, 'YXZ');
+          view.root.position.y = 0.12;
+        }
         view.loco?.reset();
+        if (view.look >= POLICE_LOOK) this.armed?.remove(p.id);
         continue;
       }
       view.loco?.update(dt, view.root.position);
-      if (view.loco && view.look >= POLICE_LOOK) this.armed?.pose(p.id, view.root, dt);
+      this.ragdolls?.afterAnimation(key);
+      if (view.look >= POLICE_LOOK) {
+        if (view.loco && mode === 'anim') this.armed?.pose(p.id, view.root, dt);
+        else this.armed?.remove(p.id);
+      }
     }
     this.drawn = near.length;
   }
