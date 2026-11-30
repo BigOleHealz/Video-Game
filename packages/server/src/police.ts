@@ -16,11 +16,13 @@ import {
   officersFor,
   officerShotCooldown,
   officerShotDamage,
+  onLand,
   POLICE_LOOK,
   PURSUIT_TICKS,
   SENSE_TICKS,
   SIGHT_RANGE,
   starsFor,
+  submerged,
   TICK_DT,
   wantedView,
   type Crime,
@@ -46,6 +48,8 @@ const ARRIVE = 1.2;
 /** Where new officers come from: a sidewalk corner this far from the suspect. */
 const ARRIVE_MIN = 14;
 const ARRIVE_MAX = 40;
+/** Officers stand this far inside the shore edge, at the seawall's parapet. */
+const SHORE_STANDOFF = 0.35;
 
 interface Session {
   enabled: boolean;
@@ -99,6 +103,11 @@ export class Police {
    * room): the street door. Undefined means where they stand.
    */
   locate?: (player: number) => { x: number; z: number } | undefined;
+  /**
+   * Officers after `target` who aren't on foot but shoot all the same (a patrol boat's gunner). They count
+   * against officersFor(stars) with the officers on foot, so the dispatcher sends fewer to the corner.
+   */
+  seated?: (target: number) => number;
 
   constructor(
     private sim: Simulation,
@@ -245,7 +254,7 @@ export class Police {
         }
         while (crew.length > officersFor(stars)) this.officers.delete(crew.pop()!.id);
       }
-      if (crew.length < officersFor(stars) && this.living() < MAX_OFFICERS && tick >= s.nextDispatch && tick - s.lastContact < PURSUIT_TICKS) {
+      if (crew.length + (this.seated?.(id) ?? 0) < officersFor(stars) && this.living() < MAX_OFFICERS && tick >= s.nextDispatch && tick - s.lastContact < PURSUIT_TICKS) {
         s.nextDispatch = tick + DISPATCH_TICKS;
         const at = this.locate?.(id) ?? p;
         this.dispatch(id, at.x, at.z, tick);
@@ -269,8 +278,8 @@ export class Police {
     const dist = Math.hypot(p.x - o.x, p.z - o.z);
     if (tick >= o.nextSense) {
       o.nextSense = tick + SENSE_TICKS;
-      // Someone inside a pocket room is out of sight, however close the numbers say they are.
-      o.visible = !isDead(p) && !this.locate?.(o.target) && dist < SIGHT_RANGE && this.clear(o.x, EYE, o.z, p.x, p.y + CHEST, p.z);
+      // Someone inside a pocket room is out of sight, however close the numbers say they are, and so is a diver deep enough under.
+      o.visible = !isDead(p) && !this.locate?.(o.target) && !submerged(p) && dist < SIGHT_RANGE && this.clear(o.x, EYE, o.z, p.x, p.y + CHEST, p.z);
       if (o.visible) this.contact(s, p.x, p.z, tick);
       if (o.visible) o.route = [];
       // Keep walking a route that still ends at the same corner; replanning from the nearest node
@@ -294,8 +303,7 @@ export class Police {
       o.speed += Math.max(-8 * TICK_DT, Math.min(8 * TICK_DT, want - o.speed));
       const len = Math.hypot(tx - o.x, tz - o.z) || 1;
       const step = Math.min(gap, o.speed * TICK_DT);
-      o.x += ((tx - o.x) / len) * step;
-      o.z += ((tz - o.z) / len) * step;
+      this.walk(o, ((tx - o.x) / len) * step, ((tz - o.z) / len) * step);
       o.yaw = Math.atan2(-(tx - o.x), -(tz - o.z));
     } else {
       o.speed = 0;
@@ -307,6 +315,20 @@ export class Police {
       const to: [number, number, number] = [p.x, p.y + CHEST, p.z];
       this.shoot?.(o.id, o.target, { shooter: o.id, from, to, target: p.vehicle ? 0 : o.target, head: false }, officerShotDamage(stars), tick);
     }
+  }
+
+  /**
+   * Moves an officer, but never off the land: at the seawall they stop at the parapet (sliding along it
+   * when only one axis is blocked), so a suspect in the bay is shot at from the shore, not waded after.
+   */
+  private walk(o: Officer, dx: number, dz: number): void {
+    const lands = this.sim.layout.lands;
+    const dry = (x: number, z: number) => !lands.length || onLand(this.sim.layout, x, z, SHORE_STANDOFF);
+    if (dry(o.x + dx, o.z + dz) || !dry(o.x, o.z)) {
+      o.x += dx;
+      o.z += dz;
+    } else if (dry(o.x + dx, o.z)) o.x += dx;
+    else if (dry(o.x, o.z + dz)) o.z += dz;
   }
 
   private contact(s: Session, x: number, z: number, tick: number): void {
@@ -441,9 +463,9 @@ export class Police {
     if (s?.enabled) this.contact(s, x, z, tick);
   }
 
-  /** The officers on foot after `target` (the crew the dispatcher keeps topped up). */
+  /** The officers after `target` (on foot, plus any seated gunners): the crew the dispatcher keeps topped up. */
   crewSize(target: number): number {
-    return this.crew(target).length;
+    return this.crew(target).length + (this.seated?.(target) ?? 0);
   }
 
   private crew(target: number): Officer[] {
