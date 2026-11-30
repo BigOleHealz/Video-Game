@@ -464,9 +464,16 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   // a software-rendered join can take longer than that: joining first let A's star lapse and the police stand down
   // before anyone was counted (A back at 'clear' with no officers, twice on slow shards).
   await join(b);
-  const [cop] = await officers(a);
-  // B has only just joined: its first frames wait on loading and compiling, so give it longer.
-  await expect.poll(async () => (await officers(b)).includes(cop!), { timeout: 20_000 }).toBe(true);
+  // B has only just joined: its first frames wait on loading and compiling, so give it longer. Both see the same officer:
+  // any one A sees (the first can fall or be replaced while B loads, so not just the one A saw first).
+  let both = '';
+  await expect.poll(async () => {
+    const [mine, theirs] = await Promise.all([officers(a), officers(b)]);
+    both = JSON.stringify({ a: mine, b: theirs, wanted: await game(a, (g) => (g as unknown as Debug).wanted) });
+    return mine.some((id) => theirs.includes(id));
+  }, { timeout: 20_000 }).toBe(true).catch((e: Error) => {
+    throw new Error(`${e.message}\n${both}`);
+  });
   // The pedestrian dropped a bag of cash that both players see; walking over it puts it in the wallet.
   type Bags = { drops: { id: number; x: number; z: number }[]; cash: number };
   // Stand the police down (P) so the officers stop shooting at A on the way to the bag.
