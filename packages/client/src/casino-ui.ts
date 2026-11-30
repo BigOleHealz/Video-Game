@@ -1,0 +1,290 @@
+import {
+  BLACKJACK_SEATS,
+  BLACKJACK_TABLE,
+  CASINO_DOOR,
+  CASINO_EXIT_PAD,
+  CasinoActionCode,
+  CasinoNotice,
+  cardName,
+  distance2,
+  handValue,
+  isRed,
+  SEAT_REACH,
+  STAKES,
+  TICK_HZ,
+  type CasinoStateMessage,
+} from '@game/shared';
+
+const CSS = `
+.cj{position:fixed;inset:0;z-index:30;pointer-events:none;font:600 13px system-ui,sans-serif;color:#f4efe2;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.cj button{pointer-events:auto;font:inherit;color:#1c1608;background:#e8c46a;border:0;border-radius:8px;padding:8px 12px;min-height:40px;min-width:44px;touch-action:manipulation;cursor:pointer;text-shadow:none}
+.cj button:disabled{opacity:.4;cursor:default}
+.cj button.alt{background:#3b4a45;color:#f4efe2}
+.cj-hint{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 84px);transform:translateX(-50%);background:rgba(16,14,10,.72);border:1px solid rgba(232,196,106,.6);border-radius:999px;padding:8px 16px;display:none;white-space:nowrap}
+.cj-panel{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 8px);transform:translateX(-50%);width:min(640px,calc(100vw - 24px));background:rgba(16,22,20,.82);border:1px solid rgba(232,196,106,.55);border-radius:12px;padding:8px 10px;display:none;box-sizing:border-box}
+.cj-top,.cj-dealer,.cj-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cj-top{justify-content:space-between;font-size:12px;opacity:.95}
+.cj-status{font-size:14px}
+.cj-dealer{margin:4px 0}
+.cj-dealer b{min-width:52px}
+.cj-seats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:4px 0 6px}
+.cj-seat{background:rgba(0,0,0,.28);border-radius:8px;padding:5px 6px;min-height:78px;box-sizing:border-box;border:1px solid transparent;display:flex;flex-direction:column;gap:3px}
+.cj-seat.me{border-color:#e8c46a}.cj-seat.turn{background:rgba(232,196,106,.2)}
+.cj-seat small{opacity:.85;font-weight:500}
+.cj-cards{display:flex;gap:3px;flex-wrap:wrap;min-height:34px}
+.cj-card{background:#faf6ea;color:#1b1b1b;border-radius:4px;padding:0 4px;min-width:26px;height:34px;display:inline-flex;align-items:center;justify-content:center;font:700 14px system-ui,sans-serif;text-shadow:none;box-shadow:0 1px 2px rgba(0,0,0,.5)}
+.cj-card.red{color:#b3261e}.cj-card.back{background:repeating-linear-gradient(45deg,#7a1f2b,#7a1f2b 3px,#5c1620 3px,#5c1620 6px);color:transparent}
+.cj-msg{min-height:16px;font-size:12px;opacity:.95;margin-top:4px}
+@media (max-height:460px){.cj-card{min-width:22px;height:28px;font-size:12px}.cj-cards{min-height:28px}.cj-seat{min-height:62px;padding:3px 5px}.cj button{min-height:36px;padding:5px 10px}.cj-panel{padding:5px 8px}}
+body.casino-seated .tc-btn{display:none!important}
+`;
+
+/** The table shows itself (to spectators) from this far; seated players always see it. */
+const PANEL_RANGE = 5.5;
+
+const NOTICES: Record<number, string> = {
+  [CasinoNotice.NoFunds]: 'Not enough cash for that.',
+  [CasinoNotice.SeatTaken]: 'That seat is taken.',
+  [CasinoNotice.TooFar]: 'Walk up to the table first.',
+  [CasinoNotice.NotYourTurn]: 'Not your turn.',
+  [CasinoNotice.Busy]: 'Wagers are closed until the next hand.',
+};
+
+const OUTCOME_TEXT: Record<string, string> = { win: 'Win', lose: 'Lose', push: 'Push', blackjack: 'Blackjack!', bust: 'Bust', none: '' };
+
+export interface PromptInput {
+  x: number;
+  z: number;
+  inside: boolean;
+  /** This player has a seat. */
+  seated: boolean;
+  /** Which seats have someone in them (only used inside). */
+  taken: readonly boolean[];
+  touch: boolean;
+}
+
+/** What the Use button would do here, as a line for the player; null when it does nothing. Pure, so it is unit-tested. */
+export function casinoPrompt(p: PromptInput): string | null {
+  const key = p.touch ? 'Tap ENTER' : 'Press E';
+  if (!p.inside) return distance2(p.x, p.z, CASINO_DOOR.x, CASINO_DOOR.z) <= CASINO_DOOR.radius ? `${key} to enter Palma de Sal` : null;
+  if (p.seated) return null;
+  if (distance2(p.x, p.z, CASINO_EXIT_PAD.x, CASINO_EXIT_PAD.z) <= CASINO_EXIT_PAD.radius) return `${key} to leave the casino`;
+  const free = BLACKJACK_SEATS.some((s, i) => !p.taken[i] && distance2(p.x, p.z, s.x, s.z) <= SEAT_REACH);
+  return free ? `${key} to sit at the blackjack table` : null;
+}
+
+const totalText = (cards: readonly number[]): string => {
+  const shown = cards.filter((c) => c >= 0);
+  if (shown.length === 0) return '';
+  const v = handValue(shown);
+  return `${v.soft && v.total <= 21 && shown.length === cards.length ? 'soft ' : ''}${v.total}${shown.length < cards.length ? '+' : ''}`;
+};
+
+function cardsEl(cards: readonly number[]): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'cj-cards';
+  for (const c of cards) {
+    const el = document.createElement('span');
+    el.className = `cj-card${c < 0 ? ' back' : isRed(c) ? ' red' : ''}`;
+    el.textContent = c < 0 ? '·' : cardName(c);
+    row.append(el);
+  }
+  return row;
+}
+
+/**
+ * The blackjack table's overlay: hands, wagers, and the buttons. Plain DOM above the touch controls; it only
+ * catches taps on its own buttons. Everything the player does here goes out through `send` as a CasinoAction.
+ */
+export class CasinoUi {
+  private readonly style = document.createElement('style');
+  private readonly root = document.createElement('div');
+  private readonly hint = document.createElement('div');
+  private readonly panel = document.createElement('div');
+  private state: CasinoStateMessage | null = null;
+  private notice = '';
+  private noticeUntil = 0;
+  private self = { x: 0, z: 0 };
+  private lastTimer = '';
+  private timerEl: HTMLElement | null = null;
+  private tickNow = 0;
+  private wasNear = false;
+
+  constructor(private readonly send: (action: number, arg: number) => void, private readonly touch: boolean) {
+    this.style.textContent = CSS;
+    document.head.appendChild(this.style);
+    this.root.className = 'cj';
+    this.hint.className = 'cj-hint';
+    this.panel.className = 'cj-panel';
+    this.root.append(this.hint, this.panel);
+    document.body.appendChild(this.root);
+    window.addEventListener('keydown', this.onKey);
+  }
+
+  get inside(): boolean {
+    return !!this.state?.inside;
+  }
+
+  get seat(): number {
+    return this.state?.inside ? this.state.you.seat : -1;
+  }
+
+  get current(): CasinoStateMessage | null {
+    return this.state;
+  }
+
+  update(message: CasinoStateMessage): void {
+    this.state = message.inside ? message : null;
+    if (message.you.notice && NOTICES[message.you.notice]) {
+      this.notice = NOTICES[message.you.notice]!;
+      this.noticeUntil = performance.now() + 2500;
+    }
+    document.body.classList.toggle('casino-seated', this.seat >= 0);
+    this.render();
+  }
+
+  /** Each frame: where the player is (for prompts and for whether to show the table), and the server tick for the countdowns. */
+  frame(x: number, z: number, serverTick: number): void {
+    this.tickNow = serverTick;
+    this.self = { x, z };
+    // Rebuild the panel only when it should appear or go, not on every step (that would eat taps on its buttons).
+    const near = this.nearTable();
+    const changed = near !== this.wasNear;
+    this.wasNear = near;
+    const taken = this.state?.seats.map((s) => s.player !== 0) ?? [];
+    const line = casinoPrompt({ x, z, inside: this.inside, seated: this.seat >= 0, taken, touch: this.touch });
+    this.hint.style.display = line ? 'block' : 'none';
+    if (line) this.hint.textContent = line;
+    if (this.state && changed) this.render();
+    if (this.timerEl && this.state) {
+      const text = this.countdown();
+      if (text !== this.lastTimer) {
+        this.lastTimer = text;
+        this.timerEl.textContent = text;
+      }
+    }
+    if (this.notice && performance.now() > this.noticeUntil) {
+      this.notice = '';
+      this.render();
+    }
+  }
+
+  dispose(): void {
+    window.removeEventListener('keydown', this.onKey);
+    document.body.classList.remove('casino-seated');
+    this.root.remove();
+    this.style.remove();
+  }
+
+  private nearTable(): boolean {
+    return distance2(this.self.x, this.self.z, BLACKJACK_TABLE.x, BLACKJACK_TABLE.z) < PANEL_RANGE;
+  }
+
+  private countdown(): string {
+    const s = this.state;
+    if (!s || !s.deadline) return '';
+    return `${Math.max(0, Math.ceil((s.deadline - this.tickNow) / TICK_HZ))}s`;
+  }
+
+  private onKey = (e: KeyboardEvent): void => {
+    if (e.repeat || this.seat < 0) return;
+    const action = e.code === 'KeyH' ? CasinoActionCode.Hit : e.code === 'KeyS' ? CasinoActionCode.Stand : e.code === 'KeyD' ? CasinoActionCode.Double : e.code === 'KeyL' ? CasinoActionCode.Leave : 0;
+    if (action) this.send(action, 0);
+  };
+
+  private button(label: string, onClick: () => void, opts: { disabled?: boolean; alt?: boolean } = {}): HTMLButtonElement {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.disabled = !!opts.disabled;
+    if (opts.alt) b.className = 'alt';
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  private render(): void {
+    const s = this.state;
+    const near = !!s && this.nearTable();
+    if (!s || (!near && s.you.seat < 0)) {
+      this.panel.style.display = 'none';
+      this.timerEl = null;
+      return;
+    }
+    const me = s.you.seat;
+    const phaseText = { idle: 'Table open', betting: 'Place your wagers', playing: s.active >= 0 ? `Seat ${s.active + 1} to act` : 'Dealing', dealer: 'Dealer plays', result: 'Round over' }[s.phase];
+    const p = this.panel;
+    p.replaceChildren();
+    p.style.display = 'block';
+
+    const top = document.createElement('div');
+    top.className = 'cj-top';
+    const status = document.createElement('span');
+    status.className = 'cj-status';
+    status.textContent = phaseText;
+    const timer = document.createElement('span');
+    this.timerEl = timer;
+    timer.textContent = this.lastTimer = this.countdown();
+    const wallet = document.createElement('span');
+    const r = s.you.record;
+    wallet.textContent = `Wallet $${s.you.cash} · W${r.wins} L${r.losses} P${r.pushes} · net ${r.net < 0 ? '−' : ''}$${Math.abs(r.net)}${r.streak >= 3 ? ` · ${r.streak} in a row` : ''}`;
+    top.append(status, timer, wallet);
+
+    const dealer = document.createElement('div');
+    dealer.className = 'cj-dealer';
+    const dl = document.createElement('b');
+    dl.textContent = 'Dealer';
+    const dt = document.createElement('span');
+    dt.textContent = totalText(s.dealer);
+    dealer.append(dl, cardsEl(s.dealer), dt);
+
+    const seats = document.createElement('div');
+    seats.className = 'cj-seats';
+    s.seats.forEach((seat, i) => {
+      const col = document.createElement('div');
+      col.className = `cj-seat${i === me ? ' me' : ''}${s.active === i ? ' turn' : ''}`;
+      const name = document.createElement('small');
+      name.textContent = seat.player === 0 ? `Seat ${i + 1}` : i === me ? `Seat ${i + 1} · You` : `Seat ${i + 1} · Player ${seat.player}`;
+      col.append(name);
+      if (seat.player === 0) {
+        if (me < 0) col.append(this.button('Sit', () => this.send(CasinoActionCode.Sit, i)));
+      } else {
+        col.append(cardsEl(seat.cards));
+        const line = document.createElement('small');
+        const bits = [seat.state === 'bet' || seat.bet ? (seat.bet ? `$${seat.bet}` : 'practice') : '', totalText(seat.cards), seat.doubled ? 'doubled' : '', OUTCOME_TEXT[seat.outcome] ?? '', seat.payout ? `+$${seat.payout}` : ''];
+        line.textContent = bits.filter(Boolean).join(' · ');
+        col.append(line);
+      }
+      seats.append(col);
+    });
+
+    const controls = document.createElement('div');
+    controls.className = 'cj-controls';
+    if (me >= 0) {
+      const mine = s.seats[me]!;
+      const myTurn = s.phase === 'playing' && s.active === me && mine.state === 'playing';
+      if (s.phase === 'betting') {
+        const previous = mine.state === 'bet' ? mine.bet : 0;
+        for (const stake of STAKES) controls.append(this.button(stake ? `$${stake}` : 'Practice', () => this.send(CasinoActionCode.Bet, stake), { disabled: stake - previous > s.you.cash, alt: mine.state === 'bet' && mine.bet === stake }));
+      } else if (myTurn) {
+        controls.append(
+          this.button('Hit (H)', () => this.send(CasinoActionCode.Hit, 0)),
+          this.button('Stand (S)', () => this.send(CasinoActionCode.Stand, 0)),
+          this.button('Double (D)', () => this.send(CasinoActionCode.Double, 0), { disabled: mine.cards.length !== 2 || mine.bet > s.you.cash }),
+        );
+      }
+      controls.append(this.button('Stand up (L)', () => this.send(CasinoActionCode.Leave, 0), { alt: true }));
+    }
+
+    const msg = document.createElement('div');
+    msg.className = 'cj-msg';
+    const mine = me >= 0 ? s.seats[me] : undefined;
+    msg.textContent = this.notice || (mine && s.phase === 'result' ? resultLine(mine) : me < 0 ? 'Walk up to the table and press E, or tap Sit. Walk to the door at the back to leave.' : '');
+    p.append(top, dealer, seats, controls, msg);
+  }
+}
+
+function resultLine(seat: CasinoStateMessage['seats'][number]): string {
+  const text = OUTCOME_TEXT[seat.outcome] ?? '';
+  if (!text) return '';
+  if (seat.bet === 0) return `${text} · practice hand`;
+  return seat.payout ? `${text} · $${seat.payout} returned` : `${text} · wager lost`;
+}

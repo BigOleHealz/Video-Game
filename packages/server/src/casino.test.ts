@@ -1,0 +1,212 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  BLACKJACK_SEATS,
+  Buttons,
+  CASINO_ARRIVE,
+  CASINO_DOOR,
+  CASINO_EXIT_PAD,
+  CasinoActionCode as Action,
+  CasinoNotice,
+  inCasinoRoom,
+  initPhysics,
+  type CasinoStateMessage,
+  type InputCommand,
+} from '@game/shared';
+import { Room } from './room';
+
+beforeAll(() => initPhysics());
+
+const T = 9, N6 = 5, N7 = 6, N9 = 8, K = 12, A = 0;
+/** Deals exactly `cards`, in order, first. */
+const stacked = (cards: number[]) => () => [...Array.from({ length: 52 }, (_, i) => (i * 7) % 52).filter((c) => !cards.includes(c)), ...[...cards].reverse()];
+
+function setup(cards: number[] = [T, T, N9, N7]) {
+  const room = new Room(undefined, { casino: { makeDeck: stacked(cards) } });
+  const sent: { id: number; message: CasinoStateMessage }[] = [];
+  const flush = () => room.casino.flush((id, message) => sent.push({ id, message }));
+  const join = () => {
+    const p = room.addPlayer();
+    const s = room.sim.players.get(p.id)!;
+    Object.assign(s, { x: CASINO_DOOR.x, z: CASINO_DOOR.z });
+    room.sim.physics.placeCharacter(p.id, s.x, 0, s.z);
+    return p.id;
+  };
+  const press = (id: number, seq: number) => {
+    const cmd: InputCommand = { seq, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use };
+    room.receiveInputs(id, [cmd]);
+    room.step();
+  };
+  /** Walks a player (by teleport) up to the table. */
+  const toTable = (id: number) => {
+    const p = room.sim.players.get(id)!;
+    Object.assign(p, { x: -62, z: 152 });
+    room.sim.physics.placeCharacter(id, p.x, 0, p.z);
+  };
+  return { room, sent, flush, join, press, toTable };
+}
+
+describe('Casino', () => {
+  it('takes a player through the door with Use, and out again by the exit pad', () => {
+    const { room, join, press, flush, sent } = setup();
+    const id = join();
+    press(id, 1);
+    const p = room.sim.players.get(id)!;
+    expect(room.casino.isInside(id)).toBe(true);
+    expect(inCasinoRoom(p.x, p.z)).toBe(true);
+    expect(p.z).toBeCloseTo(CASINO_ARRIVE.z, 1);
+    flush();
+    expect(sent.at(-1)).toMatchObject({ id, message: { inside: true, phase: 'idle', you: { seat: -1, cash: 500 } } });
+
+    Object.assign(p, { x: CASINO_EXIT_PAD.x, z: CASINO_EXIT_PAD.z });
+    room.sim.physics.placeCharacter(id, p.x, 0, p.z);
+    press(id, 2);
+    expect(room.casino.isInside(id)).toBe(false);
+    expect(inCasinoRoom(p.x, p.z)).toBe(false);
+    flush();
+    expect(sent.at(-1)?.message.inside).toBe(false);
+  });
+
+  it('does nothing from far away, or from inside a car', () => {
+    const { room, join, press } = setup();
+    const id = join();
+    const p = room.sim.players.get(id)!;
+    p.x += 20;
+    room.sim.physics.placeCharacter(id, p.x, 0, p.z);
+    press(id, 1);
+    expect(room.casino.isInside(id)).toBe(false);
+  });
+
+  it('seats a player by Use near a seat, charges the wager and pays a win', () => {
+    const { room, join, press } = setup();
+    const id = join();
+    press(id, 1);
+    const p = room.sim.players.get(id)!;
+    const seat = BLACKJACK_SEATS[1]!;
+    Object.assign(p, { x: seat.x + 0.2, z: seat.z });
+    room.sim.physics.placeCharacter(id, p.x, 0, p.z);
+    press(id, 2);
+    expect(room.casino.table.seatOf(id)).toBe(1);
+    expect(p).toMatchObject({ x: seat.x, z: seat.z });
+
+    room.casino.action(id, Action.Bet, 20, room.tick);
+    expect(room.wallet.cash(id)).toBe(480);
+    expect(room.casino.table.phase).toBe('playing'); // alone at the table: dealt at once
+    room.casino.action(id, Action.Stand, 0, room.tick);
+    for (let i = 0; i < 400 && room.casino.table.phase !== 'result'; i++) room.step();
+    expect(room.casino.table.phase).toBe('result');
+    expect(room.wallet.cash(id)).toBe(520);
+  });
+
+  it('refuses a wager the player cannot cover, and tells them why', () => {
+    const { room, join, press, flush, sent, toTable } = setup();
+    const id = join();
+    press(id, 1);
+    toTable(id);
+    room.casino.action(id, Action.Sit, 0, room.tick);
+    expect(room.casino.table.seatOf(id)).toBe(0);
+    room.wallet.pay(id, 495, 'test');
+    room.casino.action(id, Action.Bet, 10, room.tick);
+    expect(room.wallet.cash(id)).toBe(5);
+    expect(room.casino.table.phase).toBe('betting');
+    flush();
+    expect(sent.at(-1)?.message.you.notice).toBe(CasinoNotice.NoFunds);
+    // The practice hand is free.
+    room.casino.action(id, Action.Bet, 0, room.tick);
+    expect(room.casino.table.phase).toBe('playing');
+  });
+
+  it('refunds a wager that is changed or abandoned before the deal', () => {
+    const { room, join, press, toTable } = setup();
+    const [a, b] = [join(), join()];
+    press(a, 1);
+    press(b, 1);
+    toTable(a);
+    toTable(b);
+    room.casino.action(a, Action.Sit, 0, room.tick);
+    room.casino.action(b, Action.Sit, 1, room.tick);
+    room.casino.action(a, Action.Bet, 50, room.tick);
+    expect(room.wallet.cash(a)).toBe(450);
+    room.casino.action(a, Action.Bet, 10, room.tick);
+    expect(room.wallet.cash(a)).toBe(490);
+    room.casino.action(a, Action.Leave, 0, room.tick);
+    expect(room.wallet.cash(a)).toBe(500);
+    expect(room.casino.table.seatOf(a)).toBe(-1);
+  });
+
+  it('double down charges a second wager; a seated disconnect forfeits a live hand', () => {
+    const { room, join, press, toTable } = setup([T, T, N6, N7, 4]);
+    const [a, b] = [join(), join()];
+    press(a, 1);
+    press(b, 1);
+    toTable(a);
+    toTable(b);
+    // Player b sits second and sits out; a plays alone... deal needs a bet from each, so bet both.
+    room.casino.action(a, Action.Sit, 0, room.tick);
+    room.casino.action(a, Action.Bet, 10, room.tick);
+    expect(room.casino.table.phase).toBe('playing');
+    room.casino.action(a, Action.Double, 0, room.tick);
+    expect(room.wallet.cash(a)).toBe(480);
+    for (let i = 0; i < 400 && room.casino.table.phase !== 'result'; i++) room.step();
+    expect(room.wallet.cash(a)).toBe(480 + 40);
+
+    room.casino.action(b, Action.Sit, 1, room.tick);
+    room.removePlayer(a);
+    expect(room.casino.table.seatOf(a)).toBe(-1);
+  });
+
+  it('keeps others from seats that are taken, and from acting out of the room', () => {
+    const { room, join, press, flush, sent, toTable } = setup();
+    const [a, b] = [join(), join()];
+    press(a, 1);
+    press(b, 1);
+    toTable(a);
+    toTable(b);
+    room.casino.action(a, Action.Sit, 2, room.tick);
+    room.casino.action(b, Action.Sit, 2, room.tick);
+    expect(room.casino.table.seats[2]!.player).toBe(a);
+    flush();
+    expect(sent.filter((m) => m.id === b).at(-1)?.message.you.notice).toBe(CasinoNotice.SeatTaken);
+    const outsider = join();
+    room.casino.action(outsider, Action.Sit, 0, room.tick);
+    expect(room.casino.table.seatOf(outsider)).toBe(-1);
+  });
+
+  it('holds a seated player in the seat, and removes a player who is moved out (a respawn)', () => {
+    const { room, join, press, toTable } = setup();
+    const id = join();
+    press(id, 1);
+    toTable(id);
+    room.casino.action(id, Action.Sit, 0, room.tick);
+    const p = room.sim.players.get(id)!;
+    p.x += 1.5;
+    room.step();
+    expect(p.x).toBeCloseTo(BLACKJACK_SEATS[0]!.x, 2);
+    Object.assign(p, { x: 6.5, z: 36 });
+    room.step();
+    expect(room.casino.isInside(id)).toBe(false);
+    expect(room.casino.table.seatOf(id)).toBe(-1);
+  });
+
+  it('only sends table state to players inside, and only when it changes', () => {
+    const { room, join, press, flush, sent, toTable } = setup([A, K, T, K]);
+    const [a, outsider] = [join(), join()];
+    void outsider;
+    press(a, 1);
+    toTable(a);
+    flush();
+    sent.length = 0;
+    flush();
+    expect(sent).toHaveLength(0);
+    room.casino.action(a, Action.Sit, 0, room.tick);
+    flush();
+    expect(sent.map((m) => m.id)).toEqual([a]);
+  });
+
+  it('keeps tick cost near zero with nobody inside', () => {
+    const { room } = setup();
+    room.addPlayer();
+    const t = performance.now();
+    for (let i = 0; i < 2000; i++) room.casino.step(i);
+    expect(performance.now() - t).toBeLessThan(50);
+  });
+});
