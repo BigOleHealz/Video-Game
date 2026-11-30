@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
 import { STARTING_WEAPONS } from '../combat';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, type CasinoStateMessage, type SnapshotMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage } from './codec';
+import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 
 describe('codec', () => {
   it('gives every message type its own id, so two features merged side by side cannot decode as each other', () => {
@@ -315,5 +316,32 @@ describe('estate state', () => {
     const bad = bytes.slice();
     bad[2 + 5] = 9; // first safe's phase
     expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+});
+
+describe('spear state', () => {
+  const msg = (): SpearStateMessage => ({
+    type: MessageType.SpearState,
+    revision: 77,
+    startles: SCHOOLS.map((_s, i) => (i === 2 ? { tick: 9000, x: 120.5, z: -441.25 } : null)),
+    speared: [
+      { key: 0, until: 100 },
+      { key: FISH_TOTAL - 1, until: 123456 },
+    ],
+    shots: [{ shooter: 3, tick: 8999, from: [110, -1.5, -420], to: [114.5, -1.75, -426], hit: SpearHit.Fish }],
+    you: { seq: 9, last: { kind: FishKind.Barracuda, lengthCm: 127, points: 1117, cash: 112, trophy: true, bounty: false, best: true, streak: 3 }, points: 4321, catches: 12, streak: 3, best: [55, 0, 127] },
+  });
+  it('round-trips startles, speared fish, shots and your tally, and rejects bad bytes', () => {
+    expect(decode(encode(msg()))).toEqual(msg());
+    const none = { ...msg(), shots: [], speared: [], you: { seq: 0, last: null, points: 0, catches: 0, streak: 0, best: [0, 0, 0] } };
+    expect(decode(encode(none))).toEqual(none);
+    const bytes = new Uint8Array(encode(msg()));
+    expect(() => decode(bytes.slice(0, bytes.length - 1))).toThrow(ProtocolError);
+    const badSchools = bytes.slice();
+    badSchools[2 + 4] = SCHOOLS.length + 1;
+    expect(() => decode(badSchools)).toThrow(ProtocolError);
+    const badKey = bytes.slice();
+    badKey[2 + 5 + SCHOOLS.length * 12 + 1] = FISH_TOTAL;
+    expect(() => decode(badKey)).toThrow(ProtocolError);
   });
 });

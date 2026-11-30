@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, isJumping } from '@game/shared';
-import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors } from '@game/shared';
+import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors, SPEAR_HEIGHT, canSpearfish } from '@game/shared';
+import { nearestFish, ReefFish } from './reef-fish';
+import { SpearUi } from './spear-ui';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -39,6 +41,7 @@ import { CashBags } from './cash-bags';
 import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
 import { CarFleet, type CarPose } from './car-fleet';
+import { STYLES, styleIndexFor } from './car-styles';
 import { PedestrianView } from './pedestrians-view';
 import { DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
@@ -75,7 +78,6 @@ const PLAYER_CLIPS = 'rocketbox/female';
 /** The jump's take-off, air and landing, for the same skeleton. Fetched on the first jump seen, or this long into play: after the first download, which they'd push over budget. */
 const JUMP_CLIPS = 'rocketbox/female-jump';
 const JUMP_CLIPS_AFTER = 8;
-const CAR_MODEL = 'cheetah-supercar';
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
 /** The bank's teller and customers are drawn by the pedestrian view under these ids (client-only, never on the wire). */
@@ -278,9 +280,15 @@ async function main(): Promise<void> {
     wetness.remove(id);
   };
 
-  /** Every car (traffic and parked) in one instanced set of draws: the scanned supercar once loaded, a dev box until then. */
-  const fleet = new CarFleet(48, placeholderMaterial);
-  world.scene.add(fleet.group);
+  /**
+   * Every car (traffic and parked), one instanced fleet per body style (car-styles.ts): a handful of draws each, and
+   * only the styles in view are drawn. fleets[0] is the scanned supercar (the layout's own car and the police); until a
+   * style's model loads its cars ride in that fleet (a dev box until even that loads).
+   */
+  const fleets = STYLES.map((style) => new CarFleet(48, placeholderMaterial, style));
+  const fleet = fleets[0]!;
+  for (const f of fleets) world.scene.add(f.group);
+  const fleetCars = fleets.map(() => [] as CarPose[]);
   /** Boats, their wakes and bow waves. */
   const marine = new Marine(
     haveAssets ? assets : null,
@@ -318,7 +326,11 @@ async function main(): Promise<void> {
   // Patrol boats carry a bar on the cabin roof. No real light from these: two more point lights would change every shader.
   const boatLights = new PoliceLights(4, (boat, out) => marine.matrixOf(boat.id, out), false, () => marine.roof);
   world.scene.add(boatLights.group);
-  if (haveAssets && assets.has(CAR_MODEL)) void assets.instantiate(CAR_MODEL, profile.tier === 'high' ? 0 : 1).then((model) => fleet.setModel(model)).catch((e: unknown) => console.warn('car failed to load', e));
+  if (haveAssets) {
+    for (const f of fleets) {
+      if (assets.has(f.style.model)) void assets.instantiate(f.style.model, profile.tier === 'high' ? 0 : 1).then((model) => f.setModel(model)).catch((e: unknown) => console.warn(`car ${f.style.id} failed to load`, e));
+    }
+  }
   const carPoses: CarPose[] = [];
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
   const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
@@ -408,6 +420,10 @@ async function main(): Promise<void> {
   const seaLife = new SeaLife(haveAssets ? assets : null, profile.marine);
   world.scene.add(seaLife.group);
   seaLife.onBlood = (x, y, z, amount) => fx.blood(x, y, z, amount);
+  /** The reef's fish schools and the speargun's overlay. */
+  const reefFish = new ReefFish(haveAssets ? assets : null, Math.min(80, profile.marine.range));
+  world.scene.add(reefFish.group);
+  const spearUi = new SpearUi(detectTouch(location.search));
   // Sea life downloads when the first animal comes within drawing range, not with the first load: the server sends
   // animals from further out (the bay's edge), and warming up for one that isn't drawn stalls a slow device for nothing.
   // Warm-ups in flight; seaWarm is true once every species is warm (or there are no assets).
@@ -550,6 +566,10 @@ async function main(): Promise<void> {
     onCourt(state) {
       hoops.update(state, playerId);
     },
+    onSpear(state) {
+      spearUi.update(state);
+      for (const shot of state.shots) tracers.add(shot.from, shot.to);
+    },
     onVolley(state) {
       volley.update(state, playerId);
     },
@@ -661,6 +681,8 @@ async function main(): Promise<void> {
     get heliSnap() { return heliSnap; },
     /** Ragdolls: limp bodies drawn, how many of them simulate, and how many have gone limp since load. */
     get seaLife() { return { drawn: seaLife.drawn, bites: seaLife.bites }; },
+    /** The reef: fish drawn, its last state, the speargun's line and the last catch banner. */
+    get reef() { return { drawn: reefFish.drawn, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
     marine: [] as MarineSnapshot[],
     get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
@@ -712,12 +734,24 @@ async function main(): Promise<void> {
         return t < 0 || t > dist || Math.hypot(ray.ox + ray.dx * t - r.x, ray.oz + ray.dz * t - r.z) > 1.2;
       });
     },
+    /** For tests: aims the speargun from the chest at the nearest fish as drawn, and returns how far off it is (Infinity for none). */
+    aimFish: (): number => {
+      const me = predictor?.state;
+      if (!me) return Infinity;
+      const y = me.y + SPEAR_HEIGHT;
+      // The tick this client draws the world at, which the server rewinds the fish to.
+      const f = nearestFish(me.x, y, me.z, input.viewTick, spearUi.latest);
+      if (!f) return Infinity;
+      input.yaw = Math.atan2(-(f.x - me.x), -(f.z - me.z));
+      input.pitch = Math.atan2(f.y - y, Math.hypot(f.x - me.x, f.z - me.z));
+      return f.distance;
+    },
     /** Screenshot camera: [x, y, z, targetX, targetY, targetZ], or null to follow the player again. */
     view: null as number[] | null,
     /** For screenshots: seat a street-cast driver (1 + look) in a car by id. */
     occupants: {} as Record<number, number>,
     get roof() { return fleet.roof; },
-    get carsDrawn() { return fleet.drawn; },
+    get carsDrawn() { return fleets.reduce((n, f) => n + f.drawn, 0); },
     get policeBars() { return policeLights.drawn; },
     get boatBars() { return boatLights.drawn; },
     /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
@@ -764,7 +798,8 @@ async function main(): Promise<void> {
       const raw = input.sample();
       // On the gaming floor nobody fires; at the table you stay put (the server holds the seat too).
       const seated = casinoUi.seat >= 0;
-      const unarmed = predictor.state && inWater(predictor.state) ? { ...raw, buttons: raw.buttons & ~Buttons.Fire } : raw;
+      // In the water guns stay quiet; with the head under, Fire is the speargun's (the server decides what it hits).
+      const unarmed = predictor.state && inWater(predictor.state) && !canSpearfish(predictor.state) ? { ...raw, buttons: raw.buttons & ~Buttons.Fire } : raw;
       const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | (seated ? Buttons.Sprint : 0)) } : unarmed);
       previous = predictor.visual;
       const body = predictor.vehicle;
@@ -777,7 +812,8 @@ async function main(): Promise<void> {
       const hooping = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
       const me = predictor.state;
       const weapon = WEAPONS[selfSnap?.weapon ?? 0]!;
-      const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot;
+      // In the water Fire is the speargun (or nothing): the server's shot draws it.
+      const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot && !(predictor.state && inWater(predictor.state));
       if (hooping) {
         // Nothing: the ball's flight comes from the server.
       } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && weapon.kind === 'melee') {
@@ -998,6 +1034,8 @@ async function main(): Promise<void> {
       }
     }
     seaLife.update(animals, camera, frameDt);
+    reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position);
+    spearUi.frame(predictor?.state ?? null, estimatedTick);
     const jawHolding = new Set<string>();
     for (const a of animals) {
       if (a.phase !== MarinePhase.Feed || !a.target || !seaLife.jaws(a.id, jaw)) continue;
@@ -1130,7 +1168,12 @@ async function main(): Promise<void> {
       helis: helis.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, stopped: h.down && h.y < 0.5 })),
       own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
-    fleet.update(carPoses, frameDt, camera, profile.carRange);
+    for (const list of fleetCars) list.length = 0;
+    for (const car of carPoses) {
+      const f = styleIndexFor(car.id, car.police);
+      fleetCars[fleets[f]!.loaded ? f : 0]!.push(car);
+    }
+    fleets.forEach((f, i) => f.update(fleetCars[i]!, frameDt, camera, profile.carRange));
     marine.update(boatPoses, frameDt, target);
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(carPoses, camera, now / 1000);
@@ -1218,7 +1261,7 @@ async function main(): Promise<void> {
     tracers.dispose();
     bags.dispose();
     fx.dispose();
-    fleet.dispose();
+    for (const f of fleets) f.dispose();
     marine.dispose();
     underwater.dispose();
     wetness.dispose();
@@ -1227,6 +1270,8 @@ async function main(): Promise<void> {
     boatLights.dispose();
     drivers.dispose();
     seaLife.dispose();
+    reefFish.dispose();
+    spearUi.dispose();
     pedView.dispose();
     pickupsView.dispose();
     ragdolls.dispose();

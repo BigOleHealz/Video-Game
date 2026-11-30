@@ -41,6 +41,7 @@ import { BeachClub } from './beach-club';
 import { Casino, type CasinoOptions } from './casino';
 import { Towers } from './towers';
 import { Estates } from './estates';
+import { Spearfishing } from './spearfish';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
 import { PATROL_COUNT, Traffic } from './traffic';
@@ -104,6 +105,8 @@ export class Room {
   readonly towers: Towers;
   /** Lantern Point's estate safes. */
   readonly estates: Estates;
+  /** Spearfishing over the East Quay reef. */
+  readonly spearfish: Spearfishing;
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
@@ -185,6 +188,11 @@ export class Room {
     const sea = options.marine ? {} : { sharks: 0, pods: 0, manatees: 0 };
     this.marine = new Marine(this.sim, createRng((options.seed ?? 1) + 17), sea, { hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick), wound: (id, tick) => this.combat.wound(id, tick) });
     this.combat.marine = this.marine;
+    this.spearfish = new Spearfishing(this.sim, {
+      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+      traceAnimal: (ray, max) => this.marine.trace(ray, max),
+      hurtAnimal: (id, amount, tick) => this.marine.damage(id, amount, tick),
+    });
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
     this.towers = new Towers(this.sim);
@@ -258,6 +266,7 @@ export class Room {
     this.bank.join(id);
     this.market.join(id);
     this.estates.join(id);
+    this.spearfish.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
     return player;
@@ -271,6 +280,7 @@ export class Room {
     this.bank.remove(id, this.tick);
     this.market.remove(id);
     this.estates.remove(id);
+    this.spearfish.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
     this.police.leave(id);
@@ -321,8 +331,10 @@ export class Room {
         if (hooping) this.basketball!.fire(player.id, fire, this.tick);
         const volleying = !!this.volleyball?.isPlaying(player.id);
         if (volleying) this.volleyball!.fire(player.id, fire, input.view ?? 0, this.tick);
+        // Head under with breath left, Fire fires the speargun.
+        const spearing = this.spearfish.input(player.id, input, fire, this.tick);
         // Nobody fires guns on the gaming floor, with a ball in hand, or while swimming (both hands are busy).
-        const unarmed = hooping || volleying || this.casino.isInside(player.id) || inWater(this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 });
+        const unarmed = spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 });
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
@@ -358,6 +370,7 @@ export class Room {
     this.bank.step(this.tick);
     this.market.step(this.tick);
     this.estates.step(this.tick);
+    this.spearfish.step(this.tick);
     this.marina.step(this.tick);
     this.treasure.step(this.tick);
   }
