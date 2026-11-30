@@ -165,8 +165,12 @@ export interface WorldSession {
   leave(): void;
 }
 
-/** How long a dropped connection keeps trying before giving up and going home. Matches the server's 30 s grace. */
-const RECONNECT_FOR_MS = 30_000;
+/**
+ * Reconnect tries before a dropped connection gives up and goes home: the first after half a second, each wait half a
+ * second longer up to 4 s, about 30 s in all, as long as the server keeps a dropped player. Counted in tries rather
+ * than time, so a page that was frozen (and couldn't try) doesn't give up on its own account.
+ */
+const RECONNECT_TRIES = 12;
 
 async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const params = new URLSearchParams(location.search);
@@ -563,27 +567,32 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** The room we're in and the token that takes our player back after a drop. */
   let roomId = join.room;
   let resume = join.resume ?? '';
-  let reconnectingSince = 0;
+  let reconnectTries = 0;
   let reconnectTimer = 0;
+  /** Tests: how long the next reconnect waits at least (ms), standing in for a page frozen that long. */
+  let holdReconnect = 0;
   let ended = false;
   const badge = new RoomBadge(() => end());
   const events: ConnectionEvents = {
     onHello(id, _tick, hello) {
-      // A fresh player in a world we were already drawing (our grace ran out, or the server restarted and the
-      // room's destruction and NPCs reset): start the world over from a clean page, straight back into this room.
-      if (playerId !== 0 && !hello.resumed) {
+      // A fresh player in a world we were already drawing. If the server restarted (its clock went back), the room's
+      // destruction and NPCs reset too: start over from a clean page, straight back into this room. If only our grace
+      // ran out (the page was frozen too long to answer), it's the same world: carry on as the new player.
+      if (playerId !== 0 && !hello.resumed && hello.tick < buffer.latestTick) {
         saveRejoin({ room: hello.room });
         location.reload();
         return;
       }
-      if (hello.resumed) {
-        // Same player, new socket: the server forgot what the old socket queued, so start prediction over.
+      // A new socket: the server forgot what the old one queued, so start prediction over (as the new player, if we
+      // got one: the old one is gone from the room).
+      if (playerId !== 0) {
         predictor = null;
+        if (id !== playerId) sim.removePlayer(playerId);
       }
       playerId = id;
       roomId = hello.room;
       resume = hello.resume;
-      reconnectingSince = 0;
+      reconnectTries = 0;
       badge.joined(hello.roomName, hello.capacity);
       // Remembered for this tab only, so a reload (or iOS discarding the tab) comes back to the same player.
       saveRejoin({ room: hello.room, resume: hello.resume });
@@ -770,15 +779,16 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       if (code === CloseCode.NoRoom) return end({ kind: 'gone' });
       if (code === CloseCode.Replaced) return end({ kind: 'replaced' });
       // Anything else is a drop (lost signal, a backgrounded tab): keep trying while the server holds our player.
-      reconnectingSince ||= performance.now();
-      if (performance.now() - reconnectingSince > RECONNECT_FOR_MS) return end({ kind: 'lost' });
+      if (reconnectTries >= RECONNECT_TRIES) return end({ kind: 'lost' });
       badge.status('Reconnecting…');
-      const tries = (performance.now() - reconnectingSince) / 1000;
+      const tries = reconnectTries++;
+      const wait = Math.max(holdReconnect, Math.min(4000, 500 + tries * 500));
+      holdReconnect = 0;
       reconnectTimer = window.setTimeout(() => {
         if (ended) return;
         connection = new Connection(serverUrl(), events, { room: roomId, resume });
         connection.connect();
-      }, Math.min(4000, 500 + tries * 500));
+      }, wait);
     },
   };
   // Opened after the first frame (below): that frame compiles every shader, which can hold the page for longer than
@@ -797,8 +807,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get status() { return status; },
     /** The room we're in ("bay-1"). */
     get room() { return roomId; },
-    /** Drops the socket like a lost signal, to test reconnecting. */
-    dropConnection: () => connection.drop(),
+    /** Drops the socket like a lost signal, to test reconnecting; `holdMs` keeps the page from reconnecting that long. */
+    dropConnection: (holdMs = 0) => {
+      holdReconnect = holdMs;
+      connection.drop();
+    },
     /** Leaves for the home screen, as the menu button does. */
     leave: () => end(),
     /** The casino table state while inside the gaming room, else null; and a way to press its buttons. */

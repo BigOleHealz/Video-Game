@@ -6,7 +6,8 @@ interface GameDebug {
   room: string;
   snapshots: number;
   self: { x: number; z: number } | null;
-  dropConnection(): void;
+  dropConnection(holdMs?: number): void;
+  press(code: string, down: boolean): void;
 }
 
 const debug = (page: Page) => page.evaluate(() => {
@@ -70,6 +71,31 @@ test('a dropped connection reconnects to the same player, in place', async ({ pa
   expect(after.playerId).toBe(before.playerId);
   const snapshots = after.snapshots;
   await expect.poll(async () => (await debug(page))?.snapshots ?? 0).toBeGreaterThan(snapshots + 2);
+});
+
+test('back after the grace ran out, the page carries on as a new player without a reload', async ({ page }) => {
+  // A page frozen past the 30 s grace (a slow device, a long stall) loses its player. The server is the same, so the
+  // world is too: no reload, just a new player in it. (Only a restarted server, whose clock went back, reloads.)
+  test.setTimeout(120_000);
+  await page.goto('http://127.0.0.1:5173/?play&quality=low');
+  await expect.poll(async () => (await debug(page))?.snapshots ?? 0, { timeout: 30_000 }).toBeGreaterThan(2);
+  const before = (await debug(page))!;
+  await page.evaluate(() => { (window as unknown as { marker: number }).marker = 7; });
+  await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.dropConnection(33_000));
+  await expect.poll(async () => (await debug(page))?.status).toMatch(/disconnected/);
+  await expect.poll(async () => (await debug(page))?.status, { timeout: 60_000 }).toBe('connected');
+  const after = (await debug(page))!;
+  expect(after.playerId).not.toBe(before.playerId);
+  expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(7);
+  const snapshots = after.snapshots;
+  await expect.poll(async () => (await debug(page))?.snapshots ?? 0).toBeGreaterThan(snapshots + 2);
+  // And it plays: the new player moves.
+  const from = (await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.self))!;
+  await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('KeyW', true));
+  await expect.poll(async () => {
+    const at = await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.self);
+    return at ? Math.hypot(at.x - from.x, at.z - from.z) : 0;
+  }, { timeout: 15_000 }).toBeGreaterThan(1);
 });
 
 test('on a phone the home screen fits, and a tap on Play joins', async ({ browser }) => {
