@@ -81,7 +81,8 @@ export class GlassMap {
       });
       const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set() };
       // A glazed piece's origin is its cell's start corner: find the cell from a point just inside it.
-      for (const p of planBuilding(b, layout)) {
+      // The military base's buildings are drawn by their own module, with no kit windows to break.
+      for (const p of b.kind === 'base' ? [] : planBuilding(b, layout)) {
         if (!GLASS_PIECES.has(p.piece)) continue;
         const along = 0.5;
         const local = this.cellOf(building, p.x + Math.cos(p.yaw) * along, p.y + 1, p.z - Math.sin(p.yaw) * along);

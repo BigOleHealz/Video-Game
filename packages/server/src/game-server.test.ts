@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
-import { CloseCode, decode, encode, MessageType, PROTOCOL_VERSION, type GameMode, type HelloMessage, type Message } from '@game/shared';
+import { CloseCode, hasBase, modeOfRoomId, decode, encode, MessageType, PROTOCOL_VERSION, type GameMode, type HelloMessage, type Message } from '@game/shared';
 import { startGameServer, type GameServer } from './game-server';
 
 let server: GameServer | null = null;
@@ -196,6 +196,22 @@ describe('rooms', () => {
     expect(server.room.zombies.waves.phase).toBe('idle');
     free.ws.close();
     z.ws.close();
+  });
+
+  it('puts ?military players in a Base room on the city with the military island, and leaves the default room without it', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: 0, peds: 0 });
+    const free = enter(server.url);
+    expect(await free.hello()).toMatchObject({ room: 'bay-1', mode: 'free' });
+    const m = enter(server.url, '', '', PROTOCOL_VERSION, 'military');
+    expect(await m.hello()).toMatchObject({ room: 'base-1', roomName: 'Base 1', mode: 'military' });
+    expect(modeOfRoomId('base-1')).toBe('military');
+    const base = server.rooms.slots.get('base-1')!.room;
+    expect(hasBase(base.sim.layout)).toBe(true);
+    expect(base.sim.physics.bridges.map((b) => b.name)).toEqual(['Causeway', 'Lantern Bridge', 'Military Bridge']);
+    expect(hasBase(server.room.sim.layout)).toBe(false);
+    expect(server.room.sim.physics.bridges).toHaveLength(2);
+    free.ws.close();
+    m.ws.close();
   });
 
   it('joins a named room, and says why when it is full, unknown, or the client is another version', async () => {

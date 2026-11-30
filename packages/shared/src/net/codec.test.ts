@@ -19,6 +19,8 @@ describe('codec', () => {
     expect(decode(encode(hello))).toEqual(hello);
     const zombies = { ...hello, room: 'zombies-1', roomName: 'Zombies 1', mode: 'zombies' } as const;
     expect(decode(encode(zombies))).toEqual(zombies);
+    const base = { ...hello, room: 'base-1', roomName: 'Base 1', mode: 'military' } as const;
+    expect(decode(encode(base))).toEqual(base);
   });
 
   it('round-trips a join: quick join as a guest, and a named room with a resume token and a ticket', () => {
