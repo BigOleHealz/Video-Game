@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { RideKind } from '@game/shared';
-import { aimBone, turnBone } from './seated-pose';
+import { aimBone, leanSpine, turnBone } from './seated-pose';
 import { solveElbow } from './weapons';
 import { CRANK, CRANK_Y, DECK_TOP } from './ride-view';
 
@@ -122,7 +122,8 @@ export function poseRider(avatar: THREE.Object3D, f: RiderFrame): void {
     avatar.position.z += f.z + fz * -SADDLE.z - p.z;
     avatar.position.y += f.y + SADDLE.y - p.y;
     avatar.updateMatrixWorld(true);
-    turnBone(rig.spine, v.axis.set(rx, 0, rz), -0.42);
+    // Over the idle clip, which holds the spine still: leanSpine starts each frame from the clip's rotation.
+    leanSpine(rig.spine, v.axis.set(rx, 0, rz), -0.42);
     const bbX = f.x - fx * 0.02;
     const bbZ = f.z - fz * 0.02;
     for (const side of ['L', 'R'] as const) {
