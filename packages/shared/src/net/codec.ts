@@ -158,6 +158,8 @@ export interface VehicleSnapshot {
   horn?: boolean;
   /** Tank, 0..100 in tenths (fuel.ts). */
   fuel: number;
+  /** Crumple zones (dents.ts), 0..255 each; left out while the car is untouched. */
+  dents?: number[];
 }
 
 /** A pedestrian (server NPC). `y` is always 0 on the wire. */
@@ -255,6 +257,9 @@ const HEAT_PHASES: readonly HeatPhase[] = ['off', 'clear', 'pursuit', 'search'];
 const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
 export const MAX_SHOTS_PER_SNAPSHOT = 255;
 const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 2 + 1 + 2 * 4 + 2 + 1 + 1 + 1 + 1 + 1 + 2;
+/** A dented car's crumple zones follow it (flag 16): one byte per zone. */
+const DENT_BYTES = 5;
+const dented = (v: { dents?: number[] }): boolean => !!v.dents?.some((d) => d > 0);
 const BLAST_BYTES = 4 * 3;
 const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
@@ -375,7 +380,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.SpearState) size += spearSize(message);
   else if (message.type === MessageType.BirdState) size += birdSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -468,10 +473,12 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, v.driver); o += 2;
       view.setUint8(o++, Math.min(255, Math.round(v.shift * 100)));
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(v.health))));
-      view.setUint8(o++, (v.wrecked ? 1 : 0) | (v.police ? 2 : 0) | (v.siren ? 4 : 0) | (v.horn ? 8 : 0));
+      const dent = dented(v);
+      view.setUint8(o++, (v.wrecked ? 1 : 0) | (v.police ? 2 : 0) | (v.siren ? 4 : 0) | (v.horn ? 8 : 0) | (dent ? 16 : 0));
       view.setUint8(o++, (v.model ?? 0) & 0xff);
       view.setUint8(o++, Math.max(0, Math.min(255, v.occupant)));
       view.setUint16(o, fuelTenths(v)); o += 2;
+      if (dent) for (let z = 0; z < DENT_BYTES; z++) view.setUint8(o++, Math.max(0, Math.min(255, Math.round(v.dents![z] ?? 0))));
     }
     if (message.chunks.length > MAX_CHUNKS_PER_SNAPSHOT) throw new ProtocolError('too many chunks in one snapshot');
     view.setUint16(o, message.chunks.length); o += 2;
@@ -684,7 +691,13 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const model = view.getUint8(o++);
       const occupant = view.getUint8(o++);
       const fuel = Math.min(1000, view.getUint16(o)) / 10; o += 2;
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(model ? { model } : {}) });
+      let dents: number[] | undefined;
+      if (flags & 16) {
+        need(DENT_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
+        dents = [];
+        for (let z = 0; z < DENT_BYTES; z++) dents.push(view.getUint8(o++));
+      }
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(model ? { model } : {}), ...(dents ? { dents } : {}) });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;

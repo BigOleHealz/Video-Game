@@ -106,9 +106,9 @@ export class Simulation {
   /** What every driving step may touch: breakable walls, crash reports and the other cars. */
   private hooks: VehicleHooks = {
     impact: (v, hit, incoming) => this.impact(v, hit, incoming),
-    crash: (v, incoming) => this.onCrash?.(v, incoming),
+    crash: (v, incoming, nx, nz) => this.onCrash?.(v, incoming, nx, nz),
     vehicle: (id) => this.vehicles.get(id),
-    bump: (v, other, closing) => this.onBump?.(v, other, closing),
+    bump: (v, other, closing, nx, nz) => this.onBump?.(v, other, closing, nx, nz),
   };
 
   /** Where each spawned vehicle belongs (wrecks go back there), and what it is. */

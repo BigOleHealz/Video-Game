@@ -9,6 +9,12 @@ import {
   CHEETAH,
   boatSpec,
   isBoat,
+  dentRoof,
+  dentVehicle,
+  DENT_BLAST,
+  DENT_BLAST_ROOF,
+  DENT_PER_MS,
+  DENT_SPEED,
   inWater,
   isDiving,
   SWIM_HEIGHT,
@@ -137,7 +143,9 @@ export class Combat {
     private clock: () => number = () => 0,
     private peds?: Pedestrians,
   ) {
-    sim.onCrash = (v, incoming) => {
+    sim.onCrash = (v, incoming, nx, nz) => {
+      // The hit came from against the contact normal.
+      if (incoming > DENT_SPEED && !isBoat(v)) dentVehicle(v, -nx, -nz, (incoming - DENT_SPEED) * DENT_PER_MS);
       if (incoming > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, (incoming - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.clock());
     };
   }
@@ -416,6 +424,11 @@ export class Combat {
       const d = Math.hypot(v.x - x, BLAST_HEIGHT - y, v.z - z);
       if (d >= BLAST_RADIUS) continue;
       this.damageVehicle(v.id, BLAST_VEHICLE_DAMAGE * (1 - d / BLAST_RADIUS), tick, attacker);
+      if (!isBoat(v)) {
+        const dent = DENT_BLAST * (1 - d / BLAST_RADIUS);
+        dentVehicle(v, x - v.x, z - v.z, dent);
+        dentRoof(v, dent * DENT_BLAST_ROOF);
+      }
       // A car already burning goes up straight after: chain reactions.
       const at = this.burning.get(v.id);
       if (at !== undefined) this.burning.set(v.id, Math.min(at, tick + CHAIN_DELAY_TICKS));
