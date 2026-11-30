@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
@@ -10,7 +10,11 @@ import { FuelView } from './fuel-view';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
+import { BankUi } from './bank-ui';
+import { BankRoom } from './bank-room';
+import { HeistBags } from './heist-bags';
 import { Tracers } from './tracers';
+import { CashBags } from './cash-bags';
 import { Effects } from './fx';
 import { CarFleet, type CarPose } from './car-fleet';
 import { PedestrianView } from './pedestrians-view';
@@ -42,6 +46,28 @@ const PLAYER_CLIPS = 'rocketbox/female';
 const CAR_MODEL = 'cheetah-supercar';
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
+/** The bank's teller and customers are drawn by the pedestrian view under these ids (client-only, never on the wire). */
+const BANK_CAST_ID = -10;
+
+/** Which pocket room (or the street) a point is in: people are only drawn to someone on the same side of the walls. */
+const spaceOf = (x: number, z: number): number => (inCasinoRoom(x, z) ? 1 : inBankRoom(x, z) ? 2 : 0);
+
+/**
+ * The bank's teller behind the counter and three customers. They are scenery, not people the server knows about:
+ * customers queue in the lobby, press against the west wall while the alarm sounds (there is no kneeling clip yet),
+ * and are gone once they have fled.
+ */
+/** The bank customers (not the teller), who crouch as hostages while the alarm sounds. */
+const isHostage = (id: number): boolean => id < BANK_CAST_ID && id >= BANK_CAST_ID - 3;
+
+function bankCast(hostages: Hostages): PedSnapshot[] {
+  const cast: PedSnapshot[] = [{ id: BANK_CAST_ID, x: TELLER.x, y: 0, z: TELLER.z, yaw: TELLER.yaw, health: 100, running: false, down: false, look: 4 }];
+  if (hostages === 'fled') return cast;
+  // They crouch where they stand when the alarm goes off (see isHostage), rather than jumping to a wall.
+  const spots = [[-21.5, 145.2, 0], [-16.6, 146.4, 0.3], [-25.5, 150.6, Math.PI]];
+  spots.forEach(([x, z, yaw], i) => cast.push({ id: BANK_CAST_ID - 1 - i, x: x!, y: 0, z: z!, yaw: yaw!, health: 100, running: false, down: false, look: [1, 6, 9][i]! }));
+  return cast;
+}
 
 function deviceHints(): DeviceHints {
   const nav = navigator as Navigator & { deviceMemory?: number };
@@ -209,8 +235,15 @@ async function main(): Promise<void> {
   let casinoRoom: CasinoRoom | null = null;
   let wasSeated = false;
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
+  /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
+  let bank: BankStateMessage | null = null;
+  let bankRoom: BankRoom | null = null;
+  const bankUi = new BankUi((action, item) => connection.sendBank(action, item), detectTouch(location.search));
+  const heistBags = new HeistBags();
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
+  const bags = new CashBags();
+  world.scene.add(bags.mesh);
   const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28 });
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low');
   world.scene.add(fx.group);
@@ -256,6 +289,7 @@ async function main(): Promise<void> {
         fx.blast(b.x, b.y, b.z, camera);
         ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
       }
+      bags.set(snapshot.drops ?? []);
       audio.snapshot(snapshot, playerId);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
@@ -277,6 +311,15 @@ async function main(): Promise<void> {
         casinoRoom = null;
       }
     },
+    onBank(state) {
+      // The robber's line as the teller job starts, for anyone in the branch to hear.
+      if (bank && bank.teller === 'ready' && state.teller === 'alarm' && predictor?.state && inBankRoom(predictor.state.x, predictor.state.z)) audio.bankRobbery(BANK_DESK);
+      bank = state;
+      bankUi.update(state);
+      // The vault door is in our physics too, so prediction walks through it exactly when the server does.
+      sim.physics.setVaultOpen(state.vault === 'open');
+      bankRoom?.show(state);
+    },
     onClose(reason) {
       status = `disconnected: ${reason}`;
     },
@@ -289,6 +332,12 @@ async function main(): Promise<void> {
     get casino() { return casino; },
     get casinoRoom() { return !!casinoRoom; },
     casinoAction: (action: number, arg = 0) => connection.sendCasino(action, arg),
+    /** The bank as the server last sent it, whether its interior is built, the prompt where we stand, and its buttons. */
+    get bank() { return bank; },
+    get bankRoom() { return !!bankRoom; },
+    get bankPrompt() { return bankUi.prompting; },
+    bankAction: (action: number, item = 0) => connection.sendBank(action, item),
+    get heistBags() { return heistBags.count; },
     get snapshots() { return snapshotCount; },
     get pending() { return predictor?.pendingCount ?? 0; },
     get self() { return predictor?.state ? { ...predictor.state } : null; },
@@ -299,6 +348,10 @@ async function main(): Promise<void> {
     /** The predicted tank of the car we drive, 0..100, or null on foot. */
     get fuel() { const id = predictor?.state?.vehicle ?? 0; const v = id ? sim.vehicles.get(id) : undefined; return v ? fuelOf(v) : null; },
     get wanted() { return selfSnap?.wanted ?? null; },
+    get cash() { return selfSnap?.cash ?? 0; },
+    /** Cash bags this client is drawing. */
+    get bags() { return bags.count; },
+    get drops() { return bags.list; },
     get ammo() { return selfSnap?.ammo ?? 0; },
     get shots() { return shotsSeen; },
     get blasts() { return fx.blasts; },
@@ -435,8 +488,16 @@ async function main(): Promise<void> {
       dealer.position.set(BLACKJACK_DEALER.x, 0, BLACKJACK_DEALER.z);
       dealer.rotation.y = BLACKJACK_DEALER.yaw;
     } else if (avatars.has(DEALER_ID)) removeAvatar(DEALER_ID);
-    // The gaming room is a pocket south of the map: only people in the same side of the wall are drawn.
-    const selfRoom = predictor?.state ? inCasinoRoom(predictor.state.x, predictor.state.z) : false;
+    // The gaming room and the bank are pockets south of the map: only people on the same side of the walls are drawn.
+    const selfSpace = predictor?.state ? spaceOf(predictor.state.x, predictor.state.z) : 0;
+    if (selfSpace === 2 && !bankRoom) {
+      bankRoom = new BankRoom(profile.tier !== 'low');
+      world.scene.add(bankRoom.group);
+      if (bank) bankRoom.show(bank);
+    } else if (selfSpace !== 2 && bankRoom) {
+      bankRoom.dispose();
+      bankRoom = null;
+    }
 
     // Vehicles: the one we drive comes from prediction, the rest are interpolated.
     const driving = predictor?.state?.vehicle ?? 0;
@@ -455,7 +516,7 @@ async function main(): Promise<void> {
     fxSeen.clear();
     for (const id of seenCars) fxSeen.add(id);
     // Remote drivers sit inside their car, so hide their avatar. The dead and knocked down lie as ragdolls.
-    for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0 && inCasinoRoom(p.x, p.z) === selfRoom;
+    for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0 && spaceOf(p.x, p.z) === selfSpace;
 
     // Local player: prediction plus smoothed correction.
     const self = predictor?.state;
@@ -504,7 +565,7 @@ async function main(): Promise<void> {
       document.exitPointerLock?.();
     }
     wasSeated = seatedNow;
-    const distance = driving ? 7.5 : seatedNow ? 3.2 : casino ? 3.6 : 5;
+    const distance = driving ? 7.5 : seatedNow ? 3.2 : casino || bankRoom ? 3.6 : 5;
     camera.position.set(
       target.x + Math.sin(input.yaw) * Math.cos(input.pitch) * distance,
       Math.max(0.3, target.y - Math.sin(input.pitch) * distance),
@@ -515,6 +576,13 @@ async function main(): Promise<void> {
       camera.position.x = Math.max(CASINO_ROOM.x - CASINO_ROOM.hx + 0.4, Math.min(CASINO_ROOM.x + CASINO_ROOM.hx - 0.4, camera.position.x));
       camera.position.z = Math.max(CASINO_ROOM.z - CASINO_ROOM.hz + 0.4, Math.min(CASINO_ROOM.z + CASINO_ROOM.hz - 0.4, camera.position.z));
       camera.position.y = Math.min(CASINO_ROOM.height - 0.4, camera.position.y);
+    }
+    // In the bank it stays on its side of the vault wall: the lobby or the vault.
+    if (bankRoom) {
+      const [west, east] = target.x < VAULT_WALL_X ? [BANK_ROOM.west, VAULT_WALL_X - 0.25] : [VAULT.west, BANK_ROOM.east];
+      camera.position.x = Math.max(west + 0.4, Math.min(east - 0.4, camera.position.x));
+      camera.position.z = Math.max(BANK_ROOM.north + 0.4, Math.min(BANK_ROOM.south - 0.4, camera.position.z));
+      camera.position.y = Math.min(BANK_ROOM.height - 0.4, camera.position.y);
     }
     camera.lookAt(target);
     if (debug.view) {
@@ -560,8 +628,9 @@ async function main(): Promise<void> {
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
     destructionView.update(frameDt, movers);
     tracers.update(frameDt);
+    bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
-    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own)?.name : undefined, wanted: selfSnap.wanted });
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own)?.name : undefined, cash: selfSnap.cash });
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.peds = peds;
     audio.update({
@@ -573,8 +642,14 @@ async function main(): Promise<void> {
       own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
     fleet.update(carPoses, frameDt);
-    pedView.update(peds, camera, frameDt, viewTick);
+    const hostagesDown = bank?.hostages === 'down';
+    pedView.update(bankRoom ? [...peds, ...bankCast(bank?.hostages ?? 'calm')] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));
     ragdolls.sweep();
+    bankRoom?.update(frameDt);
+    heistBags.sync(bank?.carriers ?? [], (id) => {
+      const avatar = avatars.get(id);
+      return avatar?.visible ? avatar : undefined;
+    });
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night));
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
@@ -585,6 +660,10 @@ async function main(): Promise<void> {
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);
     if (predictor?.state) casinoUi.frame(predictor.state.x, predictor.state.z, estimatedTick);
+    if (predictor?.state) {
+      const car = predictor.state.vehicle ? sim.vehicles.get(predictor.state.vehicle) : undefined;
+      bankUi.frame(playerId, car?.x ?? predictor.state.x, car?.z ?? predictor.state.z, !car, estimatedTick);
+    }
     frame.setNight(world.night);
     lamps.update(target);
     frame.render();
@@ -606,7 +685,11 @@ async function main(): Promise<void> {
     hud.dispose();
     casinoUi.dispose();
     casinoRoom?.dispose();
+    bankUi.dispose();
+    bankRoom?.dispose();
+    heistBags.dispose();
     tracers.dispose();
+    bags.dispose();
     fx.dispose();
     fleet.dispose();
     pedView.dispose();

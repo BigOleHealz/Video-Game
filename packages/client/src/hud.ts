@@ -22,7 +22,10 @@ const CSS = `
 .hud-hurt.on{opacity:1;transition:none}
 .hud-dead{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(40,0,0,.35);font-size:28px;letter-spacing:.08em}
 .hud-dead.on{display:flex}
-.hud-wanted{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 16px);text-align:right;font-size:12px;letter-spacing:.06em}
+.hud-cash{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 14px);font-size:22px;letter-spacing:.03em;color:#9fe0a0;font-variant-numeric:tabular-nums}
+.hud-cash i{position:absolute;right:0;top:26px;font-style:normal;font-size:15px;opacity:0;transition:opacity .9s,transform .9s}
+.hud-cash i.on{opacity:1;transform:translateY(-4px);transition:none}.hud-cash i.minus{color:#ff8a7a}
+.hud-wanted{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 48px);text-align:right;font-size:12px;letter-spacing:.06em}
 .hud-wanted .stars{font-size:26px;letter-spacing:2px;color:rgba(255,255,255,.28)}.hud-wanted .stars b{color:#fff;font-weight:inherit}
 .hud-wanted.pursuit .stars b{color:#ffd23a;animation:hud-blink .5s steps(2) infinite}
 @keyframes hud-blink{50%{color:#4aa3ff}}
@@ -39,6 +42,7 @@ export interface HudState {
   /** Health of the car being driven, 0..1. */
   car?: number | undefined;
   wanted?: WantedView | undefined;
+  cash?: number | undefined;
   /** Tank of the car being driven, 0..100. */
   fuel?: number | undefined;
   /** Stopped at a pump: the name of the station. */
@@ -69,6 +73,9 @@ export class Hud {
   private dead: HTMLElement;
   private wanted: HTMLElement;
   private wantedKey = '';
+  private cashValue: HTMLElement;
+  private cashDelta: HTMLElement;
+  private lastCash: number | null = null;
   private lastHealth = MAX_HEALTH;
   private timers: number[] = [];
 
@@ -78,7 +85,7 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML =
       '<div class="hud-hurt"></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-wanted"></div>';
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
@@ -91,6 +98,8 @@ export class Hud {
     this.hurt = q('.hud-hurt');
     this.dead = q('.hud-dead');
     this.wanted = q('.hud-wanted');
+    this.cashValue = q('.hud-cash b');
+    this.cashDelta = q('.hud-cash i');
     document.body.appendChild(this.root);
   }
 
@@ -118,6 +127,7 @@ export class Hud {
     const w = WEAPONS[s.weapon];
     this.ammo.innerHTML = s.reloading ? `<span>…</span>RELOADING` : `<span>${s.ammo}</span>/ ${w?.magazine ?? 0} ${(w?.name ?? '').toUpperCase()}`;
     this.showWanted(s.wanted);
+    this.showCash(s.cash ?? 0);
     if (s.health < this.lastHealth - 0.5 && !dead) this.flash(this.hurt, 'on', 120);
     this.lastHealth = s.health;
   }
@@ -138,6 +148,19 @@ export class Hud {
     }
     const label = w.phase === 'pursuit' ? 'WANTED' : `SEARCHING · ${w.escape}s`;
     this.wanted.innerHTML = `<div class="stars"><b>${'★'.repeat(w.stars)}</b>${'★'.repeat(MAX_STARS - w.stars)}</div>${label}`;
+  }
+
+  /** The wallet top right, with a brief +$N or -$N when it changes. */
+  private showCash(cash: number): void {
+    if (cash === this.lastCash) return;
+    if (this.lastCash !== null) {
+      const delta = cash - this.lastCash;
+      this.cashDelta.textContent = `${delta > 0 ? '+' : '-'}$${Math.abs(delta).toLocaleString('en-US')}`;
+      this.cashDelta.classList.toggle('minus', delta < 0);
+      this.flash(this.cashDelta, 'on', 1200);
+    }
+    this.lastCash = cash;
+    this.cashValue.textContent = `$${cash.toLocaleString('en-US')}`;
   }
 
   /** A hit marker when one of our shots lands; red for a headshot. */
