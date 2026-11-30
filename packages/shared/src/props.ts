@@ -2,6 +2,7 @@ import { BEACH_SETS, BEACH_UMBRELLA, LOUNGER, loungerAt } from './leisure/beach'
 import { HOOP } from './leisure/basketball';
 import { VOLLEY_COURT, VOLLEY_POSTS } from './leisure/volleyball';
 import { HARBOR_BEACH } from './world/city';
+import { beachClubFloor, CLUB_LOOSE, type Fixture } from './leisure/beach-club';
 import { onLand, type BlockLayout, type Land } from './world/block';
 import { beachGround, WATER_LEVEL } from './water';
 import { createRng } from './rng';
@@ -20,7 +21,7 @@ import { TICK_HZ } from './constants';
  * knockableProps(). The client draws each prop from a vertex range of a merged mesh (props-mesh.ts) or an instance.
  */
 
-export const PropKind = { Lounger: 0, Umbrella: 1, LampPost: 2, Hoop: 3, VolleyNet: 4 } as const;
+export const PropKind = { Lounger: 0, Umbrella: 1, LampPost: 2, Hoop: 3, VolleyNet: 4, Stool: 5, ClubTable: 6, Sofa: 7, Daybed: 8 } as const;
 export type PropKind = (typeof PropKind)[keyof typeof PropKind];
 
 /** A collider box in a prop's own frame: foot at the origin, unturned (half sizes, centre). */
@@ -95,6 +96,28 @@ const NET_FOOT = { x: VOLLEY_COURT.x, z: VOLLEY_COURT.z } as const;
 /** A car closing faster than this (m/s) knocks a prop over: any real push. Below it the prop is a resting contact. */
 export const PROP_KNOCK_SPEED = 0.05;
 
+/** The kind each piece of the Beach Club's loose furniture becomes. */
+const CLUB_KIND: Record<string, PropKind> = { stool: PropKind.Stool, table: PropKind.ClubTable, sofa: PropKind.Sofa, daybed: PropKind.Daybed };
+
+/** A light box of furniture `w` × `h` × `d`: one collider over it, tumbling as a solid box. */
+function furniture(kind: Fixture['kind'], keep: number, launch: number): PropKindSpec {
+  const { w, h, d } = CLUB_LOOSE.find((f) => f.kind === kind)!;
+  const com = h * 0.45;
+  const contacts: [number, number, number][] = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const y of [0, h]) contacts.push([(sx * w) / 2, y - com, (sz * d) / 2]);
+  return {
+    colliders: [{ x: 0, y: h / 2, z: 0, hx: w / 2, hy: h / 2, hz: d / 2 }],
+    keep,
+    minSpeed: PROP_KNOCK_SPEED,
+    launch,
+    damage: 0,
+    com,
+    inertia: [(h * h + d * d) / 12, (w * w + d * d) / 12, (w * w + h * h) / 12],
+    contacts,
+    tip: 1,
+  };
+}
+
 export const PROP_KINDS: Readonly<Record<PropKind, PropKindSpec>> = {
   [PropKind.Lounger]: {
     colliders: [{ x: 0, y: LOUNGER.height / 2, z: 0, hx: LOUNGER.length / 2, hy: LOUNGER.height / 2, hz: LOUNGER.width / 2 }],
@@ -155,6 +178,10 @@ export const PROP_KINDS: Readonly<Record<PropKind, PropKindSpec>> = {
     tip: 1,
     hinge: { minLean: 1.25, maxLean: 1.5, snap: Infinity, across: true },
   },
+  [PropKind.Stool]: furniture('stool', 0.97, 1.15),
+  [PropKind.ClubTable]: furniture('table', 0.95, 1.0),
+  [PropKind.Sofa]: furniture('sofa', 0.85, 0.8),
+  [PropKind.Daybed]: furniture('daybed', 0.85, 0.75),
 };
 
 /** One knockable prop where it stands: its foot at (x, z) on the ground, turned by `yaw` (0 faces -Z, like everything else). */
@@ -184,7 +211,8 @@ export const PROP_RESPAWN_VEHICLE_CLEAR = 3.5;
 
 /**
  * Every knockable prop on this layout, in a fixed order (the order is the wire id): Harbor Key beach's sunbed rows
- * (each set's two loungers, then its umbrella), the basketball hoop, the volleyball net, then the street lamps (in layout.lamps order).
+ * (each set's two loungers, then its umbrella), the basketball hoop, the volleyball net, the Beach Club's
+ * loose furniture (CLUB_LOOSE order), then the street lamps (in layout.lamps order).
  */
 export function knockableProps(layout: BlockLayout): KnockableProp[] {
   const out: KnockableProp[] = [];
@@ -199,6 +227,7 @@ export function knockableProps(layout: BlockLayout): KnockableProp[] {
     }
     add(PropKind.Hoop, HOOP_FOOT.x, HOOP_FOOT.z, 0);
     add(PropKind.VolleyNet, NET_FOOT.x, NET_FOOT.z, 0);
+    for (const f of CLUB_LOOSE) add(CLUB_KIND[f.kind]!, f.x, f.z, 0);
   }
   for (const lamp of layout.lamps) add(PropKind.LampPost, lamp.x, lamp.z, lamp.yaw);
   return out;
@@ -207,7 +236,9 @@ export function knockableProps(layout: BlockLayout): KnockableProp[] {
 /** A prop's colliders in the world, where it stands. */
 export function propColliders(prop: KnockableProp): (PropBox & { yaw: number })[] {
   const [c, s] = [Math.cos(prop.yaw), Math.sin(prop.yaw)];
-  return PROP_KINDS[prop.kind].colliders.map((b) => ({ ...b, x: prop.x + b.x * c + b.z * s, y: b.y, z: prop.z - b.x * s + b.z * c, yaw: prop.yaw }));
+  // The club's furniture stands on its deck, a step above the sand.
+  const base = prop.kind >= PropKind.Stool ? (beachClubFloor(prop.x, prop.z) ?? 0) : 0;
+  return PROP_KINDS[prop.kind].colliders.map((b) => ({ ...b, x: prop.x + b.x * c + b.z * s, y: base + b.y, z: prop.z - b.x * s + b.z * c, yaw: prop.yaw }));
 }
 
 /** Damage a car takes knocking `kind` over at `speed` (m/s). */
@@ -289,8 +320,10 @@ export class PropField {
   }
 }
 
-/** Ground height under a tumbling prop: the land's top, a beach's slope into the water, or the bay floor. */
+/** Ground height under a tumbling prop: the Beach Club's deck, the land's top, a beach's slope into the water, or the bay floor. */
 export function propGround(lands: readonly Land[], x: number, z: number): number {
+  const club = beachClubFloor(x, z);
+  if (club !== undefined && lands.some((l) => l.name === HARBOR_BEACH.name)) return club;
   const beach = beachGround(lands, x, z);
   if (beach !== undefined) return beach;
   return onLand({ lands: lands as Land[] }, x, z) ? 0 : -9;
