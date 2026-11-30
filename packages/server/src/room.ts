@@ -1,10 +1,13 @@
 import {
+  BANK_DOOR,
   isDown,
+  CHEETAH,
   Buttons,
+  CASINO_DOOR,
   MAX_CHUNKS_PER_SNAPSHOT,
   MAX_INPUTS_PER_TICK,
   MAX_QUEUED_INPUTS,
-  MAINLAND,
+  CITY,
   MAX_HEALTH,
   createRng,
   PED_ID_BASE,
@@ -20,19 +23,23 @@ import {
   type PedSnapshot,
   type PlayerSnapshot,
   type VehicleSnapshot,
+  type VehicleState,
 } from '@game/shared';
+import { Bank } from './bank';
 import { Casino, type CasinoOptions } from './casino';
 import { Combat } from './combat';
 import { Traffic } from './traffic';
-import { Pedestrians } from './pedestrians';
+import { Pedestrians, PUNCH_DAMAGE } from './pedestrians';
 import { Police } from './police';
 import { Economy } from './economy';
 import { TRAFFIC_ID_BASE } from './traffic';
 
+/** Sideways speed (m/s) a driver is thrown from their door at. */
+const EJECT_SHOVE = 3.2;
+/** The driver's seat sits this far ahead of the car's centre (the client draws them there too). */
+const DRIVER_SEAT_FORWARD = 0.22;
 /** Closing speed (m/s) at which a rammed traffic car loses its driver's control and is left to the physics. */
 export const TRAFFIC_KNOCKOUT_SPEED = 4;
-
-/** Until the real economy exists, everyone starts with enough to try the tables. */
 
 export interface RoomPlayer {
   id: number;
@@ -59,11 +66,13 @@ export class Room {
   readonly police: Police;
   /** Cash wallets and bags on the ground. */
   readonly economy: Economy;
+  /** Biscayne Mutual: the teller job and the vault heist. */
+  readonly bank: Bank;
   tick = 0;
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = MAINLAND, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; startingCash?: number; wallet?: Wallet; casino?: CasinoOptions } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; startingCash?: number; wallet?: Wallet; casino?: CasinoOptions } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
@@ -78,7 +87,10 @@ export class Room {
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
     this.combat.onDeath = (id, tick) => {
       const player = this.sim.players.get(id);
-      if (player) return this.economy.playerDied(id, player.x, player.y, player.z, tick);
+      if (player) {
+        this.bank.playerDied(id, player.x, player.y, player.z, tick);
+        return this.economy.playerDied(id, player.x, player.y, player.z, tick);
+      }
       const npc = this.peds.peds.get(id) ?? this.police.officers.get(id);
       if (npc) this.economy.npcDied(npc.x, 0, npc.z, tick);
     };
@@ -96,8 +108,20 @@ export class Room {
       if (p.vehicle) this.combat.damageVehicle(p.vehicle, damage, tick);
       else this.combat.hurt(target, damage, tick);
     };
+    // A driver who went for the carjacker lands punches; in a car, the punch reaches through the door.
+    this.peds.onPunch = (_ped, player, tick) => this.combat.hurt(player, PUNCH_DAMAGE, tick);
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
+    this.bank = new Bank(this.sim, {
+      record: (id, crime, tick) => this.police.record(id, crime, tick),
+      hold: (id, tick) => this.police.hold(id, tick),
+      hurt: (id, amount, tick, attacker) => this.combat.hurt(id, amount, tick, attacker),
+      blast: (x, y, z) => this.combat.addBlast(x, y, z),
+      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+      spill: (x, y, z, cash, tick) => this.economy.drop(x, y, z, cash, tick),
+    });
+    // Officers can't follow anyone into a pocket room; they go by the street door.
+    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : undefined);
   }
 
   /** Whether new players start with police heat on (off in tests unless asked for, like traffic). */
@@ -116,6 +140,7 @@ export class Room {
     this.combat.add(id);
     this.police.join(id, this.policeDefault);
     this.economy.join(id);
+    this.bank.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
     return player;
@@ -124,6 +149,7 @@ export class Room {
   removePlayer(id: number): void {
     this.players.delete(id);
     this.casino.remove(id, this.tick);
+    this.bank.remove(id, this.tick);
     this.combat.remove(id);
     this.police.leave(id);
     this.economy.remove(id);
@@ -161,23 +187,67 @@ export class Room {
         const input = player.queue.shift()!;
         const was = this.sim.players.get(player.id)?.vehicle ?? 0;
         this.sim.applyInput(player.id, input, TICK_DT);
-        if (input.buttons & Buttons.Use) this.casino.use(player.id, this.tick);
+        if (input.buttons & Buttons.Use) {
+          this.casino.use(player.id, this.tick);
+          this.bank.use(player.id);
+        }
         // Nobody fires guns on the gaming floor.
         this.combat.input(player.id, this.casino.isInside(player.id) ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a traffic car from its driver is theft.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
         if (now && now !== was && now >= TRAFFIC_ID_BASE && now < PED_ID_BASE) this.police.record(player.id, 'theft', this.tick);
+        if (now && now !== was) this.pullOutDriver(now, player.id);
         player.ack = input.seq;
       }
     }
     this.sim.stepUnoccupied(TICK_DT);
     this.traffic.step(this.tick);
+    this.bailOut();
     this.peds.step(this.tick);
     this.police.step(this.tick);
     this.combat.step(this.tick);
     this.economy.step(this.tick);
     this.casino.step(this.tick);
+    this.bank.step(this.tick);
+  }
+
+  /** Where a car's driver gets out: beside the driver's (left) door, level with the seat. */
+  private driverDoor(v: VehicleState): { x: number; z: number; lx: number; lz: number } {
+    const fx = -Math.sin(v.yaw);
+    const fz = -Math.cos(v.yaw);
+    // The car's left is (fz, -fx) in this frame (its right is (-fz, fx)).
+    const lx = fz;
+    const lz = -fx;
+    const out = CHEETAH.halfWidth + 0.45;
+    return { x: v.x + lx * out + fx * DRIVER_SEAT_FORWARD, z: v.z + lz * out + fz * DRIVER_SEAT_FORWARD, lx, lz };
+  }
+
+  /**
+   * A player just took car `id`: whoever was at the wheel is dragged out and thrown down beside the
+   * driver's door, then gets up to run or to go for the thief.
+   */
+  private pullOutDriver(id: number, thief: number): void {
+    const v = this.sim.vehicles.get(id);
+    if (!v?.occupant) return;
+    const door = this.driverDoor(v);
+    const look = v.occupant - 1;
+    v.occupant = 0;
+    // Thrown clear of the door, carrying a little of the car's motion.
+    const carVx = -Math.sin(v.yaw) * v.speed;
+    const carVz = -Math.cos(v.yaw) * v.speed;
+    this.peds.eject(door.x, door.z, v.yaw, look, this.tick, { x: door.lx * EJECT_SHOVE + carVx * 0.5, z: door.lz * EJECT_SHOVE + carVz * 0.5 }, thief);
+  }
+
+  /** Traffic drivers abandon a burning car and run. */
+  private bailOut(): void {
+    for (const v of this.sim.vehicles.values()) {
+      if (!v.occupant || ((v.health ?? VEHICLE_HEALTH) > 0 && !v.wrecked)) continue;
+      const door = this.driverDoor(v);
+      const look = v.occupant - 1;
+      v.occupant = 0;
+      this.peds.eject(door.x, door.z, v.yaw + Math.PI / 2, look, this.tick, null);
+    }
   }
 
   /** Destroyed chunks this player hasn't been sent yet (a joiner gets the whole log, in pieces). Marks them sent. */
@@ -213,7 +283,7 @@ export class Room {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
-      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked,
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0,
     }));
   }
 }
