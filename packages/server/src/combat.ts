@@ -14,6 +14,7 @@ import {
   CHEETAH,
   boatSpec,
   isBoat,
+  wheelHit,
   Axle,
   axlesCrossed,
   BODY_BUMP_MIN_SPEED,
@@ -328,14 +329,30 @@ export class Combat {
     else if (air) this.aircraft!.damage(air.id, weapon.damage, tick, id);
     else if (animal) this.marine!.damage(animal.id, weapon.damage, tick);
     else if (hit) this.hurt(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick, id);
-    else if (wall?.vehicle !== undefined) this.damageVehicle(wall.vehicle, weapon.damage, tick, id);
-    else if (wall?.chunk !== undefined) {
+    else if (wall?.vehicle !== undefined) {
+      this.damageVehicle(wall.vehicle, weapon.damage, tick, id);
+      this.shootTyre(wall.vehicle, to);
+    } else if (wall?.chunk !== undefined) {
       const total = (this.chunkDamage.get(wall.chunk) ?? 0) + weapon.damage;
       if (total >= CHUNK_HEALTH) {
         this.chunkDamage.delete(wall.chunk);
         this.sim.breakChunks([wall.chunk]);
       } else this.chunkDamage.set(wall.chunk, total);
     }
+  }
+
+  /** A round that struck a car low by a wheel pops that tyre (boats and wrecks have none to pop). */
+  shootTyre(id: number, at: readonly [number, number, number]): number {
+    const v = this.sim.vehicles.get(id);
+    if (!v || v.wrecked || isBoat(v)) return 0;
+    const dx = at[0] - v.x;
+    const dz = at[2] - v.z;
+    const along = dx * -Math.sin(v.yaw) + dz * -Math.cos(v.yaw);
+    const side = dx * Math.cos(v.yaw) - dz * Math.sin(v.yaw);
+    const wheel = wheelHit(along, side, at[1] - v.y, CHEETAH.axles, CHEETAH.halfWidth);
+    if (!wheel || (v.flats ?? 0) & wheel) return 0;
+    v.flats = (v.flats ?? 0) | wheel;
+    return wheel;
   }
 
   /** Damage to anyone by id (player, pedestrian or officer), credited to `attacker` (a player id, or 0). */
@@ -614,6 +631,12 @@ export class Combat {
       if (!clear) continue;
       this.wrecks.delete(id);
       this.sim.setVehicle({ ...(this.sim.respawnVehicle(id) ?? createVehicle(id, pose.x, pose.z, pose.yaw)), health: VEHICLE_HEALTH, wrecked: false });
+      // A fresh car: no crumple, no flat tyres (setVehicle only overwrites what it's given).
+      const fresh = this.sim.vehicles.get(id);
+      if (fresh) {
+        delete fresh.dents;
+        delete fresh.flats;
+      }
     }
   }
 

@@ -73,6 +73,7 @@ import { PoliceLights } from './police-lights';
 import { CARBINE_MODEL, Weapons } from './weapons';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
+import { ScreenFade } from './screen-fade';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
 import { CloseCode, PropKind, isGameMode, type GameMode } from '@game/shared';
 import { showHome } from './home';
@@ -230,6 +231,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // Kit-built buildings and textured streets when the asset build has the kit; the greybox otherwise (dev without `pnpm assets`).
   const kit = haveAssets ? await Kit.load(assets, profile).catch((e: unknown) => { console.warn('building kit failed to load', e); return null; }) : null;
   const disposers: (() => void)[] = [];
+  const fade = new ScreenFade();
+  disposers.push(() => fade.dispose());
   let skin: ChunkSkin | null = null;
   let props: StreetProps | null = null;
   let signs: Signs | null = null;
@@ -561,6 +564,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   world.scene.add(sprintView.group);
   const sprintUi = new SprintUi(() => playerId);
   const zombieUi = new ZombieUi();
+  /** Whether this room plays Zombie Survival (from Hello): only then does the overlay show. */
+  let zombieRoom = false;
   let wasSeated = false;
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
@@ -628,6 +633,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   world.scene.add(bags.mesh);
   const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28, debug: params.has('audio'), touch: touchUi, footsteps: params.has('footsteps') });
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low');
+  // A tyre shot out: the bang from the wheel (the dust and sparks are fx's own).
+  fx.onTyrePop = (x, y, z) => audio.tyrePop({ x, y, z });
   // Sharks, dolphins and manatees, and the blood a bite leaves in the water.
   const seaLife = new SeaLife(haveAssets ? assets : null, profile.marine);
   world.scene.add(seaLife.group);
@@ -724,6 +731,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       reconnectTries = 0;
       badge.joined(hello.roomName, hello.capacity);
       hud.police = hello.mode !== 'zombies';
+      // Zombie notices belong to zombie rooms; a Free Roam room's (an idle game nobody plays) would sit on screen for good.
+      zombieRoom = hello.mode === 'zombies';
+      if (!zombieRoom) zombieUi.update(null);
       // Remembered for this tab only, so a reload (or iOS discarding the tab) comes back to the same player.
       saveRejoin({ room: hello.room, resume: hello.resume });
       try { sessionStorage.removeItem('reloadedForVersion'); } catch { /* storage off */ }
@@ -817,6 +827,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       }
     },
     onCasino(state) {
+      if (state.inside !== (casino !== null)) fade.flash();
       casino = state.inside ? state : null;
       casinoUi.update(state);
       if (state.inside) {
@@ -850,7 +861,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       estateHouses.show(state.safes);
     },
     onZombie(state) {
-      zombieUi.update(state);
+      if (zombieRoom) zombieUi.update(state);
     },
     onSprint(state) {
       sprintUi.update(state);
@@ -1363,7 +1374,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         boatPoses.push(v);
         continue;
       }
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}) });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}) });
     }
     for (const c of debug.extraCars) carPoses.push(c);
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);

@@ -281,6 +281,11 @@ export class Zombies {
 
   /** Sends a player the room's state when it changed or they are new. */
   flush(ids: Iterable<number>, send: Send): void {
+    // A Free Roam room never plays, so it has nothing to say: its idle state would show players a game that never starts.
+    if (!this.on) {
+      this.dirty.clear();
+      return;
+    }
     const changed = this.waves.revision !== this.sent;
     this.sent = this.waves.revision;
     for (const id of ids) {
