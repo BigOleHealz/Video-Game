@@ -8,12 +8,17 @@ import {
   CASINO_DOOR,
   CASINO_DOOR_EXIT,
   FORECOURT_SLAB,
+  COURTYARD_HEDGES,
+  COURTYARD_POOLS,
   FORECOURT_STATICS,
   FOUNTAIN,
   VALET_STAND,
   CASINO_EXIT_PAD,
   CASINO_PARTITION,
   CASINO_ROOM,
+  CASINO_BOUNDS,
+  CASINO_SHELL_COUNT,
+  CASINO_WINGS,
   CASINO_STATICS,
   inCasinoRoom,
   ROULETTE_REACH,
@@ -24,19 +29,19 @@ import {
 
 /** True if a walking player (radius 0.4) standing at (x, z) would overlap the box. */
 const blocked = (b: StaticBox, x: number, z: number, r = 0.4): boolean => b.y + b.hy > 0.3 && Math.abs(x - b.x) < b.hx + r && Math.abs(z - b.z) < b.hz + r;
-const walls = CASINO_STATICS.slice(1);
+const furniture = CASINO_STATICS.slice(CASINO_SHELL_COUNT);
 
 describe('casino pocket room', () => {
   it('has clear floor at the arrival point, the exit pad, the seats and the dealer', () => {
     const spots = [CASINO_ARRIVE, { x: CASINO_EXIT_PAD.x, z: CASINO_EXIT_PAD.z - 0.4 }, BLACKJACK_DEALER, ...BLACKJACK_SEATS];
     // Everything but the floor and the four outer walls.
-    for (const s of spots) for (const b of walls.slice(4)) expect(blocked(b, s.x, s.z), `${s.x},${s.z}`).toBe(false);
+    for (const s of spots) for (const b of furniture) expect(blocked(b, s.x, s.z), `${s.x},${s.z}`).toBe(false);
   });
 
   it('keeps the walk from the arrival point north through the archway to the table clear', () => {
     const x = CASINO_ARRIVE.x;
     expect(CASINO_PARTITION.halfGap).toBeGreaterThanOrEqual(2);
-    for (let z = CASINO_ARRIVE.z; z >= 151; z -= 0.1) for (const b of walls.slice(5)) expect(blocked(b, x, z), `z ${z.toFixed(1)}`).toBe(false);
+    for (let z = CASINO_ARRIVE.z; z >= 151; z -= 0.1) for (const b of furniture.slice(1)) expect(blocked(b, x, z), `z ${z.toFixed(1)}`).toBe(false);
   });
 
   it('keeps the arrival and exit inside the room, and the room clear of the bank', () => {
@@ -63,7 +68,7 @@ describe('roulette table', () => {
     // A player standing a metre south of the table can reach it and is not inside a static.
     const stand = { x: t.x, z: t.z + t.hz + 1 };
     expect(Math.hypot(stand.x - t.x, stand.z - t.z)).toBeLessThanOrEqual(ROULETTE_REACH);
-    for (const b of CASINO_STATICS.slice(4)) {
+    for (const b of furniture) {
       if (b.hx === t.hx && b.hz === t.hz) continue;
       expect(blocked(b, stand.x, stand.z), `${b.x},${b.z}`).toBe(false);
     }
@@ -97,5 +102,54 @@ describe('Palma de Sal forecourt', () => {
     for (let x = -77; x >= -111.6; x -= 0.1) for (const b of FORECOURT_STATICS) expect(blocked(b, x, 70), `x ${x.toFixed(1)}`).toBe(false);
     for (let z = 70; z >= 54; z -= 0.1) for (const b of FORECOURT_STATICS) expect(blocked(b, -111.6, z), `z ${z.toFixed(1)}`).toBe(false);
     expect(Math.hypot(-111.6 - CASINO_DOOR.x, 54 - CASINO_DOOR.z)).toBeLessThan(CASINO_DOOR.radius);
+  });
+});
+
+describe('courtyard landscaping', () => {
+  it('keeps the valet loop clear so cars can still drive round to the valet', () => {
+    for (const b of [...COURTYARD_HEDGES, ...COURTYARD_POOLS]) {
+      for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]] as const) {
+        const d = Math.hypot(b.x + dx * b.hx - FOUNTAIN.x, b.z + dz * b.hz - FOUNTAIN.z);
+        expect(d, `${b.x},${b.z}`).toBeGreaterThan(FOUNTAIN.loopOuter);
+      }
+    }
+  });
+});
+
+describe('the resort wings', () => {
+  const solid = CASINO_STATICS.filter((b) => b.y + b.hy > 0.3);
+  const clear = (x: number, z: number): boolean => solid.every((b) => !blocked(b, x, z));
+
+  it('lie inside the casino bounds, clear of the bank', () => {
+    for (const w of [CASINO_WINGS.fanHall, CASINO_WINGS.supperClub]) {
+      expect(w.x - w.hx).toBeGreaterThanOrEqual(CASINO_BOUNDS.west);
+      expect(w.z - w.hz).toBeGreaterThanOrEqual(CASINO_BOUNDS.north);
+      expect(w.z + w.hz).toBeLessThanOrEqual(CASINO_BOUNDS.south);
+      expect(inCasinoRoom(w.x, w.z)).toBe(true);
+    }
+    expect(CASINO_BOUNDS.east + 1).toBeLessThan(BANK_ROOM.west);
+  });
+
+  it('can be walked into from the gaming floor and the lobby, through the doorways in the west wall, and across each room', () => {
+    const fan = CASINO_WINGS.fanHall;
+    for (let x = CASINO_ROOM.x - 6; x >= fan.x; x -= 0.1) expect(clear(x, fan.door.z), `fan hall x ${x.toFixed(1)}`).toBe(true);
+    const supper = CASINO_WINGS.supperClub;
+    for (let x = CASINO_ROOM.x - 6; x >= supper.x; x -= 0.1) expect(clear(x, supper.door.z), `supper club x ${x.toFixed(1)}`).toBe(true);
+    // Across the Fan Hall's width, south of its bar, and between the Supper Club's two rows of tables.
+    for (let x = fan.x - 8; x <= fan.x + 8; x += 0.1) expect(clear(x, 152), `fan hall row ${x.toFixed(1)}`).toBe(true);
+    for (let x = supper.x - 8; x <= supper.x + 8; x += 0.1) expect(clear(x, 166), `supper club row ${x.toFixed(1)}`).toBe(true);
+  });
+
+  it('are closed off from each other and from outside: the walls stand everywhere but the doorways', () => {
+    const fan = CASINO_WINGS.fanHall;
+    // The west wall between the wings' doorways and beside them.
+    const westX = CASINO_ROOM.x - CASINO_ROOM.hx;
+    expect(clear(westX, 145)).toBe(false);
+    expect(clear(westX, 166)).toBe(false);
+    expect(clear(westX, fan.door.z)).toBe(true);
+    // The divider between the wings, and each wing's outer wall.
+    expect(clear(fan.x, 157.5)).toBe(false);
+    expect(clear(fan.x, 141.7)).toBe(false);
+    expect(clear(CASINO_BOUNDS.west + 0.2, 150)).toBe(false);
   });
 });

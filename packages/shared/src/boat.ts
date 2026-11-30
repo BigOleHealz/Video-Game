@@ -1,6 +1,8 @@
 import type { PhysicsWorld } from './physics';
+import { clearanceAt, type Bridge } from './bridge';
 import type { DriveInput, VehicleHooks, VehicleState } from './vehicle';
-import { WATER_LEVEL } from './water';
+import { seabedY, WATER_LEVEL } from './water';
+import type { Land } from './world/block';
 
 /**
  * Boats. The helm is the old game's water-helm.js: the throttle chases a target speed (ahead or
@@ -189,6 +191,35 @@ const SCRAPE = 0.15;
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 /**
+ * Running aground. Where the seabed comes up under the keel (a beach), the hull rides up its slope on its
+ * momentum: the sand drags at it harder the more of the hull is out of the water (growing to GROUND_DRAG m/s² once
+ * the keel is a full draft up), and the propeller or jet loses its bite as it lifts clear, so a boat driven
+ * hard at a beach slides up onto the sand and stays there. Partly afloat, it can still back off.
+ */
+const GROUND_DRAG = 11;
+/** Where the hull touches bottom, as fractions of its half-length (bow ahead, stern astern). */
+const GROUND_POINTS = 0.8;
+
+/**
+ * How the seabed holds the hull at (x, z) heading `yaw`: the height of the hull's origin (the waterline, or
+ * higher once it's aground), its bow-up pitch from the sand's slope (positive bow down, as `pitch`), and how far
+ * aground it is (0 afloat, 1 with the keel a full draft up, more on the sand).
+ */
+export function hullGrounding(lands: readonly Land[], spec: BoatSpec, x: number, z: number, yaw: number): { y: number; pitch: number; aground: number } {
+  const draft = WATER_LEVEL - spec.keel;
+  const reach = spec.halfLength * GROUND_POINTS;
+  const fx = -Math.sin(yaw) * reach;
+  const fz = -Math.cos(yaw) * reach;
+  const lift = (px: number, pz: number) => Math.max(0, seabedY(lands, px, pz) + draft - WATER_LEVEL);
+  const bow = lift(x + fx, z + fz);
+  const stern = lift(x - fx, z - fz);
+  const mid = lift(x, z);
+  const rise = Math.max(mid, (bow + stern) / 2);
+  if (rise === 0 && bow === 0 && stern === 0) return { y: WATER_LEVEL, pitch: 0, aground: 0 };
+  return { y: WATER_LEVEL + rise, pitch: -Math.atan2(bow - stern, 2 * reach), aground: rise / draft };
+}
+
+/**
  * A boat's state lives on the snapshot's grid (steps per unit: speeds 1/100, yaw rate 1/1000, helm
  * 1/127, attitude 1/10000), so the helmsman's prediction replays from exactly what the server had.
  */
@@ -218,11 +249,20 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
   const helm = clamp(input.steer, -1, 1);
   v.steer = approach(v.steer, helm, 1 - Math.exp(-HELM_RATE * dt), STEER_GRID);
 
-  const target = throttle * (throttle < 0 ? spec.astern : spec.ahead);
-  const rate = !throttle ? spec.drag + spec.dragSpeed * Math.abs(v.speed) : target * v.speed < 0 ? spec.brake : spec.thrust;
+  // Aground, the drive lifts clear and the sand holds the hull.
+  const grounded = physics ? hullGrounding(physics.lands, spec, v.x, v.z, v.yaw) : null;
+  const aground = grounded ? Math.min(1, grounded.aground) : 0;
+  const bite = 1 - aground;
+  const target = throttle * (throttle < 0 ? spec.astern : spec.ahead) * bite;
+  const rate = !throttle || !bite ? spec.drag + spec.dragSpeed * Math.abs(v.speed) : target * v.speed < 0 ? spec.brake : spec.thrust * bite;
   v.speed = grid(v.speed + clamp(target - v.speed, -rate * dt, rate * dt), SPEED_GRID);
+  // The sand's drag grows with the square of how far aground: a hull just touching slides, one a draft up is held.
+  // Ploughing up the slope takes all of it; sliding back down toward deep water (her weight helping) a quarter.
+  const downhill = grounded !== null && v.speed !== 0 && (v.speed > 0 ? grounded.pitch > 0 : grounded.pitch < 0);
+  const hold = GROUND_DRAG * aground * aground * (downhill ? 0.25 : 1) * dt;
+  if (aground > 0) v.speed = grid(v.speed - clamp(v.speed, -hold, hold), SPEED_GRID);
 
-  const targetSpin = (v.steer * spec.rudder * v.speed) / (spec.flow + Math.abs(v.speed));
+  const targetSpin = (v.steer * spec.rudder * v.speed * bite) / (spec.flow + Math.abs(v.speed));
   v.spin = approach(v.spin, targetSpin, 1 - Math.exp(-spec.response * dt), SPIN_GRID);
   // The stern swings out: the hull's track points outside its heading.
   const skid = clamp(-v.spin / spec.grip, -MAX_SKID, MAX_SKID);
@@ -242,19 +282,49 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
   const pitchTarget = -spec.trim * clamp(v.speed / spec.ahead, -0.4, 1);
   const rollTarget = clamp(v.spin * v.speed * spec.heel, -spec.maxHeel, spec.maxHeel);
   const k = 1 - Math.exp(-ATTITUDE_RATE * dt);
-  v.pitch = approach(v.pitch, pitchTarget, k, ATTITUDE_GRID);
-  v.roll = approach(v.roll, rollTarget, k, ATTITUDE_GRID);
+  const ground = physics ? hullGrounding(physics.lands, spec, v.x, v.z, v.yaw) : null;
+  if (ground && ground.aground > 0) {
+    // On the bottom: she sits on the sand's slope, level across it, and settles there.
+    v.pitch = grid(ground.pitch, ATTITUDE_GRID);
+    v.roll = approach(v.roll, 0, k, ATTITUDE_GRID);
+    v.lateral = approach(v.lateral, 0, 1 - Math.exp(-GROUND_DRAG * dt), SPEED_GRID);
+    v.y = Math.fround(ground.y);
+  } else {
+    v.pitch = approach(v.pitch, pitchTarget, k, ATTITUDE_GRID);
+    v.roll = approach(v.roll, rollTarget, k, ATTITUDE_GRID);
+    v.y = WATER_LEVEL;
+  }
   v.pitchRate = v.rollRate = 0;
-  v.y = WATER_LEVEL;
   return v;
 }
 
 /** True while a boat is under way or still settling, so an empty one needs stepping. */
 export function boatActive(v: VehicleState): boolean {
+  // Aground, she rests on the sand's slope: pitched, but settled.
+  if (v.y > WATER_LEVEL) return v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.roll !== 0 || v.steer !== 0;
   return v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.pitch !== 0 || v.roll !== 0 || v.steer !== 0;
 }
 
+/**
+ * Whether a hull at (x, z) heading `yaw` meets a bridge's deck: less air over the water than her air draft anywhere
+ * along her (bow, stern, both sides and amidships).
+ */
+export function underDeck(bridges: readonly Bridge[], spec: BoatSpec, x: number, z: number, yaw: number, angles?: readonly number[]): boolean {
+  if (!bridges.length) return false;
+  const [fx, fz] = [-Math.sin(yaw), -Math.cos(yaw)];
+  const [rx, rz] = [Math.cos(yaw), -Math.sin(yaw)];
+  for (const [a, b] of HULL_POINTS) {
+    const px = x + fx * a * spec.halfLength + rx * b * spec.halfWidth;
+    const pz = z + fz * a * spec.halfLength + rz * b * spec.halfWidth;
+    if (clearanceAt(bridges, px, pz, angles) < spec.airDraft) return true;
+  }
+  return false;
+}
+const HULL_POINTS: readonly (readonly [number, number])[] = [[1, 0], [1, 1], [1, -1], [0, 1], [0, -1], [-1, 1], [-1, -1], [-1, 0]];
+
 function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: number, dt: number, physics: PhysicsWorld, hooks?: VehicleHooks): void {
+  const [x0, z0] = [v.x, v.z];
+  const clear0 = !underDeck(physics.bridges, spec, x0, z0, yaw0, physics.bridgeAngles);
   // A turn that would swing the hull into a wall doesn't happen.
   if (v.yaw !== yaw0 && physics.boxBlocked(v.id, v.x, v.z, v.yaw)) {
     if (physics.boxBlocked(v.id, v.x, v.z, yaw0)) {
@@ -271,6 +341,8 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
   let hardest = 0;
   let hardestX = 0;
   let hardestZ = 0;
+  // Boats carry no mass in this model, so their contacts report a point but no impulse.
+  let hardestAt = { x: v.x, z: v.z, impulse: 0 };
   for (let pass = 0; pass < 3; pass++) {
     const hit = physics.sweepBox(v.id, v.x, v.z, v.yaw, mx, mz);
     const fraction = hit ? hit.fraction : 1;
@@ -279,7 +351,7 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
     if (!hit) break;
     const into = -(vx * hit.nx + vz * hit.nz);
     if (into > 0) {
-      if (into > hardest) [hardest, hardestX, hardestZ] = [into, hit.nx, hit.nz];
+      if (into > hardest) [hardest, hardestX, hardestZ, hardestAt] = [into, hit.nx, hit.nz, { x: hit.px, z: hit.pz, impulse: 0 }];
       // Take out the speed into the wall (and a little back), and some of the speed along it.
       vx += hit.nx * into * (1 + BOUNCE);
       vz += hit.nz * into * (1 + BOUNCE);
@@ -302,7 +374,7 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
           other.speed = grid(-Math.sin(other.yaw) * ox - Math.cos(other.yaw) * oz, SPEED_GRID);
           other.lateral = grid(Math.cos(other.yaw) * ox - Math.sin(other.yaw) * oz, SPEED_GRID);
         }
-        hooks?.bump?.(v, other, into, hit.nx, hit.nz);
+        hooks?.bump?.(v, other, into, hit.nx, hit.nz, { x: hit.px, z: hit.pz, impulse: 0 });
       }
     }
     const rest = 1 - fraction;
@@ -310,10 +382,20 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
     mz = vz * dt * rest;
     if (Math.hypot(mx, mz) < 1e-5) break;
   }
+  // Too tall to pass under a bridge's deck here: she stops short of it, as against a wall, and backs off a little.
+  if (clear0 && underDeck(physics.bridges, spec, v.x, v.z, v.yaw, physics.bridgeAngles)) {
+    hardest = Math.max(hardest, Math.hypot(vx, vz));
+    v.x = x0;
+    v.z = z0;
+    v.yaw = yaw0;
+    v.spin = 0;
+    vx *= -BOUNCE;
+    vz *= -BOUNCE;
+  }
   v.speed = grid(-Math.sin(v.yaw) * vx - Math.cos(v.yaw) * vz, SPEED_GRID);
   v.lateral = grid(Math.cos(v.yaw) * vx - Math.sin(v.yaw) * vz, SPEED_GRID);
   v.spin = grid(v.spin, SPIN_GRID);
-  if (hardest > 0) hooks?.crash?.(v, hardest, hardestX, hardestZ);
+  if (hardest > 0) hooks?.crash?.(v, hardest, hardestX, hardestZ, hardestAt);
   physics.placeBox(v.id, v.x, v.z, v.yaw);
 }
 
