@@ -1,0 +1,345 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  ALARM_PANEL,
+  BAG_CAPACITY,
+  BANK_ARRIVE,
+  BANK_DESK,
+  BANK_DOOR,
+  BANK_EXIT_PAD,
+  BankActionCode as Action,
+  Buttons,
+  CART_CASH,
+  DRILL_TICKS,
+  DROP_OFFS,
+  FULL_HAUL,
+  HEAT_POINTS,
+  inBankRoom,
+  initPhysics,
+  TELLER_PAYOUT,
+  VAULT_DOOR,
+  VAULT_DOOR_SPOT,
+  VAULT_LOOT,
+  type BankStateMessage,
+  type InputCommand,
+} from '@game/shared';
+import { Room } from './room';
+
+beforeAll(() => initPhysics());
+
+const S = 30;
+
+function setup(police = true) {
+  const room = new Room(undefined, { police });
+  let seq = 0;
+  const join = () => room.addPlayer().id;
+  /** Teleports a player (feet on the floor), as if they had walked there. */
+  const put = (id: number, x: number, z: number) => {
+    const p = room.sim.players.get(id)!;
+    Object.assign(p, { x, y: 0, z, vx: 0, vz: 0 });
+    room.sim.physics.placeCharacter(id, x, 0, z);
+  };
+  const run = (ticks: number) => {
+    for (let i = 0; i < ticks; i++) room.step();
+  };
+  const input = (id: number, moveZ: number, moveX = 0, buttons = 0) => {
+    const cmd: InputCommand = { seq: ++seq, moveX, moveZ, yaw: 0, buttons };
+    room.receiveInputs(id, [cmd]);
+  };
+  const press = (id: number) => {
+    input(id, 0, 0, Buttons.Use);
+    room.step();
+  };
+  const act = (id: number, action: number, item = 0) => room.bank.action(id, action, item, room.tick);
+  /** Inside the branch at a spot. */
+  const inside = (id: number, at: { x: number; z: number }) => put(id, at.x, at.z);
+  return { room, join, put, run, press, act, inside, input };
+}
+
+describe('Bank', () => {
+  it('takes a player through the street door with Use, and out again by the pad inside', () => {
+    const { room, join, put, press } = setup(false);
+    const id = join();
+    put(id, BANK_DOOR.x, BANK_DOOR.z);
+    press(id);
+    const p = room.sim.players.get(id)!;
+    expect(inBankRoom(p.x, p.z)).toBe(true);
+    expect(p.z).toBeCloseTo(BANK_ARRIVE.z, 1);
+    expect(room.bank.isInside(id)).toBe(true);
+    put(id, BANK_EXIT_PAD.x, BANK_EXIT_PAD.z);
+    press(id);
+    expect(inBankRoom(p.x, p.z)).toBe(false);
+    expect(Math.hypot(p.x - BANK_DOOR.x, p.z - BANK_DOOR.z)).toBeLessThan(BANK_DOOR.radius);
+  });
+
+  it('robs the teller: alarm, handoff, collect $150, heat on the robber, then a cooldown', () => {
+    const { room, join, inside, run, act } = setup();
+    const id = join();
+    inside(id, BANK_DESK);
+    act(id, Action.Rob);
+    expect(room.bank.teller).toBe('alarm');
+    expect(room.bank.claimant).toBe(id);
+    expect(room.police.heat(id)).toBe(HEAT_POINTS.bank);
+    // Collecting early does nothing.
+    act(id, Action.Collect);
+    expect(room.economy.cash(id)).toBe(0);
+    run(8 * S);
+    expect(room.bank.teller).toBe('handoff');
+    expect(room.bank.hostages).toBe('down');
+    act(id, Action.Collect);
+    expect(room.economy.cash(id)).toBe(TELLER_PAYOUT);
+    expect(room.bank.teller).toBe('cooldown');
+    expect(room.bank.outcome).toBe('collected');
+    // Nobody can rob it again until the branch reopens.
+    act(id, Action.Rob);
+    expect(room.bank.teller).toBe('cooldown');
+    run(90 * S);
+    expect(room.bank.teller).toBe('ready');
+    expect(room.bank.hostages).toBe('calm');
+  });
+
+  it('calls off the teller job when the robber leaves the lobby, and only the robber can collect', () => {
+    const { room, join, inside, put, run, act } = setup(false);
+    const a = join();
+    const b = join();
+    inside(a, BANK_DESK);
+    inside(b, { x: BANK_DESK.x + 0.5, z: BANK_DESK.z });
+    act(a, Action.Rob);
+    act(b, Action.Rob);
+    expect(room.bank.claimant).toBe(a);
+    run(8 * S);
+    act(b, Action.Collect);
+    expect(room.economy.cash(b)).toBe(0);
+    put(a, BANK_DOOR.x, BANK_DOOR.z - 4);
+    run(1);
+    expect(room.bank.teller).toBe('cooldown');
+    expect(room.bank.outcome).toBe('aborted');
+    expect(room.bank.claimant).toBe(0);
+    run(12 * S);
+    expect(room.bank.teller).toBe('ready');
+  });
+
+  it('keeps the vault shut to walkers until it opens', () => {
+    const { room, join, inside, run, input } = setup(false);
+    const id = join();
+    inside(id, VAULT_DOOR_SPOT);
+    const p = room.sim.players.get(id)!;
+    // Walk east (+X) into the door for a second: it stops them at the wall.
+    for (let i = 0; i < S; i++) {
+      input(id, 0, 1);
+      room.step();
+    }
+    expect(p.x).toBeLessThan(VAULT_DOOR.x);
+    room.sim.physics.setVaultOpen(true);
+    for (let i = 0; i < 2 * S; i++) {
+      input(id, 0, 1);
+      room.step();
+    }
+    expect(p.x).toBeGreaterThan(VAULT_DOOR.x + 1);
+    run(1);
+  });
+
+  it('blows the vault with a charge: the blast hurts anyone close, the alarm sounds and the door opens', () => {
+    const { room, join, inside, run, act } = setup();
+    const robber = join();
+    const bystander = join();
+    inside(robber, VAULT_DOOR_SPOT);
+    inside(bystander, { x: -18, z: 148 });
+    act(robber, Action.Charge);
+    expect(room.bank.vault).toBe('fuse');
+    expect(room.bank.alarm).toBe(true);
+    expect(room.police.heat(robber)).toBe(HEAT_POINTS.bank);
+    run(5 * S);
+    expect(room.bank.vault).toBe('open');
+    expect(room.sim.physics.vaultOpen).toBe(true);
+    // The planter stood next to it and is hurt; the bystander across the lobby is not.
+    expect(room.sim.players.get(robber)!.health).toBeLessThan(100);
+    expect(room.sim.players.get(bystander)!.health ?? 100).toBe(100);
+  });
+
+  it('drills the door: it jams twice and needs restarting, and opens after 36 s of drilling', () => {
+    const { room, join, inside, run, act } = setup(false);
+    const id = join();
+    inside(id, VAULT_DOOR_SPOT);
+    act(id, Action.Drill);
+    expect(room.bank.vault).toBe('drilling');
+    run(Math.round(0.34 * DRILL_TICKS) + 2);
+    expect(room.bank.vault).toBe('jammed');
+    run(5 * S);
+    expect(room.bank.vault).toBe('jammed');
+    act(id, Action.Restart);
+    run(Math.round(0.34 * DRILL_TICKS) + 2);
+    expect(room.bank.vault).toBe('jammed');
+    act(id, Action.Restart);
+    run(DRILL_TICKS - Math.round(0.68 * DRILL_TICKS) + 1);
+    expect(room.bank.vault).toBe('open');
+  });
+
+  it('a cut alarm keeps the drill quiet for 30 s, then the alarm and the heat arrive', () => {
+    const { room, join, inside, run, act } = setup();
+    const id = join();
+    inside(id, ALARM_PANEL);
+    act(id, Action.Cut);
+    expect(room.bank.silent).toBe(true);
+    inside(id, VAULT_DOOR_SPOT);
+    act(id, Action.Drill);
+    expect(room.bank.alarm).toBe(false);
+    expect(room.police.heat(id)).toBe(0);
+    run(30 * S - 1);
+    expect(room.bank.alarm).toBe(false);
+    run(2);
+    expect(room.bank.alarm).toBe(true);
+    expect(room.police.heat(id)).toBe(HEAT_POINTS.bank);
+  });
+
+  it('bags loot in the vault and pays it out at a drop-off, on foot or by car', () => {
+    const { room, join, inside, put, run, act } = setup(false);
+    const id = join();
+    inside(id, VAULT_DOOR_SPOT);
+    act(id, Action.Charge);
+    run(5 * S);
+    const cart = VAULT_LOOT[0]!;
+    inside(id, { x: cart.reachX, z: cart.reachZ });
+    act(id, Action.Grab, cart.id);
+    // Asking for a different piece than the one in reach does nothing.
+    act(id, Action.Grab, VAULT_LOOT[9]!.id);
+    run(45);
+    expect(room.bank.bag(id)).toBe(CART_CASH);
+    expect(room.bank.loot & 1).toBe(1);
+    // Gone is gone.
+    act(id, Action.Grab, cart.id);
+    run(45);
+    expect(room.bank.bag(id)).toBe(CART_CASH);
+    const drop = DROP_OFFS[0]!;
+    put(id, drop.x, drop.z);
+    run(10);
+    expect(room.bank.bag(id)).toBe(0);
+    expect(room.economy.cash(id)).toBe(CART_CASH);
+    expect(room.economy.ledger.at(-1)?.reason).toContain(drop.name);
+  });
+
+  it('stops a grab that walks away, and caps the bag', () => {
+    const { room, join, inside, run, act } = setup(false);
+    const a = join();
+    inside(a, VAULT_DOOR_SPOT);
+    act(a, Action.Charge);
+    run(5 * S);
+    const cart = VAULT_LOOT[1]!;
+    inside(a, { x: cart.reachX, z: cart.reachZ });
+    act(a, Action.Grab, cart.id);
+    run(10);
+    inside(a, { x: -4, z: 146 });
+    run(45);
+    expect(room.bank.bag(a)).toBe(0);
+    expect(room.bank.loot).toBe(0);
+    // Take everything: the bag stops at its capacity and the rest stays.
+    for (const item of VAULT_LOOT) {
+      inside(a, { x: item.reachX, z: item.reachZ });
+      act(a, Action.Grab, item.id);
+      run(46);
+    }
+    expect(room.bank.bag(a)).toBeLessThanOrEqual(BAG_CAPACITY);
+    expect(room.bank.bag(a)).toBeGreaterThan(BAG_CAPACITY - 400);
+    expect(FULL_HAUL).toBeGreaterThan(BAG_CAPACITY);
+  });
+
+  it('a robber who dies spills the bag where they fell', () => {
+    const { room, join, inside, run, act } = setup(false);
+    const id = join();
+    inside(id, VAULT_DOOR_SPOT);
+    act(id, Action.Charge);
+    run(5 * S);
+    const bar = VAULT_LOOT[7]!;
+    inside(id, { x: bar.reachX, z: bar.reachZ });
+    act(id, Action.Grab, bar.id);
+    run(46);
+    expect(room.bank.bag(id)).toBe(bar.value);
+    room.combat.hurt(id, 1000, room.tick);
+    expect(room.bank.bag(id)).toBe(0);
+    expect(room.economy.drops.some((d) => d.cash === bar.value && Math.hypot(d.x - bar.reachX, d.z - bar.reachZ) < 0.5)).toBe(true);
+  });
+
+  it('the time lock waits for an empty vault, then locks and reseals', () => {
+    const { room, join, inside, put, run, act } = setup(false);
+    const id = join();
+    inside(id, VAULT_DOOR_SPOT);
+    act(id, Action.Charge);
+    run(5 * S);
+    inside(id, { x: -4, z: 146 });
+    run(120 * S + 30);
+    expect(room.bank.vault).toBe('open');
+    put(id, BANK_DOOR.x, BANK_DOOR.z - 4);
+    run(16);
+    expect(room.bank.vault).toBe('locked');
+    expect(room.sim.physics.vaultOpen).toBe(false);
+    expect(room.bank.alarm).toBe(false);
+    run(150 * S);
+    expect(room.bank.vault).toBe('sealed');
+    expect(room.bank.loot).toBe(0);
+  });
+
+  it('hostages run if no robber watches the lobby, which costs more heat', () => {
+    const { room, join, inside, run, act } = setup();
+    const id = join();
+    inside(id, VAULT_DOOR_SPOT);
+    act(id, Action.Charge);
+    run(5 * S);
+    expect(room.bank.hostages).toBe('down');
+    inside(id, { x: -4, z: 146 });
+    run(21 * S);
+    expect(room.bank.hostages).toBe('fled');
+    // The job, then the escalation at 30 s is not due yet; the hostages add a defeat's worth.
+    expect(room.police.heat(id)).toBe(HEAT_POINTS.bank + HEAT_POINTS.defeat);
+  });
+
+  it('police wait at the street door for a robber inside, and stay in pursuit', () => {
+    const { room, join, inside, run, act } = setup();
+    const id = join();
+    inside(id, VAULT_DOOR_SPOT);
+    act(id, Action.Charge);
+    run(15 * S);
+    expect(room.police.view(id, room.tick).phase).toBe('pursuit');
+    expect(room.police.officers.size).toBeGreaterThan(0);
+    for (const o of room.police.officers.values()) {
+      // On the streets, never walking off the map towards the pocket room.
+      expect(inBankRoom(o.x, o.z)).toBe(false);
+      expect(o.z).toBeLessThan(80);
+      expect(Math.hypot(o.x - BANK_DOOR.x, o.z - BANK_DOOR.z)).toBeLessThan(60);
+    }
+    // Still holding a minute in: no star has dropped.
+    run(60 * S);
+    expect(room.police.view(id, room.tick).stars).toBeGreaterThanOrEqual(3);
+    expect(room.police.view(id, room.tick).phase).toBe('pursuit');
+  });
+
+  it('tells everyone when the branch changes and only the player concerned about their bag, and is silent when quiet', () => {
+    const { room, join, inside, run, act } = setup(false);
+    const a = join();
+    const b = join();
+    const sent: { id: number; message: BankStateMessage }[] = [];
+    const flush = () => room.bank.flush(room.players.keys(), (id, message) => sent.push({ id, message }));
+    flush();
+    expect(sent.map((s) => s.id).sort()).toEqual([a, b]);
+    sent.length = 0;
+    run(60);
+    flush();
+    expect(sent).toEqual([]);
+    inside(a, VAULT_DOOR_SPOT);
+    act(a, Action.Charge);
+    flush();
+    expect(sent.map((s) => s.id).sort()).toEqual([a, b]);
+    expect(sent[0]!.message).toMatchObject({ vault: 'fuse', alarm: true });
+    run(5 * S);
+    flush();
+    sent.length = 0;
+    const cart = VAULT_LOOT[2]!;
+    inside(a, { x: cart.reachX, z: cart.reachZ });
+    act(a, Action.Grab, cart.id);
+    flush();
+    expect(sent).toEqual([{ id: a, message: expect.objectContaining({ you: { bag: 0, bagging: cart.id } }) }]);
+    run(45);
+    sent.length = 0;
+    flush();
+    expect(sent.find((s) => s.id === a)?.message.you).toEqual({ bag: CART_CASH, bagging: -1 });
+    expect(sent.find((s) => s.id === b)?.message.carriers).toEqual([{ id: a, value: CART_CASH }]);
+  });
+});

@@ -6,12 +6,11 @@ export default defineConfig({
   retries: 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { ...devices['Desktop Chrome'], viewport: { width: 960, height: 540 } },
-  // The casino test walks across the map for minutes with a game server of its own. Run alone, after the rest,
-  // so it doesn't starve the timing-sensitive specs that share the default server.
+  // The casino, bank and marine tests walk across the map for minutes with game servers of their own. Run them after the
+  // rest, so they don't starve the timing-sensitive specs that share the default server.
   projects: [
-    { name: 'default', testIgnore: /(casino|marine)\.spec/ },
-    { name: 'casino', testMatch: /casino\.spec/, dependencies: ['default'] },
-    { name: 'marine', testMatch: /marine\.spec/, dependencies: ['default'] },
+    { name: 'default', testIgnore: /(casino|bank|marine)\.spec/ },
+    { name: 'casino', testMatch: /(casino|bank|marine)\.spec/, dependencies: ['default'] },
   ],
   webServer: [
     {

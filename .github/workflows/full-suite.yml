@@ -109,8 +109,8 @@ jobs:
             args: --project=default --workers=1 --fully-parallel --shard=2/3
           - name: shard 3 of 3
             args: --project=default --workers=1 --fully-parallel --shard=3/3
-          - name: casino and marine
-            args: --project=casino --project=marine --no-deps --workers=1
+          - name: casino
+            args: --project=casino --no-deps --workers=1
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
