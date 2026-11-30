@@ -131,17 +131,20 @@ function netTexture(): THREE.CanvasTexture {
 
 /**
  * Harbor Key's half court on the beach: the painted slab, the hoop (pole, arm, backboard, rim and net) and the ball.
- * Five draws, built once; only the ball moves. The hoop matches the server's geometry exactly: the rim at HOOP, the
+ * Five draws, built once; only the ball moves, and the hoop when a car knocks it over. The hoop matches the server's geometry exactly: the rim at HOOP, the
  * backboard's face at HOOP.boardZ and the pole (the one thing players bump into) at HOOP.postZ.
  */
 export class CourtView {
   readonly group = new THREE.Group();
+  /** The hoop (pole, arm, board, rim, net), which a car can knock over: moved as one (placeRig). */
+  readonly hoop = new THREE.Group();
   readonly ball: THREE.Mesh;
   private readonly materials: THREE.Material[] = [];
   private readonly textures: THREE.Texture[] = [];
 
   constructor(shadows: boolean) {
     this.group.name = 'basketball-court';
+    this.group.add(this.hoop);
     const top = courtTexture();
     this.textures.push(top);
     const slab = new THREE.BoxGeometry(COURT.width, 0.06, COURT.length);
@@ -161,9 +164,9 @@ export class CourtView {
     const rim = new THREE.TorusGeometry(HOOP.radius, 0.01, 6, 28);
     rim.rotateX(Math.PI / 2).translate(HOOP.x, HOOP.y, HOOP.z);
     const rimMat = std({ color: 0xd4471c, roughness: 0.5, metalness: 0.6 });
-    this.add(rim, rimMat, shadows, false);
+    this.add(rim, rimMat, shadows, false, this.hoop);
     metal.push(new THREE.BoxGeometry(0.14, 0.03, HOOP.z - HOOP.boardZ - HOOP.radius + 0.02).translate(HOOP.x, HOOP.y - 0.01, HOOP.boardZ + (HOOP.z - HOOP.boardZ - HOOP.radius) / 2));
-    this.add(mergeGeometries(metal)!, std({ color: 0x3a3f44, roughness: 0.45, metalness: 0.7 }), shadows, false);
+    this.add(mergeGeometries(metal)!, std({ color: 0x3a3f44, roughness: 0.45, metalness: 0.7 }), shadows, false, this.hoop);
     for (const m of metal) m.dispose();
 
     // Backboard: a white board with the shooter's square over the rim. Its face is the server's boardZ.
@@ -183,7 +186,7 @@ export class CourtView {
     this.textures.push(boardTex);
     const board = new THREE.BoxGeometry(1.8, 1.05, 0.04);
     board.translate(HOOP.x, HOOP.y - 0.19 + 0.525, HOOP.boardZ - 0.02);
-    this.add(board, std({ map: boardTex, roughness: 0.35 }), shadows, false);
+    this.add(board, std({ map: boardTex, roughness: 0.35 }), shadows, false, this.hoop);
 
     // Net: a tapered open tube under the rim.
     const netTex = netTexture();
@@ -191,7 +194,7 @@ export class CourtView {
     this.textures.push(netTex);
     const net = new THREE.CylinderGeometry(HOOP.radius - 0.005, HOOP.radius * 0.62, 0.42, 16, 1, true);
     net.translate(HOOP.x, HOOP.y - 0.21, HOOP.z);
-    this.add(net, std({ map: netTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }), false, false);
+    this.add(net, std({ map: netTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }), false, false, this.hoop);
 
     const ballTex = ballTexture();
     this.textures.push(ballTex);
@@ -204,11 +207,11 @@ export class CourtView {
     this.group.add(this.ball);
   }
 
-  private add(geometry: THREE.BufferGeometry, material: THREE.Material, cast: boolean, receive: boolean): void {
+  private add(geometry: THREE.BufferGeometry, material: THREE.Material, cast: boolean, receive: boolean, parent: THREE.Object3D = this.group): void {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = cast;
     mesh.receiveShadow = receive || cast;
-    this.group.add(mesh);
+    parent.add(mesh);
     this.materials.push(material);
   }
 

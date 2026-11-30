@@ -7,8 +7,6 @@ import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
-import { COURT_STATICS } from './leisure/basketball';
-import { VOLLEY_POSTS } from './leisure/volleyball';
 import { CLUB_PIT, CLUB_STATICS, type Pit } from './leisure/beach-club';
 import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
@@ -135,7 +133,7 @@ export class PhysicsWorld {
   private dirty = true;
   private vaultDoor: RAPIER.Collider;
   /** Knockable props (props.ts), by prop id, and back by handle. A knocked prop's collider is disabled until it stands again. */
-  private props = new Map<number, RAPIER.Collider>();
+  private props = new Map<number, RAPIER.Collider[]>();
   private propByHandle = new Map<number, number>();
 
   constructor(layout: BlockLayout) {
@@ -209,10 +207,10 @@ export class PhysicsWorld {
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots), where the layout has Lantern Point.
     if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of GROUNDS_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
-    // The basketball hoop's pole, the volleyball net's posts, and the Beach Club's deck, stairs and furniture, where
-    // the layout has Harbor Key's beach. (The sunbeds are knockable props: addProp.)
+    // The Beach Club's deck, stairs and furniture, where the layout has Harbor Key's beach. (The sunbeds, the
+    // basketball hoop and the volleyball net are knockable props: addProp.)
     if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) {
-      for (const b of [...COURT_STATICS, ...VOLLEY_POSTS, ...CLUB_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      for (const b of CLUB_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
       // And the skate park's rails.
       for (const b of SKATE_STATICS) this.skateRails.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     }
@@ -470,19 +468,19 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  /** A knockable prop's standing collider: a box (half sizes), its centre at (x, y, z), turned by `yaw`. */
-  addProp(id: number, hx: number, hy: number, hz: number, x: number, y: number, z: number, yaw: number): void {
-    const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setRotation(yawQuat(yaw)));
-    this.props.set(id, collider);
-    this.propByHandle.set(collider.handle, id);
+  /** A knockable prop's standing colliders: boxes (half sizes), each centred at (x, y, z) and turned by `yaw`. */
+  addProp(id: number, boxes: readonly { x: number; y: number; z: number; hx: number; hy: number; hz: number; yaw: number }[]): void {
+    const colliders = boxes.map((b) => this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation(yawQuat(b.yaw))));
+    this.props.set(id, colliders);
+    for (const c of colliders) this.propByHandle.set(c.handle, id);
     this.dirty = true;
   }
 
   /** Takes a knocked prop out of collision, or puts it back when it stands again. */
   setPropStanding(id: number, standing: boolean): void {
-    const collider = this.props.get(id);
-    if (!collider || collider.isEnabled() === standing) return;
-    collider.setEnabled(standing);
+    const colliders = this.props.get(id);
+    if (!colliders || colliders[0]!.isEnabled() === standing) return;
+    for (const c of colliders) c.setEnabled(standing);
     this.dirty = true;
   }
 

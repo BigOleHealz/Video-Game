@@ -5,6 +5,7 @@ import {
   encode,
   HUMAN_SERVE_DELAY,
   initPhysics,
+  PropKind,
   rallyContact,
   restSpot,
   serviceSpot,
@@ -70,6 +71,18 @@ describe('Beach volleyball', () => {
     expect(s.players).toEqual([0, 0, 0, 0]);
     expect(s.athletes.every((id) => id > 0)).toBe(true);
     expect(longest).toBeGreaterThanOrEqual(3);
+  });
+
+  it('a net a car knocked over is back up for the next serve', () => {
+    const { room, court, run } = setup();
+    const net = room.sim.props.props.find((p) => p.kind === PropKind.VolleyNet)!;
+    room.sim.props.knock(net.id, { at: room.tick, vx: 0, vz: 5 });
+    room.sim.physics.setPropStanding(net.id, false);
+    for (let i = 0; i < 60 * S && court.state().scores[0] + court.state().scores[1] === 0; i++) run(1);
+    expect(court.state().scores[0] + court.state().scores[1]).toBeGreaterThan(0);
+    // The next serve is set up once the point's call is over.
+    run(5 * S);
+    expect(room.sim.props.isStanding(net.id)).toBe(true);
   });
 
   it('a player joins on their own half and lane, serves first, and leaves with Use again', () => {
