@@ -119,7 +119,7 @@ export interface ImportOptions {
   car?: boolean;
   /** Mirror the model left to right (a right-hand-drive car becomes left-hand drive): positions, normals, tangents and winding. */
   mirror?: boolean;
-  /** With `mirror`: also flip the texture coordinates, which reads mirrored text the right way round. */
+  /** With `mirror`: also flip the texture coordinates of the body paint (the material named like "body"), which reads mirrored text the right way round. */
   flipU?: boolean;
 }
 
@@ -199,7 +199,8 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
         flip('POSITION');
         flip('NORMAL');
         flip('TANGENT', true);
-        if (opts.flipU) {
+        // Only the paint's texture: a wheel's hubcap, a grille or a lens drawn from a flipped atlas would land off centre.
+        if (opts.flipU && /body/i.test(prim.getMaterial()?.getName() ?? '')) {
           const uv = prim.getAttribute('TEXCOORD_0');
           if (uv) for (let i = 0; i < uv.getCount(); i++) {
             const t = [0, 0];

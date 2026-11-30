@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import * as THREE from 'three/webgpu';
-import { BLAST_RADIUS, CHEETAH, KNOCKDOWN_TICKS, TICK_DT, WATER_LEVEL, type PhysicsWorld } from '@game/shared';
+import { beachSlabs, BLAST_RADIUS, CHEETAH, KNOCKDOWN_TICKS, TICK_DT, WATER_LEVEL, type PhysicsWorld } from '@game/shared';
 import { buildRig, GROUP, groups, type Rig } from './rig';
 import { chooseImpact, type BlastRecord, type CarPoseLite, type Impact, type ShotRecord } from './impact';
 
@@ -157,6 +157,10 @@ export class Ragdolls {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = RAGDOLL_STEP;
     this.warm();
+    // Beaches have no collider in the simulation (walkers stand on the shared slope): give bodies one to fall on.
+    for (const s of beachSlabs(source.lands)) {
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(s.hx, s.hy, s.hz).setTranslation(s.x, s.y, s.z).setRotation(s.q).setFriction(0.9).setCollisionGroups((GROUP.world << 16) | 0xfffc));
+    }
   }
 
   /** Runs the engine's body, joint, contact and query paths once at load, so the first death doesn't pay for them mid-fight. */

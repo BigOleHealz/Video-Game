@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { EAST_QUAY, shoreEdges, type BlockLayout, type ShoreEdge } from '@game/shared';
+import { EAST_QUAY, edgeOf, shoreEdges, type BlockLayout, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
-import { edgeOf, sandParts, shoreMaterial } from './beach-shore';
+import { sandParts, shoreMaterial } from './beach-shore';
 
 /**
  * GREYBOX for the slice while the building kit is made: plain massing boxes,
@@ -116,7 +116,7 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
   };
   // The East Quay's decking is dock-view.ts's, not paving.
   add(layout.lands.filter((l) => l.kind !== 'sand' && !EAST_QUAY.includes(l)).map((l) => groundRect(l.west, l.east, l.north, l.south, 0.01)), materials.sidewalk, 'sidewalk');
-  // Beaches: sand, and a dune ridge over the seawall's collider that slopes into the water (beach-shore.ts).
+  // Beaches: sand, and the slope walkers wade down into the water (beach-shore.ts).
   const sands = layout.lands.filter((l) => l.kind === 'sand');
   const shore = sands.length ? shoreMaterial(materials.sand) : null;
   if (shore) add(sandParts(layout.lands), shore, 'sand');
