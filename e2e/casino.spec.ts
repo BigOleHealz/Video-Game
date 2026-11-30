@@ -6,13 +6,16 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // The casino test walks across the map for minutes and fills a room, so it gets a world of its own:
 // no traffic or pedestrians in the way, and no extra players for the other specs to count.
+// The deck is seeded: with a random shuffle about 1 deal in 20 is a natural, which ends the round at once and never shows
+// the 'playing' phase this test waits for. Seed 1 deals two ordinary hands and a dealer without a natural.
 const PORT = 8788;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 
 test.beforeAll(async () => {
-  // Real players start at $0; the test bets from a $500 stake.
-  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', STARTING_CASH: '500' }, stdio: 'ignore' });
+  // Real players start at $0; the test bets from a $500 stake. The deck is seeded (seed 1 deals no naturals), so the deal
+  // is the same every run.
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', STARTING_CASH: '500', CASINO_SEED: '1' }, stdio: 'ignore' });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
 });
 
@@ -26,7 +29,7 @@ interface CasinoView {
   active: number;
   dealer: number[];
   seats: { player: number; state: string; cards: number[]; outcome: string }[];
-  you: { seat: number; cash: number };
+  you: { seat: number; cash: number; notice?: number };
 }
 interface GameDebug {
   playerId: number;
@@ -127,9 +130,15 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   // straight from betting to result; that round shows for 3.5 s, so poll fast.
   // Two player naturals skip to the dealer the same way.
   let dealt: string | undefined;
-  await expect
-    .poll(async () => (dealt = await game(a, (g) => g.casino?.phase)), { intervals: [100] })
-    .not.toBe('betting');
+  try {
+    await expect
+      .poll(async () => (dealt = await game(a, (g) => g.casino?.phase)), { intervals: [100] })
+      .not.toBe('betting');
+  } catch (error) {
+    // If this ever flakes again, say what both clients saw (table, seats, the server's notice code) instead of just a timeout.
+    const seen = await Promise.all([a, b].map((page) => game(page, (g) => g.casino)));
+    throw new Error(`the table never dealt after both bets: ${JSON.stringify(seen)}`, { cause: error });
+  }
   expect(['playing', 'dealer', 'result']).toContain(dealt);
 
   if (dealt === 'playing') {

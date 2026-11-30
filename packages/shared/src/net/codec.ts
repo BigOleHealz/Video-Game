@@ -1,4 +1,5 @@
 import { PROTOCOL_VERSION } from '../constants';
+import { fuelTenths } from '../fuel';
 import type { InputCommand } from '../input';
 import { STARTING_WEAPONS } from '../combat';
 import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
@@ -100,6 +101,8 @@ export interface VehicleSnapshot {
   wrecked: boolean;
   /** Who sits at the wheel when no player does (a traffic driver): 0 nobody, else 1 + a street-cast look. */
   occupant: number;
+  /** Tank, 0..100 in tenths (fuel.ts). */
+  fuel: number;
 }
 
 /** A pedestrian (server NPC). `y` is always 0 on the wire. */
@@ -177,7 +180,7 @@ const DROP_BYTES = 2 + 4 * 3;
 const HEAT_PHASES: readonly HeatPhase[] = ['off', 'clear', 'pursuit', 'search'];
 const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
 export const MAX_SHOTS_PER_SNAPSHOT = 255;
-const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 2 + 1 + 2 * 4 + 2 + 1 + 1 + 1 + 1;
+const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 2 + 1 + 2 * 4 + 2 + 1 + 1 + 1 + 1 + 2;
 const BLAST_BYTES = 4 * 3;
 const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
@@ -285,6 +288,7 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(v.health))));
       view.setUint8(o++, v.wrecked ? 1 : 0);
       view.setUint8(o++, Math.max(0, Math.min(255, v.occupant)));
+      view.setUint16(o, fuelTenths(v)); o += 2;
     }
     if (message.chunks.length > MAX_CHUNKS_PER_SNAPSHOT) throw new ProtocolError('too many chunks in one snapshot');
     view.setUint16(o, message.chunks.length); o += 2;
@@ -435,7 +439,8 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const health = view.getUint8(o++);
       const wrecked = view.getUint8(o++) === 1;
       const occupant = view.getUint8(o++);
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant });
+      const fuel = Math.min(1000, view.getUint16(o)) / 10; o += 2;
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, fuel });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;

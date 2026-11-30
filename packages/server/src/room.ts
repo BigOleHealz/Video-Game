@@ -13,6 +13,7 @@ import {
   createRng,
   PED_ID_BASE,
   VEHICLE_HEALTH,
+  fuelOf,
   CRASH_DAMAGE_PER_MS,
   CRASH_DAMAGE_SPEED,
   Simulation,
@@ -31,6 +32,7 @@ import { Bank } from './bank';
 import { Market } from './market';
 import { Basketball } from './basketball';
 import { Casino, type CasinoOptions } from './casino';
+import { Towers } from './towers';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
 import { Traffic } from './traffic';
@@ -71,6 +73,8 @@ export class Room {
   private readonly spawn: { x: number; z: number; yaw: number } | undefined;
   /** Harbor Key's basketball court, where the layout has the beach. */
   readonly basketball: Basketball | null;
+  /** The hero towers' doors and lifts. */
+  readonly towers: Towers;
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
@@ -126,6 +130,7 @@ export class Room {
     this.peds.onPunch = (_ped, player, tick) => this.combat.hurt(player, PUNCH_DAMAGE, tick);
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
+    this.towers = new Towers(this.sim);
     this.bank = new Bank(this.sim, {
       record: (id, crime, tick) => this.police.record(id, crime, tick),
       hold: (id, tick) => this.police.hold(id, tick),
@@ -149,7 +154,7 @@ export class Room {
         })
       : null;
     // Officers can't follow anyone into a pocket room; they go by the street door.
-    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : undefined);
+    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : this.towers.doorOf(id));
   }
 
   /** Whether new players start with police heat on (off in tests unless asked for, like traffic). */
@@ -218,7 +223,7 @@ export class Room {
         const input = player.queue.shift()!;
         const was = this.sim.players.get(player.id)?.vehicle ?? 0;
         this.sim.applyInput(player.id, input, TICK_DT);
-        if (input.buttons & Buttons.Use) {
+        if (input.buttons & Buttons.Use && !this.towers.use(player.id)) {
           this.casino.use(player.id, this.tick);
           this.bank.use(player.id);
           this.basketball?.use(player.id, this.tick);
@@ -321,7 +326,7 @@ export class Room {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
-      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0,
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, fuel: fuelOf(v),
     }));
   }
 }
