@@ -1,4 +1,5 @@
 import {
+  bailDamage,
   aimRay,
   BLAST_CHUNK_RADIUS,
   BLAST_PLAYER_DAMAGE,
@@ -320,6 +321,19 @@ export class Combat {
     } else killed = this.damage(id, amount, tick);
     if (killed) this.onDeath?.(id, tick);
     if (killed && crime && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
+  }
+
+  /**
+   * Bailed out of a moving car: the sim already has them down and sliding (prediction does the same); this holds them
+   * down for the knockdown and hurts them by the car's speed.
+   */
+  bail(id: number, speed: number, tick: number): void {
+    const arms = this.arms.get(id);
+    const p = this.sim.players.get(id);
+    if (!arms || !p || isDead(p)) return;
+    arms.downUntil = tick + KNOCKDOWN_TICKS;
+    const damage = bailDamage(speed);
+    if (damage > 0) this.hurt(id, damage, tick);
   }
 
   /** A fall (thrown off a skateboard or bicycle): damage, and knocked down with a shove if they survive it. */
