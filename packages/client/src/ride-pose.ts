@@ -96,7 +96,7 @@ export interface RiderFrame {
 /** Where to stand the avatar before the pose: side-on over the deck, or square on the bike. */
 export function riderPlacement(f: RiderFrame): { x: number; y: number; z: number; yaw: number } {
   if (f.kind === RideKind.Bike) return { x: f.x, y: f.y, z: f.z, yaw: f.yaw };
-  return { x: f.x, y: f.y + DECK_TOP - 0.1 - f.bend * 0.12, z: f.z, yaw: f.yaw - STANCE };
+  return { x: f.x, y: f.y + DECK_TOP - 0.17 - f.bend * 0.16, z: f.z, yaw: f.yaw - STANCE };
 }
 
 /** Poses a rider's avatar (placed with riderPlacement, its clips already applied for the frame). */
@@ -116,7 +116,7 @@ export function poseRider(avatar: THREE.Object3D, f: RiderFrame): void {
     avatar.position.z += f.z + fz * -SADDLE.z - p.z;
     avatar.position.y += f.y + SADDLE.y - p.y;
     avatar.updateMatrixWorld(true);
-    turnBone(rig.spine, v.axis.set(rx, 0, rz), 0.42);
+    turnBone(rig.spine, v.axis.set(rx, 0, rz), -0.42);
     const bbX = f.x - fx * 0.02;
     const bbZ = f.z - fz * 0.02;
     for (const side of ['L', 'R'] as const) {
@@ -158,7 +158,7 @@ export function poseRider(avatar: THREE.Object3D, f: RiderFrame): void {
   for (const side of ['L', 'R'] as const) {
     const arm = rig.arms[side];
     if (!arm) continue;
-    const s = side === 'L' ? -1 : 1;
+    const s = side === 'L' ? 1 : -1;
     turnBone(arm[0], v.axis.set(facingX, 0, facingZ), s * (0.55 + Math.abs(f.steer) * 0.25 + f.bend * 0.2));
   }
 }

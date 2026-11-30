@@ -530,6 +530,8 @@ async function main(): Promise<void> {
     get skateRun() { return skateUi.latest; },
     get skatePrompt() { return skateUi.prompting; },
     get skateCall() { return skateUi.calling; },
+    /** Our avatar as drawn: where, whether it shows, and its heading. */
+    get avatar() { const a = avatars.get(playerId); return a ? { x: a.position.x, y: a.position.y, z: a.position.z, yaw: a.rotation.y, visible: a.visible, loaded: a.children.length > 0 } : null; },
     get volleyDetail() { return volley.detail; },
     get volleyBall() { const b = volleyView.ball.position; return volleyView.ball.visible ? { x: b.x, y: b.y, z: b.z } : null; },
     get snapshots() { return snapshotCount; },
