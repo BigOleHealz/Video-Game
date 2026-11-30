@@ -9,6 +9,7 @@ import {
   CHEETAH,
   boatSpec,
   isBoat,
+  inWater,
   isDiving,
   SWIM_HEIGHT,
   CRASH_DAMAGE_PER_MS,
@@ -73,6 +74,7 @@ export interface Arms {
 
 import type { Pedestrians } from './pedestrians';
 import type { Police } from './police';
+import type { Marine } from './marine';
 import { GUNFIRE_SCARE } from './pedestrians';
 
 const HISTORY = MAX_REWIND_TICKS + 4;
@@ -108,6 +110,8 @@ export class Combat {
   private swings: SwingEvent[] = [];
   /** Someone died holding a weapon they had picked up: it falls where they stood. */
   onDrop?: (weapon: number, x: number, y: number, z: number, tick: number) => void;
+  /** Sea life: shootable, and caught in blasts. */
+  marine?: Marine;
   /** A player committed a crime (police heat). */
   onCrime?: (player: number, crime: Crime, tick: number) => void;
   /** Someone (player, pedestrian or officer) was just killed: they drop their cash. */
@@ -229,8 +233,11 @@ export class Combat {
     // 100 ms a client draws behind, so tracing where they are now misses what the shooter aimed at.
     // Anyone who has died since that tick is left out.
     const targets = this.rewound(view).filter((t) => t.id !== id && this.alive(t.id));
-    const hit = traceTargets(ray, targets, reach);
-    const t = hit ? hit.t : reach;
+    const person = traceTargets(ray, targets, reach);
+    // An animal in front of whoever (or whatever) the shot would hit takes it instead.
+    const animal = this.marine?.trace(ray, person ? person.t : reach) ?? null;
+    const hit = animal ? null : person;
+    const t = animal ? animal.t : hit ? hit.t : reach;
     const to: [number, number, number] = [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t];
     if (this.shots.length < MAX_SHOTS_PER_SNAPSHOT) this.shots.push({ shooter: id, from: [ray.ox, ray.oy, ray.oz], to, target: hit?.id ?? 0, head: hit?.head ?? false });
     if (this.peds) {
@@ -238,7 +245,8 @@ export class Combat {
       this.peds.alarm(to[0], to[2], GUNFIRE_SCARE * 0.5, tick);
       this.peds.witness(id, p.x, p.z, tick);
     }
-    if (hit) this.hurt(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick, id);
+    if (animal) this.marine!.damage(animal.id, weapon.damage, tick);
+    else if (hit) this.hurt(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick, id);
     else if (wall?.vehicle !== undefined) this.damageVehicle(wall.vehicle, weapon.damage, tick, id);
     else if (wall?.chunk !== undefined) {
       const total = (this.chunkDamage.get(wall.chunk) ?? 0) + weapon.damage;
@@ -270,8 +278,9 @@ export class Combat {
     else if (this.police?.isOfficer(id)) this.police.knockDown(id, tick, kvx, kvz);
     else {
       const p = this.sim.players.get(id)!;
-      // On the high-dive's ladder or board the move is scripted: a blast hurts but doesn't knock them off it.
-      if (isDiving(p)) return;
+      // Swimmers aren't knocked off their feet (the water takes the shove), nor is anyone on the high-dive's
+      // ladder or board, where the move is scripted: a blast hurts them but doesn't knock them off it.
+      if (inWater(p) || isDiving(p)) return;
       p.down = true;
       p.vx = kvx;
       p.vz = kvz;
@@ -284,6 +293,12 @@ export class Combat {
     const h = Math.hypot(kx, kz);
     const speed = KNOCKBACK_BLAST_SPEED * Math.max(0, 1 - d / BLAST_RADIUS);
     return h < 1e-6 ? [speed, 0] : [(kx / h) * speed, (kz / h) * speed];
+  }
+
+  /** Holds off a player's regeneration as if they had just been hit (a shark still on a bitten swimmer). */
+  wound(id: number, tick: number): void {
+    const arms = this.arms.get(id);
+    if (arms) arms.lastHit = Math.max(arms.lastHit, tick);
   }
 
   /** Damage to a player. Returns true when it killed them. */
@@ -348,6 +363,10 @@ export class Combat {
       const amount = BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS);
       if (d < BLAST_RADIUS * KNOCKDOWN_BLAST_FRACTION) this.hurtKnock(t.id, amount, tick, attacker, ...this.away(kx, kz, d));
       else this.hurt(t.id, amount, tick, attacker);
+    }
+    for (const a of this.marine?.animals ?? []) {
+      const d = Math.hypot(a.x - x, a.y - y, a.z - z);
+      if (d < BLAST_RADIUS) this.marine!.damage(a.id, BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS), tick);
     }
     this.peds?.alarm(x, z, BLAST_RADIUS * 5, tick);
     for (const v of this.sim.vehicles.values()) {

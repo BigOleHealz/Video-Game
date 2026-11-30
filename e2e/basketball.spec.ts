@@ -6,7 +6,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own that starts everyone on Harbor Key's basketball court (SPAWN), so nobody walks 300 m first.
 // No traffic, pedestrians or police. The court regulars are posted regardless of PEDS.
-const PORT = 8791;
+const PORT = 8795;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 
