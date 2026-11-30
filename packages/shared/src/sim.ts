@@ -1,7 +1,7 @@
 import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
 import { isJumping, stepJump, tryJump } from './jump';
-import { breathe, inWater, isSwimming, resetSwim, startSwimming, stepClimb, stepSwim, stepVault, tryVault, type Hull, type SwimWorld } from './swim';
+import { breathe, inWater, isSwimming, resetSwim, startSwimming, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall } from './water';
 import { onLand } from './world/block';
 import { snapPlayerToWire } from './net/codec';
@@ -334,7 +334,8 @@ export class Simulation {
     if (tryJump(p, input, this.layout.lands)) return isJumping(p) ? stepJump(id, p, this.layout.lands, this.physics, dt) : stepVault(id, p, this.water, dt);
     if (tryVault(p, input, this.water)) return stepVault(id, p, this.water, dt);
     breathe(p, dt);
-    const next = stepPlayer(p, input, dt);
+    // Wading on a beach: slower the deeper the water.
+    const next = stepPlayer(p, input, dt, wadeSpeed(p.y));
     const resolved = this.physics.moveCharacter(id, next.x - p.x, next.z - p.z);
     // Velocity follows what actually happened, so walking into a wall doesn't build speed.
     p.vx = (resolved.x - p.x) / dt;
@@ -346,6 +347,11 @@ export class Simulation {
     p.y = resolved.y;
     p.z = resolved.z;
     p.yaw = next.yaw;
+    // Down a beach until it's deep enough to swim.
+    if (wadeIntoSwim(p, this.layout.lands)) {
+      this.physics.placeCharacter(id, p.x, p.y, p.z);
+      return;
+    }
     // The skate park's fun boxes have no colliders: walkers stand on its surface.
     const park = skateParkFloor(p.x, p.z);
     if (park !== undefined) {
