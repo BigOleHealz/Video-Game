@@ -47,6 +47,7 @@ import { Volley, VOLLEY_WATCH_RADIUS } from './volley';
 import { VolleyView } from './volley-view';
 import { BeachClubView } from './beach-club-view';
 import { BeachView } from './beach-view';
+import { PropsView } from './props-view';
 import { rideAttitude, RidesView, SkateParkView, type RidePose } from './ride-view';
 import { poseRider, riderPlacement, type RiderFrame } from './ride-pose';
 import { SkateUi } from './skate';
@@ -76,6 +77,7 @@ import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
 import { MapUi } from './map-ui';
 import { GAITS, Locomotion } from './locomotion';
+import { boatSeat, carSeat, seatAvatar, SeatKind, unseatAvatar, type Seat } from './vehicle-seat';
 import { SnapshotBuffer } from './interpolation';
 import { ChaseYaw } from './chase-camera';
 import { loadQualitySetting, resolveQuality, type DeviceHints } from './quality';
@@ -109,6 +111,8 @@ const STRAFE_CLIPS = 'rocketbox/female-strafe';
 const JUMP_CLIPS_AFTER = 8;
 /** Dribbling and the jump shot for the same skeleton (CMU mocap), fetched the first time anyone plays basketball. */
 const HOOPS_CLIPS = 'rocketbox/female-hoops';
+/** Sitting at the controls of a vehicle (Quaternius's seated drive, retargeted), fetched with the jump clips or on the first drive seen. */
+const SEAT_CLIPS = 'rocketbox/female-seat';
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
 /** The bank's teller and customers are drawn by the pedestrian view under these ids (client-only, never on the wire). */
@@ -284,6 +288,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   let strafeAnims: { clips: Map<string, THREE.AnimationClip>; info: Record<string, { duration: number; groundSpeed: number }> } | null = null;
   let jumpAnimsRequested = false;
   let hoopsAnims: Map<string, THREE.AnimationClip> | null = null;
+  let seatAnims: Map<string, THREE.AnimationClip> | null = null;
+  let seatAnimsRequested = false;
+  /** Players drawn at the controls of a vehicle last frame, so they're stood up again when they get out. */
+  const seatedLast = new Set<number>();
+  const seatMatrix = new THREE.Matrix4();
   let hoopsAnimsRequested = false;
   /** Seconds since the first snapshot drew, for fetching late clip sets. */
   let playSeconds = 0;
@@ -334,6 +343,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           if (jumpAnims) loco.addJumpClips(jumpAnims);
           if (hoopsAnims) loco.addHoopsClips(hoopsAnims);
           if (strafeAnims) loco.addStrafeClips(strafeAnims.clips, strafeAnims.info);
+          if (seatAnims) loco.addSeatClips(seatAnims);
           loco.upperBodyPunches = true; // players throw punches on the move
           locomotion.set(id, loco);
         }
@@ -518,6 +528,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Harbor Key beach's sunbeds, umbrellas and dune grass. */
   const beachView = new BeachView(CITY, profile);
   world.scene.add(beachView.group);
+  /** Knockable props (the sunbeds): the server's knocked list into our prediction, and each knocked prop's tumble. */
+  const propsView = new PropsView(sim, CITY.lands, (id, pose) => beachView.placeProp(id, pose));
   /** Harbor Key Skate Park: the pad and its fun boxes and rails, the boards and bikes, and the run's line and calls. */
   const skateParkView = new SkateParkView();
   world.scene.add(skateParkView.group);
@@ -583,6 +595,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   let playerId = 0;
   let status = 'connecting';
   let lastSnapshotAt = 0;
+  /** Our estimate of the server's current tick (fractional). Knocks are stamped and tumbles timed with it. */
+  const serverTick = (): number => buffer.latestTick + (performance.now() - lastSnapshotAt) / 1000 / TICK_DT;
+  sim.clock = () => Math.round(serverTick());
   let snapshotCount = 0;
 
   /** The room we're in and the token that takes our player back after a drop. */
@@ -752,6 +767,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     },
     onBirds(state) {
       birds.update(state);
+    },
+    onProps(state) {
+      propsView.update(state, serverTick());
     },
     onSpear(state) {
       spearUi.update(state);
@@ -948,6 +966,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get seaLife() { return { drawn: seaLife.drawn, bites: seaLife.bites }; },
     /** The reef: fish drawn, its last state, the speargun's line and the last catch banner. */
     get birds() { return { drawn: birds.drawn, state: birds.latest, feathers: birds.feathersFlying }; },
+    get props() { return { ...propsView.counts, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
     get reef() { return { drawn: reefFish.drawn, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
@@ -1212,7 +1231,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       seenCars.add(v.id);
       const predicted = v.id === driving ? sim.vehicles.get(driving) : undefined;
       // Our own car is drawn where prediction puts it (set below), and its smoke starts there too.
-      fx.car(predicted ? { ...v, x: predicted.x, z: predicted.z, yaw: predicted.yaw } : v, frameDt);
+      fx.car(predicted ? { ...v, x: predicted.x, y: predicted.y, z: predicted.z, yaw: predicted.yaw, speed: predicted.speed, lateral: predicted.lateral, wheelspin: predicted.wheelspin } : v, frameDt);
       if (isBoat(v)) {
         boatPoses.push(v);
         continue;
@@ -1223,8 +1242,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
     fxSeen.clear();
     for (const id of seenCars) fxSeen.add(id);
-    // Remote drivers sit inside their car, so hide their avatar. The dead and knocked down lie as ragdolls.
-    for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0 && spaceOf(p.x, p.z) === selfSpace;
+    // Drivers are drawn at the controls once the seated clips are in (until then they're hidden inside). The dead and knocked down lie as ragdolls.
+    const canSit = (id: number): boolean => !haveAssets || !locomotion.has(id) || locomotion.get(id)!.hasSeat;
+    for (const p of remotes) avatars.get(p.id)!.visible = (p.vehicle === 0 || canSit(p.id)) && spaceOf(p.x, p.z) === selfSpace;
 
     // Local player: prediction plus smoothed correction.
     const self = predictor?.state;
@@ -1233,7 +1253,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       // Prediction steps at 30 Hz; blend between the last two steps so motion is smooth at any refresh rate.
       const visual = blendPose(previous, predictor.visual, accumulator / TICK_DT);
       const avatar = avatarFor(playerId);
-      avatar.visible = !driving;
+      avatar.visible = !driving || canSit(playerId);
       avatar.position.set(visual.x, self.y + swimLift(self), visual.z);
       avatar.rotation.y = visual.yaw;
       // Our own boat: where prediction puts it, its trim and heel from the predicted hull.
@@ -1246,7 +1266,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const own = driving ? carPoses.find((c) => c.id === driving) : undefined;
       if (own) {
         own.x = visual.x;
-        own.y = 0;
+        // Up a ramp, down a beach, or sinking in the bay: where the prediction has the wheels.
+        own.y = predictor.vehicle?.y ?? own.y;
         own.z = visual.z;
         own.yaw = visual.yaw;
         const car = predictor.vehicle;
@@ -1428,10 +1449,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     if (predictor?.state && swimmingPose(predictor.state)) swimmers.add(playerId);
     for (const p of remotes) {
       const avatar = avatars.get(p.id);
-      if (avatar?.visible) modes.set(p.id, ragdolls.track(`p${p.id}`, avatar, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick: viewTick }, frameDt, () => locomotion.get(p.id)?.getUp() ?? null));
+      if (avatar?.visible && p.vehicle === 0) modes.set(p.id, ragdolls.track(`p${p.id}`, avatar, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick: viewTick }, frameDt, () => locomotion.get(p.id)?.getUp() ?? null));
     }
     const mine = avatars.get(playerId);
-    if (mine?.visible && self && selfSnap) modes.set(playerId, ragdolls.track(`p${playerId}`, mine, { id: playerId, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y, alive: selfSnap.health > 0, down: selfSnap.down, tick: buffer.latestTick }, frameDt, () => locomotion.get(playerId)?.getUp() ?? null));
+    if (mine?.visible && self && selfSnap && !self.vehicle) modes.set(playerId, ragdolls.track(`p${playerId}`, mine, { id: playerId, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y, alive: selfSnap.health > 0, down: selfSnap.down, tick: buffer.latestTick }, frameDt, () => locomotion.get(playerId)?.getUp() ?? null));
     // Carjack door pull: progress through the pull from the ticks left (ours from prediction, so it starts on time).
     // The walk round to the door is ordinary locomotion; the pull layer covers only the time at the door.
     // The high-dive's clips: fetched the first time we're near the tower or see anyone on it.
@@ -1458,6 +1479,32 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         for (const loco of locomotion.values()) loco.addStrafeClips(set.clips, set.info);
       }).catch((e: unknown) => console.warn('strafe clips failed to load', e));
     }
+    // Who is at the controls of what, this frame: their seat in the vehicle as it's drawn, the helm, and the roof to clear.
+    const seatings = new Map<number, { boat: boolean; car?: CarPose; vid: number; seat: Seat; steer: number; roof: number }>();
+    const seatIn = (id: number, vid: number): void => {
+      const car = carPoses.find((c) => c.id === vid);
+      const steer = (vid === driving ? sim.vehicles.get(vid)?.steer : undefined) ?? vehicles.find((v) => v.id === vid)?.steer ?? 0;
+      if (car) {
+        // The seat of the fleet the car is drawn in (the first style's until its own model is in).
+        const f = styleIndexFor(car.id, car.police, profile.carStyles);
+        const drawn = fleets[f]!.loaded ? f : 0;
+        seatings.set(id, { boat: false, car, vid, seat: carSeat(stylesFor(profile.carStyles)[drawn]!.seat), steer, roof: fleets[drawn]!.roof.y });
+        return;
+      }
+      const boat = boatPoses.find((b) => b.id === vid);
+      if (boat) seatings.set(id, { boat: true, vid, seat: boatSeat(boat.model), steer, roof: Infinity });
+    };
+    for (const p of remotes) if (p.vehicle && avatars.get(p.id)?.visible) seatIn(p.id, p.vehicle);
+    if (driving && avatars.get(playerId)?.visible) seatIn(playerId, driving);
+    // The seated clips: with the jump clips, or as soon as anyone takes the controls of a vehicle.
+    if (haveAssets && !seatAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || !!predictor?.state?.vehicle || remotes.some((p) => p.vehicle !== 0))) {
+      seatAnimsRequested = true;
+      void assets.clipSet(SEAT_CLIPS).then((set) => {
+        if (!set) return;
+        seatAnims = set.clips;
+        for (const loco of locomotion.values()) loco.addSeatClips(set.clips);
+      }).catch((e: unknown) => console.warn('seat clips failed to load', e));
+    }
     const pulls = new Map<number, number | null>(remotes.map((p) => [p.id, jackPull(p)]));
     if (predictor?.state) pulls.set(playerId, jackPull(predictor.state));
     for (const [id, loco] of locomotion) {
@@ -1481,8 +1528,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : null;
       loco.travel = jumper ? { yaw: jumper.yaw, vx: jumper.vx, vz: jumper.vz } : null;
+      const seating = seatings.get(id);
+      loco.seated = seating && seating.seat.kind !== SeatKind.Stand ? 'drive' : null;
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
-      else loco.update(frameDt, avatar.position, swimmers.has(id), riderFrames.has(id));
+      else loco.update(frameDt, avatar.position, swimmers.has(id) && !seating, riderFrames.has(id) || !!seating);
       if (avatar) wetness.update(id, avatar, swimmers.has(id), frameDt);
       if (modes.has(id)) ragdolls.afterAnimation(`p${id}`);
       const rider = riderFrames.get(id);
@@ -1502,7 +1551,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const ball = holding(p.id);
       // Swimmers holster: no gun, and no arm IK fighting the stroke. A diver with their head under holds the speargun instead.
       if (avatar && locomotion.has(p.id) && swimmers.has(p.id) && holdsSpeargun(p) && (modes.get(p.id) ?? 'anim') === 'anim') weapons.speargun(p.id, avatar, null, frameDt);
-      else if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && !riderFrames.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') {
+      else if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && !riderFrames.has(p.id) && !seatings.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') {
         if (ball === null) weapons.pose(p.id, avatar, p.weapon, p.aim ?? 0, p.reloading, frameDt);
         else if (ball >= 0) weapons.ball(p.id, avatar, ball);
         else weapons.remove(p.id);
@@ -1510,7 +1559,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     }
     const myBall = holding(playerId);
     if (mine && locomotion.has(playerId) && swimmers.has(playerId) && predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state) && (modes.get(playerId) ?? 'anim') === 'anim') weapons.speargun(playerId, mine, input.pitch, frameDt);
-    else if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && !riderFrames.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') {
+    else if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && !riderFrames.has(playerId) && !seatings.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') {
       if (myBall === null) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt);
       else if (myBall >= 0) weapons.ball(playerId, mine, myBall);
       else weapons.remove(playerId);
@@ -1554,6 +1603,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     }
     beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT, camera.position);
     beachView.update(camera.position);
+    propsView.frame(serverTick());
     debug.peds = peds;
     // The basketball: in its holder's hands as they're drawn, or replaying the server's shot.
     const poseOf = (id: number): Pose | null => {
@@ -1577,10 +1627,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       clock: (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
       walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: driving }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
-      cars: vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn })),
+      cars: vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn })),
       driving,
       helis: helis.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, stopped: h.down && h.y < 0.5 })),
-      own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
+      own: own && ownSnap ? { id: driving, x: own.x, y: own.y, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, wheelspin: own.wheelspin, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
     for (const list of fleetCars) list.length = 0;
     for (const car of carPoses) {
@@ -1595,6 +1645,19 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(carPoses, camera, now / 1000);
     drivers.update(carPoses, camera);
+    // Players at the controls: carried with the car body or the hull as drawn this frame, hands on the wheel or bars.
+    for (const [id, st] of seatings) {
+      const avatar = avatars.get(id);
+      if (!avatar) continue;
+      const m = st.car ? fleet.bodyMatrix(st.car, seatMatrix) : marine.matrixOf(st.vid, seatMatrix);
+      seatAvatar(avatar, st.seat, m, st.steer, st.roof);
+    }
+    for (const id of seatedLast) if (!seatings.has(id)) {
+      const avatar = avatars.get(id);
+      if (avatar) unseatAvatar(avatar);
+    }
+    seatedLast.clear();
+    for (const id of seatings.keys()) seatedLast.add(id);
     helis = buffer.sampleHelis(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     heliView.update(helis, frameDt, (id) => {
       // The searchlight finds a suspect on foot by their avatar, or in a car by the car.
@@ -1720,6 +1783,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     volleyView.dispose();
     beachClubView.dispose();
     beachView.dispose();
+    propsView.dispose();
     skateParkView.dispose();
     ridesView.dispose();
     skateUi.dispose();

@@ -10,7 +10,6 @@ import { MARKET_STATICS } from './market';
 import { COURT_STATICS } from './leisure/basketball';
 import { VOLLEY_POSTS } from './leisure/volleyball';
 import { CLUB_STATICS } from './leisure/beach-club';
-import { BEACH_STATICS } from './leisure/beach';
 import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
@@ -62,6 +61,8 @@ export interface SweepHit {
   chunk?: number;
   /** The vehicle that was hit, if any. */
   vehicle?: number;
+  /** The knockable prop that was hit, if any (props.ts). */
+  prop?: number;
   /** A point of the contact, world space (on the obstacle's surface). */
   px: number;
   pz: number;
@@ -107,7 +108,7 @@ export class PhysicsWorld {
   private ground = new Set<number>();
   /** The invisible walls over the seawalls' parapets, by handle: shots and sight lines pass through them. */
   private rails = new Set<number>();
-  /** Walls only vehicles meet, by handle: a beach's shallows, for boats and cars. People, swimmers and shots pass. */
+  /** Walls only boats meet, by handle: a beach's shallows. Cars, people, swimmers and shots pass. */
   private vehicleWalls = new Set<number>();
   readonly lands: readonly Land[];
   /** The layout's bridges, whose raised decks people and cars stand on (bridge.ts). */
@@ -118,6 +119,9 @@ export class PhysicsWorld {
   private skateRails = new Set<number>();
   private dirty = true;
   private vaultDoor: RAPIER.Collider;
+  /** Knockable props (props.ts), by prop id, and back by handle. A knocked prop's collider is disabled until it stands again. */
+  private props = new Map<number, RAPIER.Collider>();
+  private propByHandle = new Map<number, number>();
 
   constructor(layout: BlockLayout) {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
@@ -179,10 +183,10 @@ export class PhysicsWorld {
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots), where the layout has Lantern Point.
     if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of GROUNDS_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
-    // The basketball hoop's pole, the volleyball net's posts, the Beach Club's deck, stairs and furniture, and the
-    // sunbeds, where the layout has Harbor Key's beach.
+    // The basketball hoop's pole, the volleyball net's posts, and the Beach Club's deck, stairs and furniture, where
+    // the layout has Harbor Key's beach. (The sunbeds are knockable props: addProp.)
     if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) {
-      for (const b of [...COURT_STATICS, ...VOLLEY_POSTS, ...CLUB_STATICS, ...BEACH_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      for (const b of [...COURT_STATICS, ...VOLLEY_POSTS, ...CLUB_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
       // And the skate park's rails.
       for (const b of SKATE_STATICS) this.skateRails.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     }
@@ -233,8 +237,8 @@ export class PhysicsWorld {
   }
 
   /**
-   * A beach's vehicle-only walls, out in its shallows BOAT_SHOAL off the sand: boats run aground there, and a car
-   * driven down the slope into the sea (flooded long before, vehicle.ts) goes no further.
+   * A beach's boat-only walls, out in its shallows BOAT_SHOAL off the sand: boats run aground there. Cars pass (a car
+   * driven down the slope carries on into the sea and sinks, vehicle.ts).
    * The shallows line runs on past each end of the beach by as much and, where the beach meets a neighbouring
    * land, turns in to that land's seawall, so a boat can't come round into the sand that wraps onto it.
    */
@@ -412,6 +416,22 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
+  /** A knockable prop's standing collider: a box (half sizes), its centre at (x, y, z), turned by `yaw`. */
+  addProp(id: number, hx: number, hy: number, hz: number, x: number, y: number, z: number, yaw: number): void {
+    const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setRotation(yawQuat(yaw)));
+    this.props.set(id, collider);
+    this.propByHandle.set(collider.handle, id);
+    this.dirty = true;
+  }
+
+  /** Takes a knocked prop out of collision, or puts it back when it stands again. */
+  setPropStanding(id: number, standing: boolean): void {
+    const collider = this.props.get(id);
+    if (!collider || collider.isEnabled() === standing) return;
+    collider.setEnabled(standing);
+    this.dirty = true;
+  }
+
   /** `centre` defaults to resting on the ground (y = halfHeight over the street, a bridge's deck or a beach's slope); given, it's fixed. */
   addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre?: number): void {
     const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
@@ -488,7 +508,7 @@ export class PhysicsWorld {
         undefined,
         own,
         undefined,
-        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle),
+        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && !(box.road && this.vehicleWalls.has(other.handle)),
       );
       if (!hit) return null;
       // World.castShape gives normal1 on the hit collider, in world space: it faces back at us.
@@ -508,6 +528,8 @@ export class PhysicsWorld {
     if (chunk !== undefined) out.chunk = chunk;
     const vehicle = this.boxByHandle.get(hit.collider.handle);
     if (vehicle !== undefined) out.vehicle = vehicle;
+    const prop = this.propByHandle.get(hit.collider.handle);
+    if (prop !== undefined) out.prop = prop;
     return out;
   }
 
@@ -532,7 +554,7 @@ export class PhysicsWorld {
       const lz = b * e.z;
       const px = x + lx * c + lz * s;
       const pz = z - lx * s + lz * c;
-      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle));
+      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && !(box.road && this.vehicleWalls.has(other.handle)));
       if (!hit || !hit.isInside) continue;
       const dx = hit.point.x - px;
       const dz = hit.point.z - pz;
@@ -566,7 +588,7 @@ export class PhysicsWorld {
       undefined,
       own,
       undefined,
-      (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle),
+      (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && !(box.road && this.vehicleWalls.has(other.handle)),
     );
     return found !== null;
   }
@@ -603,7 +625,7 @@ export class PhysicsWorld {
   forEachStaticNear(x: number, y: number, z: number, hx: number, hy: number, hz: number, fn: (collider: RAPIER.Collider) => void): void {
     this.flush();
     this.world.collidersWithAabbIntersectingAabb({ x, y, z }, { x: hx, y: hy, z: hz }, (c) => {
-      if (!this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.vehicleWalls.has(c.handle)) fn(c);
+      if (!this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.vehicleWalls.has(c.handle) && c.isEnabled()) fn(c);
       return true;
     });
   }

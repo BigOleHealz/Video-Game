@@ -18,6 +18,8 @@ const outRoot = join(repo, 'dist-assets');
 const cacheFile = join(outRoot, '.cache.json');
 /** Bump to rebuild everything after a pipeline change. */
 const PIPELINE_VERSION = 4;
+/** Bump to re-encode the material maps only. */
+const MATERIAL_VERSION = 3;
 const MAX_TEXTURE = 2048;
 
 function listModels(dir: string): string[] {
@@ -151,7 +153,7 @@ async function buildMaterials(cache: Record<string, { key: string; entry: Materi
   const out: Record<string, MaterialEntry> = {};
   for (const [id, { tile }] of Object.entries(config)) {
     const maps = ['color', 'normal', 'orm'] as const;
-    const hash = createHash('sha256').update(`v${PIPELINE_VERSION} tile=${tile}`);
+    const hash = createHash('sha256').update(`v${PIPELINE_VERSION}.${MATERIAL_VERSION} tile=${tile}`);
     for (const m of maps) hash.update(readFileSync(join(materialsRoot, id, `${m}.jpg`)));
     const key = hash.digest('hex');
     const cached = cache[`material:${id}`];
@@ -164,8 +166,8 @@ async function buildMaterials(cache: Record<string, { key: string; entry: Materi
     for (const size of MATERIAL_SIZES) {
       const files = {} as MaterialMaps;
       for (const m of maps) {
-        // Normals and ORM hold data, not colour: encode them at higher quality so lighting stays smooth.
-        const webp = await sharp(join(materialsRoot, id, `${m}.jpg`)).resize(size, size).webp({ quality: m === 'color' ? 80 : 88, effort: 5 }).toBuffer();
+        // Tiling surfaces hide WebP's softening, and these maps were most of the first download: these qualities keep lighting smooth at about half the bytes of 88.
+        const webp = await sharp(join(materialsRoot, id, `${m}.jpg`)).resize(size, size).webp({ quality: m === 'color' ? 70 : 64, effort: 6 }).toBuffer();
         const file = `materials/${id}.${m}.${size}.${createHash('sha256').update(webp).digest('hex').slice(0, 10)}.webp`;
         mkdirSync(join(outRoot, 'materials'), { recursive: true });
         writeFileSync(join(outRoot, file), webp);

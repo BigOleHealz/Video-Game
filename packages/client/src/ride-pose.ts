@@ -22,16 +22,20 @@ const GRIPS = { x: 0.25, y: 0.99, z: -0.36 };
 const PEDAL_OUT = 0.11;
 
 type Side = 'L' | 'R';
-interface Rig {
+export interface Rig {
   pelvis: THREE.Object3D;
   spine: THREE.Object3D;
+  head: THREE.Object3D | null;
   legs: Record<Side, [THREE.Object3D, THREE.Object3D, THREE.Object3D] | null>;
   arms: Record<Side, [THREE.Object3D, THREE.Object3D, THREE.Object3D] | null>;
+  /** The middle finger's root, to turn a hand round a grip. */
+  fingers: Record<Side, THREE.Object3D | null>;
 }
 
 const rigs = new WeakMap<THREE.Object3D, Rig | null>();
 
-function rigOf(avatar: THREE.Object3D): Rig | null {
+/** An avatar's Bip01 bones for posing over its clips (null until the model is in). */
+export function riderRig(avatar: THREE.Object3D): Rig | null {
   if (rigs.has(avatar)) return rigs.get(avatar)!;
   const get = (name: string): THREE.Object3D | undefined => avatar.getObjectByName(name) ?? avatar.getObjectByName(name.replace(/_/g, ' '));
   const chain = (a: string, b: string, c: string): [THREE.Object3D, THREE.Object3D, THREE.Object3D] | null => {
@@ -47,8 +51,10 @@ function rigOf(avatar: THREE.Object3D): Rig | null {
   const rig: Rig = {
     pelvis,
     spine,
+    head: get('Bip01_Head') ?? null,
     legs: { L: chain('Bip01_L_Thigh', 'Bip01_L_Calf', 'Bip01_L_Foot'), R: chain('Bip01_R_Thigh', 'Bip01_R_Calf', 'Bip01_R_Foot') },
     arms: { L: chain('Bip01_L_UpperArm', 'Bip01_L_Forearm', 'Bip01_L_Hand'), R: chain('Bip01_R_UpperArm', 'Bip01_R_Forearm', 'Bip01_R_Hand') },
+    fingers: { L: get('Bip01_L_Finger2') ?? null, R: get('Bip01_R_Finger2') ?? null },
   };
   rigs.set(avatar, rig);
   return rig;
@@ -65,7 +71,7 @@ const v = {
 const pos = (o: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 => o.getWorldPosition(out);
 
 /** Two-bone IK: the joint chain [root, mid, end] reaches `goal`, bending toward `pole`. */
-function reach(chain: [THREE.Object3D, THREE.Object3D, THREE.Object3D], goal: THREE.Vector3, pole: THREE.Vector3): void {
+export function reach(chain: [THREE.Object3D, THREE.Object3D, THREE.Object3D], goal: THREE.Vector3, pole: THREE.Vector3): void {
   const [root, mid, end] = chain;
   const r = pos(root, new THREE.Vector3());
   const m = pos(mid, new THREE.Vector3());
@@ -101,7 +107,7 @@ export function riderPlacement(f: RiderFrame): { x: number; y: number; z: number
 
 /** Poses a rider's avatar (placed with riderPlacement, its clips already applied for the frame). */
 export function poseRider(avatar: THREE.Object3D, f: RiderFrame): void {
-  const rig = rigOf(avatar);
+  const rig = riderRig(avatar);
   if (!rig) return;
   avatar.updateMatrixWorld(true);
   const fx = -Math.sin(f.yaw);
