@@ -409,6 +409,20 @@ describe('Casino', () => {
       expect(ctx.room.wallet.cash(id)).toBe(400);
     });
 
+    it('shows every player the chips of everyone at the table, but only their own as theirs', () => {
+      const ctx = setup(undefined, wheel(1));
+      const a = atTable(ctx);
+      const b = atTable(ctx);
+      ctx.room.casino.action(a, Action.Chip, 17, ctx.room.tick);
+      ctx.room.casino.action(b, Action.Chip, 17, ctx.room.tick);
+      ctx.room.casino.action(b, Action.Chip, RouletteSpot.Odd, ctx.room.tick);
+      ctx.flush();
+      const seenByA = lastRoulette(ctx, a);
+      expect(seenByA.bets).toEqual([{ spot: 17, amount: 10 }]);
+      expect(seenByA.table).toEqual([{ spot: 17, amount: 20 }, { spot: RouletteSpot.Odd, amount: 10 }]);
+      expect(lastRoulette(ctx, b).bets).toHaveLength(2);
+    });
+
     it('does not let a broke player bet', () => {
       const ctx = setup(undefined, wheel(1));
       const id = atTable(ctx);
