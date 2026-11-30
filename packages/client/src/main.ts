@@ -1203,6 +1203,24 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     /** Loaded streaming cells, and a way to change the radius that loads or unloads at once (a negative radius unloads them all). */
     get cells() { return streamer?.loaded ?? []; },
     setStreamRadius: (r: number) => { if (!streamer) return; streamer.radius = r; streamer.settle(); },
+    /**
+     * Debug: draws the scene once with frustum culling off, so everything loaded is on the GPU whichever way the camera
+     * faces. The renderer counts only what it has drawn, so without this a mesh at the edge of the view made counts differ.
+     */
+    async drawAll(): Promise<void> {
+      const culled: THREE.Object3D[] = [];
+      world.scene.traverse((o) => {
+        if (o.frustumCulled) {
+          o.frustumCulled = false;
+          culled.push(o);
+        }
+      });
+      try {
+        await renderer.renderAsync(world.scene, camera);
+      } finally {
+        for (const o of culled) o.frustumCulled = true;
+      }
+    },
     /** Moves the kit/shell switch distance (metres), e.g. 0 to see every cell as shells. */
     setLodDistance: (d: number) => { lod.distance = d; },
     setTime: (h: number) => { hour = h; world.setTimeOfDay(h); },
@@ -1260,7 +1278,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     occupants: {} as Record<number, number>,
     get roof() { return fleet.roof; },
     /** Each fleet's roof top in its car's frame (road at y = 0), for checking that seated heads clear it. */
-    get carRoofs() { return fleets.map((f) => ({ id: f.style.id, y: f.roof.y, loaded: f.loaded })); },
+    get carRoofs() { return fleets.map((f) => ({ id: f.style.id, y: f.roof.y, loaded: f.loaded, onGpu: f.loaded && !f.warming })); },
     get carsDrawn() { return fleets.reduce((n, f) => n + f.drawn, 0); },
     /** Loads every car style this tier draws now instead of on first sight (perf soak: a police cruiser that turned up mid-soak read as growth). */
     loadCarStyles() { fleets.forEach((_, i) => loadFleet(i)); },

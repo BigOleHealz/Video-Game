@@ -108,6 +108,9 @@ const ORIGINAL = -1;
 /** Height (m) the body pitches and rolls about: roughly the centre of mass. */
 /** A culled car's bounding sphere (m): its half-length plus room for its shadow to fall into view. */
 export const CAR_CULL_RADIUS = 6;
+/** Frames a newly loaded style draws one copy far under the world, so it lands on the GPU before its first car. */
+const WARM_FRAMES = 3;
+const WARM_DEPTH = -1000;
 const CULL_RADIUS = CAR_CULL_RADIUS;
 const BODY_PIVOT = 0.45;
 /** Wrecks: every part darkened to burnt metal. */
@@ -273,6 +276,8 @@ interface Hub {
 export class CarFleet {
   readonly group = new THREE.Group();
   private parts: Part[] = [];
+  /** Frames left drawing one copy out of sight after the model loads (see update). */
+  private warmFrames = 0;
   private placeholder: THREE.InstancedMesh;
   private placeholderGeometry = new THREE.BoxGeometry(CHEETAH.halfWidth * 2, 1.2, CHEETAH.halfLength * 2).translate(0, 0.6, 0);
   private owned: { dispose(): void }[] = [];
@@ -336,6 +341,11 @@ export class CarFleet {
     this.placeholder.frustumCulled = false;
     this.group.add(this.placeholder);
     this.group.name = 'cars';
+  }
+
+  /** True while a newly loaded style is still drawing its out-of-sight copy (it's on the GPU once this is false). */
+  get warming(): boolean {
+    return this.warmFrames > 0;
   }
 
   get loaded(): boolean {
@@ -456,6 +466,7 @@ export class CarFleet {
       this.owned.push(merged);
     }
     this.placeholder.count = 0;
+    this.warmFrames = WARM_FRAMES;
   }
 
   /**
@@ -566,13 +577,25 @@ export class CarFleet {
       }
     }
     this.drawn = n;
+    // Just loaded: one copy far under the world for a few frames puts the style's buffers and textures on the GPU now,
+    // not with its first car in view minutes later (a hitch, and GPU memory that seems to grow; the police cruiser's
+    // arrived with the first patrol). Compiling alone uploads nothing.
+    let shown = n;
+    if (this.warmFrames > 0 && this.parts.length) {
+      this.warmFrames--;
+      if (n === 0) {
+        this.m.makeTranslation(0, WARM_DEPTH, 0);
+        for (const part of meshes) part.mesh.setMatrixAt(0, this.m);
+        shown = 1;
+      }
+    }
     // A style with no car in view costs nothing.
-    this.group.visible = n > 0;
+    this.group.visible = shown > 0;
     for (const id of this.rolled.keys()) if (!this.seen.has(id)) this.rolled.delete(id);
     this.dentSides.needsUpdate = true;
     this.dentMore.needsUpdate = true;
     for (const part of meshes) {
-      part.mesh.count = n;
+      part.mesh.count = shown;
       part.mesh.instanceMatrix.needsUpdate = true;
       if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
     }
