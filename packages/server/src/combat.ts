@@ -69,6 +69,7 @@ import {
   KNOCKBACK_CAR_FRACTION,
   KNOCKDOWN_BLAST_FRACTION,
   KNOCKDOWN_TICKS,
+  ZOMBIE_CALM_RANGE,
   type BlastEvent,
   type Ray,
   type InputCommand,
@@ -336,8 +337,10 @@ export class Combat {
     if (this.peds) {
       this.peds.alarm(ray.ox, ray.oz, GUNFIRE_SCARE, tick);
       this.peds.alarm(to[0], to[2], GUNFIRE_SCARE * 0.5, tick);
-      // Gunfire in a zombie game is the game: nobody phones the police about someone fighting off the infected.
-      if (!this.zombies?.isPlaying(id)) this.peds.witness(id, p.x, p.z, tick);
+      // Nobody phones the police about someone fighting off the infected: a round into one of them, or one that hits
+      // nobody with the infected close by. A round into anyone else is phoned in as usual, outbreak or not.
+      const fightingInfected = hit ? !!this.zombies?.isZombie(hit.id) : !!this.zombies?.near(p.x, p.z, ZOMBIE_CALM_RANGE);
+      if (!fightingInfected) this.peds.witness(id, p.x, p.z, tick);
     }
     if (this.birds) {
       this.birds.alarm(ray.ox, ray.oz, tick);
@@ -383,8 +386,9 @@ export class Combat {
     let crime: Crime | null = 'defeat';
     if (this.peds?.isPed(id)) killed = this.peds.damage(id, amount, tick);
     else if (this.zombies?.owns(id)) {
+      // Killing one of the infected is no crime; killing an officer on outbreak duty is, like any officer.
+      crime = this.zombies.isAlly(id) ? 'officer' : null;
       killed = this.zombies.damage(id, amount, tick);
-      crime = null;
     } else if (this.police?.isOfficer(id)) {
       const at = this.police.officer(id);
       killed = this.police.damage(id, amount, tick);

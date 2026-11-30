@@ -29,6 +29,8 @@ import {
   submerged,
   TICK_DT,
   wantedView,
+  ZOMBIE_ALLY_ACCURACY,
+  ZOMBIE_THREAT_RANGE,
   type Crime,
   type PedSnapshot,
   type Rng,
@@ -94,6 +96,8 @@ interface Officer {
   flank: { x: number; z: number } | null;
   /** The bearing from the suspect to this officer's flank spot, fixed when they first see them so they settle rather than circle. */
   flankAngle: number | null;
+  /** One of the infected close by that they deal with before their suspect (a zombie room), or null. */
+  threat: (Target & { health: number }) | null;
 }
 
 /**
@@ -120,6 +124,13 @@ export class Police {
    * against officersFor(stars) with the officers on foot, so the dispatcher sends fewer to the corner.
    */
   seated?: (target: number) => number;
+  /**
+   * In a zombie room: the nearest of the infected an officer at (x, y, z) can see within ZOMBIE_THREAT_RANGE, which they
+   * shoot before going on after their suspect. Unset elsewhere.
+   */
+  threat?: (x: number, y: number, z: number) => (Target & { health: number }) | null;
+  /** Fires an officer's shot at one of the infected (`hit`: whether it lands): the room shows it and applies the damage. */
+  shootThreat?: (officer: number, target: number, shot: ShotEvent, hit: boolean, tick: number) => void;
 
   constructor(
     private sim: Simulation,
@@ -296,6 +307,11 @@ export class Police {
     const p = this.sim.players.get(o.target)!;
     const stars = starsFor(s.heat);
     const dist = Math.hypot(p.x - o.x, p.z - o.z);
+    if (this.threat && tick >= o.nextSense) o.threat = this.threat(o.x, o.y, o.z);
+    if (o.threat && o.threat.health > 0 && this.fightThreat(o, o.threat, stars, tick)) {
+      if (tick >= o.nextSense) o.nextSense = tick + SENSE_TICKS;
+      return;
+    }
     if (tick >= o.nextSense) {
       o.nextSense = tick + SENSE_TICKS;
       // Someone inside a pocket room is out of sight, however close the numbers say they are, and so is a diver deep enough under.
@@ -358,6 +374,38 @@ export class Police {
         this.shoot?.(o.id, o.target, { shooter: o.id, from, to: zonePoint(body, zone), target: o.target, head: zone === HitZone.Head, zone }, officerShotDamage(stars), tick);
       }
     }
+  }
+
+  /**
+   * One of the infected is close: the officer stands, faces it and shoots on their usual cooldown (half the rounds land,
+   * as the outbreak officers' do). False once it's out of range, so they go back to their suspect.
+   */
+  private fightThreat(o: Officer, t: Target & { health: number }, stars: number, tick: number): boolean {
+    const dx = t.x - o.x;
+    const dz = t.z - o.z;
+    const d = Math.hypot(dx, dz);
+    if (d > ZOMBIE_THREAT_RANGE) {
+      o.threat = null;
+      return false;
+    }
+    o.speed = 0;
+    o.yaw = Math.atan2(-dx, -dz);
+    if (tick >= o.nextShot) {
+      o.nextShot = tick + officerShotCooldown(Math.max(1, stars));
+      const hit = this.rng.next() < ZOMBIE_ALLY_ACCURACY;
+      const miss = hit ? 0 : 0.6 + this.rng.next() * 0.6;
+      const side = this.rng.next() < 0.5 ? -1 : 1;
+      const from: [number, number, number] = [o.x, o.y + EYE, o.z];
+      if (hit) {
+        // A hit lands somewhere on the body, for gore to read (the room sets `sever` if it kills).
+        const zone = aimedZone(o.id, t.id, tick);
+        this.shootThreat?.(o.id, t.id, { shooter: o.id, from, to: zonePoint(t, zone), target: t.id, head: zone === HitZone.Head, zone }, hit, tick);
+      } else {
+        const to: [number, number, number] = [t.x + (dz / (d || 1)) * miss * side, t.y + CHEST, t.z - (dx / (d || 1)) * miss * side];
+        this.shootThreat?.(o.id, t.id, { shooter: o.id, from, to, target: 0, head: false }, hit, tick);
+      }
+    }
+    return true;
   }
 
   /**
@@ -492,7 +540,7 @@ export class Police {
     if (this.nextId > 0xfff0) this.nextId = OFFICER_ID_BASE;
     this.officers.set(id, {
       id, x, y: 0, z, yaw, health: this.armoured(target) ? OFFICER_HEALTH * ARMOURED_HEALTH_FACTOR : OFFICER_HEALTH, target, look: look % POLICE_LOOKS,
-      speed: 0, visible: false, nextSense: tick, nextShot: tick + OFFICER_FIRST_SHOT_TICKS, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, route: [], flank: null, flankAngle: null,
+      speed: 0, visible: false, nextSense: tick, nextShot: tick + OFFICER_FIRST_SHOT_TICKS, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, route: [], flank: null, flankAngle: null, threat: null,
     });
     this.alive.push(this.officers.get(id)!);
     return id;
@@ -511,6 +559,14 @@ export class Police {
     this.officers.delete(id);
     const i = this.alive.indexOf(o);
     if (i >= 0) this.alive.splice(i, 1);
+  }
+
+  /** Takes a living officer off the street for good (bitten by one of the infected), returning where they stood and their snapshot look. */
+  take(id: number): { x: number; y: number; z: number; yaw: number; look: number } | null {
+    const o = this.officers.get(id);
+    if (!o || o.health <= 0) return null;
+    this.remove(id);
+    return { x: o.x, y: o.y, z: o.z, yaw: o.yaw, look: POLICE_LOOK + o.look };
   }
 
   /** Where a living officer stands, or null (dead or gone). */

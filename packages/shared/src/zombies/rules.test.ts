@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isBitingLook, isCrawlingLook, runnerShare, ZOMBIE_BREATHER_TICKS, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_ID_BASE, ZOMBIE_LOOK, ZOMBIE_LOOK_BITING, ZOMBIE_MAX_ALIVE, ZOMBIE_OVER_TICKS, zombieLook, zombiesInWave, ZombieWaves } from './rules';
+import { bodyFromLook, runnerShare, ZOMBIE_BREATHER_TICKS, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_MAX_ALIVE, ZOMBIE_OVER_TICKS, ZOMBIE_POLICE_BODY, zombieBody, zombieLook, zombiesInWave, ZombieWaves } from './rules';
+import { POLICE_LOOK } from '../net/codec';
 
 /** Runs the waves with `alive` zombies on the street and everyone spawned at once dying as soon as it can. */
 function play(waves: ZombieWaves, from: number, until: number, up = 1): { tick: number; alive: number; spawned: number; cleared: number[] } {
@@ -107,20 +108,15 @@ describe('Zombie Survival waves', () => {
   });
 });
 
-describe('zombie look flags', () => {
-  it('carry the body, crawling and biting without disturbing each other', () => {
-    for (const id of [ZOMBIE_ID_BASE, ZOMBIE_ID_BASE + 1, ZOMBIE_ID_BASE + 6, ZOMBIE_ID_BASE + 7]) {
-      for (const crawling of [false, true]) {
-        for (const biting of [false, true]) {
-          const look = zombieLook(id, crawling, biting);
-          expect(look).toBeGreaterThanOrEqual(ZOMBIE_LOOK);
-          expect(isCrawlingLook(look)).toBe(crawling);
-          expect(isBitingLook(look)).toBe(biting);
-          expect(look & 3).toBe(id & 3);
-        }
-      }
+describe('zombie looks', () => {
+  it('name the body: a street body as it was, an officer past ZOMBIE_POLICE_BODY, and back again', () => {
+    for (const look of [0, 3, 14]) {
+      const z = zombieLook(bodyFromLook(look));
+      expect(z).toBeGreaterThanOrEqual(ZOMBIE_LOOK);
+      expect(zombieBody(z)).toBe(look);
     }
-    expect(isCrawlingLook(130)).toBe(false);
-    expect(isBitingLook(130 + ZOMBIE_LOOK_BITING)).toBe(false);
+    for (const n of [0, 1]) expect(zombieBody(zombieLook(bodyFromLook(POLICE_LOOK + n)))).toBe(ZOMBIE_POLICE_BODY + n);
+    // Every body fits the snapshot's one byte.
+    expect(zombieLook(999)).toBeLessThanOrEqual(255);
   });
 });
