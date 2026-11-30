@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Weapon, WEAPONS } from '@game/shared';
-import { batGeometry, rifleGeometry, swordGeometry } from './weapon-models';
+import { batGeometry, rifleGeometry, SPEARGUN, speargunGeometry, swordGeometry } from './weapon-models';
+import { speargunPose } from './speargun';
 import { READY, swingPose } from './swing';
 
 /**
@@ -135,7 +136,17 @@ interface View {
   flashAge: number;
   arms: Arm[] | null;
   weapon: number;
+  /** The speargun, built the first time this avatar dives with it: the gun, its shaft and its band. */
+  spear: { gun: THREE.Group; shaft: THREE.Mesh; band: THREE.Mesh } | null;
+  /** Seconds since this diver's last spear shot, and the pitch it was fired at (a remote diver's gun points where it shot). */
+  spearAge: number;
+  spearPitch: number;
+  /** The hips, which give a diver's body line whatever the clip does with it. */
+  pelvis?: THREE.Bone | null;
 }
+
+/** The weapon slot a diver's speargun takes in a view (no Weapon has it). */
+const SPEARGUN_SLOT = -2;
 
 const tmp = {
   s: new THREE.Vector3(),
@@ -148,6 +159,7 @@ const tmp = {
   q: new THREE.Quaternion(),
   pq: new THREE.Quaternion(),
   wq: new THREE.Quaternion(),
+  g: new THREE.Vector3(),
 };
 
 /** Turns `bone` so the direction from it to `childPos` points at `goal` instead (all world space). */
@@ -237,6 +249,10 @@ export class Weapons {
   private rifle = rifleGeometry();
   private bat = batGeometry();
   private sword = swordGeometry();
+  private speargunParts = speargunGeometry();
+  /** Oiled teak, and amber latex: a speargun's barrel and band. */
+  private teak = new THREE.MeshStandardNodeMaterial({ color: 0x7a4a26, roughness: 0.5, metalness: 0 });
+  private latex = new THREE.MeshStandardNodeMaterial({ color: 0xc0662a, roughness: 0.55, metalness: 0 });
   /** Olive-drab composite rifle stock. */
   private composite = new THREE.MeshStandardNodeMaterial({ color: 0x3d3f34, roughness: 0.75, metalness: 0 });
   /** Lacquered ash: a bat. */
@@ -322,7 +338,7 @@ export class Weapons {
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
-    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, swingAge: Infinity };
+    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, swingAge: Infinity, spear: null, spearAge: Infinity, spearPitch: 0 };
     this.views.set(id, v);
     return v;
   }
@@ -353,6 +369,7 @@ export class Weapons {
       v.weapon = weapon;
       v.swingAge = Infinity;
       v.guns.forEach((g, i) => (g.visible = i === weapon));
+      if (v.spear) v.spear.gun.visible = false;
     }
     const def = WEAPONS[weapon];
     // Bare fists: nothing in hand and no arm IK; the jab and cross clips pose the arms.
@@ -405,6 +422,7 @@ export class Weapons {
     if (v.weapon !== -1) {
       v.weapon = -1;
       v.guns.forEach((g) => (g.visible = false));
+      if (v.spear) v.spear.gun.visible = false;
     }
     v.flash.visible = false;
     v.root.position.set(0, 0, 0);
@@ -456,6 +474,120 @@ export class Weapons {
     }
   }
 
+  /**
+   * A diver's speargun for this frame, in place of a gun: held out ahead in the right hand at arm's length
+   * along the aim, the left arm trailing at the side. After a shot it kicks, then the diver draws it in, a
+   * fresh shaft slides into the track and the left hand pulls the band back to the notch (speargunPose).
+   * Call after the swim clips have run; the arm IK overrides only the arms, so the legs keep kicking.
+   */
+  speargun(id: number, avatar: THREE.Object3D, pitch: number | null, dt: number): void {
+    const v = this.view(id, avatar);
+    if (v.weapon !== SPEARGUN_SLOT) {
+      v.weapon = SPEARGUN_SLOT;
+      v.guns.forEach((g) => (g.visible = false));
+    }
+    v.flash.visible = false;
+    v.spear ??= this.buildSpeargun(v);
+    v.spear.gun.visible = true;
+    v.spearAge += dt * this.timeScale;
+    const pose = speargunPose(v.spearAge);
+    // A remote diver's gun follows the shot it fired, then settles level.
+    const aim = pitch ?? v.spearPitch * Math.max(0, 1 - v.spearAge / 2);
+    v.spear.shaft.visible = pose.shaft !== null;
+    v.spear.shaft.position.z = SPEARGUN.muzzleZ - 0.25 + (1 - (pose.shaft ?? 1)) * -0.7;
+    v.spear.band.scale.z = pose.band;
+    if (!avatar.visible) return;
+    v.arms ??= this.findArms(avatar);
+    if (!v.arms) return;
+    avatar.updateMatrixWorld(true);
+    const [right, left] = v.arms;
+    // The gun root sits at the right wrist: out from the shoulder along the aim, nearer the chest while loading.
+    right!.upper.getWorldPosition(tmp.s);
+    avatar.worldToLocal(tmp.s);
+    const reach = 0.5 - 0.22 * pose.tuck - 0.05 * pose.kick;
+    const p = aim + 0.25 * pose.kick;
+    v.root.position.set(tmp.s.x - 0.04 * pose.tuck, tmp.s.y - 0.05 - 0.1 * pose.tuck, tmp.s.z).addScaledVector(tmp.v0.set(0, Math.sin(p), -Math.cos(p)), reach);
+    v.root.rotation.set(p, 0.12 * pose.tuck, 0, 'YXZ');
+    v.root.updateMatrixWorld(true);
+    // Right hand round the pistol grip; the left either on the band or trailing back along the body.
+    this.reachWorld(right!, avatar, v.root.localToWorld(tmp.t.set(0, 0, 0)), v.root, [[-0.25, -0.55, -0.8], [0, 1, 0]], 0.95);
+    if (pose.pull !== null) {
+      const z = SPEARGUN.muzzleZ + pose.pull * SPEARGUN.bandLength * pose.band;
+      this.reachWorld(left!, avatar, v.root.localToWorld(tmp.t.set(-0.06, 0.1, z - 0.05)), v.root, [[0.3, -0.3, 0.9], [0, 1, 0]], 0.9);
+    } else {
+      // Down along the body toward the hip, whether the clip has the diver upright (treading) or flat (finning).
+      v.pelvis ??= (avatar.getObjectByName('Bip01_Pelvis') as THREE.Bone | undefined) ?? null;
+      left!.upper.getWorldPosition(tmp.t);
+      if (v.pelvis) {
+        v.pelvis.getWorldPosition(tmp.v1);
+        right!.upper.getWorldPosition(tmp.e);
+        tmp.v1.sub(tmp.e.add(tmp.t).multiplyScalar(0.5)).normalize();
+      } else tmp.v1.set(0, -1, 0).transformDirection(avatar.matrixWorld);
+      tmp.t.addScaledVector(tmp.v1, 0.5).add(tmp.e.set(-0.07, 0, 0).transformDirection(avatar.matrixWorld).multiplyScalar(0.07));
+      this.reachWorld(left!, avatar, tmp.t, avatar, [[0, -1, 0.2], [0, 0, -1]], 0.3);
+    }
+  }
+
+  /** A spear shot from this diver: the kick and the reload play from now. `pitch` is where it went. */
+  spearFired(id: number, pitch: number): void {
+    const v = this.views.get(id);
+    if (!v) return;
+    v.spearAge = 0;
+    v.spearPitch = pitch;
+  }
+
+  /** The speargun's muzzle in the world, for a diver holding one now (null otherwise). */
+  spearMuzzle(id: number, out = new THREE.Vector3()): THREE.Vector3 | null {
+    const v = this.views.get(id);
+    if (!v?.spear?.gun.visible || v.weapon !== SPEARGUN_SLOT) return null;
+    v.root.updateMatrixWorld(true);
+    return v.spear.gun.localToWorld(out.set(0, SPEARGUN.shaftY, SPEARGUN.muzzleZ));
+  }
+
+  private buildSpeargun(v: View): { gun: THREE.Group; shaft: THREE.Mesh; band: THREE.Mesh } {
+    const gun = new THREE.Group();
+    gun.name = 'speargun';
+    // The grip sits in the palm, like the sidearm's: ahead of the wrist and above it.
+    gun.position.set(-0.03, 0.05, -0.05);
+    const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh => {
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = true;
+      gun.add(m);
+      return m;
+    };
+    mesh(this.speargunParts.wood, this.teak);
+    mesh(this.speargunParts.fittings, this.polymer);
+    const shaft = mesh(this.speargunParts.shaft, this.steel);
+    shaft.position.y = SPEARGUN.shaftY;
+    const band = mesh(this.speargunParts.band, this.latex);
+    band.position.set(0, SPEARGUN.shaftY, SPEARGUN.muzzleZ);
+    v.root.add(gun);
+    return { gun, shaft, band };
+  }
+
+  /** Two-bone IK of one arm to a world point, the hand turned by `grip` (fingers, thumb side) in `frame`'s axes and its fingers curled. */
+  private reachWorld(arm: Arm, avatar: THREE.Object3D, target: THREE.Vector3, frame: THREE.Object3D, grip: [Vec3, Vec3], curl: number): void {
+    const goal = tmp.g.copy(target);
+    arm.upper.getWorldPosition(tmp.s);
+    arm.fore.getWorldPosition(tmp.e);
+    arm.hand.getWorldPosition(tmp.h);
+    const a = tmp.s.distanceTo(tmp.e);
+    const b = tmp.e.distanceTo(tmp.h);
+    tmp.pole.set(arm.side * 0.7, -1, 0.35).transformDirection(avatar.matrixWorld);
+    const { elbow, reach } = solveElbow(tmp.s, goal, a, b, tmp.pole, new THREE.Vector3());
+    aimBone(arm.upper, tmp.e, elbow);
+    arm.hand.getWorldPosition(tmp.h);
+    arm.fore.getWorldPosition(tmp.e);
+    aimBone(arm.fore, tmp.h, reach);
+    if (arm.finger && arm.thumb) {
+      frame.getWorldQuaternion(tmp.pq);
+      tmp.v0.set(...grip[0]).normalize().applyQuaternion(tmp.pq);
+      tmp.v1.set(...grip[1]).normalize().applyQuaternion(tmp.pq);
+      turnHand(arm, tmp.v0, tmp.v1);
+      curlFingers(arm, curl);
+    }
+  }
+
   /** The muzzle's world position for a player's gun, or null before the avatar has one. */
   muzzle(id: number, out = new THREE.Vector3()): THREE.Vector3 | null {
     const v = this.views.get(id);
@@ -504,7 +636,8 @@ export class Weapons {
     this.sword.blade.dispose();
     this.sword.hilt.dispose();
     this.sword.grip.dispose();
-    for (const m of [this.polymer, this.steel, this.composite, this.ash, this.blade, this.leather]) m.dispose();
+    for (const g of Object.values(this.speargunParts)) g.dispose();
+    for (const m of [this.polymer, this.steel, this.composite, this.ash, this.blade, this.leather, this.teak, this.latex]) m.dispose();
     this.flashGeometry.dispose();
     this.flashMaterial.dispose();
     this.light?.dispose();
