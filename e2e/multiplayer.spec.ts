@@ -155,9 +155,14 @@ test('a player shoots another: the target loses health and both see the shots', 
     const oz = me.z - Math.sin(yaw) * 0.55;
     const pitch = Math.atan2(1.0 - 1.5, Math.hypot(them.x - ox, them.z - oz));
     await a.evaluate(([y, p]) => {
-      const g = (window as unknown as { __game: { setYaw(v: number): void; setPitch(v: number): void } }).__game;
+      const g = (window as unknown as { __game: { setYaw(v: number): void; setPitch(v: number): void; weapon: number; press(code: string, down: boolean): void } }).__game;
       g.setYaw(y!);
       g.setPitch(p!);
+      // The carbine (1), in case A walked over a weapon pickup on the way.
+      if (g.weapon !== 0) {
+        g.press('Digit1', true);
+        g.press('Digit1', false);
+      }
     }, [yaw, pitch]);
   };
   // Hold the trigger until the server has spent a few rounds; CI renders at a frame or two a second,
@@ -355,6 +360,12 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
     lastLook[0] = await a.evaluate(() => {
       const g = (window as unknown as { __game: Debug }).__game;
       const me = g.self!;
+      // Back to the carbine (1) if walking over a pickup put something else in A's hands: a bat or fists
+      // (#84: A hunted with a bat picked up on the way, swinging at people 5 m off, for the full 45 s).
+      if ((g as unknown as { weapon: number }).weapon !== 0) {
+        g.press('Digit1', true);
+        g.press('Digit1', false);
+      }
       const away = (q: Ped) => Math.hypot(q.x - me.x, q.z - me.z);
       const living = g.peds.filter((q) => q.health > 0 && q.look < 128).sort((m, n) => away(m) - away(n));
       // aim() turns A to face whoever it checks, so check the close ones first and leave A facing the prey.
