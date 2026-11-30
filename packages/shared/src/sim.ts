@@ -2,7 +2,7 @@ import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
 import { isJumping, stepJump, tryJump } from './jump';
 import { checkFall, isFalling, stepFall } from './fall';
-import { breathe, inWater, isSwimming, resetSwim, startSwimming, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
+import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
 import { poolSurfaceAt } from './leisure/beach-club';
 import { onLand } from './world/block';
@@ -16,7 +16,7 @@ import { stepFuel } from './fuel';
 import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
-import { CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
+import { carSubmerged, CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
 import { knockPush, PROP_KINDS, PROP_KNOCK_SPEED, PropField, type Knock } from './props';
 import type { BlockLayout, Pose } from './world/block';
 
@@ -380,6 +380,8 @@ export class Simulation {
     if (v && v.driver === id) {
       stepVehicle(v, { throttle: -input.moveZ, steer: input.moveX, handbrake: (input.buttons & Buttons.Handbrake) !== 0 }, dt, this.physics, this.hooks);
       stepFuel(v, -input.moveZ, dt);
+      // Gone under: the driver bails out and swims for the surface.
+      if (carSubmerged(v)) return this.toggleVehicle(id, p);
       p.x = v.x;
       p.y = v.y;
       p.z = v.z;
@@ -450,6 +452,8 @@ export class Simulation {
           p.z = out.z;
           // Out onto the street, or the sand (or into the shallows) where the car stands on a beach.
           p.y = Math.fround(this.physics.carGround(out.x, out.z).y);
+          // Out of a car in deep water: swimming.
+          if (p.y < SWIM_REST_Y) startSwimming(p, out.x, out.z);
         }
         p.vx = p.vz = 0;
       }
