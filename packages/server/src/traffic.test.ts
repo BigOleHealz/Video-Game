@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CHEETAH, initPhysics, MAINLAND, MAX_HEALTH, signalLight, TICK_DT, VEHICLE_HEALTH, WRECK_RESPAWN_TICKS, type Lane } from '@game/shared';
+import { Buttons, CHEETAH, createVehicle, initPhysics, MAINLAND, MAX_HEALTH, signalLight, TICK_DT, VEHICLE_HEALTH, WRECK_RESPAWN_TICKS, type Lane } from '@game/shared';
 import { Room } from './room';
-import { CRUISE_SPEED, TRAFFIC_ID_BASE, TURN_LATERAL, turnSpeed } from './traffic';
+import { CRUISE_SPEED, TRAFFIC_ID_BASE, TURN_LATERAL, turnSpeed, YIELD_SHIFT } from './traffic';
 
 beforeAll(() => initPhysics());
 
@@ -43,6 +43,42 @@ describe('traffic', () => {
     expect(checked).toBeGreaterThan(0);
     // Cars come and go at the edges but the grid stays topped up.
     expect(room.traffic.drivers.size).toBeGreaterThanOrEqual(8);
+  });
+
+  it('pulls over to the kerb and stops for a siren coming up behind, then drives on once it has gone by', () => {
+    const room = new Room();
+    const lane = northbound(room);
+    until(room, lane.group, 'green');
+    const id = room.traffic.spawn(lane, 6, true);
+    run(room, 20);
+    const car = room.sim.vehicles.get(id)!;
+    // A police car, siren on, running up the middle of the road behind it at 16 m/s.
+    const cop = 0xe001;
+    let z = car.z + 40;
+    room.sim.setVehicle({ ...createVehicle(cop, lane.ax - 1.7, z, 0), speed: 16, ai: true, police: true, siren: true, health: VEHICLE_HEALTH });
+    let slowest = Infinity;
+    let widest = 0;
+    let closest = Infinity;
+    run(room, 30 * 5, () => {
+      z -= 16 * TICK_DT;
+      const c = room.sim.vehicles.get(cop)!;
+      c.z = z;
+      room.sim.physics.placeBox(cop, c.x, c.z, 0);
+      const v = room.sim.vehicles.get(id)!;
+      if (Math.abs(z - v.z) < 15) slowest = Math.min(slowest, v.speed);
+      widest = Math.max(widest, v.x - lane.ax);
+      closest = Math.min(closest, Math.hypot(c.x - v.x, c.z - v.z));
+    });
+    // Pulled right (east, for a northbound car) to the kerb and stopped as it went by, never touching it.
+    expect(widest).toBeGreaterThan(YIELD_SHIFT * 0.9);
+    expect(slowest).toBeLessThan(0.5);
+    expect(closest).toBeGreaterThan(CHEETAH.halfWidth * 2 + 0.3);
+    // Long gone: back into the lane and on its way.
+    room.sim.removeVehicle(cop);
+    run(room, 30 * 4);
+    const v = room.sim.vehicles.get(id)!;
+    expect(v.speed).toBeGreaterThan(3);
+    expect(Math.abs(v.x - lane.ax)).toBeLessThan(0.2);
   });
 
   it('stops at the stop line on red and goes again on green', () => {
