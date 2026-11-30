@@ -86,8 +86,10 @@ test('a shopper walks over the causeway to Harbor Key Market and buys a snack, a
   // North up avenue 0's east sidewalk, over the causeway onto Harbor Key, and into the alley between the market halls
   // to the counter on its south side (stall 2, Nora's).
   // The last few metres at a walk: a sprint overshoots the counter while a slow software-rendered page answers.
-  await walk(a, [[6.5, -150], [6.5, -187]], 1, true);
-  await walk(a, [[11.5, -186.95]], 0.6);
+  // Keep to the south half of the alley (z -186.6): at its middle (-187) Nora's and Isabel's counter fronts are
+  // nearly equally far, and a few centimetres of drift north handed the shopper to Isabel's (CI: stall 0, not 2).
+  await walk(a, [[6.5, -150], [6.5, -186.6]], 1, true);
+  await walk(a, [[11.5, -186.6]], 0.6);
   await expect.poll(() => game(a, (g) => g.marketPanel?.stall)).toBe(2);
   const title = await game(a, (g) => g.marketPanel!.title);
   expect(title).toContain('Nora');
