@@ -160,7 +160,7 @@ export function stick(input: InputCommand): { dx: number; dz: number; amount: nu
 export function tryVault(p: PlayerState, input: InputCommand, world: SwimWorld): boolean {
   const s = stick(input);
   const shore = s.amount > 0.5 ? nearestShore(world.lands, p.x, p.z, VAULT_REACH) : null;
-  const pressing = !!shore && shore.distance <= 0 && s.dx * shore.nx + s.dz * shore.nz > 0.7;
+  const pressing = !!shore && shore.land.kind !== 'bridge' && shore.distance <= 0 && s.dx * shore.nx + s.dz * shore.nz > 0.7;
   if (!pressing) {
     delete p.push;
     return false;
