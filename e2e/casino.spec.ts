@@ -264,13 +264,26 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   expect(salonSpin.cash).toBe(salonBefore.cash - 100 + salonSpin.slot.payout);
   await walkTo(a, -58, 154.5, 1);
   await walkTo(a, -62, 154.5, 1);
+  // A leaves with Use from the pad, stopping well short of the doorway's walk-out line: overshooting it used to put the
+  // player back on the street, where the same Use press took them straight back in through the front door.
+  await walkTo(a, -62, 169.3, 0.6); // CASINO_EXIT_WALK.z is 170.9
+  await a.waitForTimeout(600);
+  expect((await game(a, (g) => g.casino !== null))!).toBe(true);
+  await tapUse(a);
+  await expect.poll(() => game(a, (g) => g.casino === null), { timeout: 30_000 }).toBe(true);
+  // B just walks out through the doorway, the way the doors work now.
+  await walkTo(b, -62, 168, 1);
+  await game(b, (g) => {
+    g.setYaw(Math.PI);
+    g.press('KeyW', true);
+  });
+  await expect.poll(() => game(b, (g) => g.casino === null), { timeout: 30_000 }).toBe(true);
+  await game(b, (g) => g.press('KeyW', false));
   for (const page of [a, b]) {
-    await walkTo(page, -62, 170.8, 0.9);
-    await page.waitForTimeout(600);
-    await tapUse(page);
-    await expect.poll(() => game(page, (g) => g.casino === null), { timeout: 30_000 }).toBe(true);
-    const out = (await game(page, (g) => g.self))!;
-    expect(out.z).toBeLessThan(80);
+    await page.waitForTimeout(1000);
+    const out = (await game(page, (g) => ({ self: g.self, inside: g.casino !== null })))!;
+    expect(out.inside).toBe(false);
+    expect(out.self.z).toBeLessThan(80);
   }
   expect(errors).toEqual([]);
   await a.context().close();

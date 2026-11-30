@@ -1921,8 +1921,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     resortLights?.setNight(world.night);
     resortTower?.setNight(world.night);
     // The tower's glass mirrors the scene round it: captured once the player is near and the cells round it have loaded,
-    // again a while later (more of the city has streamed in), and on each new in-game hour.
-    if (resortTower && predictor?.state && !inCasinoRoom(predictor.state.x, predictor.state.z)) {
+    // again a while later (more of the city has streamed in), and on each new in-game hour. Not on Low: six extra scene
+    // renders are a hitch a weak device feels, and the sky's environment is a fair stand-in there.
+    if (resortTower && profile.tier !== 'low' && predictor?.state && !inCasinoRoom(predictor.state.x, predictor.state.z)) {
       const near = Math.hypot(predictor.state.x - RESORT_TOWER.x, predictor.state.z - RESORT_TOWER.z) < 450;
       if (!near) towerNearSince = 0;
       else {
@@ -1933,7 +1934,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
             towerRecaptured = true;
             resortTower.invalidateReflection();
           }
-          resortTower.captureReflection(world.pmrem, world.scene, hour, profile.tier === 'low' ? 128 : 256);
+          resortTower.captureReflection(world.pmrem, world.scene, hour, profile.tier === 'medium' ? 128 : 256);
         }
       }
     }
