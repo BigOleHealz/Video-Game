@@ -47,6 +47,20 @@ export function turnBone(bone: THREE.Object3D, axis: THREE.Vector3, angle: numbe
   bone.updateMatrixWorld(true);
 }
 
+/**
+ * Turns a bone by `angle` about `axis` (world) over the clip's pose, for a pose held frame after frame. The mixer only
+ * writes a bone when the clip's value changes, so on a held clip (the idle holds the spine still) the bone still carries
+ * last frame's turn: start again from the clip's own rotation then, or the turn would add up frame on frame until the
+ * body lay over (a rider on the bars, a driver in the footwell).
+ */
+export function leanSpine(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
+  const ud = bone.userData as { clipQ?: THREE.Quaternion; leanQ?: THREE.Quaternion };
+  if (ud.leanQ && ud.clipQ && bone.quaternion.equals(ud.leanQ)) bone.quaternion.copy(ud.clipQ);
+  ud.clipQ = (ud.clipQ ?? new THREE.Quaternion()).copy(bone.quaternion);
+  turnBone(bone, axis, angle);
+  ud.leanQ = (ud.leanQ ?? new THREE.Quaternion()).copy(bone.quaternion);
+}
+
 const pos = (o: THREE.Object3D): THREE.Vector3 => o.getWorldPosition(new THREE.Vector3());
 
 /**
