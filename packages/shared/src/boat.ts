@@ -89,6 +89,25 @@ const SCRAPE = 0.15;
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
+/**
+ * A boat's state lives on the snapshot's grid (steps per unit: speeds 1/100, yaw rate 1/1000, helm
+ * 1/127, attitude 1/10000), so the helmsman's prediction replays from exactly what the server had.
+ */
+const SPEED_GRID = 100;
+const SPIN_GRID = 1000;
+const STEER_GRID = 127;
+const ATTITUDE_GRID = 10000;
+const grid = (v: number, steps: number): number => Math.round(v * steps) / steps || 0;
+
+/** Eases toward a target on a grid: never stalls a step short (it moves at least one step), lands exactly. */
+function approach(value: number, target: number, k: number, steps: number): number {
+  const goal = grid(target, steps);
+  const gap = goal - value;
+  if (Math.abs(gap) <= 1 / steps + 1e-12) return goal;
+  const move = gap * k;
+  return grid(value + (Math.abs(move) < 1 / steps ? Math.sign(gap) / steps : move), steps);
+}
+
 export function createBoat(id: number, x: number, z: number, yaw: number, model: number = VehicleModel.Paloma): VehicleState {
   return { id, model, x, y: WATER_LEVEL, z, yaw, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0 };
 }
@@ -98,21 +117,17 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
   const spec = boatSpec(v);
   const throttle = clamp(input.throttle, -1, 1);
   const helm = clamp(input.steer, -1, 1);
-  v.steer += (helm - v.steer) * (1 - Math.exp(-HELM_RATE * dt));
-  if (Math.abs(v.steer - helm) < 1e-4) v.steer = helm;
+  v.steer = approach(v.steer, helm, 1 - Math.exp(-HELM_RATE * dt), STEER_GRID);
 
   const target = throttle * (throttle < 0 ? spec.astern : spec.ahead);
   const rate = !throttle ? spec.drag + spec.dragSpeed * Math.abs(v.speed) : target * v.speed < 0 ? spec.brake : spec.thrust;
-  v.speed += clamp(target - v.speed, -rate * dt, rate * dt);
-  if (!throttle && Math.abs(v.speed) < 0.01) v.speed = 0;
+  v.speed = grid(v.speed + clamp(target - v.speed, -rate * dt, rate * dt), SPEED_GRID);
 
   const targetSpin = (v.steer * spec.rudder * v.speed) / (spec.flow + Math.abs(v.speed));
-  v.spin += (targetSpin - v.spin) * (1 - Math.exp(-spec.response * dt));
-  if (Math.abs(v.spin) < 1e-4 && targetSpin === 0) v.spin = 0;
+  v.spin = approach(v.spin, targetSpin, 1 - Math.exp(-spec.response * dt), SPIN_GRID);
   // The stern swings out: the hull's track points outside its heading.
   const skid = clamp(-v.spin / spec.grip, -MAX_SKID, MAX_SKID);
-  v.lateral += (v.speed * Math.sin(skid) - v.lateral) * (1 - Math.exp(-spec.grip * dt));
-  if (Math.abs(v.lateral) < 1e-3 && v.speed === 0) v.lateral = 0;
+  v.lateral = approach(v.lateral, v.speed * Math.sin(skid), 1 - Math.exp(-spec.grip * dt), SPEED_GRID);
 
   const yaw0 = v.yaw;
   v.yaw = wrap(v.yaw - v.spin * dt);
@@ -128,10 +143,8 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
   const pitchTarget = -spec.trim * clamp(v.speed / spec.ahead, -0.4, 1);
   const rollTarget = clamp(v.spin * v.speed * spec.heel, -MAX_HEEL, MAX_HEEL);
   const k = 1 - Math.exp(-ATTITUDE_RATE * dt);
-  v.pitch += (pitchTarget - v.pitch) * k;
-  v.roll += (rollTarget - v.roll) * k;
-  if (Math.abs(v.pitch - pitchTarget) < 1e-5) v.pitch = pitchTarget;
-  if (Math.abs(v.roll - rollTarget) < 1e-5) v.roll = rollTarget;
+  v.pitch = approach(v.pitch, pitchTarget, k, ATTITUDE_GRID);
+  v.roll = approach(v.roll, rollTarget, k, ATTITUDE_GRID);
   v.pitchRate = v.rollRate = 0;
   v.y = WATER_LEVEL;
   return v;
@@ -185,8 +198,8 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
           vz -= hit.nz * share;
           const ox = -Math.sin(other.yaw) * other.speed + Math.cos(other.yaw) * other.lateral - hit.nx * share;
           const oz = -Math.cos(other.yaw) * other.speed - Math.sin(other.yaw) * other.lateral - hit.nz * share;
-          other.speed = -Math.sin(other.yaw) * ox - Math.cos(other.yaw) * oz;
-          other.lateral = Math.cos(other.yaw) * ox - Math.sin(other.yaw) * oz;
+          other.speed = grid(-Math.sin(other.yaw) * ox - Math.cos(other.yaw) * oz, SPEED_GRID);
+          other.lateral = grid(Math.cos(other.yaw) * ox - Math.sin(other.yaw) * oz, SPEED_GRID);
         }
         hooks?.bump?.(v, other, into);
       }
@@ -196,8 +209,9 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
     mz = vz * dt * rest;
     if (Math.hypot(mx, mz) < 1e-5) break;
   }
-  v.speed = -Math.sin(v.yaw) * vx - Math.cos(v.yaw) * vz;
-  v.lateral = Math.cos(v.yaw) * vx - Math.sin(v.yaw) * vz;
+  v.speed = grid(-Math.sin(v.yaw) * vx - Math.cos(v.yaw) * vz, SPEED_GRID);
+  v.lateral = grid(Math.cos(v.yaw) * vx - Math.sin(v.yaw) * vz, SPEED_GRID);
+  v.spin = grid(v.spin, SPIN_GRID);
   if (hardest > 0) hooks?.crash?.(v, hardest);
   physics.placeBox(v.id, v.x, v.z, v.yaw);
 }

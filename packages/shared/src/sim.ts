@@ -1,8 +1,9 @@
 import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
-import { inWater, isSwimming, resetSwim, startSwimming, stepClimb, stepSwim, stepVault, tryVault, type Hull, type SwimWorld } from './swim';
+import { breathe, inWater, isSwimming, resetSwim, startSwimming, stepClimb, stepSwim, stepVault, tryVault, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall } from './water';
 import { onLand } from './world/block';
+import { snapPlayerToWire } from './net/codec';
 import type { InputCommand } from './input';
 import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
@@ -104,7 +105,7 @@ export class Simulation {
     (this.layout.boats ?? []).forEach((pose, i) => {
       const id = BOAT_ID_BASE + i;
       const boat = createBoat(id, pose.x, pose.z, pose.yaw);
-      this.spawns.set(id, { ...pose, model: boat.model });
+      this.spawns.set(id, { ...pose, model: boat.model ?? 0 });
       this.setVehicle(boat);
     });
   }
@@ -168,6 +169,11 @@ export class Simulation {
   applyInput(id: number, input: InputCommand, dt: number): void {
     const p = this.players.get(id);
     if (!p) return;
+    this.step(id, p, input, dt);
+    snapPlayerToWire(p);
+  }
+
+  private step(id: number, p: SimPlayer, input: InputCommand, dt: number): void {
     // The dead don't move or drive; both sides know from the health in the snapshot.
     if (isDead(p)) {
       p.vx = 0;
@@ -200,6 +206,7 @@ export class Simulation {
     if (p.mode === MoveMode.Climb) return stepClimb(id, p, this.water, dt);
     if (isSwimming(p)) return stepSwim(id, p, input, this.water, dt);
     if (tryVault(p, input, this.water)) return stepVault(id, p, this.water, dt);
+    breathe(p, dt);
     const next = stepPlayer(p, input, dt);
     const resolved = this.physics.moveCharacter(id, next.x - p.x, next.z - p.z);
     // Velocity follows what actually happened, so walking into a wall doesn't build speed.

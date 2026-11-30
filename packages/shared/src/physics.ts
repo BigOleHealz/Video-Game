@@ -18,6 +18,8 @@ export const PLAYER_HALF_HEIGHT = 0.6;
 const CONTROLLER_OFFSET = 0.02;
 /** Capsule centre above the feet. */
 const CAPSULE_LIFT = PLAYER_HALF_HEIGHT + PLAYER_RADIUS + CONTROLLER_OFFSET;
+/** Half the height of the invisible wall over each seawall. */
+const RAIL_HALF = 10;
 
 export interface BoxShape {
   halfWidth: number;
@@ -67,6 +69,8 @@ export class PhysicsWorld {
   private rubbleKeys = new Set<string>();
   /** Ground slabs, by handle: vehicles ride on them, so their sweeps ignore them. */
   private ground = new Set<number>();
+  /** The invisible walls over the seawalls' parapets, by handle: shots and sight lines pass through them. */
+  private rails = new Set<number>();
   /** Swimmers move with their own controller: no stepping up or snapping down, and the bay has no floor collider. */
   private swimController: RAPIER.KinematicCharacterController;
   private dirty = true;
@@ -90,6 +94,11 @@ export class PhysicsWorld {
       const at = e.at + e.out * t;
       if (e.axis === 'x') this.world.createCollider(RAPIER.ColliderDesc.cuboid(half, wallHalf, t).setTranslation(mid, wallMid, at));
       else this.world.createCollider(RAPIER.ColliderDesc.cuboid(t, wallHalf, half).setTranslation(at, wallMid, mid));
+      // Above the parapet, an invisible wall: walkers slide along a full-height face (the parapet's top
+      // edge at hip height made the controller ride up and stall a tick, differently on each side).
+      // Bullets fly over it.
+      const rail = e.axis === 'x' ? RAPIER.ColliderDesc.cuboid(half, RAIL_HALF, t).setTranslation(mid, SEAWALL_TOP + RAIL_HALF, at) : RAPIER.ColliderDesc.cuboid(t, RAIL_HALF, half).setTranslation(at, SEAWALL_TOP + RAIL_HALF, mid);
+      this.rails.add(this.world.createCollider(rail).handle);
     }
     // The edge of the bay: invisible walls far out on the water, for swimmers and boats.
     {
@@ -375,7 +384,7 @@ export class PhysicsWorld {
    */
   raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): RayHit | null {
     this.flush();
-    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c));
+    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle));
     if (!hit) return null;
     const chunk = this.chunkByHandle.get(hit.collider.handle);
     if (chunk !== undefined) return { t: hit.timeOfImpact, chunk };

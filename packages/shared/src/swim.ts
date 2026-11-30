@@ -15,10 +15,12 @@ import type { Land } from './world/block';
  * feet hang SWIM_DRAFT below the surface and the chest is at the waterline.
  */
 
+/** Top of a swimmer above the feet: the physics capsule's height. */
+export const SWIM_HEIGHT = 1.84;
 /** Feet below the surface when floating. */
 export const SWIM_DRAFT = 1.25;
-/** Feet height of a swimmer at the surface. */
-export const SWIM_REST_Y = WATER_LEVEL - SWIM_DRAFT;
+/** Feet height of a swimmer at the surface (a float32 value, so it survives the wire exactly). */
+export const SWIM_REST_Y = Math.fround(WATER_LEVEL - SWIM_DRAFT);
 /** Breast stroke, and a hard crawl (Sprint), m/s. The old game swam at 3.05; real swimmers manage 1 to 2. */
 export const SWIM_SPEED = 1.9;
 export const SWIM_SPRINT = 3;
@@ -74,6 +76,17 @@ export const inWater = (p: PlayerState): boolean => !!p.mode && p.mode !== MoveM
 
 /** Metres below floating (0 at the surface). */
 export const swimDepth = (p: PlayerState): number => Math.max(0, SWIM_REST_Y - p.y);
+
+/** Breath is kept on a 1/1200 s grid (a tick's loss and gain are whole steps), so snapshots carry it exactly. */
+export const quantizeAir = (air: number): number => Math.round(air * 1200) / 1200;
+
+/** On dry land, breath comes back (after a long dive and a climb out). */
+export function breathe(p: PlayerState, dt: number): void {
+  if (p.air === undefined) return;
+  const air = quantizeAir(Math.min(BREATH, p.air + BREATH_RECOVERY * dt));
+  if (air >= BREATH) delete p.air;
+  else p.air = air;
+}
 
 /** Clears every swim field: back on foot. */
 export function resetSwim(p: PlayerState): void {
@@ -244,12 +257,12 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   // Never up into a hull: at a boat, the head stops under its keel.
   for (const h of world.hulls()) {
     if (!underHull(h, p.x, p.z)) continue;
-    const ceiling = h.keel - SWIM_HEAD - 0.05;
+    const ceiling = h.keel - SWIM_HEIGHT - 0.05;
     if (p.y <= ceiling + 1e-6 && y > ceiling) y = Math.max(p.y, ceiling);
   }
   if (Math.abs(SWIM_REST_Y - y) < 1e-4) y = SWIM_REST_Y;
   const under = SWIM_REST_Y - y > UNDERWATER;
-  air = under ? Math.max(0, air - dt) : Math.min(BREATH, air + BREATH_RECOVERY * dt);
+  air = quantizeAir(under ? Math.max(0, air - dt) : Math.min(BREATH, air + BREATH_RECOVERY * dt));
   if (air === 0) surfacing = true;
 
   // Horizontal: like walking, but slower to respond.
@@ -270,8 +283,7 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   else delete p.surfacing;
 }
 
-/** Top of a swimmer above the feet: the physics capsule's height. */
-const SWIM_HEAD = 1.84;
+
 
 function underHull(h: Hull, x: number, z: number): boolean {
   const dx = x - h.x;

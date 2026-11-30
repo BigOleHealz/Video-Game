@@ -67,6 +67,27 @@ describe('codec', () => {
     expect(decoded.peds[1]).toMatchObject({ id: 1004, health: 0, running: false });
   });
 
+  it('round-trips swim state exactly, and a boat\'s model', () => {
+    const swimmer = { id: 5, x: 50, y: -3.4, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, mode: 1, air: 12 + 7 / 30, surfacing: true, push: 3 };
+    const vaulting = { id: 6, x: 43, y: 0.5, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, mode: 2, move: 12, side: 0 };
+    const boat = { id: 50, x: 45.4, y: -0.9, z: 30, yaw: 0, speed: 4, lateral: -0.2, spin: 0.1, steer: -0.5, pitch: -0.02, pitchRate: 0, roll: 0.03, rollRate: 0, driver: 5, shift: 0, health: 250, wrecked: false, model: 1 };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [swimmer, vaulting], vehicles: [boat], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    const [a, b] = decoded.players;
+    // Breath lives on the sim's 1/1200 s grid, so it comes back bit for bit.
+    expect(a).toMatchObject({ mode: 1, surfacing: true, push: 3 });
+    expect(a?.air).toBe(Math.round((12 + 7 / 30) * 1200) / 1200);
+    expect(a?.move).toBeUndefined();
+    expect(b).toMatchObject({ mode: 2, move: 12, side: 0 });
+    expect(b?.air).toBeUndefined();
+    expect(decoded.vehicles[0]?.model).toBe(1);
+  });
+
+  it('carries the dive button (above the first byte of buttons)', () => {
+    const decoded = decode(encode({ type: MessageType.Input, inputs: [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: 1 << 8 | 1 << 7 }] }));
+    expect(decoded.type === MessageType.Input && decoded.inputs[0]?.buttons).toBe(1 << 8 | 1 << 7);
+  });
+
   it('rejects another protocol version', () => {
     const bytes = new Uint8Array(encode({ type: MessageType.Hello, playerId: 1, tick: 1 }));
     bytes[0] = PROTOCOL_VERSION + 1;
