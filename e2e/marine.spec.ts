@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { expect as baseExpect, test, type Page } from '@playwright/test';
+import { expect as baseExpect, test, type BrowserContext, type Page } from '@playwright/test';
 
 const expect = baseExpect.configure({ timeout: 30_000 });
 
@@ -7,13 +7,17 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 const PORT = 8791;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
+// Closed after the test even when it fails: a page left open keeps software-rendering the bay and
+// starves the next spec on the same runner (market.spec then never got its first snapshot).
+let context: BrowserContext | undefined;
 
 test.beforeAll(async () => {
   server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0' }, stdio: 'ignore' });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
 });
 
-test.afterAll(() => {
+test.afterAll(async () => {
+  await context?.close();
   server?.kill('SIGTERM');
 });
 
@@ -39,7 +43,8 @@ async function steer(page: Page, x: number, z: number): Promise<number> {
 
 test('walks off the promenade into the bay, swims to a cruiser, boards it and sails off without a snapback', async ({ browser }) => {
   test.setTimeout(240_000);
-  const page = await (await browser.newContext({ viewport: { width: 480, height: 270 } })).newPage();
+  context = await browser.newContext({ viewport: { width: 480, height: 270 } });
+  const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`http://127.0.0.1:5173/?quality=low&server=${encodeURIComponent(SERVER)}`);
