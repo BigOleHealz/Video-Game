@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, fract, mix, smoothstep, uniform, vec3 } from 'three/tsl';
+import { abs, atan, attribute, cameraPosition, dot, sin, float, fract, max, mix, normalWorld, positionWorld, reflect, smoothstep, uniform, vec3 } from 'three/tsl';
 import { RESORT_BUILDINGS, RESORT_TOWER, type Footprint } from '@game/shared';
 
 /** How many steps the shaft is built in: each is one storey's worth of turn (about 3.4 m of a 96 m shaft). */
@@ -157,13 +157,38 @@ export class ResortTower {
     const line = smoothstep(0.0, 0.08, floor).mul(smoothstep(1.0, 0.92, floor));
     const lit = fract(id.mul(0.7391).add(info.y.mul(3.17)).sin().mul(437.5)).greaterThan(0.3).select(float(1), float(0.12));
     const roof = info.y.greaterThanEqual(10);
-    const m = new THREE.MeshStandardNodeMaterial({ metalness: 0.35, roughness: 0.2 });
-    const gold = vec3(0.86, 0.46, 0.08);
-    const bronze = vec3(0.5, 0.25, 0.05);
+    // Mirrored gold glass, as glossy as the supercars' paint: a near-pure metal with a clear coat over it, so the sky and
+    // the bay slide across the facets. The mullion between floors and the roofs are duller.
+    const m = new THREE.MeshPhysicalNodeMaterial({ metalness: 0.85, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03 });
+    const gold = vec3(1.0, 0.58, 0.1);
+    const bronze = vec3(0.7, 0.28, 0.04);
+    const base = 0.7;
     // Bronze low down, richer gold up high, like a tinted curtain wall catching more sky with height.
     const tone = mix(bronze, gold, smoothstep(0, 100, info.x).mul(0.8).add(0.2));
-    m.colorNode = roof.select(vec3(0.3, 0.22, 0.1), mix(vec3(0.12, 0.08, 0.04), tone, line.mul(0.85).add(0.15)));
-    m.emissiveNode = roof.select(vec3(0), vec3(1.0, 0.72, 0.32).mul(lit).mul(line).mul(this.night.mul(1.4)));
+    m.colorNode = roof.select(vec3(0.3, 0.22, 0.1), mix(vec3(0.12, 0.08, 0.04), tone, line.mul(0.85).add(0.15)).mul(base));
+    m.metalnessNode = roof.select(float(0.3), mix(float(0.3), float(0.9), line));
+    m.roughnessNode = roof.select(float(0.6), mix(float(0.55), float(0.06), line));
+    // A mirror needs something to mirror, and the scene's sky map is dim by design (it must not outshine the sun). So the
+    // facets reflect their own bright sky and bay: a view-dependent gradient from a hazy horizon to deep blue above, the
+    // dark sea below, tinted by the gold, strongest at grazing angles. Each facet turns the gradient a different way, so
+    // the twist ripples.
+    const toFacet = positionWorld.sub(cameraPosition).normalize();
+    const mirror = reflect(toFacet, normalWorld).normalize();
+    const up = mirror.y;
+    const sky = mix(vec3(0.95, 0.93, 0.85), vec3(0.3, 0.55, 1.0), smoothstep(0.0, 0.75, up));
+    const sea = mix(vec3(0.95, 0.93, 0.85), vec3(0.12, 0.34, 0.45), smoothstep(0.0, -0.35, up));
+    // The city across the water: a dark skyline of towers of different heights, ringed round the horizon, with lit windows.
+    const az = atan(mirror.x, mirror.z);
+    const skyline = float(0.04).add(fract(sin(az.mul(16).floor().mul(12.9898)).mul(43758.5453)).mul(0.3));
+    const windows = sin(az.mul(220)).mul(sin(up.mul(300))).greaterThan(0.85).select(float(1), float(0));
+    const city = mix(vec3(0.1, 0.14, 0.24), vec3(1.0, 0.8, 0.45), windows.mul(0.55));
+    const inCity = up.greaterThan(-0.02).and(up.lessThan(skyline));
+    const world = inCity.select(city, up.greaterThan(0).select(sky, sea));
+    const glint = float(1).sub(abs(up.sub(0.18)).mul(3.5)).max(0).pow(2).mul(0.7);
+    const grazing = float(1).sub(max(dot(toFacet.negate(), normalWorld), 0)).pow(3);
+    const fresnel = float(0.45).add(grazing.mul(0.55));
+    const reflection = world.add(vec3(glint)).mul(tone.mul(1.25)).mul(fresnel).mul(float(1).sub(this.night)).mul(line);
+    m.emissiveNode = roof.select(vec3(0), vec3(1.0, 0.72, 0.32).mul(lit).mul(line).mul(this.night.mul(1.4)).add(reflection.mul(1.15)));
     this.material = m;
     const mesh = new THREE.Mesh(this.geometry, m);
     mesh.name = 'resort-tower:shaft';

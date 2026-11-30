@@ -17,57 +17,54 @@ export interface StaticBox {
  * The resort faces east, toward the mainland: the forecourt runs from the tower out to the quay's edge (x -76), with the
  * centaur fountain in the middle of a drive loop.
  */
-export const CASINO_DOOR = { x: -112.4, z: 52, radius: 2.8 } as const;
+export const CASINO_DOOR = { x: -112.4, z: 44, radius: 2.8 } as const;
 /**
  * Walking in works without pressing anything: on foot at the tower's face (x at or west of this), within half a door's width
  * of the door's centre line. The spot you step out onto (CASINO_DOOR_EXIT) is outside it, so leaving never re-enters.
  */
 export const CASINO_DOOR_WALK = { x: -113.0, halfWidth: 2.4 } as const;
 /** Where a player stands after leaving: at the door, facing the forecourt (east). */
-export const CASINO_DOOR_EXIT = { x: -111.6, z: 52, yaw: -Math.PI / 2 } as const;
+export const CASINO_DOOR_EXIT = { x: -111.6, z: 44, yaw: -Math.PI / 2 } as const;
 /**
  * The fountain's centre: a 2.4 m tiered basin with the centaur at its middle, standing in a green-marble pool 8 m in radius
  * (16 m across), with the valet drive looping round the pool between 9 and 13.6 m.
  */
-export const FOUNTAIN = { x: -92, z: 52, basin: 2.4, pool: 8, loopInner: 9, loopOuter: 13.6 } as const;
+export const FOUNTAIN = { x: -92, z: 44, basin: 2.4, pool: 8, loopInner: 9, loopOuter: 13.6 } as const;
 /** The forecourt slab: from the tower face (x -114) 38 m out to the quay's edge, and 44 m along it. */
-export const FORECOURT_SLAB = { x: -95, z: 52, hx: 19, hz: 22 } as const;
+export const FORECOURT_SLAB = { x: -95, z: 44, hx: 19, hz: 22 } as const;
 /** The valet stand: a small booth at the loop's south edge, with an awning. */
-export const VALET_STAND = { x: -84, z: 64.5, hx: 0.6, hz: 0.6, height: 2.3 } as const;
-/** The porte-cochere's trumpet column: a bronze stem that flares into the fan-ribbed canopy over the door. */
-export const CANOPY_COLUMN = { x: -109.5, z: 46, radius: 0.9, height: 5.2, spread: 9.5 } as const;
+export const VALET_STAND = { x: -84, z: 56.5, hx: 0.6, hz: 0.6, height: 2.3 } as const;
 /** The bronze statues that flank the approach: where each plinth stands. */
 export const FORECOURT_STATUES: readonly { x: number; z: number }[] = [
-  { x: -104, z: 37 },
-  { x: -104, z: 67 },
+  { x: -104, z: 29 },
+  { x: -104, z: 59 },
 ];
 /**
  * The courtyard's landscaping. Clipped boxwood hedges run along the slab's north and south edges (solid, but clear of the
- * z 70 walk in from the street); two small reflecting pools flank the marble walk to the door; rose beds are low enough to
+ * z 62 walk in from the street); two small reflecting pools flank the marble walk to the door; rose beds are low enough to
  * step through. The valet loop around the great pool is untouched.
  */
 export const COURTYARD_HEDGES: readonly StaticBox[] = [
-  { x: -95, y: 0.55, z: 31.8, hx: 17.5, hy: 0.55, hz: 0.6 },
-  { x: -95, y: 0.55, z: 72.2, hx: 17.5, hy: 0.55, hz: 0.6 },
+  { x: -95, y: 0.55, z: 23.8, hx: 17.5, hy: 0.55, hz: 0.6 },
+  { x: -95, y: 0.55, z: 64.2, hx: 17.5, hy: 0.55, hz: 0.6 },
 ];
 export const COURTYARD_POOLS: readonly StaticBox[] = [
-  { x: -108.5, y: 0.15, z: 41, hx: 2, hy: 0.15, hz: 3 },
-  { x: -108.5, y: 0.15, z: 63, hx: 2, hy: 0.15, hz: 3 },
+  { x: -108.5, y: 0.15, z: 33, hx: 2, hy: 0.15, hz: 3 },
+  { x: -108.5, y: 0.15, z: 55, hx: 2, hy: 0.15, hz: 3 },
 ];
 /** Rose beds (walkable): centre and half sizes. */
 export const COURTYARD_BEDS: readonly { x: number; z: number; hx: number; hz: number }[] = [-106, -96, -86].flatMap((x) => [
-  { x, z: 34, hx: 4, hz: 0.8 },
-  { x, z: 70.2, hx: 4, hz: 0.8 },
+  { x, z: 26, hx: 4, hz: 0.8 },
+  { x, z: 62.2, hx: 4, hz: 0.8 },
 ]);
 /** Topiary spheres either side of the marble walk and at the pool's corners. */
 export const COURTYARD_TOPIARY: readonly { x: number; z: number }[] = [
-  { x: -113, z: 48 }, { x: -113, z: 56 }, { x: -106.6, z: 48 }, { x: -106.6, z: 56 },
+  { x: -113, z: 40 }, { x: -113, z: 48 }, { x: -106.6, z: 40 }, { x: -106.6, z: 48 },
 ];
 
-/** Collision for the forecourt: the fountain's pool (a box inside the circle), the canopy's column and the valet booth. */
+/** Collision for the forecourt: the fountain's pool (a box inside the circle), and the valet booth. */
 export const FORECOURT_STATICS: readonly StaticBox[] = [
   { x: FOUNTAIN.x, y: 0.25, z: FOUNTAIN.z, hx: 5.6, hy: 0.25, hz: 5.6 },
-  { x: CANOPY_COLUMN.x, y: CANOPY_COLUMN.height / 2, z: CANOPY_COLUMN.z, hx: CANOPY_COLUMN.radius * 0.8, hy: CANOPY_COLUMN.height / 2, hz: CANOPY_COLUMN.radius * 0.8 },
   ...FORECOURT_STATUES.map((p): StaticBox => ({ x: p.x, y: 1.2, z: p.z, hx: 0.65, hy: 1.2, hz: 0.65 })),
   ...COURTYARD_HEDGES,
   ...COURTYARD_POOLS,
