@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { Buttons, initPhysics, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, BLAST_RADIUS, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH } from '@game/shared';
 import { Room } from './room';
 import { HONK_AFTER_TICKS } from './traffic';
+import { CALL_TICKS, COWER_CHANCE } from './pedestrians';
 
 beforeAll(() => initPhysics());
 
@@ -229,5 +230,81 @@ describe('pedestrians', () => {
       honks += room.snapshotVehicles().filter((v) => v.horn).length;
     });
     expect(honks).toBe(0);
+  });
+
+  it('some people close to gunfire cower where they stand for a few seconds, then run', () => {
+    const room = new Room(MAINLAND, { peds: 16 });
+    const people = [...room.peds.peds.values()];
+    const at = { x: people[0]!.x, z: people[0]!.z };
+    room.peds.alarm(at.x, at.z, 30, room.tick);
+    room.step();
+    const near = people.filter((p) => Math.hypot(p.x - at.x, p.z - at.z) < 9);
+    const snap = () => new Map(room.peds.snapshot().map((q) => [q.id, q]));
+    const cowering = people.filter((p) => snap().get(p.id)?.cower);
+    // Only the near ones, and not all of them.
+    expect(cowering.every((p) => near.includes(p))).toBe(true);
+    expect(people.filter((p) => Math.hypot(p.x - at.x, p.z - at.z) >= 9 && Math.hypot(p.x - at.x, p.z - at.z) < 30).every((p) => p.fleeUntil > room.tick && !snap().get(p.id)!.cower)).toBe(true);
+    // Force the case: a crowd standing right by the shot.
+    for (const p of people) {
+      p.x = at.x + (p.id % 4) - 1.5;
+      p.z = at.z + Math.floor((p.id % 16) / 4) - 1.5;
+      p.fleeUntil = 0;
+      p.cowerUntil = 0;
+    }
+    room.peds.alarm(at.x, at.z, 30, room.tick);
+    const down = people.filter((p) => (p.cowerUntil ?? 0) > room.tick);
+    expect(down.length).toBeGreaterThan(16 * COWER_CHANCE * 0.4);
+    expect(down.length).toBeLessThan(16 * Math.min(1, COWER_CHANCE * 2));
+    const where = new Map(down.map((p) => [p.id, { x: p.x, z: p.z }]));
+    run(room, 60);
+    for (const p of down) {
+      expect(Math.hypot(p.x - where.get(p.id)!.x, p.z - where.get(p.id)!.z)).toBeLessThan(0.05);
+      expect(snap().get(p.id)).toMatchObject({ cower: true, running: false });
+    }
+    // Shot while cowering: up and running at once.
+    room.peds.damage(down[0]!.id, 10, room.tick);
+    room.step();
+    expect(snap().get(down[0]!.id)).toMatchObject({ cower: false, running: true });
+    run(room, 6 * 30);
+    for (const p of down.slice(1)) expect(snap().get(p.id)!.cower).toBe(false);
+    expect(down.slice(1).some((p) => Math.hypot(p.x - where.get(p.id)!.x, p.z - where.get(p.id)!.z) > 5)).toBe(true);
+  });
+
+  /** A in clear view of the first pedestrian, 8 m behind them, firing into the air. */
+  const shootNear = () => {
+    const room = new Room(MAINLAND, { peds: 16, police: true });
+    const a = room.addPlayer();
+    const witness = [...room.peds.peds.values()][0]!;
+    room.sim.setPlayer(a.id, { x: witness.x, y: 0, z: witness.z + 8, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.receiveInputs(a.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, pitch: 1.2, view: room.tick, buttons: Buttons.Fire }]);
+    room.step();
+    room.receiveInputs(a.id, [{ seq: 2, moveX: 0, moveZ: 0, yaw: 0, pitch: 1.2, view: room.tick, buttons: 0 }]);
+    return { room, a, witness };
+  };
+
+  it('a witness to a shooting phones the police: a star once the call gets through', () => {
+    const { room, a, witness } = shootNear();
+    expect(room.peds.callers()).toEqual([witness.id]);
+    run(room, CALL_TICKS - 10);
+    expect(room.police.view(a.id, room.tick).stars).toBe(0);
+    run(room, 15);
+    expect(room.police.view(a.id, room.tick).stars).toBe(1);
+    expect(room.peds.callers()).toEqual([]);
+  });
+
+  it('a witness knocked down before getting through never calls, and nobody calls about shooting out of sight', () => {
+    const { room, a, witness } = shootNear();
+    run(room, 30);
+    room.peds.knockDown(witness.id, room.tick);
+    run(room, CALL_TICKS + 30);
+    expect(room.police.view(a.id, room.tick).stars).toBe(0);
+    // Far from everyone: no witness.
+    const lone = new Room(MAINLAND, { peds: 16, police: true });
+    const b = lone.addPlayer();
+    for (const p of lone.peds.peds.values()) p.x += 500;
+    lone.step();
+    lone.receiveInputs(b.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, pitch: 1.2, view: lone.tick, buttons: Buttons.Fire }]);
+    lone.step();
+    expect(lone.peds.callers()).toEqual([]);
   });
 });

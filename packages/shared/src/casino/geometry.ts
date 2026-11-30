@@ -12,10 +12,22 @@ export interface StaticBox {
   hz: number;
 }
 
-/** Street door on Palma de Sal's south face, on the sidewalk of the street at z 61. */
-export const CASINO_DOOR = { x: -62, z: 54, radius: 3 } as const;
-/** Where a player stands after leaving: on the sidewalk, facing away from the tower. */
-export const CASINO_DOOR_EXIT = { x: -62, z: 55, yaw: Math.PI } as const;
+/**
+ * Palma de Sal's street door, on the tower's south face (z 45) at the back of the valet forecourt. The forecourt
+ * runs from the tower to the sidewalk (z 53), with the centaur fountain in the middle of a drive loop.
+ */
+export const CASINO_DOOR = { x: -62, z: 46.6, radius: 2.8 } as const;
+/** Where a player stands after leaving: at the door, facing the street. */
+export const CASINO_DOOR_EXIT = { x: -62, z: 47.4, yaw: Math.PI } as const;
+/** The fountain's centre; its basin is a 1.7 m circle and the valet loop runs round it between 2.2 and 3.7 m. */
+export const FOUNTAIN = { x: -62, z: 50.2, basin: 1.7, loopInner: 2.2, loopOuter: 3.7 } as const;
+/** The valet stand: a small booth at the loop's west edge, with an awning. */
+export const VALET_STAND = { x: -68.4, z: 49.6, hx: 0.6, hz: 0.6, height: 2.3 } as const;
+/** Collision for the forecourt: the fountain's basin (a box inside the circle) and the valet booth. */
+export const FORECOURT_STATICS: readonly StaticBox[] = [
+  { x: FOUNTAIN.x, y: 0.4, z: FOUNTAIN.z, hx: 1.5, hy: 0.4, hz: 1.5 },
+  { x: VALET_STAND.x, y: VALET_STAND.height / 2, z: VALET_STAND.z, hx: VALET_STAND.hx, hy: VALET_STAND.height / 2, hz: VALET_STAND.hz },
+];
 
 /**
  * The pocket room: the gaming floor in the north (z 142..158) and the lobby in the south (z 158..172), split by a

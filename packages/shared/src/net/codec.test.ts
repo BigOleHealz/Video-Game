@@ -39,7 +39,7 @@ describe('codec', () => {
       { id: 2, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 0, wrecked: true, occupant: 7, police: true, siren: true, horn: true, fuel: 0 },
     ];
     const blasts = [{ x: -12.5, y: 0.75, z: 44.125 }];
-    const peds = [{ id: 1003, x: 6.5, y: 0, z: -2.25, yaw: 1.25, health: 39.5, running: true, down: true, look: 7 }, { id: 1004, x: -6.5, y: 0, z: 20, yaw: 0, health: 0, running: false, down: false, look: 0 }];
+    const peds = [{ id: 1003, x: 6.5, y: 0, z: -2.25, yaw: 1.25, health: 39.5, running: true, down: true, look: 7 }, { id: 1004, x: -6.5, y: 0, z: 20, yaw: 0, health: 0, running: false, down: false, look: 0 }, { id: 1005, x: 1, y: 0, z: 1, yaw: 0, health: 40, running: false, down: false, look: 2, cower: true }];
     const swings = [{ attacker: 3, kind: 'swing' as const, target: 0 }, { attacker: 3, kind: 'person' as const, target: 1003 }, { attacker: 4, kind: 'vehicle' as const, target: 2 }];
     const pickups = [{ id: 1, weapon: 3, x: 6.5, y: 0, z: 44 }, { id: 1001, weapon: 2, x: -12.25, y: 0.5, z: 7.75 }];
     const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds, drops: [{ id: 65535, x: -3.25, y: 0, z: 12.5 }], swings, pickups }));
@@ -84,7 +84,8 @@ describe('codec', () => {
     expect(decoded.blasts).toEqual(blasts);
     expect(decoded.peds[0]).toMatchObject({ id: 1003, x: 6.5, z: -2.25, health: 40, running: true, down: true, look: 7 });
     expect(decoded.peds[0]!.yaw).toBeCloseTo(1.25, 3);
-    expect(decoded.peds[1]).toMatchObject({ id: 1004, health: 0, running: false, down: false });
+    expect(decoded.peds[1]).toMatchObject({ id: 1004, health: 0, running: false, down: false, cower: false });
+    expect(decoded.peds[2]).toMatchObject({ id: 1005, down: false, cower: true });
   });
 
   it('round-trips swim state exactly, and a boat\'s model', () => {

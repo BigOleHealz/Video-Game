@@ -13,6 +13,8 @@ export const MAX_HEAT = 15;
 export const HEAT_POINTS = {
   /** Taking a car someone else was driving. */
   theft: 1,
+  /** Shooting in the street, phoned in by a witness. */
+  shooting: 1,
   /** Killing a person (pedestrian or player). */
   defeat: 2,
   /** Blowing up a vehicle. */
