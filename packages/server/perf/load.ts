@@ -9,18 +9,47 @@
  *
  * Budgets (docs/PLAN.md) are for Render's 0.5 CPU. Unthrottled CI runs about twice as fast,
  * so the gate here is half the budget: mean tick under 2 ms and p99 under 4 ms.
+ *
+ * It also times the whole bay's sea life alone (Marine.step) against MARINE_BUDGET_MS. That check lived in the unit
+ * tests, where a shared runner's noise (0.04 to 0.10 ms whatever the code) swamped a real cost near 0.01 ms; here it
+ * runs on the perf job's runner, before the bots start.
  */
 import { performance } from 'node:perf_hooks';
 import { startBot } from './bots';
 import { startGameServer } from '../src/game-server';
 import { TRAFFIC_COUNT } from '../src/traffic';
 import { PED_COUNT } from '../src/pedestrians';
+import { CITY, createRng, initPhysics } from '@game/shared';
+import { Marine } from '../src/marine';
+import { Room } from '../src/room';
 
 const SECONDS = Number(process.env.PERF_SECONDS ?? 20);
 const BOTS = 16;
 const MEAN_BUDGET_MS = Number(process.env.PERF_MEAN_MS ?? 2);
 const HEAP_GROWTH_MB = 5;
 const P99_BUDGET_MS = Number(process.env.PERF_P99_MS ?? 4);
+const MARINE_BUDGET_MS = Number(process.env.PERF_MARINE_MS ?? 0.05);
+
+/**
+ * One Marine.step for the whole bay, in ms: the best of five 600-tick batches after 100 s of game time, so the JIT has
+ * compiled the hot paths (a server runs for hours) and another process stealing a batch says nothing about the bay.
+ */
+async function marineStepMs(): Promise<number> {
+  await initPhysics();
+  const room = new Room(CITY);
+  const marine = new Marine(room.sim, createRng(9));
+  for (let t = 1; t < 3000; t++) marine.step(t);
+  let ms = Infinity;
+  let t = 3000;
+  for (let batch = 0; batch < 5; batch++) {
+    const start = performance.now();
+    for (let i = 0; i < 600; i++) marine.step(t++);
+    ms = Math.min(ms, (performance.now() - start) / 600);
+  }
+  room.sim.dispose();
+  return ms;
+}
+const marineMs = await marineStepMs();
 
 const server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: TRAFFIC_COUNT, peds: Number(process.env.PEDS ?? PED_COUNT), police: true, marine: true });
 const samples: number[] = [];
@@ -62,12 +91,14 @@ const result = {
   meanSnapshotBytes: Math.round(snapshotBytes / Math.max(1, snapshotCount)),
   rssMb: +(rssEnd / 1e6).toFixed(1), // includes the 16 bot clients in this process
   heapGrowthMb: +((heapEnd - heapStart) / 1e6).toFixed(2),
+  marineStepMs: +marineMs.toFixed(4),
 };
 console.log(JSON.stringify(result, null, 2));
 const failures: string[] = [];
 if (result.meanTickMs > MEAN_BUDGET_MS) failures.push(`mean tick ${result.meanTickMs} ms > ${MEAN_BUDGET_MS} ms`);
 if (result.p99TickMs > P99_BUDGET_MS) failures.push(`p99 tick ${result.p99TickMs} ms > ${P99_BUDGET_MS} ms`);
 if (gc && result.heapGrowthMb > HEAP_GROWTH_MB) failures.push(`heap grew ${result.heapGrowthMb} MB after GC (> ${HEAP_GROWTH_MB} MB): something is leaking`);
+if (result.marineStepMs > MARINE_BUDGET_MS) failures.push(`sea life ${result.marineStepMs} ms a tick > ${MARINE_BUDGET_MS} ms`);
 if (result.chunksDestroyed === 0) failures.push('the driver bot never hit the café, so the run did not include destruction');
 if (failures.length) {
   console.error('Server perf over budget:\n- ' + failures.join('\n- '));
