@@ -420,11 +420,18 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   }, [car.x - self.x, car.z - self.z]);
   await game(a, (g) => g.press('KeyW', true));
   // Re-aim at the car while walking, so we round the car's corner instead of pushing into it.
+  // On a failure, say where A started, where the car was, and A's last few steps.
+  const walk: string[] = [];
   await expect.poll(async () => {
     const s = (await game(a, (g) => g.self))!;
     await a.evaluate(([dx, dz]) => (window as unknown as { __game: { setYaw(y: number): void } }).__game.setYaw(Math.atan2(-dx!, -dz!)), [car.x - s.x, car.z - s.z]);
+    walk.push(`${s.x.toFixed(1)},${s.z.toFixed(1)}`);
+    if (walk.length > 8) walk.shift();
     return Math.hypot(s.x - car.x, s.z - car.z);
-  }, { timeout: 20_000, intervals: [200] }).toBeLessThan(4);
+  }, { timeout: 20_000, intervals: [200] }).toBeLessThan(4).catch(async (e: Error) => {
+    const now = await cheetah();
+    throw new Error(`${e.message}\nA from ${self.x.toFixed(1)},${self.z.toFixed(1)} to the car at ${car.x.toFixed(1)},${car.z.toFixed(1)} (now ${now ? `${now.x.toFixed(1)},${now.z.toFixed(1)}` : 'gone'}); A's last steps: ${walk.join(' ')}`);
+  });
   await game(a, (g) => g.press('KeyW', false));
 
   await game(a, (g) => g.press('KeyE', true));
