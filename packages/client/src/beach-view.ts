@@ -1,7 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BEACH_SETS, BEACH_UMBRELLA, createRng, HARBOR_BEACH, LOUNGER, loungerAt, shoreEdges, type BlockLayout, type Land } from '@game/shared';
-import { edgeOf } from './beach-shore';
+import { BEACH_SETS, BEACH_UMBRELLA, createRng, edgeOf, HARBOR_BEACH, LOUNGER, loungerAt, shoreEdges, type BlockLayout, type Land } from '@game/shared';
 
 /** Metres from the beach's edge beyond which the dressing isn't drawn. */
 const DRESSING_RANGE = 130;
@@ -90,7 +89,7 @@ function grassTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Grass tufts along the inside of the beach's shore ridge, in patches, plus a few round the edges of the sand. */
+/** Grass tufts along the top of the beach's slope, in patches, plus a few round the edges of the sand. */
 export function grassTufts(lands: readonly Land[], count: number): { x: number; z: number; size: number; yaw: number }[] {
   const out: { x: number; z: number; size: number; yaw: number }[] = [];
   const rng = createRng(0xd0e5);
