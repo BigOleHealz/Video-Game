@@ -4,11 +4,17 @@ import type { LandRect } from './shore';
 /**
  * Everything standing in the bay that the water should foam against, and the shelves of seabed
  * round each island that show through the water. Solid land (the mainland, Harbor Key, its beach)
- * counts out to the face of its seawall. Bridges don't: the water runs under them, and their piers
+ * counts out to the face of its seawall, a beach out to its waterline. Bridges don't: the water runs under them, and their piers
  * come in as structures (water/causeway.ts). Lands that touch share one shelf.
  */
+/** Metres out from a sandy land's edge where its sloped shore meets the water (beach-shore.ts), so the foam sits on the waterline. */
+export const BEACH_WATERLINE = 1.2;
+
 export function bayLands(world: readonly Land[], seawall: number, structures: readonly LandRect[] = []): { lands: LandRect[]; shelves: LandRect[] } {
-  const solid = world.filter((l) => l.kind !== 'bridge').map((l) => ({ x0: l.west - seawall, x1: l.east + seawall, z0: l.north - seawall, z1: l.south + seawall }));
+  const solid = world.filter((l) => l.kind !== 'bridge').map((l) => {
+    const pad = l.kind === 'sand' ? Math.max(seawall, BEACH_WATERLINE) : seawall;
+    return { x0: l.west - pad, x1: l.east + pad, z0: l.north - pad, z1: l.south + pad };
+  });
   const shelves: LandRect[] = [];
   for (const r of solid) {
     let merged = { ...r };
