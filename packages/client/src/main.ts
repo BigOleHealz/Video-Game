@@ -57,6 +57,7 @@ import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { CarFleet, type CarPose } from './car-fleet';
+import { orbitPosition } from './orbit-camera';
 import { stylesFor, styleIndexFor } from './car-styles';
 import { PedestrianView } from './pedestrians-view';
 import { DriversView } from './drivers-view';
@@ -1350,12 +1351,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
     const lowest = swimmer ? seabedY(CITY.lands, target.x, target.z) + 0.4 : 0.3;
-    camera.position.set(
-      target.x + Math.sin(input.yaw) * Math.cos(input.pitch) * distance,
-      // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
-      Math.max(lowest, target.y - Math.sin(input.pitch) * distance + (onBoat ? 3 : 0)),
-      target.z + Math.cos(input.yaw) * Math.cos(input.pitch) * distance,
-    );
+    // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
+    const ceiling = casino ? CASINO_ROOM.height - 0.4 : bankRoom ? BANK_ROOM.height - 0.4 : Infinity;
+    // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
+    const orbit = orbitPosition(target, input.yaw, input.pitch, distance, lowest, ceiling, onBoat ? 3 : 0);
+    camera.position.set(orbit.x, orbit.y, orbit.z);
     // Inside the gaming room the orbit camera stays within its walls and ceiling.
     if (casino) {
       camera.position.x = Math.max(CASINO_ROOM.x - CASINO_ROOM.hx + 0.4, Math.min(CASINO_ROOM.x + CASINO_ROOM.hx - 0.4, camera.position.x));
