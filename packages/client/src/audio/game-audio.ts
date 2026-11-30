@@ -34,7 +34,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire'];
+const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery'];
 const MUTE_KEY = 'audio.muted';
 
 function readMuted(): boolean {
@@ -183,8 +183,8 @@ export class GameAudio {
     chain.place(p, level);
     const src = bus.ctx.createBufferSource();
     src.buffer = buffer;
-    // A small random pitch keeps repeated takes from sounding cloned.
-    src.playbackRate.value = (opts.rate ?? 1) * (1 + 0.045 * (2 * unit(seed) - 1));
+    // A small random pitch keeps repeated takes from sounding cloned. A voice keeps its own.
+    src.playbackRate.value = (opts.rate ?? 1) * (1 + (profile === PROFILES.voice ? 0 : 0.045) * (2 * unit(seed) - 1));
     src.connect(chain.input);
     this.active++;
     src.onended = () => {
@@ -206,6 +206,11 @@ export class GameAudio {
     const far = distantBlend(d);
     if (far < 1) this.play(name, from, PROFILES.gun, { own, level: 1 - far });
     if (far > 0) this.play(`${name}-far`, from, PROFILES.gun, { own, level: far });
+  }
+
+  /** The robber's line at the teller counter, as the teller job starts. */
+  bankRobbery(at: { x: number; z: number }): void {
+    this.play('bank-robbery', { x: at.x, y: 1.6, z: at.z }, PROFILES.voice, {});
   }
 
   /** Our own shot, the moment we fire it (the server's echo of it arrives a round trip later). */
