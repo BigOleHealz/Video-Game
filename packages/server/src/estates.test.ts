@@ -4,15 +4,8 @@ import { Room } from './room';
 
 beforeAll(() => initPhysics());
 
-// Lantern Point isn't in CITY yet: give it the two estate buildings on the mainland's south edge.
-const LAYOUT: BlockLayout = {
-  ...CITY,
-  buildings: [
-    ...CITY.buildings,
-    { id: 'estate-palazzo-mare', kind: 'hero', x: -40, z: 50, w: 16, d: 12, h: 10 },
-    { id: 'estate-casa-luma', kind: 'hero', x: -10, z: 50, w: 12, d: 10, h: 8 },
-  ] as BlockLayout['buildings'],
-};
+// Lantern Point's two estates are in CITY.
+const LAYOUT: BlockLayout = CITY;
 const [PALAZZO, CASA] = ESTATES;
 
 function setup() {
@@ -40,9 +33,16 @@ function setup() {
 }
 
 describe('Estates', () => {
-  it('has a door only for estates whose building is in the layout', () => {
-    expect(new Room(CITY).estates.doors).toHaveLength(CITY.buildings.some((b) => b.id === PALAZZO!.building) ? 2 : 0);
-    expect(new Room(LAYOUT).estates.doors.map((d) => d.estate.id)).toEqual(['palazzo', 'casa']);
+  it('has a door only for estates whose building is in the layout, each on open ground', () => {
+    expect(new Room(CITY).estates.doors.map((d) => d.estate.id)).toEqual(['palazzo', 'casa']);
+    const bare: BlockLayout = { ...CITY, buildings: CITY.buildings.filter((b) => !b.id.startsWith('estate-')) };
+    expect(new Room(bare).estates.doors).toHaveLength(0);
+    // The door and the step you come back out on are outside every footprint (Casa Luma's opens into its court).
+    for (const door of new Room(CITY).estates.doors) {
+      for (const p of [door, door.exit]) {
+        expect(CITY.buildings.some((b) => Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.z - b.z) < b.d / 2)).toBe(false);
+      }
+    }
   });
 
   it('goes in at the front door and out again by the study door', () => {
