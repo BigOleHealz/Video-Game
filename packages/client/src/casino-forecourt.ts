@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CANOPY_COLUMN, CASINO_DOOR, FORECOURT_SLAB, FORECOURT_STATUES, FOUNTAIN, VALET_STAND } from '@game/shared';
+import { CANOPY_COLUMN, COURTYARD_BEDS, COURTYARD_HEDGES, COURTYARD_POOLS, COURTYARD_TOPIARY, CASINO_DOOR, FORECOURT_SLAB, FORECOURT_STATUES, FOUNTAIN, VALET_STAND } from '@game/shared';
 import type { AssetLibrary } from './assets';
 
 /** The museum scan of the Young Centaur (CC0, Wawel Royal Castle): a bronze-toned figure on the fountain's top. */
@@ -150,9 +150,56 @@ export class CasinoForecourtView {
     sign.position.set(v.x, v.height - 0.05, v.z + v.hz + 0.05);
     this.group.add(sign);
 
+
+    // The courtyard's landscaping. Travertine panels are cut by thin gold lines (broken where the valet loop's apron lies),
+    // a white marble walk runs from the loop to the door, boxwood hedges edge the slab, rose beds and topiary soften it, and
+    // two small reflecting pools flank the walk.
+    const hedge: THREE.BufferGeometry[] = [];
+    const roses: THREE.BufferGeometry[] = [];
+    const pools: THREE.BufferGeometry[] = [];
+    {
+      const sl = FORECOURT_SLAB;
+      const x0 = sl.x - sl.hx + 0.4, x1 = sl.x + sl.hx - 0.4, z0 = sl.z - sl.hz + 0.4, z1 = sl.z + sl.hz - 0.4;
+      const clear = FOUNTAIN.loopOuter + 2.8;
+      const segs = (a0: number, a1: number, c: number, d: number): [number, number][] => {
+        if (Math.abs(d) >= clear) return [[a0, a1]];
+        const half = Math.sqrt(clear * clear - d * d);
+        const out: [number, number][] = [];
+        if (c - half - a0 > 0.3) out.push([a0, Math.min(a1, c - half)]);
+        if (a1 - (c + half) > 0.3) out.push([Math.max(a0, c + half), a1]);
+        return out;
+      };
+      for (let z = z0 + 4; z < z1 - 1; z += 4) for (const [a, b] of segs(x0, x1, fx, z - fz)) gold.push(box(b - a, 0.008, 0.06, (a + b) / 2, 0.034, z));
+      for (let x = x0 + 4; x < x1 - 1; x += 4) for (const [a, b] of segs(z0, z1, fz, x - fx)) gold.push(box(0.06, 0.008, b - a, x, 0.034, (a + b) / 2));
+    }
+    marble.push(box(9.4, 0.02, 5.6, -110, 0.05, CASINO_DOOR.z));
+    gold.push(box(9.4, 0.012, 0.1, -110, 0.065, CASINO_DOOR.z - 2.8), box(9.4, 0.012, 0.1, -110, 0.065, CASINO_DOOR.z + 2.8));
+    for (const h of COURTYARD_HEDGES) {
+      hedge.push(box(h.hx * 2, h.hy * 2, h.hz * 2, h.x, h.hy, h.z));
+      for (let k = -h.hx + 1.2; k < h.hx; k += 4.8) hedge.push(new THREE.SphereGeometry(0.85, 14, 10).translate(h.x + k, h.hy * 2 + 0.3, h.z));
+      gold.push(box(h.hx * 2 + 0.2, 0.06, h.hz * 2 + 0.2, h.x, 0.03, h.z));
+    }
+    for (const b of COURTYARD_BEDS) {
+      marble.push(box(b.hx * 2 + 0.25, 0.28, b.hz * 2 + 0.25, b.x, 0.14, b.z));
+      hedge.push(box(b.hx * 2, 0.34, b.hz * 2, b.x, 0.17, b.z));
+      for (let i = 0; i < 9; i++) roses.push(new THREE.SphereGeometry(0.2, 8, 6).translate(b.x - b.hx + 0.5 + (i / 8) * (b.hx * 2 - 1), 0.4, b.z + (i % 2 ? 0.3 : -0.3)));
+    }
+    for (const t of COURTYARD_TOPIARY) {
+      gold.push(cylinder(0.32, 0.38, 0.5, t.x, 0, t.z, 12));
+      hedge.push(new THREE.SphereGeometry(0.75, 16, 12).translate(t.x, 1.3, t.z));
+    }
+    for (const p of COURTYARD_POOLS) {
+      marble.push(box(p.hx * 2 + 0.5, 0.3, 0.25, p.x, 0.15, p.z - p.hz - 0.12), box(p.hx * 2 + 0.5, 0.3, 0.25, p.x, 0.15, p.z + p.hz + 0.12));
+      marble.push(box(0.25, 0.3, p.hz * 2, p.x - p.hx - 0.12, 0.15, p.z), box(0.25, 0.3, p.hz * 2, p.x + p.hx + 0.12, 0.15, p.z));
+      gold.push(box(p.hx * 2 + 0.2, 0.02, p.hz * 2 + 0.2, p.x, 0.04, p.z));
+      green.push(box(p.hx * 2, 0.02, p.hz * 2, p.x, 0.2, p.z));
+      pools.push(new THREE.PlaneGeometry(p.hx * 2, p.hz * 2).rotateX(-Math.PI / 2).translate(p.x, 0.22, p.z));
+      lamps.push(box(p.hx * 2 + 0.3, 0.04, 0.06, p.x, 0.31, p.z - p.hz - 0.12), box(p.hx * 2 + 0.3, 0.04, 0.06, p.x, 0.31, p.z + p.hz + 0.12));
+    }
+
     for (const p of STATUE_SPOTS) stone.push(box(1.3, 0.5, 1.3, p.x, 0.25, p.z));
     const parts: [THREE.BufferGeometry[], THREE.Material][] = [
-      [stone, std(0xcbc3b0, 0.85)],
+      [stone, std(0xe2d3b4, 0.55, 0.05)],
       [paving, std(0x4b4944, 0.8)],
       [marble, std(0xf1e8d2, 0.25)],
       [gold, std(0xd6b256, 0.3, 0.85)],
@@ -160,6 +207,8 @@ export class CasinoForecourtView {
       [dark, std(0x1b1b20, 0.45, 0.3)],
       [awning, std(0x1d5c57, 0.7)],
       [green, std(0x1f6b4c, 0.2, 0.1)],
+      [hedge, std(0x2f6b34, 0.9)],
+      [roses, std(0xd24a73, 0.6, 0, 0x6a1030, 0.25)],
       [bronze, Object.assign(std(0xa8742f, 0.3, 0.9), { side: THREE.DoubleSide })],
     ];
     for (const [geos, mat] of parts) {
@@ -198,6 +247,8 @@ export class CasinoForecourtView {
       const curve = new THREE.QuadraticBezierCurve3(from.setY(0.5), mid.setY(i % 2 ? 4.6 : 3.2), to.setY(0.52));
       jets.push(new THREE.TubeGeometry(curve, 14, 0.05, 5, false));
     }
+    this.group.add(new THREE.Mesh(mergeGeometries(pools, false)!, waterMat));
+    for (const g of pools) g.dispose();
     const jetMesh = new THREE.Mesh(mergeGeometries(jets, false)!, waterMat);
     for (const j of jets) j.dispose();
     this.group.add(jetMesh);
