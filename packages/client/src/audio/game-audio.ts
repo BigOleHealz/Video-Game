@@ -25,6 +25,9 @@ export interface AudioOptions {
   footsteps?: boolean;
 }
 
+/** Low-pass cutoff (Hz) for a sound heard through water. */
+const UNDERWATER_CUTOFF = 800;
+
 /** The key that mutes and unmutes. Not M: that's the map, and sharing it muted the game every time the map opened. */
 export const MUTE_KEY_CODE = 'KeyN';
 
@@ -35,10 +38,41 @@ export function soundLabel(state: string, muted: boolean, touch: boolean): strin
   return muted ? 'SOUND OFF' : 'SOUND ON';
 }
 
+/** The key that changes the car radio's station, the last press turning it off. Only while driving. */
+export const RADIO_KEY_CODE = 'KeyO';
+/** The car radio's stations. One for now: the artist-supplied songs on shuffle. */
+export const RADIO_STATIONS = ['BAY FM'] as const;
+/** Off, as a station index. */
+export const RADIO_OFF = -1;
+
+/** The station after `station`: through each one in turn, then off, then back to the first. */
+export function nextStation(station: number, count: number = RADIO_STATIONS.length): number {
+  return station === RADIO_OFF ? (count > 0 ? 0 : RADIO_OFF) : station + 1 < count ? station + 1 : RADIO_OFF;
+}
+
+/** What the radio button says. */
+export function radioLabel(station: number, touch: boolean): string {
+  const name = station === RADIO_OFF ? 'RADIO OFF' : `RADIO: ${RADIO_STATIONS[station] ?? RADIO_STATIONS[0]}`;
+  return touch ? name : `${name} · O`;
+}
+
+/** Where the station is kept: for the browser session, so a rejoin or a new car keeps it, and a new visit starts with music. */
+const RADIO_KEY = 'audio.radio';
+
+function readStation(): number {
+  try {
+    const v = sessionStorage.getItem(RADIO_KEY);
+    const n = v === null ? 0 : Number(v);
+    return Number.isInteger(n) && n >= RADIO_OFF && n < RADIO_STATIONS.length ? n : 0;
+  } catch { return 0; }
+}
+
 const BUTTON_CSS = `
 .snd{position:fixed;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 104px);z-index:12;font:600 11px system-ui,sans-serif;letter-spacing:.06em;color:#fff;background:rgba(20,34,44,.7);border:1px solid rgba(255,255,255,.35);border-radius:14px;padding:5px 10px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;text-shadow:0 1px 2px rgba(0,0,0,.8)}
 .snd.off{color:#ffd27a;border-color:#ffd27a}
-.snd-debug{position:fixed;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 134px);z-index:12;max-width:300px;font:500 10px ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.6);padding:6px;border-radius:6px;white-space:pre-wrap;pointer-events:none}
+.snd.radio{top:calc(env(safe-area-inset-top) + 134px)}
+.snd.radio[hidden]{display:none}
+.snd-debug{position:fixed;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 164px);z-index:12;max-width:300px;font:500 10px ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.6);padding:6px;border-radius:6px;white-space:pre-wrap;pointer-events:none}
 `;
 
 export interface AudioFrame {
@@ -64,7 +98,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm'];
+const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -99,6 +133,10 @@ export class GameAudio {
   private steps = new StepTracker();
   private muted = readMuted();
   private button = document.createElement('button');
+  /** Shown while driving: the station, and a tap changes it (touch has no O key). */
+  private radioButton = document.createElement('button');
+  private station = readStation();
+  private driving = false;
   private buttonStyle = document.createElement('style');
   private debugBox: HTMLDivElement | null = null;
   private debugTimer = 0;
@@ -111,6 +149,7 @@ export class GameAudio {
   private onGesture = (): void => this.unlock();
   private onKey = (e: KeyboardEvent): void => {
     if (e.code === MUTE_KEY_CODE && !e.repeat) this.setMuted(!this.muted);
+    if (e.code === RADIO_KEY_CODE && !e.repeat && this.driving) this.cycleRadio();
   };
   private onVisibility = (): void => {
     if (!this.ctx) return;
@@ -227,6 +266,16 @@ export class GameAudio {
     });
     document.body.appendChild(this.button);
     this.refreshButton();
+    this.radioButton.className = 'snd radio';
+    this.radioButton.type = 'button';
+    this.radioButton.hidden = true;
+    this.radioButton.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.radioButton.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.cycleRadio();
+    });
+    document.body.appendChild(this.radioButton);
+    this.refreshRadio();
     if (this.options.debug) {
       this.debugBox = document.createElement('div');
       this.debugBox.className = 'snd-debug';
@@ -247,6 +296,20 @@ export class GameAudio {
     this.button.classList.toggle('off', state !== 'running' || this.muted);
   }
 
+  /** The next station, or off after the last one. Remembered for the browser session. */
+  cycleRadio(): void {
+    this.station = nextStation(this.station);
+    try { sessionStorage.setItem(RADIO_KEY, String(this.station)); } catch { /* private mode */ }
+    this.refreshRadio();
+  }
+
+  private refreshRadio(): void {
+    this.radioButton.hidden = !this.driving;
+    const text = radioLabel(this.station, !!this.options.touch);
+    if (this.radioButton.textContent !== text) this.radioButton.textContent = text;
+    this.radioButton.classList.toggle('off', this.station === RADIO_OFF);
+  }
+
   setMuted(muted: boolean): void {
     this.muted = muted;
     this.refreshButton();
@@ -255,7 +318,7 @@ export class GameAudio {
   }
 
   /** One positional sound. Returns false when it was skipped (not loaded, too many voices, out of earshot). */
-  private play(name: string, point: { x: number; y?: number; z: number }, profile: Profile, opts: { level?: number; rate?: number; own?: boolean } = {}): boolean {
+  private play(name: string, point: { x: number; y?: number; z: number }, profile: Profile, opts: { level?: number; rate?: number; own?: boolean; muffle?: number } = {}): boolean {
     const bank = this.bank;
     const bus = this.bus;
     const listener = this.listener;
@@ -265,6 +328,8 @@ export class GameAudio {
     if (!buffer) return false;
     // Your own gun is at your shoulder: no travel time, no distance.
     const p = placement(listener, opts.own ? { x: listener.x, y: listener.y, z: listener.z } : point, profile);
+    // Under water: everything above the cutoff is gone.
+    if (opts.muffle) p.air = Math.min(p.air, opts.muffle);
     const level = (opts.level ?? 1) * bank.gain(name);
     if (level * p.gain < 0.004) return false;
     const chain = new Chain(bus, profile.echo);
@@ -302,6 +367,13 @@ export class GameAudio {
   }
 
   /** A gull calling from where it is: its everyday cry, or the alarm of a flock scattering. */
+  /** A shark kill: the victim's scream, muffled by the water, with a gurgle of bubbles under it. */
+  drownScream(at: { x: number; y: number; z: number }): void {
+    if (!this.listener) return;
+    this.play('drown-scream', at, PROFILES.voice, { level: 1.3, rate: 0.94, muffle: UNDERWATER_CUTOFF });
+    this.play('gurgle', at, PROFILES.voice, { level: 1.1, rate: 0.85, muffle: UNDERWATER_CUTOFF * 1.5 });
+  }
+
   gull(at: { x: number; y: number; z: number }, alarm: boolean): void {
     if (this.listener) this.play(alarm ? 'gull-alarm' : 'gull', at, PROFILES.bird, { level: alarm ? 1 : 0.8 });
   }
@@ -384,6 +456,17 @@ export class GameAudio {
     if (this.listener) this.play('bat-hit', at, PROFILES.melee, { level: 0.55, rate: 1.4 });
   }
 
+  /**
+   * A car hitting someone: a dull body thud (the bat's hit on a body, pitched down) over a light knock of the bodywork,
+   * louder the faster the car. No dedicated recording yet; this pairing is the stand-in.
+   */
+  personHit(at: { x: number; y?: number; z: number }, speed: number): void {
+    if (!this.listener) return;
+    const hard = Math.max(0, Math.min(1, speed / 20));
+    this.play('bat-hit', at, PROFILES.impact, { level: 0.6 + 0.6 * hard, rate: 0.7 });
+    this.play('metal-hit', at, PROFILES.impact, { level: 0.2 + 0.3 * hard, rate: 0.8 });
+  }
+
   /** Other players' shots and every explosion in a snapshot. */
   snapshot(snap: SnapshotAudio, selfId: number): void {
     const listener = this.listener;
@@ -410,6 +493,11 @@ export class GameAudio {
   /** Once a frame. */
   update(frame: AudioFrame): void {
     this.listener = frame.listener;
+    const driving = frame.driving !== 0;
+    if (driving !== this.driving) {
+      this.driving = driving;
+      this.refreshRadio();
+    }
     if (!this.running || !this.bank) return;
     this.startAmbience();
     for (const s of this.options.footsteps ? this.steps.update(frame.walkers, frame.listener, frame.dt) : []) {
@@ -421,7 +509,7 @@ export class GameAudio {
     this.rotors?.update(frame.helis ?? [], frame.listener);
     this.sirens?.update(frame.cars, frame.listener);
     this.horns?.update(frame.cars, frame.listener, this.ctx?.currentTime ?? 0);
-    this.radio?.setOn(frame.driving !== 0);
+    this.radio?.setOn(driving && this.station !== RADIO_OFF);
     if (frame.clock !== undefined) this.club?.update(frame.listener, frame.clock);
     this.crashes(frame);
   }
@@ -475,6 +563,7 @@ export class GameAudio {
     this.keepAlive?.dispose();
     window.clearInterval(this.debugTimer);
     this.button.remove();
+    this.radioButton.remove();
     this.buttonStyle.remove();
     this.debugBox?.remove();
     for (const e of this.unlockEvents) window.removeEventListener(e, this.onGesture, { capture: true });

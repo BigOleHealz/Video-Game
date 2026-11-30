@@ -111,6 +111,8 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
   let d = Infinity;
   let beach = -Infinity;
   for (const l of nearLands(lands, x, z)) {
+    // A bridge stands over the water on its piers: the bay goes on under it.
+    if (l.kind === 'bridge') continue;
     if (l.kind === 'sand') {
       beach = Math.max(beach, beachProfile(distanceOut(l, x, z)));
       continue;

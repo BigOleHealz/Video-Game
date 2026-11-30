@@ -44,6 +44,18 @@ describe('players at the controls of a vehicle', () => {
     expect(boatSeat(VehicleModel.Rib).kind).toBe(SeatKind.Stand);
   });
 
+  it('seats a patrol boat\'s helmsman at the police boat\'s console, not up on the cruiser\'s flybridge', async () => {
+    const { hullModel, POLICE_HULL } = await import('./marine');
+    expect(hullModel({ model: VehicleModel.Paloma, police: true })).toBe(POLICE_HULL);
+    expect(hullModel({ model: VehicleModel.Paloma })).toBe(VehicleModel.Paloma);
+    expect(hullModel({})).toBe(VehicleModel.Paloma);
+    const police = boatSeat(VehicleModel.Paloma, true);
+    expect(police).not.toBe(boatSeat(VehicleModel.Paloma));
+    // Low in the open cockpit (the flybridge chair is 2.5 m up), to starboard.
+    expect(police.hip.y).toBeLessThan(1.6);
+    expect(police.hip.x).toBeGreaterThan(0.5);
+  });
+
   it('puts the pelvis on the seat of a turned and tipped car, and the hands on the wheel', () => {
     const avatar = body();
     const seat = carSeat(STYLES[0]!.seat);

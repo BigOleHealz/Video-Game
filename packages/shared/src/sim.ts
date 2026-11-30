@@ -11,12 +11,14 @@ import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
+import { initialBridgeStates, leafAngle, type BridgeState } from './bridge';
 import { TICK_DT } from './constants';
 import { stepFuel } from './fuel';
 import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
 import { carSubmerged, CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
+import { bailVelocity } from './bail';
 import { knockPush, PROP_KINDS, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, type PropKind } from './props';
 import type { BlockLayout, Pose } from './world/block';
 
@@ -106,6 +108,8 @@ export class Simulation {
   readonly rides = new Map<number, Ride>();
   /** Server only: a rider's landings, grinds and bails, for the skate park's scoring and knockdowns. */
   onRide?: (id: number, event: RideEvent) => void;
+  /** Server only: a driver bailed out of a car moving at `speed` m/s (they're down and sliding; the server hurts them and holds them down). */
+  onBail?: (id: number, speed: number) => void;
   /** Knockable props (sunbeds, umbrellas, lamp posts, the hoop and the net): which stand and which were knocked over. */
   readonly props: PropField;
   /** The tick a knock is stamped with: the server's tick, or the client's estimate of it. */
@@ -116,10 +120,20 @@ export class Simulation {
   private hooks: VehicleHooks = {
     impact: (v, hit, incoming) => this.impact(v, hit, incoming),
     knock: (v, hit, vx, vz, incoming) => this.knock(v, hit, vx, vz, incoming),
-    crash: (v, incoming, nx, nz) => this.onCrash?.(v, incoming, nx, nz),
+    crash: (v, incoming, nx, nz, contact) => this.onCrash?.(v, incoming, nx, nz, contact),
     vehicle: (id) => this.vehicles.get(id),
-    bump: (v, other, closing, nx, nz) => this.onBump?.(v, other, closing, nx, nz),
+    bump: (v, other, closing, nx, nz, contact) => this.onBump?.(v, other, closing, nx, nz, contact),
   };
+
+  /**
+   * Each bridge's leaf cycle (bridge.ts), by index into physics.bridges: the server's controller moves it on, and
+   * snapshots bring it to the client, which works out the leaves' angle at every tick it predicts.
+   */
+  readonly bridgeStates: BridgeState[];
+  /** The tick the leaves stand at (setBridgeTick). */
+  bridgeTick = 0;
+  /** The leaves moved this tick: parked cars on them ride up or down with them. */
+  private leavesMoving = false;
 
   /** Where each spawned vehicle belongs (wrecks go back there), and what it is. */
   readonly spawns = new Map<number, Pose & { model?: number }>();
@@ -132,6 +146,7 @@ export class Simulation {
 
   constructor(readonly layout: BlockLayout) {
     this.physics = new PhysicsWorld(layout);
+    this.bridgeStates = initialBridgeStates(this.physics.bridges.length);
     this.destruction = new Destruction(layout);
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
     this.props = new PropField(layout);
@@ -248,7 +263,11 @@ export class Simulation {
   /** Adds or overwrites a vehicle (spawn, or a snapshot on the client). */
   setVehicle(v: VehicleState): void {
     const existing = this.vehicles.get(v.id);
-    if (existing) Object.assign(existing, v);
+    if (existing) {
+      Object.assign(existing, v);
+      // On the ground in this copy (the wire leaves vy out then).
+      if (!('vy' in v)) delete existing.vy;
+    }
     else {
       this.vehicles.set(v.id, { ...v });
       if (isBoat(v)) {
@@ -436,6 +455,22 @@ export class Simulation {
     } else checkFall(id, p, this.physics);
   }
 
+  /** Puts the bridges' leaves where they stand at `tick` (once a tick, before anyone moves). */
+  setBridgeTick(tick: number): void {
+    this.bridgeTick = tick;
+    const angles = this.bridgeStates.map((s) => leafAngle(s, tick));
+    this.leavesMoving = angles.some((a, i) => a !== this.physics.bridgeAngles[i]);
+    this.physics.setBridgeAngles(angles);
+  }
+
+  /** Takes the bridges' states from a snapshot taken at `tick`. */
+  setBridges(states: readonly BridgeState[], tick: number): void {
+    states.forEach((s, i) => {
+      if (this.bridgeStates[i]) Object.assign(this.bridgeStates[i]!, s);
+    });
+    this.setBridgeTick(tick);
+  }
+
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */
   stepUnoccupied(dt: number): void {
     for (const v of this.vehicles.values()) {
@@ -443,7 +478,7 @@ export class Simulation {
       if (v.driver !== 0 || v.wrecked || v.ai) continue;
       if (isBoat(v)) {
         if (boatActive(v)) stepBoat(v, IDLE, dt, this.physics, this.hooks);
-      } else if (vehicleActive(v)) stepVehicle(v, IDLE, dt, this.physics, this.hooks);
+      } else if (vehicleActive(v) || (this.leavesMoving && this.physics.carGround(v.x, v.z).y !== v.y)) stepVehicle(v, IDLE, dt, this.physics, this.hooks);
     }
   }
 
@@ -469,8 +504,15 @@ export class Simulation {
           // Out of a car in deep water: swimming.
           if (p.y < SWIM_REST_Y) startSwimming(p, out.x, out.z);
         }
-        p.vx = p.vz = 0;
-      }
+        // Out of a moving car onto the ground: thrown down with part of its momentum, tumbling along the road.
+        const bail = !isBoat(v) && !inWater(p) ? bailVelocity(v) : null;
+        if (bail) {
+          p.vx = bail.vx;
+          p.vz = bail.vz;
+          p.down = true;
+          this.onBail?.(id, bail.speed);
+        } else p.vx = p.vz = 0;
+      } else p.vx = p.vz = 0;
       this.physics.placeCharacter(id, p.x, p.y, p.z);
       return;
     }

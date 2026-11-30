@@ -84,6 +84,8 @@ export function openWater(lands: readonly Land[], x: number, z: number, depth: n
   for (const l of pad <= LAND_REACH ? nearLands(lands, x, z) : lands) {
     const d = Math.max(l.west - x, 0, x - l.east, l.north - z, z - l.south);
     if (d <= pad) return false;
+    // A bridge stands over the bay on piers: no shelf under it (seabedY).
+    if (l.kind === 'bridge') continue;
     // A beach shelves in its own way: answered from seabedY below.
     if (l.kind === 'sand') beach = true;
     else if (d < near) near = d;

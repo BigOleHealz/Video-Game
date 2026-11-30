@@ -69,6 +69,18 @@ https://huggingface.co/datasets/allenai/objaverse (uid 0177025d02f44def9b252a36d
 A rigid inflatable patrol boat, white and untextured so it can be tinted (8 m, nose to -Z). Converted by tools/assets/src/import-model.ts: rig and animation baked to the rest pose and removed, oriented,
 scaled to its real length with the lowest point at y = 0, reduced to about 9,000 triangles, textures re-encoded as 1024 px WebP.
 
+## boat-police
+
+"Police Boat 02" by gogiart (gogiart)
+https://sketchfab.com/3d-models/eb8a036bee7a410dbdb7bbf2c75dead8
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from Sketchfab with its download API.
+
+An open-console police patrol boat with a T-top and light bar, drawn for the marine unit's patrol boats (10.1 m, nose to -Z). Converted by tools/assets/src/import-model.ts:
+oriented, scaled with the lowest point at y = 0, simplified to about 72,000 triangles, textures re-encoded as 1024 px WebP.
+
 ## chainlink-fence
 
 chainlink fence (tileable) by ChoboiAssets

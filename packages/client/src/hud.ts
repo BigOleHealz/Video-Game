@@ -56,6 +56,8 @@ export interface HudState {
   wanted?: WantedView | undefined;
   /** In the water: no gun, and breath shows while it's below full (0..1). */
   swimming?: boolean;
+  /** Diving with the speargun ready: the crosshair shows for it. */
+  spear?: boolean;
   air?: number | undefined;
   /** How far under water the camera is, 0..1, for the murk over the view. */
   underwater?: number;
@@ -77,8 +79,15 @@ export function fuelLabel(fuel: number, pump?: string): string {
   return pct <= 0 ? 'OUT OF FUEL' : `FUEL ${Math.max(1, Math.floor(pct))}%`;
 }
 
+/** Whether the crosshair shows: on foot, or under water with the speargun up; never driving or dead. */
+export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear'> & { driving?: boolean }): boolean {
+  return s.health > 0 && !s.driving && (!s.swimming || !!s.spear);
+}
+
 /** Crosshair, health, ammo, hit markers, a damage flash and the death screen. DOM only; one dispose(). */
 export class Hud {
+  /** Whether this room has police at all (Zombie Survival has none): without them there's no switch to offer. */
+  police = true;
   private root = document.createElement('div');
   private style = document.createElement('style');
   private cross: HTMLElement;
@@ -144,7 +153,7 @@ export class Hud {
     this.bar.style.width = `${Math.max(0, Math.min(100, (s.health / MAX_HEALTH) * 100))}%`;
     this.health.classList.toggle('low', s.health < 35);
     this.dead.classList.toggle('on', dead);
-    this.cross.style.display = dead || s.driving || s.swimming ? 'none' : '';
+    this.cross.style.display = crosshairShown(s) ? '' : 'none';
     this.ammo.style.display = dead || s.driving || s.swimming ? 'none' : '';
     const air = !dead && s.air !== undefined && s.air < 0.999;
     this.air.style.display = air ? 'block' : 'none';
@@ -203,7 +212,7 @@ export class Hud {
     this.wantedKey = key;
     this.wanted.className = `hud-wanted ${w?.phase ?? 'off'}`;
     if (!w || w.phase === 'off') {
-      this.wanted.innerHTML = matchMedia('(pointer:coarse)').matches ? '' : 'POLICE OFF · P';
+      this.wanted.innerHTML = !this.police || matchMedia('(pointer:coarse)').matches ? '' : 'POLICE OFF · P';
       return;
     }
     if (!w.stars) {

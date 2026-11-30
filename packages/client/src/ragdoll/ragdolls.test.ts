@@ -326,6 +326,24 @@ describe('ragdolls', () => {
   });
 });
 
+describe('car hits', () => {
+  it('reports a car knocking a standing person down, once, rig or not; a fall with no car near is not one', async () => {
+    await initPhysics();
+    const r = new Ragdolls(new PhysicsWorld(MAINLAND), 4);
+    const hits: [number, number][] = [];
+    r.onCarHit = (car, _x, _z, speed) => hits.push([car, speed]);
+    const root = new THREE.Group();
+    r.setCars([{ id: 42, x: spawn.x, z: spawn.z + 2, yaw: 0, speed: 14 }]);
+    run(r, root, person(), 0.1);
+    run(r, root, person({ down: true }), 0.5);
+    expect(hits).toEqual([[42, 14]]);
+    r.setCars([]);
+    run(r, root, person({ id: 8 }), 0.1, 'p8');
+    run(r, root, person({ id: 8, down: true }), 0.5, 'p8');
+    expect(hits).toHaveLength(1);
+  });
+});
+
 describe('chooseImpact', () => {
   const me = { id: 5, x: 0, z: 0 };
   it('prefers a nearby blast, then a fast car, then a shot that hit them', () => {

@@ -1,4 +1,5 @@
 import {
+  bailDamage,
   aimRay,
   BLAST_CHUNK_RADIUS,
   BLAST_PLAYER_DAMAGE,
@@ -24,6 +25,8 @@ import {
   stopVehicle,
   RUNOVER_DAMAGE_PER_MS,
   RUNOVER_SPEED,
+  PERSON_HIT_DAMAGE_PER_MS,
+  hitPerson,
   VEHICLE_HEALTH,
   WRECK_RESPAWN_TICKS,
   carSubmerged,
@@ -100,6 +103,8 @@ const HISTORY = MAX_REWIND_TICKS + 4;
 const MELEE_SCARE = 12;
 /** A person a car just hit isn't hit again by the same pass for this long. */
 const RUNOVER_COOLDOWN_TICKS = 15;
+/** A person dents a car this share of what a wall at the same speed would. */
+const PERSON_DENT_SHARE = 0.15;
 /** Centre of a vehicle blast above the ground: the fuel tank, not the roof. */
 const BLAST_HEIGHT = 0.7;
 
@@ -140,6 +145,8 @@ export class Combat {
   birds?: Birds;
   /** A player committed a crime (police heat). */
   onCrime?: (player: number, crime: Crime, tick: number) => void;
+  /** A car hit a person at `pace` m/s; (nx, nz) is the contact normal pointing at the car (the hit came from -nx, -nz). For dents. */
+  onPersonHit?: (v: VehicleState, pace: number, nx: number, nz: number) => void;
   /** Someone (player, pedestrian or officer) was just killed: they drop their cash. */
   onDeath?: (id: number, tick: number) => void;
   /** Where guns come from (shared combat.ts): what people start and respawn with, and whether officers drop one. */
@@ -308,7 +315,7 @@ export class Combat {
     let killed: boolean;
     let crime: Crime | null = 'defeat';
     if (this.peds?.isPed(id)) killed = this.peds.damage(id, amount, tick);
-    else if (this.zombies?.isZombie(id)) {
+    else if (this.zombies?.owns(id)) {
       killed = this.zombies.damage(id, amount, tick);
       crime = null;
     } else if (this.police?.isOfficer(id)) {
@@ -322,6 +329,19 @@ export class Combat {
     if (killed && crime && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
   }
 
+  /**
+   * Bailed out of a moving car: the sim already has them down and sliding (prediction does the same); this holds them
+   * down for the knockdown and hurts them by the car's speed.
+   */
+  bail(id: number, speed: number, tick: number): void {
+    const arms = this.arms.get(id);
+    const p = this.sim.players.get(id);
+    if (!arms || !p || isDead(p)) return;
+    arms.downUntil = tick + KNOCKDOWN_TICKS;
+    const damage = bailDamage(speed);
+    if (damage > 0) this.hurt(id, damage, tick);
+  }
+
   /** A fall (thrown off a skateboard or bicycle): damage, and knocked down with a shove if they survive it. */
   knockDown(id: number, amount: number, tick: number, kvx: number, kvz: number): void {
     this.hurtKnock(id, amount, tick, 0, kvx, kvz);
@@ -332,7 +352,7 @@ export class Combat {
     this.hurt(id, amount, tick, attacker);
     if (!this.alive(id)) return;
     if (this.peds?.isPed(id)) this.peds.knockDown(id, tick, kvx, kvz);
-    else if (this.zombies?.isZombie(id)) this.zombies.knockDown(id, tick);
+    else if (this.zombies?.owns(id)) this.zombies.knockDown(id, tick);
     else if (this.police?.isOfficer(id)) this.police.knockDown(id, tick, kvx, kvz);
     else {
       const p = this.sim.players.get(id)!;
@@ -479,6 +499,14 @@ export class Combat {
         if (tick - (this.runover.get(id) ?? -Infinity) < RUNOVER_COOLDOWN_TICKS) return;
         this.runover.set(id, tick);
         this.hurtKnock(id, pace * RUNOVER_DAMAGE_PER_MS, tick, v.driver, fx * v.speed * KNOCKBACK_CAR_FRACTION, fz * v.speed * KNOCKBACK_CAR_FRACTION);
+        // The hit takes some of the car's speed and dents it a little. (Boats shoulder swimmers aside.)
+        if (!isBoat(v)) {
+          hitPerson(v, Math.abs(v.speed));
+          this.damageVehicle(v.id, (pace - RUNOVER_SPEED) * PERSON_HIT_DAMAGE_PER_MS, tick);
+          // A person is soft next to a wall: a small dent where they were hit (about 7% of the panel at 15 m/s).
+          dentVehicle(v, Math.sign(v.speed) * fx, Math.sign(v.speed) * fz, (pace - RUNOVER_SPEED) * DENT_PER_MS * PERSON_DENT_SHARE);
+          this.onPersonHit?.(v, pace, -Math.sign(v.speed) * fx, -Math.sign(v.speed) * fz);
+        }
       };
       // A swimmer deep enough to pass under a hull is missed.
       for (const [id, p] of this.sim.players) if (!p.vehicle && !isDead(p) && !(isBoat(v) && p.y + SWIM_HEIGHT < boatSpec(v).keel)) hit(id, p.x, p.z);
@@ -572,7 +600,7 @@ export class Combat {
   private alive(id: number): boolean {
     if (this.peds?.isPed(id)) return this.peds.isAlive(id);
     if (this.police?.isOfficer(id)) return this.police.isAlive(id);
-    if (this.zombies?.isZombie(id)) return this.zombies.isAlive(id);
+    if (this.zombies?.owns(id)) return this.zombies.isAlive(id);
     const p = this.sim.players.get(id);
     return !!p && !isDead(p) && !p.vehicle;
   }
