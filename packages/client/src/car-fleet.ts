@@ -51,12 +51,28 @@ const POLICE_PAINT = 0x0e1117;
  */
 export const DRIVER_SEAT = CHEETAH_STYLE.seat;
 
+/**
+ * The `max` cars nearest `eye` (on the ground plane) within `range` that `inView` accepts, nearest
+ * first. A tier that caps its cars draws these, so the cost of a frame doesn't follow the traffic.
+ * `pinned` cars (a player at the wheel or in a seat) come first, so a seated player never floats.
+ */
+export function nearestCars<T extends { x: number; z: number }>(cars: readonly T[], eye: { x: number; z: number }, range: number, max: number, inView: (car: T) => boolean, pinned: (car: T) => boolean = () => false): T[] {
+  const near: { car: T; d: number }[] = [];
+  for (const car of cars) {
+    const d = Math.hypot(car.x - eye.x, car.z - eye.z);
+    if (d <= range && inView(car)) near.push({ car, d: pinned(car) ? -1 : d });
+  }
+  near.sort((a, b) => a.d - b.d);
+  return near.slice(0, max).map((n) => n.car);
+}
+
 /** Real-world car paints. Traffic picks one by id; the layout's own car (id 1) keeps the model's blue. */
 const PAINTS = [0xf2f2ef, 0xb9bcc0, 0x1b1c1e, 0x8f1d1d, 0x5a5f66, 0x2b3a4f, 0x2f4a3a, 0xc9b99a, 0x7a1f2b, 0x3c6e9e, 0xe8e2d0, 0x4b4f54];
 const ORIGINAL = -1;
 /** Height (m) the body pitches and rolls about: roughly the centre of mass. */
 /** A culled car's bounding sphere (m): its half-length plus room for its shadow to fall into view. */
-const CULL_RADIUS = 6;
+export const CAR_CULL_RADIUS = 6;
+const CULL_RADIUS = CAR_CULL_RADIUS;
 const BODY_PIVOT = 0.45;
 /** Wrecks: every part darkened to burnt metal. */
 const BURNT = new THREE.Color(0x161412);

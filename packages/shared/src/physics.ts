@@ -7,7 +7,7 @@ import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
-import { CLUB_PIT, CLUB_STATICS, type Pit } from './leisure/beach-club';
+import { beachClubFloor, CLUB_DECK_SLABS, CLUB_PIT, CLUB_STAGE, CLUB_STATICS, type Pit } from './leisure/beach-club';
 import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
@@ -119,6 +119,8 @@ export class PhysicsWorld {
   private rails = new Set<number>();
   /** Walls only boats meet, by handle: a beach's shallows. Cars, people, swimmers and shots pass. */
   private vehicleWalls = new Set<number>();
+  /** Whether the layout has the Beach Club (Harbor Key's beach), whose deck cars drive onto. */
+  private club = false;
   readonly lands: readonly Land[];
   /** The layout's bridges, whose raised decks people and cars stand on (bridge.ts). */
   readonly bridges: readonly Bridge[];
@@ -211,6 +213,9 @@ export class PhysicsWorld {
     // basketball hoop and the volleyball net are knockable props: addProp.)
     if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) {
       for (const b of CLUB_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      // The deck's paving is ground a car drives up onto (carGround), not a wall; people step up onto it.
+      for (const b of CLUB_DECK_SLABS) this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
+      this.club = true;
       // And the skate park's rails.
       for (const b of SKATE_STATICS) this.skateRails.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     }
@@ -500,6 +505,9 @@ export class PhysicsWorld {
 
   /** What a car's wheels stand on at (x, z): a bridge's deck, else water.ts carGround (a beach, or the street). */
   carGround(x: number, z: number): CarGround {
+    // The Beach Club's deck (or down into its pool); the stage is a wall.
+    const club = this.club ? beachClubFloor(x, z) : undefined;
+    if (club !== undefined && !(Math.abs(x - CLUB_STAGE.x) <= CLUB_STAGE.w / 2 && Math.abs(z - CLUB_STAGE.z) <= CLUB_STAGE.d / 2)) return { y: club, sand: false };
     const deck = deckHeight(this.bridges, x, z, this.bridgeAngles);
     // Over the gap between raised leaves: the water, or the seabed under it.
     if (deck === null) return { y: seabedY(this.lands, x, z), sand: true };
@@ -685,9 +693,16 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  /** Brings the query structures up to date. Cheap when nothing moved. */
+  /**
+   * Brings the query structures up to date: one step of the physics pipeline (a few microseconds; the world has no
+   * rigid bodies, only colliders). It calls the pipeline directly rather than `World.step`, which follows every step
+   * with `mapNewSoftBodies`: a pass in JS over every collider (1,300 on the city) to wrap whatever soft-body tears
+   * created. This world never has soft bodies, and every collider it holds is made and removed through the JS API, so
+   * that pass found nothing and cost about 95% of each refresh, which runs a few times a tick.
+   */
   refresh(): void {
-    this.world.step();
+    const w = this.world;
+    w.physicsPipeline.step(w.gravity, w.integrationParameters, w.islands, w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies, w.impulseJoints, w.multibodyJoints, w.ccdSolver);
     this.dirty = false;
   }
 
