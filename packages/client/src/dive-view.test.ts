@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD_TIP, DIVE_HEIGHT, DIVE_SPRING_TICKS, DivePhase, LADDER_FOOT, MoveMode, TICK_DT } from '@game/shared';
-import { divePose, divePrompt } from './dive-view';
+import * as THREE from 'three/webgpu';
+import { BOARD_TIP, DIVE_HEIGHT, DIVE_TOWER, DIVE_SPRING_TICKS, DivePhase, LADDER_FOOT, MoveMode, TICK_DT } from '@game/shared';
+import { divePose, divePrompt, DiveView } from './dive-view';
 import { diveWeights } from './locomotion';
 
 describe('high-dive client', () => {
@@ -23,5 +24,14 @@ describe('high-dive client', () => {
     expect(diveWeights(divePose({ y: -2, mode: MoveMode.Dive, side: DivePhase.Jump, move: DIVE_SPRING_TICKS + 50 }))).toEqual({ climb: 0, spring: 0, drop: 0 });
     expect(divePose({ y: 0 })).toBeNull();
     expect(divePose({ y: 4, mode: MoveMode.Dive, side: DivePhase.Jump, move: 30 })!.seconds).toBeCloseTo(30 * TICK_DT);
+  });
+
+  it('is hidden past the draw distance, so it costs no draws from across the bay', () => {
+    const view = new DiveView(false, 180);
+    view.update(new THREE.Vector3(DIVE_TOWER.x + 100, 2, DIVE_TOWER.z));
+    expect(view.group.visible).toBe(true);
+    view.update(new THREE.Vector3(0, 2, 0));
+    expect(view.group.visible).toBe(false);
+    view.dispose();
   });
 });

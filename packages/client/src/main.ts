@@ -218,7 +218,7 @@ async function main(): Promise<void> {
   world.scene.add(fuelView.group);
   disposers.push(() => fuelView.dispose());
   // The East Quay high-dive, and its climb and jump prompt.
-  const diveView = new DiveView(profile.tier !== 'low');
+  const diveView = new DiveView(profile.tier !== 'low', profile.drawDistance);
   world.scene.add(diveView.group);
   disposers.push(() => diveView.dispose());
   const divePromptLine = new PromptLine();
@@ -1413,6 +1413,7 @@ async function main(): Promise<void> {
     }
     frame.setNight(world.night);
     lamps.update(target);
+    diveView.update(camera.position);
     frame.render();
   });
 

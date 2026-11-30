@@ -28,8 +28,11 @@ const box = (w: number, h: number, d: number, x: number, y: number, z: number): 
 export class DiveView {
   readonly group = new THREE.Group();
   private readonly materials: THREE.Material[] = [];
+  private readonly reach: number;
 
-  constructor(shadows: boolean) {
+  /** Hidden past `drawDistance` (plus its own height), so it costs nothing from the far side of the bay. */
+  constructor(shadows: boolean, drawDistance: number) {
+    this.reach = drawDistance + DIVE_HEIGHT;
     this.group.name = 'high-dive';
     const { x, z, hx, hz } = DIVE_TOWER;
     const steel: THREE.BufferGeometry[] = [];
@@ -76,6 +79,10 @@ export class DiveView {
       this.group.add(mesh);
       this.materials.push(mat);
     }
+  }
+
+  update(camera: THREE.Vector3): void {
+    this.group.visible = Math.hypot(camera.x - DIVE_TOWER.x, camera.z - DIVE_TOWER.z) < this.reach;
   }
 
   dispose(): void {
