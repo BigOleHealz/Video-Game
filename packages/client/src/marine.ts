@@ -50,6 +50,66 @@ export function policeLivery(model: THREE.Object3D): void {
   });
 }
 
+/**
+ * Where the lettering panel sits on each side of the RHIB's collar, in the model (keel at y = 0, bow -Z): just
+ * outside the tube's outer line (x 1.80), over its upper half, along the straight run between bow and stern.
+ */
+export const POLICE_DECAL = { x: 1.84, y0: 1.13, y1: 1.47, z0: -2.7, z1: 2.5 };
+
+/** The side panel's artwork: a police-blue band with a white pinstripe either edge and POLICE in white capitals. */
+export function drawPoliceDecal(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  ctx.fillStyle = '#1d4fa8';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#f2f4f7';
+  ctx.fillRect(0, h * 0.06, w, h * 0.07);
+  ctx.fillRect(0, h * 0.87, w, h * 0.07);
+  ctx.font = `bold ${Math.round(h * 0.6)}px Arial, Helvetica, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('POLICE', w / 2, h * 0.52);
+}
+
+/**
+ * The lettering on both sides of the police RHIB: one mesh, two quads facing outboard, each read bow-left on the
+ * port side and bow-right on starboard as real hull lettering is (so the starboard quad's texture runs the other way).
+ * The canvas is drawn once; without a DOM (tests) the band is a flat blue.
+ */
+export function policeDecals(): { mesh: THREE.Mesh; dispose(): void } {
+  const { x, y0, y1, z0, z1 } = POLICE_DECAL;
+  const g = new THREE.BufferGeometry();
+  // Starboard (+x, facing +x): u runs bow (-z) to stern so the word reads left to right from outside. Port mirrors it.
+  g.setAttribute('position', new THREE.Float32BufferAttribute([x, y0, z1, x, y0, z0, x, y1, z0, x, y1, z1, -x, y0, z0, -x, y0, z1, -x, y1, z1, -x, y1, z0], 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute([1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0], 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1], 2));
+  g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2 });
+  let texture: THREE.CanvasTexture | undefined;
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = Math.round((1024 * (y1 - y0)) / (z1 - z0));
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      drawPoliceDecal(ctx, canvas.width, canvas.height);
+      texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = 4;
+      material.map = texture;
+    }
+  }
+  if (!texture) material.color.setHex(0x1d4fa8);
+  const mesh = new THREE.Mesh(g, material);
+  mesh.name = 'police-decals';
+  return {
+    mesh,
+    dispose: () => {
+      g.dispose();
+      texture?.dispose();
+      material.dispose();
+    },
+  };
+}
+
 /** Which hull model a boat is drawn with. */
 export const hullModel = (v: { model?: number | undefined; police?: boolean | undefined }): number => (v.police ? POLICE_HULL : (v.model ?? VehicleModel.Paloma));
 
@@ -279,6 +339,8 @@ export class Marine {
   private lod: number;
   private shadows: boolean;
   private disposed = false;
+  /** The police RHIB's side lettering, shared by every clone of its model and freed with the marine view. */
+  private decals?: ReturnType<typeof policeDecals>;
 
   constructor(
     assets: AssetLibrary | null,
@@ -312,7 +374,11 @@ export class Marine {
           o.castShadow = this.shadows;
           o.receiveShadow = true;
         });
-        if (model === POLICE_HULL) policeLivery(m);
+        if (model === POLICE_HULL) {
+          policeLivery(m);
+          this.decals ??= policeDecals();
+          m.add(this.decals.mesh);
+        }
         this.models.set(model, m);
         for (const b of this.boats.values()) if (b.model === model) this.dress(b);
       })
@@ -438,6 +504,7 @@ export class Marine {
     this.disposed = true;
     for (const m of this.models.values()) if (m) disposeObject(m);
     this.models.clear();
+    this.decals?.dispose();
   }
 }
 

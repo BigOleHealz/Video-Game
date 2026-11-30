@@ -69,6 +69,26 @@ describe('players at the controls of a vehicle', () => {
     expect(glass!.color.getHex()).toBe(0xffffff);
   });
 
+  it('letters POLICE on both sides of the RHIB\'s collar, facing outboard', async () => {
+    const { drawPoliceDecal, policeDecals, POLICE_DECAL } = await import('./marine');
+    const decals = policeDecals();
+    const pos = decals.mesh.geometry.getAttribute('position');
+    const normal = decals.mesh.geometry.getAttribute('normal');
+    const sides = new Set<number>();
+    for (let i = 0; i < pos.count; i++) {
+      // Each panel stands just outside the collar and faces away from the hull.
+      expect(Math.abs(pos.getX(i))).toBeCloseTo(POLICE_DECAL.x, 5);
+      expect(Math.sign(normal.getX(i))).toBe(Math.sign(pos.getX(i)));
+      sides.add(Math.sign(pos.getX(i)));
+    }
+    expect([...sides].sort()).toEqual([-1, 1]);
+    decals.dispose();
+    const text: string[] = [];
+    const ctx = { fillRect: () => {}, fillText: (t: string) => text.push(t) } as unknown as CanvasRenderingContext2D;
+    drawPoliceDecal(ctx, 1024, 64);
+    expect(text).toEqual(['POLICE']);
+  });
+
   it('puts the pelvis on the seat of a turned and tipped car, and the hands on the wheel', () => {
     const avatar = body();
     const seat = carSeat(STYLES[0]!.seat);
