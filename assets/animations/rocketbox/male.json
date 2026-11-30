@@ -26,5 +26,9 @@
   "crouchOut": {
     "duration": 4.5,
     "groundSpeed": 0.042
+  },
+  "doorPull": {
+    "duration": 6.2,
+    "groundSpeed": 0.0
   }
 }
