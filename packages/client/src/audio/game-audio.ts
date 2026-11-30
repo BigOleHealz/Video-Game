@@ -396,6 +396,17 @@ export class GameAudio {
     if (this.listener) this.play('bat-hit', at, PROFILES.melee, { level: 0.55, rate: 1.4 });
   }
 
+  /**
+   * A car hitting someone: a dull body thud (the bat's hit on a body, pitched down) over a light knock of the bodywork,
+   * louder the faster the car. No dedicated recording yet; this pairing is the stand-in.
+   */
+  personHit(at: { x: number; y?: number; z: number }, speed: number): void {
+    if (!this.listener) return;
+    const hard = Math.max(0, Math.min(1, speed / 20));
+    this.play('bat-hit', at, PROFILES.impact, { level: 0.6 + 0.6 * hard, rate: 0.7 });
+    this.play('metal-hit', at, PROFILES.impact, { level: 0.2 + 0.3 * hard, rate: 0.8 });
+  }
+
   /** Other players' shots and every explosion in a snapshot. */
   snapshot(snap: SnapshotAudio, selfId: number): void {
     const listener = this.listener;
