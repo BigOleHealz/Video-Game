@@ -106,6 +106,8 @@ export class Combat {
   onDrop?: (weapon: number, x: number, y: number, z: number, tick: number) => void;
   /** A player committed a crime (police heat). */
   onCrime?: (player: number, crime: Crime, tick: number) => void;
+  /** Someone (player, pedestrian or officer) was just killed: they drop their cash. */
+  onDeath?: (id: number, tick: number) => void;
 
   constructor(
     private sim: Simulation,
@@ -251,6 +253,7 @@ export class Combat {
       killed = this.police.damage(id, amount, tick);
       crime = 'officer';
     } else killed = this.damage(id, amount, tick);
+    if (killed) this.onDeath?.(id, tick);
     if (killed && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
   }
 
