@@ -72,6 +72,32 @@ describe('pedestrians', () => {
     expect(room.peds.peds.has(victim!.id)).toBe(false);
   });
 
+  it('a shot lands on a fleeing pedestrian where the shooter saw them (lag compensation)', () => {
+    // Regression: peds were traced where they stood on the server, so a client drawing 100 ms
+    // behind missed anyone running from gunfire, and the police e2e never got its kill.
+    const room = new Room(MAINLAND, { peds: 16 });
+    const a = room.addPlayer();
+    // Someone on a north-south sidewalk, so a sideways step takes them out of the line of fire.
+    const node = (i: number) => room.peds.nodes[i]!;
+    const victim = [...room.peds.peds.values()].find((p) => Math.abs(node(p.to).z - node(p.from).z) > Math.abs(node(p.to).x - node(p.from).x))!;
+    victim.speed = 0;
+    room.step();
+    room.sim.setPlayer(a.id, { x: victim.x, y: 0, z: victim.z + 8, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.step();
+    const sawTick = room.tick;
+    const yaw = Math.atan2(-(victim.x - (victim.x + 0.55)), -(victim.z - (victim.z + 8)));
+    // The victim is 1.5 m further on by the time the shot arrives.
+    const before = victim.x;
+    victim.lane += 1.5;
+    room.step();
+    room.step();
+    expect(Math.abs(victim.x - before)).toBeGreaterThan(1.2);
+    room.receiveInputs(a.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw, pitch: Math.atan2(1 - 1.5, 8), view: sawTick, buttons: Buttons.Fire }]);
+    room.step();
+    expect(room.combat.takeShots().at(-1)!.target).toBe(victim.id);
+    expect(victim.health).toBeLessThan(PED_HEALTH);
+  });
+
   it('a car running someone over hurts them, an explosion kills them', () => {
     const room = new Room();
     const node = room.peds.nodes[0]!;

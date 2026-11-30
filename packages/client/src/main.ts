@@ -184,7 +184,9 @@ async function main(): Promise<void> {
   world.scene.add(pedView.group);
   // Officers carry the sidearm, posed like a player's.
   pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
-  if (haveAssets) void pedView.warm(renderer, world.scene, camera);
+  /** True once the pedestrian and officer cast is loaded and compiled (or there is nothing to warm). */
+  let pedsWarm = !haveAssets;
+  if (haveAssets) void pedView.warm(renderer, world.scene, camera).finally(() => { pedsWarm = true; });
   const fxSeen = new Set<number>();
 
   const input = new InputSampler(renderer.domElement);
@@ -292,6 +294,7 @@ async function main(): Promise<void> {
     vehicles: [] as VehicleSnapshot[],
     peds: [] as PedSnapshot[],
     get pedsDrawn() { return pedView.drawn; },
+    get pedsWarm() { return pedsWarm; },
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },

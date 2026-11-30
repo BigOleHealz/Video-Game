@@ -331,8 +331,14 @@ test('killing a pedestrian brings a wanted star and an officer both players see'
     await a.evaluate(() => {
       const g = (window as unknown as { __game: Debug }).__game;
       const me = g.self!;
-      const near = g.peds.filter((q) => q.health > 0 && q.look < 128).map((q) => ({ q, d: Math.hypot(q.x - me.x, q.z - me.z) })).sort((m, n) => m.d - n.d)[0];
-      if (!near) return;
+      // Players spawn in a column a metre apart, so skip anyone the other player is standing in front of.
+      const clear = (q: Ped) => g.remotes.every((r) => {
+        const dx = q.x - me.x, dz = q.z - me.z;
+        const t = Math.max(0, Math.min(1, ((r.x - me.x) * dx + (r.z - me.z) * dz) / (dx * dx + dz * dz)));
+        return Math.hypot(me.x + dx * t - r.x, me.z + dz * t - r.z) > 1.5;
+      });
+      const near = g.peds.filter((q) => q.health > 0 && q.look < 128 && clear(q)).map((q) => ({ q, d: Math.hypot(q.x - me.x, q.z - me.z) })).sort((m, n) => m.d - n.d)[0];
+      if (!near) return g.press('Mouse0', false);
       const { q, d } = near;
       let yaw = Math.atan2(-(q.x - me.x), -(q.z - me.z));
       for (let k = 0; k < 3; k++) yaw = Math.atan2(-(q.x - (me.x + Math.cos(yaw) * 0.55)), -(q.z - (me.z - Math.sin(yaw) * 0.55)));

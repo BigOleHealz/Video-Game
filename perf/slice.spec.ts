@@ -43,6 +43,9 @@ async function open(page: Page, tier: 'low' | 'medium'): Promise<{ cdp: CDPSessi
   expect(await game<boolean>(page, 'return g.assets')).toBe(true);
   // Buildings must come from the kit, never the grey-box fallback.
   expect(await game<boolean>(page, 'return g.kit'), 'buildings drawn from the kit').toBe(true);
+  // The pedestrian and officer cast loads and compiles in the background, which takes a while under
+  // SwiftShader. Counting before it lands made a late warm-up look like growth between laps.
+  await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 120_000 }).toBe(true);
   // Let late loads (textures, clips) land before counting.
   await page.waitForTimeout(3000);
   return { cdp, bytes: () => bytes, loadMs: Date.now() - started };
