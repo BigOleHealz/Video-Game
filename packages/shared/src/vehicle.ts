@@ -136,8 +136,13 @@ export const VEHICLE_HEALTH = 250;
 export const SMOKE_HEALTH = 110;
 /** Impacts slower than this (m/s into the obstacle) do no damage: parking nudges and scrapes. */
 export const CRASH_DAMAGE_SPEED = 7;
-/** Damage per m/s of impact over CRASH_DAMAGE_SPEED. A head-on wall hit at full speed costs about half the car. */
-export const CRASH_DAMAGE_PER_MS = 5.5;
+/**
+ * Damage per m/s of impact over CRASH_DAMAGE_SPEED. A head-on wall hit at the fastest car's top speed (the Cheetah's
+ * 55 m/s) costs about half the car, so no single crash wrecks a healthy car: a T-bone into traffic at full speed
+ * leaves it smoking, a second big one finishes it. (Tuned when the top speed was 30 m/s, this stayed at 5.5 when it
+ * went to 55, and a full-speed hit into a crossing car took all 250 at once.)
+ */
+export const CRASH_DAMAGE_PER_MS = 2.6;
 /** A car at zero health burns this long, then explodes (4 s). */
 export const BURN_TICKS = 120;
 /** A wreck is replaced at its spawn after this long (30 s). */
