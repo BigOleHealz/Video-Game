@@ -33,7 +33,7 @@ import { BankRoom } from './bank-room';
 import { MarketUi } from './market-ui';
 import { MarketView } from './market-view';
 import { CourtView } from './court-view';
-import { Hoops, liftFor, type Pose } from './hoops';
+import { handBallOf, Hoops, liftFor, type HandBall, type Pose } from './hoops';
 import { Volley, VOLLEY_WATCH_RADIUS } from './volley';
 import { VolleyView } from './volley-view';
 import { BeachClubView } from './beach-club-view';
@@ -85,6 +85,8 @@ const PLAYER_CLIPS = 'rocketbox/female';
 /** The jump's take-off, air and landing, for the same skeleton. Fetched on the first jump seen, or this long into play: after the first download, which they'd push over budget. */
 const JUMP_CLIPS = 'rocketbox/female-jump';
 const JUMP_CLIPS_AFTER = 8;
+/** Dribbling and the jump shot for the same skeleton (CMU mocap), fetched the first time anyone plays basketball. */
+const HOOPS_CLIPS = 'rocketbox/female-hoops';
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
 /** The bank's teller and customers are drawn by the pedestrian view under these ids (client-only, never on the wire). */
@@ -222,6 +224,8 @@ async function main(): Promise<void> {
   const anims = haveAssets ? await assets.clipSet(PLAYER_CLIPS).catch(() => null) : null;
   let jumpAnims: Map<string, THREE.AnimationClip> | null = null;
   let jumpAnimsRequested = false;
+  let hoopsAnims: Map<string, THREE.AnimationClip> | null = null;
+  let hoopsAnimsRequested = false;
   /** Seconds since the first snapshot drew, for fetching late clip sets. */
   let playSeconds = 0;
   /** Once the player has been in the water, the seawall stops telling them how to get in. */
@@ -263,6 +267,7 @@ async function main(): Promise<void> {
         if (anims && gaitInfo) {
           const loco = new Locomotion(model, anims.clips, gaitInfo);
           if (jumpAnims) loco.addJumpClips(jumpAnims);
+          if (hoopsAnims) loco.addHoopsClips(hoopsAnims);
           loco.upperBodyPunches = true; // players throw punches on the move
           locomotion.set(id, loco);
         }
@@ -1213,6 +1218,15 @@ async function main(): Promise<void> {
     if (predictor?.state) pulls.set(playerId, jackPull(predictor.state));
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
+      loco.hoop = hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
+      if (loco.hoop && haveAssets && !hoopsAnimsRequested) {
+        hoopsAnimsRequested = true;
+        void assets.clipSet(HOOPS_CLIPS).then((set) => {
+          if (!set) return;
+          hoopsAnims = set.clips;
+          for (const l of locomotion.values()) l.addHoopsClips(set.clips);
+        }).catch((e: unknown) => console.warn('basketball clips failed to load', e));
+      }
       loco.doorPull = pulls.get(id) ?? null;
       loco.pullSeconds = JACK_TICKS * TICK_DT;
       const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
@@ -1229,6 +1243,8 @@ async function main(): Promise<void> {
     const court = hoops.latest;
     const holding = (id: number): number | null => {
       if (!court?.players.includes(id)) return volley.poseFor(id, viewTick);
+      // With the basketball clips the arms dribble and shoot by themselves; without them, the hands hold the ball up.
+      if (locomotion.get(id)?.hasHoops) return -1;
       return court.holder === id ? liftFor(id === playerId ? hoops.localCharge : court.charge) : -1;
     };
     for (const p of remotes) {
@@ -1288,12 +1304,6 @@ async function main(): Promise<void> {
       const ped = peds.find((p) => p.id === id);
       return ped ? { x: ped.x, y: ped.y, z: ped.z, yaw: ped.yaw } : null;
     };
-    const ballAt = hoops.ballAt(estimatedTick - INTERP_DELAY_TICKS, playerId, poseOf);
-    courtView.ball.visible = !!ballAt;
-    if (ballAt) {
-      courtView.ball.position.set(ballAt.x, ballAt.y, ballAt.z);
-      courtView.ball.rotation.x = -ballAt.spin;
-    }
     // The volleyball: on the flight the server is judging, sampled at the same render tick as everyone on the sand.
     const volleyAt = volley.ballAt(estimatedTick - INTERP_DELAY_TICKS, poseOf);
     volleyView.ball.visible = !!volleyAt;
@@ -1335,7 +1345,23 @@ async function main(): Promise<void> {
       return pose ? { x: pose.x, y: pose.y + 1, z: pose.z } : null;
     }, camera);
     const hostagesDown = bank?.hostages === 'down';
+    pedView.hoop = (id) => hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.update(bankRoom ? [...peds, ...bankCast(bank?.hostages ?? 'calm')] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));
+    // The basketball, once everyone is posed: in its holder's hands as the clips drew them (bouncing on the dribble),
+    // or replaying the server's shot.
+    const handBall = (id: number): HandBall | null => {
+      const avatar = avatars.get(id);
+      const loco = locomotion.get(id);
+      if (avatar && loco) return loco.hasHoops ? handBallOf(avatar, loco.hoop, loco.dribbleTime) : null;
+      const ped = pedView.drawnAs(id);
+      return ped?.loco.hasHoops ? handBallOf(ped.root, ped.loco.hoop, ped.loco.dribbleTime) : null;
+    };
+    const ballAt = hoops.ballAt(estimatedTick - INTERP_DELAY_TICKS, playerId, poseOf, handBall, INTERP_DELAY_TICKS * TICK_DT);
+    courtView.ball.visible = !!ballAt;
+    if (ballAt) {
+      courtView.ball.position.set(ballAt.x, ballAt.y, ballAt.z);
+      courtView.ball.rotation.x = -ballAt.spin;
+    }
     ragdolls.sweep();
     bankRoom?.update(frameDt);
     heistBags.sync(bank?.carriers ?? [], (id) => {

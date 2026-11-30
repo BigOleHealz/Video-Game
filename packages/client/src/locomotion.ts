@@ -239,6 +239,24 @@ export function upperWeight(share: number): number {
 }
 const GETUP_HANDBACK = 0.25;
 
+/**
+ * Basketball, from CMU motion capture (subject 86, free for any use), retargeted onto Bip01 by tools/rig: `dribble`
+ * is four beats of a right-handed dribble, `shot` a jump shot from the gather to the landing (its beats are in
+ * hoops.ts, which times the ball to them).
+ */
+export const HOOPS = {
+  /** The shot clip's length (s): it hands back to the legs over the last moments. */
+  end: 1.6,
+  /** Seconds the dribble and the shot take to come in over locomotion, or to hand back. */
+  fade: 0.2,
+} as const;
+
+/** What a basketball player is doing with the ball: dribbling, or the shot clip at a time (the gather while charging, then the release). */
+export interface HoopPose {
+  dribble: boolean;
+  shot: number | null;
+}
+
 /** Plays idle and blended gaits on one avatar, driven by how fast it actually moves. */
 export class Locomotion {
   private mixer: THREE.AnimationMixer;
@@ -281,6 +299,35 @@ export class Locomotion {
   private hitCount = 0;
   /** Players punch from the waist up, so their legs keep walking; pedestrians plant their feet to fight. */
   upperBodyPunches = false;
+  /** Basketball: set each frame while on the court with the ball (null otherwise). Ignored without the hoops clips. */
+  hoop: HoopPose | null = null;
+  private hoopClips: { dribble: THREE.AnimationAction; shot: THREE.AnimationAction } | null = null;
+  private dribbleWeight = 0;
+  private shotWeight = 0;
+  /** Seconds into the dribble loop (wraps at its length). */
+  dribbleTime = 0;
+
+  /** The basketball clips (dribble, shot), from their own set fetched near the court; a set without them is ignored. */
+  addHoopsClips(clips: Map<string, THREE.AnimationClip>): void {
+    if (this.hoopClips) return;
+    const dribble = clips.get('dribble');
+    const shot = clips.get('shot');
+    if (!dribble || !shot) return;
+    const play = (clip: THREE.AnimationClip): THREE.AnimationAction => {
+      const a = this.mixer.clipAction(clip);
+      a.play();
+      a.timeScale = 0; // timed by hand
+      a.setEffectiveWeight(0);
+      return a;
+    };
+    // The dribble rides over the legs (walk, jog or stand); the shot is the whole body, jump and all.
+    this.hoopClips = { dribble: play(upperBody(dribble)), shot: play(shot) };
+  }
+
+  /** True once the basketball clips are in. */
+  get hasHoops(): boolean {
+    return this.hoopClips !== null;
+  }
 
   /** The jump clips (jumpStart, jump, land), from their own small set fetched after the first download; a set without them is ignored. */
   addJumpClips(clips: Map<string, THREE.AnimationClip>): void {
@@ -511,7 +558,27 @@ export class Locomotion {
       }
       if (this.landed !== null) c.land.time = Math.min(c.land.getClip().duration, this.landed);
     }
-    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - jumping);
+    // Basketball: the dribble from the waist up, the shot over everything.
+    let shooting = 0;
+    if (this.hoopClips) {
+      const h = this.hoop;
+      const ease = 1 - Math.exp(-dt / (HOOPS.fade / 3));
+      this.dribbleWeight += ((h?.dribble ? 1 : 0) - this.dribbleWeight) * ease;
+      this.shotWeight += ((h?.shot !== null && h?.shot !== undefined ? 1 : 0) - this.shotWeight) * ease;
+      if (this.dribbleWeight < 0.01 && !h?.dribble) this.dribbleWeight = 0;
+      if (this.shotWeight < 0.01) this.shotWeight = 0;
+      const d = this.hoopClips.dribble;
+      this.dribbleTime = (this.dribbleTime + dt) % d.getClip().duration;
+      d.time = this.dribbleTime;
+      const shot = this.hoopClips.shot;
+      if (h?.shot !== null && h?.shot !== undefined) shot.time = Math.min(shot.getClip().duration, Math.max(0, h.shot));
+      // The landing hands back to the legs over the last moments of the clip.
+      const tail = h?.shot !== null && h?.shot !== undefined ? Math.min(1, (HOOPS.end - h.shot) / 0.25) : 1;
+      shooting = this.shotWeight * Math.max(0, tail) * (1 - crouched);
+      shot.setEffectiveWeight(shooting);
+      d.setEffectiveWeight(upperWeight(this.dribbleWeight * (1 - shooting)));
+    }
+    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - jumping) * (1 - shooting);
     this.idle.setEffectiveWeight(blend.idle * gait * land * stand);
     this.gaits.forEach((a, i) => {
       a.setEffectiveWeight(blend.gaits[i]! * gait * land * stand);
