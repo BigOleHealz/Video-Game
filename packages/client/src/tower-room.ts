@@ -84,7 +84,11 @@ export class TowerRoomView {
     if (southWindows || southGlass) {
       if (view && southWindows) {
         // The captured view, unlit: it already holds the outside's light.
-        const pane = new THREE.Mesh(new THREE.PlaneGeometry(HX * 2, H), new THREE.MeshBasicNodeMaterial({ map: view }));
+        // A render target samples upside down on a plane's UVs (three keeps this the same on both backends), so flip V.
+        const paneGeometry = new THREE.PlaneGeometry(HX * 2, H);
+        const uv = paneGeometry.getAttribute('uv') as THREE.BufferAttribute;
+        for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
+        const pane = new THREE.Mesh(paneGeometry, new THREE.MeshBasicNodeMaterial({ map: view }));
         pane.position.set(CX, H / 2, CZ + HZ + 0.15);
         pane.rotation.y = Math.PI;
         g.add(pane);
@@ -283,7 +287,9 @@ export function captureTowerViews(renderer: THREE.WebGPURenderer, scene: THREE.S
     const target = new THREE.RenderTarget(size, Math.round(size / aspect), { type: THREE.HalfFloatType });
     target.texture.colorSpace = THREE.LinearSRGBColorSpace;
     const y = 2 + (room.floor / top) * (building.h - 4);
-    const camera = new THREE.PerspectiveCamera(50, aspect, 0.5, 3000);
+    // A 90° horizontal field: the window wall is wide and short, so a fixed vertical field would fish-eye it.
+    const fov = (2 * Math.atan(1 / aspect) * 180) / Math.PI;
+    const camera = new THREE.PerspectiveCamera(fov, aspect, 0.5, 3000);
     camera.position.set(building.x, y, building.z + building.d / 2 + 0.6);
     camera.lookAt(building.x, y - 2, building.z + 100);
     camera.updateMatrixWorld();

@@ -345,6 +345,24 @@ async function main(): Promise<void> {
     get towerRoom() { return towerRoom?.room.key ?? null; },
     /** Keys of the tower floors whose window view was captured. */
     get towerViews() { return [...towerViews.keys()]; },
+    /** Mean brightness of the top and bottom thirds of a captured window view (sky should be above ground), and its spread. */
+    async towerViewStats(key: string) {
+      const t = towerViews.get(key);
+      if (!t) return null;
+      const w = t.width, h = t.height;
+      const px = (await renderer.readRenderTargetPixelsAsync(t, 0, 0, w, h)) as ArrayLike<number>;
+      // Half floats arrive as Uint16 bits; three's DataUtils decodes them.
+      const val = (i: number): number => (px instanceof Uint16Array ? THREE.DataUtils.fromHalfFloat(px[i]!) : Number(px[i]));
+      const rowMean = (y0: number, y1: number): number => {
+        let sum = 0, n = 0;
+        for (let y = y0; y < y1; y += 2) for (let x = 0; x < w; x += 4) { const i = (y * w + x) * 4; sum += val(i) + val(i + 1) + val(i + 2); n += 3; }
+        return sum / n;
+      };
+      let min = Infinity, max = -Infinity;
+      for (let i = 0; i < w * h * 4; i += 64) { const v = val(i); min = Math.min(min, v); max = Math.max(max, v); }
+      // Row 0 is the bottom of the image in a render target read-back.
+      return { firstRows: rowMean(0, Math.floor(h / 3)), lastRows: rowMean(Math.floor((2 * h) / 3), h), min, max, w, h };
+    },
     /** Ids of the remote players whose avatars are drawn this frame (same side of the pocket-room walls, on foot). */
     get shownRemotes() { return debug.remotes.filter((p) => avatars.get(p.id)?.visible).map((p) => p.id); },
     casinoAction: (action: number, arg = 0) => connection.sendCasino(action, arg),
