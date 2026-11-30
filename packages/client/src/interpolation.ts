@@ -1,4 +1,4 @@
-import type { PedSnapshot, PlayerSnapshot, VehicleSnapshot } from '@game/shared';
+import type { MarineSnapshot, PedSnapshot, PlayerSnapshot, VehicleSnapshot } from '@game/shared';
 
 interface Frame {
   /** Server tick of the snapshot. */
@@ -6,6 +6,7 @@ interface Frame {
   players: Map<number, PlayerSnapshot>;
   vehicles: Map<number, VehicleSnapshot>;
   peds: Map<number, PedSnapshot>;
+  marine: Map<number, MarineSnapshot>;
 }
 
 interface Pose {
@@ -25,10 +26,10 @@ export class SnapshotBuffer {
 
   constructor(private readonly capacity = 32) {}
 
-  push(tick: number, players: readonly PlayerSnapshot[], vehicles: readonly VehicleSnapshot[] = [], peds: readonly PedSnapshot[] = []): void {
+  push(tick: number, players: readonly PlayerSnapshot[], vehicles: readonly VehicleSnapshot[] = [], peds: readonly PedSnapshot[] = [], marine: readonly MarineSnapshot[] = []): void {
     const last = this.frames.at(-1);
     if (last && tick <= last.tick) return;
-    this.frames.push({ tick, players: new Map(players.map((p) => [p.id, p])), vehicles: new Map(vehicles.map((v) => [v.id, v])), peds: new Map(peds.map((p) => [p.id, p])) });
+    this.frames.push({ tick, players: new Map(players.map((p) => [p.id, p])), vehicles: new Map(vehicles.map((v) => [v.id, v])), peds: new Map(peds.map((p) => [p.id, p])), marine: new Map(marine.map((a) => [a.id, a])) });
     if (this.frames.length > this.capacity) this.frames.shift();
   }
 
@@ -66,11 +67,28 @@ export class SnapshotBuffer {
     return this.sampleOf('peds', renderTick, tickDt, () => ({ x: 0, z: 0 }));
   }
 
+  /** Sea life at a fractional server tick: position, heading and pitch blend (a dolphin's leap arcs smoothly). */
+  sampleMarine(renderTick: number, tickDt: number): MarineSnapshot[] {
+    const out = this.sampleOf('marine', renderTick, tickDt, () => ({ x: 0, z: 0 }));
+    const frames = this.frames;
+    let i = frames.length - 1;
+    while (i > 0 && frames[i]!.tick > renderTick) i--;
+    const a = frames[i];
+    const b = frames[i + 1];
+    if (!a || !b) return out;
+    const t = Math.min(1, Math.max(0, (renderTick - a.tick) / (b.tick - a.tick)));
+    for (const m of out) {
+      const ea = a.marine.get(m.id);
+      if (ea) m.pitch = lerp(ea.pitch, m.pitch, t);
+    }
+    return out;
+  }
+
   clear(): void {
     this.frames = [];
   }
 
-  private sampleOf<K extends 'players' | 'vehicles' | 'peds', T extends Pose = Frame[K] extends Map<number, infer V> ? V & Pose : never>(
+  private sampleOf<K extends 'players' | 'vehicles' | 'peds' | 'marine', T extends Pose = Frame[K] extends Map<number, infer V> ? V & Pose : never>(
     key: K,
     renderTick: number,
     tickDt: number,

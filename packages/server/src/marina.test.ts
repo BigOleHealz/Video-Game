@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BOAT_ID_BASE, boatSpec, Buttons, CITY, initPhysics, MARINA_BERTHS, MAX_HEALTH, onLandOrWall } from '@game/shared';
+import { BOAT_ID_BASE, boatSpec, Buttons, CITY, FUEL_DOCK, FUEL_FULL, fuelOf, fuelSiteAt, initPhysics, MARINA_BERTHS, MAX_HEALTH, onLandOrWall, PUMP_RATE, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE } from '@game/shared';
 import { Room } from './room';
 import { RETURN_SECONDS } from './marina';
 
@@ -87,5 +87,114 @@ describe('East Quay marina', () => {
     for (let i = 0; i < 30 * 10; i++) room.step();
     expect(Math.hypot(v.x - berth.x, v.z - berth.z)).toBeLessThan(0.01);
     expect(v.yaw).toBe(berth.yaw);
+  });
+});
+
+/** A player on the jetty beside rental berth 0 with `cash` in their wallet, police heat on. */
+function atRentals(cash: number) {
+  const room = new Room(CITY, { police: true, traffic: 0, peds: 0, cruisers: false });
+  const p = room.addPlayer();
+  if (cash) room.economy.give(p.id, cash, 'test');
+  const berth = RENTAL_BERTHS[0]!;
+  room.sim.setPlayer(p.id, { x: berth.x, y: 0, z: -406.5 - 0.4, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+  room.step();
+  let seq = 1;
+  const press = (buttons: number, moveZ = 0) => {
+    room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ, yaw: 0, buttons }]);
+    room.step();
+  };
+  const use = () => {
+    press(Buttons.Use);
+    press(0);
+  };
+  const boat = [...room.marina.rentalBoats].find((id) => room.sim.spawns.get(id)!.x === berth.x)!;
+  return { room, p, use, press, boat };
+}
+
+describe('East Quay rental dock and fuel dock', () => {
+  it('moors two rental boats afloat and clear of the club boats, with room at the fuel dock', () => {
+    const room = new Room(CITY, { traffic: 0, peds: 0 });
+    expect(room.marina.rentalBoats.size).toBe(RENTAL_BERTHS.length);
+    expect(room.marina.attendantId).toBeGreaterThan(0);
+    const spec = boatSpec(room.sim.vehicles.get(CLUB)!);
+    // Every moored hull, and a hull lying at the fuel dock bow west, as boxes.
+    const boxes = [...MARINA_BERTHS, ...RENTAL_BERTHS, { x: FUEL_DOCK.x, z: FUEL_DOCK.z, yaw: Math.PI / 2 }];
+    const corners = (b: { x: number; z: number; yaw: number }) => {
+      const c = Math.cos(b.yaw);
+      const s = Math.sin(b.yaw);
+      return ([[-1, -1], [-1, 1], [1, -1], [1, 1]] as const).map(([a, f]) => ({ x: b.x + c * a * spec.halfWidth - s * f * spec.halfLength, z: b.z - s * a * spec.halfWidth - c * f * spec.halfLength }));
+    };
+    for (const b of boxes) for (const q of corners(b)) expect(onLandOrWall(CITY.lands, q.x, q.z)).toBe(false);
+    // Axis-aligned hulls here (yaw a multiple of π/2): clear when their x or z extents part by 0.5 m.
+    const extent = (b: { x: number; z: number; yaw: number }) => {
+      const along = Math.abs(Math.sin(b.yaw)) > 0.5;
+      return { hx: along ? spec.halfLength : spec.halfWidth, hz: along ? spec.halfWidth : spec.halfLength };
+    };
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = 0; j < i; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        const ea = extent(a);
+        const eb = extent(b);
+        const gap = Math.max(Math.abs(a.x - b.x) - ea.hx - eb.hx, Math.abs(a.z - b.z) - ea.hz - eb.hz);
+        expect(gap).toBeGreaterThan(0.5);
+      }
+    }
+  });
+
+  it('hires a boat to a player who can pay, and returns the deposit when they bring it back', () => {
+    const { room, p, use, boat } = atRentals(300);
+    use();
+    expect(room.state(p.id)!.vehicle).toBe(boat);
+    expect(room.economy.cash(p.id)).toBe(300 - RENTAL_FEE - RENTAL_DEPOSIT);
+    expect(room.marina.hirer(boat)).toBe(p.id);
+    expect(room.police.heat(p.id)).toBe(0);
+    // Off and on again at the berth: the deposit back, then a fresh hire.
+    use();
+    expect(room.state(p.id)!.vehicle).toBe(0);
+    expect(room.economy.cash(p.id)).toBe(300 - RENTAL_FEE);
+    expect(room.marina.hirer(boat)).toBe(0);
+  });
+
+  it('keeps the deposit for a boat left out on the water', () => {
+    const { room, p, use, boat } = atRentals(300);
+    use();
+    const v = room.sim.vehicles.get(boat)!;
+    const berth = room.sim.spawns.get(boat)!;
+    room.sim.setVehicle({ ...v, x: berth.x + 15, z: berth.z + 20, driver: p.id });
+    use();
+    expect(room.state(p.id)!.vehicle).toBe(0);
+    expect(room.economy.cash(p.id)).toBe(300 - RENTAL_FEE - RENTAL_DEPOSIT);
+    expect(room.marina.hirer(boat)).toBe(p.id);
+  });
+
+  it('reports a rental taken without paying, in the attendant’s sight, as theft', () => {
+    const { room, p, use, boat } = atRentals(RENTAL_FEE + RENTAL_DEPOSIT - 1);
+    expect(room.marina.witnessed(boat)).toBe(true);
+    use();
+    expect(room.state(p.id)!.vehicle).toBe(boat);
+    expect(room.economy.cash(p.id)).toBe(RENTAL_FEE + RENTAL_DEPOSIT - 1);
+    expect(room.marina.hirer(boat)).toBe(0);
+    expect(room.police.heat(p.id)).toBe(1);
+  });
+
+  it('burns a boat’s fuel under way, leaves it adrift when empty, and fills it at the fuel dock', () => {
+    const { room, use, press, boat } = atRentals(300);
+    use();
+    const v = room.sim.vehicles.get(boat)!;
+    for (let i = 0; i < 30 * 10; i++) press(0, -1);
+    expect(fuelOf(v)).toBeLessThan(FUEL_FULL);
+    expect(fuelOf(v)).toBeGreaterThan(FUEL_FULL - 3);
+    // Run dry out in the bay: full throttle no longer drives her.
+    room.sim.setVehicle({ ...v, x: 120, z: -380, yaw: 0, speed: 0, lateral: 0, spin: 0, fuel: 0 });
+    const dry = room.sim.vehicles.get(boat)!;
+    for (let i = 0; i < 30 * 3; i++) press(0, -1);
+    expect(Math.hypot(dry.x - 120, dry.z + 380)).toBeLessThan(0.05);
+    // Alongside the fuel dock, stopped: she fills at PUMP_RATE.
+    room.sim.setVehicle({ ...dry, x: FUEL_DOCK.x, z: FUEL_DOCK.z, yaw: Math.PI / 2, speed: 0, lateral: 0, spin: 0, fuel: 10 });
+    const fill = room.sim.vehicles.get(boat)!;
+    for (let i = 0; i < 30 * 4; i++) press(0);
+    expect(fuelSiteAt(fill, true)?.name).toBe('East Quay Fuel');
+    expect(fuelOf(fill)).toBeGreaterThan(10 + PUMP_RATE * 3.5);
   });
 });

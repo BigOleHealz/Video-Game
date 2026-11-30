@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
 import { COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
@@ -12,6 +12,7 @@ import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
+import { DockUi, rentalBerths } from './dock-ui';
 import { CasinoForecourtView } from './casino-forecourt';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
@@ -53,6 +54,7 @@ import { GameAudio } from './audio/game-audio';
 import { Marine } from './marine';
 import { Underwater } from './underwater';
 import { Wetness } from './wetness';
+import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
 
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
@@ -343,6 +345,10 @@ async function main(): Promise<void> {
   /** Harbor Key basketball: the court and its ball, and the scoreboard, meter and prompts. */
   const courtView = new CourtView(profile.tier !== 'low');
   world.scene.add(courtView.group);
+  // The East Quay rental dock's hire prompt.
+  const dockUi = new DockUi(detectTouch(location.search));
+  disposers.push(() => dockUi.dispose());
+  const rentals = rentalBerths(CITY.boats);
   const hoops = new Hoops(detectTouch(location.search), (contact, at) => audio.ball(contact, at));
   /** Harbor Key beach volleyball beside it: the net, the ball and its landing marker, the scoreboard and prompts. */
   const volleyView = new VolleyView(profile.tier !== 'low');
@@ -354,6 +360,23 @@ async function main(): Promise<void> {
   world.scene.add(bags.mesh);
   const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28 });
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low');
+  // Sharks, dolphins and manatees, and the blood a bite leaves in the water.
+  const seaLife = new SeaLife(haveAssets ? assets : null, profile.marine);
+  world.scene.add(seaLife.group);
+  seaLife.onBlood = (x, y, z, amount) => fx.blood(x, y, z, amount);
+  // Sea life downloads when the first animal comes within drawing range, not with the first load: the server sends
+  // animals from further out (the bay's edge), and warming up for one that isn't drawn stalls a slow device for nothing.
+  // Warm-ups in flight; seaWarm is true once every species is warm (or there are no assets).
+  let seaWarming: Promise<void> = Promise.resolve();
+  const warmSea = (species?: readonly Species[]): Promise<void> => {
+    if (!haveAssets) return seaWarming;
+    const next = seaLife.warm(renderer, world.scene, camera, species);
+    seaWarming = Promise.all([seaWarming, next]).then(() => undefined);
+    return seaWarming;
+  };
+  /** Bodies a shark has hold of, by ragdoll key, so they're let go when it does. */
+  const jawHeld = new Set<string>();
+  const jaw = new THREE.Vector3();
   world.scene.add(fx.group);
   /** Our last snapshot entry: health, weapon and ammo for the HUD. */
   let selfSnap: PlayerSnapshot | null = null;
@@ -376,7 +399,7 @@ async function main(): Promise<void> {
     onSnapshot(snapshot) {
       snapshotCount++;
       lastSnapshotAt = performance.now();
-      buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles, snapshot.peds);
+      buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles, snapshot.peds, snapshot.marine);
       // Traffic that left the map (or a cleared wreck) leaves our prediction's world too.
       if (sim.vehicles.size > snapshot.vehicles.length || snapshot.vehicles.some((v) => !sim.vehicles.has(v.id))) {
         const live = new Set(snapshot.vehicles.map((v) => v.id));
@@ -567,8 +590,13 @@ async function main(): Promise<void> {
     get pedsDrawn() { return pedView.drawn; },
     get driversDrawn() { return drivers.drawn; },
     /** Ragdolls: limp bodies drawn, how many of them simulate, and how many have gone limp since load. */
+    get seaLife() { return { drawn: seaLife.drawn, bites: seaLife.bites }; },
+    marine: [] as MarineSnapshot[],
     get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
+    get seaWarm() { return !haveAssets || seaLife.allWarm; },
+    /** Warms sea life up now (tests that count GPU resources), resolving once it's done. */
+    warmSea: () => warmSea(),
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },
@@ -879,6 +907,26 @@ async function main(): Promise<void> {
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
     forecourt.update(frameDt);
+    // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
+    const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
+    debug.marine = animals;
+    if (haveAssets) {
+      // Warm each species the first time one comes within drawing range.
+      for (const a of animals) {
+        if (!seaLife.isWarm(a.species) && Math.hypot(a.x - target.x, a.z - target.z) < profile.marine.range) void warmSea([a.species]);
+      }
+    }
+    seaLife.update(animals, camera, frameDt);
+    const jawHolding = new Set<string>();
+    for (const a of animals) {
+      if (a.phase !== MarinePhase.Feed || !a.target || !seaLife.jaws(a.id, jaw)) continue;
+      const key = `p${a.target}`;
+      jawHolding.add(key);
+      ragdolls.hold(key, jaw);
+    }
+    for (const key of jawHeld) if (!jawHolding.has(key)) ragdolls.hold(key, null);
+    jawHeld.clear();
+    for (const key of jawHolding) jawHeld.add(key);
     ragdolls.step(frameDt);
     const modes = new Map<number, Mode>();
     const viewTick = Math.round(estimatedTick - INTERP_DELAY_TICKS);
@@ -935,7 +983,14 @@ async function main(): Promise<void> {
     tracers.update(frameDt);
     bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
-    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own && !isBoat(own) ? fuelOf(own) : undefined, pump: own && !isBoat(own) ? fuelSiteAt(own)?.name : undefined, owned: selfSnap.owned, scoped, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk });
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk });
+    if (self) {
+      const boats = rentals.flatMap(({ id, berth }) => {
+        const v = id === driving ? own : vehicles.find((q) => q.id === id);
+        return v ? [{ id, x: v.x, z: v.z, yaw: v.yaw, speed: v.speed, berth }] : [];
+      });
+      dockUi.update(self.x, self.z, driving, selfSnap?.cash ?? 0, boats);
+    }
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.peds = peds;
     // The basketball: in its holder's hands as they're drawn, or replaying the server's shot.
@@ -1050,6 +1105,7 @@ async function main(): Promise<void> {
     policeLights.dispose();
     boatLights.dispose();
     drivers.dispose();
+    seaLife.dispose();
     pedView.dispose();
     pickupsView.dispose();
     ragdolls.dispose();

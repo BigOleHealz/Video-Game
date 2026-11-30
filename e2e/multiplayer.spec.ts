@@ -487,13 +487,27 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
     g.setYaw?.(Math.atan2(-dx!, -dz!));
   }, [car.x - self.x, car.z - self.z]);
   await game(a, (g) => g.press('KeyW', true));
-  // Re-aim at the car while walking, so we round the car's corner instead of pushing into it.
+  // Re-aim at the car while walking, so we round the car's corner instead of pushing into it. The car is wherever
+  // earlier tests on this shard's server left it (traffic can shunt it tens of metres up the road), and walking
+  // (1.6 m/s) covers only 32 m in the timeout, so sprint until close and steer at where it is now.
+  let last = { me: self, car };
   await expect.poll(async () => {
     const s = (await game(a, (g) => g.self))!;
-    await a.evaluate(([dx, dz]) => (window as unknown as { __game: { setYaw(y: number): void } }).__game.setYaw(Math.atan2(-dx!, -dz!)), [car.x - s.x, car.z - s.z]);
-    return Math.hypot(s.x - car.x, s.z - car.z);
-  }, { timeout: 20_000, intervals: [200] }).toBeLessThan(4);
+    const c = (await cheetah()) ?? car;
+    last = { me: s, car: c };
+    const d = Math.hypot(s.x - c.x, s.z - c.z);
+    await a.evaluate(([dx, dz, far]) => {
+      const g = (window as unknown as { __game: { setYaw(y: number): void; press(code: string, down: boolean): void } }).__game;
+      g.setYaw(Math.atan2(-dx!, -dz!));
+      g.press('ShiftLeft', far === 1);
+    }, [c.x - s.x, c.z - s.z, d > 6 ? 1 : 0]);
+    return d;
+  }, { timeout: 20_000, intervals: [200], message: 'A never reached the Cheetah' }).toBeLessThan(4).catch((e: Error) => {
+    throw new Error(`${e.message}\n${JSON.stringify(last)}`);
+  });
   await game(a, (g) => g.press('KeyW', false));
+  await game(a, (g) => g.press('ShiftLeft', false));
+  const parked = (await cheetah())!;
 
   await game(a, (g) => g.press('KeyE', true));
   await a.waitForTimeout(100);
@@ -505,14 +519,14 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   await game(a, (g) => g.press('KeyW', true));
   await expect.poll(async () => {
     const s = (await game(a, (g) => g.self))!;
-    return Math.hypot(s.x - car.x, s.z - car.z);
+    return Math.hypot(s.x - parked.x, s.z - parked.z);
   }, { timeout: 15_000, intervals: [200] }).toBeGreaterThan(12);
   await game(a, (g) => g.press('KeyW', false));
 
   // B sees the car well away from where it was parked.
   await expect.poll(async () => {
     const v = await game(b, (g) => (g as unknown as { vehicles: Car[] }).vehicles.find((v) => v.id === 1)!);
-    return Math.hypot(v.x - car.x, v.z - car.z);
+    return Math.hypot(v.x - parked.x, v.z - parked.z);
   }).toBeGreaterThan(8);
   // Driving burned fuel: A's predicted tank and the one B is sent agree within a tenth or two.
   const fuelA = (await game(a, (g) => (g as unknown as { fuel: number | null }).fuel))!;
