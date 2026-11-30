@@ -1,4 +1,5 @@
 import {
+  PUNCH_WINDUP,
   buildSidewalks,
   CHEETAH,
   isDead,
@@ -46,6 +47,8 @@ const PUNCH_ESCAPE_SPEED = 3;
 export const PUNCH_REACH = 1.1;
 export const PUNCH_DAMAGE = 8;
 const PUNCH_TICKS = 33;
+/** A punch in the air still lands on someone this much further than PUNCH_REACH (they leaned back, not stepped away). */
+const PUNCH_FOLLOW = 1.25;
 /** Wall probe while chasing someone off the sidewalk: above kerbs, with a little skin. */
 const CHASE_PROBE = 0.5;
 const CHASE_SKIN = 0.35;
@@ -104,6 +107,8 @@ interface Ped {
   fight: number;
   fightUntil: number;
   nextPunch: number;
+  /** The tick a punch in the air lands, or 0. */
+  punchAt: number;
   /** Tick cowering (crouched, hands over head) ends, 0 when not. They run once it does. */
   cowerUntil?: number;
   /** A shooter this person saw and is phoning the police about, and the tick the call gets through. */
@@ -155,7 +160,7 @@ export class Pedestrians {
       id, x: node.x, y: 0, z: node.z, yaw: 0, from: at, to, s: force ? 0 : this.rng.next() * this.edgeLength(at, to) * 0.8,
       speed: PED_WALK_SPEED * (0.85 + this.rng.next() * 0.3), health: PED_HEALTH, look: this.rng.int(0, PED_LOOKS),
       lane: (this.rng.next() - 0.5) * 1.4, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0,
-      knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0,
+      knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0,
     };
     this.peds.set(id, ped);
     this.place(ped);
@@ -170,7 +175,7 @@ export class Pedestrians {
   post(x: number, z: number, yaw: number, look: number): number {
     const id = this.nextId++;
     if (this.nextId >= OFFICER_ID_BASE) this.nextId = PED_ID_BASE;
-    const ped: Ped = { id, x, y: 0, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look, lane: 0, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0, knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, posted: true };
+    const ped: Ped = { id, x, y: 0, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look, lane: 0, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0, knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0, posted: true };
     this.peds.set(id, ped);
     this.alive.push(ped);
     this.posts++;
@@ -181,6 +186,8 @@ export class Pedestrians {
   fightChance = FIGHT_CHANCE;
   /** Called when a fighter lands a punch on a player: the room turns it into damage. */
   onPunch?: (ped: number, player: number, tick: number) => void;
+  /** Called when a fighter throws a punch (PUNCH_WINDUP ticks before it lands or misses), for the swing on clients. */
+  onSwing?: (ped: number, player: number, tick: number) => void;
 
   /**
    * A driver leaving their car at (x, z), facing `yaw`, with the street-cast body `look`. Thrown out
@@ -195,7 +202,7 @@ export class Pedestrians {
     const ped: Ped = {
       id, x, y: 0, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look: look % PED_LOOKS, lane: 0,
       fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0,
-      knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0,
+      knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0,
     };
     this.attach(ped);
     this.peds.set(id, ped);
@@ -263,6 +270,7 @@ export class Pedestrians {
     const gone = !target || isDead(target) || dist > FIGHT_GIVE_UP || (car && Math.abs(car.speed) > PUNCH_ESCAPE_SPEED) || tick >= p.fightUntil;
     if (gone) {
       p.fight = 0;
+      p.punchAt = 0;
       this.attach(p);
       this.scare(p, tx, tz, tick, false);
       return;
@@ -270,6 +278,15 @@ export class Pedestrians {
     p.yaw = Math.atan2(-dx, -dz);
     // At a car, reach the door (beside it), not its middle.
     const reach = car ? CAR_HALF_WIDTH + PUNCH_REACH * 0.6 : PUNCH_REACH;
+    // A punch thrown earlier lands now, if they're still there.
+    if (p.punchAt && tick >= p.punchAt) {
+      p.punchAt = 0;
+      if (dist <= reach * PUNCH_FOLLOW) this.onPunch?.(p.id, p.fight, tick);
+    }
+    if (p.punchAt) {
+      p.speed = 0;
+      return;
+    }
     if (dist > reach) {
       p.speed = PED_RUN_SPEED;
       const step = Math.min(dist - reach * 0.9, p.speed * TICK_DT);
@@ -282,7 +299,8 @@ export class Pedestrians {
     p.speed = 0;
     if (tick >= p.nextPunch) {
       p.nextPunch = tick + PUNCH_TICKS;
-      this.onPunch?.(p.id, p.fight, tick);
+      p.punchAt = tick + PUNCH_WINDUP;
+      this.onSwing?.(p.id, p.fight, tick);
     }
   }
 
@@ -442,6 +460,7 @@ export class Pedestrians {
         if (p.fight) {
           p.fightUntil = tick + FIGHT_TICKS;
           p.nextPunch = tick + PUNCH_TICKS;
+          p.punchAt = 0;
         } else this.scare(p, p.x, p.z, tick, false);
       }
       if (p.calling && tick >= p.calling.at) {

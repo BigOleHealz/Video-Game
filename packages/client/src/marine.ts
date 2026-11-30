@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
 import { boatSpec, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
+import { roofTop } from './car-fleet';
 
 /**
  * Boats on the bay, client only: the Paloma hull (SS Minnow III) riding the swell with the trim and
@@ -219,6 +220,8 @@ export class Marine {
   private time = 0;
   /** The water's height offset at a point (the bay's swell), when the water renders one; else the hulls bob on their own. */
   surface: ((x: number, z: number) => number) | null = null;
+  /** Top of the cabin roof in the hull's frame (height above the waterline, place along it): a patrol boat's light bar sits there. */
+  roof = { y: 2.9, z: -0.5 };
 
   constructor(
     assets: AssetLibrary | null,
@@ -243,6 +246,8 @@ export class Marine {
             o.receiveShadow = true;
           });
           this.model = m;
+          // The cabin roof forward of the flybridge (the mast behind it rises to 5 m).
+          this.roof = roofTop(m, -1.5, 0.6, 0.5) ?? this.roof;
           for (const b of this.boats.values()) this.dress(b);
         })
         .catch((e: unknown) => console.warn('boat failed to load', e));
@@ -339,6 +344,14 @@ export class Marine {
       b.wake.dispose();
       this.boats.delete(id);
     }
+  }
+
+  /** A drawn boat's frame (the waterline amidships, bow along -Z) as of the last update, or identity if it isn't drawn. */
+  matrixOf(id: number, out: THREE.Matrix4): THREE.Matrix4 {
+    const b = this.boats.get(id);
+    if (!b) return out.identity();
+    b.root.updateMatrix();
+    return out.copy(b.root.matrix);
   }
 
   dispose(): void {
