@@ -81,6 +81,8 @@ export interface VehicleState {
   police?: boolean;
   /** Lights and siren on. Sent. */
   siren?: boolean;
+  /** The horn is sounding (a traffic driver held up or startled). Sent. */
+  horn?: boolean;
 }
 
 export const VEHICLE_HEALTH = 250;
