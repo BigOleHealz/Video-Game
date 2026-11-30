@@ -727,7 +727,9 @@ async function main(): Promise<void> {
     world.follow(target);
     // The distant city is a backdrop: it travels with the player, so no island ever walks into it.
     skyline.mesh.position.set(target.x, 0, target.z);
-    streamer?.update(target.x, target.z);
+    // The screenshot camera streams in the cells round what it looks at.
+    if (debug.view) streamer?.update(debug.view[3]!, debug.view[5]!);
+    else streamer?.update(target.x, target.z);
     if (params.has('cycle')) {
       hour = (hour + frameDt / 10) % 24;
       world.setTimeOfDay(hour);
