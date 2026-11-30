@@ -722,6 +722,7 @@ async function main(): Promise<void> {
     /** For screenshots: seat a street-cast driver (1 + look) in a car by id. */
     occupants: {} as Record<number, number>,
     get roof() { return fleet.roof; },
+    get carsDrawn() { return fleet.drawn; },
     get policeBars() { return policeLights.drawn; },
     get boatBars() { return boatLights.drawn; },
     /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
@@ -1181,7 +1182,7 @@ async function main(): Promise<void> {
       helis: helis.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, stopped: h.down && h.y < 0.5 })),
       own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
-    fleet.update(carPoses, frameDt);
+    fleet.update(carPoses, frameDt, camera, profile.carRange);
     marine.update(boatPoses, frameDt, target);
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(carPoses, camera, now / 1000);

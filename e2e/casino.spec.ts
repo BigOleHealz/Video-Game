@@ -30,7 +30,7 @@ interface CasinoView {
   dealer: number[];
   seats: { player: number; state: string; cards: number[]; outcome: string }[];
   you: { seat: number; cash: number; notice?: number; slot: { seq: number; reels: number[]; stake: number; payout: number } };
-  roulette: { phase: string; winning: number; history: number[]; bets: { spot: number; amount: number }[]; staked: number; returned: number };
+  roulette: { phase: string; winning: number; history: number[]; bets: { spot: number; amount: number }[]; table: { spot: number; amount: number }[]; staked: number; returned: number };
 }
 interface GameDebug {
   playerId: number;
@@ -216,6 +216,8 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
     throw new Error(`the roulette chips never landed: ${JSON.stringify(seen)}`, { cause: error });
   }
   expect(await game(a, (g) => g.casino!.you.cash)).toBe(cashBefore - 20);
+  // The felt shows everyone's chips, so a player's own show on it too.
+  expect((await game(a, (g) => g.casino!.roulette.table))!).toEqual([{ spot: 17, amount: 10 }, { spot: 37, amount: 10 }]);
   // The clock runs 15 s, then the wheel spins 6 s, then the result shows.
   await expect.poll(() => game(a, (g) => g.casino?.roulette.phase), { timeout: 40_000, intervals: [250] }).toBe('spin');
   const spinning = (await game(a, (g) => g.casino!.roulette))!;
