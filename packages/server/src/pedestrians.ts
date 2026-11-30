@@ -78,7 +78,8 @@ interface Ped {
   id: number;
   x: number;
   /** Always 0 (people stand on the street); lets a Ped serve as a hit Target directly. */
-  y: 0;
+  /** Height of the floor they stand on: 0 on the street, a venue's floor for a posted cast member. */
+  y: number;
   z: number;
   yaw: number;
   from: number;
@@ -176,10 +177,10 @@ export class Pedestrians {
    * Puts someone at a fixed post (a shopkeeper): they stand there facing `yaw`, can be shot and run over like
    * anyone, and don't count towards the walkers. Returns their id.
    */
-  post(x: number, z: number, yaw: number, look: number): number {
+  post(x: number, z: number, yaw: number, look: number, y = 0): number {
     const id = this.nextId++;
     if (this.nextId >= OFFICER_ID_BASE) this.nextId = PED_ID_BASE;
-    const ped: Ped = { id, x, y: 0, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look, lane: 0, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0, knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0, posted: true };
+    const ped: Ped = { id, x, y, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look, lane: 0, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0, knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0, posted: true };
     this.peds.set(id, ped);
     this.alive.push(ped);
     this.posts++;
@@ -548,7 +549,7 @@ export class Pedestrians {
 
   snapshot(): PedSnapshot[] {
     const out: PedSnapshot[] = [];
-    for (const p of this.peds.values()) out.push({ id: p.id, x: p.x, y: 0, z: p.z, yaw: p.yaw, health: p.health, running: p.health > 0 && !p.downUntil && !p.knockAt && p.speed > PED_WALK_SPEED * 1.5, look: p.look, down: p.health > 0 && p.downUntil > 0, cower: p.health > 0 && !p.downUntil && (p.cowerUntil ?? 0) > 0 });
+    for (const p of this.peds.values()) out.push({ id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, health: p.health, running: p.health > 0 && !p.downUntil && !p.knockAt && p.speed > PED_WALK_SPEED * 1.5, look: p.look, down: p.health > 0 && p.downUntil > 0, cower: p.health > 0 && !p.downUntil && (p.cowerUntil ?? 0) > 0 });
     return out;
   }
 }

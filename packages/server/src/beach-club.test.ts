@@ -1,0 +1,93 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { BAR_ENDS, CLUB_CAST, CLUB_DECK, CLUB_POOL, CLUB_STAGE, guestAt, initPhysics } from '@game/shared';
+import { Room } from './room';
+
+beforeAll(() => initPhysics());
+
+const S = 30;
+
+function setup() {
+  const room = new Room(undefined, { startingCash: 0 });
+  const id = room.addPlayer().id;
+  const put = (x: number, z: number, y = 0) => {
+    Object.assign(room.sim.players.get(id)!, { x, y, z, vx: 0, vz: 0 });
+    room.sim.physics.placeCharacter(id, x, y, z);
+  };
+  let seq = 0;
+  /** Walks for `seconds` heading `yaw` (0 is north, -π/2 east). */
+  const walk = (yaw: number, seconds: number) => {
+    for (let i = 0; i < seconds * S; i++) {
+      room.receiveInputs(id, [{ seq: ++seq, moveX: 0, moveZ: -1, yaw, buttons: 0 }]);
+      room.step();
+    }
+  };
+  const me = () => room.sim.players.get(id)!;
+  return { room, id, put, walk, me };
+}
+
+describe('Beach Club', () => {
+  it('a player walks up the promenade stairs, through the gateway, onto the deck', () => {
+    const { put, walk, me } = setup();
+    put(40.2, -195.3);
+    walk(-Math.PI / 2, 2.5);
+    expect(me().x).toBeGreaterThan(CLUB_DECK.x - CLUB_DECK.w / 2 + 0.5);
+    expect(me().y).toBeCloseTo(CLUB_DECK.y, 1);
+  });
+
+  it('the deck is a metre up: no walking onto it except by the stairs', () => {
+    const { put, walk, me } = setup();
+    put(40.2, -205);
+    walk(-Math.PI / 2, 2.5);
+    expect(me().x).toBeLessThan(CLUB_DECK.x - CLUB_DECK.w / 2);
+    expect(me().y).toBeLessThan(0.1);
+  });
+
+  it('steps down into the wading pool and up again onto the dance floor', () => {
+    const { put, walk, me } = setup();
+    put(CLUB_POOL.x, CLUB_POOL.z + 2, CLUB_DECK.y - CLUB_POOL.depth);
+    walk(0, 0.2);
+    expect(me().y).toBeCloseTo(CLUB_DECK.y - CLUB_POOL.depth, 1);
+    // North, up the two treads and out onto the dance floor.
+    walk(0, 2.5);
+    expect(me().z).toBeLessThan(CLUB_POOL.z - CLUB_POOL.d / 2);
+    expect(me().y).toBeCloseTo(CLUB_DECK.y, 1);
+  });
+
+  it('the north stairs come down towards the courts', () => {
+    const { put, walk, me } = setup();
+    put(59, -212.8, CLUB_DECK.y);
+    walk(0, 2);
+    expect(me().z).toBeLessThan(CLUB_DECK.z - CLUB_DECK.d / 2 - 1);
+    expect(me().y).toBeLessThan(0.1);
+  });
+
+  it('the cast stand on the deck, and the guests walk to the ends of the bar and back on the world clock', () => {
+    const { room } = setup();
+    const ids = room.beachClub!.castIds();
+    expect(ids.every((i) => i > 0)).toBe(true);
+    const peds = () => new Map(room.peds.snapshot().map((p) => [p.id, p]));
+    const dj = peds().get(ids[1]!)!;
+    expect(dj.y).toBeCloseTo(CLUB_DECK.y + CLUB_STAGE.rise, 5);
+    expect(peds().get(ids[0]!)!.y).toBeCloseTo(CLUB_DECK.y, 5);
+    // Paz is at the bar 35 s into the cycle.
+    for (let i = 0; i < 36 * S; i++) room.step();
+    const paz = peds().get(ids[2]!)!;
+    const at = guestAt(0, room.tick / S);
+    expect(Math.hypot(paz.x - at.x, paz.z - at.z)).toBeLessThan(0.01);
+    expect(Math.hypot(paz.x - BAR_ENDS[0].x, paz.z - BAR_ENDS[0].z)).toBeLessThan(0.05);
+  });
+
+  it('a hurt cast member is replaced a minute later', () => {
+    const { room } = setup();
+    const bar = room.beachClub!.castIds()[0]!;
+    room.peds.damage(bar, 1000, room.tick);
+    room.step();
+    expect(room.beachClub!.castIds()[0]).toBe(0);
+    for (let i = 0; i < 61 * S; i++) room.step();
+    const next = room.beachClub!.castIds()[0]!;
+    expect(next).toBeGreaterThan(0);
+    expect(next).not.toBe(bar);
+    const p = room.peds.snapshot().find((q) => q.id === next)!;
+    expect([p.x, p.z]).toEqual([CLUB_CAST[0].x, CLUB_CAST[0].z]);
+  });
+});
