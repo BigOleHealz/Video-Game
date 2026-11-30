@@ -1,5 +1,6 @@
 import type { PhysicsWorld, SweepHit } from './physics';
 import { dentPull, dentSpeedScale } from './dents';
+import { axleGrip, FLAT_DRAG, FLAT_DRAG_PACE, FLAT_TOP_SPEED, flatCount, sideFlats } from './tyres';
 import { carTilt, WATER_LEVEL } from './water';
 
 /**
@@ -107,6 +108,8 @@ export interface VehicleState {
   dents?: number[];
   /** How hard the driven wheels are spinning on the road, 0..1 (a burnout or power oversteer). Sent, for smoke and squeal. */
   wheelspin?: number;
+  /** Tyres shot out, a bitmask of Wheel (tyres.ts). Missing means none. The server owns it. */
+  flats?: number;
   /** Tank, 0..100 (see fuel.ts). Missing means full. Empty: the car rolls and brakes but won't drive. */
   fuel?: number;
   /** Afloat over deep water, sinking to the seabed (not sent: the height is, and the client's own car works it out again). */
@@ -386,7 +389,7 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
   const wz0 = -Math.cos(yaw0) * v.speed - Math.sin(yaw0) * v.lateral;
 
   const spec = carSpec(v);
-  const top = spec.maxSpeed * dentSpeedScale(v);
+  const top = spec.maxSpeed * dentSpeedScale(v) * FLAT_TOP_SPEED ** flatCount(v.flats);
   const direction = Math.sign(throttle);
   const opposing = v.speed * direction < 0;
   const braking = opposing || v.shift > 0;
@@ -479,6 +482,10 @@ function integrate(
   traction = 1,
 ): number {
   const gripLong = CHEETAH.gripLong * traction;
+  // A tyre on its rim keeps only part of its grip, sideways and under the brakes.
+  const [kF, kR] = axleGrip(v.flats);
+  const longF = gripLong * kF;
+  const longR = gripLong * kR;
   const m = spec.mass;
   const inertia = spec.inertia;
   const u = v.speed;
@@ -494,17 +501,17 @@ function integrate(
   const across = Math.min(0.95, Math.abs((m * CHEETAH.cgHeight * v.roll) / CHEETAH.rollGain / CHEETAH.track));
   const shiftF = Math.min(loadF / 2, across * CHEETAH.rollFront);
   const shiftR = Math.min(loadR / 2, across * (1 - CHEETAH.rollFront));
-  const gripF = (tyreGrip(loadF / 2 + shiftF, CHEETAH.gripFront) + tyreGrip(loadF / 2 - shiftF, CHEETAH.gripFront)) * traction;
-  const gripR = (tyreGrip(loadR / 2 + shiftR, CHEETAH.gripRear) + tyreGrip(loadR / 2 - shiftR, CHEETAH.gripRear)) * traction;
+  const gripF = (tyreGrip(loadF / 2 + shiftF, CHEETAH.gripFront) + tyreGrip(loadF / 2 - shiftF, CHEETAH.gripFront)) * traction * kF;
+  const gripR = (tyreGrip(loadR / 2 + shiftR, CHEETAH.gripRear) + tyreGrip(loadR / 2 - shiftR, CHEETAH.gripRear)) * traction * kR;
 
   // Longitudinal: rear drive, four-wheel brakes with ABS.
   const force = m * want;
   const share = loadF / (loadF + loadR);
-  const fxF = braking ? clamp(force * share, -gripLong * loadF, gripLong * loadF) : 0;
+  const fxF = braking ? clamp(force * share, -longF * loadF, longF * loadF) : 0;
   // What the rear tyres can put down: less while they are also holding the car in a corner (the friction circle).
   const rearSlip = Math.atan2(lat - REAR * w, Math.max(pace, CRAWL));
   const cornering = Math.abs(tyreCurve(rearSlip));
-  const holdR = gripLong * loadR * Math.sqrt(1 - 0.75 * cornering * cornering);
+  const holdR = longR * loadR * Math.sqrt(1 - 0.75 * cornering * cornering);
   // Asking for more than spec.spinAt times that breaks the wheels loose: they spin, put down a little less, and
   // keep only a fraction of their sideways grip. Below it, traction control trims the drive to what grips.
   // The gearing multiplies torque at low speed, so the wheels let go there: a peel-out from a standstill, or the tail
@@ -516,11 +523,11 @@ function integrate(
       ? Math.sign(force) * holdR * (1 - 0.12 * spinning)
       : clamp(force, -0.92 * holdR, 0.92 * holdR)
     : braking
-      ? clamp(force * (1 - share), -gripLong * loadR, gripLong * loadR)
+      ? clamp(force * (1 - share), -longR * loadR, longR * loadR)
       : force;
   // Hard braking or a hard launch leaves less of the friction circle for cornering; spinning tyres keep little of it.
-  const circleF = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxF) / (gripLong * loadF))) ** 2);
-  const circleR = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxR) / (gripLong * loadR))) ** 2) * (1 - 0.6 * spinning);
+  const circleF = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxF) / (longF * loadF))) ** 2);
+  const circleR = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxR) / (longR * loadR))) ** 2) * (1 - 0.6 * spinning);
 
   // Front axle, with the counter-steer assist in wheelAngle.
   const frontLat = lat + FRONT * w;
@@ -555,6 +562,14 @@ function integrate(
 
   // Yaw moment from the axles, plus a stability assist that reins in yaw beyond what grip can hold.
   let moment = FRONT * frontV - REAR * rearV;
+  // Flat tyres drag on their side of the car: it slows, and pulls toward the flats (a moment toward that side).
+  let rimDrag = 0;
+  if (v.flats) {
+    const [left, right] = sideFlats(v.flats);
+    const perWheel = FLAT_DRAG * ((m * G) / 4) * (1 + pace / FLAT_DRAG_PACE) * Math.min(1, pace / CRAWL);
+    rimDrag = (left + right) * perWheel;
+    moment += Math.sign(u) * (right - left) * perWheel * (CHEETAH.track / 2);
+  }
   // Stability assist, off while the handbrake is held. It reins in yaw beyond what grip can hold,
   // and a tail stepping out (rotating into the slide): hard off the throttle, so a lift mid-corner
   // doesn't spin the car, and softly on it, so a handbrake flick can be held as a powered drift.
@@ -573,6 +588,7 @@ function integrate(
   const c = Math.cos(turn);
   const s = Math.sin(turn);
   v.speed = u * c + lat * s + ((frontU + rearU) / m) * h;
+  if (rimDrag) v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), (rimDrag / m) * h);
   v.lateral = lat * c - u * s + ((frontV + rearV) / m) * h;
   v.spin = w + (moment / inertia) * h;
   // At a crawl the tyres just roll: blend toward the geometric turn so parking is calm.
