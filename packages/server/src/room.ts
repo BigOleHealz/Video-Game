@@ -168,6 +168,8 @@ export class Room {
       isAlive: (id) => this.peds.isAlive(id),
       where: (id) => this.peds.peds.get(id) ?? null,
       record: (id, crime, tick) => this.police.record(id, crime, tick),
+      pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
+      give: (id, amount, reason) => this.economy.give(id, amount, reason),
     });
     this.market = new Market(this.sim, {
       post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
@@ -216,6 +218,7 @@ export class Room {
     this.basketball?.remove(id);
     this.bank.remove(id, this.tick);
     this.market.remove(id);
+    this.marina.remove(id);
     this.combat.remove(id);
     this.police.leave(id);
     this.economy.remove(id);
@@ -274,6 +277,8 @@ export class Room {
           // A yacht-club boat taken in the dockmaster's sight is theft too.
           this.marina.boarded(player.id, now, this.tick);
         }
+        // Stepping off a hired boat at its berth returns the deposit.
+        if (was && now !== was) this.marina.leftHelm(player.id, was);
         player.ack = input.seq;
       }
     }

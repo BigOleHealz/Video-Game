@@ -7,8 +7,11 @@ import type { VehicleState } from './vehicle';
  * stops at a pump with someone at the wheel fills at PUMP_RATE without a button (the old road
  * pump was automatic). An empty car rolls and brakes but won't drive.
  *
- * It runs in the shared step for the driven car, so prediction burns and fills exactly as the
- * server does; the wire carries tenths.
+ * Boats burn and fill the same way, at marine sites only (the East Quay fuel dock); cars at road
+ * sites only. An empty boat drifts: the throttle does nothing.
+ *
+ * It runs in the shared step for the driven car or boat, so prediction burns and fills exactly as
+ * the server does; the wire carries tenths. Fuel is free, as the old game's pumps were.
  */
 export const FUEL_FULL = 100;
 /** Percent per second at full load (the old 0.16 for road cars): about ten minutes flat out. */
@@ -26,7 +29,7 @@ export const PUMP_STILL_SPIN = 0.18;
 export const LOW_FUEL = 15;
 
 export interface FuelSite {
-  kind: 'road';
+  kind: 'road' | 'marine';
   name: string;
   x: number;
   z: number;
@@ -41,7 +44,15 @@ export interface FuelSite {
  */
 export const PELICAN_PUMPS = { x: -28, z: -258 } as const;
 export const PUMP_ISLANDS_X = [PELICAN_PUMPS.x - 3.7, PELICAN_PUMPS.x + 3.7] as const;
-export const FUEL_SITES: readonly FuelSite[] = [{ kind: 'road', name: 'Pelican Fuel', x: PELICAN_PUMPS.x, z: PELICAN_PUMPS.z, radius: 6.4 }];
+/**
+ * The East Quay fuel dock: a pump at the north edge of the jetty head (x 85..90, z -410..-405). A boat
+ * lies port side to the head, bow west, centred at FUEL_DOCK; its hull clears finger C's south boat.
+ */
+export const FUEL_DOCK = { x: 87.5, z: -412.3, pumpX: 88.6, pumpZ: -409.55 } as const;
+export const FUEL_SITES: readonly FuelSite[] = [
+  { kind: 'road', name: 'Pelican Fuel', x: PELICAN_PUMPS.x, z: PELICAN_PUMPS.z, radius: 6.4 },
+  { kind: 'marine', name: 'East Quay Fuel', x: FUEL_DOCK.x, z: FUEL_DOCK.z, radius: 4.5 },
+];
 
 /** Each island: an 18 cm kerb, 1.18 × 2.65 m, carrying a 0.78 × 1.15 × 1.98 m pump. */
 export const FUEL_STATICS: readonly StaticBox[] = PUMP_ISLANDS_X.flatMap((x): StaticBox[] => [
@@ -49,25 +60,30 @@ export const FUEL_STATICS: readonly StaticBox[] = PUMP_ISLANDS_X.flatMap((x): St
   { x, y: 0.99, z: PELICAN_PUMPS.z, hx: 0.39, hy: 0.99, hz: 0.575 },
 ]);
 
+/** The fuel dock's pump: a 0.5 × 0.5 × 1.5 m post on the jetty head, set back from its edge. */
+export const DOCK_PUMP_STATICS: readonly StaticBox[] = [{ x: FUEL_DOCK.pumpX, y: 0.75, z: FUEL_DOCK.pumpZ, hx: 0.25, hy: 0.75, hz: 0.25 }];
+
 /** The tank, 0..100. Missing means full. */
 export function fuelOf(v: Pick<VehicleState, 'fuel'>): number {
   return v.fuel ?? FUEL_FULL;
 }
 
-/** The pump a car is stopped at, or null. */
-export function fuelSiteAt(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'speed' | 'lateral' | 'spin' | 'wrecked'>): FuelSite | null {
+/** The pump a car (or, with `marine`, a boat) is stopped at, or null. */
+export function fuelSiteAt(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'speed' | 'lateral' | 'spin' | 'wrecked'>, marine = false): FuelSite | null {
   if (v.wrecked || Math.hypot(v.speed, v.lateral) > PUMP_STILL_SPEED || Math.abs(v.spin) > PUMP_STILL_SPIN) return null;
-  return FUEL_SITES.find((s) => Math.hypot(v.x - s.x, v.z - s.z) <= s.radius && Math.abs(v.y) < 1.2) ?? null;
+  const kind = marine ? 'marine' : 'road';
+  // A boat rides at the waterline; a car must be on the forecourt, not under or over it.
+  return FUEL_SITES.find((s) => s.kind === kind && Math.hypot(v.x - s.x, v.z - s.z) <= s.radius && (marine || Math.abs(v.y) < 1.2)) ?? null;
 }
 
 /**
  * One step of the driven car's tank, after it moved: fill at a pump, otherwise burn by load
  * (speed, or how hard the throttle is pressed). Mutates `v.fuel`; a full tank stays missing.
  */
-export function stepFuel(v: VehicleState, throttle: number, dt: number): void {
+export function stepFuel(v: VehicleState, throttle: number, dt: number, marine = false): void {
   if (v.wrecked) return;
   const fuel = fuelOf(v);
-  if (fuelSiteAt(v)) {
+  if (fuelSiteAt(v, marine)) {
     if (fuel < FUEL_FULL) {
       const next = Math.min(FUEL_FULL, fuel + PUMP_RATE * dt);
       if (next >= FUEL_FULL) delete v.fuel;
