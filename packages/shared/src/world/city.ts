@@ -10,7 +10,8 @@ import { MAINLAND, MAINLAND_BUILDINGS, MAINLAND_LAND, MAINLAND_ROADS, ROAD_WIDTH
  * Harbor Key (x -61..38, z -280..-152) is a ring of waterfront streets (x -53 and 30, z -160 and -272) with avenue 0
  * up the middle and a cross street at z -216. Its sand beach runs along the east shore out to x 76. From the old
  * game: an Art Deco "South Beach" stretch on the avenue, four timber houses, the two Harbor Key Market halls, Pelican
- * Fuel on the north shore, and the Beach Club on the sand. Courts and the skate park are open ground for now.
+ * Fuel on the north shore. The Beach Club, the courts and the skate park on the sand are shared/leisure's: open-air
+ * venues with colliders of their own, not footprints.
  */
 export const CAUSEWAY: Land = { name: 'Causeway', kind: 'bridge', west: -10, east: 10, north: -152, south: -60 };
 export const HARBOR_KEY: Land = { name: 'Harbor Key', kind: 'land', west: -61, east: 38, north: -280, south: -152 };
@@ -45,8 +46,6 @@ const HARBOR_BUILDINGS: Footprint[] = [
   { id: 'deco-e2', kind: 'storefront', x: 15, z: -233, w: 14, d: 14, h: 10 },
   { id: 'market-1', kind: 'market', name: 'Harbor Key Market', x: 15, z: -198, w: 14, d: 18, h: 8 },
   { id: 'market-2', kind: 'market', x: 15, z: -177, w: 14, d: 16, h: 8 },
-  // On the sand.
-  { id: 'beach-club', kind: 'beachclub', name: 'Harbor Key Beach Club', x: 52, z: -204, w: 18, d: 22, h: 6 },
 ];
 
 /** Avenue 0 runs unbroken from Harbor Key's north shore, over the causeway, to the mainland's south edge. */

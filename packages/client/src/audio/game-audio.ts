@@ -1,5 +1,6 @@
-import { WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
+import { CLUB_DJ, CLUB_TEMPO, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
 import { Chain, type Bus } from './chain';
+import { ClubMusic } from './club-music';
 import { FireSounds } from './fires';
 import { EngineSounds, type CarSound } from './engines';
 import { StepTracker, type Walker } from './footsteps';
@@ -25,6 +26,8 @@ export interface AudioFrame {
   driving: number;
   /** That car's predicted state, which is drawn instead of the snapshot's. */
   own?: CarSound | undefined;
+  /** The world clock in seconds (server ticks), for music that everyone hears in step. */
+  clock?: number;
 }
 
 /** What the audio reads from a snapshot. */
@@ -55,6 +58,7 @@ export class GameAudio {
   private fires: FireSounds | null = null;
   private sirens: SirenSounds | null = null;
   private radio: Radio | null = null;
+  private club: ClubMusic | null = null;
   private ambience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private listener: Listener | null = null;
   private steps = new StepTracker();
@@ -119,6 +123,7 @@ export class GameAudio {
     this.engines = new EngineSounds(this.bus, this.bank);
     this.fires = new FireSounds(this.bus, this.bank);
     this.sirens = new SirenSounds(this.bus);
+    this.club = new ClubMusic(this.bus, CLUB_TEMPO, CLUB_DJ);
     this.radio = new Radio(this.ctx, this.master!, manifest.music.map((m) => ({ id: m.id, url: AUDIO_BASE + m.file })));
     await this.bank.load(SOUND_NAMES);
     if (this.running) this.startAmbience();
@@ -286,6 +291,7 @@ export class GameAudio {
     this.fires?.update(frame.cars, frame.listener);
     this.sirens?.update(frame.cars, frame.listener);
     this.radio?.setOn(frame.driving !== 0);
+    if (frame.clock !== undefined) this.club?.update(frame.listener, frame.clock);
     this.crashes(frame);
   }
 
@@ -338,6 +344,7 @@ export class GameAudio {
     this.fires?.dispose();
     this.sirens?.dispose();
     this.radio?.dispose();
+    this.club?.dispose();
     try { this.ambience?.src.stop(); } catch { /* not started */ }
     this.ambience?.src.disconnect();
     this.ambience?.gain.disconnect();
