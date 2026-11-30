@@ -65,10 +65,14 @@ test('a wanted swimmer brings out a police boat, lights flashing, that closes in
   }, { timeout: 60_000, intervals: [250] }).toBeGreaterThan(0);
   await game(page, (g) => g.press('Mouse0', false));
 
-  // East over the seawall (the mainland's edge is x = 43), then out into the bay.
+  // East over the seawall (the mainland's edge is x = 43), then out into the bay. Spawn is on the sidewalk
+  // against tower-c2's west face (x 8..24, z 36..52), so first step south into the cross street at z = 32:
+  // heading due east from spawn walks into the tower and stays there until the police shoot the player.
   await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
-  const z = (await game(page, (g) => g.self))!.z;
+  const z = 32;
+  const x0 = (await game(page, (g) => g.self))!.x;
+  await expect.poll(() => steer(page, x0, z), { timeout: 30_000, intervals: [100] }).toBeLessThan(1);
   await expect.poll(async () => { await steer(page, 60, z); return (await game(page, (g) => g.self))!.mode ?? 0; }, { timeout: 90_000, intervals: [100] }).toBe(MODE_SWIM);
   await expect.poll(() => steer(page, 62, z), { timeout: 30_000, intervals: [100] }).toBeLessThan(2);
   await game(page, (g) => g.press('KeyW', false));
