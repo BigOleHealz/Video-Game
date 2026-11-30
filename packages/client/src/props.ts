@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { color, mix, uniform, vertexColor } from 'three/tsl';
-import { bridgesOf, CASINO_GARDEN, createRng, HARBOR_BEACH, onLand, overBridge, signalLight, type BlockLayout } from '@game/shared';
+import { bridgesOf, CASINO_GARDEN, createRng, HARBOR_BEACH, onBase, onLand, overBridge, signalLight, type BlockLayout } from '@game/shared';
 import { groundPalmPoses } from './ground-zones';
 import type { AssetLibrary } from './assets';
 import { assemble } from './kit/assemble';
@@ -76,7 +76,8 @@ export function palmPoses(layout: BlockLayout, spacing = 20): (PropPose & { scal
         const yaw = rng.next() * Math.PI * 2;
         const scale = 1.1 + rng.next() * 0.45;
         // No palms on a bridge's deck (drawn after the dice, so every other palm keeps its looks).
-        if (bridges.some((b) => overBridge(b, x, z))) continue;
+        // Nor on the military island, which base-view.ts dresses.
+        if (bridges.some((b) => overBridge(b, x, z)) || onBase(x, z)) continue;
         out.push({ x, z, yaw, scale });
       }
     }

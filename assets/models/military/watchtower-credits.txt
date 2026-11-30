@@ -1,0 +1,6 @@
+"Watch tower" by _SeF_
+https://sketchfab.com/3d-models/watch-tower-042f327a0f4c4fc9bf458903666bb257
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The military base's perimeter watchtowers, scaled in the client to 9 m. Textures resized to 1024 px with gltf-transform.

@@ -1199,3 +1199,30 @@ https://sketchfab.com/3d-models/c0c7f5fa24704a23b0f3cbdd689b8176
 Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
 
 A stone urn for the casino's garden walks. 4,300 triangles, 1.2 m tall, 512 px textures. Converted by tools/assets/src/import-model.ts.
+
+## military/control-tower
+
+"Air Traffic Control Tower" by abass20
+https://sketchfab.com/3d-models/air-traffic-control-tower-84f215391662453680e646649d42b264
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The military base's control tower, scaled in the client to 26 m. Textures resized to 1024 px with gltf-transform.
+
+## military/watchtower
+
+"Watch tower" by _SeF_
+https://sketchfab.com/3d-models/watch-tower-042f327a0f4c4fc9bf458903666bb257
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The military base's perimeter watchtowers, scaled in the client to 9 m. Textures resized to 1024 px with gltf-transform.
+
+## military/guard-booth
+
+"Guard Booth with interior" by castleonsandYT
+https://sketchfab.com/3d-models/guard-booth-with-interior-181cd7b921c14f70ba5b64d3f4fdd8db
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The military base's checkpoint booth, at its real size (2.7 m). Textures resized to 512 px with gltf-transform.

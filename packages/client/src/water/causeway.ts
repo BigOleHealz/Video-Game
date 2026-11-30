@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bentPositions as sharedBents, bridgeFootprints, bridgeOn as sharedBridgeOn, BRIDGE_PARAPET, CAUSEWAY as CAUSEWAY_LAND, DECK_DEPTH, deckAt, deckStations, gateLines, LANTERN_BRIDGE, LEAF_LENGTH, LeafPhase, PARAPET_HEIGHT, ROAD_WIDTH, type Bridge, type BridgeState, type Land } from '@game/shared';
+import { bentPositions as sharedBents, bridgeFootprints, bridgeOn as sharedBridgeOn, BRIDGE_PARAPET, CAUSEWAY as CAUSEWAY_LAND, DECK_DEPTH, deckAt, deckStations, frameTurn, gateLines, LANTERN_BRIDGE, LEAF_LENGTH, LeafPhase, PARAPET_HEIGHT, ROAD_WIDTH, type Bridge, type BridgeState, type Land } from '@game/shared';
 import { metreUvs } from '../block-view';
 import type { LandRect } from './shore';
 
@@ -197,6 +197,7 @@ export class Causeway {
   private readonly lights: THREE.InstancedMesh;
   private readonly bridges: readonly BridgeSpec[];
   private readonly m = new THREE.Matrix4();
+  private readonly frame = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
   private readonly v = new THREE.Vector3();
@@ -210,7 +211,14 @@ export class Causeway {
     this.group.name = 'causeway';
     this.bridges = bridges;
     const parts: Record<keyof CausewayMaterials | 'lamps', THREE.BufferGeometry[]> = { concrete: [], metal: [], stucco: [], lamps: [] };
-    for (const c of bridges) this.build(c, parts, seabed);
+    for (const c of bridges) {
+      // Each bridge is built in its own frame (bridge.ts) and turned onto the world: an east-west one a quarter turn.
+      const before = Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, v.length])) as Record<keyof typeof parts, number>;
+      this.build(c, parts, seabed);
+      if (c.axis !== 'ew') continue;
+      const turn = new THREE.Matrix4().makeRotationY(frameTurn(c));
+      for (const [k, list] of Object.entries(parts) as [keyof typeof parts, THREE.BufferGeometry[]][]) for (const g of list.slice(before[k])) g.applyMatrix4(turn);
+    }
 
     this.lampHeads = new THREE.MeshStandardNodeMaterial({ color: 0x222222, roughness: 0.4, emissive: 0xffc48a, emissiveIntensity: 0 });
     this.owned.push(this.lampHeads);
@@ -273,10 +281,12 @@ export class Causeway {
       this.drawn[i] = key;
       changed = true;
       const rise = deckAt(c, (c.openSouth + c.openNorth) / 2)!.h;
+      // Placed in the bridge's frame, then turned onto the world.
+      this.frame.makeRotationY(frameTurn(c));
       // Leaves: the south one reaches north from its hinge and lifts; the north one is the same turned round.
       for (const [k, hinge, yaw] of [[0, c.openSouth, 0], [1, c.openNorth, Math.PI]] as const) {
         this.q.setFromEuler(this.e.set(0, yaw, 0)).multiply(new THREE.Quaternion().setFromAxisAngle(this.v.set(1, 0, 0), angle));
-        this.leaves.setMatrixAt(i * 2 + k, this.m.compose(this.v.set(c.x, rise, hinge), this.q, this.one));
+        this.leaves.setMatrixAt(i * 2 + k, this.m.compose(this.v.set(c.x, rise, hinge), this.q, this.one).premultiply(this.frame));
       }
       // Arms: each side's post at both gate lines, swinging down from upright to across its half of the road.
       const lines = gateLines(c);
@@ -288,11 +298,11 @@ export class Causeway {
           const x = c.x + side * (half - BRIDGE_PARAPET - GATE_POST_IN);
           // Upright is +y; down points it at the centre line (-side along x): a turn about z.
           this.q.setFromAxisAngle(this.v.set(0, 0, 1), side * down * (Math.PI / 2));
-          this.arms.setMatrixAt(i * 4 + n, this.m.compose(this.v.set(x, y, z + (z === lines.south ? 0.2 : -0.2)), this.q, this.one));
+          this.arms.setMatrixAt(i * 4 + n, this.m.compose(this.v.set(x, y, z + (z === lines.south ? 0.2 : -0.2)), this.q, this.one).premultiply(this.frame));
           // Two lamps on the post's housing, facing the traffic that stops there, lit in turn.
           for (const [l, dx] of [[0, -0.1], [1, 0.1]] as const) {
             const at = i * 8 + n * 2 + l;
-            this.lights.setMatrixAt(at, this.m.compose(this.v.set(x + dx, y + 0.5, z), this.q.identity(), this.one));
+            this.lights.setMatrixAt(at, this.m.compose(this.v.set(x + dx, y + 0.5, z), this.q.identity(), this.one).premultiply(this.frame));
             this.lights.setColorAt(at, flash === l ? this.red : this.dark);
           }
           n++;
