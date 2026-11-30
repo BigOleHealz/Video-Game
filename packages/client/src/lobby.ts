@@ -24,11 +24,15 @@ export interface LobbyState {
 export const MODE_CARDS: Record<GameMode, { title: string; blurb: string }> = {
   free: { title: 'Free Roam', blurb: 'The open city: cars, heists, the casino, and the police on your tail.' },
   zombies: { title: 'Zombie Survival', blurb: 'Waves of the infected on empty streets. No police. Last as long as you can.' },
+  military: { title: 'Free Roam + Base', blurb: 'The open city with the military island, while it is being built.' },
 };
+
+/** The modes the home screen offers. The military island's rooms are reached only by `?military` while it is built. */
+export const HOME_MODES: readonly GameMode[] = GAME_MODES.filter((m) => m !== 'military');
 
 /** The mode a home screen opens on: the one this browser played last, if it's one we know. */
 export function initialMode(stored: string | null): GameMode {
-  return isGameMode(stored) ? stored : GAME_MODES[0];
+  return isGameMode(stored) && HOME_MODES.includes(stored) ? stored : GAME_MODES[0];
 }
 
 export function noticeText(notice: HomeNotice): string {

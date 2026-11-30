@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
+import { aimRay, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap } from '@game/shared';
 import { poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -11,9 +11,11 @@ import { buildDocks } from './dock-view';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
-import { Causeway, causewayFootprints } from './water/causeway';
+import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/causeway';
 import { heightAt } from './water/waves';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
+import { BaseView } from './base-view';
+import { GlassView } from './glass-view';
 import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
@@ -76,7 +78,7 @@ import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { CloseCode, PropKind, STREET_MODEL, isGameMode, type GameMode } from '@game/shared';
+import { CloseCode, PropKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
@@ -87,6 +89,7 @@ import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
 import { MapUi } from './map-ui';
 import { GAITS, JUMP_TAKEOFF, Locomotion } from './locomotion';
+import { AirTilt } from './air-tilt';
 import { boatSeat, carSeat, seatAvatar, SeatKind, unseatAvatar, type Seat } from './vehicle-seat';
 import { SnapshotBuffer } from './interpolation';
 import { ChaseYaw } from './chase-camera';
@@ -97,7 +100,7 @@ import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
 import { GameAudio } from './audio/game-audio';
-import { Marine } from './marine';
+import { Marine, waterlineFootprint } from './marine';
 import { Underwater } from './underwater';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
@@ -204,6 +207,10 @@ export interface WorldSession {
 const RECONNECT_TRIES = 12;
 
 async function startWorld(join: WorldJoin): Promise<WorldSession> {
+  // The room's world: the city, or (in a `military` room, ?military) the city with the military island.
+  const layout = join.mode === 'military' ? CITY_WITH_BASE : CITY;
+  /** Its bridges, in the order the room's bridge states come in (bridge.ts bridgesOf). */
+  const spans = layout.lands.filter((l) => l.kind === 'bridge').map(bridgeSpec);
   const params = new URLSearchParams(location.search);
   const profile = resolveQuality((params.get('quality') as ReturnType<typeof loadQualitySetting> | null) ?? loadQualitySetting(), deviceHints());
   const renderer = new THREE.WebGPURenderer({ antialias: profile.antialias, forceWebGL: params.has('webgl') });
@@ -217,18 +224,23 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
 
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, profile.drawDistance * 4);
   const world = new World(renderer, profile);
-  // Not over a bridge: its own lamp posts stand on its parapets (water/causeway.ts).
-  const lamps = new StreetLights(CITY.lamps.filter((l) => bridgeSurface(bridgesOf(CITY.lands), l.x, l.z) === undefined), profile.streetLights, profile.shadowsSoft);
+  // Not over a bridge: its own lamp posts stand on its parapets (water/causeway.ts). The same list the knockable
+  // lamp props come from, so lamp prop ids index these instances.
+  const lamps = new StreetLights(streetLamps(layout), profile.streetLights, profile.shadowsSoft);
   lamps.group.name = 'street-lamps';
   world.scene.add(lamps.group);
   /** Low: meshes a few pixels across aren't drawn (see small-cull.ts). */
   const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize);
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
-  const sim = new Simulation(CITY);
+  const sim = new Simulation(layout);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   destructionView.group.name = 'destruction';
   world.scene.add(destructionView.group);
+  // Broken windows: the server's list of panes, drawn into every kit mesh that has them.
+  const glassMap = new GlassMap(layout);
+  const glassView = new GlassView(glassMap, layout, profile.tier);
+  world.scene.add(glassView.group);
   let hour = Number(params.get('time') ?? 17.5);
   world.setTimeOfDay(hour);
 
@@ -251,25 +263,29 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   let streamer: CellStreamer | null = null;
   let bay: BayWater | null = null;
   let causeway: Causeway | null = null;
+  let baseView: BaseView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
   let dockWake: { x: number; z: number; r: number; wake: () => void } | null = null;
   /** Shared by every cell, so the debug hook (and later a settings change) can move the switch. */
   const lod = { distance: profile.lodDistance };
   if (kit) {
     // Non-destructible buildings stream by cell; each cell's merged meshes go through its own dispose().
-    const byCell = buildingsByCell(CITY);
+    const byCell = buildingsByCell(layout);
     streamer = new CellStreamer((cx, cz) => {
       const buildings = byCell.get(cellKey(cx, cz))?.filter((b) => !b.destructible);
-      return buildings?.length ? buildCity(kit, { ...CITY, buildings }, lod) : null;
+      if (!buildings?.length) return null;
+      const city = buildCity(kit, { ...layout, buildings }, lod);
+      glassView.attach(city.group);
+      return { ...city, dispose: () => { glassView.detach(city.group); city.dispose(); } };
     }, profile.drawDistance);
     // Everything in range of the spawn is built before the first frame, so nothing pops in.
-    streamer.update(CITY.spawn.x, CITY.spawn.z);
+    streamer.update(layout.spawn.x, layout.spawn.z);
     streamer.settle();
     world.scene.add(streamer.group);
-    const streets = buildStreets(CITY, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand'), grass: kit.material('grass') });
-    skin = new ChunkSkin(kit, CITY, sim.destruction);
+    const streets = buildStreets(layout, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand'), grass: kit.material('grass') });
+    skin = new ChunkSkin(kit, layout, sim.destruction);
     // The East Quay marina's timber: deck boards, pilings, cleats, fenders, ladders.
-    const docks = buildDocks(CITY, { deck: kit.material('deck'), timber: kit.material('piling') });
+    const docks = buildDocks(layout, { deck: kit.material('deck'), timber: kit.material('piling') });
     world.scene.add(streets.group, skin.group, docks.group);
     const dockBounds = new THREE.Box3().setFromObject(docks.group).getBoundingSphere(new THREE.Sphere());
     // Its textures and fittings (cleats, ladders) download once the camera comes within drawing range.
@@ -285,26 +301,35 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     };
     world.setGroundVisible(false);
     // The bay (with the kit's streets, as before; the dev grey box has none) and the causeway out of it.
-    const { lands, shelves } = bayLands(CITY.lands, SEAWALL_THICKNESS, causewayFootprints());
+    const { lands, shelves } = bayLands(layout.lands, SEAWALL_THICKNESS, causewayFootprints(spans));
     bay = new BayWater({ level: WATER_LEVEL, lands, shelves, quality: profile.water });
     world.scene.add(bay.group);
     disposers.push(() => bay?.dispose());
-    causeway = new Causeway({ concrete: kit.material('concrete'), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), undefined, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
+    causeway = new Causeway({ concrete: kit.material('concrete'), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), spans, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
     world.scene.add(causeway.group);
     disposers.push(() => causeway?.dispose());
-    props = new StreetProps(kit, CITY, profile);
+    props = new StreetProps(kit, layout, profile);
     world.scene.add(props.group);
-    signs = new Signs(signPoses(CITY));
+    signs = new Signs(signPoses(layout));
     world.scene.add(signs.group);
     resortLights = new ResortLights();
     world.scene.add(resortLights.group);
     resortTower = new ResortTower();
     world.scene.add(resortTower.group);
-    void props.addPalms(assets, CITY).catch((e: unknown) => console.warn('palms failed to load', e));
+    void props.addPalms(assets, layout).catch((e: unknown) => console.warn('palms failed to load', e));
+    if (hasBase(layout)) {
+      // The military island, only in its own rooms (?military).
+      const view = new BaseView(kit, assets, profile.propShadows);
+      baseView = view;
+      world.scene.add(view.group);
+      void view.addModels().catch((e: unknown) => console.warn('base models failed to load', e));
+      disposers.push(() => view.dispose());
+    }
     destructionView.useSkin(skin);
+    glassView.attach(skin.group);
     disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => docks.dispose(), () => skin?.dispose(), () => props?.dispose(), () => signs?.dispose(), () => resortLights?.dispose(), () => resortTower?.dispose(), () => kit.dispose());
   } else {
-    const block = buildBlockGreybox(CITY);
+    const block = buildBlockGreybox(layout);
     world.scene.add(block.group);
     disposers.push(() => block.dispose());
   }
@@ -324,7 +349,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   world.scene.add(estateGrounds.group);
   disposers.push(() => estateGrounds.dispose());
   // Lantern Point's walk-in mansions: the architecture where they stand, interiors built as you come near.
-  const housesHere = housesIn(CITY.buildings);
+  const housesHere = housesIn(layout.buildings);
   const estateHouses = new EstateHousesView(
     ESTATES.filter((e) => housesHere.includes(e.house)),
     kit,
@@ -442,10 +467,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   for (const f of fleets) world.scene.add(f.group);
   // Cars on a beach's slope lean with it (the shared ground the simulation drives them on).
   // Up a bridge's ramps they pitch with its grade.
-  const decks = bridgesOf(CITY.lands);
+  const decks = bridgesOf(layout.lands);
   const carGroundTilt = (x: number, z: number, yaw: number) =>
-    bridgeSurface(decks, x, z) !== undefined ? roadTilt(decks, x, z, yaw, sim.physics.bridgeAngles) : carTilt(CITY.lands, x, z, yaw, CHEETAH.halfLength, CHEETAH.halfWidth);
+    bridgeSurface(decks, x, z) !== undefined ? roadTilt(decks, x, z, yaw, sim.physics.bridgeAngles) : carTilt(layout.lands, x, z, yaw, CHEETAH.halfLength, CHEETAH.halfWidth);
   for (const f of fleets) f.ground = carGroundTilt;
+  const airTilt = new AirTilt(carGroundTilt);
   const fleetCars = fleets.map(() => [] as CarPose[]);
   /** Boats, their wakes and bow waves. */
   const marine = new Marine(
@@ -453,7 +479,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // The cruiser's LOD0 is 187k triangles; LOD1 (75k) is plenty on High, LOD2 (58k) elsewhere.
     profile.tier === 'high' ? 1 : 2,
     placeholderMaterial,
-    (x, z) => onLandOrWall(CITY.lands, x, z),
+    (x, z) => onLandOrWall(layout.lands, x, z),
     profile.propShadows,
   );
   world.scene.add(marine.group);
@@ -465,7 +491,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     marine.surface = (x, z) => heightAt(x, z, nodes?.nodeFrame?.time ?? 0);
   }
   // Under the surface: a seabed with caustics, and fog that closes in when the camera dives.
-  const underwater = new Underwater(CITY.lands);
+  const underwater = new Underwater(layout.lands);
   world.scene.add(underwater.group);
   world.scene.fog = underwater.fog;
   const wetness = new Wetness();
@@ -555,7 +581,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const input = new InputSampler(renderer.domElement);
   const touchUi = detectTouch(location.search);
   // The minimap and the full map (M, or the MAP button on a phone), drawn from the layout.
-  const mapUi = new MapUi(CITY);
+  const mapUi = new MapUi(layout);
   disposers.push(() => mapUi.dispose());
   const unmountTouch = touchUi ? mountTouchControls(input.touch, () => mapUi.toggle()) : null;
   const buffer = new SnapshotBuffer();
@@ -603,7 +629,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** At the seawall looking out: how to get into the bay. */
   const jumpLine = new PromptLine();
   disposers.push(() => jumpLine.dispose());
-  const rentals = rentalBerths(CITY.boats);
+  const rentals = rentalBerths(layout.boats);
   const hoops = new Hoops(detectTouch(location.search), (contact, at) => audio.ball(contact, at));
   /** Harbor Key beach volleyball beside it: the net, the ball and its landing marker, the scoreboard and prompts. */
   const volleyView = new VolleyView(profile.tier !== 'low');
@@ -613,7 +639,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const beachClubView = new BeachClubView(profile.tier !== 'low', profile.drawDistance, sim.props.props.filter((p) => p.kind >= PropKind.Stool && p.kind <= PropKind.Daybed));
   world.scene.add(beachClubView.group);
   /** Harbor Key beach's sunbeds, umbrellas and dune grass. */
-  const beachView = new BeachView(CITY, profile);
+  const beachView = new BeachView(layout, profile);
   world.scene.add(beachView.group);
   /**
    * Knockable props (sunbeds, umbrellas, street lamps, the hoop and the net): the server's knocked list into our
@@ -627,7 +653,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     await renderer.compileAsync(group, camera, world.scene).catch((e: unknown) => console.warn('street furniture warm-up failed', e));
     world.scene.add(group);
   };
-  const propsView = new PropsView(sim, CITY.lands, (id, pose) => {
+  const propsView = new PropsView(sim, layout.lands, (id, pose) => {
     const prop = sim.props.props[id]!;
     if (STREET_MODEL[prop.kind]) streetFurniture.place(id, pose);
     else if (prop.kind === PropKind.LampPost) lamps.place(id - firstLamp, pose);
@@ -762,6 +788,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         location.reload();
         return;
       }
+      // A room whose world isn't the one we built (the military island's, or not): start over, built for it.
+      if ((hello.mode === 'military') !== (layout === CITY_WITH_BASE)) {
+        console.warn(`room ${hello.room} plays ${hello.mode}: rebuilding the world for it`);
+        saveRejoin({ room: hello.room, resume: hello.resume });
+        location.reload();
+        return;
+      }
       // A new socket: the server forgot what the old one queued, so start prediction over (as the new player, if we
       // got one: the old one is gone from the room).
       if (playerId !== 0) {
@@ -795,6 +828,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       }
       // Chunk losses first, so replaying our inputs sees the same walls the server did.
       sim.applyDestroyed(snapshot.chunks);
+      // The first few snapshots catch a joiner up on windows broken before they came: no shards or sound for those.
+      if (snapshot.glass?.length) audio.glass(glassView.apply(snapshot.glass, snapshotCount > 5));
       for (const shot of snapshot.shots) {
         shotsSeen++;
         if (shot.target) {
@@ -1155,6 +1190,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get seaLife() { return { drawn: seaLife.drawn, bites: seaLife.bites }; },
     /** The reef: fish drawn, its last state, the speargun's line and the last catch banner. */
     get birds() { return { drawn: birds.drawn, state: birds.latest, feathers: birds.feathersFlying }; },
+    /** Whether a street lamp is drawn standing at (x, z). */
+    lampStanding: (x: number, z: number) => lamps.uprightNear(x, z),
     get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
@@ -1174,6 +1211,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get kit() { return !!kit; },
     get destroyed() { return sim.destruction.destroyedCount; },
     get debris() { return destructionView.debrisCount; },
+    /** Broken windows, live shards. */
+    get glass() { return { broken: glassView.brokenCount, shards: glassView.liveShards, panes: glassMap.count }; },
+    /** Breaks panes on this client only (screenshots): every pane within `r` of a point. */
+    breakGlass(x: number, y: number, z: number, r = 2) { return glassView.apply(glassMap.panesNear(x, y, z, r)).length; },
+    /** Panes with their middle within `r` of a point, with where they sit and which are broken (tests aim at them). */
+    panes(x: number, y: number, z: number, r: number) { return glassMap.panesNear(x, y, z, r).map((id) => ({ id, ...glassMap.rect(id)!, broken: glassView.isBroken(id) })); },
     /** Local avatar's animated speed (m/s), or null without baked animations. */
     /** Gore marks alive (splats, pools) and hits seen; null with ?gore=off. */
     /** For screenshots and tuning: a bullet hit at a point (spray and splats), and a still body to pool under. */
@@ -1455,7 +1498,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         boatPoses.push(v);
         continue;
       }
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}) });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}) });
     }
     for (const c of debug.extraCars) carPoses.push(c);
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
@@ -1496,8 +1539,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           own.roll = previousBody.roll + (car.roll - previousBody.roll) * t;
           own.wheel = wheelAngle(car);
           own.speed = car.speed;
+          if (car.vy !== undefined) own.vy = car.vy;
+          else delete own.vy;
         }
       }
+      // Every car's body: on the road's tilt, or carrying its take-off angle through the air off a raised leaf.
+      airTilt.update(carPoses, frameDt);
       // In the water the camera follows the swimmer's head, not a standing height.
       const drawnY = self.ride ? previousY + (self.y - previousY) * Math.min(1, accumulator / TICK_DT) : self.y;
       if (self.ride) avatar.position.y = drawnY;
@@ -1600,7 +1647,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
     const inPool = poolSurfaceAt(target.x, target.z) !== undefined;
-    const lowest = swimmer ? (inPool ? poolFloor(target.z) : seabedY(CITY.lands, target.x, target.z)) + 0.4 : 0.3;
+    const lowest = swimmer ? (inPool ? poolFloor(target.z) : seabedY(layout.lands, target.x, target.z)) + 0.4 : 0.3;
     // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
     const ceiling = casino ? CASINO_ROOM.height - 0.4 : bankRoom ? BANK_ROOM.height - 0.4 : indoors ? indoors.room.ceiling - 0.35 : Infinity;
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
@@ -1867,6 +1914,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const own = driving ? sim.vehicles.get(driving) : undefined;
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
     destructionView.update(frameDt, movers);
+    glassView.update(frameDt);
     tracers.update(frameDt);
     spears.update(frameDt);
     bags.update(frameDt);
@@ -1884,7 +1932,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       // The high-dive's climb and jump prompt wins, then the dock's hire prompt, which sits in the same spot.
       const dive = me && !me.ride ? divePrompt(me, !driving, touchUi) : null;
       divePromptLine.show(dive);
-      jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !driving, touchUi, CITY.lands, beenInWater) : null);
+      jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !driving, touchUi, layout.lands, beenInWater) : null);
     } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     // Snapshots carry no height for people on foot: stand them on the Beach Club's deck, a bridge's deck, a beach.
@@ -2016,8 +2064,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     skyline.setNight(world.night);
     bay?.update(camera);
     // Keep the bay out of the hulls afloat (a sinking one fills).
-    bay?.setHulls(boatPoses.filter((v) => !v.wrecked).map((v) => ({ x: v.x, z: v.z, yaw: v.yaw, halfLength: boatSpec(v).halfLength, halfWidth: boatSpec(v).halfWidth })), camera.position);
+    bay?.setHulls(boatPoses.filter((v) => !v.wrecked).map(waterlineFootprint), camera.position);
     causeway?.setNight(world.night);
+    baseView?.setNight(world.night);
     // The drawbridges' leaves where the prediction has them (the own car drives on them), the gates on game time.
     causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);
     signs?.setNight(world.night);
@@ -2140,6 +2189,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     for (const d of disposers) d();
     lamps.dispose();
     destructionView.dispose();
+    glassView.dispose();
     frame.dispose();
     sim.dispose();
     placeholderMaterial.dispose();
@@ -2200,10 +2250,13 @@ function boot(): void {
     hideHome = showHome({ onPlay: (room, mode) => enter(room, mode), ...(notice ? { notice } : {}) });
   };
   const rejoin = takeRejoin();
-  // A rejoin names its room, and a room has its own mode, so the mode here only matters for quick join.
+  // A named room (a rejoin, ?room=) has its own mode, read from its id so the world is built for it (the military
+  // island's rooms are base-N). `?military` quick-joins a room with the island, while it is being built.
   const playMode = params.get('play');
-  if (rejoin) enter(rejoin.room, 'free', rejoin.resume);
-  else if (params.has('play') || params.has('room')) enter(params.get('room') ?? '', isGameMode(playMode) ? playMode : 'free');
+  if (rejoin) enter(rejoin.room, modeOfRoomId(rejoin.room), rejoin.resume);
+  else if (params.has('room')) enter(params.get('room')!, modeOfRoomId(params.get('room')!));
+  else if (params.has('military')) enter('', 'military');
+  else if (params.has('play')) enter('', isGameMode(playMode) ? playMode : 'free');
   else home();
 }
 

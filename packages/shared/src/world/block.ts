@@ -2,7 +2,7 @@
  * Layout types shared by the simulation and the views. Metres, +Y up, x east, z south
  * (north is -Z). Ground is flat at y = 0; sidewalk curbs are visual only until terrain arrives.
  */
-export type FootprintKind = 'tower' | 'hero' | 'bank' | 'club' | 'casino' | 'garage' | 'storefront' | 'cafe' | 'apartments' | 'house' | 'market' | 'fuel' | 'beachclub';
+export type FootprintKind = 'tower' | 'hero' | 'bank' | 'club' | 'casino' | 'garage' | 'storefront' | 'cafe' | 'apartments' | 'house' | 'market' | 'fuel' | 'beachclub' | 'base';
 
 export interface Footprint {
   id: string;
@@ -61,6 +61,8 @@ export interface Bounds {
 export interface Land extends Bounds {
   name: string;
   kind: 'land' | 'sand' | 'bridge';
+  /** A timber deck on piles (the marina's piers): walkable land, but the water runs under it, so no surf foams along it. */
+  piled?: boolean;
 }
 
 export interface Pose {

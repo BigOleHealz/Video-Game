@@ -19,6 +19,8 @@ describe('codec', () => {
     expect(decode(encode(hello))).toEqual(hello);
     const zombies = { ...hello, room: 'zombies-1', roomName: 'Zombies 1', mode: 'zombies' } as const;
     expect(decode(encode(zombies))).toEqual(zombies);
+    const base = { ...hello, room: 'base-1', roomName: 'Base 1', mode: 'military' } as const;
+    expect(decode(encode(base))).toEqual(base);
   });
 
   it('round-trips a join: quick join as a guest, and a named room with a resume token and a ticket', () => {
@@ -78,7 +80,7 @@ describe('codec', () => {
     const peds = [{ id: 1003, x: 6.5, y: 0, z: -2.25, yaw: 1.25, health: 39.5, running: true, down: true, look: 7 }, { id: 1004, x: -6.5, y: 0, z: 20, yaw: 0, health: 0, running: false, down: false, look: 0 }, { id: 1005, x: 1, y: 0, z: 1, yaw: 0, health: 40, running: false, down: false, look: 2, cower: true }];
     const swings = [{ attacker: 3, kind: 'swing' as const, target: 0 }, { attacker: 3, kind: 'person' as const, target: 1003 }, { attacker: 4, kind: 'vehicle' as const, target: 2 }, { attacker: 5, kind: 'person' as const, target: 1004, sever: 1 as const }, { attacker: 5, kind: 'person' as const, target: 1005, sever: 9 as const }];
     const pickups = [{ id: 1, weapon: 3, x: 6.5, y: 0, z: 44 }, { id: 1001, weapon: 2, x: -12.25, y: 0.5, z: 7.75 }];
-    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds, drops: [{ id: 65535, x: -3.25, y: 0, z: 12.5 }], swings, pickups, helis: [{ id: 0xe901, x: -40.5, y: 36.25, z: 12.75, yaw: 2.5, pitch: 0.12, roll: -0.2, health: 377, light: 3, down: false }, { id: 0xe902, x: 1, y: 0, z: 2, yaw: -0.5, pitch: 0, roll: 0.3, health: 0, light: 0, down: true }], treasures: [{ id: 513, kind: 2, x: 140.5, y: -7.25, z: -310 }] }));
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds, drops: [{ id: 65535, x: -3.25, y: 0, z: 12.5 }], swings, pickups, helis: [{ id: 0xe901, x: -40.5, y: 36.25, z: 12.75, yaw: 2.5, pitch: 0.12, roll: -0.2, health: 377, light: 3, down: false }, { id: 0xe902, x: 1, y: 0, z: 2, yaw: -0.5, pitch: 0, roll: 0.3, health: 0, light: 0, down: true }], treasures: [{ id: 513, kind: 2, x: 140.5, y: -7.25, z: -310 }], glass: [0, 65537, 32 * 65536 + 4095] }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     expect(decoded.chunks).toEqual([0, 7, 65535]);
     expect(decoded.tick).toBe(99);
@@ -104,6 +106,7 @@ describe('codec', () => {
     // Police helicopters: position exact, attitude to a ten-thousandth of a radian.
     // Treasure comes after the helicopters on the wire.
     expect(decoded.treasures).toEqual([{ id: 513, kind: 2, x: 140.5, y: -7.25, z: -310 }]);
+    expect(decoded.glass).toEqual([0, 65537, 32 * 65536 + 4095]);
     const [h1, h2] = decoded.helis!;
     expect(h1).toMatchObject({ id: 0xe901, x: -40.5, y: 36.25, z: 12.75, health: 377, light: 3, down: false });
     expect(h1!.yaw).toBeCloseTo(2.5, 3);
@@ -230,7 +233,7 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.bridges).toEqual([]);
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], bridges: [{ phase: LeafPhase.Open, since: 0 }] }));
-    bad[bad.length - 3] = 9;
+    bad[bad.length - 5] = 9; // the glass count (2 bytes) trails the bridges
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 

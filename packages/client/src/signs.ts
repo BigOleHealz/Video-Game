@@ -51,7 +51,8 @@ const ROW_H = 128;
 export function signPoses(layout: BlockLayout): SignPose[] {
   const out: SignPose[] = [];
   for (const b of layout.buildings) {
-    if (!b.name || b.destructible) continue;
+    // The military base's buildings carry their own plates (base-view.ts), not shop signs.
+    if (!b.name || b.destructible || b.kind === 'base') continue;
     const style = styleFor(b);
     const look = LOOK[style] ?? { paint: 0xf2f2ee, glow: 2 };
     const street = sides(b, layout).filter((s) => s.street);
