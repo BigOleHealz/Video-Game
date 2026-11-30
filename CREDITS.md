@@ -79,7 +79,7 @@ https://creativecommons.org/licenses/by/4.0/
 Downloaded from Sketchfab with its download API.
 
 A rigid-hull inflatable patrol boat (RHIB) with a collar, centre console, twin outboards and a stern A-frame, drawn for the marine unit's patrol boats (10.2 m, nose to -Z). Two stray nodes (Object_44, Object_49) were removed with gltf-transform, then converted by tools/assets/src/import-model.ts:
-scaled with the lowest point at y = 0, simplified to about 14,000 triangles. Untextured (flat-colour materials).
+scaled with the lowest point at y = 0, simplified to about 15,000 triangles at --error 0.005 (a looser bound flattened the inflatable collar). Untextured (flat-colour materials).
 
 ## chainlink-fence
 

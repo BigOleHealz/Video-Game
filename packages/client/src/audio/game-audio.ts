@@ -98,7 +98,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle'];
+const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -490,6 +490,18 @@ export class GameAudio {
     if (!this.listener) return;
     const hard = Math.max(0, Math.min(1, speed / 15));
     this.play('bat-hit', at, PROFILES.impact, { level: 0.35 + 0.5 * hard, rate: 0.45 });
+  }
+
+  /**
+   * Panes breaking this snapshot: one sound per spot (a blast takes out dozens at once, and they'd pile up into noise).
+   * A single pane is a bullet or a blow through it; several together are a whole window wall coming down.
+   */
+  glass(spots: readonly { x: number; y: number; z: number; panes: number }[]): void {
+    if (!this.listener) return;
+    for (const s of spots.slice(0, 4)) {
+      this.play('plate-glass', s, PROFILES.impact, { level: Math.min(1.3, 0.75 + s.panes * 0.1), rate: 0.95 + (s.panes % 3) * 0.05 });
+      if (s.panes === 1) this.play('bullet-glass', s, PROFILES.impact, { level: 0.8 });
+    }
   }
 
   /** Other players' shots and every explosion in a snapshot. */

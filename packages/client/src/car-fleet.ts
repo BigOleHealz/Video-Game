@@ -26,6 +26,10 @@ export interface CarPose {
   dents?: readonly number[];
   /** Tyres shot out (shared tyres.ts Wheel bits); missing with none. */
   flats?: number;
+  /** The body's tilt this frame (nose-up pitch, right-side-up roll) from AirTilt; missing, the ground's tilt under it. */
+  tilt?: { pitch: number; roll: number };
+  /** Vertical speed (m/s) while the car is in the air (off a raised drawbridge leaf); missing on its wheels. */
+  vy?: number;
 }
 
 /** A flat corner sits lower: the body leans toward it (rad per flat, along and across) and drops (m per flat). */
@@ -41,6 +45,38 @@ const CORNER_BIT: Record<Corner, number> = { FL: Wheel.FrontLeft, FR: Wheel.Fron
 
 /** How far (m) each zone caves in when fully dented: the nose folds back further than the boot or a door. */
 export const CRUMPLE = { front: 0.5, rear: 0.38, side: 0.24, roof: 0.3 } as const;
+
+/** The extent the crumple zones are measured from: the fitted body's half length and half width, and its height. */
+export interface CrumpleBox {
+  length: number;
+  width: number;
+  height: number;
+}
+
+const smooth = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * How far (car frame, m) the body's crumple stage moves a point at `x, z` along the car, without its ripple: the same
+ * zones and depths as the vertex stage. The wheels ride on this at the front edge of their tyre, so a crushed nose
+ * pushes its wheels back into the folded arches instead of leaving the tyres poking out through the wings.
+ * `dents` are front, rear, left, right (0..1).
+ */
+export function crumplePush(dents: readonly number[], x: number, z: number, box: CrumpleBox, out: { x: number; z: number }): { x: number; z: number } {
+  const doors = Math.min(1, Math.max(0, 1 - (z / box.length) ** 2));
+  const front = (dents[0] ?? 0) * smooth(box.length * 0.3, box.length, -z);
+  const rear = (dents[1] ?? 0) * smooth(box.length * 0.3, box.length, z);
+  const left = (dents[2] ?? 0) * smooth(box.width * 0.15, box.width, -x) * doors;
+  const right = (dents[3] ?? 0) * smooth(box.width * 0.15, box.width, x) * doors;
+  out.x = (left - right) * CRUMPLE.side;
+  out.z = front * CRUMPLE.front - rear * CRUMPLE.rear;
+  return out;
+}
+
+/** A front wheel's toe-out (rad) once its corner of the nose is badly crushed: the bent suspension splays it. */
+export const CRUSHED_TOE = 0.14;
 
 /** Police cruisers: a near-black livery so they read as police at a glance among the traffic paints. */
 const POLICE_PAINT = 0x0e1117;
@@ -80,6 +116,26 @@ const BURNT = new THREE.Color(0x161412);
 const SHADOW_MATERIAL = CHEETAH_STYLE.shadow!;
 /** Window opacity: still tinted, but a driver reads through it. */
 const GLASS_OPACITY = 0.3;
+
+/**
+ * A node-material copy of a loaded standard or physical material, as the renderer would make it when drawing (every
+ * setting copied), but with its own identity. A node material's program key hashes its nodes, so each copy that takes
+ * its own positionNode gets its own program and reads its own buffers.
+ */
+export function toNodeMaterial(material: THREE.Material): THREE.MeshStandardMaterial {
+  const source = material as THREE.MeshStandardMaterial;
+  const out = (source as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial ? new THREE.MeshPhysicalNodeMaterial() : new THREE.MeshStandardNodeMaterial();
+  const target = out as unknown as Record<string, unknown>;
+  for (const key in source) {
+    // Its own identity, type and listeners: the copy is disposed on its own.
+    if (key === 'uuid' || key === 'type' || key === '_listeners' || /^is[A-Z]/.test(key)) continue;
+    target[key] = (source as unknown as Record<string, unknown>)[key];
+  }
+  out.userData = { ...source.userData };
+  out.needsUpdate = true;
+  // The node material carries every standard (and physical) setting the fleet reads or writes.
+  return out as unknown as THREE.MeshStandardMaterial;
+}
 
 /** Bounds of a model's visible car, leaving out the contact-shadow quad. */
 export function carBounds(model: THREE.Object3D, shadow: string | undefined = SHADOW_MATERIAL): THREE.Box3 {
@@ -238,6 +294,11 @@ export class CarFleet {
   private base = new THREE.Matrix4();
   private wheelM = new THREE.Matrix4();
   private flatAt = new THREE.Vector3();
+  private hubAt = new THREE.Vector3();
+  private push = { x: 0, z: 0 };
+  private toeQ = new THREE.Quaternion();
+  /** The fitted body's crumple extent (set with the model). */
+  private crumpleBox: CrumpleBox = { length: CHEETAH.halfLength, width: 1, height: 1.2 };
   private flatScale = new THREE.Matrix4();
   private flatSquash = new THREE.Matrix4().makeScale(1, FLAT_SQUASH, 1);
   private steerQ = new THREE.Quaternion();
@@ -346,6 +407,7 @@ export class CarFleet {
     }
     // The fitted body's extent, for where its crumple zones start.
     const fitted = carBounds(root, this.style.shadow);
+    this.crumpleBox = { length: Math.max(fitted.max.z, -fitted.min.z), width: Math.max(fitted.max.x, -fitted.min.x), height: fitted.max.y };
     // One clone per material and per kind of mount: body clones crumple, wheel clones (on their hubs) don't.
     const clones = new Map<string, THREE.MeshStandardMaterial>();
     for (const { material, mount, geometries } of groups.values()) {
@@ -357,7 +419,10 @@ export class CarFleet {
       const cloneKey = `${material.uuid}:${crumples}`;
       let mat = clones.get(cloneKey);
       if (!mat) {
-        mat = material.clone() as THREE.MeshStandardMaterial;
+        // A crumpling body needs a node material of its own: the renderer keys its compiled programs by a plain material's
+        // settings alone, so plain clones with a positionNode shared one program across styles, and that program read the
+        // dents of whichever style compiled first (a body caved in by another car's dents, its bumper by a third's).
+        mat = crumples ? toNodeMaterial(material) : (material.clone() as THREE.MeshStandardMaterial);
         // The scan's windows are half-opaque smoked glass: light the tint so the driver shows through.
         if (this.style.glass.includes(material.name)) {
           mat.transparent = true;
@@ -373,7 +438,7 @@ export class CarFleet {
           mat.color.set(0xffffff);
         }
         // Read when the renderer turns the material into a node material (NodeLibrary.fromMaterial copies every key).
-        if (crumples) mat.positionNode = this.crumple(fitted);
+        if (crumples) mat.positionNode = this.crumple(this.crumpleBox);
         clones.set(cloneKey, mat);
         this.owned.push(mat);
       }
@@ -404,11 +469,9 @@ export class CarFleet {
    * the raw geometry (the car frame) and the push is turned by the car's yaw into the instanced
    * position. (Its pitch and roll, a few degrees, are left out of the push.)
    */
-  private crumple(box: THREE.Box3): THREE.Node {
+  private crumple(box: CrumpleBox): THREE.Node {
     const p = positionGeometry;
-    const length = Math.max(box.max.z, -box.min.z);
-    const width = Math.max(box.max.x, -box.min.x);
-    const height = box.max.y;
+    const { length, width, height } = box;
     const sides = instancedDynamicBufferAttribute(this.dentSides, 'vec4' as const);
     // Roof dent, then the cosine and sine of the car's yaw.
     const more = instancedDynamicBufferAttribute(this.dentMore, 'vec4' as const);
@@ -435,7 +498,7 @@ export class CarFleet {
 
   /** The matrix that places a car's body (fitted frame) in the world: yaw, the ground's tilt, then suspension pitch and roll about its pivot. */
   bodyMatrix(car: CarPose, out: THREE.Matrix4): THREE.Matrix4 {
-    const tilt = this.ground?.(car.x, car.z, car.yaw);
+    const tilt = car.tilt ?? this.ground?.(car.x, car.z, car.yaw);
     let pitch = car.pitch ?? 0;
     let roll = car.roll ?? 0;
     let drop = 0;
@@ -483,7 +546,7 @@ export class CarFleet {
       // Yaw, then the body's pitch (about its right axis) and roll (about its length). The car's
       // forward is -Z, so a nose-down pitch is a negative rotation about +X, and a lean to the
       // right a negative one about +Z.
-      const tilt = this.ground?.(car.x, car.z, car.yaw);
+      const tilt = car.tilt ?? this.ground?.(car.x, car.z, car.yaw);
       this.q.setFromEuler(this.e.set(tilt?.pitch ?? 0, car.yaw, tilt?.roll ?? 0, 'YXZ'));
       this.base.compose(this.p.set(car.x, car.y, car.z), this.q, this.one);
       this.bodyMatrix(car, this.m);
@@ -535,13 +598,26 @@ export class CarFleet {
     // Positive wheel angle steers right: from forward -Z toward +X, a negative turn about +Y.
     this.steerQ.setFromAxisAngle(this.up, corner[0] === 'F' && !car.wrecked ? -(car.wheel ?? 0) : 0);
     if (kind === 'wheel') this.steerQ.multiply(this.spinQ.setFromAxisAngle(this.axle, turns[CORNERS.indexOf(corner)]!));
+    // A crushed corner carries its wheel back (and in) with the folded wing, measured at the tyre's front (rear) edge so
+    // the tread stays inside the arch; a badly crushed nose splays its front wheels out on bent suspension.
+    const at = this.hubAt.copy(hub.at);
+    const d = car.dents;
+    if (d) {
+      const zone = [(d[Dent.Front] ?? 0) / DENT_FULL, (d[Dent.Rear] ?? 0) / DENT_FULL, (d[Dent.Left] ?? 0) / DENT_FULL, (d[Dent.Right] ?? 0) / DENT_FULL];
+      const edge = corner[0] === 'F' ? hub.at.z - hub.radius : hub.at.z + hub.radius;
+      crumplePush(zone, hub.at.x, edge, this.crumpleBox, this.push);
+      at.x += this.push.x;
+      at.z += this.push.z;
+      const crushed = corner[0] === 'F' ? Math.max(0, zone[0]! * 2 - 1) : 0;
+      if (crushed > 0) this.steerQ.premultiply(this.toeQ.setFromAxisAngle(this.up, (corner[1] === 'L' ? 1 : -1) * CRUSHED_TOE * crushed));
+    }
     const flat = ((car.flats ?? 0) & CORNER_BIT[corner]) !== 0;
     if (!flat) {
-      this.wheelM.compose(hub.at, this.steerQ, this.one);
+      this.wheelM.compose(at, this.steerQ, this.one);
       return this.wheelM.premultiply(this.base);
     }
     // Down on its rim: the hub drops and the tyre squashes top to bottom (in the car's frame, so it stays squashed as it spins).
-    this.wheelM.compose(this.flatAt.copy(hub.at).setY(hub.at.y - FLAT_HUB_DROP), this.steerQ, this.one);
+    this.wheelM.compose(this.flatAt.copy(at).setY(hub.at.y - FLAT_HUB_DROP), this.steerQ, this.one);
     this.wheelM.premultiply(this.flatScale.makeTranslation(0, -hub.at.y + FLAT_HUB_DROP, 0)).premultiply(this.flatSquash).premultiply(this.flatScale.makeTranslation(0, hub.at.y - FLAT_HUB_DROP, 0));
     return this.wheelM.premultiply(this.base);
   }
