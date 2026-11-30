@@ -230,6 +230,10 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // The pedestrian and officer cast loads and compiles in the background, which takes a while under
   // SwiftShader. Counting before it lands made a late warm-up look like growth between laps.
   await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 180_000 }).toBe(true);
+  // Car styles load on first sight, and the police cruiser's (10 geometries, 6 textures) arrives with the first patrol, which
+  // the crash can bring in any lap. Load them all before counting so a late patrol isn't read as a leak.
+  await game(page, 'g.loadCarStyles()');
+  await expect.poll(() => game<boolean>(page, 'return g.carRoofs.every((f) => f.loaded)'), { timeout: 120_000 }).toBe(true);
   const heapStart = await heapMb(cdp);
 
   // A bot on its own socket drives the Cheetah into the café while this page watches and walks.

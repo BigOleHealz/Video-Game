@@ -55,17 +55,31 @@ async function join(page: Page): Promise<void> {
 async function walkTo(page: Page, x: number, z: number, reach = 1, sprint = false): Promise<void> {
   if (sprint) await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
+  let tick = 0;
   await expect
     .poll(
       async () => {
         const s = (await game(page, (g) => g.self))!;
-        await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
-        return Math.hypot(s.x - x, s.z - z);
+        const d = Math.hypot(s.x - x, s.z - z);
+        // Each poll waits on a frame, which takes a few hundred ms on a slow runner: at running pace (3.4 m/s) one poll
+        // steps past a small reach and the player circles the point. Close in, walk (Alt) and step in taps.
+        const near = d < reach + 1.5;
+        await page.evaluate(
+          ([dx, dz, slow, hold]) => {
+            const g = (window as unknown as { __game: GameDebug }).__game;
+            g.setYaw(Math.atan2(-dx!, -dz!));
+            g.press('AltLeft', slow === 1);
+            g.press('KeyW', hold === 1);
+          },
+          [x - s.x, z - s.z, near && !sprint ? 1 : 0, near && d < reach + 0.6 && (tick++ & 1) === 1 ? 0 : 1],
+        );
+        return d;
       },
       { timeout: 90_000, intervals: [100] },
     )
     .toBeLessThan(reach);
   await game(page, (g) => g.press('KeyW', false));
+  await game(page, (g) => g.press('AltLeft', false));
   if (sprint) await game(page, (g) => g.press('ShiftLeft', false));
 }
 
