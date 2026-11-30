@@ -466,6 +466,8 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
     if (hooks?.crash && hardest > 0) hooks.crash(v, hardest);
   }
   physics.placeBox(v.id, v.x, v.z, v.yaw);
+  // The wheels stand on the road: up a bridge's ramps and over its crest (on the wire's float32 grid).
+  v.y = Math.fround(physics.roadAt(v.x, v.z));
 }
 
 function setWorldVelocity(v: VehicleState, vx: number, vz: number): void {

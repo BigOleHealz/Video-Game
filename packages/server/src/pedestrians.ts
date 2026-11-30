@@ -586,7 +586,11 @@ export class Pedestrians {
       this.place(p);
     }
     this.alive.length = 0;
-    for (const p of this.peds.values()) if (p.health > 0) this.alive.push(p);
+    for (const p of this.peds.values()) {
+      // On a bridge's deck, up its ramps (bridge.ts); the street everywhere else.
+      p.y = this.sim.physics.roadAt(p.x, p.z);
+      if (p.health > 0) this.alive.push(p);
+    }
     if (this.peds.size - this.posts < this.count && tick % 20 === 0) this.spawn(this.rng.int(0, this.nodes.length), false);
   }
 

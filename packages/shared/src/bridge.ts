@@ -25,8 +25,9 @@ export const LEAF_LENGTH = 9;
 export const LEAF_OPEN = (20 * Math.PI) / 180;
 /** Level road over each hinge before the opening (m): the ramps' crests ease in over the leaf piers. */
 export const CREST_FLAT = 2;
-/** Parapet height over the road (m). */
+/** Parapet height over the road (m), and its thickness at each side of the deck. */
 export const PARAPET_HEIGHT = 1.05;
+export const BRIDGE_PARAPET = 0.4;
 
 export interface Bridge {
   name: string;
@@ -161,4 +162,79 @@ export function bridgeFootprints(b: Bridge): WaterRect[] {
   out.push({ x0: b.x - b.pierWidth / 2, x1: b.x + b.pierWidth / 2, z0: b.openSouth, z1: b.openSouth + b.pierLength });
   out.push({ x0: b.x - b.pierWidth / 2, x1: b.x + b.pierWidth / 2, z0: b.openNorth - b.pierLength, z1: b.openNorth });
   return out;
+}
+
+/** A box tilted about x only (a length of deck along a north-south bridge), for colliders. */
+export interface DeckSlab {
+  x: number;
+  y: number;
+  z: number;
+  hx: number;
+  hy: number;
+  hz: number;
+  /** Rotation about x: the quaternion's x and w (y and z are 0). */
+  qx: number;
+  qw: number;
+}
+
+/** The deck is cut into lengths this long (m) for colliders and drawing, so shots meet the road where it's drawn. */
+export const DECK_STEP = 2;
+
+/** Stations along a bridge from its south end to its north end, DECK_STEP apart, with the crest's ends and the leaves' hinges and tips among them. */
+export function deckStations(b: Bridge): number[] {
+  const keep = [b.south, b.openSouth + CREST_FLAT, b.openSouth, (b.openSouth + b.openNorth) / 2, b.openNorth, b.openNorth - CREST_FLAT, b.north];
+  const out: number[] = [];
+  for (let i = 0; i < keep.length - 1; i++) {
+    const [a, c] = [keep[i]!, keep[i + 1]!];
+    const n = Math.max(1, Math.ceil((a - c) / DECK_STEP));
+    for (let k = 0; k < n; k++) out.push(a + ((c - a) * k) / n);
+  }
+  out.push(b.north);
+  return out;
+}
+
+/**
+ * The closed deck as slabs `thickness` deep under a band of the road (x from `x0` to `x1`), one per station
+ * interval, each a flat chord of the profile, at street-relative height.
+ */
+export function deckSlabs(b: Bridge, x0 = b.x - b.width / 2, x1 = b.x + b.width / 2, thickness = 0.5, raise = 0): DeckSlab[] {
+  const out: DeckSlab[] = [];
+  const st = deckStations(b);
+  const hy = thickness / 2;
+  for (let i = 0; i < st.length - 1; i++) {
+    const [za, zb] = [st[i]!, st[i + 1]!];
+    const [ha, hb] = [deckAt(b, za)!.h + raise, deckAt(b, zb)!.h + raise];
+    // Rising northward (towards -z) is a positive turn about x.
+    const phi = Math.atan2(hb - ha, za - zb);
+    const [c, s] = [Math.cos(phi), Math.sin(phi)];
+    // Down from the chord's midpoint along the slab's normal (0, cos, sin) by half its thickness.
+    out.push({
+      x: (x0 + x1) / 2,
+      y: (ha + hb) / 2 - hy * c,
+      z: (za + zb) / 2 - hy * s,
+      hx: (x1 - x0) / 2,
+      hy,
+      hz: Math.hypot(za - zb, hb - ha) / 2,
+      qx: Math.sin(phi / 2),
+      qw: Math.cos(phi / 2),
+    });
+  }
+  return out;
+}
+
+/**
+ * Where people and cars stand at (x, z): the road over a bridge (the gap between raised leaves is null),
+ * else undefined, for the caller's own ground (the street, or a beach's slope).
+ */
+export function deckHeight(bridges: readonly Bridge[], x: number, z: number, angles?: readonly number[]): number | null | undefined {
+  const s = bridgeSurface(bridges, x, z, angles);
+  return s === undefined ? undefined : s && s.h;
+}
+
+/** The road's tilt under a car at (x, z) heading `yaw`: its nose-up pitch and right-side-up roll (rad). 0, 0 off the bridges. */
+export function roadTilt(bridges: readonly Bridge[], x: number, z: number, yaw: number, angles?: readonly number[]): { pitch: number; roll: number } {
+  const s = bridgeSurface(bridges, x, z, angles);
+  if (!s) return { pitch: 0, roll: 0 };
+  // The grade climbs along -z: forward is (-sin, -cos), right is (cos, -sin).
+  return { pitch: Math.atan(s.grade * Math.cos(yaw)), roll: Math.atan(s.grade * Math.sin(yaw)) };
 }
