@@ -1,0 +1,431 @@
+import * as THREE from 'three/webgpu';
+import {
+  cameraFar,
+  cameraNear,
+  cameraPosition,
+  clamp,
+  cos,
+  dot,
+  exp,
+  float,
+  fwidth,
+  max,
+  mix,
+  normalize,
+  perspectiveDepthToViewZ,
+  positionLocal,
+  positionView,
+  positionWorld,
+  pow,
+  reflector,
+  screenUV,
+  select,
+  sin,
+  smoothstep,
+  texture,
+  texture3D,
+  time,
+  transformNormalToView,
+  uniform,
+  vec2,
+  vec3,
+  viewportDepthTexture,
+  viewportSharedTexture,
+} from 'three/tsl';
+import type { WaterQuality } from '../quality';
+import { bakeShoreField, type LandRect } from './shore';
+import { bakeWaveFrames } from './spectrum';
+import { SWELLS, swellTerms } from './waves';
+
+type FloatNode = THREE.Node<'float'>;
+type Vec2Node = THREE.Node<'vec2'>;
+type Vec3Node = THREE.Node<'vec3'>;
+
+/** The water runs this far out from the camera, past the skyline ring, so no edge ever shows. */
+const FAR_WATER = 1500;
+/** Radius of the tessellated part of the surface grid (the rest is one ring out to the horizon). */
+const GRID_RADIUS = 250;
+/** The swell's lift fades out over this range from the camera, where the grid gets coarse. */
+const SWELL_FADE: [number, number] = [90, 170];
+
+/** Baked chop: one patch, sampled in layers at smaller scales on a faster clock (see spectrum.ts). */
+const CHOP_PATCH = 24;
+const CHOP_LOOP = 8;
+const CHOP_LAYERS = [
+  { scale: 1, angle: 0, weight: 1 },
+  { scale: 3.37, angle: 1.9, weight: 0.7 },
+  { scale: 10.9, angle: 4.1, weight: 0.45 },
+] as const;
+
+/** Root-mean-square slope of the baked chop, and the water's roughness where every ripple is drawn. */
+const CHOP_RMS = 0.09;
+const BASE_ROUGHNESS = 0.035;
+
+/** Water body colour (diffuse albedo of the light scattered back up out of the water), near shore and out in the bay. */
+const BODY_SHORE = new THREE.Color().setRGB(0.032, 0.07, 0.058);
+const BODY_DEEP = new THREE.Color().setRGB(0.008, 0.036, 0.046);
+/** Absorption per metre: Biscayne-like murk, a metre or two of visibility; red goes first, then blue. */
+const ABSORPTION = new THREE.Vector3(0.75, 0.34, 0.4);
+/** Shore distance field: how far its gradient reaches, and texels per side. */
+const SHORE_RANGE = 40;
+const SHORE_RES = 512;
+/** Depth of the seabed shelf at the foot of the seawall, and of the bay floor beyond it. */
+const SHELF_DEPTH = 2.4;
+const FLOOR_DEPTH = 9;
+
+export interface BayWaterOptions {
+  /** Height of the water at rest. */
+  level: number;
+  /** Everything that stands in the water: land, seawalls, piers. Foam lines all their edges. */
+  lands: readonly LandRect[];
+  /** Land with a sloping seabed apron round it (seen through the water on tiers with refraction). */
+  shelves?: readonly LandRect[] | undefined;
+  quality: WaterQuality;
+}
+
+/**
+ * Lighting with a planar reflection standing in for the sky's image lighting in the specular
+ * term. The diffuse term still takes the sky's irradiance, so the water body stays lit the same
+ * way as everything else, and the reflection goes through the same Fresnel and energy terms.
+ */
+class PlanarEnvironmentNode extends THREE.EnvironmentNode {
+  constructor(envNode: THREE.Node, private readonly planar: Vec3Node) {
+    super(envNode);
+  }
+
+  override setup(builder: THREE.NodeBuilder): THREE.Node | null | undefined {
+    super.setup(builder);
+    (builder.context as { radiance: { assign(v: Vec3Node): void } }).radiance.assign(this.planar);
+    return undefined;
+  }
+}
+
+class WaterMaterial extends THREE.MeshPhysicalNodeMaterial {
+  planarRadiance: Vec3Node | null = null;
+
+  override setupEnvironment(builder: THREE.NodeBuilder): THREE.EnvironmentNode | null {
+    const env = super.setupEnvironment(builder);
+    if (!env || !this.planarRadiance) return env;
+    return new PlanarEnvironmentNode(env.envNode!, this.planarRadiance);
+  }
+}
+
+/**
+ * A grid centred on the origin that is dense near the middle and coarse further out, with its
+ * outermost ring pushed to the horizon. It follows the camera, so the swell only needs vertices
+ * where it can be seen.
+ */
+function surfaceGrid(segments: number): THREE.BufferGeometry {
+  const n = segments + 1;
+  const coord = (i: number) => {
+    if (segments === 1) return i === 0 ? -FAR_WATER : FAR_WATER;
+    if (i === 0) return -FAR_WATER;
+    if (i === segments) return FAR_WATER;
+    const u = ((i - 1) / (segments - 2)) * 2 - 1;
+    return Math.sign(u) * Math.abs(u) ** 1.8 * GRID_RADIUS;
+  };
+  const positions = new Float32Array(n * n * 3);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const k = (j * n + i) * 3;
+      positions[k] = coord(i);
+      positions[k + 2] = coord(j);
+    }
+  }
+  const index: number[] = [];
+  for (let j = 0; j < segments; j++) {
+    for (let i = 0; i < segments; i++) {
+      const a = j * n + i;
+      index.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * n * 3).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  g.setIndex(index);
+  return g;
+}
+
+/**
+ * The seabed seen through the water: round each island, a shelf sloping from the foot of the
+ * seawall out to the bay floor, then the floor itself. Plain silty sand, darker with depth (less
+ * light gets down there).
+ */
+function buildSeabed(shelves: readonly LandRect[], level: number): { mesh: THREE.Mesh; dispose(): void } {
+  const top = level - SHELF_DEPTH;
+  const floor = BayWater.seabedFloor(level);
+  // Short enough that the aprons of the mainland and Harbor Key don't overlap across the channel.
+  const reach = 40;
+  const positions: number[] = [];
+  const index: number[] = [];
+  const ring = (r: LandRect, y: number) => positions.push(r.x0, y, r.z0, r.x1, y, r.z0, r.x1, y, r.z1, r.x0, y, r.z1);
+  for (const shelf of shelves) {
+    const a = positions.length / 3;
+    ring(shelf, top);
+    ring({ x0: shelf.x0 - reach, x1: shelf.x1 + reach, z0: shelf.z0 - reach, z1: shelf.z1 + reach }, floor);
+    // A band of four quads from the shelf down to the floor, facing up.
+    for (let s = 0; s < 4; s++) {
+      const s1 = (s + 1) % 4;
+      index.push(a + s, a + 4 + s, a + 4 + s1, a + s, a + 4 + s1, a + s1);
+    }
+  }
+  // The open floor, just below where the aprons meet it.
+  const f = positions.length / 3;
+  ring({ x0: -FAR_WATER, x1: FAR_WATER, z0: -FAR_WATER, z1: FAR_WATER }, floor - 0.02);
+  index.push(f, f + 2, f + 1, f, f + 3, f + 2);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const material = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
+  const p = positionWorld;
+  // Low-frequency mottling (weed, darker silt) so the floor isn't a flat colour.
+  const mottle = sin(p.x.mul(0.21).add(sin(p.z.mul(0.13)).mul(2.1))).mul(sin(p.z.mul(0.17).sub(p.x.mul(0.07)))).mul(0.5).add(0.5);
+  const sand = mix(vec3(0.15, 0.14, 0.1), vec3(0.07, 0.08, 0.05), mottle);
+  // The water shader absorbs light on its way down and back; this is only the floor's own murk.
+  material.colorNode = sand;
+  const mesh = new THREE.Mesh(g, material);
+  mesh.name = 'seabed';
+  return { mesh, dispose: () => { g.dispose(); material.dispose(); } };
+}
+
+/**
+ * The bay: a physically lit water surface with baked, looping wind chop over a gentle swell.
+ * Reflections are the sky everywhere, plus a planar reflection of the city on Medium and High.
+ * On those tiers the water also shows the seawall and seabed through it, tinted by how much water
+ * the light crosses. Foam lines every shore and pier on every tier, from a baked distance field.
+ * Light from the sun or moon, the street lights and the sky reaches it as it does everything else.
+ */
+export class BayWater {
+  readonly group = new THREE.Group();
+  private readonly surface: THREE.Mesh;
+  private readonly offset = uniform(new THREE.Vector2());
+  private readonly disposables: { dispose(): void }[] = [];
+  private readonly grid: boolean;
+
+  constructor(options: BayWaterOptions) {
+    const { quality, level } = options;
+    this.group.name = 'bay';
+    this.grid = quality.grid > 0;
+
+    // Chop: a looping 3D texture whose third axis is time.
+    const frames = bakeWaveFrames({ size: quality.chopSize, frames: quality.chopSize === 128 ? 32 : 24, loop: CHOP_LOOP, patch: CHOP_PATCH, wind: 5, windAngle: 2.3, rmsSlope: CHOP_RMS, seed: 7 });
+    const chopTex = new THREE.Data3DTexture(frames.data, frames.size, frames.size, frames.frames);
+    chopTex.format = THREE.RGBAFormat;
+    chopTex.type = THREE.UnsignedByteType;
+    chopTex.wrapS = chopTex.wrapT = chopTex.wrapR = THREE.RepeatWrapping;
+    chopTex.minFilter = chopTex.magFilter = THREE.LinearFilter;
+    chopTex.needsUpdate = true;
+    this.disposables.push(chopTex);
+
+    const shore = bakeShoreField(options.lands, SHORE_RES, SHORE_RANGE);
+    const shoreTex = new THREE.DataTexture(shore.data, shore.res, shore.res, THREE.RedFormat, THREE.UnsignedByteType);
+    shoreTex.minFilter = shoreTex.magFilter = THREE.LinearFilter;
+    shoreTex.wrapS = shoreTex.wrapT = THREE.ClampToEdgeWrapping;
+    shoreTex.needsUpdate = true;
+    this.disposables.push(shoreTex);
+
+    // Physical only for the index of refraction: water reflects 2 % head on, not the 4 % of the standard default.
+    const material = new WaterMaterial({ metalness: 0, ior: 1.333 });
+    this.disposables.push(material);
+    const p = positionWorld;
+    const toCamera = cameraPosition.sub(p);
+    const distance = toCamera.length();
+    const view = normalize(toCamera);
+
+    // Swell: lifts the grid (fading with distance) and tilts the normal everywhere.
+    const swellAt = (xz: Vec2Node, withSlope: boolean): { h: FloatNode; slope: Vec2Node } => {
+      let h: FloatNode = float(0);
+      let slope: Vec2Node = vec2(0, 0);
+      for (const s of SWELLS) {
+        const { k, omega, dx, dz } = swellTerms(s);
+        const phase = xz.x.mul(k * dx).add(xz.y.mul(k * dz)).sub(time.mul(omega)).add(s.phase);
+        h = h.add(sin(phase).mul(s.amplitude));
+        if (withSlope) slope = slope.add(vec2(dx, dz).mul(cos(phase).mul(s.amplitude * k)));
+      }
+      return { h, slope };
+    };
+    if (this.grid) {
+      const world = positionLocal.xz.add(this.offset);
+      const lift = swellAt(world, false).h.mul(smoothstep(SWELL_FADE[1], SWELL_FADE[0], positionLocal.xz.length()));
+      material.positionNode = positionLocal.add(vec3(0, lift, 0));
+    }
+
+    // Chop layers: rotated, scaled copies of the baked patch on clocks matched to their scale.
+    let slope: Vec2Node = swellAt(p.xz, true).slope;
+    let crest: FloatNode = float(0);
+    // Slope variance of the chop too fine to draw: it widens the glitter instead (rougher, blurrier).
+    let lost: FloatNode = float(0);
+    const layers = CHOP_LAYERS.slice(0, quality.chopLayers);
+    layers.forEach((layer, i) => {
+      const [c, s] = [Math.cos(layer.angle), Math.sin(layer.angle)];
+      const q = vec2(p.x.mul(c).sub(p.z.mul(s)), p.x.mul(s).add(p.z.mul(c))).mul(layer.scale / CHOP_PATCH);
+      const sample = texture3D(chopTex, vec3(q, time.mul(Math.sqrt(layer.scale) / CHOP_LOOP)));
+      const local = sample.xy.mul(2).sub(1).mul(frames.slopeRange);
+      // Back from the layer's rotated frame to world x and z.
+      const worldSlope = vec2(local.x.mul(c).add(local.y.mul(s)), local.y.mul(c).sub(local.x.mul(s)));
+      // Fade a layer out once a pixel covers more than about a texel of it: there is no mip chain
+      // for a 3D texture here, and sub-pixel chop only adds glitter noise (roughness takes over).
+      const texels = fwidth(q).length().mul(frames.size);
+      const shown = smoothstep(3, 1, texels);
+      slope = slope.add(worldSlope.mul(shown.mul(layer.weight)));
+      lost = lost.add(float(1).sub(shown).mul(layer.weight * CHOP_RMS).pow(2));
+      if (i < 2) crest = crest.add(sample.z.mul(i === 0 ? 0.6 : 0.4));
+    });
+    const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
+    material.normalNode = transformNormalToView(normal);
+
+    // Shore: distance to the nearest edge, foam along it, a lapping wash just off it, silty water close in.
+    const shoreUv = p.xz.sub(vec2(shore.x0, shore.z0)).div(shore.size);
+    const toShore = texture(shoreTex, shoreUv).r.mul(SHORE_RANGE);
+    const breakup = smoothstep(0.38, 0.72, crest);
+    const edge = smoothstep(0.9, 0.1, toShore);
+    const wash = pow(sin(toShore.mul(1.7).sub(time.mul(1.25))).mul(0.5).add(0.5), 6).mul(smoothstep(5, 0.6, toShore));
+    const foam: FloatNode = clamp(edge.mul(breakup.mul(0.5).add(0.5)).add(wash.mul(breakup).mul(0.65)), 0, 1);
+    const body = mix(vec3(BODY_SHORE.r, BODY_SHORE.g, BODY_SHORE.b), vec3(BODY_DEEP.r, BODY_DEEP.g, BODY_DEEP.b), smoothstep(0, 28, toShore));
+
+    const fresnel = pow(float(1).sub(max(dot(normal, view), 0)), 5).mul(0.98).add(0.02);
+    if (quality.refraction) {
+      // Look through the surface: offset the screen lookup by the normal (less with distance), but
+      // never onto something in front of the water. Then absorb along the path through the water.
+      const waterZ = positionView.z;
+      const offsetUv = screenUV.add(normal.xz.mul(float(0.9).div(max(distance, 2))));
+      const zAt = (uv: Vec2Node) => perspectiveDepthToViewZ(viewportDepthTexture(uv).r, cameraNear, cameraFar);
+      const behind = zAt(offsetUv).lessThan(waterZ);
+      const uv = select(behind, offsetUv, screenUV);
+      const thickness = max(waterZ.sub(zAt(uv)), 0).mul(distance.div(max(waterZ.negate(), 0.01)));
+      // Light crosses the water twice: down from the surface to what we see (its depth, about the
+      // path's vertical drop), then back up along the view. Submerged walls go dark and green too.
+      const transmit = exp(vec3(ABSORPTION.x, ABSORPTION.y, ABSORPTION.z).mul(thickness.add(thickness.mul(view.y))).negate());
+      const seen = viewportSharedTexture(uv).rgb;
+      material.emissiveNode = seen.mul(transmit).mul(float(1).sub(fresnel)).mul(float(1).sub(foam));
+      material.colorNode = mix(body.mul(vec3(1).sub(transmit)), vec3(0.75, 0.76, 0.74), foam);
+      material.transparent = true;
+      material.depthWrite = true;
+    } else {
+      material.colorNode = mix(body, vec3(0.75, 0.76, 0.74), foam);
+    }
+    // Sub-pixel waves far off widen the sun's glitter path; foam is matte.
+    // Beckmann-style: alpha grows with the square root of the unresolved slope variance (half of it,
+    // as most of it is lost along the view at grazing angles); roughness is the square root of alpha.
+    const alpha = float(BASE_ROUGHNESS ** 4).add(lost).sqrt();
+    material.roughnessNode = mix(alpha.sqrt(), float(0.75), foam);
+
+    // Flat water needs no vertices but the corners.
+    const geometry = surfaceGrid(this.grid ? Math.max(4, quality.grid) : 1);
+    this.disposables.push(geometry);
+    this.surface = new THREE.Mesh(geometry, material);
+    this.surface.name = 'bay-surface';
+    this.surface.position.y = level;
+    // Building shadows on the water cost a shadow-map lookup on every water pixel; Low goes without.
+    this.surface.receiveShadow = quality.grid > 0;
+    this.surface.frustumCulled = false;
+    // Transparent (refraction): first among transparent things, so smoke and tracers over the water
+    // blend on top of it. Opaque: after the other opaque things, so the depth test rejects water
+    // hidden behind land and buildings before it is shaded.
+    this.surface.renderOrder = material.transparent ? -1 : 1;
+    this.group.add(this.surface);
+
+    if (quality.reflection > 0) {
+      const mirror = reflector({ resolutionScale: quality.reflection, bounces: false, generateMipmaps: true });
+      // Blur the reflection where the chop is too fine to draw, matching the rougher glitter.
+      mirror.levelNode = lost.sqrt().mul(14).clamp(0, 3);
+      // The mirror plane faces up at the water level.
+      mirror.target.rotation.x = -Math.PI / 2;
+      mirror.target.position.y = level;
+      this.group.add(mirror.target);
+      mirror.uvNode = mirror.uvNode!.add(normal.xz.mul(float(1.6).div(max(distance, 2))));
+      material.planarRadiance = mirror.rgb;
+      trimReflection(mirror.reflector, quality.reflectionInterval);
+      this.disposables.push(mirror.reflector);
+    }
+
+    if (quality.refraction && options.shelves?.length) {
+      const seabed = buildSeabed(options.shelves, level);
+      this.group.add(seabed.mesh);
+      this.disposables.push(seabed);
+    }
+  }
+
+  /** Height of the bay floor, where piers and columns stand. */
+  static seabedFloor(level: number): number {
+    return level - FLOOR_DEPTH;
+  }
+
+  /** Keeps the tessellated surface centred under the camera, in whole steps so vertices don't swim. */
+  update(camera: THREE.Camera): void {
+    if (!this.grid) return;
+    const step = 2;
+    const x = Math.round(camera.position.x / step) * step;
+    const z = Math.round(camera.position.z / step) * step;
+    this.surface.position.x = x;
+    this.surface.position.z = z;
+    this.offset.value.set(x, z);
+  }
+
+  dispose(): void {
+    for (const d of this.disposables) d.dispose();
+    this.group.clear();
+  }
+}
+
+interface ReflectorInternals {
+  updateBefore(frame: { scene: THREE.Scene; camera: THREE.Camera }): unknown;
+  getVirtualCamera(camera: THREE.Camera): THREE.Camera;
+}
+
+/** The layer the reflection camera draws: lights and everything tall enough to show in the water. */
+export const REFLECTED_LAYER = 5;
+/** Objects whose top stands lower than this (streets, paint, cars, people, debris) stay out of the reflection. */
+const REFLECTED_MIN_TOP = 3.5;
+const box = new THREE.Box3();
+
+/** Whether an object belongs in the reflection: every light, and meshes that rise above street clutter. */
+export function reflects(object: THREE.Object3D): boolean {
+  if ((object as THREE.Light).isLight) return true;
+  const mesh = object as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; boundingBox?: THREE.Box3 | null; computeBoundingBox?: () => void };
+  if (!mesh.isMesh || mesh.isSkinnedMesh) return false;
+  if (mesh.isInstancedMesh) {
+    mesh.computeBoundingBox!();
+    box.copy(mesh.boundingBox!);
+  } else {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    box.copy(mesh.geometry.boundingBox!);
+  }
+  return !box.isEmpty() && box.applyMatrix4(mesh.matrixWorld).max.y > REFLECTED_MIN_TOP;
+}
+
+/**
+ * The reflection renders the scene a second time from below, so it is kept to what shows in the
+ * water from street level: the sky, the skyline, buildings, lamps, palms and the causeway, not
+ * the streets, cars, people and debris that the seawall hides anyway. It reuses the shadow maps
+ * the main view draws instead of drawing them again for its own camera (three.js keys shadow
+ * updates per camera), and on tiers that ask for it redraws every other frame.
+ */
+function trimReflection(node: unknown, interval: number): void {
+  const reflector = node as ReflectorInternals;
+  const draw = reflector.updateBefore.bind(reflector);
+  let shadows: THREE.LightShadow[] = [];
+  let frame = 0;
+  reflector.updateBefore = (state) => {
+    // Re-sort every half second or so: cells stream in and out, and lights come and go.
+    if (frame % 30 === 0) {
+      shadows = [];
+      state.scene.traverse((o) => {
+        if (reflects(o)) o.layers.enable(REFLECTED_LAYER);
+        else o.layers.disable(REFLECTED_LAYER);
+        const light = o as THREE.DirectionalLight;
+        if (light.isLight && light.castShadow && light.shadow) shadows.push(light.shadow);
+      });
+    }
+    if (frame++ % interval !== 0) return undefined;
+    reflector.getVirtualCamera(state.camera).layers.set(REFLECTED_LAYER);
+    const auto = shadows.map((s) => s.autoUpdate);
+    for (const s of shadows) s.autoUpdate = false;
+    try {
+      return draw(state);
+    } finally {
+      shadows.forEach((s, i) => { s.autoUpdate = auto[i]!; });
+    }
+  };
+}

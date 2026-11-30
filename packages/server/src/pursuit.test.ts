@@ -62,7 +62,7 @@ describe('police pursuit', () => {
     expect(offRoad).toBe(0);
   });
 
-  it('pulls up by a stopped suspect and the officers get out; they get back in when the suspect drives off', () => {
+  it('pulls up by a stopped suspect and an officer gets out; they get back in when the suspect drives off', () => {
     const { room, p, car } = suspect();
     let parked = false;
     run(room, 30 * 25, () => {
@@ -70,9 +70,13 @@ describe('police pursuit', () => {
     });
     expect(parked).toBe(true);
     const c = [...room.pursuit.cruisers.values()].find((x) => x.mode === 'parked')!;
-    expect(c.out.length).toBe(2);
+    // At one star one officer is on foot; a corner unit got there first and is in view, so one gets out
+    // (there is always one) and the other stays at the wheel.
+    expect(c.out.length).toBe(1);
+    expect(c.crew.length).toBe(1);
+    expect(room.police.crewSize(p.id)).toBe(2);
     const v = room.sim.vehicles.get(c.id)!;
-    expect(v.occupant).toBe(0);
+    expect(v.occupant).toBe(1 + POLICE_LOOK + c.crew[0]!);
     for (const id of c.out) {
       const o = room.police.officer(id)!;
       expect(Math.hypot(o.x - v.x, o.z - v.z)).toBeLessThan(4);
@@ -207,5 +211,42 @@ describe('police pursuit', () => {
     expect(fastest).toBeLessThanOrEqual(CHASE_SPEED * 1.1);
     // The whole room tick, on a dev machine: well inside the 33 ms tick at 0.5 CPU.
     expect(perTick).toBeLessThan(4);
+  });
+  it('a cruiser stops for someone on foot in its path instead of running them over', () => {
+    const { room, p, car } = suspect();
+    let id = 0;
+    for (let i = 0; i < 30 * 4 && !id; i++) {
+      room.step();
+      id = cruisers(room)[0]?.id ?? 0;
+    }
+    expect(id).not.toBe(0);
+    // Nobody is wanted any more: it drives off. Put it on the open middle avenue beside the layout's car, heading
+    // north at 12 m/s on a straight route, with a bystander standing in the road 16 m ahead.
+    const x = car.x + 3;
+    room.sim.setPlayer(p.id, { x: car.x - 6, y: 0, z: car.z + 40, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.sim.setVehicle({ ...room.sim.vehicles.get(id)!, x, z: car.z, yaw: 0, speed: 12, lateral: 0, spin: 0 });
+    room.sim.physics.placeBox(id, x, car.z, 0);
+    const by = room.addPlayer();
+    room.police.setEnabled(by.id, false);
+    room.sim.setPlayer(by.id, { x, y: 0, z: car.z - 16, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.police.setEnabled(p.id, false);
+    room.step();
+    const c = room.pursuit.cruisers.get(id)!;
+    expect(c.mode).toBe('leave');
+    c.path = Array.from({ length: 40 }, (_, k) => ({ x, z: car.z - 2 * k }));
+    c.pathAt = 0;
+    c.nextRoute = room.tick + 1e6;
+    let lowest = MAX_HEALTH;
+    let closest = Infinity;
+    run(room, 30 * 4, () => {
+      const b = room.state(by.id)!;
+      const v = room.sim.vehicles.get(id)!;
+      lowest = Math.min(lowest, b.health ?? MAX_HEALTH);
+      closest = Math.min(closest, Math.hypot(b.x - v.x, b.z - v.z));
+    });
+    expect(lowest).toBe(MAX_HEALTH);
+    // It stops short, nose a metre or two from them.
+    expect(closest).toBeGreaterThan(CHEETAH.halfLength + 0.8);
+    expect(Math.abs(room.sim.vehicles.get(id)!.speed)).toBeLessThan(0.5);
   });
 });

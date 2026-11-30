@@ -1,7 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { cos, normalize, positionWorld, sin, time, transformNormalToView, vec3 } from 'three/tsl';
-import type { BlockLayout } from '@game/shared';
+import { shoreEdges, type BlockLayout, type ShoreEdge } from '@game/shared';
 
 /**
  * GREYBOX for the slice while the building kit is made: plain massing boxes,
@@ -72,11 +71,8 @@ function groundRect(x0: number, x1: number, z0: number, z1: number, y: number): 
  * markings (double yellow centre lines, white edge lines, stop lines and zebra crossings).
  * Flat, as the collision is; curbs are paint until terrain arrives.
  */
-/** The water runs this far out from the origin, past the skyline ring, so no edge ever shows. */
-const FAR_WATER = 1500;
-
 /** Planar UVs in metres (by face direction), so tiled textures keep their scale on long boxes. */
-function metreUvs(box: THREE.BufferGeometry): THREE.BufferGeometry {
+export function metreUvs(box: THREE.BufferGeometry): THREE.BufferGeometry {
   const g = box.toNonIndexed();
   box.dispose();
   const pos = g.getAttribute('position');
@@ -93,18 +89,20 @@ function metreUvs(box: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 /** Water level below the street, and the seawall's height above the street (a low wall you can see over). */
 export const WATER_LEVEL = -0.9;
-const SEAWALL_TOP = 0.55;
+export const SEAWALL_TOP = 0.55;
+/** Thickness of the seawall, outside the land's edge. */
+export const SEAWALL_THICKNESS = 0.5;
+/** The seawall's foot, on the seabed shelf (water/water.ts), so its whole face shows through the water. */
+const SEAWALL_FOOT = WATER_LEVEL - 2.6;
 
 /**
  * The mainland's ground: sidewalk paving over the land, asphalt along each road's own span, paint,
- * a concrete seawall round the edge, and the bay beyond it out to the horizon. The bay is a simple
- * stand-in (a glossy surface with moving ripples in its normals) until the water work lands.
+ * and a concrete seawall round the edge. The bay itself is water/water.ts.
  */
 export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Material; sidewalk: THREE.Material; concrete: THREE.Material }): { group: THREE.Group; dispose(): void } {
   const group = new THREE.Group();
   group.name = 'streets';
   const geometries: THREE.BufferGeometry[] = [];
-  const { west, east, north, south } = layout.bounds;
   const add = (parts: THREE.BufferGeometry[], material: THREE.Material, name: string) => {
     const merged = mergeGeometries(parts);
     for (const p of parts) p.dispose();
@@ -114,12 +112,21 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     mesh.receiveShadow = true;
     group.add(mesh);
   };
-  add([groundRect(west, east, north, south, 0.01)], materials.sidewalk, 'sidewalk');
+  add(layout.lands.map((l) => groundRect(l.west, l.east, l.north, l.south, 0.01)), materials.sidewalk, 'sidewalk');
   add(layout.roads.map((r) => (r.axis === 'ns' ? groundRect(r.at - r.width / 2, r.at + r.width / 2, r.from, r.to, 0.02) : groundRect(r.from, r.to, r.at - r.width / 2, r.at + r.width / 2, 0.021))), materials.asphalt, 'roads');
   // Seawall: a concrete wall just outside the land's edge, from below the water up to a low parapet.
-  const t = 0.5;
-  const wall = (x0: number, x1: number, z0: number, z1: number) => new THREE.BoxGeometry(x1 - x0, SEAWALL_TOP - WATER_LEVEL + 0.8, z1 - z0).translate((x0 + x1) / 2, (SEAWALL_TOP + WATER_LEVEL - 0.8) / 2, (z0 + z1) / 2);
-  add([wall(west - t, east + t, north - t, north), wall(west - t, east + t, south, south + t), wall(west - t, west, north, south), wall(east, east + t, north, south)].map(metreUvs), materials.concrete, 'seawall');
+  const t = SEAWALL_THICKNESS;
+  const wall = (x0: number, x1: number, z0: number, z1: number) => new THREE.BoxGeometry(x1 - x0, SEAWALL_TOP - SEAWALL_FOOT, z1 - z0).translate((x0 + x1) / 2, (SEAWALL_TOP + SEAWALL_FOOT) / 2, (z0 + z1) / 2);
+  // Along every shore, not where one land carries on into the next (the causeway's ends, the beach),
+  // and not along a bridge, whose own deck and parapets stand over open water (water/causeway.ts).
+  const bridges = layout.lands.filter((l) => l.kind === 'bridge');
+  const alongBridge = (e: ShoreEdge) => bridges.some((l) => (e.axis === 'z' ? (e.at === l.west || e.at === l.east) && e.from >= l.north && e.to <= l.south : (e.at === l.north || e.at === l.south) && e.from >= l.west && e.to <= l.east));
+  const walls = shoreEdges(layout.lands).filter((e) => !alongBridge(e)).map((e) => {
+    const [a0, a1] = [e.from - t, e.to + t];
+    const [b0, b1] = e.out > 0 ? [e.at, e.at + t] : [e.at - t, e.at];
+    return e.axis === 'x' ? wall(a0, a1, b0, b1) : wall(b0, b1, a0, a1);
+  });
+  add(walls.map(metreUvs), materials.concrete, 'seawall');
 
   // Paint: per-vertex colour so white and yellow share one draw call.
   const paint: THREE.BufferGeometry[] = [];
@@ -165,26 +172,11 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
   const paintMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
   add(paint, paintMaterial, 'road-paint');
 
-  // The bay: three crossing ripple trains (one long swell breaks up the tiling) drift through the normals, which is what sells water at a glance.
-  const p = positionWorld;
-  const tilt = vec3(
-    sin(p.x.mul(0.31).add(p.z.mul(0.12)).add(time.mul(1.1))).mul(0.035).add(sin(p.x.mul(1.3).sub(p.z.mul(0.7)).sub(time.mul(2.3))).mul(0.025)).add(sin(p.x.mul(0.083).add(p.z.mul(0.057)).add(time.mul(0.4))).mul(0.03)),
-    1,
-    cos(p.z.mul(0.27).sub(p.x.mul(0.09)).add(time.mul(0.9))).mul(0.035).add(cos(p.z.mul(1.1).add(p.x.mul(0.8)).add(time.mul(1.9))).mul(0.025)).add(cos(p.z.mul(0.071).sub(p.x.mul(0.049)).add(time.mul(0.33))).mul(0.03)),
-  );
-  const waterMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x1d4a55, roughness: 0.07, metalness: 0 });
-  waterMaterial.normalNode = transformNormalToView(normalize(tilt));
-  const water = new THREE.Mesh(groundRect(-FAR_WATER, FAR_WATER, -FAR_WATER, FAR_WATER, WATER_LEVEL), waterMaterial);
-  water.name = 'bay';
-  water.receiveShadow = true;
-  geometries.push(water.geometry);
-  group.add(water);
   return {
     group,
     dispose() {
       for (const g of geometries) g.dispose();
       paintMaterial.dispose();
-      waterMaterial.dispose();
     },
   };
 }

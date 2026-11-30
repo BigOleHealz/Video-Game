@@ -1,8 +1,11 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { rubbleBox, rubbleHull, type Chunk } from './destruction';
 import { CASINO_STATICS } from './casino/geometry';
+import { TOWER_STATICS } from './towers/geometry';
 import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
-import type { BlockLayout } from './world/block';
+import { FUEL_STATICS } from './fuel';
+import { MARKET_STATICS } from './market';
+import { shoreEdges, type BlockLayout } from './world/block';
 
 let ready: Promise<void> | null = null;
 
@@ -69,23 +72,36 @@ export class PhysicsWorld {
 
   constructor(layout: BlockLayout) {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-    // Ground slab and the four edge walls.
-    const { west, east, north, south } = layout.bounds;
-    const [cx, cz, hx, hz] = [(west + east) / 2, (north + south) / 2, (east - west) / 2, (south - north) / 2];
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx + 5, 0.5, hz + 5).setTranslation(cx, -0.5, cz));
-    for (const [x, z, wx, wz] of [[east, cz, 0.5, hz], [west, cz, 0.5, hz], [cx, south, hx, 0.5], [cx, north, hx, 0.5]] as const) {
-      this.world.createCollider(RAPIER.ColliderDesc.cuboid(wx, 10, wz).setTranslation(x, 10, z));
+    // A ground slab under each land, and an invisible wall along every shore (not where lands join, so the
+    // causeway connects). The walls go when swimming arrives.
+    for (const l of layout.lands) {
+      const [cx, cz, hx, hz] = [(l.west + l.east) / 2, (l.north + l.south) / 2, (l.east - l.west) / 2, (l.south - l.north) / 2];
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz));
+    }
+    for (const e of shoreEdges(layout.lands)) {
+      const mid = (e.from + e.to) / 2;
+      const half = (e.to - e.from) / 2 + (e.axis === 'x' ? 0.5 : 0.5);
+      const at = e.at + e.out * 0.5;
+      if (e.axis === 'x') this.world.createCollider(RAPIER.ColliderDesc.cuboid(half, 10, 0.5).setTranslation(mid, 10, at));
+      else this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.5, 10, half).setTranslation(at, 10, mid));
     }
     for (const b of layout.buildings) {
       if (b.destructible) continue; // built from chunks by addChunk
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z));
     }
     // The casino's pocket room, south of the map: floor, walls and the blackjack table.
-    for (const b of CASINO_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // The hero towers' pocket rooms beside it: a lobby and floors each.
+    for (const b of [...CASINO_STATICS, ...TOWER_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The bank's pocket room beside it, and its vault door (shut until the vault opens).
     for (const b of BANK_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // Harbor Key Market's counters, where the layout has the market halls.
+    if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     const d = VAULT_DOOR_BOX;
     this.vaultDoor = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz).setTranslation(d.x, d.y, d.z));
+    // Pelican Fuel's pump islands, where the layout has the station.
+    if (layout.buildings.some((b) => b.kind === 'fuel')) {
+      for (const b of FUEL_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    }
     this.controller = this.world.createCharacterController(CONTROLLER_OFFSET);
     this.controller.setSlideEnabled(true);
     this.controller.enableAutostep(0.3, 0.2, false);

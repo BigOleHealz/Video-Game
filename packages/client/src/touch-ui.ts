@@ -17,6 +17,10 @@ const CSS = `
 .tc-gas{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 108px);width:76px;height:76px}
 .tc-brake{right:calc(env(safe-area-inset-right) + 104px);bottom:calc(env(safe-area-inset-bottom) + 108px)}
 .tc-drift{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
+.tc-switch{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 112px);width:60px;height:60px;font-size:11px;letter-spacing:.03em}
+.tc-reload{right:calc(env(safe-area-inset-right) + 30px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:54px;height:54px;font-size:10px}
+.tc-scope{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 186px);width:54px;height:54px;font-size:10px}
+.tc-foot .tc-switch{display:flex}.tc-foot.tc-gun .tc-reload{display:flex}.tc-foot.tc-scoped .tc-scope{display:flex}
 .tc-fs{top:calc(env(safe-area-inset-top) + 12px);right:calc(env(safe-area-inset-right) + 12px);width:44px;height:44px;font-size:18px}
 .tc-rotate{position:fixed;inset:0;z-index:20;background:#0b0d10;color:#fff;font:600 18px system-ui,sans-serif;display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
 @media (orientation:portrait){.tc-rotate{display:flex}}
@@ -44,7 +48,10 @@ export function mountTouchControls(state: TouchState): () => void {
   const brake = button('tc-brake', 'BRAKE');
   const drift = button('tc-drift', 'DRIFT');
   const fs = button('tc-fs', '⛶');
-  layer.append(sprint, use, fire, gas, brake, drift);
+  const swap = button('tc-switch', 'WEAPON');
+  const reload = button('tc-reload', 'RELOAD');
+  const scope = button('tc-scope', 'SCOPE');
+  layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope);
   const rotate = el('div', 'tc-rotate');
   rotate.textContent = 'Rotate your phone to landscape to play';
   document.body.append(layer, rotate);
@@ -129,6 +136,12 @@ export function mountTouchControls(state: TouchState): () => void {
   hold(brake, (d) => { state.brake = d; });
   hold(drift, (d) => { state.handbrake = d; });
   hold(use, (d) => { if (d) state.usePressed = true; });
+  hold(swap, (d) => { if (d) state.switchPressed = true; });
+  hold(reload, (d) => { if (d) state.reloadPressed = true; });
+  on(scope, 'pointerdown', (e: PointerEvent) => {
+    e.stopPropagation();
+    state.scope = !state.scope;
+  });
   on(fs, 'pointerdown', (e: PointerEvent) => {
     e.stopPropagation();
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -140,6 +153,15 @@ export function mountTouchControls(state: TouchState): () => void {
     layer.classList.toggle('tc-car', state.driving);
     layer.classList.toggle('tc-foot', !state.driving);
     use.textContent = state.driving ? 'EXIT' : 'ENTER';
+    const w = state.weapon;
+    // The scope switches off with a weapon that has none.
+    if (!w.scope) state.scope = false;
+    layer.classList.toggle('tc-gun', !w.melee);
+    layer.classList.toggle('tc-scoped', w.scope);
+    scope.classList.toggle('on', state.scope);
+    fire.textContent = w.melee ? 'SWING' : 'FIRE';
+    const label = w.name.toUpperCase() || 'WEAPON';
+    if (swap.textContent !== label) swap.textContent = label;
   }, 100);
   cleanups.push(() => clearInterval(sync));
 
