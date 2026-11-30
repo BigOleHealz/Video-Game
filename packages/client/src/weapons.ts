@@ -138,6 +138,8 @@ interface View {
   flashAge: number;
   arms: Arm[] | null;
   weapon: number;
+  /** Where the right shoulder sits (in the avatar's frame) while standing, to move the gun with it when crouched or prone. */
+  standShoulder?: THREE.Vector3;
   /** The speargun, built the first time this avatar dives with it: the gun, its shaft and its band. */
   spear: { gun: THREE.Group; shaft: THREE.Mesh; band: THREE.Mesh } | null;
   /** Seconds since this diver's last spear shot, and the pitch it was fired at (a remote diver's gun points where it shot). */
@@ -397,9 +399,10 @@ export class Weapons {
 
   /**
    * Places one avatar's gun for this frame and poses its arms onto it. Call after the avatar's
-   * transform and animation are set. `pitch` is the aim, up positive; `reloading` dips the gun.
+   * transform and animation are set. `pitch` is the aim, up positive; `reloading` dips the gun. `low` (crouched or
+   * prone) moves the gun with the shoulder from where it sits standing, so it stays in the shoulder however low the body.
    */
-  pose(id: number, avatar: THREE.Object3D, weapon: number, pitch: number, reloading: boolean, dt: number): void {
+  pose(id: number, avatar: THREE.Object3D, weapon: number, pitch: number, reloading: boolean, dt: number, low = false): void {
     const v = this.view(id, avatar);
     const hold = HOLDS[weapon] ?? HOLDS[0]!;
     if (v.weapon !== weapon) {
@@ -442,6 +445,16 @@ export class Weapons {
       // axis (+X; forward is -Z, so a positive turn tips the chest up to aim high).
       if (melee) bendBone(v.spine, v.bend, tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq), (swing.yaw - READY.yaw) * SPINE_TWIST);
       else bendBone(v.spine, v.bend, tmp.v0.set(1, 0, 0).applyQuaternion(tmp.pq), reloading ? 0 : Math.max(-SPINE_AIM_MAX, Math.min(SPINE_AIM_MAX, pitch * SPINE_AIM)));
+    }
+    // The shoulder, in the avatar's frame: remembered standing, and the gun follows it down into a crouch or onto the belly.
+    const shoulder = v.arms[0]!.upper;
+    shoulder.updateWorldMatrix(true, false);
+    shoulder.getWorldPosition(tmp.v0);
+    avatar.worldToLocal(tmp.v0);
+    if (!low) (v.standShoulder ??= new THREE.Vector3()).copy(tmp.v0);
+    else if (v.standShoulder) {
+      v.root.position.set(...hold.pivot).add(tmp.v0).sub(v.standShoulder);
+      v.root.updateMatrixWorld(true);
     }
     this.reachArms(v, avatar, hold);
   }

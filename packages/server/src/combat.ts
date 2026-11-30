@@ -70,6 +70,8 @@ import {
   type Simulation,
   type Crime,
   type Target,
+  aimHeight,
+  stanceBusy,
 } from '@game/shared';
 
 export interface Arms {
@@ -197,14 +199,14 @@ export class Combat {
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     const weapon = WEAPONS[arms.weapon]!;
     if (weapon.kind === 'melee') {
-      if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || arms.swing || tick < arms.nextShot) return;
+      if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || stanceBusy(p) || arms.swing || tick < arms.nextShot) return;
       arms.nextShot = tick + weapon.interval;
       arms.swing = { at: tick + (weapon.windup ?? 0), lag: tick - this.viewTick(input, tick) };
       if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'swing', target: 0 });
       return;
     }
     if (input.buttons & Buttons.Reload && !arms.reloadUntil && arms.ammo[arms.weapon]! < weapon.magazine) arms.reloadUntil = tick + weapon.reloadTicks;
-    if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || arms.reloadUntil || tick < arms.nextShot) return;
+    if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || stanceBusy(p) || arms.reloadUntil || tick < arms.nextShot) return;
     if (arms.ammo[arms.weapon]! <= 0) {
       arms.reloadUntil = tick + weapon.reloadTicks;
       return;
@@ -276,7 +278,7 @@ export class Combat {
   private fire(id: number, input: InputCommand, tick: number): void {
     const p = this.sim.players.get(id)!;
     const weapon = WEAPONS[this.arms.get(id)!.weapon]!;
-    const ray = aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0);
+    const ray = aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
     const wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range);
     const reach = wall ? wall.t : weapon.range;
     // Others as this shooter saw them: rewound to the tick their client was drawing.
@@ -637,7 +639,7 @@ export class Combat {
       if (p.health !== undefined && p.health < MAX_HEALTH && tick - arms.lastHit >= REGEN_DELAY_TICKS) p.health = Math.min(MAX_HEALTH, p.health + REGEN_PER_SECOND * TICK_DT);
     }
     const players: Target[] = [];
-    for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) players.push({ id, x: p.x, y: p.y, z: p.z });
+    for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) players.push(p.stance ? { id, x: p.x, y: p.y, z: p.z, stance: p.stance, yaw: p.yaw } : { id, x: p.x, y: p.y, z: p.z });
     for (const t of this.peds?.targets() ?? []) players.push({ id: t.id, x: t.x, y: t.y, z: t.z });
     for (const t of this.police?.targets() ?? []) players.push({ id: t.id, x: t.x, y: t.y, z: t.z });
     for (const t of this.zombies?.targets() ?? []) players.push({ id: t.id, x: t.x, y: t.y, z: t.z });

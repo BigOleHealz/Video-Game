@@ -37,6 +37,9 @@ export class InputSampler {
   private usePressed = false;
   /** Space went down: a jump on foot, sent once per press (held, Space is still the handbrake and RISE). */
   private jumpPressed = false;
+  /** C and Z went down: toggle a crouch, or prone (sent once per press; held, C is still Dive in the water). */
+  private crouchPressed = false;
+  private pronePressed = false;
   private reloadPressed = false;
   private switchPressed = false;
   /** P: switch police heat on or off for yourself. */
@@ -105,14 +108,16 @@ export class InputSampler {
       (this.policePressed ? Buttons.Police : 0) |
       t.buttons |
       (this.usePressed || this.touch.usePressed ? Buttons.Use : 0) |
-      (this.jumpPressed || this.touch.jumpPressed ? Buttons.Jump : 0);
+      (this.jumpPressed || this.touch.jumpPressed ? Buttons.Jump : 0) |
+      (this.crouchPressed || this.touch.crouchPressed ? Buttons.Crouch : 0) |
+      (this.pronePressed || this.touch.pronePressed ? Buttons.Prone : 0);
     // On foot only: at the wheel Aim brings the sidearm out of the window, so a click there must not hold it out.
     this.ready = this.touch.driving ? 0 : readyHold(this.ready, (buttons & Buttons.Fire) !== 0);
     if (this.ready > 0) buttons |= Buttons.Aim;
     const select = this.select;
-    this.usePressed = this.reloadPressed = this.switchPressed = this.policePressed = this.jumpPressed = false;
+    this.usePressed = this.reloadPressed = this.switchPressed = this.policePressed = this.jumpPressed = this.crouchPressed = this.pronePressed = false;
     this.select = undefined;
-    this.touch.usePressed = this.touch.reloadPressed = this.touch.switchPressed = this.touch.jumpPressed = false;
+    this.touch.usePressed = this.touch.reloadPressed = this.touch.switchPressed = this.touch.jumpPressed = this.touch.crouchPressed = this.touch.pronePressed = false;
     const look = this.touch.takeLook();
     if (look.dx !== 0 || look.dy !== 0) this.looked = true;
     this.yaw -= look.dx * this.lookScale;
@@ -140,6 +145,8 @@ export class InputSampler {
     if (down && !this.keys.has(code)) {
       if (code === 'KeyE') this.usePressed = true;
       if (code === 'Space') this.jumpPressed = true;
+      if (code === 'KeyC') this.crouchPressed = true;
+      if (code === 'KeyZ') this.pronePressed = true;
       if (code === 'KeyR') this.reloadPressed = true;
       if (code === 'KeyQ') this.switchPressed = true;
       if (code === 'KeyP') this.policePressed = true;

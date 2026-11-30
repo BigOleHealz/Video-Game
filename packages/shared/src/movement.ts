@@ -39,6 +39,10 @@ export interface PlayerState {
   trickTicks?: number;
   /** Facing when an ollie popped: the turn in the air is measured from it (at most a half-turn either way). */
   takeoff?: number;
+  /** Crouching or prone (stance.ts Stance). Missing means standing. */
+  stance?: number;
+  /** Ticks left getting down onto the belly or back up off it (stance.ts). Missing when not. */
+  stanceTicks?: number;
 }
 
 export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5, Fall: 6 } as const;
@@ -128,6 +132,10 @@ export const Buttons = {
   Jump: 1 << 9,
   /** Held: aiming (right mouse, or the touch SCOPE button). On foot the body faces where the camera aims, as it does while firing. */
   Aim: 1 << 10,
+  /** Edge event: C went down. On foot it toggles a crouch (stance.ts); held, C is still Dive in the water. */
+  Crouch: 1 << 11,
+  /** Edge event: Z (or the touch PRONE button) went down: down onto the belly, or back up. */
+  Prone: 1 << 12,
 } as const;
 
 /** Firing or aiming on foot: the body turns to face the aim instead of the direction of travel, so the gun points where the shots go. */
@@ -144,10 +152,11 @@ export function createPlayerState(x = 0, z = 0): PlayerState {
  * authoritatively and the client runs the same code to predict itself.
  * M0 moves on a flat plane; collision against the world arrives with Rapier in M1.
  */
-export function stepPlayer(state: PlayerState, input: InputCommand, dt: number, speedScale = 1): PlayerState {
+export function stepPlayer(state: PlayerState, input: InputCommand, dt: number, speedScale = 1, gait?: number): PlayerState {
   const length = Math.hypot(input.moveX, input.moveZ);
   const scale = length > 1 ? 1 / length : 1;
-  const speed = speedScale * (input.buttons & Buttons.Sprint ? SPRINT_SPEED : input.buttons & Buttons.Walk ? WALK_SPEED : RUN_SPEED);
+  // `gait` is a crouch or a crawl's top speed (stance.ts), in place of the walk, run and sprint.
+  const speed = speedScale * (gait ?? (input.buttons & Buttons.Sprint ? SPRINT_SPEED : input.buttons & Buttons.Walk ? WALK_SPEED : RUN_SPEED));
   // Move input is relative to the camera yaw.
   const sin = Math.sin(input.yaw);
   const cos = Math.cos(input.yaw);

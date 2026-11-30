@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { CROUCH_FADE, crouchStep, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, PULL_END, PULL_FADE, PULL_START, pullStep, PUNCH_CLIPS, PUNCH_FADE_IN, PUNCH_FADE_OUT, punchWeight, HIT_CLIPS, upperBody, upperWeight, SpeedEstimator, type CrouchState, type PullState, strafeBlend } from './locomotion';
+import { CROUCH_WALKS, crouchWalkBlend } from './locomotion';
 
 // Values the asset build reports for the Quaternius clips on our rig.
 const clips = {
@@ -284,5 +285,24 @@ describe('strafeBlend', () => {
     expect(back.clips.jogLeft).toBeCloseTo(0.5, 6);
     expect(back.clips.jogBack).toBeCloseTo(0.5, 6);
     for (let a = -7; a <= 7; a += 0.13) expect(total(strafeBlend(a))).toBeCloseTo(1, 6);
+  });
+});
+
+describe('crouchWalkBlend', () => {
+  const all = new Set(CROUCH_WALKS);
+  it('walks forward, back, left and right by the way the travel points, sharing between neighbours', () => {
+    expect(crouchWalkBlend(0, all)).toMatchObject({ crouchWalk: 1, crouchBack: 0 });
+    expect(crouchWalkBlend(Math.PI, all).crouchBack).toBeCloseTo(1);
+    expect(crouchWalkBlend(Math.PI / 2, all).crouchLeft).toBeCloseTo(1);
+    expect(crouchWalkBlend(-Math.PI / 2, all).crouchRight).toBeCloseTo(1);
+    const diagonal = crouchWalkBlend(Math.PI / 4, all);
+    expect(diagonal.crouchWalk).toBeCloseTo(0.5);
+    expect(diagonal.crouchLeft).toBeCloseTo(0.5);
+  });
+
+  it('a direction the set lacks plays as the forward walk, and the weights always add up to one', () => {
+    const fwd = new Set(['crouchWalk']);
+    expect(crouchWalkBlend(Math.PI / 2, fwd)).toMatchObject({ crouchWalk: 1, crouchLeft: 0 });
+    for (const a of [0.3, 1.9, -2.4]) expect(Object.values(crouchWalkBlend(a, all)).reduce((x, y) => x + y, 0)).toBeCloseTo(1);
   });
 });

@@ -59,6 +59,11 @@ export class TouchState {
   usePressed = false;
   /** JUMP, on foot: an edge, like ENTER. */
   jumpPressed = false;
+  /** CROUCH and PRONE, on foot: edges that toggle the stance. */
+  crouchPressed = false;
+  pronePressed = false;
+  /** Set by the game each frame: the local player's stance (stance.ts), to light the button that's on. */
+  stance = 0;
   reloadPressed = false;
   switchPressed = false;
   /** Set by the game each frame: what the use and fire buttons do here, when not their usual job ('' for usual). */
@@ -95,6 +100,8 @@ export class TouchState {
       } else {
         if (this.fire) buttons |= Buttons.Fire;
         if (this.jumpPressed) buttons |= Buttons.Jump;
+        if (this.crouchPressed) buttons |= Buttons.Crouch;
+        if (this.pronePressed) buttons |= Buttons.Prone;
       }
     }
     return { moveX: a.moveX, moveZ, buttons };
