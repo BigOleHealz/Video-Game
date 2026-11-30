@@ -14,6 +14,9 @@ const CSS = `
 .hud-health.low b{background:#ff4b3a}
 .hud-car{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 36px);width:180px;height:6px;border-radius:3px;background:rgba(0,0,0,.45);overflow:hidden;display:none}
 .hud-car b{display:block;height:100%;background:#7fb2e5}.hud-car.low b{background:#ff8a2a}
+.hud-air{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 36px);width:180px;height:6px;border-radius:3px;background:rgba(0,0,0,.45);overflow:hidden;display:none}
+.hud-air b{display:block;height:100%;background:#8fe3f0}.hud-air.low b{background:#ff8a2a;animation:hud-blink .5s steps(2) infinite}
+.hud-deep{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 30%,rgba(20,90,95,0),rgba(3,28,34,.55));opacity:0;transition:opacity .25s}
 .hud-fuel{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 48px);font-size:12px;letter-spacing:.06em;display:none}
 .hud-fuel.low{color:#ffb02a}.hud-fuel.empty{color:#ff4b3a}
 .hud-ammo{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 38px);font-size:13px;letter-spacing:.04em}
@@ -39,7 +42,7 @@ const CSS = `
 .hud-scope i:nth-child(1){width:1px;height:66vmin;margin:-33vmin 0 0 0}.hud-scope i:nth-child(2){height:1px;width:66vmin;margin:0 0 0 -33vmin}
 .hud-scope i:nth-child(3){width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;background:#c0261c}
 .hud-scope.on~.hud-cross{display:none}
-@media (pointer:coarse){.hud-slots{display:none}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}}
+@media (pointer:coarse){.hud-slots{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}}
 `;
 
 export interface HudState {
@@ -51,6 +54,11 @@ export interface HudState {
   /** Health of the car being driven, 0..1. */
   car?: number | undefined;
   wanted?: WantedView | undefined;
+  /** In the water: no gun, and breath shows while it's below full (0..1). */
+  swimming?: boolean;
+  air?: number | undefined;
+  /** How far under water the camera is, 0..1, for the murk over the view. */
+  underwater?: number;
   cash?: number | undefined;
   /** Weapons carried, a bit per WEAPONS index. */
   owned?: number | undefined;
@@ -80,6 +88,9 @@ export class Hud {
   private ammo: HTMLElement;
   private car: HTMLElement;
   private carBar: HTMLElement;
+  private air: HTMLElement;
+  private airBar: HTMLElement;
+  private deep: HTMLElement;
   private fuel: HTMLElement;
   private fuelText = '';
   private hurt: HTMLElement;
@@ -103,8 +114,8 @@ export class Hud {
     document.head.appendChild(this.style);
     this.root.className = 'hud';
     this.root.innerHTML =
-      '<div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div>';
+      '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
@@ -113,6 +124,9 @@ export class Hud {
     this.ammo = q('.hud-ammo');
     this.car = q('.hud-car');
     this.carBar = q('.hud-car b');
+    this.air = q('.hud-air');
+    this.airBar = q('.hud-air b');
+    this.deep = q('.hud-deep');
     this.fuel = q('.hud-fuel');
     this.hurt = q('.hud-hurt');
     this.dead = q('.hud-dead');
@@ -130,8 +144,15 @@ export class Hud {
     this.bar.style.width = `${Math.max(0, Math.min(100, (s.health / MAX_HEALTH) * 100))}%`;
     this.health.classList.toggle('low', s.health < 35);
     this.dead.classList.toggle('on', dead);
-    this.cross.style.display = dead || s.driving ? 'none' : '';
-    this.ammo.style.display = dead || s.driving ? 'none' : '';
+    this.cross.style.display = dead || s.driving || s.swimming ? 'none' : '';
+    this.ammo.style.display = dead || s.driving || s.swimming ? 'none' : '';
+    const air = !dead && s.air !== undefined && s.air < 0.999;
+    this.air.style.display = air ? 'block' : 'none';
+    if (air) {
+      this.airBar.style.width = `${(s.air! * 100).toFixed(1)}%`;
+      this.air.classList.toggle('low', s.air! < 0.25);
+    }
+    this.deep.style.opacity = (s.underwater ?? 0).toFixed(2);
     const car = s.driving && !dead && s.car !== undefined;
     this.car.style.display = car ? 'block' : 'none';
     if (car) {

@@ -63,6 +63,8 @@ export interface BlockLayout {
   buildings: Footprint[];
   spawn: Pose;
   vehicles: Pose[];
+  /** Boats moored in the bay (water.ts), Paloma cruisers for now. */
+  boats?: Pose[];
   /** Street lamps on the curbs; yaw points the arm over the road. Visual only until props get collision. */
   lamps: Pose[];
 }

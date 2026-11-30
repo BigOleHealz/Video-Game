@@ -35,8 +35,8 @@ describe('codec', () => {
     const players = [{ id: 3, x: 250.123, y: 1.5, z: -299.87, vx: 3.21, vz: -5.6, yaw: 0.75, vehicle: 1, health: 37.2, weapon: 1, ammo: 11, reloading: true, down: true, wanted: { stars: 3, phase: 'search' as const, escape: 7 }, cash: 123456, owned: 0b10101 }, { id: 4, x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false }];
     const shots = [{ shooter: 3, from: [1, 2, 3] as [number, number, number], to: [-40.5, 0.25, 60.125] as [number, number, number], target: 9, head: true }];
     const vehicles = [
-      { id: 1, x: 28.4, y: 0, z: 4.25, yaw: -1.2, speed: 22.31, lateral: -1.5, spin: -0.731, steer: 0.5, pitch: 0.0412, pitchRate: -0.35, roll: -0.0633, rollRate: 1.25, driver: 3, shift: 0.3, health: 120.4, wrecked: false, occupant: 0, fuel: 37.43 },
-      { id: 2, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 0, wrecked: true, occupant: 7, fuel: 0 },
+      { id: 1, x: 28.4, y: 0, z: 4.25, yaw: -1.2, speed: 22.31, lateral: -1.5, spin: -0.731, steer: 0.5, pitch: 0.0412, pitchRate: -0.35, roll: -0.0633, rollRate: 1.25, driver: 3, shift: 0.3, health: 120.4, wrecked: false, occupant: 0, police: false, siren: false, fuel: 37.43 },
+      { id: 2, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 0, wrecked: true, occupant: 7, police: true, siren: true, fuel: 0 },
     ];
     const blasts = [{ x: -12.5, y: 0.75, z: 44.125 }];
     const peds = [{ id: 1003, x: 6.5, y: 0, z: -2.25, yaw: 1.25, health: 39.5, running: true, down: true, look: 7 }, { id: 1004, x: -6.5, y: 0, z: 20, yaw: 0, health: 0, running: false, down: false, look: 0 }];
@@ -79,11 +79,32 @@ describe('codec', () => {
     expect(v?.rollRate).toBeCloseTo(1.25, 3);
     expect(v?.shift).toBeCloseTo(0.3, 2);
     expect(v).toMatchObject({ health: 121, wrecked: false, fuel: 37.5 });
-    expect(decoded.vehicles[1]).toMatchObject({ id: 2, health: 0, wrecked: true, occupant: 7, fuel: 0 });
+    expect(decoded.vehicles[1]).toMatchObject({ id: 2, health: 0, wrecked: true, occupant: 7, police: true, siren: true, fuel: 0 });
     expect(decoded.blasts).toEqual(blasts);
     expect(decoded.peds[0]).toMatchObject({ id: 1003, x: 6.5, z: -2.25, health: 40, running: true, down: true, look: 7 });
     expect(decoded.peds[0]!.yaw).toBeCloseTo(1.25, 3);
     expect(decoded.peds[1]).toMatchObject({ id: 1004, health: 0, running: false, down: false });
+  });
+
+  it('round-trips swim state exactly, and a boat\'s model', () => {
+    const swimmer = { id: 5, x: 50, y: -3.4, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 1, air: 12 + 7 / 30, surfacing: true, push: 3 };
+    const vaulting = { id: 6, x: 43, y: 0.5, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 2, move: 12, side: 0 };
+    const boat = { id: 50, x: 45.4, y: -0.9, z: 30, yaw: 0, speed: 4, lateral: -0.2, spin: 0.1, steer: -0.5, pitch: -0.02, pitchRate: 0, roll: 0.03, rollRate: 0, driver: 5, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100, model: 1 };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [swimmer, vaulting], vehicles: [boat], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    const [a, b] = decoded.players;
+    // Breath lives on the sim's 1/1200 s grid, so it comes back bit for bit.
+    expect(a).toMatchObject({ mode: 1, surfacing: true, push: 3 });
+    expect(a?.air).toBe(Math.round((12 + 7 / 30) * 1200) / 1200);
+    expect(a?.move).toBeUndefined();
+    expect(b).toMatchObject({ mode: 2, move: 12, side: 0 });
+    expect(b?.air).toBeUndefined();
+    expect(decoded.vehicles[0]?.model).toBe(1);
+  });
+
+  it('carries the dive button (above the first byte of buttons)', () => {
+    const decoded = decode(encode({ type: MessageType.Input, inputs: [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: 1 << 8 | 1 << 7 }] }));
+    expect(decoded.type === MessageType.Input && decoded.inputs[0]?.buttons).toBe(1 << 8 | 1 << 7);
   });
 
   it('rejects another protocol version', () => {

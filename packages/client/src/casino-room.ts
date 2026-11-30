@@ -1,9 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { BLACKJACK_SEATS, BLACKJACK_TABLE, CASINO_EXIT_PAD, CASINO_ROOM, SEAT_COUNT, rankOf, suitOf, type CasinoStateMessage } from '@game/shared';
+import { BLACKJACK_SEATS, BLACKJACK_TABLE, CASINO_EXIT_PAD, CASINO_PARTITION, CASINO_ROOM, COLUMN_RADIUS, GRAND_STAIRS, LOBBY_COLUMNS, LOBBY_POOL, SEAT_COUNT, SLOT_ISLANDS, rankOf, suitOf, type CasinoStateMessage } from '@game/shared';
 import { disposeObject } from './assets';
 
 const { x: CX, z: CZ, hx: HX, hz: HZ, height: H } = CASINO_ROOM;
 const TABLE = BLACKJACK_TABLE;
+const PARTITION = CASINO_PARTITION;
+const POOL = LOBBY_POOL;
+const STAIRS = GRAND_STAIRS;
 /** Larger than a real card (63 × 88 mm) so they read from the seat. */
 const CARD_W = 0.11;
 const CARD_H = 0.155;
@@ -82,6 +85,31 @@ function textTexture(lines: string[], color: string, width: number, height: numb
   return tex;
 }
 
+/** Soft vertical streaks that scroll downward to read as falling water. */
+function streakTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = 'rgba(120,190,230,0.55)';
+  g.fillRect(0, 0, 128, 256);
+  let seed = 7;
+  const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 46; i++) {
+    const x = rand() * 128;
+    const w = 1 + rand() * 4;
+    g.fillStyle = `rgba(255,255,255,${0.25 + rand() * 0.5})`;
+    g.fillRect(x, 0, w, 256);
+    g.fillStyle = `rgba(40,110,170,${0.15 + rand() * 0.25})`;
+    g.fillRect(x + w + 2, 0, w * 0.6, 256);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 2);
+  return tex;
+}
+
 const CHIP_COLORS: Record<number, number> = { 0: 0xd8d4c8, 10: 0xe9e6df, 20: 0xc0392b, 50: 0x1f8a4c };
 
 /**
@@ -95,6 +123,8 @@ export class CasinoRoom {
   private readonly chips: THREE.Mesh[][] = [];
   private readonly turnRing: THREE.Mesh;
   private readonly atlas = cardAtlas();
+  private readonly dropGeometry = new THREE.ConeGeometry(0.05, 0.3, 5);
+  private readonly waterTexture: THREE.CanvasTexture;
 
   constructor(lights: boolean) {
     const g = this.group;
@@ -109,36 +139,120 @@ export class CasinoRoom {
     const wall = std(0x2c2a2e, { roughness: 0.85 });
     const gold = std(0xd6b256, { roughness: 0.3, metalness: 0.85 });
     const marble = std(0xe5ddc8, { roughness: 0.25 });
+    const darkMarble = std(0x2b2b31, { roughness: 0.2 });
     const panel = std(0xfff2cf, { emissive: 0xffe6a8, emissiveIntensity: 2.2 });
-    // Floor and a marble border.
-    box(HX * 2, 0.04, HZ * 2, CX, 0.02, CZ, carpet, true);
-    box(HX * 2, 0.045, 0.7, CX, 0.0225, CZ + HZ - 0.35, marble, true);
-    box(HX * 2, 0.045, 0.7, CX, 0.0225, CZ - HZ + 0.35, marble, true);
-    box(0.7, 0.045, HZ * 2 - 1.4, CX - HX + 0.35, 0.0225, CZ, marble, true);
-    box(0.7, 0.045, HZ * 2 - 1.4, CX + HX - 0.35, 0.0225, CZ, marble, true);
-    // Walls, ceiling, gold trim.
-    box(HX * 2, H, 0.3, CX, H / 2, CZ - HZ - 0.15, wall);
-    box(HX * 2, H, 0.3, CX, H / 2, CZ + HZ + 0.15, wall);
+    const machineBody = std(0x1d1d24, { roughness: 0.4, metalness: 0.4 });
+    const machineGlow = [0xffb830, 0x59d0ff, 0xff5c8a, 0x7dff9a].map((c) => std(0xffd978, { emissive: c, emissiveIntensity: 1.8 }));
+    const zSouth = CZ + HZ;
+    const zNorth = CZ - HZ;
+    const zSplit = PARTITION.z;
+
+    // Floors: carpet on the gaming floor, a marble lobby with a gold inlay down the middle.
+    box(HX * 2, 0.04, zSplit - zNorth, CX, 0.02, (zSplit + zNorth) / 2, carpet, true);
+    box(HX * 2, 0.045, zSouth - zSplit, CX, 0.0225, (zSouth + zSplit) / 2, marble, true);
+    box(1.2, 0.05, zSouth - zSplit - 1, CX, 0.025, (zSouth + zSplit) / 2, darkMarble, true);
+    box(0.12, 0.055, zSouth - zSplit - 1, CX - 0.7, 0.0275, (zSouth + zSplit) / 2, gold);
+    box(0.12, 0.055, zSouth - zSplit - 1, CX + 0.7, 0.0275, (zSouth + zSplit) / 2, gold);
+
+    // Outer walls, ceiling and trim.
+    box(HX * 2, H, 0.3, CX, H / 2, zNorth - 0.15, wall);
+    box(HX * 2, H, 0.3, CX, H / 2, zSouth + 0.15, wall);
     box(0.3, H, HZ * 2, CX - HX - 0.15, H / 2, CZ, wall);
     box(0.3, H, HZ * 2, CX + HX + 0.15, H / 2, CZ, wall);
     box(HX * 2 + 0.6, 0.3, HZ * 2 + 0.6, CX, H + 0.15, CZ, wall);
-    for (const sign of [-1, 1]) {
-      box(HX * 2, 0.08, 0.06, CX, 1.1, CZ + sign * (HZ - 0.03), gold);
-      box(HX * 2, 0.12, 0.08, CX, H - 0.06, CZ + sign * (HZ - 0.04), gold);
-      box(0.06, 0.08, HZ * 2, CX + sign * (HX - 0.03), 1.1, CZ, gold);
+    for (const z of [zNorth + 0.03, zSouth - 0.03]) box(HX * 2, 0.12, 0.08, CX, H - 0.06, z, gold);
+    for (const sign of [-1, 1]) box(0.08, 0.12, HZ * 2, CX + sign * (HX - 0.04), H - 0.06, CZ, gold);
+
+    // The partition, either side of the archway, with a gold arch over it.
+    for (const side of [-1, 1]) {
+      const inner = PARTITION.halfGap;
+      const width = HX - inner;
+      box(width, H, 0.5, CX + side * (inner + width / 2), H / 2, zSplit, wall);
+      box(width, 0.1, 0.56, CX + side * (inner + width / 2), 1.1, zSplit, gold);
     }
-    for (let i = -2; i <= 2; i++) box(2.4, 0.04, 1.2, CX + i * 4.4, H - 0.02, CZ - 1, panel);
-    // A bank of slot machines along the north wall: placeholder dressing.
-    for (let i = 0; i < 6; i++) {
-      const x = CX - 9 + i * 3.4;
-      box(0.9, 1.7, 0.6, x, 0.85, CZ - HZ + 0.5, std(0x1d1d24, { roughness: 0.4, metalness: 0.4 }), true);
-      box(0.7, 0.45, 0.04, x, 1.25, CZ - HZ + 0.8, std(0xffd978, { emissive: 0xffb830, emissiveIntensity: 1.8 }));
+    box(PARTITION.halfGap * 2 + 0.4, 0.5, 0.6, CX, 4.6, zSplit, gold);
+    box(PARTITION.halfGap * 2, H - 4.85, 0.5, CX, 4.85 + (H - 4.85) / 2, zSplit, wall);
+    const arcade = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.7), new THREE.MeshBasicNodeMaterial({ map: textTexture(['SALT ARCADE'], '#ffe08a', 512, 96, 'bold 58px system-ui'), transparent: true }));
+    arcade.position.set(CX, 4.0, zSplit - 0.3);
+    arcade.rotation.y = Math.PI;
+    g.add(arcade);
+
+    // Gaming floor: ceiling panels, two slot islands, a bank of slots along the north wall, and columns of light.
+    for (let i = -2; i <= 2; i++) box(2.4, 0.04, 1.2, CX + i * 4.4, 4.98, CZ - 1, panel);
+    box(HX * 2, 0.15, 0.3, CX, 5.05, zSplit - 0.2, gold);
+    box(HX * 2, 0.2, zSplit - zNorth, CX, 5.1, (zSplit + zNorth) / 2, wall);
+    const machine = (x: number, z: number, facing: 1 | -1, n: number): void => {
+      box(0.9, 1.7, 0.6, x, 0.85, z, machineBody, true);
+      box(0.7, 0.45, 0.04, x, 1.25, z + facing * 0.31, machineGlow[n % machineGlow.length]!);
+      box(0.8, 0.08, 0.5, x, 1.74, z, gold);
+    };
+    for (let i = 0; i < 6; i++) machine(CX - 9 + i * 3.4, zNorth + 0.5, 1, i);
+    for (const [k, island] of SLOT_ISLANDS.entries()) {
+      for (let i = 0; i < 5; i++) {
+        const x = island.x - island.hx + 0.5 + i * ((island.hx * 2 - 1) / 4);
+        machine(x, island.z - island.hz + 0.3, -1, i + k);
+        machine(x, island.z + island.hz - 0.3, 1, i + k + 2);
+      }
+      box(island.hx * 2 + 0.2, 0.08, island.hz * 2 + 0.2, island.x, 1.84, island.z, gold);
     }
+    // Chandeliers: a gold ring with crystal drops, over the gaming floor and in the lobby.
+    const crystal = std(0xfff8e6, { emissive: 0xffeab8, emissiveIntensity: 2.4, roughness: 0.1 });
+    const chandelier = (x: number, y: number, z: number, radius: number, ceiling: number): void => {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.05, 6, 24), gold);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(x, y, z);
+      g.add(ring);
+      box(0.06, ceiling - y, 0.06, x, y + (ceiling - y) / 2, z, gold);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const drop = new THREE.Mesh(this.dropGeometry, crystal);
+        drop.position.set(x + Math.cos(a) * radius, y - 0.18, z + Math.sin(a) * radius);
+        g.add(drop);
+      }
+    };
+    chandelier(CX - 6, 4.0, CZ - 3, 1.1, 5);
+    chandelier(CX + 6, 4.0, CZ - 3, 1.1, 5);
+    chandelier(CX, 6.2, zSouth - 8, 1.6, H);
+
+    // Lobby: columns, the grand stairs on the east, the cascade waterfall and its pool on the west.
+    for (const c of LOBBY_COLUMNS) {
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(COLUMN_RADIUS * 0.85, COLUMN_RADIUS, H - 0.5, 14), marble);
+      shaft.position.set(c.x, H / 2, c.z);
+      g.add(shaft);
+      box(COLUMN_RADIUS * 2.6, 0.25, COLUMN_RADIUS * 2.6, c.x, 0.125, c.z, gold);
+      box(COLUMN_RADIUS * 2.6, 0.25, COLUMN_RADIUS * 2.6, c.x, H - 0.125, c.z, gold);
+    }
+    // Stairs: five wide steps rising to a landing, with gold rails.
+    for (let i = 0; i < 5; i++) {
+      const depth = STAIRS.hx * 2 - i * 0.7;
+      box(depth, STAIRS.height * ((i + 1) / 5), STAIRS.hz * 2, STAIRS.x + STAIRS.hx - depth / 2, (STAIRS.height * ((i + 1) / 5)) / 2, STAIRS.z, i % 2 ? marble : darkMarble, true);
+    }
+    for (const side of [-1, 1]) box(STAIRS.hx * 2, 0.08, 0.08, STAIRS.x, STAIRS.height * 0.6 + 0.5, STAIRS.z + side * STAIRS.hz, gold);
+    // The cascade: a triple-height wall of falling water into a marble pool.
+    box(0.4, H, POOL.hz * 2 + 1, CX - HX + 0.2, H / 2, POOL.z, std(0x23262b, { roughness: 0.3, metalness: 0.2 }));
+    this.waterTexture = streakTexture();
+    const fall = new THREE.Mesh(
+      new THREE.PlaneGeometry(POOL.hz * 2, H - 0.6),
+      new THREE.MeshStandardNodeMaterial({ map: this.waterTexture, color: 0xcdeeff, emissive: 0x6fb8e0, emissiveIntensity: 0.55, roughness: 0.15, transparent: true, opacity: 0.82 }),
+    );
+    fall.position.set(CX - HX + 0.45, 0.5 + (H - 0.6) / 2, POOL.z);
+    fall.rotation.y = Math.PI / 2;
+    g.add(fall);
+    box(POOL.hx * 2 + 0.2, POOL.height, POOL.hz * 2 + 0.2, POOL.x, POOL.height / 2, POOL.z, marble, true);
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(POOL.hx * 2 - 0.2, POOL.hz * 2 - 0.2), std(0x6fc8e8, { emissive: 0x2d8fb8, emissiveIntensity: 0.6, roughness: 0.05 }));
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(POOL.x, POOL.height + 0.01, POOL.z);
+    g.add(pool);
+    const lobbySign = new THREE.Mesh(new THREE.PlaneGeometry(5, 0.8), new THREE.MeshBasicNodeMaterial({ map: textTexture(['PALMA DE SAL'], '#ffe08a', 640, 100, 'bold 64px system-ui'), transparent: true }));
+    lobbySign.position.set(CX, 6.4, zSouth - 0.2);
+    lobbySign.rotation.y = Math.PI;
+    g.add(lobbySign);
+
     // Exit door on the south wall.
-    box(2.4, 2.6, 0.12, CASINO_EXIT_PAD.x, 1.3, CZ + HZ - 0.06, std(0x15110c, { roughness: 0.6 }));
-    box(2.8, 0.14, 0.14, CASINO_EXIT_PAD.x, 2.7, CZ + HZ - 0.07, gold);
+    box(2.4, 2.6, 0.12, CASINO_EXIT_PAD.x, 1.3, zSouth - 0.06, std(0x15110c, { roughness: 0.6 }));
+    box(2.8, 0.14, 0.14, CASINO_EXIT_PAD.x, 2.7, zSouth - 0.07, gold);
     const exitSign = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.5), new THREE.MeshBasicNodeMaterial({ map: textTexture(['EXIT'], '#ffe08a', 256, 64, 'bold 40px system-ui'), transparent: true }));
-    exitSign.position.set(CASINO_EXIT_PAD.x, 3.15, CZ + HZ - 0.15);
+    exitSign.position.set(CASINO_EXIT_PAD.x, 3.15, zSouth - 0.15);
     exitSign.rotation.y = Math.PI;
     g.add(exitSign);
 
@@ -181,11 +295,14 @@ export class CasinoRoom {
     g.add(this.turnRing);
 
     if (lights) {
-      for (const [x, z] of [[CX - 6, CZ + 1], [CX + 6, CZ + 1], [CX, CZ - 1], [CX, CZ + 4]] as const) {
-        const light = new THREE.PointLight(0xffd9a0, 55, 15, 2);
-        light.position.set(x, H - 0.8, z);
+      for (const [x, z] of [[CX - 6, CZ - 3], [CX + 6, CZ - 3], [CX, zSouth - 8]] as const) {
+        const light = new THREE.PointLight(0xffd9a0, 70, 16, 2);
+        light.position.set(x, z > zSplit ? 5.4 : 3.6, z);
         g.add(light);
       }
+      const cool = new THREE.PointLight(0xaee4ff, 40, 10, 2);
+      cool.position.set(POOL.x + 2.5, 2.4, POOL.z);
+      g.add(cool);
     }
     // A spot over the table, so the felt reads even where the ambient is weak.
     const spot = new THREE.PointLight(0xfff1d6, 14, 6, 2);
@@ -194,6 +311,11 @@ export class CasinoRoom {
   }
 
   private chipMaterials: Map<number, THREE.Material>;
+
+  /** Scrolls the waterfall. `dt` is seconds. */
+  update(dt: number): void {
+    this.waterTexture.offset.y -= dt * 0.9;
+  }
 
   /** Lays the cards and chips out the way the server says the table is. */
   showTable(state: CasinoStateMessage): void {
@@ -237,6 +359,8 @@ export class CasinoRoom {
   dispose(): void {
     this.group.traverse(disposeObject);
     this.atlas.dispose();
+    this.waterTexture.dispose();
+    this.dropGeometry.dispose();
     this.group.removeFromParent();
   }
 }
