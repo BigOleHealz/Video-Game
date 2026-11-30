@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CAR_CLASSES, TRAFFIC_SHARES } from '@game/shared';
 import { POLICE_STYLE, STYLES, styleFor, styleIndexFor, stylesFor } from './car-styles';
 
 describe('car styles', () => {
@@ -10,6 +11,11 @@ describe('car styles', () => {
       expect(styleFor(1, false, count).id).toBe('cheetah');
       for (let id = 1; id < 200; id++) expect(styleFor(id, true, count)).toBe(POLICE_STYLE);
     }
+  });
+
+  it('draws every car as its class in the shared physics (a supercar looks like one), in the same traffic shares', () => {
+    expect(STYLES.map((s) => s.id)).toEqual(CAR_CLASSES.map((c) => c.id));
+    expect(STYLES.map((s) => s.share)).toEqual([...TRAFFIC_SHARES]);
   });
 
   it('keeps a car in one style, whatever the call order', () => {

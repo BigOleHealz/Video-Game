@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { HOLDS, solveElbow } from './weapons';
+import { bendBone, boneBend, HOLDS, solveElbow } from './weapons';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -46,5 +46,44 @@ describe('HOLDS', () => {
       expect(h.muzzle[2]).toBeLessThan(h.right[2]);
       expect(h.muzzle[2]).toBeLessThan(h.left[2]);
     }
+  });
+});
+
+describe('bendBone', () => {
+  const rig = () => {
+    const hips = new THREE.Bone();
+    const spine = new THREE.Bone();
+    spine.position.set(0, 0.2, 0);
+    hips.add(spine);
+    hips.rotation.y = 0.8;
+    hips.updateMatrixWorld(true);
+    return { hips, spine };
+  };
+  const right = v(1, 0, 0);
+
+  it('does not add up when nothing re-poses the bone between frames (the chest spun in circles)', () => {
+    const { spine } = rig();
+    const state = boneBend();
+    bendBone(spine, state, right, 0.3);
+    const once = spine.quaternion.clone();
+    for (let i = 0; i < 100; i++) bendBone(spine, state, right, 0.3);
+    expect(spine.quaternion.angleTo(once)).toBeLessThan(1e-6);
+    // Back to level: the bone returns to the pose it had before any bend.
+    bendBone(spine, state, right, 0);
+    expect(spine.quaternion.angleTo(new THREE.Quaternion())).toBeLessThan(1e-6);
+  });
+
+  it('bends on top of a fresh animation pose each frame', () => {
+    const { spine } = rig();
+    const state = boneBend();
+    const clip = new THREE.Quaternion().setFromAxisAngle(v(0, 0, 1), 0.2);
+    spine.quaternion.copy(clip);
+    bendBone(spine, state, right, 0.3);
+    const bent = spine.quaternion.clone();
+    // The clip writes its pose again, then we bend again: the same result, not twice the bend.
+    spine.quaternion.copy(clip);
+    bendBone(spine, state, right, 0.3);
+    expect(spine.quaternion.angleTo(bent)).toBeLessThan(1e-6);
+    expect(spine.quaternion.angleTo(clip)).toBeCloseTo(0.3, 5);
   });
 });

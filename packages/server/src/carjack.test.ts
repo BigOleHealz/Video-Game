@@ -100,6 +100,7 @@ describe('carjacking', () => {
   it('pulls the driver out and throws them down by the door; they get up and run', () => {
     const room = new Room();
     room.peds.fightChance = 0;
+    room.peds.begChance = 0;
     const { id, v, p } = stoppedCar(room);
     const look = v.occupant! - 1;
     use(room, p.id);
@@ -129,6 +130,29 @@ describe('carjacking', () => {
     const fled = room.snapshotPeds().find((q) => q.id === driver!.id)!;
     expect(Math.hypot(fled.x - v.x, fled.z - v.z)).toBeGreaterThan(8);
     expect(room.peds.fighting(driver!.id)).toBe(0);
+  });
+
+  it('a driver who begs kneels with their hands up after getting up, then runs', () => {
+    const room = new Room();
+    room.peds.fightChance = 0;
+    room.peds.begChance = 1;
+    const { v, p } = stoppedCar(room);
+    use(room, p.id);
+    const [driver] = pedsNear(room, v.x, v.z, 4);
+    run(room, 2 + EJECT_DOWN_TICKS + 6);
+    const kneeling = room.snapshotPeds().find((q) => q.id === driver!.id)!;
+    expect(kneeling.down).toBe(false);
+    expect(kneeling.cower).toBe(true);
+    expect(kneeling.running).toBe(false);
+    const at = { x: kneeling.x, z: kneeling.z };
+    run(room, 60);
+    const still = room.snapshotPeds().find((q) => q.id === driver!.id)!;
+    expect(Math.hypot(still.x - at.x, still.z - at.z)).toBeLessThan(0.3);
+    // After a few seconds they get up and run from the car.
+    run(room, 30 * 4);
+    const fled = room.snapshotPeds().find((q) => q.id === driver!.id)!;
+    expect(fled.cower).toBe(false);
+    expect(Math.hypot(fled.x - v.x, fled.z - v.z)).toBeGreaterThan(6);
   });
 
   it('a driver who fights back runs at the thief and punches them', () => {

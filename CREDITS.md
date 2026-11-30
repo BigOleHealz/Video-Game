@@ -826,6 +826,15 @@ Released under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 
 A cast of the ancient bronze god, for the atrium. The scan has no colour, so the material is set to bronze (base colour, metallic 0.9, roughness 0.38). Reduced from 209,000 to 24,000 triangles, 2.2 m long (arms out), feet on y = 0.
 
+## props/docks/ladder
+
+"CC0 - Pool Ladder 3" by plaggy
+https://sketchfab.com/3d-models/cc0-pool-ladder-3-43cbe4e6e68140e1ad202cf8a3e53650
+Despite the title, Sketchfab lists it as Creative Commons Attribution, so it is credited as CC BY 4.0.
+https://creativecommons.org/licenses/by/4.0/
+
+A stainless two-step ladder with grab rails, used as the marina boarding ladder: 1.2 m tall, feet on y = 0, 2,088 triangles. Converted by tools/assets/src/import-model.ts. Metallic, so it reads black without an environment map.
+
 ## Not credited
 
 marina-palm.glb has no recorded source. Confirm its license before shipping it.
