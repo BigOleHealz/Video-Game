@@ -8,4 +8,4 @@ export const MAX_INPUTS_PER_TICK = 4;
 /** Upper bound on a player's queued inputs before the oldest are discarded. */
 export const MAX_QUEUED_INPUTS = 90;
 /** Bumped on any wire-format change. Client and server refuse to talk across versions. */
-export const PROTOCOL_VERSION = 27;
+export const PROTOCOL_VERSION = 28;

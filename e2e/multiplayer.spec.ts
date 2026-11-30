@@ -475,20 +475,19 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   // What A saw on the last few steps, for the failure message.
   const trail: string[] = [];
   await expect.poll(async () => {
-    trail.push(await a.evaluate((id) => {
+    trail.push(await a.evaluate(([id, x, z]) => {
       const g = (window as unknown as { __game: Debug & Bags & { health: number } }).__game;
       const me = g.self! as { x: number; z: number; down?: boolean; vehicle?: number };
       const d = g.drops.find((q) => q.id === id);
       const state = JSON.stringify({ t: Date.now() % 100000, me: [me.x, me.z, g.health, me.down ?? false, me.vehicle ?? 0], bag: d ? [d.x, d.z] : null, cash: g.cash, wanted: g.wanted?.phase });
-      if (!d) {
-        g.press('KeyW', false);
-        return state;
-      }
-      g.setYaw(Math.atan2(-(d.x - me.x), -(d.z - me.z)));
-      g.press('ShiftLeft', Math.hypot(d.x - me.x, d.z - me.z) > 4);
+      // Out of A's 60 m view, head for where it lay: A can be shot dead by the officers before P stands them down
+      // and respawn far off (#96's run: A back at the spawn, 68 m from the bag, standing still for 30 s).
+      const to = d ?? { x: x!, z: z! };
+      g.setYaw(Math.atan2(-(to.x - me.x), -(to.z - me.z)));
+      g.press('ShiftLeft', Math.hypot(to.x - me.x, to.z - me.z) > 4);
       g.press('KeyW', true);
       return state;
-    }, bag));
+    }, [bag, bagX, bagZ]));
     if (trail.length > 6) trail.shift();
     return game(a, (g) => (g as unknown as Bags).cash);
   }, { timeout: 30_000, intervals: [100] }).toBeGreaterThanOrEqual(before + 12).catch(async (e: Error) => {
