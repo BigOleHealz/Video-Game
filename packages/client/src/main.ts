@@ -561,6 +561,7 @@ async function main(): Promise<void> {
     for (const id of [...avatars.keys()]) if (id !== playerId && id !== DEALER_ID && !seen.has(id)) removeAvatar(id);
     // The dealer stands behind the table while the gaming room is loaded.
     if (casinoRoom) {
+      casinoRoom.update(frameDt);
       const dealer = avatarFor(DEALER_ID);
       dealer.position.set(BLACKJACK_DEALER.x, 0, BLACKJACK_DEALER.z);
       dealer.rotation.y = BLACKJACK_DEALER.yaw;
