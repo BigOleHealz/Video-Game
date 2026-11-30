@@ -229,7 +229,10 @@ export class Traffic {
   ) {
     this.lanes = buildLanes(sim.layout);
     this.routable = routableLanes(this.lanes);
-    this.spawnLanes = this.lanes.filter((l) => this.routable[l.id] && !l.entry && l.length >= 10);
+    // Only where traffic can drive to: a routable lane no routable lane turns into (the military island's base road
+    // out of the gate, which traffic never drives in by) isn't a place for a car to appear.
+    const reached = new Set(this.lanes.flatMap((l) => (this.routable[l.id] ? l.turns.map((t) => t.to) : [])));
+    this.spawnLanes = this.lanes.filter((l) => this.routable[l.id] && reached.has(l.id) && !l.entry && l.length >= 10);
     this.rng = createRng(seed);
   }
 
