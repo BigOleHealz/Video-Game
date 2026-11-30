@@ -9,7 +9,7 @@ const CSS = `
 .tc-knob{width:56px;height:56px;margin:-28px 0 0 -28px;background:rgba(255,255,255,.4)}
 .tc-btn{position:absolute;width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(20,24,30,.45);color:#fff;font:600 13px system-ui,sans-serif;display:none;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}
 .tc-btn.on{background:rgba(255,255,255,.4)}
-.tc-foot .tc-sprint,.tc-foot .tc-fire{display:flex}.tc-swim .tc-fire{display:none}.tc-swim .tc-dive,.tc-swim .tc-rise{display:flex}.tc-car .tc-gas,.tc-car .tc-brake,.tc-car .tc-drift{display:flex}
+.tc-foot .tc-sprint,.tc-foot .tc-fire{display:flex}.tc-swim .tc-fire{display:none}.tc-swim .tc-dive,.tc-swim .tc-rise{display:flex}.tc-car .tc-gas,.tc-car .tc-brake,.tc-car .tc-drift{display:flex}.tc-ride .tc-rise{display:flex}.tc-ride.tc-board .tc-dive,.tc-ride.tc-board .tc-fire{display:flex}.tc-ride .tc-dive{bottom:calc(env(safe-area-inset-bottom) + 28px)}
 .tc-use,.tc-fs{display:flex}
 .tc-foot .tc-jump{display:flex}.tc-swim .tc-jump{display:none}
 .tc-sprint{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
@@ -25,6 +25,7 @@ const CSS = `
 .tc-reload{right:calc(env(safe-area-inset-right) + 30px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:54px;height:54px;font-size:10px}
 .tc-scope{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 186px);width:54px;height:54px;font-size:10px}
 .tc-foot .tc-switch{display:flex}.tc-foot.tc-gun .tc-reload{display:flex}.tc-foot.tc-scoped .tc-scope{display:flex}
+.tc-map{left:calc(env(safe-area-inset-left) + 12px);top:calc(env(safe-area-inset-top) + 12px + var(--mm,134px));width:auto;height:30px;padding:0 14px;border-radius:15px;font-size:12px;letter-spacing:.06em;display:flex}
 .tc-fs{top:calc(env(safe-area-inset-top) + 12px);right:calc(env(safe-area-inset-right) + 12px);width:44px;height:44px;font-size:18px}
 .tc-rotate{position:fixed;inset:0;z-index:20;background:#0b0d10;color:#fff;font:600 18px system-ui,sans-serif;display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
 @media (orientation:portrait){.tc-rotate{display:flex}}
@@ -33,7 +34,7 @@ const CSS = `
 type LockableOrientation = ScreenOrientation & { lock?: (o: string) => Promise<void> };
 
 /** Builds the on-screen controls. Returns a dispose function that removes every listener and element. */
-export function mountTouchControls(state: TouchState): () => void {
+export function mountTouchControls(state: TouchState, onMap?: () => void): () => void {
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.appendChild(style);
@@ -55,9 +56,11 @@ export function mountTouchControls(state: TouchState): () => void {
   const rise = button('tc-rise', 'RISE');
   const jump = button('tc-jump', 'JUMP');
   const fs = button('tc-fs', '⛶');
+  const map = button('tc-map', 'MAP');
   const swap = button('tc-switch', 'WEAPON');
   const reload = button('tc-reload', 'RELOAD');
   const scope = button('tc-scope', 'SCOPE');
+  if (onMap) layer.append(map);
   layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, dive, rise, jump);
   const rotate = el('div', 'tc-rotate');
   rotate.textContent = 'Rotate your phone to landscape to play';
@@ -152,6 +155,10 @@ export function mountTouchControls(state: TouchState): () => void {
     e.stopPropagation();
     state.scope = !state.scope;
   });
+  on(map, 'pointerdown', (e: PointerEvent) => {
+    e.stopPropagation();
+    onMap?.();
+  });
   on(fs, 'pointerdown', (e: PointerEvent) => {
     e.stopPropagation();
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -161,8 +168,14 @@ export function mountTouchControls(state: TouchState): () => void {
   // Keep the car/foot button sets in step with the game.
   const sync = window.setInterval(() => {
     layer.classList.toggle('tc-car', state.driving);
-    layer.classList.toggle('tc-foot', !state.driving);
-    layer.classList.toggle('tc-swim', !state.driving && state.swimming);
+    layer.classList.toggle('tc-foot', !state.driving && !state.riding);
+    layer.classList.toggle('tc-swim', !state.driving && !state.riding && state.swimming);
+    layer.classList.toggle('tc-ride', state.riding);
+    layer.classList.toggle('tc-board', state.riding && state.board);
+    const ride = state.riding ? (state.board ? 'OLLIE' : 'HOP') : 'RISE';
+    if (rise.textContent !== ride) rise.textContent = ride;
+    const under = state.riding ? 'SHOVE' : 'DIVE';
+    if (dive.textContent !== under) dive.textContent = under;
     use.textContent = state.useLabel || (state.driving ? 'EXIT' : 'ENTER');
     const w = state.weapon;
     // The scope switches off with a weapon that has none.

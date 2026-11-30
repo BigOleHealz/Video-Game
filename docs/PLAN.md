@@ -124,6 +124,18 @@ The bay water, swimming and diving, boats with wakes, the causeway drawbridge, t
 **M4. Lantern Point and East Quay**
 The estates with safes, the marina and yacht club, the superyacht, the jetty and high dive, the reef dive and spearfishing, and pier fishing.
 
+*Lantern Point dressing (follow-ups; the estate grounds landed in #96):*
+- **Mansion facade and architecture pass.** Palazzo Mare, Casa Luma, the Lantern Yacht Club and its service garage should read as real waterfront estates, not kit boxes. That means Mediterranean and Miami-modern detailing:
+  - real roof forms (hipped clay-tile roofs, flat roofs with parapets and roof terraces)
+  - Palazzo Mare's stepped upper floors
+  - balconies with balustrades, loggias and colonnades
+  - deep window reveals with shutters and mullions, cornices, and stone or stucco trims
+  - night lighting: warm window glow, uplit facades and garden lamps
+
+  Build it with the modular kit (new kit pieces and estate plans in `tools/assets/kit.ts` and `client/kit`) or CC0/CC BY assets recorded in `CREDITS.md`, never hand-built one-off models. It keeps the layout footprints and colliders, so the heists' doors and the grounds don't move, and stays within the draw-call and memory budgets on every tier.
+- Timber decking on the East Quay ramp, spine, fingers and jetty. The finger rects stay as they are.
+- The ferry slip, and the west market piers.
+
 **M5. The military island and carrier**
 The base, guards, the tank, helicopters with the cargo hook, jets with energy-based flight, the carrier deck, the rocket launcher and flamethrower, and fire spreading.
 
@@ -132,6 +144,17 @@ Team modes, Zombie Survival, Marina Sprint, the casino with blackjack, Club Luce
 
 **M7. Polish**
 A credits screen (required by CC BY), Safari audio checks, phone controls, quality tuning, and a 30-minute soak test with 16 bot players.
+
+**M7a. Carjack animation realism** (after the 5-star SWAT work)
+The first carjack (#77) is a single 1.5 s mocap door pull. The pass makes it read like GTA, in beats the server drives and the client plays:
+1. Approach and grab: the player walks to the door and the hand lands on the handle (IK on the arm to the door-handle point, solved on the client from the car's door anchor; real mocap for the body).
+2. Door opens: the door swings on its hinge (a car-model node or a client-side rotation) and the driver reacts.
+3. Struggle: the driver resists for a short, seeded time (grab-and-hold mocap on both bodies, with the thief's pull synced so the two stay joined at the hands and shoulder).
+4. Drag out and fall: the driver is pulled out and goes to the existing client ragdoll with the pull's velocity (knockdown is already server state).
+5. Slide in and shut: the thief climbs in, the door closes, and the car is theirs.
+Variants: driver's side and passenger side (mirrored or separate clips, chosen from the thief's approach), and a driver who flees or begs (hands-up and run-away mocap) instead of fighting. Today's `FIGHT_CHANCE` splits fight from flee; this adds the begging branch.
+Constraints: real mocap only (Rocketbox, or free CC0 clip sets retargeted through `tools/rig`, with each source in `CREDITS.md`); no new per-tick server cost beyond the existing `jack` state; per-beat timings are shared constants so prediction and the server agree; clips load with the character set and dispose with it; verify on a phone-tier budget.
+Open question: Rocketbox has no seated-to-exit or grab-and-drag clips, so beats 3 and 4 need either a free CC0 pack (Quaternius/Mixamo-style clips are not allowed if licence-restricted) or a pose-driven fallback with IK and ragdoll. Scope the sources first.
 
 The rural Outpost map is out of scope unless you ask for it.
 
@@ -143,7 +166,7 @@ This makes it a real online game. It runs alongside M5 to M7 and touches mostly 
 A room manager (many rooms per process, one scheduler, `ROOM_CAPACITY` default 10, `MAX_ROOMS`), `Room.dispose()` with a leak test, a home screen with quick join (fullest room under its soft cap) and a room browser, a client world that starts and tears down without a reload, a 30 s reconnect grace, a graceful drain on deploy with automatic rejoin, a version-mismatch reload prompt, and a multi-room perf job (3 rooms of 10 bots at 0.5 CPU) that sets `MAX_ROOMS`.
 
 **O2. Accounts and persistence**
-Postgres behind a `Store` interface (in memory for dev and tests), Google sign-in, sessions, unique filtered usernames, guest play, signed join tickets, write-behind saves of cash, stats and unlocks, one session per account, privacy policy, terms and account deletion.
+Supabase Postgres behind a `Store` interface (in memory for dev and tests), Google sign-in through Supabase Auth, unique filtered usernames, account roles (player, tester, admin, owner), guest play, signed join tickets, write-behind saves of cash, stats and unlocks, one session per account, privacy policy, terms and account deletion.
 
 **O3. Friends and presence**
 Friends, requests, blocks, presence from game-server heartbeats, join a friend's room when there's space, invites, join privacy settings, name tags, the Tab scoreboard and an AFK kick.
@@ -152,7 +175,7 @@ Friends, requests, blocks, presence from game-server heartbeats, join a friend's
 Reports, mutes, admin kick, ban and rename, rate limits, then extra game services and regions registered with the directory when one instance fills.
 
 **O5. Player feature requests** (after O2)
-O5a: friends-only invite codes, a sandboxed triage step, owner approval, a sandboxed Claude build on its own branch, a preview and an owner merge. O5b: Stripe payments by tier with compute caps and refunds, once O5a has measured real build costs.
+O5a: free for accounts with the `tester` role or above (the owner promotes and demotes them), a sandboxed triage step, owner approval, a sandboxed Claude build on its own branch, a preview and an owner merge. O5b: Stripe payments by tier with compute caps and refunds, once O5a has measured real build costs.
 
 Character customization follows O2, with M6 or M7, once the character pipeline supports outfits.
 

@@ -302,7 +302,17 @@ test('traffic drives the grid and both players see the same cars', async ({ brow
     const other = ob.find(([bid]) => bid === id);
     if (other) expect(other[1]).toBe(o);
   }
-  await expect.poll(() => game(a, (g) => (g as unknown as { driversDrawn: number }).driversDrawn), { timeout: 10_000 }).toBeGreaterThan(0);
+  // Drivers are drawn within the tier's range of the camera (40 m on low), and ten cars on the whole
+  // map often leave none that close to spawn for longer than any timeout. So bring the camera to
+  // the nearest occupied car (following it as it drives) rather than waiting for traffic to pass.
+  type Seen = { vehicles: (Car & { occupant: number })[]; view: number[] | null; driversDrawn: number };
+  await expect.poll(() => game(a, (g) => {
+    const d = g as unknown as Seen;
+    const car = d.vehicles.find((v) => v.id >= 100 && v.occupant > 0);
+    if (car) d.view = [car.x + 6, 4, car.z + 6, car.x, 1, car.z];
+    return d.driversDrawn;
+  }), { timeout: 10_000 }).toBeGreaterThan(0);
+  await game(a, (g) => { (g as unknown as Seen).view = null; });
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
@@ -522,6 +532,9 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
 
 // Runs last: it drives the Cheetah away up the avenue.
 test('a player gets into the Cheetah and the other player sees it drive off', async ({ browser }) => {
+  // Two joins (the first on a cold shard compiles the client), up to 45 s for a wreck to clear, a walk of up to 45 s
+  // and a 15 s drive: together they run past the default 60 s.
+  test.setTimeout(180_000);
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
@@ -542,7 +555,9 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   await game(a, (g) => g.press('KeyW', true));
   // Re-aim at the car while walking, so we round the car's corner instead of pushing into it. The car is wherever
   // earlier tests on this shard's server left it (traffic can shunt it tens of metres up the road), and walking
-  // (1.6 m/s) covers only 32 m in the timeout, so sprint until close and steer at where it is now.
+  // (1.6 m/s) covers only 32 m in 20 s, so sprint until close and steer at where it is now, with time for the distance
+  // at a conservative 4 m/s (a sprint is about 5.6) on top of 20 s for rounding the car (it was found 64 m off once).
+  const walkMs = 20_000 + Math.min(25_000, (Math.hypot(car.x - self.x, car.z - self.z) / 4) * 1000);
   let last = { me: self, car };
   await expect.poll(async () => {
     const s = (await game(a, (g) => g.self))!;
@@ -555,7 +570,7 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
       g.press('ShiftLeft', far === 1);
     }, [c.x - s.x, c.z - s.z, d > 6 ? 1 : 0]);
     return d;
-  }, { timeout: 20_000, intervals: [200], message: 'A never reached the Cheetah' }).toBeLessThan(4).catch((e: Error) => {
+  }, { timeout: walkMs, intervals: [200], message: 'A never reached the Cheetah' }).toBeLessThan(4).catch((e: Error) => {
     throw new Error(`${e.message}\n${JSON.stringify(last)}`);
   });
   await game(a, (g) => g.press('KeyW', false));

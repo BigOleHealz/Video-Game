@@ -4,7 +4,7 @@ import { BOAT_ID_BASE, Simulation } from './sim';
 import { TICK_DT } from './constants';
 import { Buttons, MoveMode } from './movement';
 import type { InputCommand } from './input';
-import { PALOMA, createBoat, isBoat, stepBoat } from './boat';
+import { JET_SKI, PALOMA, RIB, SPEEDBOAT, VehicleModel, boatSpec, createBoat, isBoat, stepBoat } from './boat';
 import { SEAWALL_THICKNESS, WATER_LEVEL } from './water';
 import { CITY } from './world/city';
 import { MAINLAND_LAND } from './world/mainland';
@@ -157,5 +157,74 @@ describe('boats', () => {
     expect(isBoat(fresh)).toBe(true);
     expect(fresh.x).toBe(CITY.boats![0]!.x);
     sim.dispose();
+  });
+
+  describe('hull types', () => {
+    const KINDS = [
+      ['cruiser', VehicleModel.Paloma, PALOMA],
+      ['jet ski', VehicleModel.JetSki, JET_SKI],
+      ['speedboat', VehicleModel.Speedboat, SPEEDBOAT],
+      ['RIB', VehicleModel.Rib, RIB],
+    ] as const;
+
+    /** Open water, no physics: full throttle for `seconds`, then the helm hard over for as long again. */
+    function trial(model: number, seconds: number) {
+      const v = createBoat(1, 0, 0, 0, model);
+      const ticks = Math.round(seconds / TICK_DT);
+      let toTop = Infinity;
+      let to8 = Infinity;
+      for (let i = 0; i < ticks; i++) {
+        stepBoat(v, { throttle: 1, steer: 0 }, TICK_DT);
+        if (toTop === Infinity && v.speed >= boatSpec(v).ahead * 0.95) toTop = (i + 1) * TICK_DT;
+        if (to8 === Infinity && v.speed >= 8) to8 = (i + 1) * TICK_DT;
+      }
+      const top = v.speed;
+      let heel = 0;
+      for (let i = 0; i < ticks; i++) {
+        stepBoat(v, { throttle: 1, steer: 1 }, TICK_DT);
+        heel = Math.max(heel, Math.abs(v.roll));
+      }
+      // The steady turn's radius: speed over yaw rate.
+      return { top, toTop, to8, radius: Math.abs(v.speed / v.spin), heel };
+    }
+
+    it.each(KINDS)('the %s is a boat with its own spec and reaches its top speed', (_name, model, spec) => {
+      expect(isBoat({ model })).toBe(true);
+      expect(boatSpec({ model })).toBe(spec);
+      const t = trial(model, 12);
+      expect(t.top).toBeCloseTo(spec.ahead, 1);
+      // Floored throttle gets every hull to 95% of its top speed in under ten seconds.
+      expect(t.toTop).toBeLessThan(10);
+    });
+
+    it('the jet ski is the quickest off the mark, turns tightest and leans furthest; the cruiser is the slowest', () => {
+      const ski = trial(VehicleModel.JetSki, 12);
+      const others = [VehicleModel.Paloma, VehicleModel.Speedboat, VehicleModel.Rib].map((m) => trial(m, 12));
+      for (const o of others) {
+        expect(ski.top).toBeGreaterThan(o.top);
+        // Off the mark: the time to 8 m/s (about 15 kn).
+        expect(ski.to8).toBeLessThan(o.to8);
+        expect(ski.radius).toBeLessThan(o.radius);
+        expect(ski.heel).toBeGreaterThan(o.heel);
+      }
+      const cruiser = others[0]!;
+      for (const o of others.slice(1)) expect(o.top).toBeGreaterThan(cruiser.top);
+      // The RIB grips flatter than the speedboat in the same turn.
+      expect(others[2]!.radius).toBeLessThan(others[1]!.radius);
+    });
+
+    it('moors every kind in the layout afloat, and a respawn keeps the kind', () => {
+      const sim = new Simulation(CITY);
+      sim.spawnVehicles();
+      const kinds = new Set<number>();
+      (CITY.boats ?? []).forEach((m, i) => {
+        const v = sim.vehicles.get(BOAT_ID_BASE + i)!;
+        expect(v.model).toBe(m.model ?? VehicleModel.Paloma);
+        kinds.add(v.model!);
+        expect(sim.respawnVehicle(v.id)!.model).toBe(v.model);
+      });
+      expect([...kinds].sort()).toEqual([VehicleModel.Paloma, VehicleModel.JetSki, VehicleModel.Speedboat, VehicleModel.Rib].sort());
+      sim.dispose();
+    });
   });
 });

@@ -10,6 +10,7 @@ import { SirenSounds } from './sirens';
 import { HornSounds } from './horns';
 import { AUDIO_BASE, loadAudioManifest, SoundBank } from './sound-bank';
 import { distantBlend, nearestApproach, outdoorImpulse, PROFILES, placement, unit, type Listener, type Profile } from './spatial';
+import { hasAudioSession, SilentKeepAlive } from './keep-alive';
 
 export interface AudioOptions {
   /** Outdoor reverb costs a convolver, so the Low tier goes without it. */
@@ -64,6 +65,8 @@ export class GameAudio {
   private sirens: SirenSounds | null = null;
   private horns: HornSounds | null = null;
   private radio: Radio | null = null;
+  /** Only where the page can't set its own audio session: see keep-alive.ts. */
+  private keepAlive = hasAudioSession() ? null : new SilentKeepAlive();
   private club: ClubMusic | null = null;
   private ambience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private listener: Listener | null = null;
@@ -141,6 +144,7 @@ export class GameAudio {
   private unlock(): void {
     const ctx = this.ctx;
     if (!ctx || this.disposed) return;
+    this.keepAlive?.start();
     if (ctx.state !== 'running') {
       void ctx.resume().then(() => {
         // A silent one-sample buffer finishes the unlock on older iOS.
@@ -257,6 +261,38 @@ export class GameAudio {
     else this.play('bat-hit', at, PROFILES.melee, { level: kind === 'spike' ? 0.8 : 0.4, rate: kind === 'spike' ? 1.25 : 1.6 });
   }
 
+  /** A skateboard's or bike's wheels coming down (the old game's skate-touchdown.js clack), louder for a bigger drop. */
+  rideLanding(bike: boolean, at: { x: number; y: number; z: number }, impact: number): void {
+    const bus = this.bus;
+    if (!bus) return;
+    const key = bike ? 1 : 0;
+    this.landings[key] ??= wheelLandingBuffer(bus.ctx, bike);
+    this.playBuffer(this.landings[key], at, PROFILES.step, 0.35 + 0.65 * Math.max(0, Math.min(1, impact)));
+  }
+
+  private landings: (AudioBuffer | undefined)[] = [];
+
+  /** One positional sound from a buffer rendered here (no bank entry). */
+  private playBuffer(buffer: AudioBuffer, point: { x: number; y?: number; z: number }, profile: Profile, level: number): void {
+    const bus = this.bus;
+    const listener = this.listener;
+    if (!bus || !listener || !this.running || this.active >= this.options.maxVoices) return;
+    const p = placement(listener, point, profile);
+    if (level * p.gain < 0.004) return;
+    const chain = new Chain(bus, profile.echo);
+    chain.place(p, level);
+    const src = bus.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(chain.input);
+    this.active++;
+    src.onended = () => {
+      this.active--;
+      src.disconnect();
+      chain.dispose();
+    };
+    src.start(bus.ctx.currentTime + p.delay);
+  }
+
   meleeHit(weapon: number, at: { x: number; y: number; z: number }, vehicle: boolean): void {
     const name = WEAPONS[weapon]?.name;
     if (!name || !this.listener) return;
@@ -339,7 +375,7 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; keepAlive: boolean | null } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
@@ -352,12 +388,14 @@ export class GameAudio {
       played: this.played,
       muted: this.muted,
       radio: this.radio?.playing ?? false,
+      keepAlive: this.keepAlive ? this.keepAlive.playing : null,
     };
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.keepAlive?.dispose();
     for (const e of this.unlockEvents) window.removeEventListener(e, this.onGesture, { capture: true });
     window.removeEventListener('keydown', this.onKey);
     document.removeEventListener('visibilitychange', this.onVisibility);
@@ -380,4 +418,28 @@ export class GameAudio {
     this.health.clear();
     delete (window as unknown as { __audio?: unknown }).__audio;
   }
+}
+
+/**
+ * The clack of a board's four wheels (or a bike's two tyres) meeting concrete: a strike and a second one a few
+ * milliseconds later (back axle, then front), rendered once. Ported from the old game's skate-touchdown.js.
+ */
+function wheelLandingBuffer(ctx: BaseAudioContext, bike: boolean): AudioBuffer {
+  const rate = ctx.sampleRate;
+  const span = bike ? 0.19 : 0.16;
+  const buffer = ctx.createBuffer(1, Math.ceil(rate * span), rate);
+  const out = buffer.getChannelData(0);
+  let seed = 6571;
+  let low = 0;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / rate;
+    const u = t - 0.039;
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const noise = seed / 2147483648 - 1;
+    low += (noise - low) * 0.16;
+    const pair = Math.exp(-t * (bike ? 28 : 46)) + (u > 0 ? 0.64 * Math.exp(-u * (bike ? 35 : 62)) : 0);
+    const strike = bike ? 0.61 * Math.sin(t * (780 - 1250 * t)) + 0.24 * low : 0.38 * Math.sin(t * 2280) + 0.3 * Math.sin(t * 4370) + 0.27 * (noise - low);
+    out[i] = Math.min(1, t * 1000, (span - t) * 100) * pair * strike;
+  }
+  return buffer;
 }
