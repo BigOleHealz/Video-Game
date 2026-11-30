@@ -3,6 +3,7 @@ import { rubbleBox, rubbleHull, type Chunk } from './destruction';
 import { CASINO_STATICS } from './casino/geometry';
 import { TOWER_STATICS } from './towers/geometry';
 import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
+import { FUEL_STATICS } from './fuel';
 import { MARKET_STATICS } from './market';
 import { shoreEdges, type BlockLayout } from './world/block';
 
@@ -97,6 +98,10 @@ export class PhysicsWorld {
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     const d = VAULT_DOOR_BOX;
     this.vaultDoor = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz).setTranslation(d.x, d.y, d.z));
+    // Pelican Fuel's pump islands, where the layout has the station.
+    if (layout.buildings.some((b) => b.kind === 'fuel')) {
+      for (const b of FUEL_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    }
     this.controller = this.world.createCharacterController(CONTROLLER_OFFSET);
     this.controller.setSlideEnabled(true);
     this.controller.enableAutostep(0.3, 0.2, false);

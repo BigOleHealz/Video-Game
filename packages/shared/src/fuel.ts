@@ -1,0 +1,86 @@
+import type { StaticBox } from './casino/geometry';
+import type { VehicleState } from './vehicle';
+
+/**
+ * Fuel, from the old game's vehicle-fuel.js. A tank holds 100 (percent). A driven car burns
+ * BURN_RATE per second at full load and 14% of that idling; parked cars burn nothing. A car that
+ * stops at a pump with someone at the wheel fills at PUMP_RATE without a button (the old road
+ * pump was automatic). An empty car rolls and brakes but won't drive.
+ *
+ * It runs in the shared step for the driven car, so prediction burns and fills exactly as the
+ * server does; the wire carries tenths.
+ */
+export const FUEL_FULL = 100;
+/** Percent per second at full load (the old 0.16 for road cars): about ten minutes flat out. */
+export const BURN_RATE = 0.16;
+/** Share of BURN_RATE the engine uses idling. */
+export const IDLE_BURN = 0.14;
+/** Speed (m/s) that counts as full load on its own. */
+export const LOAD_SPEED = 12;
+/** Percent per second at the pump: twenty seconds for a full tank. */
+export const PUMP_RATE = 5;
+/** Slower than this (m/s, forward and sideways) and turning slower than PUMP_STILL_SPIN (rad/s) counts as stopped at a pump. */
+export const PUMP_STILL_SPEED = 0.45;
+export const PUMP_STILL_SPIN = 0.18;
+/** Below this the HUD warns. */
+export const LOW_FUEL = 15;
+
+export interface FuelSite {
+  kind: 'road';
+  name: string;
+  x: number;
+  z: number;
+  /** A car whose centre is this close fills up. */
+  radius: number;
+}
+
+/**
+ * Pelican Fuel's forecourt: east of the shop (x -45..-35, z -262..-254) on Harbor Key's north-west
+ * block, reached from the north shore street (z -272). Two pump islands 7.4 m apart, as in the old
+ * game's fire-sites.js, so a car pulls in between them.
+ */
+export const PELICAN_PUMPS = { x: -28, z: -258 } as const;
+export const PUMP_ISLANDS_X = [PELICAN_PUMPS.x - 3.7, PELICAN_PUMPS.x + 3.7] as const;
+export const FUEL_SITES: readonly FuelSite[] = [{ kind: 'road', name: 'Pelican Fuel', x: PELICAN_PUMPS.x, z: PELICAN_PUMPS.z, radius: 6.4 }];
+
+/** Each island: an 18 cm kerb, 1.18 × 2.65 m, carrying a 0.78 × 1.15 × 1.98 m pump. */
+export const FUEL_STATICS: readonly StaticBox[] = PUMP_ISLANDS_X.flatMap((x): StaticBox[] => [
+  { x, y: 0.09, z: PELICAN_PUMPS.z, hx: 0.59, hy: 0.09, hz: 1.325 },
+  { x, y: 0.99, z: PELICAN_PUMPS.z, hx: 0.39, hy: 0.99, hz: 0.575 },
+]);
+
+/** The tank, 0..100. Missing means full. */
+export function fuelOf(v: Pick<VehicleState, 'fuel'>): number {
+  return v.fuel ?? FUEL_FULL;
+}
+
+/** The pump a car is stopped at, or null. */
+export function fuelSiteAt(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'speed' | 'lateral' | 'spin' | 'wrecked'>): FuelSite | null {
+  if (v.wrecked || Math.hypot(v.speed, v.lateral) > PUMP_STILL_SPEED || Math.abs(v.spin) > PUMP_STILL_SPIN) return null;
+  return FUEL_SITES.find((s) => Math.hypot(v.x - s.x, v.z - s.z) <= s.radius && Math.abs(v.y) < 1.2) ?? null;
+}
+
+/**
+ * One step of the driven car's tank, after it moved: fill at a pump, otherwise burn by load
+ * (speed, or how hard the throttle is pressed). Mutates `v.fuel`; a full tank stays missing.
+ */
+export function stepFuel(v: VehicleState, throttle: number, dt: number): void {
+  if (v.wrecked) return;
+  const fuel = fuelOf(v);
+  if (fuelSiteAt(v)) {
+    if (fuel < FUEL_FULL) {
+      const next = Math.min(FUEL_FULL, fuel + PUMP_RATE * dt);
+      if (next >= FUEL_FULL) delete v.fuel;
+      else v.fuel = next;
+    }
+    return;
+  }
+  if (fuel <= 0) return;
+  const load = Math.min(1, Math.max(Math.abs(v.speed) / LOAD_SPEED, Math.abs(throttle)));
+  v.fuel = Math.max(0, fuel - BURN_RATE * (IDLE_BURN + (1 - IDLE_BURN) * load) * dt);
+}
+
+/** Tenths of a percent, as the wire carries it. Rounded up, so a tank that isn't empty never reads empty. */
+export function fuelTenths(v: Pick<VehicleState, 'fuel'>): number {
+  return Math.max(0, Math.min(1000, Math.ceil(fuelOf(v) * 10 - 1e-9)));
+}
