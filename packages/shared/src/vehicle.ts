@@ -494,7 +494,8 @@ function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, 
     v.z = z0;
     v.speed = v.lateral = v.spin = 0;
     physics.placeBox(v.id, v.x, v.z, v.yaw);
-    if (incoming > 0) hooks?.crash?.(v, incoming, nx, nz);
+    // Taken on the end of the car that met the leaf's edge.
+    if (incoming > 0) hooks?.crash?.(v, incoming, nx, nz, { x: v.x - nx * CHEETAH.halfLength, z: v.z - nz * CHEETAH.halfLength, impulse: 0 });
     g = physics.carGround(v.x, v.z).y;
   }
   if (next > g + (air ? 0 : AIR_GAP) && next > WATER_LEVEL - FLOAT_DEPTH) {
@@ -505,7 +506,7 @@ function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, 
   }
   delete v.vy;
   // A hard landing is a crash (the server's damage), as hard as the drop was fast, taken on the nose.
-  if (air && next <= g && vy0 < -LANDING_SPEED) hooks?.crash?.(v, -vy0, Math.sin(v.yaw), Math.cos(v.yaw));
+  if (air && next <= g && vy0 < -LANDING_SPEED) hooks?.crash?.(v, -vy0, Math.sin(v.yaw), Math.cos(v.yaw), { x: v.x - Math.sin(v.yaw) * CHEETAH.halfLength, z: v.z - Math.cos(v.yaw) * CHEETAH.halfLength, impulse: 0 });
   // Down from the air: on the ground, or into the water short of it (and sinking from there).
   const from = air ? Math.max(next, g) : v.y;
   v.y = Math.fround(g < from && g < WATER_LEVEL - FLOAT_DEPTH ? Math.max(g, from - (air ? 0 : SINK_RATE * dt)) : g);

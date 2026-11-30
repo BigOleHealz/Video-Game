@@ -39,6 +39,8 @@ import {
   type VehicleSnapshot,
   type VehicleState,
   HARBOR_BEACH,
+  ZOMBIE_ZONE,
+  type GameMode,
   dentVehicle,
   carHitSeverity,
   carSpec,
@@ -112,6 +114,8 @@ export class Room {
   readonly treasure: ReefTreasure;
   readonly peds: Pedestrians;
   readonly casino: Casino;
+  /** What this room plays: free roam, or Zombie Survival (waves for everyone in the room, no police). */
+  readonly mode: GameMode;
   /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
   private readonly spawn: { x: number; z: number; yaw: number } | undefined;
   /** Harbor Key's basketball court, where the layout has the beach. */
@@ -154,7 +158,7 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode } = {}) {
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
     this.props = new Props(this.sim);
@@ -162,7 +166,9 @@ export class Room {
     if (options.carAt) this.sim.parkVehicle(options.carAt);
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
     this.peds.populate();
-    this.spawn = options.spawn;
+    this.mode = options.mode ?? 'free';
+    // Zombie Survival starts everyone at the plaza its waves were laid out around.
+    this.spawn = options.spawn ?? (this.mode === 'zombies' ? { x: ZOMBIE_ZONE.x, z: ZOMBIE_ZONE.z, yaw: 0 } : undefined);
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
     this.combat.armory = options.armory ?? 'testing';
     this.pickups = new WeaponPickups(this.sim, this.combat, this.combat.armory);
@@ -240,10 +246,12 @@ export class Room {
     this.towers = new Towers(this.sim);
     this.estates = new Estates(this.sim, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.sprint = new Sprint(this.sim);
+    // Only a Zombie Survival room runs waves, and everyone in it plays.
     this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
       hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick),
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
-    });
+      shot: (shot) => this.combat.addShot(shot),
+    }, this.mode === 'zombies');
     this.combat.zombies = this.zombies;
     this.bank = new Bank(this.sim, {
       record: (id, crime, tick) => this.police.record(id, crime, tick),
@@ -430,7 +438,8 @@ export class Room {
         const self: PlayerState = this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
         const unarmed = spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping ? Buttons.Reload : 0)) } : input, this.tick);
-        if (input.buttons & Buttons.Police) this.police.toggle(player.id);
+        // No police in Zombie Survival: the switch that turns heat on does nothing there.
+        if (input.buttons & Buttons.Police && this.mode !== 'zombies') this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
         if (now && now !== was) {
@@ -447,6 +456,7 @@ export class Room {
     this.traffic.step(this.tick);
     this.bailOut();
     this.peds.step(this.tick);
+    this.shoves();
     this.pursuit.step(this.tick);
     this.patrol.step(this.tick);
     this.helis.step(this.tick);
@@ -535,6 +545,14 @@ export class Room {
   }
 
   /** Traffic drivers abandon a burning car and run. */
+  /** Players on foot running into pedestrians: a sprint knocks them flying, a jog startles them aside. */
+  private shoves(): void {
+    for (const p of this.sim.players.values()) {
+      if (p.vehicle || p.down || isDead(p) || p.mode || isRiding(p)) continue;
+      this.peds.shove(p.x, p.y, p.z, p.vx, p.vz, this.tick);
+    }
+  }
+
   private bailOut(): void {
     for (const v of this.sim.vehicles.values()) {
       if (!v.occupant || ((v.health ?? VEHICLE_HEALTH) > 0 && !v.wrecked)) continue;
