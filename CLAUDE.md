@@ -37,7 +37,7 @@ KTX2 textures need `toktx` from KTX-Software on the build machine; without it th
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every PR and every push to `main`: typecheck, lint and unit tests, then the e2e, perf and production-image jobs. Those skip until a root `e2e` or `perf` script, or a `Dockerfile`, exists, then run automatically. The image job runs the container at Render's 0.5 CPU / 512 MB. Branch protection on `main` requires the single `CI passed` job, so a new check only needs adding to that job's `needs` list. Never merge with CI red, and never skip, disable or loosen a test to get it green.
+`.github/workflows/ci.yml` runs on every PR and every push to `main`. All jobs start at once: typecheck, lint and unit tests; e2e split into three test-by-test shards plus the casino spec on its own runner; perf split into server + low tier + streaming, medium tier, and the soak (the long pole, bound by SwiftShader's frame rate); and the production image, run at Render's 0.5 CPU / 512 MB. Perf caches `dist-assets/` on an exact hash of the source assets, the pipeline and the lockfile. New e2e specs and perf tests land in a shard automatically (the soak entry runs every perf test the others don't match). Branch protection on `main` requires the single `CI passed` job, so a new check only needs adding to that job's `needs` list. Never merge with CI red, and never skip, disable or loosen a test to get it green.
 
 ## Architecture
 
