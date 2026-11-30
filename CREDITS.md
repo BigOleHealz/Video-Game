@@ -838,3 +838,193 @@ A stainless two-step ladder with grab rails, used as the marina boarding ladder:
 ## Not credited
 
 marina-palm.glb has no recorded source. Confirm its license before shipping it.
+
+## props/estate/sofa-classic
+
+"Sofa 01" from Poly Haven
+https://polyhaven.com/a/Sofa_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/armchair-classic
+
+"Arm Chair 01" from Poly Haven
+https://polyhaven.com/a/ArmChair_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/armchair-green
+
+"Green Chair 01" from Poly Haven
+https://polyhaven.com/a/GreenChair_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/coffee-table-carved
+
+"Coffee Table 01" from Poly Haven
+https://polyhaven.com/a/CoffeeTable_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/console-carved
+
+"Classic Console 01" from Poly Haven
+https://polyhaven.com/a/ClassicConsole_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/table-round-pedestal
+
+"Round Wooden Table 01" from Poly Haven
+https://polyhaven.com/a/round_wooden_table_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/dining-chair-tufted
+
+"Dining Chair 02" from Poly Haven
+https://polyhaven.com/a/dining_chair_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/chandelier-brass
+
+"Chandelier 01" from Poly Haven
+https://polyhaven.com/a/Chandelier_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/bust-marble
+
+"Marble Bust 01" from Poly Haven
+https://polyhaven.com/a/marble_bust_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/vase-blue-white
+
+"Antique Ceramic Vase 01" from Poly Haven
+https://polyhaven.com/a/antique_ceramic_vase_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/sofa-chesterfield
+
+"Sofa 02" from Poly Haven
+https://polyhaven.com/a/sofa_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/lounge-chair-mid-century
+
+"Mid Century Lounge Chair" from Poly Haven
+https://polyhaven.com/a/mid_century_lounge_chair
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/armchair-modern
+
+"Modern Arm Chair 01" from Poly Haven
+https://polyhaven.com/a/modern_arm_chair_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/coffee-table-modern
+
+"Modern Coffee Table 01" from Poly Haven
+https://polyhaven.com/a/modern_coffee_table_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/sideboard-modern
+
+"Modern Wooden Cabinet" from Poly Haven
+https://polyhaven.com/a/modern_wooden_cabinet
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/pendant-globe
+
+"Modern Ceiling Lamp 01" from Poly Haven
+https://polyhaven.com/a/modern_ceiling_lamp_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/ottoman-leather
+
+"Ottoman 01" from Poly Haven
+https://polyhaven.com/a/Ottoman_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/stool-metal
+
+"Metal Stool 02" from Poly Haven
+https://polyhaven.com/a/metal_stool_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/estate/plant-potted
+
+"Potted Plant 04" from Poly Haven
+https://polyhaven.com/a/potted_plant_04
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
