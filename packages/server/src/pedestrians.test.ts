@@ -12,6 +12,20 @@ const run = (room: Room, ticks: number, each?: () => void) => {
 };
 
 describe('pedestrians', () => {
+  it('keep posted people (shopkeepers) where they stand, unafraid, and out of the walker count', () => {
+    const room = new Room(MAINLAND, { peds: 4 });
+    const id = room.peds.post(20, 20, 1, 3);
+    expect(room.peds.peds.size).toBe(5);
+    room.peds.alarm(20, 20, 30, room.tick);
+    run(room, 5 * 30);
+    expect(room.peds.peds.get(id)).toMatchObject({ x: 20, z: 20, yaw: 1, health: PED_HEALTH });
+    // Killed, they lie and are cleared like anyone, and the walkers top back up to 4 regardless.
+    room.peds.damage(id, 1000, room.tick);
+    run(room, 25 * 30);
+    expect(room.peds.peds.has(id)).toBe(false);
+    expect(room.peds.peds.size).toBe(4);
+  });
+
   it('walk the sidewalks at walking pace and stay off the buildings', () => {
     const room = new Room(MAINLAND, { peds: 16 });
     expect(room.peds.peds.size).toBe(16);
