@@ -72,7 +72,7 @@ export class SprintView {
     this.paint();
   }
 
-  /** Each frame: whether the player is close to the start, which is when the start gate fades in. */
+  /** Each frame: whether the player is driving close to the start, which is when the start gate fades in. */
   frame(nearStart: boolean): void {
     if (nearStart === this.nearStart) return;
     this.nearStart = nearStart;

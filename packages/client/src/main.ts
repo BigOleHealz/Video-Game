@@ -1966,7 +1966,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       input.touch.reloadLabel = !me.ride && hoops.isPlaying(playerId) ? 'PASS' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
-      sprintView.frame(nearSprintStart(predictor.state.x, predictor.state.z));
+      sprintView.frame(!!car && nearSprintStart(predictor.state.x, predictor.state.z));
       zombieUi.frame(estimatedTick);
     }
     frame.setNight(world.night);

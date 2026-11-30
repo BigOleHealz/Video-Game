@@ -20,9 +20,10 @@ describe('sprintHud', () => {
     expect(sprintHud(null, 100, 1, true, true)).toBeNull();
   });
 
-  it('invites you to start near the gate, in a car or not', () => {
+  it('invites you to start only when you drive up to the gate (regression: banner at the spawn on foot)', () => {
     expect(sprintHud(state(), 0, 1, true, true)!.title).toMatch(/drive through the gate to start/);
-    expect(sprintHud(state(), 0, 1, true, false)!.title).toMatch(/get in a car/);
+    expect(sprintHud(state(), 0, 1, true, false)).toBeNull();
+    expect(sprintHud(state({ lastTime: 900, best: 900 }), 0, 1, true, false)).toBeNull();
   });
 
   it('runs the clock and the gate while racing', () => {
