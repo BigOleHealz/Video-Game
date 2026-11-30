@@ -28,9 +28,10 @@ describe('beach shore', () => {
   it('draws a shore along each of the beach\'s water edges and none along Harbor Key\'s', () => {
     const edges = shoreEdges(CITY.lands).filter((e) => edgeOf(e, HARBOR_BEACH));
     expect(edges).toHaveLength(3);
-    // The ground, three edges, two rounded corners and two caps where the shore meets Harbor Key's seawall.
+    // The ground (four pieces round the Beach Club's pool), three edges, two rounded corners and two caps where the
+    // shore meets Harbor Key's seawall.
     const parts = sandParts(CITY.lands);
-    expect(parts).toHaveLength(1 + 3 + 2 + 2);
+    expect(parts).toHaveLength(4 + 3 + 2 + 2);
     for (const p of parts) {
       expect(p.getAttribute('color')).toBeDefined();
       expect(p.getAttribute('wet')).toBeDefined();

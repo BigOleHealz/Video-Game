@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, float, mix } from 'three/tsl';
-import { shoreEdges, WATER_LEVEL, type Land, type ShoreEdge } from '@game/shared';
+import { CLUB_PIT, shoreEdges, WATER_LEVEL, type Land, type ShoreEdge } from '@game/shared';
 
 /** The foot of the shore on the seabed shelf, as block-view's seawall. */
 const SHORE_FOOT = WATER_LEVEL - 2.6;
@@ -156,24 +156,31 @@ const normalOf = (e: ShoreEdge): [number, number] => (e.axis === 'x' ? [0, e.out
  * water edges, rounding the convex corners and capped where it meets another land's seawall. Returns the parts
  * to merge into one mesh with `shoreMaterial`.
  */
+/** A sand land's ground as rectangles (west, east, north, south): the whole land, or four pieces round the pool's pit. */
+export function groundPieces(l: Land): [number, number, number, number][] {
+  const p = CLUB_PIT;
+  if (!(p.west >= l.west && p.east <= l.east && p.north >= l.north && p.south <= l.south)) return [[l.west, l.east, l.north, l.south]];
+  return [[l.west, p.west, l.north, l.south], [p.east, l.east, l.north, l.south], [p.west, p.east, l.north, p.north], [p.west, p.east, p.south, l.south]];
+}
+
 export function sandParts(lands: readonly Land[]): THREE.BufferGeometry[] {
   const parts: THREE.BufferGeometry[] = [];
   const edges = shoreEdges(lands);
   for (const l of lands.filter((k) => k.kind === 'sand')) {
-    // The ground.
-    const nx = Math.ceil((l.east - l.west) / STEP);
-    const nz = Math.ceil((l.south - l.north) / STEP);
-    const g = new THREE.PlaneGeometry(l.east - l.west, l.south - l.north, nx, nz).rotateX(-Math.PI / 2).translate((l.west + l.east) / 2, 0.01, (l.north + l.south) / 2);
-    const p = g.getAttribute('position');
-    const uv = g.getAttribute('uv');
-    const col = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) {
-      uv.setXY(i, p.getX(i), -p.getZ(i));
-      col.set(tint(0, sandTone(p.getX(i), p.getZ(i))), i * 3);
+    // The ground, in pieces round the Beach Club's pool where it's sunk into this sand.
+    for (const [w, e, n, so] of groundPieces(l)) {
+      const g = new THREE.PlaneGeometry(e - w, so - n, Math.max(1, Math.ceil((e - w) / STEP)), Math.max(1, Math.ceil((so - n) / STEP))).rotateX(-Math.PI / 2).translate((w + e) / 2, 0.01, (n + so) / 2);
+      const p = g.getAttribute('position');
+      const uv = g.getAttribute('uv');
+      const col = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) {
+        uv.setXY(i, p.getX(i), -p.getZ(i));
+        col.set(tint(0, sandTone(p.getX(i), p.getZ(i))), i * 3);
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.setAttribute('wet', new THREE.BufferAttribute(new Float32Array(p.count), 1));
+      parts.push(g);
     }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    g.setAttribute('wet', new THREE.BufferAttribute(new Float32Array(p.count), 1));
-    parts.push(g);
 
     // The shore, edge by edge.
     const mine = edges.filter((e) => edgeOf(e, l));

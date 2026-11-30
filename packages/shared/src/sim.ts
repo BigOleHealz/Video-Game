@@ -1,6 +1,7 @@
 import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
 import { isJumping, stepJump, tryJump } from './jump';
+import { checkFall, isFalling, stepFall } from './fall';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, stepClimb, stepSwim, stepVault, tryVault, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall } from './water';
 import { onLand } from './world/block';
@@ -261,6 +262,8 @@ export class Simulation {
         delete p.move;
         delete p.side;
       }
+      // Knocked off a ledge, or down while falling: the fall carries on.
+      if (isFalling(p)) return stepFall(id, p, this.physics, dt);
       const speed = Math.hypot(p.vx, p.vz);
       if (speed === 0) return;
       const k = Math.max(0, speed - KNOCKBACK_DECEL * dt) / speed;
@@ -275,6 +278,7 @@ export class Simulation {
       p.x = resolved.x;
       p.y = resolved.y;
       p.z = resolved.z;
+      checkFall(id, p, this.physics);
       return;
     }
     if (p.jack) return this.stepJack(id, p);
@@ -283,6 +287,7 @@ export class Simulation {
     if (!p.vehicle && tryDive(p, input, this.layout.lands)) return stepDive(id, p, input, this.layout.lands, this.physics);
     // In the air: no getting into cars, no new jumps, until the landing.
     if (isJumping(p)) return stepJump(id, p, this.layout.lands, this.physics, dt);
+    if (isFalling(p)) return stepFall(id, p, this.physics, dt);
     if (input.buttons & Buttons.Use) {
       if (isRiding(p)) {
         // Off only with the wheels on the ground (not in the air, not on a rail).
@@ -351,7 +356,7 @@ export class Simulation {
     if (park !== undefined) {
       p.y = Math.fround(park);
       this.physics.placeCharacter(id, p.x, p.y, p.z);
-    }
+    } else checkFall(id, p, this.physics);
   }
 
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */

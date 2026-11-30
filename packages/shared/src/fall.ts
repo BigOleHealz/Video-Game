@@ -1,0 +1,60 @@
+import { MoveMode, type PlayerState } from './movement';
+import type { PhysicsWorld } from './physics';
+
+/**
+ * Falling on foot. The walk's character controller only snaps down 0.3 m, so walking off anything higher (a deck's
+ * edge, a counter, a wall top, the end of a jump that took off from a ledge) used to leave the player standing on
+ * nothing. Now a walker with no ground within STEP_DOWN below them falls: MoveMode.Fall with the ticks in the air in
+ * `move`. Their speed carries on (sliding along walls) and the height follows gravity from wherever they left the
+ * ground, so the client predicts it from the tick count, like the jump. They land on the first thing below them.
+ */
+const GRAVITY = 9.81;
+const DT = 1 / 30;
+/** A drop this deep or less is a step: the walk's ground snap takes it. Anything deeper is a fall. */
+export const STEP_DOWN = 0.3;
+/** The wire keeps `move` in a byte; past this the fall carries on at the same speed. */
+const MAX_TICK = 255;
+
+export const isFalling = (p: Pick<PlayerState, 'mode'>): boolean => p.mode === MoveMode.Fall;
+
+/** How far someone has dropped `tick` ticks into a fall (free fall, from rest). */
+export function fallDistance(tick: number): number {
+  const t = Math.min(tick, MAX_TICK) * DT;
+  return (GRAVITY * t * t) / 2;
+}
+
+/** A walker who's just moved: starts a fall when there's nothing to stand on within a step below. Returns true when it did. */
+export function checkFall(pid: number, p: PlayerState, physics: PhysicsWorld): boolean {
+  // Standing on a land's ground slab (or in a pit's floor): nowhere to fall to.
+  if (p.y <= physics.floorAt(p.x, p.z) + STEP_DOWN) return false;
+  if (physics.groundBelow(pid, STEP_DOWN) !== null) return false;
+  p.mode = MoveMode.Fall;
+  p.move = 0;
+  // The wire carries a side for every mode from Vault up; a fall has none.
+  p.side = 0;
+  return true;
+}
+
+/** One tick of falling: across at the speed they left with, down by gravity, landing on whatever is below. */
+export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt: number): void {
+  const before = p.move ?? 0;
+  const tick = before + 1;
+  const down = fallDistance(tick) - fallDistance(before);
+  const moved = physics.moveAirborne(pid, p.vx * dt, p.vz * dt, p.y);
+  p.vx = (moved.x - p.x) / dt;
+  p.vz = (moved.z - p.z) / dt;
+  p.x = moved.x;
+  p.z = moved.z;
+  const floor = physics.floorAt(p.x, p.z);
+  const drop = physics.groundBelow(pid, down);
+  if (drop !== null || p.y - down <= floor) {
+    p.y = Math.fround(Math.max(floor, drop !== null ? p.y - drop : floor));
+    delete p.mode;
+    delete p.move;
+    delete p.side;
+  } else {
+    p.y = Math.fround(p.y - down);
+    p.move = Math.min(tick, MAX_TICK);
+  }
+  physics.placeCharacter(pid, p.x, p.y, p.z);
+}

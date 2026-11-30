@@ -8,7 +8,7 @@ export interface PlayerState {
   vz: number;
   /** Facing, radians. 0 looks down -Z. */
   yaw: number;
-  /** On foot, swimming, partway over a seawall, in the air, or on the high-dive (MoveMode). Missing means walking. */
+  /** On foot, swimming, partway over a seawall, jumping, on the high-dive or falling (MoveMode). Missing means walking. */
   mode?: number;
   /** Seconds of breath left (swim.ts). Missing means full. */
   air?: number;
@@ -41,7 +41,7 @@ export interface PlayerState {
   takeoff?: number;
 }
 
-export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5 } as const;
+export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5, Fall: 6 } as const;
 
 export const WALK_SPEED = 1.6;
 export const RUN_SPEED = 3.4;

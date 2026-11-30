@@ -34,6 +34,7 @@ export * from './dive';
 export * from './reef';
 export * from './water';
 export * from './jump';
+export * from './fall';
 export * from './swim';
 export * from './boat';
 export * from './marine';
