@@ -66,7 +66,14 @@ export interface VehicleSnapshot {
   yaw: number;
   speed: number;
   lateral: number;
+  /** Yaw rate, rad/s (positive turns right). */
+  spin: number;
   steer: number;
+  /** Body attitude (rad) and its rates (rad/s): the suspension's state, so prediction replays it exactly. */
+  pitch: number;
+  pitchRate: number;
+  roll: number;
+  rollRate: number;
   driver: number;
   shift: number;
   /** 0..VEHICLE_HEALTH (250). */
@@ -126,7 +133,7 @@ const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1;
 const HEAT_PHASES: readonly HeatPhase[] = ['off', 'clear', 'pursuit', 'search'];
 const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
 export const MAX_SHOTS_PER_SNAPSHOT = 255;
-const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 1 + 2 + 1 + 1 + 1;
+const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 2 + 1 + 2 * 4 + 2 + 1 + 1 + 1;
 const BLAST_BYTES = 4 * 3;
 const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
@@ -143,6 +150,11 @@ const yawFrom = (q: number): number => {
 };
 const quantPitch = (p: number): number => Math.max(-15708, Math.min(15708, Math.round(p * 10000)));
 const quantVel = (v: number): number => Math.max(-32768, Math.min(32767, Math.round(v * 100)));
+/** Signed 16-bit fixed point at `scale` steps per unit. */
+const quant16 = (v: number, scale: number): number => Math.max(-32768, Math.min(32767, Math.round(v * scale)));
+const SPIN_SCALE = 1000;
+const ATTITUDE_SCALE = 10000;
+const ATTITUDE_RATE_SCALE = 1000;
 
 export class ProtocolError extends Error {}
 
@@ -204,7 +216,12 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, quantYaw(v.yaw)); o += 2;
       view.setInt16(o, quantVel(v.speed)); o += 2;
       view.setInt16(o, quantVel(v.lateral)); o += 2;
+      view.setInt16(o, quant16(v.spin, SPIN_SCALE)); o += 2;
       view.setInt8(o++, quantAxis(v.steer));
+      view.setInt16(o, quant16(v.pitch, ATTITUDE_SCALE)); o += 2;
+      view.setInt16(o, quant16(v.pitchRate, ATTITUDE_RATE_SCALE)); o += 2;
+      view.setInt16(o, quant16(v.roll, ATTITUDE_SCALE)); o += 2;
+      view.setInt16(o, quant16(v.rollRate, ATTITUDE_RATE_SCALE)); o += 2;
       view.setUint16(o, v.driver); o += 2;
       view.setUint8(o++, Math.min(255, Math.round(v.shift * 100)));
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(v.health))));
@@ -316,12 +333,17 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const yaw = yawFrom(view.getUint16(o)); o += 2;
       const speed = view.getInt16(o) / 100; o += 2;
       const lateral = view.getInt16(o) / 100; o += 2;
+      const spin = view.getInt16(o) / SPIN_SCALE; o += 2;
       const steer = view.getInt8(o++) / 127;
+      const pitch = view.getInt16(o) / ATTITUDE_SCALE; o += 2;
+      const pitchRate = view.getInt16(o) / ATTITUDE_RATE_SCALE; o += 2;
+      const roll = view.getInt16(o) / ATTITUDE_SCALE; o += 2;
+      const rollRate = view.getInt16(o) / ATTITUDE_RATE_SCALE; o += 2;
       const driver = view.getUint16(o); o += 2;
       const shift = view.getUint8(o++) / 100;
       const health = view.getUint8(o++);
       const wrecked = view.getUint8(o++) === 1;
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, steer, driver, shift, health, wrecked });
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;

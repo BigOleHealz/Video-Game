@@ -10,6 +10,7 @@ import {
   CRASH_DAMAGE_PER_MS,
   CRASH_DAMAGE_SPEED,
   createVehicle,
+  stopVehicle,
   RUNOVER_DAMAGE_PER_MS,
   RUNOVER_SPEED,
   VEHICLE_HEALTH,
@@ -273,7 +274,7 @@ export class Combat {
     if (v.driver) this.hurt(v.driver, MAX_HEALTH * 10, tick, attacker);
     v.wrecked = true;
     v.health = 0;
-    v.speed = v.lateral = v.steer = 0;
+    stopVehicle(v);
     v.driver = 0;
     this.blast(v.x, BLAST_HEIGHT, v.z, tick, v.id, attacker);
   }

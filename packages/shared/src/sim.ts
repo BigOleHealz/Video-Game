@@ -3,11 +3,13 @@ import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
-import { CHEETAH, createVehicle, exitPoint, stepVehicle, type CrashHandler, type ImpactHandler, type VehicleState } from './vehicle';
+import { CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type VehicleHooks, type VehicleState } from './vehicle';
 import type { BlockLayout } from './world/block';
 
 /** Impact speed (m/s, into the wall) that breaks a wall panel. A parked-speed nudge doesn't. */
 export const BREAK_SPEED = 6;
+
+const IDLE = { throttle: 0, steer: 0 } as const;
 
 export interface SimPlayer extends PlayerState {
   /** Vehicle id being driven, 0 on foot. */
@@ -33,6 +35,15 @@ export class Simulation {
   readonly destruction: Destruction;
   /** Server only: vehicle crash impacts, for damage. The client's prediction leaves it unset. */
   onCrash?: CrashHandler;
+  /** Server only: one car hitting another (traffic lets go of a car that's knocked hard). */
+  onBump?: BumpHandler;
+  /** What every driving step may touch: breakable walls, crash reports and the other cars. */
+  private hooks: VehicleHooks = {
+    impact: (v, hit, incoming) => this.impact(v, hit, incoming),
+    crash: (v, incoming) => this.onCrash?.(v, incoming),
+    vehicle: (id) => this.vehicles.get(id),
+    bump: (v, other, closing) => this.onBump?.(v, other, closing),
+  };
 
   constructor(readonly layout: BlockLayout) {
     this.physics = new PhysicsWorld(layout);
@@ -139,7 +150,7 @@ export class Simulation {
     if (input.buttons & Buttons.Use) this.toggleVehicle(id, p);
     const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
     if (v && v.driver === id) {
-      stepVehicle(v, -input.moveZ, input.moveX, dt, this.physics, this.impact, this.onCrash);
+      stepVehicle(v, { throttle: -input.moveZ, steer: input.moveX, handbrake: (input.buttons & Buttons.Handbrake) !== 0 }, dt, this.physics, this.hooks);
       p.x = v.x;
       p.y = v.y;
       p.z = v.z;
@@ -162,7 +173,7 @@ export class Simulation {
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */
   stepUnoccupied(dt: number): void {
     for (const v of this.vehicles.values()) {
-      if (v.driver === 0 && !v.wrecked && !v.ai && (v.speed !== 0 || v.lateral !== 0)) stepVehicle(v, 0, 0, dt, this.physics, this.impact, this.onCrash);
+      if (v.driver === 0 && !v.wrecked && !v.ai && vehicleActive(v)) stepVehicle(v, IDLE, dt, this.physics, this.hooks);
     }
   }
 

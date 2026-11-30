@@ -92,14 +92,16 @@ describe('cars and buildings', () => {
       predictor.reconcile({ ...server.players.get(1)! }, [...server.vehicles.values()].map((v) => ({ ...v })), ack);
     };
     sync(0);
-    for (let seq = 1; seq <= 30; seq++) {
+    // 26 ticks: through the east wall and across the café, stopping short of its west wall (that
+    // second crash would land in the last unacknowledged ticks, which the next snapshot corrects).
+    for (let seq = 1; seq <= 26; seq++) {
       predictor.apply(throttle(seq));
       if (seq > 4) {
         server.applyInput(1, throttle(seq - 4), TICK_DT);
         sync(seq - 4);
       }
     }
-    for (let seq = 27; seq <= 30; seq++) server.applyInput(1, throttle(seq), TICK_DT);
+    for (let seq = 23; seq <= 26; seq++) server.applyInput(1, throttle(seq), TICK_DT);
     expect(client.destruction.order.slice().sort()).toEqual(server.destruction.order.slice().sort());
     const s = server.vehicles.get(1)!;
     const c = client.vehicles.get(1)!;
@@ -145,8 +147,15 @@ describe('rubble', () => {
     for (let seq = 1; seq <= 20; seq++) sim.applyInput(1, throttle(seq), TICK_DT);
     // Back out east over the rubble the crash left, then drive in again: rubble never stops the car.
     const v = sim.vehicles.get(1)!;
-    sim.setVehicle({ ...v, x: cafe.x + cafe.w / 2 + 3, z: cafe.z, yaw: Math.PI / 2, speed: 4 });
-    for (let seq = 21; seq <= 40; seq++) sim.applyInput(1, throttle(seq), TICK_DT);
+    // Teleported, so the body is settled and the car isn't still turning from the crash.
+    sim.setVehicle({ ...v, x: cafe.x + cafe.w / 2 + 3, z: cafe.z, yaw: Math.PI / 2, speed: 4, lateral: 0, spin: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0 });
+    // The car never slows on the way in (traction-limited launch, so a second longer than a wall-free sprint test).
+    let slowest = Infinity;
+    for (let seq = 21; seq <= 50; seq++) {
+      sim.applyInput(1, throttle(seq), TICK_DT);
+      slowest = Math.min(slowest, sim.vehicles.get(1)!.speed);
+    }
+    expect(slowest).toBeGreaterThan(4);
     expect(sim.vehicles.get(1)!.x).toBeLessThan(cafe.x + cafe.w / 2 - 2);
   });
 });

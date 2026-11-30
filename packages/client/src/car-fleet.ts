@@ -8,6 +8,12 @@ export interface CarPose {
   y: number;
   z: number;
   yaw: number;
+  /** Body attitude from the suspension, rad: pitch positive nose down, roll positive leaning right. */
+  pitch?: number;
+  roll?: number;
+  /** Front wheel steer -1..1 and road speed (m/s), for the wheels. */
+  steer?: number;
+  speed?: number;
   wrecked: boolean;
 }
 
@@ -15,6 +21,8 @@ export interface CarPose {
 const PAINTS = [0xf2f2ef, 0xb9bcc0, 0x1b1c1e, 0x8f1d1d, 0x5a5f66, 0x2b3a4f, 0x2f4a3a, 0xc9b99a, 0x7a1f2b, 0x3c6e9e, 0xe8e2d0, 0x4b4f54];
 const ORIGINAL = -1;
 const BODY_MATERIAL = 'Cheetah_Body';
+/** Height (m) the body pitches and rolls about: roughly the centre of mass. */
+const BODY_PIVOT = 0.45;
 /** Wrecks: every part darkened to burnt metal. */
 const BURNT = new THREE.Color(0x161412);
 
@@ -74,7 +82,9 @@ export class CarFleet {
   private q = new THREE.Quaternion();
   private p = new THREE.Vector3();
   private one = new THREE.Vector3(1, 1, 1);
-  private up = new THREE.Vector3(0, 1, 0);
+  private e = new THREE.Euler();
+  /** Pivot the body about a point near its centre of mass, not the road. */
+  private drop = new THREE.Matrix4().makeTranslation(0, -BODY_PIVOT, 0);
   private c = new THREE.Color();
 
   constructor(readonly capacity: number, placeholderMaterial: THREE.Material) {
@@ -139,7 +149,11 @@ export class CarFleet {
     const meshes = this.parts.length ? this.parts : [{ mesh: this.placeholder, body: true }];
     for (let i = 0; i < n; i++) {
       const car = cars[i]!;
-      this.m.compose(this.p.set(car.x, car.y, car.z), this.q.setFromAxisAngle(this.up, car.yaw), this.one);
+      // Yaw, then the body's pitch (about its right axis) and roll (about its length). The car's
+      // forward is -Z, so a nose-down pitch is a negative rotation about +X, and a lean to the
+      // right a negative one about +Z.
+      this.e.set(-(car.pitch ?? 0), car.yaw, -(car.roll ?? 0), 'YXZ');
+      this.m.compose(this.p.set(car.x, car.y + BODY_PIVOT, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
       const paint = paintFor(car.id);
       for (const part of meshes) {
         part.mesh.setMatrixAt(i, this.m);

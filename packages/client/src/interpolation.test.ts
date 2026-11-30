@@ -18,6 +18,18 @@ describe('SnapshotBuffer', () => {
     expect(buffer.sample(100, 1 / 30)[0]?.x).toBeCloseTo(0.75);
   });
 
+  it('blends a car body\'s pitch and roll between snapshots, and extrapolates a slide sideways', () => {
+    const car = (x: number, pitch: number, roll: number) => ({ id: 5, x, y: 0, z: 0, yaw: 0, speed: 0, lateral: 4, spin: 0, steer: 0, pitch, pitchRate: 0, roll, rollRate: 0, driver: 0, shift: 0, health: 250, wrecked: false });
+    const buffer = new SnapshotBuffer();
+    buffer.push(10, [], [car(0, 0.02, -0.04)]);
+    buffer.push(12, [], [car(1, 0.04, 0)]);
+    const [v] = buffer.sampleVehicles(11, 1 / 30);
+    expect(v!.pitch).toBeCloseTo(0.03);
+    expect(v!.roll).toBeCloseTo(-0.02);
+    // Late snapshot: the car keeps sliding to its right (+X at yaw 0).
+    expect(buffer.sampleVehicles(15, 1 / 30)[0]!.x).toBeCloseTo(1 + 4 * 3 / 30);
+  });
+
   it('turns the short way round', () => {
     const buffer = new SnapshotBuffer();
     buffer.push(0, [p(0, 3)]);
