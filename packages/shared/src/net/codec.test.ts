@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
 import { STARTING_WEAPONS } from '../combat';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, type SnapshotMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, type CasinoStateMessage, type SnapshotMessage } from './codec';
 
 describe('codec', () => {
   it('round-trips a hello', () => {
@@ -156,6 +156,7 @@ describe('codec', () => {
         { player: 12, bet: 10, state: 'blackjack' as const, outcome: 'blackjack' as const, payout: 25, doubled: false, cards: [0, 9] },
       ],
       you: { seat: 1, cash: 1234, notice: CasinoNotice.NoFunds, record: { wins: 5, losses: 3, pushes: 1, streak: 2, net: -140 }, slot: { seq: 70_000 & 0xffff, machine: 17, reels: [5, 0, 3] as [number, number, number], stake: 50, payout: 25_000 } },
+      roulette: { phase: 'result' as const, deadline: 99_000, winning: 17, history: [17, 0, 36, 4], bets: [{ spot: 17, amount: 20 }, { spot: 37, amount: 100 }], staked: 120, returned: 720 },
     };
     expect(decode(encode(state))).toEqual(state);
     const out = { ...state, inside: false, phase: 'idle' as const, dealer: [], seats: state.seats.map((s) => ({ ...s, player: 0, state: 'empty' as const, cards: [] })), you: { ...state.you, seat: -1 } };
@@ -165,12 +166,22 @@ describe('codec', () => {
   it('rejects truncated and malformed casino messages', () => {
     const bytes = new Uint8Array(encode({ type: MessageType.CasinoAction, action: 2, arg: 0 }));
     expect(() => decode(bytes.slice(0, 3))).toThrow(ProtocolError);
-    const state = new Uint8Array(encode({ type: MessageType.CasinoState, inside: true, revision: 1, phase: 'idle', deadline: 0, active: -1, dealer: [], seats: Array.from({ length: 4 }, () => ({ player: 0, bet: 0, state: 'empty' as const, outcome: 'none' as const, payout: 0, doubled: false, cards: [] })), you: { seat: -1, cash: 0, notice: 0, record: { wins: 0, losses: 0, pushes: 0, streak: 0, net: 0 }, slot: { seq: 0, machine: -1, reels: [0, 0, 0] as [number, number, number], stake: 0, payout: 0 } } }));
+    const state = new Uint8Array(encode({ type: MessageType.CasinoState, inside: true, revision: 1, phase: 'idle', deadline: 0, active: -1, dealer: [], seats: Array.from({ length: 4 }, () => ({ player: 0, bet: 0, state: 'empty' as const, outcome: 'none' as const, payout: 0, doubled: false, cards: [] })), you: { seat: -1, cash: 0, notice: 0, record: { wins: 0, losses: 0, pushes: 0, streak: 0, net: 0 }, slot: { seq: 0, machine: -1, reels: [0, 0, 0] as [number, number, number], stake: 0, payout: 0 } }, roulette: { phase: 'idle' as const, deadline: 0, winning: -1, history: [], bets: [], staked: 0, returned: 0 } }));
     expect(() => decode(state.slice(0, state.length - 3))).toThrow(ProtocolError);
     // A reel that isn't a symbol is refused.
     const badReel = state.slice();
-    badReel[state.length - 9] = 99;
+    badReel[state.length - 23] = 99;
     expect(() => decode(badReel)).toThrow(ProtocolError);
+    // A roulette number past the wheel, and a spot past the layout, are refused.
+    const ro = { phase: 'result' as const, deadline: 1, winning: 5, history: [5], bets: [{ spot: 5, amount: 10 }], staked: 10, returned: 0 };
+    const withRoulette = (r: typeof ro): Uint8Array => new Uint8Array(encode({ ...(decode(state.buffer.slice(state.byteOffset, state.byteOffset + state.byteLength)) as CasinoStateMessage), roulette: r }));
+    expect(decode(withRoulette(ro))).toBeTruthy();
+    const badNumber = withRoulette(ro);
+    badNumber[badNumber.length - 11] = 77; // the one history entry
+    expect(() => decode(badNumber)).toThrow(ProtocolError);
+    const badSpot = withRoulette(ro);
+    badSpot[badSpot.length - 9] = 200;
+    expect(() => decode(badSpot)).toThrow(ProtocolError);
     const bad = state.slice();
     bad[2 + 5] = 99; // phase
     expect(() => decode(bad)).toThrow(ProtocolError);

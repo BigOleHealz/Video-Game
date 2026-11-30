@@ -51,6 +51,11 @@ export const BLACKJACK_SEATS: readonly { x: number; z: number; yaw: number }[] =
 export const SEAT_REACH = 1.4;
 export const TABLE_REACH = 4;
 
+/** The roulette table, east of the blackjack table. Players stand along its south side; the wheel is at the west end. */
+export const ROULETTE_TABLE = { x: -54.5, z: 147.4, hx: 2, hz: 0.8, height: 0.92 } as const;
+/** How close you must stand to the roulette table to bet. */
+export const ROULETTE_REACH = 3.4;
+
 /** Two islands of slot machines on the gaming floor, machines on both long sides. */
 export const SLOT_ISLANDS: readonly { x: number; z: number; hx: number; hz: number }[] = [
   { x: -71, z: 153, hx: 2.4, hz: 0.7 },
@@ -79,6 +84,7 @@ export const CASINO_STATICS: readonly StaticBox[] = (() => {
     { x, y: height / 2, z: z - hz - wall / 2, hx: hx + wall, hy: height / 2, hz: wall / 2 },
     { x, y: height / 2, z: z + hz + wall / 2, hx: hx + wall, hy: height / 2, hz: wall / 2 },
     { x: t.x, y: t.height / 2, z: t.z, hx: t.hx, hy: t.height / 2, hz: t.hz },
+    { x: ROULETTE_TABLE.x, y: ROULETTE_TABLE.height / 2, z: ROULETTE_TABLE.z, hx: ROULETTE_TABLE.hx, hy: ROULETTE_TABLE.height / 2, hz: ROULETTE_TABLE.hz },
     // The partition either side of the archway.
     ...[-1, 1].map((side): StaticBox => {
       const inner = CASINO_PARTITION.halfGap;
