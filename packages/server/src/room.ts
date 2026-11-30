@@ -1,6 +1,8 @@
 import {
+  BANK_DOOR,
   isDown,
   Buttons,
+  CASINO_DOOR,
   MAX_CHUNKS_PER_SNAPSHOT,
   MAX_INPUTS_PER_TICK,
   MAX_QUEUED_INPUTS,
@@ -22,6 +24,7 @@ import {
   type PlayerSnapshot,
   type VehicleSnapshot,
 } from '@game/shared';
+import { Bank } from './bank';
 import { Casino, type CasinoOptions } from './casino';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
@@ -33,8 +36,6 @@ import { TRAFFIC_ID_BASE } from './traffic';
 
 /** Closing speed (m/s) at which a rammed traffic car loses its driver's control and is left to the physics. */
 export const TRAFFIC_KNOCKOUT_SPEED = 4;
-
-/** Until the real economy exists, everyone starts with enough to try the tables. */
 
 export interface RoomPlayer {
   id: number;
@@ -62,6 +63,8 @@ export class Room {
   readonly police: Police;
   /** Cash wallets and bags on the ground. */
   readonly economy: Economy;
+  /** Biscayne Mutual: the teller job and the vault heist. */
+  readonly bank: Bank;
   tick = 0;
   private nextId = 1;
 
@@ -82,7 +85,10 @@ export class Room {
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
     this.combat.onDeath = (id, tick) => {
       const player = this.sim.players.get(id);
-      if (player) return this.economy.playerDied(id, player.x, player.y, player.z, tick);
+      if (player) {
+        this.bank.playerDied(id, player.x, player.y, player.z, tick);
+        return this.economy.playerDied(id, player.x, player.y, player.z, tick);
+      }
       const npc = this.peds.peds.get(id) ?? this.police.officers.get(id);
       if (npc) this.economy.npcDied(npc.x, 0, npc.z, tick);
     };
@@ -102,6 +108,16 @@ export class Room {
     };
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
+    this.bank = new Bank(this.sim, {
+      record: (id, crime, tick) => this.police.record(id, crime, tick),
+      hold: (id, tick) => this.police.hold(id, tick),
+      hurt: (id, amount, tick, attacker) => this.combat.hurt(id, amount, tick, attacker),
+      blast: (x, y, z) => this.combat.addBlast(x, y, z),
+      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+      spill: (x, y, z, cash, tick) => this.economy.drop(x, y, z, cash, tick),
+    });
+    // Officers can't follow anyone into a pocket room; they go by the street door.
+    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : undefined);
   }
 
   /** Whether new players start with police heat on (off in tests unless asked for, like traffic). */
@@ -120,6 +136,7 @@ export class Room {
     this.combat.add(id);
     this.police.join(id, this.policeDefault);
     this.economy.join(id);
+    this.bank.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
     return player;
@@ -128,6 +145,7 @@ export class Room {
   removePlayer(id: number): void {
     this.players.delete(id);
     this.casino.remove(id, this.tick);
+    this.bank.remove(id, this.tick);
     this.combat.remove(id);
     this.police.leave(id);
     this.economy.remove(id);
@@ -165,7 +183,10 @@ export class Room {
         const input = player.queue.shift()!;
         const was = this.sim.players.get(player.id)?.vehicle ?? 0;
         this.sim.applyInput(player.id, input, TICK_DT);
-        if (input.buttons & Buttons.Use) this.casino.use(player.id, this.tick);
+        if (input.buttons & Buttons.Use) {
+          this.casino.use(player.id, this.tick);
+          this.bank.use(player.id);
+        }
         // Nobody fires guns on the gaming floor.
         this.combat.input(player.id, this.casino.isInside(player.id) ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
@@ -183,6 +204,7 @@ export class Room {
     this.economy.step(this.tick);
     this.pickups.step(this.tick);
     this.casino.step(this.tick);
+    this.bank.step(this.tick);
   }
 
   /** Destroyed chunks this player hasn't been sent yet (a joiner gets the whole log, in pieces). Marks them sent. */

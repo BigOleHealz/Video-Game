@@ -314,6 +314,11 @@ export class Combat {
    * An explosion: people, vehicles and walls near it take damage that falls off with distance.
    * People inside a car are shielded by it (the car takes the hit instead).
    */
+  /** An explosion effect only (the caller works out its own damage), for every client to draw. */
+  addBlast(x: number, y: number, z: number): void {
+    if (this.blasts.length < 255) this.blasts.push({ x, y, z });
+  }
+
   blast(x: number, y: number, z: number, tick: number, source = 0, attacker = 0): void {
     if (this.blasts.length < 255) this.blasts.push({ x, y, z });
     for (const [id, p] of this.sim.players) {

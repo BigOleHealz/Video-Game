@@ -19,3 +19,4 @@ export * from './casino';
 export * from './world/sidewalks';
 export * from './heat';
 export * from './economy';
+export * from './bank';

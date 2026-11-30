@@ -43,6 +43,8 @@ export const SOUNDS: Record<string, SoundSource> = {
 /** Recordings that exist in one format only (MP3 plays everywhere). Paths under assets/audio. */
 export const SINGLE_FORMAT: Record<string, { file: string; gain?: number }> = {
   'tire-squeal': { file: 'tire-squeal.mp3' },
+  /** The robber's line when the teller job starts (from the old game). */
+  'bank-robbery': { file: 'bank-robbery.mp3' },
 };
 
 /** The artist-supplied songs, streamed one at a time (never decoded whole). */
