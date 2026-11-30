@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
-import { CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput } from './codec';
 
 describe('codec', () => {
   it('round-trips a hello', () => {
@@ -118,6 +118,51 @@ describe('codec', () => {
     expect(() => decode(state.slice(0, state.length - 3))).toThrow(ProtocolError);
     const bad = state.slice();
     bad[2 + 5] = 99; // phase
+    expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+  it('round-trips bank actions', () => {
+    for (const msg of [{ type: MessageType.BankAction, action: BankActionCode.Rob, item: 0 }, { type: MessageType.BankAction, action: BankActionCode.Grab, item: 9 }] as const) {
+      expect(decode(encode(msg))).toEqual(msg);
+    }
+  });
+
+  const bankState = {
+    type: MessageType.BankState,
+    revision: 77,
+    teller: 'handoff',
+    tellerDeadline: 123456,
+    claimant: 3,
+    outcome: 'none',
+    vault: 'drilling',
+    vaultDeadline: 0,
+    method: 'drill',
+    drilled: 400,
+    drillSince: 123000,
+    loot: 0b1000000101,
+    alarm: true,
+    silent: true,
+    hostages: 'down',
+    carriers: [
+      { id: 2, value: 600 },
+      { id: 5, value: 2000 },
+    ],
+    you: { bag: 600, bagging: 6 },
+  } as const;
+
+  it('round-trips the bank state, carriers and your bag', () => {
+    expect(decode(encode({ ...bankState, carriers: [...bankState.carriers] }))).toEqual(bankState);
+    const quiet = { ...bankState, teller: 'ready', claimant: 0, vault: 'sealed', method: 'none', drilled: 0, drillSince: 0, loot: 0, alarm: false, silent: false, hostages: 'calm', carriers: [], you: { bag: 0, bagging: -1 } } as const;
+    expect(decode(encode({ ...quiet, carriers: [] }))).toEqual(quiet);
+  });
+
+  it('rejects truncated and malformed bank messages', () => {
+    const action = new Uint8Array(encode({ type: MessageType.BankAction, action: 1, item: 0 }));
+    expect(() => decode(action.slice(0, 3))).toThrow(ProtocolError);
+    const state = new Uint8Array(encode({ ...bankState, carriers: [...bankState.carriers] }));
+    expect(() => decode(state.slice(0, state.length - 1))).toThrow(ProtocolError);
+    expect(() => decode(state.slice(0, 20))).toThrow(ProtocolError);
+    const bad = state.slice();
+    bad[2 + 4] = 9; // teller phase
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 });
