@@ -38,6 +38,8 @@ export interface GameServerOptions {
   police?: boolean;
   /** Sharks, dolphins and manatees in the bay (default none, like traffic). */
   marine?: boolean;
+  /** False holds the drawbridges down (BRIDGES=0). */
+  drawbridges?: boolean;
   /** Cash each new player starts with (default $0; the e2e server gives a stake for the casino test). */
   startingCash?: number;
   /** Police heat each new player starts with (default 0; the helicopter's e2e starts everyone at four stars). */
@@ -87,7 +89,7 @@ type StateMessage = CasinoStateMessage | BankStateMessage | MarketStateMessage |
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
   const clock = options.clock ?? systemClock;
-  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.armory ? { armory: options.armory } : {}) };
+  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.armory ? { armory: options.armory } : {}) };
   const rooms = new RoomManager(
     () => new Room(undefined, { ...roomOptions, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),
     {
@@ -147,7 +149,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     for (const [id, ws] of sockets) {
       if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_BUFFERED) continue;
       const ack = room.players.get(id)?.ack ?? 0;
-      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles, chunks: room.takeChunks(id), shots, blasts, peds, drops: room.dropsFor(id), swings, pickups, marine: room.snapshotMarine(id), helis, treasures: room.treasuresFor(id) }));
+      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles, chunks: room.takeChunks(id), shots, blasts, peds, drops: room.dropsFor(id), swings, pickups, marine: room.snapshotMarine(id), helis, treasures: room.treasuresFor(id), bridges: room.sim.bridgeStates }));
     }
   };
 
@@ -233,7 +235,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const rides = room.skatePark?.takeRides(true);
     if (rides) ws.send(encode({ type: MessageType.Rides, rides }));
     // Send a baseline at once so the joiner doesn't wait for the next snapshot.
-    ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack: room.players.get(id)?.ack ?? 0, players: room.snapshotPlayers(), vehicles: room.snapshotVehicles(), chunks: room.takeChunks(id), shots: [], blasts: [], peds: room.snapshotPeds(), drops: room.dropsFor(id), pickups: room.pickups.list(), marine: room.snapshotMarine(id), helis: room.helis.snapshot(), treasures: room.treasuresFor(id) }));
+    ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack: room.players.get(id)?.ack ?? 0, players: room.snapshotPlayers(), vehicles: room.snapshotVehicles(), chunks: room.takeChunks(id), shots: [], blasts: [], peds: room.snapshotPeds(), drops: room.dropsFor(id), pickups: room.pickups.list(), marine: room.snapshotMarine(id), helis: room.helis.snapshot(), treasures: room.treasuresFor(id), bridges: room.sim.bridgeStates }));
     let alive = true;
     ws.on('pong', () => { alive = true; });
     const ping = setInterval(() => {
