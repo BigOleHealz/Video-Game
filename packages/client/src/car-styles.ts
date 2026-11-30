@@ -54,17 +54,19 @@ export const STYLES: readonly CarStyle[] = [
 /** The layout's own car (id 1) is the Cheetah in its original paint. */
 const OWN_CAR = 1;
 
-const TOTAL_SHARE = STYLES.reduce((n, s) => n + s.share, 0);
 
-/** Which style a car is drawn in: stable for a car id, and spread so neighbouring ids differ. Police cruisers and the layout's own car are Cheetahs. */
-export function styleIndexFor(id: number, police = false): number {
-  if (police || id === OWN_CAR) return 0;
+/** Which style a car is drawn in (only the first `count` styles are in use, so Low carries fewer models): stable for a car id, and spread so neighbouring ids differ. Police cruisers and the layout's own car are Cheetahs. */
+export function styleIndexFor(id: number, police = false, count = STYLES.length): number {
+  const n = Math.max(1, Math.min(count, STYLES.length));
+  if (police || id === OWN_CAR || n === 1) return 0;
+  let total = 0;
+  for (let i = 0; i < n; i++) total += STYLES[i]!.share;
   let h = Math.imul(id ^ 0x7f4a7c15, 0x2c1b3c6d);
   h ^= h >>> 15;
   h = Math.imul(h, 0x846ca68b);
   h ^= h >>> 16;
-  let pick = (h >>> 0) % TOTAL_SHARE;
-  for (let i = 0; i < STYLES.length; i++) {
+  let pick = (h >>> 0) % total;
+  for (let i = 0; i < n; i++) {
     pick -= STYLES[i]!.share;
     if (pick < 0) return i;
   }

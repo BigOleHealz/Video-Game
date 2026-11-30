@@ -125,6 +125,35 @@ interface Part {
 
 const CORNERS: readonly Corner[] = ['FL', 'FR', 'RL', 'RR'];
 
+/**
+ * The turn about the vertical (rotateY, rad) that squares a wheel (its geometries, in the hub's frame) to the car's axes:
+ * the one at which its width along X is smallest (a wheel is thinner than it is tall). Searched within 45 degrees.
+ */
+export function wheelToe(parts: readonly THREE.BufferGeometry[]): number {
+  let best = 0;
+  let bestWidth = Infinity;
+  for (let d = -45; d <= 45; d += 0.25) {
+    const a = (d * Math.PI) / 180;
+    const sin = Math.sin(a);
+    const cos = Math.cos(a);
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const g of parts) {
+      const pos = g.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i) * cos + pos.getZ(i) * sin;
+        if (x < lo) lo = x;
+        if (x > hi) hi = x;
+      }
+    }
+    if (hi - lo < bestWidth - 1e-6) {
+      bestWidth = hi - lo;
+      best = a;
+    }
+  }
+  return best;
+}
+
 /** Which part of the car a mesh belongs to, from the model's node names (Wheel_FL > Wh_FL, Static_FL). */
 export function mountOf(o: THREE.Object3D): Mount {
   for (let n: THREE.Object3D | null = o; n; n = n.parent) {
@@ -188,6 +217,8 @@ export class CarFleet {
     placeholderMaterial: THREE.Material,
     /** What this fleet draws: one model, its paint and glass materials. The default is the Cheetah. */
     readonly style: CarStyle = CHEETAH_STYLE,
+    /** False keeps the wheels out of the shadow pass (Low): four small draws per style, and a wheel's shadow is lost in the car's. */
+    private readonly wheelShadows = true,
   ) {
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
     this.placeholder.count = 0;
@@ -222,6 +253,7 @@ export class CarFleet {
     });
     const groups = new Map<string, { material: THREE.Material; mount: Mount; geometries: THREE.BufferGeometry[] }>();
     const wheelBox = new Map<Corner, THREE.Box3>();
+    const wheelParts = new Map<Corner, THREE.BufferGeometry[]>();
     model.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || Array.isArray(mesh.material)) return;
@@ -236,6 +268,7 @@ export class CarFleet {
           g.computeBoundingBox();
           const box = wheelBox.get(mount.corner) ?? new THREE.Box3();
           wheelBox.set(mount.corner, box.union(g.boundingBox!));
+          wheelParts.set(mount.corner, [...(wheelParts.get(mount.corner) ?? []), g]);
         }
       }
       const where = mount.kind === 'body' ? 'body' : `${mount.kind}:${mount.corner}`;
@@ -244,6 +277,20 @@ export class CarFleet {
       entry.geometries.push(g);
       groups.set(key, entry);
     });
+    // Some scanned cars were exported with their front wheels already steered (15 to 25 degrees): drawn as they are,
+    // those wheels sit toed out at straight ahead and swing about the wrong line when the car steers. Turn each wheel
+    // square to the car before it is merged.
+    for (const [corner, parts] of wheelParts) {
+      const turn = wheelToe(parts);
+      if (Math.abs(turn) < 1e-3) continue;
+      const box = new THREE.Box3();
+      for (const g of parts) {
+        g.rotateY(turn);
+        g.computeBoundingBox();
+        box.union(g.boundingBox!);
+      }
+      wheelBox.set(corner, box);
+    }
     for (const [corner, at] of hubAt) {
       const box = wheelBox.get(corner);
       if (box) this.hubs.set(corner, { at, radius: Math.max(0.05, (box.max.y - box.min.y) / 2) });
@@ -279,7 +326,7 @@ export class CarFleet {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
       mesh.count = 0;
-      mesh.castShadow = true;
+      mesh.castShadow = mount.kind === 'body' || this.wheelShadows;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       this.group.add(mesh);

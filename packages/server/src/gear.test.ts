@@ -1,0 +1,83 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { BREATH, Buttons, CITY, GEAR_DESK, GEAR_INFO, GearActionCode, gearNotice, initPhysics, MAX_HEALTH, MoveMode, SWIM_REST_Y, type GearStateMessage, type InputCommand } from '@game/shared';
+import { Room } from './room';
+
+beforeAll(() => initPhysics());
+
+const SCUBA = 0;
+
+function setup(cash: number) {
+  const room = new Room(CITY);
+  const id = room.addPlayer().id;
+  room.economy.give(id, cash, 'test');
+  const sent: GearStateMessage[] = [];
+  const flush = () => room.gear.flush(room.players.keys(), (to, m) => to === id && sent.push(structuredClone(m)));
+  const at = (x: number, z: number) => room.sim.setPlayer(id, { x, y: 0, z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+  return { room, id, sent, flush, at };
+}
+
+describe('Gear', () => {
+  it('sells a scuba set at the dive desk, once, and puts it on', () => {
+    const { room, id, sent, flush, at } = setup(1000);
+    flush();
+    expect(sent.at(-1)).toMatchObject({ owned: 0, worn: 0 });
+    at(GEAR_DESK.x - 20, GEAR_DESK.z);
+    room.gear.action(id, GearActionCode.Buy, SCUBA);
+    flush();
+    expect(sent.at(-1)).toMatchObject({ owned: 0, notice: gearNotice('Walk up to the dive desk.') });
+    at(GEAR_DESK.x, GEAR_DESK.z + 1);
+    room.gear.action(id, GearActionCode.Buy, SCUBA);
+    flush();
+    expect(sent.at(-1)).toMatchObject({ owned: 1, worn: 1, notice: gearNotice('Bought it. You’re wearing it.') });
+    expect(room.economy.cash(id)).toBe(1000 - GEAR_INFO.scuba.price);
+    expect(room.sim.players.get(id)!.scuba).toBe(true);
+    room.gear.action(id, GearActionCode.Buy, SCUBA);
+    flush();
+    expect(sent.at(-1)?.notice).toBe(gearNotice('You already own that.'));
+    expect(room.economy.cash(id)).toBe(1000 - GEAR_INFO.scuba.price);
+  });
+
+  it('needs the cash, and takes nothing without it', () => {
+    const { room, id, sent, flush, at } = setup(GEAR_INFO.scuba.price - 1);
+    at(GEAR_DESK.x, GEAR_DESK.z);
+    room.gear.action(id, GearActionCode.Buy, SCUBA);
+    flush();
+    expect(sent.at(-1)).toMatchObject({ owned: 0, notice: gearNotice('You need more cash for that.') });
+    expect(room.economy.cash(id)).toBe(GEAR_INFO.scuba.price - 1);
+  });
+
+  it('takes it off and puts it back on only if owned, and ignores junk', () => {
+    const { room, id, sent, flush, at } = setup(1000);
+    at(GEAR_DESK.x, GEAR_DESK.z);
+    room.gear.action(id, GearActionCode.Wear, SCUBA);
+    room.gear.action(id, 9, SCUBA);
+    room.gear.action(id, GearActionCode.Wear, 7);
+    flush();
+    expect(sent.at(-1)).toMatchObject({ owned: 0, worn: 0, notice: gearNotice('You don’t own that.') });
+    room.gear.action(id, GearActionCode.Buy, SCUBA);
+    room.gear.action(id, GearActionCode.TakeOff, SCUBA);
+    expect(room.sim.players.get(id)!.scuba).toBeUndefined();
+    room.gear.action(id, GearActionCode.Wear, SCUBA);
+    flush();
+    expect(sent.at(-1)).toMatchObject({ owned: 1, worn: 1, notice: gearNotice('Put it on.') });
+    // A fresh state (a respawn) gets the flag back on the next tick, and the snapshot carries it.
+    at(GEAR_DESK.x, GEAR_DESK.z);
+    room.step();
+    expect(room.snapshotPlayers().find((p) => p.id === id)?.scuba).toBe(true);
+  });
+
+  it('lets a diver on scuba stay down far longer than a breath', () => {
+    const { room, id, at } = setup(1000);
+    at(GEAR_DESK.x, GEAR_DESK.z);
+    room.gear.action(id, GearActionCode.Buy, SCUBA);
+    room.sim.setPlayer(id, { x: 110, y: SWIM_REST_Y - 1.5, z: -425, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim });
+    let seq = 0;
+    for (let i = 0; i < (BREATH + 10) * 30; i++) {
+      room.receiveInputs(id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Dive } satisfies InputCommand]);
+      room.step();
+    }
+    const p = room.sim.players.get(id)!;
+    expect(p.surfacing).toBeUndefined();
+    expect(SWIM_REST_Y - p.y).toBeGreaterThan(1);
+  });
+});
