@@ -1,6 +1,7 @@
 import {
   BANK_DOOR,
   isDown,
+  isDead,
   CHEETAH,
   POLICE_LOOK,
   Buttons,
@@ -74,6 +75,8 @@ export class Room {
   readonly pursuit: Pursuit;
   /** The marine unit: police boats after suspects in the bay. */
   readonly patrol: PatrolBoats;
+  /** Police heat every player is kept at, at least (an e2e knob; 0 in play). */
+  private startingHeat: number;
   readonly helis: PoliceHelis;
   /** The East Quay marina's dockmaster and the boats' moorings. */
   readonly marina: Marina;
@@ -98,7 +101,7 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number } } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number } } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
@@ -110,6 +113,7 @@ export class Room {
     this.traffic.populate();
     this.police = new Police(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 11));
     this.policeDefault = options.police ?? false;
+    this.startingHeat = options.startingHeat ?? 0;
     this.combat.police = this.police;
     this.pursuit = new Pursuit(this.sim, this.police, this.traffic.lanes, (options.seed ?? 1) + 17);
     this.pursuit.people = this.peds;
@@ -294,6 +298,8 @@ export class Room {
     this.pursuit.step(this.tick);
     this.patrol.step(this.tick);
     this.helis.step(this.tick);
+    // A test server can keep everyone wanted (the helicopter's e2e), seen where they stand, through deaths and respawns.
+    if (this.startingHeat) this.keepWanted();
     this.police.step(this.tick);
     this.combat.step(this.tick);
     this.economy.step(this.tick);
@@ -303,6 +309,15 @@ export class Room {
     this.bank.step(this.tick);
     this.market.step(this.tick);
     this.marina.step(this.tick);
+  }
+
+  private keepWanted(): void {
+    for (const [id, session] of this.police.sessions) {
+      const p = this.sim.players.get(id);
+      if (!session.enabled || !p || isDead(p) || session.heat >= this.startingHeat) continue;
+      session.heat = this.startingHeat;
+      this.police.spot(id, p.x, p.z, this.tick);
+    }
   }
 
   /** Where a car's driver gets out: beside the driver's (left) door, level with the seat. */

@@ -1,4 +1,4 @@
-import type { PedSnapshot, PlayerSnapshot, VehicleSnapshot } from '@game/shared';
+import type { HeliSnapshot, PedSnapshot, PlayerSnapshot, VehicleSnapshot } from '@game/shared';
 
 interface Frame {
   /** Server tick of the snapshot. */
@@ -6,6 +6,7 @@ interface Frame {
   players: Map<number, PlayerSnapshot>;
   vehicles: Map<number, VehicleSnapshot>;
   peds: Map<number, PedSnapshot>;
+  helis: Map<number, HeliSnapshot>;
 }
 
 interface Pose {
@@ -25,10 +26,10 @@ export class SnapshotBuffer {
 
   constructor(private readonly capacity = 32) {}
 
-  push(tick: number, players: readonly PlayerSnapshot[], vehicles: readonly VehicleSnapshot[] = [], peds: readonly PedSnapshot[] = []): void {
+  push(tick: number, players: readonly PlayerSnapshot[], vehicles: readonly VehicleSnapshot[] = [], peds: readonly PedSnapshot[] = [], helis: readonly HeliSnapshot[] = []): void {
     const last = this.frames.at(-1);
     if (last && tick <= last.tick) return;
-    this.frames.push({ tick, players: new Map(players.map((p) => [p.id, p])), vehicles: new Map(vehicles.map((v) => [v.id, v])), peds: new Map(peds.map((p) => [p.id, p])) });
+    this.frames.push({ tick, players: new Map(players.map((p) => [p.id, p])), vehicles: new Map(vehicles.map((v) => [v.id, v])), peds: new Map(peds.map((p) => [p.id, p])), helis: new Map(helis.map((h) => [h.id, h])) });
     if (this.frames.length > this.capacity) this.frames.shift();
   }
 
@@ -66,11 +67,31 @@ export class SnapshotBuffer {
     return this.sampleOf('peds', renderTick, tickDt, () => ({ x: 0, z: 0 }));
   }
 
+  /** Police helicopters at a fractional server tick, attitude blended too. */
+  sampleHelis(renderTick: number, tickDt: number): HeliSnapshot[] {
+    const out = this.sampleOf('helis', renderTick, tickDt, () => ({ x: 0, z: 0 }));
+    const frames = this.frames;
+    if (frames.length < 2) return out;
+    let i = frames.length - 1;
+    while (i > 0 && frames[i]!.tick > renderTick) i--;
+    const a = frames[i]!;
+    const b = frames[i + 1];
+    if (!b) return out;
+    const t = Math.min(1, Math.max(0, (renderTick - a.tick) / (b.tick - a.tick)));
+    for (const h of out) {
+      const ea = a.helis.get(h.id);
+      if (!ea) continue;
+      h.pitch = lerp(ea.pitch, h.pitch, t);
+      h.roll = lerp(ea.roll, h.roll, t);
+    }
+    return out;
+  }
+
   clear(): void {
     this.frames = [];
   }
 
-  private sampleOf<K extends 'players' | 'vehicles' | 'peds', T extends Pose = Frame[K] extends Map<number, infer V> ? V & Pose : never>(
+  private sampleOf<K extends 'players' | 'vehicles' | 'peds' | 'helis', T extends Pose = Frame[K] extends Map<number, infer V> ? V & Pose : never>(
     key: K,
     renderTick: number,
     tickDt: number,
