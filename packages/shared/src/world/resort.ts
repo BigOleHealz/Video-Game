@@ -14,8 +14,28 @@ export const PALMA_QUAY: Land = { name: 'Palma de Sal quay', kind: 'land', west:
  * stood. The resort faces east, toward the mainland: the tower's east face (x -102) is its front, and the valet forecourt lies between it and the quay's edge.
  */
 export const RESORT_BUILDINGS: Footprint[] = [
-  { id: 'casino', kind: 'casino', name: 'Palma de Sal', x: -118, z: 52, w: 32, d: 30, h: 96, front: 'e' },
+  { id: 'casino', kind: 'casino', name: 'Palma de Sal', x: -118, z: 52, w: 32, d: 30, h: 96, front: 'e', bespoke: true },
   { id: 'casino-fan-hall', kind: 'casino', x: -123, z: 24.5, w: 22, d: 23, h: 24, front: 'e' },
   { id: 'casino-supper', kind: 'casino', name: 'Supper Club', x: -118, z: 80, w: 22, d: 20, h: 14, front: 'e' },
   { id: 'casino-arcade', kind: 'casino', name: 'Salt Arcade', x: -62, z: 44, w: 26, d: 16, h: 20, front: 's' },
 ];
+
+/**
+ * The tower's shape: one gold glass shaft that turns a quarter-eighth of a revolution (45 degrees) from its base to its
+ * top while it narrows, then three crown stages that carry the turn on. The client draws it as a single mesh; the
+ * footprint above stays its collision and map shape (the shaft never leaves it by more than a couple of metres, and only
+ * high above the ground).
+ */
+export const RESORT_TOWER = {
+  x: -118,
+  z: 52,
+  height: 96,
+  baseSize: 30,
+  topSize: 26,
+  twist: Math.PI / 4,
+  /** Crown stages: height of each, their plate size, and the turn reached at their tops. */
+  crown: [
+    { h: 15, size: 15, twist: Math.PI * 0.29 },
+    { h: 11, size: 8, twist: Math.PI * 0.31 },
+  ],
+} as const;

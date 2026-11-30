@@ -160,18 +160,6 @@ export function storeys(h: number): Storeys {
   return best ?? { ground: minGround, floors: 0, floorHeight: FLOOR, parapet: h - minGround, roof: minGround };
 }
 
-/**
- * The stepped glass crown on a tall casino: two setback tiers over the roof, each a smaller tower of its own. They
- * share the tint of the gold shaft, so the whole thing reads as one gilded tower with a lit lantern on top.
- */
-export function crownTiers(b: Footprint): { x: number; z: number; w: number; d: number; h: number; base: number }[] {
-  if (styleFor(b) !== 'casino' || b.h < 60) return [];
-  return [
-    { x: b.x, z: b.z, w: Math.round(b.w * 0.72), d: Math.round(b.d * 0.72), h: 15, base: b.h },
-    { x: b.x, z: b.z, w: Math.round(b.w * 0.4), d: Math.round(b.d * 0.4), h: 11, base: b.h + 15 },
-  ];
-}
-
 export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
   const style = styleFor(b);
   const rng = createRng(hash(b.id));
@@ -345,12 +333,6 @@ export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
     const px = b.x + (rng.next() - 0.5) * Math.max(0, b.w - 7);
     const pz = b.z + (i - (props.length - 1) / 2) * Math.min(4, (b.d - 6) / props.length) + 1;
     out.push({ piece, x: px, y: s.roof, z: pz, yaw: (Math.floor(rng.next() * 4) * Math.PI) / 2, sx: 1, sy: 1, sz: 1, u: 0, v: 0, tint, accent, lit: 0 });
-  });
-  crownTiers(b).forEach((t, k) => {
-    for (const p of planBuilding({ id: `${b.id}:crown${k}`, kind: 'hero', x: t.x, z: t.z, w: t.w, d: t.d, h: t.h, ...(b.front ? { front: b.front } : {}) }, layout)) {
-      // The crown is glass all the way down and wears the shaft's tint, so the whole tower reads as one gilded piece.
-      out.push({ ...p, y: p.y + t.base, tint, accent, lit: p.lit ? 0.75 : 0.4 });
-    }
   });
   return out;
 }

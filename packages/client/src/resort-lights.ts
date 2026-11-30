@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attribute, float, sin, texture, uniform, uv, vec2, vertexColor } from 'three/tsl';
-import { RESORT_BUILDINGS, type Footprint } from '@game/shared';
-import { crownTiers } from './kit/plan';
+import { RESORT_BUILDINGS, RESORT_TOWER, type Footprint } from '@game/shared';
+import { CROWN_TOP, CROWN_TURN } from './resort-tower';
 
 /**
  * The resort's night show: gilt trim by day that burns at night. Everything is one merged mesh with vertex colours (one
@@ -13,7 +13,6 @@ import { crownTiers } from './kit/plan';
  */
 const GOLD = 0xffb43c;
 const WARM = 0xffe2a0;
-const BRONZE = 0xd9953c;
 
 interface Lamp {
   x: number;
@@ -30,6 +29,8 @@ interface Lamp {
   rz?: number;
   /** Tilt about the X axis, radians. */
   rx?: number;
+  /** Turn about +Y after the tilts, radians (fins that lean away from the tower's middle). */
+  ry?: number;
 }
 
 /** A neon ring round a box's perimeter at height y, standing `out` metres proud of the walls. */
@@ -46,26 +47,13 @@ export function resortLamps(buildings: readonly Footprint[] = RESORT_BUILDINGS):
   const out: Lamp[] = [];
   for (const b of buildings) {
     if (b.id === 'casino') {
-      // Corner strips up the shaft in warm gold, and thin rings stepping up it that swell slowly out of step.
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) out.push({ x: b.x + sx * (b.w / 2 + 0.3), y: b.h / 2, z: b.z + sz * (b.d / 2 + 0.3), w: 0.5, h: b.h, d: 0.5, color: WARM, rate: 0.5, phase: (sx + sz) * 0.8 });
-      [24, 48, 72].forEach((y, i) => ring(out, b, y, i % 2 ? WARM : GOLD, 0.9, i * 1.3, 0.3));
-      ring(out, b, b.h + 0.2, GOLD, 0.6, 0, 0.55, 0.35);
-      let top = b.h;
-      for (const t of crownTiers(b)) {
-        ring(out, t, t.base + t.h + 0.1, WARM, 0, 0, 0.35, 0.2);
-        top = t.base + t.h;
+      // The crown: a tulip of slim gold fins on the top stage, tilted out and lit from within at night, and a beacon above.
+      const fins = 8;
+      for (let k = 0; k < fins; k++) {
+        const a = CROWN_TURN + (k / fins) * Math.PI * 2;
+        out.push({ x: RESORT_TOWER.x + Math.cos(a) * 3.2, y: CROWN_TOP + 8.6, z: RESORT_TOWER.z + Math.sin(a) * 3.2, w: 0.8, h: 17, d: 1.8, color: k % 4 === 0 ? WARM : GOLD, rz: -0.24, ry: -a });
       }
-      // The crown: a tulip of slim gold fins, three on each face, tilted out and lit from within at night.
-      for (const side of [-1, 1]) {
-        for (const k of [-1, 0, 1]) {
-          out.push({ x: b.x + side * 4.4, y: top + 8.6, z: b.z + k * 3.6, w: 0.8, h: 17, d: 1.8, color: k === 0 ? WARM : GOLD, rz: -side * 0.24 });
-          out.push({ x: b.x + k * 3.6, y: top + 8.6, z: b.z + side * 4.2, w: 1.8, h: 17, d: 0.8, color: k === 0 ? WARM : GOLD, rx: side * 0.24 });
-        }
-      }
-      // A warm beacon on the crown, breathing slowly.
-      out.push({ x: b.x, y: top + 16.6, z: b.z, w: 1.2, h: 1.2, d: 1.2, color: WARM, rate: 1.6 });
-      // Uplighting on the east face: tall bronze washes between the fins.
-      for (let k = -2; k <= 2; k++) out.push({ x: b.x + b.w / 2 + 0.15, y: 14, z: b.z + k * 5.5, w: 0.3, h: 28, d: 0.9, color: BRONZE, rate: 0.7, phase: k });
+      out.push({ x: RESORT_TOWER.x, y: CROWN_TOP + 16.6, z: RESORT_TOWER.z, w: 1.2, h: 1.2, d: 1.2, color: WARM, rate: 1.6 });
     } else {
       // The wings are outlined in neon at the roof and the first floor, each its own colour.
       const color = b.id === 'casino-arcade' ? GOLD : WARM;
@@ -89,7 +77,7 @@ export class ResortLights {
     this.group.name = 'resort-lights';
     const lamps = resortLamps();
     const parts = lamps.map((l) => {
-      const g = new THREE.BoxGeometry(l.w, l.h, l.d).rotateZ(l.rz ?? 0).rotateX(l.rx ?? 0).translate(l.x, l.y, l.z);
+      const g = new THREE.BoxGeometry(l.w, l.h, l.d).rotateZ(l.rz ?? 0).rotateX(l.rx ?? 0).rotateY(l.ry ?? 0).translate(l.x, l.y, l.z);
       const n = g.attributes.position!.count;
       const c = new THREE.Color(l.color);
       g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(Array.from({ length: n }, () => [c.r, c.g, c.b]).flat()), 3));
