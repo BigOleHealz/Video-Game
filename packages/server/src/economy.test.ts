@@ -9,6 +9,7 @@ import {
   MAX_HEALTH,
   NPC_CASH_MIN,
   NPC_CASH_SPREAD,
+  STARTING_CASH,
 } from '@game/shared';
 import { Room } from './room';
 
@@ -22,7 +23,8 @@ describe('economy', () => {
     const room = new Room(MAINLAND);
     const a = room.addPlayer();
     const e = room.economy;
-    expect(e.cash(a.id)).toBe(0);
+    expect(e.cash(a.id)).toBe(STARTING_CASH);
+    expect(e.pay(a.id, STARTING_CASH, 'stake')).toBe(true);
     expect(e.pay(a.id, 5, 'bet')).toBe(false);
     e.give(a.id, 100, 'win');
     e.give(a.id, 2.5, 'bad');
@@ -37,24 +39,30 @@ describe('economy', () => {
     ]);
   });
 
+  it('the casino charges and pays through the economy', () => {
+    const room = new Room(MAINLAND);
+    expect(room.wallet).toBe(room.economy);
+  });
+
   it('a player who dies drops all their cash, and another player on foot picks it up', () => {
     const room = new Room(MAINLAND);
     const a = room.addPlayer();
     const b = room.addPlayer();
     room.economy.give(a.id, 250, 'test');
+    const carried = STARTING_CASH + 250;
     place(room, b.id, 30, 30);
     room.combat.hurt(a.id, MAX_HEALTH, room.tick, b.id);
     expect(room.economy.cash(a.id)).toBe(0);
     expect(room.economy.drops).toHaveLength(1);
     const bag = room.economy.drops[0]!;
-    expect(bag.cash).toBe(250);
+    expect(bag.cash).toBe(carried);
     // The bag shows to the killer's client once they're near, not from across the map.
     expect(room.dropsFor(b.id)).toHaveLength(Math.hypot(bag.x - 30, bag.z - 30) < DROP_VIEW_RADIUS ? 1 : 0);
     place(room, b.id, bag.x + 0.5, bag.z);
     room.step();
-    expect(room.economy.cash(b.id)).toBe(250);
+    expect(room.economy.cash(b.id)).toBe(STARTING_CASH + carried);
     expect(room.economy.drops).toHaveLength(0);
-    expect(room.snapshotPlayers().find((p) => p.id === b.id)!.cash).toBe(250);
+    expect(room.snapshotPlayers().find((p) => p.id === b.id)!.cash).toBe(STARTING_CASH + carried);
   });
 
   it('no pickup from inside a car', () => {
@@ -63,10 +71,10 @@ describe('economy', () => {
     room.economy.drop(10, 0, 10, 50, room.tick);
     place(room, a.id, 10, 10, 1);
     room.economy.step(room.tick);
-    expect(room.economy.cash(a.id)).toBe(0);
+    expect(room.economy.cash(a.id)).toBe(STARTING_CASH);
     place(room, a.id, 10, 10);
     room.economy.step(room.tick);
-    expect(room.economy.cash(a.id)).toBe(50);
+    expect(room.economy.cash(a.id)).toBe(STARTING_CASH + 50);
   });
 
   it('a killed pedestrian drops a little cash', () => {

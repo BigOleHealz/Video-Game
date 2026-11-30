@@ -4,6 +4,11 @@
  * little. Anyone on foot who walks over a bag takes it. Bags lie for three minutes.
  */
 
+/**
+ * Cash a new player starts with. The old game started wallets at $0; until heists and jobs give a
+ * way to earn, a stake keeps the casino playable. One number to change.
+ */
+export const STARTING_CASH = 500;
 /** A bag lies this long (ticks) before it's gone. */
 export const DROP_LIFETIME_TICKS = 3 * 60 * 30;
 /** Bags in the world at once; the oldest goes when a new one would pass this. */

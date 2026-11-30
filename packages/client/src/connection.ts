@@ -1,8 +1,9 @@
-import { decode, encode, MessageType, PROTOCOL_VERSION, type InputCommand, type SnapshotMessage } from '@game/shared';
+import { decode, encode, MessageType, PROTOCOL_VERSION, type CasinoStateMessage, type InputCommand, type SnapshotMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number): void;
   onSnapshot(snapshot: SnapshotMessage): void;
+  onCasino?(state: CasinoStateMessage): void;
   onClose(reason: string): void;
 }
 
@@ -30,6 +31,11 @@ export class Connection {
     if (this.open) this.ws.send(encode({ type: MessageType.Input, inputs: this.recent }));
   }
 
+  /** A casino button press (Bet, Hit, Stand, Double, Leave, Sit); `arg` is the wager or seat. */
+  sendCasino(action: number, arg = 0): void {
+    if (this.open) this.ws.send(encode({ type: MessageType.CasinoAction, action, arg }));
+  }
+
   dispose(): void {
     this.ws.removeEventListener('message', this.onMessage);
     this.ws.removeEventListener('close', this.onCloseEvent);
@@ -40,6 +46,7 @@ export class Connection {
     const message = decode(event.data);
     if (message.type === MessageType.Hello) this.events.onHello(message.playerId, message.tick);
     else if (message.type === MessageType.Snapshot) this.events.onSnapshot(message);
+    else if (message.type === MessageType.CasinoState) this.events.onCasino?.(message);
   };
 
   private onCloseEvent = (event: CloseEvent): void => {

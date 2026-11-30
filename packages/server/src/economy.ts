@@ -8,6 +8,7 @@ import {
   NPC_CASH_SPREAD,
   PICKUP_HEIGHT,
   PICKUP_RADIUS,
+  STARTING_CASH,
   type CashDrop,
   type Rng,
   type Simulation,
@@ -58,6 +59,11 @@ export class Economy {
     if (!Number.isInteger(amount) || amount <= 0) return;
     this.balances.set(id, this.cash(id) + amount);
     this.log(id, amount, reason);
+  }
+
+  /** A new player: their starting cash. */
+  join(id: number): void {
+    this.give(id, STARTING_CASH, 'starting cash');
   }
 
   /** Forget a player who left (their cash goes with them until accounts keep it). */

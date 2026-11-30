@@ -1,5 +1,8 @@
 import { PROTOCOL_VERSION } from '../constants';
 import type { InputCommand } from '../input';
+import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
+
+export * from './casino-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
 import { MAX_DROPS_PER_SNAPSHOT, type CashDrop } from '../economy';
 
@@ -7,6 +10,8 @@ export const MessageType = {
   Hello: 1,
   Input: 2,
   Snapshot: 3,
+  CasinoAction: CASINO_ACTION_TYPE,
+  CasinoState: CASINO_STATE_TYPE,
 } as const;
 
 /** Server → client on connect: who you are and where the world clock is. */
@@ -113,7 +118,7 @@ export interface SnapshotMessage {
   drops?: CashDrop[];
 }
 
-export type Message = HelloMessage | InputMessage | SnapshotMessage;
+export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage;
 
 const HEADER = 2;
 const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 1;
@@ -147,6 +152,7 @@ export function encode(message: Message): ArrayBuffer {
   let size = HEADER;
   if (message.type === MessageType.Hello) size += 4 + 4;
   else if (message.type === MessageType.Input) size += 1 + message.inputs.length * INPUT_BYTES;
+  else if (message.type === MessageType.CasinoAction || message.type === MessageType.CasinoState) size += casinoSize(message);
   else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
@@ -168,6 +174,8 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint32(o, (input.view ?? 0) >>> 0); o += 4;
       view.setUint8(o++, input.buttons & 0xff);
     }
+  } else if (message.type === MessageType.CasinoAction || message.type === MessageType.CasinoState) {
+    writeCasino(message, view, o);
   } else {
     view.setUint32(o, message.tick); o += 4;
     view.setUint32(o, message.ack >>> 0); o += 4;
@@ -384,6 +392,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       drops.push({ id, x, y, z });
     }
     return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops };
+  }
+  if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
+    try {
+      return readCasino(type, view, o, need);
+    } catch (error) {
+      if (error instanceof CasinoCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
   }
   throw new ProtocolError(`unknown message type ${type}`);
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, Buttons, buildingsByCell, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
@@ -7,6 +7,8 @@ import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
 import { Hud } from './hud';
+import { CasinoUi } from './casino-ui';
+import { CasinoRoom } from './casino-room';
 import { Tracers } from './tracers';
 import { CashBags } from './cash-bags';
 import { Effects } from './fx';
@@ -30,10 +32,14 @@ import { GameAudio } from './audio/game-audio';
 
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
 const INTERP_DELAY_TICKS = 3;
+/** Offsets pedestrian ids from player ids in the audio's footstep tracking. */
+const PED_AUDIO_ID = 1_000_000;
 const PLAYER_MODEL = 'characters/civilian-1';
 /** Clips for the player model's skeleton: every female Rocketbox avatar shares rocketbox/female, every male rocketbox/male. */
 const PLAYER_CLIPS = 'rocketbox/female';
 const CAR_MODEL = 'cheetah-supercar';
+/** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
+const DEALER_ID = -1;
 
 function deviceHints(): DeviceHints {
   const nav = navigator as Navigator & { deviceMemory?: number };
@@ -179,7 +185,9 @@ async function main(): Promise<void> {
   world.scene.add(pedView.group);
   // Officers carry the sidearm, posed like a player's.
   pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
-  if (haveAssets) void pedView.warm(renderer, world.scene, camera);
+  /** True once the pedestrian and officer cast is loaded and compiled (or there is nothing to warm). */
+  let pedsWarm = !haveAssets;
+  if (haveAssets) void pedView.warm(renderer, world.scene, camera).finally(() => { pedsWarm = true; });
   const fxSeen = new Set<number>();
 
   const input = new InputSampler(renderer.domElement);
@@ -187,6 +195,11 @@ async function main(): Promise<void> {
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
   const hud = new Hud();
+  /** The casino table as the server last described it, while we are inside the gaming room. */
+  let casino: CasinoStateMessage | null = null;
+  let casinoRoom: CasinoRoom | null = null;
+  let wasSeated = false;
+  const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
   const bags = new CashBags();
@@ -240,6 +253,20 @@ async function main(): Promise<void> {
       predictor ??= new Predictor(sim, playerId);
       predictor.reconcile({ ...self }, snapshot.vehicles, snapshot.ack);
     },
+    onCasino(state) {
+      casino = state.inside ? state : null;
+      casinoUi.update(state);
+      if (state.inside) {
+        if (!casinoRoom) {
+          casinoRoom = new CasinoRoom(profile.tier !== 'low');
+          world.scene.add(casinoRoom.group);
+        }
+        casinoRoom.showTable(state);
+      } else if (casinoRoom) {
+        casinoRoom.dispose();
+        casinoRoom = null;
+      }
+    },
     onClose(reason) {
       status = `disconnected: ${reason}`;
     },
@@ -248,6 +275,10 @@ async function main(): Promise<void> {
   const debug = {
     get playerId() { return playerId; },
     get status() { return status; },
+    /** The casino table state while inside the gaming room, else null; and a way to press its buttons. */
+    get casino() { return casino; },
+    get casinoRoom() { return !!casinoRoom; },
+    casinoAction: (action: number, arg = 0) => connection.sendCasino(action, arg),
     get snapshots() { return snapshotCount; },
     get pending() { return predictor?.pendingCount ?? 0; },
     get self() { return predictor?.state ? { ...predictor.state } : null; },
@@ -271,6 +302,7 @@ async function main(): Promise<void> {
     vehicles: [] as VehicleSnapshot[],
     peds: [] as PedSnapshot[],
     get pedsDrawn() { return pedView.drawn; },
+    get pedsWarm() { return pedsWarm; },
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },
@@ -291,6 +323,29 @@ async function main(): Promise<void> {
     setTime: (h: number) => { hour = h; world.setTimeOfDay(h); },
     setYaw: (yaw: number) => { input.yaw = yaw; },
     setPitch: (pitch: number) => { input.pitch = pitch; },
+    /**
+     * For tests: aims at a point (over the shoulder, as the server traces the shot) and reports
+     * whether the shot would get there: no wall, car or other player in the way.
+     */
+    aim: (x: number, y: number, z: number): boolean => {
+      const me = predictor?.state;
+      if (!me) return false;
+      let yaw = Math.atan2(-(x - me.x), -(z - me.z));
+      for (let k = 0; k < 3; k++) yaw = Math.atan2(-(x - (me.x + Math.cos(yaw) * SHOULDER_OFFSET)), -(z - (me.z - Math.sin(yaw) * SHOULDER_OFFSET)));
+      const flat = Math.hypot(x - (me.x + Math.cos(yaw) * SHOULDER_OFFSET), z - (me.z - Math.sin(yaw) * SHOULDER_OFFSET));
+      const ray0 = aimRay(me.x, me.y, me.z, yaw, 0);
+      const pitch = Math.atan2(y - ray0.oy, flat);
+      input.yaw = yaw;
+      input.pitch = pitch;
+      const ray = aimRay(me.x, me.y, me.z, yaw, pitch);
+      const dist = Math.hypot(x - ray.ox, y - ray.oy, z - ray.oz);
+      const wall = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, dist)?.t ?? Infinity;
+      if (wall < dist - 0.3) return false;
+      return debug.remotes.every((r) => {
+        const t = (r.x - ray.ox) * ray.dx + (r.z - ray.oz) * ray.dz;
+        return t < 0 || t > dist || Math.hypot(ray.ox + ray.dx * t - r.x, ray.oz + ray.dz * t - r.z) > 1.2;
+      });
+    },
     /** Screenshot camera: [x, y, z, targetX, targetY, targetZ], or null to follow the player again. */
     view: null as number[] | null,
   };
@@ -328,7 +383,10 @@ async function main(): Promise<void> {
     while (accumulator >= TICK_DT) {
       accumulator -= TICK_DT;
       if (!predictor || !connection.open) continue;
-      const cmd = quantizeInput(input.sample());
+      const raw = input.sample();
+      // On the gaming floor nobody fires; at the table you stay put (the server holds the seat too).
+      const seated = casinoUi.seat >= 0;
+      const cmd = quantizeInput(casino ? { ...raw, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: raw.buttons & ~(Buttons.Fire | (seated ? Buttons.Sprint : 0)) } : raw);
       previous = predictor.visual;
       predictor.apply(cmd);
       connection.sendInput(cmd);
@@ -353,7 +411,15 @@ async function main(): Promise<void> {
       avatar.position.set(p.x, p.y, p.z);
       avatar.rotation.y = p.yaw;
     }
-    for (const id of [...avatars.keys()]) if (id !== playerId && !seen.has(id)) removeAvatar(id);
+    for (const id of [...avatars.keys()]) if (id !== playerId && id !== DEALER_ID && !seen.has(id)) removeAvatar(id);
+    // The dealer stands behind the table while the gaming room is loaded.
+    if (casinoRoom) {
+      const dealer = avatarFor(DEALER_ID);
+      dealer.position.set(BLACKJACK_DEALER.x, 0, BLACKJACK_DEALER.z);
+      dealer.rotation.y = BLACKJACK_DEALER.yaw;
+    } else if (avatars.has(DEALER_ID)) removeAvatar(DEALER_ID);
+    // The gaming room is a pocket south of the map: only people in the same side of the wall are drawn.
+    const selfRoom = predictor?.state ? inCasinoRoom(predictor.state.x, predictor.state.z) : false;
 
     // Vehicles: the one we drive comes from prediction, the rest are interpolated.
     const driving = predictor?.state?.vehicle ?? 0;
@@ -372,7 +438,7 @@ async function main(): Promise<void> {
     fxSeen.clear();
     for (const id of seenCars) fxSeen.add(id);
     // Remote drivers sit inside their car, so hide their avatar; the dead vanish until ragdolls arrive.
-    for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0 && p.health > 0;
+    for (const p of remotes) avatars.get(p.id)!.visible = p.vehicle === 0 && p.health > 0 && inCasinoRoom(p.x, p.z) === selfRoom;
 
     // Local player: prediction plus smoothed correction.
     const self = predictor?.state;
@@ -405,12 +471,26 @@ async function main(): Promise<void> {
     }
 
     // Third-person orbit camera, further back in a car.
-    const distance = driving ? 7.5 : 5;
+    const seatedNow = casinoUi.seat >= 0;
+    if (seatedNow && !wasSeated) {
+      // Sitting down: face the dealer and let go of the mouse so the buttons can be clicked.
+      input.yaw = 0;
+      input.pitch = -0.6;
+      document.exitPointerLock?.();
+    }
+    wasSeated = seatedNow;
+    const distance = driving ? 7.5 : seatedNow ? 3.2 : casino ? 3.6 : 5;
     camera.position.set(
       target.x + Math.sin(input.yaw) * Math.cos(input.pitch) * distance,
       Math.max(0.3, target.y - Math.sin(input.pitch) * distance),
       target.z + Math.cos(input.yaw) * Math.cos(input.pitch) * distance,
     );
+    // Inside the gaming room the orbit camera stays within its walls and ceiling.
+    if (casino) {
+      camera.position.x = Math.max(CASINO_ROOM.x - CASINO_ROOM.hx + 0.4, Math.min(CASINO_ROOM.x + CASINO_ROOM.hx - 0.4, camera.position.x));
+      camera.position.z = Math.max(CASINO_ROOM.z - CASINO_ROOM.hz + 0.4, Math.min(CASINO_ROOM.z + CASINO_ROOM.hz - 0.4, camera.position.z));
+      camera.position.y = Math.min(CASINO_ROOM.height - 0.4, camera.position.y);
+    }
     camera.lookAt(target);
     if (debug.view) {
       camera.position.fromArray(debug.view);
@@ -443,17 +523,17 @@ async function main(): Promise<void> {
     bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
     if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, cash: selfSnap.cash });
+    const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
+    debug.peds = peds;
     audio.update({
       dt: frameDt,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
-      walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: driving }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 })),
+      walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: driving }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 }))),
       cars: vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, driver: v.driver, wrecked: v.wrecked, health: v.health })),
       driving,
       own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
     fleet.update(carPoses);
-    const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
-    debug.peds = peds;
     pedView.update(peds, camera, frameDt);
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night));
     fx.shakeCamera(camera, frameDt);
@@ -464,6 +544,7 @@ async function main(): Promise<void> {
     signs?.setNight(world.night);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);
+    if (predictor?.state) casinoUi.frame(predictor.state.x, predictor.state.z, estimatedTick);
     frame.setNight(world.night);
     lamps.update(target);
     frame.render();
@@ -483,6 +564,8 @@ async function main(): Promise<void> {
     unmountTouch?.();
     unmountStats?.();
     hud.dispose();
+    casinoUi.dispose();
+    casinoRoom?.dispose();
     tracers.dispose();
     bags.dispose();
     fx.dispose();
