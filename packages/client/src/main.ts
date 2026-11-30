@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
+import { aimRay, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, bailVelocity, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
 import { COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -62,10 +62,11 @@ import { Effects } from './fx';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { Gibs, KillDirector } from './shark-kill';
-import { CarFleet, type CarPose } from './car-fleet';
+import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
+import { ViewShadowTest } from './shadow-casters';
 import { orbitPosition } from './orbit-camera';
 import { stylesFor, styleIndexFor } from './car-styles';
-import { PedestrianView } from './pedestrians-view';
+import { PED_CAST, POLICE_CAST, PedestrianView } from './pedestrians-view';
 import { DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { PoliceLights } from './police-lights';
@@ -475,10 +476,14 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const f = fleets[i]!;
     if (fleetRequested[i] || !haveAssets || !assets.has(f.style.model)) return;
     fleetRequested[i] = true;
-    void assets.instantiate(f.style.model, profile.tier === 'high' ? 0 : 1).then((model) => f.setModel(model)).catch((e: unknown) => console.warn(`car ${f.style.id} failed to load`, e));
+    void assets.instantiate(f.style.model, profile.carLod).then((model) => f.setModel(model)).catch((e: unknown) => console.warn(`car ${f.style.id} failed to load`, e));
   };
   loadFleet(0);
   const carPoses: CarPose[] = [];
+  const carView = new ViewShadowTest();
+  /** Debug: draw no cars, drivers or people, so the perf check can count the rest of the world on its own. */
+  let hideTraffic = false;
+  const carCentre = new THREE.Vector3();
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
   const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
@@ -505,6 +510,18 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const fxSeen = new Set<number>();
   /** Bodies go limp on death and knockdowns. Only so many simulate at once (older ones freeze where they lie). */
   const ragdolls = new Ragdolls(sim.physics, profile.tier === 'low' ? 3 : profile.tier === 'high' ? 10 : 6);
+  /** Each player's last seat: the slide they'd bail out with (shared bailVelocity, as the server gives it) and when. */
+  const lastSeat = new Map<number, { launch: { vx: number; vz: number } | null; at: number }>();
+  /** The bail slide for a player on foot who left a car within the last second and a half, else null. */
+  const bailLaunch = (id: number, now: number): { vx: number; vz: number } | null => {
+    const seat = lastSeat.get(id);
+    if (!seat) return null;
+    if (now - seat.at > 1500) {
+      lastSeat.delete(id);
+      return null;
+    }
+    return seat.launch;
+  };
   pedView.ragdolls = ragdolls;
   // A car knocking someone down: a thud from the spot, and a jolt through the camera if it's the car we're driving.
   ragdolls.onCarHit = (car, x, z, speed) => {
@@ -574,7 +591,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   world.scene.add(volleyView.group);
   const volley = new Volley(detectTouch(location.search), (kind, at) => audio.volley(kind, at));
   /** Harbor Key Beach Club: the deck, pool, bar, cabanas and DJ stage (its cast are posted pedestrians). */
-  const beachClubView = new BeachClubView(profile.tier !== 'low', profile.drawDistance);
+  const beachClubView = new BeachClubView(profile.tier !== 'low', profile.drawDistance, sim.props.props.filter((p) => p.kind >= PropKind.Stool && p.kind <= PropKind.Daybed));
   world.scene.add(beachClubView.group);
   /** Harbor Key beach's sunbeds, umbrellas and dune grass. */
   const beachView = new BeachView(CITY, profile);
@@ -589,6 +606,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     if (prop.kind === PropKind.LampPost) lamps.place(id - firstLamp, pose);
     else if (prop.kind === PropKind.Hoop) placeRig(courtView.hoop, prop, pose);
     else if (prop.kind === PropKind.VolleyNet) placeRig(volleyView.rig, prop, pose);
+    else if (prop.kind >= PropKind.Stool) beachClubView.placeProp(id, pose);
     else beachView.placeProp(id, pose);
   });
   /** Harbor Key Skate Park: the pad and its fun boxes and rails, the boards and bikes, and the run's line and calls. */
@@ -920,6 +938,21 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
 
   const debug = {
     get playerId() { return playerId; },
+    /** Hides cars, drivers and people (see {@link trafficWorst}). */
+    set hideTraffic(on: boolean) { hideTraffic = on; },
+    /**
+     * The most triangles traffic can add to a frame on this tier: the cap of cars and people each at the
+     * heaviest model they can wear, cars and walkers in both passes. Infinity when cars aren't capped.
+     * The perf check adds this to the world counted without traffic, so it doesn't depend on the street.
+     */
+    trafficWorst: () => {
+      if (!Number.isFinite(profile.maxCars) || !haveAssets) return Infinity;
+      const heaviest = (models: string[], lod: number) => Math.max(0, ...models.map((m) => assets.triangles(m, lod)));
+      const people = [...PED_CAST.slice(0, pedCast), ...POLICE_CAST].map((c) => c.model);
+      const characterLod = profile.tier === 'high' ? 0 : 1;
+      const cars = profile.maxCars * heaviest(stylesFor(profile.carStyles).map((st) => st.model), profile.carLod) * 2;
+      return cars + pedLimit * heaviest(people, characterLod) * 2 + driverLimit * heaviest(people, characterLod);
+    },
     get status() { return status; },
     /** The room we're in ("bay-1"). */
     get room() { return roomId; },
@@ -1323,8 +1356,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       seenCars.add(v.id);
       const predicted = v.id === driving ? sim.vehicles.get(driving) : undefined;
       // Our own car is drawn where prediction puts it (set below), and its smoke starts there too.
-      fx.car(predicted ? { ...v, x: predicted.x, y: predicted.y, z: predicted.z, yaw: predicted.yaw, speed: predicted.speed, lateral: predicted.lateral, wheelspin: predicted.wheelspin } : v, frameDt);
-      if (isBoat(v)) {
+      // A boat gets no wheel spray or tyre smoke: those drew white puffs up over its deck.
+      const boat = isBoat(v);
+      fx.car(predicted ? { ...v, x: predicted.x, y: predicted.y, z: predicted.z, yaw: predicted.yaw, speed: predicted.speed, lateral: predicted.lateral, wheelspin: predicted.wheelspin, boat } : { ...v, boat }, frameDt);
+      if (boat) {
         boatPoses.push(v);
         continue;
       }
@@ -1582,12 +1617,24 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const viewTick = Math.round(estimatedTick - INTERP_DELAY_TICKS);
     const swimmers = new Set<number>(remotes.filter(swimmingPose).map((p) => p.id));
     if (predictor?.state && swimmingPose(predictor.state)) swimmers.add(playerId);
+    // Who's seated, and in what: a bail out of it tumbles with the server's slide instead of being hit by its own car.
+    for (const p of remotes) {
+      const car = p.vehicle ? vehicles.find((v) => v.id === p.vehicle) : undefined;
+      if (car) lastSeat.set(p.id, { launch: isBoat(car) ? null : bailVelocity(car), at: now });
+    }
+    const seat = self?.vehicle ? sim.vehicles.get(self.vehicle) : undefined;
+    if (seat) lastSeat.set(playerId, { launch: isBoat(seat) ? null : bailVelocity(seat), at: now });
     for (const p of remotes) {
       const avatar = avatars.get(p.id);
-      if (avatar?.visible && p.vehicle === 0) modes.set(p.id, ragdolls.track(`p${p.id}`, avatar, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick: viewTick }, frameDt, () => locomotion.get(p.id)?.getUp() ?? null));
+      if (avatar?.visible && p.vehicle === 0) modes.set(p.id, ragdolls.track(`p${p.id}`, avatar, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick: viewTick, launch: bailLaunch(p.id, now) }, frameDt, () => locomotion.get(p.id)?.getUp() ?? null));
     }
     const mine = avatars.get(playerId);
-    if (mine?.visible && self && selfSnap && !self.vehicle) modes.set(playerId, ragdolls.track(`p${playerId}`, mine, { id: playerId, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y, alive: selfSnap.health > 0, down: selfSnap.down, tick: buffer.latestTick }, frameDt, () => locomotion.get(playerId)?.getUp() ?? null));
+    if (mine?.visible && self && selfSnap && !self.vehicle) {
+      // A bail is predicted (the slide starts at once), so go down with the prediction rather than a round trip later.
+      const launch = bailLaunch(playerId, now);
+      const down = selfSnap.down || (!!launch && !!predictor?.state?.down);
+      modes.set(playerId, ragdolls.track(`p${playerId}`, mine, { id: playerId, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y, alive: selfSnap.health > 0, down, tick: buffer.latestTick, launch }, frameDt, () => locomotion.get(playerId)?.getUp() ?? null));
+    }
     // Carjack door pull: progress through the pull from the ticks left (ours from prediction, so it starts on time).
     // The walk round to the door is ordinary locomotion; the pull layer covers only the time at the door.
     // The high-dive's clips: fetched the first time we're near the tower or see anyone on it.
@@ -1768,18 +1815,34 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       own: own && ownSnap ? { id: driving, x: own.x, y: own.y, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, wheelspin: own.wheelspin, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
     for (const list of fleetCars) list.length = 0;
+    // Low draws only the nearest few cars in view, so busy traffic can't push the frame over its triangle budget.
+    carView.setCamera(camera);
+    const seatedCars = new Set<CarPose>();
+    for (const st of seatings.values()) if (st.car) seatedCars.add(st.car);
+    const shownCars = Number.isFinite(profile.maxCars)
+      ? nearestCars(carPoses, camera.position, profile.carRange, profile.maxCars, (car) => carView.inView(carCentre.set(car.x, car.y + 1, car.z), CAR_CULL_RADIUS), (car) => seatedCars.has(car))
+      : carPoses;
     for (const car of carPoses) {
       const f = styleIndexFor(car.id, car.police, profile.carStyles);
       // A style loads when its first car comes into range; the patrol sedan as soon as any patrol car exists, so it's in before one is near.
       if (f > 0 && !fleetRequested[f] && (car.police || Math.hypot(car.x - camera.position.x, car.z - camera.position.z) < profile.carRange)) loadFleet(f);
+    }
+    for (const car of shownCars) {
+      const f = styleIndexFor(car.id, car.police, profile.carStyles);
       fleetCars[fleets[f]!.loaded ? f : 0]!.push(car);
     }
     fleets.forEach((f, i) => f.update(fleetCars[i]!, frameDt, camera, profile.carRange));
+    props?.cullPalms(camera);
     // Hulls are drawn round the viewer: the screenshot camera's target when it's set, like the streamed cells.
     marine.update(boatPoses, frameDt, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : target);
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
-    policeLights.update(carPoses, camera, now / 1000);
-    drivers.update(carPoses, camera);
+    policeLights.update(shownCars, camera, now / 1000);
+    drivers.update(shownCars, camera);
+    if (hideTraffic) {
+      for (const f of fleets) f.group.visible = false;
+      drivers.group.visible = false;
+    }
+    pedView.group.visible = !hideTraffic;
     // Players at the controls: carried with the car body or the hull as drawn this frame, hands on the wheel or bars.
     for (const [id, st] of seatings) {
       const avatar = avatars.get(id);

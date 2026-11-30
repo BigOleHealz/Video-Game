@@ -6,10 +6,10 @@ import type { VehicleState } from './vehicle';
  * client's prediction move them the same way), and hurt in proportion to how fast the car was going.
  */
 export const CAR_BAIL_SPEED = 5;
-/** The share of the car's velocity the body carries out of the door. */
-export const CAR_BAIL_CARRY = 0.6;
-/** The fastest a bailing body slides (m/s): with the knockdown slide's braking that's at most about 9 m along the road. */
-export const CAR_BAIL_MAX_SLIDE = 11;
+/** The share of the car's velocity the body carries out of the door: a roll and a slide, not a launch. */
+export const CAR_BAIL_CARRY = 0.5;
+/** The fastest a bailing body slides (m/s): with the knockdown slide's braking that's at most about 4.6 m along the road. */
+export const CAR_BAIL_MAX_SLIDE = 8;
 /** Damage per m/s of car speed over CAR_BAIL_SPEED, and the most a bail does. */
 export const CAR_BAIL_DAMAGE_PER_MS = 2.2;
 export const CAR_BAIL_MAX_DAMAGE = 75;

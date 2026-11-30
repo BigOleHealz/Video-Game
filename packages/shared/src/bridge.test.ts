@@ -255,6 +255,29 @@ describe('the drawbridge', () => {
     return { server, client, airborne, crashed };
   }
 
+  it('a car flat out over the closed bridges follows the deck over the crests both ways, never flying off them', () => {
+    for (const b of bridges) {
+      for (const dir of [1, -1]) {
+        const s = new Simulation(CITY);
+        const yaw = dir > 0 ? 0 : Math.PI;
+        const z0 = dir > 0 ? b.south + 20 : b.north - 20;
+        s.setVehicle({ ...createVehicle(900, b.x + dir * 3, z0, yaw), speed: 58, driver: 1 });
+        s.setPlayer(1, { x: b.x + dir * 3, y: 0, z: z0, vx: 0, vz: 0, yaw, vehicle: 900 });
+        let crossed = false;
+        for (let i = 0; i < 30 * 4 && !crossed; i++) {
+          s.applyInput(1, { seq: i + 1, moveX: 0, moveZ: -1, yaw, buttons: 0 }, TICK_DT);
+          const v = s.vehicles.get(900)!;
+          expect(v.vy).toBeUndefined();
+          const deck = deckAt(b, v.z);
+          if (overBridge(b, v.x, v.z) && deck) expect(v.y).toBeCloseTo(deck.h, 1);
+          crossed = dir > 0 ? v.z < b.north - 5 : v.z > b.south + 5;
+        }
+        expect(crossed).toBe(true);
+        s.dispose();
+      }
+    }
+  });
+
   it('launches a fast car off the south leaf, over the gap, onto the north leaf, and the client predicts the flight exactly', () => {
     let top = 0;
     const { server, client, airborne, crashed } = openRun({ z: causeway.openSouth + 30, speed: 22 }, 30 * 5, (s) => {

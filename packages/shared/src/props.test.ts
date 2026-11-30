@@ -6,7 +6,8 @@ import { createVehicle } from './vehicle';
 import { CITY } from './world/city';
 import { MAINLAND } from './world/mainland';
 import { BEACH_SETS } from './leisure/beach';
-import { knockableProps, knockDamage, knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PropField, PropKind, propGround, simulateKnock, simulateTumble, tumbleLength, tumblePose, type KnockableProp, type PropPose } from './props';
+import { CLUB_DECK, CLUB_LOOSE } from './leisure/beach-club';
+import { knockableProps, knockDamage, knockPush, propColliders, PROP_KINDS, PROP_MAX_LAUNCH, PropField, PropKind, propGround, simulateKnock, simulateTumble, tumbleLength, tumblePose, type KnockableProp, type PropPose } from './props';
 
 beforeAll(() => initPhysics());
 
@@ -26,9 +27,10 @@ const upY = (p: PropPose) => 1 - 2 * (p.qx * p.qx + p.qz * p.qz);
 const topOf = (p: PropPose, h: number) => ({ x: p.x + h * 2 * (p.qx * p.qy - p.qw * p.qz), y: p.y + h * upY(p), z: p.z + h * 2 * (p.qy * p.qz + p.qw * p.qx) });
 
 describe('knockable props', () => {
-  it('are the beach sunbeds (two loungers and an umbrella a set), the hoop, the net and every street lamp, ids in order', () => {
+  it('are the beach sunbeds (two loungers and an umbrella a set), the hoop, the net, the club furniture and every street lamp, ids in order', () => {
     const props = knockableProps(CITY);
-    expect(props).toHaveLength(BEACH_SETS.length * 3 + 2 + CITY.lamps.length);
+    expect(props).toHaveLength(BEACH_SETS.length * 3 + 2 + CLUB_LOOSE.length + CITY.lamps.length);
+    expect(CLUB_LOOSE.length).toBe(4 + 3 + 4 + 1); // stools, daybeds, sofas, the bar-side table
     props.forEach((p, i) => expect(p.id).toBe(i));
     expect(props.filter((p) => p.kind === PropKind.Umbrella)).toHaveLength(BEACH_SETS.length);
     expect(props.filter((p) => p.kind === PropKind.Hoop)).toHaveLength(1);
@@ -181,6 +183,39 @@ describe('heavy props', () => {
     sim.vehicles.get(1)!.x += 10;
     expect(sim.restoreKind(PropKind.Hoop)).toEqual([hoop.id]);
     expect(sim.props.isStanding(hoop.id)).toBe(true);
+  });
+});
+
+describe('the Beach Club', () => {
+  it('a car drives up onto the deck, through a sofa and on across the dance floor', () => {
+    const sim = new Simulation(CITY);
+    const sofa = sim.props.props.find((p) => p.kind === PropKind.Sofa)!; // the sunset lounge's, by the deck's east edge
+    // From the sand east of the deck, heading west.
+    const v = createVehicle(1, CLUB_DECK.x + CLUB_DECK.w / 2 + 4, sofa.z, Math.PI / 2);
+    v.speed = 9;
+    sim.setVehicle(v);
+    const car = sim.vehicles.get(1)!;
+    for (let i = 0; i < 40; i++) sim.driveAI(car, { throttle: 0.3, steer: 0 }, TICK_DT);
+    expect(sim.props.isStanding(sofa.id)).toBe(false);
+    expect(car.x).toBeLessThan(sofa.x - 2);
+    expect(car.y).toBeCloseTo(CLUB_DECK.y, 3);
+    expect(car.speed).toBeGreaterThan(5);
+  });
+
+  it('knocked furniture tumbles from the deck and comes to rest on it, or in the pool', () => {
+    const stool = knockableProps(CITY).find((p) => p.kind === PropKind.Stool)!;
+    const k = PROP_KINDS[PropKind.Stool].colliders[0]!;
+    expect(propColliders(stool)[0]!.y).toBeCloseTo(CLUB_DECK.y + k.y, 5);
+    // Along the bar: it lands on the deck.
+    const frames = simulateKnock(stool, { at: 4, vx: 0, vz: -5 }, ground);
+    expect(frames[1]).toBeCloseTo(CLUB_DECK.y, 4); // the foot starts on the deck
+    const rest = tumblePose(frames, 99, pose());
+    expect(rest.z).toBeLessThan(stool.z - 0.5);
+    expect(rest.y).toBeGreaterThan(CLUB_DECK.y - 0.5);
+    expect(rest.y).toBeLessThan(CLUB_DECK.y + 0.6);
+    // Out over the pool: it ends up in the water, down on the pool's floor side.
+    const wet = tumblePose(simulateKnock(stool, { at: 4, vx: 6, vz: 0 }, ground), 99, pose());
+    expect(wet.y).toBeLessThan(0);
   });
 });
 
