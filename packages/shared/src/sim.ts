@@ -1,4 +1,5 @@
 import { Buttons, stepPlayer, type PlayerState } from './movement';
+import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
@@ -15,9 +16,12 @@ export interface SimPlayer extends PlayerState {
   vehicle: number;
   /** 0 while dead (the server owns damage and respawn). Missing means full health. */
   health?: number;
+  /** Knocked down (server-owned, in the snapshot): alive but can't move, drive or fire until they get up. */
+  down?: boolean;
 }
 
 export const isDead = (p: SimPlayer): boolean => p.health !== undefined && p.health <= 0;
+export const isDown = (p: SimPlayer): boolean => p.down === true && !isDead(p);
 
 /**
  * The shared gameplay simulation: players on foot or driving, vehicles, and
@@ -123,6 +127,24 @@ export class Simulation {
     if (isDead(p)) {
       p.vx = 0;
       p.vz = 0;
+      return;
+    }
+    // Knocked down: no control, just the knockback slide (same on the server and in prediction).
+    if (p.down) {
+      const speed = Math.hypot(p.vx, p.vz);
+      if (speed === 0) return;
+      const k = Math.max(0, speed - KNOCKBACK_DECEL * dt) / speed;
+      if (k === 0) {
+        p.vx = p.vz = 0;
+        return;
+      }
+      const resolved = this.physics.moveCharacter(id, p.vx * k * dt, p.vz * k * dt);
+      p.vx = (resolved.x - p.x) / dt;
+      p.vz = (resolved.z - p.z) / dt;
+      if (Math.hypot(p.vx, p.vz) < 0.01) p.vx = p.vz = 0;
+      p.x = resolved.x;
+      p.y = resolved.y;
+      p.z = resolved.z;
       return;
     }
     if (input.buttons & Buttons.Use) this.toggleVehicle(id, p);

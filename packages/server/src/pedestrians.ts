@@ -7,6 +7,7 @@ import {
   PED_RUN_SPEED,
   PED_WALK_SPEED,
   signalLight,
+  KNOCKDOWN_TICKS,
   TICK_DT,
   type PedSnapshot,
   type Rng,
@@ -14,6 +15,8 @@ import {
   type Target,
   type WalkNode,
 } from '@game/shared';
+
+import { slide } from './knockback';
 
 /** People on the mainland sidewalks at once. */
 export const PED_COUNT = 16;
@@ -49,6 +52,14 @@ interface Ped {
   fleeX: number;
   fleeZ: number;
   diedAt: number;
+  /** Tick the person gets up, 0 when standing. */
+  downUntil: number;
+  /** Knockback velocity while down. */
+  kvx: number;
+  kvz: number;
+  /** Where a slide left them off their path; place() adds it and it fades once they're up. */
+  ox: number;
+  oz: number;
 }
 
 /**
@@ -89,7 +100,7 @@ export class Pedestrians {
     const ped: Ped = {
       id, x: node.x, y: 0, z: node.z, yaw: 0, from: at, to, s: force ? 0 : this.rng.next() * this.edgeLength(at, to) * 0.8,
       speed: PED_WALK_SPEED * (0.85 + this.rng.next() * 0.3), health: PED_HEALTH, look: this.rng.int(0, PED_LOOKS),
-      lane: (this.rng.next() - 0.5) * 1.4, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0,
+      lane: (this.rng.next() - 0.5) * 1.4, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0,
     };
     this.peds.set(id, ped);
     this.place(ped);
@@ -111,8 +122,8 @@ export class Pedestrians {
     const dz = (b.z - a.z) / len;
     const t = Math.min(1, p.s / len);
     // The driver's-right convention: (-dz, dx) is to the walker's right.
-    p.x = a.x + (b.x - a.x) * t - dz * p.lane;
-    p.z = a.z + (b.z - a.z) * t + dx * p.lane;
+    p.x = a.x + (b.x - a.x) * t - dz * p.lane + p.ox;
+    p.z = a.z + (b.z - a.z) * t + dx * p.lane + p.oz;
     p.yaw = Math.atan2(-dx, -dz);
   }
 
@@ -136,10 +147,21 @@ export class Pedestrians {
     p.health = Math.max(0, p.health - amount);
     if (p.health === 0) {
       p.diedAt = tick;
+      p.downUntil = 0;
       return true;
     }
     this.scare(p, p.x, p.z, tick);
     return false;
+  }
+
+  /** Knocks a living person to the ground for `ticks` (hit again, it restarts), sliding at (vx, vz) until friction stops them. They run when they get up. */
+  knockDown(id: number, tick: number, vx = 0, vz = 0, ticks = KNOCKDOWN_TICKS): void {
+    const p = this.peds.get(id);
+    if (!p || p.health <= 0) return;
+    p.downUntil = tick + ticks;
+    p.speed = 0;
+    p.kvx = vx;
+    p.kvz = vz;
   }
 
   /** Everyone within `radius` of (x, z) runs away from it. */
@@ -169,6 +191,25 @@ export class Pedestrians {
       if (p.health <= 0) {
         if (tick - p.diedAt >= BODY_TICKS) this.peds.delete(p.id);
         continue;
+      }
+      if (p.downUntil) {
+        if (tick < p.downUntil) {
+          if (p.kvx || p.kvz) {
+            const ax = p.x;
+            const az = p.z;
+            slide(this.sim, p);
+            p.ox += p.x - ax;
+            p.oz += p.z - az;
+          }
+          continue;
+        }
+        p.downUntil = 0;
+        this.scare(p, p.x, p.z, tick);
+      }
+      if (p.ox || p.oz) {
+        p.ox *= 0.92;
+        p.oz *= 0.92;
+        if (Math.abs(p.ox) + Math.abs(p.oz) < 0.02) p.ox = p.oz = 0;
       }
       const fleeing = p.fleeUntil > tick;
       if (!fleeing && p.speed > PED_WALK_SPEED * 1.2) p.speed = PED_WALK_SPEED * (0.85 + this.rng.next() * 0.3);
@@ -216,7 +257,7 @@ export class Pedestrians {
 
   snapshot(): PedSnapshot[] {
     const out: PedSnapshot[] = [];
-    for (const p of this.peds.values()) out.push({ id: p.id, x: p.x, y: 0, z: p.z, yaw: p.yaw, health: p.health, running: p.health > 0 && p.speed > PED_WALK_SPEED * 1.5, look: p.look });
+    for (const p of this.peds.values()) out.push({ id: p.id, x: p.x, y: 0, z: p.z, yaw: p.yaw, health: p.health, running: p.health > 0 && !p.downUntil && p.speed > PED_WALK_SPEED * 1.5, look: p.look, down: p.health > 0 && p.downUntil > 0 });
     return out;
   }
 }
