@@ -21,7 +21,7 @@ import { MAINLAND, MAINLAND_BUILDINGS, MAINLAND_LAND, MAINLAND_ROADS, ROAD_WIDTH
  * north-east), Casa Luma (the gallery and its two wings round a court, south-west), the Lantern Yacht Club
  * (south-east) and a walled garden (north-west), with the yacht club's service garage on the east quay. East Quay
  * is the island's east shore: a ramp out to the guest marina's spine and three finger piers, and south of them the
- * fixed jetty with its wider head, all walkable stone for now.
+ * fixed jetty with its wider head: timber decks on piles (`piled`), walkable, with the water running under them.
  */
 export const CAUSEWAY: Land = { name: 'Causeway', kind: 'bridge', west: -10, east: 10, north: -152, south: -60 };
 export const HARBOR_KEY: Land = { name: 'Harbor Key', kind: 'land', west: -61, east: 38, north: -280, south: -152 };
@@ -37,14 +37,14 @@ const LANTERN_NORTH: Land = { name: 'Lantern Point north lawn', kind: 'land', we
 const LANTERN_LANDING: Land = { name: 'Lantern Point landing', kind: 'land', west: -34, east: 38, north: -376, south: -370 };
 /** East Quay, off Lantern Point's east shore (x 67): the marina ramp, spine and fingers A to C, then the jetty and its head. */
 export const EAST_QUAY: Land[] = [
-  { name: 'East Quay ramp', kind: 'land', west: 67, east: 70, north: -439, south: -435 },
-  { name: 'East Quay spine', kind: 'land', west: 70, east: 74, north: -468, south: -430 },
+  { name: 'East Quay ramp', kind: 'land', piled: true, west: 67, east: 70, north: -439, south: -435 },
+  { name: 'East Quay spine', kind: 'land', piled: true, west: 70, east: 74, north: -468, south: -430 },
   ...(['A', 'B', 'C'] as const).map((id, i): Land => {
     const z = [-464, -451, -438][i]!;
-    return { name: `East Quay finger ${id}`, kind: 'land', west: 74, east: 89, north: z - 1.2, south: z + 1.2 };
+    return { name: `East Quay finger ${id}`, kind: 'land', piled: true, west: 74, east: 89, north: z - 1.2, south: z + 1.2 };
   }),
-  { name: 'East Quay jetty', kind: 'land', west: 67, east: 85, north: -427.5, south: -424.5 },
-  { name: 'East Quay jetty head', kind: 'land', west: 85, east: 90, north: -428, south: -423 },
+  { name: 'East Quay jetty', kind: 'land', piled: true, west: 67, east: 85, north: -427.5, south: -424.5 },
+  { name: 'East Quay jetty head', kind: 'land', piled: true, west: 85, east: 90, north: -428, south: -423 },
 ];
 
 /** Water left between a moored hull and the stone it lies against (m). */
