@@ -30,21 +30,25 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The PR's merge commit and its parents: the first parent is the base it was merged onto.
+          fetch-depth: 2
       # Two PRs that both change the wire format must not ship the same PROTOCOL_VERSION:
       # clients and servers would accept each other and then misread messages. The PR checkout
       # is the merge with its base, so a version that main already bumped to fails here too.
-      # Test-only changes are exempt. Set the version last, after a fresh rebase, to main's + 1 (see packages/shared/src/net).
+      # Compare with the merge commit's own base (HEAD^1), not a fresh fetch of main: main can move
+      # after GitHub builds the merge, and a newer main's changes would read as this PR's.
+      # Test-only changes are exempt. Set the version last, after a fresh rebase, to main's + 1.
       - name: Protocol version moves with the wire format
         if: github.event_name == 'pull_request'
         run: |
-          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
           read_version() { sed -n 's/^export const PROTOCOL_VERSION = \([0-9]*\);.*/\1/p'; }
-          base=$(git show FETCH_HEAD:packages/shared/src/constants.ts | read_version)
+          base=$(git show HEAD^1:packages/shared/src/constants.ts | read_version)
           head=$(read_version < packages/shared/src/constants.ts)
           if [ -z "$base" ] || [ -z "$head" ]; then
             echo "::error::could not read PROTOCOL_VERSION from packages/shared/src/constants.ts"; exit 1
           fi
-          if git diff --quiet FETCH_HEAD HEAD -- packages/shared/src/net ':!*.test.ts'; then
+          if git diff --quiet HEAD^1 HEAD -- packages/shared/src/net ':!*.test.ts'; then
             echo "wire format unchanged (PROTOCOL_VERSION $head)"; exit 0
           fi
           if [ "$head" -le "$base" ]; then
