@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, isJumping } from '@game/shared';
 import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
@@ -13,6 +13,8 @@ import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
 import { DockUi, rentalBerths } from './dock-ui';
+import { jumpInPrompt } from './jump-prompt';
+import { PromptLine } from './prompt-line';
 import { CasinoForecourtView } from './casino-forecourt';
 import { EstateGroundsView } from './estate-grounds';
 import { Hud } from './hud';
@@ -69,6 +71,9 @@ const PED_AUDIO_ID = 1_000_000;
 const PLAYER_MODEL = 'characters/civilian-1';
 /** Clips for the player model's skeleton: every female Rocketbox avatar shares rocketbox/female, every male rocketbox/male. */
 const PLAYER_CLIPS = 'rocketbox/female';
+/** The jump's take-off, air and landing, for the same skeleton. Fetched on the first jump seen, or this long into play: after the first download, which they'd push over budget. */
+const JUMP_CLIPS = 'rocketbox/female-jump';
+const JUMP_CLIPS_AFTER = 8;
 const CAR_MODEL = 'cheetah-supercar';
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
@@ -203,6 +208,12 @@ async function main(): Promise<void> {
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
   const anims = haveAssets ? await assets.clipSet(PLAYER_CLIPS).catch(() => null) : null;
+  let jumpAnims: Map<string, THREE.AnimationClip> | null = null;
+  let jumpAnimsRequested = false;
+  /** Seconds since the first snapshot drew, for fetching late clip sets. */
+  let playSeconds = 0;
+  /** Once the player has been in the water, the seawall stops telling them how to get in. */
+  let beenInWater = false;
   const gaitInfo = anims && GAITS.every((g) => anims.info[g]) && anims.clips.has('idle') ? (anims.info as Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>) : null;
   const locomotion = new Map<number, Locomotion>();
 
@@ -239,6 +250,7 @@ async function main(): Promise<void> {
         holder.add(model);
         if (anims && gaitInfo) {
           const loco = new Locomotion(model, anims.clips, gaitInfo);
+          if (jumpAnims) loco.addJumpClips(jumpAnims);
           loco.upperBodyPunches = true; // players throw punches on the move
           locomotion.set(id, loco);
         }
@@ -332,7 +344,8 @@ async function main(): Promise<void> {
   const pelvis = new THREE.Vector3();
 
   const input = new InputSampler(renderer.domElement);
-  const unmountTouch = detectTouch(location.search) ? mountTouchControls(input.touch) : null;
+  const touchUi = detectTouch(location.search);
+  const unmountTouch = touchUi ? mountTouchControls(input.touch) : null;
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
   const hud = new Hud();
@@ -368,6 +381,9 @@ async function main(): Promise<void> {
   // The East Quay rental dock's hire prompt.
   const dockUi = new DockUi(detectTouch(location.search));
   disposers.push(() => dockUi.dispose());
+  /** At the seawall looking out: how to get into the bay. */
+  const jumpLine = new PromptLine();
+  disposers.push(() => jumpLine.dispose());
   const rentals = rentalBerths(CITY.boats);
   const hoops = new Hoops(detectTouch(location.search), (contact, at) => audio.ball(contact, at));
   /** Harbor Key beach volleyball beside it: the net, the ball and its landing marker, the scoreboard and prompts. */
@@ -998,12 +1014,24 @@ async function main(): Promise<void> {
     if (mine?.visible && self && selfSnap) modes.set(playerId, ragdolls.track(`p${playerId}`, mine, { id: playerId, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y, alive: selfSnap.health > 0, down: selfSnap.down, tick: buffer.latestTick }, frameDt, () => locomotion.get(playerId)?.getUp() ?? null));
     // Carjack door pull: progress through the pull from the ticks left (ours from prediction, so it starts on time).
     // The walk round to the door is ordinary locomotion; the pull layer covers only the time at the door.
+    // The jump clips: on the first jump anyone makes, or once the first download is well over.
+    playSeconds += frameDt;
+    if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || remotes.some((p) => isJumping(p)))) {
+      jumpAnimsRequested = true;
+      void assets.clipSet(JUMP_CLIPS).then((set) => {
+        if (!set) return;
+        jumpAnims = set.clips;
+        for (const loco of locomotion.values()) loco.addJumpClips(set.clips);
+      }).catch((e: unknown) => console.warn('jump clips failed to load', e));
+    }
     const pulls = new Map<number, number | null>(remotes.map((p) => [p.id, jackPull(p)]));
     if (predictor?.state) pulls.set(playerId, jackPull(predictor.state));
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
       loco.doorPull = pulls.get(id) ?? null;
       loco.pullSeconds = JACK_TICKS * TICK_DT;
+      const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
+      loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : null;
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
       else loco.update(frameDt, avatar.position, swimmers.has(id));
       if (avatar) wetness.update(id, avatar, swimmers.has(id), frameDt);
@@ -1048,6 +1076,10 @@ async function main(): Promise<void> {
         return v ? [{ id, x: v.x, z: v.z, yaw: v.yaw, speed: v.speed, berth }] : [];
       });
       dockUi.update(self.x, self.z, driving, selfSnap?.cash ?? 0, boats);
+      const me = predictor?.state;
+      if (me && inWater(me)) beenInWater = true;
+      // The dock's hire prompt sits in the same spot and wins where both apply.
+      jumpLine.show(me && !dockUi.prompting ? jumpInPrompt(me, !driving, touchUi, CITY.lands, beenInWater) : null);
     }
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     // Snapshots carry no height for people on foot: the Beach Club's cast stand on its deck.
