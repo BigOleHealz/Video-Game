@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, BREATH, inWater, isBoat, MoveMode, seabedY, SWIM_DRAFT, SWIM_REST_Y, WATER_LEVEL, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, WATER_LEVEL, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
@@ -176,7 +176,7 @@ async function main(): Promise<void> {
   const fleet = new CarFleet(48, placeholderMaterial);
   world.scene.add(fleet.group);
   /** Boats, their wakes and bow waves. */
-  const marine = new Marine(haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1, placeholderMaterial);
+  const marine = new Marine(haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1, placeholderMaterial, (x, z) => onLandOrWall(CITY.lands, x, z));
   world.scene.add(marine.group);
   const boatPoses: VehicleSnapshot[] = [];
   /** How far above its feet a person in the water is drawn: the swim clips put the waterline at the root. */
@@ -518,7 +518,8 @@ async function main(): Promise<void> {
     const lowest = swimmer ? seabedY(CITY.lands, target.x, target.z) + 0.4 : 0.3;
     camera.position.set(
       target.x + Math.sin(input.yaw) * Math.cos(input.pitch) * distance,
-      Math.max(lowest, target.y - Math.sin(input.pitch) * distance),
+      // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
+      Math.max(lowest, target.y - Math.sin(input.pitch) * distance + (onBoat ? 3 : 0)),
       target.z + Math.cos(input.yaw) * Math.cos(input.pitch) * distance,
     );
     // Inside the gaming room the orbit camera stays within its walls and ceiling.
@@ -550,10 +551,13 @@ async function main(): Promise<void> {
     // Guns go on after the clips, so the arm IK overrides the clip's arms and nothing else.
     for (const p of remotes) {
       const avatar = avatars.get(p.id);
-      if (avatar && locomotion.has(p.id)) weapons.pose(p.id, avatar, p.weapon, 0, p.reloading, frameDt);
+      // Swimmers holster: no gun, and no arm IK fighting the stroke.
+      if (swimmers.has(p.id)) weapons.remove(p.id);
+      else if (avatar && locomotion.has(p.id)) weapons.pose(p.id, avatar, p.weapon, 0, p.reloading, frameDt);
     }
     const mine = avatars.get(playerId);
-    if (mine && locomotion.has(playerId)) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt);
+    if (swimmers.has(playerId)) weapons.remove(playerId);
+    else if (mine && locomotion.has(playerId)) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt);
     weapons.update(frameDt);
     const movers = vehicles.map((v) => ({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed }));
     const own = driving ? sim.vehicles.get(driving) : undefined;

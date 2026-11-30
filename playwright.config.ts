@@ -9,8 +9,9 @@ export default defineConfig({
   // The casino test walks across the map for minutes with a game server of its own. Run alone, after the rest,
   // so it doesn't starve the timing-sensitive specs that share the default server.
   projects: [
-    { name: 'default', testIgnore: /casino\.spec/ },
+    { name: 'default', testIgnore: /(casino|marine)\.spec/ },
     { name: 'casino', testMatch: /casino\.spec/, dependencies: ['default'] },
+    { name: 'marine', testMatch: /marine\.spec/, dependencies: ['default'] },
   ],
   webServer: [
     {
