@@ -6,6 +6,7 @@ import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, Message
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
+import { LeafPhase } from '../bridge';
 
 describe('codec', () => {
   it('gives every message type its own id, so two features merged side by side cannot decode as each other', () => {
@@ -183,6 +184,23 @@ describe('codec', () => {
     expect(b).toMatchObject({ mode: 2, move: 12, side: 0 });
     expect(b?.air).toBeUndefined();
     expect(decoded.vehicles[0]?.model).toBe(1);
+  });
+
+  it('round-trips a car in the air (its vertical speed exactly) between cars on the ground, and the bridges\' leaf cycles', () => {
+    const car = { id: 7, x: 3, y: 6.25, z: -107, yaw: 0, speed: 30, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 5, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100 };
+    const flying = { ...car, id: 8, vy: Math.fround(-3.1418919563293457) };
+    const bridges = [{ phase: LeafPhase.Open, since: 4000 }, { phase: LeafPhase.Closed, since: -1500 }];
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 4321, ack: 1, players: [], vehicles: [car, flying, { ...car, id: 9 }], chunks: [], shots: [], blasts: [], peds: [], bridges }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.vehicles.map((v) => v.vy)).toEqual([undefined, flying.vy, undefined]);
+    expect(decoded.vehicles[2]!.id).toBe(9);
+    expect(decoded.bridges).toEqual(bridges);
+    // None sent: none read. A bad phase is refused.
+    const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    expect(none.type === MessageType.Snapshot && none.bridges).toEqual([]);
+    const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], bridges: [{ phase: LeafPhase.Open, since: 0 }] }));
+    bad[bad.length - 3] = 9;
+    expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
   it('carries the dive button (above the first byte of buttons)', () => {

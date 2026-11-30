@@ -10,6 +10,7 @@ import {
   PED_RUN_SPEED,
   PED_WALK_SPEED,
   signalLight,
+  barred,
   KNOCKDOWN_TICKS,
   TICK_DT,
   type PedSnapshot,
@@ -376,6 +377,15 @@ export class Pedestrians {
     return Math.hypot(nb.x - na.x, nb.z - na.z);
   }
 
+  /** Whether the next half metre of a walker's edge takes them past a bridge's lowered gates, or off a raised leaf. */
+  private gated(p: Ped): boolean {
+    const a = this.nodes[p.from]!;
+    const b = this.nodes[p.to]!;
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const sim = this.sim;
+    return barred(sim.physics.bridges, sim.bridgeStates, sim.physics.bridgeAngles, p.x, p.z, p.x + ((b.x - a.x) / len) * 0.6, p.z + ((b.z - a.z) / len) * 0.6);
+  }
+
   private place(p: Ped): void {
     const a = this.nodes[p.from]!;
     const b = this.nodes[p.to]!;
@@ -615,6 +625,8 @@ export class Pedestrians {
       const edge = this.nodes[p.from]!.edges.find((e) => e.to === p.to);
       // Wait at the kerb for the walk signal (the crossed traffic on red); the frightened just run.
       if (edge?.cross !== undefined && p.s < 0.05 && !fleeing && signalLight(edge.cross, seconds) !== 'red') continue;
+      // A bridge's gates down ahead (or a raised leaf's end): wait there until it's down and they lift.
+      if (this.gated(p)) continue;
       p.s += p.speed * TICK_DT;
       const spot = p.errand === undefined ? undefined : this.spots[p.errand];
       if (spot && p.from === spot.from && p.to === spot.to && p.s >= spot.s) {
