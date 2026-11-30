@@ -3,7 +3,6 @@ import {
   ESTATE_STATE_TYPE,
   estateAction,
   estateAt,
-  estateDoors,
   isDead,
   SAFE_ALARM_AT,
   SAFE_NOTICES,
@@ -11,9 +10,7 @@ import {
   SAFE_RESTOCK_SECONDS,
   SAFE_STILL_SPEED,
   TICK_DT,
-  type BlockLayout,
   type Crime,
-  type EstateDoor,
   type EstateStateMessage,
   type SafeNotice,
   type SafePhase,
@@ -43,12 +40,11 @@ interface Safe {
 type Send = (id: number, message: EstateStateMessage) => void;
 
 /**
- * The estate safes on the server (rules in shared/estates/rules.ts). Use goes through `use` before the casino
- * and bank; `step` turns the dials. Everyone gets the safes when one changes (a few bytes, a few times a
+ * The estate safes on the server (rules in shared/estates/rules.ts). The houses are walk-in (shared/estates/houses.ts),
+ * so Use here only works a safe. Use goes through `use` before the casino and bank; `step` turns the dials. Everyone gets the safes when one changes (a few bytes, a few times a
  * second at most while one is being cracked).
  */
 export class Estates {
-  readonly doors: readonly EstateDoor[];
   private readonly safes: Safe[] = ESTATES.map(() => ({ phase: 'ready', work: 0, cracker: 0, alarm: false, restockAt: 0, health: 0 }));
   private revision = 0;
   private sentRevision = -1;
@@ -57,29 +53,15 @@ export class Estates {
 
   constructor(
     private readonly sim: Simulation,
-    layout: BlockLayout,
     private readonly hooks: EstateHooks,
-  ) {
-    this.doors = estateDoors(layout);
-  }
+  ) {}
 
   /** The Use button. True when it did something (so nothing else should take the press). */
   use(id: number, tick: number): boolean {
     const p = this.sim.players.get(id);
     if (!p || p.vehicle !== 0 || isDead(p) || p.down) return false;
-    const action = estateAction(p.x, p.z, this.doors);
+    const action = estateAction(p.x, p.z);
     if (!action) return false;
-    if (action.kind === 'enter') {
-      this.place(id, action.door.estate.arrive.x, action.door.estate.arrive.z, action.door.estate.arrive.yaw);
-      return true;
-    }
-    if (action.kind === 'leave') {
-      this.drop(id, 'stopped');
-      // With no door in the layout, the way out is the island's spawn: still out of the study.
-      const out = action.door?.exit ?? { x: 0, z: 0, yaw: 0 };
-      this.place(id, out.x, out.z, out.yaw);
-      return true;
-    }
     const safe = this.safes[action.estate.index]!;
     if (safe.phase === 'empty') this.tell(id, 'empty');
     else if (safe.cracker === id) this.drop(id, 'stopped', false);
@@ -105,7 +87,7 @@ export class Estates {
       }
       if (!safe.cracker) return;
       const p = this.sim.players.get(safe.cracker);
-      // Leaving the study, dying, being knocked down or hurt loses the work.
+      // Leaving the house, dying, being knocked down or hurt loses the work.
       if (!p || isDead(p) || p.down || p.vehicle !== 0 || estateAt(p.x, p.z) !== estate || (p.health ?? 1) < safe.health) {
         this.drop(safe.cracker, 'interrupted');
         return;
@@ -162,13 +144,6 @@ export class Estates {
     this.dirty.clear();
   }
 
-  /** The estate a player is inside, or null (police wait at its front door). */
-  doorOf(id: number): { x: number; z: number } | undefined {
-    const p = this.sim.players.get(id);
-    const e = p && !p.vehicle ? estateAt(p.x, p.z) : null;
-    return e ? this.doors.find((d) => d.estate === e) : undefined;
-  }
-
   /** Stops `id`'s crack, if they have one. The work is lost unless they just paused it with Use (`lose` false keeps it). */
   private drop(id: number, why: SafeNotice, lose = true): void {
     for (const safe of this.safes) {
@@ -188,12 +163,5 @@ export class Estates {
     const seq = ((this.notices.get(id)?.seq ?? 0) + 1) & 0xff;
     this.notices.set(id, { notice: SAFE_NOTICES.indexOf(notice), seq });
     this.dirty.add(id);
-  }
-
-  private place(id: number, x: number, z: number, yaw: number): void {
-    const p = this.sim.players.get(id);
-    if (!p) return;
-    Object.assign(p, { x, y: 0, z, vx: 0, vz: 0, yaw });
-    this.sim.physics.placeCharacter(id, x, 0, z);
   }
 }
