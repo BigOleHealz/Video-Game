@@ -2,7 +2,7 @@ import { ESTATES } from '../estates/geometry';
 import { SAFE_NOTICES, SAFE_PHASES, SAFE_PROGRESS_STEPS, type SafeView } from '../estates/rules';
 
 /** Wire body for the estate state. codec.ts owns the header and dispatches here. There is no action message: Use does everything. */
-export const ESTATE_STATE_TYPE = 10;
+export const ESTATE_STATE_TYPE = 11;
 
 /** Server → client: every safe (to everyone, when one changes), and that player's last reply. About 20 bytes. */
 export interface EstateStateMessage {

@@ -1,0 +1,141 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { devices, expect as baseExpect, test, type Page } from '@playwright/test';
+
+// Two software-rendered pages on a busy CI runner can stall for seconds between messages.
+const expect = baseExpect.configure({ timeout: 30_000 });
+
+// A world of its own that starts everyone on Harbor Key's basketball court (SPAWN), so nobody walks 300 m first.
+// No traffic, pedestrians or police. The court regulars are posted regardless of PEDS.
+const PORT = 8795;
+const SERVER = `http://127.0.0.1:${PORT}`;
+let server: ChildProcess | undefined;
+
+test.beforeAll(async () => {
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', SPAWN: '46,-256,0' }, stdio: 'ignore' });
+  await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
+});
+
+test.afterAll(() => {
+  server?.kill('SIGTERM');
+});
+
+interface Shot {
+  serial: number;
+  side: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+}
+interface Court {
+  phase: number;
+  turn: number;
+  scores: [number, number];
+  players: [number, number];
+  regulars: [number, number];
+  holder: number;
+  shot: Shot | null;
+  result: { serial: number; points: number; flags: number } | null;
+}
+interface GameDebug {
+  playerId: number;
+  snapshots: number;
+  self: { x: number; z: number } | null;
+  court: Court | null;
+  courtCharge: number;
+  courtPrompt: string | null;
+  ball: { x: number; y: number; z: number };
+  press(code: string, down: boolean): void;
+  setYaw(yaw: number): void;
+}
+
+const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
+
+async function join(page: Page): Promise<void> {
+  await page.goto(`http://127.0.0.1:5173/?quality=low&server=${encodeURIComponent(SERVER)}`);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
+}
+
+/** Taps a key for one input sample. */
+async function tap(page: Page, code: string): Promise<void> {
+  await page.evaluate((c) => (window as unknown as { __game: GameDebug }).__game.press(c, true), code);
+  await page.waitForTimeout(150);
+  await page.evaluate((c) => (window as unknown as { __game: GameDebug }).__game.press(c, false), code);
+}
+
+// The rim (HOOP in shared/leisure/basketball).
+const HOOP = { x: 48.5, z: -263.7 };
+
+test('two players take a side each on the Harbor Key court, and both see the same shot and score', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const viewport = { width: 480, height: 270 };
+  const a = await (await browser.newContext({ viewport })).newPage();
+  const b = await (await browser.newContext({ viewport })).newPage();
+  const errors: string[] = [];
+  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  await join(a);
+  await join(b);
+  const idA = await game(a, (g) => g.playerId);
+  const idB = await game(b, (g) => g.playerId);
+  // Both stand on the court: the prompt offers a game, and the regulars are playing each other.
+  await expect.poll(() => game(a, (g) => g.courtPrompt)).toContain('basketball');
+  expect((await game(a, (g) => g.court!.regulars)).every((r) => r > 0)).toBe(true);
+
+  await tap(a, 'KeyE');
+  await expect.poll(() => game(a, (g) => g.court?.players)).toEqual([idA, 0]);
+  await tap(b, 'KeyE');
+  for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.court?.players)).toEqual([idA, idB]);
+  // With a player on each side the regulars sit out.
+  await expect.poll(() => game(b, (g) => g.court?.regulars)).toEqual([0, 0]);
+
+  // Whoever has the ball faces the hoop and shoots: hold Fire, then let go.
+  await expect.poll(() => game(a, (g) => g.court?.holder)).toBeGreaterThan(0);
+  const holder = await game(a, (g) => g.court!.holder);
+  const shooter = holder === idA ? a : b;
+  const watcher = holder === idA ? b : a;
+  const me = (await game(shooter, (g) => g.self))!;
+  await shooter.evaluate(([yaw]) => (window as unknown as { __game: GameDebug }).__game.setYaw(yaw!), [Math.atan2(-(HOOP.x - me.x), -(HOOP.z - me.z))]);
+  await shooter.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', true));
+  await expect.poll(() => game(shooter, (g) => g.courtCharge), { intervals: [50] }).toBeGreaterThan(0.3);
+  await shooter.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', false));
+
+  // Both clients get the same launch, so they fly the same ball, and the same result.
+  await expect.poll(() => game(shooter, (g) => g.court?.shot?.serial ?? 0)).toBeGreaterThan(0);
+  const shot = (await game(shooter, (g) => g.court!.shot))!;
+  await expect.poll(() => game(watcher, (g) => g.court?.shot?.serial ?? g.court?.result?.serial)).toBe(shot.serial);
+  // The watcher draws the ball up in the air on its way to the rim.
+  await expect.poll(() => game(watcher, (g) => g.ball.y), { intervals: [50], timeout: 20_000 }).toBeGreaterThan(2.2);
+  for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.court?.result?.serial)).toBe(shot.serial);
+  const scores = await game(shooter, (g) => g.court!.scores);
+  await expect.poll(() => game(watcher, (g) => g.court?.scores)).toEqual(scores);
+  // Then the ball goes to the other side.
+  await expect.poll(() => game(a, (g) => g.court?.holder)).toBe(holder === idA ? idB : idA);
+
+  // B leaves with E again, and Sunset's regular walks back on.
+  await tap(b, 'KeyE');
+  await expect.poll(() => game(a, (g) => g.court?.players)).toEqual([idA, 0]);
+  await expect.poll(() => game(a, (g) => g.court?.regulars[1])).toBeGreaterThan(0);
+
+  expect(errors).toEqual([]);
+  await a.context().close();
+  await b.context().close();
+});
+
+test('phone: on the court the buttons read PLAY, then LEAVE and SHOOT', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext({ ...devices['iPhone 13 landscape'] });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await join(page);
+  await expect(page.locator('.tc-use')).toHaveText('PLAY');
+  await page.locator('.tc-use').tap();
+  await expect(page.locator('.tc-use')).toHaveText('LEAVE');
+  await expect(page.locator('.tc-fire')).toHaveText('SHOOT');
+  await page.locator('.tc-use').tap();
+  await expect(page.locator('.tc-use')).toHaveText('PLAY');
+  expect(errors).toEqual([]);
+  await context.close();
+});
