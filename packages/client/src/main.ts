@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, pelletRays, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap } from '@game/shared';
-import { poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
+import { poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { BirdsView } from './birds-view';
@@ -31,6 +31,7 @@ import { TreasureView } from './treasure-view';
 import { DockUi, rentalBerths } from './dock-ui';
 import { jumpInPrompt } from './jump-prompt';
 import { CasinoForecourtView } from './casino-forecourt';
+import { CasinoGardenView } from './casino-garden';
 import { EstateGroundsView } from './estate-grounds';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
@@ -76,6 +77,7 @@ import { CARBINE_MODEL, SHOTGUN_MODEL, Weapons } from './weapons';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
+import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
 import { CloseCode, PropKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
@@ -248,11 +250,16 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const disposers: (() => void)[] = [];
   const fade = new ScreenFade();
   disposers.push(() => fade.dispose());
+  const interiorLight = new InteriorLight(world.pmrem, haveAssets ? assets : null);
+  disposers.push(() => interiorLight.dispose());
   let skin: ChunkSkin | null = null;
   let props: StreetProps | null = null;
   let signs: Signs | null = null;
   let resortLights: ResortLights | null = null;
   let resortTower: ResortTower | null = null;
+  let towerNearSince = 0;
+  let towerOutSince = 0;
+  let towerRecaptured = false;
   // Distant tower silhouettes ring the map, inside the Low tier's far plane.
   const skyline = new Skyline({ inner: profile.drawDistance * 2.2, outer: profile.drawDistance * 3.4, count: 110 });
   world.scene.add(skyline.mesh);
@@ -342,6 +349,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const forecourt = new CasinoForecourtView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(forecourt.group);
   disposers.push(() => forecourt.dispose());
+  const garden = new CasinoGardenView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
+  world.scene.add(garden.group);
+  disposers.push(() => garden.dispose());
   const estateGrounds = new EstateGroundsView(profile.tier !== 'low');
   world.scene.add(estateGrounds.group);
   disposers.push(() => estateGrounds.dispose());
@@ -884,13 +894,24 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       casinoUi.update(state);
       if (state.inside) {
         if (!casinoRoom) {
-          casinoRoom = new CasinoRoom(profile.tier !== 'low', haveAssets ? assets : null);
+          casinoRoom = new CasinoRoom(profile.tier !== 'low', haveAssets ? assets : null, profile.kitTextureSize);
           world.scene.add(casinoRoom.group);
+          world.setIndoors(true);
+          // Nothing outside the room can be seen from in it: pull the far plane in so the city isn't drawn behind the walls.
+          camera.far = 80;
+          camera.updateProjectionMatrix();
+          void interiorLight.load('music-hall').then((env) => {
+            if (casinoRoom && env) world.setInteriorEnvironment(env, 0.55);
+          });
         }
         casinoRoom.showTable(state);
       } else if (casinoRoom) {
         casinoRoom.dispose();
         casinoRoom = null;
+        world.setIndoors(false);
+        world.setInteriorEnvironment(null);
+        camera.far = profile.drawDistance * 4;
+        camera.updateProjectionMatrix();
       }
     },
     onBank(state) {
@@ -1675,6 +1696,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
     forecourt.update(frameDt);
+    garden.update(frameDt);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
     const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.marine = animals;
@@ -2034,6 +2056,27 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
     resortTower?.setNight(world.night);
+    // The tower's glass mirrors the scene round it, captured from the tower: a few seconds into the session, on each new
+    // in-game hour (so a noon capture never lights the glass at night), and again once the player has been near for a
+    // while, when the cells round it have streamed in. Not inside, where it can't be seen, and only on High: six
+    // extra scene renders are a hitch Low and Medium devices feel (they made the Medium soak a tenth slower), and there the
+    // glass mirrors the sky's environment like the cars' paint does.
+    if (resortTower && profile.tier === 'high' && !(predictor?.state && inCasinoRoom(predictor.state.x, predictor.state.z))) {
+      const at = predictor?.state;
+      const near = !!at && Math.hypot(at.x - RESORT_TOWER.x, at.z - RESORT_TOWER.z) < 450;
+      if (!towerOutSince) towerOutSince = now;
+      if (!near) {
+        towerNearSince = 0;
+        towerRecaptured = false;
+      } else if (!towerNearSince) towerNearSince = now;
+      if (near && !towerRecaptured && now - towerNearSince > 12000) {
+        towerRecaptured = true;
+        resortTower.invalidateReflection();
+      }
+      if (now - towerOutSince > 3000) {
+        world.withoutShadowUpdate(() => resortTower!.stepReflection(renderer, world.pmrem, world.scene, hour, 256, now));
+      }
+    } else towerOutSince = 0;
     resortLights?.update(now / 1000);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);
