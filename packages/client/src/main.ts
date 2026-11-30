@@ -1,6 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
-import { buildBlockGreybox, buildStreets } from './block-view';
+import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
+import { BayWater } from './water/water';
+import { bayLands } from './water/lands';
+import { Causeway, causewayFootprints } from './water/causeway';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
@@ -126,6 +129,8 @@ async function main(): Promise<void> {
   world.scene.add(skyline.mesh);
   disposers.push(() => skyline.dispose());
   let streamer: CellStreamer | null = null;
+  let bay: BayWater | null = null;
+  let causeway: Causeway | null = null;
   /** Shared by every cell, so the debug hook (and later a settings change) can move the switch. */
   const lod = { distance: profile.lodDistance };
   if (kit) {
@@ -143,6 +148,14 @@ async function main(): Promise<void> {
     skin = new ChunkSkin(kit, CITY, sim.destruction);
     world.scene.add(streets.group, skin.group);
     world.setGroundVisible(false);
+    // The bay (with the kit's streets, as before; the dev grey box has none) and the causeway out of it.
+    const { lands, shelves } = bayLands(CITY.lands, SEAWALL_THICKNESS, causewayFootprints());
+    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, quality: profile.water });
+    world.scene.add(bay.group);
+    disposers.push(() => bay?.dispose());
+    causeway = new Causeway({ concrete: kit.material('concrete'), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL));
+    world.scene.add(causeway.group);
+    disposers.push(() => causeway?.dispose());
     props = new StreetProps(kit, CITY, profile);
     world.scene.add(props.group);
     signs = new Signs(signPoses(CITY));
@@ -674,6 +687,8 @@ async function main(): Promise<void> {
     kit?.setNight(world.night);
     skin?.setNight(world.night);
     skyline.setNight(world.night);
+    bay?.update(camera);
+    causeway?.setNight(world.night);
     signs?.setNight(world.night);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);
