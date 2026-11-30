@@ -2014,9 +2014,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     resortTower?.setNight(world.night);
     // The tower's glass mirrors the scene round it, captured from the tower: a few seconds into the session, on each new
     // in-game hour (so a noon capture never lights the glass at night), and again once the player has been near for a
-    // while, when the cells round it have streamed in. Not inside, where it can't be seen, and not on Low: six extra
-    // scene renders are a hitch a weak device feels, and the sky's environment is a fair stand-in there.
-    if (resortTower && profile.tier !== 'low' && !(predictor?.state && inCasinoRoom(predictor.state.x, predictor.state.z))) {
+    // while, when the cells round it have streamed in. Not inside, where it can't be seen, and only on High: six
+    // extra scene renders are a hitch Low and Medium devices feel (they made the Medium soak a tenth slower), and there the
+    // glass mirrors the sky's environment like the cars' paint does.
+    if (resortTower && profile.tier === 'high' && !(predictor?.state && inCasinoRoom(predictor.state.x, predictor.state.z))) {
       const at = predictor?.state;
       const near = !!at && Math.hypot(at.x - RESORT_TOWER.x, at.z - RESORT_TOWER.z) < 450;
       if (!towerOutSince) towerOutSince = now;
@@ -2029,7 +2030,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         resortTower.invalidateReflection();
       }
       if (now - towerOutSince > 3000) {
-        world.withoutShadowUpdate(() => resortTower!.stepReflection(renderer, world.pmrem, world.scene, hour, profile.tier === 'medium' ? 128 : 256, now));
+        world.withoutShadowUpdate(() => resortTower!.stepReflection(renderer, world.pmrem, world.scene, hour, 256, now));
       }
     } else towerOutSince = 0;
     resortLights?.update(now / 1000);
