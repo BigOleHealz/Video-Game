@@ -100,6 +100,16 @@ export function beachPalmPoses(layout: BlockLayout): (PropPose & { scale: number
 
 export const PALM_MODEL = 'marina-palm';
 
+/** Indices of the palms (bounding spheres) within `range` (m, on the ground plane) of `eye` that `inView` accepts, in order. */
+export function visiblePalms(at: readonly THREE.Sphere[], eye: THREE.Vector3, range: number, inView: (palm: THREE.Sphere) => boolean): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < at.length; i++) {
+    const c = at[i]!.center;
+    if (Math.hypot(c.x - eye.x, c.z - eye.z) <= range && inView(at[i]!)) out.push(i);
+  }
+  return out;
+}
+
 /**
  * Street props drawn from the kit and our existing palm: traffic signals (merged, one draw call
  * per material, lamps lit by phase) and palms (one instanced mesh per palm sub-mesh).
@@ -110,7 +120,13 @@ export class StreetProps {
   /** Lamp brightness per group: x = red, y = amber, z = green. */
   private phase = [uniform(new THREE.Vector3()), uniform(new THREE.Vector3())];
 
-  constructor(kit: Kit, layout: BlockLayout, private quality: { palmSpacing: number; propShadows: boolean }) {
+  /** Palm trunks' positions and, per palm sub-mesh, every palm's matrix (for culling by {@link cullPalms}). */
+  private palms: { at: THREE.Sphere[]; parts: { mesh: THREE.InstancedMesh; matrices: THREE.Matrix4[] }[] } = { at: [], parts: [] };
+  private frustum = new THREE.Frustum();
+  private viewProj = new THREE.Matrix4();
+  private eye = new THREE.Vector3();
+
+  constructor(kit: Kit, layout: BlockLayout, private quality: { palmSpacing: number; propShadows: boolean; palmRange: number }) {
     this.group.name = 'street-props';
     const signals = signalPoses(layout);
     const placements: Placement[] = signals.map((s) => ({ piece: 'traffic-signal', x: s.x, y: 0, z: s.z, yaw: s.yaw, sx: 1, sy: 1, sz: 1, u: 0, v: 0, tint: 0xffffff, accent: 0x2b2d2f, lit: s.group }));
@@ -160,10 +176,13 @@ export class StreetProps {
       if (!src.isMesh) return;
       const inst = new THREE.InstancedMesh(src.geometry, src.material, poses.length);
       inst.name = 'palms';
+      const matrices: THREE.Matrix4[] = [];
       poses.forEach((p, i) => {
         m.compose(new THREE.Vector3(p.x, 0, p.z), q.setFromAxisAngle(up, p.yaw), new THREE.Vector3(p.scale, p.scale, p.scale));
         inst.setMatrixAt(i, m.multiply(src.matrixWorld));
+        matrices.push(m.clone());
       });
+      this.palms.parts.push({ mesh: inst, matrices });
       inst.castShadow = this.quality.propShadows;
       inst.receiveShadow = true;
       inst.computeBoundingSphere();
@@ -171,6 +190,26 @@ export class StreetProps {
       // Geometry and material belong to the asset library's cache; only the instance buffer is ours.
       this.disposables.push(inst);
     });
+    // The palm's bounds, placed and scaled like each palm (yaw only turns it about its trunk, so the sphere holds).
+    const bounds = new THREE.Box3().setFromObject(gltf.scene).getBoundingSphere(new THREE.Sphere());
+    this.palms.at = poses.map((p) => new THREE.Sphere(new THREE.Vector3(p.x, bounds.center.y * p.scale, p.z), (bounds.radius + Math.hypot(bounds.center.x, bounds.center.z)) * p.scale));
+  }
+
+  /**
+   * Draws only the palms within the tier's `palmRange` of `camera` and in its view (Low): every palm
+   * on the map is otherwise drawn every frame, most of them far behind the camera. Call once a frame.
+   */
+  cullPalms(camera: THREE.Camera): void {
+    const range = this.quality.palmRange;
+    if (!Number.isFinite(range) || !this.palms.parts.length) return;
+    camera.updateMatrixWorld();
+    this.frustum.setFromProjectionMatrix(this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
+    const shown = visiblePalms(this.palms.at, camera.getWorldPosition(this.eye), range, (palm) => this.frustum.intersectsSphere(palm));
+    for (const { mesh, matrices } of this.palms.parts) {
+      shown.forEach((index, i) => mesh.setMatrixAt(i, matrices[index]!));
+      mesh.count = shown.length;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   /** Signal phases from shared game time (seconds), so every client shows the same lights. */

@@ -56,6 +56,12 @@ export class AssetLibrary {
     return !!this.manifest?.models[id];
   }
 
+  /** A model's triangles at `lod` (the simplest it has past its last), from the manifest; 0 if it isn't there. */
+  triangles(id: string, lod = 0): number {
+    const lods = this.manifest?.models[id]?.lods;
+    return lods?.[Math.min(lod, lods.length - 1)]?.triangles ?? 0;
+  }
+
   material(name: string): MaterialEntry | null {
     return this.manifest?.materials?.[name] ?? null;
   }

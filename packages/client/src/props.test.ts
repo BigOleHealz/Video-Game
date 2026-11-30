@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BEACH_STATICS, CITY, CLUB_DECK, COURT, HARBOR_BEACH, MAINLAND, SKATE_PARK, VOLLEY_COURT, type BlockLayout } from '@game/shared';
-import { beachPalmPoses, palmPoses, signalPoses } from './props';
+import * as THREE from 'three/webgpu';
+import { beachPalmPoses, palmPoses, signalPoses, visiblePalms } from './props';
 
 const inside = (l: BlockLayout, x: number, z: number) => l.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2);
 const onRoad = (l: BlockLayout, x: number, z: number) => l.roads.some((r) => Math.abs((r.axis === 'ns' ? x : z) - r.at) < r.width / 2);
@@ -46,5 +47,14 @@ describe('beach palms', () => {
       for (const s of BEACH_STATICS) expect(Math.hypot(p.x - s.x, p.z - s.z)).toBeGreaterThan(1.2);
     }
     expect(beachPalmPoses(MAINLAND)).toHaveLength(0);
+  });
+});
+
+describe('visiblePalms', () => {
+  it('keeps the palms in range and in view, in order', () => {
+    const palm = (x: number, z: number) => new THREE.Sphere(new THREE.Vector3(x, 4, z), 6);
+    const palms = [palm(0, -10), palm(0, 10), palm(0, -500), palm(30, -40)];
+    const ahead = (p: THREE.Sphere) => p.center.z < 0;
+    expect(visiblePalms(palms, new THREE.Vector3(), 180, ahead)).toEqual([0, 3]);
   });
 });
