@@ -38,8 +38,8 @@ describe('spearfish schools', () => {
   });
 
   it('poses are a pure function of time and startle', () => {
-    const a = fishPose(SCHOOLS[2]!, 3, 41.7, { tick: 1240, x: 120, z: -440 });
-    const b = fishPose(SCHOOLS[2]!, 3, 41.7, { tick: 1240, x: 120, z: -440 });
+    const a = fishPose(SCHOOLS[2]!, 3, 41.7, { tick: 1240, x: 120, z: -458 });
+    const b = fishPose(SCHOOLS[2]!, 3, 41.7, { tick: 1240, x: 120, z: -458 });
     expect(a).toEqual(b);
   });
 

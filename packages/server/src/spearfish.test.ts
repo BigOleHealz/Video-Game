@@ -75,7 +75,7 @@ describe('Spearfishing', () => {
 
   it('a miss breaks the streak; the gun reloads between shots; the surface stops a spear', () => {
     // Open water well away from every school.
-    const { room, id, tick, sent, flush } = setup(160, -380);
+    const { room, id, tick, sent, flush } = setup(160, -398);
     room.spearfish.tally(id).streak = 3;
     tick(0, 0, Buttons.Fire);
     expect(room.spearfish.tally(id).streak).toBe(0);
@@ -93,9 +93,9 @@ describe('Spearfishing', () => {
   });
 
   it('needs the head under and breath left, and leaves Fire to the gun on land', () => {
-    const shallow = setup(160, -380, 0.1);
+    const shallow = setup(160, -398, 0.1);
     expect(shallow.room.spearfish.armed(shallow.id)).toBe(false);
-    const breathless = setup(160, -380);
+    const breathless = setup(160, -398);
     breathless.room.sim.players.get(breathless.id)!.air = 0;
     expect(breathless.room.spearfish.armed(breathless.id)).toBe(false);
     const land = new Room(CITY);
@@ -106,7 +106,7 @@ describe('Spearfishing', () => {
   it('a spear into a sea animal hurts it and is a miss for the streak', () => {
     const room = new Room(CITY);
     const id = room.addPlayer().id;
-    room.sim.setPlayer(id, { x: 160, y: SWIM_REST_Y - 1, z: -380, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim, air: 25 });
+    room.sim.setPlayer(id, { x: 160, y: SWIM_REST_Y - 1, z: -398, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim, air: 25 });
     const hurt: number[] = [];
     const reef = new Spearfishing(room.sim, { give: () => {}, traceAnimal: () => ({ id: 99, t: 1.5 }), hurtAnimal: (a, amount) => hurt.push(a, amount) });
     reef.tally(id).streak = 2;
@@ -115,6 +115,6 @@ describe('Spearfishing', () => {
     expect(reef.tally(id).streak).toBe(0);
     const m = reef.stateFor(id);
     expect(m.shots[0]!.hit).toBe(SpearHit.Animal);
-    expect(m.shots[0]!.to[2]).toBeCloseTo(-381.5, 3);
+    expect(m.shots[0]!.to[2]).toBeCloseTo(-399.5, 3);
   });
 });

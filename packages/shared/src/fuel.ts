@@ -45,10 +45,10 @@ export interface FuelSite {
 export const PELICAN_PUMPS = { x: -28, z: -258 } as const;
 export const PUMP_ISLANDS_X = [PELICAN_PUMPS.x - 3.7, PELICAN_PUMPS.x + 3.7] as const;
 /**
- * The East Quay fuel dock: a pump at the north edge of the jetty head (x 85..90, z -410..-405). A boat
+ * The East Quay fuel dock: a pump at the north edge of the jetty head (x 85..90, z -428..-423). A boat
  * lies port side to the head, bow west, centred at FUEL_DOCK; its hull clears finger C's south boat.
  */
-export const FUEL_DOCK = { x: 87.5, z: -412.3, pumpX: 88.6, pumpZ: -409.55 } as const;
+export const FUEL_DOCK = { x: 87.5, z: -430.3, pumpX: 88.6, pumpZ: -427.55 } as const;
 export const FUEL_SITES: readonly FuelSite[] = [
   { kind: 'road', name: 'Pelican Fuel', x: PELICAN_PUMPS.x, z: PELICAN_PUMPS.z, radius: 6.4 },
   { kind: 'marine', name: 'East Quay Fuel', x: FUEL_DOCK.x, z: FUEL_DOCK.z, radius: 4.5 },

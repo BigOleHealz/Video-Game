@@ -389,12 +389,12 @@ describe('spear state', () => {
   const msg = (): SpearStateMessage => ({
     type: MessageType.SpearState,
     revision: 77,
-    startles: SCHOOLS.map((_s, i) => (i === 2 ? { tick: 9000, x: 120.5, z: -441.25 } : null)),
+    startles: SCHOOLS.map((_s, i) => (i === 2 ? { tick: 9000, x: 120.5, z: -459.25 } : null)),
     speared: [
       { key: 0, until: 100 },
       { key: FISH_TOTAL - 1, until: 123456 },
     ],
-    shots: [{ shooter: 3, tick: 8999, from: [110, -1.5, -420], to: [114.5, -1.75, -426], hit: SpearHit.Fish }],
+    shots: [{ shooter: 3, tick: 8999, from: [110, -1.5, -438], to: [114.5, -1.75, -444], hit: SpearHit.Fish }],
     you: { seq: 9, last: { kind: FishKind.Barracuda, lengthCm: 127, points: 1117, cash: 112, trophy: true, bounty: false, best: true, streak: 3 }, points: 4321, catches: 12, streak: 3, best: [55, 0, 127] },
   });
   it('round-trips startles, speared fish, shots and your tally, and rejects bad bytes', () => {
