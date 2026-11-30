@@ -4,6 +4,7 @@ import { STARTING_WEAPONS } from '../combat';
 import { MarinePhase, Species } from '../marine';
 import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
+import { GearActionCode, gearNotice } from '../gear';
 
 describe('codec', () => {
   it('gives every message type its own id, so two features merged side by side cannot decode as each other', () => {
@@ -116,14 +117,15 @@ describe('codec', () => {
   });
 
   it('round-trips swim state exactly, and a boat\'s model', () => {
-    const swimmer = { id: 5, x: 50, y: -3.4, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 1, air: 12 + 7 / 30, surfacing: true, push: 3 };
+    const swimmer = { id: 5, x: 50, y: -3.4, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 1, air: 12 + 7 / 30, surfacing: true, push: 3, scuba: true };
     const vaulting = { id: 6, x: 43, y: 0.5, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 2, move: 12, side: 0 };
     const boat = { id: 50, x: 45.4, y: -0.9, z: 30, yaw: 0, speed: 4, lateral: -0.2, spin: 0.1, steer: -0.5, pitch: -0.02, pitchRate: 0, roll: 0.03, rollRate: 0, driver: 5, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100, model: 1 };
     const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [swimmer, vaulting], vehicles: [boat], chunks: [], shots: [], blasts: [], peds: [] }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     const [a, b] = decoded.players;
     // Breath lives on the sim's 1/1200 s grid, so it comes back bit for bit.
-    expect(a).toMatchObject({ mode: 1, surfacing: true, push: 3 });
+    expect(a).toMatchObject({ mode: 1, surfacing: true, push: 3, scuba: true });
+    expect(b?.scuba).toBeUndefined();
     expect(a?.air).toBe(Math.round((12 + 7 / 30) * 1200) / 1200);
     expect(a?.move).toBeUndefined();
     expect(b).toMatchObject({ mode: 2, move: 12, side: 0 });
@@ -407,5 +409,21 @@ describe('spear state', () => {
     const badKey = bytes.slice();
     badKey[2 + 5 + SCHOOLS.length * 12 + 1] = FISH_TOTAL;
     expect(() => decode(badKey)).toThrow(ProtocolError);
+  });
+});
+
+describe('gear', () => {
+  it('round-trips an action and a state', () => {
+    expect(decode(encode({ type: MessageType.GearAction, action: GearActionCode.Buy, item: 0 }))).toEqual({ type: MessageType.GearAction, action: GearActionCode.Buy, item: 0 });
+    const state = { type: MessageType.GearState, owned: 1, worn: 1, notice: gearNotice('Put it on.'), noticeSeq: 300 & 0xff } as const;
+    expect(decode(encode(state))).toEqual(state);
+  });
+  it('rejects gear it does not know and a bad notice', () => {
+    const bytes = new Uint8Array(encode({ type: MessageType.GearState, owned: 1, worn: 0, notice: 0, noticeSeq: 0 }));
+    bytes[2] = 0x80;
+    expect(() => decode(bytes.buffer)).toThrow(ProtocolError);
+    const notice = new Uint8Array(encode({ type: MessageType.GearState, owned: 0, worn: 0, notice: 0, noticeSeq: 0 }));
+    notice[4] = 200;
+    expect(() => decode(notice.buffer)).toThrow(ProtocolError);
   });
 });

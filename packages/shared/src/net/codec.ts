@@ -12,6 +12,7 @@ import { COURT_STATE_TYPE, courtSize, CourtCodecError, readCourt, writeCourt, ty
 import { RIDES_TYPE, SKATE_RUN_TYPE, SkateCodecError, readRides, readSkateRun, ridesSize, skateRunSize, writeRides, writeSkateRun, type RidesMessage, type SkateRunMessage } from './skate-codec';
 import { VOLLEY_STATE_TYPE, VolleyCodecError, readVolley, volleySize, writeVolley, type VolleyStateMessage } from './volley-codec';
 import { readSpear, SPEAR_STATE_TYPE, SpearCodecError, spearSize, writeSpear, type SpearStateMessage } from './spear-codec';
+import { GEAR_ACTION_TYPE, GEAR_STATE_TYPE, GearCodecError, gearSize, readGear, writeGear, type GearActionMessage, type GearStateMessage } from './gear-codec';
 import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, readMarket, writeMarket, type MarketActionMessage, type MarketStateMessage } from './market-codec';
 
 export * from './casino-codec';
@@ -24,6 +25,7 @@ export * from './court-codec';
 export * from './volley-codec';
 export * from './skate-codec';
 export * from './spear-codec';
+export * from './gear-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
 import { MAX_PICKUPS_PER_SNAPSHOT, type WeaponPickup } from '../pickups';
 import { HELI_HEALTH, MAX_HELIS, type HeliSnapshot } from '../heli';
@@ -49,6 +51,8 @@ export const MessageType = {
   SpearState: SPEAR_STATE_TYPE,
   Rides: RIDES_TYPE,
   SkateRun: SKATE_RUN_TYPE,
+  GearAction: GEAR_ACTION_TYPE,
+  GearState: GEAR_STATE_TYPE,
 } as const;
 
 /** Server → client on connect: who you are and where the world clock is. */
@@ -91,6 +95,8 @@ export interface PlayerSnapshot {
   mode?: number;
   air?: number;
   surfacing?: boolean;
+  /** Wearing a scuba set: everyone draws the tank and mask, and the wearer never runs out of air. */
+  scuba?: boolean;
   move?: number;
   side?: number;
   push?: number;
@@ -224,7 +230,7 @@ export interface SnapshotMessage {
   treasures?: Treasure[];
 }
 
-export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | ZombieStateMessage;
+export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | ZombieStateMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -232,6 +238,7 @@ const SWIM_BYTES = 1 + 1 + 1 + 2;
 /** Riders only, after the swim fields: ride, bits, speed, vy, bars, trick ticks, takeoff. */
 const RIDE_BYTES = 1 + 1 + 2 + 2 + 1 + 1 + 2;
 const RIDING = 0x40;
+const SCUBA = 0x80;
 const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 2 + 1;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
 /** Carjack: the car being pulled open (u16) and ticks left (u8). */
@@ -299,9 +306,9 @@ const AIR_SCALE = 1200;
 const AIR_FULL = 0xffff;
 
 function writeSwim(view: DataView, o: number, p: PlayerSnapshot): number {
-  // Mode in bits 0-1 and 5 (0..7), surfacing in bit 2, side (or the dive's phase) in bits 3-4, riding in bit 6.
+  // Mode in bits 0-1 and 5 (0..7), surfacing in bit 2, side (or the dive's phase) in bits 3-4, riding in bit 6, scuba worn in bit 7.
   const mode = p.mode ?? 0;
-  view.setUint8(o++, (mode & 3) | ((mode & 4) << 3) | (p.surfacing ? 4 : 0) | (((p.side ?? 0) & 3) << 3) | (p.ride ? RIDING : 0));
+  view.setUint8(o++, (mode & 3) | ((mode & 4) << 3) | (p.surfacing ? 4 : 0) | (((p.side ?? 0) & 3) << 3) | (p.ride ? RIDING : 0) | (p.scuba ? SCUBA : 0));
   view.setUint8(o++, Math.max(0, Math.min(255, p.move ?? 0)));
   view.setUint8(o++, Math.max(0, Math.min(255, p.push ?? 0)));
   view.setUint16(o, p.air === undefined ? AIR_FULL : Math.max(0, Math.min(AIR_FULL - 1, Math.round(p.air * AIR_SCALE)))); o += 2;
@@ -343,6 +350,7 @@ function readSwim(view: DataView, o: number, p: PlayerSnapshot): [number, boolea
   const mode = (bits & 3) | ((bits >> 3) & 4);
   if (mode) p.mode = mode;
   if (bits & 4) p.surfacing = true;
+  if (bits & SCUBA) p.scuba = true;
   if (mode >= 2) p.side = (bits >> 3) & 3;
   if (move) p.move = move;
   if (push) p.push = push;
@@ -365,6 +373,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.Rides) size += ridesSize(message);
   else if (message.type === MessageType.SkateRun) size += skateRunSize();
   else if (message.type === MessageType.SpearState) size += spearSize(message);
+  else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
   else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
@@ -405,6 +414,8 @@ export function encode(message: Message): ArrayBuffer {
     writeVolley(message, view, o);
   } else if (message.type === MessageType.SpearState) {
     writeSpear(message, view, o);
+  } else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) {
+    writeGear(message, view, o);
   } else if (message.type === MessageType.Rides) {
     writeRides(message, view, o);
   } else if (message.type === MessageType.SkateRun) {
@@ -865,6 +876,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readSpear(view, o, need);
     } catch (error) {
       if (error instanceof SpearCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.GearAction || type === MessageType.GearState) {
+    try {
+      return readGear(type, view, o, need);
+    } catch (error) {
+      if (error instanceof GearCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }

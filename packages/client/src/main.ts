@@ -4,6 +4,8 @@ import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt,
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { holdsSpeargun, Spears } from './speargun';
+import { GearUi } from './gear-ui';
+import { ScubaView } from './scuba-view';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -289,6 +291,7 @@ async function main(): Promise<void> {
     locomotion.get(id)?.dispose();
     locomotion.delete(id);
     weapons.remove(id);
+    scubaView.remove(id);
     wetness.remove(id);
   };
 
@@ -416,6 +419,9 @@ async function main(): Promise<void> {
   const heistBags = new HeistBags();
   /** Harbor Key Market: counters, your goods and the server's replies. */
   const marketUi = new MarketUi((action, stall, item) => connection.sendMarket(action, stall, item), detectTouch(location.search));
+  /** Gear: the dive desk's scuba set, its on/off switch, and the tank and mask on whoever wears one. */
+  const gearUi = new GearUi((action, item) => connection.sendGear(action, item), detectTouch(location.search));
+  const scubaView = new ScubaView();
   const marketView = new MarketView(profile.tier !== 'low');
   world.scene.add(marketView.group);
   /** Harbor Key basketball: the court and its ball, and the scoreboard, meter and prompts. */
@@ -600,6 +606,9 @@ async function main(): Promise<void> {
       sim.physics.setVaultOpen(state.vault === 'open');
       bankRoom?.show(state);
     },
+    onGear(state) {
+      gearUi.update(state);
+    },
     onMarket(state) {
       marketUi.update(state);
     },
@@ -697,6 +706,7 @@ async function main(): Promise<void> {
     get market() { return marketUi.latest; },
     get marketPanel() { return marketUi.prompting; },
     get marketNotice() { return marketUi.notice; },
+    get gear() { return { state: gearUi.latest, desk: gearUi.prompting, notice: gearUi.notice, wearers: scubaView.wearers }; },
     marketAction: (action: number, stall: number, item: number) => connection.sendMarket(action, stall, item),
     /** Basketball: the court as the server last sent it, our predicted charge, the prompt and toast on screen, and where the ball is drawn. */
     get court() { return hoops.latest; },
@@ -1271,6 +1281,11 @@ async function main(): Promise<void> {
       else weapons.remove(playerId);
     } else weapons.remove(playerId);
     weapons.update(frameDt);
+    for (const p of remotes) {
+      const avatar = avatars.get(p.id);
+      if (avatar) scubaView.update(p.id, avatar, !!p.scuba);
+    }
+    if (mine) scubaView.update(playerId, mine, !!predictor?.state?.scuba);
     pickupsView.update(frameDt);
     treasureView.update(frameDt);
     const movers = vehicles.map((v) => ({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed }));
@@ -1381,6 +1396,7 @@ async function main(): Promise<void> {
       const car = predictor.state.vehicle ? sim.vehicles.get(predictor.state.vehicle) : undefined;
       bankUi.frame(playerId, car?.x ?? predictor.state.x, car?.z ?? predictor.state.z, !car, estimatedTick);
       marketUi.frame(predictor.state.x, predictor.state.z, !car);
+      gearUi.frame(predictor.state.x, predictor.state.z, !car, selfSnap?.cash ?? 0);
       // One scoreboard at a time: the nearer court's.
       const me = predictor.state;
       const toVolley = Math.hypot(me.x - VOLLEY_COURT.x, me.z - VOLLEY_COURT.z);
@@ -1458,6 +1474,8 @@ async function main(): Promise<void> {
     pickupsView.dispose();
     ragdolls.dispose();
     weapons.dispose();
+    scubaView.dispose();
+    gearUi.dispose();
     audio.dispose();
     for (const id of [...avatars.keys()]) removeAvatar(id);
     placeholder.dispose();

@@ -110,6 +110,17 @@ describe('swimming', () => {
     sim.dispose();
   });
 
+  it('on scuba stays down as long as it likes: the tank breathes', () => {
+    const { sim, run } = intoWater();
+    run(east(), 300);
+    sim.players.get(1)!.scuba = true;
+    const p = run(still(Buttons.Dive), Math.round((BREATH * 3) * 30));
+    expect(p.surfacing).toBeUndefined();
+    expect(p.air).toBeUndefined();
+    expect(swimDepth(p)).toBeGreaterThan(1);
+    sim.dispose();
+  });
+
   it('runs out of breath under water and is carried up, and can dive again once it is back', () => {
     const { sim, run } = intoWater();
     run(east(), 300); // well out, over deep water
