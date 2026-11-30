@@ -7,7 +7,7 @@ import { CITY } from './world/city';
 import { MAINLAND } from './world/mainland';
 import { BEACH_SETS } from './leisure/beach';
 import { CLUB_DECK, CLUB_LOOSE } from './leisure/beach-club';
-import { knockableProps, knockDamage, knockPush, propColliders, PROP_KINDS, PROP_MAX_LAUNCH, PropField, PropKind, propGround, simulateKnock, simulateTumble, tumbleLength, tumblePose, type KnockableProp, type PropPose } from './props';
+import { knockableProps, knockDamage, knockPush, propColliders, STREET_MODEL, streetFurniture, PROP_KINDS, PROP_MAX_LAUNCH, PropField, PropKind, propGround, simulateKnock, simulateTumble, tumbleLength, tumblePose, type KnockableProp, type PropPose } from './props';
 
 beforeAll(() => initPhysics());
 
@@ -29,15 +29,15 @@ const topOf = (p: PropPose, h: number) => ({ x: p.x + h * 2 * (p.qx * p.qy - p.q
 describe('knockable props', () => {
   it('are the beach sunbeds (two loungers and an umbrella a set), the hoop, the net, the club furniture and every street lamp, ids in order', () => {
     const props = knockableProps(CITY);
-    expect(props).toHaveLength(BEACH_SETS.length * 3 + 2 + CLUB_LOOSE.length + CITY.lamps.length);
+    expect(props).toHaveLength(BEACH_SETS.length * 3 + 2 + CLUB_LOOSE.length + CITY.lamps.length + streetFurniture(CITY).length);
     expect(CLUB_LOOSE.length).toBe(4 + 3 + 4 + 1); // stools, daybeds, sofas, the bar-side table
     props.forEach((p, i) => expect(p.id).toBe(i));
     expect(props.filter((p) => p.kind === PropKind.Umbrella)).toHaveLength(BEACH_SETS.length);
     expect(props.filter((p) => p.kind === PropKind.Hoop)).toHaveLength(1);
     expect(props.filter((p) => p.kind === PropKind.VolleyNet)).toHaveLength(1);
-    // The mainland has lamps but no beach.
-    expect(knockableProps(MAINLAND).every((p) => p.kind === PropKind.LampPost)).toBe(true);
-    expect(knockableProps(MAINLAND)).toHaveLength(MAINLAND.lamps.length);
+    // The mainland has lamps and street furniture but no beach.
+    expect(knockableProps(MAINLAND).every((p) => p.kind === PropKind.LampPost || STREET_MODEL[p.kind])).toBe(true);
+    expect(knockableProps(MAINLAND)).toHaveLength(MAINLAND.lamps.length + streetFurniture(MAINLAND).length);
   });
 
   it('a car drives through a sunbed set, knocks it flying and keeps most of its speed', () => {
@@ -216,6 +216,71 @@ describe('the Beach Club', () => {
     // Out over the pool: it ends up in the water, down on the pool's floor side.
     const wet = tumblePose(simulateKnock(stool, { at: 4, vx: 6, vz: 0 }, ground), 99, pose());
     expect(wet.y).toBeLessThan(0);
+  });
+});
+
+describe('street furniture', () => {
+  const items = streetFurniture(CITY);
+
+  it('lines the sidewalks: bins, meters, hydrants, benches and café tables with two chairs, off the roads and clear of buildings', () => {
+    const count = (k: PropKind) => items.filter((f) => f.kind === k).length;
+    for (const k of [PropKind.Bin, PropKind.Meter, PropKind.Hydrant, PropKind.Bench, PropKind.CafeTable]) expect(count(k)).toBeGreaterThan(3);
+    expect(count(PropKind.CafeChair)).toBe(2 * count(PropKind.CafeTable));
+    expect(items.length).toBeGreaterThan(60);
+    for (const f of items) {
+      for (const r of CITY.roads) {
+        const [across, along] = r.axis === 'ns' ? [f.x - r.at, f.z] : [f.z - r.at, f.x];
+        if (along >= r.from && along <= r.to) expect(Math.abs(across), `${f.kind} at ${f.x},${f.z}`).toBeGreaterThan(r.width / 2 + 0.25);
+      }
+      for (const b of CITY.buildings) expect(Math.abs(f.x - b.x) < b.w / 2 + 0.3 && Math.abs(f.z - b.z) < b.d / 2 + 0.3).toBe(false);
+      // Not on top of a lamp post, nor of each other.
+      for (const l of CITY.lamps) expect(Math.hypot(f.x - l.x, f.z - l.z)).toBeGreaterThan(2);
+    }
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) expect(Math.hypot(items[i]!.x - items[j]!.x, items[i]!.z - items[j]!.z)).toBeGreaterThan(0.5);
+    // The same street every time.
+    expect(streetFurniture(CITY)).toEqual(items);
+  });
+
+  /** A car on the road driving straight at a curbside item (across the curb) at `speed`. */
+  function carAtCurb(sim: Simulation, prop: KnockableProp, speed: number) {
+    const [ax, az] = [-Math.sin(prop.yaw), -Math.cos(prop.yaw)]; // towards the road
+    const v = createVehicle(1, prop.x + ax * 5, prop.z + az * 5, prop.yaw + Math.PI);
+    v.speed = speed;
+    sim.setVehicle(v);
+    return sim.vehicles.get(1)!;
+  }
+  const drive = (sim: Simulation, v: ReturnType<typeof carAtCurb>, ticks: number) => {
+    for (let i = 0; i < ticks; i++) sim.driveAI(v, { throttle: 0, steer: 0 }, TICK_DT);
+  };
+
+  it('a bin goes flying from a car at any speed; a hydrant takes a real hit, and stops a slow car', () => {
+    const sim = new Simulation(CITY);
+    const bin = sim.props.props.find((p) => p.kind === PropKind.Bin)!;
+    drive(sim, carAtCurb(sim, bin, 6), 30);
+    expect(sim.props.isStanding(bin.id)).toBe(false);
+
+    const slow = new Simulation(CITY);
+    const hydrant = slow.props.props.find((p) => p.kind === PropKind.Hydrant)!;
+    const v = carAtCurb(slow, hydrant, 3);
+    drive(slow, v, 45);
+    expect(slow.props.isStanding(hydrant.id)).toBe(true);
+    expect(Math.abs(v.speed)).toBeLessThan(0.5);
+
+    const fast = new Simulation(CITY);
+    const h2 = fast.props.props.find((p) => p.kind === PropKind.Hydrant)!;
+    drive(fast, carAtCurb(fast, h2, 14), 30);
+    expect(fast.props.isStanding(h2.id)).toBe(false);
+    expect(knockDamage(PropKind.Hydrant, 14)).toBeGreaterThan(4);
+  });
+
+  it('a parking meter bends over at its foot, and snaps off when hit hard', () => {
+    const meter = knockableProps(CITY).find((p) => p.kind === PropKind.Meter)!;
+    const bent = tumblePose(simulateKnock(meter, { at: 2, vx: 4, vz: 0 }, ground), 99, pose());
+    expect(Math.hypot(bent.x - meter.x, bent.z - meter.z)).toBeLessThan(1e-4);
+    expect(upY(bent)).toBeLessThan(0.8);
+    expect(upY(bent)).toBeGreaterThan(0.1);
+    const snapped = tumblePose(simulateKnock(meter, { at: 2, vx: 9, vz: 0 }, ground), 99, pose());
+    expect(snapped.x).toBeGreaterThan(meter.x + 1);
   });
 });
 
