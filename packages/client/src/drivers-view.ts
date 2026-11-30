@@ -76,7 +76,7 @@ export class DriversView {
           if (!hip) return;
           model.userData.hip = hip.clone();
           model.position.copy(seatAt).sub(hip);
-          model.traverse((o) => { o.castShadow = true; });
+          // No shadow: the car body around the driver already casts one that covers it, so it would be a draw for nothing.
           seat.body = model;
           root.add(model);
         })
