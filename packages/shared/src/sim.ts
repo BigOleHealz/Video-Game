@@ -18,6 +18,7 @@ import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
 import { carSubmerged, CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
+import { bailVelocity } from './bail';
 import { knockPush, PROP_KINDS, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, type PropKind } from './props';
 import type { BlockLayout, Pose } from './world/block';
 
@@ -107,6 +108,8 @@ export class Simulation {
   readonly rides = new Map<number, Ride>();
   /** Server only: a rider's landings, grinds and bails, for the skate park's scoring and knockdowns. */
   onRide?: (id: number, event: RideEvent) => void;
+  /** Server only: a driver bailed out of a car moving at `speed` m/s (they're down and sliding; the server hurts them and holds them down). */
+  onBail?: (id: number, speed: number) => void;
   /** Knockable props (sunbeds, umbrellas, lamp posts, the hoop and the net): which stand and which were knocked over. */
   readonly props: PropField;
   /** The tick a knock is stamped with: the server's tick, or the client's estimate of it. */
@@ -501,8 +504,15 @@ export class Simulation {
           // Out of a car in deep water: swimming.
           if (p.y < SWIM_REST_Y) startSwimming(p, out.x, out.z);
         }
-        p.vx = p.vz = 0;
-      }
+        // Out of a moving car onto the ground: thrown down with part of its momentum, tumbling along the road.
+        const bail = !isBoat(v) && !inWater(p) ? bailVelocity(v) : null;
+        if (bail) {
+          p.vx = bail.vx;
+          p.vz = bail.vz;
+          p.down = true;
+          this.onBail?.(id, bail.speed);
+        } else p.vx = p.vz = 0;
+      } else p.vx = p.vz = 0;
       this.physics.placeCharacter(id, p.x, p.y, p.z);
       return;
     }
