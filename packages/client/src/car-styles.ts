@@ -56,7 +56,7 @@ export const STYLES: readonly CarStyle[] = [
  * is not in traffic's share; every tier gets it as the last fleet after its traffic styles, and the roof bar is the
  * PoliceLights one (the model's own bar is dropped).
  */
-export const POLICE_STYLE: CarStyle = { id: 'police', model: 'traffic-police', body: ['Bodycolor'], glass: [GLASS], repaint: false, seat: new THREE.Vector3(0.33, 0.42, 0.2), share: 0 };
+export const POLICE_STYLE: CarStyle = { id: 'police', model: 'traffic-police', body: ['Bodycolor'], glass: [GLASS], repaint: false, seat: new THREE.Vector3(-0.33, 0.42, 0.2), share: 0 };
 
 /** The layout's own car (id 1) is the Cheetah in its original paint. */
 const OWN_CAR = 1;
