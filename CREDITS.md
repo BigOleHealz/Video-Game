@@ -71,15 +71,15 @@ scaled to its real length with the lowest point at y = 0, reduced to about 9,000
 
 ## boat-police
 
-"Police Boat 02" by gogiart (gogiart)
-https://sketchfab.com/3d-models/eb8a036bee7a410dbdb7bbf2c75dead8
+"Zodiac" by DenisGLabrecque
+https://sketchfab.com/3d-models/c95fc3bf29e947bfb9f12a8d68066ccc
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded from Sketchfab with its download API.
 
-An open-console police patrol boat with a T-top and light bar, drawn for the marine unit's patrol boats (10.1 m, nose to -Z). Converted by tools/assets/src/import-model.ts:
-oriented, scaled with the lowest point at y = 0, simplified to about 72,000 triangles, textures re-encoded as 1024 px WebP.
+A rigid-hull inflatable patrol boat (RHIB) with a collar, centre console, twin outboards and a stern A-frame, drawn for the marine unit's patrol boats (10.2 m, nose to -Z). Two stray nodes (Object_44, Object_49) were removed with gltf-transform, then converted by tools/assets/src/import-model.ts:
+scaled with the lowest point at y = 0, simplified to about 14,000 triangles. Untextured (flat-colour materials).
 
 ## chainlink-fence
 

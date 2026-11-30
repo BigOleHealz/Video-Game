@@ -3,6 +3,7 @@ import {
   isBoat,
   isDead,
   isSwimming,
+  poolSurfaceAt,
   MARINE_SEND_RANGE,
   MarinePhase,
   marineScale,
@@ -256,7 +257,8 @@ export class Marine {
   /** Whether a player is out in open water where sharks hunt: swimming, alive, and away from the seawalls. */
   private exposed(id: number): boolean {
     const p = this.sim.players.get(id);
-    if (!p || isDead(p) || !isSwimming(p)) return false;
+    // Not in the Beach Club's pool: it isn't the bay.
+    if (!p || isDead(p) || !isSwimming(p) || poolSurfaceAt(p.x, p.z) !== undefined) return false;
     return openWater(this.lands, p.x, p.z, 2, SAFE_FROM_SHORE);
   }
 

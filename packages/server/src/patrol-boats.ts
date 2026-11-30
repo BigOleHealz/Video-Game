@@ -5,6 +5,7 @@ import {
   createBoat,
   createRng,
   inWater,
+  poolSurfaceAt,
   isBoat,
   isDead,
   OFFICER_FIRE_RANGE,
@@ -308,7 +309,8 @@ export class PatrolBoats {
       const stars = starsFor(s.heat);
       if (!stars || tick - s.lastContact > FRESH) continue;
       const boat = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
-      if (!(boat ? isBoat(boat) : inWater(p))) continue;
+      // A swimmer in the Beach Club's pool is out of a boat's reach.
+      if (!(boat ? isBoat(boat) : inWater(p) && poolSurfaceAt(p.x, p.z) === undefined)) continue;
       let mine = 0;
       for (const b of this.boats.values()) if (b.target === id && b.mode === 'chase') mine++;
       if (mine < patrolBoatsFor(stars) && this.boats.size < MAX_PATROL_BOATS) this.spawn(id, p.x, p.z, tick);
