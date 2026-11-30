@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { BLACKJACK_SEATS, BLACKJACK_TABLE, CASINO_EXIT_PAD, CASINO_PARTITION, CASINO_ROOM, COLUMN_RADIUS, GRAND_STAIRS, LOBBY_COLUMNS, LOBBY_POOL, SEAT_COUNT, SLOT_ISLANDS, rankOf, suitOf, type CasinoStateMessage } from '@game/shared';
+import { BLACKJACK_SEATS, BLACKJACK_TABLE, CASINO_EXIT_PAD, CASINO_PARTITION, CASINO_ROOM, COLUMN_RADIUS, GRAND_STAIRS, LOBBY_COLUMNS, LOBBY_POOL, SEAT_COUNT, SLOT_ISLANDS, SLOT_MACHINES, rankOf, suitOf, type CasinoStateMessage } from '@game/shared';
 import { disposeObject } from './assets';
 
 const { x: CX, z: CZ, hx: HX, hz: HZ, height: H } = CASINO_ROOM;
@@ -186,15 +186,9 @@ export class CasinoRoom {
       box(0.7, 0.45, 0.04, x, 1.25, z + facing * 0.31, machineGlow[n % machineGlow.length]!);
       box(0.8, 0.08, 0.5, x, 1.74, z, gold);
     };
-    for (let i = 0; i < 6; i++) machine(CX - 9 + i * 3.4, zNorth + 0.5, 1, i);
-    for (const [k, island] of SLOT_ISLANDS.entries()) {
-      for (let i = 0; i < 5; i++) {
-        const x = island.x - island.hx + 0.5 + i * ((island.hx * 2 - 1) / 4);
-        machine(x, island.z - island.hz + 0.3, -1, i + k);
-        machine(x, island.z + island.hz - 0.3, 1, i + k + 2);
-      }
-      box(island.hx * 2 + 0.2, 0.08, island.hz * 2 + 0.2, island.x, 1.84, island.z, gold);
-    }
+    // Machines come from the shared list, so the ones you can play are the ones you see.
+    SLOT_MACHINES.forEach((m, n) => machine(m.x, m.z, m.facing, n));
+    for (const island of SLOT_ISLANDS) box(island.hx * 2 + 0.2, 0.08, island.hz * 2 + 0.2, island.x, 1.84, island.z, gold);
     // Chandeliers: a gold ring with crystal drops, over the gaming floor and in the lobby.
     const crystal = std(0xfff8e6, { emissive: 0xffeab8, emissiveIntensity: 2.4, roughness: 0.1 });
     const chandelier = (x: number, y: number, z: number, radius: number, ceiling: number): void => {

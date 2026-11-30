@@ -128,7 +128,12 @@ export class Room {
       else this.combat.hurt(target, damage, tick);
     };
     // A driver who went for the carjacker lands punches; in a car, the punch reaches through the door.
-    this.peds.onPunch = (_ped, player, tick) => this.combat.hurt(player, PUNCH_DAMAGE, tick);
+    // A fighter's punch: the swing goes out as it's thrown, the hit (and the damage) as it lands.
+    this.peds.onSwing = (ped) => this.combat.addSwing({ attacker: ped, kind: 'swing', target: 0 });
+    this.peds.onPunch = (ped, player, tick) => {
+      this.combat.hurt(player, PUNCH_DAMAGE, tick);
+      this.combat.addSwing({ attacker: ped, kind: 'person', target: player });
+    };
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
     this.towers = new Towers(this.sim);
@@ -344,7 +349,7 @@ export class Room {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
-      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, fuel: fuelOf(v),
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, fuel: fuelOf(v),
       ...(v.model ? { model: v.model } : {}),
     }));
   }

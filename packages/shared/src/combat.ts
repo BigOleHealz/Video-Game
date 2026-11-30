@@ -64,6 +64,11 @@ export function nextWeapon(owned: number, current: number): number {
 }
 
 export const MAX_HEALTH = 100;
+/**
+ * Ticks from a street fighter starting a punch to it landing (0.27 s): the contact frame of the Quaternius cross the
+ * client plays. Stepping out of reach in that time makes it miss.
+ */
+export const PUNCH_WINDUP = 8;
 /** Health comes back after this long without being hit, at REGEN_PER_SECOND. */
 export const REGEN_DELAY_TICKS = 5 * TICK_HZ;
 export const REGEN_PER_SECOND = 12;

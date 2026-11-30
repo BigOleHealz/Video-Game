@@ -45,6 +45,16 @@ const STANDING_GAP = 2.2;
 const STUCK_TICKS = 300;
 /** Stopped this long behind a parked car near a junction, a car goes round it anyway. */
 const WAIT_TO_PASS_TICKS = 90;
+/** A driver held up this long (1.5 s) by something that isn't the traffic (a person in the road, a stopped player's car) sounds the horn. */
+export const HONK_AFTER_TICKS = 45;
+/** A blast of the horn lasts 0.4 to 0.8 s, and the driver waits 3 to 6 s before the next. */
+const HONK_MIN_TICKS = 12;
+const HONK_SPREAD_TICKS = 12;
+const HONK_WAIT_MIN_TICKS = 90;
+const HONK_WAIT_SPREAD_TICKS = 90;
+/** Someone stepping out this close ahead of a car doing more than STARTLE_SPEED gets a horn at once. */
+const STARTLE_GAP = 6;
+const STARTLE_SPEED = 6;
 const UNSTICK_TICKS = 45;
 /** Cars a player took and left are cleared after this long with nobody near. */
 const ABANDONED_TICKS = 60 * 30;
@@ -87,6 +97,9 @@ interface Driver {
   yielding: number;
   /** A police patrol car: drives with the traffic, never yields, and can be called to a chase. */
   patrol: boolean;
+  /** Ticks the horn has left to sound, and ticks before this driver will sound it again. */
+  honk?: number;
+  honkWait?: number;
 }
 
 /** How fast a calm driver takes `turn`: a sideways-acceleration limit on its tightest curve. */
@@ -193,6 +206,8 @@ export class Traffic {
   /** Hands a patrol car over (to the pursuit): traffic stops driving it. */
   release(id: number): void {
     this.drivers.delete(id);
+    const v = this.sim.vehicles.get(id);
+    if (v) v.horn = false;
   }
 
   private remove(id: number): void {
@@ -210,7 +225,10 @@ export class Traffic {
       if (!v || !v.ai || v.wrecked || (v.health ?? VEHICLE_HEALTH) <= 0) {
         this.drivers.delete(id);
         // A burning car rolls to a stop under the normal coasting physics.
-        if (v) v.ai = false;
+        if (v) {
+          v.ai = false;
+          v.horn = false;
+        }
         continue;
       }
       this.drive(v, d, seconds);
@@ -256,6 +274,7 @@ export class Traffic {
     const ahead = this.ahead(v.x, v.z, v.yaw, v.id, d.unstick > 0, d.passing);
     const gap = this.overtake(v, d, lane, turn, ahead);
     if (gap < Infinity) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, gap - STANDING_GAP)));
+    this.horn(v, d, ahead, gap);
     const dv = target - v.speed;
     v.speed = Math.max(0, v.speed + Math.max(-MAX_BRAKE * TICK_DT, Math.min(ACCELERATION * TICK_DT, dv)));
     if (v.speed < 0.1) d.stopped++;
@@ -264,6 +283,24 @@ export class Traffic {
     // Only gridlock inside a junction box: a queue at a red light waits its turn (ignoring it rammed the car in front).
     else if (d.stopped > STUCK_TICKS && gap < Infinity && d.turn >= 0) d.unstick = UNSTICK_TICKS;
     this.advance(v, d, v.speed * TICK_DT);
+  }
+
+  /**
+   * Sounds the horn at whatever is holding this driver up that isn't the traffic itself (a person in the road, a
+   * car a player left or stopped in the lane), once they've waited HONK_AFTER_TICKS, and at once at someone who
+   * steps out right in front at speed. Never while pulled over for a siren, and never at a queue at the lights.
+   */
+  private horn(v: VehicleState, d: Driver, ahead: { gap: number; id: number }, gap: number): void {
+    if (d.honk) d.honk--;
+    if (d.honkWait) d.honkWait--;
+    const person = ahead.gap < Infinity && ahead.id === 0;
+    const holdUp = gap < STANDING_GAP + 4 && ahead.gap < Infinity && (person || !this.drivers.has(ahead.id));
+    const startled = person && ahead.gap < STARTLE_GAP && v.speed > STARTLE_SPEED;
+    if (!d.honkWait && !d.yielding && ((holdUp && d.stopped > HONK_AFTER_TICKS) || startled)) {
+      d.honk = HONK_MIN_TICKS + this.rng.int(0, HONK_SPREAD_TICKS);
+      d.honkWait = d.honk + HONK_WAIT_MIN_TICKS + this.rng.int(0, HONK_WAIT_SPREAD_TICKS);
+    }
+    v.horn = !!d.honk;
   }
 
   /**
