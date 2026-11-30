@@ -147,6 +147,21 @@ export class Combat {
     // Anyone who has died since that tick is left out.
     const targets = this.rewound(view).filter((t) => t.id !== id && this.alive(t.id));
     const hit = traceTargets(ray, targets, reach);
+    if (process.env.SHOT_LOG) {
+      // Debug: how far the shot passed from each target, now and at the rewound tick.
+      const near = (list: { id: number; x: number; y: number; z: number }[]) => {
+        let best = { id: 0, miss: Infinity, along: 0 };
+        for (const q of list) {
+          if (q.id === id) continue;
+          const tt = (q.x - ray.ox) * ray.dx + (q.z - ray.oz) * ray.dz;
+          if (tt < 0) continue;
+          const miss = Math.hypot(ray.ox + ray.dx * tt - q.x, ray.oz + ray.dz * tt - q.z);
+          if (miss < best.miss) best = { id: q.id, miss, along: tt };
+        }
+        return `${best.id}@${best.along.toFixed(1)}m miss ${best.miss.toFixed(2)}`;
+      };
+      console.log(`[shot] p${id} tick ${tick} view ${input.view} (age ${tick - (input.view ?? tick)}) used ${view} queue ${'?'} wall ${wall ? wall.t.toFixed(1) + (wall.vehicle !== undefined ? ' car' + wall.vehicle : wall.chunk !== undefined ? ' chunk' : '') : '-'} hit ${hit ? hit.id : 0} rewound ${near(targets)} now ${near(this.rewound(tick))}`);
+    }
     const t = hit ? hit.t : reach;
     const to: [number, number, number] = [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t];
     if (this.shots.length < MAX_SHOTS_PER_SNAPSHOT) this.shots.push({ shooter: id, from: [ray.ox, ray.oy, ray.oz], to, target: hit?.id ?? 0, head: hit?.head ?? false });
