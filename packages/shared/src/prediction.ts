@@ -48,7 +48,13 @@ export class Predictor {
     const hadState = !!this.state;
     const before = this.visual;
     const wasDriving = this.state?.vehicle ?? 0;
-    for (const v of vehicles) this.sim.setVehicle(v);
+    for (const v of vehicles) {
+      this.sim.setVehicle(v);
+      // The wire leaves untouched panels and whole tyres out: a repaired car must lose what it had.
+      const mine = this.sim.vehicles.get(v.id)!;
+      if (v.dents === undefined) delete mine.dents;
+      if (v.flats === undefined) delete mine.flats;
+    }
     this.sim.setPlayer(this.localId, self);
     // seq wraps at 2^32; compare with a signed difference.
     this.pending = this.pending.filter((cmd) => ((cmd.seq - ack) | 0) > 0);

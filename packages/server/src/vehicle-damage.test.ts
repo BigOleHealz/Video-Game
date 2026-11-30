@@ -1,6 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  AIM_HEIGHT,
   BURN_TICKS,
+  CHEETAH,
+  SHOULDER_OFFSET,
+  Wheel,
   Buttons,
   CHAIN_DELAY_TICKS,
   Dent,
@@ -61,6 +65,35 @@ describe('vehicle damage', () => {
     expect(isDead(room.state(b.id)!)).toBe(true);
     expect(room.state(a.id)!.health).toBe(MAX_HEALTH);
     expect(room.snapshotVehicles()[0]).toMatchObject({ id: 1, health: 0, wrecked: true });
+  });
+
+  it('a round low by a wheel pops that tyre; one through the door pops nothing, and a respawned wreck has whole tyres', () => {
+    const { room, a, send, run, car } = scene();
+    // A stands 10 m off the car's left side (it faces -Z), level with the front axle, and shoots at the tyre.
+    const wheelZ = CAR.z + CHEETAH.axles[0];
+    const shootAt = (z: number, height: number) => {
+      stand(room, a.id, CAR.x - 10, z - SHOULDER_OFFSET);
+      room.step();
+      const pitch = Math.atan2(height - AIM_HEIGHT, 10 - CHEETAH.halfWidth);
+      send(a.id, { moveX: 0, moveZ: 0, yaw: -Math.PI / 2, pitch, buttons: Buttons.Fire });
+      send(a.id, { moveX: 0, moveZ: 0, yaw: -Math.PI / 2, pitch, buttons: 0 }, WEAPONS[0]!.interval + 1);
+    };
+    shootAt(CAR.z, 0.6);
+    expect(car().health).toBeLessThan(VEHICLE_HEALTH);
+    expect(car().flats).toBeUndefined();
+    shootAt(wheelZ, 0.35);
+    expect(car().flats).toBe(Wheel.FrontLeft);
+    expect(room.snapshotVehicles()[0]!.flats).toBe(Wheel.FrontLeft);
+    // The rear one too.
+    shootAt(CAR.z + CHEETAH.axles[1], 0.35);
+    expect(car().flats).toBe(Wheel.FrontLeft | Wheel.RearLeft);
+    // Burnt out and back at its spot: a fresh car.
+    room.combat.damageVehicle(1, VEHICLE_HEALTH, room.tick);
+    stand(room, a.id, CAR.x - 30, CAR.z);
+    run(BURN_TICKS + WRECK_RESPAWN_TICKS + 2);
+    expect(car().wrecked).toBeFalsy();
+    expect(car().flats).toBeUndefined();
+    expect(car().dents).toBeUndefined();
   });
 
   it('kills whoever is still inside, and nobody can get into the wreck', () => {
@@ -127,6 +160,8 @@ describe('vehicle damage', () => {
     expect(roof).toBe(0);
     // Square on: the sides barely take any of it.
     expect(left! + right!).toBeLessThan(front! / 4);
+    // Regression: the dents never went out in the snapshot, so nobody saw a crumpled car.
+    expect(room.snapshotVehicles().find((v) => v.id === 1)!.dents).toEqual(car().dents);
   });
 
   it('a T-bone dents the rammer\'s front and the side of the car it hits', () => {

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CHEETAH, CITY, createVehicle, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, signalLight, TICK_DT, VEHICLE_HEALTH, WRECK_RESPAWN_TICKS, type Lane } from '@game/shared';
+import { Buttons, CHEETAH, Wheel, CITY, createVehicle, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, signalLight, TICK_DT, VEHICLE_HEALTH, WRECK_RESPAWN_TICKS, type Lane } from '@game/shared';
 import { Room } from './room';
 import { CRUISE_SPEED, TRAFFIC_COUNT, TRAFFIC_ID_BASE, TRAFFIC_MAX, TRAFFIC_SPACING, trafficFor, TURN_LATERAL, turnSpeed, YIELD_SHIFT } from './traffic';
 
@@ -115,6 +115,22 @@ describe('traffic', () => {
     const v = room.sim.vehicles.get(id)!;
     expect(v.speed).toBeGreaterThan(3);
     expect(Math.abs(v.x - lane.ax)).toBeLessThan(0.2);
+  });
+
+  it('a traffic car with a tyre shot out pulls over to the kerb, stops, and is left there for the rest to drive round', () => {
+    const room = new Room();
+    const lane = northbound(room);
+    until(room, lane.group, 'green');
+    const id = room.traffic.spawn(lane, 6, true);
+    run(room, 20);
+    expect(room.sim.vehicles.get(id)!.speed).toBeGreaterThan(2);
+    const car = room.sim.vehicles.get(id)!;
+    car.flats = Wheel.FrontRight;
+    run(room, 30 * 6);
+    expect(car.speed).toBeLessThan(0.05);
+    expect(car.x - lane.ax, 'toward the kerb').toBeGreaterThan(YIELD_SHIFT * 0.5);
+    expect(room.traffic.drivers.has(id)).toBe(false);
+    expect(car.ai).toBeFalsy();
   });
 
   it('stops at the stop line on red and goes again on green', () => {

@@ -592,6 +592,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   world.scene.add(bags.mesh);
   const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28, debug: params.has('audio'), touch: touchUi, footsteps: params.has('footsteps') });
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low');
+  // A tyre shot out: the bang from the wheel (the dust and sparks are fx's own).
+  fx.onTyrePop = (x, y, z) => audio.tyrePop({ x, y, z });
   // Sharks, dolphins and manatees, and the blood a bite leaves in the water.
   const seaLife = new SeaLife(haveAssets ? assets : null, profile.marine);
   world.scene.add(seaLife.group);
@@ -1286,7 +1288,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         boatPoses.push(v);
         continue;
       }
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}) });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}) });
     }
     for (const c of debug.extraCars) carPoses.push(c);
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);

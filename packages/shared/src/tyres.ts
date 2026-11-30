@@ -13,6 +13,8 @@ export const FLAT_GRIP = 0.45;
 /** Rolling drag of a wheel on its rim, as a share of the wheel's load, and how it grows with speed (doubling by this m/s). */
 export const FLAT_DRAG = 0.1;
 export const FLAT_DRAG_PACE = 25;
+/** The pull toward a flat side, as a multiple of the rim drag's own moment: a rim's smaller rolling radius steers the car too. */
+export const FLAT_PULL = 2;
 /** Top speed kept per flat: the rim and the flapping rubber hold the car back. */
 export const FLAT_TOP_SPEED = 0.82;
 

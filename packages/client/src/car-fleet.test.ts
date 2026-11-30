@@ -163,6 +163,35 @@ describe('car fleet', () => {
     fleet.dispose();
   });
 
+  it('draws a shot-out tyre squashed on its rim, still on the road, with the body sagging toward it', () => {
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    fleet.setModel(wheeledCar());
+    const wheels = (p: CarPose) => {
+      fleet.update([p]);
+      const out: { bottom: number; height: number }[] = [];
+      let bodyTop = 0;
+      for (const child of fleet.group.children) {
+        const mesh = child as THREE.InstancedMesh;
+        if (mesh.material instanceof THREE.MeshBasicMaterial) continue;
+        const m = new THREE.Matrix4();
+        mesh.getMatrixAt(0, m);
+        mesh.geometry.computeBoundingBox();
+        const box = mesh.geometry.boundingBox!.clone().applyMatrix4(m);
+        if ((mesh.material as THREE.Material).name === 'Cheetah_Chrome') out.push({ bottom: box.min.y, height: box.max.y - box.min.y });
+        else if ((mesh.material as THREE.Material).name === 'Cheetah_Body') bodyTop = (box.max.y + box.min.y) / 2;
+      }
+      return { out, bodyTop };
+    };
+    const whole = wheels(pose());
+    const flat = wheels(pose({ flats: 1 }));
+    const tall = Math.max(...whole.out.map((w) => w.height));
+    expect(flat.out.filter((w) => w.height < tall * 0.9)).toHaveLength(1);
+    for (const w of flat.out) expect(Math.abs(w.bottom)).toBeLessThan(0.04);
+    // The body's middle sits lower.
+    expect(flat.bodyTop).toBeLessThan(whole.bodyTop - 0.01);
+    fleet.dispose();
+  });
+
   it('steers the front wheels and calipers, and spins every wheel with road speed', () => {
     const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
     fleet.setModel(wheeledCar());

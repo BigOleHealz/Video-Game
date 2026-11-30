@@ -1,6 +1,6 @@
 import type { PhysicsWorld, SweepHit } from './physics';
 import { dentPull, dentSpeedScale } from './dents';
-import { axleGrip, FLAT_DRAG, FLAT_DRAG_PACE, FLAT_TOP_SPEED, flatCount, sideFlats } from './tyres';
+import { axleGrip, FLAT_DRAG, FLAT_PULL, FLAT_DRAG_PACE, FLAT_TOP_SPEED, flatCount, sideFlats } from './tyres';
 import { carTilt, WATER_LEVEL } from './water';
 
 /**
@@ -568,7 +568,7 @@ function integrate(
     const [left, right] = sideFlats(v.flats);
     const perWheel = FLAT_DRAG * ((m * G) / 4) * (1 + pace / FLAT_DRAG_PACE) * Math.min(1, pace / CRAWL);
     rimDrag = (left + right) * perWheel;
-    moment += Math.sign(u) * (right - left) * perWheel * (CHEETAH.track / 2);
+    moment += Math.sign(u) * (right - left) * perWheel * FLAT_PULL * (CHEETAH.track / 2);
   }
   // Stability assist, off while the handbrake is held. It reins in yaw beyond what grip can hold,
   // and a tail stepping out (rotating into the slide): hard off the throttle, so a lift mid-corner

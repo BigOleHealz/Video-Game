@@ -169,7 +169,14 @@ export interface CarState {
   speed?: number;
   lateral?: number;
   wheelspin?: number | undefined;
+  /** Tyres shot out (shared tyres.ts Wheel bits). */
+  flats?: number | undefined;
 }
+
+/** Wheel contact points in the car's frame (x right, z back), m, in Wheel bit order: FL, FR, RL, RR. */
+const WHEELS = [[-0.86, -1.21], [0.86, -1.21], [-0.86, 1.31], [0.86, 1.31]] as const;
+/** Above this road speed (m/s) a rim on the tarmac throws sparks. */
+const SPARK_SPEED = 7;
 
 /** The rear wheels' contact patches in the car's frame (x right, z back), m: where a burnout smokes. */
 const REAR_WHEELS = [[-0.86, 1.3], [0.86, 1.3]] as const;
@@ -193,6 +200,10 @@ export class Effects {
   private lastY = new Map<number, number>();
   private wet = new Map<number, number>();
   private tyreEmit = new Map<number, number>();
+  private flatsSeen = new Map<number, number>();
+  private sparkEmit = new Map<number, number>();
+  /** Told when a car's tyre goes (world position of the wheel), for the bang. */
+  onTyrePop?: (x: number, y: number, z: number) => void;
   private time = 0;
   /** Explosions seen, for tests. */
   blasts = 0;
@@ -315,6 +326,7 @@ export class Effects {
     // Under the water there's no smoke or fire.
     if ((c.y ?? 0) + CAR_ROOF < WATER_LEVEL) return;
     this.tyres(c, dt);
+    this.rims(c, dt);
     const burning = c.health <= 0 && !c.wrecked;
     let age = 0;
     if (c.wrecked) {
@@ -443,8 +455,66 @@ export class Effects {
     this.tyreEmit.set(c.id, acc);
   }
 
+  /** Where wheel `k` (0..3, Wheel bit order) touches the road. */
+  private wheelAt(c: CarState, k: number): [number, number] {
+    const sin = Math.sin(c.yaw);
+    const cos = Math.cos(c.yaw);
+    const [wx, wz] = WHEELS[k]!;
+    return [c.x + cos * wx + sin * wz, c.z - sin * wx + cos * wz];
+  }
+
+  /** A tyre that has just gone puffs out rubber dust; a rim on the road at speed throws sparks behind it. */
+  private rims(c: CarState, dt: number): void {
+    const flats = c.wrecked ? 0 : (c.flats ?? 0);
+    const before = this.flatsSeen.get(c.id);
+    this.flatsSeen.set(c.id, flats);
+    const y = c.y ?? 0;
+    // A car first seen already on its rims didn't just lose them.
+    const fresh = before === undefined ? 0 : flats & ~before;
+    for (let k = 0; k < 4; k++) {
+      if (!(fresh & (1 << k))) continue;
+      const [x, z] = this.wheelAt(c, k);
+      this.onTyrePop?.(x, y + 0.3, z);
+      for (let i = 0; i < this.count(10); i++) {
+        const a = this.r() * Math.PI * 2;
+        const s = this.smoke.spawn();
+        Object.assign(s, { x, y: y + 0.3, z, vx: Math.cos(a) * 2.2, vy: 0.6 + this.r() * 0.8, vz: Math.sin(a) * 2.2, life: 0.6 + this.r() * 0.5, s0: 0.25, s1: 0.9, alpha: 0.55, lift: 0.1, drag: 3, spin: (this.r() - 0.5) * 2 });
+        s.c0.set(0x3a3734);
+        s.c1.set(0x8a8580);
+      }
+    }
+    const speed = Math.abs(c.speed ?? 0);
+    if (!flats || speed < SPARK_SPEED) {
+      this.sparkEmit.delete(c.id);
+      return;
+    }
+    const sin = Math.sin(c.yaw);
+    const cos = Math.cos(c.yaw);
+    const back = Math.sign(c.speed ?? 0);
+    let acc = (this.sparkEmit.get(c.id) ?? 0) + Math.min(60, speed * 2.5) * this.detail * dt;
+    while (acc >= 1) {
+      acc -= 1;
+      let k = Math.floor(this.r() * 4);
+      while (!(flats & (1 << k))) k = (k + 1) % 4;
+      const [x, z] = this.wheelAt(c, k);
+      const spread = (this.r() - 0.5) * 2;
+      const f = this.fire.spawn();
+      // Thrown back off the rim, low and fast, and falling.
+      Object.assign(f, {
+        x, y: y + 0.05, z,
+        vx: sin * back * (2 + this.r() * 3) + cos * spread, vy: 0.6 + this.r() * 1.4, vz: cos * back * (2 + this.r() * 3) - sin * spread,
+        life: 0.15 + this.r() * 0.2, s0: 0.09, s1: 0.03, alpha: 1, lift: -9.8, drag: 0.5, spin: 0, floor: y + 0.02,
+      });
+      f.c0.set(0xffe08a);
+      f.c1.set(0xff7a1a);
+    }
+    this.sparkEmit.set(c.id, acc);
+  }
+
   /** Forget a car that is gone (or respawned somewhere else). */
   forget(id: number): void {
+    this.flatsSeen.delete(id);
+    this.sparkEmit.delete(id);
     this.emit.delete(id);
     this.tyreEmit.delete(id);
     this.wreckAge.delete(id);
