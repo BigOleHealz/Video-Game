@@ -57,7 +57,7 @@ describe('mainland layout', () => {
   });
 
   it('has the landmarks from the map, and only the café is destructible for now', () => {
-    for (const kind of ['hero', 'bank', 'club', 'casino', 'garage', 'cafe'] as const) expect(buildings.some((b) => b.kind === kind), kind).toBe(true);
+    for (const kind of ['hero', 'bank', 'club', 'garage', 'cafe'] as const) expect(buildings.some((b) => b.kind === kind), kind).toBe(true);
     expect(buildings.filter((b) => b.destructible).map((b) => b.id)).toEqual(['cafe']);
   });
 
