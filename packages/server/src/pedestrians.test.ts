@@ -47,7 +47,9 @@ describe('pedestrians', () => {
     });
     expect(moved.length).toBeGreaterThan(10);
     for (const p of room.peds.peds.values()) expect(p.speed).toBeLessThan(PED_WALK_SPEED * 1.2);
-  });
+    // A minute of simulation: 1.7 s on a laptop, 3.1 s on a CI runner sharing its cores with the other test files, and
+    // past Vitest's 5 s default once the suite grew. The assertions are unchanged; only the time allowed is.
+  }, 15_000);
 
   it('wait at the kerb until the traffic they cross has a red light', () => {
     const room = new Room();
