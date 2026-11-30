@@ -63,6 +63,10 @@ test('a player picks up the bat, switches weapons, and a swing hurts another pla
   await b.waitForTimeout(500);
   const idB = await game(b, (g) => g.playerId);
   await expect.poll(() => game(b, (g) => g.remotes.find((r) => r.weapon === 3) !== undefined), { timeout: 10_000 }).toBe(true);
+  // Both stop within half a metre of their marks, which can leave them out of the bat's reach
+  // (1.5 m past the body): A steps up to B as A sees them.
+  const seen = (await a.evaluate((id) => (window as unknown as { __game: GameDebug }).__game.remotes.find((r) => r.id === id), idB))!;
+  await walkTo(a, seen.x, seen.z, 1.2);
   await expect.poll(async () => {
     const me = (await game(a, (g) => g.self))!;
     const them = (await a.evaluate((id) => (window as unknown as { __game: GameDebug }).__game.remotes.find((r) => r.id === id), idB))!;
