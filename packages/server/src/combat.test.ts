@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, initPhysics, isDead, MAINLAND, MAX_HEALTH, REGEN_DELAY_TICKS, RESPAWN_TICKS, WEAPONS, type InputCommand } from '@game/shared';
+import { BLAST_RADIUS, Buttons, initPhysics, isDead, isDown, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, MAINLAND, MAX_HEALTH, REGEN_DELAY_TICKS, RESPAWN_TICKS, WEAPONS, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -122,5 +122,59 @@ describe('combat', () => {
     const fire = { seq: 0, moveX: 0, moveZ: 0, yaw: 0, pitch: Math.atan2(1 - 1.5, 8), buttons: Buttons.Fire | 0 };
     tick(fire, 3 * 20);
     expect(room.sim.destruction.destroyedCount).toBeGreaterThan(before);
+  });
+
+  describe('knockdown', () => {
+    it('a car at speed knocks a surviving player down: no moving, no firing, up after KNOCKDOWN_TICKS', () => {
+      const { room, b } = duel(30);
+      room.sim.setPlayer(b.id, { x: -2, y: 0, z: -20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+      const car = room.sim.vehicles.get(1)!;
+      room.sim.setVehicle({ ...car, x: -2, z: -14, yaw: 0, speed: 8 });
+      let downAt = 0;
+      for (let i = 0; i < 40 && !downAt; i++) {
+        room.step();
+        if (isDown(room.state(b.id)!)) downAt = room.tick;
+      }
+      expect(downAt).toBeGreaterThan(0);
+      expect(isDead(room.state(b.id)!)).toBe(false);
+      expect(room.snapshotPlayers().find((p) => p.id === b.id)!.down).toBe(true);
+      // Let the knockback slide finish, then inputs must not move them.
+      for (let i = 0; i < 40; i++) {
+        room.receiveInputs(b.id, [{ seq: 100 + i, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, view: room.tick }]);
+        room.step();
+      }
+      expect(room.state(b.id)!.vx).toBe(0);
+      expect(room.state(b.id)!.vz).toBe(0);
+      const at = { ...room.state(b.id)! };
+      // B tries to walk and shoot.
+      room.receiveInputs(b.id, [{ seq: 500, moveX: 0, moveZ: -1, yaw: 0, buttons: Buttons.Fire, view: room.tick }]);
+      room.step();
+      expect(room.state(b.id)!.z).toBe(at.z);
+      expect(room.combat.takeShots().filter((s) => s.shooter === b.id)).toHaveLength(0);
+      for (let i = 0; i < KNOCKDOWN_TICKS + 2; i++) room.step();
+      expect(isDown(room.state(b.id)!)).toBe(false);
+    });
+
+    it('a fatal blast leaves the player dead, not down; a far one does not knock down', () => {
+      const { room, a, b } = duel(30);
+      room.combat.blast(-2, 0.7, 10, room.tick);
+      expect(isDead(room.state(a.id)!)).toBe(true);
+      expect(room.state(a.id)!.down).toBe(false);
+      room.sim.setPlayer(b.id, { x: -2, y: 0, z: -20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+      room.combat.blast(-2 + BLAST_RADIUS * KNOCKDOWN_BLAST_FRACTION + 0.5, 0.7, -20, room.tick);
+      expect(room.state(b.id)!.health).toBeLessThan(MAX_HEALTH);
+      expect(isDown(room.state(b.id)!)).toBe(false);
+      room.sim.setPlayer(b.id, { x: -2, y: 0, z: -20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+      room.combat.blast(-2 + 4.5, 0.7, -20, room.tick);
+      expect(isDown(room.state(b.id)!)).toBe(true);
+      expect(room.state(b.id)!.vx).toBeLessThan(0);
+      // Hit again while down: the timer restarts.
+      const until = room.combat.arms.get(b.id)!.downUntil;
+      room.step();
+      room.step();
+      room.state(b.id)!.health = MAX_HEALTH;
+      room.combat.blast(-2 + 4.5, 0.7, -20, room.tick);
+      expect(room.combat.arms.get(b.id)!.downUntil).toBeGreaterThan(until);
+    });
   });
 });
