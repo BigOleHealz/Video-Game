@@ -397,18 +397,29 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   await game(a, (g) => g.press('KeyP', true));
   await a.waitForTimeout(100);
   await game(a, (g) => g.press('KeyP', false));
+  // What A saw on the last few steps, for the failure message.
+  const trail: string[] = [];
   await expect.poll(async () => {
-    await a.evaluate((id) => {
-      const g = (window as unknown as { __game: Debug & Bags }).__game;
-      const me = g.self!;
+    trail.push(await a.evaluate((id) => {
+      const g = (window as unknown as { __game: Debug & Bags & { health: number } }).__game;
+      const me = g.self! as { x: number; z: number; down?: boolean; vehicle?: number };
       const d = g.drops.find((q) => q.id === id);
-      if (!d) return g.press('KeyW', false);
+      const state = JSON.stringify({ t: Date.now() % 100000, me: [me.x, me.z, g.health, me.down ?? false, me.vehicle ?? 0], bag: d ? [d.x, d.z] : null, cash: g.cash, wanted: g.wanted?.phase });
+      if (!d) {
+        g.press('KeyW', false);
+        return state;
+      }
       g.setYaw(Math.atan2(-(d.x - me.x), -(d.z - me.z)));
       g.press('ShiftLeft', Math.hypot(d.x - me.x, d.z - me.z) > 4);
       g.press('KeyW', true);
-    }, bag);
+      return state;
+    }, bag));
+    if (trail.length > 6) trail.shift();
     return game(a, (g) => (g as unknown as Bags).cash);
-  }, { timeout: 30_000, intervals: [100] }).toBeGreaterThanOrEqual(before + 12);
+  }, { timeout: 30_000, intervals: [100] }).toBeGreaterThanOrEqual(before + 12).catch(async (e: Error) => {
+    const others = await game(b, (g) => ({ self: g.self, drops: (g as unknown as Bags).drops }));
+    throw new Error(`${e.message}\nA's last steps: ${trail.join(' ')}\nB: ${JSON.stringify(others)}`);
+  });
   await game(a, (g) => g.press('KeyW', false));
   await game(a, (g) => g.press('ShiftLeft', false));
   await expect.poll(() => b.evaluate((id) => (window as unknown as { __game: Bags }).__game.drops.some((d) => d.id === id), bag), { timeout: 5_000 }).toBe(false);
