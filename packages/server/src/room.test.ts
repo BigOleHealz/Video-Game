@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Buttons, initPhysics, Simulation, MAINLAND, TICK_DT, type InputCommand } from '@game/shared';
 import { relativeCost } from './cpu-calibration';
@@ -126,5 +128,31 @@ describe('Room', () => {
     // wall-clock limit, which keeps a 2x margin on the 4 ms target at Render's 0.5 CPU. The perf job's server check
     // measures the real tick at production limits.
     expect(relativeCost(tick)).toBeLessThan(4);
+  });
+
+  it('dispose frees the physics world, and rooms that come and go leak nothing', () => {
+    setFlagsFromString('--expose_gc');
+    const gc = runInNewContext('gc') as () => void;
+    const options = { traffic: 40, peds: 60, police: true, marine: true };
+    const cycle = (): void => {
+      const room = new Room(undefined, options);
+      const p = room.addPlayer();
+      for (let i = 1; i <= 30; i++) {
+        room.receiveInputs(p.id, [input(i, Buttons.Sprint)]);
+        room.step();
+      }
+      room.dispose();
+      expect(room.players.size).toBe(0);
+      // The Rapier world is gone: using it now throws instead of touching freed memory.
+      expect(() => room.sim.physics.world.step()).toThrow();
+    };
+    // Warm up the JIT and the WASM allocator first.
+    for (let i = 0; i < 4; i++) cycle();
+    gc();
+    const before = process.memoryUsage().heapUsed;
+    for (let i = 0; i < 12; i++) cycle();
+    gc();
+    // A leaked room holds megabytes (its simulation, NPCs and maps); measured noise is about 0.1 MB.
+    expect(process.memoryUsage().heapUsed - before).toBeLessThan(2_000_000);
   });
 });

@@ -2,7 +2,11 @@
 
 As of 2026-11-30. This turns the single shared world into an online game: a home screen, rooms with a player cap, Google sign-in with usernames, saved progress, friends with presence, moderation, and later a paid player feature-request pipeline. `docs/PLAN.md` sequences it as the online track (O1 to O5). The rules that current work must follow now are in `CLAUDE.md` under "Online-ready rules".
 
-## Where the server is today
+## Status
+
+O1 server side landed: a room manager (`server/src/room-manager.ts`) runs up to `MAX_ROOMS` rooms of `ROOM_CAPACITY` in one process on one scheduler, with quick join, named rooms, `GET /api/rooms`, a 30 s reconnect grace with resume tokens, a deploy drain on `SIGTERM`, and `Room.dispose()` with a leak test. The home screen, client reconnect and the multi-room perf job follow.
+
+## Where the server was before O1
 
 The good news first: almost all world state already lives on one `Room` object (`packages/server/src/room.ts`), and `shared` holds no module-level mutable state except the Rapier init promise. Rooms are not a rewrite. The single-world assumptions are all in the process wiring and the client boot:
 

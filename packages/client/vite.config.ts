@@ -38,11 +38,11 @@ export default defineConfig({
   plugins: [staticDirs()],
   server: {
     port: 5173,
-    proxy: { '/ws': { target: 'ws://127.0.0.1:8787', ws: true } },
+    proxy: { '/ws': { target: 'ws://127.0.0.1:8787', ws: true }, '/api': { target: 'http://127.0.0.1:8787' } },
   },
   preview: {
     port: 4174,
-    proxy: { '/ws': { target: 'ws://127.0.0.1:8787', ws: true } },
+    proxy: { '/ws': { target: 'ws://127.0.0.1:8787', ws: true }, '/api': { target: 'http://127.0.0.1:8787' } },
   },
   build: { target: 'es2023', chunkSizeWarningLimit: 1500 },
 });

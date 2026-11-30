@@ -324,6 +324,24 @@ export class Room {
     this.sim.removePlayer(id);
   }
 
+  /**
+   * A reconnecting client starts its input sequence and its world over (it may be a reloaded page): forget what the
+   * old socket queued and acknowledged, and send it the whole destroyed-chunk log again.
+   */
+  resetConnection(id: number): void {
+    const player = this.players.get(id);
+    if (!player) return;
+    player.queue.length = 0;
+    player.ack = 0;
+    player.chunksSent = 0;
+  }
+
+  /** Frees the room's physics world. The room is unusable afterwards; the room manager drops it. */
+  dispose(): void {
+    for (const id of [...this.players.keys()]) this.removePlayer(id);
+    this.sim.dispose();
+  }
+
   state(id: number) {
     return this.sim.players.get(id);
   }
