@@ -318,37 +318,27 @@ test('pedestrians walk the sidewalks and both players see the same people', asyn
 
 test('killing a pedestrian brings a wanted star and an officer both players see', async ({ browser }) => {
   type Ped = { id: number; x: number; z: number; health: number; look: number };
-  type Debug = GameDebug & { peds: Ped[]; wanted: { stars: number; phase: string } | null; setYaw(v: number): void; setPitch(v: number): void };
+  type Debug = GameDebug & { peds: Ped[]; wanted: { stars: number; phase: string } | null; aim(x: number, y: number, z: number): boolean };
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  // B joins once A is wanted: two software-rendered clients at once slow A's frames enough that
+  // its shots arrive more than the server's rewind window after what it aimed at.
   await join(a);
-  await join(b);
   await expect.poll(() => game(a, (g) => (g as unknown as Debug).wanted?.phase ?? ''), { timeout: 10_000 }).toBe('clear');
-  // Shoot whoever is nearest on the sidewalk until the police take notice.
+  // Shoot whoever is nearest on the sidewalk with a clear line (no wall, car or the other player in the way) until the police take notice.
   await expect.poll(async () => {
     await a.evaluate(() => {
       const g = (window as unknown as { __game: Debug }).__game;
       const me = g.self!;
-      // Players spawn in a column a metre apart, so skip anyone the other player is standing in front of.
-      const clear = (q: Ped) => g.remotes.every((r) => {
-        const dx = q.x - me.x, dz = q.z - me.z;
-        const t = Math.max(0, Math.min(1, ((r.x - me.x) * dx + (r.z - me.z) * dz) / (dx * dx + dz * dz)));
-        return Math.hypot(me.x + dx * t - r.x, me.z + dz * t - r.z) > 1.5;
-      });
-      const near = g.peds.filter((q) => q.health > 0 && q.look < 128 && clear(q)).map((q) => ({ q, d: Math.hypot(q.x - me.x, q.z - me.z) })).sort((m, n) => m.d - n.d)[0];
-      if (!near) return g.press('Mouse0', false);
-      const { q, d } = near;
-      let yaw = Math.atan2(-(q.x - me.x), -(q.z - me.z));
-      for (let k = 0; k < 3; k++) yaw = Math.atan2(-(q.x - (me.x + Math.cos(yaw) * 0.55)), -(q.z - (me.z - Math.sin(yaw) * 0.55)));
-      g.setYaw(yaw);
-      g.setPitch(Math.atan2(1.2 - 1.5, d));
-      g.press('Mouse0', true);
+      const order = g.peds.filter((q) => q.health > 0 && q.look < 128).sort((m, n) => Math.hypot(m.x - me.x, m.z - me.z) - Math.hypot(n.x - me.x, n.z - me.z));
+      g.press('Mouse0', order.some((q) => g.aim(q.x, 1.2, q.z)));
     });
     return game(a, (g) => (g as unknown as Debug).wanted?.stars ?? 0);
   }, { timeout: 30_000, intervals: [250] }).toBeGreaterThan(0);
   await game(a, (g) => g.press('Mouse0', false));
+  await join(b);
   // An officer turns up, and the other player sees the same one.
   const officers = (page: Page) => game(page, (g) => (g as unknown as Debug).peds.filter((q) => q.look >= 128 && q.health > 0).map((q) => q.id));
   await expect.poll(async () => (await officers(a)).length, { timeout: 10_000 }).toBeGreaterThan(0);

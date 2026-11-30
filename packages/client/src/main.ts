@@ -315,6 +315,29 @@ async function main(): Promise<void> {
     setTime: (h: number) => { hour = h; world.setTimeOfDay(h); },
     setYaw: (yaw: number) => { input.yaw = yaw; },
     setPitch: (pitch: number) => { input.pitch = pitch; },
+    /**
+     * For tests: aims at a point (over the shoulder, as the server traces the shot) and reports
+     * whether the shot would get there: no wall, car or other player in the way.
+     */
+    aim: (x: number, y: number, z: number): boolean => {
+      const me = predictor?.state;
+      if (!me) return false;
+      let yaw = Math.atan2(-(x - me.x), -(z - me.z));
+      for (let k = 0; k < 3; k++) yaw = Math.atan2(-(x - (me.x + Math.cos(yaw) * SHOULDER_OFFSET)), -(z - (me.z - Math.sin(yaw) * SHOULDER_OFFSET)));
+      const flat = Math.hypot(x - (me.x + Math.cos(yaw) * SHOULDER_OFFSET), z - (me.z - Math.sin(yaw) * SHOULDER_OFFSET));
+      const ray0 = aimRay(me.x, me.y, me.z, yaw, 0);
+      const pitch = Math.atan2(y - ray0.oy, flat);
+      input.yaw = yaw;
+      input.pitch = pitch;
+      const ray = aimRay(me.x, me.y, me.z, yaw, pitch);
+      const dist = Math.hypot(x - ray.ox, y - ray.oy, z - ray.oz);
+      const wall = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, dist)?.t ?? Infinity;
+      if (wall < dist - 0.3) return false;
+      return debug.remotes.every((r) => {
+        const t = (r.x - ray.ox) * ray.dx + (r.z - ray.oz) * ray.dz;
+        return t < 0 || t > dist || Math.hypot(ray.ox + ray.dx * t - r.x, ray.oz + ray.dz * t - r.z) > 1.2;
+      });
+    },
     /** Screenshot camera: [x, y, z, targetX, targetY, targetZ], or null to follow the player again. */
     view: null as number[] | null,
   };
