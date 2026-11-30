@@ -1,7 +1,7 @@
 import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
 import { isJumping, stepJump, tryJump } from './jump';
-import { checkFall, isFalling, stepFall } from './fall';
+import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
 import { poolSurfaceAt } from './leisure/beach-club';
@@ -106,6 +106,8 @@ export class Simulation {
   readonly rides = new Map<number, Ride>();
   /** Server only: a rider's landings, grinds and bails, for the skate park's scoring and knockdowns. */
   onRide?: (id: number, event: RideEvent) => void;
+  /** Server only: someone landed hard after a drop of `drop` metres (they're down; the server hurts them and holds them down). */
+  onHardLanding?: (id: number, drop: number) => void;
   /** Knockable props (sunbeds, umbrellas): which stand and which were knocked flying. */
   readonly props: PropField;
   /** The tick a knock is stamped with: the server's tick, or the client's estimate of it. */
@@ -319,7 +321,7 @@ export class Simulation {
         delete p.side;
       }
       // Knocked off a ledge, or down while falling: the fall carries on.
-      if (isFalling(p)) return stepFall(id, p, this.physics, dt);
+      if (isFalling(p)) return this.fall(id, p, dt);
       const speed = Math.hypot(p.vx, p.vz);
       if (speed === 0) return;
       const k = Math.max(0, speed - KNOCKBACK_DECEL * dt) / speed;
@@ -343,7 +345,7 @@ export class Simulation {
     if (!p.vehicle && tryDive(p, input, this.layout.lands)) return stepDive(id, p, input, this.layout.lands, this.physics);
     // In the air: no getting into cars, no new jumps, until the landing.
     if (isJumping(p)) return stepJump(id, p, this.layout.lands, this.physics, dt);
-    if (isFalling(p)) return stepFall(id, p, this.physics, dt);
+    if (isFalling(p)) return this.fall(id, p, dt);
     if (input.buttons & Buttons.Use) {
       if (isRiding(p)) {
         // Off only with the wheels on the ground (not in the air, not on a rail).
@@ -432,6 +434,20 @@ export class Simulation {
         if (boatActive(v)) stepBoat(v, IDLE, dt, this.physics, this.hooks);
       } else if (vehicleActive(v)) stepVehicle(v, IDLE, dt, this.physics, this.hooks);
     }
+  }
+
+  /**
+   * One tick of a fall. A hard landing on the ground knocks them down (here, so prediction agrees) and tells the
+   * server, which hurts them by the drop; coming down in the bay is soft.
+   */
+  private fall(id: number, p: SimPlayer, dt: number): void {
+    const landing = stepFall(id, p, this.physics, dt);
+    if (!landing || landing.drop < HARD_LANDING) return;
+    if (landing.floor && !onLand(this.layout, p.x, p.z)) return;
+    p.vx *= 0.5;
+    p.vz *= 0.5;
+    p.down = true;
+    this.onHardLanding?.(id, landing.drop);
   }
 
   /** Puts a driver out beside their car (the dead can't drive). */

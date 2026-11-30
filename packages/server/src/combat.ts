@@ -1,4 +1,5 @@
 import {
+  fallDamage,
   aimRay,
   BLAST_CHUNK_RADIUS,
   BLAST_PLAYER_DAMAGE,
@@ -320,6 +321,16 @@ export class Combat {
     } else killed = this.damage(id, amount, tick);
     if (killed) this.onDeath?.(id, tick);
     if (killed && crime && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
+  }
+
+  /** A hard landing from a fall: the sim already has them down; this holds them down for a knockdown and hurts them by the drop. */
+  hardLanding(id: number, drop: number, tick: number): void {
+    const arms = this.arms.get(id);
+    const p = this.sim.players.get(id);
+    if (!arms || !p || isDead(p)) return;
+    arms.downUntil = tick + KNOCKDOWN_TICKS;
+    const damage = fallDamage(drop);
+    if (damage > 0) this.hurt(id, damage, tick);
   }
 
   /** A fall (thrown off a skateboard or bicycle): damage, and knocked down with a shove if they survive it. */
