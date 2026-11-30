@@ -1,11 +1,14 @@
 import {
   isDead,
   MessageType,
+  ZOMBIE_CRAWL_BELOW,
+  ZOMBIE_CRAWL_SPEED,
   ZOMBIE_DAMAGE,
   ZOMBIE_HIT_TICKS,
   ZOMBIE_ID_BASE,
   ZOMBIE_ID_END,
-  ZOMBIE_LOOK,
+  ZOMBIE_LUNGE_TICKS,
+  zombieLook,
   ZOMBIE_REACH,
   ZOMBIE_RUN_SPEED,
   ZOMBIE_RUNNER_HEALTH,
@@ -48,6 +51,11 @@ interface Zombie {
   /** The sidewalk node it is heading for. */
   to: number;
   nextBite: number;
+  /** The tick a lunge in progress lands, 0 when not lunging. */
+  biteAt: number;
+  /** A legless one: it has been hurt below ZOMBIE_CRAWL_BELOW of its health and crawls from now on. */
+  crawling: boolean;
+  maxHealth: number;
   /** Tick it gets up from a knock, 0 when on its feet. */
   downUntil: number;
   diedAt: number;
@@ -128,7 +136,10 @@ export class Zombies {
     const z = this.zombies.get(id);
     if (!z || z.health <= 0) return false;
     z.health = Math.max(0, z.health - amount);
-    if (z.health > 0) return false;
+    if (z.health > 0) {
+      if (!z.crawling && z.health < z.maxHealth * ZOMBIE_CRAWL_BELOW) z.crawling = true;
+      return false;
+    }
     z.diedAt = tick;
     this.waves.kill();
     return true;
@@ -142,16 +153,17 @@ export class Zombies {
 
   /** Once per server tick, after movement and combat. */
   step(tick: number): void {
-    this.enrol(tick);
-    const phase = this.waves.phase;
-    if (phase !== this.lastPhase && phase === 'idle') {
-      // The result screen is over: the street is cleared and the game forgets who played.
+    if (this.lastPhase === 'over' && this.waves.phase === 'idle') {
+      // The result screen is over: the street is cleared and the game forgets who played. This comes before enrolling,
+      // so a player still standing on the marker starts the next game on a clean street.
       this.zombies.clear();
+      this.living = [];
       this.joined.clear();
       this.routes.clear();
       for (const id of this.sim.players.keys()) this.dirty.add(id);
     }
-    this.lastPhase = phase;
+    this.lastPhase = this.waves.phase;
+    this.enrol(tick);
     this.living = this.living.filter((z) => z.health > 0);
     const up = this.upPlayers();
     const out = this.waves.step(tick, this.living.length, up.length, this.joined.size);
@@ -194,7 +206,7 @@ export class Zombies {
   snapshot(): PedSnapshot[] {
     const out: PedSnapshot[] = [];
     for (const z of this.zombies.values()) {
-      out.push({ id: z.id, x: z.x, y: z.y, z: z.z, yaw: z.yaw, health: z.health, running: z.health > 0 && !z.downUntil && z.runner, look: ZOMBIE_LOOK + (z.id & 3), down: z.health > 0 && z.downUntil > 0 });
+      out.push({ id: z.id, x: z.x, y: z.y, z: z.z, yaw: z.yaw, health: z.health, running: z.health > 0 && !z.downUntil && z.runner, look: zombieLook(z.id, z.crawling, z.biteAt > 0), down: z.health > 0 && z.downUntil > 0 });
     }
     return out;
   }
@@ -239,7 +251,7 @@ export class Zombies {
       const id = this.nextId++;
       if (this.nextId >= ZOMBIE_ID_END) this.nextId = ZOMBIE_ID_BASE;
       const runner = this.rng.next() < runnerShare(this.waves.wave);
-      const z: Zombie = { id, x: node.x, y: 0, z: node.z, yaw: this.rng.next() * Math.PI * 2, health: runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH, runner, to: node.id, nextBite: 0, downUntil: 0, diedAt: 0 };
+      const z: Zombie = { id, x: node.x, y: 0, z: node.z, yaw: this.rng.next() * Math.PI * 2, health: runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH, runner, maxHealth: runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH, crawling: false, to: node.id, nextBite: 0, biteAt: 0, downUntil: 0, diedAt: 0 };
       this.zombies.set(id, z);
       this.living.push(z);
       return;
@@ -261,7 +273,7 @@ export class Zombies {
       }
     }
     if (!target) return;
-    const speed = z.runner ? ZOMBIE_RUN_SPEED : ZOMBIE_WALK_SPEED;
+    const speed = z.crawling ? ZOMBIE_CRAWL_SPEED : z.runner ? ZOMBIE_RUN_SPEED : ZOMBIE_WALK_SPEED;
     let tx = target.x;
     let tz = target.z;
     if (best > STRAIGHT_RANGE) {
@@ -287,9 +299,15 @@ export class Zombies {
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       z.yaw += Math.max(-TURN_RATE * TICK_DT, Math.min(TURN_RATE * TICK_DT, turn));
     }
-    if (best <= ZOMBIE_REACH && !target.vehicle && tick >= z.nextBite) {
-      z.nextBite = tick + ZOMBIE_HIT_TICKS;
-      this.host.hurt(target.id, ZOMBIE_DAMAGE, tick);
+    if (z.biteAt) {
+      // The lunge lands if its victim is still about; it is no use stepping back only after the bite.
+      if (tick >= z.biteAt) {
+        z.biteAt = 0;
+        z.nextBite = tick + ZOMBIE_HIT_TICKS;
+        if (best <= ZOMBIE_REACH * 1.5 && !target.vehicle) this.host.hurt(target.id, ZOMBIE_DAMAGE, tick);
+      }
+    } else if (best <= ZOMBIE_REACH && !target.vehicle && tick >= z.nextBite) {
+      z.biteAt = tick + ZOMBIE_LUNGE_TICKS;
     }
   }
 

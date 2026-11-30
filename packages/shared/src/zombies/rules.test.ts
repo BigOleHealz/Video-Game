@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runnerShare, ZOMBIE_BREATHER_TICKS, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_MAX_ALIVE, ZOMBIE_OVER_TICKS, zombiesInWave, ZombieWaves } from './rules';
+import { isBitingLook, isCrawlingLook, runnerShare, ZOMBIE_BREATHER_TICKS, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_ID_BASE, ZOMBIE_LOOK, ZOMBIE_LOOK_BITING, ZOMBIE_MAX_ALIVE, ZOMBIE_OVER_TICKS, zombieLook, zombiesInWave, ZombieWaves } from './rules';
 
 /** Runs the waves with `alive` zombies on the street and everyone spawned at once dying as soon as it can. */
 function play(waves: ZombieWaves, from: number, until: number, up = 1): { tick: number; alive: number; spawned: number; cleared: number[] } {
@@ -104,5 +104,23 @@ describe('Zombie Survival waves', () => {
       tick++;
     }
     expect(w.results.map((r) => [r.wave, r.kills])).toEqual([[5, 9], [5, 3], [4, 4], [3, 3], [2, 10]]);
+  });
+});
+
+describe('zombie look flags', () => {
+  it('carry the body, crawling and biting without disturbing each other', () => {
+    for (const id of [ZOMBIE_ID_BASE, ZOMBIE_ID_BASE + 1, ZOMBIE_ID_BASE + 6, ZOMBIE_ID_BASE + 7]) {
+      for (const crawling of [false, true]) {
+        for (const biting of [false, true]) {
+          const look = zombieLook(id, crawling, biting);
+          expect(look).toBeGreaterThanOrEqual(ZOMBIE_LOOK);
+          expect(isCrawlingLook(look)).toBe(crawling);
+          expect(isBitingLook(look)).toBe(biting);
+          expect(look & 3).toBe(id & 3);
+        }
+      }
+    }
+    expect(isCrawlingLook(130)).toBe(false);
+    expect(isBitingLook(130 + ZOMBIE_LOOK_BITING)).toBe(false);
   });
 });

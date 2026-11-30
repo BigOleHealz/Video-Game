@@ -94,6 +94,8 @@ const DIVE_CLIPS = 'rocketbox/female-dive';
 const DIVE_CLIPS_RANGE = 160;
 /** The jump's take-off, air and landing, for the same skeleton. Fetched on the first jump seen, or this long into play: after the first download, which they'd push over budget. */
 const JUMP_CLIPS = 'rocketbox/female-jump';
+/** Strafing and backpedalling clips for players aiming on the move, fetched alongside the jump clips. */
+const STRAFE_CLIPS = 'rocketbox/female-strafe';
 const JUMP_CLIPS_AFTER = 8;
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
@@ -239,6 +241,7 @@ async function main(): Promise<void> {
   let diveAnims: Map<string, THREE.AnimationClip> | null = null;
   let diveAnimsRequested = false;
   let jumpAnims: Map<string, THREE.AnimationClip> | null = null;
+  let strafeAnims: { clips: Map<string, THREE.AnimationClip>; info: Record<string, { duration: number; groundSpeed: number }> } | null = null;
   let jumpAnimsRequested = false;
   /** Seconds since the first snapshot drew, for fetching late clip sets. */
   let playSeconds = 0;
@@ -286,6 +289,7 @@ async function main(): Promise<void> {
           const loco = new Locomotion(model, anims.clips, gaitInfo);
           if (diveAnims) loco.addDiveClips(diveAnims);
           if (jumpAnims) loco.addJumpClips(jumpAnims);
+          if (strafeAnims) loco.addStrafeClips(strafeAnims.clips, strafeAnims.info);
           loco.upperBodyPunches = true; // players throw punches on the move
           locomotion.set(id, loco);
         }
@@ -370,6 +374,7 @@ async function main(): Promise<void> {
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
   const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
   const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, profile.tier === 'high' ? 0 : 1);
+  pedView.infectedShadows = profile.tier !== 'low';
   world.scene.add(pedView.group);
   // Officers carry the sidearm, posed like a player's.
   pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
@@ -808,6 +813,7 @@ async function main(): Promise<void> {
     get debris() { return destructionView.debrisCount; },
     /** Local avatar's animated speed (m/s), or null without baked animations. */
     get gaitSpeed() { return locomotion.get(playerId)?.speed ?? null; },
+    get strafeWeights() { return locomotion.get(playerId)?.strafeWeights ?? null; },
     remotes: [] as PlayerSnapshot[],
     press: (code: string, down: boolean) => input.press(code, down),
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
@@ -1264,6 +1270,11 @@ async function main(): Promise<void> {
         jumpAnims = set.clips;
         for (const loco of locomotion.values()) loco.addJumpClips(set.clips);
       }).catch((e: unknown) => console.warn('jump clips failed to load', e));
+      void assets.clipSet(STRAFE_CLIPS).then((set) => {
+        if (!set) return;
+        strafeAnims = set;
+        for (const loco of locomotion.values()) loco.addStrafeClips(set.clips, set.info);
+      }).catch((e: unknown) => console.warn('strafe clips failed to load', e));
     }
     const pulls = new Map<number, number | null>(remotes.map((p) => [p.id, jackPull(p)]));
     if (predictor?.state) pulls.set(playerId, jackPull(predictor.state));
@@ -1275,6 +1286,7 @@ async function main(): Promise<void> {
       loco.pullSeconds = JACK_TICKS * TICK_DT;
       const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : null;
+      loco.travel = jumper ? { yaw: jumper.yaw, vx: jumper.vx, vz: jumper.vz } : null;
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
       else loco.update(frameDt, avatar.position, swimmers.has(id), riderFrames.has(id));
       if (avatar) wetness.update(id, avatar, swimmers.has(id), frameDt);
@@ -1441,6 +1453,7 @@ async function main(): Promise<void> {
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, estateEntrances);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
       zombieUi.frame(estimatedTick, predictor.state.x, predictor.state.z);
+      zombieView.update(predictor.state.x, predictor.state.z);
     }
     frame.setNight(world.night);
     lamps.update(target);
