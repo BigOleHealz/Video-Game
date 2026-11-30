@@ -26,6 +26,32 @@ export function paintFor(id: number): number {
   return PAINTS[(h >>> 0) % PAINTS.length]!;
 }
 
+const KEPT_ATTRIBUTES = ['position', 'normal', 'uv'] as const;
+
+/**
+ * A non-indexed copy of the geometry with plain float position, normal and uv. The asset pipeline
+ * quantizes vertices (int16 or int8, normalized, with the node scale undoing it), so baking the
+ * world matrix into those attributes directly would write metre values into a [-1, 1] integer
+ * range and wrap them: the car came out as a torn shell. Dequantizing first keeps every vertex.
+ */
+export function toFloatGeometry(source: THREE.BufferGeometry): THREE.BufferGeometry {
+  const index = source.index;
+  const count = index ? index.count : source.getAttribute('position').count;
+  const out = new THREE.BufferGeometry();
+  for (const name of KEPT_ATTRIBUTES) {
+    const attr = source.getAttribute(name) as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
+    if (!attr) continue;
+    const size = attr.itemSize;
+    const array = new Float32Array(count * size);
+    for (let i = 0; i < count; i++) {
+      const v = index ? index.getX(i) : i;
+      for (let c = 0; c < size; c++) array[i * size + c] = attr.getComponent(v, c);
+    }
+    out.setAttribute(name, new THREE.Float32BufferAttribute(array, size));
+  }
+  return out;
+}
+
 interface Part {
   mesh: THREE.InstancedMesh;
   body: boolean;
@@ -78,9 +104,7 @@ export class CarFleet {
     model.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || Array.isArray(mesh.material)) return;
-      let g = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
-      if (g.index) g = g.toNonIndexed();
-      for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+      const g = toFloatGeometry(mesh.geometry).applyMatrix4(mesh.matrixWorld);
       const key = `${mesh.material.uuid}:${Object.keys(g.attributes).sort().join(',')}`;
       const entry = groups.get(key) ?? { material: mesh.material, geometries: [] };
       entry.geometries.push(g);
