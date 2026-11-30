@@ -15,6 +15,7 @@ import {
   type Armory,
   createRng,
   inWater,
+  isDiving,
   type PlayerState,
   isRiding,
   VEHICLE_HEALTH,
@@ -387,9 +388,9 @@ export class Room {
         // Head under with breath left, Fire fires the speargun.
         const spearing = this.spearfish.input(player.id, input, fire, this.tick);
         // Nobody fires guns on the gaming floor, with a ball in hand, while swimming or on a ride (both hands are busy;
-        // on a board, Fire is the kickflip).
+        // on a board, Fire is the kickflip). Hands on the high-dive's ladder (or arms out off the board) count as busy too.
         const self: PlayerState = this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
-        const unarmed = spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self);
+        const unarmed = spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.

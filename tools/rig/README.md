@@ -17,6 +17,8 @@ R=assets/animations/rocketbox
   swim=assets/animations/quaternius/swim-fwd.glb tread=assets/animations/quaternius/swim-idle.glb \
   punchJab=assets/animations/quaternius/punch-jab.glb punchCross=assets/animations/quaternius/punch-cross.glb \
   hitHead=assets/animations/quaternius/hit-head.glb hitChest=assets/animations/quaternius/hit-chest.glb hitStomach=assets/animations/quaternius/hit-stomach.glb
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-dive.glb \
+  climb=assets/animations/quaternius/climb-up.glb jumpStart=assets/animations/quaternius/jump-start.glb jump=assets/animations/quaternius/jump.glb
 .venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-jump.glb \
   jumpStart=assets/animations/quaternius/jump-start.glb jump=assets/animations/quaternius/jump.glb land=assets/animations/quaternius/jump-land.glb
 .venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-strafe.glb \
@@ -29,7 +31,7 @@ script measures their ground speed from how fast each planted foot slides back (
 
 The male set is the same with `m_` files on `Male_Adult_09.fbx`. Rocketbox has no kneel, hands-up or
 get-up clips; the crouch clips are the closest (hostages, getting up after a ragdoll), and `doorPull` stands in for opening a car door.
-It has no swimming, fighting or jumping either: `swim`, `tread`, the punches, the `hit*` flinches, and the player jump's `jumpStart`, `jump` and `land` (a separate `female-jump` set, fetched on the first jump or 8 s into play to keep the first download in budget) are Quaternius's (CC0) clips, retargeted from their
+It has no swimming, fighting, climbing or jumping either: `swim`, `tread`, the punches, the `hit*` flinches, the high-dive's `climb`, `jumpStart` and `jump` (a separate `female-dive` set, fetched only near the tower), and the player jump's `jumpStart`, `jump` and `land` (a separate `female-jump` set, fetched on the first jump or 8 s into play), both kept out of the first download to stay in budget, are Quaternius's (CC0) clips, retargeted from their
 T-posed UE rig onto the A-posed Bip01 rig. Their root sits at the waterline, so the client lifts a swimmer by `SWIM_DRAFT`.
 
 The second argument supplies materials by name; the committed character itself works.
@@ -41,8 +43,10 @@ Basketball (`female-hoops.glb` and `male-hoops.glb`, fetched near the court) com
 CREDITS.md). A source written `take.bvh@from-to` is a span of a CMU BVH take in seconds, retargeted and made in place:
 
 ```
-curl -LO https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/086/86_14.bvh
-.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-hoops.glb dribble=86_14.bvh@17.20-20.75 shot=86_14.bvh@5.5-7.1
+for t in 086/86_14 015/15_12 124/124_06; do curl -LO https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/$t.bvh; done
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-hoops.glb dribble=86_14.bvh@17.20-20.75 shot=86_14.bvh@5.5-7.1 pass=15_12.bvh@16.8-18.0 dunk=124_06.bvh@2.4-4.4
 ```
 
 The dribble's beats and the shot's set point and release (`hoops.ts`) are read off the right hand's height in that take.
+A CMU subject faces wherever the take began, so each span is turned about the vertical to face the way its rest pose does
+(measured on the hip joints at the span's first frame); without that, 86_14's clips played a quarter turn to the side.

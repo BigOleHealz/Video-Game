@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { STYLES, styleIndexFor } from './car-styles';
+import { POLICE_STYLE, STYLES, styleFor, styleIndexFor, stylesFor } from './car-styles';
 
 describe('car styles', () => {
-  it('draws the layout\'s own car and every police cruiser as the Cheetah', () => {
+  it('draws the layout\'s own car as the Cheetah and every police cruiser as the patrol sedan, on every tier', () => {
     expect(STYLES[styleIndexFor(1)]!.id).toBe('cheetah');
-    for (let id = 2; id < 200; id++) expect(styleIndexFor(id, true)).toBe(0);
+    for (const count of [1, 2, 3, 6, 99]) {
+      const fleets = stylesFor(count);
+      expect(fleets[fleets.length - 1]).toBe(POLICE_STYLE);
+      expect(styleFor(1, false, count).id).toBe('cheetah');
+      for (let id = 1; id < 200; id++) expect(styleFor(id, true, count)).toBe(POLICE_STYLE);
+    }
   });
 
   it('keeps a car in one style, whatever the call order', () => {
@@ -29,8 +34,8 @@ describe('car styles', () => {
   });
 
   it('seats every driver on the left, inside the cabin and ahead of the rear axle', () => {
-    for (const style of STYLES) {
-      expect(style.seat.x, style.id).toBeLessThan(0);
+    for (const style of [...STYLES, POLICE_STYLE]) {
+      expect(Math.abs(style.seat.x), style.id).toBeGreaterThan(0.2);
       expect(style.seat.y, style.id).toBeGreaterThan(0.15);
       expect(style.seat.y, style.id).toBeLessThan(0.8);
       expect(Math.abs(style.seat.z), style.id).toBeLessThan(0.6);

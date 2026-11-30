@@ -4,7 +4,7 @@ import type { Room } from './room';
 export interface RoomManagerOptions {
   /** Players per room, counting players inside their reconnect grace (they still hold a slot). */
   capacity: number;
-  /** Rooms this process may run at once. CPU is the limit (docs/ONLINE.md): about 2 to 3 rooms of 10 per 0.5 CPU. */
+  /** Rooms this process may run at once. CPU is the limit: perf/rooms.ts measured 2 full rooms of 10 per 0.5 CPU. */
   maxRooms: number;
   /** Slots quick join leaves free in each room, for friends joining someone and for reconnects. */
   reserve: number;
@@ -14,7 +14,7 @@ export interface RoomManagerOptions {
   idleMs: number;
 }
 
-export const DEFAULT_ROOM_OPTIONS: RoomManagerOptions = { capacity: 10, maxRooms: 3, reserve: 2, baseName: 'Bay', idleMs: 60_000 };
+export const DEFAULT_ROOM_OPTIONS: RoomManagerOptions = { capacity: 10, maxRooms: 2, reserve: 2, baseName: 'Bay', idleMs: 60_000 };
 
 export interface RoomSlot {
   /** Stable across restarts ("bay-2"), so a client can rejoin the same room on the next deploy. */

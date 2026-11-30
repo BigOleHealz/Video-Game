@@ -200,6 +200,7 @@ def retarget(clip, avatar, name, bone_map=None, pelvis='pelvis', frames=None, in
     scene.frame_set(start)
     stand = clip.matrix_world @ (clip.pose.bones[pelvis].head if frames else pelvis_ue.head_local)
     scale = (avatar.matrix_world @ pelvis_bip.head_local).z / stand.z
+    face = take_facing(clip) if frames else Quaternion()
     rest_loc = avatar.location.copy()
     previous = {}
     first = None
@@ -207,6 +208,7 @@ def retarget(clip, avatar, name, bone_map=None, pelvis='pelvis', frames=None, in
     for f in range(start, end + 1):
         scene.frame_set(f)
         offset = clip.matrix_world @ clip.pose.bones[pelvis].head - (stand if frames else clip.matrix_world @ pelvis_ue.head_local)
+        offset = face @ offset
         if first is None:
             first = offset.copy()
         last = offset.copy()
@@ -221,7 +223,7 @@ def retarget(clip, avatar, name, bone_map=None, pelvis='pelvis', frames=None, in
             frame = rest.to_quaternion() if parent is None else parent @ rest.to_quaternion()
             if b.name in bip_to_ue:
                 ue = bip_to_ue[b.name]
-                w_clip = clip_rot @ clip.pose.bones[ue].matrix.to_quaternion()
+                w_clip = face @ clip_rot @ clip.pose.bones[ue].matrix.to_quaternion()
                 r_clip = clip_rot @ clip.data.bones[ue].matrix_local.to_quaternion()
                 r_av = av_rot @ b.matrix_local.to_quaternion()
                 want = av_rot.inverted() @ (w_clip @ r_clip.inverted() @ align[b.name] @ r_av)
@@ -246,6 +248,23 @@ def retarget(clip, avatar, name, bone_map=None, pelvis='pelvis', frames=None, in
 
 
 FEET = ('Bip01 L Foot', 'Bip01 R Foot')
+
+
+def take_facing(clip):
+    """
+    The turn about the vertical that faces a BVH take's current frame (its start) the way its rest pose faces. A CMU
+    subject walks into the capture volume facing wherever the take began, so without this a clip plays turned on the
+    avatar (86_14's shot came out a quarter turn to the right). Measured on the line through the hip joints.
+    """
+    m = clip.matrix_world
+    def line(head):
+        v = head('RightUpLeg') - head('LeftUpLeg')
+        return math.atan2(v.y, v.x)
+    rest = line(lambda n: m @ clip.data.bones[n].head_local)
+    now = line(lambda n: m @ clip.pose.bones[n].head)
+    angle = rest - now
+    print(f'  facing turned {math.degrees(angle):.0f} deg')
+    return Quaternion((0, 0, 1), angle)
 
 
 def stance_speed(feet, fps):
