@@ -51,6 +51,7 @@ import { Connection, serverUrl } from './connection';
 import { InputSampler } from './input';
 import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
+import { MapUi } from './map-ui';
 import { GAITS, Locomotion } from './locomotion';
 import { SnapshotBuffer } from './interpolation';
 import { ChaseYaw } from './chase-camera';
@@ -359,7 +360,10 @@ async function main(): Promise<void> {
 
   const input = new InputSampler(renderer.domElement);
   const touchUi = detectTouch(location.search);
-  const unmountTouch = touchUi ? mountTouchControls(input.touch) : null;
+  // The minimap and the full map (M, or the MAP button on a phone), drawn from the layout.
+  const mapUi = new MapUi(CITY);
+  disposers.push(() => mapUi.dispose());
+  const unmountTouch = touchUi ? mountTouchControls(input.touch, () => mapUi.toggle()) : null;
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
   const hud = new Hud();
@@ -753,6 +757,8 @@ async function main(): Promise<void> {
     get boatBars() { return boatLights.drawn; },
     /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
     extraCars: [] as CarPose[],
+    /** The map: open state, waypoint and route (e2e and screenshots). */
+    map: mapUi,
   };
   (window as unknown as { __game: typeof debug }).__game = debug;
 
@@ -1121,9 +1127,10 @@ async function main(): Promise<void> {
       dockUi.update(self.x, self.z, driving, selfSnap?.cash ?? 0, boats);
       const me = predictor?.state;
       if (me && inWater(me)) beenInWater = true;
+      mapUi.update({ x: self.x, z: self.z, yaw: input.yaw, driving: driving !== 0, speed: own?.speed ?? 0 }, frameDt);
       // The dock's hire prompt sits in the same spot and wins where both apply.
       jumpLine.show(me && !dockUi.prompting ? jumpInPrompt(me, !driving, touchUi, CITY.lands, beenInWater) : null);
-    }
+    } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     // Snapshots carry no height for people on foot: the Beach Club's cast stand on its deck.
     for (const p of peds) {
