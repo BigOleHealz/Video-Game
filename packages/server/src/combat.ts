@@ -505,6 +505,11 @@ export class Combat {
     return blasts;
   }
 
+  /** A swing or hit by someone else (a pedestrian's punch), for the next snapshot. */
+  addSwing(swing: SwingEvent): void {
+    if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push(swing);
+  }
+
   /** Melee swings and hits since the last call, for the next snapshot. */
   takeSwings(): SwingEvent[] {
     const swings = this.swings;
