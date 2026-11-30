@@ -6,12 +6,14 @@ import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, re
 
 import { BANK_ACTION_TYPE, BANK_STATE_TYPE, bankSize, BankCodecError, readBank, writeBank, type BankActionMessage, type BankStateMessage } from './bank-codec';
 import { COURT_STATE_TYPE, courtSize, CourtCodecError, readCourt, writeCourt, type CourtStateMessage } from './court-codec';
+import { VOLLEY_STATE_TYPE, VolleyCodecError, readVolley, volleySize, writeVolley, type VolleyStateMessage } from './volley-codec';
 import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, readMarket, writeMarket, type MarketActionMessage, type MarketStateMessage } from './market-codec';
 
 export * from './casino-codec';
 export * from './bank-codec';
 export * from './market-codec';
 export * from './court-codec';
+export * from './volley-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
 import { MAX_PICKUPS_PER_SNAPSHOT, type WeaponPickup } from '../pickups';
 import { MAX_DROPS_PER_SNAPSHOT, type CashDrop } from '../economy';
@@ -27,6 +29,7 @@ export const MessageType = {
   MarketAction: MARKET_ACTION_TYPE,
   MarketState: MARKET_STATE_TYPE,
   CourtState: COURT_STATE_TYPE,
+  VolleyState: VOLLEY_STATE_TYPE,
 } as const;
 
 /** Server → client on connect: who you are and where the world clock is. */
@@ -166,7 +169,7 @@ export interface SnapshotMessage {
   pickups?: WeaponPickup[];
 }
 
-export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage;
+export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | VolleyStateMessage;
 
 const HEADER = 2;
 const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 1 + 1;
@@ -215,6 +218,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.BankAction || message.type === MessageType.BankState) size += bankSize(message);
   else if (message.type === MessageType.MarketAction || message.type === MessageType.MarketState) size += marketSize(message);
   else if (message.type === MessageType.CourtState) size += courtSize(message);
+  else if (message.type === MessageType.VolleyState) size += volleySize(message);
   else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
@@ -245,6 +249,8 @@ export function encode(message: Message): ArrayBuffer {
     writeMarket(message, view, o);
   } else if (message.type === MessageType.CourtState) {
     writeCourt(message, view, o);
+  } else if (message.type === MessageType.VolleyState) {
+    writeVolley(message, view, o);
   } else {
     view.setUint32(o, message.tick); o += 4;
     view.setUint32(o, message.ack >>> 0); o += 4;
@@ -554,6 +560,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readCourt(view, o, need);
     } catch (error) {
       if (error instanceof CourtCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.VolleyState) {
+    try {
+      return readVolley(view, o, need);
+    } catch (error) {
+      if (error instanceof VolleyCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }
