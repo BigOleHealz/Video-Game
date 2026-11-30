@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
@@ -11,6 +11,8 @@ import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
 import { BankUi } from './bank-ui';
 import { BankRoom } from './bank-room';
+import { MarketUi } from './market-ui';
+import { MarketView } from './market-view';
 import { HeistBags } from './heist-bags';
 import { Tracers } from './tracers';
 import { CashBags } from './cash-bags';
@@ -102,11 +104,11 @@ async function main(): Promise<void> {
 
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, profile.drawDistance * 4);
   const world = new World(renderer, profile);
-  const lamps = new StreetLights(MAINLAND.lamps, profile.streetLights, profile.shadowsSoft);
+  const lamps = new StreetLights(CITY.lamps, profile.streetLights, profile.shadowsSoft);
   world.scene.add(lamps.group);
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
-  const sim = new Simulation(MAINLAND);
+  const sim = new Simulation(CITY);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   world.scene.add(destructionView.group);
   let hour = Number(params.get('time') ?? 17.5);
@@ -129,28 +131,28 @@ async function main(): Promise<void> {
   const lod = { distance: profile.lodDistance };
   if (kit) {
     // Non-destructible buildings stream by cell; each cell's merged meshes go through its own dispose().
-    const byCell = buildingsByCell(MAINLAND);
+    const byCell = buildingsByCell(CITY);
     streamer = new CellStreamer((cx, cz) => {
       const buildings = byCell.get(cellKey(cx, cz))?.filter((b) => !b.destructible);
-      return buildings?.length ? buildCity(kit, { ...MAINLAND, buildings }, lod) : null;
+      return buildings?.length ? buildCity(kit, { ...CITY, buildings }, lod) : null;
     }, profile.drawDistance);
     // Everything in range of the spawn is built before the first frame, so nothing pops in.
-    streamer.update(MAINLAND.spawn.x, MAINLAND.spawn.z);
+    streamer.update(CITY.spawn.x, CITY.spawn.z);
     streamer.settle();
     world.scene.add(streamer.group);
-    const streets = buildStreets(MAINLAND, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete') });
-    skin = new ChunkSkin(kit, MAINLAND, sim.destruction);
+    const streets = buildStreets(CITY, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete') });
+    skin = new ChunkSkin(kit, CITY, sim.destruction);
     world.scene.add(streets.group, skin.group);
     world.setGroundVisible(false);
-    props = new StreetProps(kit, MAINLAND, profile);
+    props = new StreetProps(kit, CITY, profile);
     world.scene.add(props.group);
-    signs = new Signs(signPoses(MAINLAND));
+    signs = new Signs(signPoses(CITY));
     world.scene.add(signs.group);
-    void props.addPalms(assets, MAINLAND).catch((e: unknown) => console.warn('palms failed to load', e));
+    void props.addPalms(assets, CITY).catch((e: unknown) => console.warn('palms failed to load', e));
     destructionView.useSkin(skin);
     disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => skin?.dispose(), () => props?.dispose(), () => signs?.dispose(), () => kit.dispose());
   } else {
-    const block = buildBlockGreybox(MAINLAND);
+    const block = buildBlockGreybox(CITY);
     world.scene.add(block.group);
     disposers.push(() => block.dispose());
   }
@@ -246,6 +248,10 @@ async function main(): Promise<void> {
   let bankRoom: BankRoom | null = null;
   const bankUi = new BankUi((action, item) => connection.sendBank(action, item), detectTouch(location.search));
   const heistBags = new HeistBags();
+  /** Harbor Key Market: counters, your goods and the server's replies. */
+  const marketUi = new MarketUi((action, stall, item) => connection.sendMarket(action, stall, item), detectTouch(location.search));
+  const marketView = new MarketView(profile.tier !== 'low');
+  world.scene.add(marketView.group);
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
   const bags = new CashBags();
@@ -326,6 +332,9 @@ async function main(): Promise<void> {
       sim.physics.setVaultOpen(state.vault === 'open');
       bankRoom?.show(state);
     },
+    onMarket(state) {
+      marketUi.update(state);
+    },
     onClose(reason) {
       status = `disconnected: ${reason}`;
     },
@@ -344,6 +353,11 @@ async function main(): Promise<void> {
     get bankPrompt() { return bankUi.prompting; },
     bankAction: (action: number, item = 0) => connection.sendBank(action, item),
     get heistBags() { return heistBags.count; },
+    /** The market as the server last sent it (counters, your goods), the counter panel where we stand, the reply on screen, and its buttons. */
+    get market() { return marketUi.latest; },
+    get marketPanel() { return marketUi.prompting; },
+    get marketNotice() { return marketUi.notice; },
+    marketAction: (action: number, stall: number, item: number) => connection.sendMarket(action, stall, item),
     get snapshots() { return snapshotCount; },
     get pending() { return predictor?.pendingCount ?? 0; },
     get self() { return predictor?.state ? { ...predictor.state } : null; },
@@ -602,6 +616,8 @@ async function main(): Promise<void> {
       camera.lookAt(debug.view[3]!, debug.view[4]!, debug.view[5]!);
     }
     world.follow(target);
+    // The distant city is a backdrop: it travels with the player, so no island ever walks into it.
+    skyline.mesh.position.set(target.x, 0, target.z);
     streamer?.update(target.x, target.z);
     if (params.has('cycle')) {
       hour = (hour + frameDt / 10) % 24;
@@ -675,6 +691,7 @@ async function main(): Promise<void> {
     if (predictor?.state) {
       const car = predictor.state.vehicle ? sim.vehicles.get(predictor.state.vehicle) : undefined;
       bankUi.frame(playerId, car?.x ?? predictor.state.x, car?.z ?? predictor.state.z, !car, estimatedTick);
+      marketUi.frame(predictor.state.x, predictor.state.z, !car);
     }
     frame.setNight(world.night);
     lamps.update(target);

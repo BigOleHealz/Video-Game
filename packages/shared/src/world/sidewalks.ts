@@ -1,4 +1,4 @@
-import type { BlockLayout } from './block';
+import { onLand, type BlockLayout } from './block';
 
 export interface WalkEdge {
   to: number;
@@ -27,12 +27,11 @@ const inBuilding = (layout: BlockLayout, x: number, z: number, margin: number): 
 export function buildSidewalks(layout: BlockLayout): WalkNode[] {
   const nodes: WalkNode[] = [];
   const at = new Map<string, number>();
-  const { west, east, north, south } = layout.bounds;
   const add = (x: number, z: number): number => {
     const key = `${x.toFixed(2)},${z.toFixed(2)}`;
     const existing = at.get(key);
     if (existing !== undefined) return existing;
-    if (x < west + 0.5 || x > east - 0.5 || z < north + 0.5 || z > south - 0.5 || inBuilding(layout, x, z, 0.4)) return -1;
+    if (!onLand(layout, x, z, 0.5) || inBuilding(layout, x, z, 0.4)) return -1;
     nodes.push({ id: nodes.length, x, z, edges: [] });
     at.set(key, nodes.length - 1);
     return nodes.length - 1;
