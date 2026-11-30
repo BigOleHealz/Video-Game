@@ -693,9 +693,16 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  /** Brings the query structures up to date. Cheap when nothing moved. */
+  /**
+   * Brings the query structures up to date: one step of the physics pipeline (a few microseconds; the world has no
+   * rigid bodies, only colliders). It calls the pipeline directly rather than `World.step`, which follows every step
+   * with `mapNewSoftBodies`: a pass in JS over every collider (1,300 on the city) to wrap whatever soft-body tears
+   * created. This world never has soft bodies, and every collider it holds is made and removed through the JS API, so
+   * that pass found nothing and cost about 95% of each refresh, which runs a few times a tick.
+   */
   refresh(): void {
-    this.world.step();
+    const w = this.world;
+    w.physicsPipeline.step(w.gravity, w.integrationParameters, w.islands, w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies, w.impulseJoints, w.multibodyJoints, w.ccdSolver);
     this.dirty = false;
   }
 

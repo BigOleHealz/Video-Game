@@ -169,6 +169,13 @@ export interface CarState {
   speed?: number;
   lateral?: number;
   wheelspin?: number | undefined;
+  /** A boat: no tyres to smoke and no wheels to throw spray (its wake and bow wave are marine.ts's). */
+  boat?: boolean;
+}
+
+/** Whether a vehicle gets the wheels' effects: tyre smoke, and white water thrown up as it ploughs through the sea. Not a boat. */
+export function wheelEffects(c: Pick<CarState, 'boat'>): boolean {
+  return !c.boat;
 }
 
 /** The rear wheels' contact patches in the car's frame (x right, z back), m: where a burnout smokes. */
@@ -311,10 +318,11 @@ export class Effects {
 
   /** Per frame for every visible car: tyre smoke in a burnout or slide, engine smoke when hurt, flames when burning, a smouldering wreck, and the sea. */
   car(c: CarState, dt: number): void {
-    this.sea(c, dt);
+    const wheels = wheelEffects(c);
+    if (wheels) this.sea(c, dt);
     // Under the water there's no smoke or fire.
     if ((c.y ?? 0) + CAR_ROOF < WATER_LEVEL) return;
-    this.tyres(c, dt);
+    if (wheels) this.tyres(c, dt);
     const burning = c.health <= 0 && !c.wrecked;
     let age = 0;
     if (c.wrecked) {
