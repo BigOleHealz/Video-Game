@@ -11,6 +11,7 @@ import {
   MAX_HEALTH,
   STARTING_WEAPONS,
   createRng,
+  inWater,
   VEHICLE_HEALTH,
   fuelOf,
   CRASH_DAMAGE_PER_MS,
@@ -215,8 +216,9 @@ export class Room {
           this.casino.use(player.id, this.tick);
           this.bank.use(player.id);
         }
-        // Nobody fires guns on the gaming floor.
-        this.combat.input(player.id, this.casino.isInside(player.id) ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
+        // Nobody fires guns on the gaming floor, or while swimming (both hands are busy).
+        const unarmed = this.casino.isInside(player.id) || inWater(this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 });
+        this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
@@ -311,7 +313,14 @@ export class Room {
     return [...this.sim.players.entries()].map(([id, s]) => {
       const arms = this.combat.arms.get(id);
       const weapon = arms?.weapon ?? 0;
-      return { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? STARTING_WEAPONS };
+      const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? STARTING_WEAPONS };
+      if (s.mode) snap.mode = s.mode;
+      if (s.air !== undefined) snap.air = s.air;
+      if (s.surfacing) snap.surfacing = true;
+      if (s.move) snap.move = s.move;
+      if (s.side !== undefined) snap.side = s.side;
+      if (s.push) snap.push = s.push;
+      return snap;
     });
   }
 
@@ -331,6 +340,7 @@ export class Room {
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
       driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, fuel: fuelOf(v),
+      ...(v.model ? { model: v.model } : {}),
     }));
   }
 }

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../physics';
 import { Simulation } from '../sim';
 import { TICK_DT } from '../constants';
-import { Buttons } from '../movement';
+import { Buttons, MoveMode } from '../movement';
 import { onLand, shoreEdges, type Footprint } from './block';
 import { CAUSEWAY, CITY, EAST_QUAY, HARBOR_BEACH, HARBOR_KEY, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_STREETS_Z } from './city';
 import { MAINLAND_LAND } from './mainland';
@@ -123,14 +123,18 @@ describe('city layout', () => {
     // East along the jetty (yaw -pi/2 faces +X) from the quay's edge to its head.
     sim.setPlayer(1, { x: 60, y: 0, z: -408, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
     sim.physics.placeCharacter(1, 60, 0, -408);
-    for (let i = 0; i < 8 * 30; i++) sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: -Math.PI / 2, buttons: Buttons.Sprint }, TICK_DT);
+    // Sprint until past x 87, near the head's end (x 90): pressing on would vault its parapet into the bay.
+    for (let i = 0; i < 8 * 30 && sim.players.get(1)!.x < 87; i++) {
+      sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: -Math.PI / 2, buttons: Buttons.Sprint }, TICK_DT);
+      expect(sim.players.get(1)!.mode ?? 0).toBe(0);
+    }
     const p = sim.players.get(1)!;
-    expect(p.x).toBeGreaterThan(86);
+    expect(p.x).toBeGreaterThan(87);
     expect(onLand(CITY, p.x, p.z)).toBe(true);
     sim.dispose();
   });
 
-  it('lets a player walk from the mainland over the causeway to Harbor Key, but not off its side', () => {
+  it('lets a player walk from the mainland over the causeway to Harbor Key, but not walk off its side', () => {
     const sim = new Simulation(CITY);
     sim.setPlayer(1, { x: 0, y: 0, z: -40, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
     let seq = 0;
@@ -138,11 +142,16 @@ describe('city layout', () => {
     for (let i = 0; i < 30 * 30; i++) sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: 0, buttons: Buttons.Sprint }, TICK_DT);
     const p = sim.players.get(1)!;
     expect(p.z).toBeLessThan(HARBOR_KEY.south - 5);
-    // East off the causeway's side: the shore stops them.
+    // East off the causeway's side: the parapet stops them, and pressing on vaults it into the water
+    // (swim.ts). Nobody ever walks out over the bay.
     sim.setPlayer(1, { x: 7, y: 0, z: -100, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
     sim.physics.placeCharacter(1, 7, 0, -100);
-    for (let i = 0; i < 5 * 30; i++) sim.applyInput(1, { seq: ++seq, moveX: 1, moveZ: 0, yaw: 0, buttons: Buttons.Sprint }, TICK_DT);
-    expect(sim.players.get(1)!.x).toBeLessThan(CAUSEWAY.east);
+    for (let i = 0; i < 5 * 30; i++) {
+      sim.applyInput(1, { seq: ++seq, moveX: 1, moveZ: 0, yaw: 0, buttons: Buttons.Sprint }, TICK_DT);
+      const q = sim.players.get(1)!;
+      if (!q.mode) expect(q.x).toBeLessThan(CAUSEWAY.east);
+    }
+    expect(sim.players.get(1)!.mode).toBe(MoveMode.Swim);
     sim.dispose();
   });
 });

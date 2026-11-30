@@ -115,5 +115,11 @@ export const CITY: BlockLayout = {
   buildings: BUILDINGS,
   spawn: MAINLAND.spawn,
   vehicles: MAINLAND.vehicles,
+  // Two cruisers moored port side to the mainland's seawall: one off the east promenade (bow north),
+  // one off the south shore by the garage (bow east).
+  boats: [
+    { x: 45.4, z: 30, yaw: 0 },
+    { x: 20, z: 78.4, yaw: -Math.PI / 2 },
+  ],
   lamps: curbLamps(ROADS, BUILDINGS),
 };
