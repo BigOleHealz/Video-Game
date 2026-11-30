@@ -11,9 +11,9 @@ import {
   WINGS_DIVIDER,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { carpetTexture, disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, type Placement } from './interior-kit';
+import { carpetTexture, disposeInstances, goldLettering, instanceModel, InteriorMaterials, MergeBuilder, type Placement } from './interior-kit';
 
-const label = (text: string, color: string, width: number, height: number, font: string): THREE.CanvasTexture => {
+export const label = (text: string, color: string, width: number, height: number, font: string): THREE.CanvasTexture => {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -32,6 +32,8 @@ const label = (text: string, color: string, width: number, height: number, font:
 export const WING_DOORWAYS: readonly (readonly [number, number])[] = [CASINO_WINGS.fanHall.door, CASINO_WINGS.supperClub.door].map((d) => [d.z - d.halfGap, d.z + d.halfGap] as const);
 
 const H = CASINO_WINGS.height;
+/** The casino's ceiling height, shared by the wings and the gaming floor. */
+export const INTERIOR_HEIGHT = H;
 /** The wings' inner faces. The casino's west wall is 0.5 m thick, its wing side at x -74.5 (where collision has it). */
 const WEST = CASINO_WINGS.fanHall.x - CASINO_WINGS.fanHall.hx;
 const EAST = CASINO_ROOM.x - CASINO_ROOM.hx - 0.5;
@@ -50,14 +52,14 @@ const FRIEZE = 4.7;
 const CROWN = 5.25;
 
 /** Where each wall's pilasters stand, along it: north, south, west and east. */
-interface Pilasters {
+export interface Pilasters {
   n: number[];
   s: number[];
   w: number[];
   e: number[];
 }
 
-interface Palette {
+export interface Palette {
   floorField: THREE.Material;
   floorBorder: THREE.Material;
   inlay: THREE.Material;
@@ -75,7 +77,7 @@ interface Palette {
  * walnut frieze and a stepped gold-and-plaster cornice. The wall runs along `axis` from `from` to `to`; its face is
  * at `at` and the room is on the `inward` side. Doorways are gaps in it, with a walnut casing.
  */
-interface WallSpec {
+export interface WallSpec {
   axis: 'x' | 'z';
   at: number;
   inward: 1 | -1;
@@ -87,7 +89,7 @@ interface WallSpec {
 }
 
 /** Returns where the pilasters stand (along the wall), for sconces. */
-function panelWall(b: MergeBuilder, p: Palette, w: WallSpec, bayWidth = 2.3): number[] {
+export function panelWall(b: MergeBuilder, p: Palette, w: WallSpec, bayWidth = 2.3): number[] {
   // A box `proud` metres out from the face (starting `set` out), spanning a0..a1 along the wall and y0..y1.
   const piece = (m: THREE.Material, a0: number, a1: number, y0: number, y1: number, proud: number, set = 0): void => {
     const len = a1 - a0;
@@ -167,7 +169,7 @@ function panelWall(b: MergeBuilder, p: Palette, w: WallSpec, bayWidth = 2.3): nu
  * A coffered ceiling: walnut beams on a grid with a gold line under each, a plaster step round the inside of each
  * coffer, and a softly glowing panel at its top, as though lit by a hidden cove.
  */
-function cofferedCeiling(b: MergeBuilder, p: Palette, x0: number, x1: number, z0: number, z1: number, nx: number, nz: number): void {
+export function cofferedCeiling(b: MergeBuilder, p: Palette, x0: number, x1: number, z0: number, z1: number, nx: number, nz: number): void {
   const inset = 0.24;
   const ax0 = x0 + inset;
   const ax1 = x1 - inset;
@@ -210,7 +212,7 @@ function cofferedCeiling(b: MergeBuilder, p: Palette, x0: number, x1: number, z0
 }
 
 /** A floor: `field` inside a border band of `border`, with a gold inlay line between them. The slab runs under the walls. */
-function inlaidFloor(b: MergeBuilder, p: Palette, x0: number, x1: number, z0: number, z1: number, band: number): void {
+export function inlaidFloor(b: MergeBuilder, p: Palette, x0: number, x1: number, z0: number, z1: number, band: number): void {
   b.slab(p.floorBorder, x1 - x0 + 0.6, -0.1, 0.02, z1 - z0 + 0.6, (x0 + x1) / 2, (z0 + z1) / 2);
   b.slab(p.floorField, x1 - x0 - band * 2, 0.02, 0.024, z1 - z0 - band * 2, (x0 + x1) / 2, (z0 + z1) / 2);
   const ix0 = x0 + band - 0.06;
@@ -228,7 +230,7 @@ function inlaidFloor(b: MergeBuilder, p: Palette, x0: number, x1: number, z0: nu
  * z = sin). `bulge(angle, arcLength, index)` pushes each profile point out (negative pulls it in), for folds and
  * tufting. UVs run in metres: round the arc at the profile's outer radius, and along the profile.
  */
-function sweep(profile: readonly (readonly [number, number])[], cx: number, cz: number, a0: number, a1: number, segments: number, bulge?: (a: number, s: number, i: number) => number): THREE.BufferGeometry {
+export function sweep(profile: readonly (readonly [number, number])[], cx: number, cz: number, a0: number, a1: number, segments: number, bulge?: (a: number, s: number, i: number) => number): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const index: number[] = [];
@@ -309,7 +311,7 @@ function bottle(b: MergeBuilder, glass: THREE.Material, x: number, y: number, z:
 }
 
 /** The wings' textured surfaces and plain finishes, made once per room. */
-function materials(m: InteriorMaterials) {
+export function materials(m: InteriorMaterials) {
   const gold = m.plain(0xc9a24e, { roughness: 0.28, metalness: 1 });
   const walnut = m.surface('walnut', 0x4a2c1a, { color: 0xd8b090, roughness: 0.4 });
   const plaster = m.plain(0xe6dac4, { roughness: 0.85 });
@@ -367,9 +369,6 @@ export class CasinoWings {
     for (let i = 0; i < edges.length; i += 2) b.slab(core, 0.5, 0, H, edges[i + 1]! - edges[i]!, EAST + 0.25, (edges[i]! + edges[i + 1]!) / 2);
     for (const [a, c] of WING_DOORWAYS) {
       b.slab(core, 0.5, DOOR_H, H, c - a, EAST + 0.25, (a + c) / 2);
-      // The casino side keeps its gold surround.
-      b.slab(k.gold, 0.12, DOOR_H, DOOR_H + 0.2, c - a + 0.4, EAST + 0.56, (a + c) / 2);
-      for (const z of [a, c]) b.slab(k.gold, 0.12, 0, DOOR_H, 0.14, EAST + 0.56, z);
       // A marble threshold.
       b.slab(k.blackMarble, 0.6, 0.0, 0.026, c - a, EAST + 0.25, (a + c) / 2);
     }
@@ -390,8 +389,8 @@ export class CasinoWings {
 
     // Signs over each doorway, facing into the casino.
     const sign = (text: string, z: number, y: number): void => {
-      const tex = m.own(label(text, '#ffe08a', 512, 96, 'bold 58px system-ui'));
-      const mat = m.own(new THREE.MeshBasicNodeMaterial({ map: tex, transparent: true }));
+      const tex = m.own(goldLettering(text, 1024, 190, 118));
+      const mat = m.own(new THREE.MeshBasicNodeMaterial({ map: tex, transparent: true, depthWrite: false }));
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.52), mat);
       mesh.position.set(EAST + 0.62, y, z);
       mesh.rotation.y = Math.PI / 2;
@@ -662,19 +661,19 @@ export class CasinoWings {
 }
 
 /** A sconce on every pilaster that stands clear of the room's corners, a little out from its face. */
-function sconcePlaces(pl: Pilasters, north: number, south: number): Placement[] {
+export function sconcePlaces(pl: Pilasters, north: number, south: number, west = WEST, east = EAST): Placement[] {
   const out: Placement[] = [];
   const y = 2.55;
   const d = 0.11;
-  for (const x of pl.n) if (x > WEST + 0.5 && x < EAST - 0.5) out.push({ x, y, z: north + d, yaw: 0 });
-  for (const x of pl.s) if (x > WEST + 0.5 && x < EAST - 0.5) out.push({ x, y, z: south - d, yaw: Math.PI });
-  for (const z of pl.w) if (z > north + 0.5 && z < south - 0.5) out.push({ x: WEST + d, y, z, yaw: Math.PI / 2 });
-  for (const z of pl.e) if (z > north + 0.5 && z < south - 0.5) out.push({ x: EAST - d, y, z, yaw: -Math.PI / 2 });
+  for (const x of pl.n) if (x > west + 0.5 && x < east - 0.5) out.push({ x, y, z: north + d, yaw: 0 });
+  for (const x of pl.s) if (x > west + 0.5 && x < east - 0.5) out.push({ x, y, z: south - d, yaw: Math.PI });
+  for (const z of pl.w) if (z > north + 0.5 && z < south - 0.5) out.push({ x: west + d, y, z, yaw: Math.PI / 2 });
+  for (const z of pl.e) if (z > north + 0.5 && z < south - 0.5) out.push({ x: east - d, y, z, yaw: -Math.PI / 2 });
   return out;
 }
 
 /** A soft round falloff, white in the middle to nothing at the edge. */
-function glowTexture(): THREE.CanvasTexture {
+export function glowTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const g = canvas.getContext('2d')!;

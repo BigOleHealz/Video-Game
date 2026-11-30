@@ -389,3 +389,29 @@ export function carpetTexture(palette: { ground: string; field: string; accent: 
   tex.anisotropy = anisotropy;
   return tex;
 }
+
+/** Gold leaf lettering in a serif face on a transparent ground, for signs that should look carved, not printed. */
+export function goldLettering(text: string, width: number, height: number, size: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const g = canvas.getContext('2d')!;
+  g.font = `500 ${size}px "Didot", "Bodoni 72", "Playfair Display", Georgia, "Times New Roman", serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const spaced = text.split('').join(' ');
+  const grad = g.createLinearGradient(0, height * 0.2, 0, height * 0.8);
+  grad.addColorStop(0, '#fff1c4');
+  grad.addColorStop(0.45, '#e2b45c');
+  grad.addColorStop(0.55, '#b07d2a');
+  grad.addColorStop(1, '#f2d283');
+  g.shadowColor = 'rgba(0,0,0,0.55)';
+  g.shadowBlur = size * 0.08;
+  g.shadowOffsetY = size * 0.04;
+  g.fillStyle = grad;
+  g.fillText(spaced, width / 2, height / 2);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}

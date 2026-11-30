@@ -1104,3 +1104,31 @@ Converted by tools/assets/src/import-model.ts.
 ## Casino interior materials (ambientCG, CC0)
 
 marble-white Marble021, marble-black Marble016, marble-checker Tiles074, walnut Wood066, velvet Fabric026, carpet Carpet016, onyx Onyx015 (https://ambientcg.com/view?id=<asset>). Imported by tools/assets/src/import-materials.ts.
+
+## props/casino/slot-machine
+
+"Slot-machine" by nermin
+https://sketchfab.com/3d-models/slot-machine-b853ed93538a4405949800ab501606d8
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The source holds two machines side by side; only the left one (its own cabinet and art) is kept, so one model is one machine. Scaled to 1.65 m tall.
+Converted by tools/assets/src/import-model.ts.
+
+## props/casino/blackjack-table
+
+"Blackjack Table" by Ravi Jangid (ravijangid.rv)
+https://sketchfab.com/3d-models/blackjack-table-baf7e3cbd14140ca81ea1a79d28fb635
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. Scaled to 2.65 m wide (felt at about 0.92 m).
+Converted by tools/assets/src/import-model.ts.
+
+## environments/music-hall
+
+"Music Hall 01" by Sergej Majboroda, Poly Haven
+https://polyhaven.com/a/music_hall_01
+Licensed CC0 1.0 Universal (public domain)
+
+The 1k HDR, used as the casino interior's image-based light.

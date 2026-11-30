@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, bailVelocity, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
-import { COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
+import { COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { BirdsView } from './birds-view';
@@ -74,6 +74,7 @@ import { CARBINE_MODEL, Weapons } from './weapons';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
+import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
 import { CloseCode, PropKind, isGameMode, type GameMode } from '@game/shared';
 import { showHome } from './home';
@@ -234,11 +235,15 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const disposers: (() => void)[] = [];
   const fade = new ScreenFade();
   disposers.push(() => fade.dispose());
+  const interiorLight = new InteriorLight(world.pmrem, haveAssets ? assets : null);
+  disposers.push(() => interiorLight.dispose());
   let skin: ChunkSkin | null = null;
   let props: StreetProps | null = null;
   let signs: Signs | null = null;
   let resortLights: ResortLights | null = null;
   let resortTower: ResortTower | null = null;
+  let towerNearSince = 0;
+  let towerRecaptured = false;
   // Distant tower silhouettes ring the map, inside the Low tier's far plane.
   const skyline = new Skyline({ inner: profile.drawDistance * 2.2, outer: profile.drawDistance * 3.4, count: 110 });
   world.scene.add(skyline.mesh);
@@ -836,12 +841,21 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           casinoRoom = new CasinoRoom(profile.tier !== 'low', haveAssets ? assets : null, profile.kitTextureSize);
           world.scene.add(casinoRoom.group);
           world.setIndoors(true);
+          // Nothing outside the room can be seen from in it: pull the far plane in so the city isn't drawn behind the walls.
+          camera.far = 80;
+          camera.updateProjectionMatrix();
+          void interiorLight.load('music-hall').then((env) => {
+            if (casinoRoom && env) world.setInteriorEnvironment(env, 0.55);
+          });
         }
         casinoRoom.showTable(state);
       } else if (casinoRoom) {
         casinoRoom.dispose();
         casinoRoom = null;
         world.setIndoors(false);
+        world.setInteriorEnvironment(null);
+        camera.far = profile.drawDistance * 4;
+        camera.updateProjectionMatrix();
       }
     },
     onBank(state) {
@@ -1906,6 +1920,23 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
     resortTower?.setNight(world.night);
+    // The tower's glass mirrors the scene round it: captured once the player is near and the cells round it have loaded,
+    // again a while later (more of the city has streamed in), and on each new in-game hour.
+    if (resortTower && predictor?.state && !inCasinoRoom(predictor.state.x, predictor.state.z)) {
+      const near = Math.hypot(predictor.state.x - RESORT_TOWER.x, predictor.state.z - RESORT_TOWER.z) < 450;
+      if (!near) towerNearSince = 0;
+      else {
+        if (!towerNearSince) towerNearSince = now;
+        const settled = now - towerNearSince;
+        if (settled > 3000) {
+          if (settled > 15000 && !towerRecaptured) {
+            towerRecaptured = true;
+            resortTower.invalidateReflection();
+          }
+          resortTower.captureReflection(world.pmrem, world.scene, hour, profile.tier === 'low' ? 128 : 256);
+        }
+      }
+    }
     resortLights?.update(now / 1000);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);

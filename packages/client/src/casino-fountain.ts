@@ -15,7 +15,7 @@ const BOWLS = [
 ] as const;
 /** Jets that arch from the pool wall into the lowest bowl. */
 const JETS = 36;
-const DROPS_PER_JET = 24;
+const DROPS_PER_JET = 10;
 const GRAVITY = 9.8;
 
 /** A veined cream marble, drawn once: soft grey and gold veins on warm white. */
@@ -191,7 +191,40 @@ export class CasinoFountainView {
     add(mergeGeometries(sheets, false)!, sheetMat);
     for (const g of sheets) g.dispose();
 
-    // Droplets: every jet is a stream of tiny glinting beads flying a ballistic arc, computed in the vertex shader.
+    // Jets: each arc is a thin glassy tube along its ballistic path, with streaks of water racing along it, so it reads
+    // as a continuous rope of water the way a real jet does. A few fine beads break off it (below).
+    const jetGeos: THREE.BufferGeometry[] = [];
+    for (let j = 0; j < JETS; j++) {
+      const a = (j / JETS) * Math.PI * 2;
+      const dx = Math.cos(a);
+      const dz = Math.sin(a);
+      const near = j % 2 === 0;
+      const r0 = FOUNTAIN.pool - 0.55;
+      const r1 = near ? 2.7 : 3.1;
+      const flight = near ? 1.25 : 1.6;
+      const y0 = 0.6;
+      const y1 = BOWLS[0].y - 0.05;
+      const vh = (r0 - r1) / flight;
+      const vy = (y1 - y0 + 0.5 * GRAVITY * flight * flight) / flight;
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i <= 14; i++) {
+        const t = (i / 14) * flight;
+        const r = r0 - vh * t;
+        pts.push(new THREE.Vector3(dx * r, y0 + vy * t - 0.5 * GRAVITY * t * t, dz * r));
+      }
+      jetGeos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 28, 0.03, 6, false));
+    }
+    const jets = mergeGeometries(jetGeos, false)!;
+    for (const g of jetGeos) g.dispose();
+    const jetUv = uv();
+    const jetMat = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, roughness: 0.05, metalness: 0 });
+    const streak = fract(jetUv.x.mul(9).sub(time.mul(2.6)));
+    jetMat.colorNode = vec3(0.86, 0.95, 1.0);
+    jetMat.emissiveNode = vec3(0.25, 0.32, 0.36);
+    jetMat.opacityNode = smoothstep(0.0, 0.5, streak).mul(smoothstep(1.0, 0.7, streak)).mul(0.45).add(0.25).mul(smoothstep(1.0, 0.85, jetUv.x));
+    add(jets, jetMat);
+
+    // Droplets: a few fine beads per jet flying the same arc, computed in the vertex shader.
     // Each bead carries its jet's launch point, launch velocity and time offset as attributes.
     const beadGeos: THREE.BufferGeometry[] = [];
     const origin: number[] = [];
@@ -209,7 +242,7 @@ export class CasinoFountainView {
       const vh = (r0 - r1) / flight;
       const vy = (y1 - y0 + 0.5 * GRAVITY * flight * flight) / flight;
       for (let k = 0; k < DROPS_PER_JET; k++) {
-        const bead = new THREE.OctahedronGeometry(0.06 + (k % 3) * 0.016, 0);
+        const bead = new THREE.OctahedronGeometry(0.018 + (k % 3) * 0.006, 0);
         beadGeos.push(bead);
         const n = bead.attributes.position!.count;
         for (let v = 0; v < n; v++) {
@@ -230,7 +263,7 @@ export class CasinoFountainView {
     const beadMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
     beadMat.positionNode = positionGeometry.add(flightPos);
     beadMat.colorNode = vec3(0.92, 0.98, 1.0);
-    beadMat.opacityNode = float(0.9).mul(smoothstep(0.0, 0.06, phase));
+    beadMat.opacityNode = float(0.7).mul(smoothstep(0.0, 0.06, phase));
     // The beads' bounds are a point at the origin (they move in the shader), so never cull them.
     add(beads, beadMat).frustumCulled = false;
 

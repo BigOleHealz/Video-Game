@@ -124,7 +124,8 @@ export const CASINO_EXIT_WALK = { z: 170.9, halfWidth: 2.4 } as const;
 /** Walking onto this pad and using it leads back to the street. */
 export const CASINO_EXIT_PAD = { x: -62, z: 171.2, radius: 2.5 } as const;
 
-export const BLACKJACK_TABLE = { x: -62, z: 148.4, hx: 2.1, hz: 0.8, height: 0.92 } as const;
+/** The table is the library model (2.65 m across its curved front); its collision is the box round it. */
+export const BLACKJACK_TABLE = { x: -62, z: 148.4, hx: 1.35, hz: 0.8, height: 0.92 } as const;
 /** The dealer stands behind the table, facing the players (+Z, yaw π). */
 export const BLACKJACK_DEALER = { x: -62, z: 146.9, yaw: Math.PI } as const;
 export const SEAT_COUNT = 4;

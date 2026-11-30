@@ -51,7 +51,8 @@ const ROW_H = 128;
 export function signPoses(layout: BlockLayout): SignPose[] {
   const out: SignPose[] = [];
   for (const b of layout.buildings) {
-    if (!b.name || b.destructible) continue;
+    // The resort (bespoke casino buildings) carries its own lettering; a generic blade on its gold glass looks cheap.
+    if (!b.name || b.destructible || b.bespoke) continue;
     const style = styleFor(b);
     const look = LOOK[style] ?? { paint: 0xf2f2ee, glow: 2 };
     const street = sides(b, layout).filter((s) => s.street);

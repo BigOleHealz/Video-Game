@@ -1,14 +1,15 @@
 import * as THREE from 'three/webgpu';
+import { goldLettering } from './interior-kit';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, float, sin, texture, uniform, uv, vec2, vertexColor } from 'three/tsl';
+import { attribute, float, sin, texture, uniform, uv, vertexColor } from 'three/tsl';
 import { CASINO_DOOR, RESORT_BUILDINGS, RESORT_TOWER, type Footprint } from '@game/shared';
 import { CROWN_TOP, CROWN_TURN } from './resort-tower';
 
 /**
  * The resort's night show: gilt trim by day that burns at night. Everything is one merged mesh with vertex colours (one
  * draw call, no shadows, no lights): light strips up the tower's corners, neon rings at its shoulders and crown, a
- * spire with a strobing beacon, and neon outlines on the wings. A second mesh, the marquee, is a big LED panel on the
- * Fan Hall whose message scrolls. The emissive glow is what bloom picks up on Medium and High, and on Low it still
+ * spire with a strobing beacon, and neon outlines on the wings. A second mesh, the marquee, is the resort's name in gold leaf on the
+ * Fan Hall's front. The emissive glow is what bloom picks up on Medium and High, and on Low it still
  * reads as a lit silhouette across the bay.
  */
 const GOLD = 0xffb43c;
@@ -80,7 +81,7 @@ export function resortLamps(buildings: readonly Footprint[] = RESORT_BUILDINGS):
   return out;
 }
 
-/** A scrolling LED message on the Fan Hall's front: one quad, one canvas, one draw. */
+/** The resort's name in gold letters on the Fan Hall's front: one quad, one canvas, one draw. */
 const MARQUEE = { x: -121.8, y: 9.2, z: 17.5, w: 18, h: 3.4 } as const;
 
 export class ResortLights {
@@ -115,33 +116,17 @@ export class ResortLights {
     this.group.add(mesh);
     this.disposables.push(geometry, material);
 
-    const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 128;
-    const g = canvas.getContext('2d')!;
-    g.fillStyle = '#1a1208';
-    g.fillRect(0, 0, 1024, 128);
-    g.font = '700 84px "Futura", "Century Gothic", "Trebuchet MS", sans-serif';
-    g.textBaseline = 'middle';
-    const words = ['PALMA DE SAL', '777', 'HIGH LIMIT SALON', '$$$', 'FORTUNE FAVOURS'];
-    let x = 20;
-    words.forEach((w, i) => {
-      g.fillStyle = ['#ffd9a0', '#ffb43c', '#ffd9a0', '#ffb43c', '#ffe9c4'][i]!;
-      g.fillText(w, x, 68);
-      x += g.measureText(w).width + 70;
-    });
-    const map = new THREE.CanvasTexture(canvas);
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.wrapS = THREE.RepeatWrapping;
-    map.repeat.set(0.5, 1);
-    const marqueeMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0 });
-    const scrolled = texture(map, uv().add(vec2(this.time.mul(0.04), 0))).rgb;
-    marqueeMat.colorNode = scrolled.mul(0.6);
-    marqueeMat.emissiveNode = scrolled.mul(this.night.mul(2.6).add(0.35));
-    const marquee = new THREE.Mesh(new THREE.PlaneGeometry(MARQUEE.w, MARQUEE.h), marqueeMat);
+    // The resort's name in gold leaf letters on the Fan Hall's front: no board behind them, lit warm after dark.
+    const map = goldLettering('PALMA DE SAL', 2048, 384, 250);
+    const marqueeMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.3, metalness: 0.9, transparent: true, depthWrite: false });
+    const letters = texture(map, uv());
+    marqueeMat.colorNode = letters.rgb;
+    marqueeMat.opacityNode = letters.a;
+    marqueeMat.emissiveNode = letters.rgb.mul(this.night.mul(1.6).add(0.08));
+    const marquee = new THREE.Mesh(new THREE.PlaneGeometry(MARQUEE.w, MARQUEE.w * (384 / 2048)), marqueeMat);
     marquee.position.set(MARQUEE.x, MARQUEE.y, MARQUEE.z);
     marquee.rotation.y = Math.PI / 2;
-    marquee.name = 'resort-lights:marquee';
+    marquee.name = 'resort-lights:name';
     this.group.add(marquee);
     this.disposables.push(marquee.geometry, marqueeMat, map);
   }

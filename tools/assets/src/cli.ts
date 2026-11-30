@@ -138,6 +138,7 @@ async function build(): Promise<void> {
   }
   manifest.materials = await buildMaterials(cache as unknown as Record<string, { key: string; entry: MaterialEntry }>);
   manifest.audio = buildAudio(repo, outRoot);
+  manifest.environments = buildEnvironments();
   writeFileSync(join(outRoot, 'manifest.json'), JSON.stringify(manifest, null, 2));
   writeFileSync(cacheFile, JSON.stringify(cache));
   const total = Object.values(manifest.models).reduce((sum, m) => sum + (m.lods[0]?.bytes ?? 0), 0);
@@ -145,6 +146,21 @@ async function build(): Promise<void> {
 }
 
 const KIT_ID = 'kit/building-kit';
+
+/** Image-based lighting for interiors (assets/environments/*.hdr), copied under content-hashed names. */
+function buildEnvironments(): Record<string, string> {
+  const root = join(repo, 'assets/environments');
+  const out: Record<string, string> = {};
+  if (!existsSync(root)) return out;
+  mkdirSync(join(outRoot, 'environments'), { recursive: true });
+  for (const f of readdirSync(root).filter((n) => n.endsWith('.hdr'))) {
+    const bytes = readFileSync(join(root, f));
+    const name = `environments/${f.replace(/\.hdr$/, '')}.${createHash('sha256').update(bytes).digest('hex').slice(0, 10)}.hdr`;
+    writeFileSync(join(outRoot, name), bytes);
+    out[f.replace(/\.hdr$/, '')] = name;
+  }
+  return out;
+}
 const materialsRoot = join(repo, 'assets/materials');
 
 /** Resizes each material's color, normal and ORM maps to every tier size, as WebP. */
