@@ -425,7 +425,7 @@ async function main(): Promise<void> {
   world.scene.add(volleyView.group);
   const volley = new Volley(detectTouch(location.search), (kind, at) => audio.volley(kind, at));
   /** Harbor Key Beach Club: the deck, pool, bar, cabanas and DJ stage (its cast are posted pedestrians). */
-  const beachClubView = new BeachClubView(profile.tier !== 'low');
+  const beachClubView = new BeachClubView(profile.tier !== 'low', profile.drawDistance);
   world.scene.add(beachClubView.group);
   /** Harbor Key beach's sunbeds, umbrellas and dune grass. */
   const beachView = new BeachView(CITY, profile);
@@ -433,7 +433,7 @@ async function main(): Promise<void> {
   /** Harbor Key Skate Park: the pad and its fun boxes and rails, the boards and bikes, and the run's line and calls. */
   const skateParkView = new SkateParkView();
   world.scene.add(skateParkView.group);
-  const ridesView = new RidesView();
+  const ridesView = new RidesView(profile);
   world.scene.add(ridesView.group);
   const skateUi = new SkateUi(detectTouch(location.search));
   /** Per rider: the last speed seen and the push stroke's phase, for the pushing foot. */
@@ -774,6 +774,8 @@ async function main(): Promise<void> {
     remotes: [] as PlayerSnapshot[],
     press: (code: string, down: boolean) => input.press(code, down),
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
+    /** The scene graph, for counting what's drawn by group in perf work. */
+    get scene() { return world.scene; },
     /** Loaded streaming cells, and a way to change the radius that loads or unloads at once (a negative radius unloads them all). */
     get cells() { return streamer?.loaded ?? []; },
     setStreamRadius: (r: number) => { if (!streamer) return; streamer.radius = r; streamer.settle(); },
@@ -1088,7 +1090,7 @@ async function main(): Promise<void> {
         strokes.delete(id);
         aloft.delete(id);
       }
-      ridesView.update(poses, frameDt);
+      ridesView.update(poses, frameDt, camera.position);
       for (const [id, f] of riderFrames) {
         const avatar = avatars.get(id);
         if (!avatar) continue;
@@ -1286,7 +1288,7 @@ async function main(): Promise<void> {
       const floor = beachClubFloor(p.x, p.z);
       if (floor !== undefined) p.y = floor;
     }
-    beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT);
+    beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT, camera.position);
     beachView.update(camera.position);
     debug.peds = peds;
     // The basketball: in its holder's hands as they're drawn, or replaying the server's shot.
