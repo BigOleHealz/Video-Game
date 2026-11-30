@@ -76,6 +76,8 @@ export class PedestrianView {
   armed?: { pose(id: number, avatar: THREE.Object3D, dt: number): void; remove(id: number): void };
   /** What a court regular does with the basketball (Hoops.poseFor); their basketball clips load the first time it's asked. */
   hoop?: (id: number) => HoopPose | null;
+  /** How far a dunking regular is drawn off where they stand (up to the rim and back), or null. */
+  lift?: (id: number, at: { x: number; z: number }) => { x: number; y: number; z: number } | null;
   private hoopsSets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
   ragdolls?: Ragdolls;
 
@@ -253,6 +255,8 @@ export class PedestrianView {
         view.loco.crouch = (crouched?.(p.id) ?? false) || !!p.cower;
         view.loco.hoop = this.hoop?.(p.id) ?? null;
         if (view.loco.hoop && !view.loco.hasHoops) this.addHoops(view);
+        const lift = view.loco.hoop?.dunk != null ? this.lift?.(p.id, view.root.position) : null;
+        if (lift) view.root.position.set(p.x + lift.x, p.y + lift.y, p.z + lift.z);
       }
       const inf = view.infected;
       if (inf && isCrawlingLook(p.look) && inf.crawl) {
