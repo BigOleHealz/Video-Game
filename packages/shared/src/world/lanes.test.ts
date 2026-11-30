@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildLanes, signalLight, SIGNAL_CYCLE, turnPose } from './lanes';
+import { buildLanes, routableLanes, signalLight, SIGNAL_CYCLE, turnPose } from './lanes';
 import { MAINLAND } from './mainland';
 
 const lanes = buildLanes(MAINLAND);
@@ -50,6 +50,44 @@ describe('lane graph', () => {
   it('marks lanes that start at the map edge as entries and ends map-edge lanes with no turns', () => {
     expect(lanes.filter((l) => l.entry).length).toBe(7 * 2);
     expect(lanes.filter((l) => !l.turns.length).length).toBe(7 * 2);
+  });
+});
+
+describe('road network', () => {
+  const routable = routableLanes(lanes);
+
+  it('leaves out every lane that runs off the map into the bay, and keeps every junction lane', () => {
+    for (const l of lanes) {
+      const deadEnd = !l.turns.length;
+      if (deadEnd) expect(routable[l.id]).toBe(false);
+      // Lanes between two junctions are all part of the network.
+      if (!deadEnd && !l.entry) expect(routable[l.id]).toBe(true);
+      // Every routable lane has a way on that stays routable: no driving into a dead end.
+      if (routable[l.id]) expect(l.turns.some((t) => routable[t.to])).toBe(true);
+    }
+  });
+
+  it('is one closed loop network: from any lane a driver can reach every other', () => {
+    const inner = lanes.filter((l) => routable[l.id] && !l.entry);
+    const reach = (from: number): Set<number> => {
+      const seen = new Set([from]);
+      const queue = [from];
+      while (queue.length) for (const t of lanes[queue.pop()!]!.turns) if (routable[t.to] && !seen.has(t.to)) { seen.add(t.to); queue.push(t.to); }
+      return seen;
+    };
+    for (const l of inner) expect([...reach(l.id)].filter((id) => !lanes[id]!.entry).length).toBe(inner.length);
+  });
+
+  it('measures each turn: right turns are tighter than left turns', () => {
+    for (const l of lanes) {
+      for (const t of l.turns) {
+        if (t.kind === 'straight') expect(t.radius).toBe(Infinity);
+        else expect(t.radius).toBeGreaterThan(2);
+      }
+      const right = l.turns.find((t) => t.kind === 'right');
+      const left = l.turns.find((t) => t.kind === 'left');
+      if (right && left) expect(right.radius).toBeLessThan(left.radius);
+    }
   });
 });
 

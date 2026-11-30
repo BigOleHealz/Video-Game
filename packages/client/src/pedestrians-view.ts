@@ -143,8 +143,11 @@ export class PedestrianView {
     this.views.delete(id);
   }
 
-  /** `tick` is the server tick the people are drawn at, to match deaths with the shots and blasts that caused them. */
-  update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number, tick = 0): void {
+  /**
+   * `tick` is the server tick the people are drawn at, to match deaths with the shots and blasts that caused them.
+   * `crouched` picks the people who crouch (bank hostages); they crouch down and stand back up with the clips.
+   */
+  update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number, tick = 0, crouched?: (id: number) => boolean): void {
     camera.getWorldPosition(this.camPos);
     const near = peds
       .map((p) => ({ p, d: Math.hypot(p.x - this.camPos.x, p.z - this.camPos.z) }))
@@ -171,6 +174,7 @@ export class PedestrianView {
         if (view.look >= POLICE_LOOK) this.armed?.remove(p.id);
         continue;
       }
+      if (view.loco) view.loco.crouch = crouched?.(p.id) ?? false;
       view.loco?.update(dt, view.root.position);
       this.ragdolls?.afterAnimation(key);
       if (view.look >= POLICE_LOOK) {
