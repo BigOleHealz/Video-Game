@@ -5,11 +5,13 @@ import { STARTING_WEAPONS } from '../combat';
 import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
 
 import { BANK_ACTION_TYPE, BANK_STATE_TYPE, bankSize, BankCodecError, readBank, writeBank, type BankActionMessage, type BankStateMessage } from './bank-codec';
+import { COURT_STATE_TYPE, courtSize, CourtCodecError, readCourt, writeCourt, type CourtStateMessage } from './court-codec';
 import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, readMarket, writeMarket, type MarketActionMessage, type MarketStateMessage } from './market-codec';
 
 export * from './casino-codec';
 export * from './bank-codec';
 export * from './market-codec';
+export * from './court-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
 import { MAX_PICKUPS_PER_SNAPSHOT, type WeaponPickup } from '../pickups';
 import { MAX_DROPS_PER_SNAPSHOT, type CashDrop } from '../economy';
@@ -24,6 +26,7 @@ export const MessageType = {
   BankState: BANK_STATE_TYPE,
   MarketAction: MARKET_ACTION_TYPE,
   MarketState: MARKET_STATE_TYPE,
+  CourtState: COURT_STATE_TYPE,
 } as const;
 
 /** Server → client on connect: who you are and where the world clock is. */
@@ -71,6 +74,9 @@ export interface PlayerSnapshot {
   push?: number;
   /** Cash in their wallet, in whole dollars. Left out when sending means $0. */
   cash?: number;
+  /** Pulling the driver out of this car (sim.ts carjack), and ticks until they're in. Left out when not. */
+  jack?: number;
+  jackTicks?: number;
 }
 
 /** A shot fired since the last snapshot, for tracers and hit effects. `target` is the player hit, 0 for none. */
@@ -179,14 +185,14 @@ export interface SnapshotMessage {
   pickups?: WeaponPickup[];
 }
 
-export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage;
+export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
 const SWIM_BYTES = 1 + 1 + 1 + 2;
 const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 2 + 1;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
-const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 1 + SWIM_BYTES;
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 1 + SWIM_BYTES + 2 + 1;
 const SWING_KINDS: readonly SwingKind[] = ['swing', 'person', 'vehicle'];
 const SWING_BYTES = 2 + 1 + 2;
 export const MAX_SWINGS_PER_SNAPSHOT = 255;
@@ -270,6 +276,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.CasinoAction || message.type === MessageType.CasinoState) size += casinoSize(message);
   else if (message.type === MessageType.BankAction || message.type === MessageType.BankState) size += bankSize(message);
   else if (message.type === MessageType.MarketAction || message.type === MessageType.MarketState) size += marketSize(message);
+  else if (message.type === MessageType.CourtState) size += courtSize(message);
   else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
@@ -298,6 +305,8 @@ export function encode(message: Message): ArrayBuffer {
     writeBank(message, view, o);
   } else if (message.type === MessageType.MarketAction || message.type === MessageType.MarketState) {
     writeMarket(message, view, o);
+  } else if (message.type === MessageType.CourtState) {
+    writeCourt(message, view, o);
   } else {
     view.setUint32(o, message.tick); o += 4;
     view.setUint32(o, message.ack >>> 0); o += 4;
@@ -320,6 +329,8 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint32(o, Math.max(0, Math.min(0xffffffff, Math.floor(p.cash ?? 0)))); o += 4;
       view.setUint8(o++, (p.owned ?? STARTING_WEAPONS) & 0xff);
       o = writeSwim(view, o, p);
+      view.setUint16(o, p.jack ?? 0); o += 2;
+      view.setUint8(o++, Math.max(0, Math.min(255, p.jackTicks ?? 0)));
     }
     if (message.vehicles.length > 255) throw new ProtocolError('too many vehicles in one snapshot');
     view.setUint8(o++, message.vehicles.length);
@@ -471,6 +482,12 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const owned = view.getUint8(o++);
       const player: PlayerSnapshot = { id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x3f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted, cash, owned };
       o = readSwim(view, o, player);
+      const jack = view.getUint16(o); o += 2;
+      const jackTicks = view.getUint8(o++);
+      if (jack) {
+        player.jack = jack;
+        player.jackTicks = jackTicks;
+      }
       players.push(player);
     }
     need(1);
@@ -609,6 +626,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readMarket(type, view, o, need);
     } catch (error) {
       if (error instanceof MarketCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.CourtState) {
+    try {
+      return readCourt(view, o, need);
+    } catch (error) {
+      if (error instanceof CourtCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }

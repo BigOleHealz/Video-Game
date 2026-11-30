@@ -136,6 +136,44 @@ export function crouchWeight(c: CrouchState, outDuration: number): number {
 export const GETUP_INTO_CROUCH = 0.4;
 
 /**
+ * The carjack door pull (Rocketbox m/f_try_door_outwards), sampled from the built clips. Male: right hand on the
+ * handle by 0.6 s, left joins by 1.8 s, both haul with the hips dropping back to 4.0 s, let go by 4.6 s. Female: left
+ * hand on by 1.0 s, right joins by 3.25 s, both haul to 5.0 s. The layer plays PULL_START → PULL_END over the pull,
+ * which shows the reach and the two-handed haul in both and never the letting go (the thief is in the seat by then).
+ */
+export const PULL_START = 0.4;
+export const PULL_END = 4.2;
+/** Seconds the pull fades in over locomotion, and back out if the carjack is called off. */
+export const PULL_FADE = 0.15;
+/** Snap the layer to the server's progress when it has drifted more than this far into the clip (s). */
+const PULL_RESYNC = 0.3;
+
+export interface PullState {
+  /** Seconds into the clip, or -1 when not pulling. */
+  time: number;
+  /** Layer weight over locomotion, 0..1. */
+  weight: number;
+}
+
+/**
+ * Advances the door-pull layer one frame. `progress` is the carjack's 0..1 progress (from the snapshot's ticks left),
+ * or null when nobody is pulling. `seconds` is how long the whole pull lasts. The clip runs smoothly at the rate that
+ * fits PULL_END into the pull and only snaps to `progress` when it falls well out of step (a late join, a lost packet).
+ */
+export function pullStep(s: PullState, progress: number | null, dt: number, seconds: number): PullState {
+  if (progress === null) {
+    if (s.time < 0) return s;
+    const weight = Math.max(0, s.weight - dt / PULL_FADE);
+    return weight > 0 ? { time: s.time, weight } : { time: -1, weight: 0 };
+  }
+  const span = PULL_END - PULL_START;
+  const want = PULL_START + Math.min(1, Math.max(0, progress)) * span;
+  let time = s.time < 0 ? want : Math.min(PULL_END, s.time + (dt * span) / seconds);
+  if (Math.abs(time - want) > PULL_RESYNC) time = want;
+  return { time, weight: Math.min(1, s.weight + dt / PULL_FADE) };
+}
+
+/**
  * Street-fight punches (Quaternius jab and cross, CC0, retargeted onto Bip01 by tools/rig), with each clip's contact
  * moment: the hand is furthest out at 0.2 s in the jab and 0.27 s in the cross (sampled from the built clips).
  */
@@ -151,9 +189,33 @@ export const PUNCH_FADE_OUT = 0.2;
  * Weight of a punch layer `elapsed` seconds after it was thrown, at clip time `time` in a clip `duration` long: up
  * into the guard, held through the punch, and back down over the end of the clip. 0 once the clip is over.
  */
-export function punchWeight(elapsed: number, time: number, duration: number): number {
+export function punchWeight(elapsed: number, time: number, duration: number, fadeIn = PUNCH_FADE_IN, fadeOut = PUNCH_FADE_OUT): number {
   if (time >= duration) return 0;
-  return Math.max(0, Math.min(1, elapsed / PUNCH_FADE_IN, (duration - time) / PUNCH_FADE_OUT));
+  return Math.max(0, Math.min(1, elapsed / fadeIn, (duration - time) / fadeOut));
+}
+
+/** Flinches when a punch or a melee hit lands (Quaternius hit reactions, CC0), taken in turn. */
+export const HIT_CLIPS = ['hitHead', 'hitChest', 'hitStomach'] as const;
+/** A flinch snaps in (it's a blow) and settles back a little slower. */
+export const HIT_FADE_IN = 0.04;
+export const HIT_FADE_OUT = 0.15;
+/** An upper-body overlay covers at most this share of the spine and arms, so the pose never quite pops. */
+const UPPER_MAX = 0.95;
+/** Tracks below the waist (the root, hips and legs): an upper-body overlay leaves these to locomotion. */
+const LOWER_BODY = /^Bip01(\.|_Pelvis\.|_[LR]_(Thigh|Calf|Foot|Toe0)\.)/;
+
+/** The clip without its hip and leg tracks, to play from the waist up over whatever the legs are doing. */
+export function upperBody(clip: THREE.AnimationClip): THREE.AnimationClip {
+  return new THREE.AnimationClip(`${clip.name}:upper`, clip.duration, clip.tracks.filter((t) => !LOWER_BODY.test(t.name)));
+}
+
+/**
+ * The weight to give an upper-body overlay so it covers `share` of the bones it moves. The mixer averages every
+ * action on a bone by weight, and the full-body layers under it add up to 1, so covering s takes s / (1 - s).
+ */
+export function upperWeight(share: number): number {
+  const s = Math.min(UPPER_MAX, Math.max(0, share));
+  return s / (1 - s);
 }
 const GETUP_HANDBACK = 0.25;
 
@@ -177,15 +239,29 @@ export class Locomotion {
   private crouchState: CrouchState = { phase: 'stand', t: 0 };
   /** Crouch (hostages, cover) when the clip set has the crouch clips; otherwise ignored. */
   crouch = false;
-  private punches: THREE.AnimationAction[] = [];
-  /** The punch in the air: which clip, seconds since it was thrown, and clip time (negative while holding the guard). */
-  private punching: { clip: number; elapsed: number; time: number } | null = null;
+  private pullClip: THREE.AnimationAction | null = null;
+  private pull: PullState = { time: -1, weight: 0 };
+  /** Carjack door pull: 0..1 progress while pulling a driver out, null otherwise. Ignored without the clip. */
+  doorPull: number | null = null;
+  /** How long a door pull lasts, s (the shared sim's JACK_TICKS). */
+  pullSeconds = 1.5;
+  /**
+   * A one-shot over locomotion (a punch or a flinch): its action, seconds since it started, clip time (negative while
+   * holding the start), its fades, and whether it plays from the waist up only.
+   */
+  private overlay: { action: THREE.AnimationAction; elapsed: number; time: number; fadeIn: number; fadeOut: number } | null = null;
+  private overlays = new Map<string, THREE.AnimationAction>();
   private punchCount = 0;
+  private hitCount = 0;
+  /** Players punch from the waist up, so their legs keep walking; pedestrians plant their feet to fight. */
+  upperBodyPunches = false;
 
   /** Smoothed horizontal speed, m/s. */
   get speed(): number {
     return this.estimator.speed;
   }
+
+  private clipSet: Map<string, THREE.AnimationClip>;
 
   constructor(
     root: THREE.Object3D,
@@ -201,14 +277,7 @@ export class Locomotion {
       return a;
     };
     this.idle = action('idle');
-    if (PUNCH_CLIPS.every((c) => clips.has(c.name))) {
-      this.punches = PUNCH_CLIPS.map((c) => {
-        const a = action(c.name);
-        a.timeScale = 0; // timed by hand so contact lands on the server's tick
-        a.setEffectiveWeight(0);
-        return a;
-      });
-    }
+    this.clipSet = clips;
     this.gaits = GAITS.map((g) => {
       const a = action(g);
       a.timeScale = 0; // timed by the shared phase
@@ -234,6 +303,11 @@ export class Locomotion {
         this.crouchClips = { in: into, hold: this.rise.idle, out: this.rise.out };
       }
     }
+    if (clips.has('doorPull')) {
+      this.pullClip = action('doorPull');
+      this.pullClip.timeScale = 0; // timed by hand from the carjack's progress
+      this.pullClip.setEffectiveWeight(0);
+    }
   }
 
   /**
@@ -241,11 +315,34 @@ export class Locomotion {
    * without the punch clips. A punch thrown while one is in the air replaces it.
    */
   punch(lead: number): void {
-    if (this.punches.length === 0) return;
-    const clip = this.punchCount++ % this.punches.length;
-    for (const a of this.punches) a.setEffectiveWeight(0);
-    this.punching = { clip, elapsed: 0, time: PUNCH_CLIPS[clip]!.contact - lead };
+    if (!PUNCH_CLIPS.every((c) => this.clipSet.has(c.name))) return;
+    const c = PUNCH_CLIPS[this.punchCount++ % PUNCH_CLIPS.length]!;
+    this.play(c.name, this.upperBodyPunches, c.contact - lead, PUNCH_FADE_IN, PUNCH_FADE_OUT);
   }
+
+  /** Takes a blow: a short flinch from the waist up, so someone hit while running keeps running. Cuts off a punch. */
+  flinch(): void {
+    const names = HIT_CLIPS.filter((n) => this.clipSet.has(n));
+    if (names.length === 0) return;
+    this.play(names[this.hitCount++ % names.length]!, true, 0, HIT_FADE_IN, HIT_FADE_OUT);
+  }
+
+  private play(name: string, upper: boolean, time: number, fadeIn: number, fadeOut: number): void {
+    const key = upper ? `${name}:upper` : name;
+    let action = this.overlays.get(key);
+    if (!action) {
+      const clip = this.clipSet.get(name)!;
+      action = this.mixer.clipAction(upper ? upperBody(clip) : clip);
+      action.timeScale = 0; // timed by hand (a punch lands on the server's tick)
+      action.play();
+      this.overlays.set(key, action);
+    }
+    for (const a of this.overlays.values()) a.setEffectiveWeight(0);
+    this.overlay = { action, elapsed: 0, time, fadeIn, fadeOut };
+    this.overlayUpper = upper;
+  }
+
+  private overlayUpper = false;
 
   /**
    * Starts getting up off the ground: the crouch, then the stand-up clip, then back to walking.
@@ -296,6 +393,14 @@ export class Locomotion {
       }
     }
 
+    let pulling = 0;
+    if (this.pullClip) {
+      this.pull = pullStep(this.pull, this.rising < 0 ? this.doorPull : null, dt, this.pullSeconds);
+      pulling = this.pull.weight * (1 - crouched);
+      this.pullClip.setEffectiveWeight(pulling);
+      if (this.pull.time >= 0) this.pullClip.time = this.pull.time;
+    }
+
     const blend = gaitBlend(this.speed, this.info);
     this.phase = (this.phase + dt / blend.cycle) % 1;
     // Getting up: hold the crouch while the ragdoll blends into it, play the stand-up, and fade back to the gaits over its last moment.
@@ -317,22 +422,30 @@ export class Locomotion {
         gait = 1;
       }
     }
+    // A punch or flinch: full-body ones take their share from the layers below; upper-body ones ride over them.
     let punched = 0;
-    if (this.punching && this.rising < 0) {
-      const p = this.punching;
-      p.elapsed += dt;
-      p.time += dt;
-      const a = this.punches[p.clip]!;
-      const duration = a.getClip().duration;
-      punched = punchWeight(p.elapsed, Math.max(0, p.time), duration) * (1 - crouched);
-      a.setEffectiveWeight(punched);
-      a.time = Math.min(duration, Math.max(0, p.time));
-      if (p.time >= duration) {
-        a.setEffectiveWeight(0);
-        this.punching = null;
+    if (this.overlay && this.rising < 0) {
+      const o = this.overlay;
+      o.elapsed += dt;
+      o.time += dt;
+      const duration = o.action.getClip().duration;
+      const w = punchWeight(o.elapsed, Math.max(0, o.time), duration, o.fadeIn, o.fadeOut) * (1 - crouched);
+      if (this.overlayUpper) o.action.setEffectiveWeight(upperWeight(w));
+      else {
+        punched = w;
+        o.action.setEffectiveWeight(w);
       }
+      o.action.time = Math.min(duration, Math.max(0, o.time));
+      if (o.time >= duration) {
+        o.action.setEffectiveWeight(0);
+        this.overlay = null;
+      }
+    } else if (this.overlay) {
+      // A get-up owns the body: drop whatever was in the air.
+      this.overlay.action.setEffectiveWeight(0);
+      this.overlay = null;
     }
-    const stand = (1 - crouched) * (1 - punched);
+    const stand = (1 - crouched) * (1 - pulling) * (1 - punched);
     this.idle.setEffectiveWeight(blend.idle * gait * land * stand);
     this.gaits.forEach((a, i) => {
       a.setEffectiveWeight(blend.gaits[i]! * gait * land * stand);

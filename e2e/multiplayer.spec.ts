@@ -162,15 +162,15 @@ test('a player shoots another: the target loses health and both see the shots', 
   };
   // Hold the trigger until the server has spent a few rounds; CI renders at a frame or two a second,
   // so a fixed hold time may sample no input at all. Re-aim as we go in case B is still settling.
+  // Keep firing until B is hurt, not for a set number of rounds: a pedestrian walking through the line of fire
+  // takes the rounds meant for B (a 4-round burst all missed B on #69, with 22 pedestrians about).
   await aim();
   await game(a, (g) => g.press('Mouse0', true));
   await expect.poll(async () => {
     await aim();
-    return game(a, (g) => (g as unknown as { ammo: number }).ammo);
-  }, { timeout: 20_000, intervals: [250] }).toBeLessThan(27);
+    return game(b, (g) => (g as unknown as { health: number }).health);
+  }, { timeout: 20_000, intervals: [250] }).toBeLessThan(100);
   await game(a, (g) => g.press('Mouse0', false));
-
-  await expect.poll(() => game(b, (g) => (g as unknown as { health: number }).health), { timeout: 10_000 }).toBeLessThan(100);
   await expect.poll(() => game(b, (g) => (g as unknown as { shots: number }).shots)).toBeGreaterThan(0);
   expect(errors).toEqual([]);
   await a.context().close();

@@ -56,6 +56,9 @@ export class TouchState {
   usePressed = false;
   reloadPressed = false;
   switchPressed = false;
+  /** Set by the game each frame: what the use and fire buttons do here, when not their usual job ('' for usual). */
+  useLabel = '';
+  fireLabel = '';
   /** Set by the game each frame: what's in hand, for the button labels and which buttons show. */
   weapon = { name: '', melee: false, scope: false };
   /** The SCOPE button is a toggle (holding it would tie up the thumb that aims). */

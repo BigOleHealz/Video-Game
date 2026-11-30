@@ -45,6 +45,8 @@ export const SINGLE_FORMAT: Record<string, { file: string; gain?: number }> = {
   'tire-squeal': { file: 'tire-squeal.mp3' },
   /** The robber's line when the teller job starts (from the old game). */
   'bank-robbery': { file: 'bank-robbery.mp3' },
+  /** The nylon swish of a made basket (an MP3 copy of outdoor-net.ogg, which Safari can't play everywhere). */
+  'ball-net': { file: 'outdoor-net.mp3', gain: 1.2 },
 };
 
 /** The artist-supplied songs, streamed one at a time (never decoded whole). */

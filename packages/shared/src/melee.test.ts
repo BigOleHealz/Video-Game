@@ -38,10 +38,12 @@ describe('melee reach', () => {
 describe('weapon switching', () => {
   it('cycles through what you carry only, wrapping round', () => {
     expect(nextWeapon(STARTING_WEAPONS, Weapon.Carbine)).toBe(Weapon.Sidearm);
-    expect(nextWeapon(STARTING_WEAPONS, Weapon.Sidearm)).toBe(Weapon.Carbine);
+    // Fists are always carried: the unarmed slot comes round after the guns.
+    expect(nextWeapon(STARTING_WEAPONS, Weapon.Sidearm)).toBe(Weapon.Fists);
+    expect(nextWeapon(STARTING_WEAPONS, Weapon.Fists)).toBe(Weapon.Carbine);
     const all = STARTING_WEAPONS | weaponBit(Weapon.Bat);
     expect(nextWeapon(all, Weapon.Sidearm)).toBe(Weapon.Bat);
-    expect(nextWeapon(all, Weapon.Bat)).toBe(Weapon.Carbine);
+    expect(nextWeapon(all, Weapon.Bat)).toBe(Weapon.Fists);
     expect(nextWeapon(weaponBit(Weapon.Sword), Weapon.Sword)).toBe(Weapon.Sword);
   });
 

@@ -1,4 +1,4 @@
-import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Road } from './block';
+import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Pose, type Road } from './block';
 import { MAINLAND, MAINLAND_BUILDINGS, MAINLAND_LAND, MAINLAND_ROADS, ROAD_WIDTH, SIDEWALK } from './mainland';
 
 /**
@@ -11,6 +11,14 @@ import { MAINLAND, MAINLAND_BUILDINGS, MAINLAND_LAND, MAINLAND_ROADS, ROAD_WIDTH
  * up the middle and a cross street at z -216. Its sand beach runs along the east shore out to x 76. From the old
  * game: an Art Deco "South Beach" stretch on the avenue, four timber houses, the two Harbor Key Market halls, Pelican
  * Fuel on the north shore, and the Beach Club on the sand. Courts and the skate park are open ground for now.
+ *
+ * The Lantern Bridge (x -10..10, z -352..-280) carries avenue 0 on north from Harbor Key's north shore to Lantern
+ * Point (x -70..67, z -481..-352), laid out as in the old game's lantern-point.js: a loop of avenues at x -49 and 49
+ * and streets at z -466, -419 and -370 round the centre avenue. Its four blocks hold Palazzo Mare (limestone villa,
+ * north-east), Casa Luma (the gallery and its two wings round a court, south-west), the Lantern Yacht Club
+ * (south-east) and a walled garden (north-west), with the yacht club's service garage on the east quay. East Quay
+ * is the island's east shore: a ramp out to the guest marina's spine and three finger piers, and south of them the
+ * fixed jetty with its wider head, all walkable stone for now.
  */
 export const CAUSEWAY: Land = { name: 'Causeway', kind: 'bridge', west: -10, east: 10, north: -152, south: -60 };
 export const HARBOR_KEY: Land = { name: 'Harbor Key', kind: 'land', west: -61, east: 38, north: -280, south: -152 };
@@ -18,6 +26,37 @@ export const HARBOR_BEACH: Land = { name: 'Harbor Key beach', kind: 'sand', west
 
 export const HARBOR_STREETS_Z = [-272, -216, -160];
 export const HARBOR_AVENUES_X = [-53, 30];
+
+export const LANTERN_BRIDGE: Land = { name: 'Lantern Bridge', kind: 'bridge', west: -10, east: 10, north: -352, south: -280 };
+/** The island in three strips: the main body, the narrower north lawn, and the landing where the bridge comes in. */
+export const LANTERN_POINT: Land = { name: 'Lantern Point', kind: 'land', west: -70, east: 67, north: -474, south: -358 };
+const LANTERN_NORTH: Land = { name: 'Lantern Point north lawn', kind: 'land', west: -46, east: 45, north: -481, south: -474 };
+const LANTERN_LANDING: Land = { name: 'Lantern Point landing', kind: 'land', west: -34, east: 38, north: -358, south: -352 };
+/** East Quay, off Lantern Point's east shore (x 67): the marina ramp, spine and fingers A to C, then the jetty and its head. */
+export const EAST_QUAY: Land[] = [
+  { name: 'East Quay ramp', kind: 'land', west: 67, east: 70, north: -421, south: -417 },
+  { name: 'East Quay spine', kind: 'land', west: 70, east: 74, north: -450, south: -412 },
+  ...(['A', 'B', 'C'] as const).map((id, i): Land => {
+    const z = [-446, -433, -420][i]!;
+    return { name: `East Quay finger ${id}`, kind: 'land', west: 74, east: 89, north: z - 1.2, south: z + 1.2 };
+  }),
+  { name: 'East Quay jetty', kind: 'land', west: 67, east: 85, north: -409.5, south: -406.5 },
+  { name: 'East Quay jetty head', kind: 'land', west: 85, east: 90, north: -410, south: -405 },
+];
+
+/**
+ * The guest marina's berths: a yacht-club cruiser either side of each finger, port side to it (so the
+ * helmsman steps off onto the pier), centred along it. North-side boats lie bow west, south-side bow east.
+ */
+export const MARINA_BERTHS: Pose[] = [-446, -433, -420].flatMap((z) => [
+  { x: 82, z: z - 3.5, yaw: Math.PI / 2 },
+  { x: 82, z: z + 3.5, yaw: -Math.PI / 2 },
+]);
+/** The dockmaster's post at the foot of the spine, looking out over the fingers. */
+export const DOCKMASTER: Pose = { x: 72, z: -414, yaw: Math.atan2(-10, 19) };
+
+export const LANTERN_STREETS_Z = [-466, -419, -370];
+export const LANTERN_AVENUES_X = [-49, 49];
 
 const { west, east, north, south } = HARBOR_KEY;
 
@@ -49,14 +88,36 @@ const HARBOR_BUILDINGS: Footprint[] = [
   { id: 'beach-club', kind: 'beachclub', name: 'Harbor Key Beach Club', x: 52, z: -204, w: 18, d: 22, h: 6 },
 ];
 
-/** Avenue 0 runs unbroken from Harbor Key's north shore, over the causeway, to the mainland's south edge. */
-const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: north, to: MAINLAND_LAND.south };
+/** Lantern Point's loop: the outer avenues end at the outer streets' far curbs, and the streets at the avenues'. */
+const LANTERN_TOP = LANTERN_STREETS_Z[0]! - ROAD_WIDTH / 2;
+const LANTERN_ROADS: Road[] = [
+  ...LANTERN_AVENUES_X.map((at): Road => ({ axis: 'ns', at, width: ROAD_WIDTH, from: LANTERN_TOP, to: LANTERN_STREETS_Z[2]! + ROAD_WIDTH / 2 })),
+  ...LANTERN_STREETS_Z.map((at): Road => ({ axis: 'ew', at, width: ROAD_WIDTH, from: LANTERN_AVENUES_X[0]! - ROAD_WIDTH / 2, to: LANTERN_AVENUES_X[1]! + ROAD_WIDTH / 2 })),
+];
 
-const ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS];
-const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS];
-const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH];
+/**
+ * Lantern Point's blocks (x -41..-8 and 8..41; z -458..-427 and -411..-378) and its east quay, from the old game's
+ * lantern-buildings-layout.js, palazzo-mare.js and casa-luma.js. The safe heists find the two estates by these ids.
+ */
+export const LANTERN_BUILDINGS: Footprint[] = [
+  // Palazzo Mare's limestone body (the old game's ground floor; its upper tiers step back from it).
+  { id: 'estate-palazzo-mare', kind: 'hero', name: 'Palazzo Mare', x: 25, z: -444, w: 29, d: 14, h: 11 },
+  // Casa Luma: the long gallery, and the two wings that run south from it either side of the court.
+  { id: 'estate-casa-luma', kind: 'hero', name: 'Casa Luma', x: -25, z: -405, w: 30, d: 8, h: 7.5 },
+  { id: 'luma-wing-west', kind: 'hero', x: -36.3, z: -392.5, w: 7.4, d: 17, h: 5.5 },
+  { id: 'luma-wing-east', kind: 'hero', x: -13.7, z: -392.5, w: 7.4, d: 17, h: 5.5 },
+  { id: 'lantern-yacht-club', kind: 'storefront', name: 'Lantern Yacht Club', x: 25, z: -395, w: 24, d: 10, h: 6 },
+  { id: 'lantern-service', kind: 'garage', name: 'Lantern Yacht Club Service', x: 61.5, z: -392, w: 8, d: 10, h: 6 },
+];
 
-/** The playable world: the mainland, the causeway and Harbor Key. */
+/** Avenue 0 runs unbroken from Lantern Point's north street, over both bridges, to the mainland's south edge. */
+const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP, to: MAINLAND_LAND.south };
+
+const ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS, ...LANTERN_ROADS];
+const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS];
+const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, ...EAST_QUAY];
+
+/** The playable world: the mainland, the causeway, Harbor Key, the Lantern Bridge, Lantern Point and East Quay. */
 export const CITY: BlockLayout = {
   bounds: landBounds(LANDS),
   lands: LANDS,
@@ -70,6 +131,8 @@ export const CITY: BlockLayout = {
   boats: [
     { x: 45.4, z: 30, yaw: 0 },
     { x: 20, z: 78.4, yaw: -Math.PI / 2 },
+    // The East Quay marina (MARINA_BERTHS), after the two above: ids BOAT_ID_BASE + 2 on.
+    ...MARINA_BERTHS,
   ],
   lamps: curbLamps(ROADS, BUILDINGS),
 };

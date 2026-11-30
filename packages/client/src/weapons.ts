@@ -355,6 +355,11 @@ export class Weapons {
       v.guns.forEach((g, i) => (g.visible = i === weapon));
     }
     const def = WEAPONS[weapon];
+    // Bare fists: nothing in hand and no arm IK; the jab and cross clips pose the arms.
+    if (weapon === Weapon.Fists) {
+      v.flash.visible = false;
+      return;
+    }
     const melee = def?.kind === 'melee';
     if (this.carbine && v.guns[0]!.children.length === 0) v.guns[0]!.add(...this.model(Weapon.Carbine).children);
     v.root.position.set(...hold.pivot);
@@ -387,7 +392,44 @@ export class Weapons {
         v.spine.updateMatrixWorld(true);
       }
     }
-    for (const arm of v.arms) {
+    this.reachArms(v, avatar, hold);
+  }
+
+  /**
+   * Both hands on a basketball instead of a weapon (guns hidden): at the chest with `lift` 0, rising to the set point
+   * over the forehead at 1, the right hand sliding under and behind the ball for the shot. Matches the client's
+   * heldBall(), so the ball sits between the palms.
+   */
+  ball(id: number, avatar: THREE.Object3D, lift: number): void {
+    const v = this.view(id, avatar);
+    if (v.weapon !== -1) {
+      v.weapon = -1;
+      v.guns.forEach((g) => (g.visible = false));
+    }
+    v.flash.visible = false;
+    v.root.position.set(0, 0, 0);
+    v.root.rotation.set(0, 0, 0);
+    if (!avatar.visible) return;
+    v.arms ??= this.findArms(avatar);
+    if (!v.arms) return;
+    avatar.updateMatrixWorld(true);
+    const by = 1.34 + lift * 0.62;
+    const bz = -(0.3 - lift * 0.06);
+    const k = lift;
+    const hold: Hold = {
+      pivot: [0, 0, 0],
+      right: [0.125 - k * 0.09, by - 0.02 - k * 0.07, bz + 0.03 + k * 0.08],
+      left: [-0.125, by - 0.01, bz + 0.02],
+      muzzle: [0, by, bz],
+      grip: [[-0.2 + k * 0.1, 0.3 + k * 0.6, -0.9 + k * 0.5], [0, 1 - k * 0.6, k * 0.6], [0.2, 0.3, -0.9], [0, 1, 0]],
+      curl: [0.35, 0.35],
+      flash: 0,
+    };
+    this.reachArms(v, avatar, hold);
+  }
+
+  private reachArms(v: View, avatar: THREE.Object3D, hold: Hold): void {
+    for (const arm of v.arms ?? []) {
       const local = arm.side === 1 ? hold.right : hold.left;
       tmp.t.set(...local);
       v.root.localToWorld(tmp.t);

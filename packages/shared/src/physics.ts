@@ -5,6 +5,8 @@ import { TOWER_STATICS } from './towers/geometry';
 import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
 import { FUEL_STATICS } from './fuel';
 import { MARKET_STATICS } from './market';
+import { COURT_STATICS } from './leisure/basketball';
+import { HARBOR_BEACH } from './world/city';
 import { shoreEdges, type BlockLayout } from './world/block';
 import { BAY_BOUNDS, FLOOR_DEPTH, SEAWALL_THICKNESS, SEAWALL_TOP, WATER_LEVEL } from './water';
 
@@ -124,6 +126,8 @@ export class PhysicsWorld {
     for (const b of BANK_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Harbor Key Market's counters, where the layout has the market halls.
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // The basketball hoop's pole, where the layout has Harbor Key's beach.
+    if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) for (const b of COURT_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     const d = VAULT_DOOR_BOX;
     this.vaultDoor = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz).setTranslation(d.x, d.y, d.z));
     // Pelican Fuel's pump islands, where the layout has the station.

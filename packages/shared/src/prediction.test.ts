@@ -3,7 +3,7 @@ import { TICK_DT } from './constants';
 import { Buttons } from './movement';
 import { initPhysics } from './physics';
 import { Predictor } from './prediction';
-import { Simulation, type SimPlayer } from './sim';
+import { jackPull, JACK_APPROACH_TICKS, JACK_TICKS, Simulation, type SimPlayer } from './sim';
 import { MAINLAND } from './world/mainland';
 import type { InputCommand } from './input';
 
@@ -67,6 +67,47 @@ describe('Predictor', () => {
     expect(Math.hypot(v.x - car.x, v.z - car.z)).toBeGreaterThan(5);
     expect(predictor.vehicle!.x).toBeCloseTo(v.x, 6);
     expect(predictor.vehicle!.z).toBeCloseTo(v.z, 6);
+  });
+
+  it('predicts a carjack door pull in step with the server, with no correction', () => {
+    const { server, predictor, sync } = pair();
+    const car = MAINLAND.vehicles[0]!;
+    server.vehicles.get(1)!.occupant = 3; // somebody at the wheel
+    sync(0);
+    const inputs: InputCommand[] = [];
+    let seq = 0;
+    const yaw = Math.atan2(-(car.x - MAINLAND.spawn.x), -(car.z - MAINLAND.spawn.z));
+    for (let i = 0; i < 60; i++) inputs.push({ seq: ++seq, moveX: 0, moveZ: -1, yaw, buttons: 0 });
+    inputs.push({ seq: ++seq, moveX: 0, moveZ: 0, yaw, buttons: Buttons.Use });
+    // Mashing the stick during the pull does nothing: they are at the door until they are in.
+    for (let i = 0; i < JACK_TICKS + JACK_APPROACH_TICKS + 20; i++) inputs.push({ seq: ++seq, moveX: 0.5, moveZ: -1, yaw, buttons: 0 });
+    let jacking = 0;
+    let pulling = 0;
+    for (const [i, input] of inputs.entries()) {
+      predictor.apply(input);
+      if (predictor.state!.jack) jacking++;
+      if (jackPull(predictor.state!) !== null) pulling++;
+      if (i >= 4) {
+        server.applyInput(1, inputs[i - 4]!, TICK_DT);
+        sync(inputs[i - 4]!.seq);
+        expect(predictor.visual.x).toBeCloseTo(predictor.state!.x, 6);
+        expect(predictor.visual.z).toBeCloseTo(predictor.state!.z, 6);
+      }
+    }
+    expect(pulling).toBe(JACK_TICKS - 1);
+    expect(jacking).toBeGreaterThan(pulling);
+    expect(jacking).toBeLessThan(JACK_TICKS + JACK_APPROACH_TICKS);
+    expect(server.players.get(1)).toMatchObject({ vehicle: 1, jack: 0 });
+    expect(predictor.state).toMatchObject({ vehicle: 1 });
+    expect(predictor.state!.jack ?? 0).toBe(0);
+  });
+
+  it('a snapshot without a carjack clears one the client had predicted', () => {
+    const client = new Simulation(MAINLAND);
+    client.setPlayer(1, { ...start(), jack: 1, jackTicks: 9 });
+    client.setPlayer(1, start());
+    expect(client.players.get(1)!.jack).toBeUndefined();
+    expect(client.players.get(1)!.jackTicks).toBeUndefined();
   });
 
   it('blends a correction out over time instead of snapping', () => {
