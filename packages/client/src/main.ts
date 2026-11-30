@@ -237,6 +237,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // The East Quay marina's timber: deck boards, pilings, cleats, fenders, ladders.
     const docks = buildDocks(CITY, { deck: kit.material('deck'), timber: kit.material('piling') });
     world.scene.add(streets.group, skin.group, docks.group);
+    void docks.addFittings(assets).catch((e: unknown) => console.warn('dock fittings failed to load', e));
     world.setGroundVisible(false);
     // The bay (with the kit's streets, as before; the dev grey box has none) and the causeway out of it.
     const { lands, shelves } = bayLands(CITY.lands, SEAWALL_THICKNESS, causewayFootprints());
@@ -1502,7 +1503,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       // Swimmers holster: no gun, and no arm IK fighting the stroke. A diver with their head under holds the speargun instead.
       if (avatar && locomotion.has(p.id) && swimmers.has(p.id) && holdsSpeargun(p) && (modes.get(p.id) ?? 'anim') === 'anim') weapons.speargun(p.id, avatar, null, frameDt);
       else if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && !riderFrames.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') {
-        if (ball === null) weapons.pose(p.id, avatar, p.weapon, 0, p.reloading, frameDt);
+        if (ball === null) weapons.pose(p.id, avatar, p.weapon, p.aim ?? 0, p.reloading, frameDt);
         else if (ball >= 0) weapons.ball(p.id, avatar, ball);
         else weapons.remove(p.id);
       } else weapons.remove(p.id);
