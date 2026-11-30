@@ -157,8 +157,6 @@ export interface CarState {
   /** Wheels' height (the street, a bridge's deck, the beach or the seabed); missing is the street. */
   y?: number;
   z: number;
-  /** Forward speed (m/s), for the spray through the shallows. */
-  speed?: number;
   yaw: number;
   health: number;
   wrecked: boolean;
