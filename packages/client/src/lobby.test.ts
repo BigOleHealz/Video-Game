@@ -1,27 +1,46 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { lobbyView, noticeText, parseLobby } from './lobby';
+import { initialMode, lobbyView, noticeText, parseLobby } from './lobby';
 import { saveRejoin, takeRejoin } from './rejoin';
 
-const lobby = (rooms: { id: string; players: number }[], extra: Record<string, unknown> = {}) =>
+const lobby = (rooms: { id: string; players: number; mode?: string }[], extra: Record<string, unknown> = {}) =>
   parseLobby({ protocol: 40, capacity: 10, maxRooms: 3, draining: false, rooms: rooms.map((r, i) => ({ name: `Bay ${i + 1}`, mode: 'free', capacity: 10, ...r })), ...extra });
 
 describe('the home screen', () => {
   it('lists rooms, marks full ones, and offers Play while a room has space', () => {
-    const view = lobbyView(lobby([{ id: 'bay-1', players: 10 }, { id: 'bay-2', players: 4 }]), 40);
+    const view = lobbyView(lobby([{ id: 'bay-1', players: 10 }, { id: 'bay-2', players: 4 }]), 'free', 40);
     expect(view.rooms.map((r) => [r.id, r.full])).toEqual([['bay-1', true], ['bay-2', false]]);
     expect(view).toMatchObject({ stale: false, canPlay: true, note: '' });
   });
 
   it('turns Play off when every room is full and no more can open, or the server is restarting', () => {
     const full = [1, 2, 3].map((i) => ({ id: `bay-${i}`, players: 10 }));
-    expect(lobbyView(lobby(full), 40)).toMatchObject({ canPlay: false, note: 'Every room is full right now.' });
+    expect(lobbyView(lobby(full), 'free', 40)).toMatchObject({ canPlay: false, note: 'Every Free Roam room is full right now.' });
     // Two full rooms of three allowed: Play opens the third.
-    expect(lobbyView(lobby(full.slice(0, 2)), 40).canPlay).toBe(true);
-    expect(lobbyView(lobby([], { draining: true }), 40)).toMatchObject({ canPlay: false });
+    expect(lobbyView(lobby(full.slice(0, 2)), 'free', 40).canPlay).toBe(true);
+    expect(lobbyView(lobby([], { draining: true }), 'free', 40)).toMatchObject({ canPlay: false });
+  });
+
+  it('shows only the picked mode\'s rooms; Play starts a new one while the server has room, in any mode', () => {
+    const state = lobby([{ id: 'bay-1', players: 3 }, { id: 'zombies-1', players: 10, mode: 'zombies' }]);
+    expect(lobbyView(state, 'free', 40).rooms.map((r) => r.id)).toEqual(['bay-1']);
+    expect(lobbyView(state, 'zombies', 40)).toMatchObject({ canPlay: true, rooms: [{ id: 'zombies-1', full: true }] });
+    // Three rooms open (the limit) and the only zombie room full: no Zombie Survival until one frees up.
+    const capped = lobby([{ id: 'bay-1', players: 3 }, { id: 'bay-2', players: 1 }, { id: 'zombies-1', players: 10, mode: 'zombies' }]);
+    expect(lobbyView(capped, 'zombies', 40)).toMatchObject({ canPlay: false, note: 'Every Zombie Survival room is full right now.' });
+    expect(lobbyView(capped, 'free', 40).canPlay).toBe(true);
+    const noZombies = lobby([{ id: 'bay-1', players: 10 }, { id: 'bay-2', players: 10 }, { id: 'bay-3', players: 10 }]);
+    expect(lobbyView(noZombies, 'zombies', 40)).toMatchObject({ canPlay: false, note: 'No room for a Zombie Survival game right now. Try again soon.' });
+  });
+
+  it('opens on the mode played last, and ignores modes it doesn\'t know (a newer server\'s)', () => {
+    expect(initialMode('zombies')).toBe('zombies');
+    expect(initialMode(null)).toBe('free');
+    expect(initialMode('capture-the-flag')).toBe('free');
+    expect(lobby([{ id: 'ctf-1', players: 1, mode: 'ctf' }, { id: 'bay-1', players: 1 }])?.rooms.map((r) => r.id)).toEqual(['bay-1']);
   });
 
   it('asks for a reload when the server speaks a newer protocol than this page', () => {
-    expect(lobbyView(lobby([{ id: 'bay-1', players: 1 }]), 39)).toMatchObject({ stale: true, canPlay: false });
+    expect(lobbyView(lobby([{ id: 'bay-1', players: 1 }]), 'free', 39)).toMatchObject({ stale: true, canPlay: false });
     expect(noticeText({ kind: 'version' })).toMatch(/new version/);
   });
 

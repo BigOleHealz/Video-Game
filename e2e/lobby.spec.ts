@@ -98,6 +98,32 @@ test('back after the grace ran out, the page carries on as a new player without 
   }, { timeout: 15_000 }).toBeGreaterThan(1);
 });
 
+test('picking Zombie Survival on the home screen joins a zombie room, where the waves start with no marker to find', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('http://127.0.0.1:5173/?quality=low');
+  await page.evaluate(() => { try { localStorage.removeItem('mode'); } catch { /* storage off */ } });
+  await page.reload();
+  // Free Roam is picked first; the cards say what each mode is.
+  await expect(page.locator('.home-mode[data-mode="free"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.home-play')).toHaveText('Play Free Roam');
+  await page.locator('.home-mode[data-mode="zombies"]').click();
+  await expect(page.locator('.home-mode[data-mode="zombies"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.home-play')).toHaveText('Play Zombie Survival');
+  // Only Zombie Survival rooms are listed now: the always-open free-roam room isn't.
+  await expect(page.locator('.home-row[data-room="bay-1"]')).toHaveCount(0);
+  await page.locator('.home-play').click();
+  await expect.poll(async () => (await debug(page))?.snapshots ?? 0, { timeout: 30_000 }).toBeGreaterThan(2);
+  expect((await debug(page))!.room).toMatch(/^zombies-\d+$/);
+  await expect(page.locator('.rb span')).toContainText('Zombies');
+  // Everyone in the room plays: the countdown is on without walking anywhere.
+  await expect(page.locator('.zb')).toContainText(/Zombies in \d+|Wave \d+/, { timeout: 15_000 });
+  // Back home, the pick is remembered.
+  await page.locator('.rb button').click();
+  await expect(page.locator('.home-play')).toHaveText('Play Zombie Survival');
+  expect(errors).toEqual([]);
+});
+
 test('on a phone the home screen fits, and a tap on Play joins', async ({ browser }) => {
   const context = await browser.newContext({ ...devices['iPhone 13'] });
   const page = await context.newPage();
