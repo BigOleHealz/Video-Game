@@ -307,6 +307,7 @@ export class Room {
         })
       : null;
     this.sim.onRide = (id, event) => this.skatePark?.onRide(id, event, this.tick);
+    this.sim.onBail = (id, speed) => this.combat.bail(id, speed, this.tick);
     // Officers can't follow anyone into a pocket room; they go by the street door.
     this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : this.towers.doorOf(id));
   }
