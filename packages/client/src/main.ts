@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, wheelAngle, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
@@ -22,6 +22,7 @@ import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
 import { GAITS, Locomotion } from './locomotion';
 import { SnapshotBuffer } from './interpolation';
+import { ChaseYaw } from './chase-camera';
 import { loadQualitySetting, resolveQuality, type DeviceHints } from './quality';
 import { World } from './world';
 import { createFrame } from './post';
@@ -331,7 +332,9 @@ async function main(): Promise<void> {
     /** Moves the kit/shell switch distance (metres), e.g. 0 to see every cell as shells. */
     setLodDistance: (d: number) => { lod.distance = d; },
     setTime: (h: number) => { hour = h; world.setTimeOfDay(h); },
-    setYaw: (yaw: number) => { input.yaw = yaw; },
+    setYaw: (yaw: number) => { input.yaw = yaw; input.noteLook(); },
+    /** The camera's heading (the orbit yaw), for tests of the free-look camera. */
+    get yaw() { return input.yaw; },
     setPitch: (pitch: number) => { input.pitch = pitch; },
     /**
      * For tests: aims at a point (over the shoulder, as the server traces the shot) and reports
@@ -369,6 +372,7 @@ async function main(): Promise<void> {
   let previous: { x: number; z: number; yaw: number } | null = null;
   /** The driven car's body attitude before the last predicted step, blended like `previous`. */
   let previousBody = { pitch: 0, roll: 0 };
+  const chaseYaw = new ChaseYaw();
   let last = performance.now();
 
   // `?stats`: frame-time readout for checking the budget on a real device.
@@ -448,7 +452,7 @@ async function main(): Promise<void> {
       const predicted = v.id === driving ? sim.vehicles.get(driving) : undefined;
       // Our own car is drawn where prediction puts it (set below), and its smoke starts there too.
       fx.car(predicted ? { ...v, x: predicted.x, z: predicted.z, yaw: predicted.yaw } : v, frameDt);
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, steer: v.steer, speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant) });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant) });
     }
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
     fxSeen.clear();
@@ -477,7 +481,7 @@ async function main(): Promise<void> {
           const t = Math.min(1, accumulator / TICK_DT);
           own.pitch = previousBody.pitch + (car.pitch - previousBody.pitch) * t;
           own.roll = previousBody.roll + (car.roll - previousBody.roll) * t;
-          own.steer = car.steer;
+          own.wheel = wheelAngle(car);
           own.speed = car.speed;
         }
       }
@@ -490,11 +494,8 @@ async function main(): Promise<void> {
         target.x += Math.cos(input.yaw) * SHOULDER_OFFSET;
         target.z -= Math.sin(input.yaw) * SHOULDER_OFFSET;
       }
-      // In a car the camera swings round behind it unless the mouse is moving it.
-      if (driving) {
-        const behind = Math.atan2(Math.sin(visual.yaw - input.yaw), Math.cos(visual.yaw - input.yaw));
-        input.yaw += behind * (1 - Math.exp(-2.5 * frameDt));
-      }
+      // In a car the camera turns with it and keeps wherever the player pointed it: no snapping back.
+      input.yaw = chaseYaw.update(input.yaw, driving ? visual.yaw : null, input.takeLooked(), frameDt);
     }
 
     // Third-person orbit camera, further back in a car.
@@ -572,7 +573,7 @@ async function main(): Promise<void> {
       driving,
       own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
-    fleet.update(carPoses);
+    fleet.update(carPoses, frameDt);
     drivers.update(carPoses, camera);
     pedView.update(peds, camera, frameDt, viewTick);
     ragdolls.sweep();
