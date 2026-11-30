@@ -587,6 +587,17 @@ The molotov takes layer a bottle smash with a slice of the flamethrower loop cre
 
 Four herring-gull calls cut from one close recording: [Seagull by Vurca](https://freesound.org/people/Vurca/sounds/318092/) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), fetched through the LAION Freesound mirror). `gull-1` to `gull-3` are single calls and `gull-alarm` is a two-second run of agitated calls. Each was trimmed, mixed to mono, high-passed at 350 Hz, level-matched and faded, with an AAC (`.m4a`) copy for browsers that cannot decode Opus. Attribution is not required.
 
+## Shark-kill voices and gurgles (`voice/`, `water/`)
+
+All four sources are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) Freesound recordings, fetched through the LAION Freesound mirror. Attribution is not required. Each clip was trimmed, mixed to mono, level-matched and faded, with an AAC (`.m4a`) copy for browsers that cannot decode Opus.
+
+| Clip | Source | Processing |
+| --- | --- | --- |
+| `voice/drown-scream-1`, `drown-scream-2` | [39-gritos hombre by Tomycatts](https://freesound.org/people/Tomycatts/sounds/429336/) | Two separate screams, band-limited to 120 Hz to 1.5 kHz with a 9 Hz tremolo so they sound submerged. |
+| `voice/drown-scream-3` | [muffled angry screaming by Reitanna](https://freesound.org/people/Reitanna/sounds/343900/) | The whole take, with the same underwater filtering. |
+| `water/gurgle-1` | [Drowning by sarson](https://freesound.org/people/sarson/sounds/144201/) | The opening 2.6 s, high-passed at 80 Hz. |
+| `water/gurgle-2` | [Bubbles Short 1 by SilentStrikeZ](https://freesound.org/people/SilentStrikeZ/sounds/389626/) | 2.2 s of blown bubbles, high-passed at 80 Hz. |
+
 ## tank-car-crush
 
 Metal smash recording: "QUICK_SMASH_003.wav"
