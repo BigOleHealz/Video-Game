@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CHEETAH, CITY, createVehicle, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, signalLight, TICK_DT, VEHICLE_HEALTH, WRECK_RESPAWN_TICKS, type Lane } from '@game/shared';
+import { Buttons, CHEETAH, CITY, gateLines, LeafPhase, createVehicle, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, signalLight, TICK_DT, VEHICLE_HEALTH, WRECK_RESPAWN_TICKS, type Lane } from '@game/shared';
 import { Room } from './room';
 import { CRUISE_SPEED, TRAFFIC_COUNT, TRAFFIC_ID_BASE, TRAFFIC_MAX, TRAFFIC_SPACING, trafficFor, TURN_LATERAL, turnSpeed, YIELD_SHIFT } from './traffic';
 
@@ -132,6 +132,30 @@ describe('traffic', () => {
     run(room, 30 * 4);
     expect(room.traffic.drivers.get(id)?.lane !== lane.id || room.traffic.drivers.get(id)!.turn >= 0).toBe(true);
   });
+
+  it('stops at a bridge\'s lowered gates, in both directions, and drives on over it once they lift', () => {
+    const room = new Room();
+    const b = room.sim.physics.bridges[0]!;
+    const gates = gateLines(b);
+    const onBridge = (l: Lane, dz: number, z: number) => l.dz === dz && Math.abs(l.ax - b.x) < b.width / 2 && Math.min(l.az, l.bz) < z - 30 && Math.max(l.az, l.bz) > z + 30;
+    const north = room.traffic.lanes.find((l) => onBridge(l, -1, gates.south))!;
+    const south = room.traffic.lanes.find((l) => onBridge(l, 1, gates.north))!;
+    room.sim.bridgeStates[0] = { phase: LeafPhase.Raising, since: room.tick };
+    const up = room.traffic.spawn(north, north.az - (gates.south + 30), true);
+    const down = room.traffic.spawn(south, gates.north - 30 - south.az, true);
+    run(room, 30 * 8);
+    const a = room.sim.vehicles.get(up)!;
+    const c = room.sim.vehicles.get(down)!;
+    for (const [v, line, sense] of [[a, gates.south, 1], [c, gates.north, -1]] as const) {
+      expect(v.speed).toBeLessThan(0.1);
+      expect((v.z - line) * sense).toBeGreaterThan(0);
+      expect((v.z - line) * sense).toBeLessThan(4);
+    }
+    // Down and the gates up: on across.
+    room.sim.bridgeStates[0] = { phase: LeafPhase.Closed, since: room.tick };
+    run(room, 30 * 6);
+    expect(room.sim.vehicles.get(up)!.z).toBeLessThan(b.openNorth);
+  }, LONG_SIM);
 
   it('brakes for a person standing in the lane', () => {
     const room = new Room();

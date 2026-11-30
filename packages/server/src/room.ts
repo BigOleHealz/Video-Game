@@ -1,4 +1,9 @@
 import {
+  boatSpec,
+  isBoat,
+  stepBridge,
+  tallBoatAt,
+  type Bridge,
   BANK_DOOR,
   isDown,
   isDead,
@@ -368,6 +373,9 @@ export class Room {
 
   step(): void {
     this.tick++;
+    // The bridges' leaves: up on their schedule, or early for a tall boat at the opening; everything moves on them.
+    this.sim.physics.bridges.forEach((b, i) => stepBridge(this.sim.bridgeStates[i]!, this.tick, this.tallBoatAt(b)));
+    this.sim.setBridgeTick(this.tick);
     for (const player of this.players.values()) {
       // Normally one input per tick. After a stall, catch up on the backlog a few at a
       // time rather than dropping it (old game issue #470: dropping caused snapbacks).
@@ -592,12 +600,21 @@ export class Room {
     return this.marine.snapshot(p?.x ?? 0, p?.z ?? 0, id);
   }
 
+  /** A boat too tall for the closed deck at a bridge's opening, waiting or passing under. */
+  private tallBoatAt(b: Bridge): boolean {
+    for (const v of this.sim.vehicles.values()) {
+      if (isBoat(v) && !v.wrecked && tallBoatAt(b, v.x, v.z, boatSpec(v).airDraft)) return true;
+    }
+    return false;
+  }
+
   snapshotVehicles(): VehicleSnapshot[] {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
       driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, fuel: fuelOf(v),
       ...(v.model ? { model: v.model } : {}),
+      ...(v.vy !== undefined ? { vy: v.vy } : {}),
     }));
   }
 }

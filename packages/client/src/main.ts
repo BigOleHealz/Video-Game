@@ -371,7 +371,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // Up a bridge's ramps they pitch with its grade.
   const decks = bridgesOf(CITY.lands);
   const carGroundTilt = (x: number, z: number, yaw: number) =>
-    bridgeSurface(decks, x, z) !== undefined ? roadTilt(decks, x, z, yaw) : carTilt(CITY.lands, x, z, yaw, CHEETAH.halfLength, CHEETAH.halfWidth);
+    bridgeSurface(decks, x, z) !== undefined ? roadTilt(decks, x, z, yaw, sim.physics.bridgeAngles) : carTilt(CITY.lands, x, z, yaw, CHEETAH.halfLength, CHEETAH.halfWidth);
   for (const f of fleets) f.ground = carGroundTilt;
   const fleetCars = fleets.map(() => [] as CarPose[]);
   /** Boats, their wakes and bow waves. */
@@ -698,7 +698,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       selfSnap = self;
       predictor ??= new Predictor(sim, playerId);
       const was = predictor.state ? { x: predictor.state.x, z: predictor.state.z } : null;
-      predictor.reconcile({ ...self }, snapshot.vehicles, snapshot.ack);
+      predictor.reconcile({ ...self }, snapshot.vehicles, snapshot.ack, snapshot.bridges && { states: snapshot.bridges, tick: snapshot.tick });
       // A reconcile that moves the raw prediction is a misprediction (no input runs in between). Keep the last
       // few over 3 cm for tests: the netcode e2e prints them when the drawn pose jumps back.
       const now = predictor.state;
@@ -1638,6 +1638,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     skyline.setNight(world.night);
     bay?.update(camera);
     causeway?.setNight(world.night);
+    // The drawbridges' leaves where the prediction has them (the own car drives on them), the gates on game time.
+    causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);
     signs?.setNight(world.night);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);

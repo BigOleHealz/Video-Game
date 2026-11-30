@@ -259,14 +259,14 @@ export function boatActive(v: VehicleState): boolean {
  * Whether a hull at (x, z) heading `yaw` meets a bridge's deck: less air over the water than her air draft anywhere
  * along her (bow, stern, both sides and amidships).
  */
-export function underDeck(bridges: readonly Bridge[], spec: BoatSpec, x: number, z: number, yaw: number): boolean {
+export function underDeck(bridges: readonly Bridge[], spec: BoatSpec, x: number, z: number, yaw: number, angles?: readonly number[]): boolean {
   if (!bridges.length) return false;
   const [fx, fz] = [-Math.sin(yaw), -Math.cos(yaw)];
   const [rx, rz] = [Math.cos(yaw), -Math.sin(yaw)];
   for (const [a, b] of HULL_POINTS) {
     const px = x + fx * a * spec.halfLength + rx * b * spec.halfWidth;
     const pz = z + fz * a * spec.halfLength + rz * b * spec.halfWidth;
-    if (clearanceAt(bridges, px, pz) < spec.airDraft) return true;
+    if (clearanceAt(bridges, px, pz, angles) < spec.airDraft) return true;
   }
   return false;
 }
@@ -274,7 +274,7 @@ const HULL_POINTS: readonly (readonly [number, number])[] = [[1, 0], [1, 1], [1,
 
 function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: number, dt: number, physics: PhysicsWorld, hooks?: VehicleHooks): void {
   const [x0, z0] = [v.x, v.z];
-  const clear0 = !underDeck(physics.bridges, spec, x0, z0, yaw0);
+  const clear0 = !underDeck(physics.bridges, spec, x0, z0, yaw0, physics.bridgeAngles);
   // A turn that would swing the hull into a wall doesn't happen.
   if (v.yaw !== yaw0 && physics.boxBlocked(v.id, v.x, v.z, v.yaw)) {
     if (physics.boxBlocked(v.id, v.x, v.z, yaw0)) {
@@ -329,7 +329,7 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
     if (Math.hypot(mx, mz) < 1e-5) break;
   }
   // Too tall to pass under a bridge's deck here: she stops short of it, as against a wall, and backs off a little.
-  if (clear0 && underDeck(physics.bridges, spec, v.x, v.z, v.yaw)) {
+  if (clear0 && underDeck(physics.bridges, spec, v.x, v.z, v.yaw, physics.bridgeAngles)) {
     hardest = Math.max(hardest, Math.hypot(vx, vz));
     v.x = x0;
     v.z = z0;

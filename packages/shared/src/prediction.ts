@@ -2,6 +2,7 @@ import type { InputCommand } from './input';
 import { TICK_DT } from './constants';
 import type { SimPlayer, Simulation } from './sim';
 import type { VehicleState } from './vehicle';
+import type { BridgeState } from './bridge';
 
 /**
  * Client-side prediction for the local player (and the car they drive).
@@ -41,10 +42,17 @@ export class Predictor {
   apply(input: InputCommand): void {
     if (!this.state) return;
     this.pending.push(input);
+    this.step(input);
+  }
+
+  /** One predicted tick: the bridges' leaves move on with it (one input a tick, as the server applies them). */
+  private step(input: InputCommand): void {
+    this.sim.setBridgeTick(this.sim.bridgeTick + 1);
     this.sim.applyInput(this.localId, input, TICK_DT);
   }
 
-  reconcile(self: SimPlayer, vehicles: readonly VehicleState[], ack: number): void {
+  /** Resets to the server's state (and, given, the bridges' at the snapshot's tick), then replays what it hasn't applied. */
+  reconcile(self: SimPlayer, vehicles: readonly VehicleState[], ack: number, bridges?: { states: readonly BridgeState[]; tick: number }): void {
     const hadState = !!this.state;
     const before = this.visual;
     const wasDriving = this.state?.vehicle ?? 0;
@@ -52,7 +60,8 @@ export class Predictor {
     this.sim.setPlayer(this.localId, self);
     // seq wraps at 2^32; compare with a signed difference.
     this.pending = this.pending.filter((cmd) => ((cmd.seq - ack) | 0) > 0);
-    for (const cmd of this.pending) this.sim.applyInput(this.localId, cmd, TICK_DT);
+    if (bridges) this.sim.setBridges(bridges.states, bridges.tick);
+    for (const cmd of this.pending) this.step(cmd);
     const now = this.state!;
     if (!hadState) return;
     this.errorX = before.x - now.x;

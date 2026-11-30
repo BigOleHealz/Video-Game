@@ -9,6 +9,7 @@ import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
+import { initialBridgeStates, leafAngle, type BridgeState } from './bridge';
 import { TICK_DT } from './constants';
 import { stepFuel } from './fuel';
 import { isDiving, stepDive, tryDive } from './dive';
@@ -111,6 +112,16 @@ export class Simulation {
     bump: (v, other, closing) => this.onBump?.(v, other, closing),
   };
 
+  /**
+   * Each bridge's leaf cycle (bridge.ts), by index into physics.bridges: the server's controller moves it on, and
+   * snapshots bring it to the client, which works out the leaves' angle at every tick it predicts.
+   */
+  readonly bridgeStates: BridgeState[];
+  /** The tick the leaves stand at (setBridgeTick). */
+  bridgeTick = 0;
+  /** The leaves moved this tick: parked cars on them ride up or down with them. */
+  private leavesMoving = false;
+
   /** Where each spawned vehicle belongs (wrecks go back there), and what it is. */
   readonly spawns = new Map<number, Pose & { model?: number }>();
   /** What a swimmer meets: the seawalls (through physics) and the hulls of boats afloat. */
@@ -122,6 +133,7 @@ export class Simulation {
 
   constructor(readonly layout: BlockLayout) {
     this.physics = new PhysicsWorld(layout);
+    this.bridgeStates = initialBridgeStates(this.physics.bridges.length);
     this.destruction = new Destruction(layout);
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
     this.water = { physics: this.physics, lands: layout.lands, hulls: () => this.hulls() };
@@ -182,7 +194,11 @@ export class Simulation {
   /** Adds or overwrites a vehicle (spawn, or a snapshot on the client). */
   setVehicle(v: VehicleState): void {
     const existing = this.vehicles.get(v.id);
-    if (existing) Object.assign(existing, v);
+    if (existing) {
+      Object.assign(existing, v);
+      // On the ground in this copy (the wire leaves vy out then).
+      if (!('vy' in v)) delete existing.vy;
+    }
     else {
       this.vehicles.set(v.id, { ...v });
       if (isBoat(v)) {
@@ -366,6 +382,22 @@ export class Simulation {
     }
   }
 
+  /** Puts the bridges' leaves where they stand at `tick` (once a tick, before anyone moves). */
+  setBridgeTick(tick: number): void {
+    this.bridgeTick = tick;
+    const angles = this.bridgeStates.map((s) => leafAngle(s, tick));
+    this.leavesMoving = angles.some((a, i) => a !== this.physics.bridgeAngles[i]);
+    this.physics.setBridgeAngles(angles);
+  }
+
+  /** Takes the bridges' states from a snapshot taken at `tick`. */
+  setBridges(states: readonly BridgeState[], tick: number): void {
+    states.forEach((s, i) => {
+      if (this.bridgeStates[i]) Object.assign(this.bridgeStates[i]!, s);
+    });
+    this.setBridgeTick(tick);
+  }
+
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */
   stepUnoccupied(dt: number): void {
     for (const v of this.vehicles.values()) {
@@ -373,7 +405,7 @@ export class Simulation {
       if (v.driver !== 0 || v.wrecked || v.ai) continue;
       if (isBoat(v)) {
         if (boatActive(v)) stepBoat(v, IDLE, dt, this.physics, this.hooks);
-      } else if (vehicleActive(v)) stepVehicle(v, IDLE, dt, this.physics, this.hooks);
+      } else if (vehicleActive(v) || (this.leavesMoving && this.physics.carGround(v.x, v.z).y !== v.y)) stepVehicle(v, IDLE, dt, this.physics, this.hooks);
     }
   }
 
