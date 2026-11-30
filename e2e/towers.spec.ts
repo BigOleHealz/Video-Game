@@ -4,10 +4,10 @@ import { expect as baseExpect, test, type BrowserContext, type Page } from '@pla
 const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own (no traffic or pedestrians on the sidewalk, no extra players for the other specs to count).
-const PORT = 8792;
+const PORT = 8793;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
-// Every context the spec opens, closed in afterAll even when the test fails: a page left running starves the next spec on this runner.
+// Closed in afterAll, pass or fail: pages left open keep software-rendering and starve the next spec on the runner.
 const contexts: BrowserContext[] = [];
 
 test.beforeAll(async () => {
@@ -16,7 +16,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await Promise.all(contexts.map((c) => c.close().catch(() => undefined)));
+  for (const c of contexts.splice(0)) await c.close();
   server?.kill('SIGTERM');
 });
 
@@ -63,13 +63,9 @@ const tapUse = async (page: Page): Promise<void> => {
 test('a player goes into Hotel Maravela, rides the lift, and comes back out; the other only sees them outside', async ({ browser }) => {
   test.setTimeout(180_000);
   const viewport = { width: 480, height: 270 };
-  const open = async () => {
-    const context = await browser.newContext({ viewport });
-    contexts.push(context);
-    return context.newPage();
-  };
-  const a = await open();
-  const b = await open();
+  for (let i = 0; i < 2; i++) contexts.push(await browser.newContext({ viewport }));
+  const a = await contexts[0]!.newPage();
+  const b = await contexts[1]!.newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   const idA = await join(a);
