@@ -36,3 +36,18 @@ describe('casino front door', () => {
     }
   });
 });
+
+describe('resort wings', () => {
+  it('touch the tower on its north and south sides and are drawn as gold glass boxes', async () => {
+    const { RESORT_BUILDINGS } = await import('@game/shared');
+    const { wingsGeometry } = await import('./resort-tower');
+    const tower = RESORT_BUILDINGS.find((b) => b.id === 'casino')!;
+    const fan = RESORT_BUILDINGS.find((b) => b.id === 'casino-fan-hall')!;
+    const supper = RESORT_BUILDINGS.find((b) => b.id === 'casino-supper')!;
+    expect(fan.z + fan.d / 2).toBeGreaterThanOrEqual(tower.z - tower.d / 2 - 0.01);
+    expect(supper.z - supper.d / 2).toBeLessThanOrEqual(tower.z + tower.d / 2 + 0.01);
+    const g = wingsGeometry();
+    expect(g.position.length / 3).toBe(2 * 5 * 4);
+    expect(Math.max(...Array.from({ length: g.info.length / 2 }, (_, i) => g.info[i * 2]!))).toBe(fan.h);
+  });
+});
