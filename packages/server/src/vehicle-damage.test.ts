@@ -3,6 +3,7 @@ import {
   BURN_TICKS,
   Buttons,
   CHAIN_DELAY_TICKS,
+  Dent,
   createVehicle,
   initPhysics,
   isDead,
@@ -105,6 +106,57 @@ describe('vehicle damage', () => {
     run(15);
     expect(car().health).toBeLessThan(VEHICLE_HEALTH - 50);
     expect(car().health).toBeGreaterThan(0);
+  });
+
+  it('a wall dents the end that hit it, harder the faster it went', () => {
+    const { room, run, car } = scene();
+    const tower = MAINLAND.buildings.find((x) => x.id === 'hero-810')!;
+    const at = (speed: number) => room.sim.setVehicle({ ...createVehicle(1, tower.x - tower.w / 2 - 4, tower.z, -Math.PI / 2), speed, health: VEHICLE_HEALTH });
+    at(2);
+    run(45);
+    expect(car().dents).toBeUndefined();
+    at(12);
+    run(30);
+    const light = car().dents![Dent.Front]!;
+    expect(light).toBeGreaterThan(0);
+    at(28);
+    run(15);
+    const [front, rear, left, right, roof] = car().dents!;
+    expect(front).toBeGreaterThan(light + 150);
+    expect(rear).toBe(0);
+    expect(roof).toBe(0);
+    // Square on: the sides barely take any of it.
+    expect(left! + right!).toBeLessThan(front! / 4);
+  });
+
+  it('a T-bone dents the rammer\'s front and the side of the car it hits', () => {
+    const { room, run, car } = scene();
+    const tower = MAINLAND.buildings.find((x) => x.id === 'hero-810')!;
+    const x = tower.x - tower.w / 2 - 30;
+    // Car 1 heads east (+X); car 2 faces north (-Z) across its path, so its left side faces car 1.
+    room.sim.setVehicle({ ...createVehicle(1, x, tower.z, -Math.PI / 2), speed: 20, health: VEHICLE_HEALTH });
+    room.sim.setVehicle({ ...createVehicle(2, x + 9, tower.z, 0), health: VEHICLE_HEALTH });
+    run(20);
+    const rammer = car(1).dents!;
+    const struck = car(2).dents!;
+    expect(rammer[Dent.Front]).toBeGreaterThan(100);
+    expect(struck[Dent.Left]).toBeGreaterThan(100);
+    expect(struck[Dent.Right]).toBeLessThan(struck[Dent.Left]! / 4);
+    expect(car(1).health).toBeLessThan(VEHICLE_HEALTH);
+    expect(car(2).health).toBeLessThan(VEHICLE_HEALTH);
+  });
+
+  it('a blast dents the side facing it and the roof', () => {
+    const { room, car } = scene();
+    const v = car();
+    room.sim.setVehicle({ ...createVehicle(1, v.x, v.z, 0), health: VEHICLE_HEALTH });
+    // To the car's right (+X when facing -Z).
+    room.combat.blast(v.x + 2.5, 1, v.z, room.tick);
+    const [front, rear, left, right, roof] = car().dents!;
+    expect(right).toBeGreaterThan(60);
+    expect(roof).toBeGreaterThan(30);
+    expect(left).toBe(0);
+    expect(front! + rear!).toBeLessThan(right! / 4);
   });
 
   it('a fast car hurts a person it drives through, once per pass', () => {

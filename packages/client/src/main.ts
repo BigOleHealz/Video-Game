@@ -18,6 +18,8 @@ import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
+import { ResortLights } from './resort-lights';
+import { ResortTower } from './resort-tower';
 import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
 import { DiveView, divePose, divePrompt } from './dive-view';
@@ -222,6 +224,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   let skin: ChunkSkin | null = null;
   let props: StreetProps | null = null;
   let signs: Signs | null = null;
+  let resortLights: ResortLights | null = null;
+  let resortTower: ResortTower | null = null;
   // Distant tower silhouettes ring the map, inside the Low tier's far plane.
   const skyline = new Skyline({ inner: profile.drawDistance * 2.2, outer: profile.drawDistance * 3.4, count: 110 });
   world.scene.add(skyline.mesh);
@@ -261,9 +265,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     world.scene.add(props.group);
     signs = new Signs(signPoses(CITY));
     world.scene.add(signs.group);
+    resortLights = new ResortLights();
+    world.scene.add(resortLights.group);
+    resortTower = new ResortTower();
+    world.scene.add(resortTower.group);
     void props.addPalms(assets, CITY).catch((e: unknown) => console.warn('palms failed to load', e));
     destructionView.useSkin(skin);
-    disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => docks.dispose(), () => skin?.dispose(), () => props?.dispose(), () => signs?.dispose(), () => kit.dispose());
+    disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => docks.dispose(), () => skin?.dispose(), () => props?.dispose(), () => signs?.dispose(), () => resortLights?.dispose(), () => resortTower?.dispose(), () => kit.dispose());
   } else {
     const block = buildBlockGreybox(CITY);
     world.scene.add(block.group);
@@ -1239,7 +1247,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         boatPoses.push(v);
         continue;
       }
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}) });
     }
     for (const c of debug.extraCars) carPoses.push(c);
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
@@ -1719,6 +1727,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     bay?.update(camera);
     causeway?.setNight(world.night);
     signs?.setNight(world.night);
+    resortLights?.setNight(world.night);
+    resortTower?.setNight(world.night);
+    resortLights?.update(now / 1000);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);
     if (predictor?.state) casinoUi.frame(predictor.state.x, predictor.state.z, estimatedTick);
