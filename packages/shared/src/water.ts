@@ -1,4 +1,4 @@
-import type { Bounds, Land } from './world/block';
+import { edgeOf, shoreEdges, type Bounds, type Land } from './world/block';
 
 /**
  * The bay: one flat water level (the swell is a few centimetres and stays visual), a seawall along
@@ -176,4 +176,45 @@ export function nearestShore(lands: readonly Land[], x: number, z: number, reach
     }
   }
   return best;
+}
+
+/** A tilted box lying under a beach's slope: centre, half extents, and rotation (a quaternion). */
+export interface BeachSlab {
+  x: number;
+  y: number;
+  z: number;
+  hx: number;
+  hy: number;
+  hz: number;
+  q: { x: number; y: number; z: number; w: number };
+}
+
+/**
+ * Boxes whose tops lie on each beach side's gentle slope (to BEACH_TOE), for physics that needs a real surface
+ * there: the client's ragdolls (people walking it stand on beachGround, which needs none). Corners are left out.
+ */
+export function beachSlabs(lands: readonly Land[]): BeachSlab[] {
+  const out: BeachSlab[] = [];
+  const half = 0.25;
+  const angle = Math.atan(BEACH_SLOPE);
+  const along = (BEACH_TOE * Math.hypot(1, BEACH_SLOPE)) / 2;
+  // Surface midpoint, then down along the slab's normal by its half thickness.
+  const [ny, no] = [Math.cos(angle), Math.sin(angle)];
+  const midO = BEACH_TOE / 2;
+  const y = -midO * BEACH_SLOPE - half * ny;
+  for (const l of lands.filter((k) => k.kind === 'sand')) {
+    for (const e of shoreEdges(lands).filter((k) => edgeOf(k, l))) {
+      const mid = (e.from + e.to) / 2;
+      const length = (e.to - e.from) / 2;
+      const o = e.at + e.out * (midO - half * no);
+      if (e.axis === 'x') {
+        const phi = e.out * angle;
+        out.push({ x: mid, y, z: o, hx: length, hy: half, hz: along, q: { x: Math.sin(phi / 2), y: 0, z: 0, w: Math.cos(phi / 2) } });
+      } else {
+        const psi = -e.out * angle;
+        out.push({ x: o, y, z: mid, hx: along, hy: half, hz: length, q: { x: 0, y: 0, z: Math.sin(psi / 2), w: Math.cos(psi / 2) } });
+      }
+    }
+  }
+  return out;
 }

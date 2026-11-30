@@ -5,7 +5,7 @@ import { TICK_DT } from './constants';
 import { Buttons, MoveMode } from './movement';
 import type { InputCommand } from './input';
 import { SWIM_REST_Y } from './swim';
-import { BEACH_SLOPE, BEACH_WATERLINE, beachGround, beachProfile, nearestShore, seabedY, WATER_LEVEL } from './water';
+import { BEACH_SLOPE, BEACH_WATERLINE, beachGround, beachProfile, beachSlabs, nearestShore, seabedY, WATER_LEVEL } from './water';
 import { CITY, HARBOR_BEACH, HARBOR_KEY } from './world/city';
 import { Predictor } from './prediction';
 
@@ -156,5 +156,27 @@ describe('vehicles at the beach', () => {
     // A shot along the shallows line and across the top of the slope passes.
     expect(physics.raycast(EDGE + 40, 0.5, -215, -1, 0, 0, 39.9)).toBeNull();
     physics.dispose();
+  });
+});
+
+describe('beach slabs (the ragdolls\' ground on the slope)', () => {
+  it('lie with their tops on the slope', () => {
+    const slabs = beachSlabs(CITY.lands);
+    expect(slabs).toHaveLength(3);
+    for (const s of slabs) {
+      // The slab's local +y (its top face's normal) and a point on the top face, rotated into the world.
+      const { x: qx, y: qy, z: qz, w: qw } = s.q;
+      const rotate = (v: [number, number, number]): [number, number, number] => {
+        const [vx, vy, vz] = v;
+        const [ix, iy, iz, iw] = [qw * vx + qy * vz - qz * vy, qw * vy + qz * vx - qx * vz, qw * vz + qx * vy - qy * vx, -qx * vx - qy * vy - qz * vz];
+        return [ix * qw + iw * -qx + iy * -qz - iz * -qy, iy * qw + iw * -qy + iz * -qx - ix * -qz, iz * qw + iw * -qz + ix * -qy - iy * -qx];
+      };
+      for (const t of [-0.8, -0.3, 0, 0.4, 0.8]) {
+        const local: [number, number, number] = s.hx > s.hz ? [0, s.hy, t * s.hz] : [t * s.hx, s.hy, 0];
+        const [dx, dy, dz] = rotate(local);
+        const [x, y, z] = [s.x + dx, s.y + dy, s.z + dz];
+        expect(y).toBeCloseTo(beachGround(CITY.lands, x, z)!, 2);
+      }
+    }
   });
 });

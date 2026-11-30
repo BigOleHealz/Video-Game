@@ -89,7 +89,7 @@ export class PhysicsWorld {
   private rails = new Set<number>();
   /** Walls only vehicles meet, by handle: the top of a beach for cars, its shallows for boats. People, swimmers and shots pass. */
   private vehicleWalls = new Set<number>();
-  private lands: readonly Land[];
+  readonly lands: readonly Land[];
   /** Swimmers move with their own controller: no stepping up or snapping down, and the bay has no floor collider. */
   private swimController: RAPIER.KinematicCharacterController;
   /** The skate park's rails, by handle: walkers meet them, riders grind them (ride.ts) and pass by them. */
@@ -547,7 +547,7 @@ export class PhysicsWorld {
   forEachStaticNear(x: number, y: number, z: number, hx: number, hy: number, hz: number, fn: (collider: RAPIER.Collider) => void): void {
     this.flush();
     this.world.collidersWithAabbIntersectingAabb({ x, y, z }, { x: hx, y: hy, z: hz }, (c) => {
-      if (!this.isCharacter(c) && !this.boxByHandle.has(c.handle)) fn(c);
+      if (!this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.vehicleWalls.has(c.handle)) fn(c);
       return true;
     });
   }
