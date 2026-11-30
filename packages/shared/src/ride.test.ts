@@ -153,8 +153,9 @@ describe('skateboards and bicycles', () => {
     const snap = encode({ type: MessageType.Snapshot, tick: 1, ack: 0, players: [{ ...a.me(), id: 1, health: 100, weapon: 0, ammo: 0, reloading: false, down: false } as PlayerSnapshot], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] });
     const decoded = decode(snap);
     if (decoded.type !== MessageType.Snapshot) throw new Error('not a snapshot');
-    const { id: _id, health: _h, weapon: _w, ammo: _a, reloading: _r, down: _d, wanted: _wanted, cash: _c, owned: _o, ...state } = decoded.players[0]!;
-    b.sim.setPlayer(1, { ...state, vehicle: 0 });
+    const state: Record<string, unknown> = { ...decoded.players[0]! };
+    for (const k of ['id', 'health', 'weapon', 'ammo', 'reloading', 'down', 'wanted', 'cash', 'owned']) delete state[k];
+    b.sim.setPlayer(1, { ...(state as unknown as SimPlayer), vehicle: 0 });
     for (const [id, r] of a.sim.rides) Object.assign(b.sim.rides.get(id)!, r);
     for (const i of inputs.slice(30)) {
       a.run(i);

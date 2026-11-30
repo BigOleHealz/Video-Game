@@ -101,7 +101,7 @@ export function writeSkateRun(m: SkateRunMessage, view: DataView, start: number)
   view.setUint8(o++, m.last & 0xff);
   view.setUint16(o, u16(m.award)); o += 2;
   view.setUint16(o, m.serial & 0xffff); o += 2;
-  view.setUint16(o, u16(m.prize)); o += 2;
+  view.setUint16(o, u16(m.prize));
 }
 
 export function readSkateRun(view: DataView, start: number): SkateRunMessage {
@@ -115,6 +115,6 @@ export function readSkateRun(view: DataView, start: number): SkateRunMessage {
   if (last >= SKATE_CALLS.length) throw new SkateCodecError('unknown skate call');
   const award = view.getUint16(o); o += 2;
   const serial = view.getUint16(o); o += 2;
-  const prize = view.getUint16(o); o += 2;
+  const prize = view.getUint16(o);
   return { type: SKATE_RUN_TYPE, left, score, best, pending, last, award, serial, prize };
 }

@@ -223,8 +223,11 @@ export class Locomotion {
     return this.swim !== null;
   }
 
-  /** Call once per frame with the avatar's current world position, and whether it is swimming. */
-  update(dt: number, position: THREE.Vector3, swimming = false): void {
+  /**
+   * Call once per frame with the avatar's current world position, and whether it is swimming. `still` holds the idle
+   * clip however fast it moves (a rider: the ride carries them, and their pose is set over the idle).
+   */
+  update(dt: number, position: THREE.Vector3, swimming = false, still = false): void {
     if (dt <= 0) return;
     this.estimator.update(dt, position.x, position.z);
     const target = swimming && this.swim ? 1 : 0;
@@ -252,7 +255,7 @@ export class Locomotion {
       }
     }
 
-    const blend = gaitBlend(this.speed, this.info);
+    const blend = gaitBlend(still ? 0 : this.speed, this.info);
     this.phase = (this.phase + dt / blend.cycle) % 1;
     // Getting up: hold the crouch while the ragdoll blends into it, play the stand-up, and fade back to the gaits over its last moment.
     let gait = 1;

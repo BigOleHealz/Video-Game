@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
-import { beachClubFloor, COURT, towerRoomAt, VOLLEY_COURT } from '@game/shared';
+import { beachClubFloor, COURT, RIDE_SPECS, RideKind, towerRoomAt, VOLLEY_COURT, type PlayerState } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -25,6 +25,9 @@ import { Hoops, liftFor, type Pose } from './hoops';
 import { Volley, VOLLEY_WATCH_RADIUS } from './volley';
 import { VolleyView } from './volley-view';
 import { BeachClubView } from './beach-club-view';
+import { rideAttitude, RidesView, SkateParkView, type RidePose } from './ride-view';
+import { poseRider, riderPlacement, type RiderFrame } from './ride-pose';
+import { SkateUi } from './skate';
 import { HeistBags } from './heist-bags';
 import { Tracers } from './tracers';
 import { CashBags } from './cash-bags';
@@ -340,6 +343,14 @@ async function main(): Promise<void> {
   /** Harbor Key Beach Club: the deck, pool, bar, cabanas and DJ stage (its cast are posted pedestrians). */
   const beachClubView = new BeachClubView(profile.tier !== 'low');
   world.scene.add(beachClubView.group);
+  /** Harbor Key Skate Park: the pad and its fun boxes and rails, the boards and bikes, and the run's line and calls. */
+  const skateParkView = new SkateParkView();
+  world.scene.add(skateParkView.group);
+  const ridesView = new RidesView();
+  world.scene.add(ridesView.group);
+  const skateUi = new SkateUi(detectTouch(location.search));
+  /** Per rider: the last speed seen and the push stroke's phase, for the pushing foot. */
+  const strokes = new Map<number, { speed: number; phase: number; pushing: number }>();
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
   const bags = new CashBags();
@@ -444,6 +455,19 @@ async function main(): Promise<void> {
     onVolley(state) {
       volley.update(state, playerId);
     },
+    onRides(message) {
+      // The server's word on every ride: our prediction gets on and off them the way it will.
+      const live = new Set(message.rides.map((r) => r.id));
+      for (const id of [...sim.rides.keys()]) if (!live.has(id)) sim.rides.delete(id);
+      for (const r of message.rides) {
+        const mine = sim.rides.get(r.id);
+        if (mine) Object.assign(mine, r);
+        else sim.rides.set(r.id, { ...r });
+      }
+    },
+    onSkateRun(run) {
+      skateUi.update(run, performance.now());
+    },
     onClose(reason) {
       status = `disconnected: ${reason}`;
     },
@@ -500,6 +524,12 @@ async function main(): Promise<void> {
     /** Beach volleyball: the court as the server last sent it, the prompt and status line on screen, and the ball as drawn. */
     get volley() { return volley.latest; },
     get volleyPrompt() { return volley.prompting; },
+    /** Skateboards and bicycles: every ride as this client has it, ours, the run and the prompt and call on screen. */
+    get rides() { return [...sim.rides.values()].map((r) => ({ ...r })); },
+    get riding() { const p = predictor?.state; return p?.ride ? { ride: p.ride, x: p.x, y: p.y, z: p.z, yaw: p.yaw, speed: p.speed ?? 0, airborne: !!p.airborne, grind: p.grind ?? 0, trick: p.trick ?? 0 } : null; },
+    get skateRun() { return skateUi.latest; },
+    get skatePrompt() { return skateUi.prompting; },
+    get skateCall() { return skateUi.calling; },
     get volleyDetail() { return volley.detail; },
     get volleyBall() { const b = volleyView.ball.position; return volleyView.ball.visible ? { x: b.x, y: b.y, z: b.z } : null; },
     get snapshots() { return snapshotCount; },
@@ -602,6 +632,10 @@ async function main(): Promise<void> {
   let previous: { x: number; z: number; yaw: number } | null = null;
   /** The driven car's body attitude before the last predicted step, blended like `previous`. */
   let previousBody = { pitch: 0, roll: 0 };
+  /** The local player's height before the latest tick (a rider in the air rises and falls between ticks). */
+  let previousY = 0;
+  /** Riders seen in the air last frame, by player id, for the clack when their wheels come down. */
+  const aloft = new Map<number, number>();
   const chaseYaw = new ChaseYaw();
   let last = performance.now();
 
@@ -629,6 +663,9 @@ async function main(): Promise<void> {
     accumulator += frameDt;
     input.touch.driving = (predictor?.state?.vehicle ?? 0) !== 0;
     input.touch.swimming = !!predictor?.state && inWater(predictor.state);
+    const myRide = predictor?.state?.ride ? sim.rides.get(predictor.state.ride) : undefined;
+    input.touch.riding = !!predictor?.state?.ride;
+    input.touch.board = (myRide?.kind ?? RideKind.Board) === RideKind.Board;
     while (accumulator >= TICK_DT) {
       accumulator -= TICK_DT;
       if (!predictor || !connection.open) continue;
@@ -638,6 +675,7 @@ async function main(): Promise<void> {
       const unarmed = predictor.state && inWater(predictor.state) ? { ...raw, buttons: raw.buttons & ~Buttons.Fire } : raw;
       const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | (seated ? Buttons.Sprint : 0)) } : unarmed);
       previous = predictor.visual;
+      previousY = predictor.state?.y ?? 0;
       const body = predictor.vehicle;
       previousBody = { pitch: body?.pitch ?? 0, roll: body?.roll ?? 0 };
       predictor.apply(cmd);
@@ -651,6 +689,8 @@ async function main(): Promise<void> {
       const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot;
       if (hooping) {
         // Nothing: the ball's flight comes from the server.
+      } else if (me?.ride) {
+        // On a board Fire is the kickflip; nobody shoots from a ride.
       } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && weapon.kind === 'melee') {
         // The swing starts at once; the server lands it after the same wind-up.
         nextLocalShot = localTick + weapon.interval;
@@ -762,7 +802,9 @@ async function main(): Promise<void> {
         }
       }
       // In the water the camera follows the swimmer's head, not a standing height.
-      target.set(visual.x, self.y + (driving ? (hull && isBoat(hull) ? 2.4 : 1.2) : inWater(self) ? swimLift(self) + 0.45 : 1.5), visual.z);
+      const drawnY = self.ride ? previousY + (self.y - previousY) * Math.min(1, accumulator / TICK_DT) : self.y;
+      if (self.ride) avatar.position.y = drawnY;
+      target.set(visual.x, drawnY + (driving ? (hull && isBoat(hull) ? 2.4 : 1.2) : inWater(self) ? swimLift(self) + 0.45 : 1.5), visual.z);
       // Down or dead, the camera watches the body wherever it was thrown.
       const body = !driving && ragdolls.mode(`p${playerId}`) === 'limp' ? ragdolls.pelvis(`p${playerId}`, pelvis) : null;
       if (body) target.set(body.x, body.y + 0.9, body.z);
@@ -773,6 +815,56 @@ async function main(): Promise<void> {
       }
       // In a car the camera turns with it and keeps wherever the player pointed it: no snapping back.
       input.yaw = chaseYaw.update(input.yaw, driving ? visual.yaw : null, input.takeLooked(), frameDt);
+    }
+
+    // Skateboards and bicycles: under their riders (ours where prediction puts us), the rest where they stand. Riders
+    // stand on them side-on or sit on them; their bones are set after the clips run, below.
+    const riderFrames = new Map<number, RiderFrame>();
+    {
+      const drawn = new Map<number, { id: number; p: Pick<PlayerState, 'x' | 'y' | 'z' | 'yaw' | 'airborne' | 'vy' | 'grind' | 'trick' | 'trickTicks' | 'steer' | 'speed'> }>();
+      for (const p of remotes) if (p.ride && avatars.get(p.id)?.visible) drawn.set(p.ride, { id: p.id, p });
+      const me = predictor?.state;
+      const mine = avatars.get(playerId);
+      if (me?.ride && mine) drawn.set(me.ride, { id: playerId, p: { ...me, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y } });
+      const poses: RidePose[] = [];
+      for (const r of sim.rides.values()) {
+        const d = drawn.get(r.id);
+        if (!d) {
+          if (r.rider === 0 || r.rider === playerId) poses.push({ id: r.id, kind: r.kind, x: r.x, y: r.y, z: r.z, yaw: r.yaw, speed: 0 });
+          continue;
+        }
+        const p = d.p;
+        poses.push({ id: r.id, kind: r.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, speed: p.speed ?? 0, airborne: p.airborne, vy: p.vy, grind: p.grind, trick: p.trick, trickTicks: p.trickTicks });
+        // The push: the speed rising on the flat means a foot on the ground.
+        const s = strokes.get(d.id) ?? { speed: 0, phase: 0, pushing: 0 };
+        const speed = p.speed ?? 0;
+        const rising = speed > s.speed + 1e-3 && !p.airborne && !p.grind && speed < RIDE_SPECS[r.kind]!.top - 0.05;
+        s.pushing = rising ? 0.4 : Math.max(0, s.pushing - frameDt);
+        s.phase = s.pushing > 0 ? s.phase + frameDt * 7 : 0;
+        s.speed = speed;
+        strokes.set(d.id, s);
+        const attitude = rideAttitude({ kind: r.kind, ...p });
+        riderFrames.set(d.id, { kind: r.kind, x: p.x, y: attitude.y, z: p.z, yaw: p.yaw, bend: p.airborne ? 0.5 : p.grind ? 0.3 : 0.12, steer: p.steer ?? 0, stroke: r.kind === RideKind.Board && s.pushing > 0 ? s.phase : null, crank: ridesView.crankOf(r.id) });
+        // Wheels down after the air: the clack.
+        const was = aloft.get(d.id);
+        if (p.airborne) aloft.set(d.id, Math.max(was ?? 0, -(p.vy ?? 0)));
+        else if (was !== undefined) {
+          aloft.delete(d.id);
+          audio.rideLanding(r.kind === RideKind.Bike, { x: p.x, y: p.y, z: p.z }, was / 4.5);
+        }
+      }
+      for (const id of [...strokes.keys()]) if (!riderFrames.has(id)) {
+        strokes.delete(id);
+        aloft.delete(id);
+      }
+      ridesView.update(poses, frameDt);
+      for (const [id, f] of riderFrames) {
+        const avatar = avatars.get(id);
+        if (!avatar) continue;
+        const at = riderPlacement(f);
+        avatar.position.set(at.x, at.y, at.z);
+        avatar.rotation.y = at.yaw;
+      }
     }
 
     // Third-person orbit camera, further back in a car.
@@ -859,9 +951,11 @@ async function main(): Promise<void> {
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
-      else loco.update(frameDt, avatar.position, swimmers.has(id));
+      else loco.update(frameDt, avatar.position, swimmers.has(id), riderFrames.has(id));
       if (avatar) wetness.update(id, avatar, swimmers.has(id), frameDt);
       if (modes.has(id)) ragdolls.afterAnimation(`p${id}`);
+      const rider = riderFrames.get(id);
+      if (avatar && rider && (modes.get(id) ?? 'anim') === 'anim') poseRider(avatar, rider);
     }
     // Guns go on after the clips, so the arm IK overrides the clip's arms and nothing else. Nobody holds one while down or getting up.
     // A basketball player holds the ball, not a gun: two hands on it while it's theirs, guns away while they play.
@@ -874,14 +968,14 @@ async function main(): Promise<void> {
       const avatar = avatars.get(p.id);
       const ball = holding(p.id);
       // Swimmers holster: no gun, and no arm IK fighting the stroke.
-      if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') {
+      if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && !riderFrames.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') {
         if (ball === null) weapons.pose(p.id, avatar, p.weapon, 0, p.reloading, frameDt);
         else if (ball >= 0) weapons.ball(p.id, avatar, ball);
         else weapons.remove(p.id);
       } else weapons.remove(p.id);
     }
     const myBall = holding(playerId);
-    if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') {
+    if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && !riderFrames.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') {
       if (myBall === null) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt);
       else if (myBall >= 0) weapons.ball(playerId, mine, myBall);
       else weapons.remove(playerId);
@@ -970,10 +1064,11 @@ async function main(): Promise<void> {
       const volleyFirst = volley.isPlaying(playerId) || (!hoops.isPlaying(playerId) && toVolley < Math.hypot(me.x - COURT.x, me.z - COURT.z));
       hoops.frame(playerId, me.x, me.z, !car, now, !volleyFirst);
       volley.frame(playerId, me.x, me.y, me.z, !car, volleyFirst && toVolley < VOLLEY_WATCH_RADIUS, estimatedTick - INTERP_DELAY_TICKS, now);
-      // The touch buttons say what they do on the court.
+      skateUi.frame(sim.rides, playerId, me, !car, now);
+      // The touch buttons say what they do on the court and on a ride.
       const playing = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
-      input.touch.useLabel = playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : '';
-      input.touch.fireLabel = hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
+      input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : '';
+      input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
     }
     frame.setNight(world.night);
     lamps.update(target);
@@ -1007,6 +1102,9 @@ async function main(): Promise<void> {
     volley.dispose();
     volleyView.dispose();
     beachClubView.dispose();
+    skateParkView.dispose();
+    ridesView.dispose();
+    skateUi.dispose();
     tracers.dispose();
     bags.dispose();
     fx.dispose();

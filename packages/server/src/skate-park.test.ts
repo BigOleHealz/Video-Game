@@ -5,8 +5,6 @@ import { JAM_TICKS, RIDE_RETURN_TICKS, SKATE_PRIZE_CAP } from './skate-park';
 
 beforeAll(() => initPhysics());
 
-const S = 30;
-
 function setup() {
   const room = new Room(undefined, { startingCash: 0 });
   const id = room.addPlayer().id;

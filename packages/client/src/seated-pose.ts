@@ -27,7 +27,7 @@ const tmp = {
 };
 
 /** Turns `bone` so the direction from it to `childPos` points at `goal` instead (all world space). */
-function aimBone(bone: THREE.Object3D, childPos: THREE.Vector3, goal: THREE.Vector3): void {
+export function aimBone(bone: THREE.Object3D, childPos: THREE.Vector3, goal: THREE.Vector3): void {
   bone.getWorldPosition(tmp.s);
   tmp.v0.subVectors(childPos, tmp.s).normalize();
   tmp.v1.subVectors(goal, tmp.s).normalize();
@@ -39,7 +39,7 @@ function aimBone(bone: THREE.Object3D, childPos: THREE.Vector3, goal: THREE.Vect
 }
 
 /** Rotates `bone` by `angle` about a world axis, keeping its position. */
-function turnBone(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
+export function turnBone(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
   tmp.q.setFromAxisAngle(axis, angle);
   bone.getWorldQuaternion(tmp.wq).premultiply(tmp.q);
   bone.parent!.getWorldQuaternion(tmp.pq);
