@@ -27,6 +27,8 @@ export class InputSampler {
   }
   /** The server tick other players are drawn at; sent so the server can rewind them for hits. Set by the game each frame. */
   viewTick = 0;
+  /** The player moved the view (mouse or touch drag) since takeLooked() was last called. */
+  private looked = false;
 
   constructor(private readonly target: HTMLElement) {
     window.addEventListener('keydown', this.onKeyDown);
@@ -60,12 +62,25 @@ export class InputSampler {
     this.select = undefined;
     this.touch.usePressed = this.touch.reloadPressed = this.touch.switchPressed = false;
     const look = this.touch.takeLook();
+    if (look.dx !== 0 || look.dy !== 0) this.looked = true;
     this.yaw -= look.dx * this.lookScale;
     this.pitch = Math.max(-1.2, Math.min(0.6, this.pitch - look.dy * this.lookScale));
     this.seq = (this.seq + 1) >>> 0;
     const cmd: InputCommand = { seq: this.seq, moveX, moveZ, yaw: this.yaw, pitch: this.pitch, view: this.viewTick, buttons };
     if (select !== undefined) cmd.select = select;
     return cmd;
+  }
+
+  /** Counts as the player moving the view (debug and tests aiming the camera). */
+  noteLook(): void {
+    this.looked = true;
+  }
+
+  /** Whether the player moved the view since the last call (clears it). */
+  takeLooked(): boolean {
+    const looked = this.looked;
+    this.looked = false;
+    return looked;
   }
 
   /** For tests: hold a key without a real keyboard. 'Mouse0' is the trigger. */
@@ -121,6 +136,7 @@ export class InputSampler {
   };
   private onMouseMove = (e: MouseEvent): void => {
     if (document.pointerLockElement !== this.target) return;
+    if (e.movementX !== 0 || e.movementY !== 0) this.looked = true;
     this.yaw -= e.movementX * 0.0025 * this.lookScale;
     this.pitch = Math.max(-1.2, Math.min(0.6, this.pitch - e.movementY * 0.0025 * this.lookScale));
   };
