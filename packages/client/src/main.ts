@@ -50,6 +50,7 @@ import { VolleyView } from './volley-view';
 import { BeachClubView } from './beach-club-view';
 import { BeachView } from './beach-view';
 import { PropsView } from './props-view';
+import { placeRig } from './props-mesh';
 import { rideAttitude, RidesView, SkateParkView, type RidePose } from './ride-view';
 import { poseRider, riderPlacement, type RiderFrame } from './ride-pose';
 import { SkateUi } from './skate';
@@ -72,7 +73,7 @@ import { CARBINE_MODEL, Weapons } from './weapons';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { CloseCode, isGameMode, type GameMode } from '@game/shared';
+import { CloseCode, PropKind, isGameMode, type GameMode } from '@game/shared';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
@@ -510,6 +511,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     audio.personHit({ x, y: 1, z }, speed);
     if (car === (predictor?.state?.vehicle ?? 0)) fx.jolt(Math.min(0.35, 0.1 + speed / 60));
   };
+  // A wheel going over someone lying in the road: a thump from the spot each axle, and a small jolt if it's our car.
+  ragdolls.onRunOver = (car, x, z, speed) => {
+    audio.bodyBump({ x, y: 0.3, z }, speed);
+    if (car === (predictor?.state?.vehicle ?? 0)) fx.jolt(Math.min(0.18, 0.05 + speed / 120));
+  };
   const pelvis = new THREE.Vector3();
 
   const input = new InputSampler(renderer.domElement);
@@ -573,8 +579,18 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Harbor Key beach's sunbeds, umbrellas and dune grass. */
   const beachView = new BeachView(CITY, profile);
   world.scene.add(beachView.group);
-  /** Knockable props (the sunbeds): the server's knocked list into our prediction, and each knocked prop's tumble. */
-  const propsView = new PropsView(sim, CITY.lands, (id, pose) => beachView.placeProp(id, pose));
+  /**
+   * Knockable props (sunbeds, umbrellas, street lamps, the hoop and the net): the server's knocked list into our
+   * prediction, and each knocked prop's tumble or bend, drawn by whichever view owns it.
+   */
+  const firstLamp = sim.props.props.findIndex((p) => p.kind === PropKind.LampPost);
+  const propsView = new PropsView(sim, CITY.lands, (id, pose) => {
+    const prop = sim.props.props[id]!;
+    if (prop.kind === PropKind.LampPost) lamps.place(id - firstLamp, pose);
+    else if (prop.kind === PropKind.Hoop) placeRig(courtView.hoop, prop, pose);
+    else if (prop.kind === PropKind.VolleyNet) placeRig(volleyView.rig, prop, pose);
+    else beachView.placeProp(id, pose);
+  });
   /** Harbor Key Skate Park: the pad and its fun boxes and rails, the boards and bikes, and the run's line and calls. */
   const skateParkView = new SkateParkView();
   world.scene.add(skateParkView.group);

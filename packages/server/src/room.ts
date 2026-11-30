@@ -40,6 +40,7 @@ import {
   type VehicleSnapshot,
   type VehicleState,
   HARBOR_BEACH,
+  knockDamage,
   ZOMBIE_ZONE,
   type GameMode,
   dentVehicle,
@@ -76,6 +77,9 @@ import { ReefTreasure } from './treasure';
 import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
+
+/** Dent (shared/dents.ts) per point of damage a heavy knockable prop does to the car that knocks it over. */
+const KNOCK_DENT_PER_DAMAGE = 9;
 
 /** Sideways speed (m/s) a driver is thrown from their door at. */
 const EJECT_SHOVE = 3.2;
@@ -216,6 +220,15 @@ export class Room {
       // Police cruisers keep driving through contact (ramming is the point); roadblock cars get shunted.
       if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED && (!other.police || this.pursuit.isRoadblock(other.id))) other.ai = false;
     };
+    // Knocking over a lamp post or the hoop dents the car a little (sunbeds and umbrellas don't).
+    this.sim.onKnock = (id, _knock, v, incoming) => {
+      const prop = this.sim.props.props[id]!;
+      const damage = knockDamage(prop.kind, incoming);
+      if (damage <= 0) return;
+      this.combat.damageVehicle(v.id, damage, this.tick);
+      // And a visible dent where it hit (shared/dents.ts), about a 10 m/s wall hit's for a lamp at speed.
+      if (!isBoat(v)) dentVehicle(v, prop.x - v.x, prop.z - v.z, damage * KNOCK_DENT_PER_DAMAGE);
+    };
     this.police.shoot = (_officer, target, shot, damage, tick) => {
       this.combat.addShot(shot);
       const p = this.sim.players.get(target);
@@ -308,6 +321,7 @@ export class Room {
         })
       : null;
     this.sim.onRide = (id, event) => this.skatePark?.onRide(id, event, this.tick);
+    this.sim.onHardLanding = (id, drop) => this.combat.hardLanding(id, drop, this.tick);
     this.sim.onBail = (id, speed) => this.combat.bail(id, speed, this.tick);
     // Officers can't follow anyone into a pocket room; they go by the street door.
     this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : this.towers.doorOf(id));
@@ -659,6 +673,7 @@ export class Room {
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
       driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, ...(v.wheelspin ? { wheelspin: v.wheelspin } : {}), fuel: fuelOf(v),
       ...(v.model ? { model: v.model } : {}),
+      ...(v.dents ? { dents: v.dents } : {}),
       ...(v.vy !== undefined ? { vy: v.vy } : {}),
     }));
   }

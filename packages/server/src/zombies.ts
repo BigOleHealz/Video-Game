@@ -184,6 +184,11 @@ export class Zombies {
     return this.joined.has(id);
   }
 
+  /** Everyone lying on the ground (dead, or knocked down), for cars rolling over them. */
+  lying(out: Target[]): void {
+    for (const z of this.zombies.values()) if (z.health <= 0 || z.downUntil) out.push(z);
+  }
+
   /** Living zombies and allied officers as hit targets (live objects: read them, don't keep them). */
   targets(): readonly Target[] {
     return this.hittable;

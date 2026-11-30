@@ -4,7 +4,8 @@ import { Simulation } from './sim';
 import { TICK_DT } from './constants';
 import { Buttons, MoveMode } from './movement';
 import type { InputCommand } from './input';
-import { fallDistance } from './fall';
+import { FALL_HARM, fallDamage, fallDistance, HARD_LANDING } from './fall';
+import { onLand } from './world/block';
 import { JUMP_TICKS } from './jump';
 import { CLUB_DECK, CLUB_FIXTURES, fixtureBase } from './leisure/beach-club';
 import { CITY } from './world/city';
@@ -147,5 +148,55 @@ describe('falling', () => {
     expect(decoded.players[0]).toMatchObject({ mode: MoveMode.Fall, move: 9 });
     server.sim.dispose();
     client.dispose();
+  });
+});
+
+describe('hard landings', () => {
+  /** Someone dropped from `height` m over (x, z), falling from rest. */
+  function drop(x: number, z: number, height: number) {
+    const { sim, run } = standing(x, height, z);
+    const p = sim.players.get(1)!;
+    p.mode = MoveMode.Fall;
+    p.move = 0;
+    p.side = 0;
+    const landings: number[] = [];
+    sim.onHardLanding = (_id, d) => landings.push(d);
+    let me = p;
+    for (let i = 0; i < 120 && (i === 0 || me.mode === MoveMode.Fall); i++) me = run({ moveX: 0, moveZ: 0, yaw: 0, buttons: 0 });
+    return { me, landings, sim };
+  }
+  const street = { x: CITY.spawn.x, z: CITY.spawn.z };
+
+  it('lands on their feet from a drop under HARD_LANDING', () => {
+    const { me, landings, sim } = drop(street.x, street.z, HARD_LANDING - 0.5);
+    expect(me.mode).toBeUndefined();
+    expect(me.down).toBeFalsy();
+    expect(landings).toEqual([]);
+    sim.dispose();
+  });
+
+  it('is knocked down from a higher drop, and the server hears how far they fell', () => {
+    const { me, landings, sim } = drop(street.x, street.z, 9);
+    expect(me.mode).toBeUndefined();
+    expect(me.y).toBeCloseTo(0, 3);
+    expect(me.down).toBe(true);
+    expect(landings).toHaveLength(1);
+    expect(landings[0]).toBeCloseTo(9, 1);
+    sim.dispose();
+  });
+
+  it('comes down in the bay without a knockdown', () => {
+    const bay = { x: 120, z: 0 };
+    expect(onLand(CITY, bay.x, bay.z)).toBe(false);
+    const { landings, sim } = drop(bay.x, bay.z, 9);
+    expect(landings).toEqual([]);
+    sim.dispose();
+  });
+
+  it('hurts from FALL_HARM up, and a five-storey drop is lethal', () => {
+    expect(fallDamage(FALL_HARM)).toBe(0);
+    expect(fallDamage(8)).toBeGreaterThan(20);
+    expect(fallDamage(8)).toBeLessThan(50);
+    expect(fallDamage(17)).toBeGreaterThanOrEqual(100);
   });
 });

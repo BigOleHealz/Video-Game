@@ -1,4 +1,6 @@
 import { BEACH_SETS, BEACH_UMBRELLA, LOUNGER, loungerAt } from './leisure/beach';
+import { HOOP } from './leisure/basketball';
+import { VOLLEY_COURT, VOLLEY_POSTS } from './leisure/volleyball';
 import { HARBOR_BEACH } from './world/city';
 import { onLand, type BlockLayout, type Land } from './world/block';
 import { beachGround, WATER_LEVEL } from './water';
@@ -6,30 +8,43 @@ import { createRng } from './rng';
 import { TICK_HZ } from './constants';
 
 /**
- * Knockable props: light street and beach furniture that a vehicle knocks flying instead of stopping at.
+ * Knockable props: street and beach furniture a vehicle knocks over instead of stopping at. Light things (sunbeds,
+ * umbrellas, the Beach Club's stools and sofas) go flying; heavy ones (lamp posts, the basketball hoop, the volleyball
+ * net) bend over at their foot, and a lamp post hit hard enough snaps off and tumbles.
  *
  * What's synced is only whether each prop stands, and for a knocked one the tick it was hit and the push it took.
- * Everything after that (the tumble, where it comes to rest) is a pure function of those, so every client draws
- * the same thing without the server simulating it. A knocked prop has no collision until it stands again.
+ * Everything after that (the tumble or the bend, where it comes to rest) is a pure function of those, so every client
+ * draws the same thing without the server simulating it. A knocked prop has no collision until it stands again.
  *
- * To add a kind (bins, signs, hydrants, lamp posts): a PROP_KINDS entry with its collider and tumble body, and its
- * placements in knockableProps(). The client draws each prop from a vertex range of a merged mesh (props-mesh.ts).
+ * To add a kind (bins, signs, hydrants): a PROP_KINDS entry with its colliders and tumble body, and its placements in
+ * knockableProps(). The client draws each prop from a vertex range of a merged mesh (props-mesh.ts) or an instance.
  */
 
-export const PropKind = { Lounger: 0, Umbrella: 1 } as const;
+export const PropKind = { Lounger: 0, Umbrella: 1, LampPost: 2, Hoop: 3, VolleyNet: 4 } as const;
 export type PropKind = (typeof PropKind)[keyof typeof PropKind];
 
-export interface PropKindSpec {
-  /** The collider while standing: a box this size, its centre `cy` above the ground. */
+/** A collider box in a prop's own frame: foot at the origin, unturned (half sizes, centre). */
+export interface PropBox {
+  x: number;
+  y: number;
+  z: number;
   hx: number;
   hy: number;
   hz: number;
-  cy: number;
+}
+
+export interface PropKindSpec {
+  /** What a car meets while it stands. */
+  colliders: readonly PropBox[];
   /** How much of the car's speed it keeps knocking one over (1 = none lost). */
   keep: number;
+  /** A car closing slower than this (m/s) only leans on it: it's a wall. (Light things go over at any real push.) */
+  minSpeed: number;
   /** How fast it leaves, as a share of the car's speed. Light things fly further. */
   launch: number;
-  /** The tumbling body: centre of mass above the foot, half sizes for its inertia, and the points that meet the ground (relative to the centre of mass). */
+  /** Damage to the car that knocks it over at 15 m/s or more (less when slower). Heavy things dent it. */
+  damage: number;
+  /** The tumbling body: centre of mass above the foot, inertia per unit mass, and the points that meet the ground (relative to the centre of mass). */
   com: number;
   inertia: readonly [number, number, number];
   contacts: readonly (readonly [number, number, number])[];
@@ -37,7 +52,14 @@ export interface PropKindSpec {
   tip: 1 | -1;
   /** Long, low things roll onto their side about their long axis (local x) at least this fast (rad/s). */
   roll?: number;
+  /**
+   * Heavy things anchored at the foot bend over instead of flying: they lean `minLean` + 0.1 rad per m/s of push,
+   * up to `maxLean`, towards the push (or, `across`, towards whichever side of their local x axis it came from). A push
+   * of `snap` m/s or more breaks one off at the foot, and it tumbles like a light prop.
+   */
+  hinge?: { minLean: number; maxLean: number; snap: number; across?: boolean };
 }
+
 
 const loungerContacts = (): [number, number, number][] => {
   const [hx, hz] = [LOUNGER.length / 2, LOUNGER.width / 2];
@@ -61,14 +83,25 @@ const umbrellaContacts = (): [number, number, number][] => {
   return out;
 };
 
+/** A street lamp: a 7 m pole with a 1.6 m arm over the road (local -z). Matches the client's street-lights.ts. */
+export const LAMP_POST = { height: 7, arm: 1.6, radius: 0.1 } as const;
+
+/** The hoop's rig in its own frame: the foot is the post's, at (HOOP.x, HOOP.postZ); the board hangs out over the court (+z). */
+const HOOP_FOOT = { x: HOOP.x, z: HOOP.postZ } as const;
+const HOOP_TOP = HOOP.y + 0.55;
+/** The net's rig: the foot is the court's centre line, between the posts (local ±x). */
+const NET_FOOT = { x: VOLLEY_COURT.x, z: VOLLEY_COURT.z } as const;
+
+/** A car closing faster than this (m/s) knocks a prop over: any real push. Below it the prop is a resting contact. */
+export const PROP_KNOCK_SPEED = 0.05;
+
 export const PROP_KINDS: Readonly<Record<PropKind, PropKindSpec>> = {
   [PropKind.Lounger]: {
-    hx: LOUNGER.length / 2,
-    hy: LOUNGER.height / 2,
-    hz: LOUNGER.width / 2,
-    cy: LOUNGER.height / 2,
+    colliders: [{ x: 0, y: LOUNGER.height / 2, z: 0, hx: LOUNGER.length / 2, hy: LOUNGER.height / 2, hz: LOUNGER.width / 2 }],
     keep: 0.9,
+    minSpeed: PROP_KNOCK_SPEED,
     launch: 0.95,
+    damage: 0,
     com: LOUNGER.height * 0.7,
     inertia: [0.06, 0.4, 0.34],
     contacts: loungerContacts(),
@@ -76,20 +109,55 @@ export const PROP_KINDS: Readonly<Record<PropKind, PropKindSpec>> = {
     roll: 5,
   },
   [PropKind.Umbrella]: {
-    hx: 0.04,
-    hy: BEACH_UMBRELLA.height / 2,
-    hz: 0.04,
-    cy: BEACH_UMBRELLA.height / 2,
+    colliders: [{ x: 0, y: BEACH_UMBRELLA.height / 2, z: 0, hx: 0.04, hy: BEACH_UMBRELLA.height / 2, hz: 0.04 }],
     keep: 0.96,
+    minSpeed: PROP_KNOCK_SPEED,
     launch: 1.1,
+    damage: 0,
     com: BEACH_UMBRELLA.height * 0.62,
     inertia: [0.55, 0.45, 0.55],
     contacts: umbrellaContacts(),
     tip: -1,
   },
+  [PropKind.LampPost]: {
+    colliders: [{ x: 0, y: LAMP_POST.height / 2, z: 0, hx: LAMP_POST.radius, hy: LAMP_POST.height / 2, hz: LAMP_POST.radius }],
+    keep: 0.6,
+    minSpeed: 4,
+    launch: 0.45,
+    damage: 8,
+    com: 3.2,
+    inertia: [4.2, 0.2, 4.2],
+    contacts: [[0, -3.2, 0], [0, LAMP_POST.height - 3.2, 0], [0, LAMP_POST.height - 3.3, -LAMP_POST.arm]],
+    tip: 1,
+    hinge: { minLean: 0.25, maxLean: 1.3, snap: 10 },
+  },
+  [PropKind.Hoop]: {
+    colliders: [{ x: 0, y: 1.6, z: 0, hx: 0.12, hy: 1.6, hz: 0.12 }],
+    keep: 0.65,
+    minSpeed: 3,
+    launch: 0.4,
+    damage: 4,
+    com: 2.2,
+    inertia: [2, 0.4, 2],
+    contacts: [[0, -2.2, 0], [0, HOOP_TOP - 2.2, 0], [0, HOOP.y - 2.2, HOOP.boardZ - HOOP_FOOT.z]],
+    tip: 1,
+    hinge: { minLean: 1.0, maxLean: 1.45, snap: Infinity },
+  },
+  [PropKind.VolleyNet]: {
+    colliders: VOLLEY_POSTS.map((p) => ({ x: p.x - NET_FOOT.x, y: p.y, z: p.z - NET_FOOT.z, hx: p.hx, hy: p.hy, hz: p.hz })),
+    keep: 0.8,
+    minSpeed: 2,
+    launch: 0.4,
+    damage: 1,
+    com: 1.4,
+    inertia: [0.6, 7, 7],
+    contacts: [[-4.5, -1.4, 0], [4.5, -1.4, 0], [-4.5, 1.1, 0], [4.5, 1.1, 0]],
+    tip: 1,
+    hinge: { minLean: 1.25, maxLean: 1.5, snap: Infinity, across: true },
+  },
 };
 
-/** One knockable prop where it stands: its foot on the ground at (x, z), turned by `yaw` (0 faces -Z, like everything else). */
+/** One knockable prop where it stands: its foot at (x, z) on the ground, turned by `yaw` (0 faces -Z, like everything else). */
 export interface KnockableProp {
   id: number;
   kind: PropKind;
@@ -105,8 +173,6 @@ export interface Knock {
   vz: number;
 }
 
-/** A car closing faster than this (m/s) knocks a prop over: any real push. Below it the prop is a resting contact. */
-export const PROP_KNOCK_SPEED = 0.05;
 /** Fastest a knocked prop leaves (m/s, horizontal). */
 export const PROP_MAX_LAUNCH = 11;
 /** A knocked prop stands up again once this long has passed (45 s)... */
@@ -117,22 +183,35 @@ export const PROP_RESPAWN_CLEAR = 80;
 export const PROP_RESPAWN_VEHICLE_CLEAR = 3.5;
 
 /**
- * Every knockable prop on this layout, in a fixed order (the order is the wire id). Harbor Key beach's sunbed rows:
- * each set's two loungers, then its umbrella.
+ * Every knockable prop on this layout, in a fixed order (the order is the wire id): Harbor Key beach's sunbed rows
+ * (each set's two loungers, then its umbrella), the basketball hoop, the volleyball net, then the street lamps (in layout.lamps order).
  */
 export function knockableProps(layout: BlockLayout): KnockableProp[] {
   const out: KnockableProp[] = [];
+  const add = (kind: PropKind, x: number, z: number, yaw: number) => out.push({ id: out.length, kind, x, z, yaw });
   if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) {
     for (const set of BEACH_SETS) {
       for (const i of [0, 1]) {
         const l = loungerAt(set, i);
-        out.push({ id: out.length, kind: PropKind.Lounger, x: l.x, z: l.z, yaw: l.yaw });
+        add(PropKind.Lounger, l.x, l.z, l.yaw);
       }
-      out.push({ id: out.length, kind: PropKind.Umbrella, x: set.x, z: set.z, yaw: set.yaw });
+      add(PropKind.Umbrella, set.x, set.z, set.yaw);
     }
+    add(PropKind.Hoop, HOOP_FOOT.x, HOOP_FOOT.z, 0);
+    add(PropKind.VolleyNet, NET_FOOT.x, NET_FOOT.z, 0);
   }
+  for (const lamp of layout.lamps) add(PropKind.LampPost, lamp.x, lamp.z, lamp.yaw);
   return out;
 }
+
+/** A prop's colliders in the world, where it stands. */
+export function propColliders(prop: KnockableProp): (PropBox & { yaw: number })[] {
+  const [c, s] = [Math.cos(prop.yaw), Math.sin(prop.yaw)];
+  return PROP_KINDS[prop.kind].colliders.map((b) => ({ ...b, x: prop.x + b.x * c + b.z * s, y: b.y, z: prop.z - b.x * s + b.z * c, yaw: prop.yaw }));
+}
+
+/** Damage a car takes knocking `kind` over at `speed` (m/s). */
+export const knockDamage = (kind: PropKind, speed: number): number => PROP_KINDS[kind].damage * Math.min(1, speed / 15);
 
 /**
  * The push a prop takes from a car moving at (cvx, cvz) whose contact normal (on the prop, facing the car) is
@@ -398,6 +477,70 @@ export function simulateTumble(prop: KnockableProp, knock: Knock, ground: (x: nu
     const moving = Math.hypot(vx, vy, vz) > 0.25 || Math.hypot(wx, wy, wz) > 0.5;
     still = moving ? 0 : still + 1;
     if (still >= SAMPLE_HZ / 3) break;
+  }
+  return new Float32Array(frames);
+}
+
+/**
+ * What a knocked prop does from the hit until it rests, as 30 Hz pose samples (see simulateTumble): a heavy, anchored
+ * thing pushed gently bends over at its foot; anything else, or one hit hard enough to snap, tumbles.
+ */
+export function simulateKnock(prop: KnockableProp, knock: Knock, ground: (x: number, z: number) => number): Float32Array {
+  const hinge = PROP_KINDS[prop.kind].hinge;
+  if (hinge && Math.hypot(knock.vx, knock.vz) < hinge.snap) return simulateBend(prop, knock, ground);
+  return simulateTumble(prop, knock, ground);
+}
+
+/** a * b for quaternions (x, y, z, w). */
+const qmul = (ax: number, ay: number, az: number, aw: number, bx: number, by: number, bz: number, bw: number): [number, number, number, number] => [
+  aw * bx + bw * ax + ay * bz - az * by,
+  aw * by + bw * ay + az * bx - ax * bz,
+  aw * bz + bw * az + ax * by - ay * bx,
+  aw * bw - ax * bx - ay * by - az * bz,
+];
+
+/**
+ * A heavy prop bent over at its foot: it falls about its foot like a toppling pole (gravity pulling it over faster the
+ * further it leans), stops at its lean with a small bounce, and stays there. The foot doesn't move.
+ */
+export function simulateBend(prop: KnockableProp, knock: Knock, ground: (x: number, z: number) => number): Float32Array {
+  const spec = PROP_KINDS[prop.kind];
+  const hinge = spec.hinge!;
+  const speed = Math.hypot(knock.vx, knock.vz);
+  let [dx, dz] = speed > 1e-6 ? [knock.vx / speed, knock.vz / speed] : [-Math.sin(prop.yaw), -Math.cos(prop.yaw)];
+  if (hinge.across) {
+    // Over towards whichever side of it the push went: along its local z axis.
+    const [lx, lz] = [Math.sin(prop.yaw), Math.cos(prop.yaw)];
+    const side = dx * lx + dz * lz >= 0 ? 1 : -1;
+    [dx, dz] = [lx * side, lz * side];
+  }
+  const target = Math.min(hinge.maxLean, hinge.minLean + 0.1 * speed);
+  const base = ground(prop.x, prop.z);
+  // Toppling about the foot: θ'' = g·com / (I + com²) · sin θ, with unit mass.
+  const pull = (GRAVITY * spec.com) / (spec.inertia[0] + spec.com * spec.com);
+  const [sy, cy] = [Math.sin(prop.yaw / 2), Math.cos(prop.yaw / 2)];
+  let lean = 0;
+  let rate = 0.4 + speed * 0.12;
+  const frames: number[] = [];
+  const push = () => {
+    // About up × push = (dz, 0, -dx): the top goes with the push.
+    const [s, c] = [Math.sin(lean / 2), Math.cos(lean / 2)];
+    frames.push(prop.x, base, prop.z, ...qmul(dz * s, 0, -dx * s, c, 0, sy, 0, cy));
+  };
+  push();
+  const dt = 1 / (SAMPLE_HZ * SUBSTEPS);
+  for (let frame = 1; frame <= SAMPLE_HZ * MAX_TUMBLE; frame++) {
+    for (let i = 0; i < SUBSTEPS; i++) {
+      rate += pull * Math.sin(lean) * dt;
+      rate *= Math.exp(-dt * 1.2);
+      lean += rate * dt;
+      if (lean >= target) {
+        lean = target;
+        if (rate > 0) rate *= -0.2;
+      }
+    }
+    push();
+    if (target - lean < 0.005 && Math.abs(rate) < 0.05) break;
   }
   return new Float32Array(frames);
 }
