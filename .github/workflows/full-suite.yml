@@ -8,7 +8,10 @@ name: Full suite
 #   - daily, if main changed since the last green run (same gap rule);
 #   - on demand (Actions > Full suite > Run workflow), on any branch;
 #   - on a PR labelled `full-ci`, for changes to tests, netcode or perf that should prove
-#     themselves before merging.
+#     themselves before merging. A push that only brings in main (update-branch, or a rebase
+#     with no other change) doesn't run it again when it passed on the PR's previous head: the
+#     PR's own diff is the same, so the verdict carries over. Closing or merging the PR cancels
+#     its run, so it stops holding runners.
 # On main, green moves `ci-full-green` to the tested commit and closes the "Full CI failing
 # on main" issue; red leaves the tag, so the next push to main runs it again, and opens or
 # updates that issue with the failed tests and the merges since the last green run.
@@ -20,12 +23,12 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, reopened, synchronize, labeled]
+    types: [opened, reopened, synchronize, labeled, closed]
   schedule:
     - cron: '23 7 * * *'
   workflow_dispatch:
 
-# A labelled PR's new push cancels its older full run. Everything else gets a group of its
+# A labelled PR's new push, or its closing, cancels its older full run. Everything else gets a group of its
 # own (so adding some other label never cancels a run); on main the gap rule keeps full runs
 # apart, and only the plan step is serialised (below).
 concurrency:
@@ -44,7 +47,7 @@ env:
 jobs:
   plan:
     name: Plan
-    if: github.event_name != 'pull_request' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
+    if: github.event_name != 'pull_request' || (github.event_name == 'pull_request' && github.event.action != 'closed' && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Two pushes moments apart must not both start a full run: each plan reads the start tag
@@ -54,8 +57,10 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+      checks: read
     outputs:
       full: ${{ steps.decide.outputs.full }}
+      carried: ${{ steps.decide.outputs.carried }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -63,11 +68,34 @@ jobs:
       - id: decide
         env:
           EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
           ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           git fetch --quiet --force origin "+refs/tags/ci-full-*:refs/tags/ci-full-*" || true
+          carried=false
           case "$EVENT" in
-            pull_request|workflow_dispatch) full=true ;;
+            workflow_dispatch) full=true ;;
+            pull_request)
+              full=true
+              # A push that only brought in main: the PR's own diff (from where it meets main) is
+              # unchanged. If the full suite passed on the previous head, carry that verdict over.
+              if [ "$ACTION" = synchronize ] && [ -n "$BEFORE" ] &&
+                 git fetch --quiet origin "$BEFORE" "$AFTER" "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"; then
+                own_diff() { git diff "$(git merge-base "origin/$BASE_REF" "$1")" "$1" | git patch-id --stable | cut -d' ' -f1; }
+                before_diff=$(own_diff "$BEFORE" || true); after_diff=$(own_diff "$AFTER" || true)
+                passed=$(gh api "repos/$GH_REPO/commits/$BEFORE/check-runs?check_name=Full+suite+passed&per_page=100" \
+                  --jq '[.check_runs[] | select(.conclusion == "success")] | length' || echo 0)
+                echo "PR diff before ${BEFORE:0:7}: ${before_diff:-?}, after ${AFTER:0:7}: ${after_diff:-?}. Full suite passed on ${BEFORE:0:7}: $passed run(s)."
+                if [ -n "$before_diff" ] && [ "$before_diff" = "$after_diff" ] && [ "${passed:-0}" -gt 0 ]; then
+                  full=false; carried=true
+                  echo "Only main came in since a green full run: carrying its verdict over."
+                fi
+              fi ;;
             *)
               # First-parent: a merge commit counts once, not once per commit on its branch.
               if git rev-parse --quiet --verify "refs/tags/$GREEN_TAG" >/dev/null; then
@@ -83,6 +111,7 @@ jobs:
           esac
           echo "Full suite: $full"
           echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "carried=$carried" >> "$GITHUB_OUTPUT"
           if [ "$full" = true ] && [ "$ON_MAIN" = true ]; then
             git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
               tag -f -a "$STARTED_TAG" -m "Full suite started: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" HEAD
@@ -90,9 +119,11 @@ jobs:
           fi
 
   # Multiplayer end-to-end tests with real browser clients. The default project is
-  # sharded test by test (every shard starts its own game server and Vite), and the
-  # casino spec, which runs a game server of its own, gets a runner to itself. One
-  # worker per shard: the specs share their shard's game server and count its players.
+  # sharded test by test (every shard starts its own game server and Vite). The heavy
+  # specs (the `casino` project: each walks the map for minutes on a game server of its
+  # own) are split into three groups of about four minutes (E2E_HEAVY_GROUP, see
+  # playwright.config.ts); run on one runner they took 11 to 12 minutes. One worker per
+  # runner: the default specs share their shard's game server and count its players.
   e2e:
     name: End-to-end (${{ matrix.name }})
     needs: plan
@@ -103,14 +134,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: shard 1 of 3
-            args: --project=default --workers=1 --fully-parallel --shard=1/3
-          - name: shard 2 of 3
-            args: --project=default --workers=1 --fully-parallel --shard=2/3
-          - name: shard 3 of 3
-            args: --project=default --workers=1 --fully-parallel --shard=3/3
-          - name: casino
+          - name: shard 1 of 2
+            args: --project=default --workers=1 --fully-parallel --shard=1/2
+          - name: shard 2 of 2
+            args: --project=default --workers=1 --fully-parallel --shard=2/2
+          - name: casino, marine, basketball
             args: --project=casino --no-deps --workers=1
+            heavy: 1
+          - name: water police, bank, helicopter
+            args: --project=casino --no-deps --workers=1
+            heavy: 2
+          - name: other heavy specs
+            args: --project=casino --no-deps --workers=1
+            heavy: 3
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -121,6 +157,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm e2e --trace off ${{ matrix.args }}
+        env:
+          E2E_HEAVY_GROUP: ${{ matrix.heavy }}
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -197,7 +235,7 @@ jobs:
   # The full suite's verdict. On main it moves the green tag or files the failure.
   verdict:
     name: Full suite passed
-    if: always() && needs.plan.outputs.full == 'true'
+    if: always() && (needs.plan.outputs.full == 'true' || needs.plan.outputs.carried == 'true')
     needs: [plan, e2e, perf, image]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -216,7 +254,11 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+      - name: Carried over from the PR's previous head
+        if: needs.plan.outputs.carried == 'true'
+        run: echo "Only main came in since the full suite passed on this PR's previous head; see the Plan job."
       - name: Record the result
+        if: needs.plan.outputs.carried != 'true'
         run: |
           echo "Job results: $RESULTS"
           verdict=success
