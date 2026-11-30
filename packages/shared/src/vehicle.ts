@@ -75,6 +75,10 @@ export interface VehicleState {
   ai?: boolean;
   /** The person at the wheel when no player is (a traffic driver): 0 or missing for nobody, else 1 + their look. Sent, so clients draw them. */
   occupant?: number;
+  /** A police cruiser (drawn in police paint with a light bar). Sent. */
+  police?: boolean;
+  /** Lights and siren on. Sent. */
+  siren?: boolean;
 }
 
 export const VEHICLE_HEALTH = 250;
