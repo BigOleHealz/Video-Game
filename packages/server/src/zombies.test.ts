@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, initPhysics, isBitingLook, isCrawlingLook, MAX_HEALTH, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
+import { Buttons, CITY, POLICE_LOOK, ZOMBIE_ALLIES, ZOMBIE_ALLY_HEALTH, ZOMBIE_ALLY_RESPAWN_TICKS, initPhysics, isBitingLook, isCrawlingLook, MAX_HEALTH, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
 
-/** A room with a player standing on the start marker (peds off, so only the infected are about). */
+/** A Zombie Survival room with a player at the plaza (peds off, so only the infected are about). */
 function setup(options: { police?: boolean } = {}) {
-  const room = new Room(CITY, { peds: 0, ...options });
+  const room = new Room(CITY, { peds: 0, mode: 'zombies', ...options });
   const player = room.addPlayer();
   const put = (x: number, z: number): void => room.sim.setPlayer(player.id, { ...room.state(player.id)!, x, y: 0, z, vx: 0, vz: 0, vehicle: 0 });
   put(ZOMBIE_ZONE.x, ZOMBIE_ZONE.z);
@@ -18,7 +18,7 @@ function setup(options: { police?: boolean } = {}) {
 }
 
 describe('Zombie Survival in a Room', () => {
-  it('starts a countdown when someone steps on the marker, then sends the infected', () => {
+  it('starts a countdown as soon as someone is in the room, then sends the infected', () => {
     const { room, player, run } = setup();
     expect(room.zombies.waves.phase).toBe('idle');
     run(1);
@@ -47,8 +47,8 @@ describe('Zombie Survival in a Room', () => {
     const start = gap();
     run(30 * 8);
     expect(gap()).toBeLessThan(start);
-    // Left alone long enough, the horde gets them.
-    for (let i = 0; i < 30 * 90 && (mine().health ?? MAX_HEALTH) > 0; i++) room.step();
+    // Left alone long enough, the horde gets them, officers or not (it takes a few waves).
+    for (let i = 0; i < 30 * 300 && (mine().health ?? MAX_HEALTH) > 0; i++) room.step();
     expect(mine().health ?? 1).toBeLessThanOrEqual(0);
   });
 
@@ -81,29 +81,52 @@ describe('Zombie Survival in a Room', () => {
   });
 
   it('is over when the player is down, records the game, then clears the street for the next one', () => {
-    const { room, player, run, mine, put } = setup();
+    const { room, player, run, mine } = setup();
     run(ZOMBIE_COUNTDOWN_TICKS + 30);
     expect(room.zombies.zombies.size).toBeGreaterThan(0);
     room.combat.hurt(player.id, 999, room.tick);
     run(2);
     expect(room.zombies.waves.phase).toBe('over');
+    // The result screen, then a clean street; the player has respawned by then, so a new game counts down at once.
     run(30 * 11);
-    expect(room.zombies.waves.phase).toBe('idle');
     expect(room.zombies.zombies.size).toBe(0);
-    // Back on the marker, alive again: a new game.
-    mine().health = MAX_HEALTH;
-    put(ZOMBIE_ZONE.x, ZOMBIE_ZONE.z);
-    run(2);
     expect(room.zombies.waves.phase).toBe('countdown');
+    expect(mine().health).toBeGreaterThan(0);
   });
 
-  it('players who are not in the game are left alone', () => {
-    const { room, run } = setup();
-    const bystander = room.addPlayer();
-    room.sim.setPlayer(bystander.id, { ...room.state(bystander.id)!, x: -40, y: 0, z: -216, vx: 0, vz: 0, vehicle: 0 });
-    run(ZOMBIE_COUNTDOWN_TICKS + 30 * 20);
-    expect(room.zombies.isPlaying(bystander.id)).toBe(false);
-    expect(room.sim.players.get(bystander.id)!.health ?? MAX_HEALTH).toBe(MAX_HEALTH);
+  it('a free-roam room never plays: no game starts and nobody is bitten, even at the plaza', () => {
+    const room = new Room(CITY, { peds: 0 });
+    const p = room.addPlayer();
+    room.sim.setPlayer(p.id, { ...room.state(p.id)!, x: ZOMBIE_ZONE.x, y: 0, z: ZOMBIE_ZONE.z, vx: 0, vz: 0, vehicle: 0 });
+    for (let i = 0; i < ZOMBIE_COUNTDOWN_TICKS + 30 * 20; i++) room.step();
+    expect(room.zombies.waves.phase).toBe('idle');
+    expect(room.zombies.isPlaying(p.id)).toBe(false);
+    expect(room.zombies.zombies.size).toBe(0);
+  });
+
+  it('everyone in the room plays; one who goes down sits out the rest of that game and plays the next', () => {
+    const { room, player, run } = setup();
+    const other = room.addPlayer();
+    run(ZOMBIE_COUNTDOWN_TICKS + 30);
+    expect(room.zombies.isPlaying(player.id)).toBe(true);
+    expect(room.zombies.isPlaying(other.id)).toBe(true);
+    room.combat.hurt(other.id, 999, room.tick);
+    run(2);
+    expect(room.zombies.isPlaying(other.id)).toBe(false);
+    // Back on their feet (respawned) while the game goes on: still sitting out.
+    room.sim.players.get(other.id)!.health = MAX_HEALTH;
+    run(5);
+    expect(room.zombies.isPlaying(other.id)).toBe(false);
+    expect(room.zombies.waves.phase).not.toBe('over');
+    // The game ends when the last player goes down; the next one takes everyone in.
+    room.combat.hurt(player.id, 999, room.tick);
+    for (let i = 0; i < 30 * 12 && room.zombies.waves.phase !== 'countdown'; i++) {
+      room.step();
+      for (const id of [player.id, other.id]) room.sim.players.get(id)!.health = MAX_HEALTH;
+    }
+    expect(room.zombies.waves.phase).toBe('countdown');
+    expect(room.zombies.isPlaying(player.id)).toBe(true);
+    expect(room.zombies.isPlaying(other.id)).toBe(true);
   });
 
   it('tells a newcomer the state once, and everyone when it changes; rooms are separate', () => {
@@ -159,32 +182,32 @@ describe('Zombie Survival in a Room', () => {
     expect(player.id).toBeGreaterThan(0);
   });
 
-  it('a player still on the marker when the result screen ends starts the next game on a clean street', () => {
+  it('when the result screen ends, the next game starts on a clean street', () => {
     const { room, player, run, mine } = setup();
     run(ZOMBIE_COUNTDOWN_TICKS + 60);
     expect(room.zombies.zombies.size).toBeGreaterThan(0);
-    // Down, and straight back up on the marker: the player is there when the game resets.
+    // Down, and straight back up: the player is there when the game resets.
     room.combat.hurt(player.id, 999, room.tick);
     run(2);
     expect(room.zombies.waves.phase).toBe('over');
     for (let i = 0; i < 30 * 12 && room.zombies.waves.phase === 'over'; i++) {
       room.step();
       mine().health = MAX_HEALTH;
-      room.sim.setPlayer(player.id, { ...room.state(player.id)!, x: ZOMBIE_ZONE.x, z: ZOMBIE_ZONE.z, vehicle: 0 });
     }
     run(3);
     expect(room.zombies.waves.phase).toBe('countdown');
     expect(room.zombies.zombies.size).toBe(0);
     expect(room.zombies.isPlaying(player.id)).toBe(true);
   });
-  it('shooting in a zombie game is not phoned in to the police; the same shot off the marker is', () => {
-    // A witness stands 6 m from the shooter, who fires into the air.
-    const shoot = (onMarker: boolean) => {
-      const room = new Room(CITY, { peds: 16, police: true });
+  it('shooting in a zombie game is not phoned in to the police; the same shot in a free-roam room is', () => {
+    // A witness stands 6 m from the shooter, who fires into the air. Zombie rooms run without police on the live
+    // server; this one has them on so the guard in combat is what keeps the shot quiet.
+    const shoot = (zombies: boolean) => {
+      const room = new Room(CITY, { peds: 16, police: true, mode: zombies ? 'zombies' : 'free' });
       const a = room.addPlayer();
       room.police.sessions.get(a.id)!.enabled = true;
       const x = ZOMBIE_ZONE.x;
-      const z = onMarker ? ZOMBIE_ZONE.z : ZOMBIE_ZONE.z + 12;
+      const z = ZOMBIE_ZONE.z;
       room.sim.setPlayer(a.id, { x, y: 0, z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
       for (let i = 0; i < 30; i++) room.step();
       const witness = [...room.peds.peds.values()][0]!;
@@ -206,5 +229,76 @@ describe('Zombie Survival in a Room', () => {
     expect(on.callers).toEqual([]);
     expect(on.stars).toBe(0);
   });
-});
 
+  it('police officers fight on the players\' side: they arrive with the game, show as officers, and nobody gets a star', () => {
+    const { room, player, run } = setup({ police: true });
+    run(1);
+    expect(room.zombies.allies.size).toBe(ZOMBIE_ALLIES);
+    const officers = room.snapshotPeds().filter((p) => p.look >= POLICE_LOOK && p.look < ZOMBIE_LOOK);
+    expect(officers.length).toBe(ZOMBIE_ALLIES);
+    // They make their way to the player, and shoot the infected as they come.
+    run(ZOMBIE_COUNTDOWN_TICKS + 30 * 40);
+    for (const a of room.zombies.allies.values()) expect(Math.hypot(a.x - ZOMBIE_ZONE.x, a.z - ZOMBIE_ZONE.z)).toBeLessThan(15);
+    expect(room.zombies.waves.kills).toBeGreaterThan(0);
+    expect(room.police.view(player.id, room.tick).stars).toBe(0);
+    expect(room.police.officers.size).toBe(0);
+  });
+
+  it('an officer shoots the nearest of the infected and kills it, with shots everyone sees', () => {
+    const { room, run } = setup();
+    run(ZOMBIE_COUNTDOWN_TICKS + 2);
+    const ally = [...room.zombies.allies.values()][0]!;
+    const z = [...room.zombies.zombies.values()][0]!;
+    // One of the infected stands 8 m off the officer on the open plaza.
+    ally.x = ZOMBIE_ZONE.x;
+    ally.z = ZOMBIE_ZONE.z + 2;
+    z.x = ally.x;
+    z.z = ally.z + 8;
+    room.combat.takeShots();
+    let mine = 0;
+    for (let i = 0; i < 30 * 20 && z.health > 0; i++) {
+      // Hold it in place so the test is about the shooting.
+      z.x = ally.x;
+      z.z = ally.z + 8;
+      room.step();
+      mine += room.combat.takeShots().filter((s) => s.shooter === ally.id).length;
+    }
+    expect(z.health).toBe(0);
+    expect(mine).toBeGreaterThan(0);
+  });
+
+  it('the infected bite officers too; one who falls is replaced a while later, and players can hit them', () => {
+    const { room, run, put } = setup();
+    run(ZOMBIE_COUNTDOWN_TICKS + 2);
+    // The player is far off; the officer is the nearest prey for the zombie beside them.
+    put(ZOMBIE_ZONE.x, ZOMBIE_ZONE.z - 60);
+    const ally = [...room.zombies.allies.values()][0]!;
+    expect(room.zombies.targets().some((t) => t.id === ally.id)).toBe(true);
+    expect(room.zombies.owns(ally.id)).toBe(true);
+    const z = [...room.zombies.zombies.values()][0]!;
+    for (let i = 0; i < 30 * 60 && ally.health > 0; i++) {
+      z.x = ally.x;
+      z.z = ally.z + 1;
+      z.health = 50;
+      ally.nextShot = room.tick + 100;
+      room.step();
+    }
+    expect(ally.health).toBe(0);
+    expect(room.zombies.isAlive(ally.id)).toBe(false);
+    const standing = () => [...room.zombies.allies.values()].filter((a) => a.health > 0).length;
+    expect(standing()).toBe(ZOMBIE_ALLIES - 1);
+    run(ZOMBIE_ALLY_RESPAWN_TICKS + 2);
+    expect(standing()).toBe(ZOMBIE_ALLIES);
+    // A stray bullet hurts an officer (no crime: there are no police to call here).
+    const other = [...room.zombies.allies.values()].find((a) => a.health > 0)!;
+    room.combat.hurt(other.id, 10, room.tick, 1);
+    expect(other.health).toBe(ZOMBIE_ALLY_HEALTH - 10);
+  });
+
+  it('a free-roam room has no allied officers', () => {
+    const room = new Room(CITY, { peds: 0 });
+    room.addPlayer();
+    for (let i = 0; i < 60; i++) room.step();
+    expect(room.zombies.allies.size).toBe(0);
+  });
+});
