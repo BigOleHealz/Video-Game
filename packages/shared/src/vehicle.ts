@@ -12,9 +12,17 @@ export type CrashHandler = (v: VehicleState, incoming: number) => void;
 /** Told when a car hits another car, with the closing speed (m/s). The server lets go of traffic it knocks hard. */
 export type BumpHandler = (v: VehicleState, other: VehicleState, closing: number) => void;
 
+/**
+ * Called when the car runs into a knockable prop (a sunbed, a bin), with the car's velocity and how fast it closes on
+ * it. Returns the share of its speed the car keeps when the prop is knocked flying, or null when it holds (the car
+ * stops at it like a wall).
+ */
+export type KnockHandler = (v: VehicleState, hit: SweepHit & { prop: number }, vx: number, vz: number, incoming: number) => number | null;
+
 /** What a step of driving may touch besides the car itself. */
 export interface VehicleHooks {
   impact?: ImpactHandler;
+  knock?: KnockHandler;
   crash?: CrashHandler;
   /** Looks up the car a sweep ran into, so the two trade momentum. Without it other cars are walls. */
   vehicle?: (id: number) => VehicleState | undefined;
@@ -415,8 +423,9 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
   let remaining = 1;
   let contacted = false;
   let breaks = 0;
+  let knocks = 0;
   let hardest = 0;
-  for (let pass = 0; pass < 2 + breaks && remaining > 1e-7; pass++) {
+  for (let pass = 0; pass < 2 + breaks + knocks && remaining > 1e-7; pass++) {
     const hit = physics.sweepBox(v.id, v.x, v.z, v.yaw, mx * remaining, mz * remaining);
     const fraction = hit ? hit.fraction : 1;
     v.x += mx * remaining * fraction;
@@ -425,6 +434,18 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
     contacted = true;
     remaining *= 1 - fraction;
     const into = Math.max(0, -(vx * hit.nx + vz * hit.nz));
+    // A sunbed or a bin goes flying and the car carries on, a little slower. No damage.
+    if (hit.prop !== undefined && hooks?.knock && knocks < 4) {
+      const keep = hooks.knock(v, hit as SweepHit & { prop: number }, vx, vz, into);
+      if (keep !== null) {
+        knocks++;
+        vx *= keep;
+        vz *= keep;
+        mx *= keep;
+        mz *= keep;
+        continue;
+      }
+    }
     if (hit.chunk !== undefined && hooks?.impact && breaks < 3) {
       if (hooks.impact(v, hit as SweepHit & { chunk: number }, into)) {
         // Smashing through a panel still hurts, but less than stopping dead against it.

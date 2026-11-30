@@ -46,6 +46,7 @@ import { Volley, VOLLEY_WATCH_RADIUS } from './volley';
 import { VolleyView } from './volley-view';
 import { BeachClubView } from './beach-club-view';
 import { BeachView } from './beach-view';
+import { PropsView } from './props-view';
 import { rideAttitude, RidesView, SkateParkView, type RidePose } from './ride-view';
 import { poseRider, riderPlacement, type RiderFrame } from './ride-pose';
 import { SkateUi } from './skate';
@@ -481,6 +482,8 @@ async function main(): Promise<void> {
   /** Harbor Key beach's sunbeds, umbrellas and dune grass. */
   const beachView = new BeachView(CITY, profile);
   world.scene.add(beachView.group);
+  /** Knockable props (the sunbeds): the server's knocked list into our prediction, and each knocked prop's tumble. */
+  const propsView = new PropsView(sim, CITY.lands, (id, pose) => beachView.placeProp(id, pose));
   /** Harbor Key Skate Park: the pad and its fun boxes and rails, the boards and bikes, and the run's line and calls. */
   const skateParkView = new SkateParkView();
   world.scene.add(skateParkView.group);
@@ -545,6 +548,9 @@ async function main(): Promise<void> {
   let playerId = 0;
   let status = 'connecting';
   let lastSnapshotAt = 0;
+  /** Our estimate of the server's current tick (fractional). Knocks are stamped and tumbles timed with it. */
+  const serverTick = (): number => buffer.latestTick + (performance.now() - lastSnapshotAt) / 1000 / TICK_DT;
+  sim.clock = () => Math.round(serverTick());
   let snapshotCount = 0;
 
   const connection = new Connection(serverUrl(), {
@@ -683,6 +689,9 @@ async function main(): Promise<void> {
     },
     onBirds(state) {
       birds.update(state);
+    },
+    onProps(state) {
+      propsView.update(state, serverTick());
     },
     onSpear(state) {
       spearUi.update(state);
@@ -835,6 +844,7 @@ async function main(): Promise<void> {
     get seaLife() { return { drawn: seaLife.drawn, bites: seaLife.bites }; },
     /** The reef: fish drawn, its last state, the speargun's line and the last catch banner. */
     get birds() { return { drawn: birds.drawn, state: birds.latest, feathers: birds.feathersFlying }; },
+    get props() { return { ...propsView.counts, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
     get reef() { return { drawn: reefFish.drawn, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
@@ -1442,6 +1452,7 @@ async function main(): Promise<void> {
     }
     beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT, camera.position);
     beachView.update(camera.position);
+    propsView.frame(serverTick());
     debug.peds = peds;
     // The basketball: in its holder's hands as they're drawn, or replaying the server's shot.
     const poseOf = (id: number): Pose | null => {
@@ -1594,6 +1605,7 @@ async function main(): Promise<void> {
     volleyView.dispose();
     beachClubView.dispose();
     beachView.dispose();
+    propsView.dispose();
     skateParkView.dispose();
     ridesView.dispose();
     skateUi.dispose();
