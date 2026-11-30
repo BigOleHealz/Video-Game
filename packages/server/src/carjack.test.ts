@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, initPhysics, MAX_HEALTH, signalLight, TICK_DT, VEHICLE_HEALTH, type Lane } from '@game/shared';
+import { Buttons, initPhysics, MAX_HEALTH, PUNCH_WINDUP, signalLight, TICK_DT, VEHICLE_HEALTH, type Lane } from '@game/shared';
 import { Room } from './room';
 import { EJECT_DOWN_TICKS, PUNCH_DAMAGE } from './pedestrians';
 
@@ -98,6 +98,46 @@ describe('carjacking', () => {
     const ped = room.snapshotPeds().find((q) => q.id === driver!.id)!;
     const me = room.state(p.id)!;
     expect(Math.hypot(ped.x - me.x, ped.z - me.z)).toBeLessThan(1.6);
+  });
+
+  /** A thief out of the car again with its driver fighting them, and the driver's swing events from here on. */
+  function brawl(room: Room) {
+    room.peds.fightChance = 1;
+    const { v, p } = stoppedCar(room);
+    use(room, p.id);
+    const [driver] = pedsNear(room, v.x, v.z, 4);
+    run(room, 5);
+    use(room, p.id);
+    room.combat.takeSwings();
+    const events: { tick: number; kind: string; target: number }[] = [];
+    const watch = () => {
+      for (const s of room.combat.takeSwings()) if (s.attacker === driver!.id) events.push({ tick: room.tick, kind: s.kind, target: s.target });
+    };
+    return { p, driver: driver!, events, watch };
+  }
+
+  it('a fighter winds up each punch: the swing goes out as it is thrown, the hit lands PUNCH_WINDUP ticks later', () => {
+    const room = new Room();
+    const { p, events, watch } = brawl(room);
+    run(room, EJECT_DOWN_TICKS + 30 * 3, watch);
+    const first = events.findIndex((e) => e.kind === 'swing');
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(events[first + 1]).toEqual({ tick: events[first]!.tick + PUNCH_WINDUP, kind: 'person', target: p.id });
+  });
+
+  it('stepping back while a punch winds up makes it miss', () => {
+    const room = new Room();
+    const { p, driver, events, watch } = brawl(room);
+    for (let i = 0; i < EJECT_DOWN_TICKS + 30 * 3 && !events.some((e) => e.kind === 'swing'); i++) run(room, 1, watch);
+    expect(events.some((e) => e.kind === 'swing')).toBe(true);
+    const hp = room.snapshotPlayers().find((q) => q.id === p.id)!.health;
+    const me = room.state(p.id)!;
+    const ped = room.snapshotPeds().find((q) => q.id === driver.id)!;
+    const d = Math.hypot(me.x - ped.x, me.z - ped.z) || 1;
+    room.sim.setPlayer(p.id, { ...me, x: ped.x + ((me.x - ped.x) / d) * 2.5, z: ped.z + ((me.z - ped.z) / d) * 2.5 });
+    run(room, PUNCH_WINDUP, watch);
+    expect(events.filter((e) => e.kind === 'person')).toEqual([]);
+    expect(room.snapshotPlayers().find((q) => q.id === p.id)!.health).toBe(hp);
   });
 
   it('a fighter gives up once the thief drives off', () => {

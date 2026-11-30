@@ -14,12 +14,13 @@ R=assets/animations/rocketbox
   idle=$R/f_idle_neutral_01.max.fbx walk=$R/f_walk_neutral.max.fbx jog=$R/f_run_neutral.max.fbx sprint=$R/f_run_fast_01.max.fbx \
   crouchIn=$R/f_crouch_in.max.fbx crouchIdle=$R/f_crouch_idle.max.fbx crouchOut=$R/f_crouch_out.max.fbx \
   doorPull=$R/f_try_door_outwards.max.fbx \
-  swim=assets/animations/quaternius/swim-fwd.glb tread=assets/animations/quaternius/swim-idle.glb
+  swim=assets/animations/quaternius/swim-fwd.glb tread=assets/animations/quaternius/swim-idle.glb \
+  punchJab=assets/animations/quaternius/punch-jab.glb punchCross=assets/animations/quaternius/punch-cross.glb
 ```
 
 The male set is the same with `m_` files on `Male_Adult_09.fbx`. Rocketbox has no kneel, hands-up or
 get-up clips; the crouch clips are the closest (hostages, getting up after a ragdoll), and `doorPull` stands in for opening a car door.
-It has no swimming either: `swim` and `tread` are Quaternius's (CC0) swim clips, retargeted from their
+It has no swimming or fighting either: `swim`, `tread`, `punchJab` and `punchCross` are Quaternius's (CC0) clips, retargeted from their
 T-posed UE rig onto the A-posed Bip01 rig. Their root sits at the waterline, so the client lifts a swimmer by `SWIM_DRAFT`.
 
 The second argument supplies materials by name; the committed character itself works.

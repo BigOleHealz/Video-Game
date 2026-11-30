@@ -134,6 +134,27 @@ export function crouchWeight(c: CrouchState, outDuration: number): number {
 
 /** Seconds a ragdoll blends into the crouch before the stand-up plays, and the hand-back to walking at its end. */
 export const GETUP_INTO_CROUCH = 0.4;
+
+/**
+ * Street-fight punches (Quaternius jab and cross, CC0, retargeted onto Bip01 by tools/rig), with each clip's contact
+ * moment: the hand is furthest out at 0.2 s in the jab and 0.27 s in the cross (sampled from the built clips).
+ */
+export const PUNCH_CLIPS = [
+  { name: 'punchJab', contact: 0.2 },
+  { name: 'punchCross', contact: 0.27 },
+] as const;
+/** Seconds a punch takes to come up out of locomotion into the guard, and to settle back after it. */
+export const PUNCH_FADE_IN = 0.1;
+export const PUNCH_FADE_OUT = 0.2;
+
+/**
+ * Weight of a punch layer `elapsed` seconds after it was thrown, at clip time `time` in a clip `duration` long: up
+ * into the guard, held through the punch, and back down over the end of the clip. 0 once the clip is over.
+ */
+export function punchWeight(elapsed: number, time: number, duration: number): number {
+  if (time >= duration) return 0;
+  return Math.max(0, Math.min(1, elapsed / PUNCH_FADE_IN, (duration - time) / PUNCH_FADE_OUT));
+}
 const GETUP_HANDBACK = 0.25;
 
 /** Plays idle and blended gaits on one avatar, driven by how fast it actually moves. */
@@ -156,6 +177,10 @@ export class Locomotion {
   private crouchState: CrouchState = { phase: 'stand', t: 0 };
   /** Crouch (hostages, cover) when the clip set has the crouch clips; otherwise ignored. */
   crouch = false;
+  private punches: THREE.AnimationAction[] = [];
+  /** The punch in the air: which clip, seconds since it was thrown, and clip time (negative while holding the guard). */
+  private punching: { clip: number; elapsed: number; time: number } | null = null;
+  private punchCount = 0;
 
   /** Smoothed horizontal speed, m/s. */
   get speed(): number {
@@ -176,6 +201,14 @@ export class Locomotion {
       return a;
     };
     this.idle = action('idle');
+    if (PUNCH_CLIPS.every((c) => clips.has(c.name))) {
+      this.punches = PUNCH_CLIPS.map((c) => {
+        const a = action(c.name);
+        a.timeScale = 0; // timed by hand so contact lands on the server's tick
+        a.setEffectiveWeight(0);
+        return a;
+      });
+    }
     this.gaits = GAITS.map((g) => {
       const a = action(g);
       a.timeScale = 0; // timed by the shared phase
@@ -201,6 +234,17 @@ export class Locomotion {
         this.crouchClips = { in: into, hold: this.rise.idle, out: this.rise.out };
       }
     }
+  }
+
+  /**
+   * Throws a punch that lands `lead` seconds from now (the server's wind-up), alternating jab and cross. Ignored
+   * without the punch clips. A punch thrown while one is in the air replaces it.
+   */
+  punch(lead: number): void {
+    if (this.punches.length === 0) return;
+    const clip = this.punchCount++ % this.punches.length;
+    for (const a of this.punches) a.setEffectiveWeight(0);
+    this.punching = { clip, elapsed: 0, time: PUNCH_CLIPS[clip]!.contact - lead };
   }
 
   /**
@@ -273,9 +317,25 @@ export class Locomotion {
         gait = 1;
       }
     }
-    this.idle.setEffectiveWeight(blend.idle * gait * land * (1 - crouched));
+    let punched = 0;
+    if (this.punching && this.rising < 0) {
+      const p = this.punching;
+      p.elapsed += dt;
+      p.time += dt;
+      const a = this.punches[p.clip]!;
+      const duration = a.getClip().duration;
+      punched = punchWeight(p.elapsed, Math.max(0, p.time), duration) * (1 - crouched);
+      a.setEffectiveWeight(punched);
+      a.time = Math.min(duration, Math.max(0, p.time));
+      if (p.time >= duration) {
+        a.setEffectiveWeight(0);
+        this.punching = null;
+      }
+    }
+    const stand = (1 - crouched) * (1 - punched);
+    this.idle.setEffectiveWeight(blend.idle * gait * land * stand);
     this.gaits.forEach((a, i) => {
-      a.setEffectiveWeight(blend.gaits[i]! * gait * land * (1 - crouched));
+      a.setEffectiveWeight(blend.gaits[i]! * gait * land * stand);
       a.time = this.phase * a.getClip().duration;
     });
     if (this.swim && this.tread) {
