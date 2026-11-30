@@ -208,6 +208,21 @@ export function steerLimit(speed: number): number {
   return Math.min(CHEETAH.fullLock, (WHEELBASE * CHEETAH.gripFront * G) / (pace * pace) + 0.6 * CHEETAH.peakSlip);
 }
 
+/**
+ * Front road-wheel angle (rad, positive right) from the steering and the car's motion: the input
+ * scaled to what grip can use, plus the counter-steer assist in a slide (the wheels turning toward
+ * where the car is going, as caster does with light hands, so a thumb on a touch stick can catch
+ * it). The renderer draws the front wheels at this angle.
+ */
+export function wheelAngle(v: Pick<VehicleState, 'speed' | 'lateral' | 'spin' | 'steer'>): number {
+  const pace = Math.abs(v.speed);
+  const travel = pace > 0.5 ? Math.atan2(v.lateral + FRONT * v.spin, pace) : 0;
+  const beta = Math.atan2(v.lateral, Math.max(pace, CRAWL));
+  const slide = clamp((Math.abs(beta) - 0.06) / 0.16, 0, 1);
+  const delta = v.steer * steerLimit(v.speed) * (1 - 0.5 * slide) + slide * 0.85 * travel * Math.sign(v.speed || 1);
+  return clamp(delta, -CHEETAH.fullLock, CHEETAH.fullLock);
+}
+
 /** Moves the steering toward the input; it slows with speed, like the old steerRoadWheels. */
 export function steerWheels(v: VehicleState, input: number, dt: number): void {
   const speed = Math.abs(v.speed);
@@ -305,14 +320,10 @@ function integrate(v: VehicleState, want: number, drive: boolean, braking: boole
   const circleF = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxF) / (CHEETAH.gripLong * loadF))) ** 2);
   const circleR = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxR) / (CHEETAH.gripLong * loadR))) ** 2);
 
-  // Front axle. Counter-steer assist: in a slide the wheels turn toward where the car is going,
-  // as caster does with light hands, so a thumb on a touch stick can catch it.
+  // Front axle, with the counter-steer assist in wheelAngle.
   const frontLat = lat + FRONT * w;
-  const travel = pace > 0.5 ? Math.atan2(frontLat, pace) : 0;
   const beta = Math.atan2(lat, Math.max(pace, CRAWL));
-  const slide = clamp((Math.abs(beta) - 0.06) / 0.16, 0, 1);
-  const limit = steerLimit(u);
-  const delta = clamp(v.steer * limit * (1 - 0.5 * slide) + slide * 0.85 * travel * Math.sign(u || 1), -CHEETAH.fullLock, CHEETAH.fullLock);
+  const delta = wheelAngle(v);
   const cd = Math.cos(delta);
   const sd = Math.sin(delta);
   const rollF = u * cd + frontLat * sd;
