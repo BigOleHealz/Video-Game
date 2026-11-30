@@ -25,6 +25,11 @@ export interface WeaponDef {
   vehicleDamage?: number;
   /** Guns with a scope: the camera's field of view (degrees) while aiming through it. */
   scopeFov?: number;
+  /** Shotguns: pellets per shot, each a round of `damage`, spread in a cone of `spread` radians (half-angle). */
+  pellets?: number;
+  spread?: number;
+  /** Shotguns: pellets lose damage past this distance, down to a quarter at `range`. */
+  falloff?: number;
 }
 
 /** Index into WEAPONS for each weapon, so code never relies on the list's order by number. */
@@ -35,6 +40,7 @@ export const Weapon = {
   Bat: 3,
   Sword: 4,
   Fists: 5,
+  Shotgun: 6,
 } as const;
 
 /**
@@ -57,15 +63,18 @@ export const WEAPONS: readonly WeaponDef[] = [
   // Bare fists, always to hand: a jab or a cross every half second, 10 to put someone down. Lands on the same
   // wind-up as a street fighter's punch, so the client's jab and cross clips meet it on time.
   { name: 'fists', kind: 'melee', damage: 10, headshot: 1, interval: 14, magazine: 0, reloadTicks: 0, range: 1.0, windup: PUNCH_WINDUP, arc: 0.8, vehicleDamage: 1 },
+  // 12-gauge pump shotgun (a Remington 870): nine 00-buckshot pellets in a 3.4-degree cone, a pump a second, five in
+  // the tube. Point blank all nine put anyone down; past 12 m they spread and weaken (a quarter at 45 m).
+  { name: 'shotgun', kind: 'gun', damage: 16, headshot: 1.5, interval: 27, magazine: 5, reloadTicks: Math.round(2.8 * TICK_HZ), range: 45, pellets: 9, spread: 0.06, falloff: 12 },
 ];
 
 /** Bit per weapon in a player's inventory. */
 export const weaponBit = (weapon: number): number => 1 << weapon;
 /**
- * What everyone starts (and respawns) with: the carbine and the sidearm (kept for testing), and fists, which are
- * never dropped. The rest are picked up.
+ * What everyone starts (and respawns) with: the carbine, the sidearm and the shotgun (kept for testing), and fists,
+ * which are never dropped. The rest are picked up.
  */
-export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Fists);
+export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Fists);
 
 /**
  * Where guns come from. `testing` (the default, and what the live game runs) starts everyone with the carbine and the
@@ -167,6 +176,49 @@ export function aimRay(x: number, y: number, z: number, yaw: number, pitch: numb
     dy: Math.sin(pitch),
     dz: -Math.cos(yaw) * cp,
   };
+}
+
+/**
+ * A shotgun's pellets: `n` unit rays about `ray`, one down the middle and the rest spread over a disc of half-angle
+ * `spread` (a sunflower pattern, turned by `seed` so no two shots land the same). Deterministic for a seed.
+ */
+export function pelletRays(ray: Ray, n: number, spread: number, seed: number): Ray[] {
+  // Two axes across the ray.
+  let ux = -ray.dz;
+  const uy = 0;
+  let uz = ray.dx;
+  let l = Math.hypot(ux, uz);
+  if (l < 1e-6) {
+    ux = 1;
+    uz = 0;
+    l = 1;
+  }
+  ux /= l;
+  uz /= l;
+  const vx = ray.dy * uz - ray.dz * uy;
+  const vy = ray.dz * ux - ray.dx * uz;
+  const vz = ray.dx * uy - ray.dy * ux;
+  const turn = ((seed * 2654435761) >>> 0) / 4294967296 * Math.PI * 2;
+  const out: Ray[] = [];
+  for (let i = 0; i < n; i++) {
+    const r = i === 0 ? 0 : Math.tan(spread) * Math.sqrt(i / (n - 1));
+    const a = turn + i * 2.399963;
+    const ox = Math.cos(a) * r;
+    const oy = Math.sin(a) * r;
+    const dx = ray.dx + ux * ox + vx * oy;
+    const dy = ray.dy + uy * ox + vy * oy;
+    const dz = ray.dz + uz * ox + vz * oy;
+    const k = 1 / Math.hypot(dx, dy, dz);
+    out.push({ ox: ray.ox, oy: ray.oy, oz: ray.oz, dx: dx * k, dy: dy * k, dz: dz * k });
+  }
+  return out;
+}
+
+/** A round's damage at `distance`: full to the weapon's falloff, then down to a quarter at its range. */
+export function roundDamage(weapon: WeaponDef, distance: number): number {
+  if (weapon.falloff === undefined || distance <= weapon.falloff) return weapon.damage;
+  const t = Math.min(1, (distance - weapon.falloff) / Math.max(1e-6, weapon.range - weapon.falloff));
+  return weapon.damage * (1 - 0.75 * t);
 }
 
 /** Distance along a unit ray to a sphere, or null. */
