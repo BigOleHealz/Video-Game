@@ -72,11 +72,15 @@ test('a wanted swimmer brings out a police boat, lights flashing, that closes in
   await game(page, (g) => g.press('KeyW', true));
   const z = 32;
   const x0 = (await game(page, (g) => g.self))!.x;
-  await expect.poll(() => steer(page, x0, z), { timeout: 30_000, intervals: [100] }).toBeLessThan(1);
+  // Clear of the tower's south edge is enough: officers jostle a sprinter, so don't ask for an exact stop.
+  await expect.poll(async () => { await steer(page, x0, z); return (await game(page, (g) => g.self))!.z; }, { timeout: 30_000, intervals: [100] }).toBeLessThan(34);
   await expect.poll(async () => { await steer(page, 60, z); return (await game(page, (g) => g.self))!.mode ?? 0; }, { timeout: 90_000, intervals: [100] }).toBe(MODE_SWIM);
   await expect.poll(() => steer(page, 62, z), { timeout: 30_000, intervals: [100] }).toBeLessThan(2);
   await game(page, (g) => g.press('KeyW', false));
   await game(page, (g) => g.press('ShiftLeft', false));
+
+  // Still wanted on arrival: a player shot dead on the way respawns clear, and then no boat ever comes.
+  expect(await game(page, (g) => g.wanted?.stars ?? 0), 'still wanted in the water').toBeGreaterThan(0);
 
   // A patrol boat comes for them, siren on and its light bar drawn, and closes to hailing range.
   const patrol = () => game(page, (g) => {
