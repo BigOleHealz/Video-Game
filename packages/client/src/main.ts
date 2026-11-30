@@ -2000,7 +2000,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           towerRecaptured = true;
           resortTower.invalidateReflection();
         }
-        world.withoutShadowUpdate(() => resortTower!.stepReflection(renderer, world.pmrem, world.scene, hour, profile.tier === 'medium' ? 128 : 256));
+        world.withoutShadowUpdate(() => resortTower!.stepReflection(renderer, world.pmrem, world.scene, hour, profile.tier === 'medium' ? 128 : 256, now));
       } else resortTower.expireReflection(hour);
     }
     resortLights?.update(now / 1000);
