@@ -67,6 +67,23 @@ export const weaponBit = (weapon: number): number => 1 << weapon;
  */
 export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Fists);
 
+/**
+ * Where guns come from. `testing` (the default, and what the live game runs) starts everyone with the carbine and the
+ * sidearm. `street` is the planned launch rule: everyone starts with a bat (and fists), and guns are found: lying on
+ * the map (STREET_GUN_SPOTS) or dropped by police officers who go down. Switched by the server's ARMORY env.
+ */
+export type Armory = 'testing' | 'street';
+export const ARMORIES: readonly Armory[] = ['testing', 'street'];
+
+/** What each armory starts and respawns people with, and the weapon in their hands. Fists are always carried. */
+export const LOADOUTS: Record<Armory, { owned: number; weapon: number }> = {
+  testing: { owned: STARTING_WEAPONS, weapon: Weapon.Carbine },
+  street: { owned: weaponBit(Weapon.Bat) | weaponBit(Weapon.Fists), weapon: Weapon.Bat },
+};
+
+/** The weapon a police officer drops when they go down, under the street armory. */
+export const OFFICER_DROP = Weapon.Sidearm;
+
 /** The next weapon in `owned` after `current`, wrapping round; `current` if it's the only one. */
 export function nextWeapon(owned: number, current: number): number {
   for (let i = 1; i <= WEAPONS.length; i++) {
