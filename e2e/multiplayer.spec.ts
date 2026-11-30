@@ -302,7 +302,17 @@ test('traffic drives the grid and both players see the same cars', async ({ brow
     const other = ob.find(([bid]) => bid === id);
     if (other) expect(other[1]).toBe(o);
   }
-  await expect.poll(() => game(a, (g) => (g as unknown as { driversDrawn: number }).driversDrawn), { timeout: 10_000 }).toBeGreaterThan(0);
+  // Drivers are drawn within the tier's range of the camera (40 m on low), and ten cars on the whole
+  // map often leave none that close to spawn for longer than any timeout. So bring the camera to
+  // the nearest occupied car (following it as it drives) rather than waiting for traffic to pass.
+  type Seen = { vehicles: (Car & { occupant: number })[]; view: number[] | null; driversDrawn: number };
+  await expect.poll(() => game(a, (g) => {
+    const d = g as unknown as Seen;
+    const car = d.vehicles.find((v) => v.id >= 100 && v.occupant > 0);
+    if (car) d.view = [car.x + 6, 4, car.z + 6, car.x, 1, car.z];
+    return d.driversDrawn;
+  }), { timeout: 10_000 }).toBeGreaterThan(0);
+  await game(a, (g) => { (g as unknown as Seen).view = null; });
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
