@@ -15,6 +15,9 @@ import {
   CASINO_ROOM,
   CASINO_STATICS,
   inCasinoRoom,
+  ROULETTE_REACH,
+  ROULETTE_TABLE,
+  SLOT_ISLANDS,
   type StaticBox,
 } from './geometry';
 
@@ -44,6 +47,25 @@ describe('casino pocket room', () => {
     // The pocket rooms sit side by side south of the map: they may not share any floor.
     const apart = east + 1 < BANK_ROOM.west || west - 1 > BANK_ROOM.east || CASINO_ROOM.z + CASINO_ROOM.hz + 1 < BANK_ROOM.north || north - 1 > BANK_ROOM.south;
     expect(apart).toBe(true);
+  });
+});
+
+describe('roulette table', () => {
+  it('stands on the floor clear of the other tables and the slot islands, with room to stand on its south side', () => {
+    const t = ROULETTE_TABLE;
+    const west = CASINO_ROOM.x - CASINO_ROOM.hx;
+    const east = CASINO_ROOM.x + CASINO_ROOM.hx;
+    expect(t.x - t.hx).toBeGreaterThan(-60 + 0.5);
+    expect(t.x + t.hx).toBeLessThan(east - 1);
+    expect(t.x - t.hx).toBeGreaterThan(west);
+    for (const i of SLOT_ISLANDS) expect(t.z + t.hz + 0.8 < i.z - i.hz || Math.abs(t.x - i.x) > t.hx + i.hx + 0.8).toBe(true);
+    // A player standing a metre south of the table can reach it and is not inside a static.
+    const stand = { x: t.x, z: t.z + t.hz + 1 };
+    expect(Math.hypot(stand.x - t.x, stand.z - t.z)).toBeLessThanOrEqual(ROULETTE_REACH);
+    for (const b of CASINO_STATICS.slice(4)) {
+      if (b.hx === t.hx && b.hz === t.hz) continue;
+      expect(blocked(b, stand.x, stand.z), `${b.x},${b.z}`).toBe(false);
+    }
   });
 });
 
