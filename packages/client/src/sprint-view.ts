@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { vertexColor } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SPRINT_GATES, SPRINT_GATE_RADIUS, type SprintStateMessage } from '@game/shared';
 
@@ -15,10 +16,10 @@ export function gateRoles(you: SprintStateMessage['you']): GateRole[] {
 }
 
 const COLORS: Record<GateRole, [number, number, number, number]> = {
-  start: [1, 0.83, 0.3, 0.7],
-  next: [0.3, 1, 0.53, 0.8],
-  taken: [0.29, 0.33, 0.38, 0.35],
-  later: [0.3, 0.62, 1, 0.55],
+  start: [1, 0.8, 0.1, 0.95],
+  next: [0.1, 1, 0.4, 0.95],
+  taken: [0.29, 0.33, 0.38, 0.5],
+  later: [0.15, 0.5, 1, 0.85],
 };
 
 /**
@@ -38,9 +39,11 @@ export class SprintView {
 
   constructor() {
     this.group.name = 'marina-sprint';
-    this.material = new THREE.MeshBasicNodeMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-    const ring = new THREE.RingGeometry(SPRINT_GATE_RADIUS - 0.8, SPRINT_GATE_RADIUS, 48).rotateX(-Math.PI / 2);
-    const column = new THREE.CylinderGeometry(0.22, 0.22, 9, 10).translate(0, 4.5, 0);
+    this.material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    this.material.colorNode = vertexColor().rgb;
+    this.material.opacityNode = vertexColor().a;
+    const ring = new THREE.RingGeometry(SPRINT_GATE_RADIUS - 1.3, SPRINT_GATE_RADIUS, 48).rotateX(-Math.PI / 2);
+    const column = new THREE.CylinderGeometry(0.35, 0.35, 12, 10).translate(0, 6, 0);
     this.ringVerts = ring.attributes.position!.count;
     this.columnVerts = column.attributes.position!.count;
     const build = (base: THREE.BufferGeometry, y: number, verts: number): [THREE.Mesh, THREE.BufferAttribute] => {
@@ -55,7 +58,7 @@ export class SprintView {
       this.group.add(mesh);
       return [mesh, colors];
     };
-    [, this.ringColors] = build(ring, 0.07, this.ringVerts);
+    [, this.ringColors] = build(ring, 0.2, this.ringVerts);
     [, this.columnColors] = build(column, 0, this.columnVerts);
     ring.dispose();
     column.dispose();
