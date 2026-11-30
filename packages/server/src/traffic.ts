@@ -1,6 +1,7 @@
 import {
   buildLanes,
   CHEETAH,
+  CITY,
   createRng,
   createVehicle,
   settleBody,
@@ -11,6 +12,7 @@ import {
   turnPose,
   VEHICLE_HEALTH,
   WRECK_RESPAWN_TICKS,
+  type BlockLayout,
   type Lane,
   type TurnPath,
   type Rng,
@@ -26,8 +28,29 @@ import { POLICE_LOOKS } from './police';
 export const TRAFFIC_ID_BASE = 100;
 /** Traffic ids wrap below here; police cruisers use the range above. */
 export const TRAFFIC_ID_END = 0xe000;
+/**
+ * Metres of drivable lane per traffic car, so the count follows the road network as it grows. At 85 m
+ * the mainland's 2.9 km of lanes carry 34 cars, and a car passes the spawn every few seconds (at 10
+ * cars there were gaps of 25 s with none in sight).
+ */
+export const TRAFFIC_SPACING = 85;
+/**
+ * The most traffic cars at once, whatever the road length. Each car costs about 4 µs of server tick
+ * (60 cars measured at 0.5 ms a tick for traffic at full CPU, so double that on the 0.5 CPU server)
+ * and 40 bytes in every snapshot (15 a second to every client), and the snapshot's vehicle count is one byte.
+ */
+export const TRAFFIC_MAX = 48;
+
+/** Traffic cars for a layout: one per TRAFFIC_SPACING metres of lane a driver can keep going on, up to TRAFFIC_MAX. */
+export function trafficFor(layout: BlockLayout): number {
+  const lanes = buildLanes(layout);
+  const routable = routableLanes(lanes);
+  const length = lanes.reduce((n, l) => n + (routable[l.id] ? l.length : 0), 0);
+  return Math.min(TRAFFIC_MAX, Math.round(length / TRAFFIC_SPACING));
+}
+
 /** Cars on the mainland grid at once. */
-export const TRAFFIC_COUNT = 10;
+export const TRAFFIC_COUNT = trafficFor(CITY);
 /** Town cruising speed, m/s (about 40 km/h); each driver keeps their own pace around it. */
 export const CRUISE_SPEED = 11;
 /** Fastest any turn is taken, m/s. Tighter turns go slower (see turnSpeed). */
