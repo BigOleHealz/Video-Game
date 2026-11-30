@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
-import { jackPull, JACK_TICKS, towerRoomAt } from '@game/shared';
+import { jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -380,6 +380,13 @@ async function main(): Promise<void> {
       bags.set(snapshot.drops ?? []);
       pickupsView.sync(snapshot.pickups ?? []);
       for (const s of snapshot.swings ?? []) {
+        // A street fighter's punch: the swing as it's thrown (landing after the server's wind-up), the thud as it lands.
+        if (snapshot.peds.some((p) => p.id === s.attacker)) {
+          if (s.kind === 'swing') pedView.punch(s.attacker, PUNCH_WINDUP * TICK_DT);
+          const at = s.kind === 'person' ? whereIs(s.target, snapshot) : null;
+          if (at) audio.punch(at);
+          continue;
+        }
         const weapon = snapshot.players.find((p) => p.id === s.attacker)?.weapon ?? 0;
         if (s.kind === 'swing') {
           // Ours started the moment we pressed.

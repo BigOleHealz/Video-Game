@@ -3,6 +3,9 @@ import { Buttons, CHEETAH, createVehicle, initPhysics, JACK_APPROACH_TICKS, JACK
 import { Room } from './room';
 import { CRUISE_SPEED, TRAFFIC_ID_BASE, TURN_LATERAL, turnSpeed, YIELD_SHIFT } from './traffic';
 
+/** Minutes of simulated world in one test: ~2.5 s here, about twice that on a CI runner, so the 5 s default is too tight. */
+const LONG_SIM = 20_000;
+
 beforeAll(() => initPhysics());
 
 const run = (room: Room, ticks: number, each?: () => void) => {
@@ -225,7 +228,7 @@ describe('traffic', () => {
     });
     // Nobody left the map, so nobody had to be replaced.
     expect(new Set(room.traffic.drivers.keys())).toEqual(ids);
-  });
+  }, LONG_SIM);
 
   it('takes turns at a calm cornering speed, tighter ones slower', () => {
     const room = new Room();

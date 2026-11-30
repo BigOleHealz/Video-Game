@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CROUCH_FADE, crouchStep, PULL_END, PULL_FADE, PULL_START, pullStep, type PullState, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, SpeedEstimator, type CrouchState } from './locomotion';
+import { CROUCH_FADE, crouchStep, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, PULL_END, PULL_FADE, PULL_START, pullStep, PUNCH_CLIPS, PUNCH_FADE_IN, PUNCH_FADE_OUT, punchWeight, SpeedEstimator, type CrouchState, type PullState } from './locomotion';
 
 // Values the asset build reports for the Quaternius clips on our rig.
 const clips = {
@@ -159,5 +159,45 @@ describe('door pull layer', () => {
     expect(s.time).toBeCloseTo(PULL_START + 0.1 * (PULL_END - PULL_START), 5);
     s = run(s, () => null, PULL_FADE + 0.05);
     expect(s).toEqual({ time: -1, weight: 0 });
+  });
+});
+
+describe('Locomotion punches', () => {
+  /** Idle stands the hips at 1; each punch clip moves them up its own track with clip time (y = 10 + t), so a pose gives away the clip time. */
+  function rig() {
+    const root = new THREE.Group();
+    const bone = new THREE.Bone();
+    bone.name = 'hips';
+    root.add(bone);
+    const hold = (name: string, y: number) => new THREE.AnimationClip(name, 1, [new THREE.VectorKeyframeTrack('hips.position', [0, 1], [0, y, 0, 0, y, 0])]);
+    const set = new Map<string, THREE.AnimationClip>(['idle', ...GAITS].map((n) => [n, hold(n, 1)]));
+    for (const c of PUNCH_CLIPS) set.set(c.name, new THREE.AnimationClip(c.name, 1, [new THREE.VectorKeyframeTrack('hips.position', [0, 1], [0, 10, 0, 0, 11, 0])]));
+    return { root, bone, loco: new Locomotion(root, set, clips) };
+  }
+  const step = (loco: Locomotion, root: THREE.Object3D, seconds: number) => {
+    for (let t = 0; t < seconds - 1e-9; t += 1 / 120) loco.update(1 / 120, root.position);
+  };
+
+  it('lands each punch on the server\'s tick: the clip reaches its contact frame `lead` seconds after the throw', () => {
+    const { root, bone, loco } = rig();
+    loco.update(1 / 120, root.position);
+    loco.punch(0.27);
+    step(loco, root, 0.27);
+    // Jab first: contact at 0.2 s into the clip.
+    expect(bone.position.y).toBeCloseTo(10 + PUNCH_CLIPS[0].contact, 1);
+    step(loco, root, 1.2);
+    expect(bone.position.y).toBeCloseTo(1, 5);
+    // Then the cross.
+    loco.punch(0.27);
+    step(loco, root, 0.27);
+    expect(bone.position.y).toBeCloseTo(10 + PUNCH_CLIPS[1].contact, 1);
+  });
+
+  it('comes up into the guard, holds, and settles back over the end of the clip', () => {
+    expect(punchWeight(0, 0, 1)).toBe(0);
+    expect(punchWeight(PUNCH_FADE_IN / 2, 0, 1)).toBeCloseTo(0.5, 5);
+    expect(punchWeight(0.5, 0.5, 1)).toBe(1);
+    expect(punchWeight(1, 1 - PUNCH_FADE_OUT / 2, 1)).toBeCloseTo(0.5, 5);
+    expect(punchWeight(2, 1, 1)).toBe(0);
   });
 });
