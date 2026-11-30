@@ -218,3 +218,33 @@ export function beachSlabs(lands: readonly Land[]): BeachSlab[] {
   }
   return out;
 }
+
+/** What a car's wheels are on at (x, z): its height, sand (a beach, flat or sloping into the bay) or the street. */
+export interface CarGround {
+  y: number;
+  sand: boolean;
+}
+
+/** The ground under a car: a beach's slope (below the sand, into the water), a beach's flat sand, or the street at 0. */
+export function carGround(lands: readonly Land[], x: number, z: number): CarGround {
+  const slope = beachGround(lands, x, z);
+  if (slope !== undefined) return { y: slope, sand: true };
+  for (const l of nearLands(lands, x, z)) {
+    if (x >= l.west && x <= l.east && z >= l.north && z <= l.south) return { y: 0, sand: l.kind === 'sand' };
+  }
+  return { y: 0, sand: false };
+}
+
+/**
+ * The ground's tilt under a car at (x, z) heading `yaw`: nose-up pitch and right-side-up roll (rad), measured
+ * across the car's own footprint so it eases over the sand's edge. 0, 0 on the flat.
+ */
+export function carTilt(lands: readonly Land[], x: number, z: number, yaw: number, halfLength: number, halfWidth: number): { pitch: number; roll: number } {
+  const [fx, fz] = [-Math.sin(yaw), -Math.cos(yaw)];
+  const [rx, rz] = [Math.cos(yaw), -Math.sin(yaw)];
+  const h = (a: number, b: number) => carGround(lands, x + fx * a + rx * b, z + fz * a + rz * b).y;
+  return {
+    pitch: Math.atan2(h(halfLength, 0) - h(-halfLength, 0), 2 * halfLength),
+    roll: Math.atan2(h(0, halfWidth) - h(0, -halfWidth), 2 * halfWidth),
+  };
+}

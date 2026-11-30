@@ -188,7 +188,10 @@ export class Simulation {
       if (isBoat(v)) {
         const spec = boatSpec(v);
         this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
-      } else this.physics.addBox(v.id, CHEETAH, v.x, v.z, v.yaw);
+      } else {
+        this.physics.addBox(v.id, CHEETAH, v.x, v.z, v.yaw);
+        this.vehicles.get(v.id)!.y = Math.fround(this.physics.carGround(v.x, v.z).y);
+      }
     }
     this.physics.placeBox(v.id, v.x, v.z, v.yaw);
     // A wrecked boat is sinking: nothing bumps into it.
@@ -388,7 +391,8 @@ export class Simulation {
           const out = exitPoint(v);
           p.x = out.x;
           p.z = out.z;
-          p.y = 0;
+          // Out onto the street, or the sand (or into the shallows) where the car stands on a beach.
+          p.y = Math.fround(this.physics.carGround(out.x, out.z).y);
         }
         p.vx = p.vz = 0;
       }
