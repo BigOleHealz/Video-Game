@@ -1,7 +1,7 @@
 import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
 import { isJumping, stepJump, tryJump } from './jump';
-import { checkFall, isFalling, stepFall } from './fall';
+import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
 import { poolSurfaceAt } from './leisure/beach-club';
@@ -18,6 +18,7 @@ import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
 import { carSubmerged, CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
+import { bailVelocity } from './bail';
 import { knockPush, PROP_KINDS, PROP_KNOCK_SPEED, PropField, type Knock } from './props';
 import type { BlockLayout, Pose } from './world/block';
 
@@ -107,6 +108,10 @@ export class Simulation {
   readonly rides = new Map<number, Ride>();
   /** Server only: a rider's landings, grinds and bails, for the skate park's scoring and knockdowns. */
   onRide?: (id: number, event: RideEvent) => void;
+  /** Server only: someone landed hard after a drop of `drop` metres (they're down; the server hurts them and holds them down). */
+  onHardLanding?: (id: number, drop: number) => void;
+  /** Server only: a driver bailed out of a car moving at `speed` m/s (they're down and sliding; the server hurts them and holds them down). */
+  onBail?: (id: number, speed: number) => void;
   /** Knockable props (sunbeds, umbrellas): which stand and which were knocked flying. */
   readonly props: PropField;
   /** The tick a knock is stamped with: the server's tick, or the client's estimate of it. */
@@ -335,7 +340,7 @@ export class Simulation {
         delete p.side;
       }
       // Knocked off a ledge, or down while falling: the fall carries on.
-      if (isFalling(p)) return stepFall(id, p, this.physics, dt);
+      if (isFalling(p)) return this.fall(id, p, dt);
       const speed = Math.hypot(p.vx, p.vz);
       if (speed === 0) return;
       const k = Math.max(0, speed - KNOCKBACK_DECEL * dt) / speed;
@@ -359,7 +364,7 @@ export class Simulation {
     if (!p.vehicle && tryDive(p, input, this.layout.lands)) return stepDive(id, p, input, this.layout.lands, this.physics);
     // In the air: no getting into cars, no new jumps, until the landing.
     if (isJumping(p)) return stepJump(id, p, this.layout.lands, this.physics, dt);
-    if (isFalling(p)) return stepFall(id, p, this.physics, dt);
+    if (isFalling(p)) return this.fall(id, p, dt);
     if (input.buttons & Buttons.Use) {
       if (isRiding(p)) {
         // Off only with the wheels on the ground (not in the air, not on a rail).
@@ -466,6 +471,20 @@ export class Simulation {
     }
   }
 
+  /**
+   * One tick of a fall. A hard landing on the ground knocks them down (here, so prediction agrees) and tells the
+   * server, which hurts them by the drop; coming down in the bay is soft.
+   */
+  private fall(id: number, p: SimPlayer, dt: number): void {
+    const landing = stepFall(id, p, this.physics, dt);
+    if (!landing || landing.drop < HARD_LANDING) return;
+    if (landing.floor && !onLand(this.layout, p.x, p.z)) return;
+    p.vx *= 0.5;
+    p.vz *= 0.5;
+    p.down = true;
+    this.onHardLanding?.(id, landing.drop);
+  }
+
   /** Puts a driver out beside their car (the dead can't drive). */
   exitVehicle(id: number): void {
     const p = this.players.get(id);
@@ -488,8 +507,15 @@ export class Simulation {
           // Out of a car in deep water: swimming.
           if (p.y < SWIM_REST_Y) startSwimming(p, out.x, out.z);
         }
-        p.vx = p.vz = 0;
-      }
+        // Out of a moving car onto the ground: thrown down with part of its momentum, tumbling along the road.
+        const bail = !isBoat(v) && !inWater(p) ? bailVelocity(v) : null;
+        if (bail) {
+          p.vx = bail.vx;
+          p.vz = bail.vz;
+          p.down = true;
+          this.onBail?.(id, bail.speed);
+        } else p.vx = p.vz = 0;
+      } else p.vx = p.vz = 0;
       this.physics.placeCharacter(id, p.x, p.y, p.z);
       return;
     }
