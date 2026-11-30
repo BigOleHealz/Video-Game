@@ -2,6 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   Buttons,
   ESCAPE_TICKS,
+  JACK_APPROACH_TICKS,
+  JACK_TICKS,
   KNOCKDOWN_TICKS,
   initPhysics,
   MAINLAND,
@@ -122,6 +124,10 @@ describe('police', () => {
     room.step();
     room.receiveInputs(p.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
     room.step();
+    for (let i = 0; i < JACK_TICKS + JACK_APPROACH_TICKS && !room.state(p.id)!.vehicle; i++) {
+      room.receiveInputs(p.id, [{ seq: 2 + i, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }]);
+      room.step();
+    }
     expect(room.state(p.id)!.vehicle).toBe(id);
     expect(room.police.heat(p.id)).toBe(1);
     // Shoot up the parked Cheetah until it blows.
