@@ -199,14 +199,15 @@ describe('Zombie Survival in a Room', () => {
     expect(room.zombies.zombies.size).toBe(0);
     expect(room.zombies.isPlaying(player.id)).toBe(true);
   });
-  it('shooting in a zombie game is not phoned in to the police; the same shot off the marker is', () => {
-    // A witness stands 6 m from the shooter, who fires into the air.
-    const shoot = (onMarker: boolean) => {
-      const room = new Room(CITY, { peds: 16, police: true });
+  it('shooting in a zombie game is not phoned in to the police; the same shot in a free-roam room is', () => {
+    // A witness stands 6 m from the shooter, who fires into the air. Zombie rooms run without police on the live
+    // server; this one has them on so the guard in combat is what keeps the shot quiet.
+    const shoot = (zombies: boolean) => {
+      const room = new Room(CITY, { peds: 16, police: true, mode: zombies ? 'zombies' : 'free' });
       const a = room.addPlayer();
       room.police.sessions.get(a.id)!.enabled = true;
       const x = ZOMBIE_ZONE.x;
-      const z = onMarker ? ZOMBIE_ZONE.z : ZOMBIE_ZONE.z + 12;
+      const z = ZOMBIE_ZONE.z;
       room.sim.setPlayer(a.id, { x, y: 0, z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
       for (let i = 0; i < 30; i++) room.step();
       const witness = [...room.peds.peds.values()][0]!;
