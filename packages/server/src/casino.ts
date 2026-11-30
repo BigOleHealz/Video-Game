@@ -13,6 +13,7 @@ import {
   inCasinoRoom,
   MessageType,
   SEAT_REACH,
+  createRng,
   shuffledDeck,
   TABLE_REACH,
   type CasinoRecord,
@@ -26,6 +27,12 @@ const SEAT_DRIFT = 0.25;
 
 /** Unpredictable [0, 1): the deck can't be worked out from the cards on show. */
 const secureRandom = (): number => randomInt(0x100000000) / 0x100000000;
+
+/** A deck source that shuffles from one seeded stream: the same seed deals the same rounds. For tests only; never the default. */
+export function seededDecks(seed: number): () => number[] {
+  const rng = createRng(seed);
+  return () => shuffledDeck(() => rng.next());
+}
 
 export interface CasinoOptions {
   /** Deck source. Tests hand in a stacked one. */
