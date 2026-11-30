@@ -64,7 +64,12 @@ import { HeliView } from './heli-view';
 import { PoliceLights } from './police-lights';
 import { CARBINE_MODEL, Weapons } from './weapons';
 import { AssetLibrary, disposeObject } from './assets';
-import { Connection, serverUrl } from './connection';
+import { Connection, serverUrl, type ConnectionEvents } from './connection';
+import { CloseCode } from '@game/shared';
+import { showHome } from './home';
+import type { HomeNotice } from './lobby';
+import { RoomBadge } from './room-badge';
+import { clearRejoin, saveRejoin, takeRejoin } from './rejoin';
 import { InputSampler } from './input';
 import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
@@ -149,7 +154,27 @@ function blendPose(from: { x: number; z: number; yaw: number } | null, to: { x: 
   return { x: from.x + (to.x - from.x) * a, z: from.z + (to.z - from.z) * a, yaw: from.yaw + dyaw * a };
 }
 
-async function main(): Promise<void> {
+/** Where a world session goes: a room id ('' for quick join), and an earlier player to take back. */
+export interface WorldJoin {
+  room: string;
+  resume?: string;
+  /** The world ended without a page reload: back to the home screen, saying why (a full room, a stale build). */
+  onExit(notice?: HomeNotice): void;
+}
+
+export interface WorldSession {
+  /** Leaves the room on purpose and frees everything the world loaded. */
+  leave(): void;
+}
+
+/**
+ * Reconnect tries before a dropped connection gives up and goes home: the first after half a second, each wait half a
+ * second longer up to 4 s, about 30 s in all, as long as the server keeps a dropped player. Counted in tries rather
+ * than time, so a page that was frozen (and couldn't try) doesn't give up on its own account.
+ */
+const RECONNECT_TRIES = 12;
+
+async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const params = new URLSearchParams(location.search);
   const profile = resolveQuality((params.get('quality') as ReturnType<typeof loadQualitySetting> | null) ?? loadQualitySetting(), deviceHints());
   const renderer = new THREE.WebGPURenderer({ antialias: profile.antialias, forceWebGL: params.has('webgl') });
@@ -551,13 +576,44 @@ async function main(): Promise<void> {
   let lastSnapshotAt = 0;
   let snapshotCount = 0;
 
-  const connection = new Connection(serverUrl(), {
-    onHello(id) {
+  /** The room we're in and the token that takes our player back after a drop. */
+  let roomId = join.room;
+  let resume = join.resume ?? '';
+  let reconnectTries = 0;
+  let reconnectTimer = 0;
+  /** Tests: how long the next reconnect waits at least (ms), standing in for a page frozen that long. */
+  let holdReconnect = 0;
+  let ended = false;
+  const badge = new RoomBadge(() => end());
+  const events: ConnectionEvents = {
+    onHello(id, _tick, hello) {
+      // A fresh player in a world we were already drawing. If the server restarted (its clock went back), the room's
+      // destruction and NPCs reset too: start over from a clean page, straight back into this room. If only our grace
+      // ran out (the page was frozen too long to answer), it's the same world: carry on as the new player.
+      if (playerId !== 0 && !hello.resumed && hello.tick < buffer.latestTick) {
+        saveRejoin({ room: hello.room });
+        location.reload();
+        return;
+      }
+      // A new socket: the server forgot what the old one queued, so start prediction over (as the new player, if we
+      // got one: the old one is gone from the room).
+      if (playerId !== 0) {
+        predictor = null;
+        if (id !== playerId) sim.removePlayer(playerId);
+      }
       playerId = id;
+      roomId = hello.room;
+      resume = hello.resume;
+      reconnectTries = 0;
+      badge.joined(hello.roomName, hello.capacity);
+      // Remembered for this tab only, so a reload (or iOS discarding the tab) comes back to the same player.
+      saveRejoin({ room: hello.room, resume: hello.resume });
+      try { sessionStorage.removeItem('reloadedForVersion'); } catch { /* storage off */ }
       status = 'connected';
     },
     onSnapshot(snapshot) {
       snapshotCount++;
+      badge.players(snapshot.players.length);
       lastSnapshotAt = performance.now();
       buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles, snapshot.peds, snapshot.marine, snapshot.helis ?? []);
       heliSnap = { tick: snapshot.tick, helis: snapshot.helis ?? [] };
@@ -718,14 +774,58 @@ async function main(): Promise<void> {
     onSkateRun(run) {
       skateUi.update(run, performance.now());
     },
-    onClose(reason) {
+    onClose(reason, code) {
       status = `disconnected: ${reason}`;
+      if (ended) return;
+      // A deploy: the new server is already taking joins. A new build: this page is stale. Either way reload into
+      // the same room (the new page loads the new client), unless we just did and it didn't help.
+      if (code === CloseCode.Restarting || code === CloseCode.Version) {
+        if (code === CloseCode.Version && sessionStorage.getItem('reloadedForVersion')) return end({ kind: 'version' });
+        if (code === CloseCode.Version) sessionStorage.setItem('reloadedForVersion', '1');
+        saveRejoin({ room: roomId, resume });
+        badge.status('Server restarting…');
+        window.setTimeout(() => location.reload(), code === CloseCode.Restarting ? 1500 : 0);
+        return;
+      }
+      if (code === CloseCode.Full) return end({ kind: 'full' });
+      if (code === CloseCode.NoRoom) return end({ kind: 'gone' });
+      if (code === CloseCode.Replaced) return end({ kind: 'replaced' });
+      // Anything else is a drop (lost signal, a backgrounded tab): keep trying while the server holds our player.
+      if (reconnectTries >= RECONNECT_TRIES) return end({ kind: 'lost' });
+      badge.status('Reconnecting…');
+      const tries = reconnectTries++;
+      const wait = Math.max(holdReconnect, Math.min(4000, 500 + tries * 500));
+      holdReconnect = 0;
+      reconnectTimer = window.setTimeout(() => {
+        if (ended) return;
+        connection = new Connection(serverUrl(), events, { room: roomId, resume });
+        connection.connect();
+      }, wait);
     },
-  });
+  };
+  // Opened after the first frame (below): that frame compiles every shader, which can hold the page for longer than
+  // the server waits for our Join on a slow device.
+  let connection = new Connection(serverUrl(), events, { room: roomId, resume });
+  /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
+  const end = (notice?: HomeNotice): void => {
+    if (ended) return;
+    clearRejoin();
+    teardown(true);
+    join.onExit(notice);
+  };
 
   const debug = {
     get playerId() { return playerId; },
     get status() { return status; },
+    /** The room we're in ("bay-1"). */
+    get room() { return roomId; },
+    /** Drops the socket like a lost signal, to test reconnecting; `holdMs` keeps the page from reconnecting that long. */
+    dropConnection: (holdMs = 0) => {
+      holdReconnect = holdMs;
+      connection.drop();
+    },
+    /** Leaves for the home screen, as the menu button does. */
+    leave: () => end(),
     /** The casino table state while inside the gaming room, else null; and a way to press its buttons. */
     get casino() { return casino; },
     get casinoRoom() { return !!casinoRoom; },
@@ -1561,18 +1661,32 @@ async function main(): Promise<void> {
     diveView.update(camera.position);
     smallCull.update(camera);
     frame.render();
+    if (!connection.started) connection.connect();
   });
 
-  addEventListener('orientationchange', () => setTimeout(() => dispatchEvent(new Event('resize')), 200));
-  addEventListener('resize', () => {
+  const onOrientation = (): void => void setTimeout(() => dispatchEvent(new Event('resize')), 200);
+  const onResize = (): void => {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
-  });
+  };
+  addEventListener('orientationchange', onOrientation);
+  addEventListener('resize', onResize);
 
-  addEventListener('pagehide', () => {
+  /** Frees everything the world loaded. Leaving a room runs it too, so the home screen comes back without a reload. */
+  const teardown = (leave: boolean): void => {
+    if (ended) return;
+    ended = true;
+    clearTimeout(reconnectTimer);
+    removeEventListener('orientationchange', onOrientation);
+    removeEventListener('resize', onResize);
+    removeEventListener('pagehide', onPageHide);
     renderer.setAnimationLoop(null);
-    connection.dispose();
+    // Closing the tab or leaving for the menu frees our slot at once; a page being discarded can still resume.
+    connection.dispose(leave);
+    badge.dispose();
+    renderer.domElement.remove();
+    delete (window as unknown as { __game?: unknown }).__game;
     input.dispose();
     unmountTouch?.();
     unmountStats?.();
@@ -1637,7 +1751,61 @@ async function main(): Promise<void> {
     world.scene.traverse(disposeObject);
     world.dispose();
     renderer.dispose();
-  });
+  };
+  const onPageHide = (event: PageTransitionEvent): void => {
+    // Into the back-forward cache (iOS does this when switching tabs): keep the slot so coming back can resume.
+    teardown(!event.persisted);
+  };
+  addEventListener('pagehide', onPageHide);
+
+  return {
+    leave: () => {
+      clearRejoin();
+      teardown(true);
+    },
+  };
 }
 
-void main();
+/**
+ * The page: the home screen, or straight into a room when the URL or this tab asks for one. `?play` quick-joins
+ * (tests and links), `?room=bay-2` joins that room, and a rejoin saved before a reload (a deploy, a drop) goes back.
+ */
+function boot(): void {
+  const params = new URLSearchParams(location.search);
+  let session: WorldSession | null = null;
+  let starting = false;
+  const enter = (room: string, resume?: string): void => {
+    if (starting || session) return;
+    starting = true;
+    hideHome?.();
+    hideHome = null;
+    void startWorld({
+      room,
+      ...(resume ? { resume } : {}),
+      // The world has already torn itself down.
+      onExit: (notice) => {
+        session = null;
+        starting = false;
+        home(notice);
+      },
+    }).then((s) => {
+      session = s;
+      starting = false;
+    }, (error: unknown) => {
+      starting = false;
+      console.error('world failed to start', error);
+      home({ kind: 'error' });
+    });
+  };
+  let hideHome: (() => void) | null = null;
+  const home = (notice?: HomeNotice): void => {
+    hideHome?.();
+    hideHome = showHome({ onPlay: (room) => enter(room), ...(notice ? { notice } : {}) });
+  };
+  const rejoin = takeRejoin();
+  if (rejoin) enter(rejoin.room, rejoin.resume);
+  else if (params.has('play') || params.has('room')) enter(params.get('room') ?? '');
+  else home();
+}
+
+boot();

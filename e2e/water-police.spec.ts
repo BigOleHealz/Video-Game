@@ -49,7 +49,7 @@ test('a wanted swimmer brings out a police boat, lights flashing, that closes in
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`http://127.0.0.1:5173/?quality=low&server=${encodeURIComponent(SERVER)}`);
+  await page.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(SERVER)}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
   // Wanted from the start (STARTING_HEAT): a star earned by shooting lapses once no officer can see the
   // player, and boats only come out on fresh contact, which a slow runner can lose before the swim.
