@@ -670,6 +670,7 @@ export class Room {
       driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, ...(v.wheelspin ? { wheelspin: v.wheelspin } : {}), fuel: fuelOf(v),
       ...(v.model ? { model: v.model } : {}),
       ...(v.dents ? { dents: v.dents } : {}),
+      ...(v.flats ? { flats: v.flats } : {}),
       ...(v.vy !== undefined ? { vy: v.vy } : {}),
     }));
   }

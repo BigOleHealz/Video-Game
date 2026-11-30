@@ -1,5 +1,6 @@
 import {
   POLICE_CAR,
+  flatCount,
   CHEETAH,
   createRng,
   createVehicle,
@@ -39,6 +40,10 @@ export const RAM_STARS = 2;
  * runs down a family car (34 m/s flat out) but a supercar flat out on a long road can still get away.
  */
 export const CHASE_SPEED = POLICE_CAR.maxSpeed * 0.85;
+/** Share of CHASE_SPEED a cruiser with one flat tyre still chases at; each more flat takes another 0.15. */
+export const FLAT_CHASE_SHARE = 0.55;
+/** The fastest a cruiser on `flats` still chases (m/s). */
+export const flatChaseSpeed = (flats: number): number => CHASE_SPEED * Math.max(0.25, FLAT_CHASE_SHARE - 0.15 * (flatCount(flats) - 1));
 /** Cornering they allow on the route, m/s² (they drive hard, about 0.9 g). */
 const CHASE_LATERAL = 9;
 /** Speed through the sharpest corner, m/s. */
@@ -342,6 +347,8 @@ export class Pursuit {
       // Closing on a suspect on foot or stopped: come in slow and stop short of them.
       want = Math.min(want, Math.max(0, (dist - PULL_UP) * 0.9));
     }
+    // On a flat the cruiser limps on, slower with each tyre gone, so it can still steer against the pull.
+    if (v.flats) want = Math.min(want, flatChaseSpeed(v.flats));
     // Close and in clear view: straight at them (at the suspect itself when the aim point is round a corner).
     const direct = known && dist < DIRECT_RANGE && this.clearLine(v.x, 0.8, v.z, sx, 0.8, sz, c.id, p!.vehicle);
     if (direct && !this.clearLine(v.x, 0.8, v.z, gx, 0.8, gz, c.id, p!.vehicle)) {

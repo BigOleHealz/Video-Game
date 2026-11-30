@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Buttons, CASINO_ARRIVE, CHEETAH, ESCAPE_TICKS, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, POLICE_LOOK, TICK_DT, CAR_CLASSES, createVehicle, stepVehicle, type VehicleState } from '@game/shared';
 import { Room } from './room';
-import { CHASE_SPEED, CRUISER_ID_BASE, ROADBLOCK_STARS } from './pursuit';
+import { CHASE_SPEED, CRUISER_ID_BASE, FLAT_CHASE_SHARE, flatChaseSpeed, ROADBLOCK_STARS } from './pursuit';
 
 beforeAll(() => initPhysics());
 
@@ -120,6 +120,16 @@ describe('police pursuit', () => {
     });
     expect(Math.hypot(v.x - car.x, v.z - car.z)).toBeGreaterThan(20);
     expect(seen).toBe(true);
+  });
+
+  it('a cruiser with tyres shot out chases slower, and slower again with each one', () => {
+    expect(flatChaseSpeed(1)).toBeCloseTo(CHASE_SPEED * FLAT_CHASE_SHARE);
+    expect(flatChaseSpeed(1 | 4)).toBeLessThan(flatChaseSpeed(1));
+    expect(flatChaseSpeed(15)).toBeGreaterThan(0);
+    // The physics agrees: flat out on one flat, it can't reach its full chase speed anyway.
+    const v = { ...createVehicle(CRUISER_ID_BASE, 0, 0, 0), police: true, flats: 1 };
+    for (let i = 0; i < 30 * 20; i++) stepVehicle(v, { throttle: 1, steer: 0 }, TICK_DT);
+    expect(Math.abs(v.speed)).toBeLessThan(CHASE_SPEED);
   });
 
   it('loses the suspect once they are out of sight long enough: a star drops and the cruisers leave', () => {
