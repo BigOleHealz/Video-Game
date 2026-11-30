@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../rng';
 import { SALON_COUNT, SLOT_MACHINES, SLOT_SALON_STAKES, SLOT_STAKES, slotStakesFor, slotMachineAt, slotPayout, slotReturnToPlayer, spinReels, reelStop } from './slots';
-import { CASINO_STATICS } from './geometry';
+import { CASINO_SHELL_COUNT, CASINO_STATICS } from './geometry';
 
 describe('slots', () => {
   it('pays three of a kind by symbol, two cherries 1.5x, and nothing else', () => {
@@ -36,7 +36,7 @@ describe('slots', () => {
     for (const [i, m] of SLOT_MACHINES.entries()) {
       // A player standing at the front is nearest to that machine, and not inside any collision.
       expect(slotMachineAt(m.front.x, m.front.z)).toBe(i);
-      for (const b of CASINO_STATICS.slice(5)) {
+      for (const b of CASINO_STATICS.slice(CASINO_SHELL_COUNT)) {
         const inside = b.hy * 2 > 0.3 && Math.abs(m.front.x - b.x) < b.hx + 0.4 && Math.abs(m.front.z - b.z) < b.hz + 0.4;
         expect(inside, `machine ${i} front blocked`).toBe(false);
       }

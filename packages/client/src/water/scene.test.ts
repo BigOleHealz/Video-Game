@@ -4,7 +4,7 @@ import { CITY } from '@game/shared';
 import { PROFILES } from '../quality';
 import { BayWater } from './water';
 import { bayLands } from './lands';
-import { deckAt } from '@game/shared';
+import { deckAt, LEAF_LENGTH, LEAF_OPEN, LeafPhase } from '@game/shared';
 import { bentPositions, BRIDGES, Causeway, CAUSEWAY, causewayFootprints, LANTERN_SPAN } from './causeway';
 
 /** Every geometry, material and texture reachable from a group, and a check that each fired 'dispose'. */
@@ -77,14 +77,42 @@ describe('causeway', () => {
     const causeway = new Causeway(shared, -9.9);
     const meshes: THREE.Mesh[] = [];
     causeway.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
-    expect(meshes.length).toBeLessThanOrEqual(4);
-    const triangles = meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count / 3, 0);
+    // Four for the fixed structure, and one instanced draw each for every bridge's leaves, gate arms and gate lights.
+    expect(meshes.length).toBeLessThanOrEqual(7);
+    const triangles = meshes.reduce((n, m) => n + ((m.geometry.index?.count ?? m.geometry.getAttribute('position').count) / 3) * ((m as THREE.InstancedMesh).count ?? 1), 0);
     // Low has little triangle budget to spare: both bridges together.
     expect(triangles).toBeLessThan(12000);
     const leftover = trackDisposal(causeway.group);
     causeway.dispose();
     // The kit's shared materials are the kit's to free; everything else must go.
     expect(leftover().length).toBe(Object.keys(shared).length);
+  });
+
+  it('lifts the leaves about their hinges and lowers the gates while the bridge is open', () => {
+    const material = () => new THREE.MeshStandardNodeMaterial();
+    const causeway = new Causeway({ concrete: material(), metal: material(), stucco: material() }, -9.9);
+    const leaves = causeway.group.getObjectByName('causeway-leaves') as THREE.InstancedMesh;
+    const arms = causeway.group.getObjectByName('causeway-gates') as THREE.InstancedMesh;
+    const tip = (k: number) => new THREE.Vector3(0, 0, -LEAF_LENGTH).applyMatrix4(new THREE.Matrix4().fromArray(leaves.instanceMatrix.array, k * 16));
+    const armTop = (k: number) => new THREE.Vector3(0, 3, 0).applyMatrix4(new THREE.Matrix4().fromArray(arms.instanceMatrix.array, k * 16));
+    const rise = deckAt(CAUSEWAY, CAUSEWAY.openSouth)!.h;
+    // Closed: both tips meet at mid-span at road height, and the arms stand up.
+    const mid = (CAUSEWAY.openSouth + CAUSEWAY.openNorth) / 2;
+    expect(tip(0).z).toBeCloseTo(mid, 3);
+    expect(tip(1).z).toBeCloseTo(mid, 3);
+    expect(tip(0).y).toBeCloseTo(rise, 3);
+    expect(armTop(0).y).toBeGreaterThan(rise + 3);
+    // Open: the tips stand where the shared deck has them, and the arms are down across the road.
+    causeway.update([{ phase: LeafPhase.Open, since: 0 }, { phase: LeafPhase.Closed, since: 0 }], 10, [LEAF_OPEN, 0]);
+    for (const k of [0, 1]) {
+      const t = tip(k);
+      expect(deckAt(CAUSEWAY, t.z + (k ? -0.01 : 0.01), LEAF_OPEN)!.h).toBeCloseTo(t.y, 1);
+    }
+    expect(tip(0).y).toBeGreaterThan(rise + 3);
+    expect(armTop(0).y).toBeLessThan(rise + 1.2);
+    // The other bridge stays closed.
+    expect(tip(2).y).toBeCloseTo(deckAt(LANTERN_SPAN, LANTERN_SPAN.openSouth)!.h, 3);
+    causeway.dispose();
   });
 });
 

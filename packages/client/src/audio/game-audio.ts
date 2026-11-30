@@ -25,6 +25,9 @@ export interface AudioOptions {
   footsteps?: boolean;
 }
 
+/** Low-pass cutoff (Hz) for a sound heard through water. */
+const UNDERWATER_CUTOFF = 800;
+
 /** The key that mutes and unmutes. Not M: that's the map, and sharing it muted the game every time the map opened. */
 export const MUTE_KEY_CODE = 'KeyN';
 
@@ -64,7 +67,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm'];
+const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -255,7 +258,7 @@ export class GameAudio {
   }
 
   /** One positional sound. Returns false when it was skipped (not loaded, too many voices, out of earshot). */
-  private play(name: string, point: { x: number; y?: number; z: number }, profile: Profile, opts: { level?: number; rate?: number; own?: boolean } = {}): boolean {
+  private play(name: string, point: { x: number; y?: number; z: number }, profile: Profile, opts: { level?: number; rate?: number; own?: boolean; muffle?: number } = {}): boolean {
     const bank = this.bank;
     const bus = this.bus;
     const listener = this.listener;
@@ -265,6 +268,8 @@ export class GameAudio {
     if (!buffer) return false;
     // Your own gun is at your shoulder: no travel time, no distance.
     const p = placement(listener, opts.own ? { x: listener.x, y: listener.y, z: listener.z } : point, profile);
+    // Under water: everything above the cutoff is gone.
+    if (opts.muffle) p.air = Math.min(p.air, opts.muffle);
     const level = (opts.level ?? 1) * bank.gain(name);
     if (level * p.gain < 0.004) return false;
     const chain = new Chain(bus, profile.echo);
@@ -302,6 +307,13 @@ export class GameAudio {
   }
 
   /** A gull calling from where it is: its everyday cry, or the alarm of a flock scattering. */
+  /** A shark kill: the victim's scream, muffled by the water, with a gurgle of bubbles under it. */
+  drownScream(at: { x: number; y: number; z: number }): void {
+    if (!this.listener) return;
+    this.play('drown-scream', at, PROFILES.voice, { level: 1.3, rate: 0.94, muffle: UNDERWATER_CUTOFF });
+    this.play('gurgle', at, PROFILES.voice, { level: 1.1, rate: 0.85, muffle: UNDERWATER_CUTOFF * 1.5 });
+  }
+
   gull(at: { x: number; y: number; z: number }, alarm: boolean): void {
     if (this.listener) this.play(alarm ? 'gull-alarm' : 'gull', at, PROFILES.bird, { level: alarm ? 1 : 0.8 });
   }
