@@ -45,6 +45,15 @@ const waitFor = async (check: () => boolean, ms = 3000) => {
 };
 
 describe('game server', () => {
+  it('keeps the first room readable after close (perf reads its results then)', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1' });
+    const room = server.room;
+    await server.close();
+    expect(server.room).toBe(room);
+    expect(server.room.sim.destruction.destroyedCount).toBe(0);
+    server = null;
+  });
+
   it('answers the health check', async () => {
     server = await startGameServer({ port: 0, host: '127.0.0.1' });
     const res = await fetch(server.url + '/healthz');

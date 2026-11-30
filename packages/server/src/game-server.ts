@@ -97,6 +97,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     },
     () => clock.now(),
   );
+  const firstRoom = rooms.first.room;
   const graceMs = options.reconnectGraceMs ?? 30_000;
   const joinTimeoutMs = options.joinTimeoutMs ?? 30_000;
   const nets = new Map<string, RoomNet>();
@@ -351,9 +352,8 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   return {
     http,
     rooms,
-    get room() {
-      return rooms.first.room;
-    },
+    // The first room is never reaped, so this stays readable after close() (perf reads its results then).
+    room: firstRoom,
     loop,
     url: `http://127.0.0.1:${port}`,
     drain: () => {
