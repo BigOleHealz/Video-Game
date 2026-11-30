@@ -307,7 +307,8 @@ export class Volleyball {
     const xLane = humanLane !== undefined && r.next() < 0.82 ? (humanLane % 2 ? 1 : -1) : r.next() < 0.5 ? -1 : 1;
     const toX = C.x + xLane * (1.25 + r.next() * 2.25);
     let toZ = C.z - sign * (2.2 + r.next() * 5.02);
-    let [duration, lift] = SHOTS[kind];
+    const duration = SHOTS[kind][0];
+    let lift = SHOTS[kind][1];
     // Athletes misplay now and then once a rally runs long: long, or into the net.
     if (npc && kind !== 'spike' && this.hits >= 5 && r.next() < (this.players.every((id) => id === 0) ? 0.59 : 0.38)) {
       if (rotation > -0.4) toZ = C.z - sign * (C.halfLength + 0.4 + r.next() * 1.4);
