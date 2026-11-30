@@ -80,6 +80,7 @@ import type { Pedestrians } from './pedestrians';
 import type { Police } from './police';
 import type { Zombies } from './zombies';
 import type { Marine } from './marine';
+import type { Birds } from './birds';
 import { GUNFIRE_SCARE } from './pedestrians';
 import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, type Glass } from './glass';
 
@@ -122,6 +123,8 @@ export class Combat {
   onDrop?: (weapon: number, x: number, y: number, z: number, tick: number) => void;
   /** Sea life: shootable, and caught in blasts. */
   marine?: Marine;
+  /** Gulls: shootable (traced in front of everything else), and scattered by any gunfire or blast near them. */
+  birds?: Birds;
   /** A player committed a crime (police heat). */
   onCrime?: (player: number, crime: Crime, tick: number) => void;
   /** Someone (player, pedestrian or officer) was just killed: they drop their cash. */
@@ -258,8 +261,10 @@ export class Combat {
     // An animal or a helicopter in front of whoever (or whatever) the shot would hit takes it instead.
     const animal = this.marine?.trace(ray, person ? person.t : reach) ?? null;
     const air = this.aircraft?.trace(ray, animal ? animal.t : person ? person.t : reach, view) ?? null;
-    const hit = air || animal ? null : person;
-    const t = air ? air.t : animal ? animal.t : hit ? hit.t : reach;
+    // A bird in the line of fire takes the round before anything behind it.
+    const bird = this.birds?.trace(ray, air ? air.t : animal ? animal.t : person ? person.t : reach, view) ?? null;
+    const hit = bird || air || animal ? null : person;
+    const t = bird ? bird.t : air ? air.t : animal ? animal.t : hit ? hit.t : reach;
     const to: [number, number, number] = [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t];
     if (this.shots.length < MAX_SHOTS_PER_SNAPSHOT) this.shots.push({ shooter: id, from: [ray.ox, ray.oy, ray.oz], to, target: hit?.id ?? 0, head: hit?.head ?? false });
     if (this.peds) {
@@ -267,7 +272,12 @@ export class Combat {
       this.peds.alarm(to[0], to[2], GUNFIRE_SCARE * 0.5, tick);
       this.peds.witness(id, p.x, p.z, tick);
     }
-    if (air) this.aircraft!.damage(air.id, weapon.damage, tick, id);
+    if (this.birds) {
+      this.birds.alarm(ray.ox, ray.oz, tick);
+      this.birds.alarm(to[0], to[2], tick);
+    }
+    if (bird) this.birds!.hit(bird.key, tick);
+    else if (air) this.aircraft!.damage(air.id, weapon.damage, tick, id);
     else if (animal) this.marine!.damage(animal.id, weapon.damage, tick);
     else if (hit) this.hurt(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick, id);
     else if (wall?.vehicle !== undefined) this.damageVehicle(wall.vehicle, weapon.damage, tick, id);
@@ -408,6 +418,7 @@ export class Combat {
       const d = Math.hypot(a.x - x, a.y - y, a.z - z);
       if (d < BLAST_RADIUS) this.marine!.damage(a.id, BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS), tick);
     }
+    this.birds?.alarm(x, z, tick);
     this.peds?.alarm(x, z, BLAST_RADIUS * 5, tick);
     for (const v of this.sim.vehicles.values()) {
       if (v.id === source || v.wrecked) continue;

@@ -110,8 +110,8 @@ describe('city layout', () => {
     // Every quay piece touches the island or another piece, and the water runs between the jetty and the marina.
     const touches = (a: (typeof lands)[number], b: (typeof lands)[number]) => a !== b && a.west <= b.east && b.west <= a.east && a.north <= b.south && b.north <= a.south;
     for (const q of EAST_QUAY) expect(lands.some((l) => touches(q, l)), q.name).toBe(true);
-    expect(onLand(CITY, 80, -411)).toBe(false);
-    expect(onLand(CITY, 88, -407.5)).toBe(true);
+    expect(onLand(CITY, 80, -429)).toBe(false);
+    expect(onLand(CITY, 88, -425.5)).toBe(true);
   });
 
   it('lets a player walk from Harbor Key over the Lantern Bridge onto Lantern Point and out to the end of the jetty', () => {
@@ -121,8 +121,8 @@ describe('city layout', () => {
     for (let i = 0; i < 25 * 30; i++) sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: 0, buttons: Buttons.Sprint }, TICK_DT);
     expect(sim.players.get(1)!.z).toBeLessThan(LANTERN_POINT.south - 20);
     // East along the jetty (yaw -pi/2 faces +X) from the quay's edge to its head.
-    sim.setPlayer(1, { x: 60, y: 0, z: -408, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
-    sim.physics.placeCharacter(1, 60, 0, -408);
+    sim.setPlayer(1, { x: 60, y: 0, z: -426, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    sim.physics.placeCharacter(1, 60, 0, -426);
     // Sprint until past x 87, near the head's end (x 90): pressing on would vault its parapet into the bay.
     for (let i = 0; i < 8 * 30 && sim.players.get(1)!.x < 87; i++) {
       sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: -Math.PI / 2, buttons: Buttons.Sprint }, TICK_DT);

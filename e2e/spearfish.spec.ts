@@ -4,7 +4,7 @@ import { expect as baseExpect, test, type BrowserContext, type Page } from '@pla
 const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own: no traffic, pedestrians, police or sea life (a shark would make it a different test), and players
-// start on the East Quay jetty head (x 85..90, z -410..-405), facing the reef to the east (yaw -π/2 looks down +x).
+// start on the East Quay jetty head (x 85..90, z -428..-423), facing the reef to the east (yaw -π/2 looks down +x).
 const PORT = 8798;
 const SERVER = `http://127.0.0.1:${PORT}`;
 const MODE_SWIM = 1;
@@ -13,7 +13,7 @@ let server: ChildProcess | undefined;
 const contexts: BrowserContext[] = [];
 
 test.beforeAll(async () => {
-  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', MARINE: '0', SPAWN: '88,-409.4,-1.5708' }, stdio: 'ignore' });
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', MARINE: '0', SPAWN: '88,-427.4,-1.5708' }, stdio: 'ignore' });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
 });
 
