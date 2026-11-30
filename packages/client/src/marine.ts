@@ -222,6 +222,8 @@ export class Marine {
   surface: ((x: number, z: number) => number) | null = null;
   /** Top of the cabin roof in the hull's frame (height above the waterline, place along it): a patrol boat's light bar sits there. */
   roof = { y: 2.9, z: -0.5 };
+  /** Hulls further than this from the viewer aren't drawn (the tier's draw distance): a moored marina is six cruisers. */
+  drawDistance = Infinity;
 
   constructor(
     assets: AssetLibrary | null,
@@ -321,8 +323,9 @@ export class Marine {
       // pitch: positive bow down (rotation about +X tips -Z down); roll: positive to starboard.
       b.root.rotateX(-(v.pitch + sw.pitch * calm) - (sink?.trim ?? 0));
       b.root.rotateZ(-(v.roll + sw.roll * calm) + (sink?.list ?? 0));
-      b.root.visible = !sink || this.time - b.wreckedAt! < SINK_SECONDS + 1;
-      const near = Math.hypot(v.x - viewer.x, v.z - viewer.z) < WAKE_RANGE;
+      const far = Math.hypot(v.x - viewer.x, v.z - viewer.z);
+      b.root.visible = (!sink || this.time - b.wreckedAt! < SINK_SECONDS + 1) && far < this.drawDistance + spec.halfLength;
+      const near = far < WAKE_RANGE;
       if (near) {
         b.wake.trail.step(v, spec.halfLength, spec.halfWidth, spec.ahead, dt);
         b.wake.build(dt, this.dry, this.surface);

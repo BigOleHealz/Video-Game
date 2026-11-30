@@ -262,6 +262,7 @@ async function main(): Promise<void> {
     profile.propShadows,
   );
   world.scene.add(marine.group);
+  marine.drawDistance = profile.drawDistance;
   // Hulls and wakes ride the swell the water draws (it only lifts the surface on tiers with a grid).
   // Its clock is the renderer's node time, the same one the water shader animates on.
   if (bay && profile.water.grid > 0) {
