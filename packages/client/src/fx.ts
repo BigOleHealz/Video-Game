@@ -21,6 +21,8 @@ interface Puff {
   lift: number;
   drag: number;
   spin: number;
+  /** Lowest the puff may sink (smoke stays over the street; blood in the bay doesn't). */
+  floor: number;
 }
 
 class PuffLayer {
@@ -63,9 +65,10 @@ class PuffLayer {
     let puff = this.free.pop();
     if (!puff) {
       if (this.puffs.length >= this.capacity) puff = this.puffs.shift()!;
-      else puff = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0, life: 1, s0: 1, s1: 1, c0: new THREE.Color(), c1: new THREE.Color(), alpha: 1, lift: 0, drag: 0, spin: 0 };
+      else puff = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0, life: 1, s0: 1, s1: 1, c0: new THREE.Color(), c1: new THREE.Color(), alpha: 1, lift: 0, drag: 0, spin: 0, floor: 0.1 };
     }
     puff.age = 0;
+    puff.floor = 0.1;
     this.puffs.push(puff);
     return puff;
   }
@@ -94,7 +97,7 @@ class PuffLayer {
       f.vz *= drag;
       f.vy = f.vy * drag + f.lift * dt;
       f.x += f.vx * dt;
-      f.y = Math.max(0.1, f.y + f.vy * dt);
+      f.y = Math.max(f.floor, f.y + f.vy * dt);
       f.z += f.vz * dt;
       const t = f.age / f.life;
       // Grow fast then slow, fade in over the first tenth and out over the back half.
@@ -234,6 +237,21 @@ export class Effects {
     const d = camera.position.distanceTo(new THREE.Vector3(x, y, z));
     this.shake = Math.min(1, Math.max(this.shake, 12 / (d * d * 0.06 + d + 4)));
     if (this.light) this.light.position.set(x, y + 3, z);
+  }
+
+  /**
+   * Blood in the water from a shark bite: a dark red cloud that spreads, drifts up a little and
+   * thins out. `amount` 1 is a bite; a kill is bigger.
+   */
+  blood(x: number, y: number, z: number, amount = 1): void {
+    for (let i = 0, n = this.count(10 * amount); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const speed = 0.4 + this.r() * 1.2;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: x + (this.r() - 0.5) * 0.5, y: y + (this.r() - 0.5) * 0.4, z: z + (this.r() - 0.5) * 0.5, vx: Math.cos(a) * speed, vy: 0.1 + this.r() * 0.3, vz: Math.sin(a) * speed, life: 4 + this.r() * 4, s0: 0.5, s1: (2 + this.r() * 2) * Math.sqrt(amount), alpha: 0.7, lift: 0, drag: 0.8, spin: (this.r() - 0.5) * 0.4, floor: -30 });
+      s.c0.set(i % 2 ? 0x5a0608 : 0x7a0c0c);
+      s.c1.set(0x3a1612);
+    }
   }
 
   /** Per frame for every visible car: engine smoke when hurt, flames when burning, a smouldering wreck. */

@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { initPhysics, KNOCKDOWN_TICKS, MAINLAND, PhysicsWorld, TICK_DT } from '@game/shared';
+import { CITY, initPhysics, KNOCKDOWN_TICKS, MAINLAND, PhysicsWorld, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { buildRig, PARTS } from './rig';
 import { GETUP_SECONDS, Ragdolls, type PersonState } from './ragdolls';
 import { chooseImpact } from './impact';
@@ -265,6 +265,33 @@ describe('ragdolls', () => {
     r.world.bodies.forEach(() => bodies++);
     expect(bodies).toBe(0);
     expect(r.world.impulseJoints.len?.() ?? 0).toBe(0);
+    r.dispose();
+  });
+
+  it('in the bay a body floats at the surface instead of sinking, and something holding it drags it about', () => {
+    const r = new Ragdolls(new PhysicsWorld(CITY), 8);
+    const { root, bones } = avatar(5);
+    const swimmer = person({ x: 150, z: 0, y: WATER_LEVEL - 1.25 });
+    run(r, root, swimmer, 0.1);
+    expect(run(r, root, { ...swimmer, alive: false }, 6)).toBe('limp');
+    const pelvis = at(bones.get('Pelvis')!);
+    // Awash: the pelvis just under the surface, nowhere near the 9 m bay floor.
+    expect(pelvis.y).toBeGreaterThan(WATER_LEVEL - 0.5);
+    expect(pelvis.y).toBeLessThan(WATER_LEVEL + 0.3);
+    // Jaws take hold and swim off down and away: the body follows, and is let go.
+    const jaw = new THREE.Vector3(pelvis.x, WATER_LEVEL - 0.3, pelvis.z);
+    for (let t = 0; t < 2.5; t += 1 / 60) {
+      jaw.x += 1 / 60;
+      jaw.y -= 0.6 / 60;
+      r.hold('p7', jaw);
+      run(r, root, { ...swimmer, alive: false }, 1 / 60);
+    }
+    expect(at(bones.get('Pelvis')!).distanceTo(jaw)).toBeLessThan(0.6);
+    expect(at(bones.get('Pelvis')!).x - pelvis.x).toBeGreaterThan(1.8);
+    r.hold('p7', null);
+    // Let go, it comes back up.
+    run(r, root, { ...swimmer, alive: false }, 6);
+    expect(at(bones.get('Pelvis')!).y).toBeGreaterThan(WATER_LEVEL - 0.5);
     r.dispose();
   });
 
