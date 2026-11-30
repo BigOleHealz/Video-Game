@@ -1583,7 +1583,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         return;
       }
       const boat = boatPoses.find((b) => b.id === vid);
-      if (boat) seatings.set(id, { boat: true, vid, seat: boatSeat(boat.model), steer, roof: Infinity });
+      if (boat) seatings.set(id, { boat: true, vid, seat: boatSeat(boat.model, boat.police), steer, roof: Infinity });
     };
     for (const p of remotes) if (p.vehicle && avatars.get(p.id)?.visible) seatIn(p.id, p.vehicle);
     if (driving && avatars.get(playerId)?.visible) seatIn(playerId, driving);
