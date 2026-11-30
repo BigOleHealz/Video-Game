@@ -11,8 +11,13 @@ curl -LO https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/master/
 .venv/bin/python -I tools/rig/rocketbox.py avatar Female_Adult_03.fbx assets/models/characters/civilian-1.glb assets/models/characters/civilian-1.glb
 R=assets/animations/rocketbox
 .venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female.glb \
-  idle=$R/f_idle_neutral_01.max.fbx walk=$R/f_walk_neutral.max.fbx jog=$R/f_run_neutral.max.fbx sprint=$R/f_run_fast_01.max.fbx
+  idle=$R/f_idle_neutral_01.max.fbx walk=$R/f_walk_neutral.max.fbx jog=$R/f_run_neutral.max.fbx sprint=$R/f_run_fast_01.max.fbx \
+  crouchIn=$R/f_crouch_in.max.fbx crouchIdle=$R/f_crouch_idle.max.fbx crouchOut=$R/f_crouch_out.max.fbx \
+  doorPull=$R/f_try_door_outwards.max.fbx
 ```
+
+The male set is the same with `m_` files on `Male_Adult_09.fbx`. Rocketbox has no kneel, hands-up or
+get-up clips; the crouch clips are the closest (hostages, getting up after a ragdoll), and `doorPull` stands in for opening a car door.
 
 The second argument supplies materials by name; the committed character itself works.
 Use `-I` so the script's folder can't shadow Python's standard library. Every female avatar
