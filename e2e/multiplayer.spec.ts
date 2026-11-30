@@ -504,9 +504,9 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
 
 // Runs last: it drives the Cheetah away up the avenue.
 test('a player gets into the Cheetah and the other player sees it drive off', async ({ browser }) => {
-  // Two joins (the first on a cold shard compiles the client), up to 45 s for a wreck to clear, a 20 s walk and a
-  // 15 s drive: together they run past the default 60 s.
-  test.setTimeout(150_000);
+  // Two joins (the first on a cold shard compiles the client), up to 45 s for a wreck to clear, a walk of up to 45 s
+  // and a 15 s drive: together they run past the default 60 s.
+  test.setTimeout(180_000);
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
@@ -527,7 +527,9 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   await game(a, (g) => g.press('KeyW', true));
   // Re-aim at the car while walking, so we round the car's corner instead of pushing into it. The car is wherever
   // earlier tests on this shard's server left it (traffic can shunt it tens of metres up the road), and walking
-  // (1.6 m/s) covers only 32 m in the timeout, so sprint until close and steer at where it is now.
+  // (1.6 m/s) covers only 32 m in 20 s, so sprint until close and steer at where it is now, with time for the distance
+  // at a conservative 4 m/s (a sprint is about 5.6) on top of 20 s for rounding the car (it was found 64 m off once).
+  const walkMs = 20_000 + Math.min(25_000, (Math.hypot(car.x - self.x, car.z - self.z) / 4) * 1000);
   let last = { me: self, car };
   await expect.poll(async () => {
     const s = (await game(a, (g) => g.self))!;
@@ -540,7 +542,7 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
       g.press('ShiftLeft', far === 1);
     }, [c.x - s.x, c.z - s.z, d > 6 ? 1 : 0]);
     return d;
-  }, { timeout: 20_000, intervals: [200], message: 'A never reached the Cheetah' }).toBeLessThan(4).catch((e: Error) => {
+  }, { timeout: walkMs, intervals: [200], message: 'A never reached the Cheetah' }).toBeLessThan(4).catch((e: Error) => {
     throw new Error(`${e.message}\n${JSON.stringify(last)}`);
   });
   await game(a, (g) => g.press('KeyW', false));
