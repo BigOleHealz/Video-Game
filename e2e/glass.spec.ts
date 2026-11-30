@@ -24,7 +24,7 @@ const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.to
 
 async function join(page: Page): Promise<void> {
   await page.goto('http://127.0.0.1:5173/?quality=low');
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 60_000 }).toBeGreaterThan(2);
 }
 
 const brokenOn = (page: Page, pane: Pane) =>
@@ -35,35 +35,44 @@ test('a shot window breaks for the shooter, for someone watching, and for someon
   test.setTimeout(180_000);
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
-  const errors: string[] = [];
-  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  // Every client leaves when the test ends, pass or fail: players left standing at the spawn get in the way of the
+  // next spec's shots.
+  const pages = [a, b];
+  try {
+    const errors: string[] = [];
+    for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+    await join(a);
+    await join(b);
 
-  // The nearest ground-floor pane A has a clear shot at that nobody broke yet (the server outlives tests).
-  const pane = await game(a, (g) => {
-    const me = g.self!;
-    const near = g.panes(me.x, 1.5, me.z, 40).filter((p) => p.y === 0 && !p.broken);
-    near.sort((p, q) => Math.hypot(p.x - me.x, p.z - me.z) - Math.hypot(q.x - me.x, q.z - me.z));
-    for (const p of near) {
-      const mx = p.x + (p.dx * p.width) / 2;
-      const mz = p.z + (p.dz * p.width) / 2;
-      if (Math.hypot(mx - me.x, mz - me.z) > 4 && g.aim(mx, 1.8, mz)) return p;
-    }
-    return null;
-  });
-  expect(pane).not.toBeNull();
-  expect(await brokenOn(b, pane!)).toBe(false);
+    // The nearest ground-floor pane A has a clear shot at that nobody broke yet (the server outlives tests).
+    const pane = await game(a, (g) => {
+      const me = g.self!;
+      const near = g.panes(me.x, 1.5, me.z, 40).filter((p) => p.y === 0 && !p.broken);
+      near.sort((p, q) => Math.hypot(p.x - me.x, p.z - me.z) - Math.hypot(q.x - me.x, q.z - me.z));
+      for (const p of near) {
+        const mx = p.x + (p.dx * p.width) / 2;
+        const mz = p.z + (p.dz * p.width) / 2;
+        if (Math.hypot(mx - me.x, mz - me.z) > 4 && g.aim(mx, 1.8, mz)) return p;
+      }
+      return null;
+    });
+    expect(pane).not.toBeNull();
+    expect(await brokenOn(b, pane!)).toBe(false);
 
-  await game(a, (g) => g.press('Mouse0', true));
-  await expect.poll(() => brokenOn(a, pane!), { timeout: 10_000 }).toBe(true);
-  await game(a, (g) => g.press('Mouse0', false));
-  await expect.poll(() => brokenOn(b, pane!), { timeout: 10_000 }).toBe(true);
+    await game(a, (g) => g.press('Mouse0', true));
+    await expect.poll(() => brokenOn(a, pane!), { timeout: 10_000 }).toBe(true);
+    await game(a, (g) => g.press('Mouse0', false));
+    await expect.poll(() => brokenOn(b, pane!), { timeout: 10_000 }).toBe(true);
 
-  // A joiner is caught up on the log.
-  const c = await (await browser.newContext()).newPage();
-  c.on('pageerror', (e) => errors.push(e.message));
-  await join(c);
-  await expect.poll(() => brokenOn(c, pane!), { timeout: 10_000 }).toBe(true);
-  expect(errors).toEqual([]);
+    // A joiner is caught up on the log. A leaves first, so a cold runner draws two clients, not three.
+    await a.context().close();
+    const c = await (await browser.newContext()).newPage();
+    pages.push(c);
+    c.on('pageerror', (e) => errors.push(e.message));
+    await join(c);
+    await expect.poll(() => brokenOn(c, pane!), { timeout: 10_000 }).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all(pages.map((p) => p.context().close().catch(() => undefined)));
+  }
 });
