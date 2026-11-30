@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, isJumping } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, isJumping, boatSpec } from '@game/shared';
 import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
@@ -90,6 +90,8 @@ const spaceOf = (x: number, z: number): string => (inCasinoRoom(x, z) ? 'casino'
  * and are gone once they have fled.
  */
 /** The bank customers (not the teller), who crouch as hostages while the alarm sounds. */
+/** The camera's aim above the waterline at the helm: over the deck (2.4 m on the cruiser, lower on a jet ski). */
+const boatEye = (hull: { model?: number }): number => boatSpec(hull).centre - WATER_LEVEL + boatSpec(hull).halfHeight + 1.3;
 const isHostage = (id: number): boolean => id < BANK_CAST_ID && id >= BANK_CAST_ID - 3;
 
 function bankCast(hostages: Hostages): PedSnapshot[] {
@@ -905,7 +907,7 @@ async function main(): Promise<void> {
         }
       }
       // In the water the camera follows the swimmer's head, not a standing height.
-      target.set(visual.x, self.y + (driving ? (hull && isBoat(hull) ? 2.4 : 1.2) : inWater(self) ? swimLift(self) + 0.45 : 1.5), visual.z);
+      target.set(visual.x, self.y + (driving ? (hull && isBoat(hull) ? boatEye(hull) : 1.2) : inWater(self) ? swimLift(self) + 0.45 : 1.5), visual.z);
       // Down or dead, the camera watches the body wherever it was thrown.
       const body = !driving && ragdolls.mode(`p${playerId}`) === 'limp' ? ragdolls.pelvis(`p${playerId}`, pelvis) : null;
       if (body) target.set(body.x, body.y + 0.9, body.z);
@@ -1138,7 +1140,8 @@ async function main(): Promise<void> {
       fleetCars[fleets[f]!.loaded ? f : 0]!.push(car);
     }
     fleets.forEach((f, i) => f.update(fleetCars[i]!, frameDt, camera, profile.carRange));
-    marine.update(boatPoses, frameDt, target);
+    // Hulls are drawn round the viewer: the screenshot camera's target when it's set, like the streamed cells.
+    marine.update(boatPoses, frameDt, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : target);
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(carPoses, camera, now / 1000);
     drivers.update(carPoses, camera);
