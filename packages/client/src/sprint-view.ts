@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SPRINT_GATES, SPRINT_GATE_RADIUS, type SprintStateMessage } from '@game/shared';
 
 /** What each gate is to this player right now. */
@@ -13,55 +14,74 @@ export function gateRoles(you: SprintStateMessage['you']): GateRole[] {
   });
 }
 
-const COLORS: Record<GateRole, number> = { start: 0xffd34d, next: 0x4dff88, taken: 0x4a5560, later: 0x4d9dff };
+const COLORS: Record<GateRole, [number, number, number, number]> = {
+  start: [1, 0.83, 0.3, 0.7],
+  next: [0.3, 1, 0.53, 0.8],
+  taken: [0.29, 0.33, 0.38, 0.35],
+  later: [0.3, 0.62, 1, 0.55],
+};
 
 /**
  * Marina Sprint's gates: a glowing ring on the road and a tall light column at each, coloured for what it is to
- * you (start, next, taken, later). Four materials, ten meshes, built once and never moved.
+ * you (start, next, taken, later). All the rings are one mesh and all the columns another, coloured per vertex, so
+ * the whole course costs two draw calls whatever the run is doing.
  */
 export class SprintView {
   readonly group = new THREE.Group();
-  private readonly ringMaterials: Record<GateRole, THREE.MeshBasicNodeMaterial>;
-  private readonly rings: THREE.Mesh[] = [];
-  private readonly columns: THREE.Mesh[] = [];
+  private readonly material: THREE.MeshBasicNodeMaterial;
+  private readonly ringColors: THREE.BufferAttribute;
+  private readonly columnColors: THREE.BufferAttribute;
+  private readonly ringVerts: number;
+  private readonly columnVerts: number;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private roles: GateRole[] = [];
 
   constructor() {
     this.group.name = 'marina-sprint';
-    const make = (color: number, opacity: number): THREE.MeshBasicNodeMaterial => new THREE.MeshBasicNodeMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
-    this.ringMaterials = { start: make(COLORS.start, 0.7), next: make(COLORS.next, 0.8), taken: make(COLORS.taken, 0.35), later: make(COLORS.later, 0.55) };
+    this.material = new THREE.MeshBasicNodeMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
     const ring = new THREE.RingGeometry(SPRINT_GATE_RADIUS - 0.8, SPRINT_GATE_RADIUS, 48).rotateX(-Math.PI / 2);
     const column = new THREE.CylinderGeometry(0.22, 0.22, 9, 10).translate(0, 4.5, 0);
-    this.geometries.push(ring, column);
-    for (const g of SPRINT_GATES) {
-      const r = new THREE.Mesh(ring, this.ringMaterials.later);
-      r.position.set(g.x, 0.07, g.z);
-      const c = new THREE.Mesh(column, this.ringMaterials.later);
-      c.position.set(g.x, 0, g.z);
-      this.rings.push(r);
-      this.columns.push(c);
-      this.group.add(r, c);
-    }
+    this.ringVerts = ring.attributes.position!.count;
+    this.columnVerts = column.attributes.position!.count;
+    const build = (base: THREE.BufferGeometry, y: number, verts: number): [THREE.Mesh, THREE.BufferAttribute] => {
+      const parts = SPRINT_GATES.map((g) => base.clone().translate(g.x, y, g.z));
+      const merged = mergeGeometries(parts)!;
+      for (const part of parts) part.dispose();
+      const colors = new THREE.BufferAttribute(new Float32Array(verts * SPRINT_GATES.length * 4), 4);
+      merged.setAttribute('color', colors);
+      this.geometries.push(merged);
+      const mesh = new THREE.Mesh(merged, this.material);
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+      return [mesh, colors];
+    };
+    [, this.ringColors] = build(ring, 0.07, this.ringVerts);
+    [, this.columnColors] = build(column, 0, this.columnVerts);
+    ring.dispose();
+    column.dispose();
     this.show({ phase: 'idle', gate: 0, startTick: 0, lastTime: 0, best: 0, rank: 0 });
   }
 
   /** Recolours the gates for this player's run. */
   show(you: SprintStateMessage['you']): void {
     const roles = gateRoles(you);
+    const paint = (colors: THREE.BufferAttribute, verts: number, i: number, role: GateRole, hide: boolean): void => {
+      const [r, g, b, a] = COLORS[role];
+      for (let v = i * verts; v < (i + 1) * verts; v++) colors.setXYZW(v, r, g, b, hide ? 0 : a);
+      colors.needsUpdate = true;
+    };
     roles.forEach((role, i) => {
       if (this.roles[i] === role) return;
-      this.rings[i]!.material = this.ringMaterials[role];
-      this.columns[i]!.material = this.ringMaterials[role];
+      paint(this.ringColors, this.ringVerts, i, role, false);
       // A taken gate's column drops away so the course reads at a glance.
-      this.columns[i]!.visible = role !== 'taken';
+      paint(this.columnColors, this.columnVerts, i, role, role === 'taken');
     });
     this.roles = roles;
   }
 
   dispose(): void {
     for (const g of this.geometries) g.dispose();
-    for (const m of Object.values(this.ringMaterials)) m.dispose();
+    this.material.dispose();
     this.group.removeFromParent();
   }
 }
