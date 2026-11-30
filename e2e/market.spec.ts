@@ -40,7 +40,7 @@ interface GameDebug {
 const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
 
 async function join(page: Page): Promise<void> {
-  await page.goto(`http://127.0.0.1:5173/?quality=low&server=${encodeURIComponent(SERVER)}`);
+  await page.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(SERVER)}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
 }
 
@@ -88,7 +88,7 @@ test('a shopper walks over the causeway to Harbor Key Market and buys a snack, a
   // The last few metres at a walk: a sprint overshoots the counter while a slow software-rendered page answers.
   // Keep to the south half of the alley (z -186.6): at its middle (-187) Nora's and Isabel's counter fronts are
   // nearly equally far, and a few centimetres of drift north handed the shopper to Isabel's (CI: stall 0, not 2).
-  await walk(a, [[6.5, -150], [6.5, -186.6]], 1, true);
+  await walk(a, [[6.5, -150], [6.5, -186.6]], 2.5, true);
   await walk(a, [[11.5, -186.6]], 0.6);
   await expect.poll(() => game(a, (g) => g.marketPanel?.stall)).toBe(2);
   const title = await game(a, (g) => g.marketPanel!.title);

@@ -45,7 +45,7 @@ export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5
 
 export const WALK_SPEED = 1.6;
 export const RUN_SPEED = 3.4;
-export const SPRINT_SPEED = 5.6;
+export const SPRINT_SPEED = 7.14;
 /** How quickly velocity reaches its target, per second. Higher feels snappier. */
 const ACCELERATION = 12;
 
@@ -88,10 +88,10 @@ export function createPlayerState(x = 0, z = 0): PlayerState {
  * authoritatively and the client runs the same code to predict itself.
  * M0 moves on a flat plane; collision against the world arrives with Rapier in M1.
  */
-export function stepPlayer(state: PlayerState, input: InputCommand, dt: number): PlayerState {
+export function stepPlayer(state: PlayerState, input: InputCommand, dt: number, speedScale = 1): PlayerState {
   const length = Math.hypot(input.moveX, input.moveZ);
   const scale = length > 1 ? 1 / length : 1;
-  const speed = input.buttons & Buttons.Sprint ? SPRINT_SPEED : input.buttons & Buttons.Walk ? WALK_SPEED : RUN_SPEED;
+  const speed = speedScale * (input.buttons & Buttons.Sprint ? SPRINT_SPEED : input.buttons & Buttons.Walk ? WALK_SPEED : RUN_SPEED);
   // Move input is relative to the camera yaw.
   const sin = Math.sin(input.yaw);
   const cos = Math.cos(input.yaw);

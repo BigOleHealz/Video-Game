@@ -40,6 +40,9 @@ export const SOUNDS: Record<string, SoundSource> = {
   fire: { files: ['ambience/fire'], gain: 3 },
   /** The police helicopter's main rotor, a seamless loop. */
   rotor: { files: ['vehicles/rotor'], gain: 1.4 },
+  /** Herring gulls: everyday calls, and the shriek a flock gives when gunfire scatters it. */
+  gull: { files: n('birds', 'gull', 3) },
+  'gull-alarm': { files: ['birds/gull-alarm'], gain: 1.2 },
 };
 
 /** Recordings that exist in one format only (MP3 plays everywhere). Paths under assets/audio. */
@@ -62,7 +65,42 @@ export interface SoundFile {
 
 export interface AudioManifest {
   sounds: Record<string, { gain: number; files: SoundFile[] }>;
-  music: { id: string; file: string }[];
+  music: { id: string; file: string; /** Length in seconds, so the Beach Club can schedule the playlist from the world clock. */ duration: number }[];
+}
+
+const MP3_RATES: Record<number, number[]> = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
+const MP3_KBPS_V1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+const MP3_KBPS_V2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+
+/** Length of an MPEG Layer III file in seconds, by walking its frame headers (no ffprobe on the build machine). */
+export function mp3Seconds(bytes: Uint8Array): number {
+  let pos = 0;
+  if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) pos = 10 + ((bytes[6]! << 21) | (bytes[7]! << 14) | (bytes[8]! << 7) | bytes[9]!);
+  let seconds = 0;
+  while (pos + 4 <= bytes.length) {
+    if (bytes[pos] !== 0xff || (bytes[pos + 1]! & 0xe0) !== 0xe0) {
+      pos++;
+      continue;
+    }
+    const h = bytes[pos + 1]!;
+    const version = (h >> 3) & 3;
+    const layer = (h >> 1) & 3;
+    const kbpsIndex = bytes[pos + 2]! >> 4;
+    const rateIndex = (bytes[pos + 2]! >> 2) & 3;
+    const rate = MP3_RATES[version]?.[rateIndex];
+    if (layer !== 1 || !rate || kbpsIndex === 0 || kbpsIndex === 15) {
+      pos++;
+      continue;
+    }
+    const v1 = version === 3;
+    const kbps = (v1 ? MP3_KBPS_V1 : MP3_KBPS_V2)[kbpsIndex]!;
+    const padding = (bytes[pos + 2]! >> 1) & 1;
+    const samples = v1 ? 1152 : 576;
+    const length = Math.floor(((v1 ? 144 : 72) * kbps * 1000) / rate) + padding;
+    seconds += samples / rate;
+    pos += length;
+  }
+  return seconds;
 }
 
 function ship(root: string, outRoot: string, source: string, ext: string): string {
@@ -85,7 +123,7 @@ export function buildAudio(repo: string, outRoot: string): AudioManifest {
     const ext = def.file.slice(def.file.lastIndexOf('.'));
     sounds[name] = { gain: def.gain ?? 1, files: [{ [ext.slice(1)]: ship(audioRoot, outRoot, def.file.slice(0, -ext.length), ext) }] };
   }
-  const music = MUSIC.map((id) => ({ id, file: ship(audioRoot, outRoot, id, '.mp3') }));
+  const music = MUSIC.map((id) => ({ id, file: ship(audioRoot, outRoot, id, '.mp3'), duration: Math.round(mp3Seconds(readFileSync(join(audioRoot, `${id}.mp3`))) * 1000) / 1000 }));
   return { sounds, music };
 }
 
