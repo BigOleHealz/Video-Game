@@ -4,7 +4,7 @@ import {
   MAX_CHUNKS_PER_SNAPSHOT,
   MAX_INPUTS_PER_TICK,
   MAX_QUEUED_INPUTS,
-  MAINLAND,
+  CITY,
   MAX_HEALTH,
   createRng,
   PED_ID_BASE,
@@ -60,7 +60,7 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = MAINLAND, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; wallet?: Wallet; casino?: CasinoOptions } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; wallet?: Wallet; casino?: CasinoOptions } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);

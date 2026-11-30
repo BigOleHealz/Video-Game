@@ -158,7 +158,9 @@ describe('traffic', () => {
   });
 
   it('cruises at town speed on an open road', () => {
-    const room = new Room();
+    // The mainland's long northbound block: on Harbor Key the first such lane is short enough that the car is
+    // already braking for the next junction four seconds in.
+    const room = new Room(MAINLAND);
     const lane = northbound(room);
     until(room, lane.group, 'green');
     const id = room.traffic.spawn(lane, 0, true);
