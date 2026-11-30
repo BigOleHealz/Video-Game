@@ -4,7 +4,7 @@ import { CITY } from '@game/shared';
 import { PROFILES } from '../quality';
 import { BayWater } from './water';
 import { bayLands } from './lands';
-import { bentPositions, Causeway, CAUSEWAY, causewayFootprints } from './causeway';
+import { bentPositions, BRIDGES, Causeway, CAUSEWAY, causewayFootprints, LANTERN_SPAN } from './causeway';
 
 /** Every geometry, material and texture reachable from a group, and a check that each fired 'dispose'. */
 function trackDisposal(group: THREE.Object3D): () => string[] {
@@ -47,20 +47,27 @@ describe('bay water', () => {
 });
 
 describe('causeway', () => {
-  it('runs on the shared causeway land, at street level where the physics deck is', () => {
-    const land = CITY.lands.find((l) => l.kind === 'bridge')!;
-    expect([CAUSEWAY.south, CAUSEWAY.north, CAUSEWAY.x - CAUSEWAY.width / 2, CAUSEWAY.x + CAUSEWAY.width / 2]).toEqual([land.south, land.north, land.west, land.east]);
-    // The deck's underside clears the water at rest plus the highest swell.
-    expect(-CAUSEWAY.deckDepth).toBeGreaterThan(-0.9 + 0.2);
+  it('runs on the shared bridge lands, at street level where the physics deck is', () => {
+    const lands = CITY.lands.filter((l) => l.kind === 'bridge');
+    expect(lands).toHaveLength(2);
+    for (const [spec, land] of [[CAUSEWAY, lands[0]!], [LANTERN_SPAN, lands[1]!]] as const) {
+      expect([spec.south, spec.north, spec.x - spec.width / 2, spec.x + spec.width / 2]).toEqual([land.south, land.north, land.west, land.east]);
+      // The deck's underside clears the water at rest plus the highest swell.
+      expect(-spec.deckDepth).toBeGreaterThan(-0.9 + 0.2);
+    }
+    expect([CAUSEWAY.openSouth, CAUSEWAY.openNorth]).toEqual([-97, -115]);
   });
 
-  it('keeps its pier bents on the approach spans, clear of the opening and the leaf piers', () => {
-    for (const z of bentPositions()) {
-      expect(z).toBeLessThan(CAUSEWAY.south);
-      expect(z).toBeGreaterThan(CAUSEWAY.north);
-      expect(z > CAUSEWAY.openSouth + CAUSEWAY.pierLength || z < CAUSEWAY.openNorth - CAUSEWAY.pierLength).toBe(true);
+  it('keeps each bridge\'s pier bents on its approach spans, clear of the opening and the leaf piers', () => {
+    for (const c of BRIDGES) {
+      expect(bentPositions(c).length).toBeGreaterThan(0);
+      for (const z of bentPositions(c)) {
+        expect(z).toBeLessThan(c.south);
+        expect(z).toBeGreaterThan(c.north);
+        expect(z > c.openSouth + c.pierLength || z < c.openNorth - c.pierLength).toBe(true);
+      }
+      for (const f of causewayFootprints([c])) expect(f.z1 <= c.south && f.z0 >= c.north).toBe(true);
     }
-    for (const f of causewayFootprints()) expect(f.z1).toBeLessThanOrEqual(CAUSEWAY.south);
   });
 
   it('builds a handful of draws and frees them', () => {
@@ -71,8 +78,8 @@ describe('causeway', () => {
     causeway.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
     expect(meshes.length).toBeLessThanOrEqual(4);
     const triangles = meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count / 3, 0);
-    // Low has little triangle budget to spare.
-    expect(triangles).toBeLessThan(8000);
+    // Low has little triangle budget to spare: both bridges together.
+    expect(triangles).toBeLessThan(12000);
     const leftover = trackDisposal(causeway.group);
     causeway.dispose();
     // The kit's shared materials are the kit's to free; everything else must go.
@@ -85,8 +92,8 @@ describe('bay lands', () => {
     const { lands, shelves } = bayLands(CITY.lands, 0.5);
     // Mainland, Harbor Key and its beach; the causeway is left to its piers.
     expect(lands.length).toBe(CITY.lands.filter((l) => l.kind !== 'bridge').length);
-    // Harbor Key and the beach share an edge, so one shelf; the mainland has its own.
-    expect(shelves.length).toBe(2);
+    // Harbor Key and the beach share an edge, so one shelf; Lantern Point and East Quay another; the mainland has its own.
+    expect(shelves.length).toBe(3);
     // The channel under the causeway stays open water.
     expect(lands.some((r) => r.x0 < 0 && r.x1 > 0 && r.z0 < -100 && r.z1 > -100)).toBe(false);
   });
