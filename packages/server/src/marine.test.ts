@@ -164,11 +164,14 @@ describe('sea life', () => {
   it('costs little: well under 0.05 ms a tick for the whole bay', () => {
     const room = new Room(CITY);
     const marine = new Marine(room.sim, createRng(9));
-    for (let t = 1; t < 300; t++) marine.step(t);
+    // Warm up for 100 s of game time first, so the JIT has compiled the hot paths: a server runs for hours, and a
+    // measurement taken while V8 is still tiering up reports the compiler, not the bay (0.045 ms on CI after 10 s
+    // of warm-up, against 0.013 ms steady here).
+    for (let t = 1; t < 3000; t++) marine.step(t);
     // The best of five batches: a shared CI runner's other jobs steal time from any single batch, which says
     // nothing about what the bay costs.
     let ms = Infinity;
-    let t = 300;
+    let t = 3000;
     for (let batch = 0; batch < 5; batch++) {
       const start = performance.now();
       for (let i = 0; i < 600; i++) marine.step(t++);
