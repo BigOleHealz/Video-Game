@@ -512,6 +512,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     audio.personHit({ x, y: 1, z }, speed);
     if (car === (predictor?.state?.vehicle ?? 0)) fx.jolt(Math.min(0.35, 0.1 + speed / 60));
   };
+  // A wheel going over someone lying in the road: a thump from the spot each axle, and a small jolt if it's our car.
+  ragdolls.onRunOver = (car, x, z, speed) => {
+    audio.bodyBump({ x, y: 0.3, z }, speed);
+    if (car === (predictor?.state?.vehicle ?? 0)) fx.jolt(Math.min(0.18, 0.05 + speed / 120));
+  };
   const pelvis = new THREE.Vector3();
 
   const input = new InputSampler(renderer.domElement);

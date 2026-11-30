@@ -185,6 +185,11 @@ export class Police {
   }
 
   /** Living officers as hit targets (live objects; someone killed this tick stays until the next step). */
+  /** Everyone lying on the ground (dead, or knocked down), for cars rolling over them. */
+  lying(out: Target[]): void {
+    for (const o of this.officers.values()) if (o.health <= 0 || o.downUntil) out.push(o);
+  }
+
   targets(): readonly Target[] {
     return this.alive;
   }
