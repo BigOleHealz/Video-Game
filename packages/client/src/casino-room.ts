@@ -131,11 +131,15 @@ export class CasinoRoom {
   private readonly roulette = new RouletteView();
   private readonly wings: CasinoWings;
 
-  constructor(lights: boolean, assets: AssetLibrary | null = null) {
+  constructor(lights: boolean, assets: AssetLibrary | null = null, textureSize: 512 | 1024 = 1024) {
     const g = this.group;
     g.add(this.roulette.group);
-    this.wings = new CasinoWings(lights, assets);
+    this.wings = new CasinoWings(lights, assets, textureSize);
     g.add(this.wings.group);
+    // The room lights itself (the world's sun and sky are off while you're in it): a warm fill on every tier, with
+    // point lights over the tables and chandeliers on the tiers that can afford them.
+    const fill = new THREE.HemisphereLight(0xffe0b8, 0x3a2418, 1.5);
+    g.add(fill);
     const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, shadow = false): THREE.Mesh => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       m.position.set(x, y, z);

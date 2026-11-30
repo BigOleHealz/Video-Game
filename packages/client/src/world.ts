@@ -21,6 +21,9 @@ export class World {
   private envHour = -1;
   /** 0 by day, 1 at full dark. Street lamps and window lights follow it. */
   night = 0;
+  /** In a pocket interior (the casino): the room lights itself, so no sun, sky light or night exposure gets in. */
+  private indoors = false;
+  private hour = 12;
 
   constructor(private readonly renderer: THREE.WebGPURenderer, profile: QualityProfile) {
     this.sky.scale.setScalar(4500);
@@ -54,6 +57,7 @@ export class World {
 
   /** hour: 0..24. Moves the sun, sets light colour and strength, and refreshes image lighting when it has changed enough. */
   setTimeOfDay(hour: number): void {
+    this.hour = hour;
     // Sun rises at 6, peaks at 13, sets at 20 (Miami-ish).
     const dayAngle = ((hour - 6) / 14) * Math.PI;
     const elevation = Math.sin(dayAngle) * 1.25;
@@ -78,12 +82,25 @@ export class World {
     this.hemi.color.setHSL(0.6, 0.5, 0.7);
     // Open the exposure at night, as an eye or a camera would.
     this.renderer.toneMappingExposure = 0.75 + 0.35 * this.night;
+    if (this.indoors) {
+      this.sun.intensity = 0;
+      this.scene.environmentIntensity = 0.03;
+      this.hemi.intensity = 0;
+      this.renderer.toneMappingExposure = 0.95;
+    }
     // Re-baking the sky into image lighting costs a few ms, so do it per in-game quarter hour, not per frame.
     const bucket = Math.round(hour * 4);
     if (bucket !== this.envHour) {
       this.envHour = bucket;
       this.refreshEnvironment();
     }
+  }
+
+  /** Turns the outside light off (or back on) for a pocket interior that lights itself. */
+  setIndoors(indoors: boolean): void {
+    if (indoors === this.indoors) return;
+    this.indoors = indoors;
+    this.setTimeOfDay(this.hour);
   }
 
   /** Under water the sky is never visible: anything that would show it shows the murk instead. */

@@ -9,5 +9,12 @@
   "metal": { "source": "ambientCG", "asset": "Metal049A", "tile": 1.0, "note": "Painted metal: frames, railings, awnings, rooftop units." },
   "sand": { "source": "ambientCG", "asset": "Ground093C", "tile": 3.5, "note": "Pale beach sand with soft wind ripples, for Harbor Key's beach." },
   "deck": { "source": "ambientCG", "asset": "Wood059", "tile": 1.0, "note": "Weathered grey-brown timber for the marina's deck planks. Grain runs along U." },
-  "piling": { "source": "ambientCG", "asset": "Wood062", "tile": 1.0, "note": "Dark, salt-soaked timber for pilings, stringers and fascia boards." }
+  "piling": { "source": "ambientCG", "asset": "Wood062", "tile": 1.0, "note": "Dark, salt-soaked timber for pilings, stringers and fascia boards." },
+  "marble-white": { "source": "ambientCG", "asset": "Marble021", "tile": 2.5, "note": "Polished white marble: casino bar tops, columns, lobby floor." },
+  "marble-black": { "source": "ambientCG", "asset": "Marble016", "tile": 2.0, "note": "Black marble with white veins: casino floor borders, plinths, bases." },
+  "marble-checker": { "source": "ambientCG", "asset": "Tiles074", "tile": 2.0, "note": "Black and cream marble checkerboard for the Supper Club floor." },
+  "walnut": { "source": "ambientCG", "asset": "Wood066", "tile": 1.6, "note": "Dark walnut for casino wall panelling, bar fronts and coffer beams." },
+  "velvet": { "source": "ambientCG", "asset": "Fabric026", "tile": 0.5, "note": "Ribbed velvet upholstery for the Supper Club booths and wall panels. Tinted per use." },
+  "carpet": { "source": "ambientCG", "asset": "Carpet016", "tile": 0.8, "note": "Carpet pile: only its normal and roughness are used, under the casino's own patterned carpet." },
+  "onyx": { "source": "ambientCG", "asset": "Onyx015", "tile": 2.0, "note": "Banded onyx, backlit behind the Fan Hall's bar." }
 }

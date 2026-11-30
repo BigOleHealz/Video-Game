@@ -1051,3 +1051,56 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
 Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/casino/supper-tub-chair
+
+"Black Leather Tub Armchair" by bigshape
+https://sketchfab.com/3d-models/black-leather-tub-armchair-0df27ac6c90643a5bd0e003fc3ce62fe
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+Converted by tools/assets/src/import-model.ts. Reduced to 3,000 triangles.
+
+## props/casino/grand-piano
+
+"Grand Piano" by Raphael Baget (Raphael.Baget)
+https://sketchfab.com/3d-models/grand-piano-77ef2018382f4165a65372e594ed538e
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+Converted by tools/assets/src/import-model.ts.
+
+## props/casino/wine-bottle-glass
+
+"Wine Bottle and Glass" by JoeDev
+https://sketchfab.com/3d-models/wine-bottle-and-glass-13027525814d4c4ea07d4e12549cb9ef
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+Converted by tools/assets/src/import-model.ts.
+
+## props/casino/floor-lamp-brass
+
+"Classic Brass Floor Lamp | Free" by Paulo Petrone (paulopetrone)
+https://sketchfab.com/3d-models/classic-brass-floor-lamp-free-6a622c7295c64317bcf8166ff23f9aa5
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+Converted by tools/assets/src/import-model.ts.
+
+## props/casino/sconce-deco
+
+"Art deco wall sconce light" by dibyaranjanswain.42005
+https://sketchfab.com/3d-models/art-deco-wall-sconce-light-3eb947de8c9246debdef3ce43cd5ffcf
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+Converted by tools/assets/src/import-model.ts.
+
+## props/casino/lounge-sofa-red
+
+"Luxurious royal sofa with pillows, two seats." by klava88
+https://sketchfab.com/3d-models/luxurious-royal-sofa-with-pillows-two-seats-a54b2ac109d146fb80cfc37c9da26cfb
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+Converted by tools/assets/src/import-model.ts.
+
+## props/casino/bar-stool-leather
+
+"Leather High Bar Stool" by Nosakhae (NosTeam)
+https://sketchfab.com/3d-models/leather-high-bar-stool-b117e9bb6647471cbba974430dfd3726
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+Converted by tools/assets/src/import-model.ts.
+
+## Casino interior materials (ambientCG, CC0)
+
+marble-white Marble021, marble-black Marble016, marble-checker Tiles074, walnut Wood066, velvet Fabric026, carpet Carpet016, onyx Onyx015 (https://ambientcg.com/view?id=<asset>). Imported by tools/assets/src/import-materials.ts.
