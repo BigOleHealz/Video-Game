@@ -1,12 +1,16 @@
 import { PROTOCOL_VERSION } from '../constants';
 import type { InputCommand } from '../input';
+import { STARTING_WEAPONS } from '../combat';
 import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
 
 import { BANK_ACTION_TYPE, BANK_STATE_TYPE, bankSize, BankCodecError, readBank, writeBank, type BankActionMessage, type BankStateMessage } from './bank-codec';
+import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, readMarket, writeMarket, type MarketActionMessage, type MarketStateMessage } from './market-codec';
 
 export * from './casino-codec';
 export * from './bank-codec';
+export * from './market-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
+import { MAX_PICKUPS_PER_SNAPSHOT, type WeaponPickup } from '../pickups';
 import { MAX_DROPS_PER_SNAPSHOT, type CashDrop } from '../economy';
 
 export const MessageType = {
@@ -17,6 +21,8 @@ export const MessageType = {
   CasinoState: CASINO_STATE_TYPE,
   BankAction: BANK_ACTION_TYPE,
   BankState: BANK_STATE_TYPE,
+  MarketAction: MARKET_ACTION_TYPE,
+  MarketState: MARKET_STATE_TYPE,
 } as const;
 
 /** Server → client on connect: who you are and where the world clock is. */
@@ -49,6 +55,8 @@ export interface PlayerSnapshot {
   /** Rounds in the magazine. */
   ammo: number;
   reloading: boolean;
+  /** Weapons they carry, a bit per WEAPONS index (weaponBit). Left out when sending means the starting pair. */
+  owned?: number;
   /** Knocked down: alive but on the ground, can't move or fire. */
   down: boolean;
   /** Police heat as this player's HUD shows it. Left out when sending means off. */
@@ -110,6 +118,18 @@ export interface PedSnapshot {
   look: number;
 }
 
+/**
+ * A melee swing since the last snapshot. 'swing' is sent as it starts (so others see the wind-up);
+ * 'person' and 'vehicle' when it lands, with what it hit. Misses send no second event.
+ */
+export type SwingKind = 'swing' | 'person' | 'vehicle';
+export interface SwingEvent {
+  attacker: number;
+  kind: SwingKind;
+  /** The person or vehicle hit, 0 for a 'swing'. */
+  target: number;
+}
+
 /** An explosion since the last snapshot, for the fireball, flash and shake. */
 export interface BlastEvent {
   x: number;
@@ -134,14 +154,22 @@ export interface SnapshotMessage {
   peds: PedSnapshot[];
   /** Bags of cash near this client (each client gets its own). Left out when sending means none. */
   drops?: CashDrop[];
+  /** Melee swings and their hits. Left out when sending means none. */
+  swings?: SwingEvent[];
+  /** Every weapon lying on the ground (few, and small). Left out when sending means none. */
+  pickups?: WeaponPickup[];
 }
 
-export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage;
+export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage;
 
 const HEADER = 2;
-const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 1;
+const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 1 + 1;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
-const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4;
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 1;
+const SWING_KINDS: readonly SwingKind[] = ['swing', 'person', 'vehicle'];
+const SWING_BYTES = 2 + 1 + 2;
+export const MAX_SWINGS_PER_SNAPSHOT = 255;
+const PICKUP_BYTES = 2 + 1 + 4 * 3;
 const DROP_BYTES = 2 + 4 * 3;
 const HEAT_PHASES: readonly HeatPhase[] = ['off', 'clear', 'pursuit', 'search'];
 const SHOT_BYTES = 2 + 4 * 6 + 2 + 1;
@@ -161,6 +189,8 @@ const yawFrom = (q: number): number => {
   const yaw = (q / 65536) * TWO_PI;
   return yaw > Math.PI ? yaw - TWO_PI : yaw;
 };
+/** A weapon select on the wire: 0 for none, else the index + 1. */
+const quantSelect = (w: number | undefined): number => (w === undefined || w < 0 || w > 254 || !Number.isInteger(w) ? 0 : w + 1);
 const quantPitch = (p: number): number => Math.max(-15708, Math.min(15708, Math.round(p * 10000)));
 const quantVel = (v: number): number => Math.max(-32768, Math.min(32767, Math.round(v * 100)));
 /** Signed 16-bit fixed point at `scale` steps per unit. */
@@ -177,7 +207,8 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.Input) size += 1 + message.inputs.length * INPUT_BYTES;
   else if (message.type === MessageType.CasinoAction || message.type === MessageType.CasinoState) size += casinoSize(message);
   else if (message.type === MessageType.BankAction || message.type === MessageType.BankState) size += bankSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES;
+  else if (message.type === MessageType.MarketAction || message.type === MessageType.MarketState) size += marketSize(message);
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -197,11 +228,14 @@ export function encode(message: Message): ArrayBuffer {
       view.setInt16(o, quantPitch(input.pitch ?? 0)); o += 2;
       view.setUint32(o, (input.view ?? 0) >>> 0); o += 4;
       view.setUint8(o++, input.buttons & 0xff);
+      view.setUint8(o++, quantSelect(input.select));
     }
   } else if (message.type === MessageType.CasinoAction || message.type === MessageType.CasinoState) {
     writeCasino(message, view, o);
   } else if (message.type === MessageType.BankAction || message.type === MessageType.BankState) {
     writeBank(message, view, o);
+  } else if (message.type === MessageType.MarketAction || message.type === MessageType.MarketState) {
+    writeMarket(message, view, o);
   } else {
     view.setUint32(o, message.tick); o += 4;
     view.setUint32(o, message.ack >>> 0); o += 4;
@@ -222,6 +256,7 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint8(o++, (Math.max(0, Math.min(7, wanted.stars)) & 7) | (HEAT_PHASES.indexOf(wanted.phase) << 3));
       view.setUint8(o++, Math.max(0, Math.min(255, wanted.escape)));
       view.setUint32(o, Math.max(0, Math.min(0xffffffff, Math.floor(p.cash ?? 0)))); o += 4;
+      view.setUint8(o++, (p.owned ?? STARTING_WEAPONS) & 0xff);
     }
     if (message.vehicles.length > 255) throw new ProtocolError('too many vehicles in one snapshot');
     view.setUint8(o++, message.vehicles.length);
@@ -288,6 +323,24 @@ export function encode(message: Message): ArrayBuffer {
       view.setFloat32(o, d.y); o += 4;
       view.setFloat32(o, d.z); o += 4;
     }
+    const swings = message.swings ?? [];
+    if (swings.length > MAX_SWINGS_PER_SNAPSHOT) throw new ProtocolError('too many swings in one snapshot');
+    view.setUint8(o++, swings.length);
+    for (const s of swings) {
+      view.setUint16(o, s.attacker); o += 2;
+      view.setUint8(o++, SWING_KINDS.indexOf(s.kind));
+      view.setUint16(o, s.target); o += 2;
+    }
+    const pickups = message.pickups ?? [];
+    if (pickups.length > MAX_PICKUPS_PER_SNAPSHOT) throw new ProtocolError('too many pickups in one snapshot');
+    view.setUint8(o++, pickups.length);
+    for (const k of pickups) {
+      view.setUint16(o, k.id); o += 2;
+      view.setUint8(o++, k.weapon);
+      view.setFloat32(o, k.x); o += 4;
+      view.setFloat32(o, k.y); o += 4;
+      view.setFloat32(o, k.z); o += 4;
+    }
   }
   return buffer;
 }
@@ -320,7 +373,10 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const pitch = view.getInt16(o) / 10000; o += 2;
       const viewTick = view.getUint32(o); o += 4;
       const buttons = view.getUint8(o++);
-      inputs.push({ seq, moveX, moveZ, yaw, pitch, view: viewTick, buttons });
+      const select = view.getUint8(o++);
+      const input: InputCommand = { seq, moveX, moveZ, yaw, pitch, view: viewTick, buttons };
+      if (select) input.select = select - 1;
+      inputs.push(input);
     }
     return { type, inputs };
   }
@@ -347,7 +403,8 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const escape = view.getUint8(o++);
       const wanted: WantedView = { stars: heat & 7, phase: HEAT_PHASES[(heat >> 3) & 3]!, escape };
       const cash = view.getUint32(o); o += 4;
-      players.push({ id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x3f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted, cash });
+      const owned = view.getUint8(o++);
+      players.push({ id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x3f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted, cash, owned });
     }
     need(1);
     const vehicleCount = view.getUint8(o++);
@@ -431,7 +488,31 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const z = view.getFloat32(o); o += 4;
       drops.push({ id, x, y, z });
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops };
+    need(1);
+    const swingCount = view.getUint8(o++);
+    need(swingCount * SWING_BYTES);
+    const swings: SwingEvent[] = [];
+    for (let i = 0; i < swingCount; i++) {
+      const attacker = view.getUint16(o); o += 2;
+      const kind = SWING_KINDS[view.getUint8(o++)];
+      const target = view.getUint16(o); o += 2;
+      if (!kind) throw new ProtocolError('unknown swing kind');
+      swings.push({ attacker, kind, target });
+    }
+    need(1);
+    const pickupCount = view.getUint8(o++);
+    if (pickupCount > MAX_PICKUPS_PER_SNAPSHOT) throw new ProtocolError('too many pickups in one snapshot');
+    need(pickupCount * PICKUP_BYTES);
+    const pickups: WeaponPickup[] = [];
+    for (let i = 0; i < pickupCount; i++) {
+      const id = view.getUint16(o); o += 2;
+      const weapon = view.getUint8(o++);
+      const x = view.getFloat32(o); o += 4;
+      const y = view.getFloat32(o); o += 4;
+      const z = view.getFloat32(o); o += 4;
+      pickups.push({ id, weapon, x, y, z });
+    }
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {
@@ -449,6 +530,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       throw error;
     }
   }
+  if (type === MessageType.MarketAction || type === MessageType.MarketState) {
+    try {
+      return readMarket(type, view, o, need);
+    } catch (error) {
+      if (error instanceof MarketCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
   throw new ProtocolError(`unknown message type ${type}`);
 }
 
@@ -462,5 +551,6 @@ export function quantizeInput(input: InputCommand): InputCommand {
     pitch: quantPitch(input.pitch ?? 0) / 10000,
     view: (input.view ?? 0) >>> 0,
     buttons: input.buttons & 0xff,
+    ...(input.select !== undefined && quantSelect(input.select) ? { select: quantSelect(input.select) - 1 } : {}),
   };
 }

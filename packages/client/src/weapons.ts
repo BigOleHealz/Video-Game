@@ -1,5 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Weapon, WEAPONS } from '@game/shared';
+import { batGeometry, rifleGeometry, swordGeometry } from './weapon-models';
+import { READY, swingPose } from './swing';
 
 /**
  * Guns in the avatars' hands. Each avatar gets a gun root in its own frame (forward -Z, right +X,
@@ -8,7 +11,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * hands stay on the grip and handguard. Shots flash at the muzzle.
  *
  * The carbine is our existing Colt M4A1 model. The sidearm is authored here in code (we have no
- * pistol asset): a compact polymer-frame pistol of about 200 triangles, sized from a real one.
+ * pistol asset): a compact polymer-frame pistol of about 200 triangles, sized from a real one. The
+ * rifle, bat and sword are authored in weapon-models.ts the same way.
+ *
+ * Melee weapons are held in both hands out in front of the chest; a swing turns the gun root
+ * through the arc in swing.ts (with the upper body twisting into it), and the IK keeps the hands on
+ * the handle, so the arms follow the weapon round.
  */
 
 export const CARBINE_MODEL = 'low-poly-colt-m4a1';
@@ -34,6 +42,13 @@ export interface Hold {
   curl: [number, number];
 }
 
+/** Where the handle sits ahead of the melee pivot: halfway between the hands. */
+const MELEE_GRIP = -0.39;
+
+function MELEE_HOLD(tip: number): Hold {
+  return { pivot: [0.04, 1.22, -0.02], right: [0, 0, MELEE_GRIP - 0.05], left: [0, 0, MELEE_GRIP + 0.04], muzzle: [0, 0, MELEE_GRIP + tip], grip: [[-0.25, -1, 0], [0, 0.3, -1], [0.25, -1, 0], [0, 0.3, -1]], curl: [1.15, 1.15], flash: 0 };
+}
+
 export const HOLDS: readonly Hold[] = [
   // Carbine: stock in the right shoulder pocket, barrel level, left hand forward on the handguard.
   // Right hand on the pistol grip, palm left, fingers forward and down; left hand under the handguard, palm up.
@@ -41,6 +56,11 @@ export const HOLDS: readonly Hold[] = [
   // Sidearm: both hands together, arms out in front of the chest.
   // The wrists sit behind and either side of the grip; the left hand wraps over the right's fingers.
   { pivot: [0.13, 1.4, 0.02], right: [-0.08, -0.12, -0.38], left: [-0.15, -0.14, -0.38], muzzle: [-0.11, -0.04, -0.62], grip: [[-0.35, -0.35, -0.87], [0, 1, 0], [0.45, -0.3, -0.84], [0, 0.9, -0.3]], curl: [0.95, 0.85], flash: 0.12 },
+  // Rifle: shouldered like the carbine, the left hand further out under the longer forend.
+  { pivot: [0.13, 1.4, 0.02], right: [0, -0.08, -0.29], left: [-0.01, -0.045, -0.56], muzzle: [0, 0, -1.06], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.26 },
+  // Bat and sword: both hands on the handle, the left nearest the knob, fingers wrapped under it and thumbs along it.
+  MELEE_HOLD(-0.75),
+  MELEE_HOLD(-0.93),
 ];
 
 /** Offset that puts the carbine model (barrel along +X, muzzle at x = 0) into the hold: muzzle forward, stock at the pivot. */
@@ -105,6 +125,10 @@ interface Arm {
 
 interface View {
   avatar: THREE.Object3D;
+  /** The upper spine, twisted into a swing (null on a rig without one). */
+  spine: THREE.Bone | null | undefined;
+  /** Seconds since this avatar's last melee swing started. */
+  swingAge: number;
   root: THREE.Group;
   guns: THREE.Object3D[];
   flash: THREE.Mesh;
@@ -201,6 +225,8 @@ function curlFingers(arm: Arm, angle: number): void {
 }
 
 const FLASH_LIFE = 0.05;
+/** How much of a swing the upper body turns with: the arms do the rest. */
+const SPINE_TWIST = 0.4;
 
 export class Weapons {
   private views = new Map<number, View>();
@@ -208,8 +234,20 @@ export class Weapons {
   private pistol = sidearmGeometry();
   private polymer = new THREE.MeshStandardNodeMaterial({ color: 0x1d1e20, roughness: 0.65, metalness: 0 });
   private steel = new THREE.MeshStandardNodeMaterial({ color: 0x2a2c2f, roughness: 0.38, metalness: 0.8 });
+  private rifle = rifleGeometry();
+  private bat = batGeometry();
+  private sword = swordGeometry();
+  /** Olive-drab composite rifle stock. */
+  private composite = new THREE.MeshStandardNodeMaterial({ color: 0x3d3f34, roughness: 0.75, metalness: 0 });
+  /** Lacquered ash: a bat. */
+  private ash = new THREE.MeshStandardNodeMaterial({ color: 0xc09a68, roughness: 0.42, metalness: 0 });
+  /** Polished blade steel, and the dark leather grip. */
+  private blade = new THREE.MeshStandardNodeMaterial({ color: 0xc8ccd0, roughness: 0.22, metalness: 1 });
+  private leather = new THREE.MeshStandardNodeMaterial({ color: 0x2b1d14, roughness: 0.8, metalness: 0 });
   private flashGeometry: THREE.BufferGeometry;
   private flashMaterial = new THREE.MeshBasicNodeMaterial({ color: 0xffd28a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  /** Slows swings down for screenshots (debug only). */
+  timeScale = 1;
   /** One light shared by every flash, always in the scene so the light count never changes (no shader rebuilds). */
   readonly light: THREE.PointLight | null;
 
@@ -232,27 +270,59 @@ export class Weapons {
     this.carbine = model;
   }
 
+  /** A fresh mesh group for one weapon, sharing geometry and materials (no carbine until it has loaded). */
+  model(weapon: number): THREE.Group {
+    const g = new THREE.Group();
+    const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh => {
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = true;
+      g.add(m);
+      return m;
+    };
+    if (weapon === Weapon.Carbine && this.carbine) {
+      const m = this.carbine.clone();
+      m.applyMatrix4(CARBINE_OFFSET);
+      m.traverse((o) => { o.castShadow = true; });
+      g.add(m);
+    } else if (weapon === Weapon.Sidearm) {
+      mesh(this.pistol.frame, this.polymer);
+      mesh(this.pistol.slide, this.steel);
+    } else if (weapon === Weapon.Rifle) {
+      mesh(this.rifle.stock, this.composite);
+      mesh(this.rifle.metal, this.steel);
+    } else if (weapon === Weapon.Bat) mesh(this.bat, this.ash);
+    else if (weapon === Weapon.Sword) {
+      mesh(this.sword.blade, this.blade);
+      mesh(this.sword.hilt, this.steel);
+      mesh(this.sword.grip, this.leather);
+    }
+    return g;
+  }
+
   private view(id: number, avatar: THREE.Object3D): View {
     let v = this.views.get(id);
     if (v && v.avatar === avatar) return v;
     if (v) this.remove(id);
     const root = new THREE.Group();
     root.name = 'gun-root';
-    const pistol = new THREE.Group();
-    const frame = new THREE.Mesh(this.pistol.frame, this.polymer);
-    const slide = new THREE.Mesh(this.pistol.slide, this.steel);
-    for (const m of [frame, slide]) m.castShadow = true;
-    pistol.add(frame, slide);
-    const hold = HOLDS[1]!;
+    const pistol = this.model(Weapon.Sidearm);
+    const hold = HOLDS[Weapon.Sidearm]!;
     // The grip sits in the palm: left of the right wrist, ahead of it, its top above it.
     pistol.position.set(hold.right[0] - 0.03, hold.right[1] + 0.05, hold.right[2] - 0.05);
     const carbine = new THREE.Group();
     const flash = new THREE.Mesh(this.flashGeometry, this.flashMaterial);
     flash.visible = false;
     flash.frustumCulled = false;
-    root.add(carbine, pistol, flash);
+    const rifle = this.model(Weapon.Rifle);
+    // Melee weapons sit between the hands, pointing straight out along the root's -Z.
+    const bat = this.model(Weapon.Bat);
+    const sword = this.model(Weapon.Sword);
+    bat.position.z = sword.position.z = MELEE_GRIP;
+    const guns = [carbine, pistol, rifle, bat, sword];
+    for (const g of guns) g.visible = false;
+    root.add(...guns, flash);
     avatar.add(root);
-    v = { avatar, root, guns: [carbine, pistol], flash, flashAge: FLASH_LIFE, arms: null, weapon: -1 };
+    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, swingAge: Infinity };
     this.views.set(id, v);
     return v;
   }
@@ -281,17 +351,18 @@ export class Weapons {
     const hold = HOLDS[weapon] ?? HOLDS[0]!;
     if (v.weapon !== weapon) {
       v.weapon = weapon;
+      v.swingAge = Infinity;
       v.guns.forEach((g, i) => (g.visible = i === weapon));
     }
-    if (this.carbine && v.guns[0]!.children.length === 0) {
-      const m = this.carbine.clone();
-      m.applyMatrix4(CARBINE_OFFSET);
-      m.traverse((o) => { o.castShadow = true; });
-      v.guns[0]!.add(m);
-    }
+    const def = WEAPONS[weapon];
+    const melee = def?.kind === 'melee';
+    if (this.carbine && v.guns[0]!.children.length === 0) v.guns[0]!.add(...this.model(Weapon.Carbine).children);
     v.root.position.set(...hold.pivot);
+    v.swingAge += dt * this.timeScale;
+    const swing = melee ? swingPose(def, v.swingAge) : READY;
+    if (melee) v.root.rotation.set(swing.pitch, swing.yaw, swing.roll, 'YXZ');
     // Reloading tips the muzzle down and in, like a magazine change.
-    v.root.rotation.set(reloading ? -0.7 : pitch, reloading ? 0.35 : 0, 0, 'YXZ');
+    else v.root.rotation.set(reloading ? -0.7 : pitch, reloading ? 0.35 : 0, 0, 'YXZ');
     v.flash.position.set(...hold.muzzle);
     v.flashAge += dt;
     v.flash.visible = v.flashAge < FLASH_LIFE && avatar.visible;
@@ -303,6 +374,19 @@ export class Weapons {
     v.arms ??= this.findArms(avatar);
     if (!v.arms) return;
     avatar.updateMatrixWorld(true);
+    if (melee) {
+      v.spine ??= (avatar.getObjectByName('Bip01_Spine1') as THREE.Bone | undefined) ?? null;
+      if (v.spine) {
+        // Twist the chest about the body's up axis, after the clip has posed it.
+        avatar.getWorldQuaternion(tmp.pq);
+        tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq);
+        tmp.q.setFromAxisAngle(tmp.v0, (swing.yaw - READY.yaw) * SPINE_TWIST);
+        v.spine.getWorldQuaternion(tmp.wq).premultiply(tmp.q);
+        v.spine.parent!.getWorldQuaternion(tmp.pq);
+        v.spine.quaternion.copy(tmp.pq.invert().multiply(tmp.wq));
+        v.spine.updateMatrixWorld(true);
+      }
+    }
     for (const arm of v.arms) {
       const local = arm.side === 1 ? hold.right : hold.left;
       tmp.t.set(...local);
@@ -338,6 +422,12 @@ export class Weapons {
     return v.root.localToWorld(out.set(...(HOLDS[v.weapon] ?? HOLDS[0]!).muzzle));
   }
 
+  /** A melee swing starting: the wind-up, the whip through and the follow-through play from now. */
+  swing(id: number): void {
+    const v = this.views.get(id);
+    if (v) v.swingAge = 0;
+  }
+
   /** A shot from this player's gun: flash at the muzzle, and the shared light if this tier has it. */
   fire(id: number): void {
     const v = this.views.get(id);
@@ -366,8 +456,13 @@ export class Weapons {
     for (const id of [...this.views.keys()]) this.remove(id);
     this.pistol.frame.dispose();
     this.pistol.slide.dispose();
-    this.polymer.dispose();
-    this.steel.dispose();
+    this.rifle.stock.dispose();
+    this.rifle.metal.dispose();
+    this.bat.dispose();
+    this.sword.blade.dispose();
+    this.sword.hilt.dispose();
+    this.sword.grip.dispose();
+    for (const m of [this.polymer, this.steel, this.composite, this.ash, this.blade, this.leather]) m.dispose();
     this.flashGeometry.dispose();
     this.flashMaterial.dispose();
     this.light?.dispose();

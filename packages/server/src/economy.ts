@@ -10,12 +10,15 @@ import {
   PICKUP_RADIUS,
   STARTING_CASH,
   type CashDrop,
+  type Inventory,
   type Rng,
   type Simulation,
 } from '@game/shared';
 
 interface Drop extends CashDrop {
   cash: number;
+  /** Market goods dropped with the cash (a dead player's inventory). */
+  items?: Partial<Inventory>;
   expires: number;
 }
 
@@ -36,6 +39,8 @@ export class Economy {
   /** Recent movements, newest last, for tests and later for stats. Trimmed to the last 256. */
   readonly ledger: LedgerEntry[] = [];
   private nextDrop = 1;
+  /** Hands the goods in a picked-up bag to the taker (the market's inventories). */
+  onItems?: (id: number, items: Partial<Inventory>) => void;
 
   constructor(
     private sim: Simulation,
@@ -72,12 +77,13 @@ export class Economy {
     this.balances.delete(id);
   }
 
-  /** A player died at (x, y, z): all their cash drops in a bag. */
-  playerDied(id: number, x: number, y: number, z: number, tick: number): void {
+  /** A player died at (x, y, z): all their cash, and the goods they carried, drop in a bag. */
+  playerDied(id: number, x: number, y: number, z: number, tick: number, items?: Partial<Inventory>): void {
     const cash = this.cash(id);
-    if (!cash) return;
+    const goods = items && Object.values(items).some((n) => n) ? items : undefined;
+    if (!cash && !goods) return;
     this.pay(id, cash, 'dropped on death');
-    this.drop(x, y, z, cash, tick);
+    this.drop(x, y, z, cash, tick, goods);
   }
 
   /** A pedestrian or officer died: they leave the little cash they carried. */
@@ -86,10 +92,10 @@ export class Economy {
   }
 
   /** Loose cash on the ground (a dropped bag, later a heist bag). */
-  drop(x: number, y: number, z: number, cash: number, tick: number): void {
-    if (cash <= 0) return;
+  drop(x: number, y: number, z: number, cash: number, tick: number, items?: Partial<Inventory>): void {
+    if (cash <= 0 && !items) return;
     if (this.drops.length >= MAX_DROPS) this.drops.shift();
-    this.drops.push({ id: this.nextDrop, x, y, z, cash, expires: tick + DROP_LIFETIME_TICKS });
+    this.drops.push({ id: this.nextDrop, x, y, z, cash, expires: tick + DROP_LIFETIME_TICKS, ...(items && { items }) });
     this.nextDrop = (this.nextDrop % 0xffff) + 1;
   }
 
@@ -113,6 +119,7 @@ export class Economy {
       }
       if (!taker) continue;
       this.give(taker, d.cash, 'picked up');
+      if (d.items) this.onItems?.(taker, d.items);
       this.drops.splice(i, 1);
     }
   }
