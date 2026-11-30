@@ -1751,6 +1751,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     skin?.setNight(world.night);
     skyline.setNight(world.night);
     bay?.update(camera);
+    // Keep the bay out of the hulls afloat (a sinking one fills).
+    bay?.setHulls(boatPoses.filter((v) => !v.wrecked).map((v) => ({ x: v.x, z: v.z, yaw: v.yaw, halfLength: boatSpec(v).halfLength, halfWidth: boatSpec(v).halfWidth })), camera.position);
     causeway?.setNight(world.night);
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
