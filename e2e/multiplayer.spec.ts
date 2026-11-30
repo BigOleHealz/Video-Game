@@ -223,7 +223,10 @@ test('at 150 ms round trip the mover never snaps back and the other player still
     maxPending = Math.max(maxPending, s.p);
   };
   for (let i = 0; i < 30; i++) {
-    if (i === 15) await game(a, (g) => (g as unknown as { setYaw(y: number): void }).setYaw(Math.PI / 2));
+    // Turn east, away from the avenue: turning west ran A off the kerb into the northbound lane,
+    // where a passing traffic car could push it (CI caught x going 3.39 -> 3.64), and a car's shove
+    // is the server's call, not a netcode snapback. East is sidewalk or a building wall, both static.
+    if (i === 15) await game(a, (g) => (g as unknown as { setYaw(y: number): void }).setYaw(-Math.PI / 2));
     await a.waitForTimeout(50);
     await sample();
   }
@@ -237,12 +240,12 @@ test('at 150 ms round trip the mover never snaps back and the other player still
   expect(maxPending).toBeGreaterThanOrEqual(4);
   // What the player sees is the drawn pose: a reconcile may shift the raw prediction by a few
   // millimetres (quantized velocity and yaw in snapshots), but the drawn pose must ease, never jump.
-  // Before the turn A walks -Z, after it -X. Neither leg moves backwards by more than a centimetre:
+  // Before the turn A walks -Z, after it +X. Neither leg moves backwards by more than a centimetre:
   // a snapback a player would notice is at least one tick of walking (about 11 cm). CI has shown
   // 2 to 3 mm of easing right after the turn, which nobody can see.
   const VISIBLE = 0.01;
   for (let i = 1; i < 15; i++) expect(track[i]!.z).toBeLessThanOrEqual(track[i - 1]!.z + VISIBLE);
-  for (let i = 17; i < track.length; i++) expect(track[i]!.x).toBeLessThanOrEqual(track[i - 1]!.x + VISIBLE);
+  for (let i = 17; i < track.length; i++) expect(track[i]!.x).toBeGreaterThanOrEqual(track[i - 1]!.x - VISIBLE);
   expect(startSelf.z - track[14]!.z).toBeGreaterThan(1);
 
   // After stopping, A's prediction holds still (no late correction), and B converges on it.
