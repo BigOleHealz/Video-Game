@@ -628,7 +628,10 @@ export class Pursuit {
 
   /** A lane point far from every player (out of their sight when one exists), nearest the suspect within SPAWN_MAX. */
   private spawnCruiser(target: number, x: number, z: number, role: number, tick: number): void {
-    let best: { lane: Lane; s: number; score: number } | null = null;
+    // Every free spot on the roads near the suspect, scored by distance and heading first (cheap). Whether players
+    // can see a spot takes a ray from each of them, so those are cast only for spots that could still win: from the
+    // best base score up, stopping once a spot is worse than the best found (a seen spot costs 200 more).
+    const spots: { lane: Lane; s: number; base: number; order: number }[] = [];
     for (const lane of this.lanes) {
       if (!this.routable[lane.id] || lane.entry || lane.length < 10) continue;
       for (let s = 4; s < lane.length - 4; s += 6) {
@@ -637,11 +640,17 @@ export class Pursuit {
         const d = Math.hypot(px - x, pz - z);
         if (d > SPAWN_MAX || !this.clearOfPlayers(px, pz, SPAWN_MIN) || !this.spotFree(px, pz)) continue;
         // Prefer hidden spots, then close ones; heading towards the suspect breaks ties.
-        const hidden = !this.seenByPlayers(px, pz);
         const toward = (x - px) * lane.dx + (z - pz) * lane.dz > 0 ? 0 : 15;
-        const score = d + (hidden ? 0 : 200) + toward;
-        if (!best || score < best.score) best = { lane, s, score };
+        spots.push({ lane, s, base: d + toward, order: spots.length });
       }
+    }
+    spots.sort((a, b) => a.base - b.base || a.order - b.order);
+    let best: { lane: Lane; s: number; score: number; order: number } | null = null;
+    for (const spot of spots) {
+      if (best && spot.base > best.score) break;
+      const score = spot.base + (this.seenByPlayers(spot.lane.ax + spot.lane.dx * spot.s, spot.lane.az + spot.lane.dz * spot.s) ? 200 : 0);
+      // Ties go to the spot met first on the roads, as when every spot was scored in road order.
+      if (!best || score < best.score || (score === best.score && spot.order < best.order)) best = { lane: spot.lane, s: spot.s, score, order: spot.order };
     }
     if (!best) return;
     const { lane, s } = best;
