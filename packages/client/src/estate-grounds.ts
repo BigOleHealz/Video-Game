@@ -25,7 +25,7 @@ function hedge(rect: Rect, height: number): THREE.BufferGeometry[] {
 
 /**
  * Lantern Point's estate grounds (ESTATE_GROUNDS in shared): lawns, paved drives and walks, clipped hedges, stone gate
- * piers with lamps, pools with stone coping, and bay topiary in terracotta pots. Collision matches ESTATE_STATICS.
+ * piers with lamps, pools with stone coping, and bay topiary in terracotta pots. Collision matches GROUNDS_STATICS.
  * Built once with the world: seven draws.
  */
 export class EstateGroundsView {

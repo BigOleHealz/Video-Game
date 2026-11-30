@@ -4,7 +4,7 @@ import type { StaticBox } from '../casino/geometry';
  * Lantern Point's estate grounds: lawns, paved drives, clipped hedges, gate piers, pools and topiary round
  * Palazzo Mare (the north-east block, x 8..41, z -458..-427) and Casa Luma (the south-west block, x -41..-8,
  * z -411..-378), and the formal garden on the empty north-west block between them. Everything solid here is
- * also a collider (ESTATE_STATICS), so the server, the client's prediction and bullets all agree on it.
+ * also a collider (GROUNDS_STATICS), so the server, the client's prediction and bullets all agree on it.
  *
  * Each estate is entered through a gate in the hedge on its street side, on the house's centre line:
  * Palazzo Mare's 4 m drive runs north from the south street to the house; Casa Luma's gate opens into the
@@ -121,7 +121,7 @@ export const TOPIARY_POT = { half: 0.35, height: 0.6 } as const;
 const boxOf = ([w, n, e, s]: Rect, height: number): StaticBox => ({ x: (w + e) / 2, y: height / 2, z: (n + s) / 2, hx: (e - w) / 2, hy: height / 2, hz: (s - n) / 2 });
 
 /** Collision for the estate grounds: hedges, gate piers, pools (as low walls) and topiary pots. */
-export const ESTATE_STATICS: readonly StaticBox[] = [
+export const GROUNDS_STATICS: readonly StaticBox[] = [
   ...ESTATE_GROUNDS.hedges.map((h) => boxOf(h.rect, h.height)),
   ...ESTATE_GROUNDS.piers.map((p) => ({ x: p.x, y: PIER_HEIGHT / 2, z: p.z, hx: PIER_SIZE / 2, hy: PIER_HEIGHT / 2, hz: PIER_SIZE / 2 })),
   ...ESTATE_GROUNDS.pools.map((p) => boxOf(p.rect, POOL_HEIGHT)),

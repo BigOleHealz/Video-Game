@@ -4,7 +4,7 @@ import { Simulation } from '../sim';
 import { TICK_DT } from '../constants';
 import { SIDEWALK } from './mainland';
 import { CITY } from './city';
-import { ESTATE_GROUNDS, ESTATE_STATICS } from './estates';
+import { ESTATE_GROUNDS, GROUNDS_STATICS } from './estates';
 
 beforeAll(() => initPhysics());
 
@@ -24,7 +24,7 @@ function walk(sim: Simulation, x: number, z: number, tx: number, tz: number, sec
 
 describe('Lantern Point estate grounds', () => {
   it('keep every hedge, pier, pool and pot off the roads, the sidewalks and the buildings', () => {
-    for (const b of ESTATE_STATICS) {
+    for (const b of GROUNDS_STATICS) {
       for (const r of CITY.roads) {
         const half = r.width / 2 + SIDEWALK;
         const across = r.axis === 'ns' ? Math.abs(b.x - r.at) - b.hx : Math.abs(b.z - r.at) - b.hz;
