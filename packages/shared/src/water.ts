@@ -55,17 +55,72 @@ export function nearLands(lands: readonly Land[], x: number, z: number): readonl
   return grid[row * COLS + col]!;
 }
 
-/** Seabed height at (x, z): the shelf slopes from each land's seawall foot to the bay floor. */
+/**
+ * Sandy shores (lands of kind 'sand') have no seawall: the beach runs out into the bay at BEACH_SLOPE, so
+ * people walk in and wade until it's deep enough to swim. Past the shelf's depth it drops off steeply onto
+ * the ordinary shelf. Distances are from the sand's edge, rounded at the corners (Euclidean), so the slope
+ * also wraps round onto a neighbouring land's seawall where the beach meets it.
+ */
+export const BEACH_SLOPE = 1 / 8;
+/** Where the gentle slope ends (as deep as the shelf at a seawall's foot), and the drop-off's grade past it. */
+const BEACH_TOE_Y = WATER_LEVEL - SHELF_DEPTH;
+export const BEACH_TOE = -BEACH_TOE_Y / BEACH_SLOPE;
+const BEACH_DROP = 1 / 2;
+/** Metres out from the sand's edge where the beach meets the water. */
+export const BEACH_WATERLINE = -WATER_LEVEL / BEACH_SLOPE;
+
+/** How far out a beach reaches: where its drop-off meets the ordinary shelf (past it the seabed is the shelf's). */
+export const BEACH_REACH = (BEACH_TOE_Y + BEACH_TOE * BEACH_DROP - (WATER_LEVEL - SHELF_DEPTH) - ((FLOOR_DEPTH - SHELF_DEPTH) * SEAWALL_THICKNESS) / SHELF_REACH) / (BEACH_DROP - (FLOOR_DEPTH - SHELF_DEPTH) / SHELF_REACH);
+
+/** The ordinary shelf `d` metres out from a seawall's outer face. */
+const shelfAt = (d: number): number => WATER_LEVEL - SHELF_DEPTH - (FLOOR_DEPTH - SHELF_DEPTH) * Math.min(1, Math.max(0, d) / SHELF_REACH);
+
+/** Height of a beach `o` metres out from its sand's edge (0 at the edge, the street's level). */
+export function beachProfile(o: number): number {
+  if (o <= 0) return 0;
+  const beach = o <= BEACH_TOE ? -o * BEACH_SLOPE : BEACH_TOE_Y - (o - BEACH_TOE) * BEACH_DROP;
+  return Math.max(beach, shelfAt(o - SEAWALL_THICKNESS));
+}
+
+/** Metres from (x, z) out to the nearest point of `l` (0 inside it). */
+export function distanceOut(l: Land, x: number, z: number): number {
+  const dx = Math.max(l.west - x, 0, x - l.east);
+  const dz = Math.max(l.north - z, 0, z - l.south);
+  return Math.hypot(dx, dz);
+}
+
+/**
+ * The ground under a walker off the edge of the land, on a beach's slope: the beach's height at (x, z), or
+ * undefined where it isn't beach (on land, or out of reach of any sand). Walkers and waders stand on it.
+ */
+export function beachGround(lands: readonly Land[], x: number, z: number): number | undefined {
+  let best: number | undefined;
+  for (const l of nearLands(lands, x, z)) {
+    if (x >= l.west && x <= l.east && z >= l.north && z <= l.south) return undefined;
+    if (l.kind !== 'sand') continue;
+    const o = distanceOut(l, x, z);
+    if (o > BEACH_REACH) continue;
+    const y = beachProfile(o);
+    if (best === undefined || y > best) best = y;
+  }
+  return best;
+}
+
+/** Seabed height at (x, z): the shelf slopes from each land's seawall foot to the bay floor, and beaches slope in. */
 export function seabedY(lands: readonly Land[], x: number, z: number): number {
   let d = Infinity;
+  let beach = -Infinity;
   for (const l of nearLands(lands, x, z)) {
+    if (l.kind === 'sand') {
+      beach = Math.max(beach, beachProfile(distanceOut(l, x, z)));
+      continue;
+    }
     // Distance outside the seawall's outer face, in the shelf's own (square-cornered) measure.
     const dx = Math.max(l.west - SEAWALL_THICKNESS - x, 0, x - l.east - SEAWALL_THICKNESS);
     const dz = Math.max(l.north - SEAWALL_THICKNESS - z, 0, z - l.south - SEAWALL_THICKNESS);
     d = Math.min(d, Math.max(dx, dz));
   }
-  const t = Math.min(1, d / SHELF_REACH);
-  return WATER_LEVEL - SHELF_DEPTH - (FLOOR_DEPTH - SHELF_DEPTH) * t;
+  return Math.max(shelfAt(d), beach);
 }
 
 /** True when (x, z) is inside some land or its seawall (anywhere the bay isn't). */
@@ -95,12 +150,14 @@ const SIDES: readonly { nx: number; nz: number }[] = [
 export const sideNormal = (side: number): { nx: number; nz: number } => SIDES[side & 3]!;
 
 /**
- * The shore side of `land` that (x, z) is closest to, counting only sides that face the water at
+ * The seawalled shore side of `land` that (x, z) is closest to, counting only sides that face the water at
  * this spot (where another land carries on past the edge, as at the causeway's ends, there's no shore).
+ * Beaches have no seawall, so sand lands are left out: nobody vaults or climbs there, they walk.
  */
 export function nearestShore(lands: readonly Land[], x: number, z: number, reach: number): ShoreSide | null {
   let best: ShoreSide | null = null;
   for (const land of lands) {
+    if (land.kind === 'sand') continue;
     // Only lands whose seawall band (plus reach) contains the point along the edge.
     if (x < land.west - reach || x > land.east + reach || z < land.north - reach || z > land.south + reach) continue;
     const distances = [land.north - z, z - land.south, land.west - x, x - land.east];

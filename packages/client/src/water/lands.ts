@@ -1,15 +1,12 @@
-import type { Land } from '@game/shared';
+import { BEACH_WATERLINE, type Land } from '@game/shared';
 import type { LandRect } from './shore';
 
 /**
  * Everything standing in the bay that the water should foam against, and the shelves of seabed
  * round each island that show through the water. Solid land (the mainland, Harbor Key, its beach)
- * counts out to the face of its seawall, a beach out to its waterline. Bridges don't: the water runs under them, and their piers
+ * counts out to the face of its seawall, a beach out to its waterline (shared BEACH_WATERLINE, where the slope meets the water), so the foam sits on it. Bridges don't: the water runs under them, and their piers
  * come in as structures (water/causeway.ts). Lands that touch share one shelf.
  */
-/** Metres out from a sandy land's edge where its sloped shore meets the water (beach-shore.ts), so the foam sits on the waterline. */
-export const BEACH_WATERLINE = 1.2;
-
 export function bayLands(world: readonly Land[], seawall: number, structures: readonly LandRect[] = []): { lands: LandRect[]; shelves: LandRect[] } {
   const solid = world.filter((l) => l.kind !== 'bridge').map((l) => {
     const pad = l.kind === 'sand' ? Math.max(seawall, BEACH_WATERLINE) : seawall;
