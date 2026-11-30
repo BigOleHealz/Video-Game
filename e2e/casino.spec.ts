@@ -90,10 +90,12 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
     await walkTo(page, 6.5, 54.5, 3, true);
     await walkTo(page, -48, 54.5, 4, true);
     await page.waitForTimeout(500);
-    await walkTo(page, -62, 54.5, 1.8);
+    // Round the fountain: down the sidewalk, in along the west side of the forecourt, to the door.
+    await walkTo(page, -66, 54.5, 1.2);
+    await walkTo(page, -66, 47.6, 1);
+    await walkTo(page, -63.8, 47.2, 0.9);
     await page.waitForTimeout(600);
-  }
-  for (const page of [a, b]) {
+    // One at a time, so the second player isn't blocked by the first standing at the door.
     await tapUse(page);
     await expect.poll(() => game(page, (g) => g.casino?.inside ?? false), { timeout: 20_000 }).toBe(true);
     await expect.poll(() => game(page, (g) => g.casinoRoom), { timeout: 20_000 }).toBe(true);

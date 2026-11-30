@@ -2,6 +2,7 @@ import {
   BANK_DOOR,
   isDown,
   CHEETAH,
+  POLICE_LOOK,
   Buttons,
   CASINO_DOOR,
   MAX_CHUNKS_PER_SNAPSHOT,
@@ -33,9 +34,9 @@ import { Casino, type CasinoOptions } from './casino';
 import { Towers } from './towers';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
-import { Traffic } from './traffic';
+import { PATROL_COUNT, Traffic } from './traffic';
 import { Pedestrians, PUNCH_DAMAGE } from './pedestrians';
-import { Police } from './police';
+import { Police, POLICE_LOOKS } from './police';
 import { Economy } from './economy';
 import { Pursuit } from './pursuit';
 
@@ -90,7 +91,7 @@ export class Room {
     this.peds.populate();
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
     this.pickups = new WeaponPickups(this.sim, this.combat);
-    this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds);
+    this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds, options.police && (options.cruisers ?? true) ? Math.min(PATROL_COUNT, Math.floor((options.traffic ?? 0) / 4)) : 0);
     this.traffic.populate();
     this.police = new Police(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 11));
     this.policeDefault = options.police ?? false;
@@ -98,6 +99,7 @@ export class Room {
     this.pursuit = new Pursuit(this.sim, this.police, this.traffic.lanes, (options.seed ?? 1) + 17);
     this.pursuit.people = this.peds;
     this.pursuit.enabled = options.cruisers ?? true;
+    this.pursuit.patrols = this.traffic;
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
     this.combat.onDeath = (id, tick) => {
@@ -261,7 +263,9 @@ export class Room {
     if (v.occupant || (v.police && this.pursuit.cruisers.has(id))) this.police.record(thief, 'theft', this.tick);
     if (v.police) {
       // A cruiser's officers come out fighting: knocked down by the door, then after the thief.
-      const crew = this.pursuit.takeCrew(id);
+      // A patrol car off the traffic has its officer at the wheel and a partner beside them.
+      const look = (v.occupant ?? 0) > POLICE_LOOK ? v.occupant! - 1 - POLICE_LOOK : -1;
+      const crew = this.pursuit.cruisers.has(id) ? this.pursuit.takeCrew(id) : look >= 0 ? [look, (look + 1) % POLICE_LOOKS] : [];
       v.occupant = 0;
       v.siren = false;
       const door = this.driverDoor(v);
