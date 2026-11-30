@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIM_HEIGHT, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, Weapon, WEAPONS } from '@game/shared';
 import { batGeometry, rifleGeometry, SPEARGUN, speargunGeometry, swordGeometry } from './weapon-models';
 import { speargunPose } from './speargun';
+import { SHADOW_ONLY_LAYER } from './shadow-casters';
 import { READY, swingPose } from './swing';
 
 /**
@@ -82,6 +83,9 @@ const GUN_AT: readonly (readonly [number, number, number])[] = [[0, 0, 0], PISTO
 
 /** Seconds to bring the gun up to the eye (or back down): quick, as a trained shooter does. */
 export const ADS_TIME = 0.18;
+
+/** From the head bone (the base of the skull) up to the middle of the head, for its shadow stand-in. */
+const HEAD_SHADOW_LIFT = 0.1;
 
 /** How far the support hand's finger joints close aiming down the sights (rad per joint). */
 const ADS_SUPPORT_CURL = 1.35;
@@ -225,6 +229,8 @@ interface View {
   headBend: BoneBend;
   /** The head is shrunk away: the local player looking through the sights from inside it. */
   headHidden?: boolean;
+  /** Stands in for the shrunk head in the sun's shadow (shadow camera only). */
+  headShadow?: THREE.Mesh;
 }
 
 /** What pose() needs to aim a gun down its sights: whether to, the stance's aim height, and whether this is the view from the eye. */
@@ -389,6 +395,9 @@ export class Weapons {
   private blade = new THREE.MeshStandardNodeMaterial({ color: 0xc8ccd0, roughness: 0.22, metalness: 1 });
   private leather = new THREE.MeshStandardNodeMaterial({ color: 0x2b1d14, roughness: 0.8, metalness: 0 });
   private flashGeometry: THREE.BufferGeometry;
+  /** A head-sized ellipsoid (about 19 by 24 by 22 cm) for the shadow of a head shrunk out of a first-person view. */
+  private headShadowGeometry = new THREE.SphereGeometry(0.1, 12, 8).scale(0.95, 1.2, 1.1);
+  private headShadowMaterial = new THREE.MeshBasicNodeMaterial({ color: 0x000000 });
   private flashMaterial = new THREE.MeshBasicNodeMaterial({ color: 0xffd28a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
   /** Slows swings down for screenshots (debug only). */
   timeScale = 1;
@@ -580,6 +589,21 @@ export class Weapons {
     if (hide !== !!v.headHidden) {
       head.scale.setScalar(hide ? 0.001 : 1);
       v.headHidden = hide;
+      // The shrunk head would leave the body's shadow headless: a head-sized shape only the sun's shadow camera draws stands in.
+      if (hide && !v.headShadow) {
+        v.headShadow = new THREE.Mesh(this.headShadowGeometry, this.headShadowMaterial);
+        v.headShadow.name = 'head-shadow';
+        v.headShadow.castShadow = true;
+        v.headShadow.layers.set(SHADOW_ONLY_LAYER);
+        avatar.add(v.headShadow);
+      }
+      if (v.headShadow) v.headShadow.visible = hide;
+    }
+    if (hide && v.headShadow) {
+      // From the base of the skull up the head bone's own up, in the avatar's frame.
+      head.getWorldPosition(tmp.t);
+      avatar.worldToLocal(tmp.t);
+      v.headShadow.position.set(tmp.t.x, tmp.t.y + HEAD_SHADOW_LIFT, tmp.t.z - 0.02);
     }
     if (k === 0 && !v.headBend.bent) return;
     avatar.updateMatrixWorld(true);
@@ -847,6 +871,7 @@ export class Weapons {
     const v = this.views.get(id);
     if (!v) return;
     if (v.headHidden && v.head) v.head.scale.setScalar(1);
+    v.headShadow?.removeFromParent();
     v.avatar.remove(v.root);
     this.views.delete(id);
   }
@@ -864,6 +889,8 @@ export class Weapons {
     for (const g of Object.values(this.speargunParts)) g.dispose();
     for (const m of [this.polymer, this.steel, this.composite, this.ash, this.blade, this.leather, this.teak, this.latex]) m.dispose();
     this.flashGeometry.dispose();
+    this.headShadowGeometry.dispose();
+    this.headShadowMaterial.dispose();
     this.flashMaterial.dispose();
     this.light?.dispose();
   }
