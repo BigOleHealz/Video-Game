@@ -12,6 +12,7 @@ import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
+import { TreasureView } from './treasure-view';
 import { DockUi, rentalBerths } from './dock-ui';
 import { CasinoForecourtView } from './casino-forecourt';
 import { Hud } from './hud';
@@ -204,6 +205,10 @@ async function main(): Promise<void> {
   const muzzle = new THREE.Vector3();
   const pickupsView = new PickupsView(weapons);
   world.scene.add(pickupsView.group);
+  // Treasure on the East Quay reef.
+  const treasureView = new TreasureView();
+  world.scene.add(treasureView.group);
+  disposers.push(() => treasureView.dispose());
   /** Where a melee sound plays: someone's drawn position, else their snapshot one. */
   const whereIs = (id: number, snap: { players: readonly PlayerSnapshot[]; peds: readonly PedSnapshot[]; vehicles: readonly VehicleSnapshot[] }, vehicle = false): { x: number; y: number; z: number } | null => {
     if (vehicle) return snap.vehicles.find((v) => v.id === id) ?? null;
@@ -401,6 +406,7 @@ async function main(): Promise<void> {
       }
       bags.set(snapshot.drops ?? []);
       pickupsView.sync(snapshot.pickups ?? []);
+      treasureView.sync(snapshot.treasures ?? []);
       // Whoever a punch or a melee blow lands on flinches: a player through their clips, a pedestrian through theirs.
       const flinch = (id: number) => {
         if (snapshot.peds.some((p) => p.id === id)) pedView.flinch(id);
@@ -540,6 +546,7 @@ async function main(): Promise<void> {
     get owned() { return selfSnap?.owned ?? 0; },
     /** Weapon pickups drawn on the ground, by id. */
     get pickups() { return pickupsView.ids; },
+    get treasures() { return treasureView.ids; },
     get fov() { return camera.fov; },
     /** Slows melee swings (e.g. 0.05) so a slow headless renderer can catch one mid-swing. */
     set swingSpeed(k: number) { weapons.timeScale = k; },
@@ -919,6 +926,7 @@ async function main(): Promise<void> {
     } else weapons.remove(playerId);
     weapons.update(frameDt);
     pickupsView.update(frameDt);
+    treasureView.update(frameDt);
     const movers = vehicles.map((v) => ({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed }));
     const own = driving ? sim.vehicles.get(driving) : undefined;
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
