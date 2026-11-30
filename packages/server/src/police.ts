@@ -45,6 +45,10 @@ const CHEST = 1.0;
 /** Officers try to stand this far from a suspect they can see, and close in on a last-known spot. */
 const KEEP_DISTANCE = 5.5;
 const ARRIVE = 1.2;
+/** Officers who can see the suspect fan out: each aims at a point this many radians round the suspect from where they are. */
+const FLANK_ANGLE = 0.8;
+/** Officers closer than this push apart rather than stacking on one spot. */
+const SEPARATE = 1.6;
 /** Where new officers come from: a sidewalk corner this far from the suspect. */
 const ARRIVE_MIN = 14;
 const ARRIVE_MAX = 40;
@@ -82,6 +86,10 @@ interface Officer {
   kvz: number;
   /** Sidewalk nodes still to walk when the suspect isn't in a straight line. */
   route: number[];
+  /** Where to stand when the suspect is in view and the spot has a clear line to them, else null (go straight at them). */
+  flank: { x: number; z: number } | null;
+  /** The bearing from the suspect to this officer's flank spot, fixed when they first see them so they settle rather than circle. */
+  flankAngle: number | null;
 }
 
 /**
@@ -281,10 +289,16 @@ export class Police {
       // Someone inside a pocket room is out of sight, however close the numbers say they are, and so is a diver deep enough under.
       o.visible = !isDead(p) && !this.locate?.(o.target) && !submerged(p) && dist < SIGHT_RANGE && this.clear(o.x, EYE, o.z, p.x, p.y + CHEST, p.z);
       if (o.visible) this.contact(s, p.x, p.z, tick);
-      if (o.visible) o.route = [];
-      // Keep walking a route that still ends at the same corner; replanning from the nearest node
-      // every look would send an officer back and forth between two corners.
-      else if (!o.route.length || o.route.at(-1) !== this.nearest(s.lastX, s.lastZ)) o.route = this.routeTo(o, s.lastX, s.lastZ);
+      if (o.visible) {
+        o.route = [];
+        o.flank = this.flankPoint(o, p.x, p.z);
+      } else {
+        o.flank = null;
+        o.flankAngle = null;
+        // Keep walking a route that still ends at the same corner; replanning from the nearest node
+        // every look would send an officer back and forth between two corners.
+        if (!o.route.length || o.route.at(-1) !== this.nearest(s.lastX, s.lastZ)) o.route = this.routeTo(o, s.lastX, s.lastZ);
+      }
     }
     // Head for the suspect when seen, else the last place anyone saw them.
     const goalX = o.visible ? p.x : s.lastX;
@@ -295,15 +309,27 @@ export class Police {
       o.route.shift();
     }
     const next = o.route.length ? this.nodes[o.route[0]!]! : null;
-    const tx = next ? next.x : goalX;
-    const tz = next ? next.z : goalZ;
-    const gap = Math.hypot(tx - o.x, tz - o.z) - (next ? 0 : o.visible ? KEEP_DISTANCE : ARRIVE);
+    const flank = !next && o.visible ? o.flank : null;
+    const tx = next ? next.x : flank ? flank.x : goalX;
+    const tz = next ? next.z : flank ? flank.z : goalZ;
+    const gap = Math.hypot(tx - o.x, tz - o.z) - (next ? 0 : flank ? 0.3 : o.visible ? KEEP_DISTANCE : ARRIVE);
     if (gap > 0.1) {
       const want = gap > 6 || o.route.length > 1 ? OFFICER_RUN_SPEED : OFFICER_WALK_SPEED;
       o.speed += Math.max(-8 * TICK_DT, Math.min(8 * TICK_DT, want - o.speed));
       const len = Math.hypot(tx - o.x, tz - o.z) || 1;
       const step = Math.min(gap, o.speed * TICK_DT);
-      this.walk(o, ((tx - o.x) / len) * step, ((tz - o.z) / len) * step);
+      let dx = ((tx - o.x) / len) * step;
+      let dz = ((tz - o.z) / len) * step;
+      // Don't stack on a colleague: lean away from anyone too close.
+      for (const m of this.alive) {
+        if (m === o || m.target !== o.target) continue;
+        const d = Math.hypot(o.x - m.x, o.z - m.z);
+        if (d < SEPARATE && d > 0.01) {
+          dx += ((o.x - m.x) / d) * (SEPARATE - d) * 0.1;
+          dz += ((o.z - m.z) / d) * (SEPARATE - d) * 0.1;
+        }
+      }
+      this.walk(o, dx, dz);
       o.yaw = Math.atan2(-(tx - o.x), -(tz - o.z));
     } else {
       o.speed = 0;
@@ -335,6 +361,19 @@ export class Police {
     s.lastContact = tick;
     s.lastX = x;
     s.lastZ = z;
+  }
+
+  /** A spot KEEP_DISTANCE from the suspect, round to this officer's side by their slot, if they can be seen from it and it's reachable in a clear line. */
+  private flankPoint(o: Officer, px: number, pz: number): { x: number; z: number } | null {
+    const slot = (o.id % 3) - 1;
+    if (!slot) return null;
+    o.flankAngle ??= Math.atan2(o.z - pz, o.x - px) + slot * FLANK_ANGLE;
+    const a = o.flankAngle;
+    const x = px + Math.cos(a) * KEEP_DISTANCE;
+    const z = pz + Math.sin(a) * KEEP_DISTANCE;
+    const lands = this.sim.layout.lands;
+    if (lands.length && !onLand(this.sim.layout, x, z, SHORE_STANDOFF)) return null;
+    return this.clear(o.x, 0.6, o.z, x, 0.6, z) && this.clear(x, EYE, z, px, CHEST, pz) ? { x, z } : null;
   }
 
   /** Nothing solid (walls, cars) between two points. */
@@ -436,7 +475,7 @@ export class Police {
     if (this.nextId > 0xfff0) this.nextId = OFFICER_ID_BASE;
     this.officers.set(id, {
       id, x, y: 0, z, yaw, health: OFFICER_HEALTH, target, look: look % POLICE_LOOKS,
-      speed: 0, visible: false, nextSense: tick, nextShot: tick + OFFICER_FIRST_SHOT_TICKS, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, route: [],
+      speed: 0, visible: false, nextSense: tick, nextShot: tick + OFFICER_FIRST_SHOT_TICKS, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, route: [], flank: null, flankAngle: null,
     });
     this.alive.push(this.officers.get(id)!);
     return id;
