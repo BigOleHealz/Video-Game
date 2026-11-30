@@ -1,6 +1,7 @@
 import {
   BANK_DOOR,
   isDown,
+  isDead,
   CHEETAH,
   POLICE_LOOK,
   Buttons,
@@ -10,7 +11,8 @@ import {
   MAX_QUEUED_INPUTS,
   CITY,
   MAX_HEALTH,
-  STARTING_WEAPONS,
+  LOADOUTS,
+  type Armory,
   createRng,
   inWater,
   type PlayerState,
@@ -40,6 +42,7 @@ import { SkatePark } from './skate-park';
 import { BeachClub } from './beach-club';
 import { Casino, type CasinoOptions } from './casino';
 import { Towers } from './towers';
+import { Estates } from './estates';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
 import { PATROL_COUNT, Traffic } from './traffic';
@@ -49,6 +52,7 @@ import { Marine } from './marine';
 import { Economy } from './economy';
 import { Marina } from './marina';
 import { PatrolBoats } from './patrol-boats';
+import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
 
 /** Sideways speed (m/s) a driver is thrown from their door at. */
@@ -80,6 +84,9 @@ export class Room {
   readonly pursuit: Pursuit;
   /** The marine unit: police boats after suspects in the bay. */
   readonly patrol: PatrolBoats;
+  /** Police heat every player is kept at, at least (an e2e knob; 0 in play). */
+  private startingHeat: number;
+  readonly helis: PoliceHelis;
   /** The East Quay marina's dockmaster and the boats' moorings. */
   readonly marina: Marina;
   readonly peds: Pedestrians;
@@ -96,6 +103,8 @@ export class Room {
   readonly skatePark: SkatePark | null;
   /** The hero towers' doors and lifts. */
   readonly towers: Towers;
+  /** Lantern Point's estate safes. */
+  readonly estates: Estates;
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
@@ -110,18 +119,20 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number } } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; armory?: Armory } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
     this.peds.populate();
     this.spawn = options.spawn;
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
-    this.pickups = new WeaponPickups(this.sim, this.combat);
+    this.combat.armory = options.armory ?? 'testing';
+    this.pickups = new WeaponPickups(this.sim, this.combat, this.combat.armory);
     this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds, options.police && (options.cruisers ?? true) ? Math.min(PATROL_COUNT, Math.floor((options.traffic ?? 0) / 4)) : 0);
     this.traffic.populate();
     this.police = new Police(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 11));
     this.policeDefault = options.police ?? false;
+    this.startingHeat = options.startingHeat ?? 0;
     this.combat.police = this.police;
     this.pursuit = new Pursuit(this.sim, this.police, this.traffic.lanes, (options.seed ?? 1) + 17);
     this.pursuit.people = this.peds;
@@ -131,6 +142,12 @@ export class Room {
     this.patrol.enabled = options.cruisers ?? true;
     // A patrol boat's gunner is one of the officers the stars call for.
     this.police.seated = (id) => this.patrol.gunners(id);
+    // From HELI_STARS a helicopter circles overhead. Shooting it down is a crime against its officers.
+    this.helis = new PoliceHelis(this.sim, this.police, (options.seed ?? 1) + 29);
+    this.helis.enabled = options.cruisers ?? true;
+    this.combat.aircraft = this.helis;
+    this.helis.onCrime = (id, tick) => this.police.record(id, 'officer', tick);
+    this.helis.onCrash = (x, y, z, tick, attacker) => this.combat.blast(x, y, z, tick, 0, attacker);
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
     this.peds.onCall = (id, x, z, tick) => this.police.report(id, x, z, tick);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
@@ -172,6 +189,7 @@ export class Room {
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
     this.towers = new Towers(this.sim);
+    this.estates = new Estates(this.sim, layout, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.bank = new Bank(this.sim, {
       record: (id, crime, tick) => this.police.record(id, crime, tick),
       hold: (id, tick) => this.police.hold(id, tick),
@@ -225,7 +243,7 @@ export class Room {
       : null;
     this.sim.onRide = (id, event) => this.skatePark?.onRide(id, event, this.tick);
     // Officers can't follow anyone into a pocket room; they go by the street door.
-    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : this.towers.doorOf(id));
+    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : (this.towers.doorOf(id) ?? this.estates.doorOf(id)));
   }
 
   /** Whether new players start with police heat on (off in tests unless asked for, like traffic). */
@@ -246,6 +264,7 @@ export class Room {
     this.economy.join(id);
     this.bank.join(id);
     this.market.join(id);
+    this.estates.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
     return player;
@@ -259,6 +278,7 @@ export class Room {
     this.skatePark?.remove(id);
     this.bank.remove(id, this.tick);
     this.market.remove(id);
+    this.estates.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
     this.police.leave(id);
@@ -297,7 +317,7 @@ export class Room {
         const input = player.queue.shift()!;
         const was = this.sim.players.get(player.id)?.vehicle ?? 0;
         this.sim.applyInput(player.id, input, TICK_DT);
-        if (input.buttons & Buttons.Use && !this.towers.use(player.id)) {
+        if (input.buttons & Buttons.Use && !this.towers.use(player.id) && !this.estates.use(player.id, this.tick)) {
           this.casino.use(player.id, this.tick);
           this.bank.use(player.id);
           this.basketball?.use(player.id, this.tick);
@@ -333,6 +353,9 @@ export class Room {
     this.peds.step(this.tick);
     this.pursuit.step(this.tick);
     this.patrol.step(this.tick);
+    this.helis.step(this.tick);
+    // A test server can keep everyone wanted (the helicopter's e2e), seen where they stand, through deaths and respawns.
+    if (this.startingHeat) this.keepWanted();
     this.police.step(this.tick);
     this.marine.step(this.tick);
     this.combat.step(this.tick);
@@ -345,7 +368,17 @@ export class Room {
     this.skatePark?.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);
+    this.estates.step(this.tick);
     this.marina.step(this.tick);
+  }
+
+  private keepWanted(): void {
+    for (const [id, session] of this.police.sessions) {
+      const p = this.sim.players.get(id);
+      if (!session.enabled || !p || isDead(p) || session.heat >= this.startingHeat) continue;
+      session.heat = this.startingHeat;
+      this.police.spot(id, p.x, p.z, this.tick);
+    }
   }
 
   /** Where a car's driver gets out: beside the driver's (left) door, level with the seat. */
@@ -435,7 +468,7 @@ export class Room {
     return [...this.sim.players.entries()].map(([id, s]) => {
       const arms = this.combat.arms.get(id);
       const weapon = arms?.weapon ?? 0;
-      const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? STARTING_WEAPONS };
+      const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? LOADOUTS[this.combat.armory].owned };
       if (s.mode) snap.mode = s.mode;
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;

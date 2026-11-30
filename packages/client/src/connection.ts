@@ -1,4 +1,4 @@
-import { decode, encode, MessageType, PROTOCOL_VERSION, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type RidesMessage, type SkateRunMessage, type SnapshotMessage, type VolleyStateMessage } from '@game/shared';
+import { decode, encode, MessageType, PROTOCOL_VERSION, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type RidesMessage, type SkateRunMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number): void;
@@ -6,6 +6,7 @@ export interface ConnectionEvents {
   onCasino?(state: CasinoStateMessage): void;
   onBank?(state: BankStateMessage): void;
   onMarket?(state: MarketStateMessage): void;
+  onEstate?(state: EstateStateMessage): void;
   onCourt?(state: CourtStateMessage): void;
   onVolley?(state: VolleyStateMessage): void;
   onRides?(message: RidesMessage): void;
@@ -65,6 +66,7 @@ export class Connection {
     else if (message.type === MessageType.CasinoState) this.events.onCasino?.(message);
     else if (message.type === MessageType.BankState) this.events.onBank?.(message);
     else if (message.type === MessageType.MarketState) this.events.onMarket?.(message);
+    else if (message.type === MessageType.EstateState) this.events.onEstate?.(message);
     else if (message.type === MessageType.CourtState) this.events.onCourt?.(message);
     else if (message.type === MessageType.VolleyState) this.events.onVolley?.(message);
     else if (message.type === MessageType.Rides) this.events.onRides?.(message);

@@ -1,7 +1,7 @@
 import { POINT_REASONS, SHOT_KINDS, type PointReason, type ShotKind, type VolleyFlight } from '../leisure/volleyball';
 
 /** Wire body for the beach volleyball court's state. codec.ts owns the header and dispatches here. */
-export const VOLLEY_STATE_TYPE = 11;
+export const VOLLEY_STATE_TYPE = 12;
 
 export const VolleyPhase = { Serve: 0, Rally: 1, Point: 2, Game: 3, Interrupted: 4 } as const;
 export type VolleyPhase = (typeof VolleyPhase)[keyof typeof VolleyPhase];

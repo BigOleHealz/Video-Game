@@ -23,6 +23,8 @@ export const HEAT_POINTS = {
   officer: 3,
   /** Robbing the bank. */
   bank: 6,
+  /** Cracking an estate's safe (the silent alarm reports it). */
+  burglary: 3,
 } as const;
 export type Crime = keyof typeof HEAT_POINTS;
 

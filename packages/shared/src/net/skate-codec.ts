@@ -1,8 +1,8 @@
 import type { Ride } from '../ride';
 
 /** Wire bodies for the skateboards and bicycles, and the skate park's runs. codec.ts owns the header and dispatches here. */
-export const RIDES_TYPE = 12;
-export const SKATE_RUN_TYPE = 13;
+export const RIDES_TYPE = 13;
+export const SKATE_RUN_TYPE = 14;
 
 /**
  * Server → client: every ride, where it stands and who is on it. Sent on joining and whenever one is taken, left or
