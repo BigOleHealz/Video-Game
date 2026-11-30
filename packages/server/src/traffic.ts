@@ -5,6 +5,7 @@ import {
   createVehicle,
   settleBody,
   isDead,
+  routableLanes,
   signalLight,
   TICK_DT,
   turnPose,
@@ -21,10 +22,18 @@ import { PED_LOOKS } from './pedestrians';
 
 /** Traffic vehicle ids start here, clear of the layout's parked cars. */
 export const TRAFFIC_ID_BASE = 100;
+/** Traffic ids wrap below here; police cruisers use the range above. */
+export const TRAFFIC_ID_END = 0xe000;
 /** Cars on the mainland grid at once. */
 export const TRAFFIC_COUNT = 10;
+/** Town cruising speed, m/s (about 40 km/h); each driver keeps their own pace around it. */
 export const CRUISE_SPEED = 11;
+/** Fastest any turn is taken, m/s. Tighter turns go slower (see turnSpeed). */
 export const TURN_SPEED = 6;
+/** Sideways acceleration a calm driver allows in a turn, m/s² (about 0.3 g). */
+export const TURN_LATERAL = 3;
+/** The slowest a turn is ever taken, so a tight corner doesn't become a crawl. */
+const TURN_SPEED_MIN = 3.2;
 const ACCELERATION = 2.6;
 const COMFORT_BRAKE = 3.5;
 const MAX_BRAKE = 8;
@@ -40,6 +49,8 @@ const ABANDONED_TICKS = 60 * 30;
 const ABANDONED_CLEAR_RADIUS = 40;
 /** New traffic enters only where no player is this close (it would pop in under their nose). */
 const SPAWN_CLEAR_OF_PLAYERS = 30;
+/** Top-up traffic appears at least this far from every player, mid-block, so nobody sees it pop in. */
+const SPAWN_OUT_OF_VIEW = 45;
 const SPAWN_CLEAR_OF_CARS = 12;
 
 interface Driver {
@@ -58,6 +69,14 @@ interface Driver {
   passing: number;
   /** This pass started after waiting behind the car near a junction: see it through. */
   committed: boolean;
+  /** This driver's cruising speed as a share of CRUISE_SPEED: some people drive a little faster. */
+  pace: number;
+}
+
+/** How fast a calm driver takes `turn`: a sideways-acceleration limit on its tightest curve. */
+export function turnSpeed(turn: TurnPath): number {
+  if (turn.kind === 'straight') return Infinity;
+  return Math.max(TURN_SPEED_MIN, Math.min(TURN_SPEED, Math.sqrt(TURN_LATERAL * turn.radius)));
 }
 
 /** How far left a car moves to pass a parked or stopped car: into the oncoming lane. */
@@ -75,7 +94,10 @@ const PASS_CLEAR = 35;
 export class Traffic {
   readonly lanes: Lane[];
   readonly drivers = new Map<number, Driver>();
-  private entries: Lane[];
+  /** Lanes a driver can keep going from forever (see routableLanes): turns never lead anywhere else. */
+  readonly routable: boolean[];
+  /** Where top-up traffic appears: routable lanes away from the map edge, long enough to pull in on. */
+  private spawnLanes: Lane[];
   private rng: Rng;
   private nextId = TRAFFIC_ID_BASE;
   private abandonedSince = new Map<number, number>();
@@ -88,15 +110,16 @@ export class Traffic {
     private peds?: { targets(): readonly Target[] },
   ) {
     this.lanes = buildLanes(sim.layout);
-    this.entries = this.lanes.filter((l) => l.entry);
+    this.routable = routableLanes(this.lanes);
+    this.spawnLanes = this.lanes.filter((l) => this.routable[l.id] && !l.entry && l.length >= 10);
     this.rng = createRng(seed);
   }
 
   /** Fills the grid at start-up: cars spread along random lanes, clear of each other. */
   populate(): void {
     for (let tries = 0; this.drivers.size < this.count && tries < this.count * 20; tries++) {
-      const lane = this.lanes[this.rng.int(0, this.lanes.length)]!;
-      if (lane.length < 10) continue;
+      const lane = this.spawnLanes[this.rng.int(0, this.spawnLanes.length)];
+      if (!lane) break;
       this.spawn(lane, 4 + this.rng.next() * (lane.length - 8), false);
     }
   }
@@ -107,26 +130,32 @@ export class Traffic {
   }
 
   /** Puts a traffic car on `lane`, `s` metres along. Returns its id, or 0 when the spot isn't clear (`force` skips that check). */
-  spawn(lane: Lane, s: number, force: boolean): number {
+  spawn(lane: Lane, s: number, force: boolean, clearOfPlayers = SPAWN_CLEAR_OF_PLAYERS): number {
     const x = lane.ax + lane.dx * s;
     const z = lane.az + lane.dz * s;
     if (!force) for (const v of this.sim.vehicles.values()) if (Math.hypot(v.x - x, v.z - z) < SPAWN_CLEAR_OF_CARS) return 0;
-    if (!force) for (const p of this.sim.players.values()) if (Math.hypot(p.x - x, p.z - z) < SPAWN_CLEAR_OF_PLAYERS) return 0;
+    if (!force) for (const p of this.sim.players.values()) if (Math.hypot(p.x - x, p.z - z) < clearOfPlayers) return 0;
     const id = this.nextId++;
-    if (this.nextId > 0xfff0) this.nextId = TRAFFIC_ID_BASE;
+    if (this.nextId >= TRAFFIC_ID_END) this.nextId = TRAFFIC_ID_BASE;
     // Somebody from the street cast at the wheel: pulled out, they become a pedestrian with the same body.
     const occupant = 1 + this.rng.int(0, PED_LOOKS);
-    this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), speed: CRUISE_SPEED * 0.6, health: VEHICLE_HEALTH, ai: true, occupant });
-    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, passing: 0, committed: false });
+    const pace = 0.88 + this.rng.next() * 0.22;
+    this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), speed: CRUISE_SPEED * pace * 0.6, health: VEHICLE_HEALTH, ai: true, occupant });
+    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, passing: 0, committed: false, pace });
     return id;
   }
 
+  /**
+   * The turn to take at the end of `lane`: never into a dead end (a road that runs off into the
+   * bay), and mostly straight on, like real traffic. -1 only on a lane that already dead-ends.
+   */
   private pickTurn(lane: Lane): number {
-    if (!lane.turns.length) return -1;
-    // Mostly straight on, like real traffic.
-    const straight = lane.turns.findIndex((t) => t.kind === 'straight');
-    if (straight >= 0 && this.rng.next() < 0.55) return straight;
-    return this.rng.int(0, lane.turns.length);
+    const options: number[] = [];
+    lane.turns.forEach((t, i) => { if (this.routable[t.to]) options.push(i); });
+    if (!options.length) return -1;
+    const straight = options.find((i) => lane.turns[i]!.kind === 'straight');
+    if (straight !== undefined && this.rng.next() < 0.55) return straight;
+    return options[this.rng.int(0, options.length)]!;
   }
 
   private remove(id: number): void {
@@ -150,9 +179,10 @@ export class Traffic {
       this.drive(v, d, seconds);
     }
     this.clearUp(tick);
-    // Keep the grid topped up from the map edges.
-    if (this.drivers.size < this.count && this.entries.length && tick % 15 === 0) {
-      this.spawn(this.entries[this.rng.int(0, this.entries.length)]!, 0, false);
+    // Keep the grid topped up, out of everyone's sight: mid-block and well away from every player.
+    if (this.drivers.size < this.count && this.spawnLanes.length && tick % 15 === 0) {
+      const lane = this.spawnLanes[this.rng.int(0, this.spawnLanes.length)]!;
+      this.spawn(lane, 4 + this.rng.next() * (lane.length - 8), false, SPAWN_OUT_OF_VIEW);
     }
   }
 
@@ -167,12 +197,13 @@ export class Traffic {
   private steerLane(v: VehicleState, d: Driver, seconds: number): void {
     const lane = this.lanes[d.lane]!;
     const turn = d.turn >= 0 ? lane.turns[d.turn]! : null;
-    let target = turn ? (turn.kind === 'straight' ? CRUISE_SPEED : TURN_SPEED) : CRUISE_SPEED;
+    const cruise = CRUISE_SPEED * d.pace;
+    let target = turn ? Math.min(cruise, turnSpeed(turn)) : cruise;
     // Slow for the coming turn, and stop for the light.
     if (!turn && lane.turns.length) {
       const toStop = lane.length - d.s;
       const next = lane.turns[d.next];
-      if (next && next.kind !== 'straight') target = Math.min(target, Math.sqrt(TURN_SPEED * TURN_SPEED + 2 * COMFORT_BRAKE * toStop));
+      if (next && next.kind !== 'straight') target = Math.min(target, Math.sqrt(turnSpeed(next) ** 2 + 2 * COMFORT_BRAKE * toStop));
       const light = signalLight(lane.group, seconds);
       const canStop = v.speed * v.speed <= 2 * MAX_BRAKE * 0.6 * Math.max(0, toStop);
       if (light === 'red' || (light === 'amber' && canStop)) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, toStop - 0.3)));
@@ -188,7 +219,8 @@ export class Traffic {
     if (v.speed < 0.1) d.stopped++;
     else d.stopped = 0;
     if (d.unstick > 0) d.unstick--;
-    else if (d.stopped > STUCK_TICKS && gap < Infinity) d.unstick = UNSTICK_TICKS;
+    // Only gridlock inside a junction box: a queue at a red light waits its turn (ignoring it rammed the car in front).
+    else if (d.stopped > STUCK_TICKS && gap < Infinity && d.turn >= 0) d.unstick = UNSTICK_TICKS;
     this.advance(v, d, v.speed * TICK_DT);
   }
 

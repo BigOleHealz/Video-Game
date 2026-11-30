@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Buttons, CHEETAH, initPhysics, MAINLAND, MAX_HEALTH, signalLight, TICK_DT, VEHICLE_HEALTH, WRECK_RESPAWN_TICKS, type Lane } from '@game/shared';
 import { Room } from './room';
-import { CRUISE_SPEED, TRAFFIC_ID_BASE } from './traffic';
+import { CRUISE_SPEED, TRAFFIC_ID_BASE, TURN_LATERAL, turnSpeed } from './traffic';
 
 beforeAll(() => initPhysics());
 
@@ -164,5 +164,68 @@ describe('traffic', () => {
     const id = room.traffic.spawn(lane, 0, true);
     run(room, 30 * 4);
     expect(room.sim.vehicles.get(id)!.speed).toBeGreaterThan(CRUISE_SPEED * 0.8);
+  });
+
+  it('never drives into a dead end or off a road end into the bay: the same cars keep driving the grid', () => {
+    const room = new Room(MAINLAND, { traffic: 10 });
+    const ids = new Set(room.traffic.drivers.keys());
+    const { west, east, north, south } = MAINLAND.bounds;
+    run(room, 30 * 240, () => {
+      for (const [id, d] of room.traffic.drivers) {
+        expect(room.traffic.routable[d.lane]).toBe(true);
+        const v = room.sim.vehicles.get(id)!;
+        // Clear of the seawall at every edge.
+        expect(v.x).toBeGreaterThan(west + 8);
+        expect(v.x).toBeLessThan(east - 8);
+        expect(v.z).toBeGreaterThan(north + 8);
+        expect(v.z).toBeLessThan(south - 8);
+      }
+    });
+    // Nobody left the map, so nobody had to be replaced.
+    expect(new Set(room.traffic.drivers.keys())).toEqual(ids);
+  });
+
+  it('takes turns at a calm cornering speed, tighter ones slower', () => {
+    const room = new Room();
+    const lane = northbound(room);
+    const right = lane.turns.find((t) => t.kind === 'right')!;
+    const left = lane.turns.find((t) => t.kind === 'left')!;
+    expect(turnSpeed(right)).toBeLessThan(turnSpeed(left));
+    for (const t of [right, left]) expect(turnSpeed(t) ** 2 / t.radius).toBeLessThanOrEqual(TURN_LATERAL * 1.6);
+    // Driven: through a turn the car's sideways acceleration stays gentle.
+    until(room, lane.group, 'green');
+    const id = room.traffic.spawn(lane, 0, true);
+    const d = room.traffic.drivers.get(id)!;
+    d.next = lane.turns.indexOf(right);
+    let worst = 0;
+    let prevYaw = room.sim.vehicles.get(id)!.yaw;
+    run(room, 30 * 8, () => {
+      const v = room.sim.vehicles.get(id);
+      if (!v) return;
+      const rate = Math.atan2(Math.sin(v.yaw - prevYaw), Math.cos(v.yaw - prevYaw)) / TICK_DT;
+      prevYaw = v.yaw;
+      worst = Math.max(worst, Math.abs(rate * v.speed));
+    });
+    expect(worst).toBeGreaterThan(0.5);
+    expect(worst).toBeLessThan(TURN_LATERAL * 1.8);
+  });
+
+  it('tops up traffic mid-block, out of sight of every player', () => {
+    const room = new Room(MAINLAND, { traffic: 4 });
+    room.addPlayer();
+    for (const id of [...room.traffic.drivers.keys()]) room.sim.removeVehicle(id);
+    const seen = new Set<number>();
+    const players = [...room.sim.players.values()];
+    // Where each new car first appears (they drive on from there, maybe towards the player).
+    run(room, 30 * 6, () => {
+      for (const id of room.traffic.drivers.keys()) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const v = room.sim.vehicles.get(id)!;
+        for (const p of players) expect(Math.hypot(p.x - v.x, p.z - v.z)).toBeGreaterThan(44);
+        expect(room.traffic.routable[room.traffic.drivers.get(id)!.lane]).toBe(true);
+      }
+    });
+    expect(room.traffic.drivers.size).toBe(4);
   });
 });
