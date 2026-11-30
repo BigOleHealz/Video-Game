@@ -200,6 +200,9 @@ The owner's asks from 2026-11-30. Each step is its own small PR. They touch comb
 - Per tier: Low uses three zones and no loose panels; Medium and High do all five zones and panels.
 - Budget: the impulse is already computed. Target no measurable tick cost.
 
+**Later: first-person mode** (distant future, the owner's ask; not scheduled)
+A first-person camera from the head bone, with a separate arms-and-weapon view model, toggled per player. To keep it cheap to add, every change until then keeps aim and camera apart from the third-person rig: shots and swings come from the input's yaw and pitch (`aimRay`), never from the avatar's bones or the camera's position, and the body facing the aim lives in the shared sim (#129), not in the camera. The third-person camera stays one module that a first-person one can replace. Open questions for then: hiding the head mesh on our own avatar, and how vehicles and the scope look from inside.
+
 **D5. More impacts**
 Hydrants, posts, signs, small trees and street furniture knock over (the HANDOFF list), reusing the glass event path. Blood and damage in the water reuse the sea-life blood cloud.
 
