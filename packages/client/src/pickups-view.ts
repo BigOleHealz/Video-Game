@@ -9,6 +9,8 @@ export interface WeaponModels {
 interface Item {
   root: THREE.Group;
   weapon: number;
+  /** The weapon's meshes: empty until a weapon that loads from a file (the carbine, the shotgun) has arrived. */
+  model: THREE.Group;
 }
 
 /**
@@ -51,9 +53,10 @@ export class PickupsView {
         ring.renderOrder = 1;
         root.add(holder, ring);
         this.group.add(root);
-        item = { root, weapon: k.weapon };
+        item = { root, weapon: k.weapon, model };
         this.items.set(k.id, item);
       }
+      if (item.model.children.length === 0) item.model.add(...this.models.model(k.weapon).children);
       item.root.position.set(k.x, k.y, k.z);
     }
     for (const id of [...this.items.keys()]) if (!live.has(id)) this.drop(id);

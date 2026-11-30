@@ -139,7 +139,7 @@ describe('melee', () => {
   });
 
   it('fists are never dropped: dying keeps them, and the guns stay the starting loadout', () => {
-    expect(STARTING_WEAPONS).toBe(weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Fists));
+    expect(STARTING_WEAPONS).toBe(weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Fists));
     const { room, a } = scuffle(1.4, Weapon.Fists);
     room.combat.hurt(a.id, MAX_HEALTH * 2, room.tick);
     for (let i = 0; i < RESPAWN_TICKS + 2; i++) room.step();
@@ -180,6 +180,8 @@ describe('weapon inventory', () => {
     send(a.id, Buttons.Switch);
     expect(arms.weapon).toBe(Weapon.Fists);
     send(a.id, Buttons.Switch);
+    expect(arms.weapon).toBe(Weapon.Shotgun);
+    send(a.id, Buttons.Switch);
     expect(arms.weapon).toBe(Weapon.Carbine);
     send(a.id, Buttons.Switch);
     send(a.id, Buttons.Switch);
@@ -198,6 +200,31 @@ describe('weapon inventory', () => {
     send(a.id, Buttons.Fire, { yaw, pitch }, rifle.interval);
     expect(isDead(room.state(b.id)!)).toBe(true);
     expect(room.combat.arms.get(a.id)!.ammo[Weapon.Rifle]).toBe(rifle.magazine - 2);
+  });
+
+  it('the shotgun drops someone point blank with one shell, sending a shot per pellet with what each hit', () => {
+    const { room, a, b, send } = scuffle(3, Weapon.Shotgun);
+    const shotgun = WEAPONS[Weapon.Shotgun]!;
+    const yaw = Math.atan2(0.55, 3);
+    const pitch = Math.atan2(1.0 - 1.5, 3);
+    room.combat.takeShots();
+    send(a.id, Buttons.Fire, { yaw, pitch });
+    const shots = room.combat.takeShots();
+    expect(shots).toHaveLength(shotgun.pellets!);
+    expect(shots.every((s) => s.shooter === a.id)).toBe(true);
+    expect(shots.filter((s) => s.target === b.id).length).toBeGreaterThanOrEqual(7);
+    expect(isDead(room.state(b.id)!)).toBe(true);
+    expect(room.combat.arms.get(a.id)!.ammo[Weapon.Shotgun]).toBe(shotgun.magazine - 1);
+  });
+
+  it('the shotgun only wounds at long range: the pellets spread and weaken', () => {
+    const { room, a, b, send } = scuffle(35, Weapon.Shotgun);
+    const yaw = Math.atan2(0.55, 35);
+    const pitch = Math.atan2(1.0 - 1.5, 35);
+    send(a.id, Buttons.Fire, { yaw, pitch });
+    const health = room.state(b.id)!.health!;
+    expect(health).toBeLessThan(MAX_HEALTH);
+    expect(health).toBeGreaterThan(MAX_HEALTH / 2);
   });
 });
 
