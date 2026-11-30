@@ -1,4 +1,4 @@
-import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Road } from './block';
+import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Pose, type Road } from './block';
 import { MAINLAND, MAINLAND_BUILDINGS, MAINLAND_LAND, MAINLAND_ROADS, ROAD_WIDTH, SIDEWALK } from './mainland';
 
 /**
@@ -43,6 +43,17 @@ export const EAST_QUAY: Land[] = [
   { name: 'East Quay jetty', kind: 'land', west: 67, east: 85, north: -409.5, south: -406.5 },
   { name: 'East Quay jetty head', kind: 'land', west: 85, east: 90, north: -410, south: -405 },
 ];
+
+/**
+ * The guest marina's berths: a yacht-club cruiser either side of each finger, port side to it (so the
+ * helmsman steps off onto the pier), centred along it. North-side boats lie bow west, south-side bow east.
+ */
+export const MARINA_BERTHS: Pose[] = [-446, -433, -420].flatMap((z) => [
+  { x: 82, z: z - 3.5, yaw: Math.PI / 2 },
+  { x: 82, z: z + 3.5, yaw: -Math.PI / 2 },
+]);
+/** The dockmaster's post at the foot of the spine, looking out over the fingers. */
+export const DOCKMASTER: Pose = { x: 72, z: -414, yaw: Math.atan2(-10, 19) };
 
 export const LANTERN_STREETS_Z = [-466, -419, -370];
 export const LANTERN_AVENUES_X = [-49, 49];
@@ -120,6 +131,8 @@ export const CITY: BlockLayout = {
   boats: [
     { x: 45.4, z: 30, yaw: 0 },
     { x: 20, z: 78.4, yaw: -Math.PI / 2 },
+    // The East Quay marina (MARINA_BERTHS), after the two above: ids BOAT_ID_BASE + 2 on.
+    ...MARINA_BERTHS,
   ],
   lamps: curbLamps(ROADS, BUILDINGS),
 };
