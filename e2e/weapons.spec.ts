@@ -56,7 +56,10 @@ test('a player picks up the bat, switches weapons, and a swing hurts another pla
   // Another test may have taken the bat in the last 30 s: wait on the spot until it's back.
   await walkTo(a, BAT.x, BAT.z);
   await expect.poll(() => game(a, (g) => g.owned & (1 << 3)), { timeout: 40_000 }).toBe(BAT_BIT);
-  expect(await game(a, (g) => g.weapon)).toBe(3);
+  // Picked up with the carbine out, the bat goes in the bag: the carbine stays in hand until A switches.
+  expect(await game(a, (g) => g.weapon)).toBe(0);
+  await game(a, (g) => { g.press('Digit4', true); g.press('Digit4', false); });
+  await expect.poll(() => game(a, (g) => g.weapon)).toBe(3);
 
   // B comes and stands just north of A; A faces them and swings until one lands.
   await walkTo(b, BAT.x, BAT.z - 1.4);

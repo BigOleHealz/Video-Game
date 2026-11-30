@@ -6,7 +6,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own that starts everyone on the south half of Harbor Key's volleyball court (SPAWN). No traffic,
 // pedestrians or police. The four beach athletes are posted regardless of PEDS.
-const PORT = 8792;
+const PORT = 8796;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 

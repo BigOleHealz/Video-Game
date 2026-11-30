@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
-import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage } from '@game/shared';
+import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type Armory } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { Room } from './room';
@@ -25,8 +25,12 @@ export interface GameServerOptions {
   marine?: boolean;
   /** Cash each new player starts with (default $0; the e2e server gives a stake for the casino test). */
   startingCash?: number;
+  /** Police heat each new player starts with (default 0; the helicopter's e2e starts everyone at four stars). */
+  startingHeat?: number;
   /** Where players appear, instead of the layout's spawn (an e2e server that starts everyone on the basketball court). */
   spawn?: { x: number; z: number; yaw: number } | undefined;
+  /** Where guns come from (shared combat.ts). Testing, the default, starts everyone armed; street starts them with a bat. */
+  armory?: Armory | undefined;
   /** Directory holding the built client. When set, the server also serves the page and assets. */
   staticDir?: string | undefined;
 }
@@ -44,7 +48,7 @@ const MAX_BUFFERED = 64 * 1024;
 
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
-  const room = new Room(undefined, { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, startingCash: options.startingCash ?? 0, marine: options.marine ?? false, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }), ...(options.spawn ? { spawn: options.spawn } : {}) });
+  const room = new Room(undefined, { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }), ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.armory ? { armory: options.armory } : {}) });
   const sockets = new Map<number, WebSocket>();
   const maxPlayers = options.maxPlayers ?? 16;
   let ticksSinceSnapshot = 0;
@@ -58,6 +62,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const peds = room.snapshotPeds();
     const swings = room.combat.takeSwings();
     const pickups = room.pickups.list();
+    const helis = room.helis.snapshot();
     // The courts' state streams with the snapshots to whoever is near enough to watch.
     for (const court of [room.basketball, room.volleyball]) {
       if (!court) continue;
@@ -72,11 +77,11 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     for (const [id, ws] of sockets) {
       if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_BUFFERED) continue;
       const ack = room.players.get(id)?.ack ?? 0;
-      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles, chunks: room.takeChunks(id), shots, blasts, peds, drops: room.dropsFor(id), swings, pickups, marine: room.snapshotMarine(id) }));
+      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles, chunks: room.takeChunks(id), shots, blasts, peds, drops: room.dropsFor(id), swings, pickups, marine: room.snapshotMarine(id), helis }));
     }
   };
 
-  const sendEvent = (id: number, message: CasinoStateMessage | BankStateMessage | MarketStateMessage): void => {
+  const sendEvent = (id: number, message: CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage): void => {
     const ws = sockets.get(id);
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(encode(message));
   };
@@ -86,6 +91,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     room.casino.flush(sendEvent);
     room.bank.flush(room.players.keys(), sendEvent);
     room.market.flush(room.players.keys(), sendEvent);
+    room.estates.flush(room.players.keys(), sendEvent);
     ticksSinceSnapshot += ran;
     if (ticksSinceSnapshot >= SNAPSHOT_EVERY_TICKS) {
       ticksSinceSnapshot = 0;
@@ -124,7 +130,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     if (!loop.running) loop.start();
     ws.send(encode({ type: MessageType.Hello, playerId: player.id, tick: room.tick }));
     // Send a baseline at once so the joiner doesn't wait for the next snapshot.
-    ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack: 0, players: room.snapshotPlayers(), vehicles: room.snapshotVehicles(), chunks: room.takeChunks(player.id), shots: [], blasts: [], peds: room.snapshotPeds(), drops: room.dropsFor(player.id), pickups: room.pickups.list(), marine: room.snapshotMarine(player.id) }));
+    ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack: 0, players: room.snapshotPlayers(), vehicles: room.snapshotVehicles(), chunks: room.takeChunks(player.id), shots: [], blasts: [], peds: room.snapshotPeds(), drops: room.dropsFor(player.id), pickups: room.pickups.list(), marine: room.snapshotMarine(player.id), helis: room.helis.snapshot() }));
     let alive = true;
     ws.on('pong', () => { alive = true; });
     const ping = setInterval(() => {

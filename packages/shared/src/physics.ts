@@ -2,6 +2,7 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { rubbleBox, rubbleHull, type Chunk } from './destruction';
 import { CASINO_STATICS, FORECOURT_STATICS } from './casino/geometry';
 import { TOWER_STATICS } from './towers/geometry';
+import { ESTATE_STATICS } from './estates/geometry';
 import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { MARKET_STATICS } from './market';
@@ -123,7 +124,7 @@ export class PhysicsWorld {
     }
     // The casino's pocket room, south of the map: floor, walls and the blackjack table.
     // The hero towers' pocket rooms beside it: a lobby and floors each.
-    for (const b of [...CASINO_STATICS, ...FORECOURT_STATICS, ...TOWER_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    for (const b of [...CASINO_STATICS, ...FORECOURT_STATICS, ...TOWER_STATICS, ...ESTATE_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The bank's pocket room beside it, and its vault door (shut until the vault opens).
     for (const b of BANK_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Harbor Key Market's counters, where the layout has the market halls.

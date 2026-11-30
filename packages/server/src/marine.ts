@@ -122,11 +122,15 @@ interface Pod {
 }
 
 const TAU = Math.PI * 2;
-const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+/** An angle brought into [-π, π] by whole turns (cheaper than atan2(sin, cos), and the same angle). */
+const wrap = (a: number): number => a - TAU * Math.round(a / TAU);
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 /** Heading from (x, z) towards (tx, tz): 0 is -Z. */
 const headingTo = (x: number, z: number, tx: number, tz: number): number => Math.atan2(-(tx - x), -(tz - z));
 const toTicks = (s: number): number => Math.round(s / TICK_DT);
+
+/** Bearings either side tried, in turn, when the water ahead closes. */
+const LOOK_OFFSETS = [0.5, 1, 1.6, 2.4] as const;
 
 export class Marine {
   readonly animals: Animal[] = [];
@@ -573,12 +577,11 @@ export class Marine {
     const pad = hunting ? 1.5 : 3;
     // Look ahead about a body length plus two seconds; if it's closed, find the nearer open side.
     const look = SPECIES[a.species].length * a.scale + a.speed * 2;
-    const open = (heading: number) => openWater(this.lands, a.x - Math.sin(heading) * look, a.z - Math.cos(heading) * look, minDepth, pad);
-    if (!open(a.yaw + turn)) {
+    if (!this.openAhead(a, a.yaw + turn, look, minDepth, pad)) {
       let side = 0;
-      for (const off of [0.5, 1, 1.6, 2.4]) {
-        if (open(a.yaw + off)) side = 1;
-        else if (open(a.yaw - off)) side = -1;
+      for (const off of LOOK_OFFSETS) {
+        if (this.openAhead(a, a.yaw + off, look, minDepth, pad)) side = 1;
+        else if (this.openAhead(a, a.yaw - off, look, minDepth, pad)) side = -1;
         if (side) break;
       }
       turn = (side || 1) * turnRate * 1.5 * TICK_DT;
@@ -599,6 +602,11 @@ export class Marine {
     a.y += dy;
     const level = Math.atan2(dy / TICK_DT, Math.max(0.5, a.speed));
     a.pitch += (clamp(level, -0.6, 0.6) - a.pitch) * Math.min(1, 4 * TICK_DT);
+  }
+
+  /** Open water `look` metres ahead of an animal on `heading` (a method, not a closure made every tick). */
+  private openAhead(a: Animal, heading: number, look: number, minDepth: number, pad: number): boolean {
+    return openWater(this.lands, a.x - Math.sin(heading) * look, a.z - Math.cos(heading) * look, minDepth, pad);
   }
 
   /** Damage from a gun or blast. Returns true when it killed. */
