@@ -3,6 +3,7 @@ import {
   createRng,
   createVehicle,
   isDead,
+  officersFor,
   POLICE_LOOK,
   routableLanes,
   starsFor,
@@ -313,15 +314,29 @@ export class Pursuit {
     if (Math.abs(v.speed) > 0.6) return;
     const [fx, fz] = forward(v.yaw);
     const yaw = Math.atan2(-(sx - v.x), -(sz - v.z));
-    c.crew.forEach((look, i) => {
+    // Officers on foot stay at what the stars call for (officersFor), counting those already after this suspect:
+    // at least one gets out, and an officer on foot whom no player can see, and who came from a corner rather than
+    // a car, is stood down to make room. Whoever doesn't fit stays in the car, lights on.
+    const s = this.police.sessions.get(c.target);
+    const cap = officersFor(s ? starsFor(s.heat) : 0);
+    const fromCars = new Set<number>();
+    for (const o of this.cruisers.values()) for (const id of o.out) fromCars.add(id);
+    let room = Math.max(0, cap - this.police.crewSize(c.target));
+    for (const o of [...this.police.officers.values()]) {
+      if (room >= Math.min(c.crew.length, Math.max(1, cap))) break;
+      if (o.target !== c.target || o.health <= 0 || fromCars.has(o.id) || this.seenByPlayers(o.x, o.z)) continue;
+      this.police.remove(o.id);
+      room++;
+    }
+    const out = c.crew.splice(0, Math.max(1, room));
+    out.forEach((look, i) => {
       const side = i === 0 ? 1 : -1;
       // Left door then right door: the car's left is (fz, -fx).
       const x = v.x + fz * side * (CHEETAH.halfWidth + 0.5) + fx * 0.2;
       const z = v.z - fx * side * (CHEETAH.halfWidth + 0.5) + fz * 0.2;
       c.out.push(this.police.deploy(c.target, x, z, yaw, tick, look));
     });
-    c.crew = [];
-    v.occupant = 0;
+    v.occupant = c.crew.length ? 1 + POLICE_LOOK + c.crew[0]! : 0;
     c.mode = 'parked';
   }
 

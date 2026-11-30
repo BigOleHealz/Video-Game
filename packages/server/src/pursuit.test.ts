@@ -64,7 +64,7 @@ describe('police pursuit', () => {
     expect(offRoad).toBe(0);
   });
 
-  it('pulls up by a stopped suspect and the officers get out; they get back in when the suspect drives off', () => {
+  it('pulls up by a stopped suspect and an officer gets out; they get back in when the suspect drives off', () => {
     const { room, p, car } = suspect();
     let parked = false;
     run(room, 30 * 25, () => {
@@ -72,9 +72,13 @@ describe('police pursuit', () => {
     });
     expect(parked).toBe(true);
     const c = [...room.pursuit.cruisers.values()].find((x) => x.mode === 'parked')!;
-    expect(c.out.length).toBe(2);
+    // At one star one officer is on foot; a corner unit got there first and is in view, so one gets out
+    // (there is always one) and the other stays at the wheel.
+    expect(c.out.length).toBe(1);
+    expect(c.crew.length).toBe(1);
+    expect(room.police.crewSize(p.id)).toBe(2);
     const v = room.sim.vehicles.get(c.id)!;
-    expect(v.occupant).toBe(0);
+    expect(v.occupant).toBe(1 + POLICE_LOOK + c.crew[0]!);
     for (const id of c.out) {
       const o = room.police.officer(id)!;
       expect(Math.hypot(o.x - v.x, o.z - v.z)).toBeLessThan(4);
