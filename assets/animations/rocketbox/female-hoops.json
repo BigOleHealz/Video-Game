@@ -6,5 +6,13 @@
   "shot": {
     "duration": 1.6,
     "groundSpeed": 0.093
+  },
+  "pass": {
+    "duration": 1.2,
+    "groundSpeed": 0.022
+  },
+  "dunk": {
+    "duration": 2.0,
+    "groundSpeed": 1.868
   }
 }

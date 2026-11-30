@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, isJumping, boatSpec, GlassMap } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, boatSpec, GlassMap } from '@game/shared';
 import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -18,10 +18,11 @@ import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
+import { DiveView, divePose, divePrompt } from './dive-view';
+import { PromptLine } from './prompt-line';
 import { TreasureView } from './treasure-view';
 import { DockUi, rentalBerths } from './dock-ui';
 import { jumpInPrompt } from './jump-prompt';
-import { PromptLine } from './prompt-line';
 import { CasinoForecourtView } from './casino-forecourt';
 import { EstateGroundsView } from './estate-grounds';
 import { Hud } from './hud';
@@ -54,7 +55,7 @@ import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { CarFleet, type CarPose } from './car-fleet';
-import { STYLES, styleIndexFor } from './car-styles';
+import { stylesFor, styleIndexFor } from './car-styles';
 import { PedestrianView } from './pedestrians-view';
 import { DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
@@ -89,6 +90,10 @@ const PED_AUDIO_ID = 1_000_000;
 const PLAYER_MODEL = 'characters/civilian-1';
 /** Clips for the player model's skeleton: every female Rocketbox avatar shares rocketbox/female, every male rocketbox/male. */
 const PLAYER_CLIPS = 'rocketbox/female';
+/** The high-dive's climb and jump, for the same skeleton: a small set of its own, fetched only once someone is near the tower or on it. */
+const DIVE_CLIPS = 'rocketbox/female-dive';
+/** Within this of the tower, the dive clips are fetched (well before anyone could reach the ladder). */
+const DIVE_CLIPS_RANGE = 160;
 /** The jump's take-off, air and landing, for the same skeleton. Fetched on the first jump seen, or this long into play: after the first download, which they'd push over budget. */
 const JUMP_CLIPS = 'rocketbox/female-jump';
 /** Strafing and backpedalling clips for players aiming on the move, fetched alongside the jump clips. */
@@ -229,6 +234,12 @@ async function main(): Promise<void> {
   const fuelView = new FuelView(profile.tier !== 'low');
   world.scene.add(fuelView.group);
   disposers.push(() => fuelView.dispose());
+  // The East Quay high-dive, and its climb and jump prompt.
+  const diveView = new DiveView(profile.tier !== 'low', profile.drawDistance);
+  world.scene.add(diveView.group);
+  disposers.push(() => diveView.dispose());
+  const divePromptLine = new PromptLine();
+  disposers.push(() => divePromptLine.dispose());
   const forecourt = new CasinoForecourtView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(forecourt.group);
   disposers.push(() => forecourt.dispose());
@@ -239,6 +250,8 @@ async function main(): Promise<void> {
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
   const anims = haveAssets ? await assets.clipSet(PLAYER_CLIPS).catch(() => null) : null;
+  let diveAnims: Map<string, THREE.AnimationClip> | null = null;
+  let diveAnimsRequested = false;
   let jumpAnims: Map<string, THREE.AnimationClip> | null = null;
   let strafeAnims: { clips: Map<string, THREE.AnimationClip>; info: Record<string, { duration: number; groundSpeed: number }> } | null = null;
   let jumpAnimsRequested = false;
@@ -288,6 +301,7 @@ async function main(): Promise<void> {
         holder.add(model);
         if (anims && gaitInfo) {
           const loco = new Locomotion(model, anims.clips, gaitInfo);
+          if (diveAnims) loco.addDiveClips(diveAnims);
           if (jumpAnims) loco.addJumpClips(jumpAnims);
           if (hoopsAnims) loco.addHoopsClips(hoopsAnims);
           if (strafeAnims) loco.addStrafeClips(strafeAnims.clips, strafeAnims.info);
@@ -319,8 +333,10 @@ async function main(): Promise<void> {
    * only the styles in view are drawn. fleets[0] is the scanned supercar (the layout's own car and the police); until a
    * style's model loads its cars ride in that fleet (a dev box until even that loads).
    */
-  const fleets = STYLES.slice(0, profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low'));
+  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low'));
   const fleet = fleets[0]!;
+  /** The patrol sedan's fleet (the last): police cruisers ride in it, and the light bar sits on its roof. */
+  const policeFleet = fleets[fleets.length - 1]!;
   for (const f of fleets) world.scene.add(f.group);
   const fleetCars = fleets.map(() => [] as CarPose[]);
   /** Boats, their wakes and bow waves. */
@@ -355,7 +371,7 @@ async function main(): Promise<void> {
   };
   const swimmingPose = (p: { y: number; mode?: number }): boolean => p.mode === MoveMode.Swim || (!!p.mode && p.y < SWIM_REST_Y * 0.5);
   // Light bars on police cruisers; the nearest also throws real light, except on Low.
-  const policeLights = new PoliceLights(16, (car, out) => fleet.bodyMatrix(car, out), profile.tier !== 'low', () => fleet.roof);
+  const policeLights = new PoliceLights(16, (car, out) => fleet.bodyMatrix(car, out), profile.tier !== 'low', () => policeFleet.roof);
   world.scene.add(policeLights.group);
   // Patrol boats carry a bar on the cabin roof. No real light from these: two more point lights would change every shader.
   const boatLights = new PoliceLights(4, (boat, out) => marine.matrixOf(boat.id, out), false, () => marine.roof);
@@ -385,7 +401,7 @@ async function main(): Promise<void> {
   /** Traffic drivers seated in their cars: posed once, no mixer, so cheaper than walkers. */
   const driverLimit = profile.tier === 'low' ? 4 : profile.tier === 'high' ? 10 : 8;
   const driverRange = profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60;
-  const drivers = new DriversView(haveAssets ? assets : null, placeholderMaterial, driverLimit, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (car, out) => fleet.bodyMatrix(car, out));
+  const drivers = new DriversView(haveAssets ? assets : null, placeholderMaterial, driverLimit, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (car, out) => fleet.bodyMatrix(car, out), profile.carStyles, (car) => fleets[styleIndexFor(car.id, car.police, profile.carStyles)]?.roof.y ?? Infinity);
   world.scene.add(drivers.group);
   /** Police helicopters, with a real searchlight on tiers that have lights. */
   const heliView = new HeliView(haveAssets ? assets : null, placeholderMaterial, profile.tier !== 'low', profile.tier === 'high' ? 0 : 1);
@@ -460,7 +476,7 @@ async function main(): Promise<void> {
   world.scene.add(volleyView.group);
   const volley = new Volley(detectTouch(location.search), (kind, at) => audio.volley(kind, at));
   /** Harbor Key Beach Club: the deck, pool, bar, cabanas and DJ stage (its cast are posted pedestrians). */
-  const beachClubView = new BeachClubView(profile.tier !== 'low');
+  const beachClubView = new BeachClubView(profile.tier !== 'low', profile.drawDistance);
   world.scene.add(beachClubView.group);
   /** Harbor Key beach's sunbeds, umbrellas and dune grass. */
   const beachView = new BeachView(CITY, profile);
@@ -468,7 +484,7 @@ async function main(): Promise<void> {
   /** Harbor Key Skate Park: the pad and its fun boxes and rails, the boards and bikes, and the run's line and calls. */
   const skateParkView = new SkateParkView();
   world.scene.add(skateParkView.group);
-  const ridesView = new RidesView();
+  const ridesView = new RidesView(profile);
   world.scene.add(ridesView.group);
   const skateUi = new SkateUi(detectTouch(location.search));
   /** Per rider: the last speed seen and the push stroke's phase, for the pushing foot. */
@@ -750,6 +766,8 @@ async function main(): Promise<void> {
     get court() { return hoops.latest; },
     get courtCharge() { return hoops.localCharge; },
     get courtPrompt() { return hoops.prompting; },
+    get divePrompt() { return divePromptLine.text; },
+    get dive() { const s = predictor?.state; return s ? { mode: s.mode ?? 0, phase: s.side ?? 0, y: s.y } : null; },
     get courtToast() { return hoops.toast; },
     get ball() { const b = courtView.ball.position; return { x: b.x, y: b.y, z: b.z }; },
     /** Beach volleyball: the court as the server last sent it, the prompt and status line on screen, and the ball as drawn. */
@@ -904,6 +922,8 @@ async function main(): Promise<void> {
     /** For screenshots: seat a street-cast driver (1 + look) in a car by id. */
     occupants: {} as Record<number, number>,
     get roof() { return fleet.roof; },
+    /** Each fleet's roof top in its car's frame (road at y = 0), for checking that seated heads clear it. */
+    get carRoofs() { return fleets.map((f) => ({ id: f.style.id, y: f.roof.y, loaded: f.loaded })); },
     get carsDrawn() { return fleets.reduce((n, f) => n + f.drawn, 0); },
     get policeBars() { return policeLights.drawn; },
     get boatBars() { return boatLights.drawn; },
@@ -1168,7 +1188,7 @@ async function main(): Promise<void> {
         strokes.delete(id);
         aloft.delete(id);
       }
-      ridesView.update(poses, frameDt);
+      ridesView.update(poses, frameDt, camera.position);
       for (const [id, f] of riderFrames) {
         const avatar = avatars.get(id);
         if (!avatar) continue;
@@ -1288,6 +1308,15 @@ async function main(): Promise<void> {
     if (mine?.visible && self && selfSnap) modes.set(playerId, ragdolls.track(`p${playerId}`, mine, { id: playerId, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y, alive: selfSnap.health > 0, down: selfSnap.down, tick: buffer.latestTick }, frameDt, () => locomotion.get(playerId)?.getUp() ?? null));
     // Carjack door pull: progress through the pull from the ticks left (ours from prediction, so it starts on time).
     // The walk round to the door is ordinary locomotion; the pull layer covers only the time at the door.
+    // The high-dive's clips: fetched the first time we're near the tower or see anyone on it.
+    if (haveAssets && !diveAnimsRequested && self && (Math.hypot(self.x - DIVE_TOWER.x, self.z - DIVE_TOWER.z) < DIVE_CLIPS_RANGE || remotes.some((p) => p.mode === MoveMode.Dive))) {
+      diveAnimsRequested = true;
+      void assets.clipSet(DIVE_CLIPS).then((set) => {
+        if (!set) return;
+        diveAnims = set.clips;
+        for (const loco of locomotion.values()) loco.addDiveClips(set.clips);
+      }).catch((e: unknown) => console.warn('dive clips failed to load', e));
+    }
     // The jump clips: on the first jump anyone makes, or once the first download is well over.
     playSeconds += frameDt;
     if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || remotes.some((p) => isJumping(p)))) {
@@ -1317,6 +1346,8 @@ async function main(): Promise<void> {
         }).catch((e: unknown) => console.warn('basketball clips failed to load', e));
       }
       loco.doorPull = pulls.get(id) ?? null;
+      const diver = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
+      loco.dive = diver ? divePose(diver) : null;
       loco.pullSeconds = JACK_TICKS * TICK_DT;
       const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : null;
@@ -1382,8 +1413,10 @@ async function main(): Promise<void> {
       const me = predictor?.state;
       if (me && inWater(me)) beenInWater = true;
       mapUi.update({ x: self.x, z: self.z, yaw: input.yaw, driving: driving !== 0, speed: own?.speed ?? 0 }, frameDt);
-      // The dock's hire prompt sits in the same spot and wins where both apply.
-      jumpLine.show(me && !dockUi.prompting ? jumpInPrompt(me, !driving, touchUi, CITY.lands, beenInWater) : null);
+      // The high-dive's climb and jump prompt wins, then the dock's hire prompt, which sits in the same spot.
+      const dive = me && !me.ride ? divePrompt(me, !driving, touchUi) : null;
+      divePromptLine.show(dive);
+      jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !driving, touchUi, CITY.lands, beenInWater) : null);
     } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     // Snapshots carry no height for people on foot: the Beach Club's cast stand on its deck.
@@ -1391,7 +1424,7 @@ async function main(): Promise<void> {
       const floor = beachClubFloor(p.x, p.z);
       if (floor !== undefined) p.y = floor;
     }
-    beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT);
+    beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT, camera.position);
     beachView.update(camera.position);
     debug.peds = peds;
     // The basketball: in its holder's hands as they're drawn, or replaying the server's shot.
@@ -1424,7 +1457,8 @@ async function main(): Promise<void> {
     for (const list of fleetCars) list.length = 0;
     for (const car of carPoses) {
       const f = styleIndexFor(car.id, car.police, profile.carStyles);
-      if (f > 0 && !fleetRequested[f] && Math.hypot(car.x - camera.position.x, car.z - camera.position.z) < profile.carRange) loadFleet(f);
+      // A style loads when its first car comes into range; the patrol sedan as soon as any patrol car exists, so it's in before one is near.
+      if (f > 0 && !fleetRequested[f] && (car.police || Math.hypot(car.x - camera.position.x, car.z - camera.position.z) < profile.carRange)) loadFleet(f);
       fleetCars[fleets[f]!.loaded ? f : 0]!.push(car);
     }
     fleets.forEach((f, i) => f.update(fleetCars[i]!, frameDt, camera, profile.carRange));
@@ -1492,7 +1526,8 @@ async function main(): Promise<void> {
       skateUi.frame(sim.rides, playerId, me, !car, now);
       // The touch buttons say what they do on the court and on a ride.
       const playing = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
-      input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : '';
+      const dive = divePromptLine.text ? (me.mode ? 'JUMP' : 'CLIMB') : '';
+      input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
       input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, estateEntrances);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
@@ -1501,6 +1536,7 @@ async function main(): Promise<void> {
     }
     frame.setNight(world.night);
     lamps.update(target);
+    diveView.update(camera.position);
     frame.render();
   });
 

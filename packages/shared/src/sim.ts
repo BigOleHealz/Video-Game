@@ -11,6 +11,7 @@ import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
 import { TICK_DT } from './constants';
 import { stepFuel } from './fuel';
+import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
 import { CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type VehicleHooks, type VehicleState } from './vehicle';
@@ -277,6 +278,9 @@ export class Simulation {
       return;
     }
     if (p.jack) return this.stepJack(id, p);
+    // The high-dive: up the ladder, out on the board, and off (scripted, so prediction matches).
+    if (isDiving(p)) return stepDive(id, p, input, this.layout.lands, this.physics);
+    if (!p.vehicle && tryDive(p, input, this.layout.lands)) return stepDive(id, p, input, this.layout.lands, this.physics);
     // In the air: no getting into cars, no new jumps, until the landing.
     if (isJumping(p)) return stepJump(id, p, this.layout.lands, this.physics, dt);
     if (input.buttons & Buttons.Use) {

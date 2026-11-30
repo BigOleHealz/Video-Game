@@ -613,6 +613,21 @@ A 1980s American four-door sedan, drawn as civilian traffic. Converted by tools/
 collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
 plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
 
+## traffic-police
+
+"Fairheaven LT '80 Cop Cruiser - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+https://sketchfab.com/3d-models/61766c1e6e1e4b2b803c174f33433a74
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 61766c1e6e1e4b2b803c174f33433a74)
+
+A 1980s American patrol sedan in its black-and-white livery, drawn as the police cruiser. Converted by tools/assets/src/import-model.ts --car: turned to
+face -Z, mirrored to left-hand drive (its text and decals read the right way round), and fitted to the car collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
+plates, badges, the antenna) dropped, the model's own roof bar dropped (the game draws its own flashing bar), reduced to about 9,000 triangles, and colour
+maps only (512 px WebP) with plain material factors.
+
 ## traffic-wagon
 
 "'80s Generic USA Station wagon - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
@@ -695,9 +710,9 @@ Files are unmodified FBX. `female.glb` is built from them by `tools/rig/rocketbo
 
 ## animations/rocketbox/female-hoops and male-hoops (CMU Graphics Lab Motion Capture Database)
 
-Basketball dribble and jump shot from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu (subject 86, take 86_14: "bouncing basketball, shooting basketball, dribble basketball, two handed dribble"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
-Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/086/86_14.bvh`).
-`tools/rig/rocketbox.py clips` retargets two spans onto the Rocketbox Bip01 rigs, in place: `dribble` (17.20 to 20.75 s, four right-handed beats) and `shot` (5.5 to 7.1 s, gather, jump shot and landing).
+Basketball dribble and jump shot from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu (subject 86, take 86_14: "bouncing basketball, shooting basketball, dribble basketball, two handed dribble"), the chest pass from subject 15, take 15_12 ("basketball - dribble, lay-up shot, pass"), and the lay-up used for the dunk from subject 124, take 124_06 ("Basketball Lay Up"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/086/86_14.bvh`, `data/015/15_12.bvh`, `data/124/124_06.bvh`).
+`tools/rig/rocketbox.py clips` retargets four spans onto the Rocketbox Bip01 rigs, in place: `dribble` (86_14, 17.20 to 20.75 s, four right-handed beats), `shot` (86_14, 5.5 to 7.1 s, gather, jump shot and landing), `pass` (15_12, 16.8 to 18.0 s, a two-handed chest pass) and `dunk` (124_06, 2.4 to 4.4 s, the last steps, take-off, one-handed lay-up and landing).
 
 ## models/characters (Microsoft Rocketbox, MIT)
 

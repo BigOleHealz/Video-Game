@@ -31,6 +31,8 @@ const brokenOn = (page: Page, pane: Pane) =>
   page.evaluate((p) => (window as unknown as { __game: GameDebug }).__game.panes(p.x, 2, p.z, 6).find((q) => q.id === p.id)?.broken ?? null, pane);
 
 test('a shot window breaks for the shooter, for someone watching, and for someone who joins later', async ({ browser }) => {
+  // Three clients join one after another, and a cold CI runner takes up to half a minute each.
+  test.setTimeout(180_000);
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
