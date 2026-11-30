@@ -13,28 +13,34 @@ export interface StaticBox {
 }
 
 /**
- * Palma de Sal's street door, on the tower's east face (x -102, on the resort quay) at the back of the valet forecourt.
+ * Palma de Sal's street door, on the tower's east face (x -114, on the resort quay) at the back of the valet forecourt.
  * The resort faces east, toward the mainland: the forecourt runs from the tower out to the quay's edge (x -76), with the
  * centaur fountain in the middle of a drive loop.
  */
-export const CASINO_DOOR = { x: -100.4, z: 52, radius: 2.8 } as const;
+export const CASINO_DOOR = { x: -112.4, z: 52, radius: 2.8 } as const;
 /** Where a player stands after leaving: at the door, facing the forecourt (east). */
-export const CASINO_DOOR_EXIT = { x: -99.6, z: 52, yaw: -Math.PI / 2 } as const;
+export const CASINO_DOOR_EXIT = { x: -111.6, z: 52, yaw: -Math.PI / 2 } as const;
 /**
- * The fountain's centre: a 1.7 m tiered basin with the centaur, standing in a green-marble pool 5.4 m in radius, with the
- * valet drive looping round the pool between 6.2 and 9.6 m.
+ * The fountain's centre: a 2.4 m tiered basin with the centaur at its middle, standing in a green-marble pool 8 m in radius
+ * (16 m across), with the valet drive looping round the pool between 9 and 13.6 m.
  */
-export const FOUNTAIN = { x: -88, z: 52, basin: 1.7, pool: 5.4, loopInner: 6.2, loopOuter: 9.6 } as const;
-/** The forecourt slab: from the tower face (x -102) 26 m out, and 40 m along it. */
-export const FORECOURT_SLAB = { x: -89, z: 52, hx: 13, hz: 20 } as const;
+export const FOUNTAIN = { x: -92, z: 52, basin: 2.4, pool: 8, loopInner: 9, loopOuter: 13.6 } as const;
+/** The forecourt slab: from the tower face (x -114) 38 m out to the quay's edge, and 44 m along it. */
+export const FORECOURT_SLAB = { x: -95, z: 52, hx: 19, hz: 22 } as const;
 /** The valet stand: a small booth at the loop's south edge, with an awning. */
-export const VALET_STAND = { x: -86, z: 63.5, hx: 0.6, hz: 0.6, height: 2.3 } as const;
+export const VALET_STAND = { x: -84, z: 64.5, hx: 0.6, hz: 0.6, height: 2.3 } as const;
 /** The porte-cochere's trumpet column: a bronze stem that flares into the fan-ribbed canopy over the door. */
-export const CANOPY_COLUMN = { x: -97.5, z: 46, radius: 0.9, height: 5.2, spread: 9.5 } as const;
+export const CANOPY_COLUMN = { x: -109.5, z: 46, radius: 0.9, height: 5.2, spread: 9.5 } as const;
+/** The bronze statues that flank the approach: where each plinth stands. */
+export const FORECOURT_STATUES: readonly { x: number; z: number }[] = [
+  { x: -104, z: 37 },
+  { x: -104, z: 67 },
+];
 /** Collision for the forecourt: the fountain's pool (a box inside the circle), the canopy's column and the valet booth. */
 export const FORECOURT_STATICS: readonly StaticBox[] = [
-  { x: FOUNTAIN.x, y: 0.25, z: FOUNTAIN.z, hx: 3.8, hy: 0.25, hz: 3.8 },
+  { x: FOUNTAIN.x, y: 0.25, z: FOUNTAIN.z, hx: 5.6, hy: 0.25, hz: 5.6 },
   { x: CANOPY_COLUMN.x, y: CANOPY_COLUMN.height / 2, z: CANOPY_COLUMN.z, hx: CANOPY_COLUMN.radius * 0.8, hy: CANOPY_COLUMN.height / 2, hz: CANOPY_COLUMN.radius * 0.8 },
+  ...FORECOURT_STATUES.map((p): StaticBox => ({ x: p.x, y: 1.2, z: p.z, hx: 0.65, hy: 1.2, hz: 0.65 })),
   { x: VALET_STAND.x, y: VALET_STAND.height / 2, z: VALET_STAND.z, hx: VALET_STAND.hx, hy: VALET_STAND.height / 2, hz: VALET_STAND.hz },
 ];
 

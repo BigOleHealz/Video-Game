@@ -105,8 +105,8 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
     await page.waitForTimeout(500);
     // Round the fountain: down the sidewalk, in along the west side of the forecourt, to the door.
     await walkTo(page, -77, 70, 1.5);
-    await walkTo(page, -96, 70, 1.5);
-    await walkTo(page, -99.6, 54, 0.9);
+    await walkTo(page, -108, 70, 1.5);
+    await walkTo(page, -111.6, 54, 0.9);
     await page.waitForTimeout(600);
     // One at a time, so the second player isn't blocked by the first standing at the door.
     await tapUse(page);

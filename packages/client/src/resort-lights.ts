@@ -65,7 +65,7 @@ export function resortLamps(buildings: readonly Footprint[] = RESORT_BUILDINGS):
 }
 
 /** A scrolling LED message on the Fan Hall's front: one quad, one canvas, one draw. */
-const MARQUEE = { x: -111.8, y: 9.2, z: 24.5, w: 18, h: 3.4 } as const;
+const MARQUEE = { x: -123.8, y: 9.2, z: 24.5, w: 18, h: 3.4 } as const;
 
 export class ResortLights {
   readonly group = new THREE.Group();
