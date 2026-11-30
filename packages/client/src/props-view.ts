@@ -1,4 +1,4 @@
-import { propGround, simulateTumble, TICK_HZ, tumbleLength, tumblePose, type Knock, type Land, type PropPose, type PropStateMessage, type Simulation } from '@game/shared';
+import { propGround, simulateKnock, TICK_HZ, tumbleLength, tumblePose, type Knock, type Land, type PropPose, type PropStateMessage, type Simulation } from '@game/shared';
 
 /** A knock this client predicted stands this long (ticks, 1 s) before the server must have confirmed it. */
 const PREDICTED_GRACE = TICK_HZ;
@@ -41,7 +41,7 @@ export class PropsView {
   private start(id: number, knock: Knock): void {
     const prop = this.sim.props.props[id];
     if (!prop || this.tumbles.has(id)) return;
-    const frames = simulateTumble(prop, knock, this.ground);
+    const frames = simulateKnock(prop, knock, this.ground);
     this.tumbles.set(id, { knock, frames, length: tumbleLength(frames), settled: false });
   }
 

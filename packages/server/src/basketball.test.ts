@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, COURT, CourtPhase, decode, encode, GAME_TO, HOOP, hoopHeading, initPhysics, PRIZE, ResultFlag, shotWindow, TICK_DT, type CourtStateMessage, type InputCommand } from '@game/shared';
+import { Buttons, COURT, CourtPhase, decode, encode, GAME_TO, HOOP, hoopHeading, initPhysics, PRIZE, PropKind, ResultFlag, shotWindow, TICK_DT, type CourtStateMessage, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -53,6 +53,18 @@ describe('Basketball', () => {
     expect(finals).toBeLessThanOrEqual(1);
     expect(s.players).toEqual([0, 0, 0, 0]);
     for (const r of s.regulars) expect(r).toBeGreaterThan(0);
+  });
+
+  it('a hoop a car knocked over is back up for the next possession', () => {
+    const { room, run, state } = setup();
+    const hoop = room.sim.props.props.find((p) => p.kind === PropKind.Hoop)!;
+    room.sim.props.knock(hoop.id, { at: room.tick, vx: 5, vz: 0 });
+    room.sim.physics.setPropStanding(hoop.id, false);
+    for (let i = 0; i < 60 * S && state().scores[0] + state().scores[1] === 0; i++) run(1);
+    expect(state().scores[0] + state().scores[1]).toBeGreaterThan(0);
+    // The ball goes back out once the point's call is over.
+    run(5 * S);
+    expect(room.sim.props.isStanding(hoop.id)).toBe(true);
   });
 
   it('the regulars pass, and drive for dunks', () => {

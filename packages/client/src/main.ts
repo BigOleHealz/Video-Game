@@ -50,6 +50,7 @@ import { VolleyView } from './volley-view';
 import { BeachClubView } from './beach-club-view';
 import { BeachView } from './beach-view';
 import { PropsView } from './props-view';
+import { placeRig } from './props-mesh';
 import { rideAttitude, RidesView, SkateParkView, type RidePose } from './ride-view';
 import { poseRider, riderPlacement, type RiderFrame } from './ride-pose';
 import { SkateUi } from './skate';
@@ -61,10 +62,11 @@ import { Effects } from './fx';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { Gibs, KillDirector } from './shark-kill';
-import { CarFleet, type CarPose } from './car-fleet';
+import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
+import { ViewShadowTest } from './shadow-casters';
 import { orbitPosition } from './orbit-camera';
 import { stylesFor, styleIndexFor } from './car-styles';
-import { PedestrianView } from './pedestrians-view';
+import { PED_CAST, POLICE_CAST, PedestrianView } from './pedestrians-view';
 import { DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { PoliceLights } from './police-lights';
@@ -72,7 +74,7 @@ import { CARBINE_MODEL, Weapons } from './weapons';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { CloseCode, isGameMode, type GameMode } from '@game/shared';
+import { CloseCode, PropKind, isGameMode, type GameMode } from '@game/shared';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
@@ -475,10 +477,14 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const f = fleets[i]!;
     if (fleetRequested[i] || !haveAssets || !assets.has(f.style.model)) return;
     fleetRequested[i] = true;
-    void assets.instantiate(f.style.model, profile.tier === 'high' ? 0 : 1).then((model) => f.setModel(model)).catch((e: unknown) => console.warn(`car ${f.style.id} failed to load`, e));
+    void assets.instantiate(f.style.model, profile.carLod).then((model) => f.setModel(model)).catch((e: unknown) => console.warn(`car ${f.style.id} failed to load`, e));
   };
   loadFleet(0);
   const carPoses: CarPose[] = [];
+  const carView = new ViewShadowTest();
+  /** Debug: draw no cars, drivers or people, so the perf check can count the rest of the world on its own. */
+  let hideTraffic = false;
+  const carCentre = new THREE.Vector3();
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
   const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
@@ -510,6 +516,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   ragdolls.onCarHit = (car, x, z, speed) => {
     audio.personHit({ x, y: 1, z }, speed);
     if (car === (predictor?.state?.vehicle ?? 0)) fx.jolt(Math.min(0.35, 0.1 + speed / 60));
+  };
+  // A wheel going over someone lying in the road: a thump from the spot each axle, and a small jolt if it's our car.
+  ragdolls.onRunOver = (car, x, z, speed) => {
+    audio.bodyBump({ x, y: 0.3, z }, speed);
+    if (car === (predictor?.state?.vehicle ?? 0)) fx.jolt(Math.min(0.18, 0.05 + speed / 120));
   };
   const pelvis = new THREE.Vector3();
 
@@ -574,8 +585,18 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Harbor Key beach's sunbeds, umbrellas and dune grass. */
   const beachView = new BeachView(CITY, profile);
   world.scene.add(beachView.group);
-  /** Knockable props (the sunbeds): the server's knocked list into our prediction, and each knocked prop's tumble. */
-  const propsView = new PropsView(sim, CITY.lands, (id, pose) => beachView.placeProp(id, pose));
+  /**
+   * Knockable props (sunbeds, umbrellas, street lamps, the hoop and the net): the server's knocked list into our
+   * prediction, and each knocked prop's tumble or bend, drawn by whichever view owns it.
+   */
+  const firstLamp = sim.props.props.findIndex((p) => p.kind === PropKind.LampPost);
+  const propsView = new PropsView(sim, CITY.lands, (id, pose) => {
+    const prop = sim.props.props[id]!;
+    if (prop.kind === PropKind.LampPost) lamps.place(id - firstLamp, pose);
+    else if (prop.kind === PropKind.Hoop) placeRig(courtView.hoop, prop, pose);
+    else if (prop.kind === PropKind.VolleyNet) placeRig(volleyView.rig, prop, pose);
+    else beachView.placeProp(id, pose);
+  });
   /** Harbor Key Skate Park: the pad and its fun boxes and rails, the boards and bikes, and the run's line and calls. */
   const skateParkView = new SkateParkView();
   world.scene.add(skateParkView.group);
@@ -902,6 +923,21 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
 
   const debug = {
     get playerId() { return playerId; },
+    /** Hides cars, drivers and people (see {@link trafficWorst}). */
+    set hideTraffic(on: boolean) { hideTraffic = on; },
+    /**
+     * The most triangles traffic can add to a frame on this tier: the cap of cars and people each at the
+     * heaviest model they can wear, cars and walkers in both passes. Infinity when cars aren't capped.
+     * The perf check adds this to the world counted without traffic, so it doesn't depend on the street.
+     */
+    trafficWorst: () => {
+      if (!Number.isFinite(profile.maxCars) || !haveAssets) return Infinity;
+      const heaviest = (models: string[], lod: number) => Math.max(0, ...models.map((m) => assets.triangles(m, lod)));
+      const people = [...PED_CAST.slice(0, pedCast), ...POLICE_CAST].map((c) => c.model);
+      const characterLod = profile.tier === 'high' ? 0 : 1;
+      const cars = profile.maxCars * heaviest(stylesFor(profile.carStyles).map((st) => st.model), profile.carLod) * 2;
+      return cars + pedLimit * heaviest(people, characterLod) * 2 + driverLimit * heaviest(people, characterLod);
+    },
     get status() { return status; },
     /** The room we're in ("bay-1"). */
     get room() { return roomId; },
@@ -1736,18 +1772,34 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       own: own && ownSnap ? { id: driving, x: own.x, y: own.y, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, wheelspin: own.wheelspin, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
     for (const list of fleetCars) list.length = 0;
+    // Low draws only the nearest few cars in view, so busy traffic can't push the frame over its triangle budget.
+    carView.setCamera(camera);
+    const seatedCars = new Set<CarPose>();
+    for (const st of seatings.values()) if (st.car) seatedCars.add(st.car);
+    const shownCars = Number.isFinite(profile.maxCars)
+      ? nearestCars(carPoses, camera.position, profile.carRange, profile.maxCars, (car) => carView.inView(carCentre.set(car.x, car.y + 1, car.z), CAR_CULL_RADIUS), (car) => seatedCars.has(car))
+      : carPoses;
     for (const car of carPoses) {
       const f = styleIndexFor(car.id, car.police, profile.carStyles);
       // A style loads when its first car comes into range; the patrol sedan as soon as any patrol car exists, so it's in before one is near.
       if (f > 0 && !fleetRequested[f] && (car.police || Math.hypot(car.x - camera.position.x, car.z - camera.position.z) < profile.carRange)) loadFleet(f);
+    }
+    for (const car of shownCars) {
+      const f = styleIndexFor(car.id, car.police, profile.carStyles);
       fleetCars[fleets[f]!.loaded ? f : 0]!.push(car);
     }
     fleets.forEach((f, i) => f.update(fleetCars[i]!, frameDt, camera, profile.carRange));
+    props?.cullPalms(camera);
     // Hulls are drawn round the viewer: the screenshot camera's target when it's set, like the streamed cells.
     marine.update(boatPoses, frameDt, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : target);
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
-    policeLights.update(carPoses, camera, now / 1000);
-    drivers.update(carPoses, camera);
+    policeLights.update(shownCars, camera, now / 1000);
+    drivers.update(shownCars, camera);
+    if (hideTraffic) {
+      for (const f of fleets) f.group.visible = false;
+      drivers.group.visible = false;
+    }
+    pedView.group.visible = !hideTraffic;
     // Players at the controls: carried with the car body or the hull as drawn this frame, hands on the wheel or bars.
     for (const [id, st] of seatings) {
       const avatar = avatars.get(id);

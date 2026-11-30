@@ -174,6 +174,8 @@ describe('combat', () => {
       expect(downAt).toBeGreaterThan(0);
       expect(isDead(room.state(b.id)!)).toBe(false);
       expect(room.snapshotPlayers().find((p) => p.id === b.id)!.down).toBe(true);
+      // The driverless car is parked out of the way, or it rolls on over them (a fresh hit once the cooldown ends).
+      room.sim.setVehicle({ ...room.sim.vehicles.get(1)!, x: 20, z: -14, speed: 0, lateral: 0, spin: 0 });
       // Let the knockback slide finish, then inputs must not move them.
       for (let i = 0; i < 40; i++) {
         room.receiveInputs(b.id, [{ seq: 100 + i, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, view: room.tick }]);

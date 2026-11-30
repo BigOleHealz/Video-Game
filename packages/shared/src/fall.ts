@@ -39,8 +39,26 @@ export function checkFall(pid: number, p: PlayerState, physics: PhysicsWorld): b
   return true;
 }
 
-/** One tick of falling: across at the speed they left with, down by gravity, landing on whatever is below. */
-export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt: number): void {
+/**
+ * Hard landings. A drop of HARD_LANDING m or more knocks the faller off their feet (a stumble and a roll on the
+ * ragdoll); from FALL_HARM m it hurts, FALL_DAMAGE_PER_M per metre beyond, so about 16 m (five storeys) is lethal.
+ * A landing in the bay does neither: the water takes it.
+ */
+export const HARD_LANDING = 3;
+export const FALL_HARM = 4;
+export const FALL_DAMAGE_PER_M = 8;
+
+/** Damage from landing after a drop of `drop` metres. */
+export const fallDamage = (drop: number): number => Math.max(0, (drop - FALL_HARM) * FALL_DAMAGE_PER_M);
+
+/** Where a fall ended: how far they dropped, and whether they came down on the bare floor (0, or a pit's) rather than on something standing. */
+export interface Landing {
+  drop: number;
+  floor: boolean;
+}
+
+/** One tick of falling: across at the speed they left with, down by gravity, landing on whatever is below. Returns the landing on the tick it happens. */
+export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt: number): Landing | null {
   const before = p.move ?? 0;
   const tick = before + 1;
   const down = fallDistance(tick) - fallDistance(before);
@@ -57,11 +75,15 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
     p.vx = vx;
     p.vz = vz;
     physics.placeCharacter(pid, p.x, p.y, p.z);
-    return;
+    // Water breaks the fall: no landing, so no hard-landing knockdown or damage.
+    return null;
   }
   const drop = physics.groundBelow(pid, down);
+  let landing: Landing | null = null;
   if (drop !== null || p.y - down <= floor) {
-    p.y = Math.fround(Math.max(floor, drop !== null ? p.y - drop : floor));
+    const y = Math.fround(Math.max(floor, drop !== null ? p.y - drop : floor));
+    landing = { drop: fallDistance(before) + (p.y - y), floor: y <= floor };
+    p.y = y;
     delete p.mode;
     delete p.move;
     delete p.side;
@@ -70,4 +92,5 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
     p.move = Math.min(tick, MAX_TICK);
   }
   physics.placeCharacter(pid, p.x, p.y, p.z);
+  return landing;
 }
