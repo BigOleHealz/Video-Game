@@ -16,9 +16,10 @@ import {
   ROULETTE_TABLE,
   RouletteSpot,
   SEAT_REACH,
-  SLOT_STAKES,
+  SLOT_MACHINES,
   SLOT_SYMBOLS,
   slotMachineAt,
+  slotStakesFor,
   STAKES,
   TICK_HZ,
   type CasinoStateMessage,
@@ -104,7 +105,8 @@ export function casinoPrompt(p: PromptInput): string | null {
   if (distance2(p.x, p.z, CASINO_EXIT_PAD.x, CASINO_EXIT_PAD.z) <= CASINO_EXIT_PAD.radius) return `${key} to leave the casino`;
   const free = BLACKJACK_SEATS.some((s, i) => !p.taken[i] && distance2(p.x, p.z, s.x, s.z) <= SEAT_REACH);
   if (free) return `${key} to sit at the blackjack table`;
-  if (slotMachineAt(p.x, p.z) >= 0) return 'Pick a stake to spin the slots';
+  const machine = slotMachineAt(p.x, p.z);
+  if (machine >= 0) return SLOT_MACHINES[machine]!.salon ? 'High-limit slots: pick a stake' : 'Pick a stake to spin the slots';
   if (distance2(p.x, p.z, ROULETTE_TABLE.x, ROULETTE_TABLE.z) <= ROULETTE_REACH) return 'Tap a spot to put a chip on the roulette table';
   return null;
 }
@@ -147,6 +149,7 @@ export class CasinoUi {
   private reelEls: HTMLElement[] = [];
   private nextFlicker = 0;
   private atMachine = false;
+  private machineIndex = -1;
   private state: CasinoStateMessage | null = null;
   private notice = '';
   private noticeUntil = 0;
@@ -240,9 +243,11 @@ export class CasinoUi {
 
   /** Shows the slot panel while the player stands at a machine; flickers the reels until the server's result lands. */
   private frameSlot(): void {
-    const at = !!this.state && this.seat < 0 && slotMachineAt(this.self.x, this.self.z) >= 0;
-    if (at !== this.atMachine) {
+    const machine = this.state && this.seat < 0 ? slotMachineAt(this.self.x, this.self.z) : -1;
+    const at = machine >= 0;
+    if (at !== this.atMachine || machine !== this.machineIndex) {
       this.atMachine = at;
+      this.machineIndex = machine;
       this.renderSlot();
     }
     const result = this.spinResult;
@@ -271,7 +276,8 @@ export class CasinoUi {
     const top = document.createElement('div');
     top.className = 'cj-top';
     const title = document.createElement('span');
-    title.textContent = 'Slots';
+    const salon = SLOT_MACHINES[this.machineIndex]?.salon ?? false;
+    title.textContent = salon ? 'High-limit slots' : 'Slots';
     const wallet = document.createElement('span');
     wallet.textContent = `Wallet $${s.you.cash}`;
     top.append(title, wallet);
@@ -287,7 +293,7 @@ export class CasinoUi {
     const controls = document.createElement('div');
     controls.className = 'cj-controls';
     controls.style.justifyContent = 'center';
-    for (const stake of SLOT_STAKES) controls.append(this.button(`Spin $${stake}`, () => this.send(CasinoActionCode.Spin, stake), { disabled: spinning || stake > s.you.cash }));
+    for (const stake of slotStakesFor(salon)) controls.append(this.button(`Spin $${stake}`, () => this.send(CasinoActionCode.Spin, stake), { disabled: spinning || stake > s.you.cash }));
     const msg = document.createElement('div');
     msg.className = 'cj-msg';
     msg.textContent = this.notice || (spinning ? '' : result ? (result.payout > 0 ? `Win $${result.payout}!` : 'No win') : 'Three of a kind pays; two cherries pay too.');
