@@ -286,6 +286,16 @@ test('traffic drives the grid and both players see the same cars', async ({ brow
   const [ca, cb] = [await traffic(a), await traffic(b)];
   const shared = ca.filter((v) => cb.some((o) => o.id === v.id && Math.hypot(o.x - v.x, o.z - v.z) < 25));
   expect(shared.length).toBeGreaterThanOrEqual(Math.min(ca.length, cb.length) - 2);
+  // Somebody is at the wheel of every traffic car, the same person on both screens, and the
+  // nearest are drawn seated in their cars.
+  const occupants = (page: Page) => game(page, (g) => (g as unknown as { vehicles: (Car & { occupant: number })[] }).vehicles.filter((v) => v.id >= 100).map((v) => [v.id, v.occupant] as const));
+  const [oa, ob] = [await occupants(a), await occupants(b)];
+  expect(oa.every(([, o]) => o > 0)).toBe(true);
+  for (const [id, o] of oa) {
+    const other = ob.find(([bid]) => bid === id);
+    if (other) expect(other[1]).toBe(o);
+  }
+  await expect.poll(() => game(a, (g) => (g as unknown as { driversDrawn: number }).driversDrawn), { timeout: 10_000 }).toBeGreaterThan(0);
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
@@ -354,6 +364,11 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   const bag = await game(a, (g) => (g as unknown as Bags).drops[0]!.id);
   await expect.poll(() => b.evaluate((id) => (window as unknown as { __game: Bags }).__game.drops.some((d) => d.id === id), bag), { timeout: 5_000 }).toBe(true);
   const before = await game(a, (g) => (g as unknown as Bags).cash);
+  // Stand the police down (P) so the officers stop shooting at A on the way, then sprint over (the nearest
+  // pedestrian with a clear line can be 35 m out once the server has run a while), walking the last few metres.
+  await game(a, (g) => g.press('KeyP', true));
+  await a.waitForTimeout(100);
+  await game(a, (g) => g.press('KeyP', false));
   await expect.poll(async () => {
     await a.evaluate((id) => {
       const g = (window as unknown as { __game: Debug & Bags }).__game;
@@ -361,11 +376,13 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
       const d = g.drops.find((q) => q.id === id);
       if (!d) return g.press('KeyW', false);
       g.setYaw(Math.atan2(-(d.x - me.x), -(d.z - me.z)));
+      g.press('ShiftLeft', Math.hypot(d.x - me.x, d.z - me.z) > 4);
       g.press('KeyW', true);
     }, bag);
     return game(a, (g) => (g as unknown as Bags).cash);
   }, { timeout: 30_000, intervals: [100] }).toBeGreaterThanOrEqual(before + 12);
   await game(a, (g) => g.press('KeyW', false));
+  await game(a, (g) => g.press('ShiftLeft', false));
   await expect.poll(() => b.evaluate((id) => (window as unknown as { __game: Bags }).__game.drops.some((d) => d.id === id), bag), { timeout: 5_000 }).toBe(false);
   expect(errors).toEqual([]);
   await a.context().close();
