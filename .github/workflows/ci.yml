@@ -30,6 +30,28 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+      # Two PRs that both change the wire format must not ship the same PROTOCOL_VERSION:
+      # clients and servers would accept each other and then misread messages. The PR checkout
+      # is the merge with its base, so a version that main already bumped to fails here too.
+      # Test-only changes are exempt. Set the version last, after a fresh rebase, to main's + 1 (see packages/shared/src/net).
+      - name: Protocol version moves with the wire format
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          read_version() { sed -n 's/^export const PROTOCOL_VERSION = \([0-9]*\);.*/\1/p'; }
+          base=$(git show FETCH_HEAD:packages/shared/src/constants.ts | read_version)
+          head=$(read_version < packages/shared/src/constants.ts)
+          if [ -z "$base" ] || [ -z "$head" ]; then
+            echo "::error::could not read PROTOCOL_VERSION from packages/shared/src/constants.ts"; exit 1
+          fi
+          if git diff --quiet FETCH_HEAD HEAD -- packages/shared/src/net ':!*.test.ts'; then
+            echo "wire format unchanged (PROTOCOL_VERSION $head)"; exit 0
+          fi
+          if [ "$head" -le "$base" ]; then
+            echo "::error::packages/shared/src/net changed but PROTOCOL_VERSION ($head) is not above ${{ github.base_ref }}'s ($base). Rebase, then set it to $((base + 1))."
+            exit 1
+          fi
+          echo "wire format changed, PROTOCOL_VERSION $base -> $head"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
