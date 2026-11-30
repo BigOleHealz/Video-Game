@@ -137,6 +137,17 @@ export class Police {
     this.contact(s, at.x, at.z, tick);
   }
 
+  /**
+   * A witness phoned in `id` shooting at (x, z): someone not yet wanted gets the 'shooting' heat; someone already
+   * wanted is just placed there (fresh contact, as if an officer had seen them).
+   */
+  report(id: number, x: number, z: number, tick: number): void {
+    const s = this.sessions.get(id);
+    if (!s?.enabled) return;
+    if (!starsFor(s.heat)) this.record(id, 'shooting', tick);
+    else this.contact(s, x, z, tick);
+  }
+
   /** Keeps the police on a suspect they know is inside (a bank job in progress): contact stays fresh, at the door. */
   hold(id: number, tick: number): void {
     const s = this.sessions.get(id);

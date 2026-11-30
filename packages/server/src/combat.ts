@@ -235,6 +235,7 @@ export class Combat {
     if (this.peds) {
       this.peds.alarm(ray.ox, ray.oz, GUNFIRE_SCARE, tick);
       this.peds.alarm(to[0], to[2], GUNFIRE_SCARE * 0.5, tick);
+      this.peds.witness(id, p.x, p.z, tick);
     }
     if (hit) this.hurt(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick, id);
     else if (wall?.vehicle !== undefined) this.damageVehicle(wall.vehicle, weapon.damage, tick, id);
