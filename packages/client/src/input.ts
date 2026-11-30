@@ -49,8 +49,12 @@ export class InputSampler {
   private relock = false;
   /** When the pointer was last released (ms, performance.now()), to tell a release caused by leaving the window. */
   private unlockedAt = -Infinity;
-  /** When the window last lost focus (ms). */
-  private blurredAt = -Infinity;
+  /** The window lost focus with the pointer held: the release that follows is the browser's, not the player's. */
+  private leftLocked = false;
+  /**
+   * Set by the game while the mouse should stay free (the map, a casino seat): coming back then doesn't take it.
+   */
+  freeMouse = false;
   /** The click that brings the window back to the front can't capture the pointer (Chrome refuses it): retry once. */
   private retryTimer = 0;
   /** When a click or key press last asked for the pointer (ms), so a refusal right after it is retried once. */
@@ -163,7 +167,7 @@ export class InputSampler {
     if (e.code === 'Space') e.preventDefault();
     // Back from another window: the first key press takes the mouse back too, so look and fire work again at once.
     // Not on Esc or M (letting go, the map) or a shortcut with a modifier (Cmd+Tab back in).
-    if (this.relock && !this.locked && document.hasFocus() && !NO_RELOCK.has(e.code) && !e.metaKey && !e.ctrlKey && !e.altKey) this.lock();
+    if (this.relock && !this.freeMouse && !this.locked && !NO_RELOCK.has(e.code) && !e.metaKey && !e.ctrlKey && !e.altKey) this.lock();
     if (e.repeat) return;
     this.press(e.code, true);
   };
@@ -183,22 +187,24 @@ export class InputSampler {
   private onBlur = (): void => {
     this.releaseAll();
     // Leaving the window drops the pointer (just before or after this event): take it back on return.
-    this.blurredAt = performance.now();
-    if (this.locked || this.blurredAt - this.unlockedAt < 500) this.relock = true;
+    if (this.locked) this.leftLocked = true;
+    if (this.locked || performance.now() - this.unlockedAt < 500) this.relock = true;
   };
   private onVisibility = (): void => {
     if (document.hidden) this.releaseAll();
   };
   private onLockChange = (): void => {
     if (this.locked) {
-      this.relock = false;
+      this.relock = this.leftLocked = false;
       clearTimeout(this.retryTimer);
       return;
     }
     this.unlockedAt = performance.now();
     // Let go while the window still has focus: on purpose (Esc, the map, the casino seat), so leave it free.
-    // A release from leaving the window comes with the focus gone, or just after a blur (or before one, see onBlur).
-    this.relock = !document.hasFocus() || this.unlockedAt - this.blurredAt < 500;
+    // A release from leaving the window comes with the focus gone, or after a blur that found the pointer held (on a
+    // busy page this event can trail the blur by a while), or just before a blur (see onBlur).
+    this.relock = !document.hasFocus() || this.leftLocked;
+    this.leftLocked = false;
     // Whatever was held when the pointer went is released (its mouseup may never come).
     this.keys.delete('Mouse0');
     this.aiming = false;
@@ -210,7 +216,7 @@ export class InputSampler {
     if (performance.now() - this.askedAt > 1000) return;
     this.askedAt = -Infinity; // once: a second refusal stands
     this.retryTimer = window.setTimeout(() => {
-      if (!this.locked && document.hasFocus()) this.lock(true);
+      if (!this.locked && !this.freeMouse && document.hasFocus()) this.lock(true);
     }, 150);
   };
   private onClick = (e: MouseEvent): void => {

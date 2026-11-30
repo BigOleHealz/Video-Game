@@ -1329,6 +1329,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       document.exitPointerLock?.();
     }
     wasSeated = seatedNow;
+    // The map and a casino seat free the mouse on purpose: a key press after coming back to the window leaves it free.
+    input.freeMouse = mapUi.isOpen || seatedNow;
     const onBoat = !!driving && !!predictor?.vehicle && isBoat(predictor.vehicle);
     // Aiming through a scope: the camera moves up to the aim point (the start of the server's aim
     // ray, so the reticle is exactly where the round goes) and zooms; the body is hidden.
