@@ -252,6 +252,8 @@ export class Gore {
   private rng = createRng(4242);
   /** Hits seen, for tests. */
   hits = 0;
+  /** Bodies that lost a head or a limb: their pools spread wider. */
+  private heavy = new Set<string>();
 
   constructor(readonly profile: GoreProfile, private cast: CastRay) {
     this.splats = new MarkLayer(this.geometry, this.splatMap, profile.decals, profile.fade);
@@ -287,6 +289,18 @@ export class Gore {
     }
   }
 
+  /** A splat of `size` (m) at a point on a surface facing (nx, ny, nz): where a gib or a chunk landed. */
+  mark(x: number, y: number, z: number, nx: number, ny: number, nz: number, size: number): void {
+    this.splats.add({ x: x + nx * 0.01, y: y + ny * 0.01, z: z + nz * 0.01, nx, ny, nz, spin: this.r() * Math.PI * 2, size, age: 0, pool: 0, key: null });
+  }
+
+  /** A body that lost a head or a limb bleeds out wider. */
+  bleedOut(key: string): void {
+    this.heavy.add(key);
+    const pool = this.pools.pool(key);
+    if (pool) pool.size = Math.max(pool.size, 1.5);
+  }
+
   private groundBelow(x: number, y: number, z: number, fallback: number): { x: number; y: number; z: number } {
     const t = this.cast(x, y, z, 0, -1, 0, 3);
     return { x, y: t === null ? fallback : y - t, z };
@@ -303,8 +317,9 @@ export class Gore {
       if (this.pools.pool(b.key)) continue;
       if (b.y < -0.2) continue; // in the water: the sea-life blood cloud covers that
       const g = this.groundBelow(b.x, b.y + 0.3, b.z, b.y - 0.12);
-      this.pools.add({ x: b.x, y: g.y + 0.015, z: b.z, nx: 0, ny: 1, nz: 0, spin: this.r() * Math.PI * 2, size: 0.9 + this.r() * 0.3, age: 0, pool: 0.001, key: b.key });
+      this.pools.add({ x: b.x, y: g.y + 0.015, z: b.z, nx: 0, ny: 1, nz: 0, spin: this.r() * Math.PI * 2, size: (this.heavy.has(b.key) ? 1.5 : 0.9) + this.r() * 0.3, age: 0, pool: 0.001, key: b.key });
     }
+    for (const key of this.heavy) if (!lying.has(key) && !this.pools.pool(key)) this.heavy.delete(key);
     this.pools.update(dt, (key) => lying.has(key));
     this.splats.update(dt, () => false);
   }

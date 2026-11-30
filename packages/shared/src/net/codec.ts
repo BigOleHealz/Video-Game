@@ -3,7 +3,7 @@ import { fuelTenths } from '../fuel';
 import { ALL_WHEELS } from '../tyres';
 import { LeafPhase, type BridgeState } from '../bridge';
 import type { InputCommand } from '../input';
-import { STARTING_WEAPONS } from '../combat';
+import { HIT_ZONES, STARTING_WEAPONS, type HitZone } from '../combat';
 import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
 
 import { BANK_ACTION_TYPE, BANK_STATE_TYPE, bankSize, BankCodecError, readBank, writeBank, type BankActionMessage, type BankStateMessage } from './bank-codec';
@@ -136,6 +136,10 @@ export interface ShotEvent {
   to: [number, number, number];
   target: number;
   head: boolean;
+  /** The part hit (combat.ts HitZone), left out for the torso or a miss. */
+  zone?: HitZone;
+  /** The round killed and took that part off (a limb flies, a head bursts). Left out otherwise. */
+  sever?: boolean;
 }
 
 export interface VehicleSnapshot {
@@ -211,6 +215,8 @@ export interface SwingEvent {
   kind: SwingKind;
   /** The person or vehicle hit, 0 for a 'swing'. */
   target: number;
+  /** A killing cut that took a part off (combat.ts HitZone; a sword). Left out otherwise. */
+  sever?: HitZone;
 }
 
 /** An explosion since the last snapshot, for the fireball, flash and shake. */
@@ -541,7 +547,7 @@ export function encode(message: Message): ArrayBuffer {
         view.setFloat32(o, v); o += 4;
       }
       view.setUint16(o, shot.target); o += 2;
-      view.setUint8(o++, shot.head ? 1 : 0);
+      view.setUint8(o++, (shot.head ? 1 : 0) | ((shot.zone ?? 0) << 1) | (shot.sever ? 0x20 : 0));
     }
     if (message.blasts.length > MAX_BLASTS_PER_SNAPSHOT) throw new ProtocolError('too many blasts in one snapshot');
     view.setUint8(o++, message.blasts.length);
@@ -576,7 +582,8 @@ export function encode(message: Message): ArrayBuffer {
     view.setUint8(o++, swings.length);
     for (const s of swings) {
       view.setUint16(o, s.attacker); o += 2;
-      view.setUint8(o++, SWING_KINDS.indexOf(s.kind));
+      // Kind in the low two bits; a severing cut's zone above, flagged by 0x40.
+      view.setUint8(o++, SWING_KINDS.indexOf(s.kind) | (s.sever !== undefined ? 0x40 | (s.sever << 2) : 0));
       view.setUint16(o, s.target); o += 2;
     }
     const pickups = message.pickups ?? [];
@@ -791,8 +798,13 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         v.push(view.getFloat32(o)); o += 4;
       }
       const target = view.getUint16(o); o += 2;
-      const head = view.getUint8(o++) === 1;
-      shots.push({ shooter, from: [v[0]!, v[1]!, v[2]!], to: [v[3]!, v[4]!, v[5]!], target, head });
+      const bits = view.getUint8(o++);
+      const zone = (bits >> 1) & 0xf;
+      if (zone >= HIT_ZONES) throw new ProtocolError('unknown hit zone');
+      const shot: ShotEvent = { shooter, from: [v[0]!, v[1]!, v[2]!], to: [v[3]!, v[4]!, v[5]!], target, head: (bits & 1) === 1 };
+      if (zone) shot.zone = zone as HitZone;
+      if (bits & 0x20) shot.sever = true;
+      shots.push(shot);
     }
     need(1);
     const blastCount = view.getUint8(o++);
@@ -836,10 +848,17 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
     const swings: SwingEvent[] = [];
     for (let i = 0; i < swingCount; i++) {
       const attacker = view.getUint16(o); o += 2;
-      const kind = SWING_KINDS[view.getUint8(o++)];
+      const bits = view.getUint8(o++);
+      const kind = SWING_KINDS[bits & 3];
       const target = view.getUint16(o); o += 2;
       if (!kind) throw new ProtocolError('unknown swing kind');
-      swings.push({ attacker, kind, target });
+      const swing: SwingEvent = { attacker, kind, target };
+      if (bits & 0x40) {
+        const zone = (bits >> 2) & 0xf;
+        if (zone >= HIT_ZONES) throw new ProtocolError('unknown hit zone');
+        swing.sever = zone as HitZone;
+      }
+      swings.push(swing);
     }
     need(1);
     const pickupCount = view.getUint8(o++);

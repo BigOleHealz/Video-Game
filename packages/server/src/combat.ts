@@ -46,6 +46,10 @@ import {
   MAX_SHOTS_PER_SNAPSHOT,
   MAX_SWINGS_PER_SNAPSHOT,
   BODY_RADIUS,
+  hitZone,
+  HitZone,
+  severs,
+  swordCut,
   REGEN_DELAY_TICKS,
   REGEN_PER_SECOND,
   RESPAWN_TICKS,
@@ -281,9 +285,11 @@ export class Combat {
       const dz = (t.z - p.z) / (hit.distance || 1);
       const wall = hit.distance > 0.05 ? this.sim.physics.raycast(p.x, y, p.z, dx, 0, dz, hit.distance) : null;
       if (!wall || wall.t >= hit.distance - BODY_RADIUS) {
-        if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'person', target: hit.id });
+        const swing: SwingEvent = { attacker: id, kind: 'person', target: hit.id };
+        if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push(swing);
         this.peds?.alarm(p.x, p.z, MELEE_SCARE, tick);
-        this.hurt(hit.id, weapon.damage, tick, id);
+        // A killing sword cut takes a head or a limb off.
+        if (this.hurt(hit.id, weapon.damage, tick, id) && arms.weapon === Weapon.Sword) swing.sever = swordCut(id, hit.id, tick);
         return;
       }
     }
@@ -316,7 +322,12 @@ export class Combat {
     const hit = bird || air || animal ? null : person;
     const t = bird ? bird.t : air ? air.t : animal ? animal.t : hit ? hit.t : reach;
     const to: [number, number, number] = [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t];
-    if (this.shots.length < MAX_SHOTS_PER_SNAPSHOT) this.shots.push({ shooter: id, from: [ray.ox, ray.oy, ray.oz], to, target: hit?.id ?? 0, head: hit?.head ?? false });
+    const shot: ShotEvent = { shooter: id, from: [ray.ox, ray.oy, ray.oz], to, target: hit?.id ?? 0, head: hit?.head ?? false };
+    // Which part it hit, for gore (a killing round takes it off below).
+    const struck = hit ? targets.find((o) => o.id === hit.id) : undefined;
+    const zone = struck ? hitZone(struck, to[0], to[1], to[2], hit!.head, ray) : HitZone.Torso;
+    if (zone !== HitZone.Torso) shot.zone = zone;
+    if (this.shots.length < MAX_SHOTS_PER_SNAPSHOT) this.shots.push(shot);
     if (this.peds) {
       this.peds.alarm(ray.ox, ray.oz, GUNFIRE_SCARE, tick);
       this.peds.alarm(to[0], to[2], GUNFIRE_SCARE * 0.5, tick);
@@ -330,7 +341,9 @@ export class Combat {
     if (bird) this.birds!.hit(bird.key, tick);
     else if (air) this.aircraft!.damage(air.id, weapon.damage, tick, id);
     else if (animal) this.marine!.damage(animal.id, weapon.damage, tick);
-    else if (hit) this.hurt(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick, id);
+    else if (hit) {
+      if (this.hurt(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick, id) && severs(zone)) shot.sever = true;
+    }
     else if (wall?.vehicle !== undefined) {
       this.damageVehicle(wall.vehicle, weapon.damage, tick, id);
       this.shootTyre(wall.vehicle, to);
@@ -358,7 +371,7 @@ export class Combat {
   }
 
   /** Damage to anyone by id (player, pedestrian or officer), credited to `attacker` (a player id, or 0). */
-  hurt(id: number, amount: number, tick: number, attacker = 0): void {
+  hurt(id: number, amount: number, tick: number, attacker = 0): boolean {
     let killed: boolean;
     let crime: Crime | null = 'defeat';
     if (this.peds?.isPed(id)) killed = this.peds.damage(id, amount, tick);
@@ -374,6 +387,7 @@ export class Combat {
     } else killed = this.damage(id, amount, tick);
     if (killed) this.onDeath?.(id, tick);
     if (killed && crime && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
+    return killed;
   }
 
   /** A hard landing from a fall: the sim already has them down; this holds them down for a knockdown and hurts them by the drop. */
@@ -682,10 +696,11 @@ export class Combat {
       if (p.health !== undefined && p.health < MAX_HEALTH && tick - arms.lastHit >= REGEN_DELAY_TICKS) p.health = Math.min(MAX_HEALTH, p.health + REGEN_PER_SECOND * TICK_DT);
     }
     const players: Target[] = [];
-    for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) players.push(p.stance ? { id, x: p.x, y: p.y, z: p.z, stance: p.stance, yaw: p.yaw } : { id, x: p.x, y: p.y, z: p.z });
-    for (const t of this.peds?.targets() ?? []) players.push({ id: t.id, x: t.x, y: t.y, z: t.z });
-    for (const t of this.police?.targets() ?? []) players.push({ id: t.id, x: t.x, y: t.y, z: t.z });
-    for (const t of this.zombies?.targets() ?? []) players.push({ id: t.id, x: t.x, y: t.y, z: t.z });
+    for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) players.push(p.stance ? { id, x: p.x, y: p.y, z: p.z, stance: p.stance, yaw: p.yaw } : { id, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+    // Facings go along for the hit zones (which arm or leg a round took).
+    for (const t of this.peds?.targets() ?? []) players.push(standing(t));
+    for (const t of this.police?.targets() ?? []) players.push(standing(t));
+    for (const t of this.zombies?.targets() ?? []) players.push(standing(t));
     this.history.push({ tick, players });
     if (this.history.length > HISTORY) this.history.shift();
   }
@@ -735,4 +750,9 @@ export class Combat {
     this.shots = [];
     return shots;
   }
+}
+
+/** A pedestrian, officer or zombie as a standing target, with its facing when it has one (for hit zones). */
+function standing(t: Target): Target {
+  return t.yaw === undefined ? { id: t.id, x: t.x, y: t.y, z: t.z } : { id: t.id, x: t.x, y: t.y, z: t.z, yaw: t.yaw };
 }
