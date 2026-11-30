@@ -186,11 +186,11 @@ describe('police pursuit', () => {
     expect(cruisers(room).length).toBeGreaterThan(0);
     room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Police }]);
     room.step();
-    const start = room.state(p.id)!.health;
+    const start = room.state(p.id)!.health ?? MAX_HEALTH;
     let lowest = start;
     run(room, 30 * 6, () => {
       const me = room.state(p.id)!;
-      lowest = Math.min(lowest, me.health);
+      lowest = Math.min(lowest, me.health ?? MAX_HEALTH);
       const far = Math.hypot(drop.x - me.x, drop.z - me.z) > 4;
       room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: -1, yaw: Math.atan2(-(drop.x - me.x), -(drop.z - me.z)), buttons: far ? Buttons.Sprint : 0 }]);
     });
