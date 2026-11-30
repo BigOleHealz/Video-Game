@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { BlockLayout } from '@game/shared';
+import { shoreEdges, type BlockLayout, type ShoreEdge } from '@game/shared';
 
 /**
  * GREYBOX for the slice while the building kit is made: plain massing boxes,
@@ -103,7 +103,6 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
   const group = new THREE.Group();
   group.name = 'streets';
   const geometries: THREE.BufferGeometry[] = [];
-  const { west, east, north, south } = layout.bounds;
   const add = (parts: THREE.BufferGeometry[], material: THREE.Material, name: string) => {
     const merged = mergeGeometries(parts);
     for (const p of parts) p.dispose();
@@ -113,12 +112,21 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     mesh.receiveShadow = true;
     group.add(mesh);
   };
-  add([groundRect(west, east, north, south, 0.01)], materials.sidewalk, 'sidewalk');
+  add(layout.lands.map((l) => groundRect(l.west, l.east, l.north, l.south, 0.01)), materials.sidewalk, 'sidewalk');
   add(layout.roads.map((r) => (r.axis === 'ns' ? groundRect(r.at - r.width / 2, r.at + r.width / 2, r.from, r.to, 0.02) : groundRect(r.from, r.to, r.at - r.width / 2, r.at + r.width / 2, 0.021))), materials.asphalt, 'roads');
   // Seawall: a concrete wall just outside the land's edge, from below the water up to a low parapet.
   const t = SEAWALL_THICKNESS;
   const wall = (x0: number, x1: number, z0: number, z1: number) => new THREE.BoxGeometry(x1 - x0, SEAWALL_TOP - SEAWALL_FOOT, z1 - z0).translate((x0 + x1) / 2, (SEAWALL_TOP + SEAWALL_FOOT) / 2, (z0 + z1) / 2);
-  add([wall(west - t, east + t, north - t, north), wall(west - t, east + t, south, south + t), wall(west - t, west, north, south), wall(east, east + t, north, south)].map(metreUvs), materials.concrete, 'seawall');
+  // Along every shore, not where one land carries on into the next (the causeway's ends, the beach),
+  // and not along a bridge, whose own deck and parapets stand over open water (water/causeway.ts).
+  const bridges = layout.lands.filter((l) => l.kind === 'bridge');
+  const alongBridge = (e: ShoreEdge) => bridges.some((l) => (e.axis === 'z' ? (e.at === l.west || e.at === l.east) && e.from >= l.north && e.to <= l.south : (e.at === l.north || e.at === l.south) && e.from >= l.west && e.to <= l.east));
+  const walls = shoreEdges(layout.lands).filter((e) => !alongBridge(e)).map((e) => {
+    const [a0, a1] = [e.from - t, e.to + t];
+    const [b0, b1] = e.out > 0 ? [e.at, e.at + t] : [e.at - t, e.at];
+    return e.axis === 'x' ? wall(a0, a1, b0, b1) : wall(b0, b1, a0, a1);
+  });
+  add(walls.map(metreUvs), materials.concrete, 'seawall');
 
   // Paint: per-vertex colour so white and yellow share one draw call.
   const paint: THREE.BufferGeometry[] = [];

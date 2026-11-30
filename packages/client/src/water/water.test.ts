@@ -71,8 +71,8 @@ describe('shore distance field', () => {
   });
 
   it('covers the mainland seawall with its foam line', () => {
-    const bounds = { west: -76, east: 43, north: -60, south: 76 };
-    const { lands } = bayLands(bounds, 0.5);
+    const mainland = { name: 'Mainland', kind: 'land' as const, west: -76, east: 43, north: -60, south: 76 };
+    const { lands } = bayLands([mainland], 0.5);
     const field = bakeShoreField(lands, 512, 40);
     expect(shoreDistance(field, 44, 0)).toBeLessThan(1);
     expect(shoreDistance(field, 0, -61)).toBeLessThan(1);

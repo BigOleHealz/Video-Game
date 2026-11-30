@@ -79,7 +79,7 @@ export interface BayWaterOptions {
   /** Everything that stands in the water: land, seawalls, piers. Foam lines all their edges. */
   lands: readonly LandRect[];
   /** Land with a sloping seabed apron round it (seen through the water on tiers with refraction). */
-  shelf?: LandRect | undefined;
+  shelves?: readonly LandRect[] | undefined;
   quality: WaterQuality;
 }
 
@@ -147,30 +147,32 @@ function surfaceGrid(segments: number): THREE.BufferGeometry {
 }
 
 /**
- * The seabed seen through the water: a shelf sloping from the foot of the seawall out to the bay
- * floor, then the floor itself. Plain silty sand, darker with depth (less light gets down there).
+ * The seabed seen through the water: round each island, a shelf sloping from the foot of the
+ * seawall out to the bay floor, then the floor itself. Plain silty sand, darker with depth (less
+ * light gets down there).
  */
-function buildSeabed(shelf: LandRect, level: number): { mesh: THREE.Mesh; dispose(): void } {
+function buildSeabed(shelves: readonly LandRect[], level: number): { mesh: THREE.Mesh; dispose(): void } {
   const top = level - SHELF_DEPTH;
   const floor = BayWater.seabedFloor(level);
-  const reach = 45;
-  const rings: [LandRect, number][] = [
-    [shelf, top],
-    [{ x0: shelf.x0 - reach, x1: shelf.x1 + reach, z0: shelf.z0 - reach, z1: shelf.z1 + reach }, floor],
-    [{ x0: -FAR_WATER, x1: FAR_WATER, z0: -FAR_WATER, z1: FAR_WATER }, floor],
-  ];
+  // Short enough that the aprons of the mainland and Harbor Key don't overlap across the channel.
+  const reach = 40;
   const positions: number[] = [];
   const index: number[] = [];
-  for (const [r, y] of rings) positions.push(r.x0, y, r.z0, r.x1, y, r.z0, r.x1, y, r.z1, r.x0, y, r.z1);
-  // Two bands of four quads each between consecutive rings, facing up.
-  for (let ring = 0; ring < 2; ring++) {
-    const a = ring * 4;
-    const b = a + 4;
+  const ring = (r: LandRect, y: number) => positions.push(r.x0, y, r.z0, r.x1, y, r.z0, r.x1, y, r.z1, r.x0, y, r.z1);
+  for (const shelf of shelves) {
+    const a = positions.length / 3;
+    ring(shelf, top);
+    ring({ x0: shelf.x0 - reach, x1: shelf.x1 + reach, z0: shelf.z0 - reach, z1: shelf.z1 + reach }, floor);
+    // A band of four quads from the shelf down to the floor, facing up.
     for (let s = 0; s < 4; s++) {
       const s1 = (s + 1) % 4;
-      index.push(a + s, b + s, b + s1, a + s, b + s1, a + s1);
+      index.push(a + s, a + 4 + s, a + 4 + s1, a + s, a + 4 + s1, a + s1);
     }
   }
+  // The open floor, just below where the aprons meet it.
+  const f = positions.length / 3;
+  ring({ x0: -FAR_WATER, x1: FAR_WATER, z0: -FAR_WATER, z1: FAR_WATER }, floor - 0.02);
+  index.push(f, f + 2, f + 1, f, f + 3, f + 2);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   g.setIndex(index);
@@ -338,8 +340,8 @@ export class BayWater {
       this.disposables.push(mirror.reflector);
     }
 
-    if (quality.refraction && options.shelf) {
-      const seabed = buildSeabed(options.shelf, level);
+    if (quality.refraction && options.shelves?.length) {
+      const seabed = buildSeabed(options.shelves, level);
       this.group.add(seabed.mesh);
       this.disposables.push(seabed);
     }

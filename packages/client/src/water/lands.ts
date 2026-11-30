@@ -1,12 +1,25 @@
-import type { Bounds } from '@game/shared';
+import type { Land } from '@game/shared';
 import type { LandRect } from './shore';
 
 /**
- * Everything standing in the bay that the water should foam against, and the land whose seabed
- * shelf shows through the water: the mainland inside its seawall, plus structures such as the
- * causeway's piers. New islands add their outlines here.
+ * Everything standing in the bay that the water should foam against, and the shelves of seabed
+ * round each island that show through the water. Solid land (the mainland, Harbor Key, its beach)
+ * counts out to the face of its seawall. Bridges don't: the water runs under them, and their piers
+ * come in as structures (water/causeway.ts). Lands that touch share one shelf.
  */
-export function bayLands(mainland: Bounds, seawall: number, structures: readonly LandRect[] = []): { lands: LandRect[]; shelf: LandRect } {
-  const shelf = { x0: mainland.west - seawall, x1: mainland.east + seawall, z0: mainland.north - seawall, z1: mainland.south + seawall };
-  return { lands: [shelf, ...structures], shelf };
+export function bayLands(world: readonly Land[], seawall: number, structures: readonly LandRect[] = []): { lands: LandRect[]; shelves: LandRect[] } {
+  const solid = world.filter((l) => l.kind !== 'bridge').map((l) => ({ x0: l.west - seawall, x1: l.east + seawall, z0: l.north - seawall, z1: l.south + seawall }));
+  const shelves: LandRect[] = [];
+  for (const r of solid) {
+    let merged = { ...r };
+    for (let i = shelves.length - 1; i >= 0; i--) {
+      const s = shelves[i]!;
+      if (s.x0 <= merged.x1 && merged.x0 <= s.x1 && s.z0 <= merged.z1 && merged.z0 <= s.z1) {
+        merged = { x0: Math.min(s.x0, merged.x0), x1: Math.max(s.x1, merged.x1), z0: Math.min(s.z0, merged.z0), z1: Math.max(s.z1, merged.z1) };
+        shelves.splice(i, 1);
+      }
+    }
+    shelves.push(merged);
+  }
+  return { lands: [...solid, ...structures], shelves };
 }

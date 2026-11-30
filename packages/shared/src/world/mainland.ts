@@ -1,4 +1,4 @@
-import { curbLamps, type BlockLayout, type Footprint, type Road } from './block';
+import { curbLamps, type BlockLayout, type Footprint, type Land, type Road } from './block';
 
 /**
  * The Brickell mainland, from reference/map/world-map.json: three avenues (x -38, 0, 32) and four
@@ -12,7 +12,7 @@ export const AVENUES_X = [-38, 0, 32];
 export const STREETS_Z = [-45, -9, 27, 61];
 
 const { west, east, north, south } = MAINLAND_BOUNDS;
-const ROADS: Road[] = [
+export const MAINLAND_ROADS: Road[] = [
   ...AVENUES_X.map((at): Road => ({ axis: 'ns', at, width: ROAD_WIDTH, from: north, to: south })),
   ...STREETS_Z.map((at): Road => ({ axis: 'ew', at, width: ROAD_WIDTH, from: west, to: east })),
 ];
@@ -21,7 +21,7 @@ const ROADS: Road[] = [
  * Blocks between the sidewalks: columns x -76..-46, -30..-8, 8..24 (east of avenue 32 is the
  * bayfront promenade); rows z -37..-17, -1..19, 35..53, plus thin strips at the north and south edges.
  */
-const BUILDINGS: Footprint[] = [
+export const MAINLAND_BUILDINGS: Footprint[] = [
   // West column.
   { id: 'tower-w1', kind: 'tower', x: -67, z: -27, w: 14, d: 18, h: 22 },
   { id: 'tower-w2', kind: 'tower', x: -52, z: -27, w: 12, d: 18, h: 28 },
@@ -44,14 +44,18 @@ const BUILDINGS: Footprint[] = [
   { id: 'garage', kind: 'garage', name: 'Bayfront Motor Works', x: 17, z: 72.5, w: 14, d: 7, h: 7 },
 ];
 
+export const MAINLAND_LAND: Land = { name: 'Brickell mainland', kind: 'land', ...MAINLAND_BOUNDS };
+
+/** The mainland on its own (tests and tools); the game plays on CITY, which joins the islands to it. */
 export const MAINLAND: BlockLayout = {
   bounds: MAINLAND_BOUNDS,
-  roads: ROADS,
+  lands: [MAINLAND_LAND],
+  roads: MAINLAND_ROADS,
   sidewalk: SIDEWALK,
-  buildings: BUILDINGS,
+  buildings: MAINLAND_BUILDINGS,
   // On the east sidewalk of avenue 0, facing up the avenue (-Z) at the café across the street.
   spawn: { x: ROAD_WIDTH / 2 + 1.5, z: 36, yaw: 0 },
   // The Cheetah, parked at the east curb just behind the spawn, nose north.
   vehicles: [{ x: 2.5, z: 46, yaw: 0 }],
-  lamps: curbLamps(ROADS, BUILDINGS),
+  lamps: curbLamps(MAINLAND_ROADS, MAINLAND_BUILDINGS),
 };

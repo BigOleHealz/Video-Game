@@ -11,6 +11,7 @@ export * from './sim';
 export * from './destruction';
 export * from './world/block';
 export * from './world/mainland';
+export * from './world/city';
 export * from './world/cells';
 export * from './combat';
 export * from './world/lanes';

@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
+import { CITY } from '@game/shared';
 import { PROFILES } from '../quality';
 import { BayWater } from './water';
 import { bayLands } from './lands';
-import { bentPositions, Causeway, CAUSEWAY, causewayFootprints, deckHeight } from './causeway';
-
-const BOUNDS = { west: -76, east: 43, north: -60, south: 76 };
+import { bentPositions, Causeway, CAUSEWAY, causewayFootprints } from './causeway';
 
 /** Every geometry, material and texture reachable from a group, and a check that each fired 'dispose'. */
 function trackDisposal(group: THREE.Object3D): () => string[] {
@@ -27,8 +26,8 @@ function trackDisposal(group: THREE.Object3D): () => string[] {
 describe('bay water', () => {
   for (const tier of ['low', 'medium', 'high'] as const) {
     it(`${tier}: builds and frees every GPU resource it made`, () => {
-      const { lands, shelf } = bayLands(BOUNDS, 0.5, causewayFootprints());
-      const bay = new BayWater({ level: -0.9, lands, shelf, quality: PROFILES[tier].water });
+      const { lands, shelves } = bayLands(CITY.lands, 0.5, causewayFootprints());
+      const bay = new BayWater({ level: -0.9, lands, shelves, quality: PROFILES[tier].water });
       const meshes: THREE.Mesh[] = [];
       bay.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
       // Low is a single flat quad: one draw, two triangles, no seabed.
@@ -48,12 +47,11 @@ describe('bay water', () => {
 });
 
 describe('causeway', () => {
-  it('meets the street at the mainland and the island, and rises to the drawbridge', () => {
-    expect(deckHeight(CAUSEWAY.south)).toBe(0);
-    expect(deckHeight(CAUSEWAY.north)).toBe(0);
-    expect(deckHeight((CAUSEWAY.openSouth + CAUSEWAY.openNorth) / 2)).toBe(CAUSEWAY.rise);
-    // Smooth: no step between samples a metre apart anywhere along it.
-    for (let z = CAUSEWAY.south; z > CAUSEWAY.north; z -= 1) expect(Math.abs(deckHeight(z - 1) - deckHeight(z))).toBeLessThan(0.25);
+  it('runs on the shared causeway land, at street level where the physics deck is', () => {
+    const land = CITY.lands.find((l) => l.kind === 'bridge')!;
+    expect([CAUSEWAY.south, CAUSEWAY.north, CAUSEWAY.x - CAUSEWAY.width / 2, CAUSEWAY.x + CAUSEWAY.width / 2]).toEqual([land.south, land.north, land.west, land.east]);
+    // The deck's underside clears the water at rest plus the highest swell.
+    expect(-CAUSEWAY.deckDepth).toBeGreaterThan(-0.9 + 0.2);
   });
 
   it('keeps its pier bents on the approach spans, clear of the opening and the leaf piers', () => {
@@ -67,11 +65,11 @@ describe('causeway', () => {
 
   it('builds a handful of draws and frees them', () => {
     const material = () => new THREE.MeshStandardNodeMaterial();
-    const shared = { concrete: material(), asphalt: material(), sidewalk: material(), metal: material(), stucco: material() };
+    const shared = { concrete: material(), metal: material(), stucco: material() };
     const causeway = new Causeway(shared, -9.9);
     const meshes: THREE.Mesh[] = [];
     causeway.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
-    expect(meshes.length).toBeLessThanOrEqual(7);
+    expect(meshes.length).toBeLessThanOrEqual(4);
     const triangles = meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count / 3, 0);
     // Low has little triangle budget to spare.
     expect(triangles).toBeLessThan(8000);
@@ -79,6 +77,18 @@ describe('causeway', () => {
     causeway.dispose();
     // The kit's shared materials are the kit's to free; everything else must go.
     expect(leftover().length).toBe(Object.keys(shared).length);
+  });
+});
+
+describe('bay lands', () => {
+  it('foams against solid land, not along the bridge, and gives touching lands one shelf', () => {
+    const { lands, shelves } = bayLands(CITY.lands, 0.5);
+    // Mainland, Harbor Key and its beach; the causeway is left to its piers.
+    expect(lands.length).toBe(CITY.lands.filter((l) => l.kind !== 'bridge').length);
+    // Harbor Key and the beach share an edge, so one shelf; the mainland has its own.
+    expect(shelves.length).toBe(2);
+    // The channel under the causeway stays open water.
+    expect(lands.some((r) => r.x0 < 0 && r.x1 > 0 && r.z0 < -100 && r.z1 > -100)).toBe(false);
   });
 });
 
