@@ -59,13 +59,8 @@ export class Estates {
     private readonly sim: Simulation,
     layout: BlockLayout,
     private readonly hooks: EstateHooks,
-    /** Test servers only: front doors at these sidewalk spots (estate index order) when the layout has no estates yet. */
-    testDoors?: readonly { x: number; z: number }[],
   ) {
-    const real = estateDoors(layout);
-    this.doors = real.length || !testDoors
-      ? real
-      : testDoors.slice(0, ESTATES.length).map((at, i) => ({ estate: ESTATES[i]!, x: at.x, z: at.z, radius: 2.2, exit: { x: at.x, z: at.z + 0.7, yaw: Math.PI } }));
+    this.doors = estateDoors(layout);
   }
 
   /** The Use button. True when it did something (so nothing else should take the press). */

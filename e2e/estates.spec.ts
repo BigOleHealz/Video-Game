@@ -3,8 +3,9 @@ import { expect as baseExpect, test, type BrowserContext, type Page } from '@pla
 
 const expect = baseExpect.configure({ timeout: 30_000 });
 
-// A world of its own: no traffic or pedestrians, police off (an alarm would bring officers into the test), and the
-// estates' front doors on avenue 0's sidewalk, because Lantern Point isn't in the layout yet.
+// A world of its own: no traffic or pedestrians, police off (an alarm would bring officers into the test), and players
+// start in Casa Luma's front court on Lantern Point, a few metres from its door (estateDoors(CITY): -25, -399.8),
+// facing it (yaw 0 looks down -z).
 const PORT = 8794;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
@@ -12,7 +13,7 @@ let server: ChildProcess | undefined;
 const contexts: BrowserContext[] = [];
 
 test.beforeAll(async () => {
-  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', ESTATE_TEST_DOORS: '-7,-15;7,-15' }, stdio: 'ignore' });
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', SPAWN: '-25,-394,0' }, stdio: 'ignore' });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
 });
 
@@ -79,8 +80,8 @@ test('a player cracks the Casa Luma safe and is paid; the other only sees them o
   await join(b);
   await expect.poll(() => game(b, (g) => g.shownRemotes)).toContain(idA);
 
-  // Casa Luma's test door (ESTATE_TEST_DOORS, second spot).
-  await walkTo(a, 7, -15, 1.5);
+  // Casa Luma's front door.
+  await walkTo(a, -25, -399.8, 1.5);
   await tapUse(a);
   await expect.poll(() => game(a, (g) => g.estateRoom)).toBe('casa');
   await expect.poll(() => game(b, (g) => g.shownRemotes)).not.toContain(idA);
