@@ -76,6 +76,8 @@ export class SeaLife {
   drawn = 0;
   /** Bites seen (for tests), and where blood goes. */
   bites = 0;
+  /** Seconds drawn, for the feeding shake. */
+  private time = 0;
   onBlood?: (x: number, y: number, z: number, amount: number) => void;
 
   constructor(
@@ -200,6 +202,7 @@ export class SeaLife {
 
   update(animals: readonly MarineSnapshot[], camera: THREE.Camera, dt: number): void {
     camera.getWorldPosition(this.camPos);
+    this.time += dt;
     const near = animals
       .map((a) => ({ a, d: Math.hypot(a.x - this.camPos.x, a.y - this.camPos.y, a.z - this.camPos.z) }))
       .filter((e) => e.d < this.options.range)
@@ -233,6 +236,11 @@ export class SeaLife {
     v.roll += ((dead ? Math.PI : 0) - v.roll) * Math.min(1, dt * (dead ? 0.6 : 3));
     // Body: heading, nose up or down, a little bank into turns (from the yaw rate), belly up when dead.
     v.root.rotation.set(a.pitch * (dead ? 0 : 1), a.yaw, v.roll, 'YXZ');
+    // A shark that has a kill shakes it hard side to side (the body in its jaws goes with the head).
+    if (a.phase === MarinePhase.Feed) {
+      v.root.rotation.y += Math.sin(this.time * 13 + a.id) * 0.38;
+      v.root.rotation.z += Math.sin(this.time * 9.5 + a.id) * 0.22;
+    }
     const look = LOOKS[a.species];
     const pace = look?.pace ?? SPECIES[a.species].speed;
     const effort = Math.max(0, Math.min(1, v.speed / (pace * 2)));
