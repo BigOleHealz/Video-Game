@@ -11,6 +11,7 @@ import { COURT_STATE_TYPE, courtSize, CourtCodecError, readCourt, writeCourt, ty
 import { RIDES_TYPE, SKATE_RUN_TYPE, SkateCodecError, readRides, readSkateRun, ridesSize, skateRunSize, writeRides, writeSkateRun, type RidesMessage, type SkateRunMessage } from './skate-codec';
 import { VOLLEY_STATE_TYPE, VolleyCodecError, readVolley, volleySize, writeVolley, type VolleyStateMessage } from './volley-codec';
 import { readSpear, SPEAR_STATE_TYPE, SpearCodecError, spearSize, writeSpear, type SpearStateMessage } from './spear-codec';
+import { BIRD_STATE_TYPE, BirdCodecError, birdSize, readBirds, writeBirds, type BirdStateMessage } from './bird-codec';
 import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, readMarket, writeMarket, type MarketActionMessage, type MarketStateMessage } from './market-codec';
 
 export * from './casino-codec';
@@ -22,6 +23,7 @@ export * from './court-codec';
 export * from './volley-codec';
 export * from './skate-codec';
 export * from './spear-codec';
+export * from './bird-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
 import { MAX_PICKUPS_PER_SNAPSHOT, type WeaponPickup } from '../pickups';
 import { HELI_HEALTH, MAX_HELIS, type HeliSnapshot } from '../heli';
@@ -42,6 +44,7 @@ export const MessageType = {
   CourtState: COURT_STATE_TYPE,
   VolleyState: VOLLEY_STATE_TYPE,
   SprintState: SPRINT_STATE_TYPE,
+  BirdState: BIRD_STATE_TYPE,
   SpearState: SPEAR_STATE_TYPE,
   Rides: RIDES_TYPE,
   SkateRun: SKATE_RUN_TYPE,
@@ -218,7 +221,7 @@ export interface SnapshotMessage {
   helis?: HeliSnapshot[];
 }
 
-export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage;
+export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | BirdStateMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -357,6 +360,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.Rides) size += ridesSize(message);
   else if (message.type === MessageType.SkateRun) size += skateRunSize();
   else if (message.type === MessageType.SpearState) size += spearSize(message);
+  else if (message.type === MessageType.BirdState) size += birdSize(message);
   else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
@@ -395,6 +399,8 @@ export function encode(message: Message): ArrayBuffer {
     writeVolley(message, view, o);
   } else if (message.type === MessageType.SpearState) {
     writeSpear(message, view, o);
+  } else if (message.type === MessageType.BirdState) {
+    writeBirds(message, view, o);
   } else if (message.type === MessageType.Rides) {
     writeRides(message, view, o);
   } else if (message.type === MessageType.SkateRun) {
@@ -825,6 +831,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readSpear(view, o, need);
     } catch (error) {
       if (error instanceof SpearCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.BirdState) {
+    try {
+      return readBirds(view, o, need);
+    } catch (error) {
+      if (error instanceof BirdCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }

@@ -254,6 +254,18 @@ export class Effects {
     }
   }
 
+  /** A bird hit in the air: a small red mist that drops and thins out in a second (the feathers are the birds' own). */
+  spatter(x: number, y: number, z: number): void {
+    for (let i = 0, n = this.count(6); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const speed = 0.6 + this.r() * 1.4;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y, z, vx: Math.cos(a) * speed, vy: (this.r() - 0.3) * 1.2, vz: Math.sin(a) * speed, life: 0.7 + this.r() * 0.6, s0: 0.12, s1: 0.45 + this.r() * 0.3, alpha: 0.75, lift: -3, drag: 2.5, spin: (this.r() - 0.5) * 2, floor: -30 });
+      s.c0.set(i % 2 ? 0x8a0a0c : 0x6a0608);
+      s.c1.set(0x4a1210);
+    }
+  }
+
   /** Per frame for every visible car: engine smoke when hurt, flames when burning, a smouldering wreck. */
   car(c: CarState, dt: number): void {
     const burning = c.health <= 0 && !c.wrecked;

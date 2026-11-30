@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
 import { STARTING_WEAPONS } from '../combat';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
+import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 
 describe('codec', () => {
   it('gives every message type its own id, so two features merged side by side cannot decode as each other', () => {
@@ -383,5 +384,18 @@ describe('spear state', () => {
     const badKey = bytes.slice();
     badKey[2 + 5 + SCHOOLS.length * 12 + 1] = FISH_TOTAL;
     expect(() => decode(badKey)).toThrow(ProtocolError);
+  });
+});
+
+describe('bird state', () => {
+  it('round-trips scares and downed birds, and refuses a bad key', () => {
+    const scares = FLOCKS.map((f, i) => (i === 1 ? { tick: 900, x: f.x + 0.5, z: f.z - 2 } : null));
+    const m: BirdStateMessage = { type: MessageType.BirdState, revision: 7, scares, down: [{ key: 3, at: 880, until: 880 + BIRD_RESTOCK_TICKS }] };
+    expect(decode(encode(m))).toEqual(m);
+    const bytes = new Uint8Array(encode({ ...m, down: [{ key: BIRD_TOTAL - 1, at: 1, until: 2 }] }));
+    const at = bytes.length - 10;
+    bytes[at] = 0xff;
+    bytes[at + 1] = 0xff;
+    expect(() => decode(bytes.buffer)).toThrow(ProtocolError);
   });
 });

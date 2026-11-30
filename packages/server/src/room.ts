@@ -45,6 +45,7 @@ import { Towers } from './towers';
 import { Estates } from './estates';
 import { Sprint } from './sprint';
 import { Spearfishing } from './spearfish';
+import { Birds } from './birds';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
 import { PATROL_COUNT, Traffic } from './traffic';
@@ -111,6 +112,8 @@ export class Room {
   readonly sprint: Sprint;
   /** Spearfishing over the East Quay reef. */
   readonly spearfish: Spearfishing;
+  /** Gulls over the water: posed from the tick; the room keeps their scares and who's been shot. */
+  readonly birds = new Birds();
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
@@ -192,6 +195,7 @@ export class Room {
     const sea = options.marine ? {} : { sharks: 0, pods: 0, manatees: 0 };
     this.marine = new Marine(this.sim, createRng((options.seed ?? 1) + 17), sea, { hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick), wound: (id, tick) => this.combat.wound(id, tick) });
     this.combat.marine = this.marine;
+    this.combat.birds = this.birds;
     this.spearfish = new Spearfishing(this.sim, {
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
       traceAnimal: (ray, max) => this.marine.trace(ray, max),
@@ -279,6 +283,7 @@ export class Room {
     this.estates.join(id);
     this.sprint.join(id);
     this.spearfish.join(id);
+    this.birds.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
     return player;
@@ -295,6 +300,7 @@ export class Room {
     this.estates.remove(id);
     this.sprint.remove(id);
     this.spearfish.remove(id);
+    this.birds.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
     this.police.leave(id);
@@ -389,6 +395,7 @@ export class Room {
     this.estates.step(this.tick);
     this.sprint.step(this.tick);
     this.spearfish.step(this.tick);
+    this.birds.step(this.tick);
     this.marina.step(this.tick);
   }
 
