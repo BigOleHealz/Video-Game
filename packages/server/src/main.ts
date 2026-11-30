@@ -8,8 +8,9 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '').split(',').map((s) =>
 const traffic = Number(process.env.TRAFFIC ?? TRAFFIC_COUNT);
 const peds = Number(process.env.PEDS ?? PED_COUNT);
 const police = process.env.POLICE !== '0';
+const casinoSeed = process.env.CASINO_SEED === undefined ? undefined : Number(process.env.CASINO_SEED);
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, casinoSeed });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

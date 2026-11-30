@@ -6,12 +6,14 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // The casino test walks across the map for minutes and fills a room, so it gets a world of its own:
 // no traffic or pedestrians in the way, and no extra players for the other specs to count.
+// The deck is seeded: with a random shuffle about 1 deal in 20 is a natural, which ends the round at once and never shows
+// the 'playing' phase this test waits for. Seed 1 deals two ordinary hands and a dealer without a natural.
 const PORT = 8788;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 
 test.beforeAll(async () => {
-  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0' }, stdio: 'ignore' });
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', CASINO_SEED: '1' }, stdio: 'ignore' });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
 });
 

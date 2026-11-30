@@ -12,6 +12,8 @@ import {
   type CasinoStateMessage,
   type InputCommand,
 } from '@game/shared';
+import { BlackjackTable } from '@game/shared';
+import { seededDecks } from './casino';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -208,5 +210,22 @@ describe('Casino', () => {
     const t = performance.now();
     for (let i = 0; i < 2000; i++) room.casino.step(i);
     expect(performance.now() - t).toBeLessThan(50);
+  });
+
+  // Regression: the e2e once waited for 'playing' after a random deal that happened to be a natural, which ends the round at
+  // once. The e2e server now deals from seed 1, and this pins what that seed deals.
+  it('deals the same rounds from the same seed, and seed 1 deals two ordinary hands against a dealer without a natural', () => {
+    const play = (seed: number) => {
+      const table = new BlackjackTable(seededDecks(seed));
+      table.sit(1, 0);
+      table.sit(2, 1);
+      table.bet(1, 0, 0);
+      table.bet(2, 10, 0);
+      return table.view();
+    };
+    expect(play(1)).toEqual(play(1));
+    const view = play(1);
+    expect(view.phase).toBe('playing');
+    expect(view.seats.slice(0, 2).map((s) => s.state)).toEqual(['playing', 'playing']);
   });
 });

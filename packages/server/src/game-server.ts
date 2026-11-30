@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { decode, encode, initPhysics, MessageType, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type CasinoStateMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
+import { seededDecks } from './casino';
 import { Room } from './room';
 import { createStaticHandler } from './static';
 
@@ -16,6 +17,8 @@ export interface GameServerOptions {
   traffic?: number;
   /** Pedestrians on the sidewalks (default none, like traffic). */
   peds?: number;
+  /** Deals the casino from a seeded shuffle, so a test sees the same cards every run (default: a cryptographic shuffle). */
+  casinoSeed?: number | undefined;
   /** Players start with police heat on (default off, like traffic; main.ts turns it on). */
   police?: boolean;
   /** Directory holding the built client. When set, the server also serves the page and assets. */
@@ -35,7 +38,7 @@ const MAX_BUFFERED = 64 * 1024;
 
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
-  const room = new Room(undefined, { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false });
+  const room = new Room(undefined, { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed) } }) });
   const sockets = new Map<number, WebSocket>();
   const maxPlayers = options.maxPlayers ?? 16;
   let ticksSinceSnapshot = 0;
