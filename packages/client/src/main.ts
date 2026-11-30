@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
-import { jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt } from '@game/shared';
+import { jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, Weapon } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -21,6 +21,8 @@ import { BankUi } from './bank-ui';
 import { BankRoom } from './bank-room';
 import { MarketUi } from './market-ui';
 import { MarketView } from './market-view';
+import { CourtView } from './court-view';
+import { Hoops, liftFor, type Pose } from './hoops';
 import { HeistBags } from './heist-bags';
 import { Tracers } from './tracers';
 import { CashBags } from './cash-bags';
@@ -223,7 +225,11 @@ async function main(): Promise<void> {
         model.traverse((o) => { o.castShadow = true; });
         if (avatars.get(id) !== holder) return;
         holder.add(model);
-        if (anims && gaitInfo) locomotion.set(id, new Locomotion(model, anims.clips, gaitInfo));
+        if (anims && gaitInfo) {
+          const loco = new Locomotion(model, anims.clips, gaitInfo);
+          loco.upperBodyPunches = true; // players throw punches on the move
+          locomotion.set(id, loco);
+        }
       });
     } else {
       const capsule = new THREE.Mesh(placeholder, placeholderMaterial);
@@ -331,6 +337,10 @@ async function main(): Promise<void> {
   const marketUi = new MarketUi((action, stall, item) => connection.sendMarket(action, stall, item), detectTouch(location.search));
   const marketView = new MarketView(profile.tier !== 'low');
   world.scene.add(marketView.group);
+  /** Harbor Key basketball: the court and its ball, and the scoreboard, meter and prompts. */
+  const courtView = new CourtView(profile.tier !== 'low');
+  world.scene.add(courtView.group);
+  const hoops = new Hoops(detectTouch(location.search), (contact, at) => audio.ball(contact, at));
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
   const bags = new CashBags();
@@ -382,12 +392,18 @@ async function main(): Promise<void> {
       }
       bags.set(snapshot.drops ?? []);
       pickupsView.sync(snapshot.pickups ?? []);
+      // Whoever a punch or a melee blow lands on flinches: a player through their clips, a pedestrian through theirs.
+      const flinch = (id: number) => {
+        if (snapshot.peds.some((p) => p.id === id)) pedView.flinch(id);
+        else locomotion.get(id)?.flinch();
+      };
       for (const s of snapshot.swings ?? []) {
         // A street fighter's punch: the swing as it's thrown (landing after the server's wind-up), the thud as it lands.
         if (snapshot.peds.some((p) => p.id === s.attacker)) {
           if (s.kind === 'swing') pedView.punch(s.attacker, PUNCH_WINDUP * TICK_DT);
           const at = s.kind === 'person' ? whereIs(s.target, snapshot) : null;
           if (at) audio.punch(at);
+          if (s.kind === 'person') flinch(s.target);
           continue;
         }
         const weapon = snapshot.players.find((p) => p.id === s.attacker)?.weapon ?? 0;
@@ -395,6 +411,7 @@ async function main(): Promise<void> {
           // Ours started the moment we pressed.
           if (s.attacker === playerId) continue;
           weapons.swing(s.attacker);
+          if (weapon === Weapon.Fists) locomotion.get(s.attacker)?.punch(PUNCH_WINDUP * TICK_DT);
           const at = whereIs(s.attacker, snapshot);
           if (at) audio.swing(weapon, at, false);
           continue;
@@ -402,6 +419,7 @@ async function main(): Promise<void> {
         if (s.attacker === playerId && s.kind === 'person') hud.marker(false);
         const at = whereIs(s.target, snapshot, s.kind === 'vehicle');
         if (at) audio.meleeHit(weapon, at, s.kind === 'vehicle');
+        if (s.kind === 'person') flinch(s.target);
       }
       audio.snapshot(snapshot, playerId);
       const self = snapshot.players.find((p) => p.id === playerId);
@@ -435,6 +453,9 @@ async function main(): Promise<void> {
     },
     onMarket(state) {
       marketUi.update(state);
+    },
+    onCourt(state) {
+      hoops.update(state, playerId);
     },
     onClose(reason) {
       status = `disconnected: ${reason}`;
@@ -483,6 +504,12 @@ async function main(): Promise<void> {
     get marketPanel() { return marketUi.prompting; },
     get marketNotice() { return marketUi.notice; },
     marketAction: (action: number, stall: number, item: number) => connection.sendMarket(action, stall, item),
+    /** Basketball: the court as the server last sent it, our predicted charge, the prompt and toast on screen, and where the ball is drawn. */
+    get court() { return hoops.latest; },
+    get courtCharge() { return hoops.localCharge; },
+    get courtPrompt() { return hoops.prompting; },
+    get courtToast() { return hoops.toast; },
+    get ball() { const b = courtView.ball.position; return { x: b.x, y: b.y, z: b.z }; },
     get snapshots() { return snapshotCount; },
     get pending() { return predictor?.pendingCount ?? 0; },
     get self() { return predictor?.state ? { ...predictor.state } : null; },
@@ -625,13 +652,19 @@ async function main(): Promise<void> {
       predictor.apply(cmd);
       connection.sendInput(cmd);
       localTick++;
+      // On the court Fire is the shot: count its charge as the server will, and draw no gunfire.
+      hoops.sample(playerId, (cmd.buttons & Buttons.Fire) !== 0);
+      const hooping = hoops.isPlaying(playerId);
       const me = predictor.state;
       const weapon = WEAPONS[selfSnap?.weapon ?? 0]!;
       const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot;
-      if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && weapon.kind === 'melee') {
+      if (hooping) {
+        // Nothing: the ball's flight comes from the server.
+      } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && weapon.kind === 'melee') {
         // The swing starts at once; the server lands it after the same wind-up.
         nextLocalShot = localTick + weapon.interval;
         weapons.swing(playerId);
+        if (selfSnap.weapon === Weapon.Fists) locomotion.get(playerId)?.punch((weapon.windup ?? 0) * TICK_DT);
         audio.swing(selfSnap.weapon, { x: me.x, y: me.y + 1.2, z: me.z }, true);
       } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !selfSnap.reloading && selfSnap.ammo > 0) {
         nextLocalShot = localTick + weapon.interval;
@@ -850,14 +883,28 @@ async function main(): Promise<void> {
       if (modes.has(id)) ragdolls.afterAnimation(`p${id}`);
     }
     // Guns go on after the clips, so the arm IK overrides the clip's arms and nothing else. Nobody holds one while down or getting up.
+    // A basketball player holds the ball, not a gun: two hands on it while it's theirs, guns away while they play.
+    const court = hoops.latest;
+    const holding = (id: number): number | null => {
+      if (!court?.players.includes(id)) return null;
+      return court.holder === id ? liftFor(id === playerId ? hoops.localCharge : court.charge) : -1;
+    };
     for (const p of remotes) {
       const avatar = avatars.get(p.id);
+      const ball = holding(p.id);
       // Swimmers holster: no gun, and no arm IK fighting the stroke.
-      if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') weapons.pose(p.id, avatar, p.weapon, 0, p.reloading, frameDt);
-      else weapons.remove(p.id);
+      if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') {
+        if (ball === null) weapons.pose(p.id, avatar, p.weapon, 0, p.reloading, frameDt);
+        else if (ball >= 0) weapons.ball(p.id, avatar, ball);
+        else weapons.remove(p.id);
+      } else weapons.remove(p.id);
     }
-    if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt);
-    else weapons.remove(playerId);
+    const myBall = holding(playerId);
+    if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') {
+      if (myBall === null) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt);
+      else if (myBall >= 0) weapons.ball(playerId, mine, myBall);
+      else weapons.remove(playerId);
+    } else weapons.remove(playerId);
     weapons.update(frameDt);
     pickupsView.update(frameDt);
     const movers = vehicles.map((v) => ({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed }));
@@ -870,6 +917,19 @@ async function main(): Promise<void> {
     if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own && !isBoat(own) ? fuelOf(own) : undefined, pump: own && !isBoat(own) ? fuelSiteAt(own)?.name : undefined, owned: selfSnap.owned, scoped, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk });
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.peds = peds;
+    // The basketball: in its holder's hands as they're drawn, or replaying the server's shot.
+    const poseOf = (id: number): Pose | null => {
+      const avatar = avatars.get(id);
+      if (avatar?.visible) return { x: avatar.position.x, y: avatar.position.y, z: avatar.position.z, yaw: avatar.rotation.y };
+      const ped = peds.find((p) => p.id === id);
+      return ped ? { x: ped.x, y: 0, z: ped.z, yaw: ped.yaw } : null;
+    };
+    const ballAt = hoops.ballAt(estimatedTick - INTERP_DELAY_TICKS, playerId, poseOf);
+    courtView.ball.visible = !!ballAt;
+    if (ballAt) {
+      courtView.ball.position.set(ballAt.x, ballAt.y, ballAt.z);
+      courtView.ball.rotation.x = -ballAt.spin;
+    }
     audio.update({
       dt: frameDt,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
@@ -907,6 +967,10 @@ async function main(): Promise<void> {
       const car = predictor.state.vehicle ? sim.vehicles.get(predictor.state.vehicle) : undefined;
       bankUi.frame(playerId, car?.x ?? predictor.state.x, car?.z ?? predictor.state.z, !car, estimatedTick);
       marketUi.frame(predictor.state.x, predictor.state.z, !car);
+      hoops.frame(playerId, predictor.state.x, predictor.state.z, !car, now);
+      // The touch buttons say what they do on the court.
+      input.touch.useLabel = hoops.isPlaying(playerId) ? 'LEAVE' : hoops.prompting ? 'PLAY' : '';
+      input.touch.fireLabel = hoops.isPlaying(playerId) ? 'SHOOT' : '';
     }
     frame.setNight(world.night);
     lamps.update(target);
@@ -935,6 +999,8 @@ async function main(): Promise<void> {
     bankUi.dispose();
     bankRoom?.dispose();
     heistBags.dispose();
+    hoops.dispose();
+    courtView.dispose();
     tracers.dispose();
     bags.dispose();
     fx.dispose();
