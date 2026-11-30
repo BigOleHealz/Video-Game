@@ -21,7 +21,10 @@ import { READY, swingPose } from './swing';
  */
 
 export const CARBINE_MODEL = 'low-poly-colt-m4a1';
-/** The 12-gauge: a Remington 870 (CC BY, see CREDITS.md), barrel along -Z and centred on its bounds by the pipeline. */
+/**
+ * The 12-gauge: a Remington 870 (CC BY, see CREDITS.md), barrel along -Z and centred on its bounds by the pipeline. Its
+ * pump and action bars are their own node, so the pump slides back and forward on each rack.
+ */
 export const SHOTGUN_MODEL = 'shotgun-870';
 
 type Vec3 = [number, number, number];
@@ -66,8 +69,9 @@ export const HOLDS: readonly Hold[] = [
   MELEE_HOLD(-0.93),
   // Fists hold nothing (pose() returns before using this).
   MELEE_HOLD(-0.75),
-  // Shotgun: shouldered like the carbine, the right hand on the wrist of the stock, the left on the pump.
-  { pivot: [0.13, 1.4, 0.02], right: [0, -0.085, -0.3], left: [-0.01, -0.095, -0.68], muzzle: [0, -0.035, -0.93], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.8], flash: 0.34 },
+  // Shotgun: shouldered like the carbine, the right hand on the wrist of the stock, the left wrapped under the pump
+  // (it rides the pump back and forward on each rack: SHOTGUN_RACK).
+  { pivot: [0.13, 1.4, 0.02], right: [0, -0.07, -0.25], left: [-0.005, -0.06, -0.52], muzzle: [0, 0, -0.91], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.8], flash: 0.34 },
 ];
 
 /** Where the pistol sits in the standing two-handed hold: in the right palm (left of the wrist, ahead of it, its top above it). */
@@ -95,11 +99,30 @@ export const DRIVE_BY_TWIST_MAX = 0.6;
 const CARBINE_OFFSET = new THREE.Matrix4().compose(new THREE.Vector3(0, 0.0, -0.86), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), new THREE.Vector3(1, 1, 1));
 
 /**
- * Offset that puts the shotgun model into the hold: its bounds are centred on the origin (1.06 m long, scaled to the
- * 0.97 m of an 18.5-inch-barrel 870), so the butt pad comes back to the shoulder (z +0.06) and the bore line, a little
- * above the model's middle, to the hold's y 0.
+ * Offset that puts the shotgun model into the hold: its bounds are centred on the origin (0.97 m long, an 18.5-inch
+ * barrel), so the butt pad comes back to the shoulder (z +0.06) and the bore line, near the top of the model, to the
+ * hold's y 0.
  */
-const SHOTGUN_OFFSET = new THREE.Matrix4().compose(new THREE.Vector3(0, -0.092, -0.43), new THREE.Quaternion(), new THREE.Vector3(0.92, 0.92, 0.92));
+const SHOTGUN_OFFSET = new THREE.Matrix4().makeTranslation(0, -0.075, -0.425);
+/** The shotgun model's pump and action bars, which slide on a rack. */
+const SHOTGUN_ACTION = 'action_low_remington_0';
+/** The model's own scale under the hold (the action's position is in the model's frame). */
+const SHOTGUN_SCALE = 1;
+/** A rack after each shot: the pump starts back `start` s after the shot, is fully back (`stroke` m) at `back`, home at `end`. */
+export const SHOTGUN_RACK = { start: 0.14, back: 0.3, end: 0.5, stroke: 0.085 } as const;
+/** How far back the pump is (m) `t` seconds after a shot. */
+export function rackOffset(t: number): number {
+  const { start, back, end, stroke } = SHOTGUN_RACK;
+  if (t <= start || t >= end) return 0;
+  const k = t < back ? (t - start) / (back - start) : 1 - (t - back) / (end - back);
+  // Eased: a snap back and a push home.
+  return stroke * (k * k * (3 - 2 * k));
+}
+/**
+ * Long guns blade the stance: the chest turns this far (rad) toward the gun side, which brings the support shoulder
+ * forward so the left hand reaches a shotgun's pump.
+ */
+const BLADE_TWIST = 0.38;
 
 /** Analytic two-bone IK: the elbow position for a shoulder, a target and bone lengths, bent toward `pole`. Exported for tests. */
 export function solveElbow(shoulder: THREE.Vector3, target: THREE.Vector3, upper: number, lower: number, pole: THREE.Vector3, out = new THREE.Vector3()): { elbow: THREE.Vector3; reach: THREE.Vector3 } {
@@ -183,6 +206,11 @@ interface View {
   spearPitch: number;
   /** The hips, which give a diver's body line whatever the clip does with it. */
   pelvis?: THREE.Bone | null;
+  /** Seconds since this avatar's last shot (for the shotgun's rack). */
+  shotAge: number;
+  /** The shotgun's sliding pump (null if the model has none), and where it sits home in its parent's frame. */
+  action?: THREE.Object3D | null;
+  actionHome?: number;
 }
 
 /** The weapon slot a diver's speargun takes in a view (no Weapon has it). */
@@ -203,6 +231,7 @@ const tmp = {
   q: new THREE.Quaternion(),
   pq: new THREE.Quaternion(),
   wq: new THREE.Quaternion(),
+  g4: new THREE.Quaternion(),
   g: new THREE.Vector3(),
 };
 
@@ -427,7 +456,7 @@ export class Weapons {
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
-    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, bend: boneBend(), swingAge: Infinity, spear: null, spearAge: Infinity, spearPitch: 0 };
+    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, bend: boneBend(), swingAge: Infinity, spear: null, spearAge: Infinity, spearPitch: 0, shotAge: Infinity };
     this.views.set(id, v);
     return v;
   }
@@ -496,7 +525,18 @@ export class Weapons {
       // A swing twists the chest about the body's up axis. A gun leans it about the body's right
       // axis (+X; forward is -Z, so a positive turn tips the chest up to aim high).
       if (melee) bendBone(v.spine, v.bend, tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq), (swing.yaw - READY.yaw) * SPINE_TWIST);
-      else bendBone(v.spine, v.bend, tmp.v0.set(1, 0, 0).applyQuaternion(tmp.pq), reloading ? 0 : Math.max(-SPINE_AIM_MAX, Math.min(SPINE_AIM_MAX, pitch * SPINE_AIM)));
+      else {
+        const lean = reloading ? 0 : Math.max(-SPINE_AIM_MAX, Math.min(SPINE_AIM_MAX, pitch * SPINE_AIM));
+        if (weapon === Weapon.Shotgun) {
+          // Bladed: the chest turns toward the gun (about the body's up axis, the left shoulder forward) as well as leaning
+          // with the aim. One bend of the combined turn.
+          tmp.wq.setFromAxisAngle(tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq), -BLADE_TWIST).multiply(tmp.g4.setFromAxisAngle(tmp.v1.set(1, 0, 0).applyQuaternion(tmp.pq), lean));
+          const angle = 2 * Math.acos(Math.min(1, Math.abs(tmp.wq.w)));
+          const sign = tmp.wq.w < 0 ? -1 : 1;
+          const k = Math.sin(angle / 2) || 1;
+          bendBone(v.spine, v.bend, tmp.v0.set((tmp.wq.x * sign) / k, (tmp.wq.y * sign) / k, (tmp.wq.z * sign) / k), angle);
+        } else bendBone(v.spine, v.bend, tmp.v0.set(1, 0, 0).applyQuaternion(tmp.pq), lean);
+      }
     }
     // The shoulder, in the avatar's frame: remembered standing, and the gun follows it down into a crouch or onto the belly.
     const shoulder = v.arms[0]!.upper;
@@ -507,6 +547,18 @@ export class Weapons {
     else if (v.standShoulder) {
       v.root.position.set(...hold.pivot).add(tmp.v0).sub(v.standShoulder);
       v.root.updateMatrixWorld(true);
+    }
+    if (weapon === Weapon.Shotgun) {
+      // The rack: the pump slides back along the bore and home again, and the left hand rides it.
+      v.shotAge += dt * this.timeScale;
+      const back = rackOffset(v.shotAge);
+      const action = (v.action ??= v.guns[Weapon.Shotgun]!.getObjectByName(SHOTGUN_ACTION) ?? null);
+      if (action) {
+        v.actionHome ??= action.position.z;
+        action.position.z = v.actionHome + back / SHOTGUN_SCALE;
+      }
+      this.reachArms(v, avatar, back ? { ...hold, left: [hold.left[0], hold.left[1], hold.left[2] + back] } : hold);
+      return;
     }
     this.reachArms(v, avatar, hold);
   }
@@ -752,6 +804,8 @@ export class Weapons {
   fire(id: number): void {
     const v = this.views.get(id);
     if (!v) return;
+    // A shotgun's nine pellets come as nine shots at once: one rack for them.
+    if (v.shotAge > 0.05) v.shotAge = 0;
     v.flashAge = 0;
     v.flash.rotation.z = Math.random() * Math.PI;
     if (this.light && v.avatar.visible) {
