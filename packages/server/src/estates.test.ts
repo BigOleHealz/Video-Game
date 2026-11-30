@@ -33,28 +33,38 @@ function setup() {
 }
 
 describe('Estates', () => {
-  it('has a door only for estates whose building is in the layout, each on open ground', () => {
-    expect(new Room(CITY).estates.doors.map((d) => d.estate.id)).toEqual(['palazzo', 'casa']);
-    const bare: BlockLayout = { ...CITY, buildings: CITY.buildings.filter((b) => !b.id.startsWith('estate-')) };
-    expect(new Room(bare).estates.doors).toHaveLength(0);
-    // The door and the step you come back out on are outside every footprint (Casa Luma's opens into its court).
-    for (const door of new Room(CITY).estates.doors) {
-      for (const p of [door, door.exit]) {
-        expect(CITY.buildings.some((b) => Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.z - b.z) < b.d / 2)).toBe(false);
-      }
-    }
+  it('walks straight into Casa Luma through its front door: no Use, no teleport', () => {
+    const { s, put, tick } = setup();
+    // The court, south of the gallery's front door (x -25.0, z -419), facing it.
+    put(-25, -416.5);
+    expect(estateAt(s.x, s.z)).toBeNull();
+    for (let i = 0; i < 45; i++) tick(0, -1);
+    expect(estateAt(s.x, s.z)).toBe(CASA);
+    expect(s.z).toBeLessThan(-420);
+    // Glass beside the door stops you.
+    put(-29.5, -416.5);
+    for (let i = 0; i < 45; i++) tick(0, -1);
+    expect(s.z).toBeGreaterThan(-419);
   });
 
-  it('goes in at the front door and out again by the study door', () => {
-    const { room, s, put, press } = setup();
-    const door = room.estates.doors[1]!;
-    put(door.x, door.z);
-    press();
-    expect(estateAt(s.x, s.z)).toBe(CASA);
-    put(CASA!.exit.x, CASA!.exit.z);
-    press();
+  it('walks into Palazzo Mare by either front door, and its walls keep you out elsewhere', () => {
+    const { s, put, tick } = setup();
+    for (const x of [25, 15.4]) {
+      put(x, -453.8);
+      for (let i = 0; i < 45; i++) tick(0, -1);
+      expect(estateAt(s.x, s.z)).toBe(PALAZZO);
+    }
+    // A window bay: the wall holds.
+    put(20.5, -453.8);
+    for (let i = 0; i < 45; i++) tick(0, -1);
     expect(estateAt(s.x, s.z)).toBeNull();
-    expect(Math.hypot(s.x - door.exit.x, s.z - door.exit.z)).toBeLessThan(0.5);
+  });
+
+  it('has no estate action except at a safe (Use at a door does nothing)', () => {
+    const { s, put, press } = setup();
+    put(-25, -418);
+    press();
+    expect(Math.hypot(s.x + 25, s.z + 418)).toBeLessThan(0.05);
   });
 
   it('cracks the safe for a player who keeps still, trips the silent alarm part way, and pays out', () => {
