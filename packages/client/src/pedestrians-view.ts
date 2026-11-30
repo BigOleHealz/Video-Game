@@ -132,6 +132,11 @@ export class PedestrianView {
     return view;
   }
 
+  /** Someone hit by a punch or a melee blow: a flinch from the waist up. */
+  flinch(id: number): void {
+    this.views.get(id)?.loco?.flinch();
+  }
+
   /** A fighter throwing a punch that lands `lead` seconds from now. */
   punch(id: number, lead: number): void {
     this.views.get(id)?.loco?.punch(lead);

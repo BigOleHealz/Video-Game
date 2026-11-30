@@ -355,6 +355,11 @@ export class Weapons {
       v.guns.forEach((g, i) => (g.visible = i === weapon));
     }
     const def = WEAPONS[weapon];
+    // Bare fists: nothing in hand and no arm IK; the jab and cross clips pose the arms.
+    if (weapon === Weapon.Fists) {
+      v.flash.visible = false;
+      return;
+    }
     const melee = def?.kind === 'melee';
     if (this.carbine && v.guns[0]!.children.length === 0) v.guns[0]!.add(...this.model(Weapon.Carbine).children);
     v.root.position.set(...hold.pivot);
