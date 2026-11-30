@@ -1,0 +1,60 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { initPhysics } from '../physics';
+import { Simulation } from '../sim';
+import { TICK_DT } from '../constants';
+import { SIDEWALK } from './mainland';
+import { CITY } from './city';
+import { ESTATE_GROUNDS, GROUNDS_STATICS } from './estates';
+
+beforeAll(() => initPhysics());
+
+/** Walks player 1 from (x, z) towards (tx, tz) for up to `seconds`, re-aiming each tick; returns where they stopped. */
+function walk(sim: Simulation, x: number, z: number, tx: number, tz: number, seconds: number): { x: number; z: number } {
+  sim.setPlayer(1, { x, y: 0, z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+  sim.physics.placeCharacter(1, x, 0, z);
+  let seq = 0;
+  for (let i = 0; i < seconds * 30; i++) {
+    const p = sim.players.get(1)!;
+    if (Math.hypot(tx - p.x, tz - p.z) < 0.5) break;
+    sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: Math.atan2(-(tx - p.x), -(tz - p.z)), buttons: 0 }, TICK_DT);
+  }
+  const p = sim.players.get(1)!;
+  return { x: p.x, z: p.z };
+}
+
+describe('Lantern Point estate grounds', () => {
+  it('keep every hedge, pier, pool and pot off the roads, the sidewalks and the buildings', () => {
+    for (const b of GROUNDS_STATICS) {
+      for (const r of CITY.roads) {
+        const half = r.width / 2 + SIDEWALK;
+        const across = r.axis === 'ns' ? Math.abs(b.x - r.at) - b.hx : Math.abs(b.z - r.at) - b.hz;
+        const along = r.axis === 'ns' ? b.z + b.hz > r.from && b.z - b.hz < r.to : b.x + b.hx > r.from && b.x - b.hx < r.to;
+        if (along) expect(across, `${JSON.stringify(b)} on the ${r.axis} road at ${r.at}`).toBeGreaterThanOrEqual(half - 1e-6);
+      }
+      for (const f of CITY.buildings) {
+        const apart = Math.abs(b.x - f.x) >= b.hx + f.w / 2 || Math.abs(b.z - f.z) >= b.hz + f.d / 2;
+        expect(apart, `${JSON.stringify(b)} inside ${f.id}`).toBe(true);
+      }
+    }
+  });
+
+  it('leave a straight walk from each gate to the estate doors the heists use', () => {
+    const sim = new Simulation(CITY);
+    // Palazzo Mare: from the south street's sidewalk, through the gate, up the drive to the front door (25, -435.8).
+    const palazzo = walk(sim, 25, -424, 25, -435.8, 10);
+    expect(Math.hypot(palazzo.x - 25, palazzo.z + 435.8)).toBeLessThan(0.6);
+    // Casa Luma: from its south street, through the gate and the court between the pools, to the door (-25, -399.8).
+    const luma = walk(sim, -25, -376, -25, -399.8, 12);
+    expect(Math.hypot(luma.x + 25, luma.z + 399.8)).toBeLessThan(0.6);
+    sim.dispose();
+  });
+
+  it('stop a player at the hedge', () => {
+    const sim = new Simulation(CITY);
+    // North from the sidewalk into Palazzo Mare's hedge, clear of the gate: they stop at the hedge's street face.
+    const stopped = walk(sim, 15, -424, 15, -432, 5);
+    const hedge = ESTATE_GROUNDS.hedges.find((h) => h.rect[0] <= 15 && h.rect[2] >= 15 && h.rect[3] > -428)!;
+    expect(stopped.z).toBeGreaterThan(hedge.rect[3]);
+    sim.dispose();
+  });
+});

@@ -35,6 +35,11 @@ describe('casinoPrompt', () => {
   it('offers roulette chips beside the roulette table, not across the room', () => {
     const near = { x: ROULETTE_TABLE.x, z: ROULETTE_TABLE.z + ROULETTE_TABLE.hz + 1, inside: true, seated: false, taken: free, touch: false };
     expect(casinoPrompt(near)).toBe('Tap a spot to put a chip on the roulette table');
-    expect(casinoPrompt({ ...near, z: near.z + 8 })).toBeNull();
+    expect(casinoPrompt({ ...near, z: near.z - 8 })).toBeNull();
+  });
+
+  it('calls the salon\'s machines high limit', () => {
+    const front = SLOT_MACHINES.find((m) => m.salon)!.front;
+    expect(casinoPrompt({ x: front.x, z: front.z, inside: true, seated: false, taken: free, touch: false })).toBe('High-limit slots: pick a stake');
   });
 });

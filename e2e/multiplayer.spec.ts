@@ -489,11 +489,29 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
       const g = (window as unknown as { __game: Debug & Bags & { health: number } }).__game;
       const me = g.self! as { x: number; z: number; down?: boolean; vehicle?: number };
       const d = g.drops.find((q) => q.id === id);
-      const state = JSON.stringify({ t: Date.now() % 100000, me: [me.x, me.z, g.health, me.down ?? false, me.vehicle ?? 0], bag: d ? [d.x, d.z] : null, cash: g.cash, wanted: g.wanted?.phase });
+      // Whatever is closest, for the failure message: a car stopped for A, or a pedestrian, can stand in the way.
+      const cars = (g as unknown as { vehicles: { id: number; x: number; z: number }[] }).vehicles;
+      const nearest = <T extends { id: number; x: number; z: number }>(list: T[]) => list.map((q) => [q.id, Math.round(Math.hypot(q.x - me.x, q.z - me.z) * 10) / 10] as const).sort((m, n) => m[1] - n[1])[0];
+      const state = JSON.stringify({ t: Date.now() % 100000, me: [me.x, me.z, g.health, me.down ?? false, me.vehicle ?? 0], bag: d ? [d.x, d.z] : null, cash: g.cash, wanted: g.wanted?.phase, car: nearest(cars), ped: nearest(g.peds) });
       // Out of A's 60 m view, head for where it lay: A can be shot dead by the officers before P stands them down
       // and respawn far off (#96's run: A back at the spawn, 68 m from the bag, standing still for 30 s).
       const to = d ?? { x: x!, z: z! };
-      g.setYaw(Math.atan2(-(to.x - me.x), -(to.z - me.z)));
+      let yaw = Math.atan2(-(to.x - me.x), -(to.z - me.z));
+      // Stuck: held W and hasn't moved since the last look (#89: A stood at (3.7, 48.5) for 7 s, 12 m from the bag on
+      // avenue 0, against something; a car that stops for a player in front of it waits for them to move). Walk off
+      // at 70 degrees, alternating sides each time, until 3 m clear of where A stuck, then steer for the bag again.
+      const w = window as unknown as { __unstick?: { last: [number, number]; from?: [number, number]; side: number } };
+      // NaN to start: W only goes down on this first look, so not having moved yet says nothing.
+      const u = (w.__unstick ??= { last: [NaN, NaN], side: 1 });
+      if (Math.hypot(me.x - u.last[0], me.z - u.last[1]) < 0.05 && Math.hypot(to.x - me.x, to.z - me.z) > 1) {
+        // Stuck again on the detour: try the other side from here.
+        u.from = [me.x, me.z];
+        u.side = -u.side;
+      }
+      if (u.from && Math.hypot(me.x - u.from[0], me.z - u.from[1]) > 3) u.from = undefined;
+      if (u.from) yaw += u.side * (70 * Math.PI) / 180;
+      u.last = [me.x, me.z];
+      g.setYaw(yaw);
       g.press('ShiftLeft', Math.hypot(to.x - me.x, to.z - me.z) > 4);
       g.press('KeyW', true);
       return state;

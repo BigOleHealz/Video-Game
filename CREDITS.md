@@ -2,6 +2,73 @@
 
 CC BY 4.0 and CC BY 3.0 assets need visible attribution in the game.
 
+## barracuda-fish
+
+"Barracuda Fish" by BlueMesh (VapTor)
+https://sketchfab.com/3d-models/d67b17fefee840a7a120058e1181bcab
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid d67b17fefee840a7a120058e1181bcab)
+
+The great barracuda on the East Quay reef. Its rig and animation are baked to the rest pose and removed,
+it is oriented and scaled to 1 m, and its textures are re-encoded (tools/assets/src/import-model.ts).
+Swimming is applied in game.
+
+## bream-fish
+
+"Bream Fish" by BlueMesh (VapTor)
+https://sketchfab.com/3d-models/38b40ba469be42dfb319e01ce94df27f
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 38b40ba469be42dfb319e01ce94df27f)
+
+A sea bream, used as the Atlantic spadefish on the East Quay reef: the nearest realistic deep-bodied silver
+reef fish under a free licence. Rig and animation baked to the rest pose and removed, reduced to 3,500
+triangles, oriented and scaled to 1 m (tools/assets/src/import-model.ts).
+
+## boat-jetski
+
+"2012 Sea-Doo GTI SE 130" by BoatUS Foundation (boatusfoundation)
+https://sketchfab.com/3d-models/d7b3e903d7dc43a694720bd347f4fadf
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid d7b3e903d7dc43a694720bd347f4fadf)
+
+A Sea-Doo-style jet ski (3.3 m, nose to -Z). Converted by tools/assets/src/import-model.ts: rig and animation baked to the rest pose and removed, oriented,
+scaled to its real length with the lowest point at y = 0, reduced to about 9,000 triangles, textures re-encoded as 1024 px WebP.
+
+## boat-speedboat
+
+"ZEFIRO" by angelo raffaele catalano (angeloraffaelecatalano)
+https://sketchfab.com/3d-models/5c29921a556346f09684eadfbc51a91d
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 5c29921a556346f09684eadfbc51a91d)
+
+A sport motor yacht used as the speedboat (8.5 m, nose to -Z). Converted by tools/assets/src/import-model.ts: rig and animation baked to the rest pose and removed, oriented,
+scaled to its real length with the lowest point at y = 0, reduced to about 9,000 triangles, textures re-encoded as 1024 px WebP.
+
+## boat-rib
+
+"Patrol Speed Boat" by bartolt (bartolt)
+https://sketchfab.com/3d-models/0177025d02f44def9b252a36d5fd70f8
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 0177025d02f44def9b252a36d5fd70f8)
+
+A rigid inflatable patrol boat, white and untextured so it can be tinted (8 m, nose to -Z). Converted by tools/assets/src/import-model.ts: rig and animation baked to the rest pose and removed, oriented,
+scaled to its real length with the lowest point at y = 0, reduced to about 9,000 triangles, textures re-encoded as 1024 px WebP.
+
 ## chainlink-fence
 
 chainlink fence (tileable) by ChoboiAssets
@@ -531,6 +598,76 @@ Creator: audible-edge
 Source: https://freesound.org/people/audible-edge/sounds/71739/
 License: Creative Commons Zero 1.0 (CC0), https://creativecommons.org/publicdomain/zero/1.0/
 Asset: Freesound's high-quality MP3 preview of the same recording, unmodified.
+
+## traffic-sedan
+
+"80 American Sedan - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+https://sketchfab.com/3d-models/892b2684fb37442299bfad9222cf331c
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 892b2684fb37442299bfad9222cf331c)
+
+A 1980s American four-door sedan, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
+collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
+plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+
+## traffic-wagon
+
+"'80s Generic USA Station wagon - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+https://sketchfab.com/3d-models/aa0becb6e854422596cac6b21bf79787
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid aa0becb6e854422596cac6b21bf79787)
+
+A 1980s American station wagon, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
+collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
+plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+
+## traffic-taxi
+
+"Old Taxicab - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+https://sketchfab.com/3d-models/9e8f92a215784f3d8aaaaeab1bef54c4
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 9e8f92a215784f3d8aaaaeab1bef54c4)
+
+An old checker-style taxicab (keeps its yellow), drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
+collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
+plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+
+## traffic-compact
+
+"Japanese sedan '86 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+https://sketchfab.com/3d-models/5c17c582ef9549798f694b660feea42a
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 5c17c582ef9549798f694b660feea42a)
+
+A 1980s Japanese compact sedan, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
+collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
+plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+
+## traffic-pickup
+
+"Lightbody Pickup '85 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+https://sketchfab.com/3d-models/67beae18c3d24be68f9c8f0ec382d8e3
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from the Objaverse mirror of Sketchfab CC models:
+https://huggingface.co/datasets/allenai/objaverse (uid 67beae18c3d24be68f9c8f0ec382d8e3)
+
+A 1980s compact pickup, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
+collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
+plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
 
 ## vehicle-person-hit
 

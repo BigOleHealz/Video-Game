@@ -1,4 +1,4 @@
-import { CASINO_ROOM, SLOT_ISLANDS } from './geometry';
+import { CASINO_PARTITION, CASINO_ROOM, SLOT_ISLANDS } from './geometry';
 
 /** Reel symbols, by index. */
 export const SLOT_SYMBOLS = ['cherry', 'lemon', 'bell', 'bar', 'seven', 'diamond'] as const;
@@ -9,6 +9,8 @@ const TOTAL_STOPS = SLOT_WEIGHTS.reduce((n, w) => n + w, 0);
 
 /** What a wager of $10, $20 or $50 can be. */
 export const SLOT_STAKES: readonly number[] = [10, 20, 50];
+/** What a wager at a high-limit salon machine can be. The reels and payouts are the same, so the return is too. */
+export const SLOT_SALON_STAKES: readonly number[] = [100, 250, 500];
 /** Three of a kind pays this many times the stake (stake included), by symbol. */
 export const SLOT_TRIPLES: readonly number[] = [5, 10, 20, 50, 100, 500];
 /** Exactly two cherries pay this many times the stake. */
@@ -61,14 +63,23 @@ export interface SlotMachine {
   facing: 1 | -1;
   /** Where a player stands to play it. */
   front: { x: number; z: number };
+  /** A high-limit machine: it takes the salon stakes instead of the floor's. */
+  salon: boolean;
 }
+
+/** The stakes a machine takes. */
+export const slotStakesFor = (salon: boolean): readonly number[] => (salon ? SLOT_SALON_STAKES : SLOT_STAKES);
+
+/** The high-limit salon: how many machines, and where the first one stands (they sit 2 m apart). */
+export const SALON_COUNT = 4;
+export const SALON_X0 = -57.5;
 
 /** A bank of six along the gaming floor's north wall, and five a side on each of the two islands. */
 export const SLOT_MACHINES: readonly SlotMachine[] = (() => {
   const out: SlotMachine[] = [];
   const north = CASINO_ROOM.z - CASINO_ROOM.hz;
-  const add = (x: number, z: number, facing: 1 | -1): void => {
-    out.push({ x, z, facing, front: { x, z: z + facing * 0.95 } });
+  const add = (x: number, z: number, facing: 1 | -1, salon = false): void => {
+    out.push({ x, z, facing, front: { x, z: z + facing * 0.95 }, salon });
   };
   for (let i = 0; i < 6; i++) add(CASINO_ROOM.x - 9 + i * 3.4, north + 0.5, 1);
   for (const island of SLOT_ISLANDS) {
@@ -78,6 +89,8 @@ export const SLOT_MACHINES: readonly SlotMachine[] = (() => {
       add(x, island.z + island.hz - 0.3, 1);
     }
   }
+  // The high-limit salon: four machines on the gaming floor's south wall, east of the archway, facing north.
+  for (let i = 0; i < SALON_COUNT; i++) add(SALON_X0 + i * 2, CASINO_PARTITION.z - 0.6, -1, true);
   return out;
 })();
 
