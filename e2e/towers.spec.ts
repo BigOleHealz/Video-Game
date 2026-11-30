@@ -4,7 +4,7 @@ import { expect as baseExpect, test, type BrowserContext, type Page } from '@pla
 const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own (no traffic or pedestrians on the sidewalk, no extra players for the other specs to count).
-const PORT = 8789;
+const PORT = 8792;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 // Every context the spec opens, closed in afterAll even when the test fails: a page left running starves the next spec on this runner.

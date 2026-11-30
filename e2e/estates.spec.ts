@@ -5,7 +5,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own: no traffic or pedestrians, police off (an alarm would bring officers into the test), and the
 // estates' front doors on avenue 0's sidewalk, because Lantern Point isn't in the layout yet.
-const PORT = 8791;
+const PORT = 8793;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 // Every context the spec opens, closed in afterAll even when the test fails: a page left running starves the next spec on this runner.
