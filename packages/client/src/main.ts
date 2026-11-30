@@ -356,6 +356,7 @@ async function main(): Promise<void> {
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
   const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
   const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, profile.tier === 'high' ? 0 : 1);
+  pedView.infectedShadows = profile.tier !== 'low';
   world.scene.add(pedView.group);
   // Officers carry the sidearm, posed like a player's.
   pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
@@ -1411,6 +1412,7 @@ async function main(): Promise<void> {
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, estateEntrances);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
       zombieUi.frame(estimatedTick, predictor.state.x, predictor.state.z);
+      zombieView.update(predictor.state.x, predictor.state.z);
     }
     frame.setNight(world.night);
     lamps.update(target);
