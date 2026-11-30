@@ -1,0 +1,401 @@
+import * as THREE from 'three/webgpu';
+import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
+import { boatSpec, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
+import { disposeObject, type AssetLibrary } from './assets';
+
+/**
+ * Boats on the bay, client only: the Paloma hull (SS Minnow III) riding the swell with the trim and
+ * heel the simulation gives it, a foam wake left on the water behind it, a bow wave, and a slow
+ * sinking for wrecks. Ported from the old game's marina-fleet-view.js, boat-wakes.js,
+ * boat-wake-view.js and sinking-hull.js; nothing here is synced.
+ */
+
+export const PALOMA_MODEL = 'ss-minnow-iii';
+/** The imported mesh is 8.577 units long; the real 38 ft Wheeler is 11.58 m. */
+const MINNOW_SCALE = 11.5824 / 8.57723;
+/** The model's keel sits this far under the waterline. */
+const MINNOW_DRAFT = 0.78;
+/** How deep a wreck goes before it's hidden, and how long it takes (s). */
+const SINK_DEPTH = 6;
+const SINK_SECONDS = 6;
+
+/** Wake samples: how many, how long they last (s), and how often one is laid (s). */
+const WAKE_SAMPLES = 28;
+const WAKE_LIFE = 3.3;
+const WAKE_INTERVAL = 0.125;
+const WAKE_LANES = 3;
+/** Wakes and bow waves are only built within this range of the camera. */
+const WAKE_RANGE = 150;
+
+interface WakeSample {
+  x: number;
+  z: number;
+  time: number;
+  /** Heading as cos and sin, and the beam the crest starts at. */
+  c: number;
+  s: number;
+  beam: number;
+  /** 0..1 with speed. */
+  power: number;
+}
+
+/** World-space samples dropped behind the stern, so the foam stays on the water through a turn or a stop. */
+export class WakeTrail {
+  private pool: WakeSample[] = Array.from({ length: WAKE_SAMPLES }, () => ({ x: 0, z: 0, time: 0, c: 1, s: 0, beam: 0, power: 0 }));
+  private head = 0;
+  count = 0;
+  time = 0;
+  private stamp = -Infinity;
+
+  at(i: number): WakeSample {
+    return this.pool[(this.head - 1 - i + WAKE_SAMPLES * 2) % WAKE_SAMPLES]!;
+  }
+
+  step(b: { x: number; z: number; yaw: number; speed: number; wrecked: boolean }, halfLength: number, halfWidth: number, top: number, dt: number): void {
+    this.time += dt;
+    while (this.count && this.time - this.at(this.count - 1).time >= WAKE_LIFE) this.count--;
+    if (b.wrecked || Math.abs(b.speed) < 0.8 || this.time - this.stamp < WAKE_INTERVAL - 1e-6) return;
+    // The stern, or the bow when going astern.
+    const stern = b.speed > 0 ? halfLength * 0.94 : -halfLength * 0.72;
+    const c = Math.cos(b.yaw);
+    const s = Math.sin(b.yaw);
+    const x = b.x - stern * -s;
+    const z = b.z + stern * c;
+    // A jump (a respawn) starts a fresh trail rather than a streak across the bay.
+    if (this.count && Math.hypot(x - this.at(0).x, z - this.at(0).z) > 10) this.count = 0;
+    const q = this.pool[this.head]!;
+    q.x = x;
+    q.z = z;
+    q.time = this.time;
+    q.c = c;
+    q.s = s;
+    q.beam = halfWidth * 0.78;
+    q.power = Math.min(1, Math.abs(b.speed) / (top * 0.75));
+    this.stamp = this.time;
+    this.head = (this.head + 1) % WAKE_SAMPLES;
+    this.count = Math.min(WAKE_SAMPLES, this.count + 1);
+  }
+
+  reset(): void {
+    this.count = 0;
+  }
+}
+
+/** How far a wake's outer crest has spread from the centre line after `age` seconds. */
+export const crestSpread = (q: WakeSample, age: number): number => q.beam + age * (0.68 + 0.51 * q.power);
+
+/** The hull settles by the stern, lists, then the bow rears and slides under. The drop never reverses. */
+export function sinkingHull(t: number): { drop: number; list: number; trim: number } {
+  const k = Math.min(1, Math.max(0, t));
+  const settle = k * k * (3 - 2 * k);
+  const flood = Math.min(1, k / 0.84);
+  const roll = flood * flood * (3 - 2 * flood);
+  const rock = k < 0.4 ? Math.sin(k * 31) * 0.07 * (1 - k / 0.4) : 0;
+  return { drop: SINK_DEPTH * (0.12 * k + 0.88 * settle), list: -0.32 * roll + rock, trim: 0.46 * Math.pow(roll, 1.4) + 0.4 * rock };
+}
+
+/** The gentle bay swell a hull rides: a slow heave with a little pitch and roll, phased by where it is. */
+function swell(x: number, z: number, t: number): { heave: number; pitch: number; roll: number } {
+  const p = x * 0.11 + z * 0.07;
+  return {
+    heave: 0.045 * Math.sin(t * 1.15 + p) + 0.02 * Math.sin(t * 2.3 + p * 1.7),
+    pitch: 0.012 * Math.sin(t * 1.3 + p + 1.1),
+    roll: 0.02 * Math.sin(t * 0.9 + p * 0.8),
+  };
+}
+
+function foamMaterial(): THREE.MeshBasicNodeMaterial {
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true });
+  const tint = attribute<'vec4'>('foamTint', 'vec4');
+  const strip = uv();
+  // Streaky, broken foam: a soft band across the ribbon, eaten into by noise along it.
+  const eddy = mx_noise_float(vec2(strip.x.mul(2.9), strip.y.mul(3.7))).mul(0.5).add(0.5);
+  // (smoothstep's edges must rise: reversed edges are undefined in GLSL and WGSL, and gave no foam at all.)
+  const strand = strip.x.sub(0.5).add(eddy.sub(0.5).mul(0.24)).abs().smoothstep(0.03, 0.52).oneMinus();
+  const patches = eddy.mul(0.67).add(mx_noise_float(vec2(strip.x.mul(7), strip.y.mul(9))).mul(0.165).add(0.165)).smoothstep(0.12, 0.6);
+  m.colorNode = vec3(tint.x, tint.y, tint.z);
+  m.opacityNode = strand.mul(patches).mul(tint.w);
+  // Blend the colour only: normal blending also thins the target's alpha under the foam, and the
+  // post pass then shows the whole ribbon as a dark band over the water.
+  m.blending = THREE.CustomBlending;
+  m.blendSrc = THREE.SrcAlphaFactor;
+  m.blendDst = THREE.OneMinusSrcAlphaFactor;
+  m.blendSrcAlpha = THREE.ZeroFactor;
+  m.blendDstAlpha = THREE.OneFactor;
+  return m;
+}
+
+/** A boat's foam ribbons: one down the centre and one along each spreading crest. */
+class WakeMesh {
+  readonly mesh: THREE.Mesh;
+  readonly trail = new WakeTrail();
+  private pos: THREE.BufferAttribute;
+  private tint: THREE.BufferAttribute;
+  private uvs: THREE.BufferAttribute;
+  private refresh = 0;
+
+  constructor(material: THREE.Material) {
+    const verts = WAKE_SAMPLES * WAKE_LANES * 2;
+    const g = new THREE.BufferGeometry();
+    this.pos = new THREE.BufferAttribute(new Float32Array(verts * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    this.tint = new THREE.BufferAttribute(new Float32Array(verts * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.uvs = new THREE.BufferAttribute(new Float32Array(verts * 2), 2).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', this.pos);
+    g.setAttribute('foamTint', this.tint);
+    g.setAttribute('uv', this.uvs);
+    // Flat foam faces up. Without normals the AO pass reads garbage under the ribbons and shades them black.
+    g.setAttribute('normal', upNormals(verts));
+    const index: number[] = [];
+    for (let k = 0; k < WAKE_LANES; k++) {
+      for (let i = 0; i < WAKE_SAMPLES - 1; i++) {
+        const n = 2 * (k * WAKE_SAMPLES + i);
+        // Wound to face up (counter-clockwise seen from above), so the normals the AO pass reads agree.
+        index.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
+      }
+    }
+    g.setIndex(index);
+    this.mesh = new THREE.Mesh(g, material);
+    this.mesh.name = 'boat wake';
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 1;
+    this.mesh.visible = false;
+  }
+
+  /** Rebuilds the ribbons at most 30 times a second. */
+  build(dt: number, dry?: (x: number, z: number) => boolean, surface?: ((x: number, z: number) => number) | null): void {
+    const trail = this.trail;
+    this.mesh.visible = trail.count > 1;
+    this.refresh -= dt;
+    if (!this.mesh.visible || this.refresh > 0) return;
+    this.refresh = 1 / 30;
+    const y = WATER_LEVEL + 0.04;
+    for (let k = 0; k < WAKE_LANES; k++) {
+      const lane = k - 1;
+      for (let i = 0; i < WAKE_SAMPLES; i++) {
+        const q = trail.at(Math.min(i, trail.count - 1));
+        const age = trail.time - q.time;
+        const fade = Math.max(0, 1 - age / WAKE_LIFE);
+        const spread = lane * crestSpread(q, age);
+        const chop = 0.75 + 0.25 * Math.sin(q.time * 29 + k * 9.2);
+        const width = (lane ? 0.072 + 0.15 * age : 0.095 + 0.2 * age) * chop * q.power * 2.2;
+        for (let side = 0; side < 2; side++) {
+          const n = (k * WAKE_SAMPLES + i) * 2 + side;
+          const lateral = spread + (side ? width : -width);
+          const x = q.x + q.c * lateral;
+          const z = q.z - q.s * lateral;
+          // Ride the swell, or the crests swallow the foam.
+          this.pos.setXYZ(n, x, y + (surface ? surface(x, z) : 0), z);
+          this.uvs.setXY(n, side, q.time * 2.5 + k * 5.31);
+          // A crest that runs into a seawall stops there instead of spreading over the promenade.
+          const wet = i < trail.count && !dry?.(x, z);
+          this.tint.setXYZW(n, 0.95, 0.98, 0.97, Math.min(1, (wet ? fade : 0) * chop * q.power * (lane ? 1.1 : 0.8)));
+        }
+      }
+    }
+    this.pos.needsUpdate = this.tint.needsUpdate = this.uvs.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+  }
+}
+
+interface BoatView {
+  root: THREE.Group;
+  hull: THREE.Group;
+  wake: WakeMesh;
+  bow: THREE.Mesh;
+  /** Client clock when it was first seen wrecked. */
+  wreckedAt: number | null;
+}
+
+export class Marine {
+  readonly group = new THREE.Group();
+  private boats = new Map<number, BoatView>();
+  private model: THREE.Object3D | null = null;
+  private foam = foamMaterial();
+  private bowGeometry = bowWaveGeometry();
+  private placeholder = new THREE.BoxGeometry(1, 1, 1);
+  private time = 0;
+  /** The water's height offset at a point (the bay's swell), when the water renders one; else the hulls bob on their own. */
+  surface: ((x: number, z: number) => number) | null = null;
+
+  constructor(
+    assets: AssetLibrary | null,
+    lod: number,
+    private placeholderMaterial: THREE.Material,
+    /** True over land or a seawall, where no foam is drawn. */
+    private dry?: (x: number, z: number) => boolean,
+    /** Hulls cast shadows only on tiers with prop shadows: the cruiser is tens of thousands of triangles a pass. */
+    shadows = true,
+  ) {
+    this.group.name = 'marine';
+    if (assets?.has(PALOMA_MODEL)) {
+      void assets
+        .instantiate(PALOMA_MODEL, lod)
+        .then((m) => {
+          m.scale.setScalar(MINNOW_SCALE);
+          // The Sketchfab scene faces +Z; the hull's bow is local -Z.
+          m.rotation.y = Math.PI;
+          m.position.y = -MINNOW_DRAFT;
+          m.traverse((o) => {
+            o.castShadow = shadows;
+            o.receiveShadow = true;
+          });
+          this.model = m;
+          for (const b of this.boats.values()) this.dress(b);
+        })
+        .catch((e: unknown) => console.warn('boat failed to load', e));
+    }
+  }
+
+  private dress(b: BoatView): void {
+    for (const c of [...b.hull.children]) b.hull.remove(c);
+    if (this.model) {
+      b.hull.add(this.model.clone());
+      return;
+    }
+    const spec = boatSpec({ model: 1 });
+    const box = new THREE.Mesh(this.placeholder, this.placeholderMaterial);
+    box.scale.set(spec.halfWidth * 2, spec.halfHeight * 2, spec.halfLength * 2);
+    box.position.y = spec.centre - WATER_LEVEL;
+    b.hull.add(box);
+  }
+
+  private view(v: VehicleSnapshot): BoatView {
+    let b = this.boats.get(v.id);
+    if (b) return b;
+    const root = new THREE.Group();
+    root.name = `boat ${v.id}`;
+    const hull = new THREE.Group();
+    root.add(hull);
+    const wake = new WakeMesh(this.foam);
+    const bow = new THREE.Mesh(this.bowGeometry, this.foam);
+    bow.frustumCulled = false;
+    bow.renderOrder = 1;
+    root.add(bow);
+    this.group.add(root, wake.mesh);
+    b = { root, hull, wake, bow, wreckedAt: null };
+    this.dress(b);
+    this.boats.set(v.id, b);
+    return b;
+  }
+
+  /** `boats` are this frame's boat poses (the driven one already from prediction). */
+  /** Heave, pitch and roll from the rendered swell under the hull: its height amidships and its slope bow to stern and beam to beam. */
+  private ride(v: VehicleSnapshot, halfLength: number, halfWidth: number): { heave: number; pitch: number; roll: number } {
+    const h = this.surface!;
+    const fx = -Math.sin(v.yaw) * halfLength;
+    const fz = -Math.cos(v.yaw) * halfLength;
+    const rx = Math.cos(v.yaw) * halfWidth;
+    const rz = -Math.sin(v.yaw) * halfWidth;
+    return {
+      heave: h(v.x, v.z),
+      // Bow higher than stern pitches her bow up (negative); starboard higher rolls her to port (negative).
+      pitch: -(h(v.x + fx, v.z + fz) - h(v.x - fx, v.z - fz)) / (2 * halfLength),
+      roll: -(h(v.x + rx, v.z + rz) - h(v.x - rx, v.z - rz)) / (2 * halfWidth),
+    };
+  }
+
+  update(boats: readonly VehicleSnapshot[], dt: number, viewer: { x: number; z: number }): void {
+    this.time += dt;
+    const seen = new Set<number>();
+    for (const v of boats) {
+      seen.add(v.id);
+      const spec = boatSpec(v);
+      const b = this.view(v);
+      if (v.wrecked) b.wreckedAt ??= this.time;
+      else b.wreckedAt = null;
+      const sink = b.wreckedAt === null ? null : sinkingHull((this.time - b.wreckedAt) / SINK_SECONDS);
+      const sw = this.surface ? this.ride(v, spec.halfLength, spec.halfWidth) : swell(v.x, v.z, this.time);
+      // Under way, the hull rides over the swell rather than with it.
+      const calm = 1 / (1 + Math.abs(v.speed) * 0.25);
+      b.root.position.set(v.x, WATER_LEVEL + sw.heave * calm - (sink?.drop ?? 0), v.z);
+      b.root.rotation.set(0, 0, 0);
+      b.root.rotateY(v.yaw);
+      // pitch: positive bow down (rotation about +X tips -Z down); roll: positive to starboard.
+      b.root.rotateX(-(v.pitch + sw.pitch * calm) - (sink?.trim ?? 0));
+      b.root.rotateZ(-(v.roll + sw.roll * calm) + (sink?.list ?? 0));
+      b.root.visible = !sink || this.time - b.wreckedAt! < SINK_SECONDS + 1;
+      const near = Math.hypot(v.x - viewer.x, v.z - viewer.z) < WAKE_RANGE;
+      if (near) {
+        b.wake.trail.step(v, spec.halfLength, spec.halfWidth, spec.ahead, dt);
+        b.wake.build(dt, this.dry, this.surface);
+      } else {
+        b.wake.trail.reset();
+        b.wake.mesh.visible = false;
+      }
+      // Bow wave: two foam whiskers peeling off the stem, growing with speed.
+      const pace = Math.max(0, Math.min(1, v.speed / spec.ahead));
+      b.bow.visible = near && pace > 0.08 && !sink;
+      b.bow.position.set(0, 0.04 - sw.heave * calm * 0.5, -spec.halfLength * 0.92);
+      b.bow.scale.set(spec.halfWidth * (0.9 + pace), 1, 1.4 + pace * 3.2);
+      (b.bow.userData as { pace: number }).pace = pace;
+    }
+    for (const [id, b] of this.boats) {
+      if (seen.has(id)) continue;
+      this.group.remove(b.root, b.wake.mesh);
+      disposeObject(b.hull);
+      b.wake.dispose();
+      this.boats.delete(id);
+    }
+  }
+
+  dispose(): void {
+    for (const b of this.boats.values()) {
+      disposeObject(b.hull);
+      b.wake.dispose();
+    }
+    this.boats.clear();
+    this.group.clear();
+    this.foam.dispose();
+    this.bowGeometry.dispose();
+    this.placeholder.dispose();
+    if (this.model) disposeObject(this.model);
+  }
+}
+
+/**
+ * A bow wave in the hull's frame: a V of foam opening aft from the stem, a unit wide and a unit
+ * long (scaled per boat by speed). Alpha fades out along it and toward its outer edge.
+ */
+function upNormals(count: number): THREE.BufferAttribute {
+  const n = new Float32Array(count * 3);
+  for (let i = 1; i < n.length; i += 3) n[i] = 1;
+  return new THREE.BufferAttribute(n, 3);
+}
+
+function bowWaveGeometry(): THREE.BufferGeometry {
+  const rows = 8;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const tints: number[] = [];
+  const index: number[] = [];
+  for (const side of [-1, 1]) {
+    const base = positions.length / 3;
+    for (let i = 0; i <= rows; i++) {
+      const t = i / rows;
+      // Out along the hull's flare, then away from it.
+      const out = side * (0.15 + t * 1.05);
+      const inner = side * (0.05 + t * 0.85);
+      for (const [x, u] of [[inner, 0], [out, 1]] as const) {
+        positions.push(x, 0, t);
+        uvs.push(u, t * 3 + (side > 0 ? 7.3 : 0));
+        tints.push(0.82, 0.88, 0.86, 0.75 * (1 - t) ** 1.3);
+      }
+    }
+    for (let i = 0; i < rows; i++) {
+      const n = base + i * 2;
+      // Facing up on both sides: the starboard strip runs the other way across, so it winds the other way.
+      if (side > 0) index.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
+      else index.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setAttribute('normal', upNormals(positions.length / 3));
+  g.setAttribute('foamTint', new THREE.Float32BufferAttribute(tints, 4));
+  g.setIndex(index);
+  return g;
+}

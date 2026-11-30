@@ -1,0 +1,242 @@
+import type { PhysicsWorld } from './physics';
+import type { DriveInput, VehicleHooks, VehicleState } from './vehicle';
+import { WATER_LEVEL } from './water';
+
+/**
+ * Boats. The helm is the old game's water-helm.js: the throttle chases a target speed (ahead or
+ * astern) at a thrust, brake or drag rate; the rudder's authority grows with water speed and the
+ * yaw rate settles toward it; the hull skids outward in a turn. On top of that the hull trims bow-up
+ * with speed and heels into its turns, and it meets seawalls and other hulls with a soft impulse.
+ *
+ * A boat is a VehicleState with `model` set, so it shares seats, damage, snapshots and prediction
+ * with the cars. `speed` is along the hull, `lateral` the skid (positive to starboard), `spin` the
+ * yaw rate (positive turning right), `steer` the helm, `pitch` the trim (positive bow down) and
+ * `roll` the heel (positive to starboard).
+ */
+
+export const VehicleModel = { Cheetah: 0, Paloma: 1 } as const;
+
+export interface BoatSpec {
+  halfWidth: number;
+  halfLength: number;
+  /** Half the collision box's height, and its centre. The box runs from the keel to the deck. */
+  halfHeight: number;
+  centre: number;
+  /** Lowest point of the hull. */
+  keel: number;
+  /** Top speed ahead and astern (m/s), and the rates (m/s²) the throttle reaches them at, brakes, and coasts. */
+  ahead: number;
+  astern: number;
+  thrust: number;
+  brake: number;
+  drag: number;
+  dragSpeed: number;
+  /** Rudder authority (rad/s at speed), the speed at which it's half there, and how fast the yaw rate follows. */
+  rudder: number;
+  flow: number;
+  response: number;
+  /** How hard the hull resists skidding (1/s); the skid angle is the yaw rate over this. */
+  grip: number;
+  /** Bow-up trim at full speed and heel per (rad/s × m/s) of turn, rad. */
+  trim: number;
+  heel: number;
+  /** Getting aboard: how close to the hull (m), and where the helmsman steps off (to port). */
+  boardRange: number;
+  exitSide: number;
+}
+
+/**
+ * Paloma, the SS Minnow III model: a 38 ft (11.6 m) Wheeler cabin cruiser. The old game sailed it
+ * on its cabin cruiser hydrodynamics; the top speed here is a little higher (10 m/s, about 19 kn)
+ * so crossing the bay doesn't drag.
+ */
+export const PALOMA: BoatSpec = {
+  halfWidth: 1.58,
+  halfLength: 5.79,
+  halfHeight: 0.94,
+  centre: WATER_LEVEL + 0.16,
+  keel: WATER_LEVEL - 0.78,
+  ahead: 10,
+  astern: 2.35,
+  thrust: 2.65,
+  brake: 3.7,
+  drag: 0.78,
+  dragSpeed: 0.078,
+  rudder: 0.69,
+  flow: 2.5,
+  response: 2.28,
+  grip: 4.1,
+  trim: 0.055,
+  heel: 0.012,
+  boardRange: 2,
+  exitSide: 1,
+};
+
+const BOATS: Record<number, BoatSpec> = { [VehicleModel.Paloma]: PALOMA };
+
+export const isBoat = (v: Pick<VehicleState, 'model'>): boolean => !!v.model && v.model in BOATS;
+export const boatSpec = (v: Pick<VehicleState, 'model'>): BoatSpec => BOATS[v.model ?? -1] ?? PALOMA;
+
+/** Most skid angle, rad (the old helm's ±0.14). */
+const MAX_SKID = 0.14;
+/** How fast the helm turns to the wheel input (1/s), and the trim and heel settle (1/s). */
+const HELM_RATE = 5;
+const ATTITUDE_RATE = 2.2;
+const MAX_HEEL = 0.14;
+/** Against a seawall or another hull: a little bounce, a little scrape, and the turn mostly killed. */
+const BOUNCE = 0.25;
+const SCRAPE = 0.15;
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
+/**
+ * A boat's state lives on the snapshot's grid (steps per unit: speeds 1/100, yaw rate 1/1000, helm
+ * 1/127, attitude 1/10000), so the helmsman's prediction replays from exactly what the server had.
+ */
+const SPEED_GRID = 100;
+const SPIN_GRID = 1000;
+const STEER_GRID = 127;
+const ATTITUDE_GRID = 10000;
+const grid = (v: number, steps: number): number => Math.round(v * steps) / steps || 0;
+
+/** Eases toward a target on a grid: never stalls a step short (it moves at least one step), lands exactly. */
+function approach(value: number, target: number, k: number, steps: number): number {
+  const goal = grid(target, steps);
+  const gap = goal - value;
+  if (Math.abs(gap) <= 1 / steps + 1e-12) return goal;
+  const move = gap * k;
+  return grid(value + (Math.abs(move) < 1 / steps ? Math.sign(gap) / steps : move), steps);
+}
+
+export function createBoat(id: number, x: number, z: number, yaw: number, model: number = VehicleModel.Paloma): VehicleState {
+  return { id, model, x, y: WATER_LEVEL, z, yaw, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0 };
+}
+
+/** One step at the helm. Mutates and returns `v`. With `physics`, the hull sweeps against the world. */
+export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics?: PhysicsWorld, hooks?: VehicleHooks): VehicleState {
+  const spec = boatSpec(v);
+  const throttle = clamp(input.throttle, -1, 1);
+  const helm = clamp(input.steer, -1, 1);
+  v.steer = approach(v.steer, helm, 1 - Math.exp(-HELM_RATE * dt), STEER_GRID);
+
+  const target = throttle * (throttle < 0 ? spec.astern : spec.ahead);
+  const rate = !throttle ? spec.drag + spec.dragSpeed * Math.abs(v.speed) : target * v.speed < 0 ? spec.brake : spec.thrust;
+  v.speed = grid(v.speed + clamp(target - v.speed, -rate * dt, rate * dt), SPEED_GRID);
+
+  const targetSpin = (v.steer * spec.rudder * v.speed) / (spec.flow + Math.abs(v.speed));
+  v.spin = approach(v.spin, targetSpin, 1 - Math.exp(-spec.response * dt), SPIN_GRID);
+  // The stern swings out: the hull's track points outside its heading.
+  const skid = clamp(-v.spin / spec.grip, -MAX_SKID, MAX_SKID);
+  v.lateral = approach(v.lateral, v.speed * Math.sin(skid), 1 - Math.exp(-spec.grip * dt), SPEED_GRID);
+
+  const yaw0 = v.yaw;
+  v.yaw = wrap(v.yaw - v.spin * dt);
+  const vx = -Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.lateral;
+  const vz = -Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.lateral;
+  if (physics && (vx !== 0 || vz !== 0 || v.yaw !== yaw0)) collide(v, spec, yaw0, vx, vz, dt, physics, hooks);
+  else if (!physics) {
+    v.x += vx * dt;
+    v.z += vz * dt;
+  }
+
+  // Trim and heel: bow up as she gets going (a dip when she slows hard), leaning into the turn.
+  const pitchTarget = -spec.trim * clamp(v.speed / spec.ahead, -0.4, 1);
+  const rollTarget = clamp(v.spin * v.speed * spec.heel, -MAX_HEEL, MAX_HEEL);
+  const k = 1 - Math.exp(-ATTITUDE_RATE * dt);
+  v.pitch = approach(v.pitch, pitchTarget, k, ATTITUDE_GRID);
+  v.roll = approach(v.roll, rollTarget, k, ATTITUDE_GRID);
+  v.pitchRate = v.rollRate = 0;
+  v.y = WATER_LEVEL;
+  return v;
+}
+
+/** True while a boat is under way or still settling, so an empty one needs stepping. */
+export function boatActive(v: VehicleState): boolean {
+  return v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.pitch !== 0 || v.roll !== 0 || v.steer !== 0;
+}
+
+function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: number, dt: number, physics: PhysicsWorld, hooks?: VehicleHooks): void {
+  // A turn that would swing the hull into a wall doesn't happen.
+  if (v.yaw !== yaw0 && physics.boxBlocked(v.id, v.x, v.z, v.yaw)) {
+    if (physics.boxBlocked(v.id, v.x, v.z, yaw0)) {
+      const out = physics.boxPushOut(v.id, v.x, v.z, v.yaw);
+      v.x += out.x;
+      v.z += out.z;
+    } else {
+      v.yaw = yaw0;
+      v.spin = 0;
+    }
+  }
+  let mx = vx * dt;
+  let mz = vz * dt;
+  let hardest = 0;
+  for (let pass = 0; pass < 3; pass++) {
+    const hit = physics.sweepBox(v.id, v.x, v.z, v.yaw, mx, mz);
+    const fraction = hit ? hit.fraction : 1;
+    v.x += mx * fraction;
+    v.z += mz * fraction;
+    if (!hit) break;
+    const into = -(vx * hit.nx + vz * hit.nz);
+    if (into > 0) {
+      hardest = Math.max(hardest, into);
+      // Take out the speed into the wall (and a little back), and some of the speed along it.
+      vx += hit.nx * into * (1 + BOUNCE);
+      vz += hit.nz * into * (1 + BOUNCE);
+      const tx = -hit.nz;
+      const tz = hit.nx;
+      const along = vx * tx + vz * tz;
+      const scrape = Math.min(Math.abs(along), into * SCRAPE) * Math.sign(along);
+      vx -= tx * scrape;
+      vz -= tz * scrape;
+      v.spin *= 0.4;
+      const other = hit.vehicle !== undefined ? hooks?.vehicle?.(hit.vehicle) : undefined;
+      if (other && !other.wrecked) {
+        // Hull on hull: the other boat takes half the blow (they're alike in mass) and drifts off on its own steps.
+        if (isBoat(other)) {
+          const share = into * (1 + BOUNCE) * 0.5;
+          vx -= hit.nx * share;
+          vz -= hit.nz * share;
+          const ox = -Math.sin(other.yaw) * other.speed + Math.cos(other.yaw) * other.lateral - hit.nx * share;
+          const oz = -Math.cos(other.yaw) * other.speed - Math.sin(other.yaw) * other.lateral - hit.nz * share;
+          other.speed = grid(-Math.sin(other.yaw) * ox - Math.cos(other.yaw) * oz, SPEED_GRID);
+          other.lateral = grid(Math.cos(other.yaw) * ox - Math.sin(other.yaw) * oz, SPEED_GRID);
+        }
+        hooks?.bump?.(v, other, into);
+      }
+    }
+    const rest = 1 - fraction;
+    mx = vx * dt * rest;
+    mz = vz * dt * rest;
+    if (Math.hypot(mx, mz) < 1e-5) break;
+  }
+  v.speed = grid(-Math.sin(v.yaw) * vx - Math.cos(v.yaw) * vz, SPEED_GRID);
+  v.lateral = grid(Math.cos(v.yaw) * vx - Math.sin(v.yaw) * vz, SPEED_GRID);
+  v.spin = grid(v.spin, SPIN_GRID);
+  if (hardest > 0) hooks?.crash?.(v, hardest);
+  physics.placeBox(v.id, v.x, v.z, v.yaw);
+}
+
+/** Where the helmsman ends up stepping off: to port, beside the hull. */
+export function boatExitPoint(v: VehicleState): { x: number; z: number } {
+  const spec = boatSpec(v);
+  const rx = Math.cos(v.yaw);
+  const rz = -Math.sin(v.yaw);
+  const out = spec.halfWidth + spec.exitSide;
+  return { x: v.x - rx * out, z: v.z - rz * out };
+}
+
+/** How far (m) a point is from a boat's hull, measured flat (0 inside it). */
+export function hullDistance(v: VehicleState, x: number, z: number): number {
+  const spec = boatSpec(v);
+  const dx = x - v.x;
+  const dz = z - v.z;
+  const c = Math.cos(v.yaw);
+  const s = Math.sin(v.yaw);
+  const right = Math.abs(dx * c - dz * s) - spec.halfWidth;
+  const back = Math.abs(dx * s + dz * c) - spec.halfLength;
+  return Math.hypot(Math.max(0, right), Math.max(0, back));
+}
+
+function wrap(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}

@@ -1,11 +1,19 @@
-import { Buttons, stepPlayer, type PlayerState } from './movement';
+import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
+import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
+import { breathe, inWater, isSwimming, resetSwim, startSwimming, stepClimb, stepSwim, stepVault, tryVault, type Hull, type SwimWorld } from './swim';
+import { nearestShore, onLandOrWall } from './water';
+import { onLand } from './world/block';
+import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
 import { stepFuel } from './fuel';
 import { CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type VehicleHooks, type VehicleState } from './vehicle';
-import type { BlockLayout } from './world/block';
+import type { BlockLayout, Pose } from './world/block';
+
+/** Boats take ids from here (cars count up from 1, traffic from 100). */
+export const BOAT_ID_BASE = 50;
 
 /** Impact speed (m/s, into the wall) that breaks a wall panel. A parked-speed nudge doesn't. */
 export const BREAK_SPEED = 6;
@@ -46,10 +54,28 @@ export class Simulation {
     bump: (v, other, closing) => this.onBump?.(v, other, closing),
   };
 
+  /** Where each spawned vehicle belongs (wrecks go back there), and what it is. */
+  readonly spawns = new Map<number, Pose & { model?: number }>();
+  /** What a swimmer meets: the seawalls (through physics) and the hulls of boats afloat. */
+  private water: SwimWorld = {
+    physics: undefined as unknown as PhysicsWorld,
+    lands: [],
+    hulls: () => this.hulls(),
+  };
+
   constructor(readonly layout: BlockLayout) {
     this.physics = new PhysicsWorld(layout);
     this.destruction = new Destruction(layout);
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
+    this.water = { physics: this.physics, lands: layout.lands, hulls: () => this.hulls() };
+  }
+
+  private *hulls(): Iterable<Hull> {
+    for (const v of this.vehicles.values()) {
+      if (!isBoat(v) || v.wrecked) continue;
+      const s = boatSpec(v);
+      yield { x: v.x, z: v.z, yaw: v.yaw, halfWidth: s.halfWidth, halfLength: s.halfLength, keel: s.keel };
+    }
   }
 
   /** A car hitting a wall fast enough breaks the panels around the impact (and whatever they held up). */
@@ -77,7 +103,23 @@ export class Simulation {
   }
 
   spawnVehicles(): void {
-    this.layout.vehicles.forEach((pose, i) => this.setVehicle(createVehicle(i + 1, pose.x, pose.z, pose.yaw)));
+    this.layout.vehicles.forEach((pose, i) => {
+      this.spawns.set(i + 1, pose);
+      this.setVehicle(createVehicle(i + 1, pose.x, pose.z, pose.yaw));
+    });
+    (this.layout.boats ?? []).forEach((pose, i) => {
+      const id = BOAT_ID_BASE + i;
+      const boat = createBoat(id, pose.x, pose.z, pose.yaw);
+      this.spawns.set(id, { ...pose, model: boat.model ?? 0 });
+      this.setVehicle(boat);
+    });
+  }
+
+  /** A fresh vehicle at its spawn (a wreck's replacement), or undefined for one that has none (traffic). */
+  respawnVehicle(id: number): VehicleState | undefined {
+    const at = this.spawns.get(id);
+    if (!at) return undefined;
+    return at.model ? createBoat(id, at.x, at.z, at.yaw, at.model) : createVehicle(id, at.x, at.z, at.yaw);
   }
 
   /** Adds or overwrites a vehicle (spawn, or a snapshot on the client). */
@@ -86,9 +128,14 @@ export class Simulation {
     if (existing) Object.assign(existing, v);
     else {
       this.vehicles.set(v.id, { ...v });
-      this.physics.addBox(v.id, CHEETAH, v.x, v.z, v.yaw);
+      if (isBoat(v)) {
+        const spec = boatSpec(v);
+        this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
+      } else this.physics.addBox(v.id, CHEETAH, v.x, v.z, v.yaw);
     }
     this.physics.placeBox(v.id, v.x, v.z, v.yaw);
+    // A wrecked boat is sinking: nothing bumps into it.
+    if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked);
   }
 
   /** Removes a vehicle (traffic leaving the map, a cleared wreck). Its driver, if any, is put out first. */
@@ -108,8 +155,11 @@ export class Simulation {
   /** Adds or overwrites a player (join, or a snapshot on the client). */
   setPlayer(id: number, state: SimPlayer): void {
     const existing = this.players.get(id);
-    if (existing) Object.assign(existing, state);
-    else {
+    if (existing) {
+      // An overwrite: swim fields the new state leaves out are gone (a respawn, a snapshot on dry land).
+      resetSwim(existing);
+      Object.assign(existing, state);
+    } else {
       this.players.set(id, { ...state });
       this.physics.addCharacter(id, state.x, state.y, state.z);
     }
@@ -129,6 +179,11 @@ export class Simulation {
   applyInput(id: number, input: InputCommand, dt: number): void {
     const p = this.players.get(id);
     if (!p) return;
+    this.step(id, p, input, dt);
+    snapPlayerToWire(p);
+  }
+
+  private step(id: number, p: SimPlayer, input: InputCommand, dt: number): void {
     // The dead don't move or drive; both sides know from the health in the snapshot.
     if (isDead(p)) {
       p.vx = 0;
@@ -155,6 +210,16 @@ export class Simulation {
     }
     if (input.buttons & Buttons.Use) this.toggleVehicle(id, p);
     const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
+    if (v && v.driver === id && isBoat(v)) {
+      stepBoat(v, { throttle: -input.moveZ, steer: input.moveX }, dt, this.physics, this.hooks);
+      p.x = v.x;
+      p.y = v.y;
+      p.z = v.z;
+      p.vx = -Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.lateral;
+      p.vz = -Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.lateral;
+      p.yaw = v.yaw;
+      return;
+    }
     if (v && v.driver === id) {
       stepVehicle(v, { throttle: -input.moveZ, steer: input.moveX, handbrake: (input.buttons & Buttons.Handbrake) !== 0 }, dt, this.physics, this.hooks);
       stepFuel(v, -input.moveZ, dt);
@@ -166,6 +231,11 @@ export class Simulation {
       p.yaw = v.yaw;
       return;
     }
+    if (p.mode === MoveMode.Vault) return stepVault(id, p, this.water, dt);
+    if (p.mode === MoveMode.Climb) return stepClimb(id, p, this.water, dt);
+    if (isSwimming(p)) return stepSwim(id, p, input, this.water, dt);
+    if (tryVault(p, input, this.water)) return stepVault(id, p, this.water, dt);
+    breathe(p, dt);
     const next = stepPlayer(p, input, dt);
     const resolved = this.physics.moveCharacter(id, next.x - p.x, next.z - p.z);
     // Velocity follows what actually happened, so walking into a wall doesn't build speed.
@@ -180,7 +250,11 @@ export class Simulation {
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */
   stepUnoccupied(dt: number): void {
     for (const v of this.vehicles.values()) {
-      if (v.driver === 0 && !v.wrecked && !v.ai && vehicleActive(v)) stepVehicle(v, IDLE, dt, this.physics, this.hooks);
+      if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked);
+      if (v.driver !== 0 || v.wrecked || v.ai) continue;
+      if (isBoat(v)) {
+        if (boatActive(v)) stepBoat(v, IDLE, dt, this.physics, this.hooks);
+      } else if (vehicleActive(v)) stepVehicle(v, IDLE, dt, this.physics, this.hooks);
     }
   }
 
@@ -196,21 +270,29 @@ export class Simulation {
       p.vehicle = 0;
       if (v) {
         if (v.driver === id) v.driver = 0;
-        const out = exitPoint(v);
-        p.x = out.x;
-        p.z = out.z;
-        p.y = 0;
+        if (isBoat(v)) this.leaveBoat(p, v);
+        else {
+          const out = exitPoint(v);
+          p.x = out.x;
+          p.z = out.z;
+          p.y = 0;
+        }
         p.vx = p.vz = 0;
       }
       this.physics.setCharacterEnabled(id, true);
       this.physics.placeCharacter(id, p.x, p.y, p.z);
       return;
     }
+    // Halfway over a seawall, there's nothing to get into.
+    if (inWater(p) && !isSwimming(p)) return;
     let best: VehicleState | null = null;
-    let bestDistance: number = CHEETAH.boardRange + CHEETAH.halfLength;
+    let bestDistance = Infinity;
     for (const v of this.vehicles.values()) {
       if (v.driver !== 0 || v.wrecked) continue;
-      const d = Math.hypot(v.x - p.x, v.z - p.z);
+      // Boats board from the water or from the seawall beside them, within reach of the hull. Cars only from the street.
+      const d = isBoat(v) ? hullDistance(v, p.x, p.z) : Math.hypot(v.x - p.x, v.z - p.z) - CHEETAH.halfLength;
+      const reach = isBoat(v) ? boatSpec(v).boardRange : CHEETAH.boardRange;
+      if (d > reach || (!isBoat(v) && inWater(p))) continue;
       if (d < bestDistance) {
         best = v;
         bestDistance = d;
@@ -220,7 +302,24 @@ export class Simulation {
     best.driver = id;
     best.ai = false;
     p.vehicle = best.id;
+    resetSwim(p);
     this.physics.setCharacterEnabled(id, false);
+  }
+
+  /** Off a boat: onto the promenade when she's alongside it, otherwise into the water. */
+  private leaveBoat(p: SimPlayer, v: VehicleState): void {
+    const out = boatExitPoint(v);
+    const lands = this.layout.lands;
+    if (onLand(this.layout, out.x, out.z, 0) || onLandOrWall(lands, out.x, out.z)) {
+      // On (or over) the seawall: step down onto the land behind it, clear of the wall.
+      const shore = nearestShore(lands, out.x, out.z, 1.2);
+      const inset = shore ? Math.max(0, shore.distance + 0.45) : 0;
+      p.x = out.x - (shore?.nx ?? 0) * inset;
+      p.z = out.z - (shore?.nz ?? 0) * inset;
+      p.y = 0;
+      return;
+    }
+    startSwimming(p, out.x, out.z);
   }
 
   dispose(): void {
