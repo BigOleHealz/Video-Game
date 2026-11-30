@@ -38,7 +38,7 @@ async function open(page: Page, tier: 'low' | 'medium'): Promise<{ cdp: CDPSessi
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
   cdp.on('Network.loadingFinished', (e: { encodedDataLength: number }) => { bytes += e.encodedDataLength; });
   const started = Date.now();
-  await page.goto(`${ORIGIN}/?quality=${tier}`);
+  await page.goto(`${ORIGIN}/?play&quality=${tier}`);
   await expect.poll(() => game<number>(page, 'return g?.snapshots ?? 0'), { timeout: 60_000 }).toBeGreaterThan(2);
   expect(await game<boolean>(page, 'return g.assets')).toBe(true);
   // Buildings must come from the kit, never the grey-box fallback.

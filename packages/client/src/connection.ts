@@ -66,6 +66,11 @@ export class Connection {
     if (this.open) this.ws.send(encode({ type: MessageType.MarketAction, action, stall, item }));
   }
 
+  /** Tests: drop the socket as a lost signal would (not a leave), so the reconnect path runs. */
+  drop(): void {
+    this.ws.close(4999, 'test drop');
+  }
+
   /** Closes for good. `leave` (the default) tells the server we left on purpose, so it frees our slot at once. */
   dispose(leave = true): void {
     this.ws.removeEventListener('message', this.onMessage);
