@@ -36,7 +36,7 @@ import { CasinoRoom } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
 import { EstateHousesView } from './estate-houses';
 import { EstateUi } from './estate-ui';
-import { SprintUi } from './sprint-ui';
+import { SprintUi, nearSprintStart } from './sprint-ui';
 import { SprintView } from './sprint-view';
 import { ZombieUi } from './zombie-ui';
 import { BankUi } from './bank-ui';
@@ -1966,6 +1966,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       input.touch.reloadLabel = !me.ride && hoops.isPlaying(playerId) ? 'PASS' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
+      sprintView.frame(nearSprintStart(predictor.state.x, predictor.state.z));
       zombieUi.frame(estimatedTick);
     }
     frame.setNight(world.night);
