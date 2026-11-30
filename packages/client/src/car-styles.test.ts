@@ -36,4 +36,14 @@ describe('car styles', () => {
       expect(Math.abs(style.seat.z), style.id).toBeLessThan(0.6);
     }
   });
+
+  it('keeps to the first `count` styles when a tier carries fewer', () => {
+    for (let id = 2; id < 400; id++) {
+      expect(styleIndexFor(id, false, 3)).toBeLessThan(3);
+      expect(styleIndexFor(id, false, 1)).toBe(0);
+    }
+    const seen = new Set<number>();
+    for (let id = 2; id < 400; id++) seen.add(styleIndexFor(id, false, 3));
+    expect(seen.size).toBe(3);
+  });
 });
