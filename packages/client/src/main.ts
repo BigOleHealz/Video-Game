@@ -198,7 +198,7 @@ async function main(): Promise<void> {
   const fuelView = new FuelView(profile.tier !== 'low');
   world.scene.add(fuelView.group);
   disposers.push(() => fuelView.dispose());
-  const forecourt = new CasinoForecourtView(profile.tier !== 'low');
+  const forecourt = new CasinoForecourtView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(forecourt.group);
   disposers.push(() => forecourt.dispose());
   const estateGrounds = new EstateGroundsView(profile.tier !== 'low');
