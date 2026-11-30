@@ -40,6 +40,7 @@ describe('jumping', () => {
     const { sim, run } = standing(20, 32);
     run(ahead(EAST, Buttons.Sprint), 30);
     const x0 = sim.players.get(1)!.x;
+    const y0 = sim.players.get(1)!.y;
     let p = run(ahead(EAST, Buttons.Sprint | Buttons.Jump));
     expect(p.mode).toBe(MoveMode.Jump);
     let peak = 0;
@@ -51,7 +52,7 @@ describe('jumping', () => {
     expect(peak).toBeGreaterThan(JUMP_HEIGHT - 0.05);
     expect(peak).toBeLessThan(JUMP_HEIGHT + 0.01);
     expect(p.mode).toBeUndefined();
-    expect(p.y).toBeCloseTo(0, 5);
+    expect(p.y).toBeCloseTo(y0, 5);
     // About a sprinting stride's worth of ground covered in the air.
     expect(p.x - x0).toBeGreaterThan(SPRINT_SPEED * JUMP_TICKS * TICK_DT * 0.8);
     // Holding Space after landing doesn't jump again.

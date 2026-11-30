@@ -28,7 +28,7 @@ pnpm build             # assets, client bundle, server bundle (packages/server/d
 pnpm perf              # frame-time and memory check for the slice (M1)
 ```
 
-Client URL flags: `?quality=low|medium|high`, `?stats` (frame-time readout: fps, p95, worst frame, draw calls), `?webgl` (force the WebGL2 backend), `?time=18.5` (hour of day), `?cycle` (run the day cycle), `?server=host` (another game server). `window.__game` exposes debug state for tests.
+Client URL flags: `?quality=low|medium|high`, `?stats` (frame-time readout: fps, p95, worst frame, draw calls), `?webgl` (force the WebGL2 backend), `?time=18.5` (hour of day), `?cycle` (run the day cycle), `?server=host` (another game server), `?footsteps` (footstep sounds, off by default). `window.__game` exposes debug state for tests.
 
 KTX2 textures need `toktx` from KTX-Software on the build machine; without it the pipeline writes WebP and warns.
 
