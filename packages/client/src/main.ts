@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, boatSpec, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
 import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -79,7 +79,7 @@ import { InputSampler } from './input';
 import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
 import { MapUi } from './map-ui';
-import { GAITS, Locomotion } from './locomotion';
+import { GAITS, JUMP_TAKEOFF, Locomotion } from './locomotion';
 import { boatSeat, carSeat, seatAvatar, SeatKind, unseatAvatar, type Seat } from './vehicle-seat';
 import { SnapshotBuffer } from './interpolation';
 import { ChaseYaw } from './chase-camera';
@@ -95,6 +95,9 @@ import { Underwater } from './underwater';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
+
+/** A fall shows the jump clips from here on: past the take-off, into the air loop. */
+const FALL_AIR = 2 * JUMP_TAKEOFF;
 
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
 const INTERP_DELAY_TICKS = 3;
@@ -1486,7 +1489,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     }
     // The jump clips: on the first jump anyone makes, or once the first download is well over.
     playSeconds += frameDt;
-    if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || remotes.some((p) => isJumping(p)))) {
+    if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || isFalling(predictor?.state ?? {}) || remotes.some((p) => isJumping(p) || isFalling(p)))) {
       jumpAnimsRequested = true;
       void assets.clipSet(JUMP_CLIPS).then((set) => {
         if (!set) return;
@@ -1546,7 +1549,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       loco.dive = diver ? divePose(diver) : null;
       loco.pullSeconds = JACK_TICKS * TICK_DT;
       const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
-      loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : null;
+      // A fall shows the jump's air loop (past its take-off), and its landing.
+      loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : jumper && isFalling(jumper) ? FALL_AIR + (jumper.move ?? 0) * TICK_DT : null;
       // The legs pick their strafe from the heading the body is drawn at, so they turn with it.
       loco.travel = jumper ? { yaw: avatar?.rotation.y ?? jumper.yaw, vx: jumper.vx, vz: jumper.vz } : null;
       const seating = seatings.get(id);
