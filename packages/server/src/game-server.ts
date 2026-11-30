@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes } from 'node:crypto';
-import { CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage } from '@game/shared';
+import { CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type BirdStateMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { Room } from './room';
@@ -16,7 +16,7 @@ export interface GameServerOptions {
   allowedOrigins?: string[];
   /** Players per room (ROOM_CAPACITY, default 10). */
   roomCapacity?: number | undefined;
-  /** Rooms this process runs at once (MAX_ROOMS, default 3). */
+  /** Rooms this process runs at once (MAX_ROOMS, default 2, set by perf/rooms.ts). */
   maxRooms?: number | undefined;
   /** Slots quick join leaves free per room for friends and reconnects (default 2). */
   roomReserve?: number | undefined;
@@ -80,7 +80,7 @@ interface RoomNet {
   meanTickMs: number;
 }
 
-type StateMessage = CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SprintStateMessage | GearStateMessage | ZombieStateMessage;
+type StateMessage = CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SprintStateMessage | GearStateMessage | ZombieStateMessage | BirdStateMessage;
 
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
@@ -176,6 +176,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       room.zombies.flush(room.players.keys(), sendEvent);
       room.spearfish.flush(room.players.keys(), sendEvent);
       room.gear.flush(room.players.keys(), sendEvent);
+      room.birds.flush(room.players.keys(), sendEvent);
       net.ticksSinceSnapshot += ran;
       if (net.ticksSinceSnapshot >= SNAPSHOT_EVERY_TICKS) {
         net.ticksSinceSnapshot -= SNAPSHOT_EVERY_TICKS * Math.floor(net.ticksSinceSnapshot / SNAPSHOT_EVERY_TICKS);

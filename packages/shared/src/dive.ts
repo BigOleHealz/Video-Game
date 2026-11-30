@@ -8,7 +8,7 @@ import type { Land } from './world/block';
 
 /**
  * The East Quay high-dive: a 7.5 m tower at the north tip of the marina spine (x 70..74, ending at
- * z -450), with its board reaching out over open water to the north. Press Use at the foot of its
+ * z -468), with its board reaching out over open water to the north. Press Use at the foot of its
  * ladder (the south face) to climb; at the top the player walks out to the end of the board and
  * waits; Use, Space or a push forward jumps. They spring, drop feet first, plunge about two metres
  * under and float back up.
@@ -16,16 +16,16 @@ import type { Land } from './world/block';
  * It is all scripted on ticks, like the seawall vault, so the client predicts it exactly: MoveMode.Dive
  * with the phase in `side` (DivePhase) and the ticks into the phase in `move`.
  */
-export const DIVE_TOWER = { x: 72, z: -448.4, hx: 0.7, hz: 0.7 } as const;
+export const DIVE_TOWER = { x: 72, z: -466.4, hx: 0.7, hz: 0.7 } as const;
 /** Height of the deck (and the board) above the pier. */
 export const DIVE_HEIGHT = 7.5;
 /** Where a climber stands on the ladder (its south face), and how close to it Use starts the climb. */
 export const LADDER_FOOT = { x: DIVE_TOWER.x, z: DIVE_TOWER.z + DIVE_TOWER.hz + 0.35 } as const;
 export const LADDER_REACH = 1.1;
 /** Where a diver stands at the end of the board, over water 1.8 m beyond the spine's edge. */
-export const BOARD_TIP = { x: DIVE_TOWER.x, z: -451.6 } as const;
+export const BOARD_TIP = { x: DIVE_TOWER.x, z: -469.6 } as const;
 /** The board's far end, for the client's model. */
-export const BOARD_END_Z = -452.1;
+export const BOARD_END_Z = -470.1;
 
 export const DivePhase = { Climb: 0, Out: 1, Ready: 2, Jump: 3 } as const;
 

@@ -3,6 +3,7 @@ import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom,
 import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
+import { BirdsView } from './birds-view';
 import { holdsSpeargun, Spears } from './speargun';
 import { GearUi } from './gear-ui';
 import { ScubaView } from './scuba-view';
@@ -467,7 +468,7 @@ async function main(): Promise<void> {
   world.scene.add(volleyView.group);
   const volley = new Volley(detectTouch(location.search), (kind, at) => audio.volley(kind, at));
   /** Harbor Key Beach Club: the deck, pool, bar, cabanas and DJ stage (its cast are posted pedestrians). */
-  const beachClubView = new BeachClubView(profile.tier !== 'low');
+  const beachClubView = new BeachClubView(profile.tier !== 'low', profile.drawDistance);
   world.scene.add(beachClubView.group);
   /** Harbor Key beach's sunbeds, umbrellas and dune grass. */
   const beachView = new BeachView(CITY, profile);
@@ -475,7 +476,7 @@ async function main(): Promise<void> {
   /** Harbor Key Skate Park: the pad and its fun boxes and rails, the boards and bikes, and the run's line and calls. */
   const skateParkView = new SkateParkView();
   world.scene.add(skateParkView.group);
-  const ridesView = new RidesView();
+  const ridesView = new RidesView(profile);
   world.scene.add(ridesView.group);
   const skateUi = new SkateUi(detectTouch(location.search));
   /** Per rider: the last speed seen and the push stroke's phase, for the pushing foot. */
@@ -499,6 +500,9 @@ async function main(): Promise<void> {
   const reefFish = new ReefFish(haveAssets ? assets : null, Math.min(80, profile.marine.range));
   world.scene.add(reefFish.group);
   const spearUi = new SpearUi(detectTouch(location.search));
+  // Gulls over the water: posed from the tick; the server says which were shot (they burst in feathers) and when a flock is scared.
+  const birds = new BirdsView(profile.tier === 'low' ? 110 : 170, profile.tier !== 'low', (x, y, z) => fx.spatter(x, y, z));
+  world.scene.add(birds.group);
   // Sea life downloads when the first animal comes within drawing range, not with the first load: the server sends
   // animals from further out (the bay's edge), and warming up for one that isn't drawn stalls a slow device for nothing.
   // Warm-ups in flight; seaWarm is true once every species is warm (or there are no assets).
@@ -669,6 +673,9 @@ async function main(): Promise<void> {
     onCourt(state) {
       hoops.update(state, playerId);
     },
+    onBirds(state) {
+      birds.update(state);
+    },
     onSpear(state) {
       spearUi.update(state);
       for (const shot of state.shots) {
@@ -819,6 +826,9 @@ async function main(): Promise<void> {
     /** Ragdolls: limp bodies drawn, how many of them simulate, and how many have gone limp since load. */
     get seaLife() { return { drawn: seaLife.drawn, bites: seaLife.bites }; },
     /** The reef: fish drawn, its last state, the speargun's line and the last catch banner. */
+    get birds() { return { drawn: birds.drawn, state: birds.latest, feathers: birds.feathersFlying }; },
+    /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
+    birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
     get reef() { return { drawn: reefFish.drawn, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
     marine: [] as MarineSnapshot[],
     /** The tick `marine` was sampled at (what this client was drawing then). */
@@ -887,6 +897,15 @@ async function main(): Promise<void> {
         const t = (r.x - ray.ox) * ray.dx + (r.z - ray.oz) * ray.dz;
         return t < 0 || t > dist || Math.hypot(ray.ox + ray.dx * t - r.x, ray.oz + ray.dz * t - r.z) > 1.2;
       });
+    },
+    /** For tests: aims the gun at the nearest flying gull as this client draws it, and returns how far away it is (Infinity for none). */
+    aimBird: (): number => {
+      const me = predictor?.state;
+      if (!me) return Infinity;
+      const b = birds.nearest(input.viewTick, me.x, me.y + 1.4, me.z);
+      if (!b) return Infinity;
+      debug.aim(b.x, b.y, b.z);
+      return Math.hypot(b.x - me.x, b.y - me.y, b.z - me.z);
     },
     /** For tests: aims the speargun from the chest at the nearest fish as drawn, and returns how far off it is (Infinity for none). */
     aimFish: (): number => {
@@ -1171,7 +1190,7 @@ async function main(): Promise<void> {
         strokes.delete(id);
         aloft.delete(id);
       }
-      ridesView.update(poses, frameDt);
+      ridesView.update(poses, frameDt, camera.position);
       for (const [id, f] of riderFrames) {
         const avatar = avatars.get(id);
         if (!avatar) continue;
@@ -1266,6 +1285,7 @@ async function main(): Promise<void> {
     }
     seaLife.update(animals, camera, frameDt);
     reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position);
+    birds.frame(estimatedTick - INTERP_DELAY_TICKS, camera.position, frameDt);
     spearUi.frame(predictor?.state ?? null, estimatedTick);
     const jawHolding = new Set<string>();
     for (const a of animals) {
@@ -1406,7 +1426,7 @@ async function main(): Promise<void> {
       const floor = beachClubFloor(p.x, p.z);
       if (floor !== undefined) p.y = floor;
     }
-    beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT);
+    beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT, camera.position);
     beachView.update(camera.position);
     debug.peds = peds;
     // The basketball: in its holder's hands as they're drawn, or replaying the server's shot.
@@ -1575,6 +1595,7 @@ async function main(): Promise<void> {
     drivers.dispose();
     seaLife.dispose();
     reefFish.dispose();
+    birds.dispose();
     spearUi.dispose();
     pedView.dispose();
     pickupsView.dispose();
