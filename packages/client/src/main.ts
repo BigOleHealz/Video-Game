@@ -246,6 +246,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   let resortLights: ResortLights | null = null;
   let resortTower: ResortTower | null = null;
   let towerNearSince = 0;
+  let towerOutSince = 0;
   let towerRecaptured = false;
   // Distant tower silhouettes ring the map, inside the Low tier's far plane.
   const skyline = new Skyline({ inner: profile.drawDistance * 2.2, outer: profile.drawDistance * 3.4, count: 110 });
@@ -1984,25 +1985,26 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
     resortTower?.setNight(world.night);
-    // The tower's glass mirrors the scene round it: captured once the player is near and the cells round it have loaded,
-    // again a while later (more of the city has streamed in), and on each new in-game hour. Not on Low: six extra scene
-    // renders are a hitch a weak device feels, and the sky's environment is a fair stand-in there.
-    // Away from it (or inside), an hour-old capture is dropped for the sky's own environment rather than kept: a noon
-    // reflection on the glass at night lit the tower up white.
-    if (resortTower && profile.tier !== 'low') {
+    // The tower's glass mirrors the scene round it, captured from the tower: a few seconds into the session, on each new
+    // in-game hour (so a noon capture never lights the glass at night), and again once the player has been near for a
+    // while, when the cells round it have streamed in. Not inside, where it can't be seen, and not on Low: six extra
+    // scene renders are a hitch a weak device feels, and the sky's environment is a fair stand-in there.
+    if (resortTower && profile.tier !== 'low' && !(predictor?.state && inCasinoRoom(predictor.state.x, predictor.state.z))) {
       const at = predictor?.state;
-      const near = !!at && !inCasinoRoom(at.x, at.z) && Math.hypot(at.x - RESORT_TOWER.x, at.z - RESORT_TOWER.z) < 450;
-      if (!near) towerNearSince = 0;
-      else if (!towerNearSince) towerNearSince = now;
-      const settled = near ? now - towerNearSince : 0;
-      if (settled > 3000) {
-        if (settled > 15000 && !towerRecaptured) {
-          towerRecaptured = true;
-          resortTower.invalidateReflection();
-        }
+      const near = !!at && Math.hypot(at.x - RESORT_TOWER.x, at.z - RESORT_TOWER.z) < 450;
+      if (!towerOutSince) towerOutSince = now;
+      if (!near) {
+        towerNearSince = 0;
+        towerRecaptured = false;
+      } else if (!towerNearSince) towerNearSince = now;
+      if (near && !towerRecaptured && now - towerNearSince > 12000) {
+        towerRecaptured = true;
+        resortTower.invalidateReflection();
+      }
+      if (now - towerOutSince > 3000) {
         world.withoutShadowUpdate(() => resortTower!.stepReflection(renderer, world.pmrem, world.scene, hour, profile.tier === 'medium' ? 128 : 256, now));
-      } else resortTower.expireReflection(hour);
-    }
+      }
+    } else towerOutSince = 0;
     resortLights?.update(now / 1000);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);

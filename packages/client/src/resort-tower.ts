@@ -269,21 +269,17 @@ export class ResortTower {
     this.group.visible = true;
     if (++this.face < 6) return true;
     this.face = -1;
-    this.reflection = pmrem.fromCubemap(target.texture, this.reflection as THREE.CubeRenderTarget | null); // the typings ask for a cube target; it is the PMREM output it reuses
-    this.material.envMap = this.reflection.texture;
-    // A little under the scene's own brightness: the bright haze near the horizon otherwise burns the gold out to white.
-    this.material.envMapIntensity = 0.6;
-    this.material.needsUpdate = true;
+    const first = !this.reflection;
+    // The typings ask for a cube target; it is the PMREM output, reused so the glass keeps the same texture.
+    this.reflection = pmrem.fromCubemap(target.texture, this.reflection as THREE.CubeRenderTarget | null);
+    if (first) {
+      // Rebuilds the material's shader once; later captures refill the same texture and leave it alone.
+      this.material.envMap = this.reflection.texture;
+      // A little under the scene's own brightness: the bright haze near the horizon otherwise burns the gold out to white.
+      this.material.envMapIntensity = 0.6;
+      this.material.needsUpdate = true;
+    }
     return true;
-  }
-
-  /** Stops mirroring a capture taken in another in-game hour (the glass falls back to the scene's environment, which follows the time of day). */
-  expireReflection(hour: number): void {
-    if (!this.material.envMap || this.face >= 0 || Math.floor(hour) === this.capturedBucket) return;
-    this.capturedBucket = -1;
-    this.material.envMap = null;
-    this.material.envMapIntensity = 1;
-    this.material.needsUpdate = true;
   }
 
   /** Forgets the last capture so the next stepReflection call renders again (the city around it has changed). */
