@@ -5,6 +5,7 @@ import { EngineSounds, type CarSound } from './engines';
 import { StepTracker, type Walker } from './footsteps';
 import { Radio } from './radio';
 import { SirenSounds } from './sirens';
+import { HornSounds } from './horns';
 import { AUDIO_BASE, loadAudioManifest, SoundBank } from './sound-bank';
 import { distantBlend, nearestApproach, outdoorImpulse, PROFILES, placement, unit, type Listener, type Profile } from './spatial';
 
@@ -54,6 +55,7 @@ export class GameAudio {
   private engines: EngineSounds | null = null;
   private fires: FireSounds | null = null;
   private sirens: SirenSounds | null = null;
+  private horns: HornSounds | null = null;
   private radio: Radio | null = null;
   private ambience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private listener: Listener | null = null;
@@ -119,6 +121,7 @@ export class GameAudio {
     this.engines = new EngineSounds(this.bus, this.bank);
     this.fires = new FireSounds(this.bus, this.bank);
     this.sirens = new SirenSounds(this.bus);
+    this.horns = new HornSounds(this.bus);
     this.radio = new Radio(this.ctx, this.master!, manifest.music.map((m) => ({ id: m.id, url: AUDIO_BASE + m.file })));
     await this.bank.load(SOUND_NAMES);
     if (this.running) this.startAmbience();
@@ -267,6 +270,7 @@ export class GameAudio {
     this.engines?.update(frame.cars, frame.driving, frame.own, frame.listener, frame.dt);
     this.fires?.update(frame.cars, frame.listener);
     this.sirens?.update(frame.cars, frame.listener);
+    this.horns?.update(frame.cars, frame.listener, this.ctx?.currentTime ?? 0);
     this.radio?.setOn(frame.driving !== 0);
     this.crashes(frame);
   }
@@ -296,7 +300,7 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; sirens: number; played: Record<string, number>; muted: boolean; radio: boolean } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
@@ -304,6 +308,7 @@ export class GameAudio {
       engines: this.engines?.active ?? 0,
       fires: this.fires?.active ?? 0,
       sirens: this.sirens?.active ?? 0,
+      horns: this.horns?.active ?? 0,
       played: this.played,
       muted: this.muted,
       radio: this.radio?.playing ?? false,
@@ -319,6 +324,7 @@ export class GameAudio {
     this.engines?.dispose();
     this.fires?.dispose();
     this.sirens?.dispose();
+    this.horns?.dispose();
     this.radio?.dispose();
     try { this.ambience?.src.stop(); } catch { /* not started */ }
     this.ambience?.src.disconnect();
