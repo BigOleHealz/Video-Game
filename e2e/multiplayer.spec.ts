@@ -155,9 +155,14 @@ test('a player shoots another: the target loses health and both see the shots', 
     const oz = me.z - Math.sin(yaw) * 0.55;
     const pitch = Math.atan2(1.0 - 1.5, Math.hypot(them.x - ox, them.z - oz));
     await a.evaluate(([y, p]) => {
-      const g = (window as unknown as { __game: { setYaw(v: number): void; setPitch(v: number): void } }).__game;
+      const g = (window as unknown as { __game: { setYaw(v: number): void; setPitch(v: number): void; weapon: number; press(code: string, down: boolean): void } }).__game;
       g.setYaw(y!);
       g.setPitch(p!);
+      // The carbine (1), in case A walked over a weapon pickup on the way.
+      if (g.weapon !== 0) {
+        g.press('Digit1', true);
+        g.press('Digit1', false);
+      }
     }, [yaw, pitch]);
   };
   // Hold the trigger until the server has spent a few rounds; CI renders at a frame or two a second,
@@ -244,8 +249,10 @@ test('at 150 ms round trip the mover never snaps back and the other player still
   // a snapback a player would notice is at least one tick of walking (about 11 cm). CI has shown
   // 2 to 3 mm of easing right after the turn, which nobody can see.
   const VISIBLE = 0.01;
-  for (let i = 1; i < 15; i++) expect(track[i]!.z).toBeLessThanOrEqual(track[i - 1]!.z + VISIBLE);
-  for (let i = 17; i < track.length; i++) expect(track[i]!.x).toBeGreaterThanOrEqual(track[i - 1]!.x - VISIBLE);
+  // On a failure, say what the prediction got wrong: the drawn track and the client's recent mispredictions.
+  const why = async () => `track: ${JSON.stringify(track.map((t) => [+t.x.toFixed(3), +t.z.toFixed(3)]))}\ncorrections: ${JSON.stringify(await game(a, (g) => (g as unknown as { corrections: unknown }).corrections))}`;
+  for (let i = 1; i < 15; i++) if (track[i]!.z > track[i - 1]!.z + VISIBLE) throw new Error(`A jumped back ${(track[i]!.z - track[i - 1]!.z).toFixed(3)} m in z at sample ${i}\n${await why()}`);
+  for (let i = 17; i < track.length; i++) if (track[i]!.x < track[i - 1]!.x - VISIBLE) throw new Error(`A jumped back ${(track[i - 1]!.x - track[i]!.x).toFixed(3)} m in x at sample ${i}\n${await why()}`);
   expect(startSelf.z - track[14]!.z).toBeGreaterThan(1);
 
   // After stopping, A's prediction holds still (no late correction), and B converges on it.
@@ -353,6 +360,12 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
     lastLook[0] = await a.evaluate(() => {
       const g = (window as unknown as { __game: Debug }).__game;
       const me = g.self!;
+      // Back to the carbine (1) if walking over a pickup put something else in A's hands: a bat or fists
+      // (#84: A hunted with a bat picked up on the way, swinging at people 5 m off, for the full 45 s).
+      if ((g as unknown as { weapon: number }).weapon !== 0) {
+        g.press('Digit1', true);
+        g.press('Digit1', false);
+      }
       const away = (q: Ped) => Math.hypot(q.x - me.x, q.z - me.z);
       const living = g.peds.filter((q) => q.health > 0 && q.look < 128).sort((m, n) => away(m) - away(n));
       // aim() turns A to face whoever it checks, so check the close ones first and leave A facing the prey.
@@ -398,7 +411,12 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   await join(b);
   // An officer turns up, and the other player sees the same one.
   const officers = (page: Page) => game(page, (g) => (g as unknown as Debug).peds.filter((q) => q.look >= 128 && q.health > 0).map((q) => q.id));
-  await expect.poll(async () => (await officers(a)).length, { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(async () => (await officers(a)).length, { timeout: 10_000 }).toBeGreaterThan(0).catch(async (e: Error) => {
+    // Every officer A knows of, living or not (A's rounds can land on one that walks into the line of fire), and the
+    // cars: officers can arrive in a cruiser.
+    const seen = await game(a, (g) => JSON.stringify({ me: g.self && [g.self.x, g.self.z], wanted: (g as unknown as Debug).wanted, officers: (g as unknown as Debug).peds.filter((q) => q.look >= 128).map((q) => [q.id, q.x, q.z, q.health]), cars: (g as unknown as { vehicles: { id: number; x: number; z: number; police?: boolean }[] }).vehicles.filter((v) => v.police).map((v) => [v.id, v.x, v.z]) }));
+    throw new Error(`${e.message}\n${seen}`);
+  });
   const [cop] = await officers(a);
   // B has only just joined: its first frames wait on loading and compiling, so give it longer.
   await expect.poll(async () => (await officers(b)).includes(cop!), { timeout: 20_000 }).toBe(true);
