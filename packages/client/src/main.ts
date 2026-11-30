@@ -371,7 +371,6 @@ async function main(): Promise<void> {
   const pelvis = new THREE.Vector3();
 
   const input = new InputSampler(renderer.domElement);
-  const touchUi = detectTouch(location.search);
   const unmountTouch = touchUi ? mountTouchControls(input.touch) : null;
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
