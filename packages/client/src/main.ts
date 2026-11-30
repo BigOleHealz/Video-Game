@@ -9,7 +9,7 @@ import { CellStreamer } from './streaming';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
-import { TowerRoomView, towerDoors } from './tower-room';
+import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
 import { BankUi } from './bank-ui';
 import { BankRoom } from './bank-room';
 import { HeistBags } from './heist-bags';
@@ -233,6 +233,8 @@ async function main(): Promise<void> {
   let casinoRoom: CasinoRoom | null = null;
   /** The hero-tower room the local player is in, built on the way in and disposed on the way out. */
   let towerRoom: TowerRoomView | null = null;
+  /** The views out of the current tower's windows, captured on the way in and freed on the way out. */
+  let towerViews = new Map<string, THREE.RenderTarget>();
   const doors = towerDoors();
   world.scene.add(doors.group);
   let wasSeated = false;
@@ -335,6 +337,8 @@ async function main(): Promise<void> {
     get casinoRoom() { return !!casinoRoom; },
     /** The key of the tower room being drawn ("maravela:18"), or null. */
     get towerRoom() { return towerRoom?.room.key ?? null; },
+    /** Keys of the tower floors whose window view was captured. */
+    get towerViews() { return [...towerViews.keys()]; },
     /** Ids of the remote players whose avatars are drawn this frame (same side of the pocket-room walls, on foot). */
     get shownRemotes() { return debug.remotes.filter((p) => avatars.get(p.id)?.visible).map((p) => p.id); },
     casinoAction: (action: number, arg = 0) => connection.sendCasino(action, arg),
@@ -504,8 +508,13 @@ async function main(): Promise<void> {
     }
     const inTower = predictor?.state ? towerRoomAt(predictor.state.x, predictor.state.z) : null;
     if (inTower !== (towerRoom?.room ?? null)) {
+      const wasTower = towerRoom?.room.tower;
       towerRoom?.dispose();
-      towerRoom = inTower ? new TowerRoomView(inTower, profile.tier !== 'low') : null;
+      if (inTower?.tower !== wasTower) {
+        for (const t of towerViews.values()) t.dispose();
+        towerViews = inTower && profile.towerView > 0 ? captureTowerViews(renderer, world.scene, inTower.tower, profile.towerView) : new Map();
+      }
+      towerRoom = inTower ? new TowerRoomView(inTower, profile.tier !== 'low', towerViews.get(inTower.key)?.texture) : null;
       if (towerRoom) world.scene.add(towerRoom.group);
     }
 
@@ -694,6 +703,7 @@ async function main(): Promise<void> {
     casinoUi.dispose();
     casinoRoom?.dispose();
     towerRoom?.dispose();
+    for (const t of towerViews.values()) t.dispose();
     doors.dispose();
     bankUi.dispose();
     bankRoom?.dispose();
