@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { beachGround, CITY, HARBOR_BEACH, initPhysics, KNOCKDOWN_TICKS, MAINLAND, PhysicsWorld, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { Axle, beachGround, CITY, HARBOR_BEACH, initPhysics, KNOCKDOWN_TICKS, MAINLAND, PhysicsWorld, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { buildRig, PARTS } from './rig';
 import { GETUP_SECONDS, Ragdolls, type PersonState } from './ragdolls';
 import { chooseImpact } from './impact';
@@ -341,6 +341,37 @@ describe('car hits', () => {
     run(r, root, person({ id: 8 }), 0.1, 'p8');
     run(r, root, person({ id: 8, down: true }), 0.5, 'p8');
     expect(hits).toHaveLength(1);
+  });
+});
+
+describe('running over a body', () => {
+  it('a car rolling over a body that has settled wakes it, reports the front axle then the rear, and shoves it', async () => {
+    await initPhysics();
+    const r = new Ragdolls(new PhysicsWorld(MAINLAND), 4);
+    const axles: number[] = [];
+    r.onRunOver = (car, _x, _z, speed, axle) => {
+      expect(car).toBe(5);
+      expect(speed).toBeCloseTo(10);
+      axles.push(axle);
+    };
+    const { root, bones } = avatar(11);
+    run(r, root, person(), 0.1);
+    run(r, root, person({ alive: false }), 4.5);
+    expect(r.active).toBe(0);
+    const lay = at(bones.get('Pelvis')!);
+    // A car at 10 m/s heading -Z (yaw 0) straight over where they lie, from 7 m behind them to 7 m past.
+    let z = lay.z + 7;
+    for (let t = 0; t < 1.4; t += 1 / 60) {
+      r.setCars([{ id: 5, x: lay.x, z, yaw: 0, speed: 10 }]);
+      r.step(1 / 60);
+      root.position.set(spawn.x, 0, spawn.z);
+      r.track('p7', root, person({ alive: false }), 1 / 60);
+      r.afterAnimation('p7');
+      z -= 10 / 60;
+    }
+    expect(axles).toEqual([Axle.Front, Axle.Rear]);
+    expect(at(bones.get('Pelvis')!).distanceTo(lay)).toBeGreaterThan(0.1);
+    r.dispose();
   });
 });
 

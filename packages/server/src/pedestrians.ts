@@ -393,6 +393,11 @@ export class Pedestrians {
   }
 
   /** Living people as hit targets (live objects, not copies: read them, don't keep them). Someone killed this tick stays listed until the next step; damage ignores the dead. */
+  /** Everyone lying on the ground (dead, or knocked down), for cars rolling over them. */
+  lying(out: Target[]): void {
+    for (const p of this.peds.values()) if (p.health <= 0 || p.downUntil) out.push(p);
+  }
+
   targets(): readonly Target[] {
     return this.alive;
   }

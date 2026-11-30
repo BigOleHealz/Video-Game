@@ -119,6 +119,11 @@ export class Zombies {
   }
 
   /** Living zombies as hit targets (live objects: read them, don't keep them). */
+  /** Everyone lying on the ground (dead, or knocked down), for cars rolling over them. */
+  lying(out: Target[]): void {
+    for (const z of this.zombies.values()) if (z.health <= 0 || z.downUntil) out.push(z);
+  }
+
   targets(): readonly Target[] {
     return this.living;
   }
