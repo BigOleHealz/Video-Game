@@ -42,6 +42,7 @@ import {
   KNOCKDOWN_BLAST_FRACTION,
   KNOCKDOWN_TICKS,
   type BlastEvent,
+  type Ray,
   type InputCommand,
   type VehicleState,
   type ShotEvent,
@@ -104,6 +105,8 @@ export class Combat {
   private vehicleAttacker = new Map<number, number>();
   /** Police officers, once the room has them: shootable, and their hits come through here. */
   police?: Police;
+  /** Aircraft (the police helicopter): shootable, traced after people and before walls. */
+  aircraft?: { trace(ray: Ray, reach: number, view: number): { id: number; t: number } | null; damage(id: number, amount: number, tick: number, attacker: number): void };
   private swings: SwingEvent[] = [];
   /** Someone died holding a weapon they had picked up: it falls where they stood. */
   onDrop?: (weapon: number, x: number, y: number, z: number, tick: number) => void;
@@ -228,8 +231,11 @@ export class Combat {
     // 100 ms a client draws behind, so tracing where they are now misses what the shooter aimed at.
     // Anyone who has died since that tick is left out.
     const targets = this.rewound(view).filter((t) => t.id !== id && this.alive(t.id));
-    const hit = traceTargets(ray, targets, reach);
-    const t = hit ? hit.t : reach;
+    const person = traceTargets(ray, targets, reach);
+    // A helicopter in the line of fire, nearer than anyone, takes the round instead.
+    const air = this.aircraft?.trace(ray, person ? person.t : reach, view) ?? null;
+    const hit = air ? null : person;
+    const t = air ? air.t : hit ? hit.t : reach;
     const to: [number, number, number] = [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t];
     if (this.shots.length < MAX_SHOTS_PER_SNAPSHOT) this.shots.push({ shooter: id, from: [ray.ox, ray.oy, ray.oz], to, target: hit?.id ?? 0, head: hit?.head ?? false });
     if (this.peds) {
@@ -237,7 +243,8 @@ export class Combat {
       this.peds.alarm(to[0], to[2], GUNFIRE_SCARE * 0.5, tick);
       this.peds.witness(id, p.x, p.z, tick);
     }
-    if (hit) this.hurt(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick, id);
+    if (air) this.aircraft!.damage(air.id, weapon.damage, tick, id);
+    else if (hit) this.hurt(hit.id, weapon.damage * (hit.head ? weapon.headshot : 1), tick, id);
     else if (wall?.vehicle !== undefined) this.damageVehicle(wall.vehicle, weapon.damage, tick, id);
     else if (wall?.chunk !== undefined) {
       const total = (this.chunkDamage.get(wall.chunk) ?? 0) + weapon.damage;

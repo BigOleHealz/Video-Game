@@ -42,6 +42,7 @@ import { Police, POLICE_LOOKS } from './police';
 import { Economy } from './economy';
 import { Marina } from './marina';
 import { PatrolBoats } from './patrol-boats';
+import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
 
 /** Sideways speed (m/s) a driver is thrown from their door at. */
@@ -73,6 +74,7 @@ export class Room {
   readonly pursuit: Pursuit;
   /** The marine unit: police boats after suspects in the bay. */
   readonly patrol: PatrolBoats;
+  readonly helis: PoliceHelis;
   /** The East Quay marina's dockmaster and the boats' moorings. */
   readonly marina: Marina;
   readonly peds: Pedestrians;
@@ -117,6 +119,12 @@ export class Room {
     this.patrol.enabled = options.cruisers ?? true;
     // A patrol boat's gunner is one of the officers the stars call for.
     this.police.seated = (id) => this.patrol.gunners(id);
+    // From HELI_STARS a helicopter circles overhead. Shooting it down is a crime against its officers.
+    this.helis = new PoliceHelis(this.sim, this.police, (options.seed ?? 1) + 29);
+    this.helis.enabled = options.cruisers ?? true;
+    this.combat.aircraft = this.helis;
+    this.helis.onCrime = (id, tick) => this.police.record(id, 'officer', tick);
+    this.helis.onCrash = (x, y, z, tick, attacker) => this.combat.blast(x, y, z, tick, 0, attacker);
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
     this.peds.onCall = (id, x, z, tick) => this.police.report(id, x, z, tick);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
@@ -285,6 +293,7 @@ export class Room {
     this.peds.step(this.tick);
     this.pursuit.step(this.tick);
     this.patrol.step(this.tick);
+    this.helis.step(this.tick);
     this.police.step(this.tick);
     this.combat.step(this.tick);
     this.economy.step(this.tick);
