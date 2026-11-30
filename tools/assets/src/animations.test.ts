@@ -29,7 +29,7 @@ describe('retargeted clips', () => {
     // Regression: the Quaternius clips (swim, tread, punches, flinches, the jump) were retargeted with the head
     // and hands turned about 90 degrees off, so a swimmer or jumper stared straight up. A head may nod or tilt,
     // and a swimmer lifts hers to see ahead, but never by anything like a right angle.
-    for (const file of ['female.glb', 'female-jump.glb', 'male.glb']) {
+    for (const file of ['female.glb', 'female-jump.glb', 'female-dive.glb', 'male.glb']) {
       const doc = await io.read(join(import.meta.dirname, '../../../assets/animations/rocketbox', file));
       for (const anim of doc.getRoot().listAnimations()) {
         for (const ch of anim.listChannels()) {

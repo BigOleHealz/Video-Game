@@ -5,6 +5,7 @@ import { TOWER_STATICS } from './towers/geometry';
 import { ESTATE_STATICS } from './estates/geometry';
 import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
+import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
 import { COURT_STATICS } from './leisure/basketball';
 import { VOLLEY_POSTS } from './leisure/volleyball';
@@ -169,6 +170,8 @@ export class PhysicsWorld {
     if (layout.buildings.some((b) => b.kind === 'fuel')) {
       for (const b of FUEL_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     }
+    // The East Quay high-dive tower, where the layout has the marina spine.
+    if (hasDiveTower(layout.lands)) for (const b of DIVE_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The East Quay fuel dock's pump, where the layout has the jetty head.
     if (layout.lands.some((l) => l.name === 'East Quay jetty head')) {
       for (const b of DOCK_PUMP_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));

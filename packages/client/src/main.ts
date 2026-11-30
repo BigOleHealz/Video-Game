@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, isJumping, boatSpec } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, boatSpec } from '@game/shared';
 import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -18,10 +18,11 @@ import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
+import { DiveView, divePose, divePrompt } from './dive-view';
+import { PromptLine } from './prompt-line';
 import { TreasureView } from './treasure-view';
 import { DockUi, rentalBerths } from './dock-ui';
 import { jumpInPrompt } from './jump-prompt';
-import { PromptLine } from './prompt-line';
 import { CasinoForecourtView } from './casino-forecourt';
 import { EstateGroundsView } from './estate-grounds';
 import { Hud } from './hud';
@@ -52,6 +53,7 @@ import { Tracers } from './tracers';
 import { CashBags } from './cash-bags';
 import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
+import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { CarFleet, type CarPose } from './car-fleet';
 import { STYLES, styleIndexFor } from './car-styles';
 import { PedestrianView } from './pedestrians-view';
@@ -88,6 +90,10 @@ const PED_AUDIO_ID = 1_000_000;
 const PLAYER_MODEL = 'characters/civilian-1';
 /** Clips for the player model's skeleton: every female Rocketbox avatar shares rocketbox/female, every male rocketbox/male. */
 const PLAYER_CLIPS = 'rocketbox/female';
+/** The high-dive's climb and jump, for the same skeleton: a small set of its own, fetched only once someone is near the tower or on it. */
+const DIVE_CLIPS = 'rocketbox/female-dive';
+/** Within this of the tower, the dive clips are fetched (well before anyone could reach the ladder). */
+const DIVE_CLIPS_RANGE = 160;
 /** The jump's take-off, air and landing, for the same skeleton. Fetched on the first jump seen, or this long into play: after the first download, which they'd push over budget. */
 const JUMP_CLIPS = 'rocketbox/female-jump';
 /** Strafing and backpedalling clips for players aiming on the move, fetched alongside the jump clips. */
@@ -224,6 +230,12 @@ async function main(): Promise<void> {
   const fuelView = new FuelView(profile.tier !== 'low');
   world.scene.add(fuelView.group);
   disposers.push(() => fuelView.dispose());
+  // The East Quay high-dive, and its climb and jump prompt.
+  const diveView = new DiveView(profile.tier !== 'low', profile.drawDistance);
+  world.scene.add(diveView.group);
+  disposers.push(() => diveView.dispose());
+  const divePromptLine = new PromptLine();
+  disposers.push(() => divePromptLine.dispose());
   const forecourt = new CasinoForecourtView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(forecourt.group);
   disposers.push(() => forecourt.dispose());
@@ -234,6 +246,8 @@ async function main(): Promise<void> {
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
   const anims = haveAssets ? await assets.clipSet(PLAYER_CLIPS).catch(() => null) : null;
+  let diveAnims: Map<string, THREE.AnimationClip> | null = null;
+  let diveAnimsRequested = false;
   let jumpAnims: Map<string, THREE.AnimationClip> | null = null;
   let strafeAnims: { clips: Map<string, THREE.AnimationClip>; info: Record<string, { duration: number; groundSpeed: number }> } | null = null;
   let jumpAnimsRequested = false;
@@ -284,6 +298,7 @@ async function main(): Promise<void> {
         holder.add(model);
         if (anims && gaitInfo) {
           const loco = new Locomotion(model, anims.clips, gaitInfo);
+          if (diveAnims) loco.addDiveClips(diveAnims);
           if (jumpAnims) loco.addJumpClips(jumpAnims);
           if (hoopsAnims) loco.addHoopsClips(hoopsAnims);
           if (strafeAnims) loco.addStrafeClips(strafeAnims.clips, strafeAnims.info);
@@ -504,6 +519,11 @@ async function main(): Promise<void> {
   const jawHeld = new Set<string>();
   const jaw = new THREE.Vector3();
   world.scene.add(fx.group);
+  // Blood: splats where shots hit people and pools under bodies, client-only, per tier (?gore=reduced|off).
+  const goreSettings = goreProfile(profile.tier, loadGoreSetting(location.search));
+  const gore = goreSettings ? new Gore(goreSettings, (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max)?.t ?? null) : null;
+  if (gore) world.scene.add(gore.group);
+  const debugBodies: { key: string; x: number; y: number; z: number }[] = [];
   /** Our last snapshot entry: health, weapon and ammo for the HUD. */
   let selfSnap: PlayerSnapshot | null = null;
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
@@ -541,6 +561,17 @@ async function main(): Promise<void> {
       for (const shot of snapshot.shots) {
         shotsSeen++;
         ragdolls.shot({ tick: snapshot.tick, target: shot.target, from: shot.from, to: shot.to, head: shot.head });
+        if (gore && shot.target) {
+          const body = whereIs(shot.target, snapshot);
+          const dx = shot.to[0] - shot.from[0];
+          const dy = shot.to[1] - shot.from[1];
+          const dz = shot.to[2] - shot.from[2];
+          const len = Math.hypot(dx, dy, dz) || 1;
+          const dir = [dx / len, dy / len, dz / len] as const;
+          const flat = Math.hypot(dir[0], dir[2]) || 1;
+          fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
+          gore.hit(shot.to, dir, body ? body.y - 1.1 : shot.to[1] - 1.1, shot.head);
+        }
         // Our own tracers were drawn when we fired; the server's word only adds the hit marker.
         if (shot.shooter === playerId) {
           lastOwnShot = { tick: snapshot.tick, from: shot.from, to: shot.to, target: shot.target };
@@ -730,6 +761,8 @@ async function main(): Promise<void> {
     get court() { return hoops.latest; },
     get courtCharge() { return hoops.localCharge; },
     get courtPrompt() { return hoops.prompting; },
+    get divePrompt() { return divePromptLine.text; },
+    get dive() { const s = predictor?.state; return s ? { mode: s.mode ?? 0, phase: s.side ?? 0, y: s.y } : null; },
     get courtToast() { return hoops.toast; },
     get ball() { const b = courtView.ball.position; return { x: b.x, y: b.y, z: b.z }; },
     /** Beach volleyball: the court as the server last sent it, the prompt and status line on screen, and the ball as drawn. */
@@ -809,6 +842,18 @@ async function main(): Promise<void> {
     get destroyed() { return sim.destruction.destroyedCount; },
     get debris() { return destructionView.debrisCount; },
     /** Local avatar's animated speed (m/s), or null without baked animations. */
+    /** Gore marks alive (splats, pools) and hits seen; null with ?gore=off. */
+    /** For screenshots and tuning: a bullet hit at a point (spray and splats), and a still body to pool under. */
+    goreHit: (x: number, y: number, z: number, dx: number, dz: number, head = false) => {
+      if (!gore) return;
+      fx.spray(x, y, z, dx, dz, (head ? 1.8 : 1) * gore.profile.spray);
+      gore.hit([x, y, z], [dx, 0, dz], y - 1.3, head);
+    },
+    goreBody: (x: number, y: number, z: number, on = true) => {
+      debugBodies.length = 0;
+      if (on) debugBodies.push({ key: 'debug', x, y, z });
+    },
+    get gore() { return gore ? { ...gore.marks, hits: gore.hits } : null; },
     get gaitSpeed() { return locomotion.get(playerId)?.speed ?? null; },
     get strafeWeights() { return locomotion.get(playerId)?.strafeWeights ?? null; },
     remotes: [] as PlayerSnapshot[],
@@ -1240,6 +1285,7 @@ async function main(): Promise<void> {
     jawHeld.clear();
     for (const key of jawHolding) jawHeld.add(key);
     ragdolls.step(frameDt);
+    gore?.update(frameDt, [...ragdolls.bodies().filter((b) => !b.simulating), ...debugBodies]);
     const modes = new Map<number, Mode>();
     const viewTick = Math.round(estimatedTick - INTERP_DELAY_TICKS);
     const swimmers = new Set<number>(remotes.filter(swimmingPose).map((p) => p.id));
@@ -1252,6 +1298,15 @@ async function main(): Promise<void> {
     if (mine?.visible && self && selfSnap) modes.set(playerId, ragdolls.track(`p${playerId}`, mine, { id: playerId, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y, alive: selfSnap.health > 0, down: selfSnap.down, tick: buffer.latestTick }, frameDt, () => locomotion.get(playerId)?.getUp() ?? null));
     // Carjack door pull: progress through the pull from the ticks left (ours from prediction, so it starts on time).
     // The walk round to the door is ordinary locomotion; the pull layer covers only the time at the door.
+    // The high-dive's clips: fetched the first time we're near the tower or see anyone on it.
+    if (haveAssets && !diveAnimsRequested && self && (Math.hypot(self.x - DIVE_TOWER.x, self.z - DIVE_TOWER.z) < DIVE_CLIPS_RANGE || remotes.some((p) => p.mode === MoveMode.Dive))) {
+      diveAnimsRequested = true;
+      void assets.clipSet(DIVE_CLIPS).then((set) => {
+        if (!set) return;
+        diveAnims = set.clips;
+        for (const loco of locomotion.values()) loco.addDiveClips(set.clips);
+      }).catch((e: unknown) => console.warn('dive clips failed to load', e));
+    }
     // The jump clips: on the first jump anyone makes, or once the first download is well over.
     playSeconds += frameDt;
     if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || remotes.some((p) => isJumping(p)))) {
@@ -1281,6 +1336,8 @@ async function main(): Promise<void> {
         }).catch((e: unknown) => console.warn('basketball clips failed to load', e));
       }
       loco.doorPull = pulls.get(id) ?? null;
+      const diver = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
+      loco.dive = diver ? divePose(diver) : null;
       loco.pullSeconds = JACK_TICKS * TICK_DT;
       const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : null;
@@ -1345,8 +1402,10 @@ async function main(): Promise<void> {
       const me = predictor?.state;
       if (me && inWater(me)) beenInWater = true;
       mapUi.update({ x: self.x, z: self.z, yaw: input.yaw, driving: driving !== 0, speed: own?.speed ?? 0 }, frameDt);
-      // The dock's hire prompt sits in the same spot and wins where both apply.
-      jumpLine.show(me && !dockUi.prompting ? jumpInPrompt(me, !driving, touchUi, CITY.lands, beenInWater) : null);
+      // The high-dive's climb and jump prompt wins, then the dock's hire prompt, which sits in the same spot.
+      const dive = me && !me.ride ? divePrompt(me, !driving, touchUi) : null;
+      divePromptLine.show(dive);
+      jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !driving, touchUi, CITY.lands, beenInWater) : null);
     } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     // Snapshots carry no height for people on foot: the Beach Club's cast stand on its deck.
@@ -1455,7 +1514,8 @@ async function main(): Promise<void> {
       skateUi.frame(sim.rides, playerId, me, !car, now);
       // The touch buttons say what they do on the court and on a ride.
       const playing = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
-      input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : '';
+      const dive = divePromptLine.text ? (me.mode ? 'JUMP' : 'CLIMB') : '';
+      input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
       input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, estateEntrances);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
@@ -1464,6 +1524,7 @@ async function main(): Promise<void> {
     }
     frame.setNight(world.night);
     lamps.update(target);
+    diveView.update(camera.position);
     smallCull.update(camera);
     frame.render();
   });
@@ -1510,6 +1571,7 @@ async function main(): Promise<void> {
     spears.dispose();
     bags.dispose();
     fx.dispose();
+    gore?.dispose();
     for (const f of fleets) f.dispose();
     marine.dispose();
     underwater.dispose();

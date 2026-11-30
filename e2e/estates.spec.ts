@@ -25,7 +25,7 @@ test.afterAll(async () => {
 interface GameDebug {
   playerId: number;
   snapshots: number;
-  self: { x: number; z: number } | null;
+  self: { x: number; z: number; vx: number; vz: number } | null;
   estateRoom: string | null;
   estates: { safes: { phase: string; cracker: number; progress: number }[] } | null;
   cash: number;
@@ -42,20 +42,33 @@ async function join(page: Page): Promise<number> {
   return game(page, (g) => g.playerId);
 }
 
-/** Walks to within `reach` metres of a point, steering at it as it goes. */
+/**
+ * Walks to within `reach` metres of a point, steering at it as it goes, and comes to a stop there. On a slow runner a frame
+ * can carry the player most of a metre past the point before the key is let go, so it checks where they stopped and walks
+ * back (at a walk, Alt) until they stand within `reach`.
+ */
 async function walkTo(page: Page, x: number, z: number, reach = 1): Promise<void> {
-  await game(page, (g) => g.press('KeyW', true));
-  await expect
-    .poll(
-      async () => {
-        const s = (await game(page, (g) => g.self))!;
-        await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
-        return Math.hypot(s.x - x, s.z - z);
-      },
-      { timeout: 90_000, intervals: [100] },
-    )
-    .toBeLessThan(reach);
-  await game(page, (g) => g.press('KeyW', false));
+  for (let attempt = 0; ; attempt++) {
+    const walk = attempt > 0;
+    if (walk) await game(page, (g) => g.press('AltLeft', true));
+    await game(page, (g) => g.press('KeyW', true));
+    await expect
+      .poll(
+        async () => {
+          const s = (await game(page, (g) => g.self))!;
+          await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
+          return Math.hypot(s.x - x, s.z - z);
+        },
+        { timeout: 90_000, intervals: [100] },
+      )
+      .toBeLessThan(reach);
+    await game(page, (g) => g.press('KeyW', false));
+    if (walk) await game(page, (g) => g.press('AltLeft', false));
+    await expect.poll(async () => { const s = (await game(page, (g) => g.self))!; return Math.hypot(s.vx, s.vz); }, { timeout: 30_000, intervals: [100] }).toBeLessThan(0.05);
+    const s = (await game(page, (g) => g.self))!;
+    if (Math.hypot(s.x - x, s.z - z) < reach) return;
+    expect(attempt, `stopped ${Math.hypot(s.x - x, s.z - z).toFixed(2)} m from (${x}, ${z})`).toBeLessThan(3);
+  }
 }
 
 const tapUse = async (page: Page): Promise<void> => {
