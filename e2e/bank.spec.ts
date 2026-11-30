@@ -57,25 +57,46 @@ async function join(page: Page): Promise<void> {
  * Walks to within `reach` metres of each point in turn, steering at it as it goes. A slow client can carry the player
  * a metre past the last point after W comes up (the vault's prompts need 1.05 m), so it checks where the player
  * came to rest and steps back in, up to five times.
+ *
+ * The last 2.5 m are walked at walking pace (Alt): the poll re-aims and samples the distance only every few hundred
+ * milliseconds on a busy runner, and at the 3.4 m/s default pace the player crossed more than twice `reach` between
+ * samples, so they overshot, turned and overshot again without ever being sampled within reach (#89: 0.79 to 1.28 m
+ * short of the vault door for the full 90 s with nothing in the way). At 1.6 m/s a pass through the point is always
+ * sampled within reach. Reading, aiming and the keys go in one evaluate, so there's no round trip between them.
  */
 async function walk(page: Page, points: [number, number][], reach = 1, sprint = false): Promise<void> {
   if (sprint) await game(page, (g) => g.press('ShiftLeft', true));
-  const approach = async (x: number, z: number, within: number) => {
-    await game(page, (g) => g.press('KeyW', true));
+  const track: string[] = [];
+  const approach = async (x: number, z: number, within: number, last: boolean) => {
     await expect
       .poll(
         async () => {
-          const s = (await game(page, (g) => g.self))!;
-          await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
-          return Math.hypot(s.x - x, s.z - z);
+          const d = await page.evaluate(([tx, tz, near, slow]) => {
+            const g = (window as unknown as { __game: GameDebug }).__game;
+            const s = g.self!;
+            const away = Math.hypot(s.x - tx!, s.z - tz!);
+            const careful = !!slow && away < 2.5;
+            if (careful) g.press('ShiftLeft', false);
+            g.press('AltLeft', careful);
+            g.setYaw(Math.atan2(-(tx! - s.x), -(tz! - s.z)));
+            g.press('KeyW', away >= near!);
+            return away;
+          }, [x, z, within, last ? 1 : 0]);
+          track.push(d.toFixed(2));
+          if (track.length > 40) track.shift();
+          return d;
         },
         { timeout: 90_000, intervals: [100] },
       )
-      .toBeLessThan(within);
+      .toBeLessThan(within)
+      .catch((e: Error) => {
+        throw new Error(`${e.message}
+heading for (${x}, ${z}); last distances: ${track.join(' ')}`);
+      });
   };
   for (const [i, [x, z]] of points.entries()) {
     const last = i === points.length - 1;
-    await approach(x, z, last ? reach : Math.max(reach, 1.5));
+    await approach(x, z, last ? reach : Math.max(reach, 1.5), last);
     if (!last) continue;
     if (sprint) await game(page, (g) => g.press('ShiftLeft', false));
     for (let tries = 0; tries < 5; tries++) {
@@ -83,10 +104,11 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
       await page.waitForTimeout(400);
       const s = (await game(page, (g) => g.self))!;
       if (Math.hypot(s.x - x, s.z - z) < reach) break;
-      await approach(x, z, reach);
+      await approach(x, z, reach, true);
     }
   }
   await game(page, (g) => g.press('KeyW', false));
+  await game(page, (g) => g.press('AltLeft', false));
   if (sprint) await game(page, (g) => g.press('ShiftLeft', false));
   await page.waitForTimeout(400);
 }
