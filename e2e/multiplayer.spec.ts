@@ -452,7 +452,6 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
     dead.sort((m, n) => rank(m) - rank(n));
     return dead[0] ? { x: dead[0].x, z: dead[0].z, away: Math.round(Math.hypot(dead[0].x - me.x, dead[0].z - me.z)) } : null;
   });
-  await join(b);
   // An officer turns up, and the other player sees the same one.
   const officers = (page: Page) => game(page, (g) => (g as unknown as Debug).peds.filter((q) => q.look >= 128 && q.health > 0).map((q) => q.id));
   await expect.poll(async () => (await officers(a)).length, { timeout: 10_000 }).toBeGreaterThan(0).catch(async (e: Error) => {
@@ -461,6 +460,10 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
     const seen = await game(a, (g) => JSON.stringify({ me: g.self && [g.self.x, g.self.z], wanted: (g as unknown as Debug).wanted, officers: (g as unknown as Debug).peds.filter((q) => q.look >= 128).map((q) => [q.id, q.x, q.z, q.health]), cars: (g as unknown as { vehicles: { id: number; x: number; z: number; police?: boolean }[] }).vehicles.filter((v) => v.police).map((v) => [v.id, v.x, v.z]) }));
     throw new Error(`${e.message}\n${seen}`);
   });
+  // B joins only once A has an officer on them. One star with no officer in sight lapses after 10 s (ESCAPE_TICKS), and
+  // a software-rendered join can take longer than that: joining first let A's star lapse and the police stand down
+  // before anyone was counted (A back at 'clear' with no officers, twice on slow shards).
+  await join(b);
   const [cop] = await officers(a);
   // B has only just joined: its first frames wait on loading and compiling, so give it longer.
   await expect.poll(async () => (await officers(b)).includes(cop!), { timeout: 20_000 }).toBe(true);
