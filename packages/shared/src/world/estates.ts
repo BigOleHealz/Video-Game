@@ -2,14 +2,14 @@ import type { StaticBox } from '../casino/geometry';
 
 /**
  * Lantern Point's estate grounds: lawns, paved drives, clipped hedges, gate piers, pools and topiary round
- * Palazzo Mare (the north-east block, x 8..41, z -458..-427) and Casa Luma (the south-west block, x -41..-8,
- * z -411..-378), and the formal garden on the empty north-west block between them. Everything solid here is
+ * Palazzo Mare (the north-east block, x 8..41, z -476..-445) and Casa Luma (the south-west block, x -41..-8,
+ * z -429..-396), and the formal garden on the empty north-west block between them. Everything solid here is
  * also a collider (GROUNDS_STATICS), so the server, the client's prediction and bullets all agree on it.
  *
  * Each estate is entered through a gate in the hedge on its street side, on the house's centre line:
  * Palazzo Mare's 4 m drive runs north from the south street to the house; Casa Luma's gate opens into the
  * court between its wings, with a clear 4 m walk to its door. The estate heists' doors (estateDoors) are on these
- * lines: Palazzo Mare's at (25, -435.8), Casa Luma's at (-25, -399.8). Rects are [west, north, east, south] in world metres.
+ * lines: Palazzo Mare's at (25, -453.8), Casa Luma's at (-25, -417.8). Rects are [west, north, east, south] in world metres.
  */
 export type Rect = readonly [west: number, north: number, east: number, south: number];
 
@@ -54,64 +54,64 @@ export interface EstateGrounds {
 export const ESTATE_GROUNDS: EstateGrounds = {
   lawns: [
     // Palazzo Mare: the front garden facing the south street, and the strip behind the house.
-    [8, -437, 41, -427],
-    [8, -458, 41, -451],
+    [8, -455, 41, -445],
+    [8, -476, 41, -469],
     // The formal garden on the north-west block.
-    [-41, -458, -8, -427],
+    [-41, -476, -8, -445],
     // Casa Luma: the court between the wings, and the front strip on the south street.
-    [-32.6, -401, -17.4, -384],
-    [-41, -384, -8, -378],
+    [-32.6, -419, -17.4, -402],
+    [-41, -402, -8, -396],
   ],
   paths: [
     // Palazzo Mare's drive, from the gate to the house.
-    [PALAZZO_GATE.x - 2, -437, PALAZZO_GATE.x + 2, -427],
+    [PALAZZO_GATE.x - 2, -455, PALAZZO_GATE.x + 2, -445],
     // The north-west garden's cross paths, meeting at its middle.
-    [-26, -458, -23, -427],
-    [-41, -444, -8, -441],
-    // Casa Luma: a 4 m walk from the gate, through the court between its pools, to the front door (-25, -399.8).
-    [LUMA_GATE.x - 2, -401, LUMA_GATE.x + 2, -378],
-    [-32.6, -398, -17.4, -387],
+    [-26, -476, -23, -445],
+    [-41, -462, -8, -459],
+    // Casa Luma: a 4 m walk from the gate, through the court between its pools, to the front door (-25, -417.8).
+    [LUMA_GATE.x - 2, -419, LUMA_GATE.x + 2, -396],
+    [-32.6, -416, -17.4, -405],
   ],
   hedges: [
     // Palazzo Mare: the street side with the gate gap, and both sides of the block.
-    hedgeEW(8.4, PALAZZO_GATE.x - PALAZZO_GATE.half, -427.4),
-    hedgeEW(PALAZZO_GATE.x + PALAZZO_GATE.half, 40.6, -427.4),
-    hedgeNS(8.4, -457.6, -427.8),
-    hedgeNS(40.6, -457.6, -427.8),
+    hedgeEW(8.4, PALAZZO_GATE.x - PALAZZO_GATE.half, -445.4),
+    hedgeEW(PALAZZO_GATE.x + PALAZZO_GATE.half, 40.6, -445.4),
+    hedgeNS(8.4, -475.6, -445.8),
+    hedgeNS(40.6, -475.6, -445.8),
     // The north-west garden: a low border round the block, open where the cross paths meet the sidewalks.
-    hedgeEW(-40.6, -26.2, -427.4, 0.9),
-    hedgeEW(-22.8, -8.4, -427.4, 0.9),
-    hedgeEW(-40.6, -26.2, -457.6, 0.9),
-    hedgeEW(-22.8, -8.4, -457.6, 0.9),
-    hedgeNS(-40.6, -457.2, -444.2, 0.9),
-    hedgeNS(-40.6, -440.8, -427.8, 0.9),
-    hedgeNS(-8.4, -457.2, -444.2, 0.9),
-    hedgeNS(-8.4, -440.8, -427.8, 0.9),
+    hedgeEW(-40.6, -26.2, -445.4, 0.9),
+    hedgeEW(-22.8, -8.4, -445.4, 0.9),
+    hedgeEW(-40.6, -26.2, -475.6, 0.9),
+    hedgeEW(-22.8, -8.4, -475.6, 0.9),
+    hedgeNS(-40.6, -475.2, -462.2, 0.9),
+    hedgeNS(-40.6, -458.8, -445.8, 0.9),
+    hedgeNS(-8.4, -475.2, -462.2, 0.9),
+    hedgeNS(-8.4, -458.8, -445.8, 0.9),
     // Casa Luma: the street side with the gate gap.
-    hedgeEW(-40.6, LUMA_GATE.x - LUMA_GATE.half, -378.4),
-    hedgeEW(LUMA_GATE.x + LUMA_GATE.half, -8.4, -378.4),
+    hedgeEW(-40.6, LUMA_GATE.x - LUMA_GATE.half, -396.4),
+    hedgeEW(LUMA_GATE.x + LUMA_GATE.half, -8.4, -396.4),
   ],
   piers: [
-    { x: PALAZZO_GATE.x - PALAZZO_GATE.half - PIER_SIZE / 2, z: -427.4 },
-    { x: PALAZZO_GATE.x + PALAZZO_GATE.half + PIER_SIZE / 2, z: -427.4 },
-    { x: LUMA_GATE.x - LUMA_GATE.half - PIER_SIZE / 2, z: -378.4 },
-    { x: LUMA_GATE.x + LUMA_GATE.half + PIER_SIZE / 2, z: -378.4 },
+    { x: PALAZZO_GATE.x - PALAZZO_GATE.half - PIER_SIZE / 2, z: -445.4 },
+    { x: PALAZZO_GATE.x + PALAZZO_GATE.half + PIER_SIZE / 2, z: -445.4 },
+    { x: LUMA_GATE.x - LUMA_GATE.half - PIER_SIZE / 2, z: -396.4 },
+    { x: LUMA_GATE.x + LUMA_GATE.half + PIER_SIZE / 2, z: -396.4 },
   ],
   pools: [
     // Palazzo Mare's twin reflecting pools either side of the drive.
-    { rect: [12, -434.5, 20, -430] },
-    { rect: [30, -434.5, 38, -430] },
+    { rect: [12, -452.5, 20, -448] },
+    { rect: [30, -452.5, 38, -448] },
     // Casa Luma's court: two pools flanking the walk to the door, which stays clear from x -27 to -23.
-    { rect: [-31.8, -397, -27.6, -388] },
-    { rect: [-22.4, -397, -18.2, -388] },
+    { rect: [-31.8, -415, -27.6, -406] },
+    { rect: [-22.4, -415, -18.2, -406] },
   ],
   topiary: [
     // Palazzo Mare: a pair either side of the drive at the house, and at the pools' outer corners.
-    { x: 21.5, z: -436 }, { x: 28.5, z: -436 }, { x: 11, z: -429 }, { x: 39, z: -429 },
+    { x: 21.5, z: -454 }, { x: 28.5, z: -454 }, { x: 11, z: -447 }, { x: 39, z: -447 },
     // The north-west garden: round the crossing.
-    { x: -28, z: -446 }, { x: -21, z: -446 }, { x: -28, z: -439 }, { x: -21, z: -439 },
+    { x: -28, z: -464 }, { x: -21, z: -464 }, { x: -28, z: -457 }, { x: -21, z: -457 },
     // Casa Luma's court corners.
-    { x: -31.4, z: -399.8 }, { x: -18.6, z: -399.8 }, { x: -31.4, z: -385.2 }, { x: -18.6, z: -385.2 },
+    { x: -31.4, z: -417.8 }, { x: -18.6, z: -417.8 }, { x: -31.4, z: -403.2 }, { x: -18.6, z: -403.2 },
   ],
 };
 

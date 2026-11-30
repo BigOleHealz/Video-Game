@@ -45,19 +45,19 @@ export interface School {
 }
 
 /**
- * The schools: coral fish and a barracuda patrol over the East Quay reef (about 115, -430), spadefish off the ends
+ * The schools: coral fish and a barracuda patrol over the East Quay reef (about 115, -448), spadefish off the ends
  * of the marina fingers and the jetty, and barracuda out past the reef. Every fish keeps 0.6 m of water under its
  * centre and clears the seawalls (spearfish.test.ts walks every fish for five minutes, calm and startled, to check).
  */
 export const SCHOOLS: readonly School[] = [
-  { kind: FishKind.Spadefish, x: 102, z: -438, depth: 1.64, rx: 3, rz: 1.8, count: 7 },
-  { kind: FishKind.Coral, x: 108, z: -422, depth: 1.34, rx: 3, rz: 2, count: 9 },
-  { kind: FishKind.Coral, x: 122, z: -440, depth: 1.39, rx: 3.5, rz: 2.4, count: 10 },
-  { kind: FishKind.Barracuda, x: 135, z: -412, depth: 1.83, rx: 5.6, rz: 3, count: 3 },
-  { kind: FishKind.Coral, x: 116, z: -454, depth: 1.23, rx: 3.4, rz: 1.8, count: 8 },
-  { kind: FishKind.Spadefish, x: 103, z: -396, depth: 1.56, rx: 4.5, rz: 2.4, count: 6 },
-  { kind: FishKind.Barracuda, x: 150, z: -470, depth: 1.71, rx: 6.4, rz: 3.2, count: 3 },
-  { kind: FishKind.Coral, x: 92, z: -370, depth: 1.12, rx: 4, rz: 2.3, count: 8 },
+  { kind: FishKind.Spadefish, x: 102, z: -456, depth: 1.64, rx: 3, rz: 1.8, count: 7 },
+  { kind: FishKind.Coral, x: 108, z: -440, depth: 1.34, rx: 3, rz: 2, count: 9 },
+  { kind: FishKind.Coral, x: 122, z: -458, depth: 1.39, rx: 3.5, rz: 2.4, count: 10 },
+  { kind: FishKind.Barracuda, x: 135, z: -430, depth: 1.83, rx: 5.6, rz: 3, count: 3 },
+  { kind: FishKind.Coral, x: 116, z: -472, depth: 1.23, rx: 3.4, rz: 1.8, count: 8 },
+  { kind: FishKind.Spadefish, x: 103, z: -414, depth: 1.56, rx: 4.5, rz: 2.4, count: 6 },
+  { kind: FishKind.Barracuda, x: 150, z: -488, depth: 1.71, rx: 6.4, rz: 3.2, count: 3 },
+  { kind: FishKind.Coral, x: 92, z: -388, depth: 1.12, rx: 4, rz: 2.3, count: 8 },
 ];
 
 /** Every fish in the bay, in key order: school by school. */

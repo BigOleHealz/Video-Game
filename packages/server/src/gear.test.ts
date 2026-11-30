@@ -70,7 +70,7 @@ describe('Gear', () => {
     const { room, id, at } = setup(1000);
     at(GEAR_DESK.x, GEAR_DESK.z);
     room.gear.action(id, GearActionCode.Buy, SCUBA);
-    room.sim.setPlayer(id, { x: 110, y: SWIM_REST_Y - 1.5, z: -425, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim });
+    room.sim.setPlayer(id, { x: 110, y: SWIM_REST_Y - 1.5, z: -443, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim });
     let seq = 0;
     for (let i = 0; i < (BREATH + 10) * 30; i++) {
       room.receiveInputs(id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Dive } satisfies InputCommand]);
