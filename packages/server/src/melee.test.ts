@@ -4,6 +4,7 @@ import {
   initPhysics,
   isDead,
   MAX_HEALTH,
+  PUNCH_WINDUP,
   PICKUP_RESPAWN_TICKS,
   PICKUP_SPOTS,
   RESPAWN_TICKS,
@@ -20,6 +21,7 @@ beforeAll(() => initPhysics());
 
 const bat = WEAPONS[Weapon.Bat]!;
 const sword = WEAPONS[Weapon.Sword]!;
+const fists = WEAPONS[Weapon.Fists]!;
 
 /** A at (-2, 10) facing north (-Z), B `gap` metres in front of them. A holds `weapon`. */
 function scuffle(gap = 1.4, weapon: number = Weapon.Bat) {
@@ -36,7 +38,10 @@ function scuffle(gap = 1.4, weapon: number = Weapon.Bat) {
     }
   };
   room.step();
-  if (weapon !== Weapon.Carbine) expect(room.combat.give(a.id, weapon, room.tick)).toBe(true);
+  // Carried from the start (the carbine is in hand, fists a switch away), or picked up.
+  if (STARTING_WEAPONS & weaponBit(weapon)) {
+    if (weapon !== Weapon.Carbine) send(a.id, 0, { select: weapon });
+  } else expect(room.combat.give(a.id, weapon, room.tick)).toBe(true);
   // Past the switch delay.
   for (let i = 0; i < 10; i++) room.step();
   room.combat.takeSwings();
@@ -108,6 +113,33 @@ describe('melee', () => {
     expect(room.combat.takeSwings().at(-1)).toEqual({ attacker: a.id, kind: 'vehicle', target: 1 });
   });
 
+  it('fists are always to hand: a punch lands on the street-fight wind-up, a swing then a hit', () => {
+    const { room, a, b, send, health } = scuffle(1.0, Weapon.Fists);
+    expect(room.combat.arms.get(a.id)!.weapon).toBe(Weapon.Fists);
+    expect(fists.windup).toBe(PUNCH_WINDUP);
+    send(a.id, Buttons.Fire);
+    expect(room.combat.takeSwings()).toEqual([{ attacker: a.id, kind: 'swing', target: 0 }]);
+    send(a.id, 0, {}, fists.windup! - 1);
+    expect(health()).toBe(MAX_HEALTH);
+    send(a.id, 0, {}, 1);
+    expect(health()).toBeCloseTo(MAX_HEALTH - fists.damage);
+    expect(room.combat.takeSwings()).toEqual([{ attacker: a.id, kind: 'person', target: b.id }]);
+  });
+
+  it('a fist has a shorter reach than the bat', () => {
+    const s = scuffle(1.4, Weapon.Fists);
+    s.send(s.a.id, Buttons.Fire, {}, fists.windup! + 1);
+    expect(s.health()).toBe(MAX_HEALTH);
+  });
+
+  it('fists are never dropped: dying keeps them, and the guns stay the starting loadout', () => {
+    expect(STARTING_WEAPONS).toBe(weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Fists));
+    const { room, a } = scuffle(1.4, Weapon.Fists);
+    room.combat.hurt(a.id, MAX_HEALTH * 2, room.tick);
+    for (let i = 0; i < RESPAWN_TICKS + 2; i++) room.step();
+    expect(room.combat.arms.get(a.id)!.owned & weaponBit(Weapon.Fists)).toBeTruthy();
+  });
+
   it('a wall between you and them blocks the swing', () => {
     // A west of the café's west wall (x 9), B inside it, 1.6 m apart through the wall.
     const room = new Room();
@@ -136,6 +168,8 @@ describe('weapon inventory', () => {
     expect(arms.weapon).toBe(Weapon.Sidearm);
     room.combat.give(a.id, Weapon.Sword, room.tick);
     expect(arms.weapon).toBe(Weapon.Sword);
+    send(a.id, Buttons.Switch);
+    expect(arms.weapon).toBe(Weapon.Fists);
     send(a.id, Buttons.Switch);
     expect(arms.weapon).toBe(Weapon.Carbine);
     send(a.id, Buttons.Switch);

@@ -65,7 +65,10 @@ export function styleFor(b: Footprint): Style {
     case 'apartments':
       return 'balcony';
     case 'hero':
-      // One hero is a Deco hotel, the rest are glass; the hotel is the one with a name that says so.
+      // One hero tower is a Deco hotel, the rest are glass; the hotel is the one with a name that says so. On
+      // Lantern Point, Palazzo Mare is limestone with bronze trim and Casa Luma (with its wings) modern glass, until
+      // the estates get facades of their own.
+      if (b.id === 'estate-palazzo-mare') return 'bank';
       return b.name?.startsWith('Hotel') ? 'hotel' : 'glass';
     case 'tower':
       return b.h >= 26 ? 'glass' : (['deco', 'balcony'] as const)[hash(b.id) % 2]!;
