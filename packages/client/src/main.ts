@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, BREATH, inWater, isBoat, MoveMode, seabedY, SWIM_DRAFT, SWIM_REST_Y, WATER_LEVEL, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, wheelAngle, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, BREATH, inWater, isBoat, MoveMode, seabedY, SWIM_DRAFT, SWIM_REST_Y, WATER_LEVEL, MarinePhase, type MarineSnapshot, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
@@ -30,6 +30,7 @@ import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
 import { GameAudio } from './audio/game-audio';
 import { Marine } from './marine';
+import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
 
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
@@ -222,6 +223,14 @@ async function main(): Promise<void> {
   world.scene.add(tracers.mesh);
   const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28 });
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low');
+  // Sharks, dolphins and manatees, and the blood a bite leaves in the water.
+  const seaLife = new SeaLife(haveAssets ? assets : null, profile.marine);
+  world.scene.add(seaLife.group);
+  seaLife.onBlood = (x, y, z, amount) => fx.blood(x, y, z, amount);
+  if (haveAssets) void seaLife.warm(renderer, world.scene, camera);
+  /** Bodies a shark has hold of, by ragdoll key, so they're let go when it does. */
+  const held = new Set<string>();
+  const jaw = new THREE.Vector3();
   world.scene.add(fx.group);
   /** Our last snapshot entry: health, weapon and ammo for the HUD. */
   let selfSnap: PlayerSnapshot | null = null;
@@ -242,7 +251,7 @@ async function main(): Promise<void> {
     onSnapshot(snapshot) {
       snapshotCount++;
       lastSnapshotAt = performance.now();
-      buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles, snapshot.peds);
+      buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles, snapshot.peds, snapshot.marine);
       // Traffic that left the map (or a cleared wreck) leaves our prediction's world too.
       if (sim.vehicles.size > snapshot.vehicles.length || snapshot.vehicles.some((v) => !sim.vehicles.has(v.id))) {
         const live = new Set(snapshot.vehicles.map((v) => v.id));
@@ -318,6 +327,8 @@ async function main(): Promise<void> {
     peds: [] as PedSnapshot[],
     get pedsDrawn() { return pedView.drawn; },
     /** Ragdolls: limp bodies drawn, how many of them simulate, and how many have gone limp since load. */
+    get seaLife() { return { drawn: seaLife.drawn, bites: seaLife.bites }; },
+    marine: [] as MarineSnapshot[],
     get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
@@ -557,6 +568,20 @@ async function main(): Promise<void> {
     }
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
+    // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
+    const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
+    debug.marine = animals;
+    seaLife.update(animals, camera, frameDt);
+    const holding = new Set<string>();
+    for (const a of animals) {
+      if (a.phase !== MarinePhase.Feed || !a.target || !seaLife.jaws(a.id, jaw)) continue;
+      const key = `p${a.target}`;
+      holding.add(key);
+      ragdolls.hold(key, jaw);
+    }
+    for (const key of held) if (!holding.has(key)) ragdolls.hold(key, null);
+    held.clear();
+    for (const key of holding) held.add(key);
     ragdolls.step(frameDt);
     const modes = new Map<number, Mode>();
     const viewTick = Math.round(estimatedTick - INTERP_DELAY_TICKS);
@@ -639,6 +664,7 @@ async function main(): Promise<void> {
     fx.dispose();
     fleet.dispose();
     marine.dispose();
+    seaLife.dispose();
     pedView.dispose();
     ragdolls.dispose();
     weapons.dispose();
