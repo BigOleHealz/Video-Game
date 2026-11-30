@@ -320,7 +320,7 @@ export class PedestrianView {
  * animation frames: under a software GPU one frame can take seconds. A hidden tab draws
  * nothing, so this waits until it is shown.
  */
-function framesDrawn(renderer: THREE.WebGPURenderer, n: number): Promise<void> {
+export function framesDrawn(renderer: THREE.WebGPURenderer, n: number): Promise<void> {
   const until = renderer.info.frame + n;
   return new Promise((resolve) => {
     const check = (): void => { if (renderer.info.frame >= until) resolve(); else requestAnimationFrame(check); };

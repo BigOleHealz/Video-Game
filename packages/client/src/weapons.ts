@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { framesDrawn } from './pedestrians-view';
 import { Weapon, WEAPONS } from '@game/shared';
 import { batGeometry, rifleGeometry, SPEARGUN, speargunGeometry, swordGeometry } from './weapon-models';
 import { speargunPose } from './speargun';
@@ -732,6 +733,23 @@ export class Weapons {
       this.muzzle(id, this.light.position);
       this.light.intensity = 6;
     }
+  }
+
+  /**
+   * Draws the sidearm once, far under the world, so its geometry is on the GPU before the first officer carries it. Officers
+   * walk the streets from the start now, and a first draw mid-game reads as a hitch and as GPU memory that seems to grow.
+   */
+  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+    const holder = new THREE.Group();
+    holder.position.y = -1000;
+    const id = -1;
+    const v = this.view(id, holder);
+    v.guns[Weapon.Sidearm]!.visible = true;
+    scene.add(holder);
+    await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('weapon warm-up failed', e));
+    await framesDrawn(renderer, 2);
+    scene.remove(holder);
+    this.remove(id);
   }
 
   /** Fades the shared light; call once a frame. */
