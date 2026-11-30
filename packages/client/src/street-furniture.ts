@@ -23,6 +23,9 @@ export class StreetFurnitureView {
   private readonly at = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();
   private loading = false;
+  /** True once every model has loaded (or was found missing), its pipelines are built and every item is drawn. */
+  ready = false;
+  private disposed = false;
 
   constructor(props: readonly KnockableProp[]) {
     this.group.name = 'street-furniture';
@@ -35,8 +38,11 @@ export class StreetFurnitureView {
     }
   }
 
-  /** Fetches the models and draws every item. Safe to call more than once. */
-  async load(assets: AssetLibrary): Promise<void> {
+  /**
+   * Fetches the models, then hands the filled group to `show`, which builds its pipelines off the frame and puts it in
+   * the scene (so the first frame with it drawn doesn't stall on compiling). Safe to call more than once.
+   */
+  async load(assets: AssetLibrary, show: (group: THREE.Group) => Promise<void>): Promise<void> {
     if (this.loading) return;
     this.loading = true;
     await Promise.all(
@@ -61,6 +67,9 @@ export class StreetFurnitureView {
         });
       }),
     );
+    if (this.disposed) return;
+    await show(this.group);
+    this.ready = !this.disposed;
   }
 
   private rest(p: KnockableProp): THREE.Matrix4 {
@@ -90,6 +99,7 @@ export class StreetFurnitureView {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const k of this.kinds.values()) for (const { mesh } of k.meshes) mesh.dispose();
     this.group.removeFromParent();
   }

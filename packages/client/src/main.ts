@@ -593,7 +593,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const firstLamp = sim.props.props.findIndex((p) => p.kind === PropKind.LampPost);
   /** Bins, hydrants, meters, benches and café tables on the sidewalks (sourced models, loaded after the first download). */
   const streetFurniture = new StreetFurnitureView(sim.props.props);
-  world.scene.add(streetFurniture.group);
+  // Into the scene once its models are in and its pipelines built (StreetFurnitureView.load).
+  const showFurniture = async (group: THREE.Group): Promise<void> => {
+    await renderer.compileAsync(group, camera, world.scene).catch((e: unknown) => console.warn('street furniture warm-up failed', e));
+    world.scene.add(group);
+  };
   const propsView = new PropsView(sim, CITY.lands, (id, pose) => {
     const prop = sim.props.props[id]!;
     if (STREET_MODEL[prop.kind]) streetFurniture.place(id, pose);
@@ -1069,7 +1073,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get seaLife() { return { drawn: seaLife.drawn, bites: seaLife.bites }; },
     /** The reef: fish drawn, its last state, the speargun's line and the last catch banner. */
     get birds() { return { drawn: birds.drawn, state: birds.latest, feathers: birds.feathersFlying }; },
-    get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
+    get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
     get reef() { return { drawn: reefFish.drawn, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
@@ -1614,7 +1618,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // The jump clips: on the first jump anyone makes, or once the first download is well over.
     playSeconds += frameDt;
     // The street furniture's models, once the first download is well over (they'd push it over budget).
-    if (haveAssets && playSeconds > JUMP_CLIPS_AFTER) void streetFurniture.load(assets).catch((e: unknown) => console.warn('street furniture failed to load', e));
+    if (haveAssets && playSeconds > JUMP_CLIPS_AFTER) void streetFurniture.load(assets, showFurniture).catch((e: unknown) => console.warn('street furniture failed to load', e));
     if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || isFalling(predictor?.state ?? {}) || remotes.some((p) => isJumping(p) || isFalling(p)))) {
       jumpAnimsRequested = true;
       void assets.clipSet(JUMP_CLIPS).then((set) => {
