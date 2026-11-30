@@ -58,6 +58,10 @@ const REBOARD_RANGE = 30;
 const REBOARD_REACH = 10;
 /** Stuck (pushing at nothing) this long, a cruiser backs off for REVERSE_TICKS. */
 const STUCK_TICKS = 45;
+/** Cruisers stop this far (m, bumper to body) short of anyone on foot in their path. */
+const PEOPLE_GAP = 1.5;
+/** Braking (m/s²) a cruiser plans on when slowing for someone in its path. */
+const PEOPLE_BRAKE = 6;
 const REVERSE_TICKS = 36;
 /** New cruisers appear on a road at least this far from every player, out of their sight when possible. */
 const SPAWN_MIN = 45;
@@ -114,6 +118,8 @@ const forward = (yaw: number): [number, number] => [-Math.sin(yaw), -Math.cos(ya
  */
 export class Pursuit {
   readonly cruisers = new Map<number, Cruiser>();
+  /** Pedestrians on foot, so cruisers don't drive through them (the room sets it). */
+  people?: { targets(): readonly { x: number; z: number }[] };
   /** Off, no cruisers are dispatched (tests of the officers on foot alone). */
   enabled = true;
   private lanes: Lane[];
@@ -446,7 +452,10 @@ export class Pursuit {
     const target = facingAway ? Math.min(want, 6) : want * (1 - Math.min(0.6, Math.abs(err) * 0.5));
     // A positive yaw error is a turn to the left; positive steer turns right.
     const steer = Math.max(-1, Math.min(1, -err * 2.4 - v.spin * 0.12));
-    const throttle = Math.max(-1, Math.min(1, (target - v.speed) * 0.35));
+    // Slow so as to stop short of anyone on foot in the way: players, pedestrians and officers.
+    const gap = this.peopleAhead(v);
+    const safe = gap < Infinity ? Math.sqrt(2 * PEOPLE_BRAKE * Math.max(0, gap - PEOPLE_GAP)) : Infinity;
+    const throttle = Math.max(-1, Math.min(1, (Math.min(target, safe) - v.speed) * 0.35));
     if (throttle > 0.3 && Math.abs(v.speed) < 0.4) c.stuck++;
     else c.stuck = Math.max(0, c.stuck - 2);
     if (c.stuck > STUCK_TICKS) {
@@ -454,6 +463,25 @@ export class Pursuit {
       c.reverse = REVERSE_TICKS;
     }
     this.sim.driveAI(v, { throttle, steer }, TICK_DT);
+  }
+
+  /** Gap (m, from the front bumper) to the nearest person on foot in a car-wide corridor ahead, or Infinity. */
+  private peopleAhead(v: VehicleState): number {
+    const [fx, fz] = forward(v.yaw);
+    const range = CHEETAH.halfLength + 4 + Math.max(0, v.speed) ** 2 / (2 * PEOPLE_BRAKE) + Math.max(0, v.speed) * 0.4;
+    let best = Infinity;
+    const consider = (x: number, z: number): void => {
+      const dx = x - v.x;
+      const dz = z - v.z;
+      const along = dx * fx + dz * fz;
+      if (along <= 0 || along > range) return;
+      if (Math.abs(dx * -fz + dz * fx) > CHEETAH.halfWidth + 0.8) return;
+      best = Math.min(best, along - CHEETAH.halfLength - 0.4);
+    };
+    for (const p of this.sim.players.values()) if (!p.vehicle && !isDead(p)) consider(p.x, p.z);
+    for (const p of this.people?.targets() ?? []) consider(p.x, p.z);
+    for (const o of this.police.targets()) consider(o.x, o.z);
+    return best;
   }
 
   private brake(v: VehicleState): void {

@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Buttons, CASINO_ARRIVE, CHEETAH, ESCAPE_TICKS, initPhysics, MAINLAND, MAX_HEALTH, POLICE_LOOK, type VehicleState } from '@game/shared';
 import { Room } from './room';
+import { PED_COUNT } from './pedestrians';
+import { TRAFFIC_COUNT } from './traffic';
 import { CHASE_SPEED, CRUISER_ID_BASE, ROADBLOCK_STARS } from './pursuit';
 
 beforeAll(() => initPhysics());
@@ -168,5 +170,30 @@ describe('police pursuit', () => {
     expect(fastest).toBeLessThanOrEqual(CHASE_SPEED * 1.1);
     // The whole room tick, on a dev machine: well inside the 33 ms tick at 0.5 CPU.
     expect(perTick).toBeLessThan(4);
+  });
+  it('a cruiser driving off after the police stand down stops for the player on foot in its way instead of running them over', () => {
+    // The end-to-end scene: a player at spawn kills the nearest pedestrian, a cruiser pulls up, the player switches
+    // the police off and runs for the dropped cash. On this seed the leaving cruiser's route crosses their path.
+    const room = new Room(undefined, { police: true, traffic: TRAFFIC_COUNT, peds: PED_COUNT, seed: 4 });
+    const p = room.addPlayer();
+    run(room, 30 * 10);
+    const me0 = room.state(p.id)!;
+    const ped = room.peds.snapshot().filter((q) => q.health > 0).sort((a, b) => Math.hypot(a.x - me0.x, a.z - me0.z) - Math.hypot(b.x - me0.x, b.z - me0.z))[0]!;
+    room.combat.hurt(ped.id, 1000, room.tick, p.id);
+    room.step();
+    const drop = room.dropsFor(p.id)[0]!;
+    run(room, 30 * 8);
+    expect(cruisers(room).length).toBeGreaterThan(0);
+    room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Police }]);
+    room.step();
+    const start = room.state(p.id)!.health;
+    let lowest = start;
+    run(room, 30 * 6, () => {
+      const me = room.state(p.id)!;
+      lowest = Math.min(lowest, me.health);
+      const far = Math.hypot(drop.x - me.x, drop.z - me.z) > 4;
+      room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: -1, yaw: Math.atan2(-(drop.x - me.x), -(drop.z - me.z)), buttons: far ? Buttons.Sprint : 0 }]);
+    });
+    expect(lowest).toBe(start);
   });
 });

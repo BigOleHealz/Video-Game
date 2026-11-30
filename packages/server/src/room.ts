@@ -87,6 +87,7 @@ export class Room {
     this.policeDefault = options.police ?? false;
     this.combat.police = this.police;
     this.pursuit = new Pursuit(this.sim, this.police, this.traffic.lanes, (options.seed ?? 1) + 17);
+    this.pursuit.people = this.peds;
     this.pursuit.enabled = options.cruisers ?? true;
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
