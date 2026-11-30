@@ -184,7 +184,9 @@ async function main(): Promise<void> {
   world.scene.add(pedView.group);
   // Officers carry the sidearm, posed like a player's.
   pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
-  if (haveAssets) void pedView.warm(renderer, world.scene, camera);
+  /** True once the pedestrian and officer cast is loaded and compiled (or there is nothing to warm). */
+  let pedsWarm = !haveAssets;
+  if (haveAssets) void pedView.warm(renderer, world.scene, camera).finally(() => { pedsWarm = true; });
   const fxSeen = new Set<number>();
 
   const input = new InputSampler(renderer.domElement);
@@ -292,6 +294,7 @@ async function main(): Promise<void> {
     vehicles: [] as VehicleSnapshot[],
     peds: [] as PedSnapshot[],
     get pedsDrawn() { return pedView.drawn; },
+    get pedsWarm() { return pedsWarm; },
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },
@@ -312,6 +315,29 @@ async function main(): Promise<void> {
     setTime: (h: number) => { hour = h; world.setTimeOfDay(h); },
     setYaw: (yaw: number) => { input.yaw = yaw; },
     setPitch: (pitch: number) => { input.pitch = pitch; },
+    /**
+     * For tests: aims at a point (over the shoulder, as the server traces the shot) and reports
+     * whether the shot would get there: no wall, car or other player in the way.
+     */
+    aim: (x: number, y: number, z: number): boolean => {
+      const me = predictor?.state;
+      if (!me) return false;
+      let yaw = Math.atan2(-(x - me.x), -(z - me.z));
+      for (let k = 0; k < 3; k++) yaw = Math.atan2(-(x - (me.x + Math.cos(yaw) * SHOULDER_OFFSET)), -(z - (me.z - Math.sin(yaw) * SHOULDER_OFFSET)));
+      const flat = Math.hypot(x - (me.x + Math.cos(yaw) * SHOULDER_OFFSET), z - (me.z - Math.sin(yaw) * SHOULDER_OFFSET));
+      const ray0 = aimRay(me.x, me.y, me.z, yaw, 0);
+      const pitch = Math.atan2(y - ray0.oy, flat);
+      input.yaw = yaw;
+      input.pitch = pitch;
+      const ray = aimRay(me.x, me.y, me.z, yaw, pitch);
+      const dist = Math.hypot(x - ray.ox, y - ray.oy, z - ray.oz);
+      const wall = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, dist)?.t ?? Infinity;
+      if (wall < dist - 0.3) return false;
+      return debug.remotes.every((r) => {
+        const t = (r.x - ray.ox) * ray.dx + (r.z - ray.oz) * ray.dz;
+        return t < 0 || t > dist || Math.hypot(ray.ox + ray.dx * t - r.x, ray.oz + ray.dz * t - r.z) > 1.2;
+      });
+    },
     /** Screenshot camera: [x, y, z, targetX, targetY, targetZ], or null to follow the player again. */
     view: null as number[] | null,
   };
