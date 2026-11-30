@@ -1,3 +1,4 @@
+import { towerPrompt } from './tower-room';
 import {
   BLACKJACK_SEATS,
   BLACKJACK_TABLE,
@@ -152,7 +153,7 @@ export class CasinoUi {
     const changed = near !== this.wasNear;
     this.wasNear = near;
     const taken = this.state?.seats.map((s) => s.player !== 0) ?? [];
-    const line = casinoPrompt({ x, z, inside: this.inside, seated: this.seat >= 0, taken, touch: this.touch });
+    const line = casinoPrompt({ x, z, inside: this.inside, seated: this.seat >= 0, taken, touch: this.touch }) ?? (this.inside ? null : towerPrompt(x, z, this.touch));
     this.hint.style.display = line ? 'block' : 'none';
     if (line) this.hint.textContent = line;
     if (this.state && changed) this.render();

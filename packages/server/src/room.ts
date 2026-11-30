@@ -29,6 +29,7 @@ import {
 import { Bank } from './bank';
 import { Market } from './market';
 import { Casino, type CasinoOptions } from './casino';
+import { Towers } from './towers';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
 import { Traffic } from './traffic';
@@ -66,6 +67,8 @@ export class Room {
   readonly pursuit: Pursuit;
   readonly peds: Pedestrians;
   readonly casino: Casino;
+  /** The hero towers' doors and lifts. */
+  readonly towers: Towers;
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
@@ -124,6 +127,7 @@ export class Room {
     this.peds.onPunch = (_ped, player, tick) => this.combat.hurt(player, PUNCH_DAMAGE, tick);
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
+    this.towers = new Towers(this.sim);
     this.bank = new Bank(this.sim, {
       record: (id, crime, tick) => this.police.record(id, crime, tick),
       hold: (id, tick) => this.police.hold(id, tick),
@@ -139,7 +143,7 @@ export class Room {
     });
     this.economy.onItems = (id, items) => this.market.give(id, items);
     // Officers can't follow anyone into a pocket room; they go by the street door.
-    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : undefined);
+    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : this.towers.doorOf(id));
   }
 
   /** Whether new players start with police heat on (off in tests unless asked for, like traffic). */
@@ -207,7 +211,7 @@ export class Room {
         const input = player.queue.shift()!;
         const was = this.sim.players.get(player.id)?.vehicle ?? 0;
         this.sim.applyInput(player.id, input, TICK_DT);
-        if (input.buttons & Buttons.Use) {
+        if (input.buttons & Buttons.Use && !this.towers.use(player.id)) {
           this.casino.use(player.id, this.tick);
           this.bank.use(player.id);
         }
