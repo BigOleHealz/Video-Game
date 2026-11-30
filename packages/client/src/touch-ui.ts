@@ -9,7 +9,7 @@ const CSS = `
 .tc-knob{width:56px;height:56px;margin:-28px 0 0 -28px;background:rgba(255,255,255,.4)}
 .tc-btn{position:absolute;width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(20,24,30,.45);color:#fff;font:600 13px system-ui,sans-serif;display:none;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}
 .tc-btn.on{background:rgba(255,255,255,.4)}
-.tc-foot .tc-sprint,.tc-foot .tc-fire{display:flex}.tc-swim .tc-fire{display:none}.tc-swim .tc-dive,.tc-swim .tc-rise{display:flex}.tc-car .tc-gas,.tc-car .tc-brake,.tc-car .tc-drift{display:flex}
+.tc-foot .tc-sprint,.tc-foot .tc-fire{display:flex}.tc-swim .tc-fire{display:none}.tc-swim .tc-dive,.tc-swim .tc-rise{display:flex}.tc-car .tc-gas,.tc-car .tc-brake,.tc-car .tc-drift{display:flex}.tc-ride .tc-rise{display:flex}.tc-ride.tc-board .tc-dive,.tc-ride.tc-board .tc-fire{display:flex}.tc-ride .tc-dive{bottom:calc(env(safe-area-inset-bottom) + 28px)}
 .tc-use,.tc-fs{display:flex}
 .tc-foot .tc-jump{display:flex}.tc-swim .tc-jump{display:none}
 .tc-sprint{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
@@ -168,8 +168,14 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   // Keep the car/foot button sets in step with the game.
   const sync = window.setInterval(() => {
     layer.classList.toggle('tc-car', state.driving);
-    layer.classList.toggle('tc-foot', !state.driving);
-    layer.classList.toggle('tc-swim', !state.driving && state.swimming);
+    layer.classList.toggle('tc-foot', !state.driving && !state.riding);
+    layer.classList.toggle('tc-swim', !state.driving && !state.riding && state.swimming);
+    layer.classList.toggle('tc-ride', state.riding);
+    layer.classList.toggle('tc-board', state.riding && state.board);
+    const ride = state.riding ? (state.board ? 'OLLIE' : 'HOP') : 'RISE';
+    if (rise.textContent !== ride) rise.textContent = ride;
+    const under = state.riding ? 'SHOVE' : 'DIVE';
+    if (dive.textContent !== under) dive.textContent = under;
     use.textContent = state.useLabel || (state.driving ? 'EXIT' : 'ENTER');
     const w = state.weapon;
     // The scope switches off with a weapon that has none.

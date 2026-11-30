@@ -50,7 +50,10 @@ export class TouchState {
   driving = false;
   /** True while the local player is in the water; set by the game each frame. */
   swimming = false;
-  /** DIVE and RISE, held while swimming. */
+  /** True while the local player is on a skateboard or bicycle (and which); set by the game each frame. */
+  riding = false;
+  board = true;
+  /** DIVE and RISE, held while swimming (on a ride: SHOVE and OLLIE). */
   dive = false;
   rise = false;
   usePressed = false;
@@ -70,7 +73,8 @@ export class TouchState {
   lookDy = 0;
 
   axes(): TouchAxes {
-    const a = stickToAxes(this.stickX, this.stickY, this.driving);
+    // A ride steers like a car: the stick's sides turn, up pushes, down brakes.
+    const a = stickToAxes(this.stickX, this.stickY, this.driving || this.riding);
     let { moveZ } = a;
     let buttons = a.buttons;
     if (this.driving) {
@@ -79,7 +83,11 @@ export class TouchState {
       if (this.handbrake) buttons |= Buttons.Handbrake;
     } else {
       if (this.sprint) buttons = (buttons & ~Buttons.Walk) | Buttons.Sprint;
-      if (this.swimming) {
+      if (this.riding) {
+        if (this.rise) buttons |= Buttons.Rise;
+        if (this.board && this.dive) buttons |= Buttons.Dive;
+        if (this.board && this.fire) buttons |= Buttons.Fire;
+      } else if (this.swimming) {
         if (this.dive) buttons |= Buttons.Dive;
         if (this.rise) buttons |= Buttons.Rise;
       } else {
