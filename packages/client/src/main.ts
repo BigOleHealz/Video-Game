@@ -279,6 +279,9 @@ async function main(): Promise<void> {
   // Light bars on police cruisers; the nearest also throws real light, except on Low.
   const policeLights = new PoliceLights(16, (car, out) => fleet.bodyMatrix(car, out), profile.tier !== 'low', () => fleet.roof);
   world.scene.add(policeLights.group);
+  // Patrol boats carry a bar on the cabin roof. No real light from these: two more point lights would change every shader.
+  const boatLights = new PoliceLights(4, (boat, out) => marine.matrixOf(boat.id, out), false, () => marine.roof);
+  world.scene.add(boatLights.group);
   if (haveAssets && assets.has(CAR_MODEL)) void assets.instantiate(CAR_MODEL, profile.tier === 'high' ? 0 : 1).then((model) => fleet.setModel(model)).catch((e: unknown) => console.warn('car failed to load', e));
   const carPoses: CarPose[] = [];
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
@@ -569,6 +572,7 @@ async function main(): Promise<void> {
     occupants: {} as Record<number, number>,
     get roof() { return fleet.roof; },
     get policeBars() { return policeLights.drawn; },
+    get boatBars() { return boatLights.drawn; },
     /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
     extraCars: [] as CarPose[],
   };
@@ -874,6 +878,7 @@ async function main(): Promise<void> {
     });
     fleet.update(carPoses, frameDt);
     marine.update(boatPoses, frameDt, target);
+    boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(carPoses, camera, now / 1000);
     drivers.update(carPoses, camera);
     const hostagesDown = bank?.hostages === 'down';
@@ -936,6 +941,7 @@ async function main(): Promise<void> {
     underwater.dispose();
     wetness.dispose();
     policeLights.dispose();
+    boatLights.dispose();
     drivers.dispose();
     pedView.dispose();
     pickupsView.dispose();
