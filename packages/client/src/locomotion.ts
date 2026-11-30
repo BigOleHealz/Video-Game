@@ -92,6 +92,43 @@ export class SpeedEstimator {
   }
 }
 
+/** Crouch layer over locomotion: `in` plays crouchIn once, `hold` loops crouchIdle, `out` plays crouchOut once. */
+export type CrouchPhase = 'stand' | 'in' | 'hold' | 'out';
+export interface CrouchState {
+  phase: CrouchPhase;
+  /** Seconds into the phase's clip. */
+  t: number;
+}
+/** Seconds the crouch layer takes to fade in over locomotion, and back out at the end. */
+export const CROUCH_FADE = 0.25;
+
+/**
+ * Advances the crouch layer one frame. Changing your mind half way reverses from the matching
+ * point of the other clip (halfway down is halfway up), so the body never jumps.
+ */
+export function crouchStep(c: CrouchState, down: boolean, dt: number, inDuration: number, outDuration: number): CrouchState {
+  switch (c.phase) {
+    case 'stand':
+      return down ? { phase: 'in', t: 0 } : c;
+    case 'in':
+      if (!down) return { phase: 'out', t: outDuration * (1 - c.t / inDuration) };
+      return c.t + dt >= inDuration ? { phase: 'hold', t: 0 } : { phase: 'in', t: c.t + dt };
+    case 'hold':
+      return down ? { phase: 'hold', t: c.t + dt } : { phase: 'out', t: 0 };
+    case 'out':
+      if (down) return { phase: 'in', t: inDuration * (1 - c.t / outDuration) };
+      return c.t + dt >= outDuration ? { phase: 'stand', t: 0 } : { phase: 'out', t: c.t + dt };
+  }
+}
+
+/** How much the crouch layer covers locomotion, 0..1. */
+export function crouchWeight(c: CrouchState, outDuration: number): number {
+  if (c.phase === 'stand') return 0;
+  if (c.phase === 'in') return Math.min(1, c.t / CROUCH_FADE);
+  if (c.phase === 'out') return Math.min(1, (outDuration - c.t) / CROUCH_FADE);
+  return 1;
+}
+
 /** Plays idle and blended gaits on one avatar, driven by how fast it actually moves. */
 export class Locomotion {
   private mixer: THREE.AnimationMixer;
@@ -99,6 +136,10 @@ export class Locomotion {
   private gaits: THREE.AnimationAction[];
   private phase = 0;
   private estimator = new SpeedEstimator();
+  private crouchClips: { in: THREE.AnimationAction; hold: THREE.AnimationAction; out: THREE.AnimationAction } | null = null;
+  private crouchState: CrouchState = { phase: 'stand', t: 0 };
+  /** Crouch (hostages, cover) when the clip set has the crouch clips; otherwise ignored. */
+  crouch = false;
 
   /** Smoothed horizontal speed, m/s. */
   get speed(): number {
@@ -124,6 +165,15 @@ export class Locomotion {
       a.timeScale = 0; // timed by the shared phase
       return a;
     });
+    if (clips.has('crouchIn') && clips.has('crouchIdle') && clips.has('crouchOut')) {
+      const timed = (name: string): THREE.AnimationAction => {
+        const a = action(name);
+        a.timeScale = 0; // timed by crouchStep
+        a.setEffectiveWeight(0);
+        return a;
+      };
+      this.crouchClips = { in: timed('crouchIn'), hold: timed('crouchIdle'), out: timed('crouchOut') };
+    }
   }
 
   /** Call once per frame with the avatar's current world position. */
@@ -131,11 +181,27 @@ export class Locomotion {
     if (dt <= 0) return;
     this.estimator.update(dt, position.x, position.z);
 
+    let crouched = 0;
+    const c = this.crouchClips;
+    if (c) {
+      const inD = c.in.getClip().duration;
+      const outD = c.out.getClip().duration;
+      this.crouchState = crouchStep(this.crouchState, this.crouch, dt, inD, outD);
+      const { phase, t } = this.crouchState;
+      crouched = crouchWeight(this.crouchState, outD);
+      c.in.setEffectiveWeight(phase === 'in' ? crouched : 0);
+      c.hold.setEffectiveWeight(phase === 'hold' ? crouched : 0);
+      c.out.setEffectiveWeight(phase === 'out' ? crouched : 0);
+      if (phase === 'in') c.in.time = t;
+      if (phase === 'hold') c.hold.time = t % c.hold.getClip().duration;
+      if (phase === 'out') c.out.time = t;
+    }
+
     const blend = gaitBlend(this.speed, this.info);
     this.phase = (this.phase + dt / blend.cycle) % 1;
-    this.idle.setEffectiveWeight(blend.idle);
+    this.idle.setEffectiveWeight(blend.idle * (1 - crouched));
     this.gaits.forEach((a, i) => {
-      a.setEffectiveWeight(blend.gaits[i]!);
+      a.setEffectiveWeight(blend.gaits[i]! * (1 - crouched));
       a.time = this.phase * a.getClip().duration;
     });
     this.mixer.update(dt);

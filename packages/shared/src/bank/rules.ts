@@ -7,7 +7,7 @@ import { ALARM_PANEL, BANK_DESK, DROP_OFFS, DROP_RADIUS, inBankLobby, inVault, V
  * Two jobs share the branch. The teller job: rob the counter, wait out the alarm while the teller gets the cash,
  * then collect it. The vault job: drill the door (it jams twice and needs restarting) or plant a charge, bag cash
  * carts and gold bars, and carry the bag to a drop-off. Cutting the alarm panel first keeps a drill quiet for a
- * while. Hostages lie down while the alarm sounds, and bolt if no robber watches the lobby.
+ * while. Hostages crouch while the alarm sounds, and bolt if no robber watches the lobby.
  */
 export const TELLER_PAYOUT = 150;
 export const TELLER_ALARM_SECONDS = 8;

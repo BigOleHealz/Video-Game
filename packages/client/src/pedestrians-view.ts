@@ -140,7 +140,8 @@ export class PedestrianView {
     this.views.delete(id);
   }
 
-  update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number): void {
+  /** `crouched` picks the people who crouch (bank hostages); they crouch down and stand back up with the clips. */
+  update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number, crouched?: (id: number) => boolean): void {
     camera.getWorldPosition(this.camPos);
     const near = peds
       .map((p) => ({ p, d: Math.hypot(p.x - this.camPos.x, p.z - this.camPos.z) }))
@@ -160,6 +161,7 @@ export class PedestrianView {
         view.loco?.reset();
         continue;
       }
+      if (view.loco) view.loco.crouch = crouched?.(p.id) ?? false;
       view.loco?.update(dt, view.root.position);
       if (view.loco && view.look >= POLICE_LOOK) this.armed?.pose(p.id, view.root, dt);
     }

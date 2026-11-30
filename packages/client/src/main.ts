@@ -54,12 +54,14 @@ const spaceOf = (x: number, z: number): number => (inCasinoRoom(x, z) ? 1 : inBa
  * customers queue in the lobby, press against the west wall while the alarm sounds (there is no kneeling clip yet),
  * and are gone once they have fled.
  */
+/** The bank customers (not the teller), who crouch as hostages while the alarm sounds. */
+const isHostage = (id: number): boolean => id < BANK_CAST_ID && id >= BANK_CAST_ID - 3;
+
 function bankCast(hostages: Hostages): PedSnapshot[] {
   const cast: PedSnapshot[] = [{ id: BANK_CAST_ID, x: TELLER.x, y: 0, z: TELLER.z, yaw: TELLER.yaw, health: 100, running: false, look: 4 }];
   if (hostages === 'fled') return cast;
-  const spots = hostages === 'down'
-    ? [[BANK_ROOM.west + 0.6, 144.5, -Math.PI / 2], [BANK_ROOM.west + 0.6, 146, -Math.PI / 2], [BANK_ROOM.west + 0.6, 147.5, -Math.PI / 2]]
-    : [[-21.5, 145.2, 0], [-16.6, 146.4, 0.3], [-25.5, 150.6, Math.PI]];
+  // They crouch where they stand when the alarm goes off (see isHostage), rather than jumping to a wall.
+  const spots = [[-21.5, 145.2, 0], [-16.6, 146.4, 0.3], [-25.5, 150.6, Math.PI]];
   spots.forEach(([x, z, yaw], i) => cast.push({ id: BANK_CAST_ID - 1 - i, x: x!, y: 0, z: z!, yaw: yaw!, health: 100, running: false, look: [1, 6, 9][i]! }));
   return cast;
 }
@@ -604,7 +606,8 @@ async function main(): Promise<void> {
       own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
     fleet.update(carPoses);
-    pedView.update(bankRoom ? [...peds, ...bankCast(bank?.hostages ?? 'calm')] : peds, camera, frameDt);
+    const hostagesDown = bank?.hostages === 'down';
+    pedView.update(bankRoom ? [...peds, ...bankCast(bank?.hostages ?? 'calm')] : peds, camera, frameDt, (id) => hostagesDown && isHostage(id));
     bankRoom?.update(frameDt);
     heistBags.sync(bank?.carriers ?? [], (id) => {
       const avatar = avatars.get(id);
