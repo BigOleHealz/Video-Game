@@ -11,9 +11,11 @@ const CSS = `
 .tc-btn.on{background:rgba(255,255,255,.4)}
 .tc-foot .tc-sprint,.tc-foot .tc-fire{display:flex}.tc-swim .tc-fire{display:none}.tc-swim .tc-dive,.tc-swim .tc-rise{display:flex}.tc-car .tc-gas,.tc-car .tc-brake,.tc-car .tc-drift{display:flex}
 .tc-use,.tc-fs{display:flex}
+.tc-foot .tc-jump{display:flex}.tc-swim .tc-jump{display:none}
 .tc-sprint{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
 .tc-fire{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 108px);width:76px;height:76px}
 .tc-use{right:calc(env(safe-area-inset-right) + 104px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
+.tc-jump{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
 .tc-gas{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 108px);width:76px;height:76px}
 .tc-brake{right:calc(env(safe-area-inset-right) + 104px);bottom:calc(env(safe-area-inset-bottom) + 108px)}
 .tc-dive{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 108px);width:76px;height:76px}
@@ -51,11 +53,12 @@ export function mountTouchControls(state: TouchState): () => void {
   const drift = button('tc-drift', 'DRIFT');
   const dive = button('tc-dive', 'DIVE');
   const rise = button('tc-rise', 'RISE');
+  const jump = button('tc-jump', 'JUMP');
   const fs = button('tc-fs', '⛶');
   const swap = button('tc-switch', 'WEAPON');
   const reload = button('tc-reload', 'RELOAD');
   const scope = button('tc-scope', 'SCOPE');
-  layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, dive, rise);
+  layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, dive, rise, jump);
   const rotate = el('div', 'tc-rotate');
   rotate.textContent = 'Rotate your phone to landscape to play';
   document.body.append(layer, rotate);
@@ -142,6 +145,7 @@ export function mountTouchControls(state: TouchState): () => void {
   hold(dive, (d) => { state.dive = d; });
   hold(rise, (d) => { state.rise = d; });
   hold(use, (d) => { if (d) state.usePressed = true; });
+  hold(jump, (d) => { if (d) state.jumpPressed = true; });
   hold(swap, (d) => { if (d) state.switchPressed = true; });
   hold(reload, (d) => { if (d) state.reloadPressed = true; });
   on(scope, 'pointerdown', (e: PointerEvent) => {
