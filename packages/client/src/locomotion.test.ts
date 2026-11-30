@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CROUCH_FADE, crouchStep, PULL_END, PULL_FADE, pullStep, type PullState, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, SpeedEstimator, type CrouchState } from './locomotion';
+import { CROUCH_FADE, crouchStep, PULL_END, PULL_FADE, PULL_START, pullStep, type PullState, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, SpeedEstimator, type CrouchState } from './locomotion';
 
 // Values the asset build reports for the Quaternius clips on our rig.
 const clips = {
@@ -142,21 +142,21 @@ describe('door pull layer', () => {
 
   it('plays the reach-and-haul part of the clip over the pull, fading in over locomotion', () => {
     let s = pullStep({ time: -1, weight: 0 }, 0, 1 / 60, 1.5);
-    expect(s.time).toBe(0);
+    expect(s.time).toBe(PULL_START);
     expect(s.weight).toBeCloseTo(1 / 60 / PULL_FADE, 5);
     s = run(s, (t) => t / 1.5, 0.75);
     expect(s.weight).toBe(1);
-    expect(s.time).toBeCloseTo(PULL_END / 2, 1);
+    expect(s.time).toBeCloseTo((PULL_START + PULL_END) / 2, 1);
     s = run(s, () => 1, 2);
     expect(s.time).toBe(PULL_END);
   });
 
   it('joins a pull already under way at the matching point, and fades out when it is called off', () => {
     let s = pullStep({ time: -1, weight: 0 }, 0.6, 1 / 60, 1.5);
-    expect(s.time).toBeCloseTo(0.6 * PULL_END, 5);
+    expect(s.time).toBeCloseTo(PULL_START + 0.6 * (PULL_END - PULL_START), 5);
     // The local clock runs smoothly, but falls back in step when the server's progress is far off.
     s = pullStep(s, 0.1, 1 / 60, 1.5);
-    expect(s.time).toBeCloseTo(0.1 * PULL_END, 5);
+    expect(s.time).toBeCloseTo(PULL_START + 0.1 * (PULL_END - PULL_START), 5);
     s = run(s, () => null, PULL_FADE + 0.05);
     expect(s).toEqual({ time: -1, weight: 0 });
   });

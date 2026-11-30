@@ -136,11 +136,13 @@ export function crouchWeight(c: CrouchState, outDuration: number): number {
 export const GETUP_INTO_CROUCH = 0.4;
 
 /**
- * The carjack door pull (Rocketbox m/f_try_door_outwards). Sampled from the clip: the right hand is on the handle by
- * 0.6 s, the left joins it by 1.8 s, and both hands haul with the hips dropping back until 3.4 s; after that it lets go,
- * which a carjack never shows (the thief is in the seat by then). So the layer plays 0 → PULL_END over the pull.
+ * The carjack door pull (Rocketbox m/f_try_door_outwards), sampled from the built clips. Male: right hand on the
+ * handle by 0.6 s, left joins by 1.8 s, both haul with the hips dropping back to 4.0 s, let go by 4.6 s. Female: left
+ * hand on by 1.0 s, right joins by 3.25 s, both haul to 5.0 s. The layer plays PULL_START → PULL_END over the pull,
+ * which shows the reach and the two-handed haul in both and never the letting go (the thief is in the seat by then).
  */
-export const PULL_END = 3.4;
+export const PULL_START = 0.4;
+export const PULL_END = 4.2;
 /** Seconds the pull fades in over locomotion, and back out if the carjack is called off. */
 export const PULL_FADE = 0.15;
 /** Snap the layer to the server's progress when it has drifted more than this far into the clip (s). */
@@ -164,8 +166,9 @@ export function pullStep(s: PullState, progress: number | null, dt: number, seco
     const weight = Math.max(0, s.weight - dt / PULL_FADE);
     return weight > 0 ? { time: s.time, weight } : { time: -1, weight: 0 };
   }
-  const want = Math.min(1, Math.max(0, progress)) * PULL_END;
-  let time = s.time < 0 ? want : Math.min(PULL_END, s.time + (dt * PULL_END) / seconds);
+  const span = PULL_END - PULL_START;
+  const want = PULL_START + Math.min(1, Math.max(0, progress)) * span;
+  let time = s.time < 0 ? want : Math.min(PULL_END, s.time + (dt * span) / seconds);
   if (Math.abs(time - want) > PULL_RESYNC) time = want;
   return { time, weight: Math.min(1, s.weight + dt / PULL_FADE) };
 }
