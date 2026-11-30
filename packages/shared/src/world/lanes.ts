@@ -24,6 +24,8 @@ export interface TurnPath {
   p1: [number, number];
   p2: [number, number];
   length: number;
+  /** Tightest radius of curvature along the curve, m (Infinity for straight on): sets how fast a driver takes it. */
+  radius: number;
   /** Cumulative arc length at each of TURN_SAMPLES + 1 evenly spaced curve parameters. */
   table: number[];
 }
@@ -97,7 +99,20 @@ function makeTurn(from: Lane, to: Lane): TurnPath {
     table.push(table[i - 1]! + Math.hypot(p[0] - prev[0], p[1] - prev[1]));
     prev = p;
   }
-  return { to: to.id, kind, p0, p1, p2, length: table[TURN_SAMPLES]!, table };
+  // A quadratic's curvature is |B' x B''| / |B'|^3, with B'' constant.
+  let radius = Infinity;
+  if (kind !== 'straight') {
+    const ax = 2 * (p2[0] - 2 * p1[0] + p0[0]);
+    const az = 2 * (p2[1] - 2 * p1[1] + p0[1]);
+    for (let i = 0; i <= TURN_SAMPLES; i++) {
+      const t = i / TURN_SAMPLES;
+      const tx = 2 * (1 - t) * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0]);
+      const tz = 2 * (1 - t) * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1]);
+      const cross = Math.abs(tx * az - tz * ax);
+      if (cross > 1e-9) radius = Math.min(radius, Math.hypot(tx, tz) ** 3 / cross);
+    }
+  }
+  return { to: to.id, kind, p0, p1, p2, length: table[TURN_SAMPLES]!, radius, table };
 }
 
 /**
@@ -164,4 +179,23 @@ export function buildLanes(layout: BlockLayout): Lane[] {
     }
   }
   return lanes;
+}
+
+/**
+ * Which lanes a driver can keep driving from forever: those with a turn into another such lane.
+ * The rest dead-end (a road running off the map into the bay), so traffic never turns into them.
+ * Pruned to a fixed point, so a lane whose every way on is a dead end is a dead end too.
+ */
+export function routableLanes(lanes: readonly Lane[]): boolean[] {
+  const ok = lanes.map((l) => l.turns.length > 0);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const l of lanes) {
+      if (ok[l.id] && !l.turns.some((t) => ok[t.to])) {
+        ok[l.id] = false;
+        changed = true;
+      }
+    }
+  }
+  return ok;
 }
