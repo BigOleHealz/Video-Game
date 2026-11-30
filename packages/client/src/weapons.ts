@@ -21,6 +21,8 @@ import { READY, swingPose } from './swing';
  */
 
 export const CARBINE_MODEL = 'low-poly-colt-m4a1';
+/** The 12-gauge: a Remington 870 (CC BY, see CREDITS.md), barrel along -Z and centred on its bounds by the pipeline. */
+export const SHOTGUN_MODEL = 'shotgun-870';
 
 type Vec3 = [number, number, number];
 
@@ -62,6 +64,10 @@ export const HOLDS: readonly Hold[] = [
   // Bat and sword: both hands on the handle, the left nearest the knob, fingers wrapped under it and thumbs along it.
   MELEE_HOLD(-0.75),
   MELEE_HOLD(-0.93),
+  // Fists hold nothing (pose() returns before using this).
+  MELEE_HOLD(-0.75),
+  // Shotgun: shouldered like the carbine, the right hand on the wrist of the stock, the left on the pump.
+  { pivot: [0.13, 1.4, 0.02], right: [0, -0.085, -0.3], left: [-0.01, -0.095, -0.68], muzzle: [0, -0.035, -0.93], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.8], flash: 0.34 },
 ];
 
 /** Where the pistol sits in the standing two-handed hold: in the right palm (left of the wrist, ahead of it, its top above it). */
@@ -87,6 +93,13 @@ export const DRIVE_BY_TWIST_MAX = 0.6;
 
 /** Offset that puts the carbine model (barrel along +X, muzzle at x = 0) into the hold: muzzle forward, stock at the pivot. */
 const CARBINE_OFFSET = new THREE.Matrix4().compose(new THREE.Vector3(0, 0.0, -0.86), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), new THREE.Vector3(1, 1, 1));
+
+/**
+ * Offset that puts the shotgun model into the hold: its bounds are centred on the origin (1.06 m long, scaled to the
+ * 0.97 m of an 18.5-inch-barrel 870), so the butt pad comes back to the shoulder (z +0.06) and the bore line, a little
+ * above the model's middle, to the hold's y 0.
+ */
+const SHOTGUN_OFFSET = new THREE.Matrix4().compose(new THREE.Vector3(0, -0.092, -0.43), new THREE.Quaternion(), new THREE.Vector3(0.92, 0.92, 0.92));
 
 /** Analytic two-bone IK: the elbow position for a shoulder, a target and bone lengths, bent toward `pole`. Exported for tests. */
 export function solveElbow(shoulder: THREE.Vector3, target: THREE.Vector3, upper: number, lower: number, pole: THREE.Vector3, out = new THREE.Vector3()): { elbow: THREE.Vector3; reach: THREE.Vector3 } {
@@ -309,6 +322,7 @@ export function bendBone(bone: THREE.Object3D, state: BoneBend, axis: THREE.Vect
 export class Weapons {
   private views = new Map<number, View>();
   private carbine: THREE.Object3D | null = null;
+  private shotgun: THREE.Object3D | null = null;
   private pistol = sidearmGeometry();
   private polymer = new THREE.MeshStandardNodeMaterial({ color: 0x1d1e20, roughness: 0.65, metalness: 0 });
   private steel = new THREE.MeshStandardNodeMaterial({ color: 0x2a2c2f, roughness: 0.38, metalness: 0.8 });
@@ -352,6 +366,11 @@ export class Weapons {
     this.carbine = model;
   }
 
+  /** The shotgun model, once loaded. */
+  setShotgun(model: THREE.Object3D): void {
+    this.shotgun = model;
+  }
+
   /** A fresh mesh group for one weapon, sharing geometry and materials (no carbine until it has loaded). */
   model(weapon: number): THREE.Group {
     const g = new THREE.Group();
@@ -364,6 +383,11 @@ export class Weapons {
     if (weapon === Weapon.Carbine && this.carbine) {
       const m = this.carbine.clone();
       m.applyMatrix4(CARBINE_OFFSET);
+      m.traverse((o) => { o.castShadow = true; });
+      g.add(m);
+    } else if (weapon === Weapon.Shotgun && this.shotgun) {
+      const m = this.shotgun.clone();
+      m.applyMatrix4(SHOTGUN_OFFSET);
       m.traverse((o) => { o.castShadow = true; });
       g.add(m);
     } else if (weapon === Weapon.Sidearm) {
@@ -398,7 +422,8 @@ export class Weapons {
     const bat = this.model(Weapon.Bat);
     const sword = this.model(Weapon.Sword);
     bat.position.z = sword.position.z = MELEE_GRIP;
-    const guns = [carbine, pistol, rifle, bat, sword];
+    // Indexed by weapon: fists hold nothing, and the shotgun fills in once its model has loaded (like the carbine).
+    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun)];
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
@@ -446,6 +471,7 @@ export class Weapons {
     }
     const melee = def?.kind === 'melee';
     if (this.carbine && v.guns[0]!.children.length === 0) v.guns[0]!.add(...this.model(Weapon.Carbine).children);
+    if (this.shotgun && v.guns[Weapon.Shotgun]!.children.length === 0) v.guns[Weapon.Shotgun]!.add(...this.model(Weapon.Shotgun).children);
     v.root.position.set(...hold.pivot);
     v.guns[Weapon.Sidearm]!.position.set(...PISTOL_AT);
     v.swingAge += dt * this.timeScale;

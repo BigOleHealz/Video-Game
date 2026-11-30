@@ -106,6 +106,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 The model is used as the Field carbine in Goy Theft Auto. Its in-game orientation and size are adjusted at load time.
 
+## shotgun-870
+
+"Remington 870 Shotgun" by Andrei Milin (milinam2002)
+https://sketchfab.com/3d-models/remington-870-shotgun-6db0ad4764d14eee8f063eea3600071b
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Used as the 12-gauge pump shotgun. Converted with `tools/assets/src/import-model.ts` (turned barrel-forward, sized, textures downscaled to 512 px) and scaled to 0.97 m in the hand at load time. Nothing was remodelled or repainted.
+
 ## coral-fish
 
 "coral fish" by polyplant3d

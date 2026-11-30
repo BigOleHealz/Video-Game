@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
+import { aimRay, pelletRays, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
 import { poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -70,7 +70,7 @@ import { PED_CAST, POLICE_CAST, PedestrianView } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { PoliceLights } from './police-lights';
-import { CARBINE_MODEL, Weapons } from './weapons';
+import { CARBINE_MODEL, SHOTGUN_MODEL, Weapons } from './weapons';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
@@ -363,6 +363,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const weapons = new Weapons({ light: profile.tier !== 'low' });
   if (weapons.light) world.scene.add(weapons.light);
   if (haveAssets && assets.has(CARBINE_MODEL)) void assets.instantiate(CARBINE_MODEL).then((m) => weapons.setCarbine(m)).catch((e: unknown) => console.warn('carbine failed to load', e));
+  if (haveAssets && assets.has(SHOTGUN_MODEL)) void assets.instantiate(SHOTGUN_MODEL).then((m) => weapons.setShotgun(m)).catch((e: unknown) => console.warn('shotgun failed to load', e));
   const muzzle = new THREE.Vector3();
   const pickupsView = new PickupsView(weapons);
   world.scene.add(pickupsView.group);
@@ -1322,11 +1323,15 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         audio.swing(selfSnap.weapon, { x: me.x, y: me.y + 1.2, z: me.z }, true);
       } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !stanceBusy(me) && !selfSnap.reloading && selfSnap.ammo > 0) {
         nextLocalShot = localTick + weapon.interval;
-        const ray = aimRay(me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0, aimHeight(me));
-        const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range)?.t ?? weapon.range;
+        const aim = aimRay(me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0, aimHeight(me));
         weapons.fire(playerId);
         audio.localShot(selfSnap.weapon);
-        tracers.add(tracerFrom(playerId, [me.x + Math.cos(cmd.yaw) * 0.25, me.y + aimHeight(me) - 0.15, me.z - Math.sin(cmd.yaw) * 0.25]), [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
+        const from = tracerFrom(playerId, [me.x + Math.cos(cmd.yaw) * 0.25, me.y + aimHeight(me) - 0.15, me.z - Math.sin(cmd.yaw) * 0.25]);
+        // A shotgun's pellets each get a tracer, in the server's pattern (its seed differs, so the spread does too).
+        for (const ray of weapon.pellets ? pelletRays(aim, weapon.pellets, weapon.spread ?? 0, localTick) : [aim]) {
+          const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range)?.t ?? weapon.range;
+          tracers.add(from, [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
+        }
       } else if (armed && me?.vehicle && selfSnap && selfSnap.driveBy !== undefined && (cmd.buttons & Buttons.Aim) !== 0 && !selfSnap.reloading && selfSnap.ammo > 0) {
         // Out of the car window: the same ray the server fires, through the car's own body and never out of its windscreen.
         const car = sim.vehicles.get(me.vehicle);

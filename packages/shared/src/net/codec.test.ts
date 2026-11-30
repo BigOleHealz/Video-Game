@@ -234,6 +234,12 @@ describe('codec', () => {
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
+  it('carries a 16-bit inventory, so weapons past the eighth reach the HUD', () => {
+    const player = { id: 3, x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 6, ammo: 5, reloading: false, down: false, owned: 0x81ff };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [player], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    expect(decoded.type === MessageType.Snapshot && decoded.players[0]?.owned).toBe(0x81ff);
+  });
+
   it('carries the dive button (above the first byte of buttons)', () => {
     const decoded = decode(encode({ type: MessageType.Input, inputs: [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: 1 << 8 | 1 << 7 }] }));
     expect(decoded.type === MessageType.Input && decoded.inputs[0]?.buttons).toBe(1 << 8 | 1 << 7);
