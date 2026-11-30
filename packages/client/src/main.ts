@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
+import { aimRay, wheelAngle, BLACKJACK_DEALER, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, Predictor, MAINLAND, Simulation, TICK_DT, initPhysics, quantizeInput, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot } from '@game/shared';
 import { buildBlockGreybox, buildStreets } from './block-view';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
@@ -436,7 +436,7 @@ async function main(): Promise<void> {
       const predicted = v.id === driving ? sim.vehicles.get(driving) : undefined;
       // Our own car is drawn where prediction puts it (set below), and its smoke starts there too.
       fx.car(predicted ? { ...v, x: predicted.x, z: predicted.z, yaw: predicted.yaw } : v, frameDt);
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, steer: v.steer, speed: v.speed, wrecked: v.wrecked });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked });
     }
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
     fxSeen.clear();
@@ -465,7 +465,7 @@ async function main(): Promise<void> {
           const t = Math.min(1, accumulator / TICK_DT);
           own.pitch = previousBody.pitch + (car.pitch - previousBody.pitch) * t;
           own.roll = previousBody.roll + (car.roll - previousBody.roll) * t;
-          own.steer = car.steer;
+          own.wheel = wheelAngle(car);
           own.speed = car.speed;
         }
       }
@@ -545,7 +545,7 @@ async function main(): Promise<void> {
       driving,
       own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
-    fleet.update(carPoses);
+    fleet.update(carPoses, frameDt);
     pedView.update(peds, camera, frameDt);
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night));
     fx.shakeCamera(camera, frameDt);
