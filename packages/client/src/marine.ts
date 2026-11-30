@@ -223,6 +223,8 @@ export class Marine {
     private placeholderMaterial: THREE.Material,
     /** True over land or a seawall, where no foam is drawn. */
     private dry?: (x: number, z: number) => boolean,
+    /** Hulls cast shadows only on tiers with prop shadows: the cruiser is tens of thousands of triangles a pass. */
+    shadows = true,
   ) {
     this.group.name = 'marine';
     if (assets?.has(PALOMA_MODEL)) {
@@ -234,7 +236,7 @@ export class Marine {
           m.rotation.y = Math.PI;
           m.position.y = -MINNOW_DRAFT;
           m.traverse((o) => {
-            o.castShadow = true;
+            o.castShadow = shadows;
             o.receiveShadow = true;
           });
           this.model = m;

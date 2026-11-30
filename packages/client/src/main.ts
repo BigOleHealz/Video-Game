@@ -207,7 +207,14 @@ async function main(): Promise<void> {
   const fleet = new CarFleet(48, placeholderMaterial);
   world.scene.add(fleet.group);
   /** Boats, their wakes and bow waves. */
-  const marine = new Marine(haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1, placeholderMaterial, (x, z) => onLandOrWall(CITY.lands, x, z));
+  const marine = new Marine(
+    haveAssets ? assets : null,
+    // The cruiser's LOD0 is 187k triangles; LOD1 (75k) is plenty on High, LOD2 (58k) elsewhere.
+    profile.tier === 'high' ? 1 : 2,
+    placeholderMaterial,
+    (x, z) => onLandOrWall(CITY.lands, x, z),
+    profile.propShadows,
+  );
   world.scene.add(marine.group);
   // Under the surface: a seabed with caustics, and fog that closes in when the camera dives.
   const underwater = new Underwater(CITY.lands);
