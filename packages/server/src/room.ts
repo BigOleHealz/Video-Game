@@ -9,10 +9,12 @@ import {
   MAX_QUEUED_INPUTS,
   CITY,
   MAX_HEALTH,
+  STARTING_WEAPONS,
   createRng,
   inWater,
   PED_ID_BASE,
   VEHICLE_HEALTH,
+  fuelOf,
   CRASH_DAMAGE_PER_MS,
   CRASH_DAMAGE_SPEED,
   Simulation,
@@ -30,6 +32,7 @@ import { Bank } from './bank';
 import { Market } from './market';
 import { Casino, type CasinoOptions } from './casino';
 import { Combat } from './combat';
+import { WeaponPickups } from './pickups';
 import { Traffic } from './traffic';
 import { Pedestrians, PUNCH_DAMAGE } from './pedestrians';
 import { Police } from './police';
@@ -60,6 +63,7 @@ export class Room {
   readonly players = new Map<number, RoomPlayer>();
   readonly sim: Simulation;
   readonly combat: Combat;
+  readonly pickups: WeaponPickups;
   readonly traffic: Traffic;
   readonly peds: Pedestrians;
   readonly casino: Casino;
@@ -82,6 +86,7 @@ export class Room {
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
     this.peds.populate();
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
+    this.pickups = new WeaponPickups(this.sim, this.combat);
     this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds);
     this.traffic.populate();
     this.police = new Police(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 11));
@@ -221,6 +226,7 @@ export class Room {
     this.police.step(this.tick);
     this.combat.step(this.tick);
     this.economy.step(this.tick);
+    this.pickups.step(this.tick);
     this.casino.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);
@@ -278,7 +284,7 @@ export class Room {
     return [...this.sim.players.entries()].map(([id, s]) => {
       const arms = this.combat.arms.get(id);
       const weapon = arms?.weapon ?? 0;
-      const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id) };
+      const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? STARTING_WEAPONS };
       if (s.mode) snap.mode = s.mode;
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;
@@ -304,7 +310,7 @@ export class Room {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
-      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0,
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, fuel: fuelOf(v),
       ...(v.model ? { model: v.model } : {}),
     }));
   }

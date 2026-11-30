@@ -92,6 +92,23 @@ describe('Room', () => {
     expect(car.driver).toBe(0);
   });
 
+  it('burns the driven car\'s fuel on the server and sends the tank in the snapshot', () => {
+    const room = new Room();
+    const p = room.addPlayer();
+    const car = room.sim.vehicles.get(1)!;
+    room.sim.setPlayer(p.id, { ...room.state(p.id)!, x: car.x - 2, z: car.z });
+    room.receiveInputs(p.id, [input(1, Buttons.Use)]);
+    room.step();
+    expect(room.snapshotVehicles().find((v) => v.id === 1)!.fuel).toBeGreaterThan(99.99);
+    room.receiveInputs(p.id, Array.from({ length: 150 }, (_, i) => input(i + 2)));
+    for (let i = 0; i < 150; i++) room.step();
+    const fuel = room.snapshotVehicles().find((v) => v.id === 1)!.fuel;
+    expect(fuel).toBeLessThan(100);
+    expect(fuel).toBeGreaterThan(99);
+    // Nobody else's car burns.
+    expect(room.snapshotVehicles().filter((v) => v.id !== 1).every((v) => v.fuel === 100)).toBe(true);
+  });
+
   it('keeps a mean tick under budget with 16 players walking (0.5 CPU target: < 4 ms)', () => {
     const room = new Room();
     const players = Array.from({ length: 16 }, () => room.addPlayer());

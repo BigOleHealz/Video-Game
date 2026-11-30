@@ -8,6 +8,7 @@ import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
+import { stepFuel } from './fuel';
 import { CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type VehicleHooks, type VehicleState } from './vehicle';
 import type { BlockLayout, Pose } from './world/block';
 
@@ -216,6 +217,7 @@ export class Simulation {
     }
     if (v && v.driver === id) {
       stepVehicle(v, { throttle: -input.moveZ, steer: input.moveX, handbrake: (input.buttons & Buttons.Handbrake) !== 0 }, dt, this.physics, this.hooks);
+      stepFuel(v, -input.moveZ, dt);
       p.x = v.x;
       p.y = v.y;
       p.z = v.z;
