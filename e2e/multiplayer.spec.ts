@@ -343,7 +343,8 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   const officers = (page: Page) => game(page, (g) => (g as unknown as Debug).peds.filter((q) => q.look >= 128 && q.health > 0).map((q) => q.id));
   await expect.poll(async () => (await officers(a)).length, { timeout: 10_000 }).toBeGreaterThan(0);
   const [cop] = await officers(a);
-  await expect.poll(async () => (await officers(b)).includes(cop!), { timeout: 5_000 }).toBe(true);
+  // B has only just joined: its first frames wait on loading and compiling, so give it longer.
+  await expect.poll(async () => (await officers(b)).includes(cop!), { timeout: 20_000 }).toBe(true);
   // The pedestrian dropped a bag of cash that both players see; walking over it puts it in the wallet.
   type Bags = { drops: { id: number; x: number; z: number }[]; cash: number };
   await expect.poll(() => game(a, (g) => (g as unknown as Bags).drops.length), { timeout: 5_000 }).toBeGreaterThan(0);
