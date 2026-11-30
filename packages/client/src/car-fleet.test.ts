@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { CHEETAH } from '@game/shared';
-import { CarFleet, mountOf, roofTop, toFloatGeometry, wheelToe, type CarPose } from './car-fleet';
+import { CarFleet, mountOf, nearestCars, roofTop, toFloatGeometry, wheelToe, type CarPose } from './car-fleet';
 
 /** A box mesh stored the way the asset pipeline writes it: int16 normalized positions, int8 normals, the node scale undoing the quantization. */
 function quantizedBox(name: string, w: number, h: number, d: number, at: THREE.Vector3): THREE.Mesh {
@@ -266,5 +266,29 @@ describe('wheelToe', () => {
       g.computeBoundingBox();
       expect(g.boundingBox!.max.x - g.boundingBox!.min.x, `${deg} deg`).toBeCloseTo(0.2, 2);
     }
+  });
+});
+
+describe('nearestCars', () => {
+  const at = (x: number, z: number) => ({ x, z });
+  it('keeps the nearest cars in range and in view, nearest first, up to the cap', () => {
+    const cars = [at(50, 0), at(5, 0), at(300, 0), at(-20, 0), at(10, 10), at(0, 30)];
+    const ahead = (c: { x: number }) => c.x >= 0;
+    expect(nearestCars(cars, at(0, 0), 140, 3, ahead)).toEqual([at(5, 0), at(10, 10), at(0, 30)]);
+    // Out of view (behind) and out of range never count against the cap.
+    expect(nearestCars(cars, at(0, 0), 140, 10, ahead)).toEqual([at(5, 0), at(10, 10), at(0, 30), at(50, 0)]);
+  });
+
+  it('draws the same number of cars however busy the street is', () => {
+    const busy = Array.from({ length: 200 }, (_, i) => at((i % 20) * 4, Math.floor(i / 20) * 4));
+    expect(nearestCars(busy, at(0, 0), 140, 10, () => true)).toHaveLength(10);
+  });
+
+  it('always keeps a car with a player in it, even past nearer traffic', () => {
+    const busy = Array.from({ length: 30 }, (_, i) => at(i * 3, 0));
+    const ridden = busy[29]!;
+    const shown = nearestCars(busy, at(0, 0), 140, 10, () => true, (c) => c === ridden);
+    expect(shown).toHaveLength(10);
+    expect(shown[0]).toBe(ridden);
   });
 });

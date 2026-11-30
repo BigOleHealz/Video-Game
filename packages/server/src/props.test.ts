@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY, createVehicle, initPhysics, MAX_HEALTH, PROP_RESPAWN_TICKS, PROP_STATE_TYPE, TICK_HZ, type PropStateMessage } from '@game/shared';
+import { CITY, createVehicle, PropKind, VEHICLE_HEALTH, initPhysics, MAX_HEALTH, PROP_RESPAWN_TICKS, PROP_STATE_TYPE, TICK_HZ, type PropStateMessage } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -19,6 +19,27 @@ function setup(x: number, z: number) {
 }
 
 describe('knockable props in a room', () => {
+  it('knocking over a lamp post dents the car a little; a sunbed does not', () => {
+    const { room, id } = setup(0, 0);
+    for (let i = 0; i < 10; i++) room.step();
+    expect(room.sim.props.isStanding(0)).toBe(false);
+    expect(room.sim.vehicles.get(900)!.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+    const lamp = room.sim.props.props.find((p) => p.kind === PropKind.LampPost)!;
+    const [ax, az] = [-Math.sin(lamp.yaw), -Math.cos(lamp.yaw)];
+    const car = createVehicle(901, lamp.x + ax * 5, lamp.z + az * 5, lamp.yaw + Math.PI);
+    car.speed = 15;
+    room.sim.setVehicle(car);
+    const full = room.sim.vehicles.get(901)!.health ?? VEHICLE_HEALTH;
+    room.sim.setPlayer(id, { x: lamp.x, y: 0, z: lamp.z + 30, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    for (let i = 0; i < 15 && room.sim.props.isStanding(lamp.id); i++) room.step();
+    expect(room.sim.props.isStanding(lamp.id)).toBe(false);
+    const health = room.sim.vehicles.get(901)!.health ?? VEHICLE_HEALTH;
+    expect(health).toBeLessThan(full);
+    expect(health).toBeGreaterThan(full - 12);
+    // A dent at the front, where it hit.
+    expect(room.sim.vehicles.get(901)!.dents?.[0] ?? 0).toBeGreaterThan(0);
+  });
+
   it('a car knocks a sunbed over; everyone hears it once, with the tick and the push', () => {
     const { room, sent, flush } = setup(0, 0);
     flush(); // the newcomer's first copy: nothing down

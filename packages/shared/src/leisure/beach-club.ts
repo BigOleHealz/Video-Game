@@ -122,12 +122,21 @@ function poolFloor(z: number): number {
   return CLUB_PIT.floor;
 }
 
+/** Loose furniture a car can knock about (shared/props.ts): the stools, sofas, daybeds and the bar-side table. The fire bowl's table stays put. */
+export const knockableFixture = (f: Fixture): boolean => (f.kind === 'stool' || f.kind === 'sofa' || f.kind === 'daybed' || f.kind === 'table') && !f.fireBowl;
+export const CLUB_LOOSE: readonly Fixture[] = CLUB_FIXTURES.filter(knockableFixture);
+
+/** The deck's paving slabs round the pool: a step up from the sand that cars drive up onto (physics.ts carGround). */
+export function clubDeckSlabs(): StaticBox[] {
+  return clubStatics(true).slice(0, 4);
+}
+
 /**
  * Colliders: the deck (as four slabs round the pool), the pool's floor and treads down in its pit (the sand's slab has
  * the pit cut out of it: physics.ts), the stage, and every fixture people can bump into. Roofs stand above head height
- * and have none.
+ * and have none. The loose furniture only with `all` (it's knockable props otherwise).
  */
-export function clubStatics(): StaticBox[] {
+export function clubStatics(all = false): StaticBox[] {
   const D = CLUB_DECK;
   const box = (west: number, east: number, north: number, south: number, bottom: number, top: number): StaticBox => ({ x: (west + east) / 2, y: (bottom + top) / 2, z: (north + south) / 2, hx: (east - west) / 2, hy: (top - bottom) / 2, hz: (south - north) / 2 });
   const [dw, de, dn, ds] = [D.x - D.w / 2, D.x + D.w / 2, D.z - D.d / 2, D.z + D.d / 2];
@@ -143,14 +152,16 @@ export function clubStatics(): StaticBox[] {
   const S = CLUB_STAGE;
   out.push(box(S.x - S.w / 2, S.x + S.w / 2, S.z - S.d / 2, S.z + S.d / 2, D.y, D.y + S.rise));
   for (const f of CLUB_FIXTURES) {
-    if (ROOFS.has(f.kind)) continue;
+    if (ROOFS.has(f.kind) || (!all && knockableFixture(f))) continue;
     const base = fixtureBase(f);
     out.push({ x: f.x, y: base + f.h / 2, z: f.z, hx: f.w / 2, hy: f.h / 2, hz: f.d / 2 });
   }
   return out;
 }
 
-export const CLUB_STATICS: readonly StaticBox[] = clubStatics();
+/** Everything solid at the club but the deck's slabs (clubDeckSlabs) and the loose furniture (knockable props). */
+export const CLUB_STATICS: readonly StaticBox[] = clubStatics().slice(4);
+export const CLUB_DECK_SLABS: readonly StaticBox[] = clubDeckSlabs();
 
 /**
  * The floor height someone standing at (x, z) is on, or undefined off the club: the deck, the pool's floor or treads,
