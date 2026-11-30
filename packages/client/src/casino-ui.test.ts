@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLACKJACK_SEATS, CASINO_DOOR, CASINO_EXIT_PAD, SLOT_MACHINES } from '@game/shared';
+import { BLACKJACK_SEATS, CASINO_DOOR, CASINO_EXIT_PAD, ROULETTE_TABLE, SLOT_MACHINES } from '@game/shared';
 import { casinoPrompt } from './casino-ui';
 
 const free = [false, false, false, false];
@@ -30,5 +30,11 @@ describe('casinoPrompt', () => {
     const front = SLOT_MACHINES[0]!.front;
     expect(casinoPrompt({ x: front.x, z: front.z, inside: true, seated: false, taken: free, touch: false })).toBe('Pick a stake to spin the slots');
     expect(casinoPrompt({ x: front.x, z: front.z + 1.7, inside: true, seated: false, taken: free, touch: false })).toBeNull();
+  });
+
+  it('offers roulette chips beside the roulette table, not across the room', () => {
+    const near = { x: ROULETTE_TABLE.x, z: ROULETTE_TABLE.z + ROULETTE_TABLE.hz + 1, inside: true, seated: false, taken: free, touch: false };
+    expect(casinoPrompt(near)).toBe('Tap a spot to put a chip on the roulette table');
+    expect(casinoPrompt({ ...near, z: near.z + 8 })).toBeNull();
   });
 });
