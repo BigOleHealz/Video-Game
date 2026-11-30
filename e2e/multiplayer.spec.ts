@@ -400,7 +400,12 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   await join(b);
   // An officer turns up, and the other player sees the same one.
   const officers = (page: Page) => game(page, (g) => (g as unknown as Debug).peds.filter((q) => q.look >= 128 && q.health > 0).map((q) => q.id));
-  await expect.poll(async () => (await officers(a)).length, { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(async () => (await officers(a)).length, { timeout: 10_000 }).toBeGreaterThan(0).catch(async (e: Error) => {
+    // Every officer A knows of, living or not (A's rounds can land on one that walks into the line of fire), and the
+    // cars: officers can arrive in a cruiser.
+    const seen = await game(a, (g) => JSON.stringify({ me: g.self && [g.self.x, g.self.z], wanted: (g as unknown as Debug).wanted, officers: (g as unknown as Debug).peds.filter((q) => q.look >= 128).map((q) => [q.id, q.x, q.z, q.health]), cars: (g as unknown as { vehicles: { id: number; x: number; z: number; police?: boolean }[] }).vehicles.filter((v) => v.police).map((v) => [v.id, v.x, v.z]) }));
+    throw new Error(`${e.message}\n${seen}`);
+  });
   const [cop] = await officers(a);
   // B has only just joined: its first frames wait on loading and compiling, so give it longer.
   await expect.poll(async () => (await officers(b)).includes(cop!), { timeout: 20_000 }).toBe(true);
