@@ -2,6 +2,9 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ZOMBIE_ZONE } from '@game/shared';
 
+/** Metres from the marker inside which it is drawn. */
+const VISIBLE_WITHIN = 160;
+
 /**
  * Zombie Survival's start marker: a green ring on the road and a tall column of light at the plaza crossing, so
  * the place reads from down the street. One merged mesh, one draw call, built once and never moved.
@@ -22,6 +25,11 @@ export class ZombieView {
     const mesh = new THREE.Mesh(this.geometry, this.material);
     mesh.position.set(ZOMBIE_ZONE.x, 0, ZOMBIE_ZONE.z);
     this.group.add(mesh);
+  }
+
+  /** The marker is only drawn within sight of it, so it costs a draw call only near Harbor Key's plaza. */
+  update(x: number, z: number): void {
+    this.group.visible = Math.hypot(x - ZOMBIE_ZONE.x, z - ZOMBIE_ZONE.z) < VISIBLE_WITHIN;
   }
 
   dispose(): void {
