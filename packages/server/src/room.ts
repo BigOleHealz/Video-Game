@@ -25,9 +25,11 @@ import {
   type PlayerSnapshot,
   type VehicleSnapshot,
   type VehicleState,
+  HARBOR_BEACH,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
+import { Basketball } from './basketball';
 import { Casino, type CasinoOptions } from './casino';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
@@ -65,6 +67,8 @@ export class Room {
   readonly traffic: Traffic;
   readonly peds: Pedestrians;
   readonly casino: Casino;
+  /** Harbor Key's basketball court, where the layout has the beach. */
+  readonly basketball: Basketball | null;
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
@@ -133,6 +137,14 @@ export class Room {
       pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
     });
     this.economy.onItems = (id, items) => this.market.give(id, items);
+    this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
+      ? new Basketball(this.sim, {
+          post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
+          steer: (id, x, z, yaw) => this.peds.steer(id, x, z, yaw),
+          isAlive: (id) => this.peds.isAlive(id),
+          wallet: this.wallet,
+        })
+      : null;
     // Officers can't follow anyone into a pocket room; they go by the street door.
     this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : undefined);
   }
@@ -163,6 +175,7 @@ export class Room {
   removePlayer(id: number): void {
     this.players.delete(id);
     this.casino.remove(id, this.tick);
+    this.basketball?.remove(id);
     this.bank.remove(id, this.tick);
     this.market.remove(id);
     this.combat.remove(id);
@@ -205,9 +218,13 @@ export class Room {
         if (input.buttons & Buttons.Use) {
           this.casino.use(player.id, this.tick);
           this.bank.use(player.id);
+          this.basketball?.use(player.id, this.tick);
         }
-        // Nobody fires guns on the gaming floor.
-        this.combat.input(player.id, this.casino.isInside(player.id) ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
+        // On the court, Fire shoots the ball.
+        const hooping = !!this.basketball?.isPlaying(player.id);
+        if (hooping) this.basketball!.fire(player.id, (input.buttons & Buttons.Fire) !== 0, this.tick);
+        // Nobody fires guns on the gaming floor or with a basketball in hand.
+        this.combat.input(player.id, hooping || this.casino.isInside(player.id) ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a traffic car from its driver is theft.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
@@ -225,6 +242,7 @@ export class Room {
     this.economy.step(this.tick);
     this.pickups.step(this.tick);
     this.casino.step(this.tick);
+    this.basketball?.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);
   }
