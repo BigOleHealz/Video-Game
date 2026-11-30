@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
-import { beachClubFloor, poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
+import { poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { BirdsView } from './birds-view';
@@ -22,6 +22,7 @@ import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
 import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
+import { pedFloor } from './ped-height';
 import { DiveView, divePose, divePrompt } from './dive-view';
 import { PromptLine } from './prompt-line';
 import { TreasureView } from './treasure-view';
@@ -59,6 +60,7 @@ import { CashBags } from './cash-bags';
 import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
+import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { CarFleet, type CarPose } from './car-fleet';
 import { orbitPosition } from './orbit-camera';
 import { stylesFor, styleIndexFor } from './car-styles';
@@ -498,6 +500,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Bodies go limp on death and knockdowns. Only so many simulate at once (older ones freeze where they lie). */
   const ragdolls = new Ragdolls(sim.physics, profile.tier === 'low' ? 3 : profile.tier === 'high' ? 10 : 6);
   pedView.ragdolls = ragdolls;
+  // A car knocking someone down: a thud from the spot, and a jolt through the camera if it's the car we're driving.
+  ragdolls.onCarHit = (car, x, z, speed) => {
+    audio.personHit({ x, y: 1, z }, speed);
+    if (car === (predictor?.state?.vehicle ?? 0)) fx.jolt(Math.min(0.35, 0.1 + speed / 60));
+  };
   const pelvis = new THREE.Vector3();
 
   const input = new InputSampler(renderer.domElement);
@@ -614,6 +621,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const goreSettings = goreProfile(profile.tier, loadGoreSetting(location.search));
   const gore = goreSettings ? new Gore(goreSettings, (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max)?.t ?? null) : null;
   if (gore) world.scene.add(gore.group);
+  // Speargun hits bleed into the water for everyone (a trail behind a wounded animal); none with gore off.
+  const waterBlood = new WaterBlood((x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT), goreSettings ? (goreSettings.spray >= 1 ? 1 : 0.6) : null);
   const debugBodies: { key: string; x: number; y: number; z: number }[] = [];
   /** Our last snapshot entry: health, weapon and ammo for the HUD. */
   let selfSnap: PlayerSnapshot | null = null;
@@ -809,6 +818,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     onSpear(state) {
       spearUi.update(state);
       for (const shot of state.shots) {
+        waterBlood.shot(shot);
         // Our own shot was drawn when we fired: move that shaft to where the server says it stopped.
         const drawn = shot.shooter === playerId ? spears.pending(playerId, 1) : null;
         if (drawn) {
@@ -1288,7 +1298,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const hull = predictor.vehicle;
       if (ownBoat >= 0 && hull) {
         const t = Math.min(1, accumulator / TICK_DT);
-        boatPoses[ownBoat] = { ...boatPoses[ownBoat]!, x: visual.x, z: visual.z, yaw: visual.yaw, speed: hull.speed, lateral: hull.lateral, pitch: previousBody.pitch + (hull.pitch - previousBody.pitch) * t, roll: previousBody.roll + (hull.roll - previousBody.roll) * t };
+        boatPoses[ownBoat] = { ...boatPoses[ownBoat]!, x: visual.x, y: hull.y, z: visual.z, yaw: visual.yaw, speed: hull.speed, lateral: hull.lateral, pitch: previousBody.pitch + (hull.pitch - previousBody.pitch) * t, roll: previousBody.roll + (hull.roll - previousBody.roll) * t };
       }
       const own = driving ? carPoses.find((c) => c.id === driving) : undefined;
       if (own) {
@@ -1475,6 +1485,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       }
     }
     seaLife.update(animals, camera, frameDt);
+    waterBlood.update(frameDt, animals);
     reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position);
     birds.frame(estimatedTick - INTERP_DELAY_TICKS, camera.position, frameDt);
     spearUi.frame(predictor?.state ?? null, estimatedTick);
@@ -1644,11 +1655,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !driving, touchUi, CITY.lands, beenInWater) : null);
     } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
-    // Snapshots carry no height for people on foot: the Beach Club's cast stand on its deck.
-    for (const p of peds) {
-      const floor = beachClubFloor(p.x, p.z);
-      if (floor !== undefined) p.y = floor;
-    }
+    // Snapshots carry no height for people on foot: stand them on the Beach Club's deck, a bridge's deck, a beach.
+    for (const p of peds) p.y = pedFloor(sim.physics, p.x, p.z);
     beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT, camera.position);
     beachView.update(camera.position);
     propsView.frame(serverTick());
@@ -1675,7 +1683,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       clock: (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
       walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: driving }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
-      cars: vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn })),
+      cars: vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn, ...(v.model !== undefined ? { model: v.model } : {}) })),
       driving,
       helis: helis.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, stopped: h.down && h.y < 0.5 })),
       own: own && ownSnap ? { id: driving, x: own.x, y: own.y, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, wheelspin: own.wheelspin, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
@@ -1747,6 +1755,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     skin?.setNight(world.night);
     skyline.setNight(world.night);
     bay?.update(camera);
+    // Keep the bay out of the hulls afloat (a sinking one fills).
+    bay?.setHulls(boatPoses.filter((v) => !v.wrecked).map((v) => ({ x: v.x, z: v.z, yaw: v.yaw, halfLength: boatSpec(v).halfLength, halfWidth: boatSpec(v).halfWidth })), camera.position);
     causeway?.setNight(world.night);
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);

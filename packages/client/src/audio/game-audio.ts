@@ -64,7 +64,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm'];
+const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -382,6 +382,17 @@ export class GameAudio {
    */
   punch(at: { x: number; y: number; z: number }): void {
     if (this.listener) this.play('bat-hit', at, PROFILES.melee, { level: 0.55, rate: 1.4 });
+  }
+
+  /**
+   * A car hitting someone: a dull body thud (the bat's hit on a body, pitched down) over a light knock of the bodywork,
+   * louder the faster the car. No dedicated recording yet; this pairing is the stand-in.
+   */
+  personHit(at: { x: number; y?: number; z: number }, speed: number): void {
+    if (!this.listener) return;
+    const hard = Math.max(0, Math.min(1, speed / 20));
+    this.play('bat-hit', at, PROFILES.impact, { level: 0.6 + 0.6 * hard, rate: 0.7 });
+    this.play('metal-hit', at, PROFILES.impact, { level: 0.2 + 0.3 * hard, rate: 0.8 });
   }
 
   /** Other players' shots and every explosion in a snapshot. */
