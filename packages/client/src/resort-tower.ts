@@ -157,12 +157,16 @@ export class ResortTower {
     const line = smoothstep(0.0, 0.08, floor).mul(smoothstep(1.0, 0.92, floor));
     const lit = fract(id.mul(0.7391).add(info.y.mul(3.17)).sin().mul(437.5)).greaterThan(0.3).select(float(1), float(0.12));
     const roof = info.y.greaterThanEqual(10);
-    const m = new THREE.MeshStandardNodeMaterial({ metalness: 0.35, roughness: 0.2 });
-    const gold = vec3(0.86, 0.46, 0.08);
-    const bronze = vec3(0.5, 0.25, 0.05);
+    // Mirrored gold glass, as glossy as the supercars' paint: a near-pure metal with a clear coat over it, so the sky and
+    // the bay slide across the facets. The mullion between floors and the roofs are duller.
+    const m = new THREE.MeshPhysicalNodeMaterial({ metalness: 0.85, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03 });
+    const gold = vec3(1.0, 0.58, 0.1);
+    const bronze = vec3(0.7, 0.28, 0.04);
     // Bronze low down, richer gold up high, like a tinted curtain wall catching more sky with height.
     const tone = mix(bronze, gold, smoothstep(0, 100, info.x).mul(0.8).add(0.2));
     m.colorNode = roof.select(vec3(0.3, 0.22, 0.1), mix(vec3(0.12, 0.08, 0.04), tone, line.mul(0.85).add(0.15)));
+    m.metalnessNode = roof.select(float(0.3), mix(float(0.3), float(0.9), line));
+    m.roughnessNode = roof.select(float(0.6), mix(float(0.55), float(0.06), line));
     m.emissiveNode = roof.select(vec3(0), vec3(1.0, 0.72, 0.32).mul(lit).mul(line).mul(this.night.mul(1.4)));
     this.material = m;
     const mesh = new THREE.Mesh(this.geometry, m);

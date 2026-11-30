@@ -2,11 +2,11 @@ import type { Footprint, Land } from './block';
 
 /**
  * The Palma de Sal resort quay: ground reclaimed west of the mainland so the casino can be the size the old game made it
- * (about 85 x 76 m with a 96 m tower, against 30 x 18 m before). It joins the mainland along x -76 (z 22..76). It has no roads of its own: traffic stays on the mainland grid, and the
+ * (about 85 x 76 m with a 96 m tower, against 30 x 18 m before). It joins the mainland along x -76 (z 14..68). It has no roads of its own: traffic stays on the mainland grid, and the
  * forecourt's drive loop is paved by the casino view. The tower, its low wings and the valet forecourt stand on it; the
  * gaming floor is still the pocket room south of the map (casino/geometry.ts).
  */
-export const PALMA_QUAY: Land = { name: 'Palma de Sal quay', kind: 'land', west: -156, east: -76, north: 12, south: 100 };
+export const PALMA_QUAY: Land = { name: 'Palma de Sal quay', kind: 'land', west: -156, east: -76, north: 4, south: 92 };
 
 /**
  * Palma de Sal's tower (14.5 x 30 m in the old game, here 32 x 30 so it carries the gold crown and the porte-cochere),
@@ -15,9 +15,9 @@ export const PALMA_QUAY: Land = { name: 'Palma de Sal quay', kind: 'land', west:
  * valet forecourt lies between it and the quay's edge.
  */
 export const RESORT_BUILDINGS: Footprint[] = [
-  { id: 'casino', kind: 'casino', name: 'Palma de Sal', x: -130, z: 52, w: 32, d: 30, h: 96, front: 'e', bespoke: true },
-  { id: 'casino-fan-hall', kind: 'casino', name: 'Fan Hall', x: -134, z: 25.5, w: 24, d: 23, h: 24, front: 'e', bespoke: true },
-  { id: 'casino-supper', kind: 'casino', name: 'Supper Club', x: -134, z: 78, w: 24, d: 22, h: 14, front: 'e', bespoke: true },
+  { id: 'casino', kind: 'casino', name: 'Palma de Sal', x: -130, z: 44, w: 32, d: 30, h: 96, front: 'e', bespoke: true },
+  { id: 'casino-fan-hall', kind: 'casino', name: 'Fan Hall', x: -134, z: 17.5, w: 24, d: 23, h: 24, front: 'e', bespoke: true },
+  { id: 'casino-supper', kind: 'casino', name: 'Supper Club', x: -134, z: 70, w: 24, d: 22, h: 14, front: 'e', bespoke: true },
 ];
 
 /**
@@ -28,7 +28,7 @@ export const RESORT_BUILDINGS: Footprint[] = [
  */
 export const RESORT_TOWER = {
   x: -130,
-  z: 52,
+  z: 44,
   height: 96,
   baseSize: 30,
   topSize: 26,

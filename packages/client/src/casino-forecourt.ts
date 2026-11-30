@@ -23,12 +23,12 @@ const JETS = 8;
 /** The bronze statues that flank the approach, on low plinths (their collision is in FORECOURT_STATICS), and the planters that line the courtyard. */
 const STATUE_SPOTS = FORECOURT_STATUES;
 const PLANTER_SPOTS: readonly { x: number; z: number }[] = [
-  { x: -112.6, z: 38 },
-  { x: -112.6, z: 66 },
-  { x: -79, z: 35 },
-  { x: -79, z: 44 },
-  { x: -79, z: 60 },
-  { x: -79, z: 69 },
+  { x: -112.6, z: 30 },
+  { x: -112.6, z: 58 },
+  { x: -79, z: 27 },
+  { x: -79, z: 36 },
+  { x: -79, z: 52 },
+  { x: -79, z: 61 },
 ];
 
 /** Soft vertical streaks, scrolled along the jets to read as moving water. */
