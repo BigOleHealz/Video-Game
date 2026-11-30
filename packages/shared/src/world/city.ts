@@ -1,4 +1,5 @@
-import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Pose, type Road } from './block';
+import { boatSpec, JET_SKI, VehicleModel } from '../boat';
+import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { MAINLAND, MAINLAND_BUILDINGS, MAINLAND_LAND, MAINLAND_ROADS, ROAD_WIDTH, SIDEWALK } from './mainland';
 
 /**
@@ -45,25 +46,39 @@ export const EAST_QUAY: Land[] = [
   { name: 'East Quay jetty head', kind: 'land', west: 85, east: 90, north: -410, south: -405 },
 ];
 
+/** Water left between a moored hull and the stone it lies against (m). */
+const BERTH_GAP = 0.72;
+/** Finger piers are 2.4 m wide. */
+const FINGER_HALF = 1.2;
+
 /**
- * The guest marina's berths: a yacht-club cruiser either side of each finger, port side to it (so the
- * helmsman steps off onto the pier), centred along it. North-side boats lie bow west, south-side bow east.
+ * The guest marina's berths: a yacht-club boat either side of each finger, port side to it (so the
+ * helmsman steps off onto the pier), centred along it, BERTH_GAP off the stone. North-side boats lie
+ * bow west, south-side bow east. A mix of the club's cruisers, speedboats and a RIB; finger C's south
+ * berth stays a cruiser (the fuel dock's approach is laid out round it).
  */
-export const MARINA_BERTHS: Pose[] = [-446, -433, -420].flatMap((z) => [
-  { x: 82, z: z - 3.5, yaw: Math.PI / 2 },
-  { x: 82, z: z + 3.5, yaw: -Math.PI / 2 },
+export const MARINA_BERTHS: Mooring[] = (
+  [
+    [-446, VehicleModel.Speedboat, VehicleModel.Speedboat],
+    [-433, VehicleModel.Rib, VehicleModel.Paloma],
+    [-420, VehicleModel.Speedboat, VehicleModel.Paloma],
+  ] as const
+).flatMap(([z, north, south]) => [
+  { x: 82, z: z - FINGER_HALF - BERTH_GAP - boatSpec({ model: north }).halfWidth, yaw: Math.PI / 2, model: north },
+  { x: 82, z: z + FINGER_HALF + BERTH_GAP + boatSpec({ model: south }).halfWidth, yaw: -Math.PI / 2, model: south },
 ]);
 /** The dockmaster's post at the foot of the spine, looking out over the fingers. */
 export const DOCKMASTER: Pose = { x: 72, z: -414, yaw: Math.atan2(-10, 19) };
 
 /**
- * The rental dock: two cruisers port side to the jetty's south face and the head's (so the helmsman
- * steps off onto the stone), both bow east. Boarding one pays the hire and a deposit; the deposit comes
- * back when the hirer brings it in to the same berth. The attendant stands on the head between them.
+ * The rental dock: two jet skis port side to the jetty's south face (z -406.5) and the head's (z -405),
+ * so the rider steps off onto the stone, both bow east. Boarding one pays the hire and a deposit; the
+ * deposit comes back when the hirer brings it in to the same berth. The attendant stands on the head
+ * between them.
  */
-export const RENTAL_BERTHS: Pose[] = [
-  { x: 73.6, z: -404.2, yaw: -Math.PI / 2 },
-  { x: 87.8, z: -402.7, yaw: -Math.PI / 2 },
+export const RENTAL_BERTHS: Mooring[] = [
+  { x: 73.6, z: -406.5 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
+  { x: 87.8, z: -405 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
 ];
 /** A hire: the fee is kept, the deposit comes back when the hirer brings the boat in to its berth. */
 export const RENTAL_FEE = 50;

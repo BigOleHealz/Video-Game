@@ -53,6 +53,11 @@ export interface Pose {
   yaw: number;
 }
 
+/** A boat's mooring: where it lies and which hull (VehicleModel; missing means the Paloma cruiser). */
+export interface Mooring extends Pose {
+  model?: number;
+}
+
 export interface BlockLayout {
   /** The box round every land, for anything that needs the world's extent. */
   bounds: Bounds;
@@ -63,8 +68,8 @@ export interface BlockLayout {
   buildings: Footprint[];
   spawn: Pose;
   vehicles: Pose[];
-  /** Boats moored in the bay (water.ts), Paloma cruisers for now. */
-  boats?: Pose[];
+  /** Boats moored in the bay (water.ts). */
+  boats?: Mooring[];
   /** Street lamps on the curbs; yaw points the arm over the road. Visual only until props get collision. */
   lamps: Pose[];
 }
