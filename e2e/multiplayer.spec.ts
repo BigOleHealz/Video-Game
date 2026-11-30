@@ -377,6 +377,14 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   await game(a, (g) => g.press('KeyW', false));
   await game(a, (g) => g.press('ShiftLeft', false));
   await game(a, (g) => g.press('Mouse0', false));
+  // Where the pedestrian fell (the body stays 20 s). A round that misses the one A aimed at flies on and can kill
+  // someone far behind them, beyond the 60 m a client is sent bags from: then A walks back towards the body below.
+  const corpse = await game(a, (g) => {
+    const me = g.self!;
+    const dead = (g as unknown as Debug).peds.filter((q) => q.health <= 0);
+    dead.sort((m, n) => Math.hypot(m.x - me.x, m.z - me.z) - Math.hypot(n.x - me.x, n.z - me.z));
+    return dead[0] ? { x: dead[0].x, z: dead[0].z, away: Math.round(Math.hypot(dead[0].x - me.x, dead[0].z - me.z)) } : null;
+  });
   await join(b);
   // An officer turns up, and the other player sees the same one.
   const officers = (page: Page) => game(page, (g) => (g as unknown as Debug).peds.filter((q) => q.look >= 128 && q.health > 0).map((q) => q.id));
@@ -386,17 +394,38 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   await expect.poll(async () => (await officers(b)).includes(cop!), { timeout: 20_000 }).toBe(true);
   // The pedestrian dropped a bag of cash that both players see; walking over it puts it in the wallet.
   type Bags = { drops: { id: number; x: number; z: number }[]; cash: number };
-  const where = () => game(a, (g) => JSON.stringify({ me: g.self, drops: (g as unknown as Bags).drops, dead: (g as unknown as Debug).peds.filter((q) => q.health <= 0) }));
-  await expect.poll(() => game(a, (g) => (g as unknown as Bags).drops.length), { timeout: 5_000, message: 'no bag in view' }).toBeGreaterThan(0).catch(async (e: Error) => {
-    throw new Error(`${e.message}\n${await where()}`);
-  });
-  const bag = await game(a, (g) => (g as unknown as Bags).drops[0]!.id);
-  await expect.poll(() => b.evaluate((id) => (window as unknown as { __game: Bags }).__game.drops.some((d) => d.id === id), bag), { timeout: 5_000 }).toBe(true);
-  const before = await game(a, (g) => (g as unknown as Bags).cash);
-  // Stand the police down (P) so the officers stop shooting at A on the way, then sprint over, walking the last few metres.
+  // Stand the police down (P) so the officers stop shooting at A on the way to the bag.
   await game(a, (g) => g.press('KeyP', true));
   await a.waitForTimeout(100);
   await game(a, (g) => g.press('KeyP', false));
+  const where = () => game(a, (g) => JSON.stringify({ me: g.self, drops: (g as unknown as Bags).drops, dead: (g as unknown as Debug).peds.filter((q) => q.health <= 0) }));
+  // Until the bag is in view, sprint towards where the body fell.
+  await expect.poll(() => a.evaluate((to) => {
+    const g = (window as unknown as { __game: Debug & Bags }).__game;
+    const me = g.self!;
+    const seen = g.drops.length > 0;
+    const far = !seen && to && Math.hypot(to.x - me.x, to.z - me.z) > 30;
+    if (far) g.setYaw(Math.atan2(-(to.x - me.x), -(to.z - me.z)));
+    g.press('ShiftLeft', !!far);
+    g.press('KeyW', !!far);
+    return seen;
+  }, corpse), { timeout: 20_000, intervals: [100], message: 'no bag in view' }).toBe(true).catch(async (e: Error) => {
+    throw new Error(`${e.message}\nbody: ${JSON.stringify(corpse)}\n${await where()}`);
+  });
+  const { id: bag, x: bagX, z: bagZ } = (await game(a, (g) => (g as unknown as Bags).drops[0]))!;
+  // B sees the same bag (walking towards it if it fell beyond B's 60 m too).
+  await expect.poll(() => b.evaluate(([id, x, z]) => {
+    const g = (window as unknown as { __game: Debug & Bags }).__game;
+    const me = g.self!;
+    const seen = g.drops.some((d) => d.id === id);
+    const far = !seen && Math.hypot(x! - me.x, z! - me.z) > 30;
+    if (far) g.setYaw(Math.atan2(-(x! - me.x), -(z! - me.z)));
+    g.press('ShiftLeft', far);
+    g.press('KeyW', far);
+    return seen;
+  }, [bag, bagX, bagZ]), { timeout: 20_000, intervals: [100] }).toBe(true);
+  const before = await game(a, (g) => (g as unknown as Bags).cash);
+  // Sprint over, walking the last few metres.
   // What A saw on the last few steps, for the failure message.
   const trail: string[] = [];
   await expect.poll(async () => {
