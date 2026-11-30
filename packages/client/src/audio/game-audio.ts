@@ -1,0 +1,305 @@
+import { WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
+import { Chain, type Bus } from './chain';
+import { EngineSounds, type CarSound } from './engines';
+import { StepTracker, type Walker } from './footsteps';
+import { Radio } from './radio';
+import { AUDIO_BASE, loadAudioManifest, SoundBank } from './sound-bank';
+import { distantBlend, nearestApproach, outdoorImpulse, PROFILES, placement, unit, type Listener, type Profile } from './spatial';
+
+export interface AudioOptions {
+  /** Outdoor reverb costs a convolver, so the Low tier goes without it. */
+  reverb: boolean;
+  /** Most one-shot sounds playing at once. */
+  maxVoices: number;
+}
+
+export interface AudioFrame {
+  dt: number;
+  /** The local player's position and the camera's yaw. */
+  listener: Listener;
+  walkers: readonly Walker[];
+  cars: readonly CarSound[];
+  /** Id of the car the local player drives, 0 on foot. */
+  driving: number;
+  /** That car's predicted state, which is drawn instead of the snapshot's. */
+  own?: CarSound | undefined;
+}
+
+/** What the audio reads from a snapshot. */
+export interface SnapshotAudio {
+  players: readonly PlayerSnapshot[];
+  shots: readonly ShotEvent[];
+  blasts: readonly BlastEvent[];
+}
+
+const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood'];
+const MUTE_KEY = 'audio.muted';
+
+function readMuted(): boolean {
+  try { return localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; }
+}
+
+/**
+ * All of the game's sound: positional gunshots and explosions, car engines and tyres, footsteps,
+ * city ambience and the car radio. It reacts only to what the client already receives and plays
+ * nothing until the first tap (browsers, iOS Safari above all, keep audio locked until then).
+ */
+export class GameAudio {
+  private ctx: AudioContext | null = null;
+  private bank: SoundBank | null = null;
+  private bus: Bus | null = null;
+  private master: GainNode | null = null;
+  private engines: EngineSounds | null = null;
+  private radio: Radio | null = null;
+  private ambience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private listener: Listener | null = null;
+  private steps = new StepTracker();
+  private muted = readMuted();
+  private active = 0;
+  private counter = 0;
+  private disposed = false;
+  private health = new Map<number, { health: number; speed: number; acc: number; cool: number }>();
+  private played: Record<string, number> = {};
+  private unlockEvents = ['pointerup', 'touchend', 'click', 'keydown'] as const;
+  private onGesture = (): void => this.unlock();
+  private onKey = (e: KeyboardEvent): void => {
+    if (e.code === 'KeyM' && !e.repeat) this.setMuted(!this.muted);
+  };
+  private onVisibility = (): void => {
+    if (!this.ctx) return;
+    if (document.hidden) void this.ctx.suspend().catch(() => undefined);
+    else void this.ctx.resume().catch(() => undefined);
+  };
+
+  constructor(private options: AudioOptions) {
+    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return;
+    // Without this, iOS mutes Web Audio whenever the ring switch is on silent.
+    try {
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+      if (session) session.type = 'playback';
+    } catch { /* unsupported */ }
+    this.ctx = new Ctor({ latencyHint: 'interactive' });
+    const ctx = this.ctx;
+    this.master = ctx.createGain();
+    this.master.gain.value = this.muted ? 0 : 1;
+    // Explosions are far louder than footsteps; the limiter keeps a blast from clipping everything else.
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -10;
+    limiter.ratio.value = 6;
+    this.master.connect(limiter).connect(ctx.destination);
+    let reverb: AudioNode | null = null;
+    if (options.reverb) {
+      const [l, r] = outdoorImpulse(ctx.sampleRate);
+      const impulse = ctx.createBuffer(2, l.length, ctx.sampleRate);
+      impulse.copyToChannel(l as Float32Array<ArrayBuffer>, 0);
+      impulse.copyToChannel(r as Float32Array<ArrayBuffer>, 1);
+      const convolver = ctx.createConvolver();
+      convolver.buffer = impulse;
+      convolver.connect(this.master);
+      reverb = convolver;
+    }
+    this.bus = { ctx, dry: this.master, reverb };
+    for (const e of this.unlockEvents) window.addEventListener(e, this.onGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', this.onKey);
+    document.addEventListener('visibilitychange', this.onVisibility);
+    Object.defineProperty(window, '__audio', { configurable: true, get: () => this.stats });
+    void this.prepare();
+  }
+
+  /** Fetches the manifest and decodes the sounds. Decoding works while the context is still locked. */
+  private async prepare(): Promise<void> {
+    const manifest = await loadAudioManifest();
+    if (!manifest || this.disposed || !this.ctx || !this.bus) return;
+    this.bank = new SoundBank(this.ctx, manifest);
+    this.engines = new EngineSounds(this.bus, this.bank);
+    this.radio = new Radio(this.ctx, this.master!, manifest.music.map((m) => ({ id: m.id, url: AUDIO_BASE + m.file })));
+    await this.bank.load(SOUND_NAMES);
+    if (this.running) this.startAmbience();
+  }
+
+  /** Runs inside a tap or key press: starts the context, and primes the radio's element for iOS. */
+  private unlock(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.disposed) return;
+    if (ctx.state !== 'running') {
+      void ctx.resume().then(() => {
+        // A silent one-sample buffer finishes the unlock on older iOS.
+        const b = ctx.createBuffer(1, 1, ctx.sampleRate);
+        const s = ctx.createBufferSource();
+        s.buffer = b;
+        s.connect(ctx.destination);
+        s.start(0);
+        this.startAmbience();
+      }).catch(() => undefined);
+    }
+    this.radio?.prime();
+  }
+
+  private get running(): boolean {
+    return !!this.ctx && this.ctx.state === 'running' && !this.disposed;
+  }
+
+  private startAmbience(): void {
+    const buffer = this.bank?.loop('amb/neighborhood');
+    if (this.ambience || !buffer || !this.ctx || !this.master) return;
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    src.connect(gain).connect(this.master);
+    src.start();
+    gain.gain.setTargetAtTime(0.32, this.ctx.currentTime, 1.5);
+    this.ambience = { src, gain };
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch { /* private mode */ }
+    if (this.ctx && this.master) this.master.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.05);
+  }
+
+  /** One positional sound. Returns false when it was skipped (not loaded, too many voices, out of earshot). */
+  private play(name: string, point: { x: number; y?: number; z: number }, profile: Profile, opts: { level?: number; rate?: number; own?: boolean } = {}): boolean {
+    const bank = this.bank;
+    const bus = this.bus;
+    const listener = this.listener;
+    if (!bank || !bus || !listener || !this.running || this.active >= this.options.maxVoices) return false;
+    const seed = ++this.counter;
+    const buffer = bank.pick(name, seed);
+    if (!buffer) return false;
+    // Your own gun is at your shoulder: no travel time, no distance.
+    const p = placement(listener, opts.own ? { x: listener.x, y: listener.y, z: listener.z } : point, profile);
+    const level = (opts.level ?? 1) * bank.gain(name);
+    if (level * p.gain < 0.004) return false;
+    const chain = new Chain(bus, profile.echo);
+    chain.place(p, level);
+    const src = bus.ctx.createBufferSource();
+    src.buffer = buffer;
+    // A small random pitch keeps repeated takes from sounding cloned.
+    src.playbackRate.value = (opts.rate ?? 1) * (1 + 0.045 * (2 * unit(seed) - 1));
+    src.connect(chain.input);
+    this.active++;
+    src.onended = () => {
+      this.active--;
+      src.disconnect();
+      chain.dispose();
+    };
+    src.start(bus.ctx.currentTime + (opts.own ? 0 : p.delay));
+    this.played[name] = (this.played[name] ?? 0) + 1;
+    return true;
+  }
+
+  private gunshot(weapon: number, from: { x: number; y: number; z: number }, own: boolean): void {
+    const name = WEAPONS[weapon]?.name ?? 'carbine';
+    const listener = this.listener;
+    if (!listener) return;
+    const d = own ? 0 : Math.hypot(from.x - listener.x, from.y - listener.y, from.z - listener.z);
+    // The close recording fades into the far one with range.
+    const far = distantBlend(d);
+    if (far < 1) this.play(name, from, PROFILES.gun, { own, level: 1 - far });
+    if (far > 0) this.play(`${name}-far`, from, PROFILES.gun, { own, level: far });
+  }
+
+  /** Our own shot, the moment we fire it (the server's echo of it arrives a round trip later). */
+  localShot(weapon: number): void {
+    const l = this.listener;
+    if (l) this.gunshot(weapon, { x: l.x, y: l.y + 1.4, z: l.z }, true);
+  }
+
+  /** Other players' shots and every explosion in a snapshot. */
+  snapshot(snap: SnapshotAudio, selfId: number): void {
+    const listener = this.listener;
+    if (!listener || !this.running) return;
+    for (const shot of snap.shots) {
+      if (shot.shooter === selfId) continue;
+      const weapon = snap.players.find((p) => p.id === shot.shooter)?.weapon ?? 0;
+      const from = { x: shot.from[0], y: shot.from[1], z: shot.from[2] };
+      this.gunshot(weapon, from, false);
+      // A bullet passing close by cracks over you before the report arrives.
+      const near = nearestApproach(listener, shot.from, shot.to);
+      if (near.distance < 5 && Math.hypot(from.x - listener.x, from.z - listener.z) > 12) {
+        const at = { x: from.x + (shot.to[0] - from.x) * near.t, y: from.y + (shot.to[1] - from.y) * near.t, z: from.z + (shot.to[2] - from.z) * near.t };
+        this.play('bullet-flyby', at, PROFILES.flyby, { level: 1 - near.distance / 6 });
+      }
+    }
+    for (const b of snap.blasts) {
+      const far = distantBlend(Math.hypot(b.x - listener.x, b.z - listener.z), 60, 220);
+      if (far < 1) this.play('explosion', b, PROFILES.blast, { level: 1 - far });
+      if (far > 0) this.play('explosion-far', b, PROFILES.blast, { level: far });
+    }
+  }
+
+  /** Once a frame. */
+  update(frame: AudioFrame): void {
+    this.listener = frame.listener;
+    if (!this.running || !this.bank) return;
+    this.startAmbience();
+    for (const s of this.steps.update(frame.walkers, frame.listener, frame.dt)) {
+      const own = Math.hypot(s.x - frame.listener.x, s.z - frame.listener.z) < 0.5;
+      this.play('step/concrete', s, PROFILES.step, { level: s.gain * 0.8, own });
+    }
+    this.engines?.update(frame.cars, frame.driving, frame.own, frame.listener, frame.dt);
+    this.radio?.setOn(frame.driving !== 0);
+    this.crashes(frame);
+  }
+
+  /** A car that loses health while its speed collapses has hit something; losing health at speed is gunfire. */
+  private crashes(frame: AudioFrame): void {
+    const seen = new Set<number>();
+    for (const c of frame.cars) {
+      const v = c;
+      if (v.health === undefined) continue;
+      seen.add(c.id);
+      const prev = this.health.get(c.id);
+      const state = prev ?? { health: v.health, speed: Math.abs(c.speed), acc: 0, cool: 0 };
+      state.cool = Math.max(0, state.cool - frame.dt);
+      const drop = state.health - v.health;
+      if (drop > 0 && !c.wrecked) state.acc += drop;
+      if (state.acc >= 6 && state.cool === 0) {
+        const hard = state.speed - Math.abs(c.speed) > 3 || state.speed > 8;
+        this.play(hard ? 'crash' : 'bullet-metal', c, PROFILES.impact, { level: Math.min(1.2, 0.4 + state.acc / 60) });
+        state.acc = 0;
+        state.cool = 0.3;
+      }
+      state.health = v.health;
+      state.speed = Math.abs(c.speed);
+      this.health.set(c.id, state);
+    }
+    for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
+  }
+
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; played: Record<string, number>; muted: boolean; radio: boolean } {
+    return {
+      state: this.ctx?.state ?? 'none',
+      loaded: this.bank?.loaded ?? [],
+      voices: this.active,
+      engines: this.engines?.active ?? 0,
+      played: this.played,
+      muted: this.muted,
+      radio: this.radio?.playing ?? false,
+    };
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const e of this.unlockEvents) window.removeEventListener(e, this.onGesture, { capture: true });
+    window.removeEventListener('keydown', this.onKey);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    this.engines?.dispose();
+    this.radio?.dispose();
+    try { this.ambience?.src.stop(); } catch { /* not started */ }
+    this.ambience?.src.disconnect();
+    this.ambience?.gain.disconnect();
+    this.ambience = null;
+    this.bank?.dispose();
+    this.master?.disconnect();
+    void this.ctx?.close().catch(() => undefined);
+    this.ctx = null;
+    this.steps.reset();
+    this.health.clear();
+    delete (window as unknown as { __audio?: unknown }).__audio;
+  }
+}
