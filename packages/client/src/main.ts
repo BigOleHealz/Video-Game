@@ -12,6 +12,7 @@ import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
 import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
+import { DockUi, rentalBerths } from './dock-ui';
 import { CasinoForecourtView } from './casino-forecourt';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
@@ -341,6 +342,10 @@ async function main(): Promise<void> {
   /** Harbor Key basketball: the court and its ball, and the scoreboard, meter and prompts. */
   const courtView = new CourtView(profile.tier !== 'low');
   world.scene.add(courtView.group);
+  // The East Quay rental dock's hire prompt.
+  const dockUi = new DockUi(detectTouch(location.search));
+  disposers.push(() => dockUi.dispose());
+  const rentals = rentalBerths(CITY.boats);
   const hoops = new Hoops(detectTouch(location.search), (contact, at) => audio.ball(contact, at));
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
@@ -921,7 +926,14 @@ async function main(): Promise<void> {
     tracers.update(frameDt);
     bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
-    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own && !isBoat(own) ? fuelOf(own) : undefined, pump: own && !isBoat(own) ? fuelSiteAt(own)?.name : undefined, owned: selfSnap.owned, scoped, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk });
+    if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk });
+    if (self) {
+      const boats = rentals.flatMap(({ id, berth }) => {
+        const v = id === driving ? own : vehicles.find((q) => q.id === id);
+        return v ? [{ id, x: v.x, z: v.z, yaw: v.yaw, speed: v.speed, berth }] : [];
+      });
+      dockUi.update(self.x, self.z, driving, selfSnap?.cash ?? 0, boats);
+    }
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.peds = peds;
     // The basketball: in its holder's hands as they're drawn, or replaying the server's shot.
