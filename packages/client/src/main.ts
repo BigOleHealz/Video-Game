@@ -679,6 +679,8 @@ async function main(): Promise<void> {
     /** The reef: fish drawn, its last state, the speargun's line and the last catch banner. */
     get reef() { return { drawn: reefFish.drawn, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
     marine: [] as MarineSnapshot[],
+    /** The tick `marine` was sampled at (what this client was drawing then). */
+    marineTick: 0,
     get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
     get seaWarm() { return !haveAssets || seaLife.allWarm; },
@@ -1022,6 +1024,7 @@ async function main(): Promise<void> {
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
     const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.marine = animals;
+    debug.marineTick = estimatedTick - INTERP_DELAY_TICKS;
     if (haveAssets) {
       // Warm each species the first time one comes within drawing range.
       for (const a of animals) {

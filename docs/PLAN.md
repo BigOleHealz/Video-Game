@@ -124,6 +124,18 @@ The bay water, swimming and diving, boats with wakes, the causeway drawbridge, t
 **M4. Lantern Point and East Quay**
 The estates with safes, the marina and yacht club, the superyacht, the jetty and high dive, the reef dive and spearfishing, and pier fishing.
 
+*Lantern Point dressing (follow-ups; the estate grounds landed in #96):*
+- **Mansion facade and architecture pass.** Palazzo Mare, Casa Luma, the Lantern Yacht Club and its service garage should read as real waterfront estates, not kit boxes. That means Mediterranean and Miami-modern detailing:
+  - real roof forms (hipped clay-tile roofs, flat roofs with parapets and roof terraces)
+  - Palazzo Mare's stepped upper floors
+  - balconies with balustrades, loggias and colonnades
+  - deep window reveals with shutters and mullions, cornices, and stone or stucco trims
+  - night lighting: warm window glow, uplit facades and garden lamps
+
+  Build it with the modular kit (new kit pieces and estate plans in `tools/assets/kit.ts` and `client/kit`) or CC0/CC BY assets recorded in `CREDITS.md`, never hand-built one-off models. It keeps the layout footprints and colliders, so the heists' doors and the grounds don't move, and stays within the draw-call and memory budgets on every tier.
+- Timber decking on the East Quay ramp, spine, fingers and jetty. The finger rects stay as they are.
+- The ferry slip, and the west market piers.
+
 **M5. The military island and carrier**
 The base, guards, the tank, helicopters with the cargo hook, jets with energy-based flight, the carrier deck, the rocket launcher and flamethrower, and fire spreading.
 
