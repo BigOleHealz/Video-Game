@@ -610,8 +610,8 @@ https://sketchfab.com/3d-models/892b2684fb37442299bfad9222cf331c
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 892b2684fb37442299bfad9222cf331c)
+Downloaded from Sketchfab's download API (the original model; an earlier copy from the Objaverse mirror,
+uid 892b2684fb37442299bfad9222cf331c, had been decimated into a torn hood).
 
 A 1980s American four-door sedan, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
 collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,

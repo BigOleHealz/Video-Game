@@ -1,8 +1,25 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CAR_CLASSES, TRAFFIC_SHARES } from '@game/shared';
 import { POLICE_STYLE, STYLES, styleFor, styleIndexFor, stylesFor } from './car-styles';
 
+/** The material names inside a model file, read from the GLB's JSON chunk. */
+function materialNames(model: string): string[] {
+  const buf = readFileSync(join(import.meta.dirname, '../../../assets/models', `${model}.glb`));
+  const len = buf.readUInt32LE(12);
+  const json = JSON.parse(buf.subarray(20, 20 + len).toString('utf8')) as { materials?: { name?: string }[] };
+  return (json.materials ?? []).map((m) => m.name ?? '');
+}
+
 describe('car styles', () => {
+  it('names paint and glass materials that exist in each model (a stale name leaves a car unpainted or opaque)', () => {
+    for (const style of [...STYLES, POLICE_STYLE]) {
+      const names = materialNames(style.model);
+      for (const name of [...style.body, ...style.glass]) expect(names, `${style.id}: ${name}`).toContain(name);
+    }
+  });
+
   it('draws the layout\'s own car as the Cheetah and every police cruiser as the patrol sedan, on every tier', () => {
     expect(STYLES[styleIndexFor(1)]!.id).toBe('cheetah');
     for (const count of [1, 2, 3, 6, 99]) {

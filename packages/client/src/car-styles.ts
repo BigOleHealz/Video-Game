@@ -45,7 +45,7 @@ const GLASS = 'UCB_GLASS_CLEAN';
  */
 export const STYLES: readonly CarStyle[] = [
   CHEETAH_STYLE,
-  { id: 'sedan', model: 'traffic-sedan', body: ['bodycolour'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.33, 0.42, 0.2), share: 4 },
+  { id: 'sedan', model: 'traffic-sedan', body: ['Negotiator80_Bodymat'], glass: ['UCB_Lights_and_Glass_Transperent'], repaint: true, seat: new THREE.Vector3(-0.33, 0.42, 0.2), share: 4 },
   { id: 'wagon', model: 'traffic-wagon', body: ['Body'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.31, 0.44, 0.2), share: 3 },
   { id: 'compact', model: 'traffic-compact', body: ['Bodycolor'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.35, 0.49, 0.15), share: 3 },
   { id: 'pickup', model: 'traffic-pickup', body: ['krmlghtbdy85_body'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.3, 0.74, -0.42), share: 2 },
