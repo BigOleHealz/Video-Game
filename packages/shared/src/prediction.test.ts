@@ -102,4 +102,42 @@ describe('Predictor', () => {
     sync(0xffffffff);
     expect(predictor.pendingCount).toBe(1);
   });
+
+  it('a knocked-down player slides and stops the same on the server and in prediction', () => {
+    const { server, predictor, sync } = pair();
+    const p = server.players.get(1)!;
+    p.down = true;
+    p.vx = 6;
+    p.vz = 0;
+    sync(0);
+    const x0 = p.x;
+    for (let seq = 1; seq <= 40; seq++) {
+      predictor.apply(walk(seq));
+      if (seq > 3) {
+        server.applyInput(1, walk(seq - 3), TICK_DT);
+        sync(seq - 3);
+      }
+    }
+    expect(server.players.get(1)!.x).toBeGreaterThan(x0 + 1);
+    expect(predictor.state!.x).toBeCloseTo(predictor.state!.x, 6);
+    const s = server.players.get(1)!;
+    for (let seq = 41; seq <= 80; seq++) {
+      predictor.apply(walk(seq));
+      server.applyInput(1, walk(seq), TICK_DT);
+    }
+    expect(s.vx).toBe(0);
+    expect(predictor.state!.x).toBeCloseTo(s.x, 6);
+    expect(s.z).toBeCloseTo(predictor.state!.z, 6);
+  });
+
+  it('a player knocked down in the snapshot does not move on predicted inputs', () => {
+    const { server, predictor, sync } = pair();
+    server.players.get(1)!.down = true;
+    sync(0);
+    const before = { ...predictor.state! };
+    for (let seq = 1; seq <= 10; seq++) predictor.apply(walk(seq));
+    expect(predictor.state!.x).toBe(before.x);
+    expect(predictor.state!.z).toBe(before.z);
+    expect(predictor.state!.vx).toBe(0);
+  });
 });

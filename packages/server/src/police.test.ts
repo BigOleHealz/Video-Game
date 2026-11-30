@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   Buttons,
   ESCAPE_TICKS,
+  KNOCKDOWN_TICKS,
   initPhysics,
   MAINLAND,
   MAX_HEALTH,
@@ -152,5 +153,28 @@ describe('police', () => {
       for (const b of MAINLAND.buildings) expect(Math.abs(officer!.x - b.x) < b.w / 2 - 0.3 && Math.abs(officer!.z - b.z) < b.d / 2 - 0.3).toBe(false);
     });
     expect(closest).toBeLessThan(7);
+  });
+
+  it('a knocked-down officer neither moves nor shoots, then resumes', () => {
+    const { room, a, ped } = scene();
+    room.combat.hurt(ped, 999, room.tick, a.id);
+    room.step();
+    const [officer] = room.police.officers.values();
+    room.combat.blast(officer!.x + 4.5, 0.7, officer!.z, room.tick);
+    expect(officer!.health).toBeGreaterThan(0);
+    expect(room.snapshotPeds().find((p) => p.id === officer!.id)!.down).toBe(true);
+    expect(officer!.kvx).toBeLessThan(0);
+    const at = { x: officer!.x, z: officer!.z };
+    const down = officer!.downUntil;
+    let shots = 0;
+    run(room, down - room.tick - 1, () => {
+      shots += room.combat.takeShots().filter((s) => s.shooter === officer!.id).length;
+    });
+    expect(officer!.x).toBeLessThan(at.x - 0.5);
+    expect(Math.abs(officer!.kvx)).toBe(0);
+    expect(shots).toBe(0);
+    run(room, 3);
+    expect(room.snapshotPeds().find((p) => p.id === officer!.id)!.down).toBe(false);
+    expect(KNOCKDOWN_TICKS).toBeGreaterThan(0);
   });
 });
