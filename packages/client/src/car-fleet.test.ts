@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { CHEETAH } from '@game/shared';
-import { CarFleet, toFloatGeometry } from './car-fleet';
+import { CarFleet, mountOf, toFloatGeometry, type CarPose } from './car-fleet';
 
 /** A box mesh stored the way the asset pipeline writes it: int16 normalized positions, int8 normals, the node scale undoing the quantization. */
 function quantizedBox(name: string, w: number, h: number, d: number, at: THREE.Vector3): THREE.Mesh {
@@ -61,6 +61,121 @@ describe('car fleet', () => {
     expect(size.x).toBeCloseTo((CHEETAH.halfLength * 2 * 1.95) / 4.4, 2); // wheels stick out past the body
     expect(box.min.y).toBeCloseTo(0, 3);
     expect(box.max.y).toBeCloseTo((CHEETAH.halfLength * 2 * 1.3) / 4.4, 2);
+    fleet.dispose();
+  });
+
+  /** A car laid out like the Cheetah: body, then per corner a Wheel_XX hub with a Wh_XX tyre and a Static_XX caliper. */
+  function wheeledCar(): THREE.Group {
+    const model = new THREE.Group();
+    model.add(quantizedBox('Cheetah_Body', 1.9, 1.1, 4.4, new THREE.Vector3(0, 0.75, 0)));
+    for (const [corner, x, z] of [['FL', -0.85, -1.4], ['FR', 0.85, -1.4], ['RL', -0.85, 1.4], ['RR', 0.85, 1.4]] as const) {
+      const hub = new THREE.Group();
+      hub.name = `Wheel_${corner}`;
+      hub.position.set(x, 0.325, z);
+      const wheel = new THREE.Group();
+      wheel.name = `Wh_${corner}`;
+      wheel.add(quantizedBox('Cheetah_Chrome', 0.25, 0.65, 0.65, new THREE.Vector3()));
+      const caliper = new THREE.Group();
+      caliper.name = `Static_${corner}`;
+      caliper.add(quantizedBox('Cheetah_Textures', 0.1, 0.2, 0.2, new THREE.Vector3(0, 0.1, -0.15)));
+      hub.add(wheel, caliper);
+      model.add(hub);
+    }
+    return model;
+  }
+
+  const pose = (over: Partial<CarPose> = {}): CarPose => ({ id: 7, x: 10, y: 0, z: -5, yaw: 0.4, wrecked: false, ...over });
+
+  it('reads which corner a wheel or caliper mesh belongs to from the node names', () => {
+    const car = wheeledCar();
+    const kinds = new Set<string>();
+    car.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) {
+        const m = mountOf(o);
+        kinds.add(m.kind === 'body' ? 'body' : `${m.kind}:${m.corner}`);
+      }
+    });
+    expect([...kinds].sort()).toEqual(['body', 'caliper:FL', 'caliper:FR', 'caliper:RL', 'caliper:RR', 'wheel:FL', 'wheel:FR', 'wheel:RL', 'wheel:RR']);
+  });
+
+  it('keeps the wheels on the road while the body pitches and rolls', () => {
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    fleet.setModel(wheeledCar());
+    const bottoms = (p: CarPose) => {
+      fleet.update([p]);
+      const out: number[] = [];
+      let bodyTop = 0;
+      for (const child of fleet.group.children) {
+        const mesh = child as THREE.InstancedMesh;
+        if (mesh.material instanceof THREE.MeshBasicMaterial) continue;
+        const m = new THREE.Matrix4();
+        mesh.getMatrixAt(0, m);
+        mesh.geometry.computeBoundingBox();
+        const box = mesh.geometry.boundingBox!.clone().applyMatrix4(m);
+        if ((mesh.material as THREE.Material).name === 'Cheetah_Chrome') out.push(box.min.y);
+        else if ((mesh.material as THREE.Material).name === 'Cheetah_Body') bodyTop = box.max.y;
+      }
+      return { wheels: out, bodyTop };
+    };
+    const level = bottoms(pose());
+    const leaning = bottoms(pose({ pitch: 0.08, roll: 0.1 }));
+    expect(level.wheels).toHaveLength(4);
+    for (const y of level.wheels) expect(y).toBeCloseTo(0, 2);
+    // The tyres don't follow the body: still on the road.
+    for (const y of leaning.wheels) expect(y).toBeCloseTo(0, 2);
+    // ...while the body really does tilt (its bounding box grows taller).
+    expect(leaning.bodyTop).toBeGreaterThan(level.bodyTop + 0.05);
+    fleet.dispose();
+  });
+
+  it('steers the front wheels and calipers, and spins every wheel with road speed', () => {
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    fleet.setModel(wheeledCar());
+    // The axle direction of a corner's part in the car's frame (yaw removed).
+    const yawless = new THREE.Matrix4().makeRotationY(-0.4);
+    const axleOf = (m: THREE.Matrix4) => new THREE.Vector3(1, 0, 0).transformDirection(new THREE.Matrix4().multiplyMatrices(yawless, m));
+    const upOf = (m: THREE.Matrix4) => new THREE.Vector3(0, 1, 0).transformDirection(new THREE.Matrix4().multiplyMatrices(yawless, m));
+    const parts = () => {
+      const out: Record<string, THREE.Matrix4> = {};
+      for (const child of fleet.group.children) {
+        const mesh = child as THREE.InstancedMesh;
+        if (mesh.material instanceof THREE.MeshBasicMaterial) continue;
+        const m = new THREE.Matrix4();
+        mesh.getMatrixAt(0, m);
+        out[mesh.name] = m;
+      }
+      return out;
+    };
+
+    fleet.update([pose({ wheel: 0.3 })]);
+    let p = parts();
+    // A right turn swings the front axle from +X toward +Z (the nose, at -Z, toward +X); the rears don't steer.
+    for (const corner of ['FL', 'FR']) {
+      for (const kind of ['wheel', 'caliper']) {
+        const axle = axleOf(p[`${kind}:${corner}`]!);
+        expect(Math.atan2(axle.z, axle.x)).toBeCloseTo(0.3, 3);
+      }
+    }
+    for (const corner of ['RL', 'RR']) expect(axleOf(p[`wheel:${corner}`]!).x).toBeCloseTo(1, 4);
+
+    // Rolling forward at 10 m/s for 0.05 s: 0.5 m of road, so the tyre (0.325 m before the model is
+    // fitted to the collision box) turns 0.5 / radius rad, its top going forward.
+    const radius = 0.325 * ((CHEETAH.halfLength * 2) / 4.4);
+    fleet.update([pose({ speed: 10 })], 0.05);
+    p = parts();
+    const up = upOf(p['wheel:RL']!);
+    expect(Math.atan2(-up.z, up.y)).toBeCloseTo(0.5 / radius, 3);
+    // Calipers don't spin.
+    expect(upOf(p['caliper:RL']!).y).toBeCloseTo(1, 4);
+    fleet.dispose();
+  });
+
+  it('forgets the wheel spin of cars that are gone', () => {
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    fleet.setModel(wheeledCar());
+    fleet.update([pose({ id: 1, speed: 5 }), pose({ id: 2, speed: 5 })], 0.1);
+    fleet.update([pose({ id: 2, speed: 5 })], 0.1);
+    expect((fleet as unknown as { rolled: Map<number, unknown> }).rolled.size).toBe(1);
     fleet.dispose();
   });
 });
