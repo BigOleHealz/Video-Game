@@ -2,6 +2,8 @@ import * as THREE from 'three/webgpu';
 import { BLACKJACK_SEATS, BLACKJACK_TABLE, CASINO_EXIT_PAD, CASINO_PARTITION, CASINO_ROOM, COLUMN_RADIUS, GRAND_STAIRS, LOBBY_COLUMNS, LOBBY_POOL, SEAT_COUNT, SLOT_ISLANDS, SLOT_MACHINES, rankOf, suitOf, type CasinoStateMessage } from '@game/shared';
 import { disposeObject } from './assets';
 import { RouletteView } from './casino-roulette';
+import { CasinoWings } from './casino-wings';
+import type { AssetLibrary } from './assets';
 
 const { x: CX, z: CZ, hx: HX, hz: HZ, height: H } = CASINO_ROOM;
 const TABLE = BLACKJACK_TABLE;
@@ -127,10 +129,13 @@ export class CasinoRoom {
   private readonly dropGeometry = new THREE.ConeGeometry(0.05, 0.3, 5);
   private readonly waterTexture: THREE.CanvasTexture;
   private readonly roulette = new RouletteView();
+  private readonly wings: CasinoWings;
 
-  constructor(lights: boolean) {
+  constructor(lights: boolean, assets: AssetLibrary | null = null) {
     const g = this.group;
     g.add(this.roulette.group);
+    this.wings = new CasinoWings(lights, assets);
+    g.add(this.wings.group);
     const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, shadow = false): THREE.Mesh => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       m.position.set(x, y, z);
@@ -160,7 +165,7 @@ export class CasinoRoom {
     // Outer walls, ceiling and trim.
     box(HX * 2, H, 0.3, CX, H / 2, zNorth - 0.15, wall);
     box(HX * 2, H, 0.3, CX, H / 2, zSouth + 0.15, wall);
-    box(0.3, H, HZ * 2, CX - HX - 0.15, H / 2, CZ, wall);
+    // (The west wall is built with the wings, which cut a doorway into it for each.)
     box(0.3, H, HZ * 2, CX + HX + 0.15, H / 2, CZ, wall);
     box(HX * 2 + 0.6, 0.3, HZ * 2 + 0.6, CX, H + 0.15, CZ, wall);
     for (const z of [zNorth + 0.03, zSouth - 0.03]) box(HX * 2, 0.12, 0.08, CX, H - 0.06, z, gold);
@@ -371,6 +376,7 @@ export class CasinoRoom {
   }
 
   dispose(): void {
+    this.wings.dispose();
     this.group.traverse(disposeObject);
     this.atlas.dispose();
     this.waterTexture.dispose();

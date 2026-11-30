@@ -1,5 +1,6 @@
 import { PROTOCOL_VERSION } from '../constants';
 import { fuelTenths } from '../fuel';
+import { LeafPhase, type BridgeState } from '../bridge';
 import type { InputCommand } from '../input';
 import { STARTING_WEAPONS } from '../combat';
 import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
@@ -167,6 +168,8 @@ export interface VehicleSnapshot {
   wheelspin?: number;
   /** Tank, 0..100 in tenths (fuel.ts). */
   fuel: number;
+  /** In the air (off a raised leaf): vertical speed, m/s, float32. Left out on the ground. */
+  vy?: number;
   /** Crumple zones (dents.ts), 0..255 each; left out while the car is untouched. */
   dents?: number[];
 }
@@ -238,6 +241,8 @@ export interface SnapshotMessage {
   helis?: HeliSnapshot[];
   /** Treasure on the reef near this client. Left out when sending means none. */
   treasures?: Treasure[];
+  /** Each bridge's leaf cycle by layout index (bridge.ts): phase and the tick it began. Left out when sending means none. */
+  bridges?: BridgeState[];
 }
 
 export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage;
@@ -274,9 +279,14 @@ const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 2 + 1 + 2 * 4 + 2 + 1 + 1 + 1 + 1 
 /** A dented car's crumple zones follow it (top bit of the model byte): one byte per zone. */
 const DENT_BYTES = 5;
 const DENTED_BIT = 0x80;
-const MODEL_MASK = 0x7f;
+/** A car in the air: its vertical speed follows (after any dents). */
+const AIRBORNE_BIT = 0x40;
+const MODEL_MASK = 0x3f;
 const dented = (v: { dents?: number[] }): boolean => !!v.dents?.some((d) => d > 0);
 const BLAST_BYTES = 4 * 3;
+/** A bridge's leaf phase and the ticks since it began. */
+const BRIDGE_BYTES = 1 + 2;
+export const MAX_BRIDGES = 8;
 const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
 /** id, species and phase, x and z (float32), y (cm), yaw, pitch, target. */
@@ -397,7 +407,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.BirdState) size += birdSize(message);
   else if (message.type === MessageType.PropState) size += propSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -498,10 +508,13 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(v.health))));
       const dent = dented(v);
       view.setUint8(o++, (v.wrecked ? 1 : 0) | (v.police ? 2 : 0) | (v.siren ? 4 : 0) | (v.horn ? 8 : 0) | (Math.round(clamp01(v.wheelspin ?? 0) * 15) << 4));
-      view.setUint8(o++, ((v.model ?? 0) & MODEL_MASK) | (dent ? DENTED_BIT : 0));
+      view.setUint8(o++, ((v.model ?? 0) & MODEL_MASK) | (dent ? DENTED_BIT : 0) | (v.vy !== undefined ? AIRBORNE_BIT : 0));
       view.setUint8(o++, Math.max(0, Math.min(255, v.occupant)));
       view.setUint16(o, fuelTenths(v)); o += 2;
       if (dent) for (let z = 0; z < DENT_BYTES; z++) view.setUint8(o++, Math.max(0, Math.min(255, Math.round(v.dents![z] ?? 0))));
+      if (v.vy !== undefined) {
+        view.setFloat32(o, v.vy); o += 4;
+      }
     }
     if (message.chunks.length > MAX_CHUNKS_PER_SNAPSHOT) throw new ProtocolError('too many chunks in one snapshot');
     view.setUint16(o, message.chunks.length); o += 2;
@@ -601,6 +614,13 @@ export function encode(message: Message): ArrayBuffer {
       view.setFloat32(o, t.x); o += 4;
       view.setFloat32(o, t.y); o += 4;
       view.setFloat32(o, t.z); o += 4;
+    }
+    const bridges = message.bridges ?? [];
+    if (bridges.length > MAX_BRIDGES) throw new ProtocolError('too many bridges in one snapshot');
+    view.setUint8(o++, bridges.length);
+    for (const b of bridges) {
+      view.setUint8(o++, b.phase);
+      view.setUint16(o, Math.max(0, Math.min(0xffff, message.tick - b.since))); o += 2;
     }
   }
   return buffer;
@@ -728,7 +748,12 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         dents = [];
         for (let z = 0; z < DENT_BYTES; z++) dents.push(view.getUint8(o++));
       }
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}) });
+      let vy: number | undefined;
+      if (modelByte & AIRBORNE_BIT) {
+        need(4 + (vehicleCount - 1 - i) * VEHICLE_BYTES);
+        vy = view.getFloat32(o); o += 4;
+      }
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}) });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;
@@ -858,7 +883,18 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const z = view.getFloat32(o); o += 4;
       treasures.push({ id, kind, x, y, z });
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures };
+    need(1);
+    const bridgeCount = view.getUint8(o++);
+    if (bridgeCount > MAX_BRIDGES) throw new ProtocolError('too many bridges in one snapshot');
+    need(bridgeCount * BRIDGE_BYTES);
+    const bridges: BridgeState[] = [];
+    for (let i = 0; i < bridgeCount; i++) {
+      const phase = view.getUint8(o++);
+      if (phase > LeafPhase.Clearing) throw new ProtocolError('unknown bridge phase');
+      const age = view.getUint16(o); o += 2;
+      bridges.push({ phase: phase as LeafPhase, since: tick - age });
+    }
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {

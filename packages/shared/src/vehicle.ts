@@ -1,4 +1,5 @@
 import type { PhysicsWorld, SweepHit } from './physics';
+import { bridgeSurface } from './bridge';
 import { dentPull, dentSpeedScale } from './dents';
 import { carTilt, WATER_LEVEL } from './water';
 
@@ -111,6 +112,8 @@ export interface VehicleState {
   fuel?: number;
   /** Afloat over deep water, sinking to the seabed (not sent: the height is, and the client's own car works it out again). */
   sinking?: boolean;
+  /** In the air (off a raised leaf's tip, or falling into the gap): its vertical speed, m/s. Missing on the ground. Sent. */
+  vy?: number;
   /** Server only: driven by traffic. Not sent; cleared for good when a player takes the car. */
   ai?: boolean;
   /** What it is (VehicleModel in boat.ts). Missing means the Cheetah. */
@@ -382,6 +385,7 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
   // A bent car pulls while it rolls (not at rest, so a parked wreck still settles).
   steerWheels(v, clamp(input.steer + dentPull(v) * clamp(Math.abs(v.speed) / 5, 0, 1), -1, 1), dt);
   const yaw0 = v.yaw;
+  const [x0, z0] = [v.x, v.z];
   const wx0 = -Math.sin(yaw0) * v.speed + Math.cos(yaw0) * v.lateral;
   const wz0 = -Math.cos(yaw0) * v.speed - Math.sin(yaw0) * v.lateral;
 
@@ -442,7 +446,7 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
     v.z += dz;
   }
   settleBody(v, wx0, wz0, yaw0, dt);
-  if (physics) settle(v, physics, dt);
+  if (physics) settle(v, physics, dt, x0, z0, hooks);
   return v;
 }
 
@@ -453,13 +457,55 @@ const FLOAT_DEPTH = 1;
 /** Height of a car's roof over its wheels (m): under the surface, the driver bails out. */
 export const CAR_ROOF = 1.25;
 
+/** The ground has to fall away more than this under a car (m, in a tick) before it leaves it: a crest at speed doesn't. */
+const AIR_GAP = 0.02;
+/** Ground this much over the car (m) is a wall, not a slope: a raised leaf's end seen from the gap, the deck from the water under it. */
+const ROAD_STEP = 0.6;
+/** Landing faster than this (m/s down) is a crash. */
+const LANDING_SPEED = 6;
+
+/** How fast a car on a bridge's deck is climbing (m/s), from the road's grade where it was and how far north it went. 0 elsewhere. */
+function climbRate(physics: PhysicsWorld, x0: number, z0: number, dz: number, dt: number): number | undefined {
+  const s = bridgeSurface(physics.bridges, x0, z0, physics.bridgeAngles);
+  return s ? (s.grade * -dz) / dt : undefined;
+}
+
 /**
  * Puts the wheels on the ground: up a bridge's ramp or down a beach's slope at once, but over deep water the car
- * goes down at SINK_RATE until it rests on the seabed. On the wire's float32 grid.
+ * goes down at SINK_RATE until it rests on the seabed. Off the end of a raised leaf it flies: it carries the deck's
+ * climb, falls under gravity, and lands on the other leaf, the road beyond, or in the water. Meeting a leaf's end
+ * (or the deck, from the water under it) stops it dead where it was. On the wire's float32 grid.
  */
-function settle(v: VehicleState, physics: PhysicsWorld, dt: number): void {
-  const g = physics.carGround(v.x, v.z).y;
-  v.y = Math.fround(g < v.y && g < WATER_LEVEL - FLOAT_DEPTH ? Math.max(g, v.y - SINK_RATE * dt) : g);
+function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, z0: number, hooks?: VehicleHooks): void {
+  let g = physics.carGround(v.x, v.z).y;
+  const air = v.vy !== undefined;
+  // Climbing as the deck does where the car was (bridges); elsewhere it simply follows the ground.
+  const vy0 = air ? v.vy! : (climbRate(physics, x0, z0, v.z - z0, dt) ?? (g - v.y) / dt);
+  const next = v.y + vy0 * dt - (G * dt * dt) / 2;
+  if (g > (air ? next : v.y) + ROAD_STEP) {
+    const moved = Math.hypot(v.x - x0, v.z - z0);
+    const incoming = moved / dt;
+    // The contact normal points back the way the car came.
+    const [nx, nz] = moved > 0 ? [(x0 - v.x) / moved, (z0 - v.z) / moved] : [0, 0];
+    v.x = x0;
+    v.z = z0;
+    v.speed = v.lateral = v.spin = 0;
+    physics.placeBox(v.id, v.x, v.z, v.yaw);
+    if (incoming > 0) hooks?.crash?.(v, incoming, nx, nz, { x: v.x, z: v.z, impulse: carSpec(v).mass * incoming });
+    g = physics.carGround(v.x, v.z).y;
+  }
+  if (next > g + (air ? 0 : AIR_GAP) && next > WATER_LEVEL - FLOAT_DEPTH) {
+    v.y = Math.fround(next);
+    v.vy = Math.fround(vy0 - G * dt);
+    v.sinking = false;
+    return;
+  }
+  delete v.vy;
+  // A hard landing is a crash (the server's damage), as hard as the drop was fast, taken on the nose.
+  if (air && next <= g && vy0 < -LANDING_SPEED) hooks?.crash?.(v, -vy0, Math.sin(v.yaw), Math.cos(v.yaw), { x: v.x - Math.sin(v.yaw) * CHEETAH.halfLength, z: v.z - Math.cos(v.yaw) * CHEETAH.halfLength, impulse: carSpec(v).mass * -vy0 });
+  // Down from the air: on the ground, or into the water short of it (and sinking from there).
+  const from = air ? Math.max(next, g) : v.y;
+  v.y = Math.fround(g < from && g < WATER_LEVEL - FLOAT_DEPTH ? Math.max(g, from - (air ? 0 : SINK_RATE * dt)) : g);
   v.sinking = v.y > g + 1e-3;
 }
 
@@ -691,9 +737,12 @@ const SAND = { traction: 0.6, roll: 1.2, drag: 0.014 };
 /** Wet sand down a beach's slope is firmer; the water adds its own drag as it gets deeper. */
 const WET = { traction: 0.7, roll: 0.5, drag: 0.01 };
 const WATER = { roll: 2, drag: 0.05 };
+const AIR = { traction: 0.02, roll: 0, drag: 0, pull: 0, flooded: false };
 
 /** What a car's wheels are on at its position: grip, drags, the slope's pull along its heading, and whether it's flooded. */
 function groundUnder(v: VehicleState, physics: PhysicsWorld): { traction: number; roll: number; drag: number; pull: number; flooded: boolean } {
+  // In the air: nothing to push on or steer against.
+  if (v.vy !== undefined) return AIR;
   const g = physics.carGround(v.x, v.z);
   if (!g.sand) return STREET;
   if (g.y >= 0) return { ...SAND, pull: 0, flooded: false };
@@ -842,7 +891,7 @@ export function settleBody(v: VehicleState, wx0: number, wz0: number, yaw0: numb
 
 /** True while the car is moving or its body is still settling, so an empty car needs stepping. */
 export function vehicleActive(v: VehicleState): boolean {
-  return !!v.sinking || v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.pitch !== 0 || v.roll !== 0 || v.pitchRate !== 0 || v.rollRate !== 0;
+  return !!v.sinking || v.vy !== undefined || v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.pitch !== 0 || v.roll !== 0 || v.pitchRate !== 0 || v.rollRate !== 0;
 }
 
 function wrap(a: number): number {
