@@ -102,6 +102,8 @@ const HISTORY = MAX_REWIND_TICKS + 4;
 const MELEE_SCARE = 12;
 /** A person a car just hit isn't hit again by the same pass for this long. */
 const RUNOVER_COOLDOWN_TICKS = 15;
+/** A person dents a car this share of what a wall at the same speed would. */
+const PERSON_DENT_SHARE = 0.15;
 /** Centre of a vehicle blast above the ground: the fuel tank, not the roof. */
 const BLAST_HEIGHT = 0.7;
 
@@ -487,6 +489,8 @@ export class Combat {
         if (!isBoat(v)) {
           hitPerson(v, Math.abs(v.speed));
           this.damageVehicle(v.id, (pace - RUNOVER_SPEED) * PERSON_HIT_DAMAGE_PER_MS, tick);
+          // A person is soft next to a wall: a small dent where they were hit (about 7% of the panel at 15 m/s).
+          dentVehicle(v, Math.sign(v.speed) * fx, Math.sign(v.speed) * fz, (pace - RUNOVER_SPEED) * DENT_PER_MS * PERSON_DENT_SHARE);
           this.onPersonHit?.(v, pace, -Math.sign(v.speed) * fx, -Math.sign(v.speed) * fz);
         }
       };

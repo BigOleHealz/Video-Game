@@ -177,7 +177,7 @@ describe('vehicle damage', () => {
       room.combat.onPersonHit = (_v, pace, nx, nz) => hits.push([pace, nx, nz]);
       room.sim.setVehicle({ ...car(), speed: 15 });
       run(12);
-      return { speed: car().speed, health: car().health ?? VEHICLE_HEALTH, hits };
+      return { speed: car().speed, health: car().health ?? VEHICLE_HEALTH, hits, dents: car().dents };
     };
     const clear = pass(false);
     const hit = pass(true);
@@ -189,6 +189,11 @@ describe('vehicle damage', () => {
     // Slight damage: a couple of percent.
     expect(hit.health).toBeLessThan(clear.health);
     expect(hit.health).toBeGreaterThan(VEHICLE_HEALTH * 0.95);
+    // A small dent in the nose only.
+    expect(clear.dents).toBeUndefined();
+    expect(hit.dents![Dent.Front]).toBeGreaterThan(5);
+    expect(hit.dents![Dent.Front]).toBeLessThan(40);
+    expect(hit.dents![Dent.Rear]).toBe(0);
     // The car faces -Z, so the normal pointing at it from a hit on its nose is +Z.
     const [pace, nx, nz] = hit.hits[0]!;
     expect(pace).toBeGreaterThan(13);

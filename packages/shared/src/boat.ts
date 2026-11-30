@@ -265,6 +265,8 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
   let hardest = 0;
   let hardestX = 0;
   let hardestZ = 0;
+  // Boats carry no mass in this model, so their contacts report a point but no impulse.
+  let hardestAt = { x: v.x, z: v.z, impulse: 0 };
   for (let pass = 0; pass < 3; pass++) {
     const hit = physics.sweepBox(v.id, v.x, v.z, v.yaw, mx, mz);
     const fraction = hit ? hit.fraction : 1;
@@ -273,7 +275,7 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
     if (!hit) break;
     const into = -(vx * hit.nx + vz * hit.nz);
     if (into > 0) {
-      if (into > hardest) [hardest, hardestX, hardestZ] = [into, hit.nx, hit.nz];
+      if (into > hardest) [hardest, hardestX, hardestZ, hardestAt] = [into, hit.nx, hit.nz, { x: hit.px, z: hit.pz, impulse: 0 }];
       // Take out the speed into the wall (and a little back), and some of the speed along it.
       vx += hit.nx * into * (1 + BOUNCE);
       vz += hit.nz * into * (1 + BOUNCE);
@@ -296,7 +298,7 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
           other.speed = grid(-Math.sin(other.yaw) * ox - Math.cos(other.yaw) * oz, SPEED_GRID);
           other.lateral = grid(Math.cos(other.yaw) * ox - Math.sin(other.yaw) * oz, SPEED_GRID);
         }
-        hooks?.bump?.(v, other, into, hit.nx, hit.nz);
+        hooks?.bump?.(v, other, into, hit.nx, hit.nz, { x: hit.px, z: hit.pz, impulse: 0 });
       }
     }
     const rest = 1 - fraction;
@@ -307,7 +309,7 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
   v.speed = grid(-Math.sin(v.yaw) * vx - Math.cos(v.yaw) * vz, SPEED_GRID);
   v.lateral = grid(Math.cos(v.yaw) * vx - Math.sin(v.yaw) * vz, SPEED_GRID);
   v.spin = grid(v.spin, SPIN_GRID);
-  if (hardest > 0) hooks?.crash?.(v, hardest, hardestX, hardestZ);
+  if (hardest > 0) hooks?.crash?.(v, hardest, hardestX, hardestZ, hardestAt);
   physics.placeBox(v.id, v.x, v.z, v.yaw);
 }
 

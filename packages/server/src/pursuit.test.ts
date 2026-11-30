@@ -96,8 +96,8 @@ describe('police pursuit', () => {
     // North up the middle avenue at a steady 9 m/s, stopping before its end.
     let rammed = 0;
     const prev = room.sim.onBump;
-    room.sim.onBump = (v, other, closing, nx, nz) => {
-      prev?.(v, other, closing, nx, nz);
+    room.sim.onBump = (v, other, closing, nx, nz, contact) => {
+      prev?.(v, other, closing, nx, nz, contact);
       if ((v.id === 1 && other.police) || (other.id === 1 && v.police)) rammed++;
     };
     run(room, 30 * 14, () => drive(room, p.id, car, car.z < -40 ? 0 : 9));

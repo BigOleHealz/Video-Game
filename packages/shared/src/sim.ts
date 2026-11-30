@@ -114,9 +114,9 @@ export class Simulation {
   private hooks: VehicleHooks = {
     impact: (v, hit, incoming) => this.impact(v, hit, incoming),
     knock: (v, hit, vx, vz, incoming) => this.knock(v, hit, vx, vz, incoming),
-    crash: (v, incoming, nx, nz) => this.onCrash?.(v, incoming, nx, nz),
+    crash: (v, incoming, nx, nz, contact) => this.onCrash?.(v, incoming, nx, nz, contact),
     vehicle: (id) => this.vehicles.get(id),
-    bump: (v, other, closing, nx, nz) => this.onBump?.(v, other, closing, nx, nz),
+    bump: (v, other, closing, nx, nz, contact) => this.onBump?.(v, other, closing, nx, nz, contact),
   };
 
   /** Where each spawned vehicle belongs (wrecks go back there), and what it is. */

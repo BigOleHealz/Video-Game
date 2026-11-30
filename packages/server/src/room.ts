@@ -36,6 +36,8 @@ import {
   type VehicleState,
   HARBOR_BEACH,
   dentVehicle,
+  carHitSeverity,
+  carSpec,
   DENT_PER_MS,
   DENT_SPEED,
   isBoat,
@@ -193,9 +195,11 @@ export class Room {
     // A car rammed by another takes damage too (credited to the rammer), and traffic knocked hard
     // stops being driven: it slides and spins off under the physics, then coasts to a stop.
     this.sim.onBump = (v, other, closing, nx, nz) => {
+      // How hard it lands on the struck car: harder from a heavier car (equal cars take the closing speed).
+      const hard = carHitSeverity(closing, carSpec(other).mass, carSpec(v).mass);
       // The car that was hit dents where it was struck (the hitter dents through its own crash hook).
-      if (closing > DENT_SPEED && !isBoat(other)) dentVehicle(other, nx, nz, (closing - DENT_SPEED) * DENT_PER_MS);
-      if (closing > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (closing - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver);
+      if (hard > DENT_SPEED && !isBoat(other)) dentVehicle(other, nx, nz, (hard - DENT_SPEED) * DENT_PER_MS);
+      if (hard > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (hard - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver);
       // Police cruisers keep driving through contact (ramming is the point); roadblock cars get shunted.
       if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED && (!other.police || this.pursuit.isRoadblock(other.id))) other.ai = false;
     };
