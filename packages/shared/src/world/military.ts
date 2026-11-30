@@ -1,3 +1,4 @@
+import type { StaticBox } from '../casino/geometry';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Road } from './block';
 import { CITY, HARBOR_KEY, HARBOR_STREETS_Z } from './city';
 import { ROAD_WIDTH } from './mainland';
@@ -66,7 +67,7 @@ export const BASE_BUILDINGS: Footprint[] = [
   { id: 'base-hq', kind: 'base', name: 'Headquarters', x: -163, z: -194, w: 14, d: 24, h: 7.6, front: 'w', bespoke: true },
   { id: 'base-barracks-b', kind: 'base', name: 'Barracks B', x: -163, z: -153, w: 14, d: 34, h: 10.6, front: 'w', bespoke: true },
   // Air traffic control: its base block (the shaft and cab above are the model's own, on the box's footprint).
-  { id: 'base-tower', kind: 'base', name: 'Control Tower', x: -197, z: -200, w: 7, d: 7, h: 24, bespoke: true },
+  { id: 'base-tower', kind: 'base', name: 'Control Tower', x: -197, z: -200, w: 5, d: 5, h: 26, bespoke: true },
   // The radome and its equipment shelter, between Barracks A and the gate.
   { id: 'base-radome', kind: 'base', name: 'Radome', x: -164, z: -253, w: 9, d: 9, h: 11, bespoke: true },
 ];
@@ -80,6 +81,100 @@ ROADS.push(...SPINE_ROADS);
 
 const LANDS: Land[] = [...CITY.lands, MILITARY_BRIDGE, MILITARY_ISLAND];
 const BUILDINGS: Footprint[] = [...CITY.buildings, ...BASE_BUILDINGS];
+
+/** The fence line: FENCE_INSET in from the shore all round, open across the base road and its sidewalks at the gate. */
+export const FENCE = {
+  west: MILITARY_ISLAND.west + FENCE_INSET,
+  east: MILITARY_ISLAND.east - FENCE_INSET,
+  north: MILITARY_ISLAND.north + FENCE_INSET,
+  south: MILITARY_ISLAND.south - FENCE_INSET,
+  /** The gate's opening on the east side (z). */
+  gateNorth: BASE_ROAD_Z - ROAD_WIDTH / 2 - 3,
+  gateSouth: BASE_ROAD_Z + ROAD_WIDTH / 2 + 3,
+  height: 2.4,
+} as const;
+
+/** The fence as straight runs [x0, z0, x1, z1], the east side in two with the gate between. */
+export const FENCE_RUNS: readonly (readonly [number, number, number, number])[] = [
+  [FENCE.west, FENCE.north, FENCE.east, FENCE.north],
+  [FENCE.west, FENCE.south, FENCE.east, FENCE.south],
+  [FENCE.west, FENCE.north, FENCE.west, FENCE.south],
+  [FENCE.east, FENCE.north, FENCE.east, FENCE.gateNorth],
+  [FENCE.east, FENCE.gateSouth, FENCE.east, FENCE.south],
+];
+
+/** The guard post: a booth on the island between the inbound lane and the north sidewalk, just inside the gate. */
+export const GUARD_BOOTH = { x: GATE_X - 4, z: BASE_ROAD_Z - ROAD_WIDTH / 2 - 1.6, w: 2.7, d: 2.7, h: 2.9 } as const;
+/** The watchtowers: steel legs this far apart (centre to centre) under a cabin, this tall overall. */
+export const WATCHTOWER_LEGS = 3.2;
+export const WATCHTOWER_HEIGHT = 9;
+/** The fuel farm, inside a low bund wall, north of Barracks A. */
+export const FUEL_TANKS: readonly { x: number; z: number; r: number; h: number }[] = [
+  { x: -168, z: -315, r: 3, h: 5.2 },
+  { x: -160, z: -315, r: 3, h: 5.2 },
+];
+export const FUEL_BUND = { west: -172.5, east: -155.5, north: -319.5, south: -310.5, h: 0.8 } as const;
+/** The radio mast beside the radome. */
+export const RADIO_MAST = { x: -157.5, z: -245, h: 30, w: 1.4 } as const;
+/** The flagpole on HQ's forecourt, by the spine road. */
+export const FLAGPOLE = { x: -172.5, z: -194, h: 12 } as const;
+/** The windsock beside the runway, off the control tower. */
+export const WINDSOCK = { x: -220, z: -214, h: 6 } as const;
+/** The motor pool's open canopy: steel columns along its long sides under a flat roof. */
+export const MOTOR_CANOPY = { west: -204, east: -190, north: -174, south: -144, h: 5, columns: 4 } as const;
+/** Floodlight masts lighting the apron, the pads, the motor pool and the gate. */
+export const FLOODLIGHTS: readonly { x: number; z: number; yaw: number }[] = [
+  { x: -207, z: -318, yaw: Math.PI / 2 },
+  { x: -207, z: -278, yaw: Math.PI / 2 },
+  { x: -207, z: -238, yaw: Math.PI / 2 },
+  { x: -205, z: -170, yaw: Math.PI / 2 },
+  { x: -205, z: -142, yaw: 0 },
+  { x: -189, z: -160, yaw: Math.PI / 2 },
+  { x: -158, z: -226, yaw: Math.PI },
+  { x: -158, z: -206, yaw: Math.PI },
+];
+export const FLOODLIGHT_HEIGHT = 12;
+/** Jersey barriers either side of the gate lane, funnelling traffic past the booth. */
+export const BARRIERS: readonly { x: number; z: number; yaw: number }[] = [
+  { x: GATE_X + 6, z: BASE_ROAD_Z - ROAD_WIDTH / 2 - 0.6, yaw: 0 },
+  { x: GATE_X + 9.5, z: BASE_ROAD_Z - ROAD_WIDTH / 2 - 0.6, yaw: 0 },
+  { x: GATE_X + 6, z: BASE_ROAD_Z + ROAD_WIDTH / 2 + 0.6, yaw: 0 },
+  { x: GATE_X + 9.5, z: BASE_ROAD_Z + ROAD_WIDTH / 2 + 0.6, yaw: 0 },
+];
+/** A jersey barrier's size: 3.2 m long, 0.6 m wide at the foot, 0.81 m tall. */
+export const BARRIER_SIZE = { length: 3.2, width: 0.6, height: 0.81 } as const;
+
+const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): StaticBox => ({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, hz: (z1 - z0) / 2 });
+
+/** What the base stands that people and cars meet, besides the buildings' footprints. */
+export const BASE_STATICS: readonly StaticBox[] = [
+  ...FENCE_RUNS.map(([x0, z0, x1, z1]) => box(Math.min(x0, x1) - 0.08, Math.max(x0, x1) + 0.08, 0, FENCE.height + 0.4, Math.min(z0, z1) - 0.08, Math.max(z0, z1) + 0.08)),
+  box(GUARD_BOOTH.x - GUARD_BOOTH.w / 2, GUARD_BOOTH.x + GUARD_BOOTH.w / 2, 0, GUARD_BOOTH.h, GUARD_BOOTH.z - GUARD_BOOTH.d / 2, GUARD_BOOTH.z + GUARD_BOOTH.d / 2),
+  ...WATCHTOWERS.flatMap((t) => [-1, 1].flatMap((sx) => [-1, 1].map((sz) => {
+    const [x, z] = [t.x + (sx * WATCHTOWER_LEGS) / 2, t.z + (sz * WATCHTOWER_LEGS) / 2];
+    return box(x - 0.2, x + 0.2, 0, WATCHTOWER_HEIGHT - 2.6, z - 0.2, z + 0.2);
+  }))),
+  ...WATCHTOWERS.map((t) => box(t.x - 1.9, t.x + 1.9, WATCHTOWER_HEIGHT - 2.6, WATCHTOWER_HEIGHT, t.z - 1.9, t.z + 1.9)),
+  ...FUEL_TANKS.map((t) => box(t.x - t.r * 0.9, t.x + t.r * 0.9, 0, t.h, t.z - t.r * 0.9, t.z + t.r * 0.9)),
+  box(FUEL_BUND.west, FUEL_BUND.east, 0, FUEL_BUND.h, FUEL_BUND.north, FUEL_BUND.north + 0.3),
+  box(FUEL_BUND.west, FUEL_BUND.east, 0, FUEL_BUND.h, FUEL_BUND.south - 0.3, FUEL_BUND.south),
+  box(FUEL_BUND.west, FUEL_BUND.west + 0.3, 0, FUEL_BUND.h, FUEL_BUND.north, FUEL_BUND.south),
+  box(FUEL_BUND.east - 0.3, FUEL_BUND.east, 0, FUEL_BUND.h, FUEL_BUND.north, FUEL_BUND.south),
+  box(RADIO_MAST.x - RADIO_MAST.w / 2, RADIO_MAST.x + RADIO_MAST.w / 2, 0, RADIO_MAST.h, RADIO_MAST.z - RADIO_MAST.w / 2, RADIO_MAST.z + RADIO_MAST.w / 2),
+  box(FLAGPOLE.x - 0.1, FLAGPOLE.x + 0.1, 0, FLAGPOLE.h, FLAGPOLE.z - 0.1, FLAGPOLE.z + 0.1),
+  box(WINDSOCK.x - 0.08, WINDSOCK.x + 0.08, 0, WINDSOCK.h, WINDSOCK.z - 0.08, WINDSOCK.z + 0.08),
+  ...[MOTOR_CANOPY.west + 0.3, MOTOR_CANOPY.east - 0.3].flatMap((x) => Array.from({ length: MOTOR_CANOPY.columns }, (_, i) => {
+    const z = MOTOR_CANOPY.north + 0.3 + (i * (MOTOR_CANOPY.south - MOTOR_CANOPY.north - 0.6)) / (MOTOR_CANOPY.columns - 1);
+    return box(x - 0.15, x + 0.15, 0, MOTOR_CANOPY.h, z - 0.15, z + 0.15);
+  })),
+  box(MOTOR_CANOPY.west, MOTOR_CANOPY.east, MOTOR_CANOPY.h, MOTOR_CANOPY.h + 0.5, MOTOR_CANOPY.north, MOTOR_CANOPY.south),
+  ...FLOODLIGHTS.map((f) => box(f.x - 0.2, f.x + 0.2, 0, FLOODLIGHT_HEIGHT, f.z - 0.2, f.z + 0.2)),
+  ...BARRIERS.map((b) => box(b.x - BARRIER_SIZE.length / 2, b.x + BARRIER_SIZE.length / 2, 0, BARRIER_SIZE.height, b.z - BARRIER_SIZE.width / 2, b.z + BARRIER_SIZE.width / 2)),
+];
+
+/** Whether (x, z) is on the military island (within `pad` of its shore). */
+export const onBase = (x: number, z: number, pad = 0): boolean =>
+  x > MILITARY_ISLAND.west - pad && x < MILITARY_ISLAND.east + pad && z > MILITARY_ISLAND.north - pad && z < MILITARY_ISLAND.south + pad;
 
 /** Whether a layout has the military island. */
 export const hasBase = (layout: Pick<BlockLayout, 'lands'>): boolean => layout.lands.some((l) => l.name === MILITARY_ISLAND.name);

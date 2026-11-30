@@ -3,6 +3,7 @@ import { onLand } from './block';
 import { CITY } from './city';
 import { MAINLAND } from './mainland';
 import { mapPois, PoiKind } from './map';
+import { CITY_WITH_BASE, MILITARY_ISLAND } from './military';
 import { DIVE_TOWER } from '../dive';
 import { REEF } from '../reef';
 import { buildRoadGraph, routeAlongRoads, routeTo, straightRoute } from './route';
@@ -11,9 +12,16 @@ describe('map places', () => {
   const pois = mapPois(CITY);
   const find = (id: string) => pois.find((p) => p.id === id)!;
 
+  it('marks the military base only in its own rooms, on the island', () => {
+    expect(pois.some((p) => p.kind === PoiKind.Base)).toBe(false);
+    const base = mapPois(CITY_WITH_BASE).find((p) => p.kind === PoiKind.Base)!;
+    expect(onLand({ lands: [MILITARY_ISLAND] }, base.x, base.z)).toBe(true);
+  });
+
   it('marks every activity the map promises, once each', () => {
     const kinds = new Set(pois.map((p) => p.kind));
-    for (const k of Object.values(PoiKind)) expect(kinds.has(k), k).toBe(true);
+    // The base is only in the military rooms' layout (tested above).
+    for (const k of Object.values(PoiKind)) if (k !== PoiKind.Base) expect(kinds.has(k), k).toBe(true);
     expect(new Set(pois.map((p) => p.id)).size).toBe(pois.length);
     expect(find('jetty').name).toContain('Jetty');
   });

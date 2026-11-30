@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap } from '@game/shared';
+import { aimRay, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap } from '@game/shared';
 import { poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -14,6 +14,7 @@ import { bayLands } from './water/lands';
 import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/causeway';
 import { heightAt } from './water/waves';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
+import { BaseView } from './base-view';
 import { GlassView } from './glass-view';
 import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
@@ -257,6 +258,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   let streamer: CellStreamer | null = null;
   let bay: BayWater | null = null;
   let causeway: Causeway | null = null;
+  let baseView: BaseView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
   let dockWake: { x: number; z: number; r: number; wake: () => void } | null = null;
   /** Shared by every cell, so the debug hook (and later a settings change) can move the switch. */
@@ -310,6 +312,14 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     resortTower = new ResortTower();
     world.scene.add(resortTower.group);
     void props.addPalms(assets, layout).catch((e: unknown) => console.warn('palms failed to load', e));
+    if (hasBase(layout)) {
+      // The military island, only in its own rooms (?military).
+      const view = new BaseView(kit, assets, profile.propShadows);
+      baseView = view;
+      world.scene.add(view.group);
+      void view.addModels().catch((e: unknown) => console.warn('base models failed to load', e));
+      disposers.push(() => view.dispose());
+    }
     destructionView.useSkin(skin);
     glassView.attach(skin.group);
     disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => docks.dispose(), () => skin?.dispose(), () => props?.dispose(), () => signs?.dispose(), () => resortLights?.dispose(), () => resortTower?.dispose(), () => kit.dispose());
@@ -1987,6 +1997,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // Keep the bay out of the hulls afloat (a sinking one fills).
     bay?.setHulls(boatPoses.filter((v) => !v.wrecked).map((v) => ({ x: v.x, z: v.z, yaw: v.yaw, halfLength: boatSpec(v).halfLength, halfWidth: boatSpec(v).halfWidth })), camera.position);
     causeway?.setNight(world.night);
+    baseView?.setNight(world.night);
     // The drawbridges' leaves where the prediction has them (the own car drives on them), the gates on game time.
     causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);
     signs?.setNight(world.night);

@@ -10,7 +10,7 @@ import { createBoat, VehicleModel } from '../boat';
 import { WATER_LEVEL } from '../water';
 import { buildLanes, routableLanes } from './lanes';
 import { CITY, HARBOR_KEY } from './city';
-import { BASE_BUILDINGS, BASE_ROAD_Z, CITY_WITH_BASE, hasBase, MILITARY_BRIDGE, MILITARY_ISLAND } from './military';
+import { BASE_BUILDINGS, BASE_ROAD_Z, BASE_STATICS, CITY_WITH_BASE, hasBase, MILITARY_BRIDGE, MILITARY_ISLAND, SPINE_X } from './military';
 
 const bridges = bridgesOf(CITY_WITH_BASE.lands);
 const span = bridges.find((b) => b.name === MILITARY_BRIDGE.name)!;
@@ -76,6 +76,18 @@ describe('the military island layout', () => {
     }
   });
 
+  it('keeps every fence post, barrier and tower off the base roads and the gate lane', () => {
+    const roads = CITY_WITH_BASE.roads.filter((r) => (r.axis === 'ns' ? r.at : r.from) < HARBOR_KEY.west);
+    expect(roads.length).toBeGreaterThan(2);
+    for (const s of BASE_STATICS) {
+      for (const r of roads) {
+        const [across, along] = r.axis === 'ns' ? [[s.x - s.hx, s.x + s.hx], [s.z - s.hz, s.z + s.hz]] : [[s.z - s.hz, s.z + s.hz], [s.x - s.hx, s.x + s.hx]];
+        const hit = across[1]! > r.at - r.width / 2 && across[0]! < r.at + r.width / 2 && along[1]! > r.from && along[0]! < r.to;
+        expect(hit, `static at ${s.x.toFixed(1)}, ${s.z.toFixed(1)} on a road`).toBe(false);
+      }
+    }
+  });
+
   it('keeps traffic out: no turn from the city leads onto the island or its bridge', () => {
     const lanes = buildLanes(CITY_WITH_BASE);
     const ok = routableLanes(lanes);
@@ -137,6 +149,26 @@ describe('crossing the military bridge', () => {
     expect(server.vehicles.get(900)!.x).toBeLessThan(MILITARY_ISLAND.east);
     server.dispose();
     client.dispose();
+  });
+
+  it('drives a car from Harbor Key through the gate to the spine road without hitting anything', () => {
+    const sim = new Simulation(CITY_WITH_BASE);
+    const x0 = HARBOR_KEY.west + 20;
+    sim.setVehicle({ ...createVehicle(900, x0, y, Math.PI / 2), driver: 1 });
+    sim.setPlayer(1, { x: x0, y: 0, z: y, vx: 0, vz: 0, yaw: Math.PI / 2, vehicle: 900 });
+    let slowest = Infinity;
+    let reached = false;
+    for (let i = 0; i < 30 * 20 && !reached; i++) {
+      sim.applyInput(1, { seq: i + 1, moveX: 0, moveZ: -0.6, yaw: 0, buttons: 0 }, TICK_DT);
+      const v = sim.vehicles.get(900)!;
+      if (i > 30 * 3) slowest = Math.min(slowest, Math.abs(v.speed));
+      reached = v.x < SPINE_X + 8;
+    }
+    expect(reached).toBe(true);
+    // Never brought up short by a fence post, barrier or the booth.
+    expect(slowest).toBeGreaterThan(5);
+    expect(Math.abs(sim.vehicles.get(900)!.z - y)).toBeLessThan(1);
+    sim.dispose();
   });
 
   it('launches a fast car off the raised east leaf over the gap', () => {
