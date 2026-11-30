@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, boatSpec } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, boatSpec, carTilt, CHEETAH } from '@game/shared';
 import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -364,6 +364,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** The patrol sedan's fleet (the last): police cruisers ride in it, and the light bar sits on its roof. */
   const policeFleet = fleets[fleets.length - 1]!;
   for (const f of fleets) world.scene.add(f.group);
+  // Cars on a beach's slope lean with it (the shared ground the simulation drives them on).
+  const carGroundTilt = (x: number, z: number, yaw: number) => carTilt(CITY.lands, x, z, yaw, CHEETAH.halfLength, CHEETAH.halfWidth);
+  for (const f of fleets) f.ground = carGroundTilt;
   const fleetCars = fleets.map(() => [] as CarPose[]);
   /** Boats, their wakes and bow waves. */
   const marine = new Marine(
