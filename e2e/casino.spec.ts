@@ -203,7 +203,7 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   await walkTo(a, -64.2, 145, 1);
   await walkTo(a, -58, 145, 1);
   await walkTo(a, -58, 150.2, 1);
-  await walkTo(a, -54.5, 150.2, 0.5);
+  await walkTo(a, -54.5, 149.6, 1);
   // Let the server catch up to where the client stopped before the chips go down.
   await a.waitForTimeout(1500);
   const cashBefore = (await game(a, (g) => g.casino!.you.cash))!;
