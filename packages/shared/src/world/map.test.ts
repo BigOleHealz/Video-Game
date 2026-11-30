@@ -60,7 +60,7 @@ describe('routes', () => {
   const spawn = { x: CITY.spawn.x, z: CITY.spawn.z };
 
   it('follows the roads from the mainland to Lantern Point over both bridges', () => {
-    const to = { x: 25, z: -435 };
+    const to = { x: 25, z: -453 };
     const r = routeAlongRoads(g, spawn, to)!;
     expect(r).not.toBeNull();
     expect(r.length).toBeGreaterThan(Math.hypot(to.x - spawn.x, to.z - spawn.z));
@@ -90,7 +90,7 @@ describe('routes', () => {
     const b = { x: 0, z: -60 };
     const r = routeAlongRoads(g, a, b)!;
     expect(r.length).toBeCloseTo(100, 6);
-    expect(routeTo(g, a, { x: 115, z: -430 })).toEqual(straightRoute(a, { x: 115, z: -430 }));
+    expect(routeTo(g, a, { x: 115, z: -448 })).toEqual(straightRoute(a, { x: 115, z: -448 }));
     expect(routeTo(g, a, { x: 5, z: 40 }).points).toHaveLength(2);
   });
 

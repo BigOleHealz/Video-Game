@@ -38,6 +38,7 @@ export * from './swim';
 export * from './boat';
 export * from './marine';
 export * from './spearfish';
+export * from './birds';
 export * from './gear';
 export * from './leisure';
 export * from './ride';

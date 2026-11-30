@@ -8,7 +8,7 @@ import type { Land } from './world/block';
  * spots from TREASURE_SPOTS, each picked up by a diver who swims close to it, and replaced a while later
  * somewhere else on the reef.
  */
-export const REEF = { x: 115, z: -430, radius: 22 } as const;
+export const REEF = { x: 115, z: -448, radius: 22 } as const;
 
 /** What a cache holds: a chest of coins, a jewellery box, or a gold bar. */
 export const TreasureKind = { Coins: 0, Jewels: 1, Gold: 2 } as const;

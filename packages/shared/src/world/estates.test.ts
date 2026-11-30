@@ -40,20 +40,20 @@ describe('Lantern Point estate grounds', () => {
 
   it('leave a straight walk from each gate to the estate doors the heists use', () => {
     const sim = new Simulation(CITY);
-    // Palazzo Mare: from the south street's sidewalk, through the gate, up the drive to the front door (25, -435.8).
-    const palazzo = walk(sim, 25, -424, 25, -435.8, 10);
-    expect(Math.hypot(palazzo.x - 25, palazzo.z + 435.8)).toBeLessThan(0.6);
-    // Casa Luma: from its south street, through the gate and the court between the pools, to the door (-25, -399.8).
-    const luma = walk(sim, -25, -376, -25, -399.8, 12);
-    expect(Math.hypot(luma.x + 25, luma.z + 399.8)).toBeLessThan(0.6);
+    // Palazzo Mare: from the south street's sidewalk, through the gate, up the drive to the front door (25, -453.8).
+    const palazzo = walk(sim, 25, -442, 25, -453.8, 10);
+    expect(Math.hypot(palazzo.x - 25, palazzo.z + 453.8)).toBeLessThan(0.6);
+    // Casa Luma: from its south street, through the gate and the court between the pools, to the door (-25, -417.8).
+    const luma = walk(sim, -25, -394, -25, -417.8, 12);
+    expect(Math.hypot(luma.x + 25, luma.z + 417.8)).toBeLessThan(0.6);
     sim.dispose();
   });
 
   it('stop a player at the hedge', () => {
     const sim = new Simulation(CITY);
     // North from the sidewalk into Palazzo Mare's hedge, clear of the gate: they stop at the hedge's street face.
-    const stopped = walk(sim, 15, -424, 15, -432, 5);
-    const hedge = ESTATE_GROUNDS.hedges.find((h) => h.rect[0] <= 15 && h.rect[2] >= 15 && h.rect[3] > -428)!;
+    const stopped = walk(sim, 15, -442, 15, -450, 5);
+    const hedge = ESTATE_GROUNDS.hedges.find((h) => h.rect[0] <= 15 && h.rect[2] >= 15 && h.rect[3] > -446)!;
     expect(stopped.z).toBeGreaterThan(hedge.rect[3]);
     sim.dispose();
   });

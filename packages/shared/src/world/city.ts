@@ -14,9 +14,9 @@ import { MAINLAND, MAINLAND_BUILDINGS, MAINLAND_LAND, MAINLAND_ROADS, ROAD_WIDTH
  * Fuel on the north shore. The Beach Club, the courts and the skate park on the sand are shared/leisure's: open-air
  * venues with colliders of their own, not footprints.
  *
- * The Lantern Bridge (x -10..10, z -352..-280) carries avenue 0 on north from Harbor Key's north shore to Lantern
- * Point (x -70..67, z -481..-352), laid out as in the old game's lantern-point.js: a loop of avenues at x -49 and 49
- * and streets at z -466, -419 and -370 round the centre avenue. Its four blocks hold Palazzo Mare (limestone villa,
+ * The Lantern Bridge (x -10..10, z -370..-280) carries avenue 0 on north from Harbor Key's north shore to Lantern
+ * Point (x -70..67, z -499..-370), laid out as in the old game's lantern-point.js: a loop of avenues at x -49 and 49
+ * and streets at z -484, -437 and -388 round the centre avenue. Its four blocks hold Palazzo Mare (limestone villa,
  * north-east), Casa Luma (the gallery and its two wings round a court, south-west), the Lantern Yacht Club
  * (south-east) and a walled garden (north-west), with the yacht club's service garage on the east quay. East Quay
  * is the island's east shore: a ramp out to the guest marina's spine and three finger piers, and south of them the
@@ -29,21 +29,21 @@ export const HARBOR_BEACH: Land = { name: 'Harbor Key beach', kind: 'sand', west
 export const HARBOR_STREETS_Z = [-272, -216, -160];
 export const HARBOR_AVENUES_X = [-53, 30];
 
-export const LANTERN_BRIDGE: Land = { name: 'Lantern Bridge', kind: 'bridge', west: -10, east: 10, north: -352, south: -280 };
+export const LANTERN_BRIDGE: Land = { name: 'Lantern Bridge', kind: 'bridge', west: -10, east: 10, north: -370, south: -280 };
 /** The island in three strips: the main body, the narrower north lawn, and the landing where the bridge comes in. */
-export const LANTERN_POINT: Land = { name: 'Lantern Point', kind: 'land', west: -70, east: 67, north: -474, south: -358 };
-const LANTERN_NORTH: Land = { name: 'Lantern Point north lawn', kind: 'land', west: -46, east: 45, north: -481, south: -474 };
-const LANTERN_LANDING: Land = { name: 'Lantern Point landing', kind: 'land', west: -34, east: 38, north: -358, south: -352 };
+export const LANTERN_POINT: Land = { name: 'Lantern Point', kind: 'land', west: -70, east: 67, north: -492, south: -376 };
+const LANTERN_NORTH: Land = { name: 'Lantern Point north lawn', kind: 'land', west: -46, east: 45, north: -499, south: -492 };
+const LANTERN_LANDING: Land = { name: 'Lantern Point landing', kind: 'land', west: -34, east: 38, north: -376, south: -370 };
 /** East Quay, off Lantern Point's east shore (x 67): the marina ramp, spine and fingers A to C, then the jetty and its head. */
 export const EAST_QUAY: Land[] = [
-  { name: 'East Quay ramp', kind: 'land', west: 67, east: 70, north: -421, south: -417 },
-  { name: 'East Quay spine', kind: 'land', west: 70, east: 74, north: -450, south: -412 },
+  { name: 'East Quay ramp', kind: 'land', west: 67, east: 70, north: -439, south: -435 },
+  { name: 'East Quay spine', kind: 'land', west: 70, east: 74, north: -468, south: -430 },
   ...(['A', 'B', 'C'] as const).map((id, i): Land => {
-    const z = [-446, -433, -420][i]!;
+    const z = [-464, -451, -438][i]!;
     return { name: `East Quay finger ${id}`, kind: 'land', west: 74, east: 89, north: z - 1.2, south: z + 1.2 };
   }),
-  { name: 'East Quay jetty', kind: 'land', west: 67, east: 85, north: -409.5, south: -406.5 },
-  { name: 'East Quay jetty head', kind: 'land', west: 85, east: 90, north: -410, south: -405 },
+  { name: 'East Quay jetty', kind: 'land', west: 67, east: 85, north: -427.5, south: -424.5 },
+  { name: 'East Quay jetty head', kind: 'land', west: 85, east: 90, north: -428, south: -423 },
 ];
 
 /** Water left between a moored hull and the stone it lies against (m). */
@@ -59,35 +59,35 @@ const FINGER_HALF = 1.2;
  */
 export const MARINA_BERTHS: Mooring[] = (
   [
-    [-446, VehicleModel.Speedboat, VehicleModel.Speedboat],
-    [-433, VehicleModel.Rib, VehicleModel.Paloma],
-    [-420, VehicleModel.Speedboat, VehicleModel.Paloma],
+    [-464, VehicleModel.Speedboat, VehicleModel.Speedboat],
+    [-451, VehicleModel.Rib, VehicleModel.Paloma],
+    [-438, VehicleModel.Speedboat, VehicleModel.Paloma],
   ] as const
 ).flatMap(([z, north, south]) => [
   { x: 82, z: z - FINGER_HALF - BERTH_GAP - boatSpec({ model: north }).halfWidth, yaw: Math.PI / 2, model: north },
   { x: 82, z: z + FINGER_HALF + BERTH_GAP + boatSpec({ model: south }).halfWidth, yaw: -Math.PI / 2, model: south },
 ]);
 /** The dockmaster's post at the foot of the spine, looking out over the fingers. */
-export const DOCKMASTER: Pose = { x: 72, z: -414, yaw: Math.atan2(-10, 19) };
+export const DOCKMASTER: Pose = { x: 72, z: -432, yaw: Math.atan2(-10, 19) };
 
 /**
- * The rental dock: two jet skis port side to the jetty's south face (z -406.5) and the head's (z -405),
+ * The rental dock: two jet skis port side to the jetty's south face (z -424.5) and the head's (z -423),
  * so the rider steps off onto the stone, both bow east. Boarding one pays the hire and a deposit; the
  * deposit comes back when the hirer brings it in to the same berth. The attendant stands on the head
  * between them.
  */
 export const RENTAL_BERTHS: Mooring[] = [
-  { x: 73.6, z: -406.5 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
-  { x: 87.8, z: -405 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
+  { x: 73.6, z: -424.5 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
+  { x: 87.8, z: -423 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
 ];
 /** A hire: the fee is kept, the deposit comes back when the hirer brings the boat in to its berth. */
 export const RENTAL_FEE = 50;
 export const RENTAL_DEPOSIT = 150;
 /** The boat counts as brought in this close to its berth (centre to centre). */
 export const RENTAL_RETURN_RADIUS = 6;
-export const RENTAL_DESK: Pose = { x: 86.2, z: -405.7, yaw: Math.PI };
+export const RENTAL_DESK: Pose = { x: 86.2, z: -423.7, yaw: Math.PI };
 
-export const LANTERN_STREETS_Z = [-466, -419, -370];
+export const LANTERN_STREETS_Z = [-484, -437, -388];
 export const LANTERN_AVENUES_X = [-49, 49];
 
 const { west, east, north, south } = HARBOR_KEY;
@@ -126,18 +126,18 @@ const LANTERN_ROADS: Road[] = [
 ];
 
 /**
- * Lantern Point's blocks (x -41..-8 and 8..41; z -458..-427 and -411..-378) and its east quay, from the old game's
+ * Lantern Point's blocks (x -41..-8 and 8..41; z -476..-445 and -429..-396) and its east quay, from the old game's
  * lantern-buildings-layout.js, palazzo-mare.js and casa-luma.js. The safe heists find the two estates by these ids.
  */
 export const LANTERN_BUILDINGS: Footprint[] = [
   // Palazzo Mare's limestone body (the old game's ground floor; its upper tiers step back from it).
-  { id: 'estate-palazzo-mare', kind: 'hero', name: 'Palazzo Mare', x: 25, z: -444, w: 29, d: 14, h: 11 },
+  { id: 'estate-palazzo-mare', kind: 'hero', name: 'Palazzo Mare', x: 25, z: -462, w: 29, d: 14, h: 11 },
   // Casa Luma: the long gallery, and the two wings that run south from it either side of the court.
-  { id: 'estate-casa-luma', kind: 'hero', name: 'Casa Luma', x: -25, z: -405, w: 30, d: 8, h: 7.5 },
-  { id: 'luma-wing-west', kind: 'hero', x: -36.3, z: -392.5, w: 7.4, d: 17, h: 5.5 },
-  { id: 'luma-wing-east', kind: 'hero', x: -13.7, z: -392.5, w: 7.4, d: 17, h: 5.5 },
-  { id: 'lantern-yacht-club', kind: 'storefront', name: 'Lantern Yacht Club', x: 25, z: -395, w: 24, d: 10, h: 6 },
-  { id: 'lantern-service', kind: 'garage', name: 'Lantern Yacht Club Service', x: 61.5, z: -392, w: 8, d: 10, h: 6 },
+  { id: 'estate-casa-luma', kind: 'hero', name: 'Casa Luma', x: -25, z: -423, w: 30, d: 8, h: 7.5 },
+  { id: 'luma-wing-west', kind: 'hero', x: -36.3, z: -410.5, w: 7.4, d: 17, h: 5.5 },
+  { id: 'luma-wing-east', kind: 'hero', x: -13.7, z: -410.5, w: 7.4, d: 17, h: 5.5 },
+  { id: 'lantern-yacht-club', kind: 'storefront', name: 'Lantern Yacht Club', x: 25, z: -413, w: 24, d: 10, h: 6 },
+  { id: 'lantern-service', kind: 'garage', name: 'Lantern Yacht Club Service', x: 61.5, z: -410, w: 8, d: 10, h: 6 },
 ];
 
 /** Avenue 0 runs unbroken from Lantern Point's north street, over both bridges, to the mainland's south edge. */
