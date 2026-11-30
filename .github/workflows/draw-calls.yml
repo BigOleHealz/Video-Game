@@ -60,9 +60,10 @@ jobs:
           path: dist-assets
           key: dist-assets-${{ runner.os }}-${{ hashFiles('assets/**', 'tools/assets/**', 'pnpm-lock.yaml') }}
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm perf:client -g 'low: first download'
+      - id: measure
+        name: Measure Low
+        run: "pnpm perf:client -g 'low: first download'"
         continue-on-error: true
-        id: measure
       - name: Main's last report
         if: github.event_name == 'pull_request'
         env:
