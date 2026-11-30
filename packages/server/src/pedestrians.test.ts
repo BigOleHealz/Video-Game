@@ -19,6 +19,12 @@ describe('pedestrians', () => {
     room.peds.alarm(20, 20, 30, room.tick);
     run(room, 5 * 30);
     expect(room.peds.peds.get(id)).toMatchObject({ x: 20, z: 20, yaw: 1, health: PED_HEALTH });
+    // Knocked flying, they slide, get up and go back to their post.
+    room.peds.knockDown(id, room.tick, 6, 0);
+    run(room, 10);
+    expect(room.peds.peds.get(id)!.x).toBeGreaterThan(20.5);
+    run(room, 5 * 30);
+    expect(room.peds.peds.get(id)).toMatchObject({ x: 20, z: 20 });
     // Killed, they lie and are cleared like anyone, and the walkers top back up to 4 regardless.
     room.peds.damage(id, 1000, room.tick);
     run(room, 25 * 30);
