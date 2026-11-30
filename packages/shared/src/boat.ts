@@ -77,9 +77,10 @@ export const PALOMA: BoatSpec = {
 
 /**
  * A sit-down personal watercraft: the 2012 Sea-Doo GTI SE 130 model, 3.3 m. The real one
- * tops out near 50 mph (22 m/s) and gets there in a few seconds; here it's 18 m/s, still the quickest
- * thing on the bay. Small and light, so the helm bites at once, it carves (high rudder, quick response,
- * a little less grip, so the stern steps out) and leans hard into turns. iBR-style braking stops it short.
+ * tops out near 50 mph (22 m/s); here it's 36 m/s (about 80 mph, the user's call: twice the first 18 m/s),
+ * by far the quickest thing on the bay, reaching it in about four seconds. Small and light, so the helm bites
+ * at once, it carves (high rudder, quick response, a little less grip, so the stern steps out) and leans hard
+ * into turns, still the tightest turner at full speed. iBR-style braking stops it short.
  */
 export const JET_SKI: BoatSpec = {
   halfWidth: 0.62,
@@ -87,13 +88,13 @@ export const JET_SKI: BoatSpec = {
   halfHeight: 0.45,
   centre: WATER_LEVEL + 0.2,
   keel: WATER_LEVEL - 0.25,
-  ahead: 18,
+  ahead: 36,
   astern: 2,
-  thrust: 4.6,
-  brake: 5.5,
-  drag: 1.3,
+  thrust: 9.2,
+  brake: 9,
+  drag: 2.2,
   dragSpeed: 0.1,
-  rudder: 1.7,
+  rudder: 2.3,
   flow: 1.8,
   response: 4.8,
   grip: 3.2,

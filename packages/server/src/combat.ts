@@ -26,6 +26,7 @@ import {
   RUNOVER_SPEED,
   VEHICLE_HEALTH,
   WRECK_RESPAWN_TICKS,
+  carSubmerged,
   Buttons,
   CHUNK_HEALTH,
   MAX_HEALTH,
@@ -76,6 +77,8 @@ export interface Arms {
   owned: number;
   /** The camera yaw of the latest input: melee swings land where you face when they connect. */
   aim: number;
+  /** Their view pitch from the last input (rad, up positive): sent so others draw the gun pointing there. */
+  pitch: number;
   /** A melee swing in the air: the tick it lands, and how far behind the attacker's view was (for rewinding targets). */
   swing: { at: number; lag: number } | null;
   /** Tick a knocked-down player gets up, 0 when standing. */
@@ -88,6 +91,9 @@ import type { Zombies } from './zombies';
 import type { Marine } from './marine';
 import type { Birds } from './birds';
 import { GUNFIRE_SCARE } from './pedestrians';
+
+/** How long a sunk car with nobody aboard stays on the seabed before it's cleared (30 Hz ticks): 20 s. */
+export const SUNK_TICKS = 600;
 
 const HISTORY = MAX_REWIND_TICKS + 4;
 /** How far a melee hit startles pedestrians: a scuffle, not a gunshot. */
@@ -113,6 +119,8 @@ export class Combat {
   readonly burning = new Map<number, number>();
   /** Wrecks: the tick each one blew up. */
   readonly wrecks = new Map<number, number>();
+  /** Cars sunk in the bay with nobody aboard, by id: when each went under. */
+  private sunk = new Map<number, number>();
   /** The last tick each player was run over, so one pass is one hit. */
   private runover = new Map<number, number>();
   /** Who last damaged each vehicle: blowing it up, and what its blast kills, are theirs. */
@@ -152,7 +160,7 @@ export class Combat {
 
   add(id: number): void {
     const start = LOADOUTS[this.armory];
-    this.arms.set(id, { weapon: start.weapon, ammo: WEAPONS.map((w) => w.magazine), reloadUntil: 0, nextShot: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: start.owned, aim: 0, swing: null });
+    this.arms.set(id, { weapon: start.weapon, ammo: WEAPONS.map((w) => w.magazine), reloadUntil: 0, nextShot: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: start.owned, aim: 0, pitch: 0, swing: null });
     const p = this.sim.players.get(id);
     if (p) p.health = MAX_HEALTH;
   }
@@ -168,6 +176,7 @@ export class Combat {
     const p = this.sim.players.get(id);
     if (!arms || !p || isDead(p)) return;
     arms.aim = input.yaw;
+    arms.pitch = input.pitch ?? 0;
     if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     const weapon = WEAPONS[arms.weapon]!;
@@ -273,7 +282,8 @@ export class Combat {
     if (this.peds) {
       this.peds.alarm(ray.ox, ray.oz, GUNFIRE_SCARE, tick);
       this.peds.alarm(to[0], to[2], GUNFIRE_SCARE * 0.5, tick);
-      this.peds.witness(id, p.x, p.z, tick);
+      // Gunfire in a zombie game is the game: nobody phones the police about someone fighting off the infected.
+      if (!this.zombies?.isPlaying(id)) this.peds.witness(id, p.x, p.z, tick);
     }
     if (this.birds) {
       this.birds.alarm(ray.ox, ray.oz, tick);
@@ -476,6 +486,26 @@ export class Combat {
     }
   }
 
+  /**
+   * A car on the seabed with nobody aboard is gone after SUNK_TICKS: a parked car goes back to its spot (as a wreck
+   * does), anything else is cleared away.
+   */
+  private clearSunk(tick: number): void {
+    for (const v of this.sim.vehicles.values()) {
+      if (isBoat(v) || v.wrecked || v.driver || !carSubmerged(v) || this.wrecks.has(v.id)) {
+        this.sunk.delete(v.id);
+        continue;
+      }
+      const at = this.sunk.get(v.id) ?? tick;
+      this.sunk.set(v.id, at);
+      if (tick - at < SUNK_TICKS) continue;
+      this.sunk.delete(v.id);
+      if (this.sim.spawns.has(v.id)) this.wrecks.set(v.id, tick - WRECK_RESPAWN_TICKS);
+      else this.sim.removeVehicle(v.id);
+    }
+    for (const id of this.sunk.keys()) if (!this.sim.vehicles.has(id)) this.sunk.delete(id);
+  }
+
   /** Wrecks go back to their spawn once it's clear of people and cars. */
   private respawnWrecks(tick: number): void {
     for (const [id, at] of this.wrecks) {
@@ -501,6 +531,7 @@ export class Combat {
       if (!v) this.burning.delete(id);
       else if (tick >= at) this.explode(v, tick);
     }
+    this.clearSunk(tick);
     this.respawnWrecks(tick);
     for (const [id, arms] of this.arms) {
       const p = this.sim.players.get(id);

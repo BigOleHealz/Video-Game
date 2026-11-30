@@ -1,0 +1,116 @@
+import { devices, expect, test, type Page } from '@playwright/test';
+
+interface GameDebug {
+  playerId: number;
+  status: string;
+  room: string;
+  snapshots: number;
+  self: { x: number; z: number } | null;
+  dropConnection(holdMs?: number): void;
+  press(code: string, down: boolean): void;
+}
+
+const debug = (page: Page) => page.evaluate(() => {
+  const g = (window as unknown as { __game?: GameDebug }).__game;
+  return g ? { playerId: g.playerId, status: g.status, room: g.room, snapshots: g.snapshots } : null;
+});
+
+test('the home screen lists rooms, Play joins one, and the menu leaves for home without a reload', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('http://127.0.0.1:5173/?quality=low');
+  await expect(page.locator('.home-play')).toBeVisible();
+  // The first room always exists.
+  await expect(page.locator('.home-row[data-room="bay-1"]')).toBeVisible({ timeout: 15_000 });
+  expect(await page.locator('canvas').count()).toBe(0);
+
+  await page.locator('.home-play').click();
+  await expect.poll(async () => (await debug(page))?.snapshots ?? 0, { timeout: 30_000 }).toBeGreaterThan(2);
+  const first = (await debug(page))!;
+  expect(first).toMatchObject({ status: 'connected', room: 'bay-1' });
+  await expect(page.locator('.rb span')).toContainText('Bay 1');
+  await expect(page.locator('.home')).toHaveCount(0);
+  // The renderer's canvas plus the minimap's and the full map's.
+  const canvases = await page.locator('canvas').count();
+
+  // Leave: the world is torn down (no canvas, no debug hook) and the home screen is back, on the same page.
+  await page.evaluate(() => { (window as unknown as { marker: number }).marker = 7; });
+  await page.locator('.rb button').click();
+  await expect(page.locator('.home-play')).toBeVisible();
+  expect(await page.locator('canvas').count()).toBe(0);
+  expect(await page.locator('.rb').count()).toBe(0);
+  expect(await debug(page)).toBeNull();
+  expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(7);
+
+  // And a room's Join goes back in, as a new player.
+  await page.locator('.home-row[data-room="bay-1"] button').click();
+  await expect.poll(async () => (await debug(page))?.snapshots ?? 0, { timeout: 30_000 }).toBeGreaterThan(2);
+  const second = (await debug(page))!;
+  expect(second.room).toBe('bay-1');
+  expect(second.playerId).not.toBe(first.playerId);
+  // A fresh world, with nothing left over from the first.
+  expect(await page.locator('canvas').count()).toBe(canvases);
+  expect(errors).toEqual([]);
+});
+
+test('a dropped connection reconnects to the same player, in place', async ({ page }) => {
+  await page.goto('http://127.0.0.1:5173/?play&quality=low');
+  await expect.poll(async () => (await debug(page))?.snapshots ?? 0, { timeout: 30_000 }).toBeGreaterThan(2);
+  const before = (await debug(page))!;
+  // Watched from inside the page: the client retries after half a second, which a poll from here can miss.
+  const dropped = await page.evaluate(async () => {
+    const g = (window as unknown as { __game: GameDebug }).__game;
+    g.dropConnection();
+    for (let i = 0; i < 500 && !/disconnected/.test(g.status); i++) await new Promise((r) => setTimeout(r, 10));
+    return g.status;
+  });
+  expect(dropped).toMatch(/disconnected/);
+  // Back on a new socket as the same player, without reloading the page.
+  await expect.poll(async () => (await debug(page))?.status, { timeout: 15_000 }).toBe('connected');
+  const after = (await debug(page))!;
+  expect(after.playerId).toBe(before.playerId);
+  const snapshots = after.snapshots;
+  await expect.poll(async () => (await debug(page))?.snapshots ?? 0).toBeGreaterThan(snapshots + 2);
+});
+
+test('back after the grace ran out, the page carries on as a new player without a reload', async ({ page }) => {
+  // A page frozen past the 30 s grace (a slow device, a long stall) loses its player. The server is the same, so the
+  // world is too: no reload, just a new player in it. (Only a restarted server, whose clock went back, reloads.)
+  test.setTimeout(120_000);
+  await page.goto('http://127.0.0.1:5173/?play&quality=low');
+  await expect.poll(async () => (await debug(page))?.snapshots ?? 0, { timeout: 30_000 }).toBeGreaterThan(2);
+  const before = (await debug(page))!;
+  await page.evaluate(() => { (window as unknown as { marker: number }).marker = 7; });
+  await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.dropConnection(33_000));
+  await expect.poll(async () => (await debug(page))?.status).toMatch(/disconnected/);
+  await expect.poll(async () => (await debug(page))?.status, { timeout: 60_000 }).toBe('connected');
+  const after = (await debug(page))!;
+  expect(after.playerId).not.toBe(before.playerId);
+  expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(7);
+  const snapshots = after.snapshots;
+  await expect.poll(async () => (await debug(page))?.snapshots ?? 0).toBeGreaterThan(snapshots + 2);
+  // And it plays: the new player moves.
+  const from = (await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.self))!;
+  await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('KeyW', true));
+  await expect.poll(async () => {
+    const at = await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.self);
+    return at ? Math.hypot(at.x - from.x, at.z - from.z) : 0;
+  }, { timeout: 15_000 }).toBeGreaterThan(1);
+});
+
+test('on a phone the home screen fits, and a tap on Play joins', async ({ browser }) => {
+  const context = await browser.newContext({ ...devices['iPhone 13'] });
+  const page = await context.newPage();
+  await page.goto('http://127.0.0.1:5173/?quality=low');
+  const play = page.locator('.home-play');
+  await expect(play).toBeInViewport();
+  const box = (await play.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  await play.tap();
+  await expect.poll(async () => (await debug(page))?.snapshots ?? 0, { timeout: 30_000 }).toBeGreaterThan(2);
+  // The menu button is a comfortable tap target too.
+  const menu = (await page.locator('.rb button').boundingBox())!;
+  expect(menu.width).toBeGreaterThanOrEqual(40);
+  await context.close();
+});

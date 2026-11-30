@@ -1,0 +1,50 @@
+/**
+ * The room (and resume token) this tab should go back to after a reload: a deploy, a new build, or iOS discarding
+ * a backgrounded tab. Session storage, so it is per tab and never in a URL. Taking it clears it, so a page that
+ * fails to rejoin falls back to the home screen instead of looping.
+ */
+export interface Rejoin {
+  room: string;
+  resume?: string;
+}
+
+const KEY = 'rejoin';
+/** A saved rejoin older than this is stale (the server's grace and any deploy are long over). */
+const MAX_AGE_MS = 10 * 60_000;
+
+export function saveRejoin(rejoin: Rejoin): void {
+  try {
+    sessionStorage.setItem(KEY, JSON.stringify({ ...rejoin, at: Date.now() }));
+  } catch {
+    // Private mode or storage off: a reload just goes to the home screen.
+  }
+}
+
+export function clearRejoin(): void {
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    // As above.
+  }
+}
+
+/** Reads and clears the saved rejoin; null if none, stale, or malformed. */
+export function takeRejoin(now = Date.now()): Rejoin | null {
+  let raw: string | null;
+  try {
+    raw = sessionStorage.getItem(KEY);
+    sessionStorage.removeItem(KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as { room?: unknown; resume?: unknown; at?: unknown };
+    if (typeof value.room !== 'string' || typeof value.at !== 'number' || now - value.at > MAX_AGE_MS) return null;
+    if (value.room !== '' && !/^[a-z0-9-]{1,32}$/.test(value.room)) return null;
+    const resume = typeof value.resume === 'string' && /^[0-9a-f]{32}$/.test(value.resume) ? value.resume : undefined;
+    return resume ? { room: value.room, resume } : { room: value.room };
+  } catch {
+    return null;
+  }
+}

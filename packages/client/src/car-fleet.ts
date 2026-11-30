@@ -395,9 +395,16 @@ export class CarFleet {
     return positionLocal.add(vec3(ox.mul(more.y).add(oz.mul(more.z)), oy, oz.mul(more.y).sub(ox.mul(more.z))));
   }
 
-  /** The matrix that places a car's body (fitted frame) in the world: yaw, then suspension pitch and roll about its pivot. */
+  /**
+   * The ground's tilt under a car (nose-up pitch, right-side-up roll), where it isn't flat: a beach's slope. Unset,
+   * every car stands level.
+   */
+  ground?: (x: number, z: number, yaw: number) => { pitch: number; roll: number };
+
+  /** The matrix that places a car's body (fitted frame) in the world: yaw, the ground's tilt, then suspension pitch and roll about its pivot. */
   bodyMatrix(car: CarPose, out: THREE.Matrix4): THREE.Matrix4 {
-    this.e.set(-(car.pitch ?? 0), car.yaw, -(car.roll ?? 0), 'YXZ');
+    const tilt = this.ground?.(car.x, car.z, car.yaw);
+    this.e.set((tilt?.pitch ?? 0) - (car.pitch ?? 0), car.yaw, (tilt?.roll ?? 0) - (car.roll ?? 0), 'YXZ');
     return out.compose(this.p.set(car.x, car.y + BODY_PIVOT, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
   }
 
@@ -427,7 +434,9 @@ export class CarFleet {
       // Yaw, then the body's pitch (about its right axis) and roll (about its length). The car's
       // forward is -Z, so a nose-down pitch is a negative rotation about +X, and a lean to the
       // right a negative one about +Z.
-      this.base.compose(this.p.set(car.x, car.y, car.z), this.q.setFromAxisAngle(this.up, car.yaw), this.one);
+      const tilt = this.ground?.(car.x, car.z, car.yaw);
+      this.q.setFromEuler(this.e.set(tilt?.pitch ?? 0, car.yaw, tilt?.roll ?? 0, 'YXZ'));
+      this.base.compose(this.p.set(car.x, car.y, car.z), this.q, this.one);
       this.bodyMatrix(car, this.m);
       const turns = this.roll(car, dt);
       const paint = car.police ? POLICE_PAINT : this.style.repaint ? paintFor(car.id) : ORIGINAL;

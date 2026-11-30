@@ -1,6 +1,14 @@
 import { Buttons, type InputCommand } from '@game/shared';
 import { TouchState } from './touch-controls';
 
+/**
+ * How far the view (and the aim) can pitch, rad, up positive: about 80 degrees each way, so a player
+ * can shoot a gull overhead or the ground at their feet. Short of straight up or down, where yaw
+ * stops meaning anything. (It was -1.2..0.6: barely 34 degrees up, too little to aim at a rooftop.)
+ */
+export const PITCH_LIMIT = 1.4;
+export const clampPitch = (pitch: number): number => Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch));
+
 /** Keyboard and mouse state. Sampled into an InputCommand at the fixed tick rate. */
 export class InputSampler {
   private keys = new Set<string>();
@@ -69,7 +77,7 @@ export class InputSampler {
     const look = this.touch.takeLook();
     if (look.dx !== 0 || look.dy !== 0) this.looked = true;
     this.yaw -= look.dx * this.lookScale;
-    this.pitch = Math.max(-1.2, Math.min(0.6, this.pitch - look.dy * this.lookScale));
+    this.pitch = clampPitch(this.pitch - look.dy * this.lookScale);
     this.seq = (this.seq + 1) >>> 0;
     const cmd: InputCommand = { seq: this.seq, moveX, moveZ, yaw: this.yaw, pitch: this.pitch, view: this.viewTick, buttons };
     if (select !== undefined) cmd.select = select;
@@ -144,6 +152,6 @@ export class InputSampler {
     if (document.pointerLockElement !== this.target) return;
     if (e.movementX !== 0 || e.movementY !== 0) this.looked = true;
     this.yaw -= e.movementX * 0.0025 * this.lookScale;
-    this.pitch = Math.max(-1.2, Math.min(0.6, this.pitch - e.movementY * 0.0025 * this.lookScale));
+    this.pitch = clampPitch(this.pitch - e.movementY * 0.0025 * this.lookScale);
   };
 }

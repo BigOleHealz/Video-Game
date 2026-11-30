@@ -1,7 +1,7 @@
 import type { InputCommand } from './input';
 import { Buttons, MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
-import { nearestShore, seabedY, SEAWALL_THICKNESS, sideNormal, WATER_LEVEL, type ShoreSide } from './water';
+import { beachGround, nearestShore, seabedY, SEAWALL_THICKNESS, sideNormal, WATER_LEVEL, type ShoreSide } from './water';
 import type { Land } from './world/block';
 
 /**
@@ -37,6 +37,31 @@ export const UNDERWATER = 0.15;
 const SEABED_CLEARANCE = 0.4;
 /** Swimmers turn and get up to speed more slowly than walkers. */
 const SWIM_ACCELERATION = 3.5;
+
+/**
+ * Wading, on a beach (water.ts beachGround): a walker goes on walking down the sand into the water, slower
+ * the deeper it gets, until it's deep enough to float (the feet at SWIM_REST_Y, the water about chest-high),
+ * where they swim from the same spot and height. Swimming in, they stand up where it's a little shallower
+ * than that (STAND_MARGIN, so the two don't flicker back and forth on one spot).
+ */
+const WADE_DRAG = 0.45;
+const STAND_MARGIN = 0.1;
+
+/** Walking speed for feet at `y`: full on dry ground, falling to WADE_DRAG of it as the water reaches swimming depth. */
+export function wadeSpeed(y: number): number {
+  const depth = WATER_LEVEL - y;
+  return depth <= 0 ? 1 : 1 - (1 - WADE_DRAG) * Math.min(1, depth / SWIM_DRAFT);
+}
+
+/** After a walker's move: deep enough to float, they're swimming now. Returns true when they started. */
+export function wadeIntoSwim(p: PlayerState, lands: readonly Land[]): boolean {
+  if (p.y >= SWIM_REST_Y || beachGround(lands, p.x, p.z) === undefined) return false;
+  const [vx, vz] = [p.vx, p.vz];
+  startSwimming(p, p.x, p.z);
+  p.vx = vx;
+  p.vz = vz;
+  return true;
+}
 
 /** Ticks pressing into the seawall before it is vaulted or climbed, and the moves' lengths (30 Hz ticks). */
 export const PUSH_TICKS = 8;
@@ -233,6 +258,19 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   const s = stick(input);
   const depth = swimDepth(p);
   const atSurface = depth <= UNDERWATER;
+
+  // Swum in to a beach: stand up and wade from here.
+  if (atSurface) {
+    const ground = beachGround(world.lands, p.x, p.z);
+    if (ground !== undefined && ground >= SWIM_REST_Y + STAND_MARGIN) {
+      const air = p.air;
+      resetSwim(p);
+      if (air !== undefined && air < BREATH) p.air = air;
+      p.y = Math.fround(ground);
+      world.physics.placeCharacter(pid, p.x, p.y, p.z);
+      return;
+    }
+  }
 
   // Climbing out: at the surface, pressing toward a shore that has a promenade behind its wall.
   if (atSurface && s.amount > 0.5) {

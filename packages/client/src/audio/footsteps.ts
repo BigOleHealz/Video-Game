@@ -27,13 +27,13 @@ interface State {
   speed: number;
 }
 
-/** Metres per stride from walking pace up to a sprint. Matches the movement speeds in shared (1.6, 3.4, 8.4 m/s). */
+/** Metres per stride from walking pace up to a sprint. Matches the movement speeds in shared (1.6, 3.4, 7.14 m/s). */
 export function strideFor(speed: number): number {
-  return 0.62 + 0.62 * Math.min(1, Math.max(0, (speed - 1.2) / 7.2));
+  return 0.62 + 0.62 * Math.min(1, Math.max(0, (speed - 1.2) / 5.94));
 }
 
 export function stepGain(speed: number): number {
-  return 0.4 + 0.75 * Math.min(1, Math.max(0, (speed - 1.2) / 7.2));
+  return 0.4 + 0.75 * Math.min(1, Math.max(0, (speed - 1.2) / 5.94));
 }
 
 export class StepTracker {

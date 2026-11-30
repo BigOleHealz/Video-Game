@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { instancedDynamicBufferAttribute, texture } from 'three/tsl';
-import { createRng, SMOKE_HEALTH } from '@game/shared';
+import { CAR_ROOF, createRng, SMOKE_HEALTH, WATER_LEVEL } from '@game/shared';
+import { tyreLevel } from './audio/vehicle-sound';
 
 /**
  * Client-only fire and smoke: camera-facing puffs in two instanced draws (flames over
@@ -153,11 +154,20 @@ function puffTexture(): THREE.DataTexture {
 export interface CarState {
   id: number;
   x: number;
+  /** Wheels' height (the street, a bridge's deck, the beach or the seabed); missing is the street. */
+  y?: number;
   z: number;
   yaw: number;
   health: number;
   wrecked: boolean;
+  /** For tyre smoke and the spray through the shallows: forward and sideways speed (m/s) and driven-wheel spin (0..1). */
+  speed?: number;
+  lateral?: number;
+  wheelspin?: number | undefined;
 }
+
+/** The rear wheels' contact patches in the car's frame (x right, z back), m: where a burnout smokes. */
+const REAR_WHEELS = [[-0.86, 1.3], [0.86, 1.3]] as const;
 
 /** Burning wrecks keep flames for this long after the blast, then just smoke. */
 const WRECK_FIRE = 12;
@@ -175,6 +185,9 @@ export class Effects {
   private rng = createRng(1234);
   private emit = new Map<number, number>();
   private wreckAge = new Map<number, number>();
+  private lastY = new Map<number, number>();
+  private wet = new Map<number, number>();
+  private tyreEmit = new Map<number, number>();
   private time = 0;
   /** Explosions seen, for tests. */
   blasts = 0;
@@ -287,8 +300,12 @@ export class Effects {
     }
   }
 
-  /** Per frame for every visible car: engine smoke when hurt, flames when burning, a smouldering wreck. */
+  /** Per frame for every visible car: tyre smoke in a burnout or slide, engine smoke when hurt, flames when burning, a smouldering wreck, and the sea. */
   car(c: CarState, dt: number): void {
+    this.sea(c, dt);
+    // Under the water there's no smoke or fire.
+    if ((c.y ?? 0) + CAR_ROOF < WATER_LEVEL) return;
+    this.tyres(c, dt);
     const burning = c.health <= 0 && !c.wrecked;
     let age = 0;
     if (c.wrecked) {
@@ -309,12 +326,12 @@ export class Effects {
       acc -= 1;
       const s = this.smoke.spawn();
       const dark = flames || hurt > 0.5;
-      Object.assign(s, { x: ex + (this.r() - 0.5) * 0.6, y: 1.1, z: ez + (this.r() - 0.5) * 0.6, vx: (this.r() - 0.5) * 0.5, vy: 1.6 + this.r(), vz: (this.r() - 0.5) * 0.5, life: 2.5 + this.r() * 2, s0: 0.5, s1: 2.4 + hurt * 2.5, alpha: dark ? 0.7 : 0.45, lift: 0.4, drag: 0.5, spin: (this.r() - 0.5) * 0.8 });
+      Object.assign(s, { x: ex + (this.r() - 0.5) * 0.6, y: (c.y ?? 0) + 1.1, z: ez + (this.r() - 0.5) * 0.6, vx: (this.r() - 0.5) * 0.5, vy: 1.6 + this.r(), vz: (this.r() - 0.5) * 0.5, life: 2.5 + this.r() * 2, s0: 0.5, s1: 2.4 + hurt * 2.5, alpha: dark ? 0.7 : 0.45, lift: 0.4, drag: 0.5, spin: (this.r() - 0.5) * 0.8 });
       s.c0.set(dark ? 0x262422 : 0x8a8781);
       s.c1.set(dark ? 0x5a5650 : 0xb4b0a8);
       if (flames && this.r() < 0.8) {
         const f = this.fire.spawn();
-        Object.assign(f, { x: ex + (this.r() - 0.5) * 1.2, y: 0.7 + this.r() * 0.4, z: ez + (this.r() - 0.5) * 1.6, vx: 0, vy: 1.8 + this.r() * 1.5, vz: 0, life: 0.45 + this.r() * 0.35, s0: 0.9, s1: 0.3, alpha: 0.9, lift: 1.5, drag: 1, spin: (this.r() - 0.5) * 3 });
+        Object.assign(f, { x: ex + (this.r() - 0.5) * 1.2, y: (c.y ?? 0) + 0.7 + this.r() * 0.4, z: ez + (this.r() - 0.5) * 1.6, vx: 0, vy: 1.8 + this.r() * 1.5, vz: 0, life: 0.45 + this.r() * 0.35, s0: 0.9, s1: 0.3, alpha: 0.9, lift: 1.5, drag: 1, spin: (this.r() - 0.5) * 3 });
         f.c0.set(this.r() < 0.5 ? 0xffb347 : 0xff8a2a);
         f.c1.set(0x6a1e05);
       }
@@ -322,10 +339,109 @@ export class Effects {
     this.emit.set(c.id, acc);
   }
 
+  /**
+   * A car in the sea: white water thrown up as it ploughs through the shallows (more the faster it goes), a burst
+   * as it goes in deep, and bubbles streaming up from it while it sinks.
+   */
+  private sea(c: CarState, dt: number): void {
+    const y = c.y ?? 0;
+    const was = this.lastY.get(c.id);
+    this.lastY.set(c.id, y);
+    if (y >= WATER_LEVEL + 0.05) {
+      this.wet.delete(c.id);
+      return;
+    }
+    const speed = Math.abs(c.speed ?? 0);
+    const [fx, fz] = [-Math.sin(c.yaw), -Math.cos(c.yaw)];
+    const throw_ = (n: number, up: number, out: number, size: number) => {
+      for (let i = 0; i < n; i++) {
+        const side = this.r() < 0.5 ? -1 : 1;
+        const a = this.r() * Math.PI * 2;
+        const s = this.smoke.spawn();
+        Object.assign(s, {
+          x: c.x + fx * 1.6 * (this.r() * 2 - 0.5) + fz * side * 0.9, y: WATER_LEVEL + 0.05, z: c.z + fz * 1.6 * (this.r() * 2 - 0.5) - fx * side * 0.9,
+          vx: Math.cos(a) * out + fx * speed * 0.3, vy: up * (0.6 + this.r() * 0.6), vz: Math.sin(a) * out + fz * speed * 0.3,
+          life: 0.5 + this.r() * 0.5, s0: size * 0.4, s1: size, alpha: 0.85, lift: -9.8, drag: 1.2, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1,
+        });
+        s.c0.set(0xf2f6f8);
+        s.c1.set(0xd8e4ea);
+      }
+    };
+    // In deep, fast: one big burst.
+    if (was !== undefined && was > WATER_LEVEL - 0.6 && y <= WATER_LEVEL - 0.6 && speed > 3) throw_(this.count(18 + speed), 3 + speed * 0.25, 1.5, 1.4);
+    // Ploughing on with the wheels under: spray from the wheels, with the speed.
+    if (speed > 1.5 && y > WATER_LEVEL - CAR_ROOF) {
+      let acc = (this.wet.get(c.id) ?? 0) + Math.min(40, speed * 3) * this.detail * dt;
+      const n = Math.floor(acc);
+      acc -= n;
+      this.wet.set(c.id, acc);
+      throw_(n, 1 + speed * 0.12, 0.8, 0.7);
+    }
+    // Going down: bubbles from the cabin, up to the surface.
+    if (was !== undefined && y < was - 1e-4) {
+      let acc = (this.wet.get(-c.id - 1) ?? 0) + 18 * this.detail * dt;
+      const n = Math.floor(acc);
+      acc -= n;
+      this.wet.set(-c.id - 1, acc);
+      for (let i = 0; i < n; i++) {
+        const s = this.smoke.spawn();
+        const from = Math.min(WATER_LEVEL - 0.1, y + 0.8);
+        Object.assign(s, {
+          x: c.x + (this.r() - 0.5) * 1.6, y: from, z: c.z + (this.r() - 0.5) * 1.6, vx: 0, vy: 0.8 + this.r() * 0.8, vz: 0,
+          life: Math.max(0.2, (WATER_LEVEL - from) / 1.2), s0: 0.08, s1: 0.22, alpha: 0.7, lift: 0.6, drag: 0.6, spin: 0, floor: -30,
+        });
+        s.c0.set(0xe8f2f6);
+        s.c1.set(0xffffff);
+      }
+    }
+  }
+
+  /** Pale smoke rolling off the rear tyres while they spin or slide, thickest in a standing burnout. */
+  private tyres(c: CarState, dt: number): void {
+    const level = c.wrecked ? 0 : tyreLevel(c.lateral ?? 0, c.speed ?? 0, c.wheelspin);
+    if (level < 0.15) {
+      this.tyreEmit.delete(c.id);
+      return;
+    }
+    const sin = Math.sin(c.yaw);
+    const cos = Math.cos(c.yaw);
+    // Forward is (-sin, -cos); the smoke is left behind the car and spreads out.
+    const fx = -sin * (c.speed ?? 0) + cos * (c.lateral ?? 0);
+    const fz = -cos * (c.speed ?? 0) - sin * (c.lateral ?? 0);
+    let acc = (this.tyreEmit.get(c.id) ?? 0) + 34 * level * this.detail * dt;
+    while (acc >= 1) {
+      acc -= 1;
+      const [wx, wz] = REAR_WHEELS[this.r() < 0.5 ? 0 : 1];
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: c.x + cos * wx + sin * wz + (this.r() - 0.5) * 0.3,
+        y: (c.y ?? 0) + 0.25,
+        z: c.z - sin * wx + cos * wz + (this.r() - 0.5) * 0.3,
+        vx: fx * 0.15 + (this.r() - 0.5) * 1.2,
+        vy: 0.35 + this.r() * 0.5,
+        vz: fz * 0.15 + (this.r() - 0.5) * 1.2,
+        life: 1.4 + this.r() * 1.4,
+        s0: 0.35,
+        s1: 1.6 + level * 1.8,
+        alpha: 0.32 + 0.25 * level,
+        lift: 0.15,
+        drag: 1.4,
+        spin: (this.r() - 0.5) * 0.8,
+      });
+      s.c0.set(0xd8d6d2);
+      s.c1.set(0xeceae6);
+    }
+    this.tyreEmit.set(c.id, acc);
+  }
+
   /** Forget a car that is gone (or respawned somewhere else). */
   forget(id: number): void {
     this.emit.delete(id);
+    this.tyreEmit.delete(id);
     this.wreckAge.delete(id);
+    this.lastY.delete(id);
+    this.wet.delete(id);
+    this.wet.delete(-id - 1);
   }
 
   /** `tint` darkens unlit smoke at night (0..1). */

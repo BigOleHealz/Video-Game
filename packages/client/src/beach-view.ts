@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BEACH_SETS, BEACH_UMBRELLA, createRng, HARBOR_BEACH, LOUNGER, loungerAt, shoreEdges, type BlockLayout, type Land } from '@game/shared';
-import { edgeOf } from './beach-shore';
+import { BEACH_SETS, BEACH_UMBRELLA, createRng, edgeOf, HARBOR_BEACH, knockableProps, LOUNGER, PropKind, shoreEdges, type BlockLayout, type KnockableProp, type Land, type PropPose } from '@game/shared';
+import { PropMeshes } from './props-mesh';
 
 /** Metres from the beach's edge beyond which the dressing isn't drawn. */
 const DRESSING_RANGE = 130;
@@ -90,7 +90,7 @@ function grassTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Grass tufts along the inside of the beach's shore ridge, in patches, plus a few round the edges of the sand. */
+/** Grass tufts along the top of the beach's slope, in patches, plus a few round the edges of the sand. */
 export function grassTufts(lands: readonly Land[], count: number): { x: number; z: number; size: number; yaw: number }[] {
   const out: { x: number; z: number; size: number; yaw: number }[] = [];
   const rng = createRng(0xd0e5);
@@ -115,9 +115,9 @@ export function grassTufts(lands: readonly Land[], count: number): { x: number; 
 }
 
 /**
- * Harbor Key beach's dressing: the sunbed rows (shared BEACH_SETS, where the server has their colliders), with
- * umbrellas, and dune grass along the shore ridge. Three draws (frame, fabric, grass), built once; hidden past 130 m
- * (or the draw distance).
+ * Harbor Key beach's dressing: the sunbed rows (shared BEACH_SETS: knockable props, see shared/props.ts), with
+ * umbrellas, and dune grass along the shore ridge. Three draws (frame, fabric, grass), built once, however many
+ * sunbeds are knocked about; hidden past 130 m (or the draw distance).
  */
 export class BeachView {
   readonly group = new THREE.Group();
@@ -125,6 +125,7 @@ export class BeachView {
   private readonly materials: THREE.Material[] = [];
   private readonly textures: THREE.Texture[] = [];
   private readonly reach: number;
+  private sunbeds: PropMeshes | null = null;
 
   constructor(layout: BlockLayout, quality: { propShadows: boolean; drawDistance: number; tier: string }) {
     this.group.name = 'beach';
@@ -132,31 +133,40 @@ export class BeachView {
     this.reach = Math.min(quality.drawDistance, DRESSING_RANGE);
     if (!layout.lands.some((l) => l.name === HARBOR_BEACH.name)) return;
 
-    const frames: THREE.BufferGeometry[] = [];
-    const fabric: THREE.BufferGeometry[] = [];
-    const m = new THREE.Matrix4();
-    const place = (g: THREE.BufferGeometry, x: number, z: number, yaw: number) => g.applyMatrix4(m.makeRotationY(yaw).setPosition(x, 0, z));
-    for (const set of BEACH_SETS) {
-      const tint = new THREE.Color(CANOPIES[set.colour % CANOPIES.length]!);
-      for (const i of [0, 1]) {
-        const l = loungerAt(set, i);
-        const parts = lounger();
-        for (const f of parts.frame) frames.push(place(paint(f.toNonIndexed(), WHITE), l.x, l.z, l.yaw));
-        for (const c of parts.cushion) fabric.push(place(paint(c.toNonIndexed(), tint), l.x, l.z, l.yaw));
-        for (const g of [...parts.frame, ...parts.cushion]) g.dispose();
+    // Each set's two loungers then its umbrella, in knockableProps' order.
+    const props = knockableProps(layout).slice(0, BEACH_SETS.length * 3);
+    const tintOf = (prop: KnockableProp) => new THREE.Color(CANOPIES[BEACH_SETS[Math.floor(prop.id / 3)]!.colour % CANOPIES.length]!);
+    const parts = (prop: KnockableProp): THREE.BufferGeometry[][] => {
+      const tint = tintOf(prop);
+      const frames: THREE.BufferGeometry[] = [];
+      const fabric: THREE.BufferGeometry[] = [];
+      if (prop.kind === PropKind.Lounger) {
+        const l = lounger();
+        for (const f of l.frame) frames.push(paint(f.toNonIndexed(), WHITE));
+        for (const c of l.cushion) fabric.push(paint(c.toNonIndexed(), tint));
+        for (const g of [...l.frame, ...l.cushion]) g.dispose();
+      } else {
+        const pole = new THREE.CylinderGeometry(0.025, 0.025, BEACH_UMBRELLA.height, 6, 1, true).translate(0, BEACH_UMBRELLA.height / 2, 0);
+        frames.push(paint(pole.toNonIndexed(), new THREE.Color(0xd9d4c7)));
+        pole.dispose();
+        fabric.push(canopy(tint));
       }
-      const pole = new THREE.CylinderGeometry(0.025, 0.025, BEACH_UMBRELLA.height, 6, 1, true).translate(0, BEACH_UMBRELLA.height / 2, 0);
-      frames.push(place(paint(pole.toNonIndexed(), new THREE.Color(0xd9d4c7)), set.x, set.z, 0));
-      pole.dispose();
-      fabric.push(place(canopy(tint), set.x, set.z, set.yaw));
-    }
-    // UVs aren't used (plain painted surfaces); drop them so every part merges.
-    for (const g of [...frames, ...fabric]) g.deleteAttribute('uv');
+      // UVs aren't used (plain painted surfaces); drop them so every part merges.
+      for (const g of [...frames, ...fabric]) g.deleteAttribute('uv');
+      return [frames, fabric];
+    };
     const frameMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.2 });
     const fabricMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
-    this.mesh(frames, frameMat, 'beach-sunbed-frames', quality.propShadows);
-    this.mesh(fabric, fabricMat, 'beach-sunbed-fabric', quality.propShadows);
+    this.materials.push(frameMat, fabricMat);
+    this.sunbeds = new PropMeshes(props, [frameMat, fabricMat], parts, ['beach-sunbed-frames', 'beach-sunbed-fabric']);
+    for (const mesh of this.sunbeds.meshes) {
+      mesh.castShadow = quality.propShadows;
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+    }
 
+    const m = new THREE.Matrix4();
+    const place = (g: THREE.BufferGeometry, x: number, z: number, yaw: number) => g.applyMatrix4(m.makeRotationY(yaw).setPosition(x, 0, z));
     // Dune grass: two crossed quads per tuft, alpha-tested, lit from above so the back faces aren't dark.
     const tufts = grassTufts(layout.lands, quality.tier === 'low' ? 110 : 280);
     if (tufts.length) {
@@ -176,6 +186,11 @@ export class BeachView {
       const grassMat = new THREE.MeshStandardNodeMaterial({ map: tex, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.95 });
       this.mesh(blades, grassMat, 'beach-grass', false);
     }
+  }
+
+  /** Moves a sunbed or umbrella (a knockable prop's id) to a tumble's pose, or back to standing for null. */
+  placeProp(id: number, pose: PropPose | null): void {
+    this.sunbeds?.place(id, pose);
   }
 
   private mesh(parts: THREE.BufferGeometry[], material: THREE.Material, name: string, shadows: boolean): void {
@@ -200,6 +215,7 @@ export class BeachView {
 
   dispose(): void {
     this.group.removeFromParent();
+    this.sunbeds?.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
     for (const t of this.textures) t.dispose();

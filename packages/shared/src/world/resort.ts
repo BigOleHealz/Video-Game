@@ -13,8 +13,8 @@ export const PALMA_QUAY: Land = { name: 'Palma de Sal quay', kind: 'land', west:
  * stood. The tower's south face, z 68, is the front: the valet forecourt lies in front of it.
  */
 export const RESORT_BUILDINGS: Footprint[] = [
-  { id: 'casino', kind: 'casino', name: 'Palma de Sal', x: -118, z: 52, w: 30, d: 32, h: 96 },
-  { id: 'casino-fan-hall', kind: 'casino', x: -91.5, z: 47, w: 23, d: 22, h: 24 },
-  { id: 'casino-supper', kind: 'casino', name: 'Supper Club', x: -146, z: 52, w: 20, d: 22, h: 14 },
-  { id: 'casino-arcade', kind: 'casino', name: 'Salt Arcade', x: -62, z: 44, w: 26, d: 16, h: 20 },
+  { id: 'casino', kind: 'casino', name: 'Palma de Sal', x: -118, z: 52, w: 30, d: 32, h: 96, front: 's' },
+  { id: 'casino-fan-hall', kind: 'casino', x: -91.5, z: 47, w: 23, d: 22, h: 24, front: 's' },
+  { id: 'casino-supper', kind: 'casino', name: 'Supper Club', x: -146, z: 52, w: 20, d: 22, h: 14, front: 's' },
+  { id: 'casino-arcade', kind: 'casino', name: 'Salt Arcade', x: -62, z: 44, w: 26, d: 16, h: 20, front: 's' },
 ];

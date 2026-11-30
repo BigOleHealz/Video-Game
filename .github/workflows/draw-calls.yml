@@ -1,0 +1,87 @@
+name: Draw calls
+
+# Per-PR draw-call report for the phone tier: builds the client and runs only the Low-tier budget
+# test from perf/slice.spec.ts (one runner, about four minutes), then compares with main's last
+# report. The job summary has the totals and a per-scene-group table; the run's annotation says
+# "Low draw calls N (main M, +K)". It fails only when Low is over budget, which the full suite would
+# fail on anyway, so a lane sees its cost before merging instead of after main's next full run.
+#
+# Not part of the merge gate (ci.yml): it runs only when client-side code or assets change, and
+# a newer push to the same PR cancels the older run. On main it records the baseline PRs compare with.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - 'packages/client/**'
+      - 'packages/shared/src/world/**'
+      - 'assets/**'
+      - 'tools/assets/**'
+      - 'perf/slice.spec.ts'
+      - 'perf/draw-report.mjs'
+      - '.github/workflows/draw-calls.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/client/**'
+      - 'packages/shared/src/world/**'
+      - 'assets/**'
+      - 'tools/assets/**'
+      - 'perf/slice.spec.ts'
+      - 'perf/draw-report.mjs'
+      - '.github/workflows/draw-calls.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: draws-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  low:
+    name: Low-tier draw calls
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Same key as the full suite's perf jobs, so they share the built assets.
+      - uses: actions/cache@v4
+        with:
+          path: dist-assets
+          key: dist-assets-${{ runner.os }}-${{ hashFiles('assets/**', 'tools/assets/**', 'pnpm-lock.yaml') }}
+      - run: pnpm exec playwright install --with-deps chromium
+      - id: measure
+        name: Measure Low
+        run: "pnpm perf:client -g 'low: first download'"
+        continue-on-error: true
+      - name: Main's last report
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          run=$(gh run list --workflow draw-calls.yml --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$run" ]; then gh run download "$run" --name draw-calls --dir baseline || true; fi
+      - name: Report
+        run: node perf/draw-report.mjs perf-results/client.json baseline/client.json
+      - name: The budget test itself
+        if: steps.measure.outcome != 'success'
+        run: |
+          echo "::error::the Low-tier perf test failed (see the measure step); the report above may be partial"
+          exit 1
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: draw-calls
+          path: perf-results/client.json
+          retention-days: 30

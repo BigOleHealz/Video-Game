@@ -1,7 +1,7 @@
 import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
 import { isJumping, stepJump, tryJump } from './jump';
-import { breathe, inWater, isSwimming, resetSwim, startSwimming, stepClimb, stepSwim, stepVault, tryVault, type Hull, type SwimWorld } from './swim';
+import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall } from './water';
 import { onLand } from './world/block';
 import { snapPlayerToWire } from './net/codec';
@@ -14,7 +14,8 @@ import { stepFuel } from './fuel';
 import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
-import { CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type VehicleHooks, type VehicleState } from './vehicle';
+import { carSubmerged, CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
+import { knockPush, PROP_KINDS, PROP_KNOCK_SPEED, PropField, type Knock } from './props';
 import type { BlockLayout, Pose } from './world/block';
 
 /** Boats take ids from here (cars count up from 1, traffic from 100). */
@@ -103,9 +104,16 @@ export class Simulation {
   readonly rides = new Map<number, Ride>();
   /** Server only: a rider's landings, grinds and bails, for the skate park's scoring and knockdowns. */
   onRide?: (id: number, event: RideEvent) => void;
-  /** What every driving step may touch: breakable walls, crash reports and the other cars. */
+  /** Knockable props (sunbeds, umbrellas): which stand and which were knocked flying. */
+  readonly props: PropField;
+  /** The tick a knock is stamped with: the server's tick, or the client's estimate of it. */
+  clock: () => number = () => 0;
+  /** Told whenever a car knocks a prop over (the server bumps the props' state; the client starts the tumble early). */
+  onKnock?: (id: number, knock: Knock) => void;
+  /** What every driving step may touch: breakable walls, knockable props, crash reports and the other cars. */
   private hooks: VehicleHooks = {
     impact: (v, hit, incoming) => this.impact(v, hit, incoming),
+    knock: (v, hit, vx, vz, incoming) => this.knock(v, hit, vx, vz, incoming),
     crash: (v, incoming, nx, nz) => this.onCrash?.(v, incoming, nx, nz),
     vehicle: (id) => this.vehicles.get(id),
     bump: (v, other, closing, nx, nz) => this.onBump?.(v, other, closing, nx, nz),
@@ -124,6 +132,11 @@ export class Simulation {
     this.physics = new PhysicsWorld(layout);
     this.destruction = new Destruction(layout);
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
+    this.props = new PropField(layout);
+    for (const p of this.props.props) {
+      const k = PROP_KINDS[p.kind];
+      this.physics.addProp(p.id, k.hx, k.hy, k.hz, p.x, k.cy, p.z, p.yaw);
+    }
     this.water = { physics: this.physics, lands: layout.lands, hulls: () => this.hulls() };
   }
 
@@ -144,6 +157,34 @@ export class Simulation {
     this.breakChunks([hit.chunk, ...near]);
     return true;
   };
+
+  /** A car running into a sunbed knocks it flying (any real push does) and keeps most of its speed. */
+  private knock: KnockHandler = (_v, hit, vx, vz, incoming) => {
+    const prop = this.props.props[hit.prop];
+    if (!prop || incoming < PROP_KNOCK_SPEED) return null;
+    const push = knockPush(prop.kind, vx, vz, hit.nx, hit.nz, incoming);
+    const knock = { at: this.clock(), vx: push.vx, vz: push.vz };
+    if (this.props.knock(prop.id, knock)) {
+      this.physics.setPropStanding(prop.id, false);
+      this.onKnock?.(prop.id, knock);
+    }
+    return PROP_KINDS[prop.kind].keep;
+  };
+
+  /** Stands a knocked prop up again (the server's respawn). */
+  restoreProp(id: number): boolean {
+    if (!this.props.restore(id)) return false;
+    this.physics.setPropStanding(id, true);
+    return true;
+  }
+
+  /** Client: takes the server's props state (see PropField.applyServer). Returns the props that fell or stood up here. */
+  applyProps(knocked: readonly ({ id: number } & Knock)[], now: number, grace: number): { down: number[]; up: number[] } {
+    const changed = this.props.applyServer(knocked, now, grace);
+    for (const id of changed.down) this.physics.setPropStanding(id, false);
+    for (const id of changed.up) this.physics.setPropStanding(id, true);
+    return changed;
+  }
 
   /** Breaks chunks (with collapse) and removes their collision. Returns every chunk that fell. */
   breakChunks(ids: readonly number[]): number[] {
@@ -172,6 +213,16 @@ export class Simulation {
     });
   }
 
+  /** One more car parked at `pose`, after the layout's (it respawns there like theirs). Returns its id. */
+  parkVehicle(pose: Pose): number {
+    let id = 1;
+    while (this.spawns.has(id)) id++;
+    if (id >= BOAT_ID_BASE) throw new Error('no car ids left');
+    this.spawns.set(id, pose);
+    this.setVehicle(createVehicle(id, pose.x, pose.z, pose.yaw));
+    return id;
+  }
+
   /** A fresh vehicle at its spawn (a wreck's replacement), or undefined for one that has none (traffic). */
   respawnVehicle(id: number): VehicleState | undefined {
     const at = this.spawns.get(id);
@@ -188,7 +239,10 @@ export class Simulation {
       if (isBoat(v)) {
         const spec = boatSpec(v);
         this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
-      } else this.physics.addBox(v.id, CHEETAH, v.x, v.z, v.yaw);
+      } else {
+        this.physics.addBox(v.id, CHEETAH, v.x, v.z, v.yaw);
+        this.vehicles.get(v.id)!.y = Math.fround(this.physics.carGround(v.x, v.z).y);
+      }
     }
     this.physics.placeBox(v.id, v.x, v.z, v.yaw);
     // A wrecked boat is sinking: nothing bumps into it.
@@ -320,6 +374,8 @@ export class Simulation {
     if (v && v.driver === id) {
       stepVehicle(v, { throttle: -input.moveZ, steer: input.moveX, handbrake: (input.buttons & Buttons.Handbrake) !== 0 }, dt, this.physics, this.hooks);
       stepFuel(v, -input.moveZ, dt);
+      // Gone under: the driver bails out and swims for the surface.
+      if (carSubmerged(v)) return this.toggleVehicle(id, p);
       p.x = v.x;
       p.y = v.y;
       p.z = v.z;
@@ -334,7 +390,8 @@ export class Simulation {
     if (tryJump(p, input, this.layout.lands)) return isJumping(p) ? stepJump(id, p, this.layout.lands, this.physics, dt) : stepVault(id, p, this.water, dt);
     if (tryVault(p, input, this.water)) return stepVault(id, p, this.water, dt);
     breathe(p, dt);
-    const next = stepPlayer(p, input, dt);
+    // Wading on a beach: slower the deeper the water.
+    const next = stepPlayer(p, input, dt, wadeSpeed(p.y));
     const resolved = this.physics.moveCharacter(id, next.x - p.x, next.z - p.z);
     // Velocity follows what actually happened, so walking into a wall doesn't build speed.
     p.vx = (resolved.x - p.x) / dt;
@@ -346,6 +403,11 @@ export class Simulation {
     p.y = resolved.y;
     p.z = resolved.z;
     p.yaw = next.yaw;
+    // Down a beach until it's deep enough to swim.
+    if (wadeIntoSwim(p, this.layout.lands)) {
+      this.physics.placeCharacter(id, p.x, p.y, p.z);
+      return;
+    }
     // The skate park's fun boxes have no colliders: walkers stand on its surface.
     const park = skateParkFloor(p.x, p.z);
     if (park !== undefined) {
@@ -382,7 +444,10 @@ export class Simulation {
           const out = exitPoint(v);
           p.x = out.x;
           p.z = out.z;
-          p.y = 0;
+          // Out onto the street, or the sand (or into the shallows) where the car stands on a beach.
+          p.y = Math.fround(this.physics.carGround(out.x, out.z).y);
+          // Out of a car in deep water: swimming.
+          if (p.y < SWIM_REST_Y) startSwimming(p, out.x, out.z);
         }
         p.vx = p.vz = 0;
       }

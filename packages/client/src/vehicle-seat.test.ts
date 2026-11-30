@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three/webgpu';
+import { VehicleModel } from '@game/shared';
+import { boatSeat, carSeat, gripPoint, seatAvatar, seatedScale, SeatKind, unseatAvatar } from './vehicle-seat';
+import { STYLES } from './car-styles';
+
+/** A Rocketbox-shaped body standing with its feet at y = 0, facing -Z: pelvis, spine to the head, arms and legs. */
+function body(): THREE.Group {
+  const avatar = new THREE.Group();
+  const model = new THREE.Group();
+  avatar.add(model);
+  const bone = (name: string, parent: THREE.Object3D, x: number, y: number, z = 0): THREE.Object3D => {
+    const o = new THREE.Object3D();
+    o.name = name;
+    o.position.set(x, y, z);
+    parent.add(o);
+    return o;
+  };
+  const pelvis = bone('Bip01_Pelvis', model, 0, 0.95);
+  const spine = bone('Bip01_Spine', pelvis, 0, 0.1);
+  const chest = bone('Bip01_Spine1', spine, 0, 0.3);
+  bone('Bip01_Head', chest, 0, 0.25);
+  for (const [side, s] of [['L', -1], ['R', 1]] as const) {
+    const upper = bone(`Bip01_${side}_UpperArm`, chest, s * 0.18, 0.15);
+    const fore = bone(`Bip01_${side}_Forearm`, upper, s * 0.28, 0);
+    bone(`Bip01_${side}_Hand`, fore, s * 0.26, 0);
+    const thigh = bone(`Bip01_${side}_Thigh`, pelvis, s * 0.1, -0.05);
+    const calf = bone(`Bip01_${side}_Calf`, thigh, 0, -0.42);
+    bone(`Bip01_${side}_Foot`, calf, 0, -0.42);
+  }
+  return avatar;
+}
+
+const world = (avatar: THREE.Object3D, name: string): THREE.Vector3 => avatar.getObjectByName(name)!.getWorldPosition(new THREE.Vector3());
+
+/** A vehicle turned and tipped somewhere in the world. */
+const placed = (): THREE.Matrix4 => new THREE.Matrix4().compose(new THREE.Vector3(12, 0.4, -30), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05, 0.9, -0.08, 'YXZ')), new THREE.Vector3(1, 1, 1));
+
+describe('players at the controls of a vehicle', () => {
+  it('gives every hull a helm, the jet ski astride with its feet in the footwells', () => {
+    for (const model of [VehicleModel.Paloma, VehicleModel.JetSki, VehicleModel.Speedboat, VehicleModel.Rib]) expect(boatSeat(model)).toBeTruthy();
+    expect(boatSeat(VehicleModel.JetSki).kind).toBe(SeatKind.Straddle);
+    expect(boatSeat(VehicleModel.JetSki).feet).toBeTruthy();
+    expect(boatSeat(VehicleModel.Rib).kind).toBe(SeatKind.Stand);
+  });
+
+  it('puts the pelvis on the seat of a turned and tipped car, and the hands on the wheel', () => {
+    const avatar = body();
+    const seat = carSeat(STYLES[0]!.seat);
+    const m = placed();
+    seatAvatar(avatar, seat, m, 0);
+    expect(world(avatar, 'Bip01_Pelvis').distanceTo(seat.hip.clone().applyMatrix4(m))).toBeLessThan(1e-4);
+    for (const [side, s] of [['L', -1], ['R', 1]] as const) {
+      const grip = gripPoint(seat, s, 0, new THREE.Vector3()).applyMatrix4(m);
+      expect(world(avatar, `Bip01_${side}_Hand`).distanceTo(grip)).toBeLessThan(0.01);
+    }
+    // Carried with the car: it sits tipped the way the car is.
+    expect(avatar.quaternion.angleTo(new THREE.Quaternion().setFromRotationMatrix(m))).toBeLessThan(1e-4);
+  });
+
+  it('turns the hands with the helm: a right turn drops the right hand and raises the left', () => {
+    const seat = carSeat(STYLES[0]!.seat);
+    const r0 = gripPoint(seat, 1, 0, new THREE.Vector3());
+    const l0 = gripPoint(seat, -1, 0, new THREE.Vector3());
+    expect(r0.y).toBeCloseTo(l0.y, 6);
+    expect(gripPoint(seat, 1, 0.5, new THREE.Vector3()).y).toBeLessThan(r0.y);
+    expect(gripPoint(seat, -1, 0.5, new THREE.Vector3()).y).toBeGreaterThan(l0.y);
+    // Bars pivot instead: the right grip swings back toward the rider.
+    const ski = boatSeat(VehicleModel.JetSki);
+    expect(gripPoint(ski, 1, 0.3, new THREE.Vector3()).z).toBeGreaterThan(gripPoint(ski, 1, 0, new THREE.Vector3()).z);
+  });
+
+  it('sits a jet skier astride, feet in the footwells either side', () => {
+    const avatar = body();
+    const seat = boatSeat(VehicleModel.JetSki);
+    const m = placed();
+    seatAvatar(avatar, seat, m, 0);
+    const inv = m.clone().invert();
+    const l = world(avatar, 'Bip01_L_Foot').applyMatrix4(inv);
+    const r = world(avatar, 'Bip01_R_Foot').applyMatrix4(inv);
+    expect(l.x).toBeLessThan(-0.15);
+    expect(r.x).toBeGreaterThan(0.15);
+    expect(l.y).toBeLessThan(seat.hip.y - 0.2);
+  });
+
+  it('leans a rider over the bars by the same amount every frame, even when the clip holds still', () => {
+    // The mixer leaves a bone alone when its clip value hasn't changed, so the lean must not add up frame on frame.
+    const avatar = body();
+    const seat = boatSeat(VehicleModel.JetSki);
+    const m = placed();
+    seatAvatar(avatar, seat, m, 0);
+    const head = world(avatar, 'Bip01_Head');
+    for (let i = 0; i < 10; i++) seatAvatar(avatar, seat, m, 0);
+    expect(world(avatar, 'Bip01_Head').distanceTo(head)).toBeLessThan(1e-4);
+  });
+
+  it('stands a RIB driver on the deck at the console', () => {
+    const avatar = body();
+    const seat = boatSeat(VehicleModel.Rib);
+    const m = placed();
+    seatAvatar(avatar, seat, m, 0);
+    expect(avatar.position.distanceTo(seat.hip.clone().applyMatrix4(m))).toBeLessThan(1e-4);
+  });
+
+  it('shrinks a seated body under a low roof no further than 80%, and never on an open boat', () => {
+    const seat = carSeat(new THREE.Vector3(-0.37, 0.23, -0.22));
+    expect(seatedScale(seat, 0.6, 2)).toBe(1);
+    expect(seatedScale(seat, 0.85, 1.075)).toBeCloseTo((1.075 - 0.04 - 0.23) / 0.85, 4);
+    expect(seatedScale(seat, 2, 1)).toBe(0.8);
+    expect(seatedScale(boatSeat(VehicleModel.Speedboat), 2, Infinity)).toBe(1);
+  });
+
+  it('stands the body back up, full size and level, when it gets out', () => {
+    const avatar = body();
+    seatAvatar(avatar, carSeat(STYLES[0]!.seat), placed(), 0.4, 1.0);
+    unseatAvatar(avatar);
+    expect(avatar.rotation.x).toBe(0);
+    expect(avatar.rotation.z).toBe(0);
+    expect(avatar.scale.x).toBe(1);
+  });
+});

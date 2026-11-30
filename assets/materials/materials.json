@@ -7,5 +7,7 @@
   "asphalt": { "source": "ambientCG", "asset": "Asphalt031", "tile": 5.0, "note": "Roads." },
   "tile": { "source": "ambientCG", "asset": "Tiles107", "tile": 1.2, "note": "Shopfront bulkheads and café floor." },
   "metal": { "source": "ambientCG", "asset": "Metal049A", "tile": 1.0, "note": "Painted metal: frames, railings, awnings, rooftop units." },
-  "sand": { "source": "ambientCG", "asset": "Ground093C", "tile": 3.5, "note": "Pale beach sand with soft wind ripples, for Harbor Key's beach." }
+  "sand": { "source": "ambientCG", "asset": "Ground093C", "tile": 3.5, "note": "Pale beach sand with soft wind ripples, for Harbor Key's beach." },
+  "deck": { "source": "ambientCG", "asset": "Wood059", "tile": 1.0, "note": "Weathered grey-brown timber for the marina's deck planks. Grain runs along U." },
+  "piling": { "source": "ambientCG", "asset": "Wood062", "tile": 1.0, "note": "Dark, salt-soaked timber for pilings, stringers and fascia boards." }
 }
