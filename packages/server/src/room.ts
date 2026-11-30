@@ -44,6 +44,7 @@ import { Casino, type CasinoOptions } from './casino';
 import { Towers } from './towers';
 import { Estates } from './estates';
 import { Sprint } from './sprint';
+import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
 import { Gear } from './gear';
 import { Combat } from './combat';
@@ -110,6 +111,8 @@ export class Room {
   readonly estates: Estates;
   /** Marina Sprint: this room's time trial and leaderboard. */
   readonly sprint: Sprint;
+  /** Zombie Survival: this room's game, its infected and its board. */
+  readonly zombies: Zombies;
   /** Spearfishing over the East Quay reef. */
   readonly spearfish: Spearfishing;
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
@@ -205,6 +208,11 @@ export class Room {
     this.towers = new Towers(this.sim);
     this.estates = new Estates(this.sim, layout, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.sprint = new Sprint(this.sim);
+    this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
+      hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick),
+      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+    });
+    this.combat.zombies = this.zombies;
     this.bank = new Bank(this.sim, {
       record: (id, crime, tick) => this.police.record(id, crime, tick),
       hold: (id, tick) => this.police.hold(id, tick),
@@ -282,6 +290,7 @@ export class Room {
     this.market.join(id);
     this.estates.join(id);
     this.sprint.join(id);
+    this.zombies.join(id);
     this.spearfish.join(id);
     this.gear.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
@@ -299,6 +308,7 @@ export class Room {
     this.market.remove(id);
     this.estates.remove(id);
     this.sprint.remove(id);
+    this.zombies.remove(id);
     this.spearfish.remove(id);
     this.gear.remove(id);
     this.marina.remove(id);
@@ -394,6 +404,7 @@ export class Room {
     this.market.step(this.tick);
     this.estates.step(this.tick);
     this.sprint.step(this.tick);
+    this.zombies.step(this.tick);
     this.spearfish.step(this.tick);
     this.gear.step();
     this.marina.step(this.tick);
@@ -531,7 +542,7 @@ export class Room {
 
   /** Pedestrians and police officers: both are people walking the streets on the client. */
   snapshotPeds(): PedSnapshot[] {
-    return [...this.peds.snapshot(), ...this.police.snapshot()];
+    return [...this.peds.snapshot(), ...this.police.snapshot(), ...this.zombies.snapshot()];
   }
 
   /** Sea life near a player (or near the spawn for a player not yet placed). */

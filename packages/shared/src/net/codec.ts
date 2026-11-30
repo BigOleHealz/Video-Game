@@ -5,6 +5,7 @@ import { STARTING_WEAPONS } from '../combat';
 import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
 
 import { BANK_ACTION_TYPE, BANK_STATE_TYPE, bankSize, BankCodecError, readBank, writeBank, type BankActionMessage, type BankStateMessage } from './bank-codec';
+import { readZombie, writeZombie, zombieSize, ZOMBIE_STATE_TYPE, ZombieCodecError, type ZombieStateMessage } from './zombie-codec';
 import { SPRINT_STATE_TYPE, sprintSize, SprintCodecError, readSprint, writeSprint, type SprintStateMessage } from './sprint-codec';
 import { ESTATE_STATE_TYPE, estateSize, EstateCodecError, readEstate, writeEstate, type EstateStateMessage } from './estate-codec';
 import { COURT_STATE_TYPE, courtSize, CourtCodecError, readCourt, writeCourt, type CourtStateMessage } from './court-codec';
@@ -18,6 +19,7 @@ export * from './casino-codec';
 export * from './bank-codec';
 export * from './market-codec';
 export * from './sprint-codec';
+export * from './zombie-codec';
 export * from './estate-codec';
 export * from './court-codec';
 export * from './volley-codec';
@@ -44,6 +46,7 @@ export const MessageType = {
   CourtState: COURT_STATE_TYPE,
   VolleyState: VOLLEY_STATE_TYPE,
   SprintState: SPRINT_STATE_TYPE,
+  ZombieState: ZOMBIE_STATE_TYPE,
   SpearState: SPEAR_STATE_TYPE,
   Rides: RIDES_TYPE,
   SkateRun: SKATE_RUN_TYPE,
@@ -224,7 +227,7 @@ export interface SnapshotMessage {
   helis?: HeliSnapshot[];
 }
 
-export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage;
+export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | ZombieStateMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -360,6 +363,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.MarketAction || message.type === MessageType.MarketState) size += marketSize(message);
   else if (message.type === MessageType.EstateState) size += estateSize(message);
   else if (message.type === MessageType.SprintState) size += sprintSize(message);
+  else if (message.type === MessageType.ZombieState) size += zombieSize(message);
   else if (message.type === MessageType.CourtState) size += courtSize(message);
   else if (message.type === MessageType.VolleyState) size += volleySize(message);
   else if (message.type === MessageType.Rides) size += ridesSize(message);
@@ -396,6 +400,8 @@ export function encode(message: Message): ArrayBuffer {
     writeMarket(message, view, o);
   } else if (message.type === MessageType.SprintState) {
     writeSprint(message, view, o);
+  } else if (message.type === MessageType.ZombieState) {
+    writeZombie(message, view, o);
   } else if (message.type === MessageType.EstateState) {
     writeEstate(message, view, o);
   } else if (message.type === MessageType.CourtState) {
@@ -796,6 +802,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readMarket(type, view, o, need);
     } catch (error) {
       if (error instanceof MarketCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.ZombieState) {
+    try {
+      return readZombie(view, o, need);
+    } catch (error) {
+      if (error instanceof ZombieCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }

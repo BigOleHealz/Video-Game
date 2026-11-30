@@ -26,6 +26,7 @@ export * from './economy';
 export * from './towers';
 export * from './estates';
 export * from './sprint';
+export * from './zombies';
 export * from './bank';
 export * from './market';
 export * from './fuel';

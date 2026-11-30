@@ -1,8 +1,8 @@
 import { GEAR, GEAR_NOTICES } from '../gear';
 
 /** Wire bodies for the gear messages. codec.ts owns the header and dispatches here. */
-export const GEAR_ACTION_TYPE = 17;
-export const GEAR_STATE_TYPE = 18;
+export const GEAR_ACTION_TYPE = 18;
+export const GEAR_STATE_TYPE = 19;
 
 /** Client → server: a GearActionCode and the item's index in GEAR. */
 export interface GearActionMessage {

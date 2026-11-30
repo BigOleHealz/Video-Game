@@ -1,4 +1,4 @@
-import { decode, encode, MessageType, PROTOCOL_VERSION, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type GearStateMessage } from '@game/shared';
+import { decode, encode, MessageType, PROTOCOL_VERSION, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type GearStateMessage, type ZombieStateMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number): void;
@@ -12,6 +12,7 @@ export interface ConnectionEvents {
   onGear?(state: GearStateMessage): void;
   onVolley?(state: VolleyStateMessage): void;
   onSprint?(state: SprintStateMessage): void;
+  onZombie?(state: ZombieStateMessage): void;
   onRides?(message: RidesMessage): void;
   onSkateRun?(run: SkateRunMessage): void;
   onClose(reason: string): void;
@@ -79,6 +80,7 @@ export class Connection {
     else if (message.type === MessageType.GearState) this.events.onGear?.(message);
     else if (message.type === MessageType.VolleyState) this.events.onVolley?.(message);
     else if (message.type === MessageType.SprintState) this.events.onSprint?.(message);
+    else if (message.type === MessageType.ZombieState) this.events.onZombie?.(message);
     else if (message.type === MessageType.Rides) this.events.onRides?.(message);
     else if (message.type === MessageType.SkateRun) this.events.onSkateRun?.(message);
   };
