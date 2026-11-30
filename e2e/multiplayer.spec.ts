@@ -356,6 +356,12 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   // for 45 s once gunfire had scattered everyone (#70: one hit in all that time). Closer than 3 m and A could pick
   // the bag up the moment it dropped.
   const lastLook: string[] = [];
+  // Who was already down when the hunt began (run over by traffic earlier in the shard: the body stays 20 s), and
+  // whom A has shot at since. A body from before the hunt is nobody's crime and brings no star.
+  await a.evaluate(() => {
+    const g = window as unknown as { __game: Debug; __hunt: { before: number[]; aimed: number[] } };
+    g.__hunt = { before: g.__game.peds.filter((q) => q.health <= 0).map((q) => q.id), aimed: [] };
+  });
   await expect.poll(async () => {
     lastLook[0] = await a.evaluate(() => {
       const g = (window as unknown as { __game: Debug }).__game;
@@ -371,6 +377,8 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
       // aim() turns A to face whoever it checks, so check the close ones first and leave A facing the prey.
       const shot = living.find((q) => away(q) > 3 && away(q) < 12 && g.aim(q.x, 1.2, q.z));
       g.press('Mouse0', !!shot);
+      const hunt = (window as unknown as { __hunt: { before: number[]; aimed: number[] } }).__hunt;
+      if (shot && !hunt.aimed.includes(shot.id)) hunt.aimed.push(shot.id);
       // Walk only at someone in plain sight: a straight line at anyone else runs into the building between.
       const prey = shot ? undefined : living.find((q) => away(q) < 50 && g.aim(q.x, 1.2, q.z));
       // Someone right on top of A (#74: walked into the prey and stood 0 m from them for the full 45 s): step back out.
@@ -388,12 +396,19 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
         g.press('KeyW', true);
       }
       const fired = g as unknown as { shots: number; lastOwnShot: unknown };
-      return JSON.stringify({ me: [me.x, me.z], snapshots: (g as unknown as { snapshots: number }).snapshots, pending: g.pending, arms: (g as unknown as { arms: unknown }).arms, shots: fired.shots, lastOwnShot: fired.lastOwnShot, shot: shot && [shot.id, shot.x, shot.z], crowd: crowd?.id, prey: prey && [prey.id, Math.round(away(prey))], peds: g.peds.map((q) => [q.id, Math.round(away(q)), q.health, q.look]) });
+      return JSON.stringify({ hunt, stars: g.wanted?.stars, me: [me.x, me.z], snapshots: (g as unknown as { snapshots: number }).snapshots, pending: g.pending, arms: (g as unknown as { arms: unknown }).arms, shots: fired.shots, lastOwnShot: fired.lastOwnShot, shot: shot && [shot.id, shot.x, shot.z], crowd: crowd?.id, prey: prey && [prey.id, Math.round(away(prey))], peds: g.peds.map((q) => [q.id, Math.round(away(q)), q.health, q.look]) });
     });
-    // Until someone falls. Not until the first star: a witness phoning in the gunfire brings one with nobody hurt
-    // (#74: a star after 4 rounds, then no body and no bag).
-    return game(a, (g) => (g as unknown as Debug).peds.filter((q) => q.health <= 0 && q.look < 128).length);
-  }, { timeout: 45_000, intervals: [250] }).toBeGreaterThan(0).catch((e: Error) => {
+    // Until A is wanted and someone has fallen since the hunt began. Not the first star alone: a witness phoning in
+    // the gunfire brings one with nobody hurt (#74: a star after 4 rounds, then no body and no bag). Not any body
+    // alone: one run over by traffic before the hunt, or a pedestrian fleeing the gunfire into the road, is down with
+    // no crime of A's (#89, #68: "a pedestrian fell but A has no star").
+    return a.evaluate(() => {
+      const g = (window as unknown as { __game: Debug }).__game;
+      const { before } = (window as unknown as { __hunt: { before: number[] } }).__hunt;
+      const fresh = g.peds.filter((q) => q.health <= 0 && q.look < 128 && !before.includes(q.id)).length;
+      return (g.wanted?.stars ?? 0) > 0 && fresh > 0;
+    });
+  }, { timeout: 45_000, intervals: [250] }).toBe(true).catch((e: Error) => {
     throw new Error(`${e.message}\nlast look: ${lastLook[0]}`);
   });
   expect(await game(a, (g) => (g as unknown as Debug).wanted?.stars ?? 0)).toBeGreaterThan(0);
@@ -404,8 +419,11 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   // someone beyond the 60 m a client is sent bags from: then A walks back towards the body below.
   const corpse = await game(a, (g) => {
     const me = g.self!;
-    const dead = (g as unknown as Debug).peds.filter((q) => q.health <= 0);
-    dead.sort((m, n) => Math.hypot(m.x - me.x, m.z - me.z) - Math.hypot(n.x - me.x, n.z - me.z));
+    const { before, aimed } = (window as unknown as { __hunt: { before: number[]; aimed: number[] } }).__hunt;
+    const dead = (g as unknown as Debug).peds.filter((q) => q.health <= 0 && !before.includes(q.id));
+    // Someone A aimed at first, then the nearest.
+    const rank = (q: Ped) => (aimed.includes(q.id) ? 0 : 1e6) + Math.hypot(q.x - me.x, q.z - me.z);
+    dead.sort((m, n) => rank(m) - rank(n));
     return dead[0] ? { x: dead[0].x, z: dead[0].z, away: Math.round(Math.hypot(dead[0].x - me.x, dead[0].z - me.z)) } : null;
   });
   await join(b);
