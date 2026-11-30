@@ -1,5 +1,5 @@
 import type { PhysicsWorld, SweepHit } from './physics';
-import { bridgeSurface } from './bridge';
+import { bridgeSurface, LEAF_OPEN } from './bridge';
 import { dentPull, dentSpeedScale } from './dents';
 import { axleGrip, FLAT_DRAG, FLAT_PULL, FLAT_DRAG_PACE, FLAT_TOP_SPEED, flatCount, sideFlats } from './tyres';
 import { carTilt, WATER_LEVEL } from './water';
@@ -470,30 +470,51 @@ const AIR_GAP = 0.02;
 const DECK_HOLD = 0.15;
 /** Ground this much over the car (m) is a wall, not a slope: a raised leaf's end seen from the gap, the deck from the water under it. */
 const ROAD_STEP = 0.6;
+/**
+ * How much of a raised leaf's climb a car takes off its end, and the most (m/s up). Followed to the letter, a 20 degree
+ * leaf throws a car at 200 km/h 20 m up and nearly 200 m on; the real thing's suspension soaks the kink at the hinge
+ * and the leaf is too short to pitch the car up, so it leaves flatter: over the gap, down onto the far ramp or just past it.
+ */
+const LAUNCH_LIFT = 0.5;
+const LAUNCH_MAX = 8;
+/** An airborne car falls this fast (m/s²): a game car's weight, heavier than real, so a jump lands rather than floats. */
+const AIR_G = 2 * G;
+/** A car this close to a deck's road (m), or over it, is driving on it. */
+const ON_DECK = 0.25;
 /** Landing faster than this (m/s down) is a crash. */
 const LANDING_SPEED = 6;
 
-/** How fast a car on a bridge's deck is climbing (m/s), from the road's grade where it was and how far north it went. 0 elsewhere. */
-function climbRate(physics: PhysicsWorld, x0: number, z0: number, dz: number, dt: number): number | undefined {
+/**
+ * How fast a car on a bridge's deck is climbing (m/s), from the road's grade where it was and how far north it went.
+ * Undefined anywhere else, including the water under a deck.
+ */
+function climbRate(physics: PhysicsWorld, y: number, x0: number, z0: number, dz: number, dt: number): number | undefined {
   const s = bridgeSurface(physics.bridges, x0, z0, physics.bridgeAngles);
-  return s ? (s.grade * -dz) / dt : undefined;
+  return s && y > s.h - ON_DECK ? (s.grade * -dz) / dt : undefined;
 }
 
 /**
  * Puts the wheels on the ground: up a bridge's ramp or down a beach's slope at once, but over deep water the car
- * goes down at SINK_RATE until it rests on the seabed. Off the end of a raised leaf it flies: it carries the deck's
- * climb, falls under gravity, and lands on the other leaf, the road beyond, or in the water. Meeting a leaf's end
+ * goes down at SINK_RATE until it rests on the seabed. Off the end of a raised leaf it flies: it carries part of the
+ * deck's climb, falls under AIR_G, and lands on the other leaf, the road beyond, or in the water. Meeting a leaf's end
  * (or the deck, from the water under it) stops it dead where it was. On the wire's float32 grid.
  */
 function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, z0: number, hooks?: VehicleHooks): void {
   let g = physics.carGround(v.x, v.z).y;
   const air = v.vy !== undefined;
   // Climbing as the deck does where the car was (bridges); elsewhere it simply follows the ground.
-  const climb = air ? undefined : climbRate(physics, x0, z0, v.z - z0, dt);
-  const vy0 = air ? v.vy! : (climb ?? (g - v.y) / dt);
-  const next = v.y + vy0 * dt - (G * dt * dt) / 2;
-  if (g > (air ? next : v.y) + ROAD_STEP) {
-    const moved = Math.hypot(v.x - x0, v.z - z0);
+  const climb = air ? undefined : climbRate(physics, v.y, x0, z0, v.z - z0, dt);
+  // Over a raised leaf's tip in one tick (a fast car steps right across the gap): the road ahead falls away, so it flies.
+  const tipped = climb !== undefined && climb > 0 && (bridgeSurface(physics.bridges, v.x, v.z, physics.bridgeAngles)?.grade ?? 0) * (z0 - v.z) < 0;
+  const hold = air || tipped ? 0 : climb !== undefined ? DECK_HOLD : AIR_GAP;
+  // Off a raised leaf's end the car keeps only part of the leaf's climb (LAUNCH_LIFT), and in the air it falls with AIR_G.
+  const rise = (ground: number) => (air ? v.vy! : climb === undefined ? (ground - v.y) / dt : climb > 0 ? Math.min(climb * LAUNCH_LIFT, LAUNCH_MAX) : climb);
+  const fall = ((climb === undefined && !air ? G : AIR_G) * dt * dt) / 2;
+  let vy0 = rise(g);
+  let next = v.y + vy0 * dt - fall;
+  const moved = Math.hypot(v.x - x0, v.z - z0);
+  // On the deck, the road can rise by as much as a raised leaf climbs over the distance moved: up onto the leaf at its hinge, however fast.
+  if (g > (air ? next : v.y) + ROAD_STEP + (climb !== undefined ? moved * Math.tan(LEAF_OPEN) : 0)) {
     const incoming = moved / dt;
     // The contact normal points back the way the car came.
     const [nx, nz] = moved > 0 ? [(x0 - v.x) / moved, (z0 - v.z) / moved] : [0, 0];
@@ -504,10 +525,13 @@ function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, 
     // Taken on the end of the car that met the leaf's edge.
     if (incoming > 0) hooks?.crash?.(v, incoming, nx, nz, { x: v.x - nx * CHEETAH.halfLength, z: v.z - nz * CHEETAH.halfLength, impulse: 0 });
     g = physics.carGround(v.x, v.z).y;
+    // Back where it was, it follows the ground there (in the water under a deck: sinks to the seabed).
+    vy0 = rise(g);
+    next = v.y + vy0 * dt - fall;
   }
-  if (next > g + (air ? 0 : climb !== undefined ? DECK_HOLD : AIR_GAP) && next > WATER_LEVEL - FLOAT_DEPTH) {
+  if (next > g + hold && next > WATER_LEVEL - FLOAT_DEPTH) {
     v.y = Math.fround(next);
-    v.vy = Math.fround(vy0 - G * dt);
+    v.vy = Math.fround(vy0 - AIR_G * dt);
     v.sinking = false;
     return;
   }
