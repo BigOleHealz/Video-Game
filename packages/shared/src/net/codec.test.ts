@@ -89,7 +89,7 @@ describe('codec', () => {
   it('round-trips swim state exactly, and a boat\'s model', () => {
     const swimmer = { id: 5, x: 50, y: -3.4, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 1, air: 12 + 7 / 30, surfacing: true, push: 3 };
     const vaulting = { id: 6, x: 43, y: 0.5, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 2, move: 12, side: 0 };
-    const boat = { id: 50, x: 45.4, y: -0.9, z: 30, yaw: 0, speed: 4, lateral: -0.2, spin: 0.1, steer: -0.5, pitch: -0.02, pitchRate: 0, roll: 0.03, rollRate: 0, driver: 5, shift: 0, health: 250, wrecked: false, model: 1 };
+    const boat = { id: 50, x: 45.4, y: -0.9, z: 30, yaw: 0, speed: 4, lateral: -0.2, spin: 0.1, steer: -0.5, pitch: -0.02, pitchRate: 0, roll: 0.03, rollRate: 0, driver: 5, shift: 0, health: 250, wrecked: false, occupant: 0, fuel: 100, model: 1 };
     const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [swimmer, vaulting], vehicles: [boat], chunks: [], shots: [], blasts: [], peds: [] }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     const [a, b] = decoded.players;
