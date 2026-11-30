@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   Buttons,
+  HitZone,
   initPhysics,
   isDead,
   MAX_HEALTH,
@@ -15,6 +16,7 @@ import {
   WEAPONS,
   type InputCommand,
 } from '@game/shared';
+import { SHOTGUN_GIB_RANGE } from './combat';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -228,7 +230,36 @@ describe('weapon inventory', () => {
     expect(room.combat.arms.get(a.id)!.ammo[Weapon.Shotgun]).toBe(shotgun.magazine - 1);
   });
 
-  it('the shotgun only wounds at long range: the pellets spread and weaken', () => {
+  it('a point-blank shotgun kill tears the body apart: something always comes off, more when pellets hit limbs', () => {
+    for (const aim of [1.0, 0.45, 1.6]) {
+      const { room, a, b, send } = scuffle(3, Weapon.Shotgun);
+      const yaw = Math.atan2(0.55, 3);
+      const pitch = Math.atan2(aim - 1.5, 3);
+      room.combat.takeShots();
+      send(a.id, Buttons.Fire, { yaw, pitch });
+      const shots = room.combat.takeShots().filter((s) => s.target === b.id);
+      expect(isDead(room.state(b.id)!)).toBe(true);
+      const cuts = shots.filter((s) => s.sever);
+      expect(cuts.length).toBeGreaterThanOrEqual(1);
+      for (const s of cuts) expect(s.zone).not.toBe(HitZone.Torso);
+      // Every pellet that found a limb or the head took it off.
+      expect(shots.filter((s) => s.zone !== undefined && !s.sever)).toEqual([]);
+    }
+  });
+
+  it('a shotgun kill from further off takes off only what the killing pellet hit', () => {
+    const { room, a, b, send } = scuffle(SHOTGUN_GIB_RANGE + 2, Weapon.Shotgun);
+    room.state(b.id)!.health = 1;
+    const d = SHOTGUN_GIB_RANGE + 2;
+    send(a.id, Buttons.Fire, { yaw: Math.atan2(0.55, d), pitch: Math.atan2(1.0 - 1.5, d) });
+    const shots = room.combat.takeShots().filter((s) => s.target === b.id);
+    expect(isDead(room.state(b.id)!)).toBe(true);
+    const cuts = shots.filter((s) => s.sever);
+    expect(cuts.length).toBeLessThanOrEqual(1);
+    for (const s of cuts) expect(s).toBe(shots[0]);
+  });
+
+    it('the shotgun only wounds at long range: the pellets spread and weaken', () => {
     const { room, a, b, send } = scuffle(35, Weapon.Shotgun);
     const yaw = Math.atan2(0.55, 35);
     const pitch = Math.atan2(1.0 - 1.5, 35);
