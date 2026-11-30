@@ -40,7 +40,23 @@ export class SnapshotBuffer {
 
   /** Player poses at a fractional server tick. Extrapolates briefly (max ~0.25 s) when the next snapshot is late. */
   sample(renderTick: number, tickDt: number): PlayerSnapshot[] {
-    return this.sampleOf('players', renderTick, tickDt, (p) => ({ x: p.vx, z: p.vz }));
+    const out = this.sampleOf('players', renderTick, tickDt, (p) => ({ x: p.vx, z: p.vz }));
+    // Their aim blends too, or a gun sweeping up would step at the 15 Hz snapshot rate.
+    const frames = this.frames;
+    let i = frames.length - 1;
+    while (i > 0 && frames[i]!.tick > renderTick) i--;
+    const a = frames[i];
+    const b = frames[i + 1];
+    if (!a || !b) return out;
+    const t = Math.min(1, Math.max(0, (renderTick - a.tick) / (b.tick - a.tick)));
+    for (const p of out) {
+      const ea = a.players.get(p.id);
+      if (!ea) continue;
+      const aim = lerp(ea.aim ?? 0, p.aim ?? 0, t);
+      if (aim) p.aim = aim;
+      else delete p.aim;
+    }
+    return out;
   }
 
   sampleVehicles(renderTick: number, tickDt: number): VehicleSnapshot[] {
