@@ -94,6 +94,11 @@ export const CALL_TICKS = 6 * 30;
 const CALL_COOLDOWN_TICKS = 20 * 30;
 /** Eye height for a witness's view of the shooter's chest. */
 const WITNESS_EYE = 1.6;
+/** Chance a calm walker stops at a sidewalk corner to idle (look around, wait for someone) rather than walking on. */
+export const LOITER_CHANCE = 0.3;
+/** How long they stand there: between these many ticks (4 s to 14 s). */
+export const LOITER_MIN_TICKS = 4 * 30;
+export const LOITER_SPREAD_TICKS = 10 * 30;
 /** Whether this person cowers rather than runs when danger is close: COWER_CHANCE of people, fixed per person. */
 const freezes = (id: number): boolean => (Math.imul(id ^ 0x5bd1e995, 0x9e3779b1) >>> 0) / 4294967296 < COWER_CHANCE;
 const SHOOTER_CHEST = 1.2;
@@ -140,6 +145,8 @@ interface Ped {
   punchAt: number;
   /** Tick cowering (crouched, hands over head) ends, 0 when not. They run once it does. */
   cowerUntil?: number;
+  /** Tick a stop on the sidewalk ends, unset or 0 when walking. The client shows the idle clip since they don't move. */
+  pauseUntil?: number;
   /** A shooter this person saw and is phoning the police about, and the tick the call gets through. */
   calling?: { shooter: number; at: number } | undefined;
   /** The errand they're on (an index into `spots`), the corners still to pass on the way, and the tick lingering there ends. */
@@ -452,6 +459,7 @@ export class Pedestrians {
   private scare(p: Ped, x: number, z: number, tick: number, mayCower = true): void {
     if (p.posted) return;
     if (p.cowerUntil && p.cowerUntil > tick) return;
+    p.pauseUntil = 0;
     const calm = p.fleeUntil <= tick;
     // Some people are the kind who freeze (a fixed share, by who they are), the rest run.
     if (mayCower && calm && Math.hypot(p.x - x, p.z - z) < COWER_RANGE && freezes(p.id)) {
@@ -536,6 +544,11 @@ export class Pedestrians {
         if (Math.abs(p.ox) + Math.abs(p.oz) < 0.02) p.ox = p.oz = 0;
       }
       const fleeing = p.fleeUntil > tick;
+      if (p.pauseUntil) {
+        // Standing about; fear or the end of the wait gets them moving.
+        if (!fleeing && tick < p.pauseUntil) continue;
+        p.pauseUntil = 0;
+      }
       if (fleeing && p.errand !== undefined) p.errand = p.route = p.dwellUntil = undefined;
       if (p.dwellUntil !== undefined) {
         if (tick < p.dwellUntil) continue;
@@ -566,6 +579,9 @@ export class Pedestrians {
         // Arriving at a crosswalk kerb: stop on it rather than carrying the overshoot across.
         const next = this.nodes[p.from]!.edges.find((e) => e.to === p.to);
         if (next?.cross !== undefined && !fleeing) p.s = 0;
+        else if (!fleeing && p.errand === undefined && !this.nodes[prev]!.edges.find((e) => e.to === p.from)?.cross && this.rng.next() < LOITER_CHANCE) {
+          p.pauseUntil = tick + LOITER_MIN_TICKS + this.rng.int(0, LOITER_SPREAD_TICKS);
+        }
       }
       this.place(p);
     }
