@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y } from '@game/shared';
-import { jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, Weapon } from '@game/shared';
+import { jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, Weapon, estateAt, estateDoors } from '@game/shared';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -18,6 +18,8 @@ import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
+import { EstateRoomView, estateDoorMarkers } from './estate-room';
+import { EstateUi } from './estate-ui';
 import { BankUi } from './bank-ui';
 import { BankRoom } from './bank-room';
 import { MarketUi } from './market-ui';
@@ -70,7 +72,7 @@ const BANK_CAST_ID = -10;
 
 /** Which pocket room (or the street) a point is in: people are only drawn to someone on the same side of the walls. */
 /** Which side of the pocket-room walls a point is: '' outdoors, 'casino', 'bank', or a tower room's key. */
-const spaceOf = (x: number, z: number): string => (inCasinoRoom(x, z) ? 'casino' : inBankRoom(x, z) ? 'bank' : towerRoomAt(x, z)?.key ?? '');
+const spaceOf = (x: number, z: number): string => (inCasinoRoom(x, z) ? 'casino' : inBankRoom(x, z) ? 'bank' : towerRoomAt(x, z)?.key ?? (estateAt(x, z) ? `estate:${estateAt(x, z)!.id}` : ''));
 
 /**
  * The bank's teller behind the counter and three customers. They are scenery, not people the server knows about:
@@ -329,6 +331,12 @@ async function main(): Promise<void> {
   let towerViews = new Map<string, THREE.RenderTarget>();
   const doors = towerDoors();
   world.scene.add(doors.group);
+  /** Lantern Point's estates: front doors (where their buildings are in the layout), the study you're in, the overlay. */
+  const estateEntrances = estateDoors(CITY);
+  const estateMarkers = estateDoorMarkers(estateEntrances);
+  world.scene.add(estateMarkers.group);
+  let estateRoom: EstateRoomView | null = null;
+  const estateUi = new EstateUi(detectTouch(location.search));
   let wasSeated = false;
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
@@ -378,6 +386,8 @@ async function main(): Promise<void> {
   let nextLocalShot = 0;
   let localTick = 0;
   let shotsSeen = 0;
+  /** Recent mispredictions of our own position (see onSnapshot), for test diagnostics. */
+  const corrections: { tick: number; ack: number; dx: number; dz: number; pending: number; at: number[] }[] = [];
   /** The server's trace of our latest shot, for test diagnostics. */
   let lastOwnShot: { tick: number; from: number[]; to: number[]; target: number } | null = null;
   let playerId = 0;
@@ -453,7 +463,15 @@ async function main(): Promise<void> {
       if (!self) return;
       selfSnap = self;
       predictor ??= new Predictor(sim, playerId);
+      const was = predictor.state ? { x: predictor.state.x, z: predictor.state.z } : null;
       predictor.reconcile({ ...self }, snapshot.vehicles, snapshot.ack);
+      // A reconcile that moves the raw prediction is a misprediction (no input runs in between). Keep the last
+      // few over 3 cm for tests: the netcode e2e prints them when the drawn pose jumps back.
+      const now = predictor.state;
+      if (was && now && Math.hypot(now.x - was.x, now.z - was.z) > 0.03) {
+        corrections.push({ tick: snapshot.tick, ack: snapshot.ack, dx: now.x - was.x, dz: now.z - was.z, pending: predictor.pendingCount, at: [now.x, now.z] });
+        if (corrections.length > 20) corrections.shift();
+      }
     },
     onCasino(state) {
       casino = state.inside ? state : null;
@@ -481,6 +499,10 @@ async function main(): Promise<void> {
     onMarket(state) {
       marketUi.update(state);
     },
+    onEstate(state) {
+      estateUi.update(state);
+      estateRoom?.show(state.safes[estateRoom.estate.index]);
+    },
     onCourt(state) {
       hoops.update(state, playerId);
     },
@@ -497,6 +519,10 @@ async function main(): Promise<void> {
     get casinoRoom() { return !!casinoRoom; },
     /** The key of the tower room being drawn ("maravela:18"), or null. */
     get towerRoom() { return towerRoom?.room.key ?? null; },
+    /** The estate study being drawn, the safes as last sent, and the prompt showing. */
+    get estateRoom() { return estateRoom?.estate.id ?? null; },
+    get estates() { return estateUi.latest; },
+    get estatePrompt() { return estateUi.prompting; },
     /** Keys of the tower floors whose window view was captured. */
     get towerViews() { return [...towerViews.keys()]; },
     /** Mean brightness of the top and bottom thirds of a captured window view (sky should be above ground), and its spread. */
@@ -564,6 +590,7 @@ async function main(): Promise<void> {
     /** Holds the scope up, as the right mouse button does. */
     set aiming(on: boolean) { input.aiming = on; },
     get shots() { return shotsSeen; },
+    get corrections() { return corrections; },
     get lastOwnShot() { return lastOwnShot; },
     get blasts() { return fx.blasts; },
     get puffs() { return fx.puffs; },
@@ -737,6 +764,16 @@ async function main(): Promise<void> {
       bankRoom.dispose();
       bankRoom = null;
     }
+    const inEstate = predictor?.state ? estateAt(predictor.state.x, predictor.state.z) : null;
+    if (inEstate !== (estateRoom?.estate ?? null)) {
+      estateRoom?.dispose();
+      estateRoom = inEstate ? new EstateRoomView(inEstate, profile.tier !== 'low') : null;
+      if (estateRoom) {
+        world.scene.add(estateRoom.group);
+        estateRoom.show(estateUi.latest?.safes[inEstate!.index]);
+      }
+    }
+    estateRoom?.update(frameDt);
     const inTower = predictor?.state ? towerRoomAt(predictor.state.x, predictor.state.z) : null;
     if (inTower !== (towerRoom?.room ?? null)) {
       const wasTower = towerRoom?.room.tower;
@@ -1033,6 +1070,7 @@ async function main(): Promise<void> {
       // The touch buttons say what they do on the court.
       input.touch.useLabel = hoops.isPlaying(playerId) ? 'LEAVE' : hoops.prompting ? 'PLAY' : '';
       input.touch.fireLabel = hoops.isPlaying(playerId) ? 'SHOOT' : '';
+      estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, estateEntrances);
     }
     frame.setNight(world.night);
     lamps.update(target);
@@ -1058,6 +1096,9 @@ async function main(): Promise<void> {
     towerRoom?.dispose();
     for (const t of towerViews.values()) t.dispose();
     doors.dispose();
+    estateRoom?.dispose();
+    estateMarkers.dispose();
+    estateUi.dispose();
     bankUi.dispose();
     bankRoom?.dispose();
     heistBags.dispose();

@@ -280,3 +280,23 @@ describe('codec', () => {
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 });
+
+describe('estate state', () => {
+  it('round-trips the safes and your reply, and rejects bad bytes', () => {
+    const msg = {
+      type: MessageType.EstateState,
+      revision: 9,
+      safes: [
+        { phase: 'cracking', progress: 0.5, cracker: 4, alarm: false, restockAt: 0 },
+        { phase: 'empty', progress: 1, cracker: 0, alarm: true, restockAt: 123456 },
+      ],
+      you: { notice: 4, noticeSeq: 200 },
+    } as const;
+    expect(decode(encode({ ...msg, safes: [...msg.safes] }))).toEqual(msg);
+    const bytes = new Uint8Array(encode({ ...msg, safes: [...msg.safes] }));
+    expect(() => decode(bytes.slice(0, bytes.length - 1))).toThrow(ProtocolError);
+    const bad = bytes.slice();
+    bad[2 + 5] = 9; // first safe's phase
+    expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+});

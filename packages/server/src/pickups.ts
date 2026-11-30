@@ -24,7 +24,7 @@ interface Dropped extends WeaponPickup {
 
 /**
  * Weapons on the ground: the placed ones (back 30 s after they're taken) and ones that fell from
- * people who died. Walking over one you don't carry picks it up and puts it in your hands.
+ * people who died. Walking over one you don't carry picks it up; it goes into your hands only if they were empty (fists).
  */
 export class WeaponPickups {
   private placed: Placed[];

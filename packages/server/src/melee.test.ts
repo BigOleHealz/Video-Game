@@ -23,6 +23,12 @@ const bat = WEAPONS[Weapon.Bat]!;
 const sword = WEAPONS[Weapon.Sword]!;
 const fists = WEAPONS[Weapon.Fists]!;
 
+/** Gives a player a weapon and takes it out (a pickup only goes into empty hands, and they start with the carbine out). */
+function arm(room: Room, id: number, weapon: number): void {
+  expect(room.combat.give(id, weapon, room.tick)).toBe(true);
+  room.combat.input(id, { seq: 0, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, select: weapon }, room.tick);
+}
+
 /** A at (-2, 10) facing north (-Z), B `gap` metres in front of them. A holds `weapon`. */
 function scuffle(gap = 1.4, weapon: number = Weapon.Bat) {
   const room = new Room();
@@ -41,7 +47,7 @@ function scuffle(gap = 1.4, weapon: number = Weapon.Bat) {
   // Carried from the start (the carbine is in hand, fists a switch away), or picked up.
   if (STARTING_WEAPONS & weaponBit(weapon)) {
     if (weapon !== Weapon.Carbine) send(a.id, 0, { select: weapon });
-  } else expect(room.combat.give(a.id, weapon, room.tick)).toBe(true);
+  } else arm(room, a.id, weapon);
   // Past the switch delay.
   for (let i = 0; i < 10; i++) room.step();
   room.combat.takeSwings();
@@ -105,7 +111,7 @@ describe('melee', () => {
     // Just behind the parked Cheetah's tail, facing its rear (north, -Z).
     room.sim.setPlayer(a.id, { x: car.x, y: 0, z: car.z + 3.2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     room.step();
-    room.combat.give(a.id, Weapon.Bat, room.tick);
+    arm(room, a.id, Weapon.Bat);
     for (let i = 0; i < 10; i++) room.step();
     room.receiveInputs(a.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Fire }]);
     for (let i = 0; i < bat.windup! + 1; i++) room.step();
@@ -149,7 +155,7 @@ describe('melee', () => {
     room.sim.setPlayer(b.id, { x: 9.8, y: 0, z: 16, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     room.step();
     expect(room.sim.physics.raycast(8.2, 1.15, 16, 1, 0, 0, 1.6)).not.toBeNull();
-    room.combat.give(a.id, Weapon.Bat, room.tick);
+    arm(room, a.id, Weapon.Bat);
     for (let i = 0; i < 10; i++) room.step();
     room.receiveInputs(a.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: -Math.PI / 2, buttons: Buttons.Fire }]);
     for (let i = 0; i < bat.windup! + 1; i++) room.step();
@@ -166,7 +172,10 @@ describe('weapon inventory', () => {
     expect(arms.weapon).toBe(Weapon.Carbine);
     send(a.id, 0, { select: Weapon.Sidearm });
     expect(arms.weapon).toBe(Weapon.Sidearm);
+    // A pickup goes in the bag while a gun is out; switch cycles through it.
     room.combat.give(a.id, Weapon.Sword, room.tick);
+    expect(arms.weapon).toBe(Weapon.Sidearm);
+    send(a.id, Buttons.Switch);
     expect(arms.weapon).toBe(Weapon.Sword);
     send(a.id, Buttons.Switch);
     expect(arms.weapon).toBe(Weapon.Fists);
@@ -195,7 +204,7 @@ describe('weapon inventory', () => {
 describe('weapon pickups', () => {
   const spot = PICKUP_SPOTS.find((s) => s.weapon === Weapon.Bat)!;
 
-  it('walking onto one takes it and equips it; it comes back after a while; you cannot take one you carry', () => {
+  it('walking onto one takes it (into empty hands only: a drawn gun stays out); it comes back after a while; you cannot take one you carry', () => {
     const room = new Room();
     const a = room.addPlayer();
     const b = room.addPlayer();
@@ -204,13 +213,16 @@ describe('weapon pickups', () => {
     room.step();
     const arms = room.combat.arms.get(a.id)!;
     expect(arms.owned & weaponBit(Weapon.Bat)).toBeTruthy();
-    expect(arms.weapon).toBe(Weapon.Bat);
+    // Walking over a bat with the carbine out doesn't swap it out (the next shot is still a shot).
+    expect(arms.weapon).toBe(Weapon.Carbine);
     expect(room.pickups.list().map((k) => k.weapon)).not.toContain(Weapon.Bat);
     for (let i = 0; i < PICKUP_RESPAWN_TICKS; i++) room.step();
     expect(room.pickups.list().map((k) => k.weapon)).toContain(Weapon.Bat);
     // A already has one: it stays for someone else.
     room.step();
     expect(room.pickups.list().map((k) => k.weapon)).toContain(Weapon.Bat);
+    // B has nothing out (fists): it goes straight into their hands.
+    room.combat.input(b.id, { seq: 0, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, select: Weapon.Fists }, room.tick);
     room.sim.setPlayer(b.id, { x: spot.x, y: 0, z: spot.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     room.step();
     expect(room.combat.arms.get(b.id)!.weapon).toBe(Weapon.Bat);
@@ -223,7 +235,7 @@ describe('weapon pickups', () => {
     room.sim.setPlayer(a.id, { x: -2, y: 0, z: 10, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     room.sim.setPlayer(b.id, { x: -2, y: 0, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     room.step();
-    room.combat.give(a.id, Weapon.Sword, room.tick);
+    arm(room, a.id, Weapon.Sword);
     room.combat.hurt(a.id, MAX_HEALTH * 2, room.tick);
     const arms = room.combat.arms.get(a.id)!;
     expect(arms.owned).toBe(STARTING_WEAPONS);
@@ -231,6 +243,7 @@ describe('weapon pickups', () => {
     expect(dropped).toMatchObject({ x: -2, z: 10 });
     for (let i = 0; i < RESPAWN_TICKS + 1; i++) room.step();
     expect(arms.weapon).toBe(Weapon.Carbine);
+    room.combat.input(b.id, { seq: 0, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, select: Weapon.Fists }, room.tick);
     room.sim.setPlayer(b.id, { x: -2, y: 0, z: 10.3, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     room.step();
     expect(room.combat.arms.get(b.id)!.weapon).toBe(Weapon.Sword);
