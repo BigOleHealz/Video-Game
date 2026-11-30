@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MAINLAND, type BlockLayout } from '@game/shared';
-import { palmPoses, signalPoses } from './props';
+import { BEACH_STATICS, CITY, CLUB_DECK, COURT, HARBOR_BEACH, MAINLAND, SKATE_PARK, VOLLEY_COURT, type BlockLayout } from '@game/shared';
+import { beachPalmPoses, palmPoses, signalPoses } from './props';
 
 const inside = (l: BlockLayout, x: number, z: number) => l.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2);
 const onRoad = (l: BlockLayout, x: number, z: number) => l.roads.some((r) => Math.abs((r.axis === 'ns' ? x : z) - r.at) < r.width / 2);
@@ -29,5 +29,22 @@ describe('street props', () => {
     }
     expect(palmPoses(MAINLAND)).toEqual(palms);
     expect(palmPoses(MAINLAND, 40).length).toBeLessThan(palms.length);
+  });
+});
+
+describe('beach palms', () => {
+  it('stand on the sand, clear of the courts, the club deck, the skate park and the sunbeds', () => {
+    const poses = beachPalmPoses(CITY);
+    expect(poses.length).toBeGreaterThan(8);
+    const clear = (x: number, z: number, w: number, e: number, n: number, s: number) => x < w || x > e || z < n || z > s;
+    for (const p of poses) {
+      expect(p.x > HARBOR_BEACH.west + 1 && p.x < HARBOR_BEACH.east - 2 && p.z > HARBOR_BEACH.north + 2 && p.z < HARBOR_BEACH.south - 2).toBe(true);
+      expect(clear(p.x, p.z, CLUB_DECK.x - CLUB_DECK.w / 2 - 1, CLUB_DECK.x + CLUB_DECK.w / 2 + 1, CLUB_DECK.z - CLUB_DECK.d / 2 - 1, CLUB_DECK.z + CLUB_DECK.d / 2 + 1)).toBe(true);
+      expect(clear(p.x, p.z, VOLLEY_COURT.x - VOLLEY_COURT.halfWidth - 3, VOLLEY_COURT.x + VOLLEY_COURT.halfWidth + 3, VOLLEY_COURT.z - VOLLEY_COURT.halfLength - 3, VOLLEY_COURT.z + VOLLEY_COURT.halfLength + 3)).toBe(true);
+      expect(clear(p.x, p.z, COURT.x - COURT.width / 2 - 1, COURT.x + COURT.width / 2 + 1, COURT.z - COURT.length / 2 - 1, COURT.z + COURT.length / 2 + 1)).toBe(true);
+      expect(clear(p.x, p.z, SKATE_PARK.west - 1, SKATE_PARK.east + 1, SKATE_PARK.north - 1, SKATE_PARK.south + 1)).toBe(true);
+      for (const s of BEACH_STATICS) expect(Math.hypot(p.x - s.x, p.z - s.z)).toBeGreaterThan(1.2);
+    }
+    expect(beachPalmPoses(MAINLAND)).toHaveLength(0);
   });
 });

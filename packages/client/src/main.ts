@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, boatSpec } from '@game/shared';
-import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors, SPEAR_HEIGHT, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
+import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
+import { holdsSpeargun, Spears } from './speargun';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -28,6 +29,8 @@ import { EstateRoomView, estateDoorMarkers } from './estate-room';
 import { EstateUi } from './estate-ui';
 import { SprintUi } from './sprint-ui';
 import { SprintView } from './sprint-view';
+import { ZombieUi } from './zombie-ui';
+import { ZombieView } from './zombie-view';
 import { BankUi } from './bank-ui';
 import { BankRoom } from './bank-room';
 import { MarketUi } from './market-ui';
@@ -37,6 +40,7 @@ import { Hoops, liftFor, type Pose } from './hoops';
 import { Volley, VOLLEY_WATCH_RADIUS } from './volley';
 import { VolleyView } from './volley-view';
 import { BeachClubView } from './beach-club-view';
+import { BeachView } from './beach-view';
 import { rideAttitude, RidesView, SkateParkView, type RidePose } from './ride-view';
 import { poseRider, riderPlacement, type RiderFrame } from './ride-pose';
 import { SkateUi } from './skate';
@@ -186,7 +190,7 @@ async function main(): Promise<void> {
     streamer.update(CITY.spawn.x, CITY.spawn.z);
     streamer.settle();
     world.scene.add(streamer.group);
-    const streets = buildStreets(CITY, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete') });
+    const streets = buildStreets(CITY, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand') });
     skin = new ChunkSkin(kit, CITY, sim.destruction);
     world.scene.add(streets.group, skin.group);
     world.setGroundVisible(false);
@@ -405,6 +409,9 @@ async function main(): Promise<void> {
   const sprintView = new SprintView();
   world.scene.add(sprintView.group);
   const sprintUi = new SprintUi(() => playerId);
+  const zombieView = new ZombieView();
+  world.scene.add(zombieView.group);
+  const zombieUi = new ZombieUi();
   let wasSeated = false;
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
@@ -434,6 +441,9 @@ async function main(): Promise<void> {
   /** Harbor Key Beach Club: the deck, pool, bar, cabanas and DJ stage (its cast are posted pedestrians). */
   const beachClubView = new BeachClubView(profile.tier !== 'low');
   world.scene.add(beachClubView.group);
+  /** Harbor Key beach's sunbeds, umbrellas and dune grass. */
+  const beachView = new BeachView(CITY, profile);
+  world.scene.add(beachView.group);
   /** Harbor Key Skate Park: the pad and its fun boxes and rails, the boards and bikes, and the run's line and calls. */
   const skateParkView = new SkateParkView();
   world.scene.add(skateParkView.group);
@@ -444,6 +454,11 @@ async function main(): Promise<void> {
   const strokes = new Map<number, { speed: number; phase: number; pushing: number }>();
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
+  // Spear shafts in flight; each leaves its diver's speargun muzzle.
+  const spears = new Spears();
+  world.scene.add(spears.mesh);
+  const spearMuzzle = new THREE.Vector3();
+  const spearFrom = (id: number, fallback: readonly number[]): number[] => (weapons.spearMuzzle(id, spearMuzzle) ? [spearMuzzle.x, spearMuzzle.y, spearMuzzle.z] : [...fallback]);
   const bags = new CashBags();
   world.scene.add(bags.mesh);
   const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28 });
@@ -474,6 +489,8 @@ async function main(): Promise<void> {
   let selfSnap: PlayerSnapshot | null = null;
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
   let nextLocalShot = 0;
+  /** The local tick the speargun is loaded again: a shot is drawn at once and the server's shot then says where it stopped. */
+  let nextLocalSpear = 0;
   let localTick = 0;
   let shotsSeen = 0;
   /** Recent mispredictions of our own position (see onSnapshot), for test diagnostics. */
@@ -594,6 +611,9 @@ async function main(): Promise<void> {
       estateUi.update(state);
       estateRoom?.show(state.safes[estateRoom.estate.index]);
     },
+    onZombie(state) {
+      zombieUi.update(state);
+    },
     onSprint(state) {
       sprintUi.update(state);
       sprintView.show(state.you);
@@ -603,7 +623,17 @@ async function main(): Promise<void> {
     },
     onSpear(state) {
       spearUi.update(state);
-      for (const shot of state.shots) tracers.add(shot.from, shot.to);
+      for (const shot of state.shots) {
+        // Our own shot was drawn when we fired: move that shaft to where the server says it stopped.
+        const drawn = shot.shooter === playerId ? spears.pending(playerId, 1) : null;
+        if (drawn) {
+          spears.retarget(drawn, shot.to);
+          continue;
+        }
+        const [dx, dy, dz] = [shot.to[0] - shot.from[0], shot.to[1] - shot.from[1], shot.to[2] - shot.from[2]];
+        if (shot.shooter !== playerId) weapons.spearFired(shot.shooter, Math.atan2(dy, Math.hypot(dx, dz)));
+        spears.launch(shot.shooter, spearFrom(shot.shooter, shot.from), shot.to);
+      }
     },
     onVolley(state) {
       volley.update(state, playerId);
@@ -868,7 +898,7 @@ async function main(): Promise<void> {
       const seated = casinoUi.seat >= 0;
       // In the water guns stay quiet; with the head under, Fire is the speargun's (the server decides what it hits).
       const unarmed = predictor.state && inWater(predictor.state) && !canSpearfish(predictor.state) ? { ...raw, buttons: raw.buttons & ~Buttons.Fire } : raw;
-      const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | (seated ? Buttons.Sprint : 0)) } : unarmed);
+      const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | Buttons.Aim | (seated ? Buttons.Sprint : 0)) } : unarmed);
       previous = predictor.visual;
       previousY = predictor.state?.y ?? 0;
       const body = predictor.vehicle;
@@ -883,6 +913,16 @@ async function main(): Promise<void> {
       const weapon = WEAPONS[selfSnap?.weapon ?? 0]!;
       // In the water Fire is the speargun (or nothing): the server's shot draws it.
       const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot && !(predictor.state && inWater(predictor.state));
+      if ((cmd.buttons & Buttons.Fire) !== 0 && me && !me.vehicle && canSpearfish(me) && localTick >= nextLocalSpear) {
+        // The speargun fires as the server will (it reloads on the same clock): kick, and a shaft out along the aim.
+        nextLocalSpear = localTick + SPEAR_RELOAD_TICKS;
+        const pitch = cmd.pitch ?? 0;
+        const cp = Math.cos(pitch);
+        const ray = { ox: me.x, oy: me.y + SPEAR_HEIGHT, oz: me.z, dx: -Math.sin(cmd.yaw) * cp, dy: Math.sin(pitch), dz: -Math.cos(cmd.yaw) * cp };
+        const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, SPEAR_RANGE)?.t ?? SPEAR_RANGE;
+        weapons.spearFired(playerId, pitch);
+        spears.launch(playerId, spearFrom(playerId, [ray.ox, ray.oy, ray.oz]), [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
+      }
       if (hooping) {
         // Nothing: the ball's flight comes from the server.
       } else if (me?.ride) {
@@ -1229,15 +1269,17 @@ async function main(): Promise<void> {
     for (const p of remotes) {
       const avatar = avatars.get(p.id);
       const ball = holding(p.id);
-      // Swimmers holster: no gun, and no arm IK fighting the stroke.
-      if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && !riderFrames.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') {
+      // Swimmers holster: no gun, and no arm IK fighting the stroke. A diver with their head under holds the speargun instead.
+      if (avatar && locomotion.has(p.id) && swimmers.has(p.id) && holdsSpeargun(p) && (modes.get(p.id) ?? 'anim') === 'anim') weapons.speargun(p.id, avatar, null, frameDt);
+      else if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && !riderFrames.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') {
         if (ball === null) weapons.pose(p.id, avatar, p.weapon, 0, p.reloading, frameDt);
         else if (ball >= 0) weapons.ball(p.id, avatar, ball);
         else weapons.remove(p.id);
       } else weapons.remove(p.id);
     }
     const myBall = holding(playerId);
-    if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && !riderFrames.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') {
+    if (mine && locomotion.has(playerId) && swimmers.has(playerId) && predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state) && (modes.get(playerId) ?? 'anim') === 'anim') weapons.speargun(playerId, mine, input.pitch, frameDt);
+    else if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && !riderFrames.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') {
       if (myBall === null) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt);
       else if (myBall >= 0) weapons.ball(playerId, mine, myBall);
       else weapons.remove(playerId);
@@ -1249,6 +1291,7 @@ async function main(): Promise<void> {
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
     destructionView.update(frameDt, movers);
     tracers.update(frameDt);
+    spears.update(frameDt);
     bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
     if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk });
@@ -1273,6 +1316,7 @@ async function main(): Promise<void> {
       if (floor !== undefined) p.y = floor;
     }
     beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT);
+    beachView.update(camera.position);
     debug.peds = peds;
     // The basketball: in its holder's hands as they're drawn, or replaying the server's shot.
     const poseOf = (id: number): Pose | null => {
@@ -1365,6 +1409,7 @@ async function main(): Promise<void> {
       input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, estateEntrances);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
+      zombieUi.frame(estimatedTick, predictor.state.x, predictor.state.z);
     }
     frame.setNight(world.night);
     lamps.update(target);
@@ -1394,6 +1439,8 @@ async function main(): Promise<void> {
     estateMarkers.dispose();
     estateUi.dispose();
     sprintUi.dispose();
+    zombieUi.dispose();
+    zombieView.dispose();
     sprintView.dispose();
     bankUi.dispose();
     bankRoom?.dispose();
@@ -1403,10 +1450,12 @@ async function main(): Promise<void> {
     volley.dispose();
     volleyView.dispose();
     beachClubView.dispose();
+    beachView.dispose();
     skateParkView.dispose();
     ridesView.dispose();
     skateUi.dispose();
     tracers.dispose();
+    spears.dispose();
     bags.dispose();
     fx.dispose();
     for (const f of fleets) f.dispose();

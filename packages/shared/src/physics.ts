@@ -10,6 +10,7 @@ import { MARKET_STATICS } from './market';
 import { COURT_STATICS } from './leisure/basketball';
 import { VOLLEY_POSTS } from './leisure/volleyball';
 import { CLUB_STATICS } from './leisure/beach-club';
+import { BEACH_STATICS } from './leisure/beach';
 import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
@@ -136,10 +137,10 @@ export class PhysicsWorld {
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots), where the layout has Lantern Point.
     if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of GROUNDS_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
-    // The basketball hoop's pole, the volleyball net's posts and the Beach Club's deck, stairs and furniture, where the
-    // layout has Harbor Key's beach.
+    // The basketball hoop's pole, the volleyball net's posts, the Beach Club's deck, stairs and furniture, and the
+    // sunbeds, where the layout has Harbor Key's beach.
     if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) {
-      for (const b of [...COURT_STATICS, ...VOLLEY_POSTS, ...CLUB_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      for (const b of [...COURT_STATICS, ...VOLLEY_POSTS, ...CLUB_STATICS, ...BEACH_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
       // And the skate park's rails.
       for (const b of SKATE_STATICS) this.skateRails.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     }
