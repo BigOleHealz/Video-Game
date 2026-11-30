@@ -16,6 +16,7 @@ import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
+import { ResortLights } from './resort-lights';
 import { CellStreamer } from './streaming';
 import { FuelView } from './fuel-view';
 import { DiveView, divePose, divePrompt } from './dive-view';
@@ -179,6 +180,7 @@ async function main(): Promise<void> {
   let skin: ChunkSkin | null = null;
   let props: StreetProps | null = null;
   let signs: Signs | null = null;
+  let resortLights: ResortLights | null = null;
   // Distant tower silhouettes ring the map, inside the Low tier's far plane.
   const skyline = new Skyline({ inner: profile.drawDistance * 2.2, outer: profile.drawDistance * 3.4, count: 110 });
   world.scene.add(skyline.mesh);
@@ -215,9 +217,11 @@ async function main(): Promise<void> {
     world.scene.add(props.group);
     signs = new Signs(signPoses(CITY));
     world.scene.add(signs.group);
+    resortLights = new ResortLights();
+    world.scene.add(resortLights.group);
     void props.addPalms(assets, CITY).catch((e: unknown) => console.warn('palms failed to load', e));
     destructionView.useSkin(skin);
-    disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => skin?.dispose(), () => props?.dispose(), () => signs?.dispose(), () => kit.dispose());
+    disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => skin?.dispose(), () => props?.dispose(), () => signs?.dispose(), () => resortLights?.dispose(), () => kit.dispose());
   } else {
     const block = buildBlockGreybox(CITY);
     world.scene.add(block.group);
@@ -1515,6 +1519,8 @@ async function main(): Promise<void> {
     bay?.update(camera);
     causeway?.setNight(world.night);
     signs?.setNight(world.night);
+    resortLights?.setNight(world.night);
+    resortLights?.update(now / 1000);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);
     if (predictor?.state) casinoUi.frame(predictor.state.x, predictor.state.z, estimatedTick);

@@ -1,12 +1,12 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CASINO_DOOR, FORECOURT_SLAB, FOUNTAIN, VALET_STAND } from '@game/shared';
+import { CANOPY_COLUMN, CASINO_DOOR, FORECOURT_SLAB, FOUNTAIN, VALET_STAND } from '@game/shared';
 import type { AssetLibrary } from './assets';
 
 /** The museum scan of the Young Centaur (CC0, Wawel Royal Castle): a bronze-toned figure on the fountain's top. */
 export const CENTAUR_MODEL = 'young-centaur';
 /** How tall the statue stands on its pedestal, metres. */
-const CENTAUR_HEIGHT = 2.3;
+const CENTAUR_HEIGHT = 4.4;
 /** The top of the pedestal's stem. */
 const PEDESTAL_TOP = 2.25;
 
@@ -62,6 +62,8 @@ export class CasinoForecourtView {
     const gold: THREE.BufferGeometry[] = [];
     const dark: THREE.BufferGeometry[] = [];
     const awning: THREE.BufferGeometry[] = [];
+    const green: THREE.BufferGeometry[] = [];
+    const bronze: THREE.BufferGeometry[] = [];
 
     // The forecourt slab from the tower to the sidewalk, with the loop paved darker and edged in gold.
     stone.push(box(FORECOURT_SLAB.hx * 2, 0.02, FORECOURT_SLAB.hz * 2, FORECOURT_SLAB.x, 0.01, FORECOURT_SLAB.z));
@@ -72,14 +74,35 @@ export class CasinoForecourtView {
     marble.push(cylinder(FOUNTAIN.basin, FOUNTAIN.basin + 0.1, 0.7, fx, 0, fz, 32));
     marble.push(cylinder(0.95, 1.05, 0.55, fx, 0.7, fz), cylinder(0.65, 0.85, 0.5, fx, 1.2, fz));
     gold.push(cylinder(0.14, 0.2, 0.55, fx, 1.7, fz, 12));
+    // The green-marble pool round it: a wide low wall with a cream coping, and a gold lip on the water side.
+    green.push(cylinder(FOUNTAIN.pool, FOUNTAIN.pool + 0.15, 0.5, fx, 0, fz, 48));
+    marble.push(flatRing(FOUNTAIN.pool - 0.1, FOUNTAIN.pool + 0.45, 0.52));
+    gold.push(flatRing(FOUNTAIN.pool - 0.22, FOUNTAIN.pool - 0.1, 0.53));
+    // The porte-cochere: a bronze trumpet column that flares into a fan-ribbed canopy over the door. A lathe of a
+    // curve (the trumpet's profile) with few radial segments, so each flat face reads as one rib of the fan.
+    {
+      const c = CANOPY_COLUMN;
+      const profile: THREE.Vector2[] = [];
+      for (let i = 0; i <= 12; i++) {
+        const t = i / 12;
+        // Slim stem for the lower third, then a sweeping flare out to the canopy's rim, which turns back down a little.
+        const r = t < 0.3 ? c.radius * (1 + t) : c.radius * 1.3 + (c.spread - c.radius * 1.3) * Math.pow((t - 0.3) / 0.7, 2.2);
+        const y = t < 0.3 ? t * c.height * 0.6 : c.height * (0.18 + 0.82 * Math.pow(t, 0.7)) - 0.5 * Math.pow((t - 0.3) / 0.7, 3);
+        profile.push(new THREE.Vector2(r, y + 2.4));
+      }
+      profile.unshift(new THREE.Vector2(c.radius, 0));
+      bronze.push(new THREE.LatheGeometry(profile, 18).translate(c.x, 0, c.z));
+      // A gold rim round the canopy's edge.
+      gold.push(new THREE.TorusGeometry(c.spread, 0.12, 6, 36).rotateX(Math.PI / 2).translate(c.x, profile[profile.length - 1]!.y + 0.1, c.z));
+    }
     const scanned = !!assets?.has(CENTAUR_MODEL);
     if (!scanned) gold.push(...this.centaur(fx, PEDESTAL_TOP, fz));
-    // Eight bollards with lamp heads round the outside of the loop, clear of the door and the valet.
-    for (let i = 0; i < 8; i++) {
-      const a = Math.PI / 2 + ((i + 0.5) / 8) * Math.PI * 2;
+    // Bollards with lamp heads round the outside of the loop, clear of the door and the valet.
+    for (let i = 0; i < 20; i++) {
+      const a = Math.PI / 2 + ((i + 0.5) / 20) * Math.PI * 2;
       const x = fx + Math.cos(a) * (FOUNTAIN.loopOuter + 0.45);
       const z = fz + Math.sin(a) * (FOUNTAIN.loopOuter + 0.45);
-      if (z < CASINO_DOOR.z - 0.4 || z > FORECOURT_SLAB.z + FORECOURT_SLAB.hz - 0.4 || Math.hypot(x - VALET_STAND.x, z - VALET_STAND.z) < 1.4) continue;
+      if (Math.hypot(x - CASINO_DOOR.x, z - CASINO_DOOR.z) < 4 || Math.hypot(x - VALET_STAND.x, z - VALET_STAND.z) < 1.4) continue;
       gold.push(cylinder(0.07, 0.09, 0.9, x, 0, z, 10));
       dark.push(box(0.2, 0.2, 0.2, x, 0.95, z));
     }
@@ -98,10 +121,12 @@ export class CasinoForecourtView {
     const parts: [THREE.BufferGeometry[], THREE.Material][] = [
       [stone, std(0xcbc3b0, 0.85)],
       [paving, std(0x4b4944, 0.8)],
-      [marble, std(0xe8e1cf, 0.25)],
+      [marble, std(0xf1e8d2, 0.25)],
       [gold, std(0xd6b256, 0.3, 0.85)],
       [dark, std(0x1b1b20, 0.45, 0.3)],
       [awning, std(0x1d5c57, 0.7)],
+      [green, std(0x1f6b4c, 0.2, 0.1)],
+      [bronze, Object.assign(std(0xa8742f, 0.3, 0.9), { side: THREE.DoubleSide })],
     ];
     for (const [geos, mat] of parts) {
       const merged = mergeGeometries(geos, false)!;
@@ -117,6 +142,9 @@ export class CasinoForecourtView {
     const waterMat = new THREE.MeshStandardNodeMaterial({ map: this.water, color: 0xcdeeff, emissive: 0x4a9cc8, emissiveIntensity: 0.5, roughness: 0.1, transparent: true, opacity: 0.8 });
     const surface = new THREE.Mesh(new THREE.CircleGeometry(FOUNTAIN.basin - 0.1, 32).rotateX(-Math.PI / 2).translate(fx, 0.62, fz), waterMat);
     this.group.add(surface);
+    // The big pool's water, and a ring of tall jets that arch in towards the statue.
+    const poolSurface = new THREE.Mesh(new THREE.CircleGeometry(FOUNTAIN.pool - 0.2, 48).rotateX(-Math.PI / 2).translate(fx, 0.47, fz), waterMat);
+    this.group.add(poolSurface);
     const jets: THREE.BufferGeometry[] = [];
     for (let i = 0; i < JETS; i++) {
       const a = (i / JETS) * Math.PI * 2;
@@ -126,6 +154,15 @@ export class CasinoForecourtView {
         new THREE.Vector3(fx + Math.cos(a) * 1.45, 0.64, fz + Math.sin(a) * 1.45),
       );
       jets.push(new THREE.TubeGeometry(curve, 12, 0.035, 5, false));
+    }
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2;
+      const r = (k: number) => new THREE.Vector3(fx + Math.cos(a) * k, 0, fz + Math.sin(a) * k);
+      const from = r(FOUNTAIN.pool - 0.6);
+      const mid = r((FOUNTAIN.pool - 0.6 + 2.4) / 2);
+      const to = r(2.4);
+      const curve = new THREE.QuadraticBezierCurve3(from.setY(0.5), mid.setY(3.2), to.setY(0.52));
+      jets.push(new THREE.TubeGeometry(curve, 14, 0.05, 5, false));
     }
     const jetMesh = new THREE.Mesh(mergeGeometries(jets, false)!, waterMat);
     for (const j of jets) j.dispose();

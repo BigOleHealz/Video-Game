@@ -90,7 +90,9 @@ describe('planBuilding', () => {
     expect(styleFor(find('hero-maravela'))).toBe('hotel');
     expect(pieces('hero-maravela').has('fin-top')).toBe(true);
     expect(pieces('garage').has('ground-garage-door')).toBe(true);
-    expect(pieces('casino').has('canopy')).toBe(true);
+    // The resort tower's porte-cochere is the forecourt's bronze canopy; the arcade keeps the kit's.
+    expect(pieces('casino-arcade').has('canopy')).toBe(true);
+    expect(pieces('casino').has('canopy')).toBe(false);
     expect(pieces('bank').has('pilaster')).toBe(true);
     expect(pieces('club').has('ground-storefront')).toBe(false);
     const tints = new Set(['bank', 'club', 'casino', 'garage', 'hero-maravela'].map((id) => planBuilding(find(id), CITY)[0]!.tint));
@@ -161,9 +163,9 @@ describe('café chunk skin', () => {
     expect(internal.filter((k) => (caps.across.get(k) ?? []).every((o) => o < 0)).length).toBe(0);
   });
 
-  it('puts the resort tower\'s front on its south face and crowns it with two setback tiers', () => {
+  it('puts the resort tower\'s front on its east face and crowns it with two setback tiers', () => {
     const tower = CITY.buildings.find((b) => b.id === 'casino')!;
-    expect(sides(tower, CITY).map((x) => x.street)).toEqual([false, false, true, false]);
+    expect(sides(tower, CITY).map((x) => x.street)).toEqual([false, true, false, false]);
     const tiers = crownTiers(tower);
     expect(tiers).toHaveLength(2);
     expect(tiers[0]!.base).toBe(tower.h);

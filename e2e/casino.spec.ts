@@ -55,12 +55,24 @@ async function join(page: Page): Promise<void> {
 async function walkTo(page: Page, x: number, z: number, reach = 1, sprint = false): Promise<void> {
   if (sprint) await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
+  let tick = 0;
   await expect
     .poll(
       async () => {
         const s = (await game(page, (g) => g.self))!;
-        await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
-        return Math.hypot(s.x - x, s.z - z);
+        const d = Math.hypot(s.x - x, s.z - z);
+        // Close in, step in short taps instead of holding W: a slow frame at full walking speed overshoots a small
+        // reach and the player orbits the point (the flake seen on slow runners).
+        const near = d < 3;
+        await page.evaluate(
+          ([dx, dz, tap]) => {
+            const g = (window as unknown as { __game: GameDebug }).__game;
+            g.setYaw(Math.atan2(-dx!, -dz!));
+            g.press('KeyW', !tap);
+          },
+          [x - s.x, z - s.z, near && (tick++ & 1) === 1],
+        );
+        return d;
       },
       { timeout: 90_000, intervals: [100] },
     )
@@ -92,10 +104,9 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
     await walkTo(page, -48, 54.5, 4, true);
     await page.waitForTimeout(500);
     // Round the fountain: down the sidewalk, in along the west side of the forecourt, to the door.
-    await walkTo(page, -77, 54.5, 1.5);
-    await walkTo(page, -77, 72, 1.5);
-    await walkTo(page, -112, 72.4, 1.5);
-    await walkTo(page, -118, 70.4, 0.9);
+    await walkTo(page, -77, 70, 1.5);
+    await walkTo(page, -96, 70, 1.5);
+    await walkTo(page, -99.6, 54, 0.9);
     await page.waitForTimeout(600);
     // One at a time, so the second player isn't blocked by the first standing at the door.
     await tapUse(page);

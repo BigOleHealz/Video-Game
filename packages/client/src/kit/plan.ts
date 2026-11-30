@@ -86,7 +86,8 @@ const LANDMARK: Partial<Record<Style, { tint: number; accent: number; lit: numbe
   // Dark plum box: the neon sign does the talking.
   club: { tint: 0x4a3a52, accent: 0x18141c, lit: 0.15 },
   // Gold-washed Art Deco with teal trim.
-  casino: { tint: 0xf0bd45, accent: 0x8a5a14, lit: 0.7 },
+  // Cream travertine with brass trim.
+  casino: { tint: 0xeadcb8, accent: 0x9a6b1f, lit: 0.7 },
   garage: { tint: 0xd8d3c6, accent: 0x7a2b22, lit: 0.2 },
 };
 
@@ -224,7 +225,8 @@ export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
           case 'casino':
             // Glass the whole way along, under one continuous porte-cochère canopy.
             piece = i % 3 === 1 ? 'ground-storefront-door' : 'ground-storefront';
-            shade = 'canopy';
+            // The resort tower's porte-cochere is the forecourt's bronze fan canopy, not a flat slab.
+            if (b.h < 60) shade = 'canopy';
             break;
           case 'bank':
             piece = i === mid ? 'ground-door' : 'ground-window';
