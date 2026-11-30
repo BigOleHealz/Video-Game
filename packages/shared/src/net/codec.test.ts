@@ -43,7 +43,7 @@ describe('codec', () => {
     const peds = [{ id: 1003, x: 6.5, y: 0, z: -2.25, yaw: 1.25, health: 39.5, running: true, down: true, look: 7 }, { id: 1004, x: -6.5, y: 0, z: 20, yaw: 0, health: 0, running: false, down: false, look: 0 }, { id: 1005, x: 1, y: 0, z: 1, yaw: 0, health: 40, running: false, down: false, look: 2, cower: true }];
     const swings = [{ attacker: 3, kind: 'swing' as const, target: 0 }, { attacker: 3, kind: 'person' as const, target: 1003 }, { attacker: 4, kind: 'vehicle' as const, target: 2 }];
     const pickups = [{ id: 1, weapon: 3, x: 6.5, y: 0, z: 44 }, { id: 1001, weapon: 2, x: -12.25, y: 0.5, z: 7.75 }];
-    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds, drops: [{ id: 65535, x: -3.25, y: 0, z: 12.5 }], swings, pickups }));
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds, drops: [{ id: 65535, x: -3.25, y: 0, z: 12.5 }], swings, pickups, helis: [{ id: 0xe901, x: -40.5, y: 36.25, z: 12.75, yaw: 2.5, pitch: 0.12, roll: -0.2, health: 377, light: 3, down: false }, { id: 0xe902, x: 1, y: 0, z: 2, yaw: -0.5, pitch: 0, roll: 0.3, health: 0, light: 0, down: true }] }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     expect(decoded.chunks).toEqual([0, 7, 65535]);
     expect(decoded.tick).toBe(99);
@@ -66,6 +66,13 @@ describe('codec', () => {
     expect(decoded.players[1]?.owned).toBe(STARTING_WEAPONS);
     expect(decoded.swings).toEqual(swings);
     expect(decoded.pickups).toEqual(pickups);
+    // Police helicopters: position exact, attitude to a ten-thousandth of a radian.
+    const [h1, h2] = decoded.helis!;
+    expect(h1).toMatchObject({ id: 0xe901, x: -40.5, y: 36.25, z: 12.75, health: 377, light: 3, down: false });
+    expect(h1!.yaw).toBeCloseTo(2.5, 3);
+    expect(h1!.pitch).toBeCloseTo(0.12, 4);
+    expect(h1!.roll).toBeCloseTo(-0.2, 4);
+    expect(h2).toMatchObject({ id: 0xe902, health: 0, light: 0, down: true });
     expect(decoded.shots).toEqual(shots);
     const [v] = decoded.vehicles;
     expect(v).toMatchObject({ id: 1, driver: 3 });
