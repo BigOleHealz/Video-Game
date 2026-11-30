@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY, initPhysics, MAX_HEALTH, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
+import { CITY, initPhysics, isBitingLook, isCrawlingLook, MAX_HEALTH, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -123,4 +123,59 @@ describe('Zombie Survival in a Room', () => {
     expect(sent[0]!.m.joined).toBe(true);
     expect(other.zombies.waves.phase).toBe('idle');
   });
+
+  it('a zombie hurt badly drops and crawls, slower, and shows it on its look; a healthy one does not', () => {
+    const { room, player, run } = setup();
+    run(ZOMBIE_COUNTDOWN_TICKS + 60);
+    const [a, b] = [...room.zombies.zombies.values()];
+    expect(isCrawlingLook(room.snapshotPeds().find((p) => p.id === a!.id)!.look)).toBe(false);
+    room.combat.hurt(a!.id, a!.maxHealth * 0.7, room.tick, player.id);
+    expect(room.zombies.isAlive(a!.id)).toBe(true);
+    expect(a!.crawling).toBe(true);
+    const seen = room.snapshotPeds();
+    expect(isCrawlingLook(seen.find((p) => p.id === a!.id)!.look)).toBe(true);
+    expect(isCrawlingLook(seen.find((p) => p.id === b!.id)!.look)).toBe(false);
+    // A light hit leaves it on its feet.
+    room.combat.hurt(b!.id, 1, room.tick, player.id);
+    expect(b!.crawling).toBe(false);
+  });
+
+  it('a bite is a lunge you can see coming: it shows first, then lands for its damage', () => {
+    const { room, player, run, mine } = setup();
+    run(ZOMBIE_COUNTDOWN_TICKS + 5);
+    const z = [...room.zombies.zombies.values()][0]!;
+    // Stand the zombie next to the player and hold it still.
+    Object.assign(z, { x: mine().x + 0.8, z: mine().z, nextBite: 0, biteAt: 0 });
+    mine().health = MAX_HEALTH;
+    run(1);
+    expect(z.biteAt).toBeGreaterThan(0);
+    expect(isBitingLook(room.snapshotPeds().find((p) => p.id === z.id)!.look)).toBe(true);
+    const before = mine().health!;
+    run(ZOMBIE_LUNGE_TICKS - 2);
+    expect(mine().health).toBe(before);
+    run(4);
+    expect(mine().health).toBeLessThanOrEqual(before - ZOMBIE_DAMAGE + 1);
+    expect(isBitingLook(room.snapshotPeds().find((p) => p.id === z.id)!.look)).toBe(false);
+    expect(player.id).toBeGreaterThan(0);
+  });
+
+  it('a player still on the marker when the result screen ends starts the next game on a clean street', () => {
+    const { room, player, run, mine } = setup();
+    run(ZOMBIE_COUNTDOWN_TICKS + 60);
+    expect(room.zombies.zombies.size).toBeGreaterThan(0);
+    // Down, and straight back up on the marker: the player is there when the game resets.
+    room.combat.hurt(player.id, 999, room.tick);
+    run(2);
+    expect(room.zombies.waves.phase).toBe('over');
+    for (let i = 0; i < 30 * 12 && room.zombies.waves.phase === 'over'; i++) {
+      room.step();
+      mine().health = MAX_HEALTH;
+      room.sim.setPlayer(player.id, { ...room.state(player.id)!, x: ZOMBIE_ZONE.x, z: ZOMBIE_ZONE.z, vehicle: 0 });
+    }
+    run(3);
+    expect(room.zombies.waves.phase).toBe('countdown');
+    expect(room.zombies.zombies.size).toBe(0);
+    expect(room.zombies.isPlaying(player.id)).toBe(true);
+  });
 });
+

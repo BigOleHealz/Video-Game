@@ -16,12 +16,27 @@ export const ZOMBIE_ID_END = 0xef00;
 /** A snapshot `look` at or above this is an infected body (officers start at POLICE_LOOK = 128). */
 export const ZOMBIE_LOOK = 192;
 
+/**
+ * What a snapshot `look` of ZOMBIE_LOOK and up says about an infected body: the low two bits pick which street body it
+ * wears, and two flags ride above them (the wire has no per-zombie format, so the look carries what the client draws).
+ */
+export const ZOMBIE_LOOK_CRAWLING = 4;
+export const ZOMBIE_LOOK_BITING = 8;
+export const zombieLook = (id: number, crawling: boolean, biting: boolean): number => ZOMBIE_LOOK + (id & 3) + (crawling ? ZOMBIE_LOOK_CRAWLING : 0) + (biting ? ZOMBIE_LOOK_BITING : 0);
+export const isCrawlingLook = (look: number): boolean => look >= ZOMBIE_LOOK && ((look - ZOMBIE_LOOK) & ZOMBIE_LOOK_CRAWLING) !== 0;
+export const isBitingLook = (look: number): boolean => look >= ZOMBIE_LOOK && ((look - ZOMBIE_LOOK) & ZOMBIE_LOOK_BITING) !== 0;
+
 /** The start marker, on the plaza crossing of Harbor Key's east avenue and middle street. */
 export const ZOMBIE_ZONE = { x: 30, z: -216, radius: 4 } as const;
 
 export const ZOMBIE_WALK_SPEED = 1.7;
 export const ZOMBIE_RUN_SPEED = 3.4;
 export const ZOMBIE_WALKER_HEALTH = 50;
+/** Hurt below this share of its health, the legs go: a zombie drops and crawls, slowly, still reaching for you. */
+export const ZOMBIE_CRAWL_BELOW = 0.4;
+export const ZOMBIE_CRAWL_SPEED = 0.8;
+/** A bite is a lunge: it shows for this long before it lands, so you can see it coming and step back. */
+export const ZOMBIE_LUNGE_TICKS = Math.round(0.35 * TICK_HZ);
 export const ZOMBIE_RUNNER_HEALTH = 30;
 /** A zombie bites when this close to a player, once every ZOMBIE_HIT_TICKS. */
 export const ZOMBIE_REACH = 1.4;

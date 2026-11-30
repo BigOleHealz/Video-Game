@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { POLICE_LOOK, ZOMBIE_LOOK, type PedSnapshot } from '@game/shared';
+import { isBitingLook, isCrawlingLook, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, TICK_HZ, type PedSnapshot } from '@game/shared';
+import { infect, poseInfected } from './infected';
 import { GAITS, Locomotion, type HoopPose } from './locomotion';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
@@ -39,25 +40,6 @@ export const POLICE_CAST: readonly { model: string; clips: 'rocketbox/female' | 
 /** Officers wear a POLICE_LOOK body and carry a gun; the infected (ZOMBIE_LOOK and up) are neither. */
 const isOfficer = (look: number): boolean => look >= POLICE_LOOK && look < ZOMBIE_LOOK;
 const isInfected = (look: number): boolean => look >= ZOMBIE_LOOK;
-/** What the infected's skin and clothes are multiplied by: sickly grey-green. */
-const INFECTED_TINT = new THREE.Color(0.5, 0.82, 0.4);
-
-/** Gives a body its own sickly-tinted copies of its materials; returns the copies so they can be freed. */
-function infect(model: THREE.Object3D): THREE.Material[] {
-  const copies: THREE.Material[] = [];
-  model.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const tint = (m: THREE.Material): THREE.Material => {
-      const copy = m.clone();
-      (copy as THREE.MeshStandardMaterial).color?.multiply(INFECTED_TINT);
-      copies.push(copy);
-      return copy;
-    };
-    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(tint) : tint(mesh.material);
-  });
-  return copies;
-}
 
 interface View {
   root: THREE.Group;
@@ -68,8 +50,8 @@ interface View {
   clips: string;
   /** The basketball clips have been asked for. */
   hoops?: boolean;
-  /** Tinted copies of the body's materials (the infected), freed with the view. */
-  tinted?: THREE.Material[];
+  /** An infected body's state: its crawl clips (once loaded), how far into a lunge it is, and a per-body offset for its sway. */
+  infected?: { seed: number; lunge: number; lastX?: number; lastZ?: number; crawl: { mixer: THREE.AnimationMixer; moving: THREE.AnimationAction; idle: THREE.AnimationAction } | null; clock: number };
 }
 
 /**
@@ -139,6 +121,20 @@ export class PedestrianView {
     return p;
   }
 
+  /** Whether infected bodies cast sun shadows (off on Low). */
+  infectedShadows = true;
+  private zombieSets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
+
+  /** The crawl clips for a body's skeleton (loaded the first time an infected body is drawn, so a normal game never fetches them). */
+  private zombieClips(id: string): Promise<Map<string, THREE.AnimationClip> | null> {
+    let p = this.zombieSets.get(id);
+    if (!p) {
+      p = (this.assets?.clipSet(`${id}-zombie`) ?? Promise.resolve(null)).then((set) => (set?.clips.has('crawl') && set.clips.has('crawlIdle') ? set.clips : null)).catch(() => null);
+      this.zombieSets.set(id, p);
+    }
+    return p;
+  }
+
   private create(id: number, look: number): View {
     const root = new THREE.Group();
     // The infected wear the street's bodies (picked by id so a given one keeps its body), sickly and tinted.
@@ -151,7 +147,20 @@ export class PedestrianView {
         .then(([model, set]) => {
           if (this.views.get(id) !== view) return;
           model.traverse((o) => { o.castShadow = true; });
-          if (isInfected(look)) view.tinted = infect(model);
+          if (isInfected(look)) {
+            infect(model);
+            // Infected on Low cast no shadows: a horde of them would double the shadow pass.
+            if (!this.infectedShadows) model.traverse((o) => { o.castShadow = false; });
+            view.infected = { seed: id % 7, lunge: 0, crawl: null, clock: 0 };
+            void this.zombieClips(cast.clips).then((set) => {
+              const inf = view.infected;
+              if (!set || !inf || this.views.get(id) !== view) return;
+              const mixer = new THREE.AnimationMixer(model);
+              const moving = mixer.clipAction(set.get('crawl')!);
+              const idle = mixer.clipAction(set.get('crawlIdle')!);
+              inf.crawl = { mixer, moving, idle };
+            });
+          }
           root.add(model);
           if (set) view.loco = new Locomotion(model, set.clips.clips, set.info);
         })
@@ -202,7 +211,7 @@ export class PedestrianView {
     if (!view) return;
     this.group.remove(view.root);
     if (isOfficer(view.look)) this.armed?.remove(id);
-    for (const m of view.tinted ?? []) m.dispose();
+    view.infected?.crawl?.mixer.stopAllAction();
     view.loco?.dispose();
     this.ragdolls?.forget(`n${id}`);
     view.root.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
@@ -245,8 +254,26 @@ export class PedestrianView {
         view.loco.hoop = this.hoop?.(p.id) ?? null;
         if (view.loco.hoop && !view.loco.hasHoops) this.addHoops(view);
       }
-      view.loco?.update(dt, view.root.position);
+      const inf = view.infected;
+      if (inf && isCrawlingLook(p.look) && inf.crawl) {
+        // A zombie with its legs gone drags itself along: the crawl clips replace the walk.
+        const moving = p.running || Math.hypot(view.root.position.x - (inf.lastX ?? p.x), view.root.position.z - (inf.lastZ ?? p.z)) > 0.001;
+        inf.lastX = view.root.position.x;
+        inf.lastZ = view.root.position.z;
+        inf.crawl.moving.play().setEffectiveWeight(moving ? 1 : 0);
+        inf.crawl.idle.play().setEffectiveWeight(moving ? 0 : 1);
+        inf.crawl.mixer.update(dt);
+      } else {
+        view.loco?.update(dt, view.root.position);
+      }
       this.ragdolls?.afterAnimation(key);
+      if (inf && !(isCrawlingLook(p.look) && inf.crawl)) {
+        inf.clock += dt;
+        // The server flags a bite from the moment the lunge starts until it lands; ease in over that, and snap back after.
+        const lunging = isBitingLook(p.look);
+        inf.lunge = lunging ? Math.min(1, inf.lunge + dt / (ZOMBIE_LUNGE_TICKS / TICK_HZ)) : Math.max(0, inf.lunge - dt * 6);
+        poseInfected(view.root, { yaw: p.yaw, time: inf.clock, seed: inf.seed, lunge: inf.lunge, running: p.running });
+      }
       if (isOfficer(view.look)) {
         if (view.loco && mode === 'anim') this.armed?.pose(p.id, view.root, dt);
         else this.armed?.remove(p.id);

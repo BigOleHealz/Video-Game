@@ -91,7 +91,7 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   if (jetty) {
     // The jetty runs east from the island's shore: the spearfishing starts off its end.
     out.push({ id: 'jetty', kind: PoiKind.Jetty, name: 'East Quay Jetty', note: 'spearfishing', ...centre(jetty) });
-    out.push({ id: 'rental-dock', kind: PoiKind.Rental, name: 'Boat rental dock', note: 'hire a jet ski', x: RENTAL_DESK.x, z: RENTAL_DESK.z });
+    out.push({ id: 'rental-dock', kind: PoiKind.Rental, name: 'Dive & boat rentals', note: 'jet skis, scuba gear', x: RENTAL_DESK.x, z: RENTAL_DESK.z });
   }
   return out;
 }
