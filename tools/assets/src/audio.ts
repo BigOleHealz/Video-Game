@@ -31,6 +31,7 @@ export const SOUNDS: Record<string, SoundSource> = {
   'explosion-far': { files: n('weapons', 'explosion-far', 3) },
   'bullet-flyby': { files: n('impacts', 'bullet-flyby', 6) },
   'bullet-metal': { files: n('impacts', 'bullet-metal', 4) },
+  'bullet-glass': { files: n('impacts', 'bullet-glass', 3), gain: 1.2 },
   crash: { files: n('vehicles', 'crash', 3) },
   'engine-sedan': { files: ['vehicles/civilian-car'], gain: 2 },
   'engine-supercar': { files: ['vehicles/supercar-engine'], gain: 1.6 },
@@ -59,6 +60,8 @@ export const SINGLE_FORMAT: Record<string, { file: string; gain?: number }> = {
   'bank-robbery': { file: 'bank-robbery.mp3' },
   /** The nylon swish of a made basket (an MP3 copy of outdoor-net.ogg, which Safari can't play everywhere). */
   'ball-net': { file: 'outdoor-net.mp3', gain: 1.2 },
+  /** A window coming out and its shards landing (an MP3 copy of plate-glass.ogg, for Safari). */
+  'plate-glass': { file: 'plate-glass.mp3', gain: 1.3 },
 };
 
 /** The artist-supplied songs, streamed one at a time (never decoded whole). */
