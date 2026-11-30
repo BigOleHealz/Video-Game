@@ -1,4 +1,5 @@
 import {
+  POLICE_CAR,
   CHEETAH,
   createRng,
   createVehicle,
@@ -33,9 +34,11 @@ export const ROADBLOCK_STARS = 4;
 /** Stars from which cruisers ram and PIT a fleeing car; below it they follow and box. */
 export const RAM_STARS = 2;
 
-/** Top chase speed, m/s: a touch under the car's own top speed, so a clean run can get away. */
-/** How fast a cruiser chases (m/s, about 100 km/h): a supercar flat out on a long road can still get away. */
-export const CHASE_SPEED = 27;
+/**
+ * How fast a cruiser chases on an open road (m/s, about 130 km/h): 85% of the interceptor's own top speed, so it
+ * runs down a family car (34 m/s flat out) but a supercar flat out on a long road can still get away.
+ */
+export const CHASE_SPEED = POLICE_CAR.maxSpeed * 0.85;
 /** Cornering they allow on the route, m/s² (they drive hard, about 0.9 g). */
 const CHASE_LATERAL = 9;
 /** Speed through the sharpest corner, m/s. */

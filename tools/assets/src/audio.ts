@@ -35,6 +35,10 @@ export const SOUNDS: Record<string, SoundSource> = {
   'engine-sedan': { files: ['vehicles/civilian-car'], gain: 2 },
   'engine-supercar': { files: ['vehicles/supercar-engine'], gain: 1.6 },
   'engine-supercar-high': { files: ['vehicles/supercar-engine-high'], gain: 1.6 },
+  /** Boats: an outboard (speedboat and RIB, and the jet ski pitched up), the cruiser's diesel inboard (a truck's diesel idle), and the hull's wash. */
+  'engine-outboard': { files: ['vehicles/outboard'], gain: 1.8 },
+  'engine-inboard': { files: ['vehicles/civilian-truck'], gain: 1.8 },
+  'boat-wash': { files: ['vehicles/wake'], gain: 1.4 },
   'step/concrete': { files: n('footsteps', 'concrete', 8) },
   'amb/neighborhood': { files: ['ambience/neighborhood'] },
   fire: { files: ['ambience/fire'], gain: 3 },
@@ -43,6 +47,9 @@ export const SOUNDS: Record<string, SoundSource> = {
   /** Herring gulls: everyday calls, and the shriek a flock gives when gunfire scatters it. */
   gull: { files: n('birds', 'gull', 3) },
   'gull-alarm': { files: ['birds/gull-alarm'], gain: 1.2 },
+  /** A swimmer screaming as a shark takes them, and the water bubbling out over it. */
+  'drown-scream': { files: n('voice', 'drown-scream', 3) },
+  gurgle: { files: n('water', 'gurgle', 2) },
 };
 
 /** Recordings that exist in one format only (MP3 plays everywhere). Paths under assets/audio. */
