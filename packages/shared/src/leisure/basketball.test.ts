@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TICK_DT } from '../constants';
-import { BALL_GRAVITY, COURT, flightOver, HOOP, hoopHeading, launch, LONG_SHOT, onCourt, rimBounce, shotWindow, startFlight, stepFlight, type Ball, type Contact } from './basketball';
+import { BALL_GRAVITY, COURT, DRIVE_SPOT, DUNK_LANDING, DUNK_RELEASE, dunkFeet, dunkLaunch, flightOver, HOOP, hoopHeading, inDunkRange, launch, LONG_SHOT, onCourt, passTicks, PASS_SPEED, PASS_WINDUP, rimBounce, shotWindow, startFlight, stepFlight, type Ball, type Contact } from './basketball';
 
 /** Free flight for one 30 Hz tick (no contacts). */
 function stepBall(b: Ball): void {
@@ -106,5 +106,51 @@ describe('basketball shots', () => {
     expect(onCourt(COURT.x, COURT.z)).toBe(true);
     expect(onCourt(COURT.x + COURT.width / 2 + 0.5, COURT.z)).toBe(false);
     expect(onCourt(COURT.x + COURT.width / 2 + 0.5, COURT.z, 1)).toBe(true);
+  });
+});
+
+describe('basketball dunks and passes', () => {
+  it('a dunk is from close in front of the rim, on the floor', () => {
+    expect(inDunkRange(COURT.x + DRIVE_SPOT[0], 0, COURT.z + DRIVE_SPOT[1])).toBe(true);
+    expect(inDunkRange(HOOP.x, 0, HOOP.z + 3)).toBe(false);
+    expect(inDunkRange(HOOP.x, 1, HOOP.z + 1)).toBe(false);
+    // Behind the board isn't in range, however close.
+    expect(inDunkRange(HOOP.x, 0, HOOP.boardZ - 0.2)).toBe(false);
+  });
+
+  it('a dunk in the window drops through the rim; outside it, it comes off the iron', () => {
+    const play = (power: number): { made: boolean | null; contacts: Contact[] } => {
+      const x = HOOP.x + 0.3;
+      const z = HOOP.z + 1.2;
+      const f = startFlight(dunkLaunch(x, z, power));
+      const contacts: Contact[] = [];
+      while (!flightOver(f)) contacts.push(...stepFlight(f, TICK_DT));
+      return { made: f.made, contacts };
+    };
+    const { center, halfWidth } = shotWindow(HOOP.x + 0.3, HOOP.z + 1.2);
+    expect(play(center).made).toBe(true);
+    expect(play(center + halfWidth * 0.9).made).toBe(true);
+    const late = play(center + halfWidth * 3);
+    expect(late.made).toBe(false);
+    expect(late.contacts).toContain('rim');
+    expect(dunkLaunch(HOOP.x, HOOP.z + 1, center).points).toBe(2);
+  });
+
+  it("the dunker's feet rise toward the rim by the release and come back down to where they took off", () => {
+    const base = { x: HOOP.x, z: HOOP.z + 1.5 };
+    const release = { x: HOOP.x, z: HOOP.z };
+    expect(dunkFeet(base, release, 0)).toMatchObject({ x: base.x, z: base.z, lift: 0 });
+    const top = dunkFeet(base, release, DUNK_RELEASE);
+    expect(top.z).toBeCloseTo(HOOP.z + 0.32);
+    expect(top.lift).toBeGreaterThan(0.5);
+    const down = dunkFeet(base, release, DUNK_LANDING);
+    expect(down.z).toBeCloseTo(base.z);
+    expect(down.lift).toBeCloseTo(0);
+  });
+
+  it('a pass takes its wind-up plus its flight', () => {
+    expect(passTicks(5) * TICK_DT).toBeCloseTo(PASS_WINDUP + 5 / PASS_SPEED, 1);
+    expect(passTicks(0)).toBeGreaterThan(0);
+    expect(passTicks(10)).toBeGreaterThan(passTicks(4));
   });
 });

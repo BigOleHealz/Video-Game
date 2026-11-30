@@ -20,14 +20,14 @@ describe('gaitBlend', () => {
   });
 
   it('weights always sum to one', () => {
-    for (const s of [0.2, 0.833, 1.6, 2.363, 3.4, 5.6, 9]) {
+    for (const s of [0.2, 0.833, 1.6, 2.363, 3.4, 5.6, 8.4, 9]) {
       const b = gaitBlend(s, clips);
       expect(b.idle + b.gaits.reduce((a, w) => a + w, 0)).toBeCloseTo(1, 6);
     }
   });
 
   it('moves the stance foot at the travel speed for walk, run and sprint (no sliding)', () => {
-    for (const s of [0.833, 1.6, 3.4, 5.6]) expect(footSpeed(s)).toBeCloseTo(s, 6);
+    for (const s of [0.833, 1.6, 3.4, 5.6, 8.4]) expect(footSpeed(s)).toBeCloseTo(s, 6);
   });
 
   it('blends the two nearest gaits', () => {
