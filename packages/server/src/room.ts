@@ -49,6 +49,7 @@ import { Sprint } from './sprint';
 import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
 import { Birds } from './birds';
+import { Props } from './props';
 import { Gear } from './gear';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
@@ -123,6 +124,8 @@ export class Room {
   readonly spearfish: Spearfishing;
   /** Gulls over the water: posed from the tick; the room keeps their scares and who's been shot. */
   readonly birds = new Birds();
+  /** Knockable props (the beach's sunbeds): the simulation knocks them; this stands them up again and syncs them. */
+  readonly props: Props;
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
@@ -139,9 +142,12 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; armory?: Armory } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number }; armory?: Armory } = {}) {
     this.sim = new Simulation(layout);
+    this.sim.clock = () => this.tick;
+    this.props = new Props(this.sim);
     this.sim.spawnVehicles();
+    if (options.carAt) this.sim.parkVehicle(options.carAt);
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
     this.peds.populate();
     this.spawn = options.spawn;
@@ -303,6 +309,7 @@ export class Room {
     this.zombies.join(id);
     this.spearfish.join(id);
     this.birds.join(id);
+    this.props.join(id);
     this.gear.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
@@ -322,6 +329,7 @@ export class Room {
     this.zombies.remove(id);
     this.spearfish.remove(id);
     this.birds.remove(id);
+    this.props.remove(id);
     this.gear.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
@@ -340,6 +348,7 @@ export class Room {
     player.queue.length = 0;
     player.ack = 0;
     player.chunksSent = 0;
+    this.props.join(id);
   }
 
   /** Frees the room's physics world. The room is unusable afterwards; the room manager drops it. */
@@ -440,6 +449,7 @@ export class Room {
     this.zombies.step(this.tick);
     this.spearfish.step(this.tick);
     this.birds.step(this.tick);
+    this.props.step(this.tick);
     this.gear.step();
     this.marina.step(this.tick);
     this.treasure.step(this.tick);

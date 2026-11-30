@@ -44,3 +44,4 @@ export * from './gear';
 export * from './leisure';
 export * from './ride';
 export * from './heli';
+export * from './props';

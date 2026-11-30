@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
 import { STARTING_WEAPONS } from '../combat';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -456,6 +456,16 @@ describe('bird state', () => {
     bytes[at] = 0xff;
     bytes[at + 1] = 0xff;
     expect(() => decode(bytes.buffer)).toThrow(ProtocolError);
+  });
+});
+
+describe('prop state', () => {
+  it('round-trips knocked props on the centimetre grid, and refuses a truncated list', () => {
+    const m: PropStateMessage = { type: MessageType.PropState, revision: 12, knocked: [{ id: 0, at: 4000, vx: 10.25, vz: -3.5 }, { id: 83, at: 4100, vx: -0.01, vz: 0 }] };
+    expect(decode(encode(m))).toEqual(m);
+    expect(decode(encode({ ...m, knocked: [] }))).toEqual({ ...m, knocked: [] });
+    const bytes = new Uint8Array(encode(m));
+    expect(() => decode(bytes.slice(0, bytes.length - 3).buffer)).toThrow(ProtocolError);
   });
 });
 
