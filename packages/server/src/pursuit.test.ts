@@ -1,8 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Buttons, CASINO_ARRIVE, CHEETAH, ESCAPE_TICKS, initPhysics, MAINLAND, MAX_HEALTH, POLICE_LOOK, type VehicleState } from '@game/shared';
 import { Room } from './room';
-import { PED_COUNT } from './pedestrians';
-import { TRAFFIC_COUNT } from './traffic';
 import { CHASE_SPEED, CRUISER_ID_BASE, ROADBLOCK_STARS } from './pursuit';
 
 beforeAll(() => initPhysics());
@@ -161,6 +159,45 @@ describe('police pursuit', () => {
     expect(room.snapshotVehicles().find((v) => v.id === c!.id)).toMatchObject({ siren: false, occupant: 0 });
   });
 
+  it('has police patrols in the traffic, and the nearest answers a call first', () => {
+    const room = new Room(MAINLAND, { police: true, traffic: 10 });
+    const patrols = () => room.traffic.patrolCars();
+    expect(patrols().length).toBe(2);
+    for (const v of patrols()) expect(v).toMatchObject({ police: true });
+    for (const v of patrols()) expect(v.siren).toBeFalsy();
+    for (const v of patrols()) expect(v.occupant).toBeGreaterThan(POLICE_LOOK);
+    const p = room.addPlayer();
+    run(room, 30 * 5);
+    room.police.record(p.id, 'theft', room.tick);
+    let called: number | undefined;
+    for (let i = 0; i < 30 * 3 && called === undefined; i++) {
+      room.step();
+      called = [...room.pursuit.cruisers.keys()][0];
+    }
+    // The responding unit is a patrol from the traffic (a traffic id), lights and siren on.
+    expect(called).toBeDefined();
+    expect(called!).toBeLessThan(CRUISER_ID_BASE);
+    expect(room.sim.vehicles.get(called!)).toMatchObject({ police: true, siren: true });
+    expect(room.traffic.drivers.has(called!)).toBe(false);
+    // Traffic tops its patrols back up.
+    run(room, 30 * 20);
+    expect(patrols().length).toBe(2);
+  });
+
+  it('taking a patrol car pulls its two officers out, and it is theft', () => {
+    const room = new Room(MAINLAND, { police: true, traffic: 10 });
+    const p = room.addPlayer();
+    const v = room.traffic.patrolCars()[0]!;
+    room.sim.setPlayer(p.id, { ...room.state(p.id)!, x: v.x + Math.cos(v.yaw) * -(CHEETAH.halfWidth + 1), z: v.z + Math.sin(v.yaw) * (CHEETAH.halfWidth + 1), vx: 0, vz: 0 });
+    room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
+    room.step();
+    expect(room.state(p.id)!.vehicle).toBe(v.id);
+    expect(room.police.heat(p.id)).toBeGreaterThan(0);
+    room.step();
+    const down = room.snapshotPeds().filter((o) => o.look >= POLICE_LOOK && o.down && Math.hypot(o.x - v.x, o.z - v.z) < 6);
+    expect(down.length).toBe(2);
+  });
+
   it('keeps chase speed sane and a tick of three cruisers cheap', () => {
     const { room, p, car } = suspect('defeat', 2);
     let fastest = 0;
@@ -175,29 +212,41 @@ describe('police pursuit', () => {
     // The whole room tick, on a dev machine: well inside the 33 ms tick at 0.5 CPU.
     expect(perTick).toBeLessThan(4);
   });
-  it('a cruiser driving off after the police stand down stops for the player on foot in its way instead of running them over', () => {
-    // The end-to-end scene: a player at spawn kills the nearest pedestrian, a cruiser pulls up, the player switches
-    // the police off and runs for the dropped cash. On this seed the leaving cruiser's route crosses their path.
-    const room = new Room(undefined, { police: true, traffic: TRAFFIC_COUNT, peds: PED_COUNT, seed: 4 });
-    const p = room.addPlayer();
-    run(room, 30 * 10);
-    const me0 = room.state(p.id)!;
-    const ped = room.peds.snapshot().filter((q) => q.health > 0).sort((a, b) => Math.hypot(a.x - me0.x, a.z - me0.z) - Math.hypot(b.x - me0.x, b.z - me0.z))[0]!;
-    room.combat.hurt(ped.id, 1000, room.tick, p.id);
+  it('a cruiser stops for someone on foot in its path instead of running them over', () => {
+    const { room, p, car } = suspect();
+    let id = 0;
+    for (let i = 0; i < 30 * 4 && !id; i++) {
+      room.step();
+      id = cruisers(room)[0]?.id ?? 0;
+    }
+    expect(id).not.toBe(0);
+    // Nobody is wanted any more: it drives off. Put it on the open middle avenue beside the layout's car, heading
+    // north at 12 m/s on a straight route, with a bystander standing in the road 16 m ahead.
+    const x = car.x + 3;
+    room.sim.setPlayer(p.id, { x: car.x - 6, y: 0, z: car.z + 40, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.sim.setVehicle({ ...room.sim.vehicles.get(id)!, x, z: car.z, yaw: 0, speed: 12, lateral: 0, spin: 0 });
+    room.sim.physics.placeBox(id, x, car.z, 0);
+    const by = room.addPlayer();
+    room.police.setEnabled(by.id, false);
+    room.sim.setPlayer(by.id, { x, y: 0, z: car.z - 16, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.police.setEnabled(p.id, false);
     room.step();
-    const drop = room.dropsFor(p.id)[0]!;
-    run(room, 30 * 8);
-    expect(cruisers(room).length).toBeGreaterThan(0);
-    room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Police }]);
-    room.step();
-    const start = room.state(p.id)!.health ?? MAX_HEALTH;
-    let lowest = start;
-    run(room, 30 * 6, () => {
-      const me = room.state(p.id)!;
-      lowest = Math.min(lowest, me.health ?? MAX_HEALTH);
-      const far = Math.hypot(drop.x - me.x, drop.z - me.z) > 4;
-      room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: -1, yaw: Math.atan2(-(drop.x - me.x), -(drop.z - me.z)), buttons: far ? Buttons.Sprint : 0 }]);
+    const c = room.pursuit.cruisers.get(id)!;
+    expect(c.mode).toBe('leave');
+    c.path = Array.from({ length: 40 }, (_, k) => ({ x, z: car.z - 2 * k }));
+    c.pathAt = 0;
+    c.nextRoute = room.tick + 1e6;
+    let lowest = MAX_HEALTH;
+    let closest = Infinity;
+    run(room, 30 * 4, () => {
+      const b = room.state(by.id)!;
+      const v = room.sim.vehicles.get(id)!;
+      lowest = Math.min(lowest, b.health ?? MAX_HEALTH);
+      closest = Math.min(closest, Math.hypot(b.x - v.x, b.z - v.z));
     });
-    expect(lowest).toBe(start);
+    expect(lowest).toBe(MAX_HEALTH);
+    // It stops short, nose a metre or two from them.
+    expect(closest).toBeGreaterThan(CHEETAH.halfLength + 0.8);
+    expect(Math.abs(room.sim.vehicles.get(id)!.speed)).toBeLessThan(0.5);
   });
 });
