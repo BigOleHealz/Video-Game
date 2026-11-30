@@ -223,7 +223,10 @@ test('at 150 ms round trip the mover never snaps back and the other player still
     maxPending = Math.max(maxPending, s.p);
   };
   for (let i = 0; i < 30; i++) {
-    if (i === 15) await game(a, (g) => (g as unknown as { setYaw(y: number): void }).setYaw(Math.PI / 2));
+    // Turn east, away from the avenue: turning west ran A off the kerb into the northbound lane,
+    // where a passing traffic car could push it (CI caught x going 3.39 -> 3.64), and a car's shove
+    // is the server's call, not a netcode snapback. East is sidewalk or a building wall, both static.
+    if (i === 15) await game(a, (g) => (g as unknown as { setYaw(y: number): void }).setYaw(-Math.PI / 2));
     await a.waitForTimeout(50);
     await sample();
   }
@@ -237,12 +240,12 @@ test('at 150 ms round trip the mover never snaps back and the other player still
   expect(maxPending).toBeGreaterThanOrEqual(4);
   // What the player sees is the drawn pose: a reconcile may shift the raw prediction by a few
   // millimetres (quantized velocity and yaw in snapshots), but the drawn pose must ease, never jump.
-  // Before the turn A walks -Z, after it -X. Neither leg moves backwards by more than a centimetre:
+  // Before the turn A walks -Z, after it +X. Neither leg moves backwards by more than a centimetre:
   // a snapback a player would notice is at least one tick of walking (about 11 cm). CI has shown
   // 2 to 3 mm of easing right after the turn, which nobody can see.
   const VISIBLE = 0.01;
   for (let i = 1; i < 15; i++) expect(track[i]!.z).toBeLessThanOrEqual(track[i - 1]!.z + VISIBLE);
-  for (let i = 17; i < track.length; i++) expect(track[i]!.x).toBeLessThanOrEqual(track[i - 1]!.x + VISIBLE);
+  for (let i = 17; i < track.length; i++) expect(track[i]!.x).toBeGreaterThanOrEqual(track[i - 1]!.x - VISIBLE);
   expect(startSelf.z - track[14]!.z).toBeGreaterThan(1);
 
   // After stopping, A's prediction holds still (no late correction), and B converges on it.
@@ -316,9 +319,9 @@ test('pedestrians walk the sidewalks and both players see the same people', asyn
   await b.context().close();
 });
 
-test('killing a pedestrian brings a wanted star and an officer both players see', async ({ browser }) => {
+test('killing a pedestrian brings a wanted star, an officer and a bag of cash both players see', async ({ browser }) => {
   type Ped = { id: number; x: number; z: number; health: number; look: number };
-  type Debug = GameDebug & { peds: Ped[]; wanted: { stars: number; phase: string } | null; aim(x: number, y: number, z: number): boolean };
+  type Debug = GameDebug & { peds: Ped[]; wanted: { stars: number; phase: string } | null; aim(x: number, y: number, z: number): boolean; setYaw(v: number): void };
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
@@ -343,7 +346,27 @@ test('killing a pedestrian brings a wanted star and an officer both players see'
   const officers = (page: Page) => game(page, (g) => (g as unknown as Debug).peds.filter((q) => q.look >= 128 && q.health > 0).map((q) => q.id));
   await expect.poll(async () => (await officers(a)).length, { timeout: 10_000 }).toBeGreaterThan(0);
   const [cop] = await officers(a);
-  await expect.poll(async () => (await officers(b)).includes(cop!), { timeout: 5_000 }).toBe(true);
+  // B has only just joined: its first frames wait on loading and compiling, so give it longer.
+  await expect.poll(async () => (await officers(b)).includes(cop!), { timeout: 20_000 }).toBe(true);
+  // The pedestrian dropped a bag of cash that both players see; walking over it puts it in the wallet.
+  type Bags = { drops: { id: number; x: number; z: number }[]; cash: number };
+  await expect.poll(() => game(a, (g) => (g as unknown as Bags).drops.length), { timeout: 5_000 }).toBeGreaterThan(0);
+  const bag = await game(a, (g) => (g as unknown as Bags).drops[0]!.id);
+  await expect.poll(() => b.evaluate((id) => (window as unknown as { __game: Bags }).__game.drops.some((d) => d.id === id), bag), { timeout: 5_000 }).toBe(true);
+  const before = await game(a, (g) => (g as unknown as Bags).cash);
+  await expect.poll(async () => {
+    await a.evaluate((id) => {
+      const g = (window as unknown as { __game: Debug & Bags }).__game;
+      const me = g.self!;
+      const d = g.drops.find((q) => q.id === id);
+      if (!d) return g.press('KeyW', false);
+      g.setYaw(Math.atan2(-(d.x - me.x), -(d.z - me.z)));
+      g.press('KeyW', true);
+    }, bag);
+    return game(a, (g) => (g as unknown as Bags).cash);
+  }, { timeout: 30_000, intervals: [100] }).toBeGreaterThanOrEqual(before + 12);
+  await game(a, (g) => g.press('KeyW', false));
+  await expect.poll(() => b.evaluate((id) => (window as unknown as { __game: Bags }).__game.drops.some((d) => d.id === id), bag), { timeout: 5_000 }).toBe(false);
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();

@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { rubbleBox, rubbleHull, type Chunk } from './destruction';
 import { CASINO_STATICS } from './casino/geometry';
+import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
 import { shoreEdges, type BlockLayout } from './world/block';
 
 let ready: Promise<void> | null = null;
@@ -64,6 +65,7 @@ export class PhysicsWorld {
   private rubble = new Set<number>();
   private rubbleKeys = new Set<string>();
   private dirty = true;
+  private vaultDoor: RAPIER.Collider;
 
   constructor(layout: BlockLayout) {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
@@ -86,12 +88,27 @@ export class PhysicsWorld {
     }
     // The casino's pocket room, south of the map: floor, walls and the blackjack table.
     for (const b of CASINO_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // The bank's pocket room beside it, and its vault door (shut until the vault opens).
+    for (const b of BANK_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    const d = VAULT_DOOR_BOX;
+    this.vaultDoor = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz).setTranslation(d.x, d.y, d.z));
     this.controller = this.world.createCharacterController(CONTROLLER_OFFSET);
     this.controller.setSlideEnabled(true);
     this.controller.enableAutostep(0.3, 0.2, false);
     this.controller.enableSnapToGround(0.3);
     this.controller.setMaxSlopeClimbAngle((45 * Math.PI) / 180);
     this.refresh();
+  }
+
+  /** Opens or shuts the bank vault door. The server and every client switch it as the vault phase changes. */
+  setVaultOpen(open: boolean): void {
+    if (this.vaultDoor.isEnabled() === !open) return;
+    this.vaultDoor.setEnabled(!open);
+    this.dirty = true;
+  }
+
+  get vaultOpen(): boolean {
+    return !this.vaultDoor.isEnabled();
   }
 
   addCharacter(id: number, x: number, y: number, z: number): void {
