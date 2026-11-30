@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Destruction, CITY, MAINLAND } from '@game/shared';
 import { assemble, type KitPieces } from './assemble';
 import { buildCaps, chunkPart, compactIndex } from './chunk-skin';
-import { planBuilding, storeys, styleFor } from './plan';
+import { crownTiers, planBuilding, sides, storeys, styleFor } from './plan';
 // The real kit, generated the way the asset build generates it.
 import { buildKit } from '../../../../tools/assets/src/kit';
 
@@ -159,5 +159,20 @@ describe('café chunk skin', () => {
     for (const k of shown) expect(caps.across.get(k)).toContain(victim);
     // With nothing destroyed, no internal cap is drawn.
     expect(internal.filter((k) => (caps.across.get(k) ?? []).every((o) => o < 0)).length).toBe(0);
+  });
+
+  it('puts the resort tower\'s front on its south face and crowns it with two setback tiers', () => {
+    const tower = CITY.buildings.find((b) => b.id === 'casino')!;
+    expect(sides(tower, CITY).map((x) => x.street)).toEqual([false, false, true, false]);
+    const tiers = crownTiers(tower);
+    expect(tiers).toHaveLength(2);
+    expect(tiers[0]!.base).toBe(tower.h);
+    expect(tiers[1]!.base).toBe(tower.h + tiers[0]!.h);
+    expect(tiers[1]!.w).toBeLessThan(tiers[0]!.w);
+    const placed = planBuilding(tower, CITY);
+    const top = Math.max(...placed.map((p) => p.y));
+    expect(top).toBeGreaterThan(tower.h + tiers[0]!.h);
+    // Small casino buildings get no crown.
+    expect(crownTiers(CITY.buildings.find((b) => b.id === 'casino-fan-hall')!)).toEqual([]);
   });
 });

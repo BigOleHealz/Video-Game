@@ -20,6 +20,8 @@ export interface Footprint {
   name?: string;
   /** Pre-fractured into chunks that vehicles (and later weapons) can break. */
   destructible?: boolean;
+  /** The face that is the building's front, where it has no road to say so: its door, canopy and signs go there. */
+  front?: 'n' | 'e' | 's' | 'w';
 }
 
 export interface Road {
