@@ -174,7 +174,7 @@ export class PedestrianView {
         if (view.look >= POLICE_LOOK) this.armed?.remove(p.id);
         continue;
       }
-      if (view.loco) view.loco.crouch = crouched?.(p.id) ?? false;
+      if (view.loco) view.loco.crouch = (crouched?.(p.id) ?? false) || !!p.cower;
       view.loco?.update(dt, view.root.position);
       this.ragdolls?.afterAnimation(key);
       if (view.look >= POLICE_LOOK) {

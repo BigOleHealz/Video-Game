@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Buttons, initPhysics, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, BLAST_RADIUS, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH } from '@game/shared';
 import { Room } from './room';
+import { HONK_AFTER_TICKS } from './traffic';
+import { CALL_TICKS, COWER_CHANCE } from './pedestrians';
 
 beforeAll(() => initPhysics());
 
@@ -189,5 +191,120 @@ describe('pedestrians', () => {
     room.combat.blast(dead.x + 1, 0.7, dead.z, room.tick);
     expect(dead.health).toBe(0);
     expect(room.snapshotPeds().find((p) => p.id === dead.id)!.down).toBe(false);
+  });
+  it('a driver held up by someone standing in the road sounds the horn after a moment, in short blasts', () => {
+    const room = new Room();
+    const lane = room.traffic.lanes.find((l) => l.dz === -1 && l.ax === 2.5 && l.turns.length && l.length > 20)!;
+    for (let i = 0; i < 1000 && signalLight(lane.group, room.tick * TICK_DT) !== 'green'; i++) room.step();
+    const ped = room.peds.peds.get(room.peds.spawn(room.peds.nodes[0]!.id, true))!;
+    const at = { x: lane.ax, z: lane.az + lane.dz * (lane.length - 2) };
+    const car = room.traffic.spawn(lane, 1, true);
+    const horn = () => room.snapshotVehicles().find((v) => v.id === car)!.horn;
+    let stoppedAt = -1;
+    let firstHorn = -1;
+    const blasts: number[] = [];
+    let was = false;
+    run(room, 30 * 16, () => {
+      ped.x = at.x;
+      ped.z = at.z;
+      ped.speed = 0;
+      const v = room.sim.vehicles.get(car)!;
+      if (stoppedAt < 0 && v.speed < 0.1) stoppedAt = room.tick;
+      const h = !!horn();
+      if (h && firstHorn < 0) firstHorn = room.tick;
+      if (h && !was) blasts.push(room.tick);
+      was = h;
+    });
+    expect(ped.health).toBe(PED_HEALTH);
+    expect(stoppedAt).toBeGreaterThan(0);
+    // Not straight away: after the driver has waited, and more than once (but not leaning on it).
+    expect(firstHorn - stoppedAt).toBeGreaterThanOrEqual(HONK_AFTER_TICKS);
+    expect(blasts.length).toBeGreaterThanOrEqual(2);
+    expect(blasts.length).toBeLessThanOrEqual(4);
+  });
+
+  it('nobody honks while waiting in a queue at a red light', () => {
+    const room = new Room(undefined, { traffic: 10 });
+    let honks = 0;
+    run(room, 30 * 60, () => {
+      honks += room.snapshotVehicles().filter((v) => v.horn).length;
+    });
+    expect(honks).toBe(0);
+  });
+
+  it('some people close to gunfire cower where they stand for a few seconds, then run', () => {
+    const room = new Room(MAINLAND, { peds: 16 });
+    const people = [...room.peds.peds.values()];
+    const at = { x: people[0]!.x, z: people[0]!.z };
+    room.peds.alarm(at.x, at.z, 30, room.tick);
+    room.step();
+    const near = people.filter((p) => Math.hypot(p.x - at.x, p.z - at.z) < 9);
+    const snap = () => new Map(room.peds.snapshot().map((q) => [q.id, q]));
+    const cowering = people.filter((p) => snap().get(p.id)?.cower);
+    // Only the near ones, and not all of them.
+    expect(cowering.every((p) => near.includes(p))).toBe(true);
+    expect(people.filter((p) => Math.hypot(p.x - at.x, p.z - at.z) >= 9 && Math.hypot(p.x - at.x, p.z - at.z) < 30).every((p) => p.fleeUntil > room.tick && !snap().get(p.id)!.cower)).toBe(true);
+    // Force the case: a crowd standing right by the shot.
+    for (const p of people) {
+      p.x = at.x + (p.id % 4) - 1.5;
+      p.z = at.z + Math.floor((p.id % 16) / 4) - 1.5;
+      p.fleeUntil = 0;
+      p.cowerUntil = 0;
+    }
+    room.peds.alarm(at.x, at.z, 30, room.tick);
+    const down = people.filter((p) => (p.cowerUntil ?? 0) > room.tick);
+    expect(down.length).toBeGreaterThan(16 * COWER_CHANCE * 0.4);
+    expect(down.length).toBeLessThan(16 * Math.min(1, COWER_CHANCE * 2));
+    const where = new Map(down.map((p) => [p.id, { x: p.x, z: p.z }]));
+    run(room, 60);
+    for (const p of down) {
+      expect(Math.hypot(p.x - where.get(p.id)!.x, p.z - where.get(p.id)!.z)).toBeLessThan(0.05);
+      expect(snap().get(p.id)).toMatchObject({ cower: true, running: false });
+    }
+    // Shot while cowering: up and running at once.
+    room.peds.damage(down[0]!.id, 10, room.tick);
+    room.step();
+    expect(snap().get(down[0]!.id)).toMatchObject({ cower: false, running: true });
+    run(room, 6 * 30);
+    for (const p of down.slice(1)) expect(snap().get(p.id)!.cower).toBe(false);
+    expect(down.slice(1).some((p) => Math.hypot(p.x - where.get(p.id)!.x, p.z - where.get(p.id)!.z) > 5)).toBe(true);
+  });
+
+  /** A in clear view of the first pedestrian, 8 m behind them, firing into the air. */
+  const shootNear = () => {
+    const room = new Room(MAINLAND, { peds: 16, police: true });
+    const a = room.addPlayer();
+    const witness = [...room.peds.peds.values()][0]!;
+    room.sim.setPlayer(a.id, { x: witness.x, y: 0, z: witness.z + 8, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.receiveInputs(a.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, pitch: 1.2, view: room.tick, buttons: Buttons.Fire }]);
+    room.step();
+    room.receiveInputs(a.id, [{ seq: 2, moveX: 0, moveZ: 0, yaw: 0, pitch: 1.2, view: room.tick, buttons: 0 }]);
+    return { room, a, witness };
+  };
+
+  it('a witness to a shooting phones the police: a star once the call gets through', () => {
+    const { room, a, witness } = shootNear();
+    expect(room.peds.callers()).toEqual([witness.id]);
+    run(room, CALL_TICKS - 10);
+    expect(room.police.view(a.id, room.tick).stars).toBe(0);
+    run(room, 15);
+    expect(room.police.view(a.id, room.tick).stars).toBe(1);
+    expect(room.peds.callers()).toEqual([]);
+  });
+
+  it('a witness knocked down before getting through never calls, and nobody calls about shooting out of sight', () => {
+    const { room, a, witness } = shootNear();
+    run(room, 30);
+    room.peds.knockDown(witness.id, room.tick);
+    run(room, CALL_TICKS + 30);
+    expect(room.police.view(a.id, room.tick).stars).toBe(0);
+    // Far from everyone: no witness.
+    const lone = new Room(MAINLAND, { peds: 16, police: true });
+    const b = lone.addPlayer();
+    for (const p of lone.peds.peds.values()) p.x += 500;
+    lone.step();
+    lone.receiveInputs(b.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, pitch: 1.2, view: lone.tick, buttons: Buttons.Fire }]);
+    lone.step();
+    expect(lone.peds.callers()).toEqual([]);
   });
 });
