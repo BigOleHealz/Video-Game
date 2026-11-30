@@ -14,5 +14,13 @@
   "sprint": {
     "duration": 0.7,
     "groundSpeed": 5.379
+  },
+  "swim": {
+    "duration": 1.3333,
+    "groundSpeed": 0.0
+  },
+  "tread": {
+    "duration": 3.3333,
+    "groundSpeed": 0.0
   }
 }
