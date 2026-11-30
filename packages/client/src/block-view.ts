@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { shoreEdges, type BlockLayout, type ShoreEdge } from '@game/shared';
+import { edgeOf, sandParts, shoreMaterial } from './beach-shore';
 
 /**
  * GREYBOX for the slice while the building kit is made: plain massing boxes,
@@ -99,7 +100,7 @@ const SEAWALL_FOOT = WATER_LEVEL - 2.6;
  * The mainland's ground: sidewalk paving over the land, asphalt along each road's own span, paint,
  * and a concrete seawall round the edge. The bay itself is water/water.ts.
  */
-export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Material; sidewalk: THREE.Material; concrete: THREE.Material }): { group: THREE.Group; dispose(): void } {
+export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Material; sidewalk: THREE.Material; concrete: THREE.Material; sand: THREE.Material }): { group: THREE.Group; dispose(): void } {
   const group = new THREE.Group();
   group.name = 'streets';
   const geometries: THREE.BufferGeometry[] = [];
@@ -112,7 +113,11 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     mesh.receiveShadow = true;
     group.add(mesh);
   };
-  add(layout.lands.map((l) => groundRect(l.west, l.east, l.north, l.south, 0.01)), materials.sidewalk, 'sidewalk');
+  add(layout.lands.filter((l) => l.kind !== 'sand').map((l) => groundRect(l.west, l.east, l.north, l.south, 0.01)), materials.sidewalk, 'sidewalk');
+  // Beaches: sand, and a dune ridge over the seawall's collider that slopes into the water (beach-shore.ts).
+  const sands = layout.lands.filter((l) => l.kind === 'sand');
+  const shore = sands.length ? shoreMaterial(materials.sand) : null;
+  if (shore) add(sandParts(layout.lands), shore, 'sand');
   add(layout.roads.map((r) => (r.axis === 'ns' ? groundRect(r.at - r.width / 2, r.at + r.width / 2, r.from, r.to, 0.02) : groundRect(r.from, r.to, r.at - r.width / 2, r.at + r.width / 2, 0.021))), materials.asphalt, 'roads');
   // Seawall: a concrete wall just outside the land's edge, from below the water up to a low parapet.
   const t = SEAWALL_THICKNESS;
@@ -121,7 +126,7 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
   // and not along a bridge, whose own deck and parapets stand over open water (water/causeway.ts).
   const bridges = layout.lands.filter((l) => l.kind === 'bridge');
   const alongBridge = (e: ShoreEdge) => bridges.some((l) => (e.axis === 'z' ? (e.at === l.west || e.at === l.east) && e.from >= l.north && e.to <= l.south : (e.at === l.north || e.at === l.south) && e.from >= l.west && e.to <= l.east));
-  const walls = shoreEdges(layout.lands).filter((e) => !alongBridge(e)).map((e) => {
+  const walls = shoreEdges(layout.lands).filter((e) => !alongBridge(e) && !sands.some((l) => edgeOf(e, l))).map((e) => {
     const [a0, a1] = [e.from - t, e.to + t];
     const [b0, b1] = e.out > 0 ? [e.at, e.at + t] : [e.at - t, e.at];
     return e.axis === 'x' ? wall(a0, a1, b0, b1) : wall(b0, b1, a0, a1);
@@ -177,6 +182,7 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     dispose() {
       for (const g of geometries) g.dispose();
       paintMaterial.dispose();
+      shore?.dispose();
     },
   };
 }

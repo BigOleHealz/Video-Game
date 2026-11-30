@@ -6,5 +6,6 @@
   "sidewalk": { "source": "ambientCG", "asset": "Concrete031", "tile": 3.0, "note": "Sidewalks and open ground." },
   "asphalt": { "source": "ambientCG", "asset": "Asphalt031", "tile": 5.0, "note": "Roads." },
   "tile": { "source": "ambientCG", "asset": "Tiles107", "tile": 1.2, "note": "Shopfront bulkheads and café floor." },
-  "metal": { "source": "ambientCG", "asset": "Metal049A", "tile": 1.0, "note": "Painted metal: frames, railings, awnings, rooftop units." }
+  "metal": { "source": "ambientCG", "asset": "Metal049A", "tile": 1.0, "note": "Painted metal: frames, railings, awnings, rooftop units." },
+  "sand": { "source": "ambientCG", "asset": "Ground093C", "tile": 3.5, "note": "Pale beach sand with soft wind ripples, for Harbor Key's beach." }
 }

@@ -701,7 +701,7 @@ Materials come from the earlier GLB conversion of the same avatar. Built by `too
 
 ## materials (ambientCG, CC0)
 
-PBR texture sets for the building kit, streets and sidewalks, from ambientCG (https://ambientcg.com).
+PBR texture sets for the building kit, streets, sidewalks and the beach, from ambientCG (https://ambientcg.com).
 Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attribution not required; listed for provenance).
 
 | Material | ambientCG asset | Source page |
@@ -714,6 +714,7 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 | asphalt | Asphalt031 | https://ambientcg.com/view?id=Asphalt031 |
 | tile | Tiles107 | https://ambientcg.com/view?id=Tiles107 |
 | metal | Metal049A | https://ambientcg.com/view?id=Metal049A |
+| sand | Ground093C | https://ambientcg.com/view?id=Ground093C |
 
 Downloaded as the 1K-JPG sets by `tools/assets/src/import-materials.ts`, which resizes them to 1024 px and packs ambient occlusion, roughness and metalness into one `orm.jpg` per material (`assets/materials/<name>/`). The asset build re-encodes them as WebP at 1024 and 512 px.
 
