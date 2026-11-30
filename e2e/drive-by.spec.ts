@@ -52,15 +52,20 @@ test('a driver aims the sidearm out of the window and shoots another player, and
   const cheetah = () => game(a, (g) => g.vehicles.find((v) => v.id === 1)!);
   await expect.poll(async () => (await cheetah())?.wrecked, { timeout: 45_000 }).toBe(false);
 
-  // A gets into the Cheetah.
+  // A gets into a car by the Cheetah. Use takes the nearest car, which can be passing traffic (a carjack, which
+  // takes longer), and is ignored mid-stumble, so tap E again while A is still on foot. Never while seated: E gets out.
   await walkTo(a, cheetah, 4, 45_000);
-  await game(a, (g) => g.press('KeyE', true));
-  await a.waitForTimeout(100);
-  await game(a, (g) => g.press('KeyE', false));
-  await expect.poll(() => game(a, (g) => g.driving)).toBe(1);
+  await expect.poll(async () => {
+    if ((await game(a, (g) => g.driving)) !== 0) return true;
+    await game(a, (g) => g.press('KeyE', true));
+    await a.waitForTimeout(100);
+    await game(a, (g) => g.press('KeyE', false));
+    return false;
+  }, { timeout: 20_000, intervals: [3_000] }).toBe(true);
+  const seat = await game(a, (g) => g.driving);
 
   // B walks to about 7 m off the car's left flank (out of the driver's window).
-  const car = await cheetah();
+  const car = await a.evaluate((id) => (window as unknown as { __game: GameDebug }).__game.vehicles.find((v) => v.id === id)!, seat);
   const spot = { x: car.x - Math.cos(car.yaw) * 7, z: car.z + Math.sin(car.yaw) * 7 };
   await walkTo(b, async () => spot, 1.5, 45_000);
   await b.waitForTimeout(500);
@@ -91,7 +96,7 @@ test('a driver aims the sidearm out of the window and shoots another player, and
   }, { timeout: 20_000, intervals: [250] }).toBeLessThan(100);
   await game(a, (g) => { g.press('Mouse0', false); g.aiming = false; });
   // A is still at the wheel: shooting doesn't get you out of the car.
-  expect(await game(a, (g) => g.driving)).toBe(1);
+  expect(await game(a, (g) => g.driving)).toBe(seat);
   await expect.poll(async () => (await game(b, (g) => g.remotes.find((r) => r.vehicle !== 0)?.driveBy)) === undefined, { timeout: 10_000 }).toBe(true);
   expect(errors).toEqual([]);
   await a.context().close();
