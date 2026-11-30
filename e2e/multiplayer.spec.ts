@@ -354,6 +354,11 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   const bag = await game(a, (g) => (g as unknown as Bags).drops[0]!.id);
   await expect.poll(() => b.evaluate((id) => (window as unknown as { __game: Bags }).__game.drops.some((d) => d.id === id), bag), { timeout: 5_000 }).toBe(true);
   const before = await game(a, (g) => (g as unknown as Bags).cash);
+  // Stand the police down (P) so the officers stop shooting at A on the way, then sprint over (the nearest
+  // pedestrian with a clear line can be 35 m out once the server has run a while), walking the last few metres.
+  await game(a, (g) => g.press('KeyP', true));
+  await a.waitForTimeout(100);
+  await game(a, (g) => g.press('KeyP', false));
   await expect.poll(async () => {
     await a.evaluate((id) => {
       const g = (window as unknown as { __game: Debug & Bags }).__game;
@@ -361,11 +366,13 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
       const d = g.drops.find((q) => q.id === id);
       if (!d) return g.press('KeyW', false);
       g.setYaw(Math.atan2(-(d.x - me.x), -(d.z - me.z)));
+      g.press('ShiftLeft', Math.hypot(d.x - me.x, d.z - me.z) > 4);
       g.press('KeyW', true);
     }, bag);
     return game(a, (g) => (g as unknown as Bags).cash);
   }, { timeout: 30_000, intervals: [100] }).toBeGreaterThanOrEqual(before + 12);
   await game(a, (g) => g.press('KeyW', false));
+  await game(a, (g) => g.press('ShiftLeft', false));
   await expect.poll(() => b.evaluate((id) => (window as unknown as { __game: Bags }).__game.drops.some((d) => d.id === id), bag), { timeout: 5_000 }).toBe(false);
   expect(errors).toEqual([]);
   await a.context().close();
