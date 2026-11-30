@@ -166,6 +166,7 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
       return r.axis === 'ns' ? rect(r.at - r.width / 2, r.at + r.width / 2, from, to, 0.02) : rect(from, to, r.at - r.width / 2, r.at + r.width / 2, 0.021);
     }),
     ...layout.roads.flatMap((r) => (r.culDeSac ? [turningCircle(r)] : [])),
+    ...cornerFills(layout.roads, layout.lands.filter((l) => l.kind === 'bridge')),
   ], materials.asphalt, 'roads');
   // Lawns on the open ground (ground-zones.ts), a few centimetres proud of the paving, inside a low concrete edging.
   const lawns = lawnRects(layout);
@@ -266,6 +267,77 @@ const KERB_DROPPED = 0.035;
 const GUTTER_WIDTH = 0.4;
 /** How far the dropped kerb runs from a crossing road's edge: past the crosswalk (paint at 0.6..3.0 m). */
 const DROP_RUN = 3.4;
+/** Kerb corners at crossings are rounded to this radius (m): tight enough to keep the signal masts, 0.7 m in, on the pavement. */
+export const CORNER_RADIUS = 1.8;
+
+/** Where a corner's curve stands, in a north-south road's frame: [x, z] of point `phi` (0 at the crossing road's kerb, π/2 at this road's). */
+function cornerPoint(road: Road, side: -1 | 1, t0: number, dir: 1 | -1, phi: number, r: number): [number, number] {
+  const edge = road.at + side * (road.width / 2);
+  const cx = edge + side * CORNER_RADIUS;
+  const cz = t0 + dir * CORNER_RADIUS;
+  return [cx - side * Math.sin(phi) * r, cz - dir * Math.cos(phi) * r];
+}
+
+const CORNER_STEPS = 6;
+
+/** The kerb (and gutter) round one corner where a north-south road meets a crossing road: a quarter circle. */
+function cornerKerb(road: Road, side: -1 | 1, t0: number, dir: 1 | -1): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  const edge = road.at + side * (road.width / 2);
+  const [cx, cz] = [edge + side * CORNER_RADIUS, t0 + dir * CORNER_RADIUS];
+  for (let i = 0; i < CORNER_STEPS; i++) {
+    const phi = ((i + 0.5) / CORNER_STEPS) * (Math.PI / 2);
+    const [kx, kz] = cornerPoint(road, side, t0, dir, phi, CORNER_RADIUS - KERB_WIDTH / 2);
+    const [gx, gz] = cornerPoint(road, side, t0, dir, phi, CORNER_RADIUS + GUTTER_WIDTH / 2);
+    const mid = Math.atan2(kz - cz, kx - cx);
+    const step = Math.PI / 2 / CORNER_STEPS;
+    out.push(metreUvs(new THREE.BoxGeometry(KERB_WIDTH, KERB_DROPPED + 0.02, CORNER_RADIUS * step + 0.03).rotateY(-mid).translate(kx, (KERB_DROPPED - 0.02) / 2, kz)));
+    out.push(metreUvs(new THREE.BoxGeometry(GUTTER_WIDTH, 0.026, (CORNER_RADIUS + GUTTER_WIDTH) * step + 0.03).rotateY(-mid).translate(gx, 0.013, gz)));
+  }
+  return out;
+}
+
+/** Asphalt filling each rounded corner, between the square corner the roads leave and the kerb's curve. */
+export function cornerFills(roads: readonly Road[], bridges: readonly Land[]): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  for (const road of roads) {
+    if (road.axis !== 'ns') continue;
+    const overBridge = bridges.filter((l) => road.at > l.west && road.at < l.east).map((l) => [l.north, l.south] as const);
+    for (const side of [-1, 1] as const) {
+      const edge = road.at + side * (road.width / 2);
+      for (const o of roads) {
+        if (o.axis === road.axis || !(o.at > road.from && o.at < road.to && road.at >= o.from && road.at <= o.to)) continue;
+        if (!(side < 0 ? o.from < edge - 0.01 : o.to > edge + 0.01)) continue;
+        for (const [t0, dir] of [[o.at - o.width / 2, -1], [o.at + o.width / 2, 1]] as const) {
+          // Only where this road carries on past the crossing on that side, and not on a bridge.
+          if (dir < 0 ? t0 - CORNER_RADIUS < road.from : t0 + CORNER_RADIUS > road.to) continue;
+          if (overBridge.some(([a, b]) => t0 > a - CORNER_RADIUS && t0 < b + CORNER_RADIUS)) continue;
+          const pos: number[] = [];
+          for (let i = 0; i < CORNER_STEPS; i++) {
+            const [ax, az] = cornerPoint(road, side, t0, dir, (i / CORNER_STEPS) * (Math.PI / 2), CORNER_RADIUS);
+            const [bx, bz] = cornerPoint(road, side, t0, dir, ((i + 1) / CORNER_STEPS) * (Math.PI / 2), CORNER_RADIUS);
+            pos.push(edge, 0.02, t0, ax, 0.02, az, bx, 0.02, bz);
+          }
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          // Facing up whichever way round the fan winds.
+          for (let k = 0; k < pos.length; k += 9) {
+            const cross = (pos[k + 3]! - pos[k]!) * (pos[k + 8]! - pos[k + 2]!) - (pos[k + 5]! - pos[k + 2]!) * (pos[k + 6]! - pos[k]!);
+            if (cross > 0) for (const c of [0, 1, 2]) [pos[k + 3 + c], pos[k + 6 + c]] = [pos[k + 6 + c]!, pos[k + 3 + c]!];
+          }
+          g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+          g.setAttribute('uv', new THREE.Float32BufferAttribute(pos.flatMap((v, k) => (k % 3 === 0 ? [v, -pos[k + 2]!] : [])), 2));
+          // Indexed like the road rectangles it merges with.
+          g.setIndex(Array.from({ length: pos.length / 3 }, (_, k) => k));
+          out.push(g);
+        }
+      }
+    }
+  }
+  return out;
+}
+
 /** From a cul-de-sac road's end to where its edges meet the turning circle. */
 const CUL_DE_SAC_MOUTH = CUL_DE_SAC_RADIUS + Math.sqrt(CUL_DE_SAC_RADIUS ** 2 - 25) + 0.5;
 
@@ -322,13 +394,16 @@ export function kerbParts(roads: readonly Road[], bridges: readonly Land[]): THR
         .map((o) => [o.at - o.width / 2, o.at + o.width / 2] as const);
       const from = road.culDeSac === 'from' ? road.from + R + mouth : road.from;
       const to = road.culDeSac === 'to' ? road.to - R - mouth : road.to;
-      for (const [s, e] of subtract(from, to, [...crossings, ...overBridge])) {
-        // Dropped where the span starts or ends at a crossing.
-        const dropS = crossings.some(([, b]) => Math.abs(b - s) < 1e-6);
-        const dropE = crossings.some(([a]) => Math.abs(a - e) < 1e-6);
+      for (const [s0, e0] of subtract(from, to, [...crossings, ...overBridge])) {
+        // Dropped where the span starts or ends at a crossing, and rounded into the crossing road's kerb there.
+        const dropS = crossings.some(([, b]) => Math.abs(b - s0) < 1e-6);
+        const dropE = crossings.some(([a]) => Math.abs(a - e0) < 1e-6);
+        const s = s0 + (dropS ? CORNER_RADIUS : 0);
+        const e = e0 - (dropE ? CORNER_RADIUS : 0);
+        if (e <= s) continue;
         const pieces: [number, number, number][] = [];
-        const s1 = dropS ? Math.min(e, s + DROP_RUN) : s;
-        const e1 = dropE ? Math.max(s1, e - DROP_RUN) : e;
+        const s1 = dropS ? Math.min(e, s0 + DROP_RUN) : s;
+        const e1 = dropE ? Math.max(s1, e0 - DROP_RUN) : e;
         if (s1 > s) pieces.push([s, s1, KERB_DROPPED]);
         if (e1 > s1) pieces.push([s1, e1, KERB_HEIGHT]);
         if (e > e1) pieces.push([e1, e, KERB_DROPPED]);
@@ -338,6 +413,11 @@ export function kerbParts(roads: readonly Road[], bridges: readonly Land[]): THR
           parts.push(road.axis === 'ns' ? slab(k0, k1, a, b, -0.02, h) : slab(a, b, k0, k1, -0.02, h));
         }
         parts.push(road.axis === 'ns' ? slab(g0, g1, s, e, 0, 0.026) : slab(s, e, g0, g1, 0, 0.026));
+        // Each corner is shared with a crossing road's span: the north-south road draws its curve.
+        if (road.axis === 'ns') {
+          if (dropS) parts.push(...cornerKerb(road, side, s0, 1));
+          if (dropE) parts.push(...cornerKerb(road, side, e0, -1));
+        }
       }
     }
     if (road.culDeSac) {
