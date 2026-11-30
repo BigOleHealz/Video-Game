@@ -3,6 +3,9 @@ import { Buttons, initPhysics, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, BLAST_
 import { Room } from './room';
 import { CALL_TICKS, COWER_CHANCE } from './pedestrians';
 
+/** Minutes of simulated world in one test: ~2.5 s here, about twice that on a CI runner, so the 5 s default is too tight. */
+const LONG_SIM = 20_000;
+
 beforeAll(() => initPhysics());
 
 const run = (room: Room, ticks: number, each?: () => void) => {
@@ -48,7 +51,7 @@ describe('pedestrians', () => {
     });
     expect(moved.length).toBeGreaterThan(10);
     for (const p of room.peds.peds.values()) expect(p.speed).toBeLessThan(PED_WALK_SPEED * 1.2);
-  });
+  }, LONG_SIM);
 
   it('wait at the kerb until the traffic they cross has a red light', () => {
     const room = new Room();
