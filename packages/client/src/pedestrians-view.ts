@@ -117,6 +117,15 @@ export class PedestrianView {
     }
     if (this.disposed) return;
     await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('pedestrian warm-up failed', e));
+    // Compiling builds the shaders but doesn't upload meshes or textures; that waits for a body's first draw, so a new
+    // face walking (or driving) into view later still added GPU memory then. Draw the cast for a couple of frames, out
+    // of sight under the street, so every body is resident from here on.
+    if (!this.disposed) {
+      holder.position.set(0, -60, 0);
+      scene.add(holder);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      scene.remove(holder);
+    }
     holder.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
     holder.clear();
   }
