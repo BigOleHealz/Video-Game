@@ -550,6 +550,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   world.scene.add(sprintView.group);
   const sprintUi = new SprintUi(() => playerId);
   const zombieUi = new ZombieUi();
+  /** Whether this room plays Zombie Survival (from Hello): only then does the overlay show. */
+  let zombieRoom = false;
   let wasSeated = false;
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
@@ -710,6 +712,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       reconnectTries = 0;
       badge.joined(hello.roomName, hello.capacity);
       hud.police = hello.mode !== 'zombies';
+      // Zombie notices belong to zombie rooms; a Free Roam room's (an idle game nobody plays) would sit on screen for good.
+      zombieRoom = hello.mode === 'zombies';
+      if (!zombieRoom) zombieUi.update(null);
       // Remembered for this tab only, so a reload (or iOS discarding the tab) comes back to the same player.
       saveRejoin({ room: hello.room, resume: hello.resume });
       try { sessionStorage.removeItem('reloadedForVersion'); } catch { /* storage off */ }
@@ -836,7 +841,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       estateHouses.show(state.safes);
     },
     onZombie(state) {
-      zombieUi.update(state);
+      if (zombieRoom) zombieUi.update(state);
     },
     onSprint(state) {
       sprintUi.update(state);
