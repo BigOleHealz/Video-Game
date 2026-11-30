@@ -146,36 +146,96 @@ interface BikeModel {
   roll: number;
 }
 
+/** Paints one colour onto a (non-indexed copy of a) part, so parts of different colours merge into one mesh. */
+function painted(g: THREE.BufferGeometry, hex: number, at?: THREE.Matrix4): THREE.BufferGeometry {
+  const out = g.index ? g.toNonIndexed() : g.clone();
+  if (at) out.applyMatrix4(at);
+  const c = new THREE.Color(hex);
+  const n = out.getAttribute('position').count;
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  out.deleteAttribute('uv');
+  return out;
+}
+
+const merged = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry => {
+  const g = mergeGeometries(parts)!;
+  for (const p of parts) p.dispose();
+  return g;
+};
+
+const COLOURS = { deck: 0xb8743f, grip: 0x23282b, metal: 0x9aa1a4, urethane: 0xead27a, paint: 0x2f7f86, rubber: 0x1b1b1b } as const;
+
+/** Rides parked or standing still go into one instanced draw per kind; this many slots to start with. */
+const PARKED_SLOTS = 16;
+
 /**
- * The skateboards and bicycles: built once (a few merged meshes each), drawn where they stand or under their riders,
- * with the wheels turning and the cranks going round with the speed. Phone budget: 3 draw calls a board, 5 a bike.
+ * The skateboards and bicycles. Each kind is one merged, vertex-coloured mesh in one material. Everything standing
+ * still (in the racks, or dropped) is drawn as instances: one draw for all the boards and one for all the bikes. A
+ * ride in motion gets its own mesh (a bike's wheels and cranks turn). Rides past the draw distance aren't drawn,
+ * and they cast shadows only where props do.
  */
 export class RidesView {
   readonly group = new THREE.Group();
-  private readonly mats = {
-    deck: std({ color: 0xb8743f, roughness: 0.6 }),
-    grip: std({ color: 0x23282b, roughness: 0.95 }),
-    metal: std({ color: 0x9aa1a4, roughness: 0.35, metalness: 0.8 }),
-    urethane: std({ color: 0xead27a, roughness: 0.55 }),
-    paint: std({ color: 0x2f7f86, roughness: 0.4, metalness: 0.3 }),
-    rubber: std({ color: 0x1b1b1b, roughness: 0.9 }),
-  };
-  private readonly geo = { board: boardGeometry(), bike: bikeParts() };
+  private readonly material = std({ vertexColors: true, roughness: 0.55, metalness: 0.15 });
+  private readonly geo: { board: THREE.BufferGeometry; bikeBody: THREE.BufferGeometry; wheel: THREE.BufferGeometry; crank: THREE.BufferGeometry; bike: THREE.BufferGeometry };
   private readonly boards = new Map<number, THREE.Group>();
   private readonly bikes = new Map<number, BikeModel>();
+  private parkedBoards: THREE.InstancedMesh;
+  private parkedBikes: THREE.InstancedMesh;
+  private readonly m = new THREE.Matrix4();
+  private readonly n = new THREE.Matrix4();
 
-  constructor() {
+  constructor(private readonly quality: { propShadows: boolean; drawDistance: number } = { propShadows: true, drawDistance: Infinity }) {
     this.group.name = 'rides';
+    const b = boardGeometry();
+    const k = bikeParts();
+    const board = merged([painted(b.deck, COLOURS.deck), painted(b.grip, COLOURS.grip), painted(b.metal, COLOURS.metal), painted(b.wheels, COLOURS.urethane)]);
+    const at = (x: number, y: number, z: number) => new THREE.Matrix4().makeTranslation(x, y, z);
+    const bike = merged([
+      painted(k.frame, COLOURS.paint),
+      painted(k.dark, COLOURS.rubber),
+      painted(k.wheel, COLOURS.rubber, at(0, BIKE_WHEEL, BIKE_HALF)),
+      painted(k.wheel, COLOURS.rubber, at(0, BIKE_WHEEL, -BIKE_HALF)),
+      painted(k.crank, COLOURS.metal, at(0, CRANK_Y, 0.02)),
+    ]);
+    this.geo = { board, bike, bikeBody: merged([painted(k.frame, COLOURS.paint), painted(k.dark, COLOURS.rubber)]), wheel: painted(k.wheel, COLOURS.rubber), crank: painted(k.crank, COLOURS.metal) };
+    for (const g of [...Object.values(b), ...Object.values(k)]) g.dispose();
+    this.parkedBoards = this.instances(this.geo.board, PARKED_SLOTS);
+    this.parkedBikes = this.instances(this.geo.bike, PARKED_SLOTS);
+  }
+
+  private instances(geometry: THREE.BufferGeometry, slots: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(geometry, this.material, slots);
+    mesh.count = 0;
+    mesh.frustumCulled = false; // the instances move; their bounds would go stale
+    mesh.castShadow = this.quality.propShadows;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  /** Grows a parked pool when more rides stand still than it has slots. */
+  private room(mesh: THREE.InstancedMesh, need: number): THREE.InstancedMesh {
+    if (need <= mesh.instanceMatrix.count) return mesh;
+    this.group.remove(mesh);
+    mesh.dispose();
+    return this.instances(mesh.geometry, Math.max(need, mesh.instanceMatrix.count * 2));
+  }
+
+  private mesh(geometry: THREE.BufferGeometry): THREE.Mesh {
+    const m = new THREE.Mesh(geometry, this.material);
+    m.castShadow = this.quality.propShadows;
+    return m;
   }
 
   private board(id: number): THREE.Group {
     let g = this.boards.get(id);
     if (g) return g;
     g = new THREE.Group();
-    const b = this.geo.board;
     const inner = new THREE.Group();
-    inner.add(new THREE.Mesh(b.deck, this.mats.deck), new THREE.Mesh(b.grip, this.mats.grip), new THREE.Mesh(b.metal, this.mats.metal), new THREE.Mesh(b.wheels, this.mats.urethane));
-    for (const m of inner.children) m.castShadow = true;
+    inner.add(this.mesh(this.geo.board));
     inner.name = 'deck';
     g.add(inner);
     this.group.add(g);
@@ -188,18 +248,14 @@ export class RidesView {
     if (m) return m;
     const root = new THREE.Group();
     const body = new THREE.Group();
-    const b = this.geo.bike;
-    const frame = new THREE.Mesh(b.frame, this.mats.paint);
-    const dark = new THREE.Mesh(b.dark, this.mats.rubber);
     const wheels = [BIKE_HALF, -BIKE_HALF].map((z) => {
-      const w = new THREE.Mesh(b.wheel, this.mats.rubber);
+      const w = this.mesh(this.geo.wheel);
       w.position.set(0, BIKE_WHEEL, z);
       return w;
     });
-    const crank = new THREE.Mesh(b.crank, this.mats.metal);
+    const crank = this.mesh(this.geo.crank);
     crank.position.set(0, CRANK_Y, 0.02);
-    body.add(frame, dark, crank, ...wheels);
-    for (const c of body.children) c.castShadow = true;
+    body.add(this.mesh(this.geo.bikeBody), crank, ...wheels);
     root.add(body);
     this.group.add(root);
     m = { root, body, wheels, crank, roll: 0 };
@@ -207,12 +263,29 @@ export class RidesView {
     return m;
   }
 
-  /** Draws every ride this frame. Rides not listed are removed. */
-  update(rides: readonly RidePose[], dt: number): void {
+  /** Draws every ride this frame, from `camera` (rides past the draw distance are left out). Rides not listed are removed. */
+  update(rides: readonly RidePose[], dt: number, camera?: THREE.Vector3): void {
     const seen = new Set<number>();
-    for (const r of rides) {
-      seen.add(r.id);
+    const far = this.quality.drawDistance;
+    const near = camera ? rides.filter((r) => Math.hypot(r.x - camera.x, r.z - camera.z) < far) : rides;
+    // A ride standing still, on its wheels, needs nothing animated: it's an instance.
+    const still = (r: RidePose): boolean => Math.abs(r.speed) < 0.01 && !r.airborne && !r.grind && !r.trickTicks;
+    const parked = near.filter(still);
+    this.parkedBoards = this.room(this.parkedBoards, parked.filter((r) => r.kind !== RideKind.Bike).length);
+    this.parkedBikes = this.room(this.parkedBikes, parked.filter((r) => r.kind === RideKind.Bike).length);
+    let boards = 0;
+    let bikes = 0;
+    for (const r of near) {
       const a = rideAttitude(r);
+      if (still(r)) {
+        this.m.makeRotationY(r.kind === RideKind.Bike ? r.yaw : r.yaw + a.spin).setPosition(r.x, a.y, r.z);
+        this.n.makeRotationFromEuler(new THREE.Euler(a.pitch, 0, r.kind === RideKind.Bike ? 0 : a.flip));
+        this.m.multiply(this.n);
+        if (r.kind === RideKind.Bike) this.parkedBikes.setMatrixAt(bikes++, this.m);
+        else this.parkedBoards.setMatrixAt(boards++, this.m);
+        continue;
+      }
+      seen.add(r.id);
       if (r.kind === RideKind.Bike) {
         const m = this.bike(r.id);
         m.root.position.set(r.x, a.y, r.z);
@@ -231,6 +304,11 @@ export class RidesView {
         deck.position.y = a.flip ? DECK_TOP * 0.5 * Math.sin(a.flip / 2) : 0;
       }
     }
+    for (const [mesh, count] of [[this.parkedBoards, boards], [this.parkedBikes, bikes]] as const) {
+      mesh.count = count;
+      mesh.visible = count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
     for (const [id, g] of this.boards) if (!seen.has(id)) {
       this.group.remove(g);
       this.boards.delete(id);
@@ -247,10 +325,20 @@ export class RidesView {
     return m ? crankAngle(m.roll) : 0;
   }
 
+  /** Draw calls the rides cost this frame (without shadows), for tests. */
+  get draws(): number {
+    let n = (this.parkedBoards.visible ? 1 : 0) + (this.parkedBikes.visible ? 1 : 0);
+    for (const g of this.boards.values()) if (g.visible) n += 1;
+    for (const m of this.bikes.values()) if (m.root.visible) n += 4;
+    return n;
+  }
+
   dispose(): void {
     this.group.removeFromParent();
-    for (const g of [...Object.values(this.geo.board), ...Object.values(this.geo.bike)]) g.dispose();
-    for (const m of Object.values(this.mats)) m.dispose();
+    this.parkedBoards.dispose();
+    this.parkedBikes.dispose();
+    for (const g of Object.values(this.geo)) g.dispose();
+    this.material.dispose();
     this.boards.clear();
     this.bikes.clear();
   }
