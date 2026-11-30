@@ -11,7 +11,7 @@ const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 
 test.beforeAll(async () => {
-  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0' }, stdio: 'inherit' });
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0' }, stdio: 'ignore' });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
 });
 
@@ -122,12 +122,6 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   await a.waitForTimeout(300);
   expect(await game(a, (g) => g.casino?.phase)).toBe('betting');
   await game(b, (g) => g.casinoAction(1, 10));
-  for (let i = 0; i < 12; i++) {
-    const va = await game(a, (g) => ({ id: g.playerId, inside: g.casino?.inside, phase: g.casino?.phase, you: g.casino?.you, seats: g.casino?.seats.map((s) => [s.player, s.state]) }));
-    const vb = await game(b, (g) => ({ id: g.playerId, inside: g.casino?.inside, phase: g.casino?.phase, you: g.casino?.you, seats: g.casino?.seats.map((s) => [s.player, s.state]) }));
-    console.log(`[casino-debug] ${Date.now()} A=${JSON.stringify(va)} B=${JSON.stringify(vb)}`);
-    await a.waitForTimeout(500);
-  }
   await expect.poll(() => game(a, (g) => g.casino?.phase)).toBe('playing');
   await expect.poll(() => game(b, (g) => g.casino?.you.cash)).toBe(490);
 
