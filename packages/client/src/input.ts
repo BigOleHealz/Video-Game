@@ -9,6 +9,17 @@ import { TouchState } from './touch-controls';
 export const PITCH_LIMIT = 1.4;
 export const clampPitch = (pitch: number): number => Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch));
 
+/**
+ * Ticks (30 Hz) the body keeps facing the aim after the trigger is let go: about 0.6 s. Firing turns the body to the
+ * aim (movement.ts FACE_AIM); without the hold it whipped back to the direction of travel the moment the trigger
+ * came up, and between taps, so a player running one way and shooting another saw her head and chest snap back and
+ * forth. The hold is sent as the Aim button, which only turns the body, so the server agrees and nothing else changes.
+ */
+export const READY_TICKS = 18;
+
+/** The ready hold's ticks left after this sample: refilled while firing, else counting down. */
+export const readyHold = (left: number, firing: boolean): number => (firing ? READY_TICKS : Math.max(0, left - 1));
+
 /** Keys that never take the mouse back after leaving the window: letting go, the map, and the modifiers themselves. */
 const NO_RELOCK = new Set(['Escape', 'KeyM', 'MetaLeft', 'MetaRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'Tab']);
 
@@ -20,6 +31,8 @@ export class InputSampler {
   /** Written by the on-screen controls; idle on desktop. */
   readonly touch = new TouchState();
   private seq = 0;
+  /** Ticks left of facing the aim after the last shot (readyHold). */
+  private ready = 0;
   /** Use was pressed since the last sample (sent once as an edge event). */
   private usePressed = false;
   /** Space went down: a jump on foot, sent once per press (held, Space is still the handbrake and RISE). */
@@ -80,7 +93,7 @@ export class InputSampler {
     const clamp = (v: number): number => Math.max(-1, Math.min(1, v));
     const moveX = clamp((k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + t.moveX);
     const moveZ = clamp((k.has('KeyS') ? 1 : 0) - (k.has('KeyW') ? 1 : 0) + t.moveZ);
-    const buttons =
+    let buttons =
       (k.has('ShiftLeft') ? Buttons.Sprint : 0) |
       (k.has('AltLeft') ? Buttons.Walk : 0) |
       (k.has('Mouse0') ? Buttons.Fire : 0) |
@@ -93,6 +106,9 @@ export class InputSampler {
       t.buttons |
       (this.usePressed || this.touch.usePressed ? Buttons.Use : 0) |
       (this.jumpPressed || this.touch.jumpPressed ? Buttons.Jump : 0);
+    // On foot only: at the wheel Aim brings the sidearm out of the window, so a click there must not hold it out.
+    this.ready = this.touch.driving ? 0 : readyHold(this.ready, (buttons & Buttons.Fire) !== 0);
+    if (this.ready > 0) buttons |= Buttons.Aim;
     const select = this.select;
     this.usePressed = this.reloadPressed = this.switchPressed = this.policePressed = this.jumpPressed = false;
     this.select = undefined;

@@ -39,7 +39,6 @@ import { EstateUi } from './estate-ui';
 import { SprintUi } from './sprint-ui';
 import { SprintView } from './sprint-view';
 import { ZombieUi } from './zombie-ui';
-import { ZombieView } from './zombie-view';
 import { BankUi } from './bank-ui';
 import { BankRoom } from './bank-room';
 import { MarketUi } from './market-ui';
@@ -70,10 +69,11 @@ import { DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { PoliceLights } from './police-lights';
 import { CARBINE_MODEL, Weapons } from './weapons';
+import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { CloseCode } from '@game/shared';
+import { CloseCode, isGameMode, type GameMode } from '@game/shared';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
@@ -176,7 +176,9 @@ function blendPose(from: { x: number; z: number; yaw: number } | null, to: { x: 
 
 /** Where a world session goes: a room id ('' for quick join), and an earlier player to take back. */
 export interface WorldJoin {
+  /** '' for quick join into `mode`. */
   room: string;
+  mode: GameMode;
   resume?: string;
   /** The world ended without a page reload: back to the home screen, saying why (a full room, a stale build). */
   onExit(notice?: HomeNotice): void;
@@ -349,6 +351,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
 
   /** Avatars by player id. Built from the scanned model when the asset build exists, otherwise a dev-only capsule. */
   const avatars = new Map<number, THREE.Object3D>();
+  /** Drawn headings, eased so a body turning to the aim (or back) never snaps round in one frame. */
+  const bodyTurn = new BodyTurn();
   // Guns in hand. The muzzle-flash light costs a light in every lit shader, so Low goes without it.
   const weapons = new Weapons({ light: profile.tier !== 'low' });
   if (weapons.light) world.scene.add(weapons.light);
@@ -404,6 +408,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const removeAvatar = (id: number): void => {
     const avatar = avatars.get(id);
     if (!avatar) return;
+    bodyTurn.forget(id);
     world.scene.remove(avatar);
     avatars.delete(id);
     locomotion.get(id)?.dispose();
@@ -536,8 +541,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const sprintView = new SprintView();
   world.scene.add(sprintView.group);
   const sprintUi = new SprintUi(() => playerId);
-  const zombieView = new ZombieView();
-  world.scene.add(zombieView.group);
   const zombieUi = new ZombieUi();
   let wasSeated = false;
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
@@ -687,6 +690,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       resume = hello.resume;
       reconnectTries = 0;
       badge.joined(hello.roomName, hello.capacity);
+      hud.police = hello.mode !== 'zombies';
       // Remembered for this tab only, so a reload (or iOS discarding the tab) comes back to the same player.
       saveRejoin({ room: hello.room, resume: hello.resume });
       try { sessionStorage.removeItem('reloadedForVersion'); } catch { /* storage off */ }
@@ -884,14 +888,14 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       holdReconnect = 0;
       reconnectTimer = window.setTimeout(() => {
         if (ended) return;
-        connection = new Connection(serverUrl(), events, { room: roomId, resume });
+        connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume });
         connection.connect();
       }, wait);
     },
   };
   // Opened after the first frame (below): that frame compiles every shader, which can hold the page for longer than
   // the server waits for our Join on a slow device.
-  let connection = new Connection(serverUrl(), events, { room: roomId, resume });
+  let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume });
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
   const end = (notice?: HomeNotice): void => {
     if (ended) return;
@@ -1061,6 +1065,14 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get gore() { return gore ? { ...gore.marks, hits: gore.hits } : null; },
     get gaitSpeed() { return locomotion.get(playerId)?.speed ?? null; },
     get strafeWeights() { return locomotion.get(playerId)?.strafeWeights ?? null; },
+    /** The local body's drawn heading, and its head's facing in the world (yaw, rad), for tests of turning. */
+    get bodyYaw() {
+      const avatar = avatars.get(playerId);
+      const head = avatar?.getObjectByName('Bip01_Head');
+      if (!avatar) return null;
+      const f = head ? new THREE.Vector3(0, 0, 1).applyQuaternion(head.getWorldQuaternion(new THREE.Quaternion())) : null;
+      return { body: avatar.rotation.y, head: f ? Math.atan2(f.x, f.z) : null };
+    },
     remotes: [] as PlayerSnapshot[],
     press: (code: string, down: boolean) => input.press(code, down),
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
@@ -1242,7 +1254,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       seen.add(p.id);
       const avatar = avatarFor(p.id);
       avatar.position.set(p.x, p.y + swimLift(p), p.z);
-      avatar.rotation.y = p.yaw;
+      avatar.rotation.y = bodyTurn.yaw(p.id, p.yaw, frameDt, p.vehicle !== 0);
     }
     for (const id of [...avatars.keys()]) if (id !== playerId && id !== DEALER_ID && !seen.has(id)) removeAvatar(id);
     // The dealer stands behind the table while the gaming room is loaded.
@@ -1309,7 +1321,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const avatar = avatarFor(playerId);
       avatar.visible = !driving || canSit(playerId);
       avatar.position.set(visual.x, self.y + swimLift(self), visual.z);
-      avatar.rotation.y = visual.yaw;
+      avatar.rotation.y = bodyTurn.yaw(playerId, visual.yaw, frameDt, !!driving);
       // Our own boat: where prediction puts it, its trim and heel from the predicted hull.
       const ownBoat = driving ? boatPoses.findIndex((b) => b.id === driving) : -1;
       const hull = predictor.vehicle;
@@ -1623,7 +1635,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       // A fall shows the jump's air loop (past its take-off), and its landing.
       loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : jumper && isFalling(jumper) ? FALL_AIR + (jumper.move ?? 0) * TICK_DT : null;
-      loco.travel = jumper ? { yaw: jumper.yaw, vx: jumper.vx, vz: jumper.vz } : null;
+      // The legs pick their strafe from the heading the body is drawn at, so they turn with it.
+      loco.travel = jumper ? { yaw: avatar?.rotation.y ?? jumper.yaw, vx: jumper.vx, vz: jumper.vz } : null;
       const seating = seatings.get(id);
       loco.seated = seating && seating.seat.kind !== SeatKind.Stand ? 'drive' : null;
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
@@ -1824,8 +1837,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       input.touch.reloadLabel = !me.ride && hoops.isPlaying(playerId) ? 'PASS' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
-      zombieUi.frame(estimatedTick, predictor.state.x, predictor.state.z);
-      zombieView.update(predictor.state.x, predictor.state.z);
+      zombieUi.frame(estimatedTick);
     }
     frame.setNight(world.night);
     lamps.update(target);
@@ -1870,7 +1882,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     estateUi.dispose();
     sprintUi.dispose();
     zombieUi.dispose();
-    zombieView.dispose();
     sprintView.dispose();
     bankUi.dispose();
     bankRoom?.dispose();
@@ -1939,19 +1950,20 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
 
 /**
  * The page: the home screen, or straight into a room when the URL or this tab asks for one. `?play` quick-joins
- * (tests and links), `?room=bay-2` joins that room, and a rejoin saved before a reload (a deploy, a drop) goes back.
+ * (tests and links; `?play=zombies` into Zombie Survival), `?room=bay-2` joins that room, and a rejoin saved before a reload (a deploy, a drop) goes back.
  */
 function boot(): void {
   const params = new URLSearchParams(location.search);
   let session: WorldSession | null = null;
   let starting = false;
-  const enter = (room: string, resume?: string): void => {
+  const enter = (room: string, mode: GameMode, resume?: string): void => {
     if (starting || session) return;
     starting = true;
     hideHome?.();
     hideHome = null;
     void startWorld({
       room,
+      mode,
       ...(resume ? { resume } : {}),
       // The world has already torn itself down.
       onExit: (notice) => {
@@ -1971,11 +1983,13 @@ function boot(): void {
   let hideHome: (() => void) | null = null;
   const home = (notice?: HomeNotice): void => {
     hideHome?.();
-    hideHome = showHome({ onPlay: (room) => enter(room), ...(notice ? { notice } : {}) });
+    hideHome = showHome({ onPlay: (room, mode) => enter(room, mode), ...(notice ? { notice } : {}) });
   };
   const rejoin = takeRejoin();
-  if (rejoin) enter(rejoin.room, rejoin.resume);
-  else if (params.has('play') || params.has('room')) enter(params.get('room') ?? '');
+  // A rejoin names its room, and a room has its own mode, so the mode here only matters for quick join.
+  const playMode = params.get('play');
+  if (rejoin) enter(rejoin.room, 'free', rejoin.resume);
+  else if (params.has('play') || params.has('room')) enter(params.get('room') ?? '', isGameMode(playMode) ? playMode : 'free');
   else home();
 }
 
