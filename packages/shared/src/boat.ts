@@ -14,7 +14,7 @@ import { WATER_LEVEL } from './water';
  * `roll` the heel (positive to starboard).
  */
 
-export const VehicleModel = { Cheetah: 0, Paloma: 1 } as const;
+export const VehicleModel = { Cheetah: 0, Paloma: 1, JetSki: 2, Speedboat: 3, Rib: 4 } as const;
 
 export interface BoatSpec {
   halfWidth: number;
@@ -40,6 +40,8 @@ export interface BoatSpec {
   /** Bow-up trim at full speed and heel per (rad/s × m/s) of turn, rad. */
   trim: number;
   heel: number;
+  /** Most heel, rad: a cruiser stays nearly level, a jet ski leans hard into its turns. */
+  maxHeel: number;
   /** Getting aboard: how close to the hull (m), and where the helmsman steps off (to port). */
   boardRange: number;
   exitSide: number;
@@ -68,11 +70,102 @@ export const PALOMA: BoatSpec = {
   grip: 4.1,
   trim: 0.055,
   heel: 0.012,
+  maxHeel: 0.14,
   boardRange: 2,
   exitSide: 1,
 };
 
-const BOATS: Record<number, BoatSpec> = { [VehicleModel.Paloma]: PALOMA };
+/**
+ * A sit-down personal watercraft: the 2012 Sea-Doo GTI SE 130 model, 3.3 m. The real one
+ * tops out near 50 mph (22 m/s) and gets there in a few seconds; here it's 18 m/s, still the quickest
+ * thing on the bay. Small and light, so the helm bites at once, it carves (high rudder, quick response,
+ * a little less grip, so the stern steps out) and leans hard into turns. iBR-style braking stops it short.
+ */
+export const JET_SKI: BoatSpec = {
+  halfWidth: 0.62,
+  halfLength: 1.65,
+  halfHeight: 0.45,
+  centre: WATER_LEVEL + 0.2,
+  keel: WATER_LEVEL - 0.25,
+  ahead: 18,
+  astern: 2,
+  thrust: 4.6,
+  brake: 5.5,
+  drag: 1.3,
+  dragSpeed: 0.1,
+  rudder: 1.7,
+  flow: 1.8,
+  response: 4.8,
+  grip: 3.2,
+  trim: 0.07,
+  heel: 0.03,
+  maxHeel: 0.38,
+  boardRange: 1.4,
+  exitSide: 0.8,
+};
+
+/**
+ * The speedboat: an 8.5 m sport motor yacht (the ZEFIRO model), twin outdrives, about 40 kn flat out;
+ * 16 m/s here. Quicker and handier than the Paloma but still a deep-vee hull that tracks and leans
+ * only a little.
+ */
+export const SPEEDBOAT: BoatSpec = {
+  halfWidth: 1.35,
+  halfLength: 4.25,
+  halfHeight: 0.8,
+  centre: WATER_LEVEL + 0.2,
+  keel: WATER_LEVEL - 0.6,
+  ahead: 16,
+  astern: 2.5,
+  thrust: 3.4,
+  brake: 4,
+  drag: 0.9,
+  dragSpeed: 0.08,
+  rudder: 0.95,
+  flow: 3,
+  response: 2.8,
+  grip: 4.4,
+  trim: 0.08,
+  heel: 0.016,
+  maxHeel: 0.18,
+  boardRange: 2,
+  exitSide: 1,
+};
+
+/**
+ * A rigid inflatable patrol boat, 8 m (the "Patrol Speed Boat" model, untextured so it can be tinted).
+ * The tubes keep it stable and the deep-vee hull grips: it turns flatter and harder than the speedboat
+ * and runs about as fast (17 m/s, a little over 33 kn).
+ */
+export const RIB: BoatSpec = {
+  halfWidth: 0.76,
+  halfLength: 4,
+  halfHeight: 0.7,
+  centre: WATER_LEVEL + 0.15,
+  keel: WATER_LEVEL - 0.5,
+  ahead: 17,
+  astern: 2.5,
+  thrust: 3.8,
+  brake: 4.5,
+  drag: 1,
+  dragSpeed: 0.08,
+  rudder: 1.05,
+  flow: 3,
+  response: 3.2,
+  grip: 5.5,
+  trim: 0.06,
+  heel: 0.02,
+  maxHeel: 0.2,
+  boardRange: 1.8,
+  exitSide: 1,
+};
+
+const BOATS: Record<number, BoatSpec> = {
+  [VehicleModel.Paloma]: PALOMA,
+  [VehicleModel.JetSki]: JET_SKI,
+  [VehicleModel.Speedboat]: SPEEDBOAT,
+  [VehicleModel.Rib]: RIB,
+};
 
 export const isBoat = (v: Pick<VehicleState, 'model'>): boolean => !!v.model && v.model in BOATS;
 export const boatSpec = (v: Pick<VehicleState, 'model'>): BoatSpec => BOATS[v.model ?? -1] ?? PALOMA;
@@ -82,7 +175,6 @@ const MAX_SKID = 0.14;
 /** How fast the helm turns to the wheel input (1/s), and the trim and heel settle (1/s). */
 const HELM_RATE = 5;
 const ATTITUDE_RATE = 2.2;
-const MAX_HEEL = 0.14;
 /** Against a seawall or another hull: a little bounce, a little scrape, and the turn mostly killed. */
 const BOUNCE = 0.25;
 const SCRAPE = 0.15;
@@ -141,7 +233,7 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
 
   // Trim and heel: bow up as she gets going (a dip when she slows hard), leaning into the turn.
   const pitchTarget = -spec.trim * clamp(v.speed / spec.ahead, -0.4, 1);
-  const rollTarget = clamp(v.spin * v.speed * spec.heel, -MAX_HEEL, MAX_HEEL);
+  const rollTarget = clamp(v.spin * v.speed * spec.heel, -spec.maxHeel, spec.maxHeel);
   const k = 1 - Math.exp(-ATTITUDE_RATE * dt);
   v.pitch = approach(v.pitch, pitchTarget, k, ATTITUDE_GRID);
   v.roll = approach(v.roll, rollTarget, k, ATTITUDE_GRID);
