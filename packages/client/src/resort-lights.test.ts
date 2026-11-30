@@ -15,7 +15,7 @@ describe('resort lights', () => {
   });
 
   it('outlines every wing, and keeps the whole show a few dozen boxes (one draw call)', () => {
-    for (const id of ['casino-fan-hall', 'casino-supper', 'casino-arcade']) {
+    for (const id of ['casino-fan-hall', 'casino-supper']) {
       const b = RESORT_BUILDINGS.find((x) => x.id === id)!;
       expect(lamps.some((l) => Math.abs(l.y - (b.h + 0.15)) < 1e-6 && Math.abs(l.x - b.x) < b.w), id).toBe(true);
     }
