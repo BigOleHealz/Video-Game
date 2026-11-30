@@ -3,6 +3,8 @@ import { onLand } from './block';
 import { CITY } from './city';
 import { MAINLAND } from './mainland';
 import { mapPois, PoiKind } from './map';
+import { DIVE_TOWER } from '../dive';
+import { REEF } from '../reef';
 import { buildRoadGraph, routeAlongRoads, routeTo, straightRoute } from './route';
 
 describe('map places', () => {
@@ -31,12 +33,18 @@ describe('map places', () => {
       buildings: CITY.buildings.map((b) => (b.z < -380 ? { ...b, z: b.z + SHIFT } : b)),
     };
     const after = mapPois(moved);
-    for (const id of ['jetty', 'marina', 'high-dive', 'reef', 'estate-palazzo-mare']) {
+    // (The high dive and the reef sit at their own constants, which move with the island in the same change.)
+    for (const id of ['jetty', 'marina', 'estate-palazzo-mare']) {
       const was = pois.find((p) => p.id === id)!;
       const now = after.find((p) => p.id === id)!;
       expect(now.x, id).toBeCloseTo(was.x, 6);
       expect(now.z, id).toBeCloseTo(was.z + SHIFT, 6);
     }
+  });
+
+  it('puts the high dive and the reef where they are', () => {
+    expect(pois.find((p) => p.id === 'high-dive')).toMatchObject({ x: DIVE_TOWER.x, z: DIVE_TOWER.z });
+    expect(pois.find((p) => p.id === 'reef')).toMatchObject({ x: REEF.x, z: REEF.z, sea: true });
   });
 
   it('leaves out places whose land the layout lacks', () => {
