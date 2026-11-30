@@ -8,7 +8,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 // apart southward, so only ids 1 and 2 stand within reach of the middle board: the phone test (id 1) runs first and
 // leaves the board where it was, then the two-player test's A (id 2) takes it while B (id 3) watches. No traffic,
 // pedestrians or police.
-const PORT = 8798;
+const PORT = 8799;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 

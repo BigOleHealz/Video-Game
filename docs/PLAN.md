@@ -143,7 +143,7 @@ This makes it a real online game. It runs alongside M5 to M7 and touches mostly 
 A room manager (many rooms per process, one scheduler, `ROOM_CAPACITY` default 10, `MAX_ROOMS`), `Room.dispose()` with a leak test, a home screen with quick join (fullest room under its soft cap) and a room browser, a client world that starts and tears down without a reload, a 30 s reconnect grace, a graceful drain on deploy with automatic rejoin, a version-mismatch reload prompt, and a multi-room perf job (3 rooms of 10 bots at 0.5 CPU) that sets `MAX_ROOMS`.
 
 **O2. Accounts and persistence**
-Postgres behind a `Store` interface (in memory for dev and tests), Google sign-in, sessions, unique filtered usernames, guest play, signed join tickets, write-behind saves of cash, stats and unlocks, one session per account, privacy policy, terms and account deletion.
+Postgres behind a `Store` interface (in memory for dev and tests), Google sign-in, sessions, unique filtered usernames, account roles (player, tester, admin, owner), guest play, signed join tickets, write-behind saves of cash, stats and unlocks, one session per account, privacy policy, terms and account deletion.
 
 **O3. Friends and presence**
 Friends, requests, blocks, presence from game-server heartbeats, join a friend's room when there's space, invites, join privacy settings, name tags, the Tab scoreboard and an AFK kick.
@@ -152,7 +152,7 @@ Friends, requests, blocks, presence from game-server heartbeats, join a friend's
 Reports, mutes, admin kick, ban and rename, rate limits, then extra game services and regions registered with the directory when one instance fills.
 
 **O5. Player feature requests** (after O2)
-O5a: friends-only invite codes, a sandboxed triage step, owner approval, a sandboxed Claude build on its own branch, a preview and an owner merge. O5b: Stripe payments by tier with compute caps and refunds, once O5a has measured real build costs.
+O5a: free for accounts with the `tester` role or above (the owner promotes and demotes them), a sandboxed triage step, owner approval, a sandboxed Claude build on its own branch, a preview and an owner merge. O5b: Stripe payments by tier with compute caps and refunds, once O5a has measured real build costs.
 
 Character customization follows O2, with M6 or M7, once the character pipeline supports outfits.
 
