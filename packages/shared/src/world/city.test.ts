@@ -4,9 +4,9 @@ import { Simulation } from '../sim';
 import { TICK_DT } from '../constants';
 import { Buttons, MoveMode } from '../movement';
 import { BRIDGE_PARAPET } from '../bridge';
-import { onLand, shoreEdges, type Footprint } from './block';
+import { CUL_DE_SAC_RADIUS, onLand, shoreEdges, type Footprint } from './block';
 import { CAUSEWAY, CITY, EAST_QUAY, HARBOR_BEACH, HARBOR_KEY, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_STREETS_Z } from './city';
-import { MAINLAND_LAND } from './mainland';
+import { MAINLAND_LAND, STREETS_Z } from './mainland';
 import { buildSidewalks } from './sidewalks';
 
 beforeAll(() => initPhysics());
@@ -50,7 +50,34 @@ describe('city layout', () => {
     const avenue = roads.filter((r) => r.axis === 'ns' && r.at === 0);
     expect(avenue).toHaveLength(1);
     expect(avenue[0]!.from).toBe(LANTERN_STREETS_Z[0]! - avenue[0]!.width / 2);
-    expect(avenue[0]!.to).toBe(MAINLAND_LAND.south);
+    expect(avenue[0]!.to).toBe(STREETS_Z[STREETS_Z.length - 1]! + avenue[0]!.width / 2);
+  });
+
+  it('runs no road into the bay or onto the beach: each end meets a crossing, carries on over land, or turns in a cul-de-sac', () => {
+    const solid = (x: number, z: number) => lands.some((l) => l.kind !== 'sand' && x > l.west && x < l.east && z > l.north && z < l.south);
+    for (const r of roads) {
+      for (const [end, dir] of [[r.from, -1], [r.to, 1]] as const) {
+        const label = `${r.axis} ${r.at} end ${end}`;
+        // Ends at a crossing road's far kerb (a T-junction or a corner).
+        const atCrossing = roads.some((o) => o.axis !== r.axis && Math.abs(o.at + dir * (o.width / 2) - end) < 1e-9 && r.at >= o.from && r.at <= o.to);
+        if (atCrossing) continue;
+        if (r.culDeSac === (dir < 0 ? 'from' : 'to')) {
+          // The turning circle and a strip of pavement round it stand on land.
+          const c = end - dir * CUL_DE_SAC_RADIUS;
+          for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) {
+            const along = c + Math.cos(a) * (CUL_DE_SAC_RADIUS + 1.5);
+            const across = r.at + Math.sin(a) * (CUL_DE_SAC_RADIUS + 1.5);
+            expect(r.axis === 'ns' ? solid(across, along) : solid(along, across), label).toBe(true);
+          }
+          continue;
+        }
+        // Otherwise the road carries on onto land (a bridge, the quay): its whole width just past the end is ground.
+        for (const off of [-r.width / 2 + 0.5, 0, r.width / 2 - 0.5]) {
+          const t = end + dir * 1;
+          expect(r.axis === 'ns' ? solid(r.at + off, t) : solid(t, r.at + off), label).toBe(true);
+        }
+      }
+    }
   });
 
   it('has a shore everywhere except where the causeway and the beach join', () => {
