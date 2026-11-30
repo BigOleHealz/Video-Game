@@ -51,7 +51,14 @@ export const Buttons = {
   Dive: 1 << 8,
   /** Edge event: Space or the touch JUMP button went down. On foot it jumps (jump.ts); at the water it vaults in. */
   Jump: 1 << 9,
+  /** Held: aiming (right mouse, or the touch SCOPE button). On foot the body faces where the camera aims, as it does while firing. */
+  Aim: 1 << 10,
 } as const;
+
+/** Firing or aiming on foot: the body turns to face the aim instead of the direction of travel, so the gun points where the shots go. */
+export const FACE_AIM = Buttons.Fire | Buttons.Aim;
+
+const wrapAngle = (a: number): number => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
 export function createPlayerState(x = 0, z = 0): PlayerState {
   return { x, y: 0, z, vx: 0, vz: 0, yaw: 0 };
@@ -77,12 +84,15 @@ export function stepPlayer(state: PlayerState, input: InputCommand, dt: number):
   const vx = state.vx + (targetVx - state.vx) * blend;
   const vz = state.vz + (targetVz - state.vz) * blend;
   const moving = Math.hypot(vx, vz) > 0.05;
+  // Shots and swings leave along the camera yaw (combat.aimRay), so while firing or aiming the body faces that
+  // way too. Facing the direction of travel instead let a strafing player shoot sideways out of their shoulder.
+  const aiming = (input.buttons & FACE_AIM) !== 0;
   return {
     x: state.x + vx * dt,
     y: state.y,
     z: state.z + vz * dt,
     vx,
     vz,
-    yaw: moving ? Math.atan2(-vx, -vz) : state.yaw,
+    yaw: aiming ? wrapAngle(input.yaw) : moving ? Math.atan2(-vx, -vz) : state.yaw,
   };
 }
