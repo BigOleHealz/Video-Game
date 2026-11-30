@@ -46,11 +46,18 @@ test('a second player\'s gunfire is heard after the first tap', async ({ browser
   }, { timeout: 60_000 }).toBeGreaterThan(0);
   await a.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', false));
 
-  // M mutes and unmutes.
+  // M opens the map and must leave the sound alone (it used to mute too, and the mute stuck across reloads).
   await b.keyboard.press('KeyM');
+  await b.waitForTimeout(300);
+  expect((await audio(b))?.muted).toBe(false);
+  await b.keyboard.press('KeyM');
+  // N mutes and unmutes, and so does the sound button.
+  await b.keyboard.press('KeyN');
   await expect.poll(async () => (await audio(b))?.muted, { timeout: 30_000 }).toBe(true);
-  await b.keyboard.press('KeyM');
+  await expect(b.locator('.snd')).toHaveText(/SOUND OFF/);
+  await b.locator('.snd').click();
   await expect.poll(async () => (await audio(b))?.muted, { timeout: 30_000 }).toBe(false);
+  await expect(b.locator('.snd')).toHaveText(/SOUND ON/);
 
   // Leaving the page frees the audio context.
   await b.evaluate(() => dispatchEvent(new Event('pagehide')));
