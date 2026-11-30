@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { FUEL_STATICS, PELICAN_PUMPS, PUMP_ISLANDS_X } from '@game/shared';
+import { DOCK_PUMP_STATICS, FUEL_STATICS, PELICAN_PUMPS, PUMP_ISLANDS_X } from '@game/shared';
 
 const std = (color: number, roughness: number, metalness = 0): THREE.MeshStandardNodeMaterial => new THREE.MeshStandardNodeMaterial({ color, roughness, metalness });
 
@@ -36,6 +36,12 @@ export class FuelView {
           dark.push(box(0.08, 0.3, 0.12, b.x + side * (b.hx + 0.04), b.y - 0.15, b.z + 0.32));
         }
       }
+    }
+    // The East Quay fuel dock: one pump post on the jetty head, the same white cabinet and red crown.
+    for (const b of DOCK_PUMP_STATICS) {
+      white.push(box(b.hx * 2, b.hy * 2 - 0.25, b.hz * 2, b.x, b.y - 0.125, b.z));
+      red.push(box(b.hx * 2 + 0.04, 0.25, b.hz * 2 + 0.04, b.x, b.y + b.hy - 0.125, b.z));
+      dark.push(box(0.3, 0.26, 0.03, b.x, b.y + 0.3, b.z - b.hz - 0.015));
     }
     // Columns stand on the islands, beyond the pumps, so they need no collision of their own.
     for (const x of PUMP_ISLANDS_X) {

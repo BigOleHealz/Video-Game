@@ -291,7 +291,10 @@ export class Simulation {
     }
     const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
     if (v && v.driver === id && isBoat(v)) {
-      stepBoat(v, { throttle: -input.moveZ, steer: input.moveX }, dt, this.physics, this.hooks);
+      // An empty tank: the helm still answers, the screw doesn't.
+      const throttle = v.fuel === 0 ? 0 : -input.moveZ;
+      stepBoat(v, { throttle, steer: input.moveX }, dt, this.physics, this.hooks);
+      stepFuel(v, throttle, dt, true);
       p.x = v.x;
       p.y = v.y;
       p.z = v.z;
