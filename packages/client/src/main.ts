@@ -665,6 +665,8 @@ async function main(): Promise<void> {
     /** Ragdolls: limp bodies drawn, how many of them simulate, and how many have gone limp since load. */
     get seaLife() { return { drawn: seaLife.drawn, bites: seaLife.bites }; },
     marine: [] as MarineSnapshot[],
+    /** The tick `marine` was sampled at (what this client was drawing then). */
+    marineTick: 0,
     get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
     get seaWarm() { return !haveAssets || seaLife.allWarm; },
@@ -994,6 +996,7 @@ async function main(): Promise<void> {
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
     const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.marine = animals;
+    debug.marineTick = estimatedTick - INTERP_DELAY_TICKS;
     if (haveAssets) {
       // Warm each species the first time one comes within drawing range.
       for (const a of animals) {
