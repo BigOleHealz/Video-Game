@@ -232,6 +232,14 @@ export class GameAudio {
     this.play(vehicle ? 'metal-hit' : `${name}-hit`, at, PROFILES.melee);
   }
 
+  /**
+   * A bare-fist punch landing on someone. There's no punch recording yet: the bat's hit on a body, quieter and pitched
+   * up, reads as a fist (a stand-in until a CC0 punch take is added).
+   */
+  punch(at: { x: number; y: number; z: number }): void {
+    if (this.listener) this.play('bat-hit', at, PROFILES.melee, { level: 0.55, rate: 1.4 });
+  }
+
   /** Other players' shots and every explosion in a snapshot. */
   snapshot(snap: SnapshotAudio, selfId: number): void {
     const listener = this.listener;

@@ -128,7 +128,12 @@ export class Room {
       else this.combat.hurt(target, damage, tick);
     };
     // A driver who went for the carjacker lands punches; in a car, the punch reaches through the door.
-    this.peds.onPunch = (_ped, player, tick) => this.combat.hurt(player, PUNCH_DAMAGE, tick);
+    // A fighter's punch: the swing goes out as it's thrown, the hit (and the damage) as it lands.
+    this.peds.onSwing = (ped) => this.combat.addSwing({ attacker: ped, kind: 'swing', target: 0 });
+    this.peds.onPunch = (ped, player, tick) => {
+      this.combat.hurt(player, PUNCH_DAMAGE, tick);
+      this.combat.addSwing({ attacker: ped, kind: 'person', target: player });
+    };
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
     this.towers = new Towers(this.sim);
