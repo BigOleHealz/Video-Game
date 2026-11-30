@@ -1,6 +1,7 @@
 import {
   BANK_DOOR,
   isDown,
+  CHEETAH,
   Buttons,
   CASINO_DOOR,
   MAX_CHUNKS_PER_SNAPSHOT,
@@ -22,16 +23,21 @@ import {
   type PedSnapshot,
   type PlayerSnapshot,
   type VehicleSnapshot,
+  type VehicleState,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Casino, type CasinoOptions } from './casino';
 import { Combat } from './combat';
 import { Traffic } from './traffic';
-import { Pedestrians } from './pedestrians';
+import { Pedestrians, PUNCH_DAMAGE } from './pedestrians';
 import { Police } from './police';
 import { Economy } from './economy';
 import { TRAFFIC_ID_BASE } from './traffic';
 
+/** Sideways speed (m/s) a driver is thrown from their door at. */
+const EJECT_SHOVE = 3.2;
+/** The driver's seat sits this far ahead of the car's centre (the client draws them there too). */
+const DRIVER_SEAT_FORWARD = 0.22;
 /** Closing speed (m/s) at which a rammed traffic car loses its driver's control and is left to the physics. */
 export const TRAFFIC_KNOCKOUT_SPEED = 4;
 
@@ -102,6 +108,8 @@ export class Room {
       if (p.vehicle) this.combat.damageVehicle(p.vehicle, damage, tick);
       else this.combat.hurt(target, damage, tick);
     };
+    // A driver who went for the carjacker lands punches; in a car, the punch reaches through the door.
+    this.peds.onPunch = (_ped, player, tick) => this.combat.hurt(player, PUNCH_DAMAGE, tick);
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
     this.bank = new Bank(this.sim, {
@@ -189,17 +197,57 @@ export class Room {
         // Taking a traffic car from its driver is theft.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
         if (now && now !== was && now >= TRAFFIC_ID_BASE && now < PED_ID_BASE) this.police.record(player.id, 'theft', this.tick);
+        if (now && now !== was) this.pullOutDriver(now, player.id);
         player.ack = input.seq;
       }
     }
     this.sim.stepUnoccupied(TICK_DT);
     this.traffic.step(this.tick);
+    this.bailOut();
     this.peds.step(this.tick);
     this.police.step(this.tick);
     this.combat.step(this.tick);
     this.economy.step(this.tick);
     this.casino.step(this.tick);
     this.bank.step(this.tick);
+  }
+
+  /** Where a car's driver gets out: beside the driver's (left) door, level with the seat. */
+  private driverDoor(v: VehicleState): { x: number; z: number; lx: number; lz: number } {
+    const fx = -Math.sin(v.yaw);
+    const fz = -Math.cos(v.yaw);
+    // The car's left is (fz, -fx) in this frame (its right is (-fz, fx)).
+    const lx = fz;
+    const lz = -fx;
+    const out = CHEETAH.halfWidth + 0.45;
+    return { x: v.x + lx * out + fx * DRIVER_SEAT_FORWARD, z: v.z + lz * out + fz * DRIVER_SEAT_FORWARD, lx, lz };
+  }
+
+  /**
+   * A player just took car `id`: whoever was at the wheel is dragged out and thrown down beside the
+   * driver's door, then gets up to run or to go for the thief.
+   */
+  private pullOutDriver(id: number, thief: number): void {
+    const v = this.sim.vehicles.get(id);
+    if (!v?.occupant) return;
+    const door = this.driverDoor(v);
+    const look = v.occupant - 1;
+    v.occupant = 0;
+    // Thrown clear of the door, carrying a little of the car's motion.
+    const carVx = -Math.sin(v.yaw) * v.speed;
+    const carVz = -Math.cos(v.yaw) * v.speed;
+    this.peds.eject(door.x, door.z, v.yaw, look, this.tick, { x: door.lx * EJECT_SHOVE + carVx * 0.5, z: door.lz * EJECT_SHOVE + carVz * 0.5 }, thief);
+  }
+
+  /** Traffic drivers abandon a burning car and run. */
+  private bailOut(): void {
+    for (const v of this.sim.vehicles.values()) {
+      if (!v.occupant || ((v.health ?? VEHICLE_HEALTH) > 0 && !v.wrecked)) continue;
+      const door = this.driverDoor(v);
+      const look = v.occupant - 1;
+      v.occupant = 0;
+      this.peds.eject(door.x, door.z, v.yaw + Math.PI / 2, look, this.tick, null);
+    }
   }
 
   /** Destroyed chunks this player hasn't been sent yet (a joiner gets the whole log, in pieces). Marks them sent. */
@@ -235,7 +283,7 @@ export class Room {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
-      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked,
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0,
     }));
   }
 }
