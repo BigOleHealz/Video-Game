@@ -45,4 +45,24 @@ describe('stepPlayer', () => {
     for (let i = 0; i < 60; i++) s = stepPlayer(s, { seq: i, moveX: 0, moveZ: 0, yaw: 2, buttons: 0 }, TICK_DT);
     expect(s.yaw).toBeCloseTo(0, 5);
   });
+
+  // Regression: the body faced the direction of travel while shots left along the camera yaw, so a player
+  // strafing or running past a target shot one way while facing another.
+  it('faces the aim, not the direction of travel, while firing or aiming', () => {
+    for (const held of [Buttons.Fire, Buttons.Aim]) {
+      let s = createPlayerState();
+      // Camera looks north (yaw 0), the player strafes east.
+      for (let i = 0; i < 30; i++) s = stepPlayer(s, { seq: i, moveX: 1, moveZ: 0, yaw: 0, buttons: held }, TICK_DT);
+      expect(s.vx).toBeGreaterThan(RUN_SPEED * 0.9);
+      expect(s.yaw).toBeCloseTo(0, 5);
+      // Standing still and firing turns to face the shot, and keeps that facing after letting go.
+      for (let i = 0; i < 30; i++) s = stepPlayer(s, { seq: i, moveX: 0, moveZ: 0, yaw: 2.5 + 2 * Math.PI, buttons: held }, TICK_DT);
+      expect(s.yaw).toBeCloseTo(2.5, 5);
+      for (let i = 0; i < 5; i++) s = stepPlayer(s, { seq: i, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }, TICK_DT);
+      expect(s.yaw).toBeCloseTo(2.5, 5);
+      // Letting go while moving turns back to the direction of travel.
+      for (let i = 0; i < 30; i++) s = stepPlayer(s, { seq: i, moveX: 1, moveZ: 0, yaw: 0, buttons: 0 }, TICK_DT);
+      expect(s.yaw).toBeCloseTo(-Math.PI / 2, 2);
+    }
+  });
 });

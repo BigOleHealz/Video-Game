@@ -1,6 +1,14 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CASINO_DOOR, FOUNTAIN, VALET_STAND } from '@game/shared';
+import type { AssetLibrary } from './assets';
+
+/** The museum scan of the Young Centaur (CC0, Wawel Royal Castle): a bronze-toned figure on the fountain's top. */
+export const CENTAUR_MODEL = 'young-centaur';
+/** How tall the statue stands on its pedestal, metres. */
+const CENTAUR_HEIGHT = 2.3;
+/** The top of the pedestal's stem. */
+const PEDESTAL_TOP = 2.25;
 
 const std = (color: number, roughness: number, metalness = 0, emissive = 0x000000, emissiveIntensity = 1): THREE.MeshStandardNodeMaterial =>
   new THREE.MeshStandardNodeMaterial({ color, roughness, metalness, emissive, emissiveIntensity });
@@ -33,14 +41,19 @@ function streaks(): THREE.CanvasTexture {
 /**
  * Palma de Sal's forecourt: the tiered centaur fountain in the middle of the valet loop, the valet stand and the
  * gold bollards round the loop. Collision matches FORECOURT_STATICS in shared. Built once with the world: five draws
- * and eight small jets. The centaur is an abstract gold figure made of primitives, a placeholder for a sculpted model.
+ * and eight small jets. The centaur is the scanned museum statue once it loads; without assets (or while it loads) an
+ * abstract gold figure made of primitives stands in.
  */
 export class CasinoForecourtView {
   readonly group = new THREE.Group();
   private readonly materials: THREE.Material[] = [];
   private readonly water = streaks();
 
-  constructor(shadows: boolean) {
+  /** The statue, once loaded: its geometry and textures belong to the asset library, not to this view. */
+  private statue: THREE.Object3D | null = null;
+  private disposed = false;
+
+  constructor(shadows: boolean, assets: AssetLibrary | null = null, lod = 0) {
     this.group.name = 'palma-forecourt';
     const { x: fx, z: fz } = FOUNTAIN;
     const stone: THREE.BufferGeometry[] = [];
@@ -59,7 +72,8 @@ export class CasinoForecourtView {
     marble.push(cylinder(FOUNTAIN.basin, FOUNTAIN.basin + 0.1, 0.7, fx, 0, fz, 32));
     marble.push(cylinder(0.95, 1.05, 0.55, fx, 0.7, fz), cylinder(0.65, 0.85, 0.5, fx, 1.2, fz));
     gold.push(cylinder(0.14, 0.2, 0.55, fx, 1.7, fz, 12));
-    gold.push(...this.centaur(fx, 2.25, fz));
+    const scanned = !!assets?.has(CENTAUR_MODEL);
+    if (!scanned) gold.push(...this.centaur(fx, PEDESTAL_TOP, fz));
     // Eight bollards with lamp heads round the outside of the loop, clear of the door and the valet.
     for (let i = 0; i < 8; i++) {
       const a = Math.PI / 2 + ((i + 0.5) / 8) * Math.PI * 2;
@@ -117,6 +131,36 @@ export class CasinoForecourtView {
     for (const j of jets) j.dispose();
     this.group.add(jetMesh);
     this.materials.push(waterMat);
+
+    if (scanned) {
+      void assets!
+        .instantiate(CENTAUR_MODEL, lod)
+        .then((model) => {
+          if (this.disposed) return;
+          // Fit to the pedestal: a fixed height, standing on its top, centred over the stem. The scan faces -Z, so turn it to face the street (+Z).
+          model.rotation.y = Math.PI / 2;
+          model.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(model);
+          const centre = box.getCenter(new THREE.Vector3());
+          const k = CENTAUR_HEIGHT / (box.max.y - box.min.y);
+          model.scale.setScalar(k);
+          model.position.set(fx - centre.x * k, PEDESTAL_TOP - box.min.y * k, fz - centre.z * k);
+          model.traverse((o) => {
+            o.castShadow = shadows;
+            o.receiveShadow = true;
+          });
+          this.statue = model;
+          this.group.add(model);
+        })
+        .catch((e: unknown) => {
+          console.warn('centaur statue failed to load; using the stand-in', e);
+          if (this.disposed) return;
+          const stand = mergeGeometries(this.centaur(fx, PEDESTAL_TOP, fz), false)!;
+          const mat = std(0xd6b256, 0.3, 0.85);
+          this.materials.push(mat);
+          this.group.add(new THREE.Mesh(stand, mat));
+        });
+    }
   }
 
   /** An abstract rearing centaur, in gold: a horse's body and legs, an upright torso, a head and raised arms. */
@@ -159,6 +203,9 @@ export class CasinoForecourtView {
   }
 
   dispose(): void {
+    this.disposed = true;
+    // The statue shares the asset library's geometry and textures: leave those to it.
+    if (this.statue) this.group.remove(this.statue);
     this.group.traverse((o) => {
       const mesh = o as THREE.Mesh;
       mesh.geometry?.dispose();
