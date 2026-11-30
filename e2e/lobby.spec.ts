@@ -29,6 +29,8 @@ test('the home screen lists rooms, Play joins one, and the menu leaves for home 
   expect(first).toMatchObject({ status: 'connected', room: 'bay-1' });
   await expect(page.locator('.rb span')).toContainText('Bay 1');
   await expect(page.locator('.home')).toHaveCount(0);
+  // The renderer's canvas plus the minimap's and the full map's.
+  const canvases = await page.locator('canvas').count();
 
   // Leave: the world is torn down (no canvas, no debug hook) and the home screen is back, on the same page.
   await page.evaluate(() => { (window as unknown as { marker: number }).marker = 7; });
@@ -45,7 +47,8 @@ test('the home screen lists rooms, Play joins one, and the menu leaves for home 
   const second = (await debug(page))!;
   expect(second.room).toBe('bay-1');
   expect(second.playerId).not.toBe(first.playerId);
-  expect(await page.locator('canvas').count()).toBe(1);
+  // A fresh world, with nothing left over from the first.
+  expect(await page.locator('canvas').count()).toBe(canvases);
   expect(errors).toEqual([]);
 });
 
@@ -53,8 +56,14 @@ test('a dropped connection reconnects to the same player, in place', async ({ pa
   await page.goto('http://127.0.0.1:5173/?play&quality=low');
   await expect.poll(async () => (await debug(page))?.snapshots ?? 0, { timeout: 30_000 }).toBeGreaterThan(2);
   const before = (await debug(page))!;
-  await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.dropConnection());
-  await expect.poll(async () => (await debug(page))?.status).toMatch(/disconnected/);
+  // Watched from inside the page: the client retries after half a second, which a poll from here can miss.
+  const dropped = await page.evaluate(async () => {
+    const g = (window as unknown as { __game: GameDebug }).__game;
+    g.dropConnection();
+    for (let i = 0; i < 500 && !/disconnected/.test(g.status); i++) await new Promise((r) => setTimeout(r, 10));
+    return g.status;
+  });
+  expect(dropped).toMatch(/disconnected/);
   // Back on a new socket as the same player, without reloading the page.
   await expect.poll(async () => (await debug(page))?.status, { timeout: 15_000 }).toBe('connected');
   const after = (await debug(page))!;

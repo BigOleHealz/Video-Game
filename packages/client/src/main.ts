@@ -777,9 +777,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       reconnectTimer = window.setTimeout(() => {
         if (ended) return;
         connection = new Connection(serverUrl(), events, { room: roomId, resume });
+        connection.connect();
       }, Math.min(4000, 500 + tries * 500));
     },
   };
+  // Opened after the first frame (below): that frame compiles every shader, which can hold the page for longer than
+  // the server waits for our Join on a slow device.
   let connection = new Connection(serverUrl(), events, { room: roomId, resume });
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
   const end = (notice?: HomeNotice): void => {
@@ -1629,6 +1632,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     lamps.update(target);
     diveView.update(camera.position);
     frame.render();
+    if (!connection.started) connection.connect();
   });
 
   const onOrientation = (): void => void setTimeout(() => dispatchEvent(new Event('resize')), 200);
