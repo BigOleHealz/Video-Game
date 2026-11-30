@@ -280,7 +280,7 @@ async function main(): Promise<void> {
    * only the styles in view are drawn. fleets[0] is the scanned supercar (the layout's own car and the police); until a
    * style's model loads its cars ride in that fleet (a dev box until even that loads).
    */
-  const fleets = STYLES.map((style) => new CarFleet(48, placeholderMaterial, style));
+  const fleets = STYLES.slice(0, profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style));
   const fleet = fleets[0]!;
   for (const f of fleets) world.scene.add(f.group);
   const fleetCars = fleets.map(() => [] as CarPose[]);
@@ -321,11 +321,15 @@ async function main(): Promise<void> {
   // Patrol boats carry a bar on the cabin roof. No real light from these: two more point lights would change every shader.
   const boatLights = new PoliceLights(4, (boat, out) => marine.matrixOf(boat.id, out), false, () => marine.roof);
   world.scene.add(boatLights.group);
-  if (haveAssets) {
-    for (const f of fleets) {
-      if (assets.has(f.style.model)) void assets.instantiate(f.style.model, profile.tier === 'high' ? 0 : 1).then((model) => f.setModel(model)).catch((e: unknown) => console.warn(`car ${f.style.id} failed to load`, e));
-    }
-  }
+  // The Cheetah loads at once; each other style loads when its first car comes into the world, so a quiet street downloads fewer models.
+  const fleetRequested = fleets.map(() => false);
+  const loadFleet = (i: number): void => {
+    const f = fleets[i]!;
+    if (fleetRequested[i] || !haveAssets || !assets.has(f.style.model)) return;
+    fleetRequested[i] = true;
+    void assets.instantiate(f.style.model, profile.tier === 'high' ? 0 : 1).then((model) => f.setModel(model)).catch((e: unknown) => console.warn(`car ${f.style.id} failed to load`, e));
+  };
+  loadFleet(0);
   const carPoses: CarPose[] = [];
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
   const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
@@ -1162,7 +1166,8 @@ async function main(): Promise<void> {
     });
     for (const list of fleetCars) list.length = 0;
     for (const car of carPoses) {
-      const f = styleIndexFor(car.id, car.police);
+      const f = styleIndexFor(car.id, car.police, profile.carStyles);
+      if (f > 0 && !fleetRequested[f] && Math.hypot(car.x - camera.position.x, car.z - camera.position.z) < profile.carRange) loadFleet(f);
       fleetCars[fleets[f]!.loaded ? f : 0]!.push(car);
     }
     fleets.forEach((f, i) => f.update(fleetCars[i]!, frameDt, camera, profile.carRange));
