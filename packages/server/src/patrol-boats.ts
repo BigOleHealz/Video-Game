@@ -1,5 +1,6 @@
 import {
   BAY_BOUNDS,
+  BOAT_SHOAL_DEPTH,
   boatSpec,
   createBoat,
   createRng,
@@ -11,6 +12,7 @@ import {
   officerShotCooldown,
   officerShotDamage,
   onLandOrWall,
+  seabedY,
   PALOMA,
   POLICE_LOOK,
   starsFor,
@@ -271,11 +273,12 @@ export class PatrolBoats {
     return true;
   }
 
-  /** Open water at (x, z), at least `clear` from any land and inside the bay. */
+  /** Open water at (x, z), at least `clear` from any land, inside the bay, and not a beach's shallows (where hulls ground). */
   private wet(x: number, z: number, clear: number): boolean {
     const { west, east, north, south } = BAY_BOUNDS;
     if (x < west + clear || x > east - clear || z < north + clear || z > south - clear) return false;
-    return !onLandOrWall(this.sim.layout.lands, x, z, clear);
+    const lands = this.sim.layout.lands;
+    return !onLandOrWall(lands, x, z, clear) && seabedY(lands, x, z) < WATER_LEVEL - BOAT_SHOAL_DEPTH - 0.5;
   }
 
   private standDown(b: PatrolBoat, v: VehicleState): void {

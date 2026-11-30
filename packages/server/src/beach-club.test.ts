@@ -54,10 +54,23 @@ describe('Beach Club', () => {
     expect(me().y).toBeCloseTo(CLUB_PIT.floor, 1);
     expect(me().mode).toBeUndefined();
     // North, up the treads and out onto the dance floor.
-    walk(0, 3);
+    for (let i = 0; i < 10 && me().z > CLUB_POOL.z - CLUB_POOL.d / 2 - 0.5; i++) walk(0, 0.5);
     expect(me().z).toBeLessThan(CLUB_POOL.z - CLUB_POOL.d / 2);
     expect(me().z).toBeGreaterThan(CLUB_STAGE.z + CLUB_STAGE.d / 2);
     expect(me().y).toBeCloseTo(CLUB_DECK.y, 1);
+  });
+
+  it('wades through the pool slower than walking on the sand', () => {
+    const deck = setup();
+    deck.put(40.5, -191, 0);
+    deck.walk(Math.PI, 1);
+    const pool = setup();
+    pool.put(CLUB_POOL.x, CLUB_POOL.z - 1, CLUB_PIT.floor);
+    pool.walk(Math.PI, 1);
+    const onDeck = deck.me().z + 191;
+    const inPool = pool.me().z - (CLUB_POOL.z - 1);
+    expect(inPool).toBeGreaterThan(0.3);
+    expect(inPool).toBeLessThan(onDeck * 0.75);
   });
 
   it('falls off the edge of the pool into the water, and lands on its floor', () => {

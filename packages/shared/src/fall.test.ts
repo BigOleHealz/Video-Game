@@ -79,6 +79,17 @@ describe('falling', () => {
     sim.dispose();
   });
 
+  it("wading down a beach into the bay never counts as a fall (the slope has no collider)", () => {
+    const { sim, run } = standing(72, 0, -240);
+    for (let i = 0; i < 240; i++) {
+      const me = run(ahead(EAST));
+      expect(me.mode === MoveMode.Fall).toBe(false);
+      if (me.mode === MoveMode.Swim) break;
+    }
+    expect(sim.players.get(1)!.mode).toBe(MoveMode.Swim);
+    sim.dispose();
+  });
+
   it('a jump off a ledge comes down to the ground below, not to the height it took off from', () => {
     const { sim, run } = standing(SHELF.x, SHELF_TOP, SHELF.z);
     run(ahead(WEST), 4);
