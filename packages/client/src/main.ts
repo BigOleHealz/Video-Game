@@ -757,16 +757,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Whether this player's saved choice has been carried to the server yet (once per join). */
   let policeSynced = false;
   // P is the same switch: remember what it makes of it.
-  input.onPolice = () => { if (!zombieRoom) savePolicePreference(!policeOn); };
+  input.onPolice = () => savePolicePreference(!policeOn);
   const syncPolice = (wanted: { phase: string } | undefined): void => {
     if (!wanted) return;
     const server = wanted.phase !== 'off';
-    if (zombieRoom) {
-      // Officers fight the infected beside you in Zombie Survival; there is no wanted level to switch.
-      policeSwitch.lock('Not in Zombie Survival: the police are on your side.');
-      return;
-    }
-    policeSwitch.lock(null);
     if (!policeSynced) {
       policeSynced = true;
       // A new player starts with the police off: switch them on again if that is what the player chose last time.

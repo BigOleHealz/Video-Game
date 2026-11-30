@@ -463,8 +463,7 @@ export class Room {
         const self: PlayerState = this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
         const unarmed = spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping ? Buttons.Reload : 0)) } : input, this.tick);
-        // No police in Zombie Survival: the switch that turns heat on does nothing there.
-        if (input.buttons & Buttons.Police && this.mode !== 'zombies') this.police.toggle(player.id);
+        if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
         if (now && now !== was) {
