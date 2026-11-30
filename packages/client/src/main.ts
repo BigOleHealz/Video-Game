@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
+import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
 import { COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -424,7 +424,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // Up a bridge's ramps they pitch with its grade.
   const decks = bridgesOf(CITY.lands);
   const carGroundTilt = (x: number, z: number, yaw: number) =>
-    bridgeSurface(decks, x, z) !== undefined ? roadTilt(decks, x, z, yaw) : carTilt(CITY.lands, x, z, yaw, CHEETAH.halfLength, CHEETAH.halfWidth);
+    bridgeSurface(decks, x, z) !== undefined ? roadTilt(decks, x, z, yaw, sim.physics.bridgeAngles) : carTilt(CITY.lands, x, z, yaw, CHEETAH.halfLength, CHEETAH.halfWidth);
   for (const f of fleets) f.ground = carGroundTilt;
   const fleetCars = fleets.map(() => [] as CarPose[]);
   /** Boats, their wakes and bow waves. */
@@ -769,7 +769,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       selfSnap = self;
       predictor ??= new Predictor(sim, playerId);
       const was = predictor.state ? { x: predictor.state.x, z: predictor.state.z } : null;
-      predictor.reconcile({ ...self }, snapshot.vehicles, snapshot.ack);
+      predictor.reconcile({ ...self }, snapshot.vehicles, snapshot.ack, snapshot.bridges && { states: snapshot.bridges, tick: snapshot.tick });
       // A reconcile that moves the raw prediction is a misprediction (no input runs in between). Keep the last
       // few over 3 cm for tests: the netcode e2e prints them when the drawn pose jumps back.
       const now = predictor.state;
@@ -783,7 +783,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       casinoUi.update(state);
       if (state.inside) {
         if (!casinoRoom) {
-          casinoRoom = new CasinoRoom(profile.tier !== 'low');
+          casinoRoom = new CasinoRoom(profile.tier !== 'low', haveAssets ? assets : null);
           world.scene.add(casinoRoom.group);
         }
         casinoRoom.showTable(state);
@@ -1451,8 +1451,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     }
     // Inside the gaming room the orbit camera stays within its walls and ceiling.
     if (casino) {
-      camera.position.x = Math.max(CASINO_ROOM.x - CASINO_ROOM.hx + 0.4, Math.min(CASINO_ROOM.x + CASINO_ROOM.hx - 0.4, camera.position.x));
-      camera.position.z = Math.max(CASINO_ROOM.z - CASINO_ROOM.hz + 0.4, Math.min(CASINO_ROOM.z + CASINO_ROOM.hz - 0.4, camera.position.z));
+      camera.position.x = Math.max(CASINO_BOUNDS.west + 0.4, Math.min(CASINO_BOUNDS.east - 0.4, camera.position.x));
+      camera.position.z = Math.max(CASINO_BOUNDS.north + 0.4, Math.min(CASINO_BOUNDS.south - 0.4, camera.position.z));
       camera.position.y = Math.min(CASINO_ROOM.height - 0.4, camera.position.y);
     }
     // In the bank it stays on its side of the vault wall: the lobby or the vault.
@@ -1585,7 +1585,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         return;
       }
       const boat = boatPoses.find((b) => b.id === vid);
-      if (boat) seatings.set(id, { boat: true, vid, seat: boatSeat(boat.model), steer, roof: Infinity });
+      if (boat) seatings.set(id, { boat: true, vid, seat: boatSeat(boat.model, boat.police), steer, roof: Infinity });
     };
     for (const p of remotes) if (p.vehicle && avatars.get(p.id)?.visible) seatIn(p.id, p.vehicle);
     if (driving && avatars.get(playerId)?.visible) seatIn(playerId, driving);
@@ -1793,6 +1793,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // Keep the bay out of the hulls afloat (a sinking one fills).
     bay?.setHulls(boatPoses.filter((v) => !v.wrecked).map((v) => ({ x: v.x, z: v.z, yaw: v.yaw, halfLength: boatSpec(v).halfLength, halfWidth: boatSpec(v).halfWidth })), camera.position);
     causeway?.setNight(world.night);
+    // The drawbridges' leaves where the prediction has them (the own car drives on them), the gates on game time.
+    causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
     resortTower?.setNight(world.night);

@@ -1,4 +1,8 @@
 import {
+  boatSpec,
+  stepBridge,
+  tallBoatAt,
+  type Bridge,
   BANK_DOOR,
   isDown,
   isDead,
@@ -135,6 +139,8 @@ export class Room {
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
+  /** Whether the drawbridges open (false holds them down: a test that walks the causeway). */
+  readonly drawbridges: boolean;
   readonly marine: Marine;
   /** Cash wallets and bags on the ground. */
   readonly economy: Economy;
@@ -148,7 +154,7 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number }; armory?: Armory } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean } = {}) {
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
     this.props = new Props(this.sim);
@@ -219,6 +225,7 @@ export class Room {
       this.combat.addSwing({ attacker: ped, kind: 'person', target: player });
     };
     // Sea life; tests ask for it (or build their own) so sharks don't come for every swimmer.
+    this.drawbridges = options.drawbridges ?? true;
     const sea = options.marine ? {} : { sharks: 0, pods: 0, manatees: 0 };
     this.marine = new Marine(this.sim, createRng((options.seed ?? 1) + 17), sea, { hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick), wound: (id, tick) => this.combat.wound(id, tick) });
     this.combat.marine = this.marine;
@@ -387,6 +394,9 @@ export class Room {
 
   step(): void {
     this.tick++;
+    // The bridges' leaves: up on their schedule, or early for a tall boat at the opening; everything moves on them.
+    if (this.drawbridges) this.sim.physics.bridges.forEach((b, i) => stepBridge(this.sim.bridgeStates[i]!, this.tick, this.tallBoatAt(b)));
+    this.sim.setBridgeTick(this.tick);
     for (const player of this.players.values()) {
       // Normally one input per tick. After a stall, catch up on the backlog a few at a
       // time rather than dropping it (old game issue #470: dropping caused snapbacks).
@@ -612,6 +622,14 @@ export class Room {
     return this.marine.snapshot(p?.x ?? 0, p?.z ?? 0, id);
   }
 
+  /** A boat too tall for the closed deck at a bridge's opening, waiting or passing under. */
+  private tallBoatAt(b: Bridge): boolean {
+    for (const v of this.sim.vehicles.values()) {
+      if (isBoat(v) && !v.wrecked && tallBoatAt(b, v.x, v.z, boatSpec(v).airDraft)) return true;
+    }
+    return false;
+  }
+
   snapshotVehicles(): VehicleSnapshot[] {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
@@ -620,6 +638,7 @@ export class Room {
       ...(v.model ? { model: v.model } : {}),
       ...(v.dents ? { dents: v.dents } : {}),
       ...(v.flats ? { flats: v.flats } : {}),
+      ...(v.vy !== undefined ? { vy: v.vy } : {}),
     }));
   }
 }

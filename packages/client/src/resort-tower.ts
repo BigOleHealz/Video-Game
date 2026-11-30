@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, float, fract, mix, smoothstep, uniform, vec3 } from 'three/tsl';
-import { RESORT_TOWER } from '@game/shared';
+import { RESORT_BUILDINGS, RESORT_TOWER, type Footprint } from '@game/shared';
 
 /** How many steps the shaft is built in: each is one storey's worth of turn (about 3.4 m of a 96 m shaft). */
 const SHAFT_STEPS = 28;
@@ -41,6 +41,33 @@ export interface TowerGeometry {
   /** Height above the ground and the stage (0 shaft, 1.. crown) of each vertex. */
   info: Float32Array;
   index: Uint32Array;
+}
+
+/** The wings as gold glass boxes: walls (stage 0, height in info.x) and a flat roof (stage 10), in the tower's own vertex layout. */
+export function wingsGeometry(buildings: readonly Footprint[] = RESORT_BUILDINGS): TowerGeometry {
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  const info: number[] = [];
+  const idx: number[] = [];
+  const quad = (pts: [number, number, number][], n: [number, number, number], stage: number): void => {
+    const base = pos.length / 3;
+    for (const p of pts) {
+      pos.push(...p);
+      nrm.push(...n);
+      info.push(p[1], stage);
+    }
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  for (const b of buildings) {
+    if (b.id === 'casino' || !b.bespoke) continue;
+    const x0 = b.x - b.w / 2, x1 = b.x + b.w / 2, z0 = b.z - b.d / 2, z1 = b.z + b.d / 2, h = b.h;
+    quad([[x1, 0, z0], [x1, h, z0], [x1, h, z1], [x1, 0, z1]], [1, 0, 0], 0);
+    quad([[x0, 0, z1], [x0, h, z1], [x0, h, z0], [x0, 0, z0]], [-1, 0, 0], 0);
+    quad([[x0, 0, z0], [x0, h, z0], [x1, h, z0], [x1, 0, z0]], [0, 0, -1], 0);
+    quad([[x1, 0, z1], [x1, h, z1], [x0, h, z1], [x0, 0, z1]], [0, 0, 1], 0);
+    quad([[x0, h, z1], [x1, h, z1], [x1, h, z0], [x0, h, z0]], [0, 1, 0], 10);
+  }
+  return { position: new Float32Array(pos), normal: new Float32Array(nrm), info: new Float32Array(info), index: new Uint32Array(idx) };
 }
 
 /** Builds the whole tower as one indexed mesh: the facets between every pair of floor plates, and a roof on each stage. */
@@ -110,6 +137,7 @@ export class ResortTower {
   readonly group = new THREE.Group();
   private night = uniform(0);
   private geometry: THREE.BufferGeometry;
+  private wings: THREE.BufferGeometry;
   private material: THREE.MeshStandardNodeMaterial;
 
   constructor() {
@@ -142,6 +170,18 @@ export class ResortTower {
     mesh.castShadow = true;
     mesh.receiveShadow = false;
     this.group.add(mesh);
+    const w = wingsGeometry();
+    this.wings = new THREE.BufferGeometry();
+    this.wings.setAttribute('position', new THREE.BufferAttribute(w.position, 3));
+    this.wings.setAttribute('normal', new THREE.BufferAttribute(w.normal, 3));
+    this.wings.setAttribute('info', new THREE.BufferAttribute(w.info, 2));
+    this.wings.setIndex(new THREE.BufferAttribute(w.index, 1));
+    this.wings.computeBoundingSphere();
+    const wingMesh = new THREE.Mesh(this.wings, m);
+    wingMesh.name = 'resort-tower:wings';
+    wingMesh.castShadow = true;
+    wingMesh.receiveShadow = false;
+    this.group.add(wingMesh);
   }
 
   /** 0 by day to 1 at night. */
@@ -151,6 +191,7 @@ export class ResortTower {
 
   dispose(): void {
     this.geometry.dispose();
+    this.wings.dispose();
     this.material.dispose();
   }
 }

@@ -8,6 +8,9 @@ import {
   isDead,
   routableLanes,
   signalLight,
+  gateLines,
+  gatesDown,
+  LeafPhase,
   TICK_DT,
   turnPose,
   VEHICLE_HEALTH,
@@ -64,6 +67,8 @@ const COMFORT_BRAKE = 3.5;
 const MAX_BRAKE = 8;
 /** Bumper-to-bumper gap a car keeps when queued. */
 const STANDING_GAP = 2.2;
+/** Traffic heeds a bridge's gates from this far off either end of the bridge (m). */
+const GATE_REACH = 60;
 /** A car stopped this long behind other traffic (gridlock in a box) ignores traffic briefly. */
 const STUCK_TICKS = 300;
 /** Stopped this long behind a parked car near a junction, a car goes round it anyway. */
@@ -306,6 +311,9 @@ export class Traffic {
       // Turning left across oncoming traffic: wait at the line until the other side is clear.
       else if (next?.kind === 'left' && toStop < 6 && this.oncoming(v)) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, toStop - 0.3)));
     }
+    // A bridge's gates coming down or down: stop at them (just too close to stop as they start down, carry on across).
+    const gate = this.gateAhead(v);
+    if (gate < Infinity) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, gate - 0.3)));
     // A siren coming: pull over to the kerb and stop until it has gone by (not in the middle of a junction).
     // A tyre shot out: pull over to the kerb and stop for good (drive() then leaves the car there).
     if (v.flats) d.yielding = YIELD_HOLD_TICKS;
@@ -330,6 +338,26 @@ export class Traffic {
     // Only gridlock inside a junction box: a queue at a red light waits its turn (ignoring it rammed the car in front).
     else if (d.stopped > STUCK_TICKS && gap < Infinity && d.turn >= 0) d.unstick = UNSTICK_TICKS;
     this.advance(v, d, v.speed * TICK_DT);
+  }
+
+  /**
+   * Distance (m) to a bridge's gate line ahead this car must stop at, or Infinity: on a bridge's approach heading for
+   * its opening with the gates down, unless the gates have only just started down and it couldn't stop in time.
+   */
+  private gateAhead(v: VehicleState): number {
+    const bridges = this.sim.physics.bridges;
+    const north = -Math.cos(v.yaw);
+    for (let i = 0; i < bridges.length; i++) {
+      const b = bridges[i]!;
+      const s = this.sim.bridgeStates[i];
+      if (!s || !gatesDown(s) || Math.abs(v.x - b.x) > b.width / 2 || v.z > b.south + GATE_REACH || v.z < b.north - GATE_REACH) continue;
+      const lines = gateLines(b);
+      const d = north < -0.5 ? v.z - lines.south : north > 0.5 ? lines.north - v.z : -1;
+      if (d < 0) continue;
+      if (s.phase === LeafPhase.Warning && v.speed * v.speed > 2 * MAX_BRAKE * 0.6 * d) continue;
+      return d;
+    }
+    return Infinity;
   }
 
   /**
