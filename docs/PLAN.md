@@ -121,6 +121,13 @@ The whole downtown grid with streaming, towers with LOD and impostors, interiors
 **M3. Water, the causeway and Harbor Key**
 The bay water, swimming and diving, boats with wakes, the causeway drawbridge, the Harbor Key avenue and beach, the market and fuel station, the beach club, and the sports and skate mini games. Marine life.
 
+**Drawbridges (M3/M4, the user's spec, 2026-11-30).** The causeway and the Lantern Bridge are elevated bascule bridges that really open:
+- **Elevated decks.** The road climbs at 8% to 2.9 m above street level (3.8 m above the water), with smoothed crests. Closed, they clear 3.1 m: the jet ski, speedboat and RIB pass under, but the cruiser (3.6 m air draft) needs the span open. Piers stand in the water with the channel kept clear, and parapets run along the deck. Walkers, peds, traffic and cars follow the deck height. Boats are stopped by a bridge only where their air draft is taller than the clearance above them.
+- **Cars leave the ground.** Vehicles get vertical speed. A car that crests faster than the ground falls away flies ballistically (no grip, no steering) and lands with a pitch kick, taking damage on a hard landing. This is on the wire (vehicle vertical speed) and predicted like the rest of the drive.
+- **The bascule.** Each bridge has an 18 m opening at mid-span with two 9 m leaves that open to only 20 degrees, which gives about 6 m clearance mid-channel. That's low enough that a fast car can launch off the raised leaf and clear the 1.1 m gap onto the far leaf. The bridge state is server-authoritative and per room, carried in the snapshot as a phase and angle, with leaf surfaces and colliders moving with it. The sequence: lights and gates (about 4 s), raising (6 s), held open while the boat clears, then lowering (6 s). A span opens for a boat that needs the clearance and is heading for the channel, and on a schedule every few minutes as Miami's bridges do. Traffic stops at the gates. The gate arms break away, so players can run them.
+- **Layout.** Lantern Point and East Quay move 18 m north so the Lantern Bridge has room for 8% ramps (agreed with the mainland lane; one PR moves every dependent coordinate).
+- **Order.** (1) the island shift; (2) elevated decks with car flight and landing; (3) the opening spans, gates, lights and stopping traffic; (4) a seated rider on open boats.
+
 **M4. Lantern Point and East Quay**
 The estates with safes, the marina and yacht club, the superyacht, the jetty and high dive, the reef dive and spearfishing, and pier fishing.
 
