@@ -16,6 +16,7 @@ import {
   CITY,
   MAX_HEALTH,
   LOADOUTS,
+  DRIVE_BY_WEAPON,
   type Armory,
   createRng,
   inWater,
@@ -603,8 +604,11 @@ export class Room {
   snapshotPlayers(): PlayerSnapshot[] {
     return [...this.sim.players.entries()].map(([id, s]) => {
       const arms = this.combat.arms.get(id);
-      const weapon = arms?.weapon ?? 0;
+      // Shooting out of a car window: the sidearm is what they hold, and others are told where it points.
+      const driveBy = !!arms?.driveBy && !!s.vehicle;
+      const weapon = driveBy ? DRIVE_BY_WEAPON : arms?.weapon ?? 0;
       const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? LOADOUTS[this.combat.armory].owned, ...(arms?.pitch ? { aim: arms.pitch } : {}) };
+      if (driveBy) snap.driveBy = arms!.aim;
       if (s.mode) snap.mode = s.mode;
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;
@@ -624,6 +628,8 @@ export class Room {
         if (s.trickTicks) snap.trickTicks = s.trickTicks;
         if (s.takeoff !== undefined) snap.takeoff = s.takeoff;
       }
+      if (s.stance) snap.stance = s.stance;
+      if (s.stanceTicks) snap.stanceTicks = s.stanceTicks;
       if (s.jack) {
         snap.jack = s.jack;
         snap.jackTicks = s.jackTicks ?? 0;

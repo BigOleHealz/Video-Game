@@ -48,6 +48,8 @@ export class TouchState {
   handbrake = false;
   /** True while the local player is in a car; set by the game each frame. */
   driving = false;
+  /** True while driving with a sidearm to shoot out of the window: FIRE shows, and holding it aims and shoots. Set by the game each frame. */
+  driveBy = false;
   /** True while the local player is in the water; set by the game each frame. */
   swimming = false;
   /** True while the local player is on a skateboard or bicycle (and which); set by the game each frame. */
@@ -59,6 +61,11 @@ export class TouchState {
   usePressed = false;
   /** JUMP, on foot: an edge, like ENTER. */
   jumpPressed = false;
+  /** CROUCH and PRONE, on foot: edges that toggle the stance. */
+  crouchPressed = false;
+  pronePressed = false;
+  /** Set by the game each frame: the local player's stance (stance.ts), to light the button that's on. */
+  stance = 0;
   reloadPressed = false;
   switchPressed = false;
   /** Set by the game each frame: what the use and fire buttons do here, when not their usual job ('' for usual). */
@@ -83,6 +90,8 @@ export class TouchState {
       if (this.gas) moveZ = -1;
       if (this.brake) moveZ = 1;
       if (this.handbrake) buttons |= Buttons.Handbrake;
+      // One thumb at the wheel: holding SHOOT brings the pistol out (aims) and fires; dragging the view aims it.
+      if (this.driveBy && this.fire) buttons |= Buttons.Aim | Buttons.Fire;
     } else {
       if (this.sprint) buttons = (buttons & ~Buttons.Walk) | Buttons.Sprint;
       if (this.riding) {
@@ -95,6 +104,8 @@ export class TouchState {
       } else {
         if (this.fire) buttons |= Buttons.Fire;
         if (this.jumpPressed) buttons |= Buttons.Jump;
+        if (this.crouchPressed) buttons |= Buttons.Crouch;
+        if (this.pronePressed) buttons |= Buttons.Prone;
       }
     }
     return { moveX: a.moveX, moveZ, buttons };

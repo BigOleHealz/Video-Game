@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MessageType, SPRINT_GATES, type SprintStateMessage } from '@game/shared';
 import { formatLap, nearSprintStart, sprintHud } from './sprint-ui';
-import { gateRoles } from './sprint-view';
+import { gateOpacity, gateRoles } from './sprint-view';
 
 const idle = { phase: 'idle' as const, gate: 0, startTick: 0, lastTime: 0, best: 0, rank: 0 };
 const state = (you: Partial<SprintStateMessage['you']> = {}, board: SprintStateMessage['board'] = []): SprintStateMessage => ({ type: MessageType.SprintState, board, you: { ...idle, ...you } });
@@ -20,9 +20,10 @@ describe('sprintHud', () => {
     expect(sprintHud(null, 100, 1, true, true)).toBeNull();
   });
 
-  it('invites you to start near the gate, in a car or not', () => {
+  it('invites you to start only when you drive up to the gate (regression: banner at the spawn on foot)', () => {
     expect(sprintHud(state(), 0, 1, true, true)!.title).toMatch(/drive through the gate to start/);
-    expect(sprintHud(state(), 0, 1, true, false)!.title).toMatch(/get in a car/);
+    expect(sprintHud(state(), 0, 1, true, false)).toBeNull();
+    expect(sprintHud(state({ lastTime: 900, best: 900 }), 0, 1, true, false)).toBeNull();
   });
 
   it('runs the clock and the gate while racing', () => {
@@ -51,5 +52,13 @@ describe('nearSprintStart and the gate colours', () => {
     expect(gateRoles(idle)).toEqual(['start', 'later', 'later', 'later', 'later']);
     expect(gateRoles({ ...idle, phase: 'running', gate: 3 })).toEqual(['taken', 'taken', 'taken', 'next', 'later']);
     expect(gateRoles({ ...idle, phase: 'finished', lastTime: 900 })[0]).toBe('start');
+  });
+
+  it('marks nothing in free roam until you use the course (regression: rings and beams everywhere)', () => {
+    const shown = (you: SprintStateMessage['you'], near: boolean): boolean[] => gateRoles(you).map((r) => gateOpacity(r, near) > 0);
+    expect(shown(idle, false)).toEqual([false, false, false, false, false]);
+    expect(shown(idle, true)).toEqual([true, false, false, false, false]);
+    expect(shown({ ...idle, phase: 'running', gate: 2 }, true)).toEqual([false, false, true, false, false]);
+    expect(Math.max(...gateRoles({ ...idle, phase: 'running', gate: 2 }).map((r) => gateOpacity(r, false)))).toBeLessThanOrEqual(0.5);
   });
 });

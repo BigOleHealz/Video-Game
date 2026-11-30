@@ -1,0 +1,26 @@
+{
+  "crouchWalk": {
+    "duration": 2.0,
+    "groundSpeed": 0.617
+  },
+  "crouchBack": {
+    "duration": 2.0,
+    "groundSpeed": 0.642
+  },
+  "crouchLeft": {
+    "duration": 2.0,
+    "groundSpeed": 0.389
+  },
+  "crouchRight": {
+    "duration": 2.0,
+    "groundSpeed": 0.402
+  },
+  "crawl": {
+    "duration": 2.1667,
+    "groundSpeed": 0.241
+  },
+  "crawlIdle": {
+    "duration": 2.3333,
+    "groundSpeed": 0.0
+  }
+}

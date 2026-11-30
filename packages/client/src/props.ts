@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { color, mix, uniform, vertexColor } from 'three/tsl';
 import { bridgesOf, createRng, HARBOR_BEACH, onLand, overBridge, signalLight, type BlockLayout } from '@game/shared';
+import { groundPalmPoses } from './ground-zones';
 import type { AssetLibrary } from './assets';
 import { assemble } from './kit/assemble';
 import type { Kit } from './kit/kit-view';
@@ -40,7 +41,13 @@ export function signalPoses(layout: BlockLayout): SignalPose[] {
           if (!onLand(layout, x, z) || inBuilding(layout, x, z, 0.3)) continue;
           // Only where both roads actually reach the crossing.
           if (b.at < a.from || b.at > a.to || a.at < b.from || a.at > b.to) continue;
+          // Which arms the junction has: a road that ends at the other's far kerb has none past it (a T or a corner).
+          const arms = { n: a.from < b.at - b.width / 2 - 0.01, s: a.to > b.at + b.width / 2 + 0.01, w: b.from < a.at - a.width / 2 - 0.01, e: b.to > a.at + a.width / 2 + 0.01 };
+          // A bend (two arms) needs no signals.
+          if (+arms.n + +arms.s + +arms.w + +arms.e < 3) continue;
           const overEw = sx === sz;
+          // The mast's arm reaches over the road on this corner's side; not where that road doesn't carry on.
+          if (overEw ? !(sx < 0 ? arms.w : arms.e) : !(sz < 0 ? arms.n : arms.s)) continue;
           // Arm direction (local +x): towards the road it spans.
           const dx = overEw ? 0 : -sx;
           const dz = overEw ? -sz : 0;
@@ -158,7 +165,7 @@ export class StreetProps {
   /** Adds palms once the palm model has loaded. */
   async addPalms(assets: AssetLibrary, layout: BlockLayout): Promise<void> {
     if (!assets.has(PALM_MODEL)) return;
-    const poses = [...palmPoses(layout, this.quality.palmSpacing), ...beachPalmPoses(layout)];
+    const poses = [...palmPoses(layout, this.quality.palmSpacing), ...beachPalmPoses(layout), ...groundPalmPoses(layout, (14 * this.quality.palmSpacing) / 20)];
     if (!poses.length) return;
     const gltf = await assets.gltf(PALM_MODEL);
     gltf.scene.updateMatrixWorld(true);

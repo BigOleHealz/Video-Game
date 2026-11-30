@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { bendBone, boneBend, HOLDS, solveElbow } from './weapons';
+import { bendBone, boneBend, driveByHand, HOLDS, solveElbow } from './weapons';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -85,5 +85,14 @@ describe('bendBone', () => {
     bendBone(spine, state, right, 0.3);
     expect(spine.quaternion.angleTo(bent)).toBeLessThan(1e-6);
     expect(spine.quaternion.angleTo(clip)).toBeCloseTo(0.3, 5);
+  });
+});
+
+describe('drive-by hand', () => {
+  it('shoots out of the driver window with the left hand, and across the cabin with the right', () => {
+    expect(driveByHand(Math.PI / 2)).toBe(-1);
+    expect(driveByHand(2.6)).toBe(-1);
+    expect(driveByHand(-Math.PI / 2)).toBe(1);
+    expect(driveByHand(-2.6)).toBe(1);
   });
 });

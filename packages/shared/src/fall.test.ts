@@ -7,7 +7,8 @@ import type { InputCommand } from './input';
 import { FALL_HARM, fallDamage, fallDistance, HARD_LANDING } from './fall';
 import { onLand } from './world/block';
 import { JUMP_TICKS } from './jump';
-import { CLUB_DECK, CLUB_FIXTURES, fixtureBase } from './leisure/beach-club';
+import { CLUB_DECK, CLUB_FIXTURES, CLUB_POOL, CLUB_POOL_SURFACE, fixtureBase } from './leisure/beach-club';
+import { SWIM_DRAFT } from './swim';
 import { CITY } from './world/city';
 import { bridgesOf, deckHeight } from './bridge';
 import { Predictor } from './prediction';
@@ -189,6 +190,15 @@ describe('hard landings', () => {
     const bay = { x: 120, z: 0 };
     expect(onLand(CITY, bay.x, bay.z)).toBe(false);
     const { landings, sim } = drop(bay.x, bay.z, 9);
+    expect(landings).toEqual([]);
+    sim.dispose();
+  });
+
+  it("comes down in the Beach Club pool's deep end swimming, without a knockdown", () => {
+    const { me, landings, sim } = drop(CLUB_POOL.x, CLUB_POOL.z + CLUB_POOL.d / 2 - 1, 9);
+    expect(me.mode).toBe(MoveMode.Swim);
+    expect(me.y).toBeCloseTo(CLUB_POOL_SURFACE - SWIM_DRAFT, 2);
+    expect(me.down).toBeFalsy();
     expect(landings).toEqual([]);
     sim.dispose();
   });

@@ -2,6 +2,9 @@ import {
   bailDamage,
   fallDamage,
   aimRay,
+  driveByRay,
+  DRIVE_BY_WEAPON,
+  type WeaponDef,
   BLAST_CHUNK_RADIUS,
   BLAST_PLAYER_DAMAGE,
   BLAST_RADIUS,
@@ -71,6 +74,8 @@ import {
   type Simulation,
   type Crime,
   type Target,
+  aimHeight,
+  stanceBusy,
 } from '@game/shared';
 
 export interface Arms {
@@ -92,6 +97,10 @@ export interface Arms {
   swing: { at: number; lag: number } | null;
   /** Tick a knocked-down player gets up, 0 when standing. */
   downUntil: number;
+  /** The weapon a reload in progress fills: the one in hand, or the sidearm when it started at the wheel. */
+  reloadSlot?: number;
+  /** At the wheel, aiming the sidearm out of the window (drive-by.ts). Sent, so others draw it. */
+  driveBy?: boolean;
 }
 
 import type { Pedestrians } from './pedestrians';
@@ -196,23 +205,36 @@ export class Combat {
     arms.pitch = input.pitch ?? 0;
     if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
-    const weapon = WEAPONS[arms.weapon]!;
+    // At the wheel the only gun is the sidearm, out of the window while aiming (drive-by.ts).
+    const seat = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
+    arms.driveBy = !!seat && !p.down && (input.buttons & Buttons.Aim) !== 0 && (arms.owned & weaponBit(DRIVE_BY_WEAPON)) !== 0;
+    if (p.vehicle && !arms.driveBy) return;
+    const slot = arms.driveBy ? DRIVE_BY_WEAPON : arms.weapon;
+    const weapon = WEAPONS[slot]!;
     if (weapon.kind === 'melee') {
-      if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || arms.swing || tick < arms.nextShot) return;
+      if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || stanceBusy(p) || arms.swing || tick < arms.nextShot) return;
       arms.nextShot = tick + weapon.interval;
       arms.swing = { at: tick + (weapon.windup ?? 0), lag: tick - this.viewTick(input, tick) };
       if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'swing', target: 0 });
       return;
     }
-    if (input.buttons & Buttons.Reload && !arms.reloadUntil && arms.ammo[arms.weapon]! < weapon.magazine) arms.reloadUntil = tick + weapon.reloadTicks;
-    if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || arms.reloadUntil || tick < arms.nextShot) return;
-    if (arms.ammo[arms.weapon]! <= 0) {
-      arms.reloadUntil = tick + weapon.reloadTicks;
+    if (input.buttons & Buttons.Reload && !arms.reloadUntil && arms.ammo[slot]! < weapon.magazine) this.reload(arms, slot, tick);
+    if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || arms.reloadUntil || tick < arms.nextShot) return;
+    const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
+    // Straight ahead out of a car is its own windscreen: the trigger does nothing there.
+    if (!ray) return;
+    if (arms.ammo[slot]! <= 0) {
+      this.reload(arms, slot, tick);
       return;
     }
-    arms.ammo[arms.weapon]!--;
+    arms.ammo[slot]!--;
     arms.nextShot = tick + weapon.interval;
-    this.fire(id, input, tick);
+    this.fire(id, input, tick, weapon, ray, seat?.id);
+  }
+
+  private reload(arms: Arms, slot: number, tick: number): void {
+    arms.reloadUntil = tick + WEAPONS[slot]!.reloadTicks;
+    arms.reloadSlot = slot;
   }
 
   /** Puts a weapon in hand. Switching drops a reload or a swing in progress and takes a moment. */
@@ -274,11 +296,10 @@ export class Combat {
     }
   }
 
-  private fire(id: number, input: InputCommand, tick: number): void {
+  /** A round along `ray`; `own` is the vehicle it's fired from, which it leaves through the window. */
+  private fire(id: number, input: InputCommand, tick: number, weapon: WeaponDef, ray: Ray, own?: number): void {
     const p = this.sim.players.get(id)!;
-    const weapon = WEAPONS[this.arms.get(id)!.weapon]!;
-    const ray = aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0);
-    const wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range);
+    const wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, own);
     const reach = wall ? wall.t : weapon.range;
     // Others as this shooter saw them: rewound to the tick their client was drawing.
     const view = this.viewTick(input, tick);
@@ -654,13 +675,14 @@ export class Combat {
       }
       if (p.down && tick >= arms.downUntil) p.down = false;
       if (arms.reloadUntil && tick >= arms.reloadUntil) {
-        arms.ammo[arms.weapon] = WEAPONS[arms.weapon]!.magazine;
+        const slot = arms.reloadSlot ?? arms.weapon;
+        arms.ammo[slot] = WEAPONS[slot]!.magazine;
         arms.reloadUntil = 0;
       }
       if (p.health !== undefined && p.health < MAX_HEALTH && tick - arms.lastHit >= REGEN_DELAY_TICKS) p.health = Math.min(MAX_HEALTH, p.health + REGEN_PER_SECOND * TICK_DT);
     }
     const players: Target[] = [];
-    for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) players.push({ id, x: p.x, y: p.y, z: p.z });
+    for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) players.push(p.stance ? { id, x: p.x, y: p.y, z: p.z, stance: p.stance, yaw: p.yaw } : { id, x: p.x, y: p.y, z: p.z });
     for (const t of this.peds?.targets() ?? []) players.push({ id: t.id, x: t.x, y: t.y, z: t.z });
     for (const t of this.police?.targets() ?? []) players.push({ id: t.id, x: t.x, y: t.y, z: t.z });
     for (const t of this.zombies?.targets() ?? []) players.push({ id: t.id, x: t.x, y: t.y, z: t.z });
