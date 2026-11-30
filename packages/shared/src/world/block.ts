@@ -22,6 +22,8 @@ export interface Footprint {
   destructible?: boolean;
   /** The face that is the building's front, where it has no road to say so: its door, canopy and signs go there. */
   front?: 'n' | 'e' | 's' | 'w';
+  /** Drawn by a mesh of its own (not the kit): the kit's city and its far shell leave it out. Collision and the map still use the footprint. */
+  bespoke?: boolean;
 }
 
 export interface Road {

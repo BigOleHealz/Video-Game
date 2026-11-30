@@ -48,8 +48,8 @@ const WADE_DRAG = 0.45;
 const STAND_MARGIN = 0.1;
 
 /** Walking speed for feet at `y`: full on dry ground, falling to WADE_DRAG of it as the water reaches swimming depth. */
-export function wadeSpeed(y: number): number {
-  const depth = WATER_LEVEL - y;
+export function wadeSpeed(y: number, surface: number = WATER_LEVEL): number {
+  const depth = surface - y;
   return depth <= 0 ? 1 : 1 - (1 - WADE_DRAG) * Math.min(1, depth / SWIM_DRAFT);
 }
 
@@ -160,7 +160,7 @@ export function stick(input: InputCommand): { dx: number; dz: number; amount: nu
 export function tryVault(p: PlayerState, input: InputCommand, world: SwimWorld): boolean {
   const s = stick(input);
   const shore = s.amount > 0.5 ? nearestShore(world.lands, p.x, p.z, VAULT_REACH) : null;
-  const pressing = !!shore && shore.distance <= 0 && s.dx * shore.nx + s.dz * shore.nz > 0.7;
+  const pressing = !!shore && shore.land.kind !== 'bridge' && shore.distance <= 0 && s.dx * shore.nx + s.dz * shore.nz > 0.7;
   if (!pressing) {
     delete p.push;
     return false;

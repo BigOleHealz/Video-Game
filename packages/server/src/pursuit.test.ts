@@ -96,8 +96,8 @@ describe('police pursuit', () => {
     // North up the middle avenue at a steady 9 m/s, stopping before its end.
     let rammed = 0;
     const prev = room.sim.onBump;
-    room.sim.onBump = (v, other, closing) => {
-      prev?.(v, other, closing);
+    room.sim.onBump = (v, other, closing, nx, nz) => {
+      prev?.(v, other, closing, nx, nz);
       if ((v.id === 1 && other.police) || (other.id === 1 && v.police)) rammed++;
     };
     run(room, 30 * 14, () => drive(room, p.id, car, car.z < -40 ? 0 : 9));
@@ -208,6 +208,28 @@ describe('police pursuit', () => {
     room.step();
     const down = room.snapshotPeds().filter((o) => o.look >= POLICE_LOOK && o.down && Math.hypot(o.x - v.x, o.z - v.z) < 6);
     expect(down.length).toBe(2);
+  });
+
+  it('picks a cruiser spawn with a handful of sight rays, not one per road spot', () => {
+    // Regression: every spot on every lane within reach cast a ray from each player, about 2 to 3 ms in the tick that
+    // spawned a cruiser, the server perf run's worst ticks. Only spots that could still win are checked now.
+    const { room } = suspect();
+    const physics = room.sim.physics;
+    const cast = physics.raycast.bind(physics);
+    let rays = 0;
+    let spawnRays = -1;
+    physics.raycast = (...args: Parameters<typeof cast>) => {
+      rays++;
+      return cast(...args);
+    };
+    for (let i = 0; i < 30 * 2 && spawnRays < 0; i++) {
+      rays = 0;
+      room.step();
+      if (cruisers(room).length) spawnRays = rays;
+    }
+    physics.raycast = cast;
+    expect(spawnRays).toBeGreaterThanOrEqual(0);
+    expect(spawnRays).toBeLessThan(10);
   });
 
   it('keeps chase speed sane and a tick of three cruisers cheap', () => {

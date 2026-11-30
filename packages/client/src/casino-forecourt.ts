@@ -1,14 +1,14 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CASINO_DOOR, FORECOURT_SLAB, FOUNTAIN, VALET_STAND } from '@game/shared';
+import { CANOPY_COLUMN, CASINO_DOOR, FORECOURT_SLAB, FORECOURT_STATUES, FOUNTAIN, VALET_STAND } from '@game/shared';
 import type { AssetLibrary } from './assets';
 
 /** The museum scan of the Young Centaur (CC0, Wawel Royal Castle): a bronze-toned figure on the fountain's top. */
 export const CENTAUR_MODEL = 'young-centaur';
 /** How tall the statue stands on its pedestal, metres. */
-const CENTAUR_HEIGHT = 2.3;
+const CENTAUR_HEIGHT = 5.4;
 /** The top of the pedestal's stem. */
-const PEDESTAL_TOP = 2.25;
+const PEDESTAL_TOP = 2.9;
 
 const std = (color: number, roughness: number, metalness = 0, emissive = 0x000000, emissiveIntensity = 1): THREE.MeshStandardNodeMaterial =>
   new THREE.MeshStandardNodeMaterial({ color, roughness, metalness, emissive, emissiveIntensity });
@@ -19,6 +19,17 @@ const cylinder = (rTop: number, rBottom: number, h: number, x: number, y: number
 const flatRing = (inner: number, outer: number, y: number): THREE.BufferGeometry => new THREE.RingGeometry(inner, outer, 48).rotateX(-Math.PI / 2).translate(FOUNTAIN.x, y, FOUNTAIN.z);
 
 const JETS = 8;
+
+/** The bronze statues that flank the approach, on low plinths (their collision is in FORECOURT_STATICS), and the planters that line the courtyard. */
+const STATUE_SPOTS = FORECOURT_STATUES;
+const PLANTER_SPOTS: readonly { x: number; z: number }[] = [
+  { x: -112.6, z: 38 },
+  { x: -112.6, z: 66 },
+  { x: -79, z: 35 },
+  { x: -79, z: 44 },
+  { x: -79, z: 60 },
+  { x: -79, z: 69 },
+];
 
 /** Soft vertical streaks, scrolled along the jets to read as moving water. */
 function streaks(): THREE.CanvasTexture {
@@ -51,6 +62,7 @@ export class CasinoForecourtView {
 
   /** The statue, once loaded: its geometry and textures belong to the asset library, not to this view. */
   private statue: THREE.Object3D | null = null;
+  private props: THREE.Object3D[] = [];
   private disposed = false;
 
   constructor(shadows: boolean, assets: AssetLibrary | null = null, lod = 0) {
@@ -62,26 +74,69 @@ export class CasinoForecourtView {
     const gold: THREE.BufferGeometry[] = [];
     const dark: THREE.BufferGeometry[] = [];
     const awning: THREE.BufferGeometry[] = [];
+    const green: THREE.BufferGeometry[] = [];
+    const bronze: THREE.BufferGeometry[] = [];
+    const lamps: THREE.BufferGeometry[] = [];
 
     // The forecourt slab from the tower to the sidewalk, with the loop paved darker and edged in gold.
     stone.push(box(FORECOURT_SLAB.hx * 2, 0.02, FORECOURT_SLAB.hz * 2, FORECOURT_SLAB.x, 0.01, FORECOURT_SLAB.z));
     paving.push(flatRing(FOUNTAIN.loopInner, FOUNTAIN.loopOuter, 0.025));
+    // The courtyard's inlay: a pale terrazzo apron round the loop with gold lines radiating from the fountain, and a gold border to the slab.
+    stone.push(flatRing(FOUNTAIN.loopOuter + 0.12, FOUNTAIN.loopOuter + 2.6, 0.022));
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const r0 = FOUNTAIN.loopOuter + 0.2;
+      const len = FOUNTAIN.loopOuter + 2.4 - r0;
+      gold.push(new THREE.BoxGeometry(len, 0.01, 0.1).rotateY(-a).translate(fx + Math.cos(a) * (r0 + len / 2), 0.035, fz + Math.sin(a) * (r0 + len / 2)));
+    }
+    {
+      const sl = FORECOURT_SLAB;
+      const e = 0.4;
+      gold.push(
+        box(sl.hx * 2, 0.012, 0.12, sl.x, 0.035, sl.z - sl.hz + e),
+        box(sl.hx * 2, 0.012, 0.12, sl.x, 0.035, sl.z + sl.hz - e),
+        box(0.12, 0.012, sl.hz * 2 - e * 2, sl.x - sl.hx + e, 0.035, sl.z),
+      );
+    }
     gold.push(flatRing(FOUNTAIN.loopOuter, FOUNTAIN.loopOuter + 0.12, 0.03), flatRing(FOUNTAIN.loopInner - 0.12, FOUNTAIN.loopInner, 0.03));
 
     // The fountain: a marble basin, a stepped pedestal, a bowl, and the figure on top.
     marble.push(cylinder(FOUNTAIN.basin, FOUNTAIN.basin + 0.1, 0.7, fx, 0, fz, 32));
-    marble.push(cylinder(0.95, 1.05, 0.55, fx, 0.7, fz), cylinder(0.65, 0.85, 0.5, fx, 1.2, fz));
-    gold.push(cylinder(0.14, 0.2, 0.55, fx, 1.7, fz, 12));
+    marble.push(cylinder(1.2, 1.35, 0.7, fx, 0.7, fz), cylinder(0.85, 1.05, 0.65, fx, 1.4, fz), cylinder(0.6, 0.75, 0.5, fx, 2.05, fz));
+    gold.push(cylinder(0.16, 0.22, 0.4, fx, 2.5, fz, 12));
+    // The green-marble pool round it: a wide low wall with a cream coping, and a gold lip on the water side.
+    green.push(cylinder(FOUNTAIN.pool, FOUNTAIN.pool + 0.15, 0.5, fx, 0, fz, 48));
+    marble.push(flatRing(FOUNTAIN.pool - 0.1, FOUNTAIN.pool + 0.45, 0.52));
+    gold.push(flatRing(FOUNTAIN.pool - 0.22, FOUNTAIN.pool - 0.1, 0.53));
+    // Light under the coping and round the paving's gold edge, so the courtyard glows after dark.
+    lamps.push(flatRing(FOUNTAIN.pool + 0.46, FOUNTAIN.pool + 0.62, 0.05), flatRing(FOUNTAIN.loopInner - 0.5, FOUNTAIN.loopInner - 0.3, 0.05));
+    // The porte-cochere: a bronze trumpet column that flares into a fan-ribbed canopy over the door. A lathe of a
+    // curve (the trumpet's profile) with few radial segments, so each flat face reads as one rib of the fan.
+    {
+      const c = CANOPY_COLUMN;
+      const profile: THREE.Vector2[] = [];
+      for (let i = 0; i <= 12; i++) {
+        const t = i / 12;
+        // Slim stem for the lower third, then a sweeping flare out to the canopy's rim, which turns back down a little.
+        const r = t < 0.3 ? c.radius * (1 + t) : c.radius * 1.3 + (c.spread - c.radius * 1.3) * Math.pow((t - 0.3) / 0.7, 2.2);
+        const y = t < 0.3 ? t * c.height * 0.6 : c.height * (0.18 + 0.82 * Math.pow(t, 0.7)) - 0.5 * Math.pow((t - 0.3) / 0.7, 3);
+        profile.push(new THREE.Vector2(r, y + 2.4));
+      }
+      profile.unshift(new THREE.Vector2(c.radius, 0));
+      bronze.push(new THREE.LatheGeometry(profile, 18).translate(c.x, 0, c.z));
+      // A gold rim round the canopy's edge.
+      gold.push(new THREE.TorusGeometry(c.spread, 0.12, 6, 36).rotateX(Math.PI / 2).translate(c.x, profile[profile.length - 1]!.y + 0.1, c.z));
+    }
     const scanned = !!assets?.has(CENTAUR_MODEL);
     if (!scanned) gold.push(...this.centaur(fx, PEDESTAL_TOP, fz));
-    // Eight bollards with lamp heads round the outside of the loop, clear of the door and the valet.
-    for (let i = 0; i < 8; i++) {
-      const a = Math.PI / 2 + ((i + 0.5) / 8) * Math.PI * 2;
+    // Bollards with lamp heads round the outside of the loop, clear of the door and the valet.
+    for (let i = 0; i < 20; i++) {
+      const a = Math.PI / 2 + ((i + 0.5) / 20) * Math.PI * 2;
       const x = fx + Math.cos(a) * (FOUNTAIN.loopOuter + 0.45);
       const z = fz + Math.sin(a) * (FOUNTAIN.loopOuter + 0.45);
-      if (z < CASINO_DOOR.z - 0.4 || z > FORECOURT_SLAB.z + FORECOURT_SLAB.hz - 0.4 || Math.hypot(x - VALET_STAND.x, z - VALET_STAND.z) < 1.4) continue;
+      if (Math.hypot(x - CASINO_DOOR.x, z - CASINO_DOOR.z) < 4 || Math.hypot(x - VALET_STAND.x, z - VALET_STAND.z) < 1.4) continue;
       gold.push(cylinder(0.07, 0.09, 0.9, x, 0, z, 10));
-      dark.push(box(0.2, 0.2, 0.2, x, 0.95, z));
+      lamps.push(box(0.22, 0.22, 0.22, x, 0.97, z));
     }
 
     // The valet stand: a booth with a striped awning and a lit sign.
@@ -95,13 +150,17 @@ export class CasinoForecourtView {
     sign.position.set(v.x, v.height - 0.05, v.z + v.hz + 0.05);
     this.group.add(sign);
 
+    for (const p of STATUE_SPOTS) stone.push(box(1.3, 0.5, 1.3, p.x, 0.25, p.z));
     const parts: [THREE.BufferGeometry[], THREE.Material][] = [
       [stone, std(0xcbc3b0, 0.85)],
       [paving, std(0x4b4944, 0.8)],
-      [marble, std(0xe8e1cf, 0.25)],
+      [marble, std(0xf1e8d2, 0.25)],
       [gold, std(0xd6b256, 0.3, 0.85)],
+      [lamps, std(0xffd58a, 0.4, 0, 0xffb84a, 2.2)],
       [dark, std(0x1b1b20, 0.45, 0.3)],
       [awning, std(0x1d5c57, 0.7)],
+      [green, std(0x1f6b4c, 0.2, 0.1)],
+      [bronze, Object.assign(std(0xa8742f, 0.3, 0.9), { side: THREE.DoubleSide })],
     ];
     for (const [geos, mat] of parts) {
       const merged = mergeGeometries(geos, false)!;
@@ -117,6 +176,9 @@ export class CasinoForecourtView {
     const waterMat = new THREE.MeshStandardNodeMaterial({ map: this.water, color: 0xcdeeff, emissive: 0x4a9cc8, emissiveIntensity: 0.5, roughness: 0.1, transparent: true, opacity: 0.8 });
     const surface = new THREE.Mesh(new THREE.CircleGeometry(FOUNTAIN.basin - 0.1, 32).rotateX(-Math.PI / 2).translate(fx, 0.62, fz), waterMat);
     this.group.add(surface);
+    // The big pool's water, and a ring of tall jets that arch in towards the statue.
+    const poolSurface = new THREE.Mesh(new THREE.CircleGeometry(FOUNTAIN.pool - 0.2, 48).rotateX(-Math.PI / 2).translate(fx, 0.47, fz), waterMat);
+    this.group.add(poolSurface);
     const jets: THREE.BufferGeometry[] = [];
     for (let i = 0; i < JETS; i++) {
       const a = (i / JETS) * Math.PI * 2;
@@ -127,11 +189,21 @@ export class CasinoForecourtView {
       );
       jets.push(new THREE.TubeGeometry(curve, 12, 0.035, 5, false));
     }
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * Math.PI * 2;
+      const r = (k: number) => new THREE.Vector3(fx + Math.cos(a) * k, 0, fz + Math.sin(a) * k);
+      const from = r(FOUNTAIN.pool - 0.6);
+      const mid = r((FOUNTAIN.pool - 0.6 + (i % 2 ? 3.4 : 2.4)) / 2);
+      const to = r(i % 2 ? 3.4 : 2.4);
+      const curve = new THREE.QuadraticBezierCurve3(from.setY(0.5), mid.setY(i % 2 ? 4.6 : 3.2), to.setY(0.52));
+      jets.push(new THREE.TubeGeometry(curve, 14, 0.05, 5, false));
+    }
     const jetMesh = new THREE.Mesh(mergeGeometries(jets, false)!, waterMat);
     for (const j of jets) j.dispose();
     this.group.add(jetMesh);
     this.materials.push(waterMat);
 
+    if (assets) this.dress(assets, shadows, lod);
     if (scanned) {
       void assets!
         .instantiate(CENTAUR_MODEL, lod)
@@ -164,6 +236,40 @@ export class CasinoForecourtView {
   }
 
   /** An abstract rearing centaur, in gold: a horse's body and legs, an upright torso, a head and raised arms. */
+  /** The Sketchfab props: bronze statues flanking the approach and vase planters along the courtyard (loaded when the assets are). */
+  private dress(assets: AssetLibrary, shadows: boolean, lod: number): void {
+    const fit = (model: THREE.Object3D, height: number, x: number, z: number, faceY: number): void => {
+      model.rotation.y = faceY;
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      const centre = box.getCenter(new THREE.Vector3());
+      const k = height / (box.max.y - box.min.y);
+      model.scale.setScalar(k);
+      model.position.set(x - centre.x * k, -box.min.y * k, z - centre.z * k);
+      model.traverse((o) => {
+        o.castShadow = shadows;
+        o.receiveShadow = true;
+      });
+      this.group.add(model);
+    };
+    const place = (id: string, spots: readonly { x: number; z: number }[], height: number, lift: number, facing: boolean): void => {
+      if (!assets.has(id)) return;
+      for (const p of spots) {
+        void assets
+          .instantiate(id, lod)
+          .then((model) => {
+            if (this.disposed) return;
+            fit(model, height, p.x, p.z, facing ? Math.atan2(FOUNTAIN.x - p.x, FOUNTAIN.z - p.z) : 0);
+            model.position.y += lift;
+            this.props.push(model);
+          })
+          .catch((e: unknown) => console.warn(`${id} failed to load`, e));
+      }
+    };
+    place('props/casino/statue-bronze-poseidon', STATUE_SPOTS, 2.6, 0.5, true);
+    place('props/casino/planter-bronze-vase', PLANTER_SPOTS, 1.3, 0, false);
+  }
+
   private centaur(x: number, y: number, z: number): THREE.BufferGeometry[] {
     const parts: THREE.BufferGeometry[] = [];
     // Horse body, tilted back as it rears.
@@ -206,6 +312,7 @@ export class CasinoForecourtView {
     this.disposed = true;
     // The statue shares the asset library's geometry and textures: leave those to it.
     if (this.statue) this.group.remove(this.statue);
+    for (const p of this.props) this.group.remove(p);
     this.group.traverse((o) => {
       const mesh = o as THREE.Mesh;
       mesh.geometry?.dispose();
