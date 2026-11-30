@@ -8,8 +8,9 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 describe('lane graph', () => {
   it('splits every road into two right-hand lanes inside the map', () => {
     const { west, east, north, south } = MAINLAND.bounds;
-    // 3 avenues cross 4 streets: each avenue lane has 5 runs, each street lane 4; two directions each.
-    expect(lanes.length).toBe(3 * 2 * 5 + 4 * 2 * 4);
+    // No road runs into the bay: the outer avenues end at the north and south streets (3 runs each), avenue 0 runs on
+    // north onto the causeway (4), and each street runs from its west end to avenue 32 (3). Two directions each.
+    expect(lanes.length).toBe(2 * 2 * 3 + 2 * 4 + 4 * 2 * 3);
     for (const l of lanes) {
       for (const [x, z] of [[l.ax, l.az], [l.bx, l.bz]] as const) {
         expect(x).toBeGreaterThanOrEqual(west);
@@ -24,10 +25,13 @@ describe('lane graph', () => {
     }
   });
 
-  it('gives each stop line a straight, left and right turn that join up smoothly', () => {
+  it('gives each stop line the turns its junction has (all three at a crossroads), and they join up smoothly', () => {
+    const kinds = new Set<string>();
     for (const l of lanes) {
       if (!l.turns.length) continue;
-      expect(l.turns.map((t) => t.kind).sort()).toEqual(['left', 'right', 'straight']);
+      const names = l.turns.map((t) => t.kind).sort();
+      kinds.add(names.join(','));
+      expect(new Set(names).size).toBe(names.length);
       for (const t of l.turns) {
         const to = lanes[t.to]!;
         const start = turnPose(t, 0);
@@ -37,19 +41,22 @@ describe('lane graph', () => {
         expect(Math.abs(wrap(start.yaw - l.yaw))).toBeLessThan(1e-6);
         expect(Math.abs(wrap(end.yaw - to.yaw))).toBeLessThan(1e-6);
       }
-      const len = (k: string) => l.turns.find((t) => t.kind === k)!.length;
+      const len = (k: string) => l.turns.find((t) => t.kind === k)?.length;
       // Right turns hug the near corner; left turns swing across the box.
-      expect(len('right')).toBeLessThan(len('straight'));
-      expect(len('left')).toBeGreaterThan(len('right'));
+      if (len('right') && len('straight')) expect(len('right')!).toBeLessThan(len('straight')!);
+      if (len('right') && len('left')) expect(len('left')!).toBeGreaterThan(len('right')!);
       // Turning right from heading (dx, dz) leaves along (-dz, dx).
-      const right = lanes[l.turns.find((t) => t.kind === 'right')!.to]!;
-      expect([right.dx, right.dz]).toEqual([-l.dz + 0, l.dx + 0]);
+      const right = l.turns.find((t) => t.kind === 'right');
+      if (right) expect([lanes[right.to]!.dx, lanes[right.to]!.dz]).toEqual([-l.dz + 0, l.dx + 0]);
     }
+    // Crossroads, T-junctions from each side, and the corners where two outer roads meet.
+    expect([...kinds].sort()).toEqual(['left', 'left,right', 'left,right,straight', 'left,straight', 'right', 'right,straight']);
   });
 
-  it('marks lanes that start at the map edge as entries and ends map-edge lanes with no turns', () => {
-    expect(lanes.filter((l) => l.entry).length).toBe(7 * 2);
-    expect(lanes.filter((l) => !l.turns.length).length).toBe(7 * 2);
+  it('marks lanes that start at a road end as entries and ends road-end lanes with no turns', () => {
+    // Avenue 0 at the causeway, the two west cul-de-sacs, and streets 27 and 61 onto Palma de Sal's quay.
+    expect(lanes.filter((l) => l.entry).length).toBe(5);
+    expect(lanes.filter((l) => !l.turns.length).length).toBe(5);
   });
 });
 

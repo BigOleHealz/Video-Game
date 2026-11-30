@@ -86,6 +86,8 @@ function netTexture(): THREE.CanvasTexture {
  */
 export class VolleyView {
   readonly group = new THREE.Group();
+  /** The posts and the net, which a car can knock over: moved as one (placeRig). */
+  readonly rig = new THREE.Group();
   readonly ball: THREE.Mesh;
   /** A ring on the sand where the ball is coming down. */
   readonly marker: THREE.Mesh;
@@ -94,6 +96,7 @@ export class VolleyView {
 
   constructor(shadows: boolean) {
     this.group.name = 'volleyball-court';
+    this.group.add(this.rig);
     // Boundary tape: 5 cm wide, lying on the sand, its outer edge on the line.
     const tape: THREE.BufferGeometry[] = [];
     const y = C.y + 0.012;
@@ -108,7 +111,7 @@ export class VolleyView {
     // Posts, padded blue, with the net's cables running to them.
     const posts: THREE.BufferGeometry[] = [];
     for (const p of VOLLEY_POSTS) posts.push(new THREE.CylinderGeometry(0.05, 0.055, p.hy * 2, 12).translate(p.x, p.y, p.z));
-    this.add(mergeGeometries(posts)!, std({ color: 0x2a6fb5, roughness: 0.55 }), shadows, false);
+    this.add(mergeGeometries(posts)!, std({ color: 0x2a6fb5, roughness: 0.55 }), shadows, false, this.rig);
     for (const g of posts) g.dispose();
 
     // The net: a plane whose top edge sags by netTop, double sided.
@@ -123,7 +126,7 @@ export class VolleyView {
       pos.setXYZ(i, x, pos.getY(i) > 0 ? top : top - NET_DEPTH, C.z);
     }
     net.computeVertexNormals();
-    this.add(net, std({ map: netTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }), false, false);
+    this.add(net, std({ map: netTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }), false, false, this.rig);
 
     const ballTex = ballTexture();
     this.textures.push(ballTex);
@@ -144,11 +147,11 @@ export class VolleyView {
     this.group.add(this.marker);
   }
 
-  private add(geometry: THREE.BufferGeometry, material: THREE.Material, cast: boolean, receive: boolean): void {
+  private add(geometry: THREE.BufferGeometry, material: THREE.Material, cast: boolean, receive: boolean, parent: THREE.Object3D = this.group): void {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = cast;
     mesh.receiveShadow = receive || cast;
-    this.group.add(mesh);
+    parent.add(mesh);
     this.materials.push(material);
   }
 

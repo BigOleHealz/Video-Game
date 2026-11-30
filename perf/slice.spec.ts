@@ -208,6 +208,20 @@ for (const tier of ['low', 'medium'] as const) {
       // Low only: under SwiftShader a Medium frame takes seconds, and the per-PR report is for the phone tier.
       if (tier === 'low') groups[hour] = await drawGroups(page);
     }
+    // Traffic moves, so what's on screen at the spawn changes from run to run (708k and 810k triangles on one
+    // commit). Low caps its cars and people, so count the world without them and add the most they can add.
+    let worldTriangles = 0;
+    let trafficWorst = 0;
+    if (tier === 'low') {
+      trafficWorst = await game<number>(page, 'return g.trafficWorst()');
+      await game(page, 'g.hideTraffic = true');
+      for (const hour of [12, 21]) {
+        await game(page, `g.setTime(${hour})`);
+        await page.waitForTimeout(300);
+        worldTriangles = Math.max(worldTriangles, (await worstFrame(page)).triangles);
+      }
+      await game(page, 'g.hideTraffic = false');
+    }
     const worst = Object.values(frames).reduce((a, b) => (b.drawCalls > a.drawCalls ? b : a));
     const result = {
       backend: await game<string>(page, 'return g.backend'),
@@ -215,7 +229,7 @@ for (const tier of ['low', 'medium'] as const) {
       loadMs,
       noon: frames[12],
       night: frames[21],
-      ...(tier === 'low' ? { groups: { noon: groups[12], night: groups[21] } } : {}),
+      ...(tier === 'low' ? { groups: { noon: groups[12], night: groups[21] }, worldTriangles, trafficWorst } : {}),
       textureMb: +(Math.max(frames[12]!.texturesSize, frames[21]!.texturesSize) / MB).toFixed(1),
       frameMs: await frameTimes(page),
     };
@@ -224,6 +238,10 @@ for (const tier of ['low', 'medium'] as const) {
     expect(result.firstDownloadMb, 'first download (MB)').toBeLessThan(FIRST_DOWNLOAD_MB);
     expect(worst.drawCalls, 'draw calls').toBeLessThan(budget.drawCalls);
     expect(Math.max(frames[12]!.triangles, frames[21]!.triangles), 'triangles').toBeLessThan(budget.triangles);
+    if (tier === 'low') {
+      expect(trafficWorst, 'Low caps traffic').toBeLessThan(Infinity);
+      expect(worldTriangles + trafficWorst, 'triangles: the world without traffic, plus the most capped traffic can add').toBeLessThan(budget.triangles);
+    }
     expect(result.textureMb, 'texture memory (MB)').toBeLessThan(budget.textureMb);
   });
 }
@@ -287,6 +305,9 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // the crash can bring in any lap. Load them all before counting so a late patrol isn't read as a leak.
   await game(page, 'g.loadCarStyles()');
   await expect.poll(() => game<boolean>(page, 'return g.carRoofs.every((f) => f.loaded)'), { timeout: 120_000 }).toBe(true);
+  // The street furniture loads once the first download is well over (eight seconds of play, which under SwiftShader
+  // is many more on the clock); its geometry and textures land on the GPU with its first drawn frame. Count after that.
+  await expect.poll(() => game<boolean>(page, 'return g.props.furnitureReady'), { timeout: 120_000 }).toBe(true);
   const heapStart = await heapMb(cdp);
 
   // A bot on its own socket drives the Cheetah into the café while this page watches and walks.

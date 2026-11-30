@@ -1,4 +1,4 @@
-import { TICK_HZ, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
+import { TICK_HZ, type ZombieStateMessage } from '@game/shared';
 
 export interface ZombieHud {
   title: string;
@@ -7,24 +7,18 @@ export interface ZombieHud {
 
 const seconds = (ticks: number): number => Math.max(0, Math.ceil(ticks / TICK_HZ));
 
-/** True when (x, z) is within a few strides of the start marker. */
-export const nearZombieMarker = (x: number, z: number): boolean => Math.hypot(x - ZOMBIE_ZONE.x, z - ZOMBIE_ZONE.z) <= ZOMBIE_ZONE.radius * 4;
-
 /**
- * What the Zombie Survival overlay says, or null when it has nothing to say (not playing and not near the marker).
- * `tick` is the server tick as the client estimates it. Pure, so the wording is unit-tested.
+ * What the Zombie Survival overlay says, or null with nothing to say (no game state: not a Zombie Survival room).
+ * Everyone in the room plays; a player who went down sits out until the next game. `tick` is the server tick as the
+ * client estimates it. Pure, so the wording is unit-tested.
  */
-export function zombieHud(state: ZombieStateMessage | null, tick: number, near: boolean): ZombieHud | null {
+export function zombieHud(state: ZombieStateMessage | null, tick: number): ZombieHud | null {
   if (!state) return null;
   const board = state.board.slice(0, 3).map((r, i) => `${i + 1}. wave ${r.wave}, ${r.kills} kills${r.players > 1 ? `, ${r.players} players` : ''}`);
   const best = board.length ? ['Best games', ...board] : [];
-  if (state.phase === 'idle') {
-    return near ? { title: 'Zombie Survival: stand on the marker to start', lines: best } : null;
-  }
-  if (!state.joined) {
-    // A game is running for others: say so near the marker, where you could jump in.
-    return near && state.phase !== 'over' ? { title: `Zombie Survival is on: wave ${state.wave}`, lines: ['Stand on the marker to join'] } : null;
-  }
+  if (state.phase === 'idle') return { title: 'Zombie Survival', lines: ['The next game is starting', ...best] };
+  if (state.phase === 'over') return { title: `Game over: wave ${state.wave}, ${state.kills} kills`, lines: best };
+  if (!state.joined) return { title: `Wave ${state.wave}: ${state.left} left`, lines: ['You’re down. You’re back in the next game.'] };
   switch (state.phase) {
     case 'countdown':
       return { title: `Zombies in ${seconds(state.nextAt - tick)}`, lines: ['Stay together. Wave 1 is coming.'] };
@@ -32,8 +26,6 @@ export function zombieHud(state: ZombieStateMessage | null, tick: number, near: 
       return { title: `Wave ${state.wave}: ${state.left} left`, lines: [`${state.kills} kills`] };
     case 'breather':
       return { title: `Wave ${state.wave} cleared`, lines: [`Next wave in ${seconds(state.nextAt - tick)}`, `${state.kills} kills`] };
-    case 'over':
-      return { title: `Game over: wave ${state.wave}, ${state.kills} kills`, lines: best };
     default:
       return null;
   }
@@ -45,7 +37,7 @@ const CSS = `
 .zb span{display:block;opacity:.9;font-size:12px}
 `;
 
-/** The Zombie Survival overlay: wave, zombies left and kills while playing, the best games near the marker. Plain DOM, no taps. */
+/** The Zombie Survival overlay: wave, zombies left and kills, and the best games between games. Plain DOM, no taps. */
 export class ZombieUi {
   private readonly style = document.createElement('style');
   private readonly root = document.createElement('div');
@@ -63,13 +55,13 @@ export class ZombieUi {
     return this.state;
   }
 
-  update(state: ZombieStateMessage): void {
+  update(state: ZombieStateMessage | null): void {
     this.state = state;
   }
 
   /** Each frame. Rewrites the text only when it changes. */
-  frame(tick: number, x: number, z: number): void {
-    const hud = zombieHud(this.state, tick, nearZombieMarker(x, z));
+  frame(tick: number): void {
+    const hud = zombieHud(this.state, tick);
     const text = hud ? `${hud.title}\n${hud.lines.join('\n')}` : '';
     if (text === this.shown) return;
     this.shown = text;

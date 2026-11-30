@@ -157,11 +157,11 @@ export interface Ray {
  * The ray through the crosshair: it starts at the point the camera looks at (over the shoulder)
  * and runs along the camera's forward vector, so shots land where the crosshair is.
  */
-export function aimRay(x: number, y: number, z: number, yaw: number, pitch: number): Ray {
+export function aimRay(x: number, y: number, z: number, yaw: number, pitch: number, height = AIM_HEIGHT): Ray {
   const cp = Math.cos(pitch);
   return {
     ox: x + Math.cos(yaw) * SHOULDER_OFFSET,
-    oy: y + AIM_HEIGHT,
+    oy: y + height,
     oz: z - Math.sin(yaw) * SHOULDER_OFFSET,
     dx: -Math.sin(yaw) * cp,
     dy: Math.sin(pitch),
@@ -213,6 +213,45 @@ export interface Target {
   x: number;
   y: number;
   z: number;
+  /** Crouching or prone (stance.ts Stance): a lower, or a lying, body. Missing means standing. */
+  stance?: number;
+  /** Facing, for a prone body (it lies along it). */
+  yaw?: number;
+}
+
+/** A crouched body: the head and the top of the body segment, above the feet. */
+export const CROUCH_HEAD_Y = 0.96;
+export const CROUCH_BODY_TOP = 0.45;
+/**
+ * A prone body lies along its facing at about hip height off the ground: from the feet (PRONE_BACK behind the
+ * position) to the shoulders (PRONE_FRONT ahead), with the head just beyond. Tested as a row of spheres.
+ */
+export const PRONE_Y = 0.2;
+export const PRONE_RADIUS = 0.22;
+export const PRONE_BACK = 0.85;
+export const PRONE_FRONT = 0.5;
+export const PRONE_HEAD = 0.62;
+export const PRONE_HEAD_Y = 0.28;
+const PRONE_SPHERES = 8;
+
+/** Where a ray meets one target's head and body (distances along it, or null). */
+function targetHits(r: Ray, p: Target): { head: number | null; body: number | null } {
+  if (p.stance === 1) {
+    return { head: raySphere(r, p.x, p.y + CROUCH_HEAD_Y, p.z, HEAD_RADIUS), body: rayCapsule(r, p.x, p.y + BODY_BOTTOM, p.y + CROUCH_BODY_TOP, p.z, BODY_RADIUS) };
+  }
+  if (p.stance === 2) {
+    // Forward is (-sin, -cos) of the facing.
+    const fx = -Math.sin(p.yaw ?? 0);
+    const fz = -Math.cos(p.yaw ?? 0);
+    let body: number | null = null;
+    for (let i = 0; i < PRONE_SPHERES; i++) {
+      const along = -PRONE_BACK + ((PRONE_BACK + PRONE_FRONT) * i) / (PRONE_SPHERES - 1);
+      const t = raySphere(r, p.x + fx * along, p.y + PRONE_Y, p.z + fz * along, PRONE_RADIUS);
+      if (t !== null && (body === null || t < body)) body = t;
+    }
+    return { head: raySphere(r, p.x + fx * PRONE_HEAD, p.y + PRONE_HEAD_Y, p.z + fz * PRONE_HEAD, HEAD_RADIUS), body };
+  }
+  return { head: raySphere(r, p.x, p.y + HEAD_Y, p.z, HEAD_RADIUS), body: rayCapsule(r, p.x, p.y + BODY_BOTTOM, p.y + BODY_TOP, p.z, BODY_RADIUS) };
 }
 
 export interface TargetHit {
@@ -225,8 +264,7 @@ export interface TargetHit {
 export function traceTargets(r: Ray, targets: Iterable<Target>, max: number): TargetHit | null {
   let best: TargetHit | null = null;
   for (const p of targets) {
-    const head = raySphere(r, p.x, p.y + HEAD_Y, p.z, HEAD_RADIUS);
-    const body = rayCapsule(r, p.x, p.y + BODY_BOTTOM, p.y + BODY_TOP, p.z, BODY_RADIUS);
+    const { head, body } = targetHits(r, p);
     const t = head !== null && (body === null || head <= body + 0.05) ? head : body;
     if (t === null || t > max) continue;
     if (!best || t < best.t) best = { id: p.id, t, head: t === head };

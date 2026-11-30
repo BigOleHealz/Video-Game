@@ -1,6 +1,7 @@
 import type { PhysicsWorld, SweepHit } from './physics';
 import { bridgeSurface } from './bridge';
 import { dentPull, dentSpeedScale } from './dents';
+import { axleGrip, FLAT_DRAG, FLAT_PULL, FLAT_DRAG_PACE, FLAT_TOP_SPEED, flatCount, sideFlats } from './tyres';
 import { carTilt, WATER_LEVEL } from './water';
 
 /**
@@ -108,6 +109,8 @@ export interface VehicleState {
   dents?: number[];
   /** How hard the driven wheels are spinning on the road, 0..1 (a burnout or power oversteer). Sent, for smoke and squeal. */
   wheelspin?: number;
+  /** Tyres shot out, a bitmask of Wheel (tyres.ts). Missing means none. The server owns it. */
+  flats?: number;
   /** Tank, 0..100 (see fuel.ts). Missing means full. Empty: the car rolls and brakes but won't drive. */
   fuel?: number;
   /** Afloat over deep water, sinking to the seabed (not sent: the height is, and the client's own car works it out again). */
@@ -390,7 +393,7 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
   const wz0 = -Math.cos(yaw0) * v.speed - Math.sin(yaw0) * v.lateral;
 
   const spec = carSpec(v);
-  const top = spec.maxSpeed * dentSpeedScale(v);
+  const top = spec.maxSpeed * dentSpeedScale(v) * FLAT_TOP_SPEED ** flatCount(v.flats);
   const direction = Math.sign(throttle);
   const opposing = v.speed * direction < 0;
   const braking = opposing || v.shift > 0;
@@ -459,6 +462,12 @@ export const CAR_ROOF = 1.25;
 
 /** The ground has to fall away more than this under a car (m, in a tick) before it leaves it: a crest at speed doesn't. */
 const AIR_GAP = 0.02;
+/**
+ * The same on a bridge's deck. Its ramps squeeze a real approach (a gentle crest hundreds of metres long) into a few
+ * dozen, so a car at speed would fly off the crest like a ski jump; instead it follows the deck over the top, as it
+ * would on the real thing, and only leaves it where the road truly falls away: off a raised leaf's end into the gap.
+ */
+const DECK_HOLD = 0.15;
 /** Ground this much over the car (m) is a wall, not a slope: a raised leaf's end seen from the gap, the deck from the water under it. */
 const ROAD_STEP = 0.6;
 /** Landing faster than this (m/s down) is a crash. */
@@ -480,7 +489,8 @@ function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, 
   let g = physics.carGround(v.x, v.z).y;
   const air = v.vy !== undefined;
   // Climbing as the deck does where the car was (bridges); elsewhere it simply follows the ground.
-  const vy0 = air ? v.vy! : (climbRate(physics, x0, z0, v.z - z0, dt) ?? (g - v.y) / dt);
+  const climb = air ? undefined : climbRate(physics, x0, z0, v.z - z0, dt);
+  const vy0 = air ? v.vy! : (climb ?? (g - v.y) / dt);
   const next = v.y + vy0 * dt - (G * dt * dt) / 2;
   if (g > (air ? next : v.y) + ROAD_STEP) {
     const moved = Math.hypot(v.x - x0, v.z - z0);
@@ -495,7 +505,7 @@ function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, 
     if (incoming > 0) hooks?.crash?.(v, incoming, nx, nz, { x: v.x - nx * CHEETAH.halfLength, z: v.z - nz * CHEETAH.halfLength, impulse: 0 });
     g = physics.carGround(v.x, v.z).y;
   }
-  if (next > g + (air ? 0 : AIR_GAP) && next > WATER_LEVEL - FLOAT_DEPTH) {
+  if (next > g + (air ? 0 : climb !== undefined ? DECK_HOLD : AIR_GAP) && next > WATER_LEVEL - FLOAT_DEPTH) {
     v.y = Math.fround(next);
     v.vy = Math.fround(vy0 - G * dt);
     v.sinking = false;
@@ -526,6 +536,10 @@ function integrate(
   traction = 1,
 ): number {
   const gripLong = CHEETAH.gripLong * traction;
+  // A tyre on its rim keeps only part of its grip, sideways and under the brakes.
+  const [kF, kR] = axleGrip(v.flats);
+  const longF = gripLong * kF;
+  const longR = gripLong * kR;
   const m = spec.mass;
   const inertia = spec.inertia;
   const u = v.speed;
@@ -541,17 +555,17 @@ function integrate(
   const across = Math.min(0.95, Math.abs((m * CHEETAH.cgHeight * v.roll) / CHEETAH.rollGain / CHEETAH.track));
   const shiftF = Math.min(loadF / 2, across * CHEETAH.rollFront);
   const shiftR = Math.min(loadR / 2, across * (1 - CHEETAH.rollFront));
-  const gripF = (tyreGrip(loadF / 2 + shiftF, CHEETAH.gripFront) + tyreGrip(loadF / 2 - shiftF, CHEETAH.gripFront)) * traction;
-  const gripR = (tyreGrip(loadR / 2 + shiftR, CHEETAH.gripRear) + tyreGrip(loadR / 2 - shiftR, CHEETAH.gripRear)) * traction;
+  const gripF = (tyreGrip(loadF / 2 + shiftF, CHEETAH.gripFront) + tyreGrip(loadF / 2 - shiftF, CHEETAH.gripFront)) * traction * kF;
+  const gripR = (tyreGrip(loadR / 2 + shiftR, CHEETAH.gripRear) + tyreGrip(loadR / 2 - shiftR, CHEETAH.gripRear)) * traction * kR;
 
   // Longitudinal: rear drive, four-wheel brakes with ABS.
   const force = m * want;
   const share = loadF / (loadF + loadR);
-  const fxF = braking ? clamp(force * share, -gripLong * loadF, gripLong * loadF) : 0;
+  const fxF = braking ? clamp(force * share, -longF * loadF, longF * loadF) : 0;
   // What the rear tyres can put down: less while they are also holding the car in a corner (the friction circle).
   const rearSlip = Math.atan2(lat - REAR * w, Math.max(pace, CRAWL));
   const cornering = Math.abs(tyreCurve(rearSlip));
-  const holdR = gripLong * loadR * Math.sqrt(1 - 0.75 * cornering * cornering);
+  const holdR = longR * loadR * Math.sqrt(1 - 0.75 * cornering * cornering);
   // Asking for more than spec.spinAt times that breaks the wheels loose: they spin, put down a little less, and
   // keep only a fraction of their sideways grip. Below it, traction control trims the drive to what grips.
   // The gearing multiplies torque at low speed, so the wheels let go there: a peel-out from a standstill, or the tail
@@ -563,11 +577,11 @@ function integrate(
       ? Math.sign(force) * holdR * (1 - 0.12 * spinning)
       : clamp(force, -0.92 * holdR, 0.92 * holdR)
     : braking
-      ? clamp(force * (1 - share), -gripLong * loadR, gripLong * loadR)
+      ? clamp(force * (1 - share), -longR * loadR, longR * loadR)
       : force;
   // Hard braking or a hard launch leaves less of the friction circle for cornering; spinning tyres keep little of it.
-  const circleF = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxF) / (gripLong * loadF))) ** 2);
-  const circleR = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxR) / (gripLong * loadR))) ** 2) * (1 - 0.6 * spinning);
+  const circleF = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxF) / (longF * loadF))) ** 2);
+  const circleR = Math.sqrt(1 - (0.75 * Math.min(1, Math.abs(fxR) / (longR * loadR))) ** 2) * (1 - 0.6 * spinning);
 
   // Front axle, with the counter-steer assist in wheelAngle.
   const frontLat = lat + FRONT * w;
@@ -602,6 +616,14 @@ function integrate(
 
   // Yaw moment from the axles, plus a stability assist that reins in yaw beyond what grip can hold.
   let moment = FRONT * frontV - REAR * rearV;
+  // Flat tyres drag on their side of the car: it slows, and pulls toward the flats (a moment toward that side).
+  let rimDrag = 0;
+  if (v.flats) {
+    const [left, right] = sideFlats(v.flats);
+    const perWheel = FLAT_DRAG * ((m * G) / 4) * (1 + pace / FLAT_DRAG_PACE) * Math.min(1, pace / CRAWL);
+    rimDrag = (left + right) * perWheel;
+    moment += Math.sign(u) * (right - left) * perWheel * FLAT_PULL * (CHEETAH.track / 2);
+  }
   // Stability assist, off while the handbrake is held. It reins in yaw beyond what grip can hold,
   // and a tail stepping out (rotating into the slide): hard off the throttle, so a lift mid-corner
   // doesn't spin the car, and softly on it, so a handbrake flick can be held as a powered drift.
@@ -620,6 +642,7 @@ function integrate(
   const c = Math.cos(turn);
   const s = Math.sin(turn);
   v.speed = u * c + lat * s + ((frontU + rearU) / m) * h;
+  if (rimDrag) v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), (rimDrag / m) * h);
   v.lateral = lat * c - u * s + ((frontV + rearV) / m) * h;
   v.spin = w + (moment / inertia) * h;
   // At a crawl the tyres just roll: blend toward the geometric turn so parking is calm.
@@ -727,6 +750,38 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
     if (hooks?.crash && hardest > 0) hooks.crash(v, hardest, hardestX, hardestZ, hardestAt);
   }
   physics.placeBox(v.id, v.x, v.z, v.yaw);
+}
+
+/**
+ * How far two car footprints (the Cheetah's box, at x, z, yaw each) overlap, in metres along the axis of least
+ * overlap, or 0 when they don't touch. A separating-axis test on the two rectangles: cheap enough to run per pair.
+ */
+export function carOverlap(ax: number, az: number, ayaw: number, bx: number, bz: number, byaw: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const hw = CHEETAH.halfWidth;
+  const hl = CHEETAH.halfLength;
+  // Further apart than two corner-to-centre reaches: they can't touch (the common case, so skip the axis tests).
+  const reach = 2 * Math.hypot(hw, hl);
+  if (dx * dx + dz * dz >= reach * reach) return 0;
+  const ac = Math.cos(ayaw);
+  const as = Math.sin(ayaw);
+  const bc = Math.cos(byaw);
+  const bs = Math.sin(byaw);
+  let least = Infinity;
+  // Each box's right (cos, -sin) and forward (-sin, -cos) axes.
+  for (let i = 0; i < 4; i++) {
+    const c = i < 2 ? ac : bc;
+    const sn = i < 2 ? as : bs;
+    const ux = i % 2 === 0 ? c : -sn;
+    const uz = i % 2 === 0 ? -sn : -c;
+    const ra = hw * Math.abs(ac * ux - as * uz) + hl * Math.abs(-as * ux - ac * uz);
+    const rb = hw * Math.abs(bc * ux - bs * uz) + hl * Math.abs(-bs * ux - bc * uz);
+    const depth = ra + rb - Math.abs(dx * ux + dz * uz);
+    if (depth <= 0) return 0;
+    if (depth < least) least = depth;
+  }
+  return least;
 }
 
 /** The street: full grip, nothing holding the car back, no slope. */

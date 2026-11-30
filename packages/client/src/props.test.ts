@@ -1,20 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { BEACH_STATICS, CITY, CLUB_DECK, COURT, HARBOR_BEACH, MAINLAND, SKATE_PARK, VOLLEY_COURT, type BlockLayout } from '@game/shared';
-import { beachPalmPoses, palmPoses, signalPoses } from './props';
+import * as THREE from 'three/webgpu';
+import { beachPalmPoses, palmPoses, signalPoses, visiblePalms } from './props';
 
 const inside = (l: BlockLayout, x: number, z: number) => l.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2);
 const onRoad = (l: BlockLayout, x: number, z: number) => l.roads.some((r) => Math.abs((r.axis === 'ns' ? x : z) - r.at) < r.width / 2);
 
 describe('street props', () => {
-  it('puts four signals at every open intersection, on the corners, with the arm over a road', () => {
+  it('puts a signal on each corner of a crossroads and three at a T, with the arm over a road that is there', () => {
     const signals = signalPoses(MAINLAND);
-    const crossings = MAINLAND.roads.filter((r) => r.axis === 'ns').length * MAINLAND.roads.filter((r) => r.axis === 'ew').length;
-    expect(signals.length).toBe(crossings * 4);
+    const ns = MAINLAND.roads.filter((r) => r.axis === 'ns');
+    const ew = MAINLAND.roads.filter((r) => r.axis === 'ew');
+    let expected = 0;
+    for (const a of ns) {
+      for (const b of ew) {
+        if (b.at < a.from || b.at > a.to || a.at < b.from || a.at > b.to) continue;
+        const arms = +(a.from < b.at - b.width / 2 - 0.01) + +(a.to > b.at + b.width / 2 + 0.01) + +(b.from < a.at - a.width / 2 - 0.01) + +(b.to > a.at + a.width / 2 + 0.01);
+        expected += arms === 4 ? 4 : arms === 3 ? 3 : 0;
+      }
+    }
+    expect(expected).toBeGreaterThan(20);
+    expect(signals.length).toBe(expected);
+    // On a road's actual span, not just its line.
+    const onRealRoad = (x: number, z: number) => MAINLAND.roads.some((r) => Math.abs((r.axis === 'ns' ? x : z) - r.at) < r.width / 2 && (r.axis === 'ns' ? z : x) > r.from && (r.axis === 'ns' ? z : x) < r.to);
     for (const s of signals) {
       expect(inside(MAINLAND, s.x, s.z)).toBe(false);
-      expect(onRoad(MAINLAND, s.x, s.z)).toBe(false);
+      expect(onRealRoad(s.x, s.z)).toBe(false);
       // 4 m along the arm is over the road.
-      expect(onRoad(MAINLAND, s.x + Math.cos(s.yaw) * 4, s.z - Math.sin(s.yaw) * 4)).toBe(true);
+      expect(onRealRoad(s.x + Math.cos(s.yaw) * 4, s.z - Math.sin(s.yaw) * 4)).toBe(true);
     }
     // Both phase groups are present, so cross traffic never shows green together.
     expect(new Set(signals.map((s) => s.group))).toEqual(new Set([0, 1]));
@@ -46,5 +59,14 @@ describe('beach palms', () => {
       for (const s of BEACH_STATICS) expect(Math.hypot(p.x - s.x, p.z - s.z)).toBeGreaterThan(1.2);
     }
     expect(beachPalmPoses(MAINLAND)).toHaveLength(0);
+  });
+});
+
+describe('visiblePalms', () => {
+  it('keeps the palms in range and in view, in order', () => {
+    const palm = (x: number, z: number) => new THREE.Sphere(new THREE.Vector3(x, 4, z), 6);
+    const palms = [palm(0, -10), palm(0, 10), palm(0, -500), palm(30, -40)];
+    const ahead = (p: THREE.Sphere) => p.center.z < 0;
+    expect(visiblePalms(palms, new THREE.Vector3(), 180, ahead)).toEqual([0, 3]);
   });
 });

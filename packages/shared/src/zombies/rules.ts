@@ -4,8 +4,9 @@ import { TICK_HZ } from '../constants';
  * Zombie Survival: co-op waves on Harbor Key, solo-capable. Pure and deterministic (the clock is the server tick),
  * so the server owns one `ZombieWaves` per room and tests drive it with plain numbers.
  *
- * Step on the marker to join; the first player in starts a short countdown, then waves of the infected come for
- * everyone who joined. A wave ends when the last one is down, there is a breather, and the next is bigger. The
+ * It is played in Zombie Survival rooms, where everyone takes part: the first player in starts a short countdown, then
+ * waves of the infected come for everyone. A few police officers fight on the players' side (no wanted level in these
+ * rooms); the infected go for them too, and one who falls is replaced after a while. A wave ends when the last one is down, there is a breather, and the next is bigger. The
  * game is over when every player who joined is down or gone. Zombies ride the pedestrian snapshot (their `look`
  * is ZOMBIE_LOOK or more), so there is no per-zombie wire format.
  */
@@ -13,6 +14,9 @@ import { TICK_HZ } from '../constants';
 /** Zombie ids: clear of players, traffic, patrol boats and helicopters (people share one id space on the wire). */
 export const ZOMBIE_ID_BASE = 0xea00;
 export const ZOMBIE_ID_END = 0xef00;
+/** Allied officers in a zombie game: the ids between the infected's and the police's. */
+export const ZOMBIE_ALLY_ID_BASE = ZOMBIE_ID_END;
+export const ZOMBIE_ALLY_ID_END = 0xf000;
 /** A snapshot `look` at or above this is an infected body (officers start at POLICE_LOOK = 128). */
 export const ZOMBIE_LOOK = 192;
 
@@ -53,6 +57,17 @@ export const ZOMBIE_OVER_TICKS = 10 * TICK_HZ;
 /** One to a few zombies come in per spawn, this often. */
 export const ZOMBIE_SPAWN_EVERY = Math.round(0.6 * TICK_HZ);
 export const ZOMBIE_BOARD_SIZE = 5;
+/** Officers on the players' side at once, while a game is on. */
+export const ZOMBIE_ALLIES = 3;
+export const ZOMBIE_ALLY_HEALTH = 100;
+/** An officer who falls is replaced this long after, running in from up the street. */
+export const ZOMBIE_ALLY_RESPAWN_TICKS = 12 * TICK_HZ;
+/** They shoot the nearest of the infected they can see within this range, once per ZOMBIE_ALLY_SHOT_TICKS. */
+export const ZOMBIE_ALLY_RANGE = 20;
+export const ZOMBIE_ALLY_SHOT_TICKS = Math.round(1.2 * TICK_HZ);
+export const ZOMBIE_ALLY_DAMAGE = 15;
+/** The share of their shots that land. */
+export const ZOMBIE_ALLY_ACCURACY = 0.5;
 /** Cash to each player still up when a wave is cleared, times the wave number. */
 export const ZOMBIE_WAVE_BONUS = 40;
 

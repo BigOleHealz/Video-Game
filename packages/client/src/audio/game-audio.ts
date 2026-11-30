@@ -38,10 +38,41 @@ export function soundLabel(state: string, muted: boolean, touch: boolean): strin
   return muted ? 'SOUND OFF' : 'SOUND ON';
 }
 
+/** The key that changes the car radio's station, the last press turning it off. Only while driving. */
+export const RADIO_KEY_CODE = 'KeyO';
+/** The car radio's stations. One for now: the artist-supplied songs on shuffle. */
+export const RADIO_STATIONS = ['BAY FM'] as const;
+/** Off, as a station index. */
+export const RADIO_OFF = -1;
+
+/** The station after `station`: through each one in turn, then off, then back to the first. */
+export function nextStation(station: number, count: number = RADIO_STATIONS.length): number {
+  return station === RADIO_OFF ? (count > 0 ? 0 : RADIO_OFF) : station + 1 < count ? station + 1 : RADIO_OFF;
+}
+
+/** What the radio button says. */
+export function radioLabel(station: number, touch: boolean): string {
+  const name = station === RADIO_OFF ? 'RADIO OFF' : `RADIO: ${RADIO_STATIONS[station] ?? RADIO_STATIONS[0]}`;
+  return touch ? name : `${name} · O`;
+}
+
+/** Where the station is kept: for the browser session, so a rejoin or a new car keeps it, and a new visit starts with music. */
+const RADIO_KEY = 'audio.radio';
+
+function readStation(): number {
+  try {
+    const v = sessionStorage.getItem(RADIO_KEY);
+    const n = v === null ? 0 : Number(v);
+    return Number.isInteger(n) && n >= RADIO_OFF && n < RADIO_STATIONS.length ? n : 0;
+  } catch { return 0; }
+}
+
 const BUTTON_CSS = `
 .snd{position:fixed;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 104px);z-index:12;font:600 11px system-ui,sans-serif;letter-spacing:.06em;color:#fff;background:rgba(20,34,44,.7);border:1px solid rgba(255,255,255,.35);border-radius:14px;padding:5px 10px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;text-shadow:0 1px 2px rgba(0,0,0,.8)}
 .snd.off{color:#ffd27a;border-color:#ffd27a}
-.snd-debug{position:fixed;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 134px);z-index:12;max-width:300px;font:500 10px ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.6);padding:6px;border-radius:6px;white-space:pre-wrap;pointer-events:none}
+.snd.radio{top:calc(env(safe-area-inset-top) + 134px)}
+.snd.radio[hidden]{display:none}
+.snd-debug{position:fixed;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 164px);z-index:12;max-width:300px;font:500 10px ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.6);padding:6px;border-radius:6px;white-space:pre-wrap;pointer-events:none}
 `;
 
 export interface AudioFrame {
@@ -102,6 +133,10 @@ export class GameAudio {
   private steps = new StepTracker();
   private muted = readMuted();
   private button = document.createElement('button');
+  /** Shown while driving: the station, and a tap changes it (touch has no O key). */
+  private radioButton = document.createElement('button');
+  private station = readStation();
+  private driving = false;
   private buttonStyle = document.createElement('style');
   private debugBox: HTMLDivElement | null = null;
   private debugTimer = 0;
@@ -114,6 +149,7 @@ export class GameAudio {
   private onGesture = (): void => this.unlock();
   private onKey = (e: KeyboardEvent): void => {
     if (e.code === MUTE_KEY_CODE && !e.repeat) this.setMuted(!this.muted);
+    if (e.code === RADIO_KEY_CODE && !e.repeat && this.driving) this.cycleRadio();
   };
   private onVisibility = (): void => {
     if (!this.ctx) return;
@@ -230,6 +266,16 @@ export class GameAudio {
     });
     document.body.appendChild(this.button);
     this.refreshButton();
+    this.radioButton.className = 'snd radio';
+    this.radioButton.type = 'button';
+    this.radioButton.hidden = true;
+    this.radioButton.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.radioButton.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.cycleRadio();
+    });
+    document.body.appendChild(this.radioButton);
+    this.refreshRadio();
     if (this.options.debug) {
       this.debugBox = document.createElement('div');
       this.debugBox.className = 'snd-debug';
@@ -248,6 +294,20 @@ export class GameAudio {
     const text = this.options.touch || state !== 'running' ? label : `${label} · N`;
     if (this.button.textContent !== text) this.button.textContent = text;
     this.button.classList.toggle('off', state !== 'running' || this.muted);
+  }
+
+  /** The next station, or off after the last one. Remembered for the browser session. */
+  cycleRadio(): void {
+    this.station = nextStation(this.station);
+    try { sessionStorage.setItem(RADIO_KEY, String(this.station)); } catch { /* private mode */ }
+    this.refreshRadio();
+  }
+
+  private refreshRadio(): void {
+    this.radioButton.hidden = !this.driving;
+    const text = radioLabel(this.station, !!this.options.touch);
+    if (this.radioButton.textContent !== text) this.radioButton.textContent = text;
+    this.radioButton.classList.toggle('off', this.station === RADIO_OFF);
   }
 
   setMuted(muted: boolean): void {
@@ -407,6 +467,20 @@ export class GameAudio {
     this.play('metal-hit', at, PROFILES.impact, { level: 0.2 + 0.3 * hard, rate: 0.8 });
   }
 
+  /** A tyre shot out: a sharp bang and the rim's clank. No dedicated recording yet; a sped-up blast is the stand-in. */
+  tyrePop(at: { x: number; y?: number; z: number }): void {
+    if (!this.listener) return;
+    this.play('explosion', at, PROFILES.impact, { level: 0.32, rate: 2.8 });
+    this.play('metal-hit', at, PROFILES.impact, { level: 0.25, rate: 1.3 });
+  }
+
+  /** A wheel rolling over a body: a dull, heavy thump, louder the faster the car (once per axle: thump-thump). */
+  bodyBump(at: { x: number; y?: number; z: number }, speed: number): void {
+    if (!this.listener) return;
+    const hard = Math.max(0, Math.min(1, speed / 15));
+    this.play('bat-hit', at, PROFILES.impact, { level: 0.35 + 0.5 * hard, rate: 0.45 });
+  }
+
   /** Other players' shots and every explosion in a snapshot. */
   snapshot(snap: SnapshotAudio, selfId: number): void {
     const listener = this.listener;
@@ -433,6 +507,11 @@ export class GameAudio {
   /** Once a frame. */
   update(frame: AudioFrame): void {
     this.listener = frame.listener;
+    const driving = frame.driving !== 0;
+    if (driving !== this.driving) {
+      this.driving = driving;
+      this.refreshRadio();
+    }
     if (!this.running || !this.bank) return;
     this.startAmbience();
     for (const s of this.options.footsteps ? this.steps.update(frame.walkers, frame.listener, frame.dt) : []) {
@@ -444,7 +523,7 @@ export class GameAudio {
     this.rotors?.update(frame.helis ?? [], frame.listener);
     this.sirens?.update(frame.cars, frame.listener);
     this.horns?.update(frame.cars, frame.listener, this.ctx?.currentTime ?? 0);
-    this.radio?.setOn(frame.driving !== 0);
+    this.radio?.setOn(driving && this.station !== RADIO_OFF);
     if (frame.clock !== undefined) this.club?.update(frame.listener, frame.clock);
     this.crashes(frame);
   }
@@ -498,6 +577,7 @@ export class GameAudio {
     this.keepAlive?.dispose();
     window.clearInterval(this.debugTimer);
     this.button.remove();
+    this.radioButton.remove();
     this.buttonStyle.remove();
     this.debugBox?.remove();
     for (const e of this.unlockEvents) window.removeEventListener(e, this.onGesture, { capture: true });

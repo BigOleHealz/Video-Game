@@ -71,15 +71,15 @@ scaled to its real length with the lowest point at y = 0, reduced to about 9,000
 
 ## boat-police
 
-"Police Boat 02" by gogiart (gogiart)
-https://sketchfab.com/3d-models/eb8a036bee7a410dbdb7bbf2c75dead8
+"Zodiac" by DenisGLabrecque
+https://sketchfab.com/3d-models/c95fc3bf29e947bfb9f12a8d68066ccc
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded from Sketchfab with its download API.
 
-An open-console police patrol boat with a T-top and light bar, drawn for the marine unit's patrol boats (10.1 m, nose to -Z). Converted by tools/assets/src/import-model.ts:
-oriented, scaled with the lowest point at y = 0, simplified to about 72,000 triangles, textures re-encoded as 1024 px WebP.
+A rigid-hull inflatable patrol boat (RHIB) with a collar, centre console, twin outboards and a stern A-frame, drawn for the marine unit's patrol boats (10.2 m, nose to -Z). Two stray nodes (Object_44, Object_49) were removed with gltf-transform, then converted by tools/assets/src/import-model.ts:
+scaled with the lowest point at y = 0, simplified to about 14,000 triangles. Untextured (flat-colour materials).
 
 ## chainlink-fence
 
@@ -726,7 +726,7 @@ https://quaternius.com, store page https://quaternius.itch.io/universal-animatio
 Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
 These are single-clip splits of the library's `UAL1.glb` (sha256 d1cb4537efa4c06a953ca951e5935062f88c2580ac68e45045592d587bddb43d), unmodified, in place (no root motion).
 Taken from the third-party mirror https://github.com/sprited-ai/sprute (`motions/quaternius`), not from Quaternius directly. Re-download from the store page to confirm the license before the game is public.
-Used in the game: swim-fwd and swim-idle (swimming), punch-jab and punch-cross (street fights and players' fists), hit-head, hit-chest and hit-stomach (flinches), all retargeted onto the Rocketbox Bip01 rig by `tools/rig/rocketbox.py` into `animations/rocketbox/female.glb` and `male.glb`. Also crawl-fwd and crawl-idle (the infected who have lost their legs), retargeted the same way into their own sets, `animations/rocketbox/female-zombie.glb` and `male-zombie.glb`, loaded only when a crawling infected is drawn.
+Used in the game: swim-fwd and swim-idle (swimming), punch-jab and punch-cross (street fights and players' fists), hit-head, hit-chest and hit-stomach (flinches), all retargeted onto the Rocketbox Bip01 rig by `tools/rig/rocketbox.py` into `animations/rocketbox/female.glb` and `male.glb`. Also crawl-fwd and crawl-idle (the infected who have lost their legs), retargeted the same way into their own sets, `animations/rocketbox/female-zombie.glb` and `male-zombie.glb`, loaded only when a crawling infected is drawn. Players' crouch and prone use crouch-fwd, crouch-bwd, crouch-left, crouch-right, crawl-fwd and crawl-idle, retargeted the same way into `animations/rocketbox/female-stance.glb` (fetched with the jump clips, or the first time anyone crouches or goes prone).
 
 ## animations/rocketbox
 
@@ -758,7 +758,8 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 | plaster | PaintedPlaster017 | https://ambientcg.com/view?id=PaintedPlaster017 |
 | concrete | Concrete034 | https://ambientcg.com/view?id=Concrete034 |
 | roof | Concrete044C | https://ambientcg.com/view?id=Concrete044C |
-| sidewalk | Concrete031 | https://ambientcg.com/view?id=Concrete031 |
+| sidewalk | PavingStones136 | https://ambientcg.com/view?id=PavingStones136 |
+| grass | Grass004 | https://ambientcg.com/view?id=Grass004 |
 | asphalt | Asphalt031 | https://ambientcg.com/view?id=Asphalt031 |
 | tile | Tiles107 | https://ambientcg.com/view?id=Tiles107 |
 | metal | Metal049A | https://ambientcg.com/view?id=Metal049A |
@@ -1051,3 +1052,53 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
 Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/street/bin
+
+"Metal Trash Can" by GurJas Studios, from Poly Haven
+https://polyhaven.com/a/metal_trash_can
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A knockable sidewalk bin (shared/props.ts streetFurniture). 1k glTF, the clean can only (the rusted copy dropped), floor at y = 0.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated to 2,000 triangles).
+
+## props/street/hydrant
+
+"Fire Hydrant" by Gonçalo Felício, from Poly Haven
+https://polyhaven.com/a/fire_hydrant
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A knockable curbside hydrant. 1k glTF, the clean hydrant with its caps and chain (the aged copy dropped), 0.8 m tall, floor at y = 0.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated to 2,500 triangles).
+
+## props/street/bench
+
+"Painted Wooden Bench" by Kirill Sannikov, from Poly Haven
+https://polyhaven.com/a/painted_wooden_bench
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A knockable sidewalk bench. 1k glTF, 1.16 m long along X, floor at y = 0.
+Converted by tools/assets/src/import-model.ts (512 px textures).
+
+## props/street/cafe-table, props/street/cafe-chair
+
+"Outdoor Table Chair Set 01" by James Ray Cock, from Poly Haven
+https://polyhaven.com/a/outdoor_table_chair_set_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Knockable sidewalk café tables, each with two chairs. 1k glTF split into the table and one chair, floor at y = 0.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## props/street/parking-meter
+
+"Parking Meter Scan LOWPOLY" by evan4129
+https://sketchfab.com/3d-models/parking-meter-scan-lowpoly-c0f5e3e1c8a64ab3b64d4b077bd09210
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. A photoscanned single-head meter on its post, 1.45 m tall, floor at y = 0. A knockable curbside prop that bends over at its foot.
+Converted by tools/assets/src/import-model.ts (512 px textures, 2,000 triangles).

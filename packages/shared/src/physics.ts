@@ -7,9 +7,7 @@ import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
-import { COURT_STATICS } from './leisure/basketball';
-import { VOLLEY_POSTS } from './leisure/volleyball';
-import { CLUB_PIT, CLUB_STATICS, type Pit } from './leisure/beach-club';
+import { beachClubFloor, CLUB_DECK_SLABS, CLUB_PIT, CLUB_POOL_FLOORS, CLUB_STAGE, CLUB_STATICS, type Pit } from './leisure/beach-club';
 import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
@@ -116,11 +114,15 @@ export class PhysicsWorld {
   private ground = new Set<number>();
   /** Holes cut into the ground slabs (the Beach Club's pool): inside one, the lowest floor is its bottom, not 0. */
   private readonly pits: Pit[] = [];
+  /** The Beach Club pool's floor and steps, by handle: swimmers pass over them. */
+  private poolFloors = new Set<number>();
   private feeler = new RAPIER.Capsule(PLAYER_HALF_HEIGHT, FEELER_RADIUS);
   /** The invisible walls over the seawalls' parapets, by handle: shots and sight lines pass through them. */
   private rails = new Set<number>();
   /** Walls only boats meet, by handle: a beach's shallows. Cars, people, swimmers and shots pass. */
   private vehicleWalls = new Set<number>();
+  /** Whether the layout has the Beach Club (Harbor Key's beach), whose deck cars drive onto. */
+  private club = false;
   readonly lands: readonly Land[];
   /** The layout's bridges, whose raised decks people and cars stand on (bridge.ts). */
   readonly bridges: readonly Bridge[];
@@ -135,7 +137,7 @@ export class PhysicsWorld {
   private dirty = true;
   private vaultDoor: RAPIER.Collider;
   /** Knockable props (props.ts), by prop id, and back by handle. A knocked prop's collider is disabled until it stands again. */
-  private props = new Map<number, RAPIER.Collider>();
+  private props = new Map<number, RAPIER.Collider[]>();
   private propByHandle = new Map<number, number>();
 
   constructor(layout: BlockLayout) {
@@ -209,10 +211,15 @@ export class PhysicsWorld {
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots), where the layout has Lantern Point.
     if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of GROUNDS_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
-    // The basketball hoop's pole, the volleyball net's posts, and the Beach Club's deck, stairs and furniture, where
-    // the layout has Harbor Key's beach. (The sunbeds are knockable props: addProp.)
+    // The Beach Club's deck, stairs and furniture, where the layout has Harbor Key's beach. (The sunbeds, the
+    // basketball hoop and the volleyball net are knockable props: addProp.)
     if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) {
-      for (const b of [...COURT_STATICS, ...VOLLEY_POSTS, ...CLUB_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      for (const b of CLUB_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      // The deck's paving is ground a car drives up onto (carGround), not a wall; people step up onto it.
+      for (const b of CLUB_DECK_SLABS) this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
+      this.club = true;
+      // The club pool's floor and steps: swimmers float over them (stepSwim keeps them off the floor).
+      for (const b of CLUB_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
       // And the skate park's rails.
       for (const b of SKATE_STATICS) this.skateRails.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     }
@@ -395,7 +402,7 @@ export class PhysicsWorld {
   moveSwimmer(id: number, dx: number, dz: number, y: number): { x: number; z: number } {
     const t0 = this.character(id);
     const at = Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4 ? centre(t0.x, y, t0.z) : t0;
-    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.boxByHandle.has(other.handle) && !this.vehicleWalls.has(other.handle));
+    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.boxByHandle.has(other.handle) && !this.vehicleWalls.has(other.handle) && !this.poolFloors.has(other.handle));
     const next = centre(at.x + move.x, y, at.z + move.z);
     this.characters.set(id, next);
     return { x: next.x, z: next.z };
@@ -470,19 +477,19 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  /** A knockable prop's standing collider: a box (half sizes), its centre at (x, y, z), turned by `yaw`. */
-  addProp(id: number, hx: number, hy: number, hz: number, x: number, y: number, z: number, yaw: number): void {
-    const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setRotation(yawQuat(yaw)));
-    this.props.set(id, collider);
-    this.propByHandle.set(collider.handle, id);
+  /** A knockable prop's standing colliders: boxes (half sizes), each centred at (x, y, z) and turned by `yaw`. */
+  addProp(id: number, boxes: readonly { x: number; y: number; z: number; hx: number; hy: number; hz: number; yaw: number }[]): void {
+    const colliders = boxes.map((b) => this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation(yawQuat(b.yaw))));
+    this.props.set(id, colliders);
+    for (const c of colliders) this.propByHandle.set(c.handle, id);
     this.dirty = true;
   }
 
   /** Takes a knocked prop out of collision, or puts it back when it stands again. */
   setPropStanding(id: number, standing: boolean): void {
-    const collider = this.props.get(id);
-    if (!collider || collider.isEnabled() === standing) return;
-    collider.setEnabled(standing);
+    const colliders = this.props.get(id);
+    if (!colliders || colliders[0]!.isEnabled() === standing) return;
+    for (const c of colliders) c.setEnabled(standing);
     this.dirty = true;
   }
 
@@ -502,6 +509,9 @@ export class PhysicsWorld {
 
   /** What a car's wheels stand on at (x, z): a bridge's deck, else water.ts carGround (a beach, or the street). */
   carGround(x: number, z: number): CarGround {
+    // The Beach Club's deck (or down into its pool); the stage is a wall.
+    const club = this.club ? beachClubFloor(x, z) : undefined;
+    if (club !== undefined && !(Math.abs(x - CLUB_STAGE.x) <= CLUB_STAGE.w / 2 && Math.abs(z - CLUB_STAGE.z) <= CLUB_STAGE.d / 2)) return { y: club, sand: false };
     const deck = deckHeight(this.bridges, x, z, this.bridgeAngles);
     // Over the gap between raised leaves: the water, or the seabed under it.
     if (deck === null) return { y: seabedY(this.lands, x, z), sand: true };
@@ -653,9 +663,10 @@ export class PhysicsWorld {
    * The first static thing (ground, building, wall chunk, rubble or vehicle) along a unit ray,
    * ignoring characters. Bullets use it to stop at walls; players are traced separately.
    */
-  raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): RayHit | null {
+  /** `skip`: a vehicle the ray passes through (the shooter's own, fired from inside it). */
+  raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, skip?: number): RayHit | null {
     this.flush();
-    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle));
+    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && (skip === undefined || this.boxByHandle.get(c.handle) !== skip));
     if (!hit) return null;
     const chunk = this.chunkByHandle.get(hit.collider.handle);
     if (chunk !== undefined) return { t: hit.timeOfImpact, chunk };
@@ -687,9 +698,16 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  /** Brings the query structures up to date. Cheap when nothing moved. */
+  /**
+   * Brings the query structures up to date: one step of the physics pipeline (a few microseconds; the world has no
+   * rigid bodies, only colliders). It calls the pipeline directly rather than `World.step`, which follows every step
+   * with `mapNewSoftBodies`: a pass in JS over every collider (1,300 on the city) to wrap whatever soft-body tears
+   * created. This world never has soft bodies, and every collider it holds is made and removed through the JS API, so
+   * that pass found nothing and cost about 95% of each refresh, which runs a few times a tick.
+   */
   refresh(): void {
-    this.world.step();
+    const w = this.world;
+    w.physicsPipeline.step(w.gravity, w.integrationParameters, w.islands, w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies, w.impulseJoints, w.multibodyJoints, w.ccdSolver);
     this.dirty = false;
   }
 

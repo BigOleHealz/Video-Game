@@ -16,6 +16,7 @@ import {
   CITY,
   MAX_HEALTH,
   LOADOUTS,
+  DRIVE_BY_WEAPON,
   type Armory,
   createRng,
   inWater,
@@ -39,6 +40,9 @@ import {
   type VehicleSnapshot,
   type VehicleState,
   HARBOR_BEACH,
+  knockDamage,
+  ZOMBIE_ZONE,
+  type GameMode,
   dentVehicle,
   carHitSeverity,
   carSpec,
@@ -73,6 +77,9 @@ import { ReefTreasure } from './treasure';
 import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
+
+/** Dent (shared/dents.ts) per point of damage a heavy knockable prop does to the car that knocks it over. */
+const KNOCK_DENT_PER_DAMAGE = 9;
 
 /** Sideways speed (m/s) a driver is thrown from their door at. */
 const EJECT_SHOVE = 3.2;
@@ -112,6 +119,8 @@ export class Room {
   readonly treasure: ReefTreasure;
   readonly peds: Pedestrians;
   readonly casino: Casino;
+  /** What this room plays: free roam, or Zombie Survival (waves for everyone in the room, no police). */
+  readonly mode: GameMode;
   /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
   private readonly spawn: { x: number; z: number; yaw: number } | undefined;
   /** Harbor Key's basketball court, where the layout has the beach. */
@@ -154,7 +163,7 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode } = {}) {
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
     this.props = new Props(this.sim);
@@ -162,7 +171,9 @@ export class Room {
     if (options.carAt) this.sim.parkVehicle(options.carAt);
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
     this.peds.populate();
-    this.spawn = options.spawn;
+    this.mode = options.mode ?? 'free';
+    // Zombie Survival starts everyone at the plaza its waves were laid out around.
+    this.spawn = options.spawn ?? (this.mode === 'zombies' ? { x: ZOMBIE_ZONE.x, z: ZOMBIE_ZONE.z, yaw: 0 } : undefined);
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
     this.combat.armory = options.armory ?? 'testing';
     this.pickups = new WeaponPickups(this.sim, this.combat, this.combat.armory);
@@ -209,6 +220,15 @@ export class Room {
       // Police cruisers keep driving through contact (ramming is the point); roadblock cars get shunted.
       if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED && (!other.police || this.pursuit.isRoadblock(other.id))) other.ai = false;
     };
+    // Knocking over a lamp post or the hoop dents the car a little (sunbeds and umbrellas don't).
+    this.sim.onKnock = (id, _knock, v, incoming) => {
+      const prop = this.sim.props.props[id]!;
+      const damage = knockDamage(prop.kind, incoming);
+      if (damage <= 0) return;
+      this.combat.damageVehicle(v.id, damage, this.tick);
+      // And a visible dent where it hit (shared/dents.ts), about a 10 m/s wall hit's for a lamp at speed.
+      if (!isBoat(v)) dentVehicle(v, prop.x - v.x, prop.z - v.z, damage * KNOCK_DENT_PER_DAMAGE);
+    };
     this.police.shoot = (_officer, target, shot, damage, tick) => {
       this.combat.addShot(shot);
       const p = this.sim.players.get(target);
@@ -240,10 +260,12 @@ export class Room {
     this.towers = new Towers(this.sim);
     this.estates = new Estates(this.sim, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.sprint = new Sprint(this.sim);
+    // Only a Zombie Survival room runs waves, and everyone in it plays.
     this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
       hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick),
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
-    });
+      shot: (shot) => this.combat.addShot(shot),
+    }, this.mode === 'zombies');
     this.combat.zombies = this.zombies;
     this.bank = new Bank(this.sim, {
       record: (id, crime, tick) => this.police.record(id, crime, tick),
@@ -299,6 +321,8 @@ export class Room {
         })
       : null;
     this.sim.onRide = (id, event) => this.skatePark?.onRide(id, event, this.tick);
+    this.sim.onHardLanding = (id, drop) => this.combat.hardLanding(id, drop, this.tick);
+    this.sim.onBail = (id, speed) => this.combat.bail(id, speed, this.tick);
     // Officers can't follow anyone into a pocket room; they go by the street door.
     this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : this.towers.doorOf(id));
   }
@@ -430,7 +454,8 @@ export class Room {
         const self: PlayerState = this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
         const unarmed = spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping ? Buttons.Reload : 0)) } : input, this.tick);
-        if (input.buttons & Buttons.Police) this.police.toggle(player.id);
+        // No police in Zombie Survival: the switch that turns heat on does nothing there.
+        if (input.buttons & Buttons.Police && this.mode !== 'zombies') this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
         if (now && now !== was) {
@@ -579,8 +604,11 @@ export class Room {
   snapshotPlayers(): PlayerSnapshot[] {
     return [...this.sim.players.entries()].map(([id, s]) => {
       const arms = this.combat.arms.get(id);
-      const weapon = arms?.weapon ?? 0;
+      // Shooting out of a car window: the sidearm is what they hold, and others are told where it points.
+      const driveBy = !!arms?.driveBy && !!s.vehicle;
+      const weapon = driveBy ? DRIVE_BY_WEAPON : arms?.weapon ?? 0;
       const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? LOADOUTS[this.combat.armory].owned, ...(arms?.pitch ? { aim: arms.pitch } : {}) };
+      if (driveBy) snap.driveBy = arms!.aim;
       if (s.mode) snap.mode = s.mode;
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;
@@ -600,6 +628,8 @@ export class Room {
         if (s.trickTicks) snap.trickTicks = s.trickTicks;
         if (s.takeoff !== undefined) snap.takeoff = s.takeoff;
       }
+      if (s.stance) snap.stance = s.stance;
+      if (s.stanceTicks) snap.stanceTicks = s.stanceTicks;
       if (s.jack) {
         snap.jack = s.jack;
         snap.jackTicks = s.jackTicks ?? 0;
@@ -645,6 +675,8 @@ export class Room {
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
       driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, ...(v.wheelspin ? { wheelspin: v.wheelspin } : {}), fuel: fuelOf(v),
       ...(v.model ? { model: v.model } : {}),
+      ...(v.dents ? { dents: v.dents } : {}),
+      ...(v.flats ? { flats: v.flats } : {}),
       ...(v.vy !== undefined ? { vy: v.vy } : {}),
     }));
   }
