@@ -29,7 +29,7 @@ export interface RoomSlot {
 }
 
 /** Name stems for the other modes' rooms ("Zombies 1", id "zombies-1"). Free roam's comes from the options. */
-const MODE_NAMES: Record<Exclude<GameMode, 'free'>, string> = { zombies: 'Zombies' };
+const MODE_NAMES: Record<Exclude<GameMode, 'free'>, string> = { zombies: 'Zombies', military: 'Base' };
 
 export interface RoomInfo {
   id: string;
@@ -59,7 +59,7 @@ export class RoomManager {
   ) {
     if (options.capacity < 1 || options.maxRooms < 1) throw new Error('rooms need a capacity and a maximum of at least 1');
     this.names = { free: options.baseName, ...MODE_NAMES };
-    this.slugs = { free: slugOf(options.baseName), zombies: slugOf(MODE_NAMES.zombies) };
+    this.slugs = { free: slugOf(options.baseName), zombies: slugOf(MODE_NAMES.zombies), military: slugOf(MODE_NAMES.military) };
     if (new Set(Object.values(this.slugs)).size !== GAME_MODES.length) throw new Error(`room name ${options.baseName} clashes with another mode's`);
     this.create(1, 'free');
   }

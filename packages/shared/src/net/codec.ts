@@ -251,6 +251,8 @@ export interface SnapshotMessage {
   treasures?: Treasure[];
   /** Each bridge's leaf cycle by layout index (bridge.ts): phase and the tick it began. Left out when sending means none. */
   bridges?: BridgeState[];
+  /** Panes newly broken that this client hasn't been sent (glass.ts ids; a joiner gets the room's whole log, in pieces). Left out means none. */
+  glass?: number[];
 }
 
 export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage;
@@ -309,6 +311,8 @@ export const MAX_BLASTS_PER_SNAPSHOT = 255;
 const TWO_PI = Math.PI * 2;
 /** The server sends a long backlog (a late joiner after a lot of damage) over several snapshots. */
 export const MAX_CHUNKS_PER_SNAPSHOT = 1024;
+/** Broken panes sent in one snapshot at most; the rest follow in the next ones. */
+export const MAX_GLASS_PER_SNAPSHOT = 512;
 
 const quantAxis = (v: number): number => Math.round(Math.max(-1, Math.min(1, v)) * 127);
 export const quantYaw = (yaw: number): number => Math.round((((yaw % TWO_PI) + TWO_PI) % TWO_PI) / TWO_PI * 65536) & 0xffff;
@@ -419,7 +423,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.BirdState) size += birdSize(message);
   else if (message.type === MessageType.PropState) size += propSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -636,6 +640,12 @@ export function encode(message: Message): ArrayBuffer {
     for (const b of bridges) {
       view.setUint8(o++, b.phase);
       view.setUint16(o, Math.max(0, Math.min(0xffff, message.tick - b.since))); o += 2;
+    }
+    const glass = message.glass ?? [];
+    if (glass.length > MAX_GLASS_PER_SNAPSHOT) throw new ProtocolError('too many panes in one snapshot');
+    view.setUint16(o, glass.length); o += 2;
+    for (const id of glass) {
+      view.setUint32(o, id); o += 4;
     }
   }
   return buffer;
@@ -915,7 +925,15 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const age = view.getUint16(o); o += 2;
       bridges.push({ phase: phase as LeafPhase, since: tick - age });
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges };
+    need(2);
+    const glassCount = view.getUint16(o); o += 2;
+    if (glassCount > MAX_GLASS_PER_SNAPSHOT) throw new ProtocolError('too many panes in one snapshot');
+    need(glassCount * 4);
+    const glass: number[] = [];
+    for (let i = 0; i < glassCount; i++) {
+      glass.push(view.getUint32(o)); o += 4;
+    }
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {
