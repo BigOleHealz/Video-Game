@@ -590,17 +590,21 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
     const c = (await cheetah()) ?? car;
     last = { me: s, car: c };
     const d = Math.hypot(s.x - c.x, s.z - c.z);
-    await a.evaluate(([dx, dz, far]) => {
+    // On-foot momentum (#230) carves a sprint's turns wide: sprinting to within 6 m left A circling the car at 4.6 m on
+    // a slow runner. Sprint only while far off, and take the last few metres at a walk (Alt).
+    await a.evaluate(([dx, dz, far, near]) => {
       const g = (window as unknown as { __game: { setYaw(y: number): void; press(code: string, down: boolean): void } }).__game;
       g.setYaw(Math.atan2(-dx!, -dz!));
       g.press('ShiftLeft', far === 1);
-    }, [c.x - s.x, c.z - s.z, d > 6 ? 1 : 0]);
+      g.press('AltLeft', near === 1);
+    }, [c.x - s.x, c.z - s.z, d > 14 ? 1 : 0, d < 7 ? 1 : 0]);
     return d;
   }, { timeout: walkMs, intervals: [200], message: 'A never reached the Cheetah' }).toBeLessThan(4).catch((e: Error) => {
     throw new Error(`${e.message}\n${JSON.stringify(last)}`);
   });
   await game(a, (g) => g.press('KeyW', false));
   await game(a, (g) => g.press('ShiftLeft', false));
+  await game(a, (g) => g.press('AltLeft', false));
   const parked = (await cheetah())!;
 
   await game(a, (g) => g.press('KeyE', true));
@@ -614,7 +618,17 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   await expect.poll(async () => {
     const s = (await game(a, (g) => g.self))!;
     return Math.hypot(s.x - parked.x, s.z - parked.z);
-  }, { timeout: 15_000, intervals: [200] }).toBeGreaterThan(12);
+  }, { timeout: 15_000, intervals: [200] }).toBeGreaterThan(12).catch(async (e: Error) => {
+    // Where the car stopped and what was round it: a CI run stalled at 10.7 m with nothing to show why.
+    type Near = { id: number; x: number; z: number; speed?: number; health?: number };
+    const dbg = await game(a, (g) => {
+      const G = g as unknown as { self: { x: number; z: number; vehicle: number }; vehicles: Near[]; remotes: Near[]; peds: Near[] };
+      const me = G.self;
+      const close = (o: Near) => Math.hypot(o.x - me.x, o.z - me.z) < 15;
+      return JSON.stringify({ me: [me.x, me.z, me.vehicle], car: G.vehicles.find((v) => v.id === 1), cars: G.vehicles.filter((o) => o.id !== 1 && close(o)).map((o) => [o.id, o.x, o.z, o.speed]), remotes: G.remotes.filter(close), peds: G.peds.filter(close).map((q) => [q.id, q.x, q.z, q.health]) });
+    });
+    throw new Error(`${e.message}\nparked ${JSON.stringify(parked)}\n${dbg}`);
+  });
   await game(a, (g) => g.press('KeyW', false));
 
   // B sees the car well away from where it was parked.
