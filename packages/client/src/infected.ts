@@ -85,6 +85,11 @@ interface Rig {
   spine1: THREE.Object3D | null;
   head: THREE.Object3D | null;
   arms: Record<Side, [THREE.Object3D, THREE.Object3D, THREE.Object3D] | null>;
+  /** Every bone the pose turns, and each one's rotation as the clips left it before the pose (restored by unposeInfected). */
+  bones: THREE.Object3D[];
+  base: THREE.Quaternion[];
+  /** Whether the bones carry the pose now (and `base` holds what to put back). */
+  posed: boolean;
 }
 
 const rigs = new WeakMap<THREE.Object3D, Rig | null>();
@@ -106,7 +111,15 @@ function rigOf(avatar: THREE.Object3D): Rig | null {
     spine1: get('Bip01_Spine1'),
     head: get('Bip01_Head'),
     arms: { L: chain('Bip01_L_UpperArm', 'Bip01_L_Forearm', 'Bip01_L_Hand'), R: chain('Bip01_R_UpperArm', 'Bip01_R_Forearm', 'Bip01_R_Hand') },
+    bones: [],
+    base: [],
+    posed: false,
   };
+  for (const b of [rig.spine, rig.spine1, rig.head, ...(rig.arms.L ?? []).slice(0, 2), ...(rig.arms.R ?? []).slice(0, 2)]) {
+    if (!b) continue;
+    rig.bones.push(b);
+    rig.base.push(new THREE.Quaternion());
+  }
   rigs.set(avatar, rig);
   return rig;
 }
@@ -127,18 +140,38 @@ export interface InfectedFrame {
 }
 
 /**
+ * Puts back the bones poseInfected turned, as the clips left them. Call before the mixer update each frame: three's
+ * mixer only writes a bone when its keyframed value changes, so on a clip that holds a bone still (the idle holds the
+ * spine) the pose would stack frame on frame, folding the body flat and then over.
+ */
+export function unposeInfected(avatar: THREE.Object3D): void {
+  const rig = rigs.get(avatar);
+  if (!rig?.posed) return;
+  rig.bones.forEach((b, i) => b.quaternion.copy(rig.base[i]!));
+  rig.posed = false;
+}
+
+/** The body went limp (a ragdoll owns the bones now): there's no pose to put back when it gets up. */
+export function dropInfectedPose(avatar: THREE.Object3D): void {
+  const rig = rigs.get(avatar);
+  if (rig) rig.posed = false;
+}
+
+/**
  * Poses `avatar` as one of the infected, over whatever the walk clip did this frame: stooped, head lolling, and both
- * arms reaching out ahead, snapping further out in a lunge. Call after the mixer update. A body whose rig isn't
- * loaded yet is left alone.
+ * arms reaching out ahead, snapping further out in a lunge. Call after the mixer update, and unposeInfected before
+ * the next one. A body whose rig isn't loaded yet is left alone.
  */
 export function poseInfected(avatar: THREE.Object3D, f: InfectedFrame): void {
   const rig = rigOf(avatar);
   if (!rig) return;
+  rig.bones.forEach((b, i) => rig.base[i]!.copy(b.quaternion));
+  rig.posed = true;
   avatar.updateMatrixWorld(true);
   v.fwd.set(-Math.sin(f.yaw), 0, -Math.cos(f.yaw));
   v.right.set(v.fwd.z, 0, -v.fwd.x);
   const sway = Math.sin(f.time * 1.7 + f.seed * 5.3);
-  const lean = (f.running ? 0.42 : 0.3) + f.lunge * 0.45 + sway * 0.04;
+  const lean = (f.running ? 0.38 : 0.3) + f.lunge * 0.3 + sway * 0.04;
   turnBone(rig.spine, v.right, lean * 0.6);
   if (rig.spine1) turnBone(rig.spine1, v.right, lean * 0.4);
   if (rig.head) {
