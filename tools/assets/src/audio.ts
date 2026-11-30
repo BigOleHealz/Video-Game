@@ -38,6 +38,8 @@ export const SOUNDS: Record<string, SoundSource> = {
   'step/concrete': { files: n('footsteps', 'concrete', 8) },
   'amb/neighborhood': { files: ['ambience/neighborhood'] },
   fire: { files: ['ambience/fire'], gain: 3 },
+  /** The police helicopter's main rotor, a seamless loop. */
+  rotor: { files: ['vehicles/rotor'], gain: 1.4 },
 };
 
 /** Recordings that exist in one format only (MP3 plays everywhere). Paths under assets/audio. */
