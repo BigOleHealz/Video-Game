@@ -30,8 +30,16 @@ export const PLAYER_HALF_HEIGHT = 0.6;
 const CONTROLLER_OFFSET = 0.02;
 /** Capsule centre above the feet. */
 const CAPSULE_LIFT = PLAYER_HALF_HEIGHT + PLAYER_RADIUS + CONTROLLER_OFFSET;
-/** Half the height of the invisible wall over each seawall. */
-const RAIL_HALF = 10;
+/** Where the probe capsule waits between sweeps, far below everything. */
+const PROBE_PARK = { x: 0, y: -10_000, z: 0 } as const;
+
+/** A capsule centre for feet at (x, y, z), rounded to float32 as Rapier would store it. */
+function centre(x: number, y: number, z: number): { x: number; y: number; z: number } {
+  return { x: Math.fround(x), y: Math.fround(y + CAPSULE_LIFT), z: Math.fround(z) };
+}
+/** The invisible rail over each seawall: how far it stands above the parapet, and how far proud of the wall's faces (m). */
+const RAIL_HEIGHT = 20;
+const RAIL_PROUD = 0.01;
 
 export interface BoxShape {
   halfWidth: number;
@@ -68,8 +76,15 @@ export interface RayHit {
 export class PhysicsWorld {
   readonly world: RAPIER.World;
   private controller: RAPIER.KinematicCharacterController;
-  private characters = new Map<number, RAPIER.Collider>();
-  private characterHandles = new Set<number>();
+  /**
+   * Where each character's capsule centre is, on Rapier's float32 grid. Characters aren't colliders in the world:
+   * nothing collides with them (every query leaves people out), and as leaves of the broad phase their moves changed
+   * the order in which a sweep met the statics, which depended on how many world steps had run since. Along a
+   * seawall that order decided whether a walker slid or stalled, so the server and a replaying client parted by up
+   * to 25 cm. One probe capsule, parked far below the map whenever the world steps, stands in for each in turn.
+   */
+  private characters = new Map<number, { x: number; y: number; z: number }>();
+  private probe: RAPIER.Collider;
   /** `centre` is the box's height: a car's sits on the street, a boat's straddles the waterline. */
   private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid; centre: number }>();
   private boxByHandle = new Map<number, number>();
@@ -109,10 +124,15 @@ export class PhysicsWorld {
       const at = e.at + e.out * t;
       if (e.axis === 'x') this.world.createCollider(RAPIER.ColliderDesc.cuboid(half, wallHalf, t).setTranslation(mid, wallMid, at));
       else this.world.createCollider(RAPIER.ColliderDesc.cuboid(t, wallHalf, half).setTranslation(at, wallMid, mid));
-      // Above the parapet, an invisible wall: walkers slide along a full-height face (the parapet's top
-      // edge at hip height made the controller ride up and stall a tick, differently on each side).
-      // Bullets fly over it.
-      const rail = e.axis === 'x' ? RAPIER.ColliderDesc.cuboid(half, RAIL_HALF, t).setTranslation(mid, SEAWALL_TOP + RAIL_HALF, at) : RAPIER.ColliderDesc.cuboid(t, RAIL_HALF, half).setTranslation(at, SEAWALL_TOP + RAIL_HALF, mid);
+      // Over it, from the foot up past head height, an invisible wall a centimetre proud of both faces, so walkers and
+      // swimmers slide along one flat face. (The parapet's top edge at hip height made the controller ride up and
+      // stall. A rail standing on the parapet, flush with it, left a seam there and two coplanar faces, and which one a
+      // sweep met first depended on the broad phase's shape, so the server and a replaying client slid differently.)
+      // Bullets pass through it and meet the parapet.
+      const railHalf = (SEAWALL_TOP + RAIL_HEIGHT - foot) / 2;
+      const railMid = (SEAWALL_TOP + RAIL_HEIGHT + foot) / 2;
+      const rt = t + RAIL_PROUD;
+      const rail = e.axis === 'x' ? RAPIER.ColliderDesc.cuboid(half, railHalf, rt).setTranslation(mid, railMid, at) : RAPIER.ColliderDesc.cuboid(rt, railHalf, half).setTranslation(at, railMid, mid);
       this.rails.add(this.world.createCollider(rail).handle);
     }
     // The edge of the bay: invisible walls far out on the water, for swimmers and boats.
@@ -153,6 +173,7 @@ export class PhysicsWorld {
     if (layout.lands.some((l) => l.name === 'East Quay jetty head')) {
       for (const b of DOCK_PUMP_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     }
+    this.probe = this.world.createCollider(RAPIER.ColliderDesc.capsule(PLAYER_HALF_HEIGHT, PLAYER_RADIUS).setTranslation(PROBE_PARK.x, PROBE_PARK.y, PROBE_PARK.z));
     this.controller = this.world.createCharacterController(CONTROLLER_OFFSET);
     this.controller.setSlideEnabled(true);
     this.controller.enableAutostep(0.3, 0.2, false);
@@ -175,36 +196,20 @@ export class PhysicsWorld {
   }
 
   addCharacter(id: number, x: number, y: number, z: number): void {
-    const collider = this.world.createCollider(RAPIER.ColliderDesc.capsule(PLAYER_HALF_HEIGHT, PLAYER_RADIUS).setTranslation(x, y + CAPSULE_LIFT, z));
-    this.characters.set(id, collider);
-    this.characterHandles.add(collider.handle);
-    this.dirty = true;
+    this.characters.set(id, centre(x, y, z));
   }
 
   removeCharacter(id: number): void {
-    const collider = this.characters.get(id);
-    if (collider) {
-      this.characterHandles.delete(collider.handle);
-      this.world.removeCollider(collider, false);
-    }
     this.characters.delete(id);
-    this.dirty = true;
   }
 
   hasCharacter(id: number): boolean {
     return this.characters.has(id);
   }
 
-  /** Teleports a character collider (spawn, reconcile, leaving a car). */
+  /** Teleports a character (spawn, reconcile, leaving a car). */
   placeCharacter(id: number, x: number, y: number, z: number): void {
-    this.characters.get(id)?.setTranslation({ x, y: y + CAPSULE_LIFT, z });
-    this.dirty = true;
-  }
-
-  /** Disables a character while it sits in a vehicle. */
-  setCharacterEnabled(id: number, enabled: boolean): void {
-    this.characters.get(id)?.setEnabled(enabled);
-    this.dirty = true;
+    if (this.characters.has(id)) this.characters.set(id, centre(x, y, z));
   }
 
   /**
@@ -213,22 +218,18 @@ export class PhysicsWorld {
    * exactly) matches the server. Returns the resolved feet position.
    */
   moveCharacter(id: number, dx: number, dz: number): { x: number; y: number; z: number } {
-    const collider = this.characters.get(id);
-    if (!collider) throw new Error(`no character ${id}`);
-    this.flush();
+    const t = this.character(id);
     // No downward push: the capsule rides CONTROLLER_OFFSET above the feet, and snap-to-ground
     // brings players down off rubble. Pushing down into the offset made the controller return
     // zero movement for a tick every second or so, a stall that differed between server and
     // client and showed as 10 to 30 cm corrections.
-    this.controller.computeColliderMovement(collider, { x: dx, y: 0, z: dz }, undefined, undefined, (other) => !this.isCharacter(other));
-    const move = this.controller.computedMovement();
-    const t = collider.translation();
-    // Store the collider at exactly the returned feet height. The client's
-    // prediction re-places colliders from snapshots, so any hidden offset here
+    const move = this.sweep(this.controller, t, dx, dz, () => true);
+    // Store the capsule at exactly the returned feet height. The client's
+    // prediction re-places characters from snapshots, so any hidden offset here
     // (the controller's skin, ground snapping) would make the two sides diverge.
     const feet = Math.max(0, t.y + move.y - CAPSULE_LIFT);
-    const next = { x: t.x + move.x, y: feet + CAPSULE_LIFT, z: t.z + move.z };
-    collider.setTranslation(next);
+    const next = centre(t.x + move.x, feet, t.z + move.z);
+    this.characters.set(id, next);
     return { x: next.x, y: feet, z: next.z };
   }
 
@@ -238,18 +239,11 @@ export class PhysicsWorld {
    * off hulls by the simulation, which knows where the boats are. Returns the resolved position.
    */
   moveSwimmer(id: number, dx: number, dz: number, y: number): { x: number; z: number } {
-    const collider = this.characters.get(id);
-    if (!collider) throw new Error(`no character ${id}`);
-    const t0 = collider.translation();
-    if (Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4) {
-      collider.setTranslation({ x: t0.x, y: y + CAPSULE_LIFT, z: t0.z });
-      this.dirty = true;
-    }
-    this.flush();
-    this.swimController.computeColliderMovement(collider, { x: dx, y: 0, z: dz }, undefined, undefined, (other) => !this.isCharacter(other) && !this.boxByHandle.has(other.handle));
-    const move = this.swimController.computedMovement();
-    const next = { x: t0.x + move.x, y: y + CAPSULE_LIFT, z: t0.z + move.z };
-    collider.setTranslation(next);
+    const t0 = this.character(id);
+    const at = Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4 ? centre(t0.x, y, t0.z) : t0;
+    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.boxByHandle.has(other.handle));
+    const next = centre(at.x + move.x, y, at.z + move.z);
+    this.characters.set(id, next);
     return { x: next.x, z: next.z };
   }
 
@@ -259,19 +253,28 @@ export class PhysicsWorld {
    * rails are left out. Returns the resolved position.
    */
   moveRider(id: number, dx: number, dz: number, y: number): { x: number; z: number } {
-    const collider = this.characters.get(id);
-    if (!collider) throw new Error(`no character ${id}`);
-    const t0 = collider.translation();
-    if (Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4) {
-      collider.setTranslation({ x: t0.x, y: y + CAPSULE_LIFT, z: t0.z });
-      this.dirty = true;
-    }
-    this.flush();
-    this.swimController.computeColliderMovement(collider, { x: dx, y: 0, z: dz }, undefined, undefined, (other) => !this.isCharacter(other) && !this.ground.has(other.handle) && !this.skateRails.has(other.handle));
-    const move = this.swimController.computedMovement();
-    const next = { x: t0.x + move.x, y: y + CAPSULE_LIFT, z: t0.z + move.z };
-    collider.setTranslation(next);
+    const t0 = this.character(id);
+    const at = Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4 ? centre(t0.x, y, t0.z) : t0;
+    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.ground.has(other.handle) && !this.skateRails.has(other.handle));
+    const next = centre(at.x + move.x, y, at.z + move.z);
+    this.characters.set(id, next);
     return { x: next.x, z: next.z };
+  }
+
+  private character(id: number): { x: number; y: number; z: number } {
+    const t = this.characters.get(id);
+    if (!t) throw new Error(`no character ${id}`);
+    return t;
+  }
+
+  /** Runs `controller` for the probe capsule standing at `at`, then parks the probe again. */
+  private sweep(controller: RAPIER.KinematicCharacterController, at: { x: number; y: number; z: number }, dx: number, dz: number, keep: (other: RAPIER.Collider) => boolean): { x: number; y: number; z: number } {
+    this.flush();
+    this.probe.setTranslation(at);
+    controller.computeColliderMovement(this.probe, { x: dx, y: 0, z: dz }, undefined, undefined, keep);
+    const move = controller.computedMovement();
+    this.probe.setTranslation(PROBE_PARK);
+    return { x: move.x, y: move.y, z: move.z };
   }
 
   addChunk(chunk: Chunk): void {
@@ -492,7 +495,7 @@ export class PhysicsWorld {
   }
 
   private isCharacter(collider: RAPIER.Collider): boolean {
-    return this.characterHandles.has(collider.handle);
+    return collider.handle === this.probe.handle;
   }
 
   dispose(): void {

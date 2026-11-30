@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { isBitingLook, isCrawlingLook, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, TICK_HZ, type PedSnapshot } from '@game/shared';
 import { infect, poseInfected } from './infected';
-import { GAITS, Locomotion } from './locomotion';
+import { GAITS, Locomotion, type HoopPose } from './locomotion';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
 
@@ -46,6 +46,10 @@ interface View {
   loco: Locomotion | null;
   look: number;
   loading: boolean;
+  /** The clip set this body plays (rocketbox/female or rocketbox/male). */
+  clips: string;
+  /** The basketball clips have been asked for. */
+  hoops?: boolean;
   /** An infected body's state: its crawl clips (once loaded), how far into a lunge it is, and a per-body offset for its sway. */
   infected?: { seed: number; lunge: number; lastX?: number; lastZ?: number; crawl: { mixer: THREE.AnimationMixer; moving: THREE.AnimationAction; idle: THREE.AnimationAction } | null; clock: number };
 }
@@ -70,6 +74,9 @@ export class PedestrianView {
   private disposed = false;
   /** Puts a sidearm in officers' hands (the players' gun poser); removed with the officer. */
   armed?: { pose(id: number, avatar: THREE.Object3D, dt: number): void; remove(id: number): void };
+  /** What a court regular does with the basketball (Hoops.poseFor); their basketball clips load the first time it's asked. */
+  hoop?: (id: number) => HoopPose | null;
+  private hoopsSets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
   ragdolls?: Ragdolls;
 
   constructor(
@@ -130,11 +137,11 @@ export class PedestrianView {
 
   private create(id: number, look: number): View {
     const root = new THREE.Group();
-    const view: View = { root, loco: null, look, loading: true };
-    this.views.set(id, view);
-    this.group.add(root);
     // The infected wear the street's bodies (picked by id so a given one keeps its body), sickly and tinted.
     const cast = isInfected(look) ? PED_CAST[(id * 7) % this.castSize]! : isOfficer(look) ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : PED_CAST[look % this.castSize]!;
+    const view: View = { root, loco: null, look, loading: true, clips: cast.clips };
+    this.views.set(id, view);
+    this.group.add(root);
     if (this.assets?.has(cast.model)) {
       void Promise.all([this.assets.instantiate(cast.model, this.lod), this.clips(cast.clips)])
         .then(([model, set]) => {
@@ -166,6 +173,27 @@ export class PedestrianView {
       view.loading = false;
     }
     return view;
+  }
+
+  /** Fetches the basketball clips for this body's skeleton (once per set) and gives them to its locomotion. */
+  private addHoops(view: View): void {
+    if (view.hoops) return;
+    view.hoops = true;
+    const id = `${view.clips}-hoops`;
+    let p = this.hoopsSets.get(id);
+    if (!p) {
+      p = (this.assets?.clipSet(id) ?? Promise.resolve(null)).then((set) => set?.clips ?? null).catch(() => null);
+      this.hoopsSets.set(id, p);
+    }
+    void p.then((clips) => {
+      if (clips && view.loco && !this.disposed) view.loco.addHoopsClips(clips);
+    });
+  }
+
+  /** A drawn person's body and locomotion (for the basketball in a regular's hands). */
+  drawnAs(id: number): { root: THREE.Object3D; loco: Locomotion } | null {
+    const v = this.views.get(id);
+    return v?.loco ? { root: v.root, loco: v.loco } : null;
   }
 
   /** Someone hit by a punch or a melee blow: a flinch from the waist up. */
@@ -221,7 +249,11 @@ export class PedestrianView {
         if (isOfficer(view.look)) this.armed?.remove(p.id);
         continue;
       }
-      if (view.loco) view.loco.crouch = (crouched?.(p.id) ?? false) || !!p.cower;
+      if (view.loco) {
+        view.loco.crouch = (crouched?.(p.id) ?? false) || !!p.cower;
+        view.loco.hoop = this.hoop?.(p.id) ?? null;
+        if (view.loco.hoop && !view.loco.hasHoops) this.addHoops(view);
+      }
       const inf = view.infected;
       if (inf && isCrawlingLook(p.look) && inf.crawl) {
         // A zombie with its legs gone drags itself along: the crawl clips replace the walk.

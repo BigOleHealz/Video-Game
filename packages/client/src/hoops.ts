@@ -1,3 +1,5 @@
+import * as THREE from 'three/webgpu';
+import type { HoopPose } from './locomotion';
 import {
   ballInHand,
   BALL_RADIUS,
@@ -18,6 +20,73 @@ import {
   type CourtStateMessage,
   type Flight,
 } from '@game/shared';
+
+/** The basketball clips' timing (locomotion.ts): when the dribble hand lets go and meets the ball, and the shot's set point and release. */
+export const DRIBBLE = { catches: [0, 0.9, 1.75, 2.63, 3.53], releases: [0.38, 1.22, 2.08, 2.93] } as const;
+export const SHOT_SET = 0.7;
+export const SHOT_RELEASE = 0.88;
+export const SHOT_END = 1.6;
+/** Seconds after the release during which a drawn shot eases from the hands onto the server's flight. */
+const RELEASE_BLEND = 0.2;
+
+/** Where the dribble is at clip time `t`: in the hand, or `s` (0..1) of the way from the push to the catch. */
+export function dribblePhase(t: number): number | null {
+  for (let i = 0; i < DRIBBLE.releases.length; i++) {
+    const r = DRIBBLE.releases[i]!;
+    const c = DRIBBLE.catches[i + 1]!;
+    if (t >= r && t < c) return (t - r) / (c - r);
+  }
+  return null;
+}
+
+/**
+ * Height of a dribbled ball `s` (0..1) of the way from the push to the catch: driven straight down from `from` to the
+ * floor and back up to the hand at `to`. A hard dribble barely slows, so it moves at an even speed both ways.
+ */
+export function bounceY(s: number, from: number, to: number, floor: number): number {
+  const down = Math.max(0.01, from - floor);
+  const up = Math.max(0.01, to - floor);
+  const k = down / (down + up);
+  return s < k ? from - (s / k) * down : floor + ((s - k) / (1 - k)) * up;
+}
+
+/** The share of the free flight at which a dribble from `from` to `to` hits the floor. */
+export const bounceAt = (from: number, to: number, floor: number): number => Math.max(0.01, from - floor) / (Math.max(0.01, from - floor) + Math.max(0.01, to - floor));
+
+/** The ball in a player's hands as the clips have posed them, and the dribble clip's time while they dribble. */
+export interface HandBall {
+  x: number;
+  y: number;
+  z: number;
+  dribble: number | null;
+}
+
+const hands = new WeakMap<THREE.Object3D, { r: THREE.Object3D; l: THREE.Object3D } | null>();
+const wrist = new THREE.Vector3();
+const other = new THREE.Vector3();
+
+/**
+ * The ball in a body's hands as its clips posed them this frame: under the right palm while it dribbles (the wrist
+ * bone, then down a palm and a ball's radius), between both palms in the shot. Null without the hand bones or a pose.
+ */
+export function handBallOf(root: THREE.Object3D, pose: HoopPose | null, dribbleTime: number): HandBall | null {
+  if (!pose || (!pose.dribble && pose.shot === null) || !root.visible) return null;
+  let h = hands.get(root);
+  if (h === undefined) {
+    const r = root.getObjectByName('Bip01_R_Hand');
+    const l = root.getObjectByName('Bip01_L_Hand');
+    h = r && l ? { r, l } : null;
+    hands.set(root, h);
+  }
+  if (!h) return null;
+  root.updateMatrixWorld(true);
+  h.r.getWorldPosition(wrist);
+  const yaw = root.rotation.y;
+  const [fx, fz] = [-Math.sin(yaw), -Math.cos(yaw)];
+  if (pose.shot === null) return { x: wrist.x + fx * 0.06, y: wrist.y - 0.17, z: wrist.z + fz * 0.06, dribble: dribbleTime };
+  h.l.getWorldPosition(other);
+  return { x: (wrist.x + other.x) / 2 + fx * 0.11, y: (wrist.y + other.y) / 2 + 0.04, z: (wrist.z + other.z) / 2 + fz * 0.11, dribble: null };
+}
 
 /** How far off the court (m) the scoreboard shows. */
 const WATCH_RADIUS = 34;
@@ -105,6 +174,14 @@ export class Hoops {
   private steps = 0;
   private before: Ball = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
   private toastUntil = 0;
+  /** When we let go of our own shot (ms), so our shooter's clip starts on the release, not when the server answers. */
+  private myReleaseAt: number | null = null;
+  /** Where the dribble's push let the ball go, and whether it is in the air (for the bounce and its sound). */
+  private dribbleFrom: { x: number; y: number; z: number } | null = null;
+  private dribbleS = -1;
+  /** Where the ball was drawn in the shooter's hands just before the release, to ease it onto the flight. */
+  private releaseFrom: { x: number; y: number; z: number } | null = null;
+  private launchAt: { x: number; y: number; z: number } | null = null;
   private readonly queue: string[] = [];
   private readonly style = document.createElement('style');
   private readonly root = document.createElement('div');
@@ -176,6 +253,8 @@ export class Hoops {
       this.flightTick = state.shot.tick;
       this.steps = 0;
       this.before = { ...this.flight.ball };
+      this.launchAt = { x: state.shot.x, y: state.shot.y, z: state.shot.z };
+      this.releaseFrom = null;
     }
   }
 
@@ -190,9 +269,46 @@ export class Hoops {
   }
 
   /** One input sample: count our own charge the way the server does. */
-  sample(me: number, fire: boolean): void {
+  sample(me: number, fire: boolean, now = performance.now()): void {
     if (this.myShot(me) && fire) this.localCharge = Math.min(1, this.localCharge + CHARGE_RATE * TICK_DT);
-    else this.localCharge = 0;
+    else {
+      if (this.localCharge > 0 && this.myShot(me)) this.myReleaseAt = now;
+      this.localCharge = 0;
+    }
+  }
+
+  /** The id drawn as a side's player: the human on it, else its court regular (a pedestrian id). */
+  private sideId(side: number): number {
+    const s = this.latest!;
+    return s.players[side] || s.regulars[side]!;
+  }
+
+  /**
+   * What `id`'s clips should do with the ball at `renderTick`: dribble while it's theirs, the shot's gather while they
+   * charge (rising with the charge), and the jump shot from the set point once they let go. Our own shot starts when
+   * we let go; everyone else's when their release reaches the drawn time. Null off the court.
+   */
+  poseFor(id: number, renderTick: number, me: number, now = performance.now()): HoopPose | null {
+    const s = this.latest;
+    if (!s || !id || !(s.players.includes(id) || s.regulars.includes(id))) return null;
+    const shotFor = (t: number): HoopPose | null => (t < SHOT_END - SHOT_SET ? { dribble: false, shot: SHOT_SET + Math.max(0, t) } : null);
+    if (id === me && this.myReleaseAt !== null) {
+      const pose = shotFor((now - this.myReleaseAt) / 1000);
+      if (pose) return pose;
+      this.myReleaseAt = null;
+    }
+    const f = this.flight;
+    if (f && s.shot && this.sideId(s.shot.side) === id && id !== me) {
+      const t = (renderTick - this.flightTick) * TICK_DT;
+      if (t < 0 && s.phase === CourtPhase.Flight) return { dribble: false, shot: SHOT_SET };
+      const pose = t >= 0 ? shotFor(t) : null;
+      if (pose) return pose;
+    }
+    if (s.phase === CourtPhase.Held && s.holder === id) {
+      const charge = id === me ? this.localCharge : s.charge;
+      return charge > 0 ? { dribble: false, shot: SHOT_SET * liftFor(charge) } : { dribble: true, shot: null };
+    }
+    return { dribble: false, shot: null };
   }
 
   /**
@@ -200,12 +316,27 @@ export class Hoops {
    * holder is drawn. A shot replays from its launch with the shared stepFlight until the play is over, exactly as the
    * server ran it, then the ball goes to whoever has it next.
    */
-  ballAt(renderTick: number, me: number, holderPose: (id: number) => Pose | null): { x: number; y: number; z: number; spin: number } | null {
+  ballAt(
+    renderTick: number,
+    me: number,
+    holderPose: (id: number) => Pose | null,
+    hands: (id: number) => HandBall | null = () => null,
+    renderDelay = 0,
+  ): { x: number; y: number; z: number; spin: number } | null {
     const s = this.latest;
     if (!s) return null;
     const f = this.flight;
     if (f && !flightOver(f)) {
-      const age = (renderTick - this.flightTick) * TICK_DT;
+      const shooter = s.shot ? this.sideId(s.shot.side) : 0;
+      const held = shooter ? hands(shooter) : null;
+      // With the shot clip, the ball leaves the hands at its release: the flight is drawn that much later (ours less,
+      // since we're drawn without the render delay and our clip started when we let go).
+      const lag = held ? Math.max(0, SHOT_RELEASE - SHOT_SET - (shooter === me ? renderDelay : 0)) : 0;
+      const age = (renderTick - this.flightTick) * TICK_DT - lag;
+      if (age < 0 && held) {
+        this.releaseFrom = { x: held.x, y: held.y, z: held.z };
+        return { ...this.releaseFrom, spin: 0 };
+      }
       if (age >= 0) {
         const target = Math.floor(age / TICK_DT);
         // A long stall (tab in the background) skips the rest of the play rather than replaying it all.
@@ -218,7 +349,17 @@ export class Hoops {
           const k = Math.max(0, Math.min(1, age / TICK_DT - this.steps + 1));
           const b = f.ball;
           const a = this.before;
-          return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, spin: age * 9 };
+          const out = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, spin: age * 9 };
+          // Ease from where the hands let go onto the server's flight (its launch point is a fixed height over the feet).
+          const from = this.releaseFrom;
+          const launch = this.launchAt;
+          if (from && launch && age < RELEASE_BLEND) {
+            const w = 1 - age / RELEASE_BLEND;
+            out.x += (from.x - launch.x) * w * w;
+            out.y += (from.y - launch.y) * w * w;
+            out.z += (from.z - launch.z) * w * w;
+          }
+          return out;
         }
       } else if (s.phase === CourtPhase.Flight) {
         // The release hasn't reached our drawn time yet: keep it in the shooter's hands, up at the set point.
@@ -227,12 +368,32 @@ export class Hoops {
       }
     }
     if (s.phase === CourtPhase.Held && s.holder) {
+      const hand = hands(s.holder);
+      if (hand) return this.dribbled(hand);
       const p = holderPose(s.holder);
       const charge = s.holder === me ? this.localCharge : s.charge;
       if (p) return { ...heldBall(p, liftFor(charge)), spin: 0 };
     }
     if (s.phase === CourtPhase.Final || !s.holder) return { x: COURT.x, y: COURT.y + BALL_RADIUS, z: COURT.z, spin: 0 };
     return null;
+  }
+
+  /** The held ball: in the hand, or bouncing between the dribble's push and the catch (with a bounce sound on the floor). */
+  private dribbled(hand: HandBall): { x: number; y: number; z: number; spin: number } {
+    const s = hand.dribble === null ? null : dribblePhase(hand.dribble);
+    if (s === null || !this.dribbleFrom) {
+      this.dribbleFrom = { x: hand.x, y: hand.y, z: hand.z };
+      this.dribbleS = -1;
+      return { x: hand.x, y: hand.y, z: hand.z, spin: 0 };
+    }
+    const from = this.dribbleFrom;
+    const floor = COURT.y + BALL_RADIUS;
+    const hit = bounceAt(from.y, hand.y, floor);
+    const y = bounceY(s, from.y, hand.y, floor);
+    const at = { x: from.x + (hand.x - from.x) * s, y, z: from.z + (hand.z - from.z) * s };
+    if (this.dribbleS < hit && s >= hit) this.sound('floor', { ...at, vx: 0, vy: -3.2, vz: 0 });
+    this.dribbleS = s;
+    return { ...at, spin: s * 4 };
   }
 
   /** Per frame: the scoreboard and meter (unless another court's board is showing), the prompt where we stand, and the next toast. */
