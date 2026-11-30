@@ -21,11 +21,35 @@ const MINNOW_SCALE = 11.5824 / 8.57723;
  */
 /**
  * The marine unit's patrol boats sail on the cruiser's spec (VehicleModel.Paloma with `police`) but are drawn as a
- * real open-console police boat: this key, outside the VehicleModel range, is only the drawing's.
+ * patrol RHIB (collar, centre console, stern A-frame): this key, outside the VehicleModel range, is only the drawing's.
  */
 export const POLICE_HULL = 100;
-/** The police boat's light bar on its T-top, in the model (its keel at y = 0): its top and its place along the hull. */
-const POLICE_BAR = { y: 3.71, z: 0.79 };
+/** The police RHIB's light bar on the crossbar of its stern A-frame, in the model (its keel at y = 0): the bar's top and its place along the hull. */
+const POLICE_BAR = { y: 3.31, z: 3.78 };
+/**
+ * The police RHIB's livery over the model's own flat colours: its gelcoat (one material for hull, collar, deck and
+ * console) goes a matte charcoal, as marine units paint them (the model's near-mirror finish read white under the
+ * sky), and the rubbing strake along the top of the collar goes police blue. By material name, so a re-import keeps it.
+ */
+export const POLICE_LIVERY: Readonly<Record<string, { color: number; roughness: number }>> = {
+  Carbon_Fiber: { color: 0x3b4047, roughness: 0.62 },
+  Rubber: { color: 0x1d4fa8, roughness: 0.5 },
+};
+
+export function policeLivery(model: THREE.Object3D): void {
+  model.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const paint = POLICE_LIVERY[m.name];
+      const std = m as THREE.MeshStandardMaterial;
+      if (!paint || !std.color) continue;
+      std.color.setHex(paint.color);
+      std.roughness = paint.roughness;
+    }
+  });
+}
+
 /** Which hull model a boat is drawn with. */
 export const hullModel = (v: { model?: number | undefined; police?: boolean | undefined }): number => (v.police ? POLICE_HULL : (v.model ?? VehicleModel.Paloma));
 
@@ -288,6 +312,7 @@ export class Marine {
           o.castShadow = this.shadows;
           o.receiveShadow = true;
         });
+        if (model === POLICE_HULL) policeLivery(m);
         this.models.set(model, m);
         for (const b of this.boats.values()) if (b.model === model) this.dress(b);
       })

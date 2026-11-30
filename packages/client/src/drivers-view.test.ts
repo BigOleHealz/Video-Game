@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import type { CarPose } from './car-fleet';
-import { DriversView } from './drivers-view';
+import { POLICE_LOOK } from '@game/shared';
+import { boatCrew, boatCrewSeat, BOAT_CREW_SEATS, DriversView } from './drivers-view';
 
 const camera = new THREE.PerspectiveCamera();
 const car = (id: number, x: number, occupant = 1 + (id % 3)): CarPose => ({ id, x, y: 0, z: 0, yaw: 0, wrecked: false, occupant });
@@ -35,5 +36,29 @@ describe('drivers view', () => {
     expect(view.group.children[0]!.children[0]).not.toBe(first);
     view.update([car(100, 5, 0)], camera);
     expect(view.drawn).toBe(0);
+  });
+
+  it('seats two officers in a crewed police boat, none once a player takes the helm or it is wrecked', () => {
+    const boat = { id: 7, x: 10, y: 0, z: 4, yaw: 0.3, police: true, occupant: 1 + POLICE_LOOK + 1 };
+    const crew = boatCrew([boat, { ...boat, id: 8, police: false, occupant: 1 }]);
+    expect(crew.map((c) => c.id)).toEqual([7, -7]);
+    expect(crew[0]!.occupant).toBe(boat.occupant);
+    // The second officer is another of the police cast, not the helmsman's twin.
+    expect(crew[1]!.occupant).not.toBe(boat.occupant);
+    expect(crew[1]!.occupant! - 1).toBeGreaterThanOrEqual(POLICE_LOOK);
+    expect(boatCrewSeat(crew[0]!)).toBe(BOAT_CREW_SEATS[0]);
+    expect(boatCrewSeat(crew[1]!)).toBe(BOAT_CREW_SEATS[1]);
+    expect(boatCrew([{ ...boat, driver: 3 }])).toEqual([]);
+    expect(boatCrew([{ ...boat, wrecked: true }])).toEqual([]);
+    expect(boatCrew([{ ...boat, occupant: 0 }])).toEqual([]);
+
+    // Drawn at their seats, each carried with its boat's frame.
+    const view = new DriversView(null, new THREE.MeshBasicMaterial(), 4, 60, 3, 0, (_c, out) => out.identity(), undefined, () => Infinity, boatCrewSeat);
+    view.update(crew, camera);
+    expect(view.drawn).toBe(2);
+    const zs = view.group.children.map((root) => root.children[0]!.position.z).sort((a, b) => a - b);
+    expect(zs[0]).toBeCloseTo(BOAT_CREW_SEATS[1]!.z, 5);
+    expect(zs[1]).toBeCloseTo(BOAT_CREW_SEATS[0]!.z, 5);
+    view.dispose();
   });
 });

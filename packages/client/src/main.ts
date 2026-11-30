@@ -67,7 +67,7 @@ import { ViewShadowTest } from './shadow-casters';
 import { orbitPosition } from './orbit-camera';
 import { stylesFor, styleIndexFor } from './car-styles';
 import { PED_CAST, POLICE_CAST, PedestrianView } from './pedestrians-view';
-import { DriversView } from './drivers-view';
+import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { PoliceLights } from './police-lights';
 import { CARBINE_MODEL, Weapons } from './weapons';
@@ -502,6 +502,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const driverRange = profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60;
   const drivers = new DriversView(haveAssets ? assets : null, placeholderMaterial, driverLimit, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (car, out) => fleet.bodyMatrix(car, out), profile.carStyles, (car) => fleets[styleIndexFor(car.id, car.police, profile.carStyles)]?.roof.y ?? Infinity);
   world.scene.add(drivers.group);
+  // The officers in police boats: two to a boat, carried with the hull marine.ts draws (a crew pose's id is its boat's, or its negation for the second officer).
+  const boatCrewView = new DriversView(haveAssets ? assets : null, placeholderMaterial, 6, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (crew, out) => marine.matrixOf(Math.abs(crew.id), out), profile.carStyles, () => Infinity, boatCrewSeat);
+  world.scene.add(boatCrewView.group);
   /** Police helicopters, with a real searchlight on tiers that have lights. */
   const heliView = new HeliView(haveAssets ? assets : null, placeholderMaterial, profile.tier !== 'low', profile.tier === 'high' ? 0 : 1);
   world.scene.add(heliView.group);
@@ -1055,6 +1058,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     peds: [] as PedSnapshot[],
     get pedsDrawn() { return pedView.drawn; },
     get driversDrawn() { return drivers.drawn; },
+    get boatCrewDrawn() { return boatCrewView.drawn; },
     /** Police helicopters as drawn (interpolated), and how many have a model in the scene. */
     get helis() { return helis; },
     get helisDrawn() { return heliView.count; },
@@ -1796,6 +1800,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(shownCars, camera, now / 1000);
     drivers.update(shownCars, camera);
+    boatCrewView.update(boatCrew(boatPoses), camera);
     if (hideTraffic) {
       for (const f of fleets) f.group.visible = false;
       drivers.group.visible = false;
@@ -1960,6 +1965,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     heliView.dispose();
     boatLights.dispose();
     drivers.dispose();
+    boatCrewView.dispose();
     seaLife.dispose();
     reefFish.dispose();
     birds.dispose();

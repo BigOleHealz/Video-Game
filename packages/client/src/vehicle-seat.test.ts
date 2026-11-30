@@ -51,9 +51,22 @@ describe('players at the controls of a vehicle', () => {
     expect(hullModel({})).toBe(VehicleModel.Paloma);
     const police = boatSeat(VehicleModel.Paloma, true);
     expect(police).not.toBe(boatSeat(VehicleModel.Paloma));
-    // Low in the open cockpit (the flybridge chair is 2.5 m up), to starboard.
-    expect(police.hip.y).toBeLessThan(1.6);
-    expect(police.hip.x).toBeGreaterThan(0.5);
+    // Standing on the RHIB's deck behind the console (the flybridge chair is 2.5 m up), the wheel ahead of the feet.
+    expect(police.kind).toBe(SeatKind.Stand);
+    expect(police.hip.y).toBeLessThan(0.6);
+    expect(police.grip.z).toBeLessThan(police.hip.z);
+  });
+
+  it('paints the police RHIB matte charcoal with a blue strake, leaving its other parts alone', async () => {
+    const { policeLivery, POLICE_LIVERY } = await import('./marine');
+    const mat = (name: string) => Object.assign(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.1 }), { name });
+    const boat = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(), [mat('Carbon_Fiber'), mat('Rubber'), mat('Glass')]));
+    policeLivery(boat);
+    const [hull, strake, glass] = ((boat.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial[]);
+    expect(hull!.color.getHex()).toBe(POLICE_LIVERY.Carbon_Fiber!.color);
+    expect(hull!.roughness).toBeGreaterThan(0.5);
+    expect(strake!.color.getHex()).toBe(POLICE_LIVERY.Rubber!.color);
+    expect(glass!.color.getHex()).toBe(0xffffff);
   });
 
   it('puts the pelvis on the seat of a turned and tipped car, and the hands on the wheel', () => {
