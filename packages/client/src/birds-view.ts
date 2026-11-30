@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { birdKey, birdPose, FLOCKS, liveScare, TICK_HZ, type BirdPose, type BirdStateMessage } from '@game/shared';
+import { GullCaller } from './audio/gulls';
 
 /**
  * The gulls (shared/birds.ts), posed from the tick like the reef fish: three instanced draws for every bird in
@@ -150,6 +151,9 @@ export class BirdsView {
   private readonly one = new THREE.Vector3(1, 1, 1);
   /** Birds drawn last frame, for tests and the debug hook. */
   drawn = 0;
+  /** Hears each gull call (client-only chatter), where the calling bird is. */
+  onCall?: (x: number, y: number, z: number, alarm: boolean) => void;
+  private readonly caller = new GullCaller(FLOCKS.length);
 
   /**
    * `range` is how far out birds are drawn (m); `shadows` casts them on Medium and up.
@@ -228,6 +232,24 @@ export class BirdsView {
       mesh.instanceMatrix.needsUpdate = true;
     }
     this.feathers.update(dt);
+    if (this.onCall) this.call(tick, eye, dt);
+  }
+
+  /** Whichever gulls cry out this frame, from where they are now. */
+  private call(tick: number, eye: THREE.Vector3, dt: number): void {
+    const state = this.state;
+    const calls = this.caller.step(
+      dt,
+      (f) => Math.hypot(FLOCKS[f]!.x - eye.x, FLOCKS[f]!.z - eye.z),
+      (f) => liveScare(state?.scares[f], tick)?.tick ?? 0,
+      (f) => FLOCKS[f]!.count,
+    );
+    for (const c of calls) {
+      const down = state?.down.find((d) => d.key === birdKey(c.flock, c.bird));
+      if (down && tick >= down.at && tick < down.until) continue;
+      const b = birdPose(FLOCKS[c.flock]!, c.bird, tick / TICK_HZ, liveScare(state?.scares[c.flock], tick), this.pose);
+      this.onCall!(b.x, b.y + 0.1, b.z, c.alarm);
+    }
   }
 
   /** The nearest live bird to (x, y, z) at `tick`, for the debug hook and tests. */

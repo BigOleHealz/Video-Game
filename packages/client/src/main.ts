@@ -510,6 +510,7 @@ async function main(): Promise<void> {
   const spearUi = new SpearUi(detectTouch(location.search));
   // Gulls over the water: posed from the tick; the server says which were shot (they burst in feathers) and when a flock is scared.
   const birds = new BirdsView(profile.tier === 'low' ? 110 : 170, profile.tier !== 'low', (x, y, z) => fx.spatter(x, y, z));
+  birds.onCall = (x, y, z, alarm) => audio.gull({ x, y, z }, alarm);
   world.scene.add(birds.group);
   // Sea life downloads when the first animal comes within drawing range, not with the first load: the server sends
   // animals from further out (the bay's edge), and warming up for one that isn't drawn stalls a slow device for nothing.
