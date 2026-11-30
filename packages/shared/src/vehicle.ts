@@ -69,6 +69,8 @@ export interface VehicleState {
   health?: number;
   /** Blown up: nobody can get in, and it doesn't move until the server respawns it. */
   wrecked?: boolean;
+  /** Tank, 0..100 (see fuel.ts). Missing means full. Empty: the car rolls and brakes but won't drive. */
+  fuel?: number;
   /** Server only: driven by traffic. Not sent; cleared for good when a player takes the car. */
   ai?: boolean;
   /** The person at the wheel when no player is (a traffic driver): 0 or missing for nobody, else 1 + their look. Sent, so clients draw them. */
@@ -244,6 +246,8 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
   const direction = Math.sign(throttle);
   const opposing = v.speed * direction < 0;
   const braking = opposing || v.shift > 0;
+  // Out of fuel: the pedal still brakes against the direction of travel, but nothing drives the wheels.
+  const empty = v.fuel === 0;
   const h = dt / SUBSTEPS;
   let dx = 0;
   let dz = 0;
@@ -252,6 +256,7 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
     let want: number;
     let drive = false;
     if (handbrake) want = 0;
+    else if (throttle && !braking && empty) want = (coastSpeed(v.speed, h) - v.speed) / h;
     else if (throttle && !braking) {
       const pull = (CHEETAH.driveForce / CHEETAH.mass) * (1 - 0.52 * clamp(Math.abs(v.speed) / top, 0, 1));
       const target = throttle * (direction < 0 ? CHEETAH.reverseSpeed : top);
