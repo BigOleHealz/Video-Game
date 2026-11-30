@@ -5,13 +5,9 @@ import { casinoPrompt } from './casino-ui';
 const free = [false, false, false, false];
 
 describe('casinoPrompt', () => {
-  it('offers the door only when standing at it', () => {
-    expect(casinoPrompt({ x: CASINO_DOOR.x, z: CASINO_DOOR.z, inside: false, seated: false, taken: free, touch: false })).toBe('Press E to enter Palma de Sal');
-    expect(casinoPrompt({ x: CASINO_DOOR.x, z: CASINO_DOOR.z + 6, inside: false, seated: false, taken: free, touch: false })).toBeNull();
-  });
-
-  it('names the ENTER button on phones', () => {
-    expect(casinoPrompt({ x: CASINO_DOOR.x, z: CASINO_DOOR.z, inside: false, seated: false, taken: free, touch: true })).toMatch(/^Tap ENTER/);
+  it('needs no prompt at the street door: it opens as you walk in', () => {
+    expect(casinoPrompt({ x: CASINO_DOOR.x, z: CASINO_DOOR.z, inside: false, seated: false, taken: free, touch: false })).toBeNull();
+    expect(casinoPrompt({ x: CASINO_DOOR.x, z: CASINO_DOOR.z, inside: false, seated: false, taken: free, touch: true })).toBeNull();
   });
 
   it('offers a free seat, not a taken one, and nothing once seated', () => {
@@ -22,8 +18,8 @@ describe('casinoPrompt', () => {
     expect(casinoPrompt({ ...at, taken: free, seated: true })).toBeNull();
   });
 
-  it('offers the exit at the back door', () => {
-    expect(casinoPrompt({ x: CASINO_EXIT_PAD.x, z: CASINO_EXIT_PAD.z, inside: true, seated: false, taken: free, touch: false })).toBe('Press E to leave the casino');
+  it('needs no prompt at the exit: the doorway opens as you walk out', () => {
+    expect(casinoPrompt({ x: CASINO_EXIT_PAD.x, z: CASINO_EXIT_PAD.z, inside: true, seated: false, taken: free, touch: false })).toBeNull();
   });
 
   it('offers the slots at a machine and nowhere else on the floor', () => {

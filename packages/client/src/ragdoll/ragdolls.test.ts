@@ -221,6 +221,38 @@ describe('ragdolls', () => {
     r.dispose();
   });
 
+  it('bailing out of a fast car tumbles along the server\'s slide, isn\'t hit by that car, and gets up where it ends', () => {
+    const r = new Ragdolls(physics, 8);
+    const hits: number[] = [];
+    r.onCarHit = (car) => hits.push(car);
+    const { root, bones } = avatar(21);
+    const z0 = spawn.z + 12;
+    run(r, root, person({ z: z0 }), 0.05, 'p7');
+    // Their own car, doing 20 m/s down -Z, right beside them as they go out of the door.
+    r.setCars([{ id: 3, x: spawn.x + 1, z: z0, yaw: 0, speed: 20 }]);
+    const launch = { vx: 0, vz: -8 };
+    let z = z0;
+    let v = 8;
+    let top = 0;
+    for (let t = 0; t < 2; t += 1 / 60) {
+      z -= v / 60;
+      v = Math.max(0, v - 7 / 60);
+      run(r, root, person({ down: true, z, launch }), 1 / 60, 'p7');
+      top = Math.max(top, at(bones.get('Pelvis')!).y);
+    }
+    expect(hits).toEqual([]);
+    // A roll along the road, not a flight: the pelvis never gets far above standing height.
+    expect(top).toBeLessThan(1.4);
+    const pelvis = at(bones.get('Pelvis')!);
+    expect(pelvis.z).toBeLessThan(z0 - 2);
+    expect(Math.hypot(pelvis.x - spawn.x, pelvis.z - z)).toBeLessThan(1.5);
+    // Getting up blends from where the body lies, with nothing to snap back over.
+    run(r, root, person({ down: true, z, launch }), KNOCKDOWN_TICKS * TICK_DT - 2, 'p7');
+    run(r, root, person({ z }), GETUP_SECONDS, 'p7');
+    expect(Math.hypot(root.position.x - spawn.x, root.position.z - z)).toBeLessThan(0.05);
+    r.dispose();
+  });
+
   it('with a stand-up clip, the body blends into it and stays out of its gun until the clip ends', () => {
     const r = new Ragdolls(physics, 8);
     const { root } = avatar(12);
