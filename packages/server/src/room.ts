@@ -47,6 +47,7 @@ import { Estates } from './estates';
 import { Sprint } from './sprint';
 import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
+import { Gear } from './gear';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
 import { PATROL_COUNT, Traffic } from './traffic';
@@ -125,6 +126,8 @@ export class Room {
   readonly bank: Bank;
   /** Harbor Key Market: counters, shopkeepers and inventories. */
   readonly market: Market;
+  /** Gear players own and wear (the scuba set). */
+  readonly gear: Gear;
   tick = 0;
   private nextId = 1;
 
@@ -233,6 +236,7 @@ export class Room {
       pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
     });
     this.economy.onItems = (id, items) => this.market.give(id, items);
+    this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) });
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
       ? new Basketball(this.sim, {
           post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
@@ -289,6 +293,7 @@ export class Room {
     this.sprint.join(id);
     this.zombies.join(id);
     this.spearfish.join(id);
+    this.gear.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
     return player;
@@ -306,6 +311,7 @@ export class Room {
     this.sprint.remove(id);
     this.zombies.remove(id);
     this.spearfish.remove(id);
+    this.gear.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
     this.police.leave(id);
@@ -401,6 +407,7 @@ export class Room {
     this.sprint.step(this.tick);
     this.zombies.step(this.tick);
     this.spearfish.step(this.tick);
+    this.gear.step();
     this.marina.step(this.tick);
   }
 
@@ -504,6 +511,7 @@ export class Room {
       if (s.mode) snap.mode = s.mode;
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;
+      if (s.scuba) snap.scuba = true;
       if (s.move) snap.move = s.move;
       if (s.side !== undefined) snap.side = s.side;
       if (s.push) snap.push = s.push;

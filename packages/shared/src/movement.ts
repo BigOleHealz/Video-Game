@@ -14,6 +14,8 @@ export interface PlayerState {
   air?: number;
   /** Out of breath: rising to the surface whatever the input, until breath is back. */
   surfacing?: boolean;
+  /** Wearing a scuba set (gear.ts): under water the tank breathes, so air never runs down. */
+  scuba?: boolean;
   /** Ticks left in a vault into the water or a climb out of it; ticks into the phase on the high-dive. */
   move?: number;
   /** Which side of its land the shore being vaulted or climbed faces (0 north, 1 south, 2 west, 3 east); the high-dive's DivePhase. */
