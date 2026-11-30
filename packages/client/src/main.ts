@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, boatSpec, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt } from '@game/shared';
-import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
+import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { BirdsView } from './birds-view';
@@ -33,7 +33,7 @@ import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
-import { EstateRoomView, estateDoorMarkers } from './estate-room';
+import { EstateHousesView } from './estate-houses';
 import { EstateUi } from './estate-ui';
 import { SprintUi } from './sprint-ui';
 import { SprintView } from './sprint-view';
@@ -58,6 +58,7 @@ import { CashBags } from './cash-bags';
 import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
+import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { CarFleet, type CarPose } from './car-fleet';
 import { orbitPosition } from './orbit-camera';
 import { stylesFor, styleIndexFor } from './car-styles';
@@ -124,7 +125,13 @@ const BANK_CAST_ID = -10;
 
 /** Which pocket room (or the street) a point is in: people are only drawn to someone on the same side of the walls. */
 /** Which side of the pocket-room walls a point is: '' outdoors, 'casino', 'bank', or a tower room's key. */
-const spaceOf = (x: number, z: number): string => (inCasinoRoom(x, z) ? 'casino' : inBankRoom(x, z) ? 'bank' : towerRoomAt(x, z)?.key ?? (estateAt(x, z) ? `estate:${estateAt(x, z)!.id}` : ''));
+/** People on foot, who open the estates' doors as they come to them: the local player and everyone else in view. */
+const estatePeople = (self: { x: number; z: number; vehicle: number } | null | undefined, remotes: readonly { x: number; z: number; vehicle: number }[]): { x: number; z: number }[] => {
+  const out = remotes.filter((p) => p.vehicle === 0);
+  if (self && self.vehicle === 0) out.push(self);
+  return out;
+};
+const spaceOf = (x: number, z: number): string => (inCasinoRoom(x, z) ? 'casino' : inBankRoom(x, z) ? 'bank' : towerRoomAt(x, z)?.key ?? '');
 
 /**
  * The bank's teller behind the counter and three customers. They are scenery, not people the server knows about:
@@ -231,6 +238,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   let streamer: CellStreamer | null = null;
   let bay: BayWater | null = null;
   let causeway: Causeway | null = null;
+  /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
+  let dockWake: { x: number; z: number; r: number; wake: () => void } | null = null;
   /** Shared by every cell, so the debug hook (and later a settings change) can move the switch. */
   const lod = { distance: profile.lodDistance };
   if (kit) {
@@ -249,7 +258,18 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // The East Quay marina's timber: deck boards, pilings, cleats, fenders, ladders.
     const docks = buildDocks(CITY, { deck: kit.material('deck'), timber: kit.material('piling') });
     world.scene.add(streets.group, skin.group, docks.group);
-    void docks.addFittings(assets).catch((e: unknown) => console.warn('dock fittings failed to load', e));
+    const dockBounds = new THREE.Box3().setFromObject(docks.group).getBoundingSphere(new THREE.Sphere());
+    // Its textures and fittings (cleats, ladders) download once the camera comes within drawing range.
+    dockWake = {
+      x: dockBounds.center.x,
+      z: dockBounds.center.z,
+      r: dockBounds.radius,
+      wake: () => {
+        void kit.wake('deck');
+        void kit.wake('piling');
+        void docks.addFittings(assets).catch((e: unknown) => console.warn('dock fittings failed to load', e));
+      },
+    };
     world.setGroundVisible(false);
     // The bay (with the kit's streets, as before; the dev grey box has none) and the causeway out of it.
     const { lands, shelves } = bayLands(CITY.lands, SEAWALL_THICKNESS, causewayFootprints());
@@ -290,6 +310,16 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const estateGrounds = new EstateGroundsView(profile.tier !== 'low');
   world.scene.add(estateGrounds.group);
   disposers.push(() => estateGrounds.dispose());
+  // Lantern Point's walk-in mansions: the architecture where they stand, interiors built as you come near.
+  const housesHere = housesIn(CITY.buildings);
+  const estateHouses = new EstateHousesView(
+    ESTATES.filter((e) => housesHere.includes(e.house)),
+    kit,
+    haveAssets ? assets : null,
+    { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low' },
+  );
+  world.scene.add(estateHouses.group);
+  disposers.push(() => estateHouses.dispose());
   const placeholder = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8).translate(0, 0.9, 0);
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
@@ -491,12 +521,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const doors = towerDoors();
   doors.group.name = 'tower-doors';
   world.scene.add(doors.group);
-  /** Lantern Point's estates: front doors (where their buildings are in the layout), the study you're in, the overlay. */
-  const estateEntrances = estateDoors(CITY);
-  const estateMarkers = estateDoorMarkers(estateEntrances);
-  estateMarkers.group.name = 'estate-doors';
-  world.scene.add(estateMarkers.group);
-  let estateRoom: EstateRoomView | null = null;
+  /** Lantern Point's estates: the safe-cracking overlay (the houses themselves are walked into). */
   const estateUi = new EstateUi(detectTouch(location.search));
   /** Marina Sprint: the gates on the road and the lap clock. */
   const sprintView = new SprintView();
@@ -589,6 +614,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const goreSettings = goreProfile(profile.tier, loadGoreSetting(location.search));
   const gore = goreSettings ? new Gore(goreSettings, (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max)?.t ?? null) : null;
   if (gore) world.scene.add(gore.group);
+  // Speargun hits bleed into the water for everyone (a trail behind a wounded animal); none with gore off.
+  const waterBlood = new WaterBlood((x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT), goreSettings ? (goreSettings.spray >= 1 ? 1 : 0.6) : null);
   const debugBodies: { key: string; x: number; y: number; z: number }[] = [];
   /** Our last snapshot entry: health, weapon and ammo for the HUD. */
   let selfSnap: PlayerSnapshot | null = null;
@@ -764,7 +791,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     },
     onEstate(state) {
       estateUi.update(state);
-      estateRoom?.show(state.safes[estateRoom.estate.index]);
+      estateHouses.show(state.safes);
     },
     onZombie(state) {
       zombieUi.update(state);
@@ -785,6 +812,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     onSpear(state) {
       spearUi.update(state);
       for (const shot of state.shots) {
+        waterBlood.shot(shot);
         // Our own shot was drawn when we fired: move that shaft to where the server says it stopped.
         const drawn = shot.shooter === playerId ? spears.pending(playerId, 1) : null;
         if (drawn) {
@@ -869,8 +897,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get casinoRoom() { return !!casinoRoom; },
     /** The key of the tower room being drawn ("maravela:18"), or null. */
     get towerRoom() { return towerRoom?.room.key ?? null; },
-    /** The estate study being drawn, the safes as last sent, and the prompt showing. */
-    get estateRoom() { return estateRoom?.estate.id ?? null; },
+    /** The estate house the local player stands in, the interiors built, the doors' openness, the safes as last sent, and the prompt showing. */
+    get estateRoom() { return predictor?.state ? (houseAt(predictor.state.x, predictor.state.z)?.house.id ?? null) : null; },
+    get estateInteriors() { return estateHouses.builtInteriors; },
+    get estateDoors() { return estateHouses.doorsOpen(); },
     get estates() { return estateUi.latest; },
     get estatePrompt() { return estateUi.prompting; },
     /** Keys of the tower floors whose window view was captured. */
@@ -1209,16 +1239,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       bankRoom.dispose();
       bankRoom = null;
     }
-    const inEstate = predictor?.state ? estateAt(predictor.state.x, predictor.state.z) : null;
-    if (inEstate !== (estateRoom?.estate ?? null)) {
-      estateRoom?.dispose();
-      estateRoom = inEstate ? new EstateRoomView(inEstate, profile.tier !== 'low') : null;
-      if (estateRoom) {
-        world.scene.add(estateRoom.group);
-        estateRoom.show(estateUi.latest?.safes[inEstate!.index]);
-      }
-    }
-    estateRoom?.update(frameDt);
     const inTower = predictor?.state ? towerRoomAt(predictor.state.x, predictor.state.z) : null;
     if (inTower !== (towerRoom?.room ?? null)) {
       const wasTower = towerRoom?.room.tower;
@@ -1380,15 +1400,29 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     input.touch.weapon = { name: held?.name ?? '', melee: held?.kind === 'melee', scope: !!held?.scopeFov };
     const body = avatars.get(playerId);
     if (scoped && body) body.visible = false;
-    const distance = scoped ? 0.05 : onBoat ? 13 : driving ? 7.5 : seatedNow ? 3.2 : casino || bankRoom ? 3.6 : 5;
+    // In a walk-in house (on foot) the camera comes in closer, stays under the ceiling and pulls in off the walls.
+    const indoors = !driving && !scoped ? houseAt(target.x, target.z) : null;
+    const distance = scoped ? 0.05 : onBoat ? 13 : driving ? 7.5 : seatedNow ? 3.2 : casino || bankRoom || indoors ? 3.6 : 5;
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
     const lowest = swimmer ? seabedY(CITY.lands, target.x, target.z) + 0.4 : 0.3;
     // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
-    const ceiling = casino ? CASINO_ROOM.height - 0.4 : bankRoom ? BANK_ROOM.height - 0.4 : Infinity;
+    const ceiling = casino ? CASINO_ROOM.height - 0.4 : bankRoom ? BANK_ROOM.height - 0.4 : indoors ? indoors.room.ceiling - 0.35 : Infinity;
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
     const orbit = orbitPosition(target, input.yaw, input.pitch, distance, lowest, ceiling, onBoat ? 3 : 0);
     camera.position.set(orbit.x, orbit.y, orbit.z);
+    if (indoors) {
+      // Pull in along the same line to just short of the first wall, glass or piece of furniture behind.
+      const dx = orbit.x - target.x;
+      const dy = orbit.y - target.y;
+      const dz = orbit.z - target.z;
+      const length = Math.hypot(dx, dy, dz);
+      const hit = length > 0.01 ? sim.physics.raycast(target.x, target.y, target.z, dx / length, dy / length, dz / length, length) : null;
+      if (hit) {
+        const t = Math.max(0.2, hit.t - 0.25) / length;
+        camera.position.set(target.x + dx * t, target.y + dy * t, target.z + dz * t);
+      }
+    }
     // Inside the gaming room the orbit camera stays within its walls and ceiling.
     if (casino) {
       camera.position.x = Math.max(CASINO_ROOM.x - CASINO_ROOM.hx + 0.4, Math.min(CASINO_ROOM.x + CASINO_ROOM.hx - 0.4, camera.position.x));
@@ -1407,6 +1441,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       camera.position.fromArray(debug.view);
       camera.lookAt(debug.view[3]!, debug.view[4]!, debug.view[5]!);
     }
+    estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
     const wasSubmerged = underwater.submerged;
     const murk = underwater.update(camera);
     if (underwater.submerged !== wasSubmerged) {
@@ -1416,6 +1451,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       if (refracted) refracted.visible = !underwater.submerged;
     }
     world.follow(target, camera);
+    if (dockWake && Math.hypot(camera.position.x - dockWake.x, camera.position.z - dockWake.z) - dockWake.r < profile.drawDistance) {
+      dockWake.wake();
+      dockWake = null;
+    }
     // The distant city is a backdrop: it travels with the player, so no island ever walks into it.
     skyline.mesh.position.set(target.x, 0, target.z);
     // The screenshot camera streams in the cells round what it looks at.
@@ -1439,6 +1478,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       }
     }
     seaLife.update(animals, camera, frameDt);
+    waterBlood.update(frameDt, animals);
     reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position);
     birds.frame(estimatedTick - INTERP_DELAY_TICKS, camera.position, frameDt);
     spearUi.frame(predictor?.state ?? null, estimatedTick);
@@ -1737,7 +1777,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
       input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
       input.touch.reloadLabel = !me.ride && hoops.isPlaying(playerId) ? 'PASS' : '';
-      estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, estateEntrances);
+      estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
       zombieUi.frame(estimatedTick);
     }
@@ -1781,8 +1821,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     towerRoom?.dispose();
     for (const t of towerViews.values()) t.dispose();
     doors.dispose();
-    estateRoom?.dispose();
-    estateMarkers.dispose();
     estateUi.dispose();
     sprintUi.dispose();
     zombieUi.dispose();
