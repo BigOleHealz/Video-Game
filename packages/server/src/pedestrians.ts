@@ -125,6 +125,10 @@ export class Pedestrians {
     return this.peds.has(id);
   }
 
+  isAlive(id: number): boolean {
+    return (this.peds.get(id)?.health ?? 0) > 0;
+  }
+
   /** Returns true when it killed them. */
   damage(id: number, amount: number, tick: number): boolean {
     const p = this.peds.get(id);
