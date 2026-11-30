@@ -260,7 +260,8 @@ async function main(): Promise<void> {
   const seaLife = new SeaLife(haveAssets ? assets : null, profile.marine);
   world.scene.add(seaLife.group);
   seaLife.onBlood = (x, y, z, amount) => fx.blood(x, y, z, amount);
-  if (haveAssets) void seaLife.warm(renderer, world.scene, camera);
+  // Sea life downloads when the first animal comes within range (the bay's edge), not with the first load.
+  let seaWarmed = !haveAssets;
   /** Bodies a shark has hold of, by ragdoll key, so they're let go when it does. */
   const held = new Set<string>();
   const jaw = new THREE.Vector3();
@@ -640,6 +641,10 @@ async function main(): Promise<void> {
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
     const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.marine = animals;
+    if (!seaWarmed && animals.length > 0) {
+      seaWarmed = true;
+      void seaLife.warm(renderer, world.scene, camera);
+    }
     seaLife.update(animals, camera, frameDt);
     const holding = new Set<string>();
     for (const a of animals) {
