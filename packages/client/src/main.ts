@@ -38,6 +38,7 @@ import { CashBags } from './cash-bags';
 import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
 import { CarFleet, type CarPose } from './car-fleet';
+import { STYLES, styleIndexFor } from './car-styles';
 import { PedestrianView } from './pedestrians-view';
 import { DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
@@ -74,7 +75,6 @@ const PLAYER_CLIPS = 'rocketbox/female';
 /** The jump's take-off, air and landing, for the same skeleton. Fetched on the first jump seen, or this long into play: after the first download, which they'd push over budget. */
 const JUMP_CLIPS = 'rocketbox/female-jump';
 const JUMP_CLIPS_AFTER = 8;
-const CAR_MODEL = 'cheetah-supercar';
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
 /** The bank's teller and customers are drawn by the pedestrian view under these ids (client-only, never on the wire). */
@@ -273,9 +273,15 @@ async function main(): Promise<void> {
     wetness.remove(id);
   };
 
-  /** Every car (traffic and parked) in one instanced set of draws: the scanned supercar once loaded, a dev box until then. */
-  const fleet = new CarFleet(48, placeholderMaterial);
-  world.scene.add(fleet.group);
+  /**
+   * Every car (traffic and parked), one instanced fleet per body style (car-styles.ts): a handful of draws each, and
+   * only the styles in view are drawn. fleets[0] is the scanned supercar (the layout's own car and the police); until a
+   * style's model loads its cars ride in that fleet (a dev box until even that loads).
+   */
+  const fleets = STYLES.map((style) => new CarFleet(48, placeholderMaterial, style));
+  const fleet = fleets[0]!;
+  for (const f of fleets) world.scene.add(f.group);
+  const fleetCars = fleets.map(() => [] as CarPose[]);
   /** Boats, their wakes and bow waves. */
   const marine = new Marine(
     haveAssets ? assets : null,
@@ -313,7 +319,11 @@ async function main(): Promise<void> {
   // Patrol boats carry a bar on the cabin roof. No real light from these: two more point lights would change every shader.
   const boatLights = new PoliceLights(4, (boat, out) => marine.matrixOf(boat.id, out), false, () => marine.roof);
   world.scene.add(boatLights.group);
-  if (haveAssets && assets.has(CAR_MODEL)) void assets.instantiate(CAR_MODEL, profile.tier === 'high' ? 0 : 1).then((model) => fleet.setModel(model)).catch((e: unknown) => console.warn('car failed to load', e));
+  if (haveAssets) {
+    for (const f of fleets) {
+      if (assets.has(f.style.model)) void assets.instantiate(f.style.model, profile.tier === 'high' ? 0 : 1).then((model) => f.setModel(model)).catch((e: unknown) => console.warn(`car ${f.style.id} failed to load`, e));
+    }
+  }
   const carPoses: CarPose[] = [];
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
   const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
@@ -710,7 +720,7 @@ async function main(): Promise<void> {
     /** For screenshots: seat a street-cast driver (1 + look) in a car by id. */
     occupants: {} as Record<number, number>,
     get roof() { return fleet.roof; },
-    get carsDrawn() { return fleet.drawn; },
+    get carsDrawn() { return fleets.reduce((n, f) => n + f.drawn, 0); },
     get policeBars() { return policeLights.drawn; },
     get boatBars() { return boatLights.drawn; },
     /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
@@ -1122,7 +1132,12 @@ async function main(): Promise<void> {
       helis: helis.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, stopped: h.down && h.y < 0.5 })),
       own: own && ownSnap ? { id: driving, x: own.x, y: 0, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
     });
-    fleet.update(carPoses, frameDt, camera, profile.carRange);
+    for (const list of fleetCars) list.length = 0;
+    for (const car of carPoses) {
+      const f = styleIndexFor(car.id, car.police);
+      fleetCars[fleets[f]!.loaded ? f : 0]!.push(car);
+    }
+    fleets.forEach((f, i) => f.update(fleetCars[i]!, frameDt, camera, profile.carRange));
     marine.update(boatPoses, frameDt, target);
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(carPoses, camera, now / 1000);
@@ -1210,7 +1225,7 @@ async function main(): Promise<void> {
     tracers.dispose();
     bags.dispose();
     fx.dispose();
-    fleet.dispose();
+    for (const f of fleets) f.dispose();
     marine.dispose();
     underwater.dispose();
     wetness.dispose();
