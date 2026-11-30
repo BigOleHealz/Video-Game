@@ -118,7 +118,7 @@ describe('the East Quay high-dive', () => {
   });
 
   it('carries the dive mode and its phase over the wire', () => {
-    const diver = { id: 7, x: 72, y: 7.5, z: -451.6, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: MoveMode.Dive, side: DivePhase.Jump, move: 40 };
+    const diver = { id: 7, x: 72, y: 7.5, z: -469.6, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: MoveMode.Dive, side: DivePhase.Jump, move: 40 };
     const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [diver], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     expect(decoded.players[0]).toMatchObject({ mode: MoveMode.Dive, side: DivePhase.Jump, move: 40 });
