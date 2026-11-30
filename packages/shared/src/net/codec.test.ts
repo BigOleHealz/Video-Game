@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
-import { CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput } from './codec';
+import { MarinePhase, Species } from '../marine';
+import { CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, type SnapshotMessage } from './codec';
 
 describe('codec', () => {
   it('round-trips a hello', () => {
@@ -137,5 +138,23 @@ describe('codec', () => {
     const bad = state.slice();
     bad[2 + 5] = 99; // phase
     expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+
+  it('round-trips sea life, and reads none when a snapshot has none', () => {
+    const marine = [
+      { id: 3, species: Species.Shark, phase: MarinePhase.Feed, x: 120.25, y: -2.4, z: -310.5, yaw: -2.1, pitch: -0.25, target: 7 },
+      { id: 200, species: Species.Dolphin, phase: MarinePhase.Leap, x: -40, y: 0.62, z: 12, yaw: 0.5, pitch: 1.1, target: 0 },
+    ];
+    const base = { type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] } satisfies SnapshotMessage;
+    const decoded = decode(encode({ ...base, marine }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.marine).toHaveLength(2);
+    const [shark, dolphin] = decoded.marine!;
+    expect(shark).toMatchObject({ id: 3, species: Species.Shark, phase: MarinePhase.Feed, x: 120.25, y: -2.4, z: -310.5, pitch: -0.24, target: 7 });
+    expect(shark!.yaw).toBeCloseTo(-2.1, 3);
+    expect(dolphin).toMatchObject({ id: 200, species: Species.Dolphin, phase: MarinePhase.Leap, y: 0.62, pitch: 1.1, target: 0 });
+    const empty = decode(encode(base));
+    if (empty.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(empty.marine).toEqual([]);
   });
 });

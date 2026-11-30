@@ -18,6 +18,7 @@ import {
   type BlockLayout,
   type Wallet,
   type InputCommand,
+  type MarineSnapshot,
   type PedSnapshot,
   type PlayerSnapshot,
   type VehicleSnapshot,
@@ -27,6 +28,7 @@ import { Combat } from './combat';
 import { Traffic } from './traffic';
 import { Pedestrians } from './pedestrians';
 import { Police } from './police';
+import { Marine } from './marine';
 import { TRAFFIC_ID_BASE } from './traffic';
 
 /** Closing speed (m/s) at which a rammed traffic car loses its driver's control and is left to the physics. */
@@ -58,11 +60,12 @@ export class Room {
   /** Cash. A placeholder in-memory wallet until the economy lands; the casino only sees the Wallet interface. */
   readonly wallet: Wallet;
   readonly police: Police;
+  readonly marine: Marine;
   tick = 0;
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; wallet?: Wallet; casino?: CasinoOptions } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions } = {}) {
     this.sim = new Simulation(layout);
     this.sim.spawnVehicles();
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0);
@@ -88,6 +91,10 @@ export class Room {
       if (p.vehicle) this.combat.damageVehicle(p.vehicle, damage, tick);
       else this.combat.hurt(target, damage, tick);
     };
+    // Sea life; tests ask for it (or build their own) so sharks don't come for every swimmer.
+    const sea = options.marine ? {} : { sharks: 0, pods: 0, manatees: 0 };
+    this.marine = new Marine(this.sim, createRng((options.seed ?? 1) + 17), sea, { hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick), wound: (id, tick) => this.combat.wound(id, tick) });
+    this.combat.marine = this.marine;
     this.wallet = options.wallet ?? new InMemoryWallet(PLACEHOLDER_STARTING_CASH);
     this.casino = new Casino(this.sim, this.wallet, options.casino);
   }
@@ -166,6 +173,7 @@ export class Room {
     this.traffic.step(this.tick);
     this.peds.step(this.tick);
     this.police.step(this.tick);
+    this.marine.step(this.tick);
     this.combat.step(this.tick);
     this.casino.step(this.tick);
   }
@@ -198,6 +206,12 @@ export class Room {
   /** Pedestrians and police officers: both are people walking the streets on the client. */
   snapshotPeds(): PedSnapshot[] {
     return [...this.peds.snapshot(), ...this.police.snapshot()];
+  }
+
+  /** Sea life near a player (or near the spawn for a player not yet placed). */
+  snapshotMarine(id: number): MarineSnapshot[] {
+    const p = this.sim.players.get(id);
+    return this.marine.snapshot(p?.x ?? 0, p?.z ?? 0, id);
   }
 
   snapshotVehicles(): VehicleSnapshot[] {

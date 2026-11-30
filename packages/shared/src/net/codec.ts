@@ -4,6 +4,7 @@ import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, re
 
 export * from './casino-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
+import { MAX_MARINE_PER_SNAPSHOT, type MarinePhase, type MarineSnapshot, type Species } from '../marine';
 
 export const MessageType = {
   Hello: 1,
@@ -131,6 +132,8 @@ export interface SnapshotMessage {
   shots: ShotEvent[];
   blasts: BlastEvent[];
   peds: PedSnapshot[];
+  /** Sea life near the receiving player (marine.ts). Missing encodes as none. */
+  marine?: MarineSnapshot[];
 }
 
 export type Message = HelloMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage;
@@ -148,6 +151,10 @@ const VEHICLE_BYTES = 2 + 4 * 3 + 2 + 2 * 2 + 2 + 1 + 2 * 4 + 2 + 1 + 1 + 1 + 1;
 const BLAST_BYTES = 4 * 3;
 const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
+/** id, species and phase, x and z (float32), y (cm), yaw, pitch, target. */
+const MARINE_BYTES = 1 + 1 + 4 + 4 + 2 + 2 + 1 + 2;
+/** Pitch on the wire: int8 at 1/50 rad (±2.5 rad). */
+const PITCH_SCALE = 50;
 export const MAX_BLASTS_PER_SNAPSHOT = 255;
 const TWO_PI = Math.PI * 2;
 /** The server sends a long backlog (a late joiner after a lot of damage) over several snapshots. */
@@ -215,7 +222,7 @@ export function encode(message: Message): ArrayBuffer {
   if (message.type === MessageType.Hello) size += 4 + 4;
   else if (message.type === MessageType.Input) size += 1 + message.inputs.length * INPUT_BYTES;
   else if (message.type === MessageType.CasinoAction || message.type === MessageType.CasinoState) size += casinoSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -314,6 +321,19 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint8(o++, Math.max(0, Math.min(127, Math.ceil(p.health))) | (p.running ? 0x80 : 0));
       view.setUint8(o++, p.look & 0xff);
       view.setUint8(o++, p.down ? 1 : 0);
+    }
+    const marine = message.marine ?? [];
+    if (marine.length > MAX_MARINE_PER_SNAPSHOT) throw new ProtocolError('too many animals in one snapshot');
+    view.setUint8(o++, marine.length);
+    for (const a of marine) {
+      view.setUint8(o++, a.id & 0xff);
+      view.setUint8(o++, (a.species & 3) | ((a.phase & 15) << 2));
+      view.setFloat32(o, a.x); o += 4;
+      view.setFloat32(o, a.z); o += 4;
+      view.setInt16(o, Math.round(Math.max(-327, Math.min(327, a.y)) * 100)); o += 2;
+      view.setUint16(o, quantYaw(a.yaw)); o += 2;
+      view.setInt8(o++, Math.round(Math.max(-2.54, Math.min(2.54, a.pitch)) * PITCH_SCALE));
+      view.setUint16(o, a.target); o += 2;
     }
   }
   return buffer;
@@ -448,7 +468,22 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const down = (view.getUint8(o++) & 1) !== 0;
       peds.push({ id, x, y: 0, z, yaw, health: bits & 0x7f, running: (bits & 0x80) !== 0, down, look });
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds };
+    need(1);
+    const marineCount = view.getUint8(o++);
+    need(marineCount * MARINE_BYTES);
+    const marine: MarineSnapshot[] = [];
+    for (let i = 0; i < marineCount; i++) {
+      const id = view.getUint8(o++);
+      const kind = view.getUint8(o++);
+      const x = view.getFloat32(o); o += 4;
+      const z = view.getFloat32(o); o += 4;
+      const y = view.getInt16(o) / 100; o += 2;
+      const yaw = yawFrom(view.getUint16(o)); o += 2;
+      const pitch = view.getInt8(o++) / PITCH_SCALE;
+      const target = view.getUint16(o); o += 2;
+      marine.push({ id, species: (kind & 3) as Species, phase: ((kind >> 2) & 15) as MarinePhase, x, y, z, yaw, pitch, target });
+    }
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, marine };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {

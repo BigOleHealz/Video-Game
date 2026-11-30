@@ -1,0 +1,166 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { aimRay, CITY, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { Room } from './room';
+import { Marine, SHARK_BITE, SHARK_GRACE } from './marine';
+
+beforeAll(() => initPhysics());
+
+const ticks = (s: number) => Math.round(s / TICK_DT);
+const lands = CITY.lands;
+
+/** A room with one player swimming (and holding still) at (x, z). */
+function swimmerAt(room: Room, x: number, z: number): number {
+  const id = room.addPlayer().id;
+  room.sim.setPlayer(id, { x, y: SWIM_REST_Y, z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim, air: 25 });
+  return id;
+}
+
+describe('sea life', () => {
+  it('stays in open water, under the surface (bar leaps) and above the seabed', () => {
+    const room = new Room(CITY, { marine: true });
+    expect(room.marine.animals.filter((a) => a.species === Species.Shark)).toHaveLength(4);
+    expect(room.marine.animals.filter((a) => a.species === Species.Dolphin)).toHaveLength(6);
+    expect(room.marine.animals.filter((a) => a.species === Species.Manatee)).toHaveLength(3);
+    let leapt = false;
+    const last = room.marine.animals.map((a) => ({ x: a.x, z: a.z }));
+    const travelled = room.marine.animals.map(() => 0);
+    for (let i = 0; i < ticks(90); i++) {
+      room.step();
+      room.marine.animals.forEach((a, k) => {
+        travelled[k]! += Math.hypot(a.x - last[k]!.x, a.z - last[k]!.z);
+        last[k] = { x: a.x, z: a.z };
+      });
+      for (const a of room.marine.animals) {
+        expect(openWater(lands, a.x, a.z, 1.4, 0.5)).toBe(true);
+        expect(a.y).toBeGreaterThan(seabedY(lands, a.x, a.z));
+        if (a.phase === MarinePhase.Leap) {
+          if (a.y > WATER_LEVEL + 0.8) leapt = true;
+        } else expect(a.y).toBeLessThan(WATER_LEVEL);
+      }
+    }
+    expect(leapt).toBe(true);
+    // Everyone kept swimming (manatees slowly): none stuck against a shore.
+    room.marine.animals.forEach((a, i) => expect(travelled[i]).toBeGreaterThan(a.species === Species.Manatee ? 20 : 80));
+  });
+
+  it('sends a shark for a swimmer out in open water: it circles, bites, comes again, and holds the body', () => {
+    const room = new Room(CITY, { marine: true });
+    const id = swimmerAt(room, 150, 0);
+    const p = room.sim.players.get(id)!;
+    // Nothing during the grace period.
+    for (let i = 0; i < ticks(SHARK_GRACE) - 30; i++) room.step();
+    expect(room.marine.animals.some((a) => a.target === id)).toBe(false);
+    expect(p.health).toBe(MAX_HEALTH);
+    let stalked = false;
+    let stalkTicks = 0;
+    const healths: number[] = [];
+    let feeding = false;
+    for (let i = 0; i < ticks(80) && !feeding; i++) {
+      room.step();
+      const shark = room.marine.animals.find((a) => a.target === id);
+      if (shark?.phase === MarinePhase.Stalk) {
+        stalked = true;
+        // Circling with its back at the surface, once it has come up: the fin is out.
+        if (++stalkTicks > ticks(3)) expect(shark.y).toBeGreaterThan(WATER_LEVEL - 1);
+      } else stalkTicks = 0;
+      if (p.health !== (healths.at(-1) ?? MAX_HEALTH) && (p.health ?? 0) < (healths.at(-1) ?? MAX_HEALTH)) healths.push(p.health ?? 0);
+      if (shark?.phase === MarinePhase.Feed) feeding = true;
+    }
+    expect(stalked).toBe(true);
+    // Three bites, each SHARK_BITE (no regeneration between passes: they come within its delay).
+    expect(healths[0]).toBe(MAX_HEALTH - SHARK_BITE);
+    expect(healths.at(-1)).toBe(0);
+    expect(feeding).toBe(true);
+    // The killer is sent to the victim wherever it drags the body.
+    const shark = room.marine.animals.find((a) => a.target === id)!;
+    expect(room.snapshotMarine(id).some((m) => m.id === shark.id && m.phase === MarinePhase.Feed && m.target === id)).toBe(true);
+  });
+
+  it('leaves alone a swimmer by the seawall, and anyone on land', () => {
+    const room = new Room(CITY, { marine: true });
+    // 3 m off the mainland's east seawall (x 43).
+    const near = swimmerAt(room, 46.5, 0);
+    const walker = room.addPlayer().id;
+    for (let i = 0; i < ticks(60); i++) room.step();
+    expect(room.marine.animals.some((a) => a.target === near || a.target === walker)).toBe(false);
+    expect(room.sim.players.get(near)!.health).toBe(MAX_HEALTH);
+  });
+
+  it('can be shot: the body floats up, then the animal comes back somewhere else', () => {
+    const room = new Room(CITY);
+    const marine = new Marine(room.sim, createRng(3), { sharks: 1, pods: 0, manatees: 0 });
+    const shark = marine.animals[0]!;
+    // Aim from 10 m behind it, down at its middle.
+    const fx = -Math.sin(shark.yaw);
+    const fz = -Math.cos(shark.yaw);
+    const ray = aimRay(shark.x - fx * 10, shark.y - 1.5, shark.z - fz * 10, shark.yaw, 0);
+    // aimRay starts at shoulder height above y; aim straight at the centre instead.
+    const dx = shark.x - ray.ox;
+    const dy = shark.y - ray.oy;
+    const dz = shark.z - ray.oz;
+    const len = Math.hypot(dx, dy, dz);
+    const hit = marine.trace({ ...ray, dx: dx / len, dy: dy / len, dz: dz / len }, 50);
+    expect(hit?.id).toBe(shark.id);
+    expect(marine.trace({ ...ray, dx: -dx / len, dy: -dy / len, dz: -dz / len }, 50)).toBeNull();
+    expect(marine.damage(shark.id, 1000, 10)).toBe(true);
+    expect(shark.phase).toBe(MarinePhase.Dead);
+    const sunk = shark.y;
+    for (let t = 11; t < 11 + ticks(20); t++) marine.step(t);
+    expect(shark.y).toBeGreaterThan(sunk);
+    expect(shark.y).toBeGreaterThan(WATER_LEVEL - 0.5);
+    expect(marine.snapshot(shark.x, shark.z)).toHaveLength(1);
+    // Gone after a minute; back alive later.
+    for (let t = 11 + ticks(20); t < ticks(200); t++) marine.step(t);
+    expect(shark.phase).not.toBe(MarinePhase.Dead);
+    expect(shark.health).toBeGreaterThan(0);
+  });
+
+  it('dolphins come to ride the bow of a boat going past', () => {
+    const room = new Room(CITY);
+    const marine = new Marine(room.sim, createRng(5), { sharks: 0, pods: 1, manatees: 0 });
+    const pod = marine.animals.filter((a) => a.species === Species.Dolphin);
+    const cx = pod.reduce((s, d) => s + d.x, 0) / pod.length;
+    const cz = pod.reduce((s, d) => s + d.z, 0) / pod.length;
+    // A boat 40 m off going 7 m/s, steered by hand: straight on, heading -Z (or wherever's open).
+    const boat = [...room.sim.vehicles.values()].find((v) => v.model)!;
+    expect(boat).toBeDefined();
+    let heading = 0;
+    for (const h of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      if (openWater(lands, cx + 40 - Math.sin(h) * 200, cz - Math.cos(h) * 200, 5, 10)) {
+        heading = h;
+        break;
+      }
+    }
+    Object.assign(boat, { x: cx + 40, z: cz, yaw: heading, speed: 7 });
+    let close = 0;
+    for (let t = 1; t < ticks(25); t++) {
+      boat.x -= Math.sin(heading) * 7 * TICK_DT;
+      boat.z -= Math.cos(heading) * 7 * TICK_DT;
+      marine.step(t);
+      const bowX = boat.x - Math.sin(heading) * 9;
+      const bowZ = boat.z - Math.cos(heading) * 9;
+      if (pod.some((d) => Math.hypot(d.x - bowX, d.z - bowZ) < 8)) close++;
+    }
+    expect(close).toBeGreaterThan(ticks(5));
+  });
+
+  it('only sends what is near the player', () => {
+    const room = new Room(CITY, { marine: true });
+    const id = room.addPlayer().id;
+    const sent = room.snapshotMarine(id);
+    const p = room.sim.players.get(id)!;
+    for (const m of sent) expect(Math.hypot(m.x - p.x, m.z - p.z)).toBeLessThanOrEqual(170);
+    expect(sent.length).toBeLessThan(room.marine.animals.length);
+  });
+
+  it('costs little: well under 0.05 ms a tick for the whole bay', () => {
+    const room = new Room(CITY);
+    const marine = new Marine(room.sim, createRng(9));
+    for (let t = 1; t < 300; t++) marine.step(t);
+    const start = performance.now();
+    const n = 3000;
+    for (let t = 300; t < 300 + n; t++) marine.step(t);
+    const ms = (performance.now() - start) / n;
+    expect(ms).toBeLessThan(0.05);
+  });
+});

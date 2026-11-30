@@ -21,3 +21,4 @@ export * from './heat';
 export * from './water';
 export * from './swim';
 export * from './boat';
+export * from './marine';
