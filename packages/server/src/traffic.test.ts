@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CHEETAH, createVehicle, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, signalLight, TICK_DT, VEHICLE_HEALTH, WRECK_RESPAWN_TICKS, type Lane } from '@game/shared';
+import { Buttons, CHEETAH, CITY, createVehicle, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, signalLight, TICK_DT, VEHICLE_HEALTH, WRECK_RESPAWN_TICKS, type Lane } from '@game/shared';
 import { Room } from './room';
-import { CRUISE_SPEED, TRAFFIC_ID_BASE, TURN_LATERAL, turnSpeed, YIELD_SHIFT } from './traffic';
+import { CRUISE_SPEED, TRAFFIC_COUNT, TRAFFIC_ID_BASE, TRAFFIC_MAX, TRAFFIC_SPACING, trafficFor, TURN_LATERAL, turnSpeed, YIELD_SHIFT } from './traffic';
 
 /** Minutes of simulated world in one test: ~2.5 s here, about twice that on a CI runner, so the 5 s default is too tight. */
 const LONG_SIM = 20_000;
@@ -24,6 +24,39 @@ const until = (room: Room, group: 0 | 1, light: string) => {
 };
 
 describe('traffic', () => {
+  it('scales with the road network: one car per TRAFFIC_SPACING metres of lane, capped for the server', () => {
+    expect(TRAFFIC_COUNT).toBe(trafficFor(CITY));
+    expect(TRAFFIC_COUNT).toBeGreaterThan(25);
+    expect(TRAFFIC_COUNT).toBeLessThanOrEqual(TRAFFIC_MAX);
+    // Half the roads, about half the cars.
+    const half = { ...CITY, roads: CITY.roads.filter((_, i) => i % 2 === 0) };
+    expect(trafficFor(half)).toBeLessThan(TRAFFIC_COUNT);
+    expect(TRAFFIC_SPACING).toBeGreaterThan(0);
+  });
+
+  it('keeps cars passing the spawn: never long with nothing in sight (regression: 10 to 25 s gaps at 10 cars)', () => {
+    for (const seed of [1, 2]) {
+      const room = new Room(CITY, { traffic: TRAFFIC_COUNT, police: true, seed });
+      const p = room.addPlayer();
+      const at = room.spawnPoint(p.id);
+      let gap = 0;
+      let worst = 0;
+      run(room, 30 * 120, () => {
+        room.sim.setPlayer(p.id, { x: at.x, y: 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0, health: MAX_HEALTH });
+        let near = false;
+        for (const id of room.traffic.drivers.keys()) {
+          const v = room.sim.vehicles.get(id);
+          if (v && Math.hypot(v.x - at.x, v.z - at.z) < 38) near = true;
+        }
+        gap = near ? 0 : gap + 1;
+        worst = Math.max(worst, gap);
+      });
+      expect(worst * TICK_DT).toBeLessThan(5);
+      // Every car fits the snapshot's one-byte vehicle count, parked cars included.
+      expect(room.sim.vehicles.size).toBeLessThan(255);
+    }
+  }, LONG_SIM);
+
   it('fills the grid with AI cars that stay on the roads and never stack on each other in a lane', () => {
     const room = new Room(MAINLAND, { traffic: 10 });
     expect(room.traffic.drivers.size).toBe(10);
