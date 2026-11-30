@@ -147,11 +147,58 @@ The estates with safes, the marina and yacht club, the superyacht, the jetty and
 - Timber decking on the East Quay ramp, spine, fingers and jetty. The finger rects stay as they are.
 - The ferry slip, and the west market piers.
 
+*Gear and diving (player asks, 2026-11-30):*
+- **Gear** (`shared/gear.ts`, `server/gear.ts`) is the general per-player item system for things you buy once, keep, and wear or take off. The market's goods are separate: they are used up. Ownership is an unlock, so it sits behind one interface (`GearLocker`, in memory today) that O2 accounts will back. What's worn rides in the snapshot. New wearables (wetsuit, fins, a dive light, a parachute) go in `GEAR` and need no new wire messages.
+- **Scuba set** ($300 at the East Quay rental desk on the jetty head, shown on the map as Dive & boat rentals). Worn in the water, the tank breathes, so air never runs down. The tank and mask are drawn on whoever wears one. U or the HUD switch puts it on or takes it off.
+- **Speargun** in the diver's hand, with a kick on firing, a reload where the band is pulled back, and shafts in flight (#136).
+- Later: fins (faster swimming), a dive light for night dives, and a wetsuit look.
+
+*Birds (player ask, 2026-11-30):*
+- Seagulls (and pelicans and pigeons by the quays) flocking over the bay, the beaches and the docks. They perch on railings, lamp posts and roofs, and scatter at gunfire or anyone running close.
+- Shootable: a hit bursts the bird in a pop of feathers and a little blood. Match the gore style of the damage and gore work.
+- Gull calls as positional audio near the water (CC0 recordings in `CREDITS.md`), with louder squabbles around a flock.
+- Server-light, like the reef fish: flocks are posed from the tick and a seed, and never simulated or streamed per bird. The server keeps only which birds are down (they come back after a while) and validates hits by rewinding to the shooter's view tick. State is per room. On Low there are fewer birds, drawn as one instanced mesh with no shadows.
+
 **M5. The military island and carrier**
 The base, guards, the tank, helicopters with the cargo hook, jets with energy-based flight, the carrier deck, the rocket launcher and flamethrower, and fire spreading.
 
 **M6. Modes and venues**
 Team modes, Zombie Survival, Marina Sprint, the casino with blackjack, Club Lucero, and direct arrival links. Accounts and stats moved to the online track (O2). Modes run as rooms with a mode (O1).
+
+**M6a. Casino resort overhaul** (player ask, 2026-11-30: "make it the size of the old game's, fancy and gaudy, a $50 billion budget"; top priority, ahead of zombie polish)
+Today's casino is a 24 x 9 m, 40 m tower (216 m2) on a 30 x 18 m block, a 2.8 m-radius fountain forecourt, and a 24 x 30 m pocket room for the gaming floor south of the map. The old game's Palma de Sal resort (`public/palma-site.js`, `grand-resort-layout.js`, `resort-exterior.js` in the old repo) measured:
+
+| | Old game | Ours now |
+| --- | --- | --- |
+| Footprint, x by z | about 85 x 76 m (x -91..-6, z 23..99), shorefront pads and a curved valet drive | 30 x 18 m block (x -76..-46, z 35..53) |
+| Tower | 14.5 x 30 m, 21 levels to a penthouse pool at 96 m | 24 x 9 m, 40 m |
+| Gaming arcade ("Salt Arcade") | 25 x 25 m plus a 13 x 19 m wing, two decks, triple-height cascade waterfall | 24 x 30 m single-level pocket room |
+| Other halls | fan hall (atrium) 14.5 x 30 m, supper club 19 x 11 m, pool terrace, 2 curbside supercar bays | none |
+| Forecourt | drive loop of about 60 m round a 6 m-radius centaur fountain | 2.2..3.7 m loop round a 1.7 m basin |
+
+So the old resort is about 7x our footprint and 2.4x as tall. The gaming floor, lobby and gameplay (blackjack, roulette, slots) stay as they are; this is the building around them and its surroundings.
+
+Scale rule: match the old footprint (about 85 x 76 m) and tower height (about 96 m), then exceed it on dressing. Our mainland ends at x -76 and z 76, so the resort needs land: a reclaimed quay on the south-west (x -92..-46, z 53..100) joined to the mainland, and the south-west block loses `casino`, `shops-s2` and its sidewalk slice. That moves neighbouring layout (`mainland.ts`, `city.ts`, lanes, sidewalks, the pedestrian graph, traffic routes, minimap POIs), so it goes in its own PR and is agreed with the mainland owner before it merges.
+
+Visual targets ("gaudy"; gold, marble, neon, water, light):
+1. **Facade and porte-cochere**: a monumental gold and marble tower with a tall glass crown, a sweeping canopy over the drive, columns and stepped terraces.
+2. **Signage**: giant emissive LED and neon signs (PALMA DE SAL on the crown, CASINO on the arcade, a scrolling marquee), drawn with canvas textures as in `reference/claude-systems/casino-floor-view.js`. One emissive material per sign family so the draw cost stays flat.
+3. **Water**: a large centaur fountain with jets, plus the cascade wall. Reuse the scanned centaur (#118).
+4. **Atrium**: a triple-height lobby with crystal chandeliers and a grand stair.
+5. **Gaming floor**: a dense floor (slot islands, pit tables, bars, a high-limit salon) built from instanced kit pieces.
+6. **Night**: the tower is lit from 18:00 with up-lighting, a rooftop beacon and a bloom-free glow (emissive plus the existing light budget). It has to read from the whole bay.
+
+Assets and budget: only the kit (`packages/client/src/kit/`, authored in code), CC0 or CC BY models (record each in `CREDITS.md`) and canvas textures. No hand-built one-off models and no Megascans. The Low tier is already over its 300-draw budget (see #139), so the resort must cost close to nothing there: merge per material, instance repeated pieces (columns, slots, lamps), swap to a single textured shell beyond about 80 m (the existing kit/shell LOD), no shadow casters on Low, and keep the interior (gaming floor, atrium) in its pocket room so it is only built when entered. Measure draw calls and triangles with `__game.scene` and `renderInfo()` on Low, Medium and High before each merge.
+
+Order (one PR each, with screenshots by day and night):
+1. This plan, with the measurements above.
+2. Land and layout: the quay, the resort footprint and tower height in `mainland.ts` and `city.ts`; update lanes, sidewalks, pedestrians and the map in the same PR; tests in `world/*.test.ts`.
+3. Tower and porte-cochere with the facade materials.
+4. Forecourt: the drive loop, big fountain and lamps.
+5. Signage and night lighting.
+6. Atrium, chandeliers and the grand stair; the dense gaming floor.
+7. Tuning pass on all three tiers.
+Open questions for the owner: whether the south-west reclaimed quay is acceptable (it moves the mainland coast), and whether the interior stays a pocket room or becomes walk-in from the street (the old game was walk-in, which costs server collision and streaming).
 
 **M7. Polish**
 A credits screen (required by CC BY), phone controls, quality tuning, and a 30-minute soak test with 16 bot players.

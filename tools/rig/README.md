@@ -19,7 +19,13 @@ R=assets/animations/rocketbox
   hitHead=assets/animations/quaternius/hit-head.glb hitChest=assets/animations/quaternius/hit-chest.glb hitStomach=assets/animations/quaternius/hit-stomach.glb
 .venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-jump.glb \
   jumpStart=assets/animations/quaternius/jump-start.glb jump=assets/animations/quaternius/jump.glb land=assets/animations/quaternius/jump-land.glb
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-strafe.glb \
+  jogFwdLeft=assets/animations/quaternius/jog-fwd-l.glb jogFwdRight=assets/animations/quaternius/jog-fwd-r.glb \
+  jogLeft=assets/animations/quaternius/jog-left.glb jogRight=assets/animations/quaternius/jog-right.glb jogBack=assets/animations/quaternius/jog-bwd.glb
 ```
+
+The strafe set (fetched with the jump set) is what a player aiming on the move runs with. Quaternius clips are in place, so the
+script measures their ground speed from how fast each planted foot slides back (`stance_speed`).
 
 The male set is the same with `m_` files on `Male_Adult_09.fbx`. Rocketbox has no kneel, hands-up or
 get-up clips; the crouch clips are the closest (hostages, getting up after a ragdoll), and `doorPull` stands in for opening a car door.
@@ -30,3 +36,13 @@ The second argument supplies materials by name; the committed character itself w
 Use `-I` so the script's folder can't shadow Python's standard library. Every female avatar
 shares the female Bip01 proportions, and every male avatar shares the male ones, so one clip set
 per gender serves all characters of that gender. Record each new character in `CREDITS.md`.
+
+Basketball (`female-hoops.glb` and `male-hoops.glb`, fetched near the court) come from CMU motion capture (see
+CREDITS.md). A source written `take.bvh@from-to` is a span of a CMU BVH take in seconds, retargeted and made in place:
+
+```
+curl -LO https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/086/86_14.bvh
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-hoops.glb dribble=86_14.bvh@17.20-20.75 shot=86_14.bvh@5.5-7.1
+```
+
+The dribble's beats and the shot's set point and release (`hoops.ts`) are read off the right hand's height in that take.

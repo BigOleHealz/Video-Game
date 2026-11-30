@@ -28,6 +28,7 @@ import {
   type InputCommand,
   type MarineSnapshot,
   type CashDrop,
+  type Treasure,
   type PedSnapshot,
   type PlayerSnapshot,
   type VehicleSnapshot,
@@ -46,6 +47,7 @@ import { Estates } from './estates';
 import { Sprint } from './sprint';
 import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
+import { Gear } from './gear';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
 import { PATROL_COUNT, Traffic } from './traffic';
@@ -54,6 +56,7 @@ import { Police, POLICE_LOOKS } from './police';
 import { Marine } from './marine';
 import { Economy } from './economy';
 import { Marina } from './marina';
+import { ReefTreasure } from './treasure';
 import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
@@ -92,6 +95,8 @@ export class Room {
   readonly helis: PoliceHelis;
   /** The East Quay marina's dockmaster and the boats' moorings. */
   readonly marina: Marina;
+  /** Treasure on the East Quay reef. */
+  readonly treasure: ReefTreasure;
   readonly peds: Pedestrians;
   readonly casino: Casino;
   /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
@@ -124,6 +129,8 @@ export class Room {
   readonly bank: Bank;
   /** Harbor Key Market: counters, shopkeepers and inventories. */
   readonly market: Market;
+  /** Gear players own and wear (the scuba set). */
+  readonly gear: Gear;
   tick = 0;
   private nextId = 1;
 
@@ -226,12 +233,14 @@ export class Room {
       pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
     });
+    this.treasure = new ReefTreasure(this.sim, createRng((options.seed ?? 1) + 29), { give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.market = new Market(this.sim, {
       post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
       isAlive: (id) => this.peds.isAlive(id),
       pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
     });
     this.economy.onItems = (id, items) => this.market.give(id, items);
+    this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) });
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
       ? new Basketball(this.sim, {
           post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
@@ -288,6 +297,7 @@ export class Room {
     this.sprint.join(id);
     this.zombies.join(id);
     this.spearfish.join(id);
+    this.gear.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
     return player;
@@ -305,11 +315,30 @@ export class Room {
     this.sprint.remove(id);
     this.zombies.remove(id);
     this.spearfish.remove(id);
+    this.gear.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
     this.police.leave(id);
     this.economy.remove(id);
     this.sim.removePlayer(id);
+  }
+
+  /**
+   * A reconnecting client starts its input sequence and its world over (it may be a reloaded page): forget what the
+   * old socket queued and acknowledged, and send it the whole destroyed-chunk log again.
+   */
+  resetConnection(id: number): void {
+    const player = this.players.get(id);
+    if (!player) return;
+    player.queue.length = 0;
+    player.ack = 0;
+    player.chunksSent = 0;
+  }
+
+  /** Frees the room's physics world. The room is unusable afterwards; the room manager drops it. */
+  dispose(): void {
+    for (const id of [...this.players.keys()]) this.removePlayer(id);
+    this.sim.dispose();
   }
 
   state(id: number) {
@@ -400,7 +429,9 @@ export class Room {
     this.sprint.step(this.tick);
     this.zombies.step(this.tick);
     this.spearfish.step(this.tick);
+    this.gear.step();
     this.marina.step(this.tick);
+    this.treasure.step(this.tick);
   }
 
   private keepWanted(): void {
@@ -503,6 +534,7 @@ export class Room {
       if (s.mode) snap.mode = s.mode;
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;
+      if (s.scuba) snap.scuba = true;
       if (s.move) snap.move = s.move;
       if (s.side !== undefined) snap.side = s.side;
       if (s.push) snap.push = s.push;
@@ -527,6 +559,12 @@ export class Room {
   }
 
   /** The cash bags near a player, for their snapshot. */
+  /** The reef treasure a client sees: the caches near them. */
+  treasuresFor(id: number): Treasure[] {
+    const p = this.sim.players.get(id);
+    return p ? this.treasure.near(p.x, p.z) : [];
+  }
+
   dropsFor(id: number): CashDrop[] {
     const p = this.sim.players.get(id);
     return p ? this.economy.near(p.x, p.z) : [];

@@ -1,0 +1,10 @@
+{
+  "dribble": {
+    "duration": 3.5333,
+    "groundSpeed": 0.357
+  },
+  "shot": {
+    "duration": 1.6,
+    "groundSpeed": 0.093
+  }
+}

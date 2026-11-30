@@ -95,6 +95,56 @@ export class SpeedEstimator {
   }
 }
 
+/**
+ * Directional running clips (Quaternius jogs, CC0, retargeted onto Bip01 by tools/rig) for a body that runs one way
+ * while facing another: aiming while strafing or backing off. Each sits at its direction of travel relative to the
+ * facing, radians, counter-clockwise seen from above (+ is to the body's left).
+ */
+export const STRAFES = [
+  { name: 'jogFwdLeft', angle: Math.PI / 4 },
+  { name: 'jogLeft', angle: Math.PI / 2 },
+  { name: 'jogBack', angle: Math.PI },
+  { name: 'jogRight', angle: -Math.PI / 2 },
+  { name: 'jogFwdRight', angle: -Math.PI / 4 },
+] as const;
+/** Each direction's anchor, forward (the ordinary gaits) first, walking round the circle. */
+const ANCHORS: { name: string | null; angle: number }[] = [
+  { name: null, angle: 0 },
+  { name: 'jogFwdLeft', angle: Math.PI / 4 },
+  { name: 'jogLeft', angle: Math.PI / 2 },
+  { name: 'jogBack', angle: Math.PI },
+  { name: 'jogRight', angle: (3 * Math.PI) / 2 },
+  { name: 'jogFwdRight', angle: (7 * Math.PI) / 4 },
+  { name: null, angle: 2 * Math.PI },
+];
+
+/**
+ * Weights for travelling at `relative` radians from the facing (+ to the left): `forward` goes to the ordinary gaits,
+ * the rest to the STRAFES clips by name. Between two neighbouring directions the weight moves linearly, so it always
+ * sums to 1 and turning the aim sweeps smoothly through the clips.
+ */
+export function strafeBlend(relative: number): { forward: number; clips: Record<string, number> } {
+  const a = ((relative % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  const clips: Record<string, number> = {};
+  let forward = 0;
+  for (let i = 0; i < ANCHORS.length - 1; i++) {
+    const lo = ANCHORS[i]!;
+    const hi = ANCHORS[i + 1]!;
+    if (a < lo.angle || a > hi.angle) continue;
+    const t = (a - lo.angle) / (hi.angle - lo.angle);
+    for (const [anchor, w] of [[lo, 1 - t], [hi, t]] as const) {
+      if (w <= 0) continue;
+      if (anchor.name) clips[anchor.name] = (clips[anchor.name] ?? 0) + w;
+      else forward += w;
+    }
+    break;
+  }
+  return { forward, clips };
+}
+
+/** The strafing clips' playback rate is clamped to this range: past it the steps look frantic, so the feet slide a little instead. */
+const STRAFE_RATE = [0.6, 1.7] as const;
+
 /** Crouch layer over locomotion: `in` plays crouchIn once, `hold` loops crouchIdle, `out` plays crouchOut once. */
 export type CrouchPhase = 'stand' | 'in' | 'hold' | 'out';
 export interface CrouchState {
@@ -239,6 +289,24 @@ export function upperWeight(share: number): number {
 }
 const GETUP_HANDBACK = 0.25;
 
+/**
+ * Basketball, from CMU motion capture (subject 86, free for any use), retargeted onto Bip01 by tools/rig: `dribble`
+ * is four beats of a right-handed dribble, `shot` a jump shot from the gather to the landing (its beats are in
+ * hoops.ts, which times the ball to them).
+ */
+export const HOOPS = {
+  /** The shot clip's length (s): it hands back to the legs over the last moments. */
+  end: 1.6,
+  /** Seconds the dribble and the shot take to come in over locomotion, or to hand back. */
+  fade: 0.2,
+} as const;
+
+/** What a basketball player is doing with the ball: dribbling, or the shot clip at a time (the gather while charging, then the release). */
+export interface HoopPose {
+  dribble: boolean;
+  shot: number | null;
+}
+
 /** Plays idle and blended gaits on one avatar, driven by how fast it actually moves. */
 export class Locomotion {
   private mixer: THREE.AnimationMixer;
@@ -281,6 +349,35 @@ export class Locomotion {
   private hitCount = 0;
   /** Players punch from the waist up, so their legs keep walking; pedestrians plant their feet to fight. */
   upperBodyPunches = false;
+  /** Basketball: set each frame while on the court with the ball (null otherwise). Ignored without the hoops clips. */
+  hoop: HoopPose | null = null;
+  private hoopClips: { dribble: THREE.AnimationAction; shot: THREE.AnimationAction } | null = null;
+  private dribbleWeight = 0;
+  private shotWeight = 0;
+  /** Seconds into the dribble loop (wraps at its length). */
+  dribbleTime = 0;
+
+  /** The basketball clips (dribble, shot), from their own set fetched near the court; a set without them is ignored. */
+  addHoopsClips(clips: Map<string, THREE.AnimationClip>): void {
+    if (this.hoopClips) return;
+    const dribble = clips.get('dribble');
+    const shot = clips.get('shot');
+    if (!dribble || !shot) return;
+    const play = (clip: THREE.AnimationClip): THREE.AnimationAction => {
+      const a = this.mixer.clipAction(clip);
+      a.play();
+      a.timeScale = 0; // timed by hand
+      a.setEffectiveWeight(0);
+      return a;
+    };
+    // The dribble rides over the legs (walk, jog or stand); the shot is the whole body, jump and all.
+    this.hoopClips = { dribble: play(upperBody(dribble)), shot: play(shot) };
+  }
+
+  /** True once the basketball clips are in. */
+  get hasHoops(): boolean {
+    return this.hoopClips !== null;
+  }
 
   /** The jump clips (jumpStart, jump, land), from their own small set fetched after the first download; a set without them is ignored. */
   addJumpClips(clips: Map<string, THREE.AnimationClip>): void {
@@ -298,6 +395,35 @@ export class Locomotion {
     };
     this.jumpClips = { start: play(start), air: play(air), land: play(land) };
   }
+
+  /** The strafing clips (STRAFES), from their own small set fetched with the jump clips; a set without them is ignored. */
+  addStrafeClips(clips: Map<string, THREE.AnimationClip>, info: Record<string, ClipInfo>): void {
+    if (this.strafes || !STRAFES.every((s) => clips.has(s.name) && info[s.name])) return;
+    this.strafes = new Map(STRAFES.map((s) => {
+      const a = this.mixer.clipAction(clips.get(s.name)!);
+      a.play();
+      a.timeScale = 0; // timed by the strafe phase
+      a.setEffectiveWeight(0);
+      return [s.name, { action: a, info: info[s.name]! }];
+    }));
+  }
+
+  private strafes: Map<string, { action: THREE.AnimationAction; info: ClipInfo }> | null = null;
+
+  /** Current weight of each strafing clip (debug and tests); empty until the clips load. */
+  get strafeWeights(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const [name, s] of this.strafes ?? []) out[name] = Math.round(s.action.getEffectiveWeight() * 1000) / 1000;
+    return out;
+  }
+  private strafePhase = 0;
+  /**
+   * A player's facing (yaw) and velocity from the sim, which can point different ways while they aim; null for
+   * bodies that always face where they go. With the strafing clips loaded, running sideways or backwards relative
+   * to the facing plays those clips. (The sim's own velocity, not one measured from positions, so a player turning
+   * without aiming, whose yaw follows the velocity exactly, never flashes a backpedal.)
+   */
+  travel: { yaw: number; vx: number; vz: number } | null = null;
 
   /** Smoothed horizontal speed, m/s. */
   get speed(): number {
@@ -511,10 +637,54 @@ export class Locomotion {
       }
       if (this.landed !== null) c.land.time = Math.min(c.land.getClip().duration, this.landed);
     }
-    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - jumping);
+    // Basketball: the dribble from the waist up, the shot over everything.
+    let shooting = 0;
+    if (this.hoopClips) {
+      const h = this.hoop;
+      const ease = 1 - Math.exp(-dt / (HOOPS.fade / 3));
+      this.dribbleWeight += ((h?.dribble ? 1 : 0) - this.dribbleWeight) * ease;
+      this.shotWeight += ((h?.shot !== null && h?.shot !== undefined ? 1 : 0) - this.shotWeight) * ease;
+      if (this.dribbleWeight < 0.01 && !h?.dribble) this.dribbleWeight = 0;
+      if (this.shotWeight < 0.01) this.shotWeight = 0;
+      const d = this.hoopClips.dribble;
+      this.dribbleTime = (this.dribbleTime + dt) % d.getClip().duration;
+      d.time = this.dribbleTime;
+      const shot = this.hoopClips.shot;
+      if (h?.shot !== null && h?.shot !== undefined) shot.time = Math.min(shot.getClip().duration, Math.max(0, h.shot));
+      // The landing hands back to the legs over the last moments of the clip.
+      const tail = h?.shot !== null && h?.shot !== undefined ? Math.min(1, (HOOPS.end - h.shot) / 0.25) : 1;
+      shooting = this.shotWeight * Math.max(0, tail) * (1 - crouched);
+      shot.setEffectiveWeight(shooting);
+      d.setEffectiveWeight(upperWeight(this.dribbleWeight * (1 - shooting)));
+    }
+    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - jumping) * (1 - shooting);
+    // Running one way while facing another (aiming): share the moving weight out between the forward gaits and the strafes.
+    let forward = 1;
+    if (this.strafes) {
+      const t = this.travel;
+      const moving = t !== null && Math.hypot(t.vx, t.vz) > STILL && this.speed > STILL && !still;
+      const dirs = moving ? strafeBlend(Math.atan2(-t.vx, -t.vz) - t.yaw) : { forward: 1, clips: {} as Record<string, number> };
+      forward = dirs.forward;
+      let ground = 0;
+      let duration = 0;
+      for (const [name, s] of this.strafes) {
+        const w = dirs.clips[name] ?? 0;
+        ground += w * s.info.groundSpeed;
+        duration += w * s.info.duration;
+      }
+      const share = 1 - forward;
+      if (share > 0) {
+        const rate = Math.min(STRAFE_RATE[1], Math.max(STRAFE_RATE[0], this.speed / (ground / share)));
+        this.strafePhase = (this.strafePhase + (dt * rate) / (duration / share)) % 1;
+      }
+      for (const [name, s] of this.strafes) {
+        s.action.setEffectiveWeight((dirs.clips[name] ?? 0) * (1 - blend.idle) * gait * land * stand);
+        s.action.time = this.strafePhase * s.action.getClip().duration;
+      }
+    }
     this.idle.setEffectiveWeight(blend.idle * gait * land * stand);
     this.gaits.forEach((a, i) => {
-      a.setEffectiveWeight(blend.gaits[i]! * gait * land * stand);
+      a.setEffectiveWeight(blend.gaits[i]! * forward * gait * land * stand);
       a.time = this.phase * a.getClip().duration;
     });
     if (this.swim && this.tread) {

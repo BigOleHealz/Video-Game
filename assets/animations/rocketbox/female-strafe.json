@@ -1,0 +1,22 @@
+{
+  "jogFwdLeft": {
+    "duration": 0.9333,
+    "groundSpeed": 5.225
+  },
+  "jogFwdRight": {
+    "duration": 0.9333,
+    "groundSpeed": 5.225
+  },
+  "jogLeft": {
+    "duration": 0.9333,
+    "groundSpeed": 1.782
+  },
+  "jogRight": {
+    "duration": 0.9333,
+    "groundSpeed": 1.897
+  },
+  "jogBack": {
+    "duration": 0.9333,
+    "groundSpeed": 3.692
+  }
+}
