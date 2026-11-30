@@ -330,6 +330,8 @@ test('pedestrians walk the sidewalks and both players see the same people', asyn
 });
 
 test('killing a pedestrian brings a wanted star, an officer and a bag of cash both players see', async ({ browser }) => {
+  // Two joins, a kill, an officer and a walk: each wait has its own timeout, and together they can run past the default 60 s.
+  test.setTimeout(120_000);
   type Ped = { id: number; x: number; z: number; health: number; look: number };
   type Debug = GameDebug & { peds: Ped[]; wanted: { stars: number; phase: string } | null; aim(x: number, y: number, z: number): boolean; setYaw(v: number): void };
   const a = await (await browser.newContext()).newPage();
@@ -341,15 +343,19 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   await join(a);
   await expect.poll(() => game(a, (g) => (g as unknown as Debug).wanted?.phase ?? ''), { timeout: 10_000 }).toBe('clear');
   // Shoot whoever is nearest on the sidewalk with a clear line (no wall, car or the other player in the way) until the police take notice.
+  // Only someone 4 to 30 m away: the bag drops where they fall, a client is sent bags within DROP_VIEW_RADIUS (60 m),
+  // and A has to walk there. With no limit the nearest clear shot could be 67 m out (bag never sent) or 46 m across
+  // the road (walk timed out); closer than 4 m and A would pick the bag up the moment it dropped.
   await expect.poll(async () => {
     await a.evaluate(() => {
       const g = (window as unknown as { __game: Debug }).__game;
       const me = g.self!;
-      const order = g.peds.filter((q) => q.health > 0 && q.look < 128).sort((m, n) => Math.hypot(m.x - me.x, m.z - me.z) - Math.hypot(n.x - me.x, n.z - me.z));
+      const away = (q: Ped) => Math.hypot(q.x - me.x, q.z - me.z);
+      const order = g.peds.filter((q) => q.health > 0 && q.look < 128 && away(q) > 4 && away(q) < 30).sort((m, n) => away(m) - away(n));
       g.press('Mouse0', order.some((q) => g.aim(q.x, 1.2, q.z)));
     });
     return game(a, (g) => (g as unknown as Debug).wanted?.stars ?? 0);
-  }, { timeout: 30_000, intervals: [250] }).toBeGreaterThan(0);
+  }, { timeout: 45_000, intervals: [250] }).toBeGreaterThan(0);
   await game(a, (g) => g.press('Mouse0', false));
   await join(b);
   // An officer turns up, and the other player sees the same one.
@@ -360,12 +366,14 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   await expect.poll(async () => (await officers(b)).includes(cop!), { timeout: 20_000 }).toBe(true);
   // The pedestrian dropped a bag of cash that both players see; walking over it puts it in the wallet.
   type Bags = { drops: { id: number; x: number; z: number }[]; cash: number };
-  await expect.poll(() => game(a, (g) => (g as unknown as Bags).drops.length), { timeout: 5_000 }).toBeGreaterThan(0);
+  const where = () => game(a, (g) => JSON.stringify({ me: g.self, drops: (g as unknown as Bags).drops, dead: (g as unknown as Debug).peds.filter((q) => q.health <= 0) }));
+  await expect.poll(() => game(a, (g) => (g as unknown as Bags).drops.length), { timeout: 5_000, message: 'no bag in view' }).toBeGreaterThan(0).catch(async (e: Error) => {
+    throw new Error(`${e.message}\n${await where()}`);
+  });
   const bag = await game(a, (g) => (g as unknown as Bags).drops[0]!.id);
   await expect.poll(() => b.evaluate((id) => (window as unknown as { __game: Bags }).__game.drops.some((d) => d.id === id), bag), { timeout: 5_000 }).toBe(true);
   const before = await game(a, (g) => (g as unknown as Bags).cash);
-  // Stand the police down (P) so the officers stop shooting at A on the way, then sprint over (the nearest
-  // pedestrian with a clear line can be 35 m out once the server has run a while), walking the last few metres.
+  // Stand the police down (P) so the officers stop shooting at A on the way, then sprint over, walking the last few metres.
   await game(a, (g) => g.press('KeyP', true));
   await a.waitForTimeout(100);
   await game(a, (g) => g.press('KeyP', false));
