@@ -15,6 +15,8 @@ import {
   type Armory,
   createRng,
   inWater,
+  type PlayerState,
+  isRiding,
   VEHICLE_HEALTH,
   fuelOf,
   CRASH_DAMAGE_PER_MS,
@@ -36,6 +38,7 @@ import { Bank } from './bank';
 import { Market } from './market';
 import { Basketball } from './basketball';
 import { Volleyball } from './volleyball';
+import { SkatePark } from './skate-park';
 import { BeachClub } from './beach-club';
 import { Casino, type CasinoOptions } from './casino';
 import { Towers } from './towers';
@@ -97,6 +100,8 @@ export class Room {
   readonly volleyball: Volleyball | null;
   /** The Beach Club's cast on its deck. */
   readonly beachClub: BeachClub | null;
+  /** Harbor Key Skate Park's racked boards and bikes and its timed runs. */
+  readonly skatePark: SkatePark | null;
   /** The hero towers' doors and lifts. */
   readonly towers: Towers;
   /** Lantern Point's estate safes. */
@@ -238,6 +243,13 @@ export class Room {
           wallet: this.wallet,
         })
       : null;
+    this.skatePark = this.basketball
+      ? new SkatePark(this.sim, {
+          wallet: this.wallet,
+          knockDown: (id, damage, tick, kvx, kvz) => this.combat.knockDown(id, damage, tick, kvx, kvz),
+        })
+      : null;
+    this.sim.onRide = (id, event) => this.skatePark?.onRide(id, event, this.tick);
     // Officers can't follow anyone into a pocket room; they go by the street door.
     this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : (this.towers.doorOf(id) ?? this.estates.doorOf(id)));
   }
@@ -272,6 +284,7 @@ export class Room {
     this.casino.remove(id, this.tick);
     this.basketball?.remove(id);
     this.volleyball?.remove(id);
+    this.skatePark?.remove(id);
     this.bank.remove(id, this.tick);
     this.market.remove(id);
     this.estates.remove(id);
@@ -328,8 +341,10 @@ export class Room {
         if (volleying) this.volleyball!.fire(player.id, fire, input.view ?? 0, this.tick);
         // Head under with breath left, Fire fires the speargun.
         const spearing = this.spearfish.input(player.id, input, fire, this.tick);
-        // Nobody fires guns on the gaming floor, with a ball in hand, or while swimming (both hands are busy).
-        const unarmed = spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 });
+        // Nobody fires guns on the gaming floor, with a ball in hand, while swimming or on a ride (both hands are busy;
+        // on a board, Fire is the kickflip).
+        const self: PlayerState = this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
+        const unarmed = spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self);
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~Buttons.Fire } : input, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
@@ -362,6 +377,7 @@ export class Room {
     this.basketball?.step(this.tick);
     this.volleyball?.step(this.tick);
     this.beachClub?.step(this.tick);
+    this.skatePark?.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);
     this.estates.step(this.tick);
@@ -472,6 +488,18 @@ export class Room {
       if (s.move) snap.move = s.move;
       if (s.side !== undefined) snap.side = s.side;
       if (s.push) snap.push = s.push;
+      if (s.ride) {
+        snap.ride = s.ride;
+        snap.speed = s.speed ?? 0;
+        snap.steer = s.steer ?? 0;
+        if (s.airborne) snap.airborne = true;
+        if (s.vy) snap.vy = s.vy;
+        if (s.fakie) snap.fakie = true;
+        if (s.grind) snap.grind = s.grind;
+        if (s.trick) snap.trick = s.trick;
+        if (s.trickTicks) snap.trickTicks = s.trickTicks;
+        if (s.takeoff !== undefined) snap.takeoff = s.takeoff;
+      }
       if (s.jack) {
         snap.jack = s.jack;
         snap.jackTicks = s.jackTicks ?? 0;

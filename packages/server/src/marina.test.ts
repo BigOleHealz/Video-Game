@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BOAT_ID_BASE, boatSpec, Buttons, CITY, FUEL_DOCK, FUEL_FULL, fuelOf, fuelSiteAt, initPhysics, MARINA_BERTHS, MAX_HEALTH, onLandOrWall, PUMP_RATE, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE } from '@game/shared';
+import { BOAT_ID_BASE, boatSpec, Buttons, CITY, FUEL_DOCK, FUEL_FULL, fuelOf, fuelSiteAt, initPhysics, MARINA_BERTHS, MAX_HEALTH, onLandOrWall, PUMP_RATE, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE, VehicleModel, type Mooring } from '@game/shared';
 import { Room } from './room';
 import { RETURN_SECONDS } from './marina';
 
@@ -116,17 +116,22 @@ describe('East Quay rental dock and fuel dock', () => {
     const room = new Room(CITY, { traffic: 0, peds: 0 });
     expect(room.marina.rentalBoats.size).toBe(RENTAL_BERTHS.length);
     expect(room.marina.attendantId).toBeGreaterThan(0);
-    const spec = boatSpec(room.sim.vehicles.get(CLUB)!);
-    // Every moored hull, and a hull lying at the fuel dock bow west, as boxes.
-    const boxes = [...MARINA_BERTHS, ...RENTAL_BERTHS, { x: FUEL_DOCK.x, z: FUEL_DOCK.z, yaw: Math.PI / 2 }];
-    const corners = (b: { x: number; z: number; yaw: number }) => {
+    // Every moored hull at its own size, and a cruiser (the longest hull) lying at the fuel dock bow west, as boxes.
+    const boxes: Mooring[] = [...MARINA_BERTHS, ...RENTAL_BERTHS, { x: FUEL_DOCK.x, z: FUEL_DOCK.z, yaw: Math.PI / 2, model: VehicleModel.Paloma }];
+    for (const b of [...MARINA_BERTHS, ...RENTAL_BERTHS]) {
+      const moored = [...room.sim.vehicles.values()].find((v) => v.x === b.x && v.z === b.z)!;
+      expect(moored.model).toBe(b.model);
+    }
+    const corners = (b: Mooring) => {
+      const spec = boatSpec(b);
       const c = Math.cos(b.yaw);
       const s = Math.sin(b.yaw);
       return ([[-1, -1], [-1, 1], [1, -1], [1, 1]] as const).map(([a, f]) => ({ x: b.x + c * a * spec.halfWidth - s * f * spec.halfLength, z: b.z - s * a * spec.halfWidth - c * f * spec.halfLength }));
     };
     for (const b of boxes) for (const q of corners(b)) expect(onLandOrWall(CITY.lands, q.x, q.z)).toBe(false);
     // Axis-aligned hulls here (yaw a multiple of π/2): clear when their x or z extents part by 0.5 m.
-    const extent = (b: { x: number; z: number; yaw: number }) => {
+    const extent = (b: Mooring) => {
+      const spec = boatSpec(b);
       const along = Math.abs(Math.sin(b.yaw)) > 0.5;
       return { hx: along ? spec.halfLength : spec.halfWidth, hz: along ? spec.halfWidth : spec.halfLength };
     };
