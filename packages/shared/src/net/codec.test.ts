@@ -5,6 +5,11 @@ import { MarinePhase, Species } from '../marine';
 import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, type CasinoStateMessage, type SnapshotMessage } from './codec';
 
 describe('codec', () => {
+  it('gives every message type its own id, so two features merged side by side cannot decode as each other', () => {
+    const ids = Object.values(MessageType);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it('round-trips a hello', () => {
     expect(decode(encode({ type: MessageType.Hello, playerId: 7, tick: 12345 }))).toEqual({ type: MessageType.Hello, playerId: 7, tick: 12345 });
   });
