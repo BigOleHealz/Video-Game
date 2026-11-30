@@ -1,24 +1,67 @@
 import { PLAYER_RADIUS } from './physics';
 import { TICK_HZ } from './constants';
 
+/** Guns fire hitscan rounds; melee weapons swing at whoever is in front of you. */
+export type WeaponKind = 'gun' | 'melee';
+
 /** Weapons a player carries. Damage is per hit; headshots multiply it. Times are in ticks. */
 export interface WeaponDef {
   name: string;
+  kind: WeaponKind;
   damage: number;
   headshot: number;
-  /** Ticks between shots while the trigger is held. */
+  /** Ticks between shots (or swings) while the trigger is held. */
   interval: number;
+  /** Rounds per magazine; 0 for melee. */
   magazine: number;
   reloadTicks: number;
+  /** Gun range, or melee reach measured from the attacker's centre to the target's body surface. */
   range: number;
+  /** Melee only: ticks from the start of a swing to the moment it lands. */
+  windup?: number;
+  /** Melee only: half-angle (radians) either side of the aim the swing sweeps through. */
+  arc?: number;
+  /** Melee only: damage to a car the swing lands on. */
+  vehicleDamage?: number;
+  /** Guns with a scope: the camera's field of view (degrees) while aiming through it. */
+  scopeFov?: number;
 }
+
+/** Index into WEAPONS for each weapon, so code never relies on the list's order by number. */
+export const Weapon = {
+  Carbine: 0,
+  Sidearm: 1,
+  Rifle: 2,
+  Bat: 3,
+  Sword: 4,
+} as const;
 
 export const WEAPONS: readonly WeaponDef[] = [
   // Field carbine: 10 rounds a second, 5 body hits or 2 headshots to kill.
-  { name: 'carbine', damage: 22, headshot: 2.5, interval: 3, magazine: 30, reloadTicks: Math.round(2.2 * TICK_HZ), range: 250 },
+  { name: 'carbine', kind: 'gun', damage: 22, headshot: 2.5, interval: 3, magazine: 30, reloadTicks: Math.round(2.2 * TICK_HZ), range: 250 },
   // Police sidearm: slower and shorter, a little harder hitting.
-  { name: 'sidearm', damage: 28, headshot: 2.2, interval: 7, magazine: 12, reloadTicks: Math.round(1.5 * TICK_HZ), range: 120 },
+  { name: 'sidearm', kind: 'gun', damage: 28, headshot: 2.2, interval: 7, magazine: 12, reloadTicks: Math.round(1.5 * TICK_HZ), range: 120 },
+  // Meridian scoped rifle: a round a second, 2 body hits or 1 headshot, a five-round box and a long reload.
+  { name: 'rifle', kind: 'gun', damage: 60, headshot: 2, interval: 30, magazine: 5, reloadTicks: Math.round(3 * TICK_HZ), range: 450, scopeFov: 16 },
+  // Baseball bat: 3 hits to drop someone, a slow wind-up you can see coming.
+  { name: 'bat', kind: 'melee', damage: 34, headshot: 1, interval: 22, magazine: 0, reloadTicks: 0, range: 1.5, windup: 8, arc: 0.95, vehicleDamage: 10 },
+  // Arcade sword: quicker and longer than the bat, 2 hits.
+  { name: 'sword', kind: 'melee', damage: 52, headshot: 1, interval: 18, magazine: 0, reloadTicks: 0, range: 1.75, windup: 6, arc: 1.05, vehicleDamage: 14 },
 ];
+
+/** Bit per weapon in a player's inventory. */
+export const weaponBit = (weapon: number): number => 1 << weapon;
+/** What everyone starts (and respawns) with: the carbine and the sidearm. The rest are picked up. */
+export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm);
+
+/** The next weapon in `owned` after `current`, wrapping round; `current` if it's the only one. */
+export function nextWeapon(owned: number, current: number): number {
+  for (let i = 1; i <= WEAPONS.length; i++) {
+    const w = (current + i) % WEAPONS.length;
+    if (owned & weaponBit(w)) return w;
+  }
+  return current;
+}
 
 export const MAX_HEALTH = 100;
 /** Health comes back after this long without being hit, at REGEN_PER_SECOND. */
@@ -157,6 +200,43 @@ export function traceTargets(r: Ray, targets: Iterable<Target>, max: number): Ta
     const t = head !== null && (body === null || head <= body + 0.05) ? head : body;
     if (t === null || t > max) continue;
     if (!best || t < best.t) best = { id: p.id, t, head: t === head };
+  }
+  return best;
+}
+
+/** Height above the feet a melee swing travels at (the chest), for wall and car checks. */
+export const MELEE_HEIGHT = 1.15;
+/** Targets more than this far above or below the attacker's feet are out of a swing's way. */
+export const MELEE_HEIGHT_RANGE = 1.0;
+
+export interface MeleeHit {
+  id: number;
+  /** Centre-to-centre distance on the ground. */
+  distance: number;
+}
+
+/**
+ * The target a melee swing lands on: the nearest one whose body is within the weapon's reach and
+ * inside its arc either side of `yaw`, at roughly the attacker's height. The arc widens by the
+ * body's own angular size, so a swing that clips someone's shoulder still connects.
+ */
+export function meleeTarget(x: number, y: number, z: number, yaw: number, weapon: WeaponDef, targets: Iterable<Target>): MeleeHit | null {
+  const fx = -Math.sin(yaw);
+  const fz = -Math.cos(yaw);
+  const arc = weapon.arc ?? 0;
+  let best: MeleeHit | null = null;
+  for (const t of targets) {
+    if (Math.abs(t.y - y) > MELEE_HEIGHT_RANGE) continue;
+    const dx = t.x - x;
+    const dz = t.z - z;
+    const distance = Math.hypot(dx, dz);
+    if (distance - BODY_RADIUS > weapon.range) continue;
+    // Bodies pressed together count whatever the angle.
+    if (distance > BODY_RADIUS) {
+      const angle = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / distance)));
+      if (angle > arc + Math.atan(BODY_RADIUS / distance)) continue;
+    }
+    if (!best || distance < best.distance) best = { id: t.id, distance };
   }
   return best;
 }
