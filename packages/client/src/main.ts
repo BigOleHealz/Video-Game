@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, isJumping, boatSpec } from '@game/shared';
-import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors } from '@game/shared';
+import { beachClubFloor, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, estateAt, estateDoors, SPEAR_HEIGHT, canSpearfish } from '@game/shared';
+import { nearestFish, ReefFish } from './reef-fish';
+import { SpearUi } from './spear-ui';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -415,6 +417,10 @@ async function main(): Promise<void> {
   const seaLife = new SeaLife(haveAssets ? assets : null, profile.marine);
   world.scene.add(seaLife.group);
   seaLife.onBlood = (x, y, z, amount) => fx.blood(x, y, z, amount);
+  /** The reef's fish schools and the speargun's overlay. */
+  const reefFish = new ReefFish(haveAssets ? assets : null, Math.min(80, profile.marine.range));
+  world.scene.add(reefFish.group);
+  const spearUi = new SpearUi(detectTouch(location.search));
   // Sea life downloads when the first animal comes within drawing range, not with the first load: the server sends
   // animals from further out (the bay's edge), and warming up for one that isn't drawn stalls a slow device for nothing.
   // Warm-ups in flight; seaWarm is true once every species is warm (or there are no assets).
@@ -556,6 +562,10 @@ async function main(): Promise<void> {
     onCourt(state) {
       hoops.update(state, playerId);
     },
+    onSpear(state) {
+      spearUi.update(state);
+      for (const shot of state.shots) tracers.add(shot.from, shot.to);
+    },
     onVolley(state) {
       volley.update(state, playerId);
     },
@@ -666,6 +676,8 @@ async function main(): Promise<void> {
     get heliSnap() { return heliSnap; },
     /** Ragdolls: limp bodies drawn, how many of them simulate, and how many have gone limp since load. */
     get seaLife() { return { drawn: seaLife.drawn, bites: seaLife.bites }; },
+    /** The reef: fish drawn, its last state, the speargun's line and the last catch banner. */
+    get reef() { return { drawn: reefFish.drawn, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
     marine: [] as MarineSnapshot[],
     get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
@@ -716,6 +728,18 @@ async function main(): Promise<void> {
         const t = (r.x - ray.ox) * ray.dx + (r.z - ray.oz) * ray.dz;
         return t < 0 || t > dist || Math.hypot(ray.ox + ray.dx * t - r.x, ray.oz + ray.dz * t - r.z) > 1.2;
       });
+    },
+    /** For tests: aims the speargun from the chest at the nearest fish as drawn, and returns how far off it is (Infinity for none). */
+    aimFish: (): number => {
+      const me = predictor?.state;
+      if (!me) return Infinity;
+      const y = me.y + SPEAR_HEIGHT;
+      // The tick this client draws the world at, which the server rewinds the fish to.
+      const f = nearestFish(me.x, y, me.z, input.viewTick, spearUi.latest);
+      if (!f) return Infinity;
+      input.yaw = Math.atan2(-(f.x - me.x), -(f.z - me.z));
+      input.pitch = Math.atan2(f.y - y, Math.hypot(f.x - me.x, f.z - me.z));
+      return f.distance;
     },
     /** Screenshot camera: [x, y, z, targetX, targetY, targetZ], or null to follow the player again. */
     view: null as number[] | null,
@@ -769,7 +793,8 @@ async function main(): Promise<void> {
       const raw = input.sample();
       // On the gaming floor nobody fires; at the table you stay put (the server holds the seat too).
       const seated = casinoUi.seat >= 0;
-      const unarmed = predictor.state && inWater(predictor.state) ? { ...raw, buttons: raw.buttons & ~Buttons.Fire } : raw;
+      // In the water guns stay quiet; with the head under, Fire is the speargun's (the server decides what it hits).
+      const unarmed = predictor.state && inWater(predictor.state) && !canSpearfish(predictor.state) ? { ...raw, buttons: raw.buttons & ~Buttons.Fire } : raw;
       const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | (seated ? Buttons.Sprint : 0)) } : unarmed);
       previous = predictor.visual;
       const body = predictor.vehicle;
@@ -782,7 +807,8 @@ async function main(): Promise<void> {
       const hooping = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
       const me = predictor.state;
       const weapon = WEAPONS[selfSnap?.weapon ?? 0]!;
-      const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot;
+      // In the water Fire is the speargun (or nothing): the server's shot draws it.
+      const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot && !(predictor.state && inWater(predictor.state));
       if (hooping) {
         // Nothing: the ball's flight comes from the server.
       } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && weapon.kind === 'melee') {
@@ -1003,6 +1029,8 @@ async function main(): Promise<void> {
       }
     }
     seaLife.update(animals, camera, frameDt);
+    reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position);
+    spearUi.frame(predictor?.state ?? null, estimatedTick);
     const jawHolding = new Set<string>();
     for (const a of animals) {
       if (a.phase !== MarinePhase.Feed || !a.target || !seaLife.jaws(a.id, jaw)) continue;
@@ -1237,6 +1265,8 @@ async function main(): Promise<void> {
     boatLights.dispose();
     drivers.dispose();
     seaLife.dispose();
+    reefFish.dispose();
+    spearUi.dispose();
     pedView.dispose();
     pickupsView.dispose();
     ragdolls.dispose();
