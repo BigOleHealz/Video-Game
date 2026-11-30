@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
 import { STARTING_WEAPONS } from '../combat';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, type SnapshotMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, type CasinoStateMessage, type SnapshotMessage } from './codec';
 
 describe('codec', () => {
   it('gives every message type its own id, so two features merged side by side cannot decode as each other', () => {
@@ -48,7 +48,7 @@ describe('codec', () => {
     const peds = [{ id: 1003, x: 6.5, y: 0, z: -2.25, yaw: 1.25, health: 39.5, running: true, down: true, look: 7 }, { id: 1004, x: -6.5, y: 0, z: 20, yaw: 0, health: 0, running: false, down: false, look: 0 }, { id: 1005, x: 1, y: 0, z: 1, yaw: 0, health: 40, running: false, down: false, look: 2, cower: true }];
     const swings = [{ attacker: 3, kind: 'swing' as const, target: 0 }, { attacker: 3, kind: 'person' as const, target: 1003 }, { attacker: 4, kind: 'vehicle' as const, target: 2 }];
     const pickups = [{ id: 1, weapon: 3, x: 6.5, y: 0, z: 44 }, { id: 1001, weapon: 2, x: -12.25, y: 0.5, z: 7.75 }];
-    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds, drops: [{ id: 65535, x: -3.25, y: 0, z: 12.5 }], swings, pickups }));
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds, drops: [{ id: 65535, x: -3.25, y: 0, z: 12.5 }], swings, pickups, helis: [{ id: 0xe901, x: -40.5, y: 36.25, z: 12.75, yaw: 2.5, pitch: 0.12, roll: -0.2, health: 377, light: 3, down: false }, { id: 0xe902, x: 1, y: 0, z: 2, yaw: -0.5, pitch: 0, roll: 0.3, health: 0, light: 0, down: true }] }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     expect(decoded.chunks).toEqual([0, 7, 65535]);
     expect(decoded.tick).toBe(99);
@@ -71,6 +71,13 @@ describe('codec', () => {
     expect(decoded.players[1]?.owned).toBe(STARTING_WEAPONS);
     expect(decoded.swings).toEqual(swings);
     expect(decoded.pickups).toEqual(pickups);
+    // Police helicopters: position exact, attitude to a ten-thousandth of a radian.
+    const [h1, h2] = decoded.helis!;
+    expect(h1).toMatchObject({ id: 0xe901, x: -40.5, y: 36.25, z: 12.75, health: 377, light: 3, down: false });
+    expect(h1!.yaw).toBeCloseTo(2.5, 3);
+    expect(h1!.pitch).toBeCloseTo(0.12, 4);
+    expect(h1!.roll).toBeCloseTo(-0.2, 4);
+    expect(h2).toMatchObject({ id: 0xe902, health: 0, light: 0, down: true });
     expect(decoded.shots).toEqual(shots);
     const [v] = decoded.vehicles;
     expect(v).toMatchObject({ id: 1, driver: 3 });
@@ -161,6 +168,7 @@ describe('codec', () => {
         { player: 12, bet: 10, state: 'blackjack' as const, outcome: 'blackjack' as const, payout: 25, doubled: false, cards: [0, 9] },
       ],
       you: { seat: 1, cash: 1234, notice: CasinoNotice.NoFunds, record: { wins: 5, losses: 3, pushes: 1, streak: 2, net: -140 }, slot: { seq: 70_000 & 0xffff, machine: 17, reels: [5, 0, 3] as [number, number, number], stake: 50, payout: 25_000 } },
+      roulette: { phase: 'result' as const, deadline: 99_000, winning: 17, history: [17, 0, 36, 4], bets: [{ spot: 17, amount: 20 }, { spot: 37, amount: 100 }], staked: 120, returned: 720 },
     };
     expect(decode(encode(state))).toEqual(state);
     const out = { ...state, inside: false, phase: 'idle' as const, dealer: [], seats: state.seats.map((s) => ({ ...s, player: 0, state: 'empty' as const, cards: [] })), you: { ...state.you, seat: -1 } };
@@ -170,12 +178,22 @@ describe('codec', () => {
   it('rejects truncated and malformed casino messages', () => {
     const bytes = new Uint8Array(encode({ type: MessageType.CasinoAction, action: 2, arg: 0 }));
     expect(() => decode(bytes.slice(0, 3))).toThrow(ProtocolError);
-    const state = new Uint8Array(encode({ type: MessageType.CasinoState, inside: true, revision: 1, phase: 'idle', deadline: 0, active: -1, dealer: [], seats: Array.from({ length: 4 }, () => ({ player: 0, bet: 0, state: 'empty' as const, outcome: 'none' as const, payout: 0, doubled: false, cards: [] })), you: { seat: -1, cash: 0, notice: 0, record: { wins: 0, losses: 0, pushes: 0, streak: 0, net: 0 }, slot: { seq: 0, machine: -1, reels: [0, 0, 0] as [number, number, number], stake: 0, payout: 0 } } }));
+    const state = new Uint8Array(encode({ type: MessageType.CasinoState, inside: true, revision: 1, phase: 'idle', deadline: 0, active: -1, dealer: [], seats: Array.from({ length: 4 }, () => ({ player: 0, bet: 0, state: 'empty' as const, outcome: 'none' as const, payout: 0, doubled: false, cards: [] })), you: { seat: -1, cash: 0, notice: 0, record: { wins: 0, losses: 0, pushes: 0, streak: 0, net: 0 }, slot: { seq: 0, machine: -1, reels: [0, 0, 0] as [number, number, number], stake: 0, payout: 0 } }, roulette: { phase: 'idle' as const, deadline: 0, winning: -1, history: [], bets: [], staked: 0, returned: 0 } }));
     expect(() => decode(state.slice(0, state.length - 3))).toThrow(ProtocolError);
     // A reel that isn't a symbol is refused.
     const badReel = state.slice();
-    badReel[state.length - 9] = 99;
+    badReel[state.length - 23] = 99;
     expect(() => decode(badReel)).toThrow(ProtocolError);
+    // A roulette number past the wheel, and a spot past the layout, are refused.
+    const ro = { phase: 'result' as const, deadline: 1, winning: 5, history: [5], bets: [{ spot: 5, amount: 10 }], staked: 10, returned: 0 };
+    const withRoulette = (r: typeof ro): Uint8Array => new Uint8Array(encode({ ...(decode(state.buffer.slice(state.byteOffset, state.byteOffset + state.byteLength)) as CasinoStateMessage), roulette: r }));
+    expect(decode(withRoulette(ro))).toBeTruthy();
+    const badNumber = withRoulette(ro);
+    badNumber[badNumber.length - 11] = 77; // the one history entry
+    expect(() => decode(badNumber)).toThrow(ProtocolError);
+    const badSpot = withRoulette(ro);
+    badSpot[badSpot.length - 9] = 200;
+    expect(() => decode(badSpot)).toThrow(ProtocolError);
     const bad = state.slice();
     bad[2 + 5] = 99; // phase
     expect(() => decode(bad)).toThrow(ProtocolError);

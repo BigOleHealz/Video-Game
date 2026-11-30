@@ -12,7 +12,7 @@ import {
   type CasinoStateMessage,
   type InputCommand,
 } from '@game/shared';
-import { BlackjackTable, SLOT_COOLDOWN_TICKS, SLOT_MACHINES, slotPayout } from '@game/shared';
+import { BlackjackTable, ROULETTE_BETTING_TICKS, ROULETTE_SPIN_TICKS, ROULETTE_TABLE, RouletteSpot, SLOT_COOLDOWN_TICKS, SLOT_MACHINES, slotPayout } from '@game/shared';
 import { seededDecks } from './casino';
 import { Room } from './room';
 
@@ -352,6 +352,92 @@ describe('Casino', () => {
       const before = ctx.room.wallet.cash(id);
       ctx.room.casino.action(id, Action.Spin, 10, 10);
       expect(ctx.room.wallet.cash(id)).toBe(before);
+    });
+  });
+  describe('roulette', () => {
+    /** A wheel that lands on `n`. */
+    const wheel = (n: number) => () => (n + 0.5) / 37;
+    const atTable = (ctx: ReturnType<typeof setup>) => {
+      const id = ctx.join();
+      ctx.press(id, 1);
+      const p = ctx.room.sim.players.get(id)!;
+      Object.assign(p, { x: ROULETTE_TABLE.x, z: ROULETTE_TABLE.z + ROULETTE_TABLE.hz + 1 });
+      ctx.room.sim.physics.placeCharacter(id, p.x, 0, p.z);
+      return id;
+    };
+    const run = (ctx: ReturnType<typeof setup>, ticks: number) => {
+      for (let i = 0; i < ticks; i++) ctx.room.step();
+    };
+    const lastRoulette = (ctx: ReturnType<typeof setup>, id: number) => ctx.sent.filter((m) => m.id === id).at(-1)!.message.roulette;
+
+    it('takes a chip, runs the clock, and pays the spot that hit', () => {
+      const ctx = setup(undefined, wheel(17));
+      const id = atTable(ctx);
+      const before = ctx.room.wallet.cash(id);
+      ctx.room.casino.action(id, Action.Chip, 17, ctx.room.tick);
+      ctx.room.casino.action(id, Action.Chip, RouletteSpot.Red, ctx.room.tick);
+      expect(ctx.room.wallet.cash(id)).toBe(before - 20);
+      ctx.flush();
+      expect(lastRoulette(ctx, id)).toMatchObject({ phase: 'betting', bets: [{ spot: 17, amount: 10 }, { spot: RouletteSpot.Red, amount: 10 }] });
+      run(ctx, ROULETTE_BETTING_TICKS + 1);
+      ctx.flush();
+      // The number is known to the client while the wheel turns, but the money moves when it stops.
+      expect(lastRoulette(ctx, id)).toMatchObject({ phase: 'spin', winning: 17 });
+      expect(ctx.room.wallet.cash(id)).toBe(before - 20);
+      run(ctx, ROULETTE_SPIN_TICKS);
+      ctx.flush();
+      // 17 is black: the straight-up chip pays 360, the red chip is lost.
+      expect(ctx.room.wallet.cash(id)).toBe(before - 20 + 360);
+      expect(lastRoulette(ctx, id)).toMatchObject({ phase: 'result', winning: 17, history: [17], staked: 20, returned: 360 });
+    });
+
+    it('refuses chips from the far side of the room, from a short wallet, and once the wheel is spinning', () => {
+      const ctx = setup(undefined, wheel(1));
+      const id = atTable(ctx);
+      const far = ctx.join();
+      ctx.press(far, 1);
+      ctx.room.casino.action(far, Action.Chip, 5, ctx.room.tick);
+      expect(ctx.room.casino.roulette.totalOf(far)).toBe(0);
+      expect(ctx.room.wallet.cash(far)).toBe(500);
+      for (let i = 0; i < 12; i++) ctx.room.casino.action(id, Action.Chip, 5, ctx.room.tick);
+      // $100 is the most on one spot.
+      expect(ctx.room.casino.roulette.totalOf(id)).toBe(100);
+      expect(ctx.room.wallet.cash(id)).toBe(400);
+      run(ctx, ROULETTE_BETTING_TICKS + 1);
+      ctx.room.casino.action(id, Action.Chip, 6, ctx.room.tick);
+      expect(ctx.room.casino.roulette.totalOf(id)).toBe(100);
+      expect(ctx.room.wallet.cash(id)).toBe(400);
+    });
+
+    it('does not let a broke player bet', () => {
+      const ctx = setup(undefined, wheel(1));
+      const id = atTable(ctx);
+      ctx.room.wallet.pay(id, 495, 'test');
+      ctx.room.casino.action(id, Action.Chip, 1, ctx.room.tick);
+      expect(ctx.room.casino.roulette.totalOf(id)).toBe(0);
+      expect(ctx.room.wallet.cash(id)).toBe(5);
+    });
+
+    it('gives chips back on Clear, on leaving, and on a disconnect while betting is open, but not once the wheel spins', () => {
+      const ctx = setup(undefined, wheel(0));
+      const a = atTable(ctx);
+      ctx.room.casino.action(a, Action.Chip, 3, ctx.room.tick);
+      ctx.room.casino.action(a, Action.ClearChips, 0, ctx.room.tick);
+      expect(ctx.room.wallet.cash(a)).toBe(500);
+      expect(ctx.room.casino.roulette.phase).toBe('idle');
+
+      const b = atTable(ctx);
+      ctx.room.casino.action(b, Action.Chip, 3, ctx.room.tick);
+      ctx.room.casino.remove(b, ctx.room.tick);
+      expect(ctx.room.wallet.cash(b)).toBe(500);
+
+      ctx.room.casino.action(a, Action.Chip, 3, ctx.room.tick);
+      run(ctx, ROULETTE_BETTING_TICKS + 1);
+      ctx.room.casino.action(a, Action.ClearChips, 0, ctx.room.tick);
+      expect(ctx.room.wallet.cash(a)).toBe(490);
+      // Zero came up: the straight-up chip on 3 is lost.
+      run(ctx, ROULETTE_SPIN_TICKS);
+      expect(ctx.room.wallet.cash(a)).toBe(490);
     });
   });
 });
