@@ -48,6 +48,7 @@ import { Estates } from './estates';
 import { Sprint } from './sprint';
 import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
+import { Birds } from './birds';
 import { Gear } from './gear';
 import { Combat } from './combat';
 import { WeaponPickups } from './pickups';
@@ -120,6 +121,8 @@ export class Room {
   readonly zombies: Zombies;
   /** Spearfishing over the East Quay reef. */
   readonly spearfish: Spearfishing;
+  /** Gulls over the water: posed from the tick; the room keeps their scares and who's been shot. */
+  readonly birds = new Birds();
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
@@ -203,6 +206,7 @@ export class Room {
     const sea = options.marine ? {} : { sharks: 0, pods: 0, manatees: 0 };
     this.marine = new Marine(this.sim, createRng((options.seed ?? 1) + 17), sea, { hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick), wound: (id, tick) => this.combat.wound(id, tick) });
     this.combat.marine = this.marine;
+    this.combat.birds = this.birds;
     this.spearfish = new Spearfishing(this.sim, {
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
       traceAnimal: (ray, max) => this.marine.trace(ray, max),
@@ -298,6 +302,7 @@ export class Room {
     this.sprint.join(id);
     this.zombies.join(id);
     this.spearfish.join(id);
+    this.birds.join(id);
     this.gear.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
@@ -316,6 +321,7 @@ export class Room {
     this.sprint.remove(id);
     this.zombies.remove(id);
     this.spearfish.remove(id);
+    this.birds.remove(id);
     this.gear.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
@@ -433,6 +439,7 @@ export class Room {
     this.sprint.step(this.tick);
     this.zombies.step(this.tick);
     this.spearfish.step(this.tick);
+    this.birds.step(this.tick);
     this.gear.step();
     this.marina.step(this.tick);
     this.treasure.step(this.tick);
