@@ -8,6 +8,7 @@ import { fallDistance } from './fall';
 import { JUMP_TICKS } from './jump';
 import { CLUB_DECK, CLUB_FIXTURES, fixtureBase } from './leisure/beach-club';
 import { CITY } from './world/city';
+import { bridgesOf, deckHeight } from './bridge';
 import { Predictor } from './prediction';
 import { decode, encode, MessageType } from './net/codec';
 
@@ -87,6 +88,23 @@ describe('falling', () => {
       if (me.mode === MoveMode.Swim) break;
     }
     expect(sim.players.get(1)!.mode).toBe(MoveMode.Swim);
+    sim.dispose();
+  });
+
+  it("walking up a bridge's ramp onto its raised deck never counts as a fall (the walk stands people on its profile)", () => {
+    const bridges = bridgesOf(CITY.lands);
+    const b = bridges[0]!;
+    const { sim, run } = standing(b.x, 0, b.south - 0.5);
+    let top = 0;
+    for (let i = 0; i < 30 * 60 && sim.players.get(1)!.z > b.openSouth + 2; i++) {
+      const me = run(ahead(0));
+      expect(me.mode === MoveMode.Fall).toBe(false);
+      top = Math.max(top, me.y);
+    }
+    const me = sim.players.get(1)!;
+    expect(me.z).toBeLessThan(b.openSouth + 2.5);
+    expect(me.y).toBeCloseTo(deckHeight(bridges, me.x, me.z)!, 1);
+    expect(top).toBeGreaterThan(2);
     sim.dispose();
   });
 

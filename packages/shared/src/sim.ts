@@ -243,6 +243,7 @@ export class Simulation {
         this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
       } else {
         this.physics.addBox(v.id, CHEETAH, v.x, v.z, v.yaw);
+        // Spawned on a bridge or a beach: on its deck or the sand.
         this.vehicles.get(v.id)!.y = Math.fround(this.physics.carGround(v.x, v.z).y);
       }
     }
@@ -450,7 +451,7 @@ export class Simulation {
           const out = exitPoint(v);
           p.x = out.x;
           p.z = out.z;
-          // Out onto the street, or the sand (or into the shallows) where the car stands on a beach.
+          // Out onto the street, a bridge's deck, or the sand (or into the shallows) where the car stands on a beach.
           p.y = Math.fround(this.physics.carGround(out.x, out.z).y);
           // Out of a car in deep water: swimming.
           if (p.y < SWIM_REST_Y) startSwimming(p, out.x, out.z);

@@ -1,6 +1,5 @@
 import { MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
-import { beachGround } from './water';
 
 /**
  * Falling on foot. The walk's character controller only snaps down 0.3 m, so walking off anything higher (a deck's
@@ -28,8 +27,8 @@ export function fallDistance(tick: number): number {
 export function checkFall(pid: number, p: PlayerState, physics: PhysicsWorld): boolean {
   // Standing on a land's ground slab (or in a pit's floor): nowhere to fall to.
   if (p.y <= physics.floorAt(p.x, p.z) + STEP_DOWN) return false;
-  // On a beach's slope into the water, which has no collider: the walk stands people on it (water.ts beachGround).
-  if (beachGround(physics.lands, p.x, p.z) !== undefined) return false;
+  // On a beach's slope into the water or a bridge's deck: the walk stands people on its profile (physics.slopeAt).
+  if (physics.slopeAt(p.x, p.z) !== undefined) return false;
   if (physics.groundBelow(pid, STEP_DOWN) !== null) return false;
   p.mode = MoveMode.Fall;
   p.move = 0;
