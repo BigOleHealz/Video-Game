@@ -253,7 +253,9 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   await walkTo(a, -58, 150.2, 1);
   await walkTo(a, -58, 154.5, 1);
   // The high-limit salon on the south wall: its machines take $100, not the floor's $10.
-  await walkTo(a, -57.5, 156.3, 0.6);
+  // The machines play from 1.5 m of their fronts (SLOT_REACH) and the nearest salon machine is 2 m along, so 1 m of the
+  // spot in front of the first is plenty; 0.6 m was tighter than a slow runner's step and stalled at 0.8 m.
+  await walkTo(a, -57.5, 156.3, 1);
   await a.waitForTimeout(1200);
   const salonBefore = (await game(a, (g) => g.casino!.you))!;
   await game(a, (g) => g.casinoAction(7, 10));
