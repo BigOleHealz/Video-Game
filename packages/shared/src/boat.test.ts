@@ -101,7 +101,7 @@ describe('boats', () => {
   });
 
   it('puts the helmsman in the water when they step off at sea, and a swimmer can climb back aboard', () => {
-    const { sim, boat, use, run } = harbour();
+    const { sim, use, run } = harbour();
     use();
     run(ahead(0.6), 60);
     run(ahead(), 30 * 6);
