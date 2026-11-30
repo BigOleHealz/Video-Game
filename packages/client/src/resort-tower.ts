@@ -1,10 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, fract, mix, smoothstep, uniform, vec3 } from 'three/tsl';
+import { attribute, cameraPosition, cross, positionWorld, float, fract, mix, normalize, normalWorld, sin, smoothstep, transformNormalToView, uniform, vec3 } from 'three/tsl';
 import { RESORT_BUILDINGS, RESORT_TOWER, type Footprint } from '@game/shared';
 
 /** How many steps the shaft is built in: each is one storey's worth of turn (about 3.4 m of a 96 m shaft). */
 const SHAFT_STEPS = 28;
 const STOREY = 3.6;
+/** The curtain wall's panel width, about what real unitised glazing uses. */
+const PANEL = 1.5;
 
 interface Stage {
   y0: number;
@@ -38,7 +40,7 @@ export const CROWN_TOP: number = RESORT_TOWER.height + RESORT_TOWER.crown.reduce
 export interface TowerGeometry {
   position: Float32Array;
   normal: Float32Array;
-  /** Height above the ground and the stage (0 shaft, 1.. crown) of each vertex. */
+  /** Height above the ground, the stage (0 shaft, 1.. crown; 10 and up roofs) and the panel coordinate across the face of each vertex. */
   info: Float32Array;
   index: Uint32Array;
 }
@@ -51,10 +53,12 @@ export function wingsGeometry(buildings: readonly Footprint[] = RESORT_BUILDINGS
   const idx: number[] = [];
   const quad = (pts: [number, number, number][], n: [number, number, number], stage: number): void => {
     const base = pos.length / 3;
-    for (const p of pts) {
+    const len = Math.hypot(pts[3]![0] - pts[0]![0], pts[3]![2] - pts[0]![2]);
+    const panels = Math.max(1, Math.round(len / PANEL));
+    for (const [i, p] of pts.entries()) {
       pos.push(...p);
       nrm.push(...n);
-      info.push(p[1], stage);
+      info.push(p[1], stage, i === 2 || i === 3 ? panels : 0);
     }
     idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
@@ -110,7 +114,9 @@ export function towerGeometry(): TowerGeometry {
         const base = pos.length / 3;
         pos.push(ax, lo.y, az, bx, lo.y, bz, cx2, hi.y, cz2, dx, hi.y, dz);
         nrm.push(nLo[0], 0, nLo[1], nLo[0], 0, nLo[1], nHi[0], 0, nHi[1], nHi[0], 0, nHi[1]);
-        for (const y of [lo.y, lo.y, hi.y, hi.y]) info.push(y, stageIndex);
+        // Panels across the face: a whole number per stage, so a mullion always lands on each corner.
+        const panels = Math.max(2, Math.round(st.size0 / PANEL));
+        info.push(lo.y, stageIndex, 0, lo.y, stageIndex, panels, hi.y, stageIndex, panels, hi.y, stageIndex, 0);
         idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
       }
     }
@@ -121,67 +127,166 @@ export function towerGeometry(): TowerGeometry {
       const [x, z] = corner(top, k);
       pos.push(x, top.y, z);
       nrm.push(0, 1, 0);
-      info.push(top.y, stageIndex + 10);
+      info.push(top.y, stageIndex + 10, 0);
     }
     idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
   }
   return { position: new Float32Array(pos), normal: new Float32Array(nrm), info: new Float32Array(info), index: new Uint32Array(idx) };
 }
 
+/** Builds a BufferGeometry from the tower's vertex layout. */
+function toBuffer(g: TowerGeometry): THREE.BufferGeometry {
+  const b = new THREE.BufferGeometry();
+  b.setAttribute('position', new THREE.BufferAttribute(g.position, 3));
+  b.setAttribute('normal', new THREE.BufferAttribute(g.normal, 3));
+  b.setAttribute('info', new THREE.BufferAttribute(g.info, 3));
+  b.setIndex(new THREE.BufferAttribute(g.index, 1));
+  b.computeBoundingSphere();
+  return b;
+}
+
+
 /**
- * Palma de Sal's twisting tower: one mesh with one material, bronze-gold mirrored glass (metal that picks up the sky)
- * banded by its floors, and at night a share of the floors lit warm. It is drawn in the scene the whole time (a few
- * thousand triangles), not streamed with the kit.
+ * Palma de Sal's twisting tower and its wings: one material, a unitised curtain wall of bronze-gold mirror glass. Each
+ * floor has a glass band and a darker spandrel at the slab, bronze mullions frame every 1.5 m panel, and each panel is
+ * tilted a fraction of a degree its own way so reflections break up the way real glazing does. What the glass mirrors is
+ * the real scene: the bay, the city and the sky, captured from the tower's own position (see stepReflection), not a
+ * painted gradient. At night a share of the rooms behind the glass glow warm.
  */
+/** The least time between the starts of two reflection captures (ms). Six face renders of the city are a real cost on a
+ * slow device (a capture on each step of the Medium soak, which scrubs the clock, slowed it by a third), and the sky moves
+ * slowly enough that a two-minute-old reflection reads the same. */
+const RECAPTURE_MS = 120_000;
+
 export class ResortTower {
   readonly group = new THREE.Group();
   private night = uniform(0);
   private geometry: THREE.BufferGeometry;
   private wings: THREE.BufferGeometry;
   private material: THREE.MeshStandardNodeMaterial;
+  private reflection: THREE.RenderTarget | null = null;
+  private capturedBucket = -1;
+  private cube: { target: THREE.CubeRenderTarget; camera: THREE.CubeCamera } | null = null;
+  /** The cube face the capture under way renders next, or -1 between captures. */
+  private face = -1;
+  private startedAt = -Infinity;
 
   constructor() {
     this.group.name = 'resort-tower';
-    const g = towerGeometry();
-    this.geometry = new THREE.BufferGeometry();
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(g.position, 3));
-    this.geometry.setAttribute('normal', new THREE.BufferAttribute(g.normal, 3));
-    this.geometry.setAttribute('info', new THREE.BufferAttribute(g.info, 2));
-    this.geometry.setIndex(new THREE.BufferAttribute(g.index, 1));
-    this.geometry.computeBoundingSphere();
-    const info = attribute<'vec2'>('info', 'vec2');
-    const storey = info.x.div(STOREY);
-    const floor = fract(storey);
-    const id = storey.floor();
-    // A mullion line between floors, and each floor's own chance of being lit.
-    const line = smoothstep(0.0, 0.08, floor).mul(smoothstep(1.0, 0.92, floor));
-    const lit = fract(id.mul(0.7391).add(info.y.mul(3.17)).sin().mul(437.5)).greaterThan(0.3).select(float(1), float(0.12));
+    this.geometry = toBuffer(towerGeometry());
+    this.wings = toBuffer(wingsGeometry());
+    const info = attribute<'vec3'>('info', 'vec3');
+    const height = info.x;
     const roof = info.y.greaterThanEqual(10);
-    const m = new THREE.MeshStandardNodeMaterial({ metalness: 0.35, roughness: 0.2 });
-    const gold = vec3(0.86, 0.46, 0.08);
-    const bronze = vec3(0.5, 0.25, 0.05);
-    // Bronze low down, richer gold up high, like a tinted curtain wall catching more sky with height.
-    const tone = mix(bronze, gold, smoothstep(0, 100, info.x).mul(0.8).add(0.2));
-    m.colorNode = roof.select(vec3(0.3, 0.22, 0.1), mix(vec3(0.12, 0.08, 0.04), tone, line.mul(0.85).add(0.15)));
-    m.emissiveNode = roof.select(vec3(0), vec3(1.0, 0.72, 0.32).mul(lit).mul(line).mul(this.night.mul(1.4)));
+    const storey = height.div(STOREY);
+    const floorId = storey.floor();
+    const v = fract(storey);
+    const panelId = info.z.floor();
+    const u = fract(info.z);
+    // Mullions: a 7 cm bronze frame round each panel (the panel is 1.5 x 3.6 m), and a spandrel band at each slab.
+    const mullionU = smoothstep(0.0, 0.035, u).mul(smoothstep(1.0, 0.965, u));
+    const mullionV = smoothstep(0.0, 0.015, v).mul(smoothstep(1.0, 0.985, v));
+    // Thin lines alias into dots far off, so the frames fade with distance (the verticals first, being thinner on screen).
+    const far = positionWorld.distance(cameraPosition);
+    const glassMask = mix(float(1), mullionU, smoothstep(140, 60, far)).mul(mix(float(1), mullionV, smoothstep(320, 120, far)));
+    const spandrel = smoothstep(0.24, 0.25, v).oneMinus().mul(height.greaterThan(6.2).select(float(1), float(0))); // the lowest ~0.9 m of each storey
+    const cellA = fract(sin(panelId.add(info.y.mul(31)).mul(12.9898).add(floorId.mul(78.233))).mul(43758.5453));
+    const cellB = fract(sin(floorId.add(7.1).mul(12.9898).add(panelId.add(info.y.mul(17)).mul(78.233))).mul(43758.5453));
+
+    const m = new THREE.MeshStandardNodeMaterial();
+    // Gold mirror glass is a metal for shading purposes: what you see is the reflection, tinted by the coating.
+    // The coating's colour: what the sky and the bay are tinted by. A warm orange-gold, so a blue sky reflects as gold
+    // rather than olive.
+    const glassTint = mix(vec3(0.82, 0.46, 0.11), vec3(0.95, 0.56, 0.15), smoothstep(0, 110, height).mul(0.6).add(cellA.mul(0.12)));
+    const spandrelTint = vec3(0.5, 0.3, 0.1);
+    const frame = vec3(0.3, 0.21, 0.12);
+    // The ground floor is the lobby: taller, clearer, darker glass with the warm interior showing through, and no spandrel.
+    const lobby = height.lessThan(6.2).and(info.y.lessThan(1));
+    const glass = lobby.select(vec3(0.42, 0.28, 0.14), mix(glassTint, spandrelTint, spandrel));
+    m.colorNode = roof.select(vec3(0.22, 0.18, 0.12), mix(frame, glass, glassMask));
+    // Not quite a pure metal: the coating's own gold shows in sunlight, so the glass stays gold under a pale sky.
+    m.metalnessNode = roof.select(float(0.2), mix(float(0.85), float(1.0), glassMask));
+    m.roughnessNode = roof.select(float(0.7), mix(float(0.38), lobby.select(float(0.03), mix(float(0.035), float(0.16), spandrel)), glassMask));
+    // Each pane is set a hair off true, as real glazing is: a small tilt about both axes, under a degree.
+    const tiltU = cellA.sub(0.5).mul(0.012).mul(glassMask);
+    const tiltV = cellB.sub(0.5).mul(0.012).mul(glassMask);
+    const side = normalize(cross(vec3(0, 1, 0), normalWorld));
+    const bent = normalize(normalWorld.add(side.mul(tiltU)).add(vec3(0, 1, 0).mul(tiltV)));
+    m.normalNode = roof.select(transformNormalToView(normalWorld), transformNormalToView(bent));
+    // At night under half the rooms are lit, each its own warmth, set back behind the glass (none at the spandrel).
+    const lit = fract(sin(floorId.add(info.y.mul(5.3)).mul(12.9898).add(panelId.div(2).floor().mul(78.233))).mul(43758.5453)).greaterThan(0.55);
+    const warmth = mix(vec3(1.0, 0.55, 0.2), vec3(1.0, 0.75, 0.45), cellB);
+    const rooms = warmth.mul(lit.select(float(0.1).add(cellA.mul(0.08)), float(0.006))).mul(glassMask).mul(spandrel.oneMinus()).mul(this.night);
+    // The lobby glows warm through its glass day and night (chandeliers inside), brighter after dark.
+    // Brightest up under the lobby's ceiling (its chandeliers), falling off toward the floor, with each pane a touch different.
+    const lobbyLight = smoothstep(0.5, 5.6, height).pow(2).mul(cellA.mul(0.4).add(0.8));
+    const lobbyGlow = vec3(1.0, 0.62, 0.28).mul(glassMask).mul(lobbyLight).mul(this.night.mul(0.22).add(0.05));
+    m.emissiveNode = roof.select(vec3(0), lobby.select(lobbyGlow, rooms));
     this.material = m;
-    const mesh = new THREE.Mesh(this.geometry, m);
-    mesh.name = 'resort-tower:shaft';
-    mesh.castShadow = true;
-    mesh.receiveShadow = false;
-    this.group.add(mesh);
-    const w = wingsGeometry();
-    this.wings = new THREE.BufferGeometry();
-    this.wings.setAttribute('position', new THREE.BufferAttribute(w.position, 3));
-    this.wings.setAttribute('normal', new THREE.BufferAttribute(w.normal, 3));
-    this.wings.setAttribute('info', new THREE.BufferAttribute(w.info, 2));
-    this.wings.setIndex(new THREE.BufferAttribute(w.index, 1));
-    this.wings.computeBoundingSphere();
-    const wingMesh = new THREE.Mesh(this.wings, m);
-    wingMesh.name = 'resort-tower:wings';
-    wingMesh.castShadow = true;
-    wingMesh.receiveShadow = false;
-    this.group.add(wingMesh);
+    for (const [name, geometry] of [['resort-tower:shaft', this.geometry], ['resort-tower:wings', this.wings]] as const) {
+      const mesh = new THREE.Mesh(geometry, m);
+      mesh.name = name;
+      mesh.castShadow = true;
+      mesh.receiveShadow = false;
+      this.group.add(mesh);
+    }
+  }
+
+  /**
+   * Renders the scene round the tower (with the tower hidden) into a cube map, one face per call, then prefilters it for
+   * the glass to mirror. A face is one extra view of what is loaded (about 220 draws at the resort on Medium), so spreading
+   * the six over six frames keeps any one frame inside the draw budget; doing them at once came to 1,300 extra draws. It
+   * starts only when asked: on arrival near the tower and when the time of day has moved on by an hour (the caller
+   * decides), and at most every RECAPTURE_MS, so scrubbing the clock doesn't re-render the city every frame. Returns true
+   * while a capture is under way.
+   */
+  stepReflection(renderer: THREE.WebGPURenderer, pmrem: THREE.PMREMGenerator, scene: THREE.Scene, hour: number, size: number, now: number): boolean {
+    if (this.face < 0) {
+      const bucket = Math.floor(hour);
+      if (bucket === this.capturedBucket || now - this.startedAt < RECAPTURE_MS) return false;
+      this.capturedBucket = bucket;
+      this.startedAt = now;
+      this.face = 0;
+      // Kept for the tower's life and reused by every capture, so repeated captures allocate nothing.
+      if (!this.cube) {
+        const target = new THREE.CubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
+        const camera = new THREE.CubeCamera(2, 3000, target);
+        camera.position.set(RESORT_TOWER.x, 45, RESORT_TOWER.z);
+        this.cube = { target, camera };
+      }
+    }
+    const { target, camera } = this.cube!;
+    if (camera.coordinateSystem !== renderer.coordinateSystem) {
+      camera.coordinateSystem = renderer.coordinateSystem;
+      camera.updateCoordinateSystem();
+    }
+    camera.updateMatrixWorld(true);
+    const previous = renderer.getRenderTarget();
+    const previousFace = renderer.getActiveCubeFace();
+    const previousLevel = renderer.getActiveMipmapLevel();
+    this.group.visible = false;
+    renderer.setRenderTarget(target, this.face);
+    renderer.render(scene, camera.children[this.face] as THREE.Camera);
+    renderer.setRenderTarget(previous, previousFace, previousLevel);
+    this.group.visible = true;
+    if (++this.face < 6) return true;
+    this.face = -1;
+    const first = !this.reflection;
+    // The typings ask for a cube target; it is the PMREM output, reused so the glass keeps the same texture.
+    this.reflection = pmrem.fromCubemap(target.texture, this.reflection as THREE.CubeRenderTarget | null);
+    if (first) {
+      // Rebuilds the material's shader once; later captures refill the same texture and leave it alone.
+      this.material.envMap = this.reflection.texture;
+      // A little under the scene's own brightness: the bright haze near the horizon otherwise burns the gold out to white.
+      this.material.envMapIntensity = 0.6;
+      this.material.needsUpdate = true;
+    }
+    return true;
+  }
+
+  /** Forgets the last capture so the next stepReflection call renders again (the city around it has changed). */
+  invalidateReflection(): void {
+    this.capturedBucket = -1;
   }
 
   /** 0 by day to 1 at night. */
@@ -193,5 +298,7 @@ export class ResortTower {
     this.geometry.dispose();
     this.wings.dispose();
     this.material.dispose();
+    this.reflection?.dispose();
+    this.cube?.target.dispose();
   }
 }
