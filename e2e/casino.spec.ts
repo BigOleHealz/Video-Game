@@ -27,7 +27,7 @@ interface CasinoView {
   active: number;
   dealer: number[];
   seats: { player: number; state: string; cards: number[]; outcome: string }[];
-  you: { seat: number; cash: number };
+  you: { seat: number; cash: number; notice?: number };
 }
 interface GameDebug {
   playerId: number;
@@ -124,7 +124,13 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   await a.waitForTimeout(300);
   expect(await game(a, (g) => g.casino?.phase)).toBe('betting');
   await game(b, (g) => g.casinoAction(1, 10));
-  await expect.poll(() => game(a, (g) => g.casino?.phase)).toBe('playing');
+  try {
+    await expect.poll(() => game(a, (g) => g.casino?.phase)).toBe('playing');
+  } catch (error) {
+    // If this ever flakes again, say what both clients saw (table, seats, the server's notice code) instead of just a timeout.
+    const seen = await Promise.all([a, b].map((page) => game(page, (g) => g.casino)));
+    throw new Error(`the table never reached 'playing' after both bets: ${JSON.stringify(seen)}`, { cause: error });
+  }
   await expect.poll(() => game(b, (g) => g.casino?.you.cash)).toBe(490);
 
   // Both clients see the same table, with the dealer's hole card hidden.

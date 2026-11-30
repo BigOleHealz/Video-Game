@@ -228,4 +228,42 @@ describe('Casino', () => {
     expect(view.phase).toBe('playing');
     expect(view.seats.slice(0, 2).map((s) => s.state)).toEqual(['playing', 'playing']);
   });
+
+  // The deal can't be missed: whatever the shuffle, the stakes, the order and the gaps between bets, once every seated
+  // player has bet the table has left the betting phase on that same bet.
+  it('always deals the moment the last seated player has bet', () => {
+    const { room, join, press, toTable } = setup();
+    const ids = [join(), join()];
+    for (const id of ids) {
+      press(id, 1);
+      toTable(id);
+    }
+    room.casino.action(ids[0]!, Action.Sit, 0, room.tick);
+    room.casino.action(ids[1]!, Action.Sit, 1, room.tick);
+    const stakes = [0, 10, 20, 50];
+    let seed = 12345;
+    const next = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
+    let rounds = 0;
+    for (let i = 0; i < 600; i++) {
+      expect(room.casino.table.phase).toBe('betting');
+      for (const id of ids) room.wallet.give(id, Math.max(0, 500 - room.wallet.cash(id)), 'top up');
+      const order = next() < 0.5 ? [0, 1] : [1, 0];
+      for (const who of order) {
+        for (let t = Math.floor(next() * 4); t > 0; t--) room.step();
+        const id = ids[who]!;
+        // A wager or two that gets changed before the last bet lands.
+        if (next() < 0.3) room.casino.action(id, Action.Bet, stakes[Math.floor(next() * 4)]!, room.tick);
+        room.casino.action(id, Action.Bet, stakes[Math.floor(next() * 4)]!, room.tick);
+      }
+      expect(room.casino.table.phase, `round ${i}`).not.toBe('betting');
+      rounds++;
+      // Play the round out: stand for whoever is up until the next betting window.
+      for (let guard = 0; guard < 3000 && room.casino.table.phase !== 'betting'; guard++) {
+        const t = room.casino.table;
+        if (t.phase === 'playing') room.casino.action(t.seats[t.active]!.player, Action.Stand, 0, room.tick);
+        room.step();
+      }
+    }
+    expect(rounds).toBe(600);
+  });
 });
