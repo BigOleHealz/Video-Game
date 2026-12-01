@@ -4,6 +4,7 @@ import { Buttons, MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
 import { beachGround, nearestShore, seabedY, SEAWALL_THICKNESS, sideNormal, WATER_LEVEL, type ShoreSide } from './water';
 import type { Land } from './world/block';
+import { ladderAhead, type DockLadder } from './world/dock-ladders';
 import { poolFloorAt, poolSurfaceAt } from './pools';
 
 /**
@@ -11,7 +12,8 @@ import { poolFloorAt, poolSurfaceAt } from './pools';
  * out, dives and rises at a steady rate, holds 25 s of breath, gets it back five times as fast at
  * the surface, and once it runs out is carried up whatever they press (nobody drowns). Getting in
  * and out goes over the seawall: push into it for a moment (or press Space) to vault in from the
- * promenade, or to climb out from the water.
+ * promenade, or to climb out from the water. Swimming into one of the docks' boarding ladders climbs
+ * straight up it.
  *
  * `y` stays the feet height, so the physics capsule is placed the same way as on land: floating, the
  * feet hang SWIM_DRAFT below the surface and the chest is at the waterline.
@@ -77,6 +79,25 @@ export const VAULT_REACH = 0.7;
 const CLIMB_REACH = 1.4;
 /** How squarely a swimmer must press into the wall to climb it (cosine of the angle off the wall's normal: ~60 degrees). */
 const CLIMB_AIM = 0.5;
+/**
+ * Up a dock's boarding ladder: the ticks it takes, and how squarely the swimmer must swim at it (cosine: ~45
+ * degrees), so one swimming along the dock past it isn't caught. The sourced ladder stands DOCK_LADDER_OUT off the
+ * deck's edge with its two treads under the water line and its rails looping over the deck at DOCK_LADDER_RAIL_Y;
+ * the climber's body hangs LADDER_STAND_OUT out, a forearm off it.
+ */
+export const LADDER_CLIMB_TICKS = 66;
+const LADDER_AIM = 0.7;
+export const DOCK_LADDER_OUT = 0.28;
+export const DOCK_LADDER_TREADS = [-0.7, -0.5] as const;
+export const DOCK_LADDER_RAIL_Y = 0.15;
+export const DOCK_LADDER_RAIL_HALF = 0.28;
+export const LADDER_STAND_OUT = 0.58;
+/** The share of the ladder climb at which the feet reach the deck, and at which the step in over its edge begins. */
+export const LADDER_UP = 0.9;
+export const LADDER_STEP_IN = 0.45;
+/** The most the climber moves toward or away from the deck in a tick (m). */
+const LADDER_SHIFT = 0.1;
+
 /** Height a vault clears, and the top of the haul out (just over the parapet). */
 const VAULT_HEIGHT = 1;
 const CLIMB_TOP = 0.6;
@@ -84,6 +105,8 @@ const CLIMB_TOP = 0.6;
 export interface SwimWorld {
   physics: PhysicsWorld;
   lands: readonly Land[];
+  /** The docks' boarding ladders (world/dock-ladders.ts). */
+  ladders: readonly DockLadder[];
   /** Hulls a swimmer must stay out from under at the surface (boats). */
   hulls: () => Iterable<Hull>;
 }
@@ -237,8 +260,45 @@ export function stepVault(pid: number, p: PlayerState, world: SwimWorld, dt: num
   world.physics.placeCharacter(pid, p.x, p.y, p.z);
 }
 
-/** One tick of a climb out: haul up the seawall face, then step onto the promenade. */
+/** The dock ladder a climber out of the water is on (they mount it squarely and only get closer to its middle), or null. */
+export const climbingLadder = (p: Pick<PlayerState, 'x' | 'z'>, ladders: readonly DockLadder[]): DockLadder | null => ladderAhead(ladders, p.x, p.z, 2.5, undefined, -CLIMB_LANDING - 0.1);
+
+/** How far through a climb out of the water a climber `left` ticks from the end is (0..1). */
+export const climbProgress = (left: number, ladder: boolean): number => 1 - (left - 1) / (ladder ? LADDER_CLIMB_TICKS : CLIMB_TICKS);
+
+/** One tick up a dock ladder: hands on its rails, feet up its treads, then a step in over the deck's edge. */
+function stepLadder(pid: number, p: PlayerState, ladder: DockLadder, world: SwimWorld, dt: number): void {
+  const left = p.move ?? 1;
+  const t = climbProgress(left, true);
+  const { nx, nz } = ladder;
+  // Onto the ladder's middle and out to arm's length from it, a little each tick, then in over the edge.
+  const across = ((p.x - ladder.x) * nz - (p.z - ladder.z) * nx) * 0.8;
+  const now = (p.x - ladder.x) * nx + (p.z - ladder.z) * nz;
+  const goal = t < LADDER_STEP_IN ? LADDER_STAND_OUT : LADDER_STAND_OUT + (-CLIMB_LANDING - LADDER_STAND_OUT) * smooth((t - LADDER_STEP_IN) / (1 - LADDER_STEP_IN));
+  const out = left <= 1 ? goal : now + Math.max(-LADDER_SHIFT, Math.min(LADDER_SHIFT, goal - now));
+  const x = Math.fround(ladder.x + nx * out + nz * across);
+  const z = Math.fround(ladder.z + nz * out - nx * across);
+  p.vx = (x - p.x) / dt;
+  p.vz = (z - p.z) / dt;
+  p.x = x;
+  p.z = z;
+  p.y = Math.fround(SWIM_REST_Y + (0 - SWIM_REST_Y) * smooth(t / LADDER_UP));
+  p.yaw = Math.atan2(nx, nz);
+  p.move = left - 1;
+  if (p.move <= 0) {
+    const air = p.air;
+    resetSwim(p);
+    if (air !== undefined && air < BREATH) p.air = air;
+    p.y = 0;
+    p.vx = p.vz = 0;
+  }
+  world.physics.placeCharacter(pid, p.x, p.y, p.z);
+}
+
+/** One tick of a climb out: haul up the seawall face, then step onto the promenade (or up a dock's ladder). */
 export function stepClimb(pid: number, p: PlayerState, world: SwimWorld, dt: number): void {
+  const ladder = climbingLadder(p, world.ladders);
+  if (ladder) return stepLadder(pid, p, ladder, world, dt);
   const shore = shoreFor(p, world);
   const left = p.move ?? 1;
   const t = 1 - (left - 1) / CLIMB_TICKS;
@@ -291,6 +351,17 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   // Climbing out: at the surface, pressing toward a shore that has a promenade behind its wall.
   // Pressing into the wall from under water swims up the face to the surface first.
   let wallRise = false;
+  // Swimming squarely at a dock's boarding ladder, at the surface: straight up it.
+  const ladder = atSurface && s.amount > 0.5 ? ladderAhead(world.ladders, p.x, p.z, CLIMB_REACH + LADDER_STAND_OUT) : null;
+  if (ladder && -(s.dx * ladder.nx + s.dz * ladder.nz) > LADDER_AIM) {
+    unset(p, 'push');
+    p.mode = MoveMode.Climb;
+    p.move = LADDER_CLIMB_TICKS;
+    p.side = ladder.nz < 0 ? 0 : ladder.nz > 0 ? 1 : ladder.nx < 0 ? 2 : 3;
+    p.vx = p.vz = 0;
+    stepClimb(pid, p, world, dt);
+    return;
+  }
   if (s.amount > 0.5) {
     const shore = nearestShore(world.lands, p.x, p.z, CLIMB_REACH);
     const toward = !!shore && shore.distance > 0 && shore.land.kind !== 'bridge' && -(s.dx * shore.nx + s.dz * shore.nz) > CLIMB_AIM;

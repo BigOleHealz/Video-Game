@@ -9,6 +9,7 @@ import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, st
 import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
 import { poolSurfaceAt } from './pools';
 import { onLand } from './world/block';
+import { dockLadders } from './world/dock-ladders';
 import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
@@ -231,6 +232,7 @@ export class Simulation {
   private water: SwimWorld = {
     physics: undefined as unknown as PhysicsWorld,
     lands: [],
+    ladders: [],
     hulls: () => this.hulls(),
   };
 
@@ -254,7 +256,7 @@ export class Simulation {
     }
     this.walls = new WallField(houseWalls(housesIn(layout.buildings)));
     for (const p of this.walls.panels) this.physics.addWallPanel(p.id, p);
-    this.water = { physics: this.physics, lands: layout.lands, hulls: () => this.hulls() };
+    this.water = { physics: this.physics, lands: layout.lands, ladders: dockLadders(layout.lands), hulls: () => this.hulls() };
   }
 
   /** The props people knock over on foot (PropKindSpec.foot): their collider boxes, and their ids by 8 m cell. */

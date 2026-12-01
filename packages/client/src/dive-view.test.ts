@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { BOARD_TIP, DIVE_HEIGHT, DIVE_TOWER, DIVE_SPRING_TICKS, DivePhase, LADDER_FOOT, MoveMode, TICK_DT } from '@game/shared';
+import { BOARD_TIP, DIVE_HEIGHT, DIVE_TOWER, DIVE_SPRING_TICKS, DivePhase, MoveMode, TICK_DT } from '@game/shared';
 import { divePose, divePrompt, DiveView } from './dive-view';
 import { diveWeights } from './locomotion';
 
 describe('high-dive client', () => {
-  it('prompts a climb at the ladder and a jump at the end of the board, and nothing elsewhere', () => {
-    expect(divePrompt({ x: LADDER_FOOT.x, z: LADDER_FOOT.z + 0.4, y: 0 }, true, false)).toContain('climb');
-    expect(divePrompt({ x: LADDER_FOOT.x, z: LADDER_FOOT.z + 0.4, y: 0 }, true, true)).toContain('CLIMB');
-    expect(divePrompt({ x: LADDER_FOOT.x + 5, z: LADDER_FOOT.z, y: 0 }, true, false)).toBeNull();
-    expect(divePrompt({ x: LADDER_FOOT.x, z: LADDER_FOOT.z, y: 0 }, false, false)).toBeNull();
+  it('prompts a jump at the end of the board, and nothing at the ladder (walking into it climbs) or elsewhere', () => {
+    expect(divePrompt({}, true, false)).toBeNull();
+    expect(divePrompt({}, true, true)).toBeNull();
+    expect(divePrompt({ mode: MoveMode.Dive, side: DivePhase.Ready }, false, false)).toBeNull();
     const top = { x: BOARD_TIP.x, z: BOARD_TIP.z, y: DIVE_HEIGHT, mode: MoveMode.Dive };
     expect(divePrompt({ ...top, side: DivePhase.Ready }, true, false)).toContain('jump');
     expect(divePrompt({ ...top, side: DivePhase.Climb }, true, false)).toBeNull();
