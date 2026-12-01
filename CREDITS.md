@@ -744,7 +744,7 @@ https://quaternius.com, store page https://quaternius.itch.io/universal-animatio
 Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
 These are single-clip splits of the library's `UAL1.glb` (sha256 d1cb4537efa4c06a953ca951e5935062f88c2580ac68e45045592d587bddb43d), unmodified, in place (no root motion).
 Taken from the third-party mirror https://github.com/sprited-ai/sprute (`motions/quaternius`), not from Quaternius directly. Re-download from the store page to confirm the license before the game is public.
-Used in the game: swim-fwd and swim-idle (swimming), punch-jab and punch-cross (street fights and players' fists), hit-head, hit-chest and hit-stomach (flinches), all retargeted onto the Rocketbox Bip01 rig by `tools/rig/rocketbox.py` into `animations/rocketbox/female.glb` and `male.glb`. Also crawl-fwd and crawl-idle (the infected who have lost their legs), retargeted the same way into their own sets, `animations/rocketbox/female-zombie.glb` and `male-zombie.glb`, loaded only when a crawling infected is drawn. Players' crouch and prone use crouch-fwd, crouch-bwd, crouch-left, crouch-right, crawl-fwd and crawl-idle, retargeted the same way into `animations/rocketbox/female-stance.glb` (fetched with the jump clips, or the first time anyone crouches or goes prone).
+Used in the game: swim-fwd and swim-idle (swimming), punch-jab and punch-cross (street fights and players' fists), hit-head, hit-chest and hit-stomach (flinches), all retargeted onto the Rocketbox Bip01 rig by `tools/rig/rocketbox.py` into `animations/rocketbox/female.glb` and `male.glb`. Also crawl-fwd and crawl-idle (the infected who have lost their legs), retargeted the same way into their own sets, `animations/rocketbox/female-zombie.glb` and `male-zombie.glb`, loaded only when a crawling infected is drawn. Players' crouch and prone use crouch-fwd, crouch-bwd, crouch-left, crouch-right, crawl-fwd and crawl-idle, retargeted the same way into `animations/rocketbox/female-stance.glb` (fetched with the jump clips, or the first time anyone crouches or goes prone). Climbing ledges uses climb-enter and climb-exit, retargeted the same way into `animations/rocketbox/female-ledge.glb` (fetched with the jump clips, or the first time anyone climbs).
 
 ## animations/rocketbox
 
@@ -883,9 +883,6 @@ https://creativecommons.org/licenses/by/4.0/
 
 A stainless two-step ladder with grab rails, used as the marina boarding ladder: 1.2 m tall, feet on y = 0, 2,088 triangles. Converted by tools/assets/src/import-model.ts. Metallic, so it reads black without an environment map.
 
-## Not credited
-
-marina-palm.glb has no recorded source. Confirm its license before shipping it.
 
 ## props/estate/sofa-classic
 
@@ -1275,6 +1272,33 @@ From Poly Haven, licensed under CC0 1.0 Universal (public domain), https://creat
 Furniture for Casa Luma (packages/client/src/casa-luma-view.ts). 1k glTF, floor at y = 0, front facing +Z.
 Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
 
+## military/ah-64-apache
+
+"Boeing AH-64D Apache Combat Helicopter" by Muhamad Mirza Arrafi
+https://sketchfab.com/3d-models/boeing-ah-64d-apache-combat-helicopter-c3b58008c46b45048fdd7dd283a3c8c8
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. Turned nose to -Z and scaled to its real size (17.9 m overall) with tools/assets/src/import-model.ts. The game cuts the main and tail rotors out at load time and spins them.
+
+## military/uh-60-black-hawk
+
+"Sikorsky UH-60M Blackhawk" by Muhamad Mirza Arrafi
+https://sketchfab.com/3d-models/sikorsky-uh-60m-blackhawk-12b4e525676a49678ac3006b360c8750
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. Turned nose to -Z, scaled to its real size (19.9 m overall) and decimated to 30k triangles with tools/assets/src/import-model.ts. The game cuts the main and tail rotors out at load time and spins them.
+
+## military/f-35b
+
+"F-35B Lightning II - RAF 617 Squadron" by mgg8
+https://sketchfab.com/3d-models/f-35b-lightning-ii-raf-617-squadron-1161f64164ce481189ce67d39502c068
+Public domain (CC0 1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Downloaded through the Sketchfab download API. Turned nose to -Z and decimated to 40k triangles with tools/assets/src/import-model.ts. The game cuts the landing gear out at load time to retract it.
+
 ## Reef scans (assets/models/reef)
 
 ### reef/barrel-sponge
@@ -1400,3 +1424,11 @@ Licensed under CC Attribution 4.0 (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (jungle geranium is Ixora; decimated from 6.6k triangles) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+## marina-palm
+
+"Date Palm" by evolveduk
+https://sketchfab.com/3d-models/date-palm-11acf710e6c149daa8d6fb8cdc5d087f
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The street palm (all 195 of them, and the knockable ones). 5,318 triangles, 7 m tall with its feet on y = 0, 512 px colour-only textures (--color-only). Converted by tools/assets/src/import-model.ts. `marina-palm-far.glb` is the same palm with about 40% of its fronds (2,428 triangles, 256 px textures), made by tools/assets/src/make-palm-far.ts, drawn past the near range. It replaces an earlier palm whose source was not recorded.

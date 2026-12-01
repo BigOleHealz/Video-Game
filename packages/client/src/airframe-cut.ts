@@ -1,0 +1,71 @@
+/**
+ * Cutting an aircraft model into its moving parts at load time: the main and tail rotors of a helicopter (the source
+ * models have them merged into the body), and the F-35B's landing gear. Pure functions over triangle positions in the
+ * source model's own units and frame, so they're testable and the preview tool can run them too.
+ */
+
+/** A rotor: a disc of triangles about `hub`, perpendicular to `axis` ('y' main rotors, 'x' or 'z' tail rotors). */
+export interface RotorCut {
+  hub: readonly [number, number, number];
+  axis: 'x' | 'y' | 'z';
+  /** Disc radius, and how far either side of the disc's plane (along the axis) a triangle may reach. */
+  radius: number;
+  band: number;
+  /** Triangles within this radius of the axis must also be wholly on the far side of `hubFloor` along it (the hub, not the cowling under it). */
+  core?: number;
+  hubFloor?: number;
+  /** For a tail rotor beside the fin: the triangle's side of the fin (the offset along the axis must have this sign). */
+  side?: 1 | -1;
+  /** Skip triangles wholly inside this box (a patch of fin skin the disc overlaps). */
+  exclude?: BoxCut;
+}
+
+/** A box of triangles to pull out as one part (wheels and legs), in model units. */
+export interface BoxCut {
+  min: readonly [number, number, number];
+  max: readonly [number, number, number];
+}
+
+const AXES = { x: 0, y: 1, z: 2 } as const;
+
+/** Whether all three corners of triangle `t` (in a flat position array) lie in the rotor's disc. */
+function inRotor(pos: ArrayLike<number>, t: number, cut: RotorCut): boolean {
+  if (cut.exclude && inBox(pos, t, cut.exclude)) return false;
+  const a = AXES[cut.axis];
+  for (let k = 0; k < 3; k++) {
+    const i = (t * 3 + k) * 3;
+    const off = [pos[i]! - cut.hub[0], pos[i + 1]! - cut.hub[1], pos[i + 2]! - cut.hub[2]];
+    const along = off[a]!;
+    if (Math.abs(along) > cut.band) return false;
+    if (cut.side && along * cut.side < 0) return false;
+    let r2 = 0;
+    for (let c = 0; c < 3; c++) if (c !== a) r2 += off[c]! * off[c]!;
+    if (r2 > cut.radius * cut.radius) return false;
+    if (cut.core !== undefined && r2 < cut.core * cut.core && along < (cut.hubFloor ?? -Infinity)) return false;
+  }
+  return true;
+}
+
+function inBox(pos: ArrayLike<number>, t: number, box: BoxCut): boolean {
+  for (let k = 0; k < 3; k++) {
+    const i = (t * 3 + k) * 3;
+    for (let c = 0; c < 3; c++) if (pos[i + c]! < box.min[c]! || pos[i + c]! > box.max[c]!) return false;
+  }
+  return true;
+}
+
+/**
+ * Labels each triangle of a non-indexed position array: 0 the body, 1 + i the i-th rotor of `rotors`, then
+ * 1 + rotors.length + j the j-th box of `boxes`. The first part that takes a triangle keeps it.
+ */
+export function labelTriangles(pos: ArrayLike<number>, rotors: readonly RotorCut[], boxes: readonly BoxCut[] = []): Uint8Array {
+  const n = Math.floor(pos.length / 9);
+  const out = new Uint8Array(n);
+  for (let t = 0; t < n; t++) {
+    let label = 0;
+    for (let r = 0; r < rotors.length && !label; r++) if (inRotor(pos, t, rotors[r]!)) label = 1 + r;
+    for (let b = 0; b < boxes.length && !label; b++) if (inBox(pos, t, boxes[b]!)) label = 1 + rotors.length + b;
+    out[t] = label;
+  }
+  return out;
+}

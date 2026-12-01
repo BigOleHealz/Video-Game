@@ -1,6 +1,7 @@
 import type { InputCommand } from './input';
 import { Buttons, MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
+import { grabInAir } from './ledge';
 import { startVault, stick } from './swim';
 import { nearestShore } from './water';
 import type { Land } from './world/block';
@@ -52,6 +53,13 @@ function wallAhead(p: PlayerState, dx: number, dz: number, lands: readonly Land[
   return dx * shore.nx + dz * shore.nz > TOWARD_WATER ? shore : null;
 }
 
+/** Whether Jump pressed now would vault the seawall into the water (which comes before grabbing any ledge). */
+export function vaultAhead(p: PlayerState, input: InputCommand, lands: readonly Land[]): boolean {
+  if (!(input.buttons & Buttons.Jump) || p.mode) return false;
+  const { dx, dz } = heading(p, input);
+  return wallAhead(p, dx, dz, lands, JUMP_SHORE_REACH) !== null;
+}
+
 /** On foot with Jump just pressed: starts a jump, or a vault when it's aimed at the water. Returns true when it did. */
 export function tryJump(p: PlayerState, input: InputCommand, lands: readonly Land[]): boolean {
   if (!(input.buttons & Buttons.Jump) || p.mode) return false;
@@ -83,6 +91,11 @@ export function stepJump(pid: number, p: PlayerState, lands: readonly Land[], ph
     // Touching the wall, or reaching it this tick: straight over, with no stop at the rail.
     const shore = wallAhead(p, p.vx / speed, p.vz / speed, lands, WALL_TOUCH + speed * dt);
     if (shore) return startVault(p, shore);
+    // Into a wall with a ledge in reach: grab it and pull up (ledge.ts).
+    if (grabInAir(p, ground, physics, dt)) {
+      physics.placeCharacter(pid, p.x, p.y, p.z);
+      return;
+    }
   }
   const resolved = physics.moveCharacter(pid, p.vx * dt, p.vz * dt);
   p.vx = (resolved.x - p.x) / dt;
