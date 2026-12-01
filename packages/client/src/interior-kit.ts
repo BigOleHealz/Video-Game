@@ -77,6 +77,12 @@ export class InteriorMaterials {
    */
   surface(name: string, fallback: number, o: SurfaceOptions = {}): THREE.MeshStandardNodeMaterial {
     const m = this.plain(fallback, o);
+    this.dress(m, name, o);
+    return m;
+  }
+
+  /** Gives a material made by `plain` a texture set's maps (as `surface` does), for materials whose download waits until they're near. */
+  dress(m: THREE.MeshStandardNodeMaterial, name: string, o: SurfaceOptions = {}): void {
     void this.textures(name).then((set) => {
       if (!set || this.disposed) return;
       m.normalMap = set.normal;
@@ -91,7 +97,6 @@ export class InteriorMaterials {
       if (o.backlit) m.emissiveMap = set.map;
       m.needsUpdate = true;
     });
-    return m;
   }
 
   /** A surface with only another set's relief: its normal and roughness under a map of our own (a patterned carpet). */

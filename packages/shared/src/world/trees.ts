@@ -1,4 +1,6 @@
 import { CASINO_GARDEN } from '../casino/geometry';
+import { TERRACE_PALMS } from '../casino/terrace';
+import { PALMA_QUAY } from './resort';
 import { bridgesOf, overBridge } from '../bridge';
 import { createRng } from '../rng';
 import { onLand, type BlockLayout } from './block';
@@ -92,6 +94,8 @@ export function palmPoses(layout: BlockLayout, spacing = 20): (StandPose & { sca
   for (let i = 0; i < GARDEN_PALM_X.length; i++) {
     for (const z of [CASINO_GARDEN.north + 0.7, CASINO_GARDEN.south - 0.7]) out.push({ x: GARDEN_PALM_X[i]!, z, yaw: (i * 1.7 + z) % (Math.PI * 2), scale: 1.05 + (i % 3) * 0.1 });
   }
+  // The resort terrace's palms, each in its marble planter (client casino-terrace.ts).
+  if (layout.lands.some((l) => l.name === PALMA_QUAY.name)) TERRACE_PALMS.forEach((p, i) => out.push({ x: p.x, z: p.z, yaw: (i * 2.3) % (Math.PI * 2), scale: 1.1 + (i % 4) * 0.08 }));
   return out;
 }
 

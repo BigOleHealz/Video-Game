@@ -10,7 +10,7 @@ import type { Rect } from './estates';
 
 
 /** The paved band along every seawall, kept clear for the waterfront walk. */
-export const PROMENADE = 4;
+export const SEAWALL_WALK = 4;
 /** Grass stands back this far from a building's walls (an apron of paving at its foot). */
 const APRON = 1.5;
 /** Lots that are someone else's: the estate gardens (estate-grounds.ts draws them), the market alley, Pelican Fuel's forecourt. */
@@ -64,7 +64,7 @@ export function openGround(layout: BlockLayout): Grid {
   const nearShore = (x: number, z: number) =>
     shores.some((e) => {
       const [along, across] = e.axis === 'x' ? [x, z] : [z, x];
-      return along > e.from - PROMENADE && along < e.to + PROMENADE && Math.abs(across - e.at) < PROMENADE;
+      return along > e.from - SEAWALL_WALK && along < e.to + SEAWALL_WALK && Math.abs(across - e.at) < SEAWALL_WALK;
     });
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CASINO_GARDEN } from '../casino/geometry';
 import { CITY } from './city';
-import { groundPalmPoses, lawnRects, PROMENADE } from './ground-zones';
+import { groundPalmPoses, lawnRects, SEAWALL_WALK } from './ground-zones';
 
 const solid = (x: number, z: number) => CITY.lands.some((l) => l.kind === 'land' && x > l.west && x < l.east && z > l.north && z < l.south);
 const onRoad = (x: number, z: number) => CITY.roads.some((r) => Math.abs((r.axis === 'ns' ? x : z) - r.at) < r.width / 2 + CITY.sidewalk && (r.axis === 'ns' ? z : x) >= r.from && (r.axis === 'ns' ? z : x) <= r.to);
@@ -29,7 +29,7 @@ describe('open ground', () => {
           expect(onRoad(x, z), `${x},${z}`).toBe(false);
           expect(inBuilding(x, z), `${x},${z}`).toBe(false);
           // The promenade along the water stays paved.
-          expect(solid(x + PROMENADE - 0.6, z) && solid(x - PROMENADE + 0.6, z) && solid(x, z + PROMENADE - 0.6) && solid(x, z - PROMENADE + 0.6), `${x},${z}`).toBe(true);
+          expect(solid(x + SEAWALL_WALK - 0.6, z) && solid(x - SEAWALL_WALK + 0.6, z) && solid(x, z + SEAWALL_WALK - 0.6) && solid(x, z - SEAWALL_WALK + 0.6), `${x},${z}`).toBe(true);
         }
       }
     }
