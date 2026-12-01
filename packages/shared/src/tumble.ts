@@ -1,3 +1,4 @@
+import { unset } from './shape';
 import type { VehicleState } from './vehicle';
 import { WATER_LEVEL } from './water';
 
@@ -356,7 +357,7 @@ export function stepTumble(
     v.roll = Math.fround(clamp(v.roll, -SPRUNG_ROLL, SPRUNG_ROLL));
     v.pitchRate = v.rollRate = 0;
     v.y = Math.fround(g);
-    delete v.vy;
+    unset(v, 'vy');
     v.sinking = false;
     return;
   }
@@ -368,6 +369,6 @@ export function stepTumble(
   v.speed = v.lateral = v.spin = 0;
   if (!v.sinking) {
     v.y = Math.fround(g - BODY_PIVOT - lowestPoint(body, v.pitch, v.roll));
-    delete v.vy;
+    unset(v, 'vy');
   }
 }

@@ -1,3 +1,4 @@
+import { unset } from './shape';
 import type { InputCommand } from './input';
 import { TICK_DT } from './constants';
 import type { SimPlayer, Simulation } from './sim';
@@ -60,9 +61,9 @@ export class Predictor {
       this.sim.setVehicle(v);
       // The wire leaves untouched panels and whole tyres out: a repaired car must lose what it had.
       const mine = this.sim.vehicles.get(v.id)!;
-      if (v.dents === undefined) delete mine.dents;
-      if (v.flats === undefined) delete mine.flats;
-      if (!v.crushed) delete mine.crushed;
+      if (v.dents === undefined) unset(mine, 'dents');
+      if (v.flats === undefined) unset(mine, 'flats');
+      if (!v.crushed) unset(mine, 'crushed');
     }
     this.sim.setPlayer(this.localId, self);
     // seq wraps at 2^32; compare with a signed difference.

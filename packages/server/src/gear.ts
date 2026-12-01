@@ -1,4 +1,4 @@
-import { atGearDesk, GEAR, GEAR_INFO, GEAR_STATE_TYPE, GearActionCode, gearBit, gearNotice, isDead, type GearItem, type GearNotice, type GearStateMessage, type Simulation } from '@game/shared';
+import { atGearDesk, unset, GEAR, GEAR_INFO, GEAR_STATE_TYPE, GearActionCode, gearBit, gearNotice, isDead, type GearItem, type GearNotice, type GearStateMessage, type Simulation } from '@game/shared';
 
 /**
  * What each player owns. Ownership is an unlock that should outlive a session, so it lives behind this one
@@ -109,7 +109,7 @@ export class Gear {
     const p = this.sim.players.get(id);
     if (!p) return;
     if (kit.worn & gearBit('scuba')) p.scuba = true;
-    else delete p.scuba;
+    else unset(p, 'scuba');
   }
 
   private reply(kit: Kit, text: GearNotice): void {

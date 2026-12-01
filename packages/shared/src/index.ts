@@ -73,3 +73,4 @@ export * from './homing';
 export * from './bridge';
 export * from './props';
 export * from './pools';
+export * from './shape';

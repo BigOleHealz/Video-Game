@@ -13,6 +13,7 @@ import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction } from './destruction';
 import { PhysicsWorld } from './physics';
+import { shaped, unset, type Fields } from './shape';
 import { initialBridgeStates, leafAngle, type BridgeState } from './bridge';
 import { TICK_DT } from './constants';
 import { stepFuel } from './fuel';
@@ -24,7 +25,7 @@ import { PALMA_QUAY } from './world/resort';
 import { isArmor, isTank } from './armor';
 import { stepTank } from './tank';
 import type { SlamHandler } from './tumble';
-import { carSpec, carSubmerged, CHEETAH, createVehicle, exitPoint, landShape, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
+import { carSpec, carSubmerged, CHEETAH, createVehicle, exitPoint, landShape, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState, VEHICLE_FIELDS } from './vehicle';
 import { bailVelocity } from './bail';
 import { seatCount, seatExit, seatWorld } from './seats';
 import { clearStance, stanceBusy, stepStance } from './stance';
@@ -104,6 +105,9 @@ export interface SimPlayer extends PlayerState {
   jack?: number;
   jackTicks?: number;
 }
+
+/** Every SimPlayer field, in one order: the simulation's players start from this so they share one shape (shape.ts). */
+export const PLAYER_FIELDS: Fields<SimPlayer> = { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, mode: undefined, air: undefined, surfacing: undefined, scuba: undefined, move: undefined, side: undefined, push: undefined, ride: undefined, speed: undefined, steer: undefined, airborne: undefined, vy: undefined, fakie: undefined, grind: undefined, trick: undefined, trickTicks: undefined, takeoff: undefined, stance: undefined, stanceTicks: undefined, ledge: undefined, vehicle: 0, seat: undefined, health: undefined, down: undefined, jack: undefined, jackTicks: undefined };
 
 /** Pulling a driver out of their seat takes this long (1.5 s) once at the door: the door, a grab, a yank. */
 export const JACK_TICKS = 45;
@@ -376,10 +380,10 @@ export class Simulation {
     if (existing) {
       Object.assign(existing, v);
       // On the ground in this copy (the wire leaves vy out then).
-      if (!('vy' in v)) delete existing.vy;
+      if (v.vy === undefined) unset(existing, 'vy');
     }
     else {
-      this.vehicles.set(v.id, { ...v });
+      this.vehicles.set(v.id, shaped(VEHICLE_FIELDS, v));
       if (isAircraft(v)) {
         const spec = aircraftSpec(v);
         this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
@@ -429,14 +433,14 @@ export class Simulation {
       // An overwrite: swim, ride, carjack and stance fields the new state leaves out are gone (a respawn, a snapshot on dry land).
       resetSwim(existing);
       resetRide(existing);
-      delete existing.jack;
-      delete existing.jackTicks;
-      delete existing.seat;
+      unset(existing, 'jack');
+      unset(existing, 'jackTicks');
+      unset(existing, 'seat');
       clearStance(existing);
-      delete existing.ledge;
+      unset(existing, 'ledge');
       Object.assign(existing, state);
     } else {
-      this.players.set(id, { ...state });
+      this.players.set(id, shaped(PLAYER_FIELDS, state));
       this.physics.addCharacter(id, state.x, state.y, state.z);
     }
     this.physics.placeCharacter(id, state.x, state.y, state.z);
@@ -474,9 +478,9 @@ export class Simulation {
     if (p.down) {
       // Knocked out of the air: on the ground from here (the slide below snaps to it).
       if (isJumping(p)) {
-        delete p.mode;
-        delete p.move;
-        delete p.side;
+        unset(p, 'mode');
+        unset(p, 'move');
+        unset(p, 'side');
       }
       // Knocked off a wall they were climbing: they drop from where they were.
       if (onLedge(p)) {
@@ -833,7 +837,7 @@ export class Simulation {
   /** Out of whatever seat they had (the car's own state is the caller's). */
   private unseat(p: SimPlayer): void {
     p.vehicle = 0;
-    delete p.seat;
+    unset(p, 'seat');
   }
 
   /** Everyone riding along in vehicle `vid` (not its driver), the dead included. */

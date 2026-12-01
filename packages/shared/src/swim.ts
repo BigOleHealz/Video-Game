@@ -1,3 +1,4 @@
+import { unset } from './shape';
 import type { InputCommand } from './input';
 import { Buttons, MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
@@ -126,18 +127,18 @@ export const quantizeAir = (air: number): number => Math.round(air * 1200) / 120
 export function breathe(p: PlayerState, dt: number): void {
   if (p.air === undefined) return;
   const air = quantizeAir(Math.min(BREATH, p.air + BREATH_RECOVERY * dt));
-  if (air >= BREATH) delete p.air;
+  if (air >= BREATH) unset(p, 'air');
   else p.air = air;
 }
 
 /** Clears every swim field: back on foot. */
 export function resetSwim(p: PlayerState): void {
-  delete p.mode;
-  delete p.air;
-  delete p.surfacing;
-  delete p.move;
-  delete p.side;
-  delete p.push;
+  unset(p, 'mode');
+  unset(p, 'air');
+  unset(p, 'surfacing');
+  unset(p, 'move');
+  unset(p, 'side');
+  unset(p, 'push');
 }
 
 /** Puts a player in the water, floating at (x, z) (out of a boat, or the end of a vault). */
@@ -175,7 +176,7 @@ export function tryVault(p: PlayerState, input: InputCommand, world: SwimWorld):
   const shore = s.amount > 0.5 ? nearestShore(world.lands, p.x, p.z, VAULT_REACH) : null;
   const pressing = !!shore && shore.land.kind !== 'bridge' && shore.distance <= 0 && s.dx * shore.nx + s.dz * shore.nz > 0.7;
   if (!pressing) {
-    delete p.push;
+    unset(p, 'push');
     return false;
   }
   const push = (p.push ?? 0) + 1;
@@ -189,7 +190,7 @@ export function tryVault(p: PlayerState, input: InputCommand, world: SwimWorld):
 
 /** Starts a vault over `shore`'s seawall into the water (a push into it, or a jump at it). */
 export function startVault(p: PlayerState, shore: ShoreSide): void {
-  delete p.push;
+  unset(p, 'push');
   p.mode = MoveMode.Vault;
   p.move = VAULT_TICKS;
   p.side = shore.side;
@@ -292,7 +293,7 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
     if (toward) {
       const push = (p.push ?? 0) + 1;
       if (push >= PUSH_TICKS || input.buttons & Buttons.Rise) {
-        delete p.push;
+        unset(p, 'push');
         p.mode = MoveMode.Climb;
         p.move = CLIMB_TICKS;
         p.side = shore.side;
@@ -302,8 +303,8 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
         return;
       }
       p.push = push;
-    } else delete p.push;
-  } else delete p.push;
+    } else unset(p, 'push');
+  } else unset(p, 'push');
 
   // Breath.
   let air = p.air ?? BREATH;
@@ -342,9 +343,9 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   p.y = y;
   if (Math.hypot(vx, vz) > 0.05) p.yaw = Math.atan2(-vx, -vz);
   if (air < BREATH) p.air = air;
-  else delete p.air;
+  else unset(p, 'air');
   if (surfacing) p.surfacing = true;
-  else delete p.surfacing;
+  else unset(p, 'surfacing');
 }
 
 

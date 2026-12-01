@@ -164,6 +164,9 @@ import {
   flameOrigin,
   flameTargets,
   inFlame,
+  shaped,
+  unset,
+  type Fields,
 } from '@game/shared';
 
 export interface Arms {
@@ -266,6 +269,19 @@ interface CarPose {
   yaw: number;
 }
 
+/**
+ * One tick of the rewind history: who stood where (`players`) and every car's pose (`cars`). The objects in them come
+ * from the slot's own pools (`people`, `poses`) and are rewritten when the ring comes round to the slot again, so
+ * whatever reads them uses them within the tick and keeps no reference.
+ */
+interface HistorySlot {
+  tick: number;
+  players: Target[];
+  people: Target[];
+  cars: Map<number, CarPose>;
+  poses: CarPose[];
+}
+
 /** What a round meets on its way through cars: a pane it cracks, the person at a wheel, or a car body that stops it. */
 interface CarEvent {
   t: number;
@@ -311,10 +327,11 @@ export class Combat {
   readonly arms = new Map<number, Arms>();
   /** Shots since the last snapshot. */
   private shots: ShotEvent[] = [];
-  /** Where every player stood at the end of each recent tick, oldest first. */
-  private history: { tick: number; players: Target[] }[] = [];
-  /** Where every car stood at the end of each recent tick, oldest first: a shot at a car (or someone in it) meets it as the shooter saw it. */
-  private carHistory: { tick: number; cars: Map<number, CarPose> }[] = [];
+  /**
+   * Where every player stood, and every car, at the end of each recent tick, oldest first: shots meet people and cars
+   * as the shooter saw them. A ring of HISTORY slots, reused with the objects in them (see HistorySlot).
+   */
+  private history: HistorySlot[] = [];
   /** Traffic drivers' health, by car (reset when someone else is at the wheel). */
   private driverHealth = new Map<number, { occupant: number; health: number }>();
   /** Cars whose dead driver is slumped on the horn: until when. */
@@ -409,7 +426,7 @@ export class Combat {
   }
 
   remove(id: number): void {
-    for (const v of this.sim.vehicles.values()) if (v.corpse === id) delete v.corpse;
+    for (const v of this.sim.vehicles.values()) if (v.corpse === id) unset(v, 'corpse');
     this.arms.delete(id);
     this.runover.delete(id);
   }
@@ -696,8 +713,8 @@ export class Combat {
 
   /** Cars as they stood at `tick` (the nearest recorded tick at or before it). */
   private carsAt(tick: number): Map<number, CarPose> | undefined {
-    for (let i = this.carHistory.length - 1; i >= 0; i--) if (this.carHistory[i]!.tick <= tick) return this.carHistory[i]!.cars;
-    return this.carHistory[0]?.cars;
+    for (let i = this.history.length - 1; i >= 0; i--) if (this.history[i]!.tick <= tick) return this.history[i]!.cars;
+    return this.history[0]?.cars;
   }
 
   /**
@@ -838,7 +855,7 @@ export class Combat {
   private dropCorpse(id: number, p: SimPlayer, toDoor: boolean): void {
     const v = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
     if (v?.corpse === id) {
-      delete v.corpse;
+      unset(v, 'corpse');
       if (toDoor) {
         const out = exitPoint(v);
         p.x = out.x;
@@ -1501,7 +1518,8 @@ export class Combat {
       const reachAlong = shape.halfLength + 0.35;
       const reachSide = shape.halfWidth + 0.35;
       // A swimmer deep enough to pass under a hull is missed.
-      for (const [id, p] of this.sim.players) {
+      for (const id of this.sim.players.keys()) {
+        const p = this.sim.players.get(id)!;
         if (p.vehicle || isDead(p) || (isBoat(v) && p.y + SWIM_HEIGHT < boatSpec(v).keel)) continue;
         const dx = p.x - v.x;
         const dz = p.z - v.z;
@@ -1606,11 +1624,11 @@ export class Combat {
       // A fresh car: no crumple, no flat tyres (setVehicle only overwrites what it's given).
       const fresh = this.sim.vehicles.get(id);
       if (fresh) {
-        delete fresh.dents;
-        delete fresh.flats;
-        delete fresh.glass;
-        delete fresh.slumped;
-        delete fresh.crushed;
+        unset(fresh, 'dents');
+        unset(fresh, 'flats');
+        unset(fresh, 'glass');
+        unset(fresh, 'slumped');
+        unset(fresh, 'crushed');
       }
     }
   }
@@ -1681,18 +1699,7 @@ export class Combat {
       }
       if (p.health !== undefined && p.health < MAX_HEALTH && tick - arms.lastHit >= REGEN_DELAY_TICKS) p.health = Math.min(MAX_HEALTH, p.health + REGEN_PER_SECOND * TICK_DT);
     }
-    const players: Target[] = [];
-    for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) players.push(p.stance ? { id, x: p.x, y: p.y, z: p.z, stance: p.stance, yaw: p.yaw } : { id, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
-    // Facings go along for the hit zones (which arm or leg a round took).
-    for (const t of this.peds?.targets() ?? []) players.push(standing(t));
-    for (const t of this.police?.targets() ?? []) players.push(standing(t));
-    for (const t of this.zombies?.targets() ?? []) players.push(standing(t));
-    this.history.push({ tick, players });
-    if (this.history.length > HISTORY) this.history.shift();
-    const cars = new Map<number, CarPose>();
-    for (const v of this.sim.vehicles.values()) cars.set(v.id, { id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw });
-    this.carHistory.push({ tick, cars });
-    if (this.carHistory.length > HISTORY) this.carHistory.shift();
+    this.record(tick);
     // A dead driver's weight on the horn, for a while; their health is forgotten with the car.
     for (const [vid, until] of this.slumpHorn) {
       const v = this.sim.vehicles.get(vid);
@@ -1711,6 +1718,35 @@ export class Combat {
     if (this.zombies?.owns(id)) return this.zombies.isAlive(id);
     const p = this.sim.players.get(id);
     return !!p && !isDead(p) && !p.vehicle;
+  }
+
+  /**
+   * Adds this tick to the rewind history: the oldest slot (once the ring is full) is refilled, objects and all, so
+   * recording makes no garbage. Keeping a second of fresh copies alive each tick fed the young-generation collector
+   * thousands of survivors to copy, and its pauses landed mid-tick.
+   */
+  private record(tick: number): void {
+    const slot = this.history.length >= HISTORY ? this.history.shift()! : { tick, players: [], people: [], cars: new Map<number, CarPose>(), poses: [] };
+    slot.tick = tick;
+    slot.players.length = 0;
+    for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) slot.players.push(keep(slot, id, p.x, p.y, p.z, p.stance || undefined, p.yaw));
+    // Facings go along for the hit zones (which arm or leg a round took).
+    for (const t of this.peds?.targets() ?? []) slot.players.push(keep(slot, t.id, t.x, t.y, t.z, t.stance, t.yaw));
+    for (const t of this.police?.targets() ?? []) slot.players.push(keep(slot, t.id, t.x, t.y, t.z, t.stance, t.yaw));
+    for (const t of this.zombies?.targets() ?? []) slot.players.push(keep(slot, t.id, t.x, t.y, t.z, t.stance, t.yaw));
+    slot.cars.clear();
+    let n = 0;
+    for (const v of this.sim.vehicles.values()) {
+      const pose = slot.poses[n] ?? (slot.poses[n] = { id: 0, x: 0, y: 0, z: 0, yaw: 0 });
+      n++;
+      pose.id = v.id;
+      pose.x = v.x;
+      pose.y = v.y;
+      pose.z = v.z;
+      pose.yaw = v.yaw;
+      slot.cars.set(v.id, pose);
+    }
+    this.history.push(slot);
   }
 
   /** Living players on foot, pedestrians and officers as they stood at `tick` (the nearest recorded tick at or before it). */
@@ -1762,11 +1798,20 @@ interface Round {
 /** A shotgun kill closer than this (m) tears the body apart (see fire()). */
 export const SHOTGUN_GIB_RANGE = 6;
 
-function standing(t: Target): Target {
-  const out: Target = { id: t.id, x: t.x, y: t.y, z: t.z };
-  if (t.yaw !== undefined) out.yaw = t.yaw;
-  if (t.stance !== undefined) out.stance = t.stance;
-  return out;
+/** Every Target field, so the history's pooled targets share one shape (shape.ts). */
+const TARGET_FIELDS: Fields<Target> = { id: 0, x: 0, y: 0, z: 0, stance: undefined, yaw: undefined };
+
+/** The slot's next pooled target (the one after those already in `slot.players`), set to this person. */
+function keep(slot: HistorySlot, id: number, x: number, y: number, z: number, stance: number | undefined, yaw: number | undefined): Target {
+  const i = slot.players.length;
+  const t = slot.people[i] ?? (slot.people[i] = shaped(TARGET_FIELDS, { id, x, y, z }));
+  t.id = id;
+  t.x = x;
+  t.y = y;
+  t.z = z;
+  t.stance = stance;
+  t.yaw = yaw;
+  return t;
 }
 
 /**
