@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AIRCRAFT_ID_BASE, Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, LOCK_TICKS, RocketKind, type InputCommand } from '@game/shared';
+import { AIRCRAFT_ID_BASE, Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, LOCK_TICKS, RESPAWN_TICKS, RocketKind, type InputCommand } from '@game/shared';
 import { Room } from './room';
+import { fallTicks } from './combat';
 
 beforeAll(() => initPhysics());
 
@@ -87,6 +88,52 @@ describe('aircraft in a room', () => {
     while (!v.wrecked && t++ < 30 * 10) send({ yaw: east, moveZ: -1 });
     expect(v.wrecked).toBe(true);
     expect(room.state(a.id)!.health).toBe(0);
+  });
+
+  it('blown up in the air, it falls with its pilot dead and goes off again where it hits the ground', () => {
+    const { room, a, v, send, board } = scene();
+    board();
+    // Hovering 40 m over its pad (on land), then a rocket's blast at its fuselage.
+    Object.assign(v, { y: 40, vy: 0, speed: 0, lateral: 0, steer: 1 });
+    send({});
+    room.combat.takeBlasts();
+    room.combat.blast(v.x, v.y + aircraftSpec(v).centre, v.z, room.tick, 0, 0);
+    expect(v.wrecked).toBe(true);
+    expect(room.state(a.id)!.health).toBe(0);
+    expect(room.state(a.id)!.vehicle).toBe(0);
+    // The blast that set it off, and its own going up in the air.
+    expect(room.combat.takeBlasts().filter((b) => b.y > 30).length).toBe(2);
+    let ticks = 0;
+    const blasts: { x: number; y: number; z: number }[] = [];
+    while (airborne(v) && ticks++ < 150) {
+      send({});
+      blasts.push(...room.combat.takeBlasts());
+    }
+    expect(airborne(v)).toBe(false);
+    expect(v.sinking).toBeFalsy();
+    // Down on the ground, a second blast where it lies, once.
+    send({}, 10);
+    blasts.push(...room.combat.takeBlasts());
+    expect(blasts.length).toBe(1);
+    expect(Math.hypot(blasts[0]!.x - v.x, blasts[0]!.z - v.z)).toBeLessThan(1);
+    expect(blasts[0]!.y).toBeLessThan(v.y + 5);
+    // The pilot's body has had its fall: no respawn yet where an ordinary death would have respawned by now.
+    send({}, RESPAWN_TICKS + 30 - ticks - 10);
+    expect(room.state(a.id)!.health).toBe(0);
+    send({}, fallTicks(40));
+    expect(room.state(a.id)!.health).toBe(MAX_HEALTH);
+  });
+
+  it('a helicopter wrecked over the sea goes under without a second blast', () => {
+    const { room, v, send } = scene();
+    // Well off the island's west shore, 30 m up.
+    Object.assign(v, { x: v.x - 160, y: 30, vy: 0, speed: 0, lateral: 0 });
+    send({});
+    room.combat.blast(v.x, v.y + aircraftSpec(v).centre, v.z, room.tick, 0, 0);
+    room.combat.takeBlasts();
+    send({}, 120);
+    expect(v.sinking).toBe(true);
+    expect(room.combat.takeBlasts().length).toBe(0);
   });
 
   it('a wreck goes back to its pad later, whole', () => {
