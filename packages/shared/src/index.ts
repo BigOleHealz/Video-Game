@@ -53,6 +53,7 @@ export * from './jump';
 export * from './fall';
 export * from './bail';
 export * from './stance';
+export * from './ledge';
 export * from './swim';
 export * from './boat';
 export * from './marine';

@@ -182,13 +182,13 @@ describe('city layout', () => {
     for (let i = 0; i < 30 * 30; i++) sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: 0, buttons: Buttons.Sprint }, TICK_DT);
     const p = sim.players.get(1)!;
     expect(p.z).toBeLessThan(HARBOR_KEY.south - 5);
-    // East off the causeway's side: the parapet stops them. The deck is raised over the bay, so pressing on (or
-    // jumping at it) doesn't go over: nobody walks out over the water or drops off the bridge.
+    // East off the causeway's side: the parapet stops a walker pressing on. The deck is raised over the bay, so nobody
+    // walks out over the water.
     const y = sim.physics.slopeAt(7, -100)!;
     sim.setPlayer(1, { x: 7, y, z: -100, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
     sim.physics.placeCharacter(1, 7, y, -100);
     for (let i = 0; i < 5 * 30; i++) {
-      sim.applyInput(1, { seq: ++seq, moveX: 1, moveZ: 0, yaw: 0, buttons: Buttons.Sprint | (i < 100 && i % 20 === 0 ? Buttons.Jump : 0) }, TICK_DT);
+      sim.applyInput(1, { seq: ++seq, moveX: 1, moveZ: 0, yaw: 0, buttons: Buttons.Sprint }, TICK_DT);
       const q = sim.players.get(1)!;
       expect(q.x).toBeLessThan(CAUSEWAY.east - BRIDGE_PARAPET);
       expect(q.mode ?? 0).not.toBe(MoveMode.Vault);
@@ -196,6 +196,12 @@ describe('city layout', () => {
     const q = sim.players.get(1)!;
     expect(q.mode ?? 0).not.toBe(MoveMode.Swim);
     expect(q.y).toBeCloseTo(sim.physics.slopeAt(q.x, q.z)!, 4);
+    // Jumping at it climbs the parapet (ledge.ts) and drops them over the side into the bay, out past the causeway.
+    sim.applyInput(1, { seq: ++seq, moveX: 1, moveZ: 0, yaw: 0, buttons: Buttons.Jump }, TICK_DT);
+    expect(q.mode).toBe(MoveMode.Ledge);
+    for (let i = 0; i < 4 * 30; i++) sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }, TICK_DT);
+    expect(q.mode).toBe(MoveMode.Swim);
+    expect(q.x).toBeGreaterThan(CAUSEWAY.east + 0.5);
     sim.dispose();
   });
 });

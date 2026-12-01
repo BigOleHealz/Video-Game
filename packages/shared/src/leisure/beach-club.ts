@@ -133,7 +133,7 @@ export function poolBands(): { north: number; south: number; top: number }[] {
 const BANDS = poolBands();
 
 /** The pool's floor at z: down its treads from the north end, the shallow end, then the deep end. */
-export function poolFloor(z: number): number {
+export function clubPoolFloor(z: number): number {
   for (const b of BANDS) if (z < b.south) return b.top;
   return CLUB_PIT.floor;
 }
@@ -198,7 +198,7 @@ export const CLUB_DECK_SLABS: readonly StaticBox[] = clubDeckSlabs();
  */
 export function beachClubFloor(x: number, z: number): number | undefined {
   if (!within(x, z, CLUB_DECK)) return undefined;
-  if (within(x, z, CLUB_POOL)) return poolFloor(z);
+  if (within(x, z, CLUB_POOL)) return clubPoolFloor(z);
   return within(x, z, CLUB_STAGE) ? CLUB_DECK.y + CLUB_STAGE.rise : CLUB_DECK.y;
 }
 

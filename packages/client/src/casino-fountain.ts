@@ -1,346 +1,299 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { abs, attribute, cameraProjectionMatrix, dot, float, floor, fract, length, mix, normalView, positionGeometry, positionViewDirection, positionWorld, pow, sin, smoothstep, texture, time, uv, vec2, vec3, vec4, modelViewMatrix } from 'three/tsl';
+import {
+  abs, atan, attribute, cos, dot, exp, float, floor, fract, length, mix, mx_noise_float, normalView, positionViewDirection, positionWorld, pow,
+  sin, smoothstep, step, time, uniform, uv, vec2, vec3,
+} from 'three/tsl';
+import type { Node } from 'three/webgpu';
 import { FOUNTAIN, FOUNTAIN_POOL } from '@game/shared';
+import { GRAVITY, Spray, arcMesh, geyserMesh, graniteMaterial, mirrorWaterMaterial, mistMesh, tesserae, type Arc, type Geyser } from './fountain-water';
 
-/** Where the statue stands: the top of the highest bowl's stem. */
+/** Where the statue stands: the top of the pedestal in the upper bowl. */
 export const FOUNTAIN_TOP = 4.0;
 
-/** Water level in the big pool (shin deep over its floor), and the three bowls (lowest first): rim radius, rim height, depth. */
-const POOL_WATER = FOUNTAIN_POOL.water;
-/** Where the jets leave from: gold nozzles standing up out of the pool, a little in from its kerb. */
-const JET_R = FOUNTAIN_POOL.inner - 0.45;
-const BOWLS = [
-  { rim: 3.5, y: 1.6, depth: 0.7, stem: 1.0 },
-  { rim: 2.2, y: 2.85, depth: 0.55, stem: 0.62 },
-  { rim: 1.3, y: 3.8, depth: 0.4, stem: 0.42 },
-] as const;
-/** Jets that arch from the pool wall into the lowest bowl. */
-const JETS = 36;
-const DROPS_PER_JET = 10;
-const GRAVITY = 9.8;
+const P = FOUNTAIN_POOL;
+const FLOOR_Y = P.floor;
+const WATER_Y = P.water;
+/** The drum in the pool's heart: a black-granite table brimming with a film of water that spills over its edge all round. */
+const DRUM_R = P.column;
+const TABLE_Y = P.drumTop;
+/** The pedestal column standing on the table, and the shallow upper bowl it carries, whose rim pours a veil onto the table. */
+const COLUMN_R = 0.78;
+const BOWL = { rim: 1.75, y: 3.84, depth: 0.42 } as const;
+const VEIL_FOOT = 2.05;
+/** Geysers ring the drum; each one is fed by two arcs from the kerb that cross their neighbours' on the way in. */
+const GEYSER_R = 4.6;
+const GEYSER_N = 8;
+const GEYSER_OFF = Math.PI / 8;
+const NOZZLE_R = P.inner - 0.45;
+const ARC_APEX = 1.7;
+const ARC_SWEEP = 1.5 * ((Math.PI * 2) / 16);
 
-/** A veined cream marble, drawn once: soft grey and gold veins on warm white. */
-function marbleTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const g = canvas.getContext('2d')!;
-  g.fillStyle = '#f3ebd9';
-  g.fillRect(0, 0, size, size);
-  let s = 7;
-  const rnd = (): number => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-  for (let i = 0; i < 26; i++) {
-    const gold = i % 5 === 0;
-    g.strokeStyle = gold ? 'rgba(190,150,70,0.38)' : `rgba(120,115,110,${0.1 + rnd() * 0.22})`;
-    g.lineWidth = gold ? 1.4 : 0.6 + rnd() * 1.8;
-    g.beginPath();
-    let x = rnd() * size;
-    let y = rnd() * size;
-    g.moveTo(x, y);
-    for (let k = 0; k < 7; k++) {
-      x += (rnd() - 0.3) * 60;
-      y += (rnd() - 0.5) * 50 + 14;
-      g.lineTo(x, y);
+function geysers(): Geyser[] {
+  return Array.from({ length: GEYSER_N }, (_, k) => {
+    const a = GEYSER_OFF + (k / GEYSER_N) * Math.PI * 2;
+    const tall = k % 2 === 0;
+    // The phase runs round the ring, so a swell chases round the drum.
+    return { x: FOUNTAIN.x + Math.cos(a) * GEYSER_R, y: WATER_Y, z: FOUNTAIN.z + Math.sin(a) * GEYSER_R, h: tall ? 3.3 : 2.3, r: tall ? 0.17 : 0.14, phase: k / GEYSER_N, breathe: 0.24 };
+  });
+}
+
+/** Sixteen nozzles round the kerb; each arc sweeps 1.5 nozzle spacings sideways into a geyser, so neighbouring arcs cross. */
+function arcs(): Arc[] {
+  const out: Arc[] = [];
+  const vy = Math.sqrt(2 * GRAVITY * ARC_APEX);
+  const flight = (2 * vy) / GRAVITY;
+  for (let k = 0; k < GEYSER_N; k++) {
+    const a = GEYSER_OFF + (k / GEYSER_N) * Math.PI * 2;
+    const gx = FOUNTAIN.x + Math.cos(a) * GEYSER_R;
+    const gz = FOUNTAIN.z + Math.sin(a) * GEYSER_R;
+    for (const side of [-1, 1]) {
+      const n = a + side * ARC_SWEEP;
+      const x0 = FOUNTAIN.x + Math.cos(n) * NOZZLE_R;
+      const z0 = FOUNTAIN.z + Math.sin(n) * NOZZLE_R;
+      out.push({ x0, y0: WATER_Y + 0.05, z0, vx: (gx - x0) / flight, vy, vz: (gz - z0) / flight, flight, phase: (k + (side > 0 ? 0.5 : 0)) / GEYSER_N });
     }
-    g.stroke();
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
-  return tex;
+  return out;
 }
 
-/** A bowl as a lathe: outer belly, a thick rounded lip, and the inner dish. */
-function bowl(b: (typeof BOWLS)[number]): THREE.BufferGeometry {
-  const { rim, y, depth, stem } = b;
-  const p = [
-    [stem, y - depth - 0.45],
-    [rim * 0.3, y - depth - 0.2],
-    [rim * 0.6, y - depth * 0.85],
-    [rim * 0.86, y - depth * 0.45],
-    [rim * 0.98, y - depth * 0.1],
-    [rim + 0.05, y - 0.02],
-    [rim + 0.05, y + 0.06],
-    [rim - 0.06, y + 0.08],
-    [rim - 0.18, y - 0.02],
-    [rim * 0.85, y - depth * 0.45],
-    [rim * 0.5, y - depth * 0.78],
-    [0.001, y - depth * 0.82],
-  ].map(([r, h]) => new THREE.Vector2(r!, h!));
-  return new THREE.LatheGeometry(p, 64);
-}
+/** A lathe from a list of [radius, height] points. */
+const lathe = (pts: number[][], segments = 64): THREE.BufferGeometry => new THREE.LatheGeometry(pts.map(([r, h]) => new THREE.Vector2(r!, h!)), segments);
 
-/** A fluted stem that swells in the middle, from `y0` to `y1`. */
-function stem(r: number, y0: number, y1: number): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(r, r * 1.15, y1 - y0, 48, 10, true).translate(0, (y0 + y1) / 2, 0);
-  const pos = g.attributes.position as THREE.BufferAttribute;
+/** The pedestal: a stepped plinth on the table, a fluted column with entasis, and the upper bowl, all black granite. */
+function pedestal(): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  out.push(lathe([[0.001, TABLE_Y], [1.3, TABLE_Y], [1.3, TABLE_Y + 0.16], [1.08, TABLE_Y + 0.16], [1.08, TABLE_Y + 0.32], [0.001, TABLE_Y + 0.32]], 48));
+  const y0 = TABLE_Y + 0.32;
+  const y1 = BOWL.y - BOWL.depth - 0.32;
+  const col = new THREE.CylinderGeometry(COLUMN_R * 0.86, COLUMN_R, y1 - y0, 48, 12, true).translate(0, (y0 + y1) / 2, 0);
+  const pos = col.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
-    const a = Math.atan2(z, x);
     const t = (pos.getY(i) - y0) / (y1 - y0);
-    const k = 1 + 0.18 * Math.sin(t * Math.PI) + 0.045 * Math.cos(a * 16);
+    const k = 1 + 0.06 * Math.sin(t * Math.PI) + 0.035 * Math.cos(Math.atan2(z, x) * 20);
     pos.setX(i, x * k);
     pos.setZ(i, z * k);
   }
-  g.computeVertexNormals();
-  return g;
+  col.computeVertexNormals();
+  out.push(col);
+  const { rim, y, depth } = BOWL;
+  out.push(lathe([
+    [COLUMN_R * 0.9, y1 - 0.02], [rim * 0.45, y - depth - 0.12], [rim * 0.78, y - depth * 0.55], [rim * 0.97, y - depth * 0.12], [rim + 0.04, y - 0.02],
+    [rim + 0.04, y + 0.05], [rim - 0.1, y + 0.06], [rim - 0.16, y - 0.04], [rim * 0.7, y - depth * 0.55], [0.001, y - depth * 0.62],
+  ]));
+  // The statue's plinth, standing up out of the bowl's water.
+  out.push(new THREE.CylinderGeometry(0.62, 0.72, FOUNTAIN_TOP - (y - depth * 0.62), 32).translate(0, (FOUNTAIN_TOP + y - depth * 0.62) / 2, 0));
+  return out;
+}
+
+/** The solid gold: bands on the pedestal, the bowl's rim, the plinth's collar, a band round the drum, and the arcs' nozzles. */
+function goldWork(arcList: readonly Arc[]): THREE.BufferGeometry[] {
+  const ring = (r: number, tube: number, y: number, seg = 64): THREE.BufferGeometry => new THREE.TorusGeometry(r, tube, 8, seg).rotateX(Math.PI / 2).translate(0, y, 0);
+  const out: THREE.BufferGeometry[] = [
+    ring(1.3, 0.035, TABLE_Y + 0.16),
+    ring(1.09, 0.04, TABLE_Y + 0.32),
+    ring(COLUMN_R * 0.93, 0.05, BOWL.y - BOWL.depth - 0.36, 48),
+    ring(BOWL.rim + 0.04, 0.06, BOWL.y + 0.055),
+    ring(0.63, 0.045, FOUNTAIN_TOP - 0.02, 32),
+    ring(DRUM_R + 0.01, 0.03, WATER_Y + 0.2, 96),
+    ring(DRUM_R + 0.01, 0.022, TABLE_Y - 0.12, 96),
+  ];
+  for (const a of arcList) {
+    const x = a.x0 - FOUNTAIN.x;
+    const z = a.z0 - FOUNTAIN.z;
+    out.push(new THREE.CylinderGeometry(0.045, 0.06, WATER_Y - FLOOR_Y + 0.04, 10).translate(x, (FLOOR_Y + WATER_Y + 0.04) / 2, z));
+    out.push(new THREE.SphereGeometry(0.05, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(x, WATER_Y + 0.04, z));
+  }
+  return out;
 }
 
 /**
- * The centaur fountain: a green-marble pool round three veined-marble bowls on fluted stems with gold bands, thin
- * translucent sheets of water spilling bowl to bowl, 36 arching jets from the pool's wall made of tiny droplets, soft
- * mist where they land, and rippling, glinting water. All of it is shaders on a handful of meshes (marble, gold, water
- * surfaces, sheets, droplets, mist): nothing is updated on the CPU, so it costs the frame six draws and the server nothing.
+ * The centaur fountain, restyled to match the garden's reflecting pool: a round black-granite basin of dark mirror water
+ * with gold mosaic, a granite drum brimming over its edge in a glassy sheet, a fluted column carrying an upper bowl that
+ * pours a veil onto the drum, and the gilded centaur on top. Eight foaming geysers ring the drum, swelling one after
+ * another round it, each fed by two laminar arcs from the kerb that cross their neighbours' overhead. After dark the
+ * arcs glow like fibre optics, the geysers and sheets are lit warm from below, and the walls glow teal. All shaders on
+ * seven draws (five on Low): nothing moves on the CPU and the server never hears of it.
  */
 export class CasinoFountainView {
   readonly group = new THREE.Group();
   private readonly materials: THREE.Material[] = [];
-  private readonly textures: THREE.Texture[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
 
-  constructor(shadows: boolean) {
+  /** `night` is the forecourt's 0 (day) to 1 (night) uniform. */
+  constructor(shadows: boolean, lean: boolean, night: Node<'float'> = uniform(0)) {
     this.group.name = 'palma-fountain';
-    this.group.position.set(FOUNTAIN.x, 0, FOUNTAIN.z);
-    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, shadow = false): THREE.Mesh => {
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.castShadow = shadow && shadows;
-      mesh.receiveShadow = true;
+    const addMesh = (mesh: THREE.Mesh, order = 0): THREE.Mesh => {
+      mesh.renderOrder = order;
       this.group.add(mesh);
-      this.geometries.push(geo);
-      this.materials.push(mat);
+      this.geometries.push(mesh.geometry);
+      this.materials.push(mesh.material as THREE.Material);
       return mesh;
     };
+    const GEYSERS = geysers();
+    const ARCS = arcs();
 
-    // Marble and gold.
-    const tex = marbleTexture();
-    this.textures.push(tex);
-    const marbleMat = new THREE.MeshStandardNodeMaterial({ map: tex, roughness: 0.18, metalness: 0.02, side: THREE.DoubleSide });
-    const goldMat = new THREE.MeshStandardNodeMaterial({ color: 0xe0b85a, roughness: 0.22, metalness: 1 });
-    const marble: THREE.BufferGeometry[] = [];
-    const gold: THREE.BufferGeometry[] = [];
-    // A raised plinth in the pool's heart for the lowest stem to stand on.
-    marble.push(new THREE.CylinderGeometry(1.7, 1.9, 0.9, 40).translate(0, 0.45, 0), new THREE.CylinderGeometry(1.35, 1.5, 0.3, 40).translate(0, 1.05, 0));
-    gold.push(new THREE.TorusGeometry(1.52, 0.05, 8, 48).rotateX(Math.PI / 2).translate(0, 1.2, 0));
-    let from = 1.15;
-    for (let i = 0; i < BOWLS.length; i++) {
-      const b = BOWLS[i]!;
-      const top = b.y - b.depth - 0.4;
-      marble.push(stem(b.stem, from, top), bowl(b));
-      gold.push(
-        new THREE.TorusGeometry(b.rim + 0.05, 0.075, 8, 64).rotateX(Math.PI / 2).translate(0, b.y + 0.07, 0),
-        new THREE.TorusGeometry(b.stem * 1.12, 0.06, 8, 32).rotateX(Math.PI / 2).translate(0, from + 0.15, 0),
-        new THREE.TorusGeometry(b.stem * 1.12, 0.06, 8, 32).rotateX(Math.PI / 2).translate(0, top - 0.12, 0),
-        new THREE.SphereGeometry(b.stem * 0.55, 16, 10).translate(0, (from + top) / 2, 0),
-      );
-      from = b.y + 0.05;
+    // Fields over the water, in polar form round the fountain's centre so eight geysers cost two lookups: the two
+    // nearest geysers' rings, foam and light; the sheet's landing round the drum's foot; wind ripples; and, up on the
+    // table, the veil's landing.
+    const p = positionWorld.xz;
+    const rel = p.sub(vec2(FOUNTAIN.x, FOUNTAIN.z));
+    const r = length(rel).add(0.001);
+    const radial = rel.div(r);
+    const th = atan(rel.y, rel.x);
+    const step8 = (Math.PI * 2) / GEYSER_N;
+    const cell = floor(th.sub(GEYSER_OFF).div(step8));
+    let slope: Node<'vec2'> = vec2(
+      cos(p.x.mul(2.3).add(p.y.mul(0.9)).add(time.mul(1.1))).mul(0.035),
+      cos(p.y.mul(2.9).sub(p.x.mul(0.7)).add(time.mul(1.4))).mul(0.035),
+    );
+    let foam: Node<'float'> = float(0);
+    let uplight: Node<'float'> = float(0);
+    let nearest: Node<'float'> = float(99);
+    for (const k of [0, 1]) {
+      const a = cell.add(k).mul(step8).add(GEYSER_OFF);
+      const d = rel.sub(vec2(cos(a), sin(a)).mul(GEYSER_R));
+      const dr = length(d).add(0.001);
+      nearest = nearest.min(dr);
+      const fade = smoothstep(3.2, 1.8, dr);
+      slope = slope.add(d.div(dr).mul(sin(dr.mul(7).sub(time.mul(5.5))).mul(exp(dr.mul(-0.55)).mul(0.16)).mul(fade)));
+      const churn = mx_noise_float(vec3(d.mul(6), time.mul(2.2).add(cell.add(k).mul(3.1)))).mul(0.5).add(0.5);
+      foam = foam.add(smoothstep(0.95, 0.08, dr).mul(churn.mul(0.7).add(0.3)));
+      uplight = uplight.add(exp(dr.mul(dr).mul(-1.6)).mul(0.85));
     }
-    // The top bowl's plinth for the statue, with a gold collar.
-    marble.push(new THREE.CylinderGeometry(0.5, 0.62, 0.22, 24).translate(0, FOUNTAIN_TOP - 0.11, 0));
-    gold.push(new THREE.TorusGeometry(0.52, 0.05, 8, 24).rotateX(Math.PI / 2).translate(0, FOUNTAIN_TOP - 0.02, 0));
-    // Gold scallops round the lowest bowl's belly.
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      gold.push(new THREE.SphereGeometry(0.12, 8, 6).scale(1, 1.6, 1).translate(Math.cos(a) * 2.2, 1.0, Math.sin(a) * 2.2));
-    }
-    // The jets' nozzles: slim gold pipes standing up from the pool's floor, a flared head just clear of the water.
-    for (let i = 0; i < JETS; i++) {
-      const a = (i / JETS) * Math.PI * 2;
-      const [x, z] = [Math.cos(a) * JET_R, Math.sin(a) * JET_R];
-      const h = 0.6 - FOUNTAIN_POOL.floor;
-      gold.push(
-        new THREE.CylinderGeometry(0.035, 0.05, h, 8, 1, true).translate(x, FOUNTAIN_POOL.floor + h / 2, z),
-        new THREE.CylinderGeometry(0.06, 0.04, 0.08, 10).translate(x, 0.58, z),
-      );
-    }
-    for (const [geos, mat, shadow] of [[marble, marbleMat, true], [gold, goldMat, true]] as const) {
-      const merged = mergeGeometries(geos, false)!;
-      for (const g of geos) g.dispose();
-      add(merged, mat, shadow);
-    }
+    // The drum's sheet lands just off its face: a churning white ring and ripples running outward.
+    const s = r.sub(DRUM_R + 0.04);
+    const sheetChurn = mx_noise_float(vec3(th.mul(26), s.mul(8), time.mul(2.6))).mul(0.5).add(0.5);
+    foam = foam.add(smoothstep(0.42, 0.0, s).mul(step(-0.06, s)).mul(sheetChurn.mul(0.6).add(0.25)));
+    slope = slope.add(radial.mul(sin(s.mul(9).sub(time.mul(5))).mul(exp(s.abs().mul(-1.4)).mul(0.05))));
+    uplight = uplight.add(exp(s.mul(s).mul(-6)).mul(0.35));
+    const wallPool = smoothstep(0.9, 0.0, float(P.inner).sub(r)).max(smoothstep(0.7, 0.0, s));
+    // Up on the table: the veil lands in a ring of foam and spreads ripples both ways; the brim glows after dark.
+    const q = r.sub(VEIL_FOOT);
+    const veilChurn = mx_noise_float(vec3(th.mul(20), q.mul(9), time.mul(3))).mul(0.5).add(0.5);
+    const tableFoam = smoothstep(0.32, 0.0, q.abs()).mul(veilChurn.mul(0.6).add(0.3));
+    const tableSlope = slope.add(radial.mul(sin(q.abs().mul(12).sub(time.mul(6))).mul(exp(q.abs().mul(-2)).mul(0.06))));
+    const tableLight = exp(q.mul(q).mul(-5)).mul(0.6);
+    const tableWall = smoothstep(0.5, 0.0, float(DRUM_R).sub(r));
+    const up = smoothstep(0.7, 0.9, positionWorld.y);
+    const waterSlope = mix(slope, tableSlope, up);
+    const waterFoam = mix(foam, tableFoam, up);
+    const waterLight = mix(uplight, tableLight, up);
+    const waterWall = mix(wallPool, tableWall, up);
 
-    // Water surfaces: the pool and each bowl, rippling rings and a moving glint.
-    const surfaces: THREE.BufferGeometry[] = [new THREE.CircleGeometry(FOUNTAIN_POOL.inner, 64).rotateX(-Math.PI / 2).translate(0, POOL_WATER, 0)];
-    for (const b of BOWLS) surfaces.push(new THREE.CircleGeometry(b.rim - 0.14, 48).rotateX(-Math.PI / 2).translate(0, b.y - 0.1, 0));
-    const centre = vec2(FOUNTAIN.x, FOUNTAIN.z);
-    const rel = positionWorld.xz.sub(centre);
-    const rr = length(rel);
-    const ringsA = sin(rr.mul(5.5).sub(time.mul(2.2))).mul(0.5).add(0.5);
-    const ringsB = sin(rr.mul(13).add(time.mul(1.3)).add(sin(rel.x.mul(2.1).add(time)).mul(0.6))).mul(0.5).add(0.5);
-    const glint = smoothstep(0.86, 1.0, ringsA.mul(ringsB));
-    // Clear, shallow water, the same in the pool and the bowls: you see the marble floor through it from above, and
-    // it turns to a bright, sky-tinted sheet toward grazing angles (a Fresnel term on the opacity).
-    const waterMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.04, metalness: 0.1, transparent: true, depthWrite: false });
-    const facing = abs(dot(normalView, positionViewDirection));
-    const fresnel = pow(float(1).sub(facing), 3);
-    waterMat.colorNode = mix(vec3(0.02, 0.26, 0.34), vec3(0.14, 0.52, 0.6), ringsA.mul(0.5).add(ringsB.mul(0.5)));
-    waterMat.opacityNode = mix(float(0.42), float(0.9), fresnel).add(glint.mul(0.2));
-    waterMat.emissiveNode = mix(vec3(0.0, 0.07, 0.1), vec3(0.45, 0.85, 1.0), glint);
-    add(mergeGeometries(surfaces, false)!, waterMat);
-    for (const g of surfaces) g.dispose();
+    // Stone: the pool's floor and inner wall, the drum, the pedestal and the bowl in polished black granite; gold mosaic
+    // in the floors (a band inside the kerb and round the drum, medallions under the geysers, a sunburst on the table);
+    // solid gold fittings (marked by an attribute) in the same draw.
+    const stone: THREE.BufferGeometry[] = [
+      new THREE.RingGeometry(DRUM_R - 0.02, P.inner + 0.01, 96, 1).rotateX(-Math.PI / 2).translate(0, FLOOR_Y, 0),
+      // The inner face of the kerb, facing the water.
+      lathe([[P.inner, P.wallTop - 0.02], [P.inner, FLOOR_Y - 0.01]], 96),
+      // The drum: its face down into the pool, a slight lip, and the table's top.
+      lathe([[DRUM_R - 0.06, FLOOR_Y - 0.01], [DRUM_R, FLOOR_Y + 0.05], [DRUM_R, TABLE_Y - 0.05], [DRUM_R + 0.03, TABLE_Y - 0.03], [DRUM_R + 0.03, TABLE_Y - 0.005], [DRUM_R - 0.03, TABLE_Y - 0.01], [0.001, TABLE_Y - 0.02]], 96),
+      ...pedestal(),
+    ];
+    const solid = goldWork(ARCS);
+    for (const g of stone) g.setAttribute('aGold', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position!.count), 1));
+    for (const g of solid) g.setAttribute('aGold', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position!.count).fill(1), 1));
+    const all = [...stone, ...solid].map((g) => {
+      if (!g.index) return g;
+      const flat = g.toNonIndexed();
+      g.dispose();
+      return flat;
+    });
+    const aGold = attribute('aGold', 'float');
+    const y = positionWorld.y;
+    const onFloor = smoothstep(FLOOR_Y + 0.02, FLOOR_Y + 0.005, y);
+    const onTable = smoothstep(0.015, 0.003, y.sub(TABLE_Y - 0.02).abs()).mul(step(r, DRUM_R - 0.03));
+    const thin = (x: Node<'float'>, w: number): Node<'float'> => smoothstep(w, w * 0.5, x.abs());
+    const inset = float(P.inner).sub(r);
+    const floorGold = smoothstep(0.42, 0.4, inset).mul(smoothstep(0.24, 0.26, inset))
+      .max(smoothstep(0.42, 0.4, s).mul(smoothstep(0.22, 0.24, s)))
+      .max(thin(nearest.sub(0.62), 0.05).add(thin(nearest.sub(0.8), 0.025)));
+    const ray = thin(fract(th.mul(24 / (Math.PI * 2))).sub(0.5).mul(r).mul((Math.PI * 2) / 24), 0.045);
+    const tableGold = thin(r.sub(2.45), 0.06).max(thin(r.sub(3.05), 0.08)).max(ray.mul(step(2.45, r)).mul(step(r, 3.05)));
+    const gold = floorGold.mul(onFloor).max(tableGold.mul(onTable)).mul(tesserae()).max(aGold);
+    const underwater = smoothstep(WATER_Y + 0.02, WATER_Y - 0.06, y).max(onTable);
+    const graniteMat = graniteMaterial({ gold, solid: aGold, uplight: uplight.mul(onFloor), wall: wallPool.mul(step(y, P.wallTop)), night, causticMask: underwater, goldGlow: 0.3 });
+    graniteMat.side = THREE.DoubleSide;
+    const graniteGeo = mergeGeometries(all, false)!.translate(FOUNTAIN.x, 0, FOUNTAIN.z);
+    for (const g of all) g.dispose();
+    const granite = addMesh(new THREE.Mesh(graniteGeo, graniteMat));
+    granite.castShadow = shadows;
+    granite.receiveShadow = true;
 
-    // The pool's floor: the bowls' veined marble, laid in large slabs, with caustics (bright wavering threads of light
-    // focused by the ripples) drifting over it. The bowls' dishes are already marble, so the pool and the bowls match.
-    const poolFloor = new THREE.CircleGeometry(FOUNTAIN_POOL.inner, 64).rotateX(-Math.PI / 2).translate(0, FOUNTAIN_POOL.floor, 0);
-    const floorMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.3, metalness: 0 });
-    const fp = positionWorld.xz;
-    const slab = fract(fp.mul(1 / 2.4));
-    const joint = smoothstep(0.0, 0.015, slab.x).mul(smoothstep(0.0, 0.015, slab.y)).mul(0.12).add(0.88);
-    const w1 = sin(fp.x.mul(3.1).add(sin(fp.y.mul(2.3).add(time.mul(0.9))).mul(1.4)).add(time.mul(0.7)));
-    const w2 = sin(fp.y.mul(3.7).add(sin(fp.x.mul(1.9).sub(time.mul(0.8))).mul(1.6)).sub(time.mul(0.6)));
-    const caustic = pow(float(1).sub(abs(w1.add(w2).mul(0.5))), 6);
-    // By day the caustics brighten the lit floor (in its colour); after dark the pool's lights carry them (emissive).
-    floorMat.colorNode = texture(tex, fp.mul(1 / 3.2)).rgb.mul(vec3(0.42, 0.66, 0.7)).mul(joint).mul(caustic.mul(0.9).add(1));
-    floorMat.emissiveNode = vec3(0.55, 0.8, 0.85).mul(caustic.mul(0.18));
-    add(poolFloor, floorMat);
+    // Water: the pool, the film brimming on the table, and the upper bowl, all one dark mirror.
+    const waters = [
+      new THREE.RingGeometry(DRUM_R, P.inner, 96, 1).rotateX(-Math.PI / 2).translate(0, WATER_Y, 0),
+      new THREE.CircleGeometry(DRUM_R + 0.03, 96).rotateX(-Math.PI / 2).translate(0, TABLE_Y, 0),
+      new THREE.CircleGeometry(BOWL.rim - 0.14, 48).rotateX(-Math.PI / 2).translate(0, BOWL.y - 0.05, 0),
+    ];
+    const waterGeo = mergeGeometries(waters, false)!.translate(FOUNTAIN.x, 0, FOUNTAIN.z);
+    for (const g of waters) g.dispose();
+    addMesh(new THREE.Mesh(waterGeo, mirrorWaterMaterial({ slope: waterSlope, foam: waterFoam, uplight: waterLight, wall: waterWall, night })), 1);
 
-    // Sheets: thin open cones of streaking, see-through water falling from each bowl's lip into the one below. The
-    // streaks run down the sheet's uv and slide with time.
-    const sheets: THREE.BufferGeometry[] = [];
-    const lowerWater = [POOL_WATER + 0.02, BOWLS[0].y - 0.1, BOWLS[1].y - 0.1];
-    for (let i = 0; i < BOWLS.length; i++) {
-      const b = BOWLS[i]!;
-      const top = b.y - 0.02;
-      const bottom = lowerWater[i]!;
-      const rBottom = i === 0 ? b.rim + 0.6 : BOWLS[i - 1]!.rim - 0.5;
-      // Thread the sheet round only the lip's lower half so it reads as a skirt of falling threads.
-      sheets.push(new THREE.CylinderGeometry(b.rim + 0.02, Math.min(rBottom, b.rim + 0.5), top - bottom, 72, 1, true).translate(0, (top + bottom) / 2, 0));
-    }
-    const sheetMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
-    const sheetUv = uv();
-    // A thin, continuous curtain with irregular threads in it: each of 300 columns round the lip has its own width,
-    // brightness and fall speed, and its streaks break up as they fall, so it never reads as evenly spaced bars.
-    const col = floor(sheetUv.x.mul(300));
+    // Sheets: the drum's overflow, a short glassy skirt from its lip into the pool, and the veil from the bowl's rim to the
+    // table. Clear water with irregular bright threads sliding down it, catching the light at its edges; lit warm after dark.
+    const sheets = [
+      new THREE.CylinderGeometry(DRUM_R + 0.05, DRUM_R + 0.1, TABLE_Y - WATER_Y, 128, 1, true).translate(0, (TABLE_Y + WATER_Y) / 2, 0),
+      new THREE.CylinderGeometry(BOWL.rim + 0.08, VEIL_FOOT, BOWL.y - TABLE_Y, 96, 1, true).translate(0, (BOWL.y + TABLE_Y) / 2, 0),
+    ];
+    const sheetGeo = mergeGeometries(sheets, false)!.translate(FOUNTAIN.x, 0, FOUNTAIN.z);
+    for (const g of sheets) g.dispose();
+    const su = uv();
+    const col = floor(su.x.mul(360));
     const h1 = fract(sin(col.mul(12.9898)).mul(43758.5453));
     const h2 = fract(sin(col.mul(78.233)).mul(24634.6345));
-    const across = abs(fract(sheetUv.x.mul(300)).sub(0.5)).mul(2);
+    const across = abs(fract(su.x.mul(360)).sub(0.5)).mul(2);
     const thread = smoothstep(h1.mul(0.5).add(0.35), 0.0, across).mul(h2.mul(0.7).add(0.3));
-    const fall = fract(sheetUv.y.mul(h1.mul(2).add(1.5)).add(time.mul(h2.mul(1.2).add(1.1))).add(h1.mul(9)));
+    const fall = fract(su.y.mul(h1.mul(2).add(1.5)).add(time.mul(h2.mul(1.2).add(1.4))).add(h1.mul(9)));
     const broken = smoothstep(0.0, 0.25, fall).mul(smoothstep(1.0, 0.55, fall));
-    sheetMat.colorNode = vec3(0.86, 0.96, 1.0);
-    sheetMat.opacityNode = float(0.07).add(thread.mul(broken).mul(0.28)).mul(smoothstep(0.0, 0.15, sheetUv.y).mul(0.6).add(0.4));
-    add(mergeGeometries(sheets, false)!, sheetMat);
-    for (const g of sheets) g.dispose();
-
-    // Jets: each arc is a thin glassy tube along its ballistic path, with streaks of water racing along it, so it reads
-    // as a continuous rope of water the way a real jet does. A few fine beads break off it (below).
-    const jetGeos: THREE.BufferGeometry[] = [];
-    for (let j = 0; j < JETS; j++) {
-      const a = (j / JETS) * Math.PI * 2;
-      const dx = Math.cos(a);
-      const dz = Math.sin(a);
-      const near = j % 2 === 0;
-      const r0 = JET_R;
-      const r1 = near ? 2.7 : 3.1;
-      const flight = near ? 1.25 : 1.6;
-      const y0 = 0.6;
-      const y1 = BOWLS[0].y - 0.05;
-      const vh = (r0 - r1) / flight;
-      const vy = (y1 - y0 + 0.5 * GRAVITY * flight * flight) / flight;
-      const pts: THREE.Vector3[] = [];
-      for (let i = 0; i <= 14; i++) {
-        const t = (i / 14) * flight;
-        const r = r0 - vh * t;
-        pts.push(new THREE.Vector3(dx * r, y0 + vy * t - 0.5 * GRAVITY * t * t, dz * r));
-      }
-      jetGeos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 28, 0.026, 6, false));
-    }
-    const jets = mergeGeometries(jetGeos, false)!;
-    for (const g of jetGeos) g.dispose();
-    const jetUv = uv();
-    // Glassy: nearly clear through the middle of the rope and bright at its edges (Fresnel), with pulses racing along it.
-    const jetMat = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, roughness: 0.05, metalness: 0 });
-    const streak = fract(jetUv.x.mul(9).sub(time.mul(2.6)));
     const rim = pow(float(1).sub(abs(dot(normalView, positionViewDirection))), 2);
-    jetMat.colorNode = vec3(0.86, 0.95, 1.0);
-    jetMat.emissiveNode = vec3(0.16, 0.22, 0.26);
-    jetMat.opacityNode = smoothstep(0.0, 0.5, streak).mul(smoothstep(1.0, 0.7, streak)).mul(0.25).add(0.1).add(rim.mul(0.45)).mul(smoothstep(1.0, 0.85, jetUv.x));
-    add(jets, jetMat);
+    const sheetMat = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.05, metalness: 0 });
+    const lit = thread.mul(broken);
+    sheetMat.colorNode = vec3(0.86, 0.95, 1.0);
+    sheetMat.opacityNode = float(0.035).add(lit.mul(0.15)).add(rim.mul(0.16)).mul(smoothstep(0.0, 0.12, su.y).mul(0.4).add(0.6)).min(0.7);
+    sheetMat.emissiveNode = mix(vec3(0.1, 0.13, 0.15), vec3(1.0, 0.8, 0.5).mul(lit.mul(0.9).add(0.25)), night);
+    addMesh(new THREE.Mesh(sheetGeo, sheetMat), 2);
 
-    // Droplets: a few fine beads per jet flying the same arc, computed in the vertex shader.
-    // Each bead carries its jet's launch point, launch velocity and time offset as attributes.
-    const beadGeos: THREE.BufferGeometry[] = [];
-    const origin: number[] = [];
-    const vel: number[] = [];
-    for (let j = 0; j < JETS; j++) {
-      const a = (j / JETS) * Math.PI * 2;
-      const dx = Math.cos(a);
-      const dz = Math.sin(a);
-      const near = j % 2 === 0;
-      const r0 = JET_R;
-      const r1 = near ? 2.7 : 3.1;
-      const flight = near ? 1.25 : 1.6;
-      const y0 = 0.6;
-      const y1 = BOWLS[0].y - 0.05;
-      const vh = (r0 - r1) / flight;
-      const vy = (y1 - y0 + 0.5 * GRAVITY * flight * flight) / flight;
-      for (let k = 0; k < DROPS_PER_JET; k++) {
-        const bead = new THREE.OctahedronGeometry(0.018 + (k % 3) * 0.006, 0);
-        beadGeos.push(bead);
-        const n = bead.attributes.position!.count;
-        for (let v = 0; v < n; v++) {
-          origin.push(dx * r0, y0, dz * r0, flight);
-          vel.push(-dx * vh, vy, -dz * vh, (k + (j % 3) * 0.3) / DROPS_PER_JET);
+    // The geysers, swelling in turn round the drum, and the arcs that feed them.
+    addMesh(geyserMesh(GEYSERS, lean, night), 2);
+    addMesh(arcMesh(ARCS, lean, night), 3);
+
+    if (!lean) {
+      // Spray off the arcs and the geysers' crowns, and drips off the bowl's rim.
+      const spray = new Spray();
+      let seed = 23;
+      const rnd = (): number => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+      for (const a of ARCS) spray.arc(a, 5, rnd);
+      for (const g of GEYSERS) spray.crown(g, rnd, WATER_Y);
+      addMesh(spray.build(night), 3);
+
+      // Mist round each geyser's base, along the drum's foot, and where the veil meets the table.
+      const spots: [number, number, number, number][] = [];
+      for (const g of GEYSERS) {
+        for (let k = 0; k < 3; k++) {
+          const ang = (k / 3) * Math.PI * 2 + g.phase * 5;
+          spots.push([g.x + Math.cos(ang) * (g.r + 0.35), WATER_Y + 0.1, g.z + Math.sin(ang) * (g.r + 0.35), 0.75 + g.h * 0.15]);
         }
       }
-    }
-    const beads = mergeGeometries(beadGeos, false)!;
-    for (const g of beadGeos) g.dispose();
-    beads.setAttribute('aOrigin', new THREE.Float32BufferAttribute(origin, 4));
-    beads.setAttribute('aVel', new THREE.Float32BufferAttribute(vel, 4));
-    const aOrigin = attribute('aOrigin', 'vec4');
-    const aVel = attribute('aVel', 'vec4');
-    const phase = fract(time.mul(0.55).add(aVel.w));
-    const t = phase.mul(aOrigin.w);
-    const flightPos = vec3(aOrigin.x.add(aVel.x.mul(t)), aOrigin.y.add(aVel.y.mul(t)).sub(t.mul(t).mul(0.5 * GRAVITY)), aOrigin.z.add(aVel.z.mul(t)));
-    const beadMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-    beadMat.positionNode = positionGeometry.add(flightPos);
-    beadMat.colorNode = vec3(0.92, 0.98, 1.0);
-    beadMat.opacityNode = float(0.7).mul(smoothstep(0.0, 0.06, phase));
-    // The beads' bounds are a point at the origin (they move in the shader), so never cull them.
-    add(beads, beadMat).frustumCulled = false;
-
-    // Mist: soft camera-facing puffs where the jets land and on the top bowl, drifting up and thinning out.
-    const puffs: THREE.BufferGeometry[] = [];
-    const centres: number[] = [];
-    const phases: number[] = [];
-    const spots: [number, number, number][] = [];
-    for (let i = 0; i < 18; i++) spots.push([Math.cos((i / 18) * Math.PI * 2) * 2.9, BOWLS[0].y + 0.1, Math.sin((i / 18) * Math.PI * 2) * 2.9]);
-    for (let i = 0; i < 8; i++) spots.push([Math.cos((i / 8) * Math.PI * 2) * 1.7, BOWLS[1].y, Math.sin((i / 8) * Math.PI * 2) * 1.7]);
-    for (let i = 0; i < 20; i++) spots.push([Math.cos((i / 20) * Math.PI * 2) * JET_R, POOL_WATER + 0.12, Math.sin((i / 20) * Math.PI * 2) * JET_R]);
-    spots.forEach(([x, y, z], i) => {
-      const quad = new THREE.PlaneGeometry(1, 1);
-      puffs.push(quad);
-      for (let v = 0; v < 4; v++) {
-        centres.push(x, y, z);
-        phases.push((i * 0.37) % 1);
+      for (let i = 0; i < 14; i++) {
+        const ang = (i / 14) * Math.PI * 2;
+        spots.push([FOUNTAIN.x + Math.cos(ang) * (DRUM_R + 0.3), WATER_Y + 0.08, FOUNTAIN.z + Math.sin(ang) * (DRUM_R + 0.3), 0.7]);
       }
-    });
-    const mist = mergeGeometries(puffs, false)!;
-    for (const g of puffs) g.dispose();
-    mist.setAttribute('aCentre', new THREE.Float32BufferAttribute(centres, 3));
-    mist.setAttribute('aPhase', new THREE.Float32BufferAttribute(phases, 1));
-    const mistMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-    const aCentre = attribute('aCentre', 'vec3');
-    const aPhase = attribute('aPhase', 'float');
-    const life = fract(time.mul(0.22).add(aPhase));
-    const size = mix(float(0.9), float(2.2), life);
-    const rise = vec3(0, life.mul(0.9), 0);
-    const view = modelViewMatrix.mul(vec4(aCentre.add(rise), 1));
-    mistMat.vertexNode = cameraProjectionMatrix.mul(vec4(view.x.add(positionGeometry.x.mul(size)), view.y.add(positionGeometry.y.mul(size)), view.z, 1));
-    mistMat.colorNode = vec3(0.9, 0.96, 1.0);
-    mistMat.opacityNode = smoothstep(0.5, 0.0, length(uv().sub(0.5))).mul(float(0.16).mul(float(1).sub(life)));
-    const mistMesh = add(mist, mistMat);
-    mistMesh.frustumCulled = false;
-    mistMesh.renderOrder = 2;
+      for (let i = 0; i < 8; i++) {
+        const ang = ((i + 0.5) / 8) * Math.PI * 2;
+        spots.push([FOUNTAIN.x + Math.cos(ang) * VEIL_FOOT, TABLE_Y + 0.08, FOUNTAIN.z + Math.sin(ang) * VEIL_FOOT, 0.6]);
+      }
+      addMesh(mistMesh(spots, night), 4);
+    }
   }
 
   dispose(): void {
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
-    for (const t of this.textures) t.dispose();
     this.group.removeFromParent();
   }
 }
