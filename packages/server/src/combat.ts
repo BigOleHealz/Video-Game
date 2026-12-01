@@ -1437,6 +1437,21 @@ export class Combat {
     return true;
   }
 
+  /**
+   * Destroys a vehicle outright, now: the hook for anything that kills it in one go (a missile's hit on an aircraft, a
+   * scripted kill). It goes up where it is, credited to `attacker`, exactly as if its burn had run out: whoever is
+   * aboard dies, an aircraft in the air falls as a wreck and goes off again where it lands (crashWrecks), and the blast
+   * goes out to every client, which breaks the airframe up and draws the fireball (client aircraft-view.ts, fx.airBlast).
+   * Returns false if there was nothing to destroy (no such vehicle, or a wreck already).
+   */
+  destroyVehicle(id: number, tick: number, attacker = 0): boolean {
+    const v = this.sim.vehicles.get(id);
+    if (!v || v.wrecked) return false;
+    if (attacker && attacker !== v.driver) this.vehicleAttacker.set(id, attacker);
+    this.explode(v, tick);
+    return true;
+  }
+
   /** Vehicle damage from any source. At zero the car catches fire, then explodes BURN_TICKS later. */
   damageVehicle(id: number, amount: number, tick: number, attacker = 0, kind: DamageKind = 'bullet'): void {
     const v = this.sim.vehicles.get(id);
