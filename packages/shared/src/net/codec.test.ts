@@ -4,7 +4,7 @@ import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -251,12 +251,14 @@ describe('codec', () => {
 
   it('round-trips a car crushed under a tank beside its fuel and flat tyres', () => {
     const car = { id: 1, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 0, wrecked: true, occupant: 0, police: false, siren: false, fuel: 100 };
-    const vehicles = [car, { ...car, id: 2, crushed: true, flats: 15, fuel: 0 }, { ...car, id: 3, crushed: true, fuel: 100 }];
+    const vehicles = [car, { ...car, id: 2, crushed: true, flats: 15, fuel: 0, crush: 2 ** 47 + 2 ** 30 + 9 }, { ...car, id: 3, crushed: true, fuel: 100 }];
     const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles, chunks: [], shots: [], blasts: [], peds: [] }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     expect(decoded.vehicles.map((v) => v.crushed)).toEqual([undefined, true, true]);
     expect(decoded.vehicles.map((v) => v.flats)).toEqual([undefined, 15, undefined]);
     expect(decoded.vehicles.map((v) => v.fuel)).toEqual([100, 0, 100]);
+    // Where the tank went over it: all 48 bits of the grid.
+    expect(decoded.vehicles.map((v) => v.crush)).toEqual([undefined, 2 ** 47 + 2 ** 30 + 9, undefined]);
   });
 
   it('round-trips a player\'s aim pitch to under a degree, and leaves level aim off', () => {
@@ -669,6 +671,16 @@ describe('prop state', () => {
     const m: PropStateMessage = { type: MessageType.PropState, revision: 12, knocked: [{ id: 0, at: 4000, vx: 10.25, vz: -3.5 }, { id: 83, at: 4100, vx: -0.01, vz: 0 }] };
     expect(decode(encode(m))).toEqual(m);
     expect(decode(encode({ ...m, knocked: [] }))).toEqual({ ...m, knocked: [] });
+    const bytes = new Uint8Array(encode(m));
+    expect(() => decode(bytes.slice(0, bytes.length - 3).buffer)).toThrow(ProtocolError);
+  });
+});
+
+describe('wall state', () => {
+  it('round-trips broken wall panels on the centimetre grid, and refuses a truncated list', () => {
+    const m: WallStateMessage = { type: MessageType.WallState, revision: 7, broken: [{ id: 3, at: 90000, vx: 12.5, vz: -0.75 }, { id: 41, at: 90001, vx: 0, vz: 4.02 }] };
+    expect(decode(encode(m))).toEqual(m);
+    expect(decode(encode({ ...m, broken: [] }))).toEqual({ ...m, broken: [] });
     const bytes = new Uint8Array(encode(m));
     expect(() => decode(bytes.slice(0, bytes.length - 3).buffer)).toThrow(ProtocolError);
   });

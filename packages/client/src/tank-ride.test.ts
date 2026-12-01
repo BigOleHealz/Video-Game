@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TANK, VehicleModel } from '@game/shared';
-import { CRUSHED_TOP, rideOver, TankRide } from './tank-ride';
+import { CRUSHED_TOP, INTACT_TOP, rideOver, TankRide } from './tank-ride';
 
 const flatCar = (x: number, z: number) => ({ x, z, c: 1, s: 0, hw: 1.05, hl: 2.4 });
 
@@ -37,5 +37,24 @@ describe('tank riding over crushed cars', () => {
     let b = a;
     for (let i = 0; i < 60; i++) ride.apply((b = [{ ...tank }]), cars, 1 / 60);
     expect(b[0]!.y).toBeGreaterThan(CRUSHED_TOP * 0.9);
+  });
+
+  it('stands higher on a car that has not caved in yet, and drops as it gives way', () => {
+    const across = { x: 0, z: 0, c: 1, s: 0, hw: 1.05, hl: 4 };
+    const whole = rideOver({ x: 0, z: 0, yaw: Math.PI / 2 }, [{ ...across, cells: new Array(24).fill(0) }]);
+    const half = rideOver({ x: 0, z: 0, yaw: Math.PI / 2 }, [{ ...across, cells: new Array(24).fill(0.75) }]);
+    const mashed = rideOver({ x: 0, z: 0, yaw: Math.PI / 2 }, [{ ...across, cells: new Array(24).fill(1) }]);
+    expect(whole.lift).toBeCloseTo(INTACT_TOP, 5);
+    expect(half.lift).toBeLessThan(whole.lift);
+    expect(half.lift).toBeGreaterThan(mashed.lift);
+    expect(mashed.lift).toBeCloseTo(CRUSHED_TOP, 5);
+  });
+
+  it('pitches and rolls on each track: one corner up on the car tips the hull toward the others', () => {
+    // A car under the front left of the hull only.
+    const corner = rideOver({ x: 0, z: 0, yaw: 0 }, [{ x: -TANK.halfWidth * 0.83, z: -TANK.halfLength + 0.6, c: 1, s: 0, hw: 0.5, hl: 0.8, cells: new Array(24).fill(1) }]);
+    expect(corner.lift).toBeCloseTo(CRUSHED_TOP / 4, 5);
+    expect(corner.pitch).toBeLessThan(0);
+    expect(corner.roll).toBeGreaterThan(0);
   });
 });

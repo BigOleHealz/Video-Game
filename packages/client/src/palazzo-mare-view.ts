@@ -688,6 +688,11 @@ export class PalazzoMareView {
 
 
   /** Each frame: draw within range, wake the textures, build or free the interior, open doors for people at them. */
+  /** A breakable wall's material by surface (shared MARE_WALLS): the coral and travertine of the rest of the estate. */
+  wallMaterial(surface: string): THREE.Material | undefined {
+    return this.palette.mats.get(surface as MareMat);
+  }
+
   update(dt: number, camera: { x: number; z: number }, people: readonly { x: number; y?: number; z: number }[]): void {
     this.lastCamera.x = camera.x;
     this.lastCamera.z = camera.z;

@@ -1,4 +1,5 @@
 import type { StaticBox } from '../casino/geometry';
+import { WALL_STRENGTH, type WallRun } from '../breakable-walls';
 import type { Pit } from '../leisure/beach-club';
 import { casaUpstairs } from './casa-luma-upstairs';
 import type { HouseDraft, HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSurface } from './houses';
@@ -62,6 +63,32 @@ export const CASA_PALMS: readonly { x: number; z: number }[] = [
 ];
 /** The perimeter wall along the street sides. */
 export const CASA_WALL_HEIGHT = 1.5;
+const CASA_WALL_THICK = 0.5;
+const CASA_HEDGE_HEIGHT = 2.1;
+
+/**
+ * The perimeter wall as breakable runs: along the lot's north edge on the middle street either side of the gate, and
+ * down its east edge (travertine, 1.5 m, a garden wall's strength), and the clipped hedges just inside it, which any
+ * car pushes through.
+ */
+export const CASA_WALLS: readonly WallRun[] = (() => {
+  const L = CASA_LOT;
+  const t = CASA_WALL_THICK;
+  // A thin travertine coping a little proud of both faces.
+  const cap = { surface: 'travertine', height: 0.08, thick: t + 0.1 };
+  const run = (alongX: boolean, line: number, from: number, to: number): WallRun => ({ owner: 'casa', alongX, line, from, to, thick: t, height: CASA_WALL_HEIGHT, surface: 'travertine', cap, strength: WALL_STRENGTH.garden });
+  const hedge = (alongX: boolean, line: number, from: number, to: number): WallRun => ({ owner: 'casa', alongX, line, from, to, thick: 1, height: CASA_HEDGE_HEIGHT, surface: 'hedge', strength: WALL_STRENGTH.hedge });
+  return [
+    run(true, L.north + t / 2, L.west, CASA_GATE.x - CASA_GATE.half - 0.5),
+    run(true, L.north + t / 2, CASA_GATE.x + CASA_GATE.half + 0.5, L.east),
+    run(false, L.east - t / 2, L.north + t, -370.3),
+    // The hedges just inside: a metre thick, 2.1 m tall.
+    hedge(true, L.north + t + 0.5, L.west + 4, CASA_GATE.x - CASA_GATE.half - 0.5),
+    hedge(true, L.north + t + 0.5, CASA_GATE.x + CASA_GATE.half + 0.5, L.east - t),
+    hedge(false, L.east - t - 0.5, L.north + t + 1, -404.5),
+    hedge(false, L.east - t - 0.5, -397, -371),
+  ];
+})();
 
 /** The island's bar stools, along x, 0.4 m south of its overhang. */
 export const KITCHEN_STOOLS: readonly number[] = [-58.2, -56.95, -55.7, -54.45];
@@ -285,17 +312,10 @@ export function casaLuma(): HouseDraft {
 
   // ---- The grounds -------------------------------------------------------------------------------------------------
   const L = CASA_LOT;
-  const wallTop = CASA_WALL_HEIGHT;
-  // The perimeter: a travertine wall along the street sides, the gate opening in it on the middle street.
-  add(boxPart('travertine', L.west, CASA_GATE.x - CASA_GATE.half - 0.5, L.north, L.north + 0.5, 0, wallTop, true, { alongX: true, side: -1 }));
-  add(boxPart('travertine', CASA_GATE.x + CASA_GATE.half + 0.5, L.east, L.north, L.north + 0.5, 0, wallTop, true, { alongX: true, side: -1 }));
-  add(boxPart('travertine', L.east - 0.5, L.east, L.north + 0.5, -370.3, 0, wallTop, true, { alongX: false, side: 1 }));
-  // Clipped hedges inside the street walls, a green mass over them seen from the street.
-  const H = 2.1;
-  add(boxPart('hedge', L.west + 4, CASA_GATE.x - CASA_GATE.half - 0.5, L.north + 0.5, L.north + 1.5, 0, H));
-  add(boxPart('hedge', CASA_GATE.x + CASA_GATE.half + 0.5, L.east - 0.5, L.north + 0.5, L.north + 1.5, 0, H));
-  add(boxPart('hedge', L.east - 1.5, L.east - 0.5, L.north + 1.5, -404.5, 0, H));
-  add(boxPart('hedge', L.east - 1.5, L.east - 0.5, -397, -371, 0, H));
+  // The perimeter: a travertine wall along the street sides, the gate opening in it on the middle street. It breaks
+  // (breakable-walls.ts), so it is drawn and collided as panels from CASA_WALLS rather than as parts.
+  // Clipped hedges inside the street walls, a green mass over them seen from the street: breakable runs too
+  // (CASA_WALLS), so a car through the wall carries on through the hedge.
   // The gate piers, taller, in bronze-capped travertine.
   for (const s of [-1, 1]) {
     const x = CASA_GATE.x + s * (CASA_GATE.half + 0.25);
@@ -394,6 +414,7 @@ export function casaLuma(): HouseDraft {
       { x: -32, y: 6.9, z: -414 },
       { x: -28, y: 3.4, z: -409.5 },
     ],
+    walls: CASA_WALLS,
     bounds: { west: G.west - 1, east: G.east + 1, north: U.north - 1, south: U.south + 1, top: CASA_ROOF + 0.5 },
   };
 }
