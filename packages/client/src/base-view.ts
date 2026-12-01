@@ -11,6 +11,7 @@ import {
   FLAGPOLE,
   FLOODLIGHT_HEIGHT,
   FLOODLIGHTS,
+  bundBoxes,
   FUEL_BUND,
   FUEL_TANKS,
   GATE_X,
@@ -745,8 +746,10 @@ export class BaseView {
       parts.metal.push(cylinder(t.x, t.z, t.r, t.r * 0.25, t.h, t.h + 0.6, 0xd7d8d3, 24));
       parts.metal.push(box(t.x + t.r - 0.05, t.x + t.r + 0.35, 0.1, t.h + 0.2, t.z - 0.25, t.z + 0.25, STEEL));
     }
-    for (const [x0, x1, z0, z1] of [[FUEL_BUND.west, FUEL_BUND.east, FUEL_BUND.north, FUEL_BUND.north + 0.3], [FUEL_BUND.west, FUEL_BUND.east, FUEL_BUND.south - 0.3, FUEL_BUND.south], [FUEL_BUND.west, FUEL_BUND.west + 0.3, FUEL_BUND.north, FUEL_BUND.south], [FUEL_BUND.east - 0.3, FUEL_BUND.east, FUEL_BUND.north, FUEL_BUND.south]] as const) parts.concrete.push(box(x0, x1, 0, FUEL_BUND.h, z0, z1, 0xd2cec4));
-    parts.metal.push(box(FUEL_BUND.west - 6, FUEL_BUND.west, 0.5, 0.75, -313.2, -312.9, 0xc9b23a));
+    // The bund walls and their step-overs: the same boxes the server collides with.
+    for (const q of bundBoxes()) parts.concrete.push(box(q.x - q.hx, q.x + q.hx, q.y - q.hy, q.y + q.hy, q.z - q.hz, q.z + q.hz, 0xd2cec4));
+    // The fill point: a short yellow pipe out through the west wall to a hose coupling on the pad.
+    parts.metal.push(box(FUEL_BUND.west - 0.8, FUEL_BUND.west + 0.3, 0.45, 0.6, -313.2, -313.05, 0xc9b23a), box(FUEL_BUND.west - 0.95, FUEL_BUND.west - 0.75, 0, 0.75, -313.3, -312.95, STEEL));
 
     // Radio mast: a three-legged lattice tapering to the top, with a red light (lit at night).
     const mh = RADIO_MAST.h;

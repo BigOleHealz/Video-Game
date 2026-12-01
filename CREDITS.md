@@ -1062,6 +1062,87 @@ https://creativecommons.org/publicdomain/zero/1.0/
 Furniture for Lantern Point's walk-in mansions (packages/client/src/estate-houses.ts). 1k glTF, floor at y = 0, front facing +Z.
 Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
 
+## props/casino/supper-tub-chair
+
+"Black Leather Tub Armchair" by bigshape
+https://sketchfab.com/3d-models/black-leather-tub-armchair-0df27ac6c90643a5bd0e003fc3ce62fe
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+Converted by tools/assets/src/import-model.ts. Reduced to 3,000 triangles.
+
+## props/casino/grand-piano
+
+"Grand Piano" by Raphael Baget (Raphael.Baget)
+https://sketchfab.com/3d-models/grand-piano-77ef2018382f4165a65372e594ed538e
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+Converted by tools/assets/src/import-model.ts.
+
+## props/casino/wine-bottle-glass
+
+"Wine Bottle and Glass" by JoeDev
+https://sketchfab.com/3d-models/wine-bottle-and-glass-13027525814d4c4ea07d4e12549cb9ef
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+Converted by tools/assets/src/import-model.ts.
+
+## props/casino/floor-lamp-brass
+
+"Classic Brass Floor Lamp | Free" by Paulo Petrone (paulopetrone)
+https://sketchfab.com/3d-models/classic-brass-floor-lamp-free-6a622c7295c64317bcf8166ff23f9aa5
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+Converted by tools/assets/src/import-model.ts.
+
+## props/casino/sconce-deco
+
+"Art deco wall sconce light" by dibyaranjanswain.42005
+https://sketchfab.com/3d-models/art-deco-wall-sconce-light-3eb947de8c9246debdef3ce43cd5ffcf
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+Converted by tools/assets/src/import-model.ts.
+
+## props/casino/lounge-sofa-red
+
+"Luxurious royal sofa with pillows, two seats." by klava88
+https://sketchfab.com/3d-models/luxurious-royal-sofa-with-pillows-two-seats-a54b2ac109d146fb80cfc37c9da26cfb
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+Converted by tools/assets/src/import-model.ts.
+
+## props/casino/bar-stool-leather
+
+"Leather High Bar Stool" by Nosakhae (NosTeam)
+https://sketchfab.com/3d-models/leather-high-bar-stool-b117e9bb6647471cbba974430dfd3726
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+Converted by tools/assets/src/import-model.ts.
+
+## Casino interior materials (ambientCG, CC0)
+
+marble-white Marble021, marble-black Marble016, marble-checker Tiles074, walnut Wood066, velvet Fabric026, carpet Carpet016, onyx Onyx015 (https://ambientcg.com/view?id=<asset>). Imported by tools/assets/src/import-materials.ts.
+
+## props/casino/slot-machine
+
+"Slot-machine" by nermin
+https://sketchfab.com/3d-models/slot-machine-b853ed93538a4405949800ab501606d8
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The source holds two machines side by side; only the left one (its own cabinet and art) is kept, so one model is one machine. Scaled to 1.65 m tall.
+Converted by tools/assets/src/import-model.ts.
+
+## props/casino/blackjack-table
+
+"Blackjack Table" by Ravi Jangid (ravijangid.rv)
+https://sketchfab.com/3d-models/blackjack-table-baf7e3cbd14140ca81ea1a79d28fb635
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. Scaled to 2.65 m wide (felt at about 0.92 m).
+Converted by tools/assets/src/import-model.ts.
+
+## environments/music-hall
+
+"Music Hall 01" by Sergej Majboroda, Poly Haven
+https://polyhaven.com/a/music_hall_01
+Licensed CC0 1.0 Universal (public domain)
+
+The 1k HDR, used as the casino interior's image-based light.
+
 ## props/street/bin
 
 "Metal Trash Can" by GurJas Studios, from Poly Haven
@@ -1111,6 +1192,22 @@ https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. A photoscanned single-head meter on its post, 1.45 m tall, floor at y = 0. A knockable curbside prop that bends over at its foot.
 Converted by tools/assets/src/import-model.ts (512 px textures, 2,000 triangles).
+
+## props/casino/statue-marble-amphora
+
+"Girl With Amphora - Statue" by 3dhdscan
+https://sketchfab.com/3d-models/71edd9efc26548758924ec455ac4a197
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+A marble garden statue for the casino's garden. Reduced from 15,900 to 12,000 triangles, 2.3 m tall, 1024 px textures, feet on y = 0. Converted by tools/assets/src/import-model.ts.
+
+## props/casino/urn-garden
+
+"Garden Urn" by longtail
+https://sketchfab.com/3d-models/c0c7f5fa24704a23b0f3cbdd689b8176
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+A stone urn for the casino's garden walks. 4,300 triangles, 1.2 m tall, 512 px textures. Converted by tools/assets/src/import-model.ts.
 
 ## military/control-tower
 
