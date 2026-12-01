@@ -61,6 +61,17 @@ describe('Estates', () => {
     expect(s.y).toBeGreaterThan(CASA_UPPER_FLOOR - 0.1);
   });
 
+  it('walks straight from the great room through the study door to the safe pad', () => {
+    const { s, put, tick } = setup();
+    // The study door (x -31, z -402.1..-400.5) lines up with the aisle between the desk and the reading chair, so the
+    // safe is one straight walk from the great room (a dog-leg round the desk's end stalled players on slow clients).
+    for (const z of [-401.8, -401.3, -400.8]) {
+      put(-32.5, z);
+      for (let i = 0; i < 150 && Math.hypot(-26.15 - s.x, -401.5 - s.z) > 0.3; i++) tick(0, -1, Math.atan2(-(-26.15 - s.x), -(-401.5 - s.z)));
+      expect(Math.hypot(s.x + 26.15, s.z + 401.5), `from z ${z}`).toBeLessThan(0.5);
+    }
+  });
+
   it('swims in Casa Luma\'s infinity pool', () => {
     const { s, put, tick } = setup();
     // The terrace north of the deep end, walking south into the water.

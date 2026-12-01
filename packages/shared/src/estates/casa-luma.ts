@@ -158,7 +158,7 @@ export function casaLuma(): House {
   add(boxPart('bronze', G.east, G.east + 2.2, -412.6, -406.8, 3.7, 3.82, false));
   // The study: walnut walls off the foyer and the stair hall, a sliding walnut-framed door from the hall.
   addRun(true, -405, -31, G.east - 0.18, 0, CASA_CEILING, -1, 'walnut');
-  wall(false, -31, -405, G.south - 0.06, 0, CASA_CEILING, -1, [[-403.6, -402, 'door']], 'walnut');
+  wall(false, -31, -405, G.south - 0.06, 0, CASA_CEILING, -1, [[-402.1, -400.5, 'door']], 'walnut');
   // The great room's fireplace: a backlit onyx wall standing proud of the travertine, the fire in a slot at its foot.
   add(boxPart('onyx', -47, -41, G.north + 0.18, G.north + 0.42, 0, CASA_CEILING, true, { alongX: true, side: 1 }));
   add(boxPart('steel', -46, -42, G.north + 0.41, G.north + 0.44, 0.35, 0.75, false));
@@ -289,8 +289,8 @@ export function casaLuma(): House {
     piece('estate/plant-potted', -26.2, -406.0, 0, 0.6, 0.6, 1.4),
     piece('estate/pendant-globe', -28.5, -409.5, 0, 0.43, 0.43, 0.95, ceil - 0.95, false),
     // The study: lounge chairs by the glass, a leather ottoman; the desk is part of the room (parts above).
-    piece('estate/armchair-modern', -29.8, -399.4, Math.PI, 0.82, 0.99, 1.02),
-    piece('estate/ottoman-leather', -28.2, -399.4, 0, 0.88, 0.62, 0.45),
+    piece('estate/armchair-modern', -29.8, -398.8, Math.PI, 0.82, 0.99, 1.02),
+    piece('estate/ottoman-leather', -28.2, -398.8, 0, 0.88, 0.62, 0.45),
     // Upstairs: the lounge over the court, the master suite at the cantilever's end.
     piece('casa/sofa', -32, -417.6, 0, 2.74, 0.92, 1.0, u0),
     piece('casa/coffee-table', -32, -415.4, 0, 1.2, 1.2, 0.37, u0),
