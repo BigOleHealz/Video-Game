@@ -1140,6 +1140,7 @@ export class Weapons {
     const id = -1;
     const v = this.view(id, holder);
     v.guns[Weapon.Sidearm]!.visible = true;
+    holder.traverse((o) => { o.frustumCulled = false; });
     scene.add(holder);
     await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('weapon warm-up failed', e));
     await warmupFrames(renderer, 2, ready);
