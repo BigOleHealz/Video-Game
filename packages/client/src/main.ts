@@ -83,6 +83,7 @@ import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-s
 import { PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
+import { AircraftPanel, type AircraftKind } from './aircraft-controls';
 import { AircraftView, type AircraftPose } from './aircraft-view';
 import { LockHud } from './lock-hud';
 import { ArmorView, type ArmorPose } from './armor-view';
@@ -787,6 +788,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
   const hud = new Hud();
+  const aircraftPanel = new AircraftPanel(document.body);
   const lockHud = new LockHud();
   /** The casino table as the server last described it, while we are inside the gaming room. */
   let casino: CasinoStateMessage | null = null;
@@ -2605,6 +2607,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const seekerJet = own && aircraftLauncher(own)?.kind === RocketKind.Missile && (selfSnap?.health ?? 0) > 0 ? own : null;
     const seeker = seekerJet ? { ...seekerFrame(seekerJet, input.yaw, input.pitch), skip: seekerJet.id } : null;
     const threatened = own ? { x: own.x, y: own.y + (isAircraft(own) ? aircraftSpec(own).centre : 1), z: own.z } : self ? { x: self.x, y: self.y + 1, z: self.z } : null;
+    {
+      const kind: AircraftKind | null = own && isAircraft(own) ? (isJet(own) ? 'f35' : aircraftGun(own) ? 'apache' : 'blackhawk') : null;
+      aircraftPanel.update(kind && (selfSnap?.health ?? 0) > 0 ? { kind, hover: !!own && isJet(own) && hoverSet(own), gun: input.firing, rockets: input.wantsScope, lock: lockHud.state } : null);
+    }
     lockHud.update(seeker, seekerJet ? lockTargets(vehicles.filter((v) => v.id !== seekerJet.id), helis) : [], estimatedTick, camera, !!threatened && (selfSnap?.health ?? 0) > 0 && rocketsView.incoming(threatened, playerId));
     spears.update(frameDt);
     bags.update(frameDt);
@@ -2901,6 +2907,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     input.dispose();
     unmountTouch?.();
     unmountStats?.();
+    aircraftPanel.dispose();
     hud.dispose();
     lockHud.dispose();
     casinoUi.dispose();
