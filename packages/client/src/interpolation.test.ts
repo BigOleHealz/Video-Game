@@ -40,6 +40,17 @@ describe('SnapshotBuffer', () => {
     expect(buffer.sampleVehicles(15, 1 / 30)[0]!.x).toBeCloseTo(1 + 4 * 3 / 30);
   });
 
+  it('turns a tank\'s turret the short way round between snapshots, and blends its gun', () => {
+    const tank = (turret: number, gun: number) => ({ id: 6, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100, model: 6, turret, gun });
+    const buffer = new SnapshotBuffer();
+    buffer.push(10, [], [tank(3, 0)]);
+    buffer.push(12, [], [tank(-3, 0.2)]);
+    const [v] = buffer.sampleVehicles(11, 1 / 30);
+    // Through ±π, not back through 0.
+    expect(Math.abs(v!.turret!)).toBeGreaterThan(3);
+    expect(v!.gun).toBeCloseTo(0.1);
+  });
+
   it('rolls a tumbling car over the short way, through upside down, and does not blend a re-said pose', () => {
     const car = (yaw: number, pitch: number, roll: number) => ({ id: 5, x: 0, y: 0, z: 0, yaw, speed: 0, lateral: 0, spin: 0, steer: 0, pitch, pitchRate: 0, roll, rollRate: 0, driver: 0, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100 });
     const buffer = new SnapshotBuffer();

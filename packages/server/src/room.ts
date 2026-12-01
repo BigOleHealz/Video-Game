@@ -52,6 +52,8 @@ import {
   DENT_PER_MS,
   DENT_SPEED,
   isBoat,
+  isTank,
+  TANK_CRUSH_SPEED,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -226,7 +228,9 @@ export class Room {
       const hard = carHitSeverity(closing, carSpec(other).mass, carSpec(v).mass);
       // The car that was hit dents where it was struck (the hitter dents through its own crash hook).
       if (hard > DENT_SPEED && !isBoat(other)) dentVehicle(other, nx, nz, (hard - DENT_SPEED) * DENT_PER_MS);
-      if (hard > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (hard - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver);
+      if (hard > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (hard - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver, 'crash');
+      // A tank driving into a car rolls up onto it: the roof caves in flat and it's done for.
+      if (isTank(v) && !isTank(other) && !isBoat(other) && !other.wrecked && closing > TANK_CRUSH_SPEED) this.combat.crush(other, this.tick, v.driver);
       // Police cruisers keep driving through contact (ramming is the point); roadblock cars get shunted.
       if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED && (!other.police || this.pursuit.isRoadblock(other.id))) other.ai = false;
     };
@@ -235,7 +239,7 @@ export class Room {
       const prop = this.sim.props.props[id]!;
       const damage = knockDamage(prop.kind, incoming);
       if (damage <= 0) return;
-      this.combat.damageVehicle(v.id, damage, this.tick);
+      this.combat.damageVehicle(v.id, damage, this.tick, 0, 'crash');
       // And a visible dent where it hit (shared/dents.ts), about a 10 m/s wall hit's for a lamp at speed.
       if (!isBoat(v)) dentVehicle(v, prop.x - v.x, prop.z - v.z, damage * KNOCK_DENT_PER_DAMAGE);
     };
@@ -720,6 +724,7 @@ export class Room {
       ...(v.dents ? { dents: v.dents } : {}),
       ...(v.flats ? { flats: v.flats } : {}),
       ...(v.vy !== undefined ? { vy: v.vy } : {}),
+      ...(isTank(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
     }));
   }
 }
