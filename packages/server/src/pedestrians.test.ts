@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, initPhysics, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, BLAST_RADIUS, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH } from '@game/shared';
+import { Buttons, initPhysics, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, BLAST_RADIUS, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH, PropKind } from '@game/shared';
 import { Room } from './room';
 import { HONK_AFTER_TICKS } from './traffic';
 import { CALL_TICKS, COWER_CHANCE, LOITER_MIN_TICKS } from './pedestrians';
@@ -8,6 +8,12 @@ import { CALL_TICKS, COWER_CHANCE, LOITER_MIN_TICKS } from './pedestrians';
 const LONG_SIM = 20_000;
 
 beforeAll(() => initPhysics());
+
+/** Takes the street's palms and signal poles (shared props.ts) out of a scene that isn't about them. */
+function clearPoles(room: Room): void {
+  for (const q of room.sim.props.props) if (q.kind === PropKind.Palm || q.kind === PropKind.Signal) room.sim.physics.setPropStanding(q.id, false);
+}
+
 
 const run = (room: Room, ticks: number, each?: () => void) => {
   for (let i = 0; i < ticks; i++) {
@@ -149,6 +155,8 @@ describe('pedestrians', () => {
     const id = room.peds.spawn(node.id, true);
     const ped = room.peds.peds.get(id)!;
     ped.speed = 0;
+    // A scene about the hit, not the street: the palms and signal poles along the curb would stop the car first.
+    clearPoles(room);
     const car = room.sim.vehicles.get(1)!;
     room.sim.setVehicle({ ...car, x: ped.x, z: ped.z + 6, yaw: 0, speed: 12 });
     run(room, 20, () => (ped.speed = 0));
@@ -183,6 +191,8 @@ describe('pedestrians', () => {
     const id = room.peds.spawn(room.peds.nodes[0]!.id, true);
     const ped = room.peds.peds.get(id)!;
     ped.speed = 0;
+    // A scene about the hit, not the street: the palms and signal poles along the curb would stop the car first.
+    clearPoles(room);
     const car = room.sim.vehicles.get(1)!;
     room.sim.setVehicle({ ...car, x: ped.x, z: ped.z + 6, yaw: 0, speed: 8 });
     let hitTick = 0;

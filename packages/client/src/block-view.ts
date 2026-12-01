@@ -1,9 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bridgeBounds, bridgesOf, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, EAST_QUAY, edgeOf, PALMA_QUAY, TERRACE_PIT, shoreEdges, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
+import { bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, EAST_QUAY, edgeOf, PALMA_QUAY, TERRACE_PIT, shoreEdges, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { sandParts, shoreMaterial } from './beach-shore';
-import { lawnEdges, lawnRects } from './ground-zones';
+
 
 /**
  * GREYBOX for the slice while the building kit is made: plain massing boxes,

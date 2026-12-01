@@ -20,6 +20,8 @@ Every recording in this folder comes from [Freesound](https://freesound.org) and
 | [BGM 71 TOW Missile Launch 1 (less echo)](https://freesound.org/people/qubodup/sounds/67542/) | qubodup |
 | [Launching/Shooting Propelled Grenade](https://freesound.org/people/qubodup/sounds/162361/) | qubodup |
 
+The rocket motor's flight loop (`weapons/rocket-1`) is not a recording: it is synthesized by `tools/audio/rocket-loop.py` (filtered noise, motor crackle and flutter) and released under CC0 like the rest.
+
 ## Bullet impacts, ricochets and metal hits (`impacts/`, explosions in `weapons/`)
 
 | Recording | Recordist |
