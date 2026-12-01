@@ -376,7 +376,14 @@ export class Combat {
     // and gore). Only the first raises the alarm: it's one bang.
     const rays = pelletRays(ray, weapon.pellets, weapon.spread ?? 0, tick * 131 + id);
     const rounds: Round[] = [];
-    for (let i = 0; i < rays.length; i++) rounds.push(this.round(id, input, tick, weapon, rays[i]!, own, i === 0));
+    // Everyone a pellet drops is still there for the rest of the shell: one pellet killing a pedestrian mustn't let
+    // the other eight through them (the client throws the body and tears the chest by how many hit it).
+    const dropped = new Set<number>();
+    for (let i = 0; i < rays.length; i++) {
+      const r = this.round(id, input, tick, weapon, rays[i]!, own, i === 0, dropped);
+      if (r.killed) dropped.add(r.shot.target);
+      rounds.push(r);
+    }
     // A close blast that kills tears the body apart: every pellet in a limb or the head takes it off, and one that
     // found only the torso takes a part anyway.
     for (const kill of rounds) {
@@ -397,7 +404,7 @@ export class Combat {
   }
 
   /** One round along `ray`. `loud` raises the alarm (pedestrians, witnesses, birds) for it. */
-  private round(id: number, input: InputCommand, tick: number, weapon: WeaponDef, ray: Ray, own: number | undefined, loud: boolean): Round {
+  private round(id: number, input: InputCommand, tick: number, weapon: WeaponDef, ray: Ray, own: number | undefined, loud: boolean, dropped?: ReadonlySet<number>): Round {
     const p = this.sim.players.get(id)!;
     const wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, own);
     const reach = wall ? wall.t : weapon.range;
@@ -405,8 +412,8 @@ export class Combat {
     const view = this.viewTick(input, tick);
     // Pedestrians and officers are rewound too: one fleeing at a run covers a body width in the
     // 100 ms a client draws behind, so tracing where they are now misses what the shooter aimed at.
-    // Anyone who has died since that tick is left out.
-    const targets = this.rewound(view).filter((t) => t.id !== id && this.alive(t.id));
+    // Anyone who has died since that tick is left out, except someone this same shell just dropped (`dropped`).
+    const targets = this.rewound(view).filter((t) => t.id !== id && (this.alive(t.id) || !!dropped?.has(t.id)));
     const person = traceTargets(ray, targets, reach);
     // An animal or a helicopter in front of whoever (or whatever) the shot would hit takes it instead.
     const animal = this.marine?.trace(ray, person ? person.t : reach) ?? null;
@@ -438,7 +445,10 @@ export class Combat {
     if (bird) this.birds!.hit(bird.key, tick);
     else if (air) this.aircraft!.damage(air.id, damage, tick, id);
     else if (animal) this.marine!.damage(animal.id, damage, tick);
-    else if (hit) {
+    else if (hit && dropped?.has(hit.id)) {
+      // Already dropped by an earlier pellet of this shell: it lands in the body, nothing more to take.
+      return { shot, t, killed: false };
+    } else if (hit) {
       const killed = this.hurt(hit.id, damage * (hit.head ? weapon.headshot : 1), tick, id);
       if (killed && severs(zone)) shot.sever = true;
       return { shot, t, killed };
