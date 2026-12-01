@@ -834,6 +834,10 @@ function buildGrounds(b: Builder): void {
 // Furniture, rooms, the safe and the lights
 // ---------------------------------------------------------------------------------------------------------------
 
+/** The hall's crystal chandelier (metres tall, chain to crystal drop) and the smaller ones in the rooms. */
+export const HALL_CHANDELIER_H = 5;
+const ROOM_CHANDELIER_H = 1.7;
+
 function piece(kind: string, x: number, z: number, yaw: number, w: number, d: number, h: number, y = 0, solid = true): HouseFurniture {
   return { kind, x, z, yaw, w, d, h, y, solid };
 }
@@ -841,8 +845,8 @@ function piece(kind: string, x: number, z: number, yaw: number, w: number, d: nu
 function furnish(): HouseFurniture[] {
   const U = G.upper;
   return [
-    // The hall: a chandelier over the stair's foot, urns in the bays beside the centre flight, consoles by the doors.
-    piece('chandelier-deco', 30, -461.8, 0, 1.4, 1.4, 2.4, G.upperCeiling - 2.45, false),
+    // The hall: one huge crystal chandelier hung from the coffered ceiling over the stair, urns in the bays beside the centre flight, consoles by the doors.
+    piece('chandelier-grand', 30, -465.5, 0, 2.9, 2.9, HALL_CHANDELIER_H, G.upperCeiling - HALL_CHANDELIER_H + 0.05, false),
     piece('planter-urn', 27.6, -468.0, 0, 0.7, 0.7, 1.2),
     piece('planter-urn', 32.4, -468.0, 0, 0.7, 0.7, 1.2),
     piece('statue-marble-amphora', 30, -471.9, Math.PI, 0.7, 0.7, 1.6, MARE_STAIR.landing),
@@ -861,8 +865,8 @@ function furnish(): HouseFurniture[] {
     piece('floor-lamp-brass', 23.9, -459.9, 0, 0.45, 0.45, 1.7),
     piece('plant-potted', 17.9, -472.0, 0, 0.6, 0.6, 1.2),
     piece('plant-potted', 24.2, -472.0, 0, 0.6, 0.6, 1.2),
-    piece('chandelier-brass', 21.0, -462.6, 0, 0.9, 0.95, 0.95, G.groundCeiling - 0.98, false),
-    piece('chandelier-brass', 21.0, -469.6, 0, 0.9, 0.95, 0.95, G.groundCeiling - 0.98, false),
+    piece('chandelier-crystal', 21.0, -462.6, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.groundCeiling - ROOM_CHANDELIER_H + 0.05, false),
+    piece('chandelier-crystal', 21.0, -469.6, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.groundCeiling - ROOM_CHANDELIER_H + 0.05, false),
     // The library: a chesterfield and two club chairs round an ottoman, the desk under the window, the safe in the
     // west wall behind a painting.
     piece('sofa-chesterfield', 13.6, -462.4, Math.PI, 1.81, 0.82, 0.71),
@@ -871,13 +875,13 @@ function furnish(): HouseFurniture[] {
     piece('ottoman-leather', 13.6, -464.4, 0, 0.88, 0.62, 0.42),
     piece('console-carved', 13.0, -469.0, 0, 1.54, 0.59, 0.95),
     piece('bust-marble', 13.0, -469.0, 0, 0.27, 0.3, 0.51, 0.95, false),
-    piece('chandelier-brass', 13.6, -465.5, 0, 0.9, 0.95, 0.95, MARE_WING.top - 0.3 - 0.98, false),
+    piece('chandelier-crystal', 13.6, -465.5, 0, 0.9, 0.9, ROOM_CHANDELIER_H, MARE_WING.top - 0.3 - ROOM_CHANDELIER_H + 0.05, false),
     // The dining room: a long walnut table for ten under two chandeliers, a sideboard, palms in the corners.
     ...[38.0, 39.6, 41.2, 42.8].flatMap((x) => [piece('dining-chair-tufted', x, -463.95, 0, 0.43, 0.58, 0.97), piece('dining-chair-tufted', x, -461.85, Math.PI, 0.43, 0.58, 0.97)]),
     piece('dining-chair-tufted', 36.55, -462.9, QUARTER, 0.43, 0.58, 0.97),
     piece('dining-chair-tufted', 44.15, -462.9, -QUARTER, 0.43, 0.58, 0.97),
-    piece('chandelier-brass', 38.8, -462.9, 0, 0.9, 0.95, 0.95, G.groundCeiling - 0.98, false),
-    piece('chandelier-brass', 42.0, -462.9, 0, 0.9, 0.95, 0.95, G.groundCeiling - 0.98, false),
+    piece('chandelier-crystal', 38.8, -462.9, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.groundCeiling - ROOM_CHANDELIER_H + 0.05, false),
+    piece('chandelier-crystal', 42.0, -462.9, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.groundCeiling - ROOM_CHANDELIER_H + 0.05, false),
     piece('sideboard-modern', 35.56, -464.6, QUARTER, 2.44, 0.52, 0.68),
     piece('plant-potted', 35.9, -459.9, 0, 0.6, 0.6, 1.2),
     piece('plant-potted', 44.2, -459.9, 0, 0.6, 0.6, 1.2),
@@ -892,12 +896,11 @@ function furnish(): HouseFurniture[] {
     piece('armchair-classic', 18.4, -470.6, QUARTER, 0.85, 0.77, 1.07, U),
     piece('armchair-classic', 18.4, -468.8, QUARTER, 0.85, 0.77, 1.07, U),
     piece('coffee-table-modern', 19.6, -469.7, 0, 0.6, 1.2, 0.39, U),
-    piece('chandelier-brass', 22.4, -466.6, 0, 0.9, 0.95, 0.95, G.upperCeiling - 0.98, false),
+    piece('chandelier-crystal', 22.4, -466.6, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.upperCeiling - ROOM_CHANDELIER_H + 0.05, false),
     piece('plant-potted', 24.2, -472.0, 0, 0.6, 0.6, 1.2, U),
     piece('floor-lamp-brass', 17.8, -459.9, 0, 0.45, 0.45, 1.7, U),
     piece('armchair-green', 37.0, -460.3, Math.PI, 0.67, 0.66, 1.06, U),
-    piece('chandelier-brass', 40.0, -462.9, 0, 0.9, 0.95, 0.95, G.upperCeiling - 0.98, false),
-    piece('chandelier-brass', 30, -466.9, 0, 0.9, 0.95, 0.95, G.upperCeiling - 0.98, false),
+    piece('chandelier-crystal', 40.0, -462.9, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.upperCeiling - ROOM_CHANDELIER_H + 0.05, false),
   ];
 }
 
@@ -1049,7 +1052,7 @@ export function palazzoMare(): House {
     rooms: rooms(),
     safe: MARE_SAFE,
     lights: [
-      { x: 30, y: 6.4, z: -463.5 },
+      { x: 30, y: 5.6, z: -465.5 },
       { x: 21, y: 3.4, z: -465 },
       { x: 13.6, y: 3.8, z: -465.5 },
       { x: 40.4, y: 3.4, z: -463 },
