@@ -10,8 +10,8 @@ export const LOAD_STEPS = {
   download: { label: 'Downloading the city', weight: 40 },
   build: { label: 'Building the city', weight: 12 },
   characters: { label: 'Loading characters', weight: 10 },
-  join: { label: 'Joining the room', weight: 10 },
   shaders: { label: 'Preparing shaders', weight: 24 },
+  join: { label: 'Joining the room', weight: 10 },
 } as const;
 export type LoadStep = keyof typeof LOAD_STEPS;
 

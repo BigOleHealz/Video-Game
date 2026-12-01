@@ -18,7 +18,7 @@ describe('loading bar', () => {
 
   it('clamps a step\'s progress to its own slice', () => {
     expect(loadShare('shaders', 2)).toBe(loadShare('shaders', 1));
-    expect(loadShare('join', 1)).toBeCloseTo(loadShare('shaders', 0));
+    expect(loadShare('shaders', 1)).toBeCloseTo(loadShare('join', 0));
     expect(loadShare('shaders', -1)).toBe(loadShare('shaders', 0));
   });
 });

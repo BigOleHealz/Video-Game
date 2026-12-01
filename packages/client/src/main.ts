@@ -294,8 +294,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const spans = layout.lands.filter((l) => l.kind === 'bridge').map(bridgeSpec);
   const params = new URLSearchParams(location.search);
   const profile = resolveQuality((params.get('quality') as ReturnType<typeof loadQualitySetting> | null) ?? loadQualitySetting(), deviceHints());
-  // Physics, the asset downloads and the GPU all start at once: each step below waits only for what it needs.
-  const physicsReady = initPhysics();
   const renderer = new THREE.WebGPURenderer({ antialias: profile.antialias, forceWebGL: params.has('webgl') });
   await renderer.init();
   // New shaders met mid-game compile in the background instead of freezing the GPU for seconds (async-pipelines.ts).
@@ -303,10 +301,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   loading.step('download');
   const assets = new AssetLibrary(renderer);
   const assetsReady = assets.init();
+  // The kit and the player's clips download while physics starts and the world is laid out; each step below waits only
+  // for what it needs. (Physics stays after the renderer: starting both at once let one e2e client's first frame starve
+  // the other's start on CI's shared software GPU.)
   // Kit-built buildings and textured streets when the asset build has the kit; the greybox otherwise (dev without `pnpm assets`).
   const kitReady = assetsReady.then((ok) => (ok ? Kit.load(assets, profile).catch((e: unknown) => { console.warn('building kit failed to load', e); return null; }) : null));
-  // The player's clips download alongside the kit (they're needed before the first frame either way).
-  const animsReady = assetsReady.then((ok) => (ok ? assets.clipSet(PLAYER_CLIPS).catch(() => null) : null));
+  // The player's clips follow the kit (they're needed before the first frame either way).
+  const animsReady = kitReady.then(() => assetsReady).then((ok) => (ok ? assets.clipSet(PLAYER_CLIPS).catch(() => null) : null));
   renderer.setPixelRatio(Math.min(devicePixelRatio, profile.maxPixelRatio));
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.AgXToneMapping;
@@ -324,7 +325,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Low: meshes a few pixels across aren't drawn (see small-cull.ts). */
   const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize);
   const frame = createFrame(renderer, world.scene, camera, profile);
-  await physicsReady;
+  await initPhysics();
   const sim = new Simulation(layout);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   destructionView.group.name = 'destruction';
@@ -1471,7 +1472,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }, wait);
     },
   };
-  // Opened once the world is built (below), just before the first frame.
+  // Opened after the first frame (below).
   let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume });
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
   const end = (notice?: HomeNotice): void => {
@@ -1913,11 +1914,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       })
     : undefined;
 
-  // The server has our Join now. Until the first snapshot the camera sits at the spawn (the world origin), so the
-  // first frames already start compiling what's around it.
-  loading.step('join');
-  connection.connect();
+  // The first frame starts compiling what's around the spawn (in the background on WebGPU); the Join goes out after it,
+  // as before: on the WebGL fallback that frame compiles every shader at once and can hold a slow device for longer
+  // than the server waits for a Join.
   (window as unknown as { __game: typeof debug }).__game = debug;
+  loading.step('shaders');
   /** Frames drawn since the first snapshot, and when it came: the loading screen waits for the view's shaders. */
   let framesSinceSnapshot = 0;
   let firstSnapshotAt = 0;
@@ -2974,12 +2975,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     diveView.update(camera.position);
     smallCull.update(camera);
     frame.render();
+    if (!connection.started) {
+      loading.step('join');
+      connection.connect();
+    }
     if (!loading.finished && snapshotCount > 0) {
       // Playable once the view around us has its shaders: they compile in the background (async-pipelines.ts), and a
       // mesh without one isn't drawn yet, so the screen stays up until nothing is half-drawn. At most 30 s.
       if (framesSinceSnapshot++ === 0) {
         firstSnapshotAt = now;
-        loading.step('shaders');
+        loading.note('Preparing shaders…');
         backgroundPipelines.reset();
       }
       const started = backgroundPipelines.started;
