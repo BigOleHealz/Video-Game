@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
 import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infected';
-import { GAITS, Locomotion, type HoopPose } from './locomotion';
+import { GAITS, groundIdleClip, Locomotion, type HoopPose } from './locomotion';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
 import { setCasting, ViewShadowTest } from './shadow-casters';
@@ -206,7 +206,7 @@ export class PedestrianView {
       if (!set || !inf || this.views.get(id) !== view) return;
       const mixer = new THREE.AnimationMixer(model);
       const moving = mixer.clipAction(set.get('crawl')!);
-      const idle = mixer.clipAction(set.get('crawlIdle')!);
+      const idle = mixer.clipAction(groundIdleClip(set.get('crawlIdle')!, set.get('crawl')!));
       inf.crawl = { mixer, moving, idle };
     });
   }
