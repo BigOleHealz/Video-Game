@@ -2,7 +2,7 @@ import { Chain, type Bus } from './chain';
 import type { SoundBank } from './sound-bank';
 import { closingSpeed, dopplerFactor, PROFILES, placement, type Listener } from './spatial';
 import { boatSpec, isAircraft, isBoat, VehicleModel } from '@game/shared';
-import { boatEngine, engineState, jetskiEngine, jetskiRev, hullWash, tankEngine, trafficEngine, tyreLevel, type BoatEngine } from './vehicle-sound';
+import { boatEngine, engineState, jetskiEngine, jetskiRev, hullWash, tankEngine, trafficEngine, squealOn, type BoatEngine } from './vehicle-sound';
 
 export interface CarSound {
   id: number;
@@ -18,6 +18,8 @@ export interface CarSound {
   health?: number;
   /** Driven wheels spinning, 0..1: a burnout screeches. */
   wheelspin?: number | undefined;
+  /** What the tyres are on; only 'hard' (or unset) squeals. */
+  surface?: 'hard' | 'sand' | 'grass' | undefined;
   /** A police car with its lights and siren on. */
   siren?: boolean;
   /** Its horn is sounding. */
@@ -76,7 +78,7 @@ class Voice {
     this.supercar = supercar;
     this.boat = boat;
     this.chain = new Chain(bus, PROFILES.engine.echo);
-    const names = boat === 'jetski' ? ['jetski-run', 'boat-wash', 'jetski-idle', 'jetski-hard'] : boat ? [BOAT_RECORDING[boat], 'boat-wash'] : this.tank ? ['engine-tank'] : supercar ? ['engine-supercar', 'engine-supercar-high'] : ['engine-sedan'];
+    const names = boat === 'jetski' ? ['jetski-run', 'jetski-idle', 'jetski-hard'] : boat ? [BOAT_RECORDING[boat], 'boat-wash'] : this.tank ? ['engine-tank'] : supercar ? ['engine-supercar', 'engine-supercar-high'] : ['engine-sedan'];
     for (const name of names) this.loops.push(this.loop(bank.loop(name)));
     // Tracks don't squeal.
     if (boat || model === VehicleModel.Tank) return;
@@ -116,7 +118,7 @@ class Voice {
       const target = jetskiRev(c.speed / boatSpec(c).ahead, this.accel, c.driver !== 0, !!c.air);
       this.rev += (target - this.rev) * Math.min(1, dt * (target > this.rev ? 9 : 4));
       const e = jetskiEngine(this.rev);
-      const [run, wash, idle, hard] = this.loops;
+      const [run, idle, hard] = this.loops;
       run!.src.playbackRate.setTargetAtTime(e.rate * doppler, t, 0.05);
       hard!.src.playbackRate.setTargetAtTime(e.rate * doppler, t, 0.05);
       idle!.src.playbackRate.setTargetAtTime(e.idleRate * doppler, t, 0.08);
@@ -125,8 +127,6 @@ class Voice {
       run!.gain.gain.setTargetAtTime(e.run * level, t, 0.06);
       hard!.gain.gain.setTargetAtTime(e.hard * level, t, 0.06);
       idle!.gain.gain.setTargetAtTime(e.idle * level * 0.9, t, 0.08);
-      wash!.gain.gain.setTargetAtTime(c.air ? 0.05 : hullWash(c.speed, t, this.id) * 0.9, t, 0.03);
-      wash!.src.playbackRate.setTargetAtTime(0.85 + 0.3 * Math.min(1, Math.abs(c.speed) / 14), t, 0.1);
     } else if (this.boat) {
       const e = boatEngine(this.boat, c.speed / boatSpec(c).ahead, c.driver !== 0);
       const [engine, wash] = this.loops;
@@ -153,7 +153,7 @@ class Voice {
       only!.src.playbackRate.setTargetAtTime(e.rate * this.heavy.pitch * doppler, t, 0.08);
       only!.gain.gain.setTargetAtTime(Math.min(1, e.level * this.heavy.level), t, 0.08);
     }
-    if (this.squeal) this.squeal.gain.gain.setTargetAtTime(tyreLevel(c.lateral, c.speed, c.wheelspin) * 0.7, t, 0.04);
+    if (this.squeal) this.squeal.gain.gain.setTargetAtTime(squealOn(c.surface, c.lateral, c.speed, c.wheelspin) * 0.7, t, 0.04);
   }
 
   /** Fades out, then frees the nodes. */

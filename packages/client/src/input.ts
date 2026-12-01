@@ -43,6 +43,7 @@ export class InputSampler {
   private pronePressed = false;
   private reloadPressed = false;
   private switchPressed = false;
+  private flarePressed = false;
   /** P: switch police heat on or off for yourself. */
   private policePressed = false;
   /** Called when the player presses P (not for the menu's own press). */
@@ -146,6 +147,7 @@ export class InputSampler {
       (k.has('KeyC') ? Buttons.Dive : 0) |
       (this.reloadPressed || this.touch.reloadPressed ? Buttons.Reload : 0) |
       (this.switchPressed || this.touch.switchPressed ? Buttons.Switch : 0) |
+      (this.flarePressed || this.touch.flarePressed ? Buttons.Flare : 0) |
       (this.policePressed ? Buttons.Police : 0) |
       t.buttons |
       (this.usePressed || this.touch.usePressed ? Buttons.Use : 0) |
@@ -158,9 +160,9 @@ export class InputSampler {
     this.ready = this.touch.driving ? 0 : readyHold(this.ready, (buttons & Buttons.Fire) !== 0);
     if (this.ready > 0) buttons |= Buttons.Aim;
     const select = this.select;
-    this.usePressed = this.reloadPressed = this.switchPressed = this.policePressed = this.jumpPressed = this.crouchPressed = this.pronePressed = false;
+    this.usePressed = this.reloadPressed = this.switchPressed = this.flarePressed = this.policePressed = this.jumpPressed = this.crouchPressed = this.pronePressed = false;
     this.select = undefined;
-    this.touch.usePressed = this.touch.reloadPressed = this.touch.switchPressed = this.touch.jumpPressed = this.touch.crouchPressed = this.touch.pronePressed = false;
+    this.touch.usePressed = this.touch.reloadPressed = this.touch.switchPressed = this.touch.flarePressed = this.touch.jumpPressed = this.touch.crouchPressed = this.touch.pronePressed = false;
     const look = this.touch.takeLook();
     if (look.dx !== 0 || look.dy !== 0) this.looked = true;
     this.yaw -= look.dx * this.lookScale;
@@ -197,6 +199,7 @@ export class InputSampler {
       if (code === 'KeyZ') this.pronePressed = true;
       if (code === 'KeyR') this.reloadPressed = true;
       if (code === 'KeyQ') this.switchPressed = true;
+      if (code === 'KeyX') this.flarePressed = true;
       if (code === 'KeyP') {
         this.policePressed = true;
         this.onPolice?.();
