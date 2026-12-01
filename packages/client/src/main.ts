@@ -446,7 +446,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     void props.addPalms(assets, layout).catch((e: unknown) => console.warn('palms failed to load', e));
     if (hasBase(layout)) {
       // The military island (every room has it).
-      const view = new BaseView(kit, assets, profile.propShadows);
+      const view = new BaseView(kit, assets, profile.propShadows, profile.fenceDetailRange);
       baseView = view;
       world.scene.add(view.group);
       // Its models download as the camera comes near (view.approach, each frame).
