@@ -376,98 +376,112 @@ export function doorTriangles(g: THREE.BufferGeometry, door: CarDoor, profile: F
  */
 export function splitAtDoor(g: THREE.BufferGeometry, door: CarDoor): THREE.BufferGeometry {
   const pos = g.getAttribute('position');
-  const names = Object.keys(g.attributes);
-  const attrs = names.map((n) => g.getAttribute(n));
-  // A vertex is a flat array of every attribute's components, in `names` order.
-  const width = attrs.reduce((s, a) => s + a.itemSize, 0);
-  const vert = (i: number): number[] => {
-    const v: number[] = [];
-    for (const a of attrs) for (let c = 0; c < a.itemSize; c++) v.push(a.getComponent(i, c));
-    return v;
-  };
-  // Planes as [axis (0 x, 1 y, 2 z), value]; the position is the first attribute's components only if it comes first.
-  const posAt = (() => {
-    let o = 0;
-    for (const a of attrs) {
-      if (a === pos) return o;
-      o += a.itemSize;
-    }
-    return 0;
-  })();
   const planes: Array<[number, number]> = [
     [2, door.front],
     [2, door.rear],
     [1, door.sill],
     [1, door.top],
   ];
-  const out: number[] = [];
-  let changed = false;
-  const lerp = (a: number[], b: number[], t: number): number[] => a.map((x, k) => x + (b[k]! - x) * t);
-  for (let t = 0; t + 2 < pos.count; t += 3) {
-    const cx = (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2)) / 3;
-    const crosses = (axis: number, at: number): boolean => {
-      const get = axis === 1 ? (i: number) => pos.getY(i) : (i: number) => pos.getZ(i);
-      const a = get(t) - at;
-      const b = get(t + 1) - at;
-      const c = get(t + 2) - at;
-      return Math.min(a, b, c) < -1e-5 && Math.max(a, b, c) > 1e-5;
-    };
-    if (cx >= 0 || !planes.some(([axis, at]) => crosses(axis, at))) {
-      for (let i = t; i < t + 3; i++) for (const a of attrs) for (let c = 0; c < a.itemSize; c++) out.push(a.getComponent(i, c));
-      continue;
-    }
-    let polys: number[][][] = [[vert(t), vert(t + 1), vert(t + 2)]];
-    {
-      for (const [axis, at] of planes) {
-        const next: number[][][] = [];
-        for (const poly of polys) {
-          const d = poly.map((v) => v[posAt + axis]! - at);
-          if (d.every((x) => x >= -1e-5) || d.every((x) => x <= 1e-5)) {
-            next.push(poly);
-            continue;
-          }
-          // Sutherland-Hodgman, keeping both sides.
-          const lo: number[][] = [];
-          const hi: number[][] = [];
-          for (let i = 0; i < poly.length; i++) {
-            const a = poly[i]!;
-            const b = poly[(i + 1) % poly.length]!;
-            const da = d[i]!;
-            const db = d[(i + 1) % poly.length]!;
-            if (da <= 0) lo.push(a);
-            if (da >= 0) hi.push(a);
-            if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
-              const m = lerp(a, b, da / (da - db));
-              lo.push(m);
-              hi.push(m);
-            }
-          }
-          if (lo.length >= 3) next.push(lo);
-          if (hi.length >= 3) next.push(hi);
-          changed = true;
-        }
-        polys = next;
+  const coord = (i: number, axis: number): number => (axis === 1 ? pos.getY(i) : pos.getZ(i));
+  // First pass: which triangles cross a seam (only those are cut; everything else is copied as it is).
+  const tris = pos.count / 3;
+  const cuts: number[] = [];
+  for (let t = 0; t < tris; t++) {
+    const v = t * 3;
+    if (pos.getX(v) + pos.getX(v + 1) + pos.getX(v + 2) >= 0) continue;
+    for (const [axis, at] of planes) {
+      const a = coord(v, axis) - at;
+      const b = coord(v + 1, axis) - at;
+      const c = coord(v + 2, axis) - at;
+      if (Math.min(a, b, c) < -1e-5 && Math.max(a, b, c) > 1e-5) {
+        cuts.push(t);
+        break;
       }
     }
-    // Fans back into triangles.
-    for (const poly of polys) for (let i = 1; i + 1 < poly.length; i++) out.push(...poly[0]!, ...poly[i]!, ...poly[i + 1]!);
   }
-  if (!changed) return g;
-  const count = out.length / width;
+  if (!cuts.length) return g;
+  const names = Object.keys(g.attributes);
+  const attrs = names.map((n) => g.getAttribute(n));
+  let posAt = 0;
+  for (const a of attrs) {
+    if (a === pos) break;
+    posAt += a.itemSize;
+  }
+  const vert = (i: number): number[] => {
+    const v: number[] = [];
+    for (const a of attrs) for (let c = 0; c < a.itemSize; c++) v.push(a.getComponent(i, c));
+    return v;
+  };
+  const lerp = (a: number[], b: number[], t: number): number[] => a.map((x, k) => x + (b[k]! - x) * t);
+  // The cut triangles' pieces, as flat vertices (every attribute's components in `names` order).
+  const pieces: number[][] = [];
+  for (const t of cuts) {
+    let polys: number[][][] = [[vert(t * 3), vert(t * 3 + 1), vert(t * 3 + 2)]];
+    for (const [axis, at] of planes) {
+      const next: number[][][] = [];
+      for (const poly of polys) {
+        const d = poly.map((v) => v[posAt + axis]! - at);
+        if (d.every((x) => x >= -1e-5) || d.every((x) => x <= 1e-5)) {
+          next.push(poly);
+          continue;
+        }
+        // Sutherland-Hodgman, keeping both sides.
+        const lo: number[][] = [];
+        const hi: number[][] = [];
+        for (let i = 0; i < poly.length; i++) {
+          const a = poly[i]!;
+          const b = poly[(i + 1) % poly.length]!;
+          const da = d[i]!;
+          const db = d[(i + 1) % poly.length]!;
+          if (da <= 0) lo.push(a);
+          if (da >= 0) hi.push(a);
+          if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
+            const m = lerp(a, b, da / (da - db));
+            lo.push(m);
+            hi.push(m);
+          }
+        }
+        if (lo.length >= 3) next.push(lo);
+        if (hi.length >= 3) next.push(hi);
+      }
+      polys = next;
+    }
+    for (const poly of polys) for (let i = 1; i + 1 < poly.length; i++) pieces.push(poly[0]!, poly[i]!, poly[i + 1]!);
+  }
+  // Second pass: the uncut triangles copied in runs, then the pieces.
+  const cut = new Uint8Array(tris);
+  for (const t of cuts) cut[t] = 1;
+  const kept = (tris - cuts.length) * 3;
+  const count = kept + pieces.length;
   const res = new THREE.BufferGeometry();
   let o = 0;
   names.forEach((name, k) => {
-    const size = attrs[k]!.itemSize;
+    const a = attrs[k]!;
+    const size = a.itemSize;
     const array = new Float32Array(count * size);
-    for (let i = 0; i < count; i++) for (let c = 0; c < size; c++) array[i * size + c] = out[i * width + o + c]!;
-    res.setAttribute(name, new THREE.Float32BufferAttribute(array, size));
+    const src = a instanceof THREE.BufferAttribute && a.array instanceof Float32Array && !a.normalized ? a.array : null;
+    let w = 0;
+    for (let t = 0; t < tris; t++) {
+      if (cut[t]) continue;
+      if (src) {
+        array.set(src.subarray(t * 3 * size, (t + 1) * 3 * size), w * size);
+        w += 3;
+      } else {
+        for (let i = t * 3; i < t * 3 + 3; i++, w++) for (let c = 0; c < size; c++) array[w * size + c] = a.getComponent(i, c);
+      }
+    }
+    for (const v of pieces) {
+      for (let c = 0; c < size; c++) array[w * size + c] = v[o + c]!;
+      w++;
+    }
     o += size;
+    res.setAttribute(name, new THREE.Float32BufferAttribute(array, size));
   });
-  // Normals came out of a straight blend: put them back to unit length.
+  // Normals came out of a straight blend: put the cut pieces' back to unit length.
   const n = res.getAttribute('normal') as THREE.BufferAttribute | undefined;
   if (n) {
     const v = new THREE.Vector3();
-    for (let i = 0; i < n.count; i++) {
+    for (let i = kept; i < n.count; i++) {
       v.fromBufferAttribute(n, i);
       if (v.lengthSq() > 0) v.normalize();
       n.setXYZ(i, v.x, v.y, v.z);
