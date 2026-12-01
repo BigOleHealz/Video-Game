@@ -44,6 +44,7 @@ test.afterAll(() => {
 interface GameDebug {
   playerId: number;
   snapshots: number;
+  status: string;
   self: { x: number; y: number; z: number } | null;
   remotes: { id: number; x: number; z: number }[];
   clubInterior: { built: boolean; people: number; doors: number[]; inside: boolean } | null;
@@ -56,31 +57,52 @@ const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.to
 async function join(page: Page): Promise<void> {
   await page.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(url)}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
+  await page.evaluate(() => {
+    const w = window as unknown as { __game: GameDebug & { playerId: number }; __statusLog: string[] };
+    w.__statusLog = [];
+    let last = '';
+    const t0 = performance.now();
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) if (e.duration > 2000) w.__statusLog.push(`${((e.startTime - t0) / 1000).toFixed(0)}s stalled ${(e.duration / 1000).toFixed(1)}s`);
+    }).observe({ type: 'longtask' });
+    setInterval(() => {
+      const now = `${w.__game.status} #${w.__game.playerId}`;
+      if (now !== last) w.__statusLog.push(`${((performance.now() - t0) / 1000).toFixed(0)}s ${(last = now)}`);
+    }, 200);
+  });
 }
 
-/** Walks to within `reach` of each point in turn at walking pace, re-aiming as it goes (aim, read and keys in one evaluate). */
+/**
+ * Walks through `points` in turn, re-aiming as it goes (aim, read and keys in one evaluate). Waypoints only need passing
+ * within a metre at the normal pace; the last is walked at walking pace (Alt) for its final 3 m, so a slow page's sparse
+ * samples can't step over it (see the bank spec's walk).
+ */
 async function walk(page: Page, points: [number, number][], reach = 0.6): Promise<void> {
-  for (const [x, z] of points) {
+  for (const [i, [x, z]] of points.entries()) {
+    const last = i === points.length - 1;
+    const within = last ? reach : 1;
     await expect
       .poll(
         () =>
           page.evaluate(
-            ([tx, tz, near]) => {
+            ([tx, tz, near, slow]) => {
               const g = (window as unknown as { __game: GameDebug }).__game;
-              const s = g.self!;
+              const s = g.self;
+              // Mid-reconnect (a software-rendered page can stall long enough to drop): keep polling.
+              if (!s) return Infinity;
               const away = Math.hypot(s.x - tx!, s.z - tz!);
-              g.press('AltLeft', true);
+              g.press('AltLeft', !!slow && away < 3);
               g.setYaw(Math.atan2(-(tx! - s.x), -(tz! - s.z)));
               g.press('KeyW', away >= near!);
               return away;
             },
-            [x, z, reach],
+            [x, z, within, last ? 1 : 0],
           ),
-        { timeout: 60_000, intervals: [100] },
+        { timeout: 120_000, intervals: [100] },
       )
-      .toBeLessThan(reach)
+      .toBeLessThan(within)
       .catch(async (e: Error) => {
-        throw new Error(`${e.message}\nheading for (${x}, ${z}) from ${JSON.stringify(await game(page, (g) => g.self))}`);
+        throw new Error(`${e.message}\nheading for (${x}, ${z}) from ${JSON.stringify(await game(page, (g) => ({ self: g.self, snapshots: g.snapshots, remotes: g.remotes.length, status: g.status, log: (window as unknown as { __statusLog?: string[] }).__statusLog })))}`);
       });
   }
   await game(page, (g) => g.press('KeyW', false));
@@ -88,7 +110,7 @@ async function walk(page: Page, points: [number, number][], reach = 0.6): Promis
 }
 
 test('two players walk into Club Lucero through the front door and see each other by the stage', async ({ browser }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(540_000);
   const viewport = { width: 480, height: 270 };
   const a = await (await browser.newContext({ viewport })).newPage();
   const b = await (await browser.newContext({ viewport })).newPage();
@@ -97,11 +119,14 @@ test('two players walk into Club Lucero through the front door and see each othe
   await join(a);
   await join(b);
 
-  // Straight in through the doors (x -67, z 2) and the arch (z 5) to the round pole platform's west side.
-  await Promise.all([
-    walk(a, [[-67, 0.5], [-67, 6.5], [-68.6, 8.2]]),
-    walk(b, [[-67, 0.5], [-67, 6.5], [-65.4, 8.2]]),
-  ]);
+  // The room builds round the carpet (it's within 40 m): let its people load and its lights go in before walking, so the
+  // one-time shader rebuild doesn't land mid-walk on a software renderer.
+  for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.clubInterior?.people ?? 0), { timeout: 150_000 }).toBeGreaterThanOrEqual(4);
+
+  // Straight in through the doors (x -67, z 2) and the arch (z 5) to either side of the walk in from the arch. One after the
+  // other: both start on the same spot, and two walkers in the doorway at once shove each other.
+  await walk(a, [[-67, 0.5], [-67, 5.8], [-68.3, 6.6]]);
+  await walk(b, [[-67, 0.5], [-67, 5.8], [-65.7, 6.6]]);
   for (const page of [a, b]) {
     const s = (await game(page, (g) => g.self))!;
     // Inside the walls (shared world/club-interior.ts LUCERO_IN), past the vestibule.
@@ -115,7 +140,9 @@ test('two players walk into Club Lucero through the front door and see each othe
     const id = await game(other, (g) => g.playerId);
     await expect.poll(async () => (await game(page, (g) => g.remotes)).some((r) => r.id === id && r.z > 5.2 && r.x < -60.25)).toBe(true);
   }
-  // The room's people are drawn (the dancers and the Low tier's patrons): bodies load in the background.
-  await expect.poll(() => game(a, (g) => g.clubInterior?.people ?? 0), { timeout: 120_000 }).toBeGreaterThanOrEqual(4);
+  // Connection drops and long stalls, if any, for the report (a busy runner's software renderer can drop and rejoin).
+  for (const [name, page] of [['a', a], ['b', b]] as const) {
+    test.info().annotations.push({ type: `page ${name}`, description: (await page.evaluate(() => (window as unknown as { __statusLog: string[] }).__statusLog)).join('; ') });
+  }
   expect(errors).toEqual([]);
 });

@@ -103,16 +103,26 @@ interface Interior {
   lights: THREE.PointLight[];
   /** The lights are in the scene. */
   lit: boolean;
+  /** Props and people have finished loading (or failed). */
+  loaded: boolean;
+  /** Materials copied for this room (freed with it). */
+  ownMaterials: THREE.Material[];
 }
 
 export interface ClubInteriorOptions {
-  /** Real lights inside (1 on Low, 3 above). */
+  /** Real lights inside (none on Low, 3 above). */
   lights: number;
   /** 0 Low, 1 Medium, 2 High: which of the shared layout's people are drawn. */
   tier: 0 | 1 | 2;
   textureSize: 512 | 1024;
   /** Body LOD (Low draws the lighter meshes). */
   lod: number;
+  /**
+   * The room's image-based light (a prefiltered HDR of a lit hall) and its strength. It goes on the room's own materials
+   * and its people's copies, never on the scene: swapping the scene's environment at the door rebuilt every shader in
+   * the city, a multi-second hitch on a weak GPU.
+   */
+  environment?: { load: () => Promise<THREE.Texture | null>; intensity: number };
 }
 
 export class ClubInteriorView {
@@ -194,15 +204,12 @@ export class ClubInteriorView {
     }
     const i = this.interior;
     if (!i) return;
-    // The room's lights go on only while the camera is inside: adding or removing a light rebuilds every material's
-    // shader, so that happens at the door (where the outside light switches off too), not whenever someone walks by.
-    const lit = ClubInteriorView.inside(camera.x, camera.z);
-    if (lit !== i.lit) {
-      i.lit = lit;
-      for (const l of i.lights) {
-        if (lit) i.group.add(l);
-        else l.removeFromParent();
-      }
+    // The room's lights go in once its props and people have loaded, and stay until the room is freed: adding a light
+    // rebuilds every material's shader, so it happens once, after the model loads (which it would otherwise stall), and
+    // not at the door each time someone walks in or out.
+    if (i.loaded && !i.lit) {
+      i.lit = true;
+      for (const l of i.lights) i.group.add(l);
     }
     i.ball.rotation.y += dt * 0.35;
     for (const p of i.people) {
@@ -231,7 +238,16 @@ export class ClubInteriorView {
     this.interior = interior;
     this.group.add(interior.group);
     this.building = false;
-    if (!this.assets) return;
+    const envLoad = this.opts.environment?.load() ?? Promise.resolve(null);
+    const env = envLoad.then((tex) => {
+      if (tex && !this.disposed && this.interior === interior) lightRoom(interior.group, tex, this.opts.environment!.intensity);
+      return tex;
+    });
+    if (!this.assets) {
+      await env;
+      interior.loaded = true;
+      return;
+    }
     const assets = this.assets;
     // Props and people load in the background; the room shows at once without them.
     const kinds = new Map<string, typeof LUCERO_INTERIOR.props[number][]>();
@@ -244,14 +260,18 @@ export class ClubInteriorView {
       g.traverse((o) => {
         if ((o as THREE.Mesh).isMesh) o.castShadow = false;
       });
+      lightCopies(g, await env, this.opts.environment?.intensity ?? 0, interior.ownMaterials);
+      if (this.disposed || this.interior !== interior) return disposeInstances(g);
       interior.instances.push(g);
       interior.group.add(g);
     });
-    await Promise.all([...props, this.cast(interior)]);
+    await Promise.all([...props, this.cast(interior, env)]).finally(() => {
+      interior.loaded = true;
+    });
   }
 
   /** The dancers, the bartender and the patrons for this tier. */
-  private async cast(interior: Interior): Promise<void> {
+  private async cast(interior: Interior, env: Promise<THREE.Texture | null>): Promise<void> {
     const assets = this.assets!;
     const tier = this.opts.tier;
     const set = (id: string) =>
@@ -277,6 +297,8 @@ export class ClubInteriorView {
         o.frustumCulled = false;
         o.castShadow = false;
       });
+      lightCopies(root, await env, this.opts.environment?.intensity ?? 0, interior.ownMaterials);
+      if (this.disposed || this.interior !== interior) return releaseClone(root);
       const mixer = new THREE.AnimationMixer(root);
       const person = place(root, mixer);
       if (!person) return releaseClone(root);
@@ -385,6 +407,7 @@ export class ClubInteriorView {
     for (const g of i.instances) disposeInstances(g);
     for (const g of i.geometries) g.dispose();
     for (const l of i.lights) l.dispose();
+    for (const m of i.ownMaterials) m.dispose();
     i.mats.dispose();
     i.group.removeFromParent();
   }
@@ -401,6 +424,46 @@ export class ClubInteriorView {
   get debug(): { built: boolean; people: number; doors: number[]; stage: string } {
     return { built: !!this.interior, people: this.interior?.people.length ?? 0, doors: this.leaves.map((l) => l.open), stage: this.stage };
   }
+}
+
+/** Gives the room's own (merged, owned) materials the hall's light. */
+function lightRoom(group: THREE.Object3D, env: THREE.Texture, intensity: number): void {
+  const done = new Set<THREE.Material>();
+  group.traverse((o) => {
+    const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (!mat || Array.isArray(mat) || done.has(mat) || !mat.isMeshStandardMaterial) return;
+    done.add(mat);
+    mat.envMap = env;
+    mat.envMapIntensity = intensity;
+    mat.needsUpdate = true;
+  });
+}
+
+/**
+ * Gives a loaded model (shared materials) the hall's light on copies of its materials, kept in `own` to free with the
+ * room. Polished metal is satined on the way: chair and stool feet caught the hall's lamps as clusters of hot dots.
+ */
+function lightCopies(root: THREE.Object3D, env: THREE.Texture | null, intensity: number, own: THREE.Material[]): void {
+  const copies = new Map<THREE.Material, THREE.Material>();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
+    if (!mesh.isMesh || !mat || Array.isArray(mat) || !mat.isMeshStandardMaterial) return;
+    const satin = mat.metalness > 0.5 && mat.roughness < 0.45;
+    if (!env && !satin) return;
+    let copy = copies.get(mat) as THREE.MeshStandardMaterial | undefined;
+    if (!copy) {
+      copy = mat.clone();
+      if (satin) copy.roughness = 0.55;
+      if (env) {
+        copy.envMap = env;
+        copy.envMapIntensity = intensity;
+      }
+      copies.set(mat, copy);
+      own.push(copy);
+    }
+    mesh.material = copy;
+  });
 }
 
 /** Where a bone is on average over a clip, in the body's own frame (the root's local space). */
@@ -451,7 +514,9 @@ function buildRoom(assets: AssetLibrary | null, opts: ClubInteriorOptions): Inte
   const plum = m.surface('velvet', 0x5c0d36, { color: 0x6a0f3e, roughness: 0.85, reliefOnly: true });
   const lacquer = m.plain(0x0b090d, { roughness: 0.2, metalness: 0.1 });
   const matte = m.plain(0x060508, { roughness: 0.95 });
-  const floor = m.surface('marble-black', 0x101012, { color: 0x6a6a70, roughness: 0.16 });
+  // Polished, but not a mirror. The set's roughness map averages 0.11 and this scales it: at 0.16 (0.02 in all) the floor
+  // showed the hall HDR's lamps and arches as a second room under the first; 0.7 (about 0.08) blurs them to a sheen.
+  const floor = m.surface('marble-black', 0x101012, { color: 0x6a6a70, roughness: 0.7 });
   const stage = m.plain(0x060608, { roughness: 0.08, metalness: 0.3 });
   const mirror = m.plain(0x3a3340, { roughness: 0.04, metalness: 1 });
   const chrome = m.plain(0xe8e8ee, { roughness: 0.1, metalness: 1 });
@@ -697,7 +762,7 @@ function buildRoom(assets: AssetLibrary | null, opts: ClubInteriorOptions): Inte
       o.receiveShadow = false;
     }
   });
-  return { group, mats: m, geometries, instances: [], people: [], ball, cones, lights, lit: false };
+  return { group, mats: m, geometries, instances: [], people: [], ball, cones, lights, lit: false, loaded: false, ownMaterials: [] };
 }
 
 function mergeAll(list: THREE.BufferGeometry[]): THREE.BufferGeometry {

@@ -216,8 +216,10 @@ const clubIndoors = (x: number, z: number): { room: { ceiling: number } } | null
 const CLUB_FAR = 70;
 /** In the main room (past the partition) it comes in to the room's diagonal and a bit. */
 const CLUB_ROOM_FAR = 22;
-/** How strongly the hall HDR lights the club: just enough for chrome, gloss and mirrors to catch something. */
+/** How strongly the hall HDR lights the club's materials and people: enough for chrome, gloss and mirrors to catch something. */
 const CLUB_ENV = 0.14;
+/** Low has no point lights in the club (adding one rebuilds every shader in the city, a long hitch on a phone): more fill. */
+const CLUB_ENV_LOW = 0.3;
 
 /** The bank's rooms as the camera sees them: inside, it comes in closer and stays under the room's ceiling. */
 const bankIndoors = (x: number, z: number): { room: { ceiling: number } } | null => {
@@ -414,7 +416,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   disposers.push(() => clubLucero.dispose());
   // Inside the club (where the layout has it walk-in): the room, its dancers and patrons, built as you come near.
   const clubInterior = layout.buildings.some((b) => b.id === LUCERO.id && b.open)
-    ? new ClubInteriorView(haveAssets ? assets : null, { lights: profile.tier === 'low' ? 1 : 3, tier: profile.tier === 'low' ? 0 : profile.tier === 'medium' ? 1 : 2, textureSize: profile.kitTextureSize, lod: profile.tier === 'low' ? 1 : 0 })
+    ? new ClubInteriorView(haveAssets ? assets : null, { lights: profile.tier === 'low' ? 0 : 3, tier: profile.tier === 'low' ? 0 : profile.tier === 'medium' ? 1 : 2, textureSize: profile.kitTextureSize, lod: profile.tier === 'low' ? 1 : 0, environment: { load: () => interiorLight.load('music-hall'), intensity: profile.tier === 'low' ? CLUB_ENV_LOW : CLUB_ENV } })
     : null;
   if (clubInterior) {
     world.scene.add(clubInterior.group);
@@ -2085,17 +2087,15 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     bankView?.update(frameDt, camera.position, estatePeople(self, remotes));
     clubInterior?.update(frameDt, camera.position, estatePeople(self, remotes));
     // The club has no windows: inside it, daylight and the sky's light are off and the room's own lights and neon do the work.
-    const nowInClub = !!clubInterior && !casino && ClubInteriorView.inside(camera.position.x, camera.position.z);
+    // Inside means the player is (the camera, for a debug view): a camera swung through the wall from the sidewalk isn't,
+    // and switching the light rebuilds shaders, so it happens once at the door, not whenever someone stands by the wall.
+    const clubAt = debug.view ? camera.position : target;
+    const nowInClub = !!clubInterior && !casino && ClubInteriorView.inside(clubAt.x, clubAt.z);
     if (nowInClub !== inClub) {
       inClub = nowInClub;
+      // Only intensities change here (the sun and sky go dark): the room carries its own image light on its materials, so
+      // no shader is rebuilt at the door.
       world.setIndoors(inClub);
-      if (inClub) {
-        void interiorLight.load('music-hall').then((env) => {
-          if (inClub && env) world.setInteriorEnvironment(env, CLUB_ENV);
-        });
-      } else {
-        world.setInteriorEnvironment(null);
-      }
     }
     palazzo?.update(frameDt, camera.position, estatePeople(self, remotes));
     const wasSubmerged = underwater.submerged;
