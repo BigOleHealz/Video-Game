@@ -91,7 +91,7 @@ import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
 import { loadPolicePreference, policeSyncPress, savePolicePreference } from './settings';
-import { clearRejoin, saveRejoin, takeRejoin } from './rejoin';
+import { clearRejoin, rejoinFor, saveRejoin, takeRejoin } from './rejoin';
 import { InputSampler } from './input';
 import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
@@ -2514,10 +2514,10 @@ function boot(): void {
     hideHome?.();
     hideHome = showHome({ onPlay: (room, mode) => enter(room, mode), ...(notice ? { notice } : {}) });
   };
-  const rejoin = takeRejoin();
   // A named room (a rejoin, ?room=) has its own mode, read from its id so the world is built for it (the military
   // island's rooms are base-N). `?military` quick-joins a room with the island, while it is being built.
   const playMode = params.get('play');
+  const rejoin = rejoinFor(takeRejoin(), params);
   if (rejoin) enter(rejoin.room, modeOfRoomId(rejoin.room), rejoin.resume);
   else if (params.has('room')) enter(params.get('room')!, modeOfRoomId(params.get('room')!));
   else if (params.has('military')) enter('', 'military');
