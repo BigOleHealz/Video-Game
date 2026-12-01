@@ -1,60 +1,190 @@
 import * as THREE from 'three/webgpu';
-import { abs, float, mx_noise_float, positionWorld, pow, time, vec2, vec3 } from 'three/tsl';
-import { BAY_BOUNDS, seabedY, WATER_LEVEL, type Land } from '@game/shared';
+import {
+  attribute,
+  cameraPosition,
+  clamp,
+  dot,
+  float,
+  fract,
+  mix,
+  mrt,
+  mx_noise_float,
+  normalize,
+  positionWorld,
+  pow,
+  sin,
+  smoothstep,
+  texture,
+  time,
+  uniform,
+  vec2,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import { BAY_BOUNDS, seabedY, WATER_LEVEL, waterClarity, type Land } from '@game/shared';
+import { grassCover } from './reef/seagrass';
+import { causticLight, throughWater } from './reef/water-light';
 
 /** Seabed grid spacing (m). The bed is a smooth ramp from the seawall shelf to the floor, so coarse is fine. */
 const BED_STEP = 6;
-/** Underwater fog: a teal murk that swallows the view within about 25 m. */
-const FOG_COLOR = new THREE.Color(0x14606a);
-const FOG_DENSITY = 0.11;
+/** Metres per texel of the sea grass cover map the sand reads. */
+const COVER_STEP = 4;
+/** Rows of that map filled per frame (it builds in the background from the start, long before anyone dives). */
+const COVER_ROWS_PER_FRAME = 2;
+
+/** Water colour seen through the murk: silty green off the city, Keys blue over the northern reefs. */
+const MURKY = new THREE.Color(0.09, 0.19, 0.13);
+const CLEAR = new THREE.Color(0.03, 0.24, 0.37);
+/** Fog density at clarity 0 and 1 (exp2: 95 % hidden at about 1.73 / density, so ~13 m and ~40 m). */
+const DENSITY_MURKY = 0.13;
+const DENSITY_CLEAR = 0.043;
+/** Water clearer than this (shared waterClarity) shows the bottom from above on tiers that refract. */
+export const SEE_THROUGH = 0.3;
+
+type U3 = THREE.UniformNode<'vec3', THREE.Vector3>;
+type UNum = THREE.UniformNode<'float', number>;
+
+/** How the underwater scene is drawn on a tier. */
+export interface UnderwaterQuality {
+  /** Floating particles round the camera, and light shafts down from the surface. */
+  motes: number;
+  shafts: number;
+  /** Draw the bed from above too, for tiers whose water refracts what's under it (and only near the surface). */
+  fromAbove: boolean;
+}
+export function underwaterQuality(tier: 'low' | 'medium' | 'high', refraction: boolean): UnderwaterQuality {
+  if (tier === 'low') return { motes: 220, shafts: 10, fromAbove: false };
+  if (tier === 'medium') return { motes: 600, shafts: 18, fromAbove: refraction };
+  return { motes: 1000, shafts: 26, fromAbove: refraction };
+}
 
 /**
- * What a diver sees: a sandy seabed with moving caustics, and a scene fog that thickens the moment
- * the camera goes under. Above water the bed is hidden (the bay surface is opaque) and the fog is
- * off, so this costs nothing until someone dives.
+ * What a diver sees: a rippled sand bed with caustics, darker under the sea grass, siltier toward the city; the
+ * surface overhead with Snell's window in it; shafts of sunlight slanting down; specks drifting in the water; and a
+ * murk whose colour and reach follow the water's clarity (shared waterClarity) and the depth. Above water the bed is
+ * hidden (the bay surface is opaque) and the fog is off, so none of this costs anything until someone dives.
  */
 export class Underwater {
-  /** The bed, and the surface seen from below (a bright sheet; the bay's own surface faces up only). */
+  /** The bed, the surface seen from below, the shafts and the motes. */
   readonly group = new THREE.Group();
   private bed: THREE.Mesh;
   private surface: THREE.Mesh;
-  private surfaceMaterial = new THREE.MeshBasicNodeMaterial({ color: 0x6cc4c4, side: THREE.BackSide, fog: true });
+  private surfaceMaterial: THREE.MeshBasicNodeMaterial;
   /** Exponential fog, always on the scene (density 0 above water) so diving doesn't recompile shaders. */
-  readonly fog = new THREE.FogExp2(FOG_COLOR.getHex(), 0);
+  readonly fog = new THREE.FogExp2(CLEAR.getHex(), 0);
   private material: THREE.MeshStandardNodeMaterial;
+  private cover: THREE.DataTexture;
+  private coverRow = 0;
+  private shafts: THREE.Mesh;
+  private shaftMaterial: THREE.MeshBasicNodeMaterial;
+  private motes: THREE.Mesh;
+  private moteMaterial: THREE.MeshBasicNodeMaterial;
+  private uCamera = uniform(new THREE.Vector3());
+  private uRight = uniform(new THREE.Vector3(1, 0, 0));
+  private uUp = uniform(new THREE.Vector3(0, 1, 0));
+  private uSun = uniform(new THREE.Vector3(0.3, 0.9, 0.2));
+  private uDay = uniform(1);
+  /** How far the shafts reach down: to about the bed under the camera, so they never stand in the sand. */
+  private uShaft = uniform(8);
+  private uWater = uniform(new THREE.Vector3());
+  /** The murk colour: also the scene background while submerged (World.setUnderwater keeps this same object). */
+  readonly color = CLEAR.clone();
+  /** True while the camera is under the surface (the world swaps the sky for the murk colour). */
+  submerged = false;
+  /** How far the camera can see through the water now (m): the far plane is pulled in to this while submerged. */
+  sight = 60;
 
-  constructor(lands: readonly Land[]) {
-    this.bed = new THREE.Mesh(bedGeometry(lands), (this.material = sandMaterial()));
-    this.bed.name = 'seabed';
+  constructor(
+    private readonly lands: readonly Land[],
+    private readonly quality: UnderwaterQuality = underwaterQuality('medium', true),
+  ) {
     const { west, east, north, south } = BAY_BOUNDS;
+    const cw = Math.ceil((east - west) / COVER_STEP);
+    const ch = Math.ceil((south - north) / COVER_STEP);
+    this.cover = new THREE.DataTexture(new Uint8Array(cw * ch * 4), cw, ch, THREE.RGBAFormat);
+    this.cover.magFilter = this.cover.minFilter = THREE.LinearFilter;
+    this.cover.needsUpdate = true;
+    this.bed = new THREE.Mesh(bedGeometry(lands), (this.material = sandMaterial(this.cover)));
+    this.bed.name = 'seabed';
+    this.surfaceMaterial = surfaceMaterial(this.uSun, this.uDay, this.uWater);
     this.surface = new THREE.Mesh(
       new THREE.PlaneGeometry(east - west, south - north).rotateX(-Math.PI / 2).translate((west + east) / 2, WATER_LEVEL - 0.01, (north + south) / 2),
       this.surfaceMaterial,
     );
     this.surface.name = 'surface from below';
-    this.group.add(this.bed, this.surface);
+    this.shaftMaterial = shaftMaterial(this.uCamera, this.uSun, this.uDay, this.uShaft);
+    this.shafts = new THREE.Mesh(shaftGeometry(this.quality.shafts), this.shaftMaterial);
+    this.shafts.name = 'light shafts';
+    this.shafts.frustumCulled = false;
+    this.shafts.renderOrder = 2;
+    this.moteMaterial = moteMaterial(this.uCamera, this.uRight, this.uUp, this.uWater, this.uDay);
+    this.motes = new THREE.Mesh(moteGeometry(this.quality.motes), this.moteMaterial);
+    this.motes.name = 'motes';
+    this.motes.frustumCulled = false;
+    this.motes.renderOrder = 3;
+    this.group.add(this.bed, this.surface, this.shafts, this.motes);
     this.group.visible = false;
   }
 
-  /** True while the camera is under the surface (the world swaps the sky for the murk colour). */
-  submerged = false;
-  readonly color = FOG_COLOR;
-
-  /** Call once per frame with the camera. Returns how far under the camera is, 0..1, for the HUD's tint. */
-  update(camera: THREE.Camera): number {
+  /**
+   * Call once per frame with the camera, the sun's direction and how dark it is (World.night, 0 day .. 1 night).
+   * Returns how far under the camera is, 0..1, for the HUD's tint.
+   */
+  update(camera: THREE.Camera, sun?: THREE.Vector3, night = 0): number {
+    this.growCover();
     const depth = WATER_LEVEL - camera.position.y;
     this.submerged = depth > 0;
-    this.group.visible = depth > -0.6;
-    this.surface.visible = depth > 0;
-    this.fog.density = depth > 0 ? FOG_DENSITY : 0;
+    // From above, only where the water is clear enough for the bottom to show through it (not off the murky city).
+    this.group.visible = depth > -0.6 || (this.quality.fromAbove && depth > -40 && waterClarity(camera.position.x, camera.position.z) > SEE_THROUGH);
+    this.surface.visible = this.shafts.visible = this.motes.visible = depth > 0;
+    if (depth > 0) {
+      const p = camera.position;
+      const clarity = waterClarity(p.x, p.z);
+      const day = 0.06 + 0.94 * (1 - night);
+      // Darker the deeper you go (less light comes down), and at night the murk is nearly black.
+      const dim = Math.exp(-0.07 * depth) * day;
+      this.color.copy(MURKY).lerp(CLEAR, clarity).multiplyScalar(dim);
+      this.fog.color.copy(this.color);
+      this.fog.density = DENSITY_MURKY + (DENSITY_CLEAR - DENSITY_MURKY) * clarity;
+      this.sight = Math.max(25, 2.2 / this.fog.density);
+      this.uCamera.value.copy(p);
+      camera.matrixWorld.extractBasis(this.uRight.value, this.uUp.value, new THREE.Vector3());
+      if (sun) this.uSun.value.copy(sun);
+      this.uDay.value = day;
+      this.uShaft.value = Math.max(2.5, WATER_LEVEL - seabedY(this.lands, p.x, p.z) - 0.4);
+      this.uWater.value.set(this.color.r, this.color.g, this.color.b);
+    } else {
+      this.fog.density = 0;
+    }
     return Math.max(0, Math.min(1, depth * 1.5));
+  }
+
+  /** Fills a few rows of the sea grass cover map (the sand darkens under the meadows the grass grows in). */
+  private growCover(): void {
+    const { width, height } = this.cover.image;
+    if (this.coverRow >= height) return;
+    const { west, north } = BAY_BOUNDS;
+    const data = this.cover.image.data as Uint8Array;
+    const end = Math.min(height, this.coverRow + COVER_ROWS_PER_FRAME);
+    for (let j = this.coverRow; j < end; j++) {
+      for (let i = 0; i < width; i++) {
+        data[(j * width + i) * 4] = Math.round(grassCover(this.lands, west + (i + 0.5) * COVER_STEP, north + (j + 0.5) * COVER_STEP) * 255);
+      }
+    }
+    this.coverRow = end;
+    if (end >= height) this.cover.needsUpdate = true;
   }
 
   dispose(): void {
     this.bed.geometry.dispose();
     this.surface.geometry.dispose();
+    this.shafts.geometry.dispose();
+    this.motes.geometry.dispose();
     this.material.dispose();
     this.surfaceMaterial.dispose();
+    this.shaftMaterial.dispose();
+    this.moteMaterial.dispose();
+    this.cover.dispose();
   }
 }
 
@@ -69,18 +199,208 @@ function bedGeometry(lands: readonly Land[]): THREE.BufferGeometry {
   return g;
 }
 
-function sandMaterial(): THREE.MeshStandardNodeMaterial {
+function sandMaterial(cover: THREE.Texture): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   const p = positionWorld.xz;
-  // Ripples in the sand, and light pooling through the waves above: the sharp bright web is the
-  // ridges of two drifting noise fields.
-  const ripple = mx_noise_float(vec2(p.x.mul(0.9), p.y.mul(0.35))).mul(0.06).add(1);
-  const web = (s: number, k: number) => pow(float(1).sub(abs(mx_noise_float(vec2(p.x.mul(s).add(time.mul(0.25 * k)), p.y.mul(s).sub(time.mul(0.18 * k)))))), 10);
-  // Fainter with depth: the shelf by the seawall glitters, the deep floor barely does.
-  const shallow = positionWorld.y.sub(WATER_LEVEL - 9).div(6.6).clamp(0.15, 1);
-  const caustic = web(0.45, 1).mul(web(0.62, -1.3)).mul(shallow);
-  // Sunlight is mostly absorbed by the time it reaches the bed: darker sand, and the caustics carry the light.
-  m.colorNode = vec3(0.3, 0.3, 0.24).mul(ripple);
-  m.emissiveNode = vec3(0.55, 0.85, 0.8).mul(caustic).mul(1.6);
+  const { west, east, north, south } = BAY_BOUNDS;
+  // Ripples: crests about 45 cm apart running across the current, wandering where the noise bends them.
+  const warp = mx_noise_float(vec2(p.x.mul(0.09), p.y.mul(0.09))).mul(6).add(mx_noise_float(vec2(p.x.mul(0.4), p.y.mul(0.4))).mul(1.2));
+  const across = p.x.mul(0.94).add(p.y.mul(0.34)).mul((Math.PI * 2) / 0.5).add(warp);
+  // Fade the ripples out with distance (they'd shimmer), and let them die away in patches.
+  const near = smoothstep(28, 6, positionWorld.sub(cameraPosition).length());
+  const patchy = smoothstep(-0.3, 0.4, mx_noise_float(vec2(p.x.mul(0.05).add(9), p.y.mul(0.05))));
+  const ripple = pow(sin(across).mul(0.5).add(0.5), 1.6).sub(0.5).mul(near).mul(patchy).add(0.5);
+  // Mottling: darker drifts of shell grit and weed, and paler bare patches.
+  const mottle = mx_noise_float(vec2(p.x.mul(0.08), p.y.mul(0.08))).mul(0.5).add(mx_noise_float(vec2(p.x.mul(0.5), p.y.mul(0.5))).mul(0.18));
+  // Toward the city (the south of the bay) the bottom is silt, greyer and greener; out north it's clean coral sand.
+  const north01 = clamp(p.y.negate().sub(40).div(300), 0, 1);
+  const sand = mix(vec3(0.27, 0.28, 0.21), vec3(0.44, 0.41, 0.32), north01);
+  // Under the meadows: dark with roots, detritus and the grass's own shade.
+  const coverUv = vec2(p.x.sub(west).div(east - west), p.y.sub(north).div(south - north));
+  const grass = texture(cover, coverUv).r;
+  const bed = mix(sand, vec3(0.2, 0.22, 0.13), smoothstep(0.05, 0.7, grass));
+  const color = bed.mul(mottle.mul(0.4).add(0.9)).mul(ripple.mul(0.22).add(0.88));
+  m.colorNode = throughWater(color);
+  // Caustics are sunlight: they light the sand by its own colour, and the ripple crests catch more of them.
+  m.emissiveNode = causticLight(1.5).mul(color).mul(ripple.mul(0.5).add(0.75));
+  return m;
+}
+
+/**
+ * The surface from below. Inside Snell's window (48.6 degrees round straight up) the sky shows through, bright and
+ * broken up by the waves, with the sun in it; outside the window the surface is a mirror of the murk below (total
+ * internal reflection), a little lighter than the water.
+ */
+function surfaceMaterial(sun: U3, day: UNum, water: U3): THREE.MeshBasicNodeMaterial {
+  const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: true });
+  const view = normalize(positionWorld.sub(cameraPosition));
+  const p = positionWorld.xz;
+  const wobble = mx_noise_float(vec2(p.x.mul(0.6).add(time.mul(0.4)), p.y.mul(0.6).sub(time.mul(0.3)))).mul(0.06);
+  const up = view.y.add(wobble);
+  const window = smoothstep(0.63, 0.69, up);
+  // The sky through the window: palest overhead, deeper toward the rim where the horizon is squeezed in, and broken
+  // into soft bright and dim patches by the waves (not a hard web: that's the bed's caustics, seen the other way).
+  const n1 = mx_noise_float(vec2(p.x.mul(0.35).add(time.mul(0.35)), p.y.mul(0.35).sub(time.mul(0.28))));
+  const n2 = mx_noise_float(vec2(p.x.mul(1.1).sub(time.mul(0.5)), p.y.mul(1.1).add(time.mul(0.42))));
+  const waves = n1.mul(0.6).add(n2.mul(0.4)).mul(0.5).add(0.5);
+  const zenith = smoothstep(0.66, 0.97, up);
+  const sky = mix(vec3(0.06, 0.3, 0.46), vec3(0.32, 0.62, 0.82), zenith).mul(waves.mul(0.35).add(0.8));
+  // The sun, refracted toward the vertical (n = 1.33) and spread by the waves.
+  const refracted = normalize(vec3(sun.x.div(1.33), sun.y.max(0.2), sun.z.div(1.33)));
+  const disc = pow(dot(view, refracted).max(0), 400).mul(waves.add(0.5)).mul(3).add(pow(dot(view, refracted).max(0), 24).mul(0.25));
+  // Outside the window: the murk below, mirrored, a touch lighter, with the waves' slopes catching a little light.
+  const mirror = vec3(water).mul(waves.mul(0.4).add(1.25));
+  // A thin bright rim at the window's edge.
+  const rim = smoothstep(0.6, 0.66, up).mul(smoothstep(0.72, 0.66, up)).mul(0.18);
+  m.colorNode = mix(mirror, sky.add(disc), window).add(rim).mul(day);
+  return m;
+}
+
+/**
+ * Shafts of sunlight: tall soft sheets hanging from the surface in cells fixed to the world (so a diver swims past
+ * them), each turned to face the camera about its own slanted axis, flickering as the waves above focus and lose
+ * the light. Additive, no fog (light added along the view), faded out near and far.
+ */
+function shaftGeometry(count: number): THREE.BufferGeometry {
+  // Each shaft: a quad, corners (-1..1, 0..1) in `corner`, its random seed in `seed`.
+  const corner: number[] = [];
+  const seed: number[] = [];
+  const index: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const s = (i * 0.618034) % 1;
+    for (const [cx, cy] of [
+      [-1, 0],
+      [1, 0],
+      [1, 1],
+      [-1, 1],
+    ]) {
+      corner.push(cx!, cy!);
+      seed.push(i, s);
+    }
+    const b = i * 4;
+    index.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(count * 4 * 3), 3));
+  g.setAttribute('corner', new THREE.Float32BufferAttribute(corner, 2));
+  g.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 2));
+  // Transparent things still write the normal buffer GTAO reads: without a sane normal it shades them as dark slabs.
+  g.setAttribute('normal', upNormals(count * 4));
+  g.setIndex(index);
+  return g;
+}
+
+/**
+ * Leaves the normal buffer GTAO reads as the opaque scene wrote it: this thing's normal goes out with zero alpha, so
+ * blending keeps what was there. (Light in the water occludes nothing.)
+ */
+function keepNormals(m: THREE.NodeMaterial): void {
+  m.mrtNode = mrt({ normal: vec4(0, 0, 1, 0) }).setBlendMode('normal', new THREE.BlendMode(THREE.NormalBlending));
+  // Blend colour over what's behind, but leave the target's alpha alone: lowering it lets the page show through the
+  // canvas, which reads as dark slabs wherever a shaft or speck is drawn.
+  m.blending = THREE.CustomBlending;
+  m.blendSrc = THREE.SrcAlphaFactor;
+  m.blendDst = THREE.OneMinusSrcAlphaFactor;
+  m.blendSrcAlpha = THREE.ZeroFactor;
+  m.blendDstAlpha = THREE.OneFactor;
+}
+
+function upNormals(n: number): THREE.BufferAttribute {
+  return new THREE.Float32BufferAttribute(new Float32Array(n * 3).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3);
+}
+
+/** Shafts sit in a 40 m tile that repeats round the camera: each one's place in the tile comes from its seed. */
+const SHAFT_TILE = 40;
+
+function shaftMaterial(cam: U3, sun: U3, day: UNum, length: UNum): THREE.MeshBasicNodeMaterial {
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide });
+  const corner = attribute('corner', 'vec2');
+  const seed = attribute('seed', 'vec2');
+  // Place in the tile, wrapped to the tile round the camera so shafts stay put in the world.
+  const hx = fract(sin(seed.x.mul(12.9898)).mul(43758.5453));
+  const hz = fract(sin(seed.x.mul(78.233)).mul(24634.6345));
+  const local = vec2(hx, hz).mul(SHAFT_TILE);
+  const rel = fract(local.sub(vec2(cam.x, cam.z)).div(SHAFT_TILE).add(0.5)).sub(0.5).mul(SHAFT_TILE);
+  const top = vec3(cam.x.add(rel.x), WATER_LEVEL, cam.z.add(rel.y));
+  // Slant: down along the refracted sun.
+  const down = normalize(vec3(sun.x.negate().div(1.33), sun.y.max(0.25).negate(), sun.z.negate().div(1.33)));
+  const along = down.mul(corner.y.mul(length));
+  // Face the camera: the quad's width runs across the view about the shaft's axis.
+  const mid = top.add(down.mul(length.mul(0.5)));
+  const side = normalize(down.cross(mid.sub(cameraPosition)));
+  const width = float(0.25).add(seed.y.mul(0.8));
+  m.positionNode = top.add(along).add(side.mul(corner.x.mul(width)));
+  // Soft across, fading down the shaft and toward the surface, flickering with the waves.
+  const across = float(1).sub(corner.x.mul(corner.x));
+  const fall = pow(float(1).sub(corner.y), 1.2).mul(smoothstep(0, 0.06, corner.y)).mul(smoothstep(1, 0.7, corner.y));
+  const flicker = sin(time.mul(0.6).add(seed.x.mul(3.7))).mul(0.5).add(0.5).mul(sin(time.mul(1.7).add(seed.x)).mul(0.25).add(0.75));
+  const dist = positionWorld.sub(cameraPosition).length();
+  const fade = smoothstep(1.5, 5, dist).mul(smoothstep(36, 16, dist));
+  // Plain alpha over the water behind, in a bright pale colour: reads as light in the water and, unlike additive
+  // blending, survives every backend and the post chain.
+  const strength = across.mul(across).mul(fall).mul(flicker).mul(fade).mul(day).mul(0.38);
+  m.colorNode = vec3(0.7, 0.92, 0.98);
+  m.opacityNode = strength;
+  keepNormals(m);
+  return m;
+}
+
+/** Specks in the water (marine snow, plankton, silt): tiny camera-facing quads in a box that wraps round the camera. */
+const MOTE_BOX = 14;
+function moteGeometry(count: number): THREE.BufferGeometry {
+  const corner: number[] = [];
+  const home: number[] = [];
+  const index: number[] = [];
+  let s = 12345;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < count; i++) {
+    const hx = rnd() * MOTE_BOX;
+    const hy = rnd() * MOTE_BOX;
+    const hz = rnd() * MOTE_BOX;
+    for (const [cx, cy] of [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ]) {
+      corner.push(cx!, cy!);
+      home.push(hx, hy, hz);
+    }
+    const b = i * 4;
+    index.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(count * 4 * 3), 3));
+  g.setAttribute('corner', new THREE.Float32BufferAttribute(corner, 2));
+  g.setAttribute('home', new THREE.Float32BufferAttribute(home, 3));
+  g.setAttribute('normal', upNormals(count * 4));
+  g.setIndex(index);
+  return g;
+}
+
+function moteMaterial(
+  cam: U3,
+  right: U3,
+  up: U3,
+  water: U3,
+  day: UNum,
+): THREE.MeshBasicNodeMaterial {
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+  const corner = attribute('corner', 'vec2');
+  const home = attribute('home', 'vec3');
+  // Drift with the current and sink slowly; wrap into the box round the camera.
+  const drift = vec3(time.mul(0.12), time.mul(-0.03), time.mul(0.05));
+  const rel = fract(home.add(drift).sub(vec3(cam)).div(MOTE_BOX)).sub(0.5).mul(MOTE_BOX);
+  const centre = vec3(cam).add(rel);
+  const size = float(0.008).add(fract(home.x.mul(7.31)).mul(0.012));
+  const pos = centre.add(vec3(right).mul(corner.x.mul(size))).add(vec3(up).mul(corner.y.mul(size)));
+  // Above the surface there's no water to hang in.
+  m.positionNode = vec3(pos.x, pos.y.min(WATER_LEVEL - 0.05), pos.z);
+  const dist = rel.length();
+  const round = float(1).sub(corner.length()).max(0);
+  const alpha = round.mul(smoothstep(MOTE_BOX * 0.5, MOTE_BOX * 0.2, dist)).mul(smoothstep(0.25, 0.8, dist)).mul(0.75);
+  m.colorNode = vec3(water).mul(2.2).add(vec3(0.12, 0.13, 0.12).mul(day));
+  m.opacityNode = alpha;
+  keepNormals(m);
   return m;
 }
