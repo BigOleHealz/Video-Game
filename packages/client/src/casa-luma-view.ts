@@ -1,0 +1,335 @@
+import * as THREE from 'three/webgpu';
+import { color, uniform } from 'three/tsl';
+import {
+  CASA_COURT,
+  CASA_CEILING,
+  CASA_FIRE,
+  CASA_GATE,
+  CASA_GROUND,
+  CASA_LOT,
+  CASA_POOL,
+  CASA_ROOF,
+  CASA_TERRACE,
+  CASA_UPPER,
+  CASA_UPPER_CEILING,
+  CASA_UPPER_FLOOR,
+  casaPoolBands,
+  type House,
+  type HousePart,
+} from '@game/shared';
+import type { AssetLibrary } from './assets';
+import { InteriorMaterials, MergeBuilder, metreBox, metreCylinder } from './interior-kit';
+import type { Kit } from './kit/kit-view';
+import { shadowProxy, type CasterPart } from './shadow-casters';
+
+/**
+ * Casa Luma (shared/estates/casa-luma.ts) as drawn: vein-cut travertine and floor-to-ceiling glass in slim bronze
+ * frames on the ground floor; the upper level clad in dark bronze with vertical fins, a teak soffit under its
+ * overhangs and a thin white roof plate; inside, travertine and walnut floors, a backlit onyx fireplace wall, marble
+ * worktops and a floating walnut stair. Outside: lawns, the travertine motor court with its reflecting basin and a
+ * polished steel ring, the pool terrace, the infinity pool in glass mosaic, the fire lounge's benches and garden
+ * lights. The private dock is dock-view.ts's (it is a piled land); the furniture and the safe are estate-houses.ts's.
+ *
+ * Everything is merged per material (about 20 draws) and one shadow proxy. Textures download only once the camera
+ * comes within WAKE metres (the materials draw in their average colour until then), so the island costs nothing at
+ * spawn. At night the ceilings' cove lights, the onyx, the pool's underwater lights and the garden lights glow.
+ */
+
+/** Texture sets download once the camera is this close to the house (m). */
+const WAKE = 260;
+
+/** Colours (sRGB). */
+const BRONZE = 0x5a4632;
+const SLAB = 0xf1eee7;
+
+export class CasaLumaView {
+  readonly group = new THREE.Group();
+  private readonly mats: InteriorMaterials;
+  private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly night = uniform(0);
+  private readonly onyx: THREE.MeshStandardNodeMaterial;
+
+  constructor(
+    private readonly house: House,
+    kit: Kit | null,
+    assets: AssetLibrary | null,
+    opts: { tier: 'low' | 'medium' | 'high' },
+  ) {
+    this.group.name = 'casa-luma';
+    const low = opts.tier === 'low';
+    const m = (this.mats = new InteriorMaterials(assets, low ? 512 : 1024, low ? 2 : 8, true));
+    const night = this.night;
+    const glowing = (base: number, glow: number, strength: number, roughness = 0.5): THREE.MeshStandardNodeMaterial => {
+      const mat = m.plain(base, { roughness });
+      mat.emissiveNode = color(glow).mul(night).mul(strength);
+      return mat;
+    };
+    const M = {
+      travertine: m.surface('travertine', 0xcdbfa4, { roughness: 0.6, color: 0xeadfca }),
+      floor: m.surface('travertine', 0xe0d6c2, { roughness: 0.22 }),
+      paving: m.surface('travertine', 0xb9ab92, { roughness: 0.8, color: 0xc8b9a0 }),
+      bronze: m.surface('metal', BRONZE, { reliefOnly: true, color: BRONZE, metalness: 0.6, roughness: 0.42 }),
+      hedge: m.surface('grass', 0x335c2c, { color: 0x5d8a4c, roughness: 0.95 }),
+      teak: m.surface('teak', 0x8a5c3a, { roughness: 0.55 }),
+      walnut: m.surface('walnut', 0x4a3020, { roughness: 0.4, color: 0xd8c0a8 }),
+      marble: m.surface('marble-white', 0xece6dc, { roughness: 0.1 }),
+      slab: m.surface('plaster', SLAB, { roughness: 0.8, color: SLAB }),
+      poolTile: m.surface('pool-tile', 0x2d7f98, { roughness: 0.25, color: 0x7fb4c2 }),
+      linen: m.plain(0xe9e1d2, { roughness: 0.95 }),
+      leather: m.plain(0x6a4a33, { roughness: 0.55 }),
+      steel: m.plain(0xd9dcdf, { metalness: 1, roughness: 0.08 }),
+      frame: m.plain(0x231c16, { metalness: 0.7, roughness: 0.4 }),
+      fire: m.plain(0x1a1210, { emissive: 0xff6a1a, emissiveIntensity: 2.4 }),
+      cove: glowing(0xf4efe6, 0xffd7a8, 1.8, 0.9),
+      lamp: glowing(0x2a2622, 0xffe0b0, 3.0, 0.4),
+      lawn: kit?.materials.get('grass') ?? m.plain(0x6c8f4a, { roughness: 0.95 }),
+    };
+    this.onyx = m.surface('onyx', 0xe0b070, { color: 0xffe2b8, roughness: 0.15, emissive: 0xffa850, emissiveIntensity: 0.35, backlit: true });
+    const glass = m.plain(0x7d9396, { roughness: 0.02, metalness: 0.55 });
+    Object.assign(glass, { transparent: true, opacity: 0.36, depthWrite: false });
+    glass.emissiveNode = color(0xffcf96).mul(night).mul(0.05);
+    const water = m.plain(0x1c86a6, { roughness: 0.03 });
+    Object.assign(water, { transparent: true, opacity: 0.62, depthWrite: false });
+    water.emissiveNode = color(0x37c4e6).mul(night).mul(0.9);
+    const basinWater = m.plain(0x203a40, { roughness: 0.02, metalness: 0.4 });
+
+    const b = new MergeBuilder();
+    const slabBox = (mat: THREE.Material, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number) => b.slab(mat, Math.abs(x1 - x0), y0, y1, Math.abs(z1 - z0), (x0 + x1) / 2, (z0 + z1) / 2);
+    const partBox = (mat: THREE.Material, p: HousePart) => b.slab(mat, p.w, p.bottom, p.top, p.d, p.x, p.z);
+
+    // ---- The parts, by surface ----------------------------------------------------------------------------------
+    for (const p of house.parts) {
+      switch (p.surface) {
+        case 'travertine':
+          // Floors (thin, at the ground or the upper floor) are polished; walls and benches honed.
+          partBox(p.top - p.bottom < 0.05 ? M.floor : M.travertine, p);
+          break;
+        case 'bronze':
+          partBox(M.bronze, p);
+          if (p.face && p.top - p.bottom > 2) this.fins(b, M.bronze, p);
+          break;
+        case 'pane':
+          partBox(glass, p);
+          if (p.face) this.mullions(b, M.frame, p);
+          break;
+        case 'walnut':
+        case 'stair':
+          if (p.surface === 'stair') {
+            // A floating tread: a walnut plank at the block's top, cantilevered from the wall; the block below is air.
+            slabBox(M.walnut, p.x - p.w / 2 - 0.01, p.x + p.w / 2 + 0.01, p.z - p.d / 2, p.z + p.d / 2, p.top - 0.07, p.top);
+          } else partBox(M.walnut, p);
+          break;
+        case 'marble':
+          partBox(M.marble, p);
+          break;
+        case 'onyx':
+          b.slab(this.onyx, p.w, p.bottom, p.top, p.d, p.x, p.z);
+          break;
+        case 'steel':
+          partBox(M.fire, p);
+          break;
+        case 'teak':
+          partBox(M.teak, p);
+          break;
+        case 'linen':
+          partBox(M.linen, p);
+          break;
+        case 'leather':
+          partBox(M.leather, p);
+          break;
+        case 'slab':
+        case 'roof':
+          partBox(M.slab, p);
+          break;
+        case 'coping':
+          partBox(M.travertine, p);
+          break;
+        case 'weir':
+          partBox(M.poolTile, p);
+          break;
+        case 'water':
+          partBox(water, p);
+          break;
+        case 'basin':
+          break;
+        case 'hedge':
+          partBox(M.hedge, p);
+          slabBox(M.hedge, p.x - p.w / 2 + 0.08, p.x + p.w / 2 - 0.08, p.z - p.d / 2 + 0.08, p.z + p.d / 2 - 0.08, p.top, p.top + 0.08);
+          break;
+        default:
+          partBox(M.travertine, p);
+      }
+    }
+
+    // ---- Lights in the ceilings: cove strips that glow at night, seen through the glass ---------------------------
+    const G = CASA_GROUND;
+    const U = CASA_UPPER;
+    for (const [x0, x1] of [[-61, -51], [-49, -39], [-30.4, -25.8]] as const) {
+      slabBox(M.cove, x0, x1, G.north + 1.2, G.north + 1.45, CASA_CEILING - 0.03, CASA_CEILING - 0.01);
+      slabBox(M.cove, x0, x1, G.south - 1.45, G.south - 1.2, CASA_CEILING - 0.03, CASA_CEILING - 0.01);
+    }
+    slabBox(M.cove, U.west + 1, U.east - 1, U.north + 1.4, U.north + 1.6, CASA_UPPER_CEILING - 0.03, CASA_UPPER_CEILING - 0.01);
+    slabBox(M.cove, U.west + 1, U.east - 1, U.south - 1.6, U.south - 1.4, CASA_UPPER_CEILING - 0.03, CASA_UPPER_CEILING - 0.01);
+    slabBox(M.cove, U.west + 1.2, U.west + 1.4, -398, -386, CASA_UPPER_CEILING - 0.03, CASA_UPPER_CEILING - 0.01);
+    slabBox(M.cove, U.east - 1.4, U.east - 1.2, -398, -386, CASA_UPPER_CEILING - 0.03, CASA_UPPER_CEILING - 0.01);
+    // Downlights in the teak soffits over the court and the pool.
+    for (let x = U.west + 1.5; x < U.east - 1; x += 3) {
+      for (let z = U.north + 1.5; z < G.north - 0.5; z += 2.5) b.cyl(M.lamp, 0.09, 0.09, 0.02, x, CASA_CEILING - 0.06, z, 10);
+      for (let z = G.south + 1.5; z < U.south - 0.5; z += 2.5) b.cyl(M.lamp, 0.09, 0.09, 0.02, x, CASA_CEILING - 0.06, z, 10);
+    }
+    // The upper level's roof plate: a dark shadow gap under its edge, so it floats.
+    slabBox(M.frame, U.west - 0.05, U.east + 0.05, U.north - 0.05, U.south + 0.05, CASA_UPPER_CEILING - 0.02, CASA_UPPER_CEILING + 0.08);
+    // A planted sedum roof on the plate, inside a travertine margin, with two framed skylights over the suite and lounge:
+    // what the house shows the towers and the drone camera instead of a bare white lid.
+    const R = CASA_ROOF;
+    slabBox(M.paving, U.west - 0.4, U.east + 0.4, U.north - 0.4, U.south + 0.4, R, R + 0.03);
+    slabBox(M.hedge, U.west + 0.6, U.east - 0.6, U.north + 0.6, U.south - 0.6, R + 0.03, R + 0.12);
+    for (const [z0, z1] of [[-416, -404], [-396, -388]] as const) {
+      slabBox(M.frame, -33.6, -30.4, z0, z1, R + 0.03, R + 0.2);
+      slabBox(glass, -33.45, -30.55, z0 + 0.15, z1 - 0.15, R + 0.2, R + 0.22);
+    }
+    // The ground floor's roof terrace: a teak deck between sedum beds along the west and south balustrades.
+    const UF = CASA_UPPER_FLOOR;
+    slabBox(M.teak, G.west + 2.2, U.west - 1.2, G.north + 1.6, G.south - 2.2, UF + 0.02, UF + 0.05);
+    slabBox(M.hedge, G.west + 0.2, G.west + 1.4, G.north + 0.4, G.south - 0.4, UF + 0.02, UF + 0.3);
+    slabBox(M.hedge, G.west + 1.4, U.west - 1.2, G.south - 1.4, G.south - 0.2, UF + 0.02, UF + 0.3);
+
+    // ---- The grounds -----------------------------------------------------------------------------------------------
+    const L = CASA_LOT;
+    const C = CASA_COURT;
+    const T = CASA_TERRACE;
+    const P = CASA_POOL;
+    const LAWN = 0.012;
+    const PAVE = 0.022;
+    // Lawns round the house, inside the promenade along the seawalls (4 m) and the walls on the street sides.
+    const lawns: [number, number, number, number][] = [
+      [L.west + 4, L.north + 0.5, CASA_GATE.x - 3, U.north - 0.5],
+      [L.west + 4, U.north - 0.5, G.west, T.north],
+      [L.west + 4, T.north, T.west, -404.2],
+      [L.west + 4, -400.3, T.west, L.south - 4],
+      [T.west, T.south, -30, L.south - 4],
+      [T.east, -404, L.east - 0.5, L.south - 4],
+      [-34, L.south - 4, L.east - 0.5, -370.3],
+    ];
+    for (const [w, n, e, s] of lawns) if (e - w > 0.5 && s - n > 0.5) slabBox(M.lawn, w, e, n, s, LAWN - 0.01, LAWN);
+    // The drive from the gate and the motor court, in large travertine pavers.
+    slabBox(M.paving, CASA_GATE.x - CASA_GATE.half, CASA_GATE.x + CASA_GATE.half, L.north + 0.5, U.north - 0.5, PAVE - 0.01, PAVE);
+    slabBox(M.paving, G.east, L.east - 0.5, U.north - 0.5, -404, PAVE - 0.01, PAVE);
+    slabBox(M.paving, U.west, G.east, U.north - 0.5, G.north, PAVE - 0.01, PAVE);
+    // A path from the west doors to the dock.
+    slabBox(M.paving, L.west, G.west, -404.2, -400.3, PAVE - 0.01, PAVE);
+    // The terrace round the pool (four strips, leaving the pool's opening).
+    slabBox(M.paving, T.west, T.east, T.north, P.north - 0.5, PAVE - 0.01, PAVE);
+    slabBox(M.paving, T.west, T.east, P.south + 0.35, T.south, PAVE - 0.01, PAVE);
+    slabBox(M.paving, T.west, P.west - 0.5, P.north - 0.5, P.south + 0.35, PAVE - 0.01, PAVE);
+    slabBox(M.paving, P.east + 0.5, T.east, P.north - 0.5, P.south + 0.35, PAVE - 0.01, PAVE);
+    // The pool: glass mosaic walls and the stepped floor, under the water.
+    const deepest = Math.min(...casaPoolBands().map((band) => band.top));
+    slabBox(M.poolTile, P.west - 0.02, P.west, P.north, P.south, deepest, 0);
+    slabBox(M.poolTile, P.east, P.east + 0.02, P.north, P.south, deepest, 0);
+    slabBox(M.poolTile, P.west, P.east, P.north - 0.02, P.north, deepest, 0);
+    slabBox(M.poolTile, P.west, P.east, P.south, P.south + 0.02, deepest, -0.18);
+    for (const band of casaPoolBands()) slabBox(M.poolTile, band.west, band.east, P.north, P.south, band.top - 0.05, band.top);
+    // Underwater lights along the north wall.
+    for (let x = P.west + 3; x < P.east - 1; x += 5) slabBox(M.lamp, x - 0.15, x + 0.15, P.north + 0.005, P.north + 0.02, -0.55, -0.4);
+    // The reflecting basin: a travertine rim, dark still water, and the polished steel ring standing in it.
+    const rim = metreCylinder(C.basin, C.basin, 0.55, 48);
+    b.add(M.travertine, rim, C.x, 0.275, C.z);
+    b.add(basinWater, metreCylinder(C.basin - 0.25, C.basin - 0.25, 0.02, 48), C.x, 0.48, C.z);
+    b.add(M.travertine, metreBox(0.9, 0.3, 0.5), C.x, 0.62, C.z);
+    const ring = new THREE.TorusGeometry(1.25, 0.11, 20, 72);
+    b.add(M.steel, ring, C.x, 2.0, C.z, Math.PI / 4);
+    // The fire lounge's cushions on its benches.
+    const F = CASA_FIRE;
+    slabBox(M.linen, F.x - 3.7, F.x + 3.7, F.z - 4.25, F.z - 3.65, 0.42, 0.52);
+    slabBox(M.linen, F.x - 3.75, F.x - 3.15, F.z - 3.6, F.z + 3.35, 0.42, 0.52);
+    slabBox(M.linen, F.x + 3.15, F.x + 3.75, F.z - 3.6, F.z + 3.35, 0.42, 0.52);
+    // The gate: two bronze leaves slid back behind the wall either side, and bronze letters on the east pier.
+    for (const s of [-1, 1]) slabBox(M.bronze, CASA_GATE.x + s * (CASA_GATE.half + 0.9) - 1.4, CASA_GATE.x + s * (CASA_GATE.half + 0.9) + 1.4, L.north + 0.55, L.north + 0.62, 0, 2.2);
+    // Garden lights: low bronze bollards along the drive, the terrace and the dock path, glowing at night.
+    const bollard = (x: number, z: number) => {
+      b.add(M.bronze, metreBox(0.14, 0.7, 0.14), x, 0.35, z);
+      b.add(M.lamp, metreBox(0.15, 0.08, 0.15), x, 0.62, z);
+    };
+    for (let z = L.north + 2; z < U.north - 1; z += 3) for (const s of [-1, 1]) bollard(CASA_GATE.x + s * (CASA_GATE.half + 0.4), z);
+    for (let x = L.west + 5; x < G.west - 0.5; x += 3) for (const z of [-404.6, -399.9]) bollard(x, z);
+    for (let x = T.west + 1; x < T.east; x += 4) bollard(x, T.south - 0.4);
+    // The street walls' coping and their wall lights.
+    slabBox(M.travertine, L.west, CASA_GATE.x - CASA_GATE.half - 0.5, L.north - 0.05, L.north + 0.55, 1.5, 1.58);
+    slabBox(M.travertine, CASA_GATE.x + CASA_GATE.half + 0.5, L.east + 0.05, L.north - 0.05, L.north + 0.55, 1.5, 1.58);
+    slabBox(M.travertine, L.east - 0.55, L.east + 0.05, L.north + 0.5, -370.3, 1.5, 1.58);
+
+    const casters: CasterPart[] = [];
+    this.geometries.push(...b.build(this.group));
+    for (const child of this.group.children) {
+      const mesh = child as THREE.Mesh;
+      const mat = mesh.material as THREE.Material;
+      const g = mesh.geometry;
+      const thin = mat === glass || mat === water || mat === M.lawn || mat === M.paving || mat === M.cove || mat === M.lamp;
+      mesh.name = 'casa-luma';
+      mesh.receiveShadow = mat !== glass && mat !== water;
+      mesh.castShadow = false;
+      if (mat === glass || mat === water) mesh.renderOrder = 1;
+      if (!thin) casters.push({ position: g.getAttribute('position').array as Float32Array, index: g.index ? (g.index.array as Uint32Array) : [...Array(g.getAttribute('position').count).keys()] });
+    }
+    if (kit) {
+      const proxy = shadowProxy(casters, kit.shadowCasterMaterial);
+      this.geometries.push(proxy.geometry);
+      this.group.add(proxy);
+    } else {
+      for (const c of this.group.children) (c as THREE.Mesh).castShadow = true;
+    }
+  }
+
+  /** Vertical bronze fins over a bronze wall run, 0.6 m apart, standing out from its face. */
+  private fins(b: MergeBuilder, mat: THREE.Material, p: HousePart): void {
+    const f = p.face!;
+    const along = f.alongX ? p.w : p.d;
+    const n = Math.floor(along / 0.6);
+    const out = (f.alongX ? p.d : p.w) / 2 + 0.07;
+    for (let i = 1; i < n; i++) {
+      const u = -along / 2 + (i * along) / n;
+      const [x, z] = f.alongX ? [p.x + u, p.z + f.side * out] : [p.x + f.side * out, p.z + u];
+      const [w, d] = f.alongX ? [0.05, 0.14] : [0.14, 0.05];
+      b.slab(mat, w, p.bottom + 0.05, p.top - 0.05, d, x, z);
+    }
+  }
+
+  /** Slim frames round a glass run: posts every 1.5 m or so, and a head and sill rail. */
+  private mullions(b: MergeBuilder, mat: THREE.Material, p: HousePart): void {
+    const f = p.face!;
+    const along = f.alongX ? p.w : p.d;
+    if (along < 0.5 || p.top - p.bottom < 0.4) return;
+    // Balustrades get rails only; walls of glass get posts too.
+    const n = p.top - p.bottom < 1.5 ? 0 : Math.max(1, Math.round(along / 1.6));
+    const posts = (u: number) => {
+      const [x, z] = f.alongX ? [p.x + u, p.z] : [p.x, p.z + u];
+      const [w, d] = f.alongX ? [0.05, 0.1] : [0.1, 0.05];
+      b.slab(mat, w, p.bottom, p.top, d, x, z);
+    };
+    for (let i = 0; i <= n && n > 0; i++) posts(-along / 2 + (i * along) / n);
+    for (const y of [p.bottom, p.top - 0.05]) {
+      const [w, d] = f.alongX ? [along, 0.1] : [0.1, along];
+      b.slab(mat, w, y, y + 0.05, d, p.x, p.z);
+    }
+  }
+
+  /** Each frame: starts the texture downloads once the camera comes near. */
+  update(camera: { x: number; z: number }): void {
+    const b = this.house.bounds;
+    const d = Math.hypot(Math.max(b.west - camera.x, 0, camera.x - b.east), Math.max(b.north - camera.z, 0, camera.z - b.south));
+    if (d < WAKE) this.mats.wake();
+  }
+
+  /** 0 by day, 1 at night. */
+  setNight(night: number): void {
+    this.night.value = night;
+    this.onyx.emissiveIntensity = 0.35 + night * 1.4;
+  }
+
+  dispose(): void {
+    for (const g of this.geometries) g.dispose();
+    this.mats.dispose();
+    this.group.removeFromParent();
+  }
+}

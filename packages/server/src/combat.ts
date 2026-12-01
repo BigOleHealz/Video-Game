@@ -136,6 +136,14 @@ import {
   type Lock,
   type LockTarget,
   type Rocket,
+  BLAST_IGNITE_FRACTION,
+  MAX_BURNING,
+  PERSON_BURN_DAMAGE,
+  PERSON_BURN_PERIOD,
+  PERSON_BURN_TICKS,
+  flameOrigin,
+  flameTargets,
+  inFlame,
 } from '@game/shared';
 
 export interface Arms {
@@ -161,6 +169,8 @@ export interface Arms {
   reloadSlot?: number;
   /** At the wheel, aiming the sidearm out of the window (drive-by.ts). Sent, so others draw it. */
   driveBy?: boolean;
+  /** The last tick the flamethrower put out a pulse of fire: sent as spraying while it's this tick or the one before. */
+  flamed?: number;
   /** Flying: the tick the next rocket or missile may go, and how many have gone (they take the stations in turn). */
   nextRocket?: number;
   rocketsFired?: number;
@@ -202,6 +212,15 @@ const PERSON_DENT_SHARE = 0.15;
 const BLAST_HEIGHT = 0.7;
 /** A standing prop at a blast's centre is thrown this fast (m/s), less further out. */
 const PROP_BLAST_SPEED = 10;
+/** How far a person on fire sends pedestrians running (m), checked every half second. */
+const BURN_SCARE = 10;
+
+/** Someone on fire: until when, who set them alight (credited with what the fire does), and when it caught. */
+interface Burn {
+  until: number;
+  attacker: number;
+  from: number;
+}
 
 /**
  * Server-only combat: weapons, hitscan shots with lag compensation, health, regeneration and
@@ -222,6 +241,8 @@ export class Combat {
   private blasts: BlastEvent[] = [];
   /** Burning vehicles: the tick each one explodes. */
   readonly burning = new Map<number, number>();
+  /** People on fire, by id. */
+  readonly burningPeople = new Map<number, Burn>();
   /** Wrecks: the tick each one blew up. */
   readonly wrecks = new Map<number, number>();
   /** Aircraft blown up in the air and still falling, with who brought them down: they go off again where they hit. */
@@ -345,8 +366,8 @@ export class Combat {
     }
     if (input.buttons & Buttons.Reload && !arms.reloadUntil && arms.ammo[slot]! < weapon.magazine) this.reload(arms, slot, tick);
     if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || onLedge(p) || arms.reloadUntil || tick < arms.nextShot) return;
-    if (weapon.kind === 'launcher') {
-      // Not from a car or in the water.
+    if (weapon.kind === 'launcher' || weapon.kind === 'flame') {
+      // Neither works from a car or in the water.
       if (seat || inWater(p)) return;
       if (arms.ammo[slot]! <= 0) {
         this.reload(arms, slot, tick);
@@ -354,6 +375,11 @@ export class Combat {
       }
       arms.ammo[slot]!--;
       arms.nextShot = tick + weapon.interval;
+      if (weapon.kind === 'flame') {
+        arms.flamed = tick;
+        this.flame(id, input, tick, weapon);
+        return;
+      }
       this.launch(id, input, tick);
       // One rocket to a tube: the reload starts straight away.
       if (arms.ammo[slot]! <= 0) this.reload(arms, slot, tick);
@@ -537,6 +563,100 @@ export class Combat {
       } else this.chunkDamage.set(wall.chunk, total);
     }
     return { shot, t, killed: false };
+  }
+
+  /**
+   * One pulse of the flamethrower: everyone in the cone that no wall shields is burnt and set alight, and cars in it
+   * take heat until they catch. Uses where people stand now: fire this close needs no rewinding.
+   */
+  private flame(id: number, input: InputCommand, tick: number, weapon: WeaponDef): void {
+    const p = this.sim.players.get(id)!;
+    const yaw = input.yaw;
+    const pitch = input.pitch ?? 0;
+    const o = flameOrigin(p.x, p.y, p.z, yaw, pitch, aimHeight(p));
+    const range = weapon.range;
+    const cone = weapon.cone ?? 0.2;
+    const ex = o.x - Math.sin(yaw) * range;
+    const ez = o.z - Math.cos(yaw) * range;
+    // Twice a second is plenty to send people running and draw witnesses.
+    if (tick % 15 === 0) {
+      if (this.peds) {
+        this.peds.alarm(o.x, o.z, GUNFIRE_SCARE, tick);
+        this.peds.alarm(ex, ez, GUNFIRE_SCARE * 0.5, tick);
+        if (!this.zombies?.near(p.x, p.z, ZOMBIE_CALM_RANGE)) this.peds.witness(id, p.x, p.z, tick);
+      }
+      this.birds?.alarm(o.x, o.z, tick);
+    }
+    const near = (this.history[this.history.length - 1]?.players ?? []).filter((t) => t.id !== id && Math.abs(t.x - o.x) < range + 1 && Math.abs(t.z - o.z) < range + 1 && this.alive(t.id));
+    for (const t of flameTargets(o.x, o.y, o.z, yaw, pitch, range, cone, near, id)) {
+      const body = near.find((b) => b.id === t.id)!;
+      if (this.shielded(o, body.x, body.y + 1, body.z, 0.4)) continue;
+      this.hurt(t.id, weapon.damage, tick, id);
+      if (this.alive(t.id)) this.ignite(t.id, tick, id);
+    }
+    for (const v of this.sim.vehicles.values()) {
+      if (v.wrecked || Math.abs(v.x - o.x) > range + 4 || Math.abs(v.z - o.z) > range + 4) continue;
+      const radius = isBoat(v) ? 1.5 : CHEETAH.halfWidth + 0.4;
+      if (!inFlame(o.x, o.y, o.z, yaw, pitch, range, cone, v.x, v.y + BLAST_HEIGHT, v.z, radius)) continue;
+      if (this.shielded(o, v.x, v.y + BLAST_HEIGHT, v.z, radius, v.id)) continue;
+      this.damageVehicle(v.id, weapon.vehicleBurn ?? 0, tick, id);
+    }
+  }
+
+  /** Whether a wall (not vehicle `own`) stands between `o` and the point, more than `slack` short of it. */
+  private shielded(o: { x: number; y: number; z: number }, x: number, y: number, z: number, slack: number, own?: number): boolean {
+    const tx = x - o.x;
+    const ty = y - o.y;
+    const tz = z - o.z;
+    const d = Math.hypot(tx, ty, tz) || 1;
+    const wall = this.sim.physics.raycast(o.x, o.y, o.z, tx / d, ty / d, tz / d, d);
+    return !!wall && (own === undefined || wall.vehicle !== own) && wall.t < d - slack;
+  }
+
+  /** Sets someone alight (or keeps them burning). Swimmers don't catch, and no more than MAX_BURNING burn at once. */
+  ignite(id: number, tick: number, attacker: number): void {
+    const p = this.sim.players.get(id);
+    if (p && inWater(p)) return;
+    const burn = this.burningPeople.get(id);
+    if (burn) {
+      burn.until = tick + PERSON_BURN_TICKS;
+      if (attacker) burn.attacker = attacker;
+      return;
+    }
+    if (this.burningPeople.size >= MAX_BURNING) return;
+    this.burningPeople.set(id, { until: tick + PERSON_BURN_TICKS, attacker, from: tick });
+  }
+
+  /** The fire on everyone burning: damage every PERSON_BURN_PERIOD; out in the water, at death, or when it burns out. */
+  private burn(tick: number): void {
+    if (!this.burningPeople.size) return;
+    const people = this.history[this.history.length - 1]?.players ?? [];
+    for (const [id, b] of this.burningPeople) {
+      const p = this.sim.players.get(id);
+      if (tick >= b.until || !this.alive(id) || (p && inWater(p))) {
+        this.burningPeople.delete(id);
+        continue;
+      }
+      const age = tick - b.from;
+      if (age > 0 && age % PERSON_BURN_PERIOD === 0) this.hurt(id, PERSON_BURN_DAMAGE, tick, this.sim.players.has(b.attacker) ? b.attacker : 0);
+      // Someone running about on fire clears the street round them.
+      if (age % 15 === 0 && this.peds) {
+        const at = p ?? people.find((t) => t.id === id);
+        if (at) this.peds.alarm(at.x, at.z, BURN_SCARE, tick);
+      }
+    }
+  }
+
+  /** Everyone burning, for the snapshot. */
+  burningList(): number[] {
+    return [...this.burningPeople.keys()];
+  }
+
+  /** Players whose flamethrower is spraying (a pulse this tick or the last), for the snapshot. */
+  flamingList(tick: number): number[] {
+    const out: number[] = [];
+    for (const [id, a] of this.arms) if (a.flamed !== undefined && tick - a.flamed <= 2 && a.weapon === Weapon.Flamethrower) out.push(id);
+    return out;
   }
 
   /** The share of a round's damage a vehicle takes: armoured aircraft shrug off most of it. */
@@ -941,6 +1061,7 @@ export class Combat {
       const amount = power * BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS);
       if (d < BLAST_RADIUS * KNOCKDOWN_BLAST_FRACTION) this.hurtKnock(id, amount, tick, attacker, ...this.away(kx, kz, d));
       else this.hurt(id, amount, tick, attacker);
+      if (d < BLAST_RADIUS * BLAST_IGNITE_FRACTION && this.alive(id)) this.ignite(id, tick, attacker);
     }
     // Copied first: a death changes the live lists.
     const people = [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? []), ...(this.zombies?.targets() ?? [])];
@@ -952,6 +1073,7 @@ export class Combat {
       const amount = power * BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS);
       if (d < BLAST_RADIUS * KNOCKDOWN_BLAST_FRACTION) this.hurtKnock(t.id, amount, tick, attacker, ...this.away(kx, kz, d));
       else this.hurt(t.id, amount, tick, attacker);
+      if (d < BLAST_RADIUS * BLAST_IGNITE_FRACTION && this.alive(t.id)) this.ignite(t.id, tick, attacker);
     }
     for (const a of this.marine?.animals ?? []) {
       const d = Math.hypot(a.x - x, a.y - y, a.z - z);
@@ -1168,6 +1290,7 @@ export class Combat {
   /** Once per tick, after movement: reloads, regeneration, respawns, vehicles, and the rewind history. */
   step(tick: number): void {
     this.flyRockets(tick);
+    this.burn(tick);
     this.runOver(tick);
     // Run-over cooldowns for people who have long gone (pedestrian ids keep coming).
     if (tick % 300 === 0) for (const [id, at] of this.runover) if (tick - at > RUNOVER_COOLDOWN_TICKS) this.runover.delete(id);

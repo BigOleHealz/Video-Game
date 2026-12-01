@@ -5,8 +5,8 @@ import { signPoses } from './signs';
 describe('signPoses', () => {
   const poses = signPoses(MAINLAND);
 
-  it('signs every named building except destructible ones', () => {
-    const named = MAINLAND.buildings.filter((b) => b.name && !b.destructible).map((b) => b.id);
+  it('signs every named building except destructible ones and Club Lucero (which has its own neon)', () => {
+    const named = MAINLAND.buildings.filter((b) => b.name && !b.destructible && b.kind !== 'club').map((b) => b.id);
     expect(new Set(poses.map((p) => p.id))).toEqual(new Set(named));
     expect(poses.some((p) => p.id === 'cafe')).toBe(false);
   });

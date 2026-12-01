@@ -1,13 +1,10 @@
 import type { StaticBox } from '../casino/geometry';
 
 /**
- * Lantern Point's estate grounds: lawns, paved drives, clipped hedges, gate piers, pools and topiary round
- * Casa Luma (the south-west block, x -41..-8, z -429..-396). Palazzo Mare's grounds are its own
- * (estates/palazzo-mare.ts), and the north-west block is Lantern Park (world/lantern-park.ts). Everything solid here is
- * also a collider (GROUNDS_STATICS), so the server, the client's prediction and bullets all agree on it.
- *
- * Casa Luma is entered through a gate in the hedge on its street side, on the house's centre line: the gate opens into
- * the court between its wings, with a clear 4 m walk to its front door (estates/houses.ts) at (-25, -419).
+ * Shared estate-grounds furniture for Lantern Point: lawns, paved drives, clipped hedges, gate piers, pools and topiary,
+ * drawn by client/estate-grounds.ts and collided as GROUNDS_STATICS. Both mansions now lay out their own grounds in
+ * their plans (estates/palazzo-mare.ts and estates/casa-luma.ts), and the north-west block is Lantern Park
+ * (world/lantern-park.ts), so the lists are empty; the types and the renderer stay for grounds that aren't a house's.
  * Rects are [west, north, east, south] in world metres.
  */
 export type Rect = readonly [west: number, north: number, east: number, south: number];
@@ -31,12 +28,6 @@ export const COPING = 0.45;
 /** The coping's top: a low wall you walk round, not into. */
 export const POOL_HEIGHT = 0.45;
 
-/** Gate gaps: centre x and half width, on the street-side hedge. */
-const LUMA_GATE = { x: -25, half: 2.5 };
-
-/** The street-side hedges sit just inside the sidewalk's inner edge; the side hedges run along the block's edges. */
-const hedgeEW = (west: number, east: number, z: number, height = HEDGE_HEIGHT): Hedge => ({ rect: [west, z - HEDGE_THICKNESS / 2, east, z + HEDGE_THICKNESS / 2], height });
-
 export interface EstateGrounds {
   lawns: Rect[];
   paths: Rect[];
@@ -48,37 +39,7 @@ export interface EstateGrounds {
   topiary: { x: number; z: number }[];
 }
 
-export const ESTATE_GROUNDS: EstateGrounds = {
-  lawns: [
-    // Casa Luma: the court between the wings, and the front strip on the south street.
-    [-32.6, -419, -17.4, -402],
-    [-41, -402, -8, -396],
-  ],
-  paths: [
-    // Casa Luma: a 4 m walk from the gate, through the court between its pools, to the front door (-25, -417.8).
-    [LUMA_GATE.x - 2, -419, LUMA_GATE.x + 2, -396],
-    [-32.6, -416, -17.4, -405],
-  ],
-  hedges: [
-    // Casa Luma: the street side with the gate gap.
-    hedgeEW(-40.6, LUMA_GATE.x - LUMA_GATE.half, -396.4),
-    hedgeEW(LUMA_GATE.x + LUMA_GATE.half, -8.4, -396.4),
-  ],
-  piers: [
-    { x: LUMA_GATE.x - LUMA_GATE.half - PIER_SIZE / 2, z: -396.4 },
-    { x: LUMA_GATE.x + LUMA_GATE.half + PIER_SIZE / 2, z: -396.4 },
-  ],
-  pools: [
-    // Casa Luma's court: two pools flanking the walk to the door, which stays clear from x -27 to -23, and short of
-    // the wings' sliding doors (z -416.4..-414.1 and -406.2..-403.9).
-    { rect: [-31.8, -413.6, -27.6, -407.4] },
-    { rect: [-22.4, -413.6, -18.2, -407.4] },
-  ],
-  topiary: [
-    // Casa Luma's court corners.
-    { x: -31.4, z: -417.8 }, { x: -18.6, z: -417.8 }, { x: -31.4, z: -403.2 }, { x: -18.6, z: -403.2 },
-  ],
-};
+export const ESTATE_GROUNDS: EstateGrounds = { lawns: [], paths: [], hedges: [], piers: [], pools: [], topiary: [] };
 
 /** A topiary pot's collider: the pot only (the cone above it is foliage). */
 export const TOPIARY_POT = { half: 0.35, height: 0.6 } as const;
