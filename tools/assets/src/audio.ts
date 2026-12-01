@@ -110,6 +110,10 @@ export const SINGLE_FORMAT: Record<string, { file: string; gain?: number }> = {
   'ball-net': { file: 'outdoor-net.mp3', gain: 1.2 },
   /** A window coming out and its shards landing (an MP3 copy of plate-glass.ogg, for Safari). */
   'plate-glass': { file: 'plate-glass.mp3', gain: 1.3 },
+  /** Masonry breaking: a wall panel cracking apart under a vehicle, the blocks landing and settling, and the long rumble of a bigger collapse (MP3 copies of the .ogg files for Safari; see CREDITS.md). */
+  'concrete-break': { file: 'concrete-impact.mp3', gain: 1.5 },
+  'concrete-settle': { file: 'concrete-settle.mp3', gain: 1.3 },
+  rubble: { file: 'building-collapse-567249.mp3', gain: 0.8 },
   /** A car crushed flat under the tank: a close metal smash layered over the tank-crush recording (JoelAudio, CC BY 4.0; see CREDITS.md). */
   'car-crush': { file: 'tank-car-crush.mp3', gain: 1.4 },
 };

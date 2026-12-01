@@ -62,7 +62,7 @@ export class BreakableWallsView {
     private readonly field: WallField,
     owner: string,
     private readonly look: WallLook,
-    private readonly opts: { shadows: boolean; maxBlocks: number },
+    private readonly opts: { shadows: boolean; maxBlocks: number; /** Told once per sync of masonry panels that just broke, grouped by place; never for a late joiner's rubble or a hedge. */ onBreak?: (spot: { x: number; y: number; z: number }, panels: number, force: number) => void },
   ) {
     this.group.name = `breakable-walls:${owner}`;
     this.panels = field.panels.filter((p) => field.runs[p.run]!.owner === owner);
@@ -100,12 +100,23 @@ export class BreakableWallsView {
     if (this.field.revision === this.revision) return;
     this.revision = this.field.revision;
     this.rebuild();
+    const fresh: { x: number; y: number; z: number; panels: number; force: number }[] = [];
     for (const p of this.panels) {
       const hit = this.field.broken.get(p.id);
       const run = this.field.runs[p.run]!;
       if (hit && !this.thrown.has(p.id)) {
         this.thrown.add(p.id);
         this.throwBlocks(p, hit, now);
+        const recent = Number.isFinite(now) && (now - hit.at) / TICK_HZ <= LATE;
+        if (recent && run.surface !== 'hedge') {
+          // One sound per cluster: panels broken together (a car takes a few at once) sound as one collapse.
+          const near = fresh.find((f) => Math.hypot(f.x - p.x, f.z - p.z) < 8);
+          const force = Math.min(1, Math.hypot(hit.vx, hit.vz) / 20);
+          if (near) {
+            near.panels++;
+            near.force = Math.max(near.force, force);
+          } else fresh.push({ x: p.x, y: p.y, z: p.z, panels: 1, force });
+        }
         if (this.ownerDraws(run)) this.look.setStanding?.(run, this.indexInRun.get(p.id)!, false);
       } else if (!hit && this.thrown.has(p.id)) {
         this.thrown.delete(p.id);
@@ -114,6 +125,7 @@ export class BreakableWallsView {
       }
     }
     this.draw();
+    for (const f of fresh) this.opts.onBreak?.(f, f.panels, f.force);
   }
 
   /** The standing panels, merged per material, with world-space texture coordinates so the stone runs on across panels. */
