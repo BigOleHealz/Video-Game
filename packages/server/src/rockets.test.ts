@@ -1,11 +1,13 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   BLAST_RADIUS,
+  aimRay,
   BODY_PIVOT,
   Buttons,
   FLIPPED_FIRE_TICKS,
   lowestPoint,
   offWheels,
+  throwVehicle,
   tumbleBody,
   vehicleActive,
   CITY,
@@ -22,6 +24,7 @@ import {
   Weapon,
   WEAPONS,
   type InputCommand,
+  type VehicleState,
 } from '@game/shared';
 import { Room } from './room';
 
@@ -233,5 +236,152 @@ describe('blasts push the world about', () => {
     expect(push.vx).toBeLessThan(0);
     const far = room.sim.props.props.find((p) => Math.hypot(p.x - prop.x - 1, p.z - prop.z) > BLAST_RADIUS * 2)!;
     expect(room.sim.props.isStanding(far.id)).toBe(true);
+  });
+
+  it('a car blown up in the air carries on along its throw, as it was turning', () => {
+    const room = new Room(CITY, { police: false, cruisers: false });
+    room.addPlayer();
+    room.sim.setVehicle(createVehicle(900, 20, -14, 0));
+    room.step();
+    const v = room.sim.vehicles.get(900)!;
+    // Thrown over its right side and on, then its fire reaches the tank in the air.
+    const body = tumbleBody(v);
+    throwVehicle(v, body, body.mass * 7, body.mass * 7, 0, -body.halfWidth, -0.2, 0, 0.32);
+    room.step();
+    room.combat.damageVehicle(900, VEHICLE_HEALTH, room.tick);
+    room.combat.burning.set(900, room.tick + 1);
+    const before = { roll: v.roll, rollRate: v.rollRate, pitchRate: v.pitchRate, lateral: v.lateral, vy: v.vy! };
+    room.step();
+    expect(v.wrecked).toBe(true);
+    // Not levelled, not stopped, not kicked tail-up: the step is free flight.
+    expect(v.roll).toBeGreaterThan(before.roll);
+    expect(v.rollRate).toBeCloseTo(before.rollRate, 3);
+    expect(v.pitchRate).toBeCloseTo(before.pitchRate, 3);
+    expect(v.lateral).toBeCloseTo(before.lateral, 3);
+    expect(v.vy!).toBeLessThan(before.vy);
+  });
+});
+
+/** Which face of a car's box points down: its wheels, roof, a side, its nose or its tail. */
+function faceDown(v: VehicleState): string {
+  const sp = Math.sin(v.pitch);
+  const cp = Math.cos(v.pitch);
+  const sr = Math.sin(v.roll);
+  const cr = Math.cos(v.roll);
+  const faces: [string, number][] = [['side', -Math.abs(sr * cp)], ['roof', cr * cp], ['wheels', -cr * cp], ['tail', sp], ['nose', -sp]];
+  return faces.reduce((a, b) => (b[1] < a[1] ? b : a))[0];
+}
+
+/**
+ * A player `dist` m from a parked car (facing `yaw`) fires a rocket at the point (lx, ly, lz) of it (car frame: x
+ * right, z back, y over the road). Steps until the car comes to rest; reports where it first came down after leaving
+ * the ground, how it lay at the end, and every blast after the first two (rocket and car).
+ */
+function rocketAtCar(yaw: number, from: number, dist: number, lx: number, ly: number, lz: number) {
+  const room = new Room(CITY, { police: false, cruisers: false });
+  const a = room.addPlayer();
+  // An open square, nothing to hit for 18 m round.
+  room.sim.setVehicle(createVehicle(900, 48, -172, yaw));
+  const px = 48 + Math.sin(from) * dist;
+  const pz = -172 + Math.cos(from) * dist;
+  room.sim.setPlayer(a.id, { x: px, y: 0, z: pz, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+  let seq = 0;
+  const send = (buttons = 0, extra: Partial<InputCommand> = {}): void => {
+    room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: 0, view: room.tick, buttons, ...extra }]);
+    room.step();
+  };
+  room.step();
+  send(0, { select: Weapon.Launcher });
+  for (let i = 0; i < 10; i++) room.step();
+  room.combat.takeBlasts();
+  const v = room.sim.vehicles.get(900)!;
+  const body = tumbleBody(v);
+  const s = Math.sin(yaw);
+  const c = Math.cos(yaw);
+  const tx = v.x + c * lx + s * lz;
+  const tz = v.z - s * lx + c * lz;
+  const ty = v.y + ly;
+  // Aim from over the shoulder at the point.
+  let aimYaw = 0;
+  let pitch = 0;
+  for (let k = 0; k < 4; k++) {
+    const ray = aimRay(px, 0, pz, aimYaw, pitch);
+    aimYaw = Math.atan2(-(tx - ray.ox), -(tz - ray.oz));
+    pitch = Math.atan2(ty - ray.oy, Math.hypot(tx - ray.ox, tz - ray.oz));
+  }
+  const ground = v.y;
+  send(Buttons.Fire, { yaw: aimYaw, pitch });
+  let hitTick = -1;
+  let wreckTick = -1;
+  let flew = false;
+  let first = '';
+  const blasts: number[] = [];
+  for (let i = 0; i < 600; i++) {
+    send(0, { yaw: aimYaw, pitch });
+    const now = room.combat.takeBlasts().length;
+    if (now) blasts.push(...Array<number>(now).fill(room.tick));
+    if (hitTick < 0 && (v.health ?? VEHICLE_HEALTH) < VEHICLE_HEALTH) hitTick = room.tick;
+    if (wreckTick < 0 && v.wrecked) wreckTick = room.tick;
+    const low = v.y + BODY_PIVOT + lowestPoint(body, v.pitch, v.roll) - ground;
+    if (low > 0.3) flew = true;
+    else if (flew && !first && low < 0.03) first = faceDown(v);
+    if (v.wrecked && !vehicleActive(v)) break;
+  }
+  return { v, hitTick, wreckTick, first, final: offWheels(v) ? faceDown(v) : 'wheels', blasts };
+}
+
+describe('a rocket into a car', () => {
+  it('blows it up as it hits, once', () => {
+    // From 20 m off its left side, at the middle of the door.
+    const { v, hitTick, wreckTick, blasts } = rocketAtCar(0, -Math.PI / 2, 20, 0, 0.7, 0);
+    expect(hitTick).toBeGreaterThan(0);
+    expect(v.wrecked).toBe(true);
+    expect(wreckTick).toBe(hitTick);
+    // The rocket's blast and the car's own, together, and nothing after.
+    expect(blasts).toEqual([hitTick, hitTick]);
+    // Thrown well away from the rocket, not stopped where it went up.
+    expect(v.x).toBeGreaterThan(48 + 4);
+
+  });
+
+  it('a rocket into its bumper still blows it up', () => {
+    // From behind, low on the rear bumper: the end farthest from the car's middle.
+    const { v, hitTick, wreckTick } = rocketAtCar(0, 0, 20, 0, 0.5, 0);
+    expect(v.wrecked).toBe(true);
+    expect(wreckTick).toBe(hitTick);
+    // Kicked up by its tail, it runs on over its front tyres and comes down on its wheels well up the road, rather than
+    // planting its nose and stopping where it stood.
+    expect(v.z).toBeLessThan(-172 - 6);
+    expect(offWheels(v)).toBe(false);
+  });
+
+  it('cars come down every way up, not nose first every time', () => {
+    // Rockets from all round, at every part of the car. (Before the fix every thrown car's tank went off in the air,
+    // levelled and stopped it and kicked its tail up: every one of the 51 here that flew came down nose first.)
+    let seed = 7;
+    const rand = (): number => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+    const first: Record<string, number> = {};
+    const final: Record<string, number> = {};
+    let flew = 0;
+    for (let n = 0; n < 60; n++) {
+      const yaw = rand() * Math.PI * 2;
+      const from = rand() * Math.PI * 2;
+      const dist = 12 + rand() * 15;
+      const r = rocketAtCar(yaw, from, dist, (rand() * 2 - 1) * 0.9, 0.4 + rand() * 0.7, (rand() * 2 - 1) * 2);
+      if (r.hitTick < 0) continue;
+      if (r.first) {
+        flew++;
+        first[r.first] = (first[r.first] ?? 0) + 1;
+      }
+      final[r.final] = (final[r.final] ?? 0) + 1;
+    }
+    const summary = JSON.stringify({ flew, first, final });
+    expect(flew, summary).toBeGreaterThan(15);
+    // Nose first is one way among several, not the rule.
+    expect((first.nose ?? 0) / flew, summary).toBeLessThan(0.3);
+    for (const face of ['wheels', 'side', 'roof']) {
+      expect(first[face] ?? 0, summary).toBeGreaterThan(2);
+      expect(final[face] ?? 0, summary).toBeGreaterThan(3);
+    }
   });
 });
