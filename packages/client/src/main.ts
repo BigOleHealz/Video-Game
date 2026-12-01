@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
@@ -432,7 +432,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   }
   // Inside the club (where the layout has it walk-in): the room, its dancers and patrons, built as you come near.
   const clubInterior = layout.buildings.some((b) => b.id === LUCERO.id && b.open)
-    ? new ClubInteriorView(haveAssets ? assets : null, { lights: profile.tier === 'low' ? 0 : 3, tier: profile.tier === 'low' ? 0 : profile.tier === 'medium' ? 1 : 2, textureSize: profile.kitTextureSize, lod: profile.tier === 'low' ? 1 : 0, environment: { load: () => interiorLight.load('music-hall'), intensity: profile.tier === 'low' ? CLUB_ENV_LOW : CLUB_ENV } })
+    ? new ClubInteriorView(haveAssets ? assets : null, { lights: profile.tier === 'low' ? 0 : 3, tier: profile.tier === 'low' ? 0 : profile.tier === 'medium' ? 1 : 2, textureSize: profile.kitTextureSize, lod: profile.tier === 'low' ? 2 : 0, environment: { load: () => interiorLight.load('music-hall'), intensity: profile.tier === 'low' ? CLUB_ENV_LOW : CLUB_ENV } })
     : null;
   if (clubInterior) {
     world.scene.add(clubInterior.group);
@@ -579,7 +579,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     world.scene.add(avatar);
     const holder = avatar;
     if (haveAssets && assets.has(PLAYER_MODEL)) {
-      void assets.instantiate(PLAYER_MODEL).then((model) => {
+      void assets.instantiate(PLAYER_MODEL, profile.tier === 'low' ? 2 : 0).then((model) => {
         model.traverse((o) => { o.castShadow = true; });
         if (avatars.get(id) !== holder) return;
         holder.add(model);
@@ -720,10 +720,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
   const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
+  /** People's LOD: Low draws the one with half-size textures (the same mesh as Medium's). */
+  const personLod = profile.tier === 'high' ? 0 : profile.tier === 'low' ? 2 : 1;
   const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
   // The Beach Club's party is drawn on top of the street's people: a phone draws the nearest few, without shadows.
   const partyLimit = profile.tier === 'low' ? 18 : profile.tier === 'high' ? 34 : 24;
-  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, profile.tier === 'high' ? 0 : 1, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low');
+  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, personLod, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low');
   pedView.infectedShadows = profile.tier !== 'low';
   world.scene.add(pedView.group);
   // Officers carry the sidearm, posed like a player's.
@@ -734,7 +736,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Traffic drivers seated in their cars: posed once, no mixer, so cheaper than walkers. */
   const driverLimit = profile.tier === 'low' ? 4 : profile.tier === 'high' ? 10 : 8;
   const driverRange = profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60;
-  const drivers = new DriversView(haveAssets ? assets : null, placeholderMaterial, driverLimit, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (car, out) => fleet.bodyMatrix(car, out), profile.carStyles, (car) => fleets[styleIndexFor(car.id, car.police, profile.carStyles)]?.roof.y ?? Infinity, (car) => {
+  const drivers = new DriversView(haveAssets ? assets : null, placeholderMaterial, driverLimit, driverRange, pedCast, personLod, (car, out) => fleet.bodyMatrix(car, out), profile.carStyles, (car) => fleets[styleIndexFor(car.id, car.police, profile.carStyles)]?.roof.y ?? Infinity, (car) => {
     // The seat of the fleet the car is drawn in: the first style's until its own model is in (as for players, below).
     const f = styleIndexFor(car.id, car.police, profile.carStyles);
     return driverFit(stylesFor(profile.carStyles)[fleets[f]?.loaded ? f : 0]!);
@@ -746,7 +748,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const carGlass = new CarGlassView(profile.tier, (car, out) => fleet.bodyMatrix(car, out), (car) => cabinFor(styleFor(car.id, !!car.police, profile.carStyles)));
   world.scene.add(carGlass.group);
   // The officers in police boats: two to a boat, carried with the hull marine.ts draws (a crew pose's id is its boat's, or its negation for the second officer).
-  const boatCrewView = new DriversView(haveAssets ? assets : null, placeholderMaterial, 6, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (crew, out) => marine.matrixOf(Math.abs(crew.id), out), profile.carStyles, () => Infinity, boatCrewSeat);
+  const boatCrewView = new DriversView(haveAssets ? assets : null, placeholderMaterial, 6, driverRange, pedCast, personLod, (crew, out) => marine.matrixOf(Math.abs(crew.id), out), profile.carStyles, () => Infinity, boatCrewSeat);
   world.scene.add(boatCrewView.group);
   /** Police helicopters, with a real searchlight on tiers that have lights. */
   const heliView = new HeliView(haveAssets ? assets : null, placeholderMaterial, profile.tier !== 'low', profile.tier === 'high' ? 0 : 1);
@@ -920,6 +922,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low', profile.water.refraction);
   // A tyre shot out: the bang from the wheel (the dust and sparks are fx's own).
   fx.onTyrePop = (x, y, z) => audio.tyrePop({ x, y, z });
+  fx.onLanding = (x, y, z, impact) => audio.carLanding({ x, y, z }, impact);
   // Rockets in the air: ours from the moment we fire, others' as the server sends them (with their launch's bang).
   const rocketsView = new RocketsView(fx, () => weapons.rocket, (r) => {
     if (r.kind === RocketKind.Shell) {
@@ -1501,7 +1504,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       if (!Number.isFinite(profile.maxCars) || !haveAssets) return Infinity;
       const heaviest = (models: string[], lod: number) => Math.max(0, ...models.map((m) => assets.triangles(m, lod)));
       const people = [...PED_CAST.slice(0, pedCast), ...POLICE_CAST].map((c) => c.model);
-      const characterLod = profile.tier === 'high' ? 0 : 1;
+      const characterLod = personLod;
       const cars = profile.maxCars * heaviest(stylesFor(profile.carStyles).map((st) => st.model), profile.carLod) * 2;
       return cars + pedLimit * heaviest(people, characterLod) * 2 + driverLimit * heaviest(people, characterLod);
     },
@@ -1880,6 +1883,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get seeker() { return { target: lockHud.target, state: lockHud.state, incoming: lockHud.incoming }; },
     /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
     extraCars: [] as CarPose[],
+    /** Tests and screenshots: hold every drawbridge open in this client's drawing and physics (the server's schedule aside). */
+    openBridges: false,
+    /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
+    fixedDt: null as number | null,
     /** The map: open state, waypoint and route (e2e and screenshots). */
     map: mapUi,
   };
@@ -1898,7 +1905,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** The local player's drawn pose before the latest tick; frames between ticks blend from it. */
   let previous: { x: number; z: number; yaw: number } | null = null;
   /** The driven car's body attitude before the last predicted step, blended like `previous`. */
-  let previousBody = { pitch: 0, roll: 0 };
+  let previousBody = { pitch: 0, roll: 0, air: false };
   /** The local player's height before the latest tick (a rider in the air rises and falls between ticks). */
   let previousY = 0;
   /** Riders seen in the air last frame, by player id, for the clack when their wheels come down. */
@@ -1920,7 +1927,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const now = performance.now();
     frameStats.push(now, now - last);
     // Allow catching up a few input samples after a slow frame, but not a long stall (tab in background).
-    const frameDt = Math.min(0.25, (now - last) / 1000);
+    const frameDt = debug.fixedDt ?? Math.min(0.25, (now - last) / 1000);
     last = now;
 
     // Remote players are drawn in the past; the server rewinds them to this tick when our shots arrive.
@@ -1954,7 +1961,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       previous = predictor.visual;
       previousY = predictor.state?.y ?? 0;
       const body = predictor.vehicle;
-      previousBody = { pitch: body?.pitch ?? 0, roll: body?.roll ?? 0 };
+      previousBody = { pitch: body?.pitch ?? 0, roll: body?.roll ?? 0, air: body?.vy !== undefined };
       predictor.apply(cmd);
       connection.sendInput(cmd);
       localTick++;
@@ -2109,7 +2116,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         aircraftPoses.push(pose);
         continue;
       }
-      fx.car(predicted ? { ...v, x: predicted.x, y: predicted.y, z: predicted.z, yaw: predicted.yaw, speed: predicted.speed, lateral: predicted.lateral, wheelspin: predicted.wheelspin, surface: tyreSurface(layout, predicted.x, predicted.z), boat } : { ...v, surface: tyreSurface(layout, v.x, v.z), y: boat && v.wrecked ? (v.y ?? WATER_LEVEL) - marine.sunk(v.id) : v.y, boat }, frameDt);
+      fx.car(predicted ? { ...v, x: predicted.x, y: predicted.y, z: predicted.z, yaw: predicted.yaw, speed: predicted.speed, lateral: predicted.lateral, wheelspin: predicted.wheelspin, surface: tyreSurface(layout, predicted.x, predicted.z), boat, own: true } : { ...v, surface: tyreSurface(layout, v.x, v.z), y: boat && v.wrecked ? (v.y ?? WATER_LEVEL) - marine.sunk(v.id) : v.y, boat }, frameDt);
       if (boat) {
         boatPoses.push(v);
         continue;
@@ -2176,7 +2183,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         own.yaw = visual.yaw;
         const car = predictor.vehicle;
         if (car) {
-          const t = Math.min(1, accumulator / TICK_DT);
+          // Taking off or landing, the pitch changes meaning (the road's tilt plus the springs', or the body's own in the
+          // air), not the drawn attitude: blending across it would dip the body for a frame.
+          const t = previousBody.air !== (car.vy !== undefined) ? 1 : Math.min(1, accumulator / TICK_DT);
           // The short way round: a car rolling over goes through ±π.
           own.pitch = previousBody.pitch + Math.atan2(Math.sin(car.pitch - previousBody.pitch), Math.cos(car.pitch - previousBody.pitch)) * t;
           own.roll = previousBody.roll + Math.atan2(Math.sin(car.roll - previousBody.roll), Math.cos(car.roll - previousBody.roll)) * t;
@@ -2912,6 +2921,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     causeway?.setNight(world.night);
     baseView?.setNight(world.night);
     // The drawbridges' leaves where the prediction has them (the own car drives on them), the gates on game time.
+    if (debug.openBridges) sim.setBridges(sim.bridgeStates.map(() => ({ phase: LeafPhase.Open, since: 0 })), 1000);
     causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);

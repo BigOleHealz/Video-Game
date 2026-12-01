@@ -170,12 +170,14 @@ describe('blasts push the world about', () => {
     room.step();
     room.combat.blast(17, 0.5, -14, room.tick);
     const v = room.sim.vehicles.get(900)!;
-    let top = v.y;
+    // Thrown clear: daylight under its lowest point. (Its pivot's height says less: the wheels on the low side squat
+    // into their springs as it tips, rather than the body being pushed straight up out of the road.)
+    let clear = -Infinity;
     for (let i = 0; i < 300 && vehicleActive(v); i++) {
       room.step();
-      top = Math.max(top, v.y);
+      clear = Math.max(clear, v.y + BODY_PIVOT + lowestPoint(tumbleBody(v), v.pitch, v.roll) - room.sim.physics.carGround(v.x, v.z).y);
     }
-    expect(top).toBeGreaterThan(1);
+    expect(clear).toBeGreaterThan(0.2);
     expect(v.health).toBeGreaterThan(0);
     expect(v.x).toBeGreaterThan(22);
     // Over on its side or roof, rolled toward its right (away from the blast), lying on the ground.
