@@ -58,14 +58,16 @@ export class SkatePark {
   /** Bumped whenever a ride is taken, left or put back, so clients get the new list. */
   private revision = 1;
   private sentRevision = 0;
-  private signature = '';
+  /** Every ride's id, rider and pose as of the last bump, flattened (sign()). */
+  private signature: number[] = [];
+  private scratch: number[] = [];
 
   constructor(private sim: Simulation, private hooks: SkateHooks) {
     for (const r of rackedRides()) {
       sim.rides.set(r.id, r);
       this.homes.set(r.id, { ...r });
     }
-    this.signature = this.sign();
+    this.sign(this.signature);
   }
 
   /** The sim's report of a rider's landing, grind or bail. Runs only inside the park. */
@@ -166,17 +168,19 @@ export class SkatePark {
         this.idle.delete(r.id);
       }
     }
-    const signature = this.sign();
-    if (signature !== this.signature) {
-      this.signature = signature;
+    const now = this.sign(this.scratch);
+    if (!sameValues(now, this.signature)) {
+      this.scratch = this.signature;
+      this.signature = now;
       this.revision++;
     }
   }
 
-  private sign(): string {
-    let s = '';
-    for (const r of this.sim.rides.values()) s += `${r.id}:${r.rider}:${r.x}:${r.y}:${r.z}:${r.yaw};`;
-    return s;
+  /** Writes every ride's id, rider and pose into `out` (numbers, not a string: this runs every tick). */
+  private sign(out: number[]): number[] {
+    out.length = 0;
+    for (const r of this.sim.rides.values()) out.push(r.id, r.rider, r.x, r.y, r.z, r.yaw);
+    return out;
   }
 
   /** The rides, when they've changed since the last call (or `force`, for someone joining). */
@@ -204,4 +208,11 @@ export class SkatePark {
   runOf(id: number): Readonly<Run> | undefined {
     return this.runs.get(id);
   }
+}
+
+/** Same length and the same numbers (NaN matching NaN). */
+function sameValues(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && !(Number.isNaN(a[i]) && Number.isNaN(b[i]))) return false;
+  return true;
 }

@@ -39,6 +39,17 @@ export const POLICE_CAST: readonly { model: string; clips: 'rocketbox/female' | 
   { model: 'characters/civilian-7', clips: 'rocketbox/female' },
 ];
 
+/**
+ * Client-only staff and extras (never on the wire): a negative `look` -1, -2... indexes this. Club Lucero's bouncer
+ * (security), valet (suit) and the two in its queue.
+ */
+export const STAFF_CAST: readonly { model: string; clips: 'rocketbox/female' | 'rocketbox/male' }[] = [
+  { model: 'characters/civilian-25', clips: 'rocketbox/male' },
+  { model: 'characters/civilian-9', clips: 'rocketbox/male' },
+  { model: 'characters/civilian-24', clips: 'rocketbox/female' },
+  { model: 'characters/civilian-17', clips: 'rocketbox/male' },
+];
+
 /** Officers wear a POLICE_LOOK body and carry a gun; the infected (ZOMBIE_LOOK and up) are neither. */
 const isOfficer = (look: number): boolean => look >= POLICE_LOOK && look < ZOMBIE_LOOK;
 const isInfected = (look: number): boolean => look >= ZOMBIE_LOOK;
@@ -166,7 +177,7 @@ export class PedestrianView {
     const body = isInfected(look) ? zombieBody(look) : -1;
     const cast = isInfected(look)
       ? body >= ZOMBIE_POLICE_BODY ? POLICE_CAST[(body - ZOMBIE_POLICE_BODY) % POLICE_CAST.length]! : PED_CAST[body % this.castSize]!
-      : isOfficer(look) ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : PED_CAST[look % this.castSize]!;
+      : isOfficer(look) ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : look < 0 ? STAFF_CAST[(-look - 1) % STAFF_CAST.length]! : PED_CAST[look % this.castSize]!;
     const view: View = { root, loco: null, look, loading: true, clips: cast.clips, casters: [] };
     this.views.set(id, view);
     this.group.add(root);

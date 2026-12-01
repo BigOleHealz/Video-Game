@@ -180,12 +180,19 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     mesh.receiveShadow = true;
     group.add(mesh);
   };
-  // The East Quay's decking is dock-view.ts's, not paving.
-  // A pool sunk into a land (Palazzo Mare's, the casino terrace's) is cut out of its paving, so the basin under it shows.
+  // The decks on piles (DOCK_LANDS) are dock-view.ts's, not paving.
+  // Pools sunk into a land (Palazzo Mare's and Casa Luma's on Lantern Point, the casino terrace's) are cut out of its
+  // paving, so the basin under each shows.
   const paving = (l: Land): [number, number, number, number][] => {
-    const p = SWIM_POOLS.map((s) => s.pit).find((k) => k.west >= l.west && k.east <= l.east && k.north >= l.north && k.south <= l.south);
-    if (!p) return [[l.west, l.east, l.north, l.south]];
-    return [[l.west, p.west, l.north, l.south], [p.east, l.east, l.north, l.south], [p.west, p.east, l.north, p.north], [p.west, p.east, p.south, l.south]];
+    let rects: [number, number, number, number][] = [[l.west, l.east, l.north, l.south]];
+    for (const p of SWIM_POOLS.map((s) => s.pit).filter((k) => k.west >= l.west && k.east <= l.east && k.north >= l.north && k.south <= l.south)) {
+      rects = rects.flatMap(([w, e, n, s]): [number, number, number, number][] => {
+        if (p.east <= w || p.west >= e || p.south <= n || p.north >= s) return [[w, e, n, s]];
+        const [pw, pe, pn, ps] = [Math.max(w, p.west), Math.min(e, p.east), Math.max(n, p.north), Math.min(s, p.south)];
+        return ([[w, pw, n, s], [pe, e, n, s], [pw, pe, n, pn], [pw, pe, ps, s]] as [number, number, number, number][]).filter(([a, b, c, d]) => b - a > 1e-3 && d - c > 1e-3);
+      });
+    }
+    return rects;
   };
   add(layout.lands.filter((l) => l.kind !== 'sand' && !DOCK_LANDS.includes(l)).flatMap(paving).map(([w, e, n, s]) => rect(w, e, n, s, 0.01)), materials.sidewalk, 'sidewalk');
   // Beaches: sand, and the slope walkers wade down into the water (beach-shore.ts).

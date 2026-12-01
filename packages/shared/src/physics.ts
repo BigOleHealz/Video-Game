@@ -1,11 +1,13 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { rubbleBox, rubbleHull, type Chunk } from './destruction';
+import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
 import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
 import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turntableAt, TURNTABLES } from './casino/terrace';
 import { PALMA_QUAY } from './world/resort';
 import { TOWER_STATICS } from './towers/geometry';
 import { housesIn, houseStatics } from './estates/houses';
 import { MARE_PIT, MARE_POOL_FLOORS } from './estates/palazzo-mare';
+import { CASA_PIT, CASA_POOL_FLOORS } from './estates/casa-luma';
 import { BANK_BUILDING_ID, VAULT_DOOR_BOX } from './bank/geometry';
 import { bankStatics } from './bank/building';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
@@ -119,10 +121,14 @@ export class PhysicsWorld {
   private probe: RAPIER.Collider;
   /**
    * `centre` is the box's height: a car's sits on the ground (`road`: it rides up a bridge's deck or down a beach's slope), a boat's
-   * straddles the waterline.
+   * straddles the waterline. `px, py, pz, pyaw` is where placeBox last put it (NaN once placeBoxAt has moved it).
    */
-  private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid; centre: number; road: boolean; lift: number }>();
+  private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid; centre: number; road: boolean; lift: number; px: number; py: number; pz: number; pyaw: number }>();
   private boxByHandle = new Map<number, number>();
+  /** Cars crushed flat under a tank, by collider handle: a tank's box rolls over them; everything else still meets them. */
+  private flat = new Set<number>();
+  /** Vehicle boxes that roll over flattened cars (the tank), by vehicle id. */
+  private rollers = new Set<number>();
   private chunks = new Map<number, RAPIER.Collider>();
   private chunkData = new Map<number, Chunk>();
   private chunkByHandle = new Map<number, number>();
@@ -178,16 +184,24 @@ export class PhysicsWorld {
     // Palazzo Mare's pool is sunk into Lantern Point's ground the same way, where the layout has the estate.
     const palazzo = housesIn(layout.buildings).some((h) => h.id === 'palazzo');
     if (palazzo) this.pits.push(MARE_PIT);
+    // And Casa Luma's infinity pool, where the layout has that estate.
+    const casa = housesIn(layout.buildings).some((h) => h.id === 'casa');
+    if (casa) this.pits.push(CASA_PIT);
     // And the casino terrace's pool in the resort quay.
     const quay = layout.lands.some((l) => l.name === PALMA_QUAY.name);
     if (quay) this.pits.push(TERRACE_PIT);
     for (const l of layout.lands) {
       if (l.kind === 'bridge') continue;
-      const pit = this.pits.find((p) => p.west >= l.west && p.east <= l.east && p.north >= l.north && p.south <= l.south);
-      // The slab, as four pieces round the pit when there is one.
-      const pieces: [number, number, number, number][] = pit
-        ? [[l.west, pit.west, l.north, l.south], [pit.east, l.east, l.north, l.south], [pit.west, pit.east, l.north, pit.north], [pit.west, pit.east, pit.south, l.south]]
-        : [[l.west, l.east, l.north, l.south]];
+      // The slab, in pieces round every pit inside it (Lantern Point holds two: Palazzo Mare's and Casa Luma's).
+      let pieces: [number, number, number, number][] = [[l.west, l.east, l.north, l.south]];
+      for (const pit of this.pits.filter((p) => p.west >= l.west && p.east <= l.east && p.north >= l.north && p.south <= l.south)) {
+        pieces = pieces.flatMap(([w, e, n, s]): [number, number, number, number][] => {
+          if (pit.east <= w || pit.west >= e || pit.south <= n || pit.north >= s) return [[w, e, n, s]];
+          const [pw, pe, pn, ps] = [Math.max(w, pit.west), Math.min(e, pit.east), Math.max(n, pit.north), Math.min(s, pit.south)];
+          const out: [number, number, number, number][] = [[w, pw, n, s], [pe, e, n, s], [pw, pe, n, pn], [pw, pe, ps, s]];
+          return out.filter(([a, b, c, d]) => b - a > 1e-6 && d - c > 1e-6);
+        });
+      }
       for (const [w, e, n, s] of pieces) {
         const [cx, cz, hx, hz] = [(w + e) / 2, (n + s) / 2, (e - w) / 2, (s - n) / 2];
         this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz)).handle);
@@ -241,6 +255,8 @@ export class PhysicsWorld {
       if (b.ry) desc.setRotation({ x: 0, y: Math.sin(b.ry / 2), z: 0, w: Math.cos(b.ry / 2) });
       this.world.createCollider(desc);
     }
+    // Club Lucero's velvet rope and valet stand, where the layout has the club.
+    if (layout.buildings.some((b) => b.id === LUCERO.id)) for (const b of LUCERO_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The terrace pool's floor and steps: walkers stand on them, swimmers float over them (stepSwim keeps them off the floor).
     // The supercar turntables: low marble drums that are ground (people step up onto them, cars drive over: carGround).
     if (quay) for (const t of TURNTABLES) this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cylinder(TURNTABLE.height / 2, t.radius).setTranslation(t.x, TURNTABLE.height / 2, t.z)).handle);
@@ -256,6 +272,7 @@ export class PhysicsWorld {
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Palazzo Mare's pool floor and steps: swimmers float over them.
     if (palazzo) for (const b of MARE_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
+    if (casa) for (const b of CASA_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots) and Lantern Park (the fountain, seat
     // walls, benches, pergola, masts, cart and the overlook's furniture), where the layout has Lantern Point.
     if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of [...GROUNDS_STATICS, ...PARK_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
@@ -562,7 +579,7 @@ export class PhysicsWorld {
   addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre?: number): void {
     const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
     const collider = this.world.createCollider(desc);
-    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0 });
+    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0, px: NaN, py: NaN, pz: NaN, pyaw: NaN });
     this.boxByHandle.set(collider.handle, id);
     this.placeBox(id, x, z, yaw);
   }
@@ -602,9 +619,25 @@ export class PhysicsWorld {
     const box = this.boxes.get(id);
     if (!box) return;
     this.boxByHandle.delete(box.collider.handle);
+    this.flat.delete(box.collider.handle);
+    this.rollers.delete(id);
     this.world.removeCollider(box.collider, false);
     this.boxes.delete(id);
     this.dirty = true;
+  }
+
+  /** Marks a car crushed flat (a tank's box passes over it) or whole again. */
+  setBoxFlat(id: number, flat: boolean): void {
+    const box = this.boxes.get(id);
+    if (!box || this.flat.has(box.collider.handle) === flat) return;
+    if (flat) this.flat.add(box.collider.handle);
+    else this.flat.delete(box.collider.handle);
+  }
+
+  /** Lets a vehicle's box roll over crushed cars (the tank: it climbs onto a car and flattens it). */
+  setBoxRoller(id: number, rolls: boolean): void {
+    if (rolls) this.rollers.add(id);
+    else this.rollers.delete(id);
   }
 
   /** Takes a box out of collision (a sinking wreck) or puts it back. */
@@ -615,12 +648,66 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  placeBox(id: number, x: number, z: number, yaw: number): void {
+  /** `ground`: roadAt(x, z), when the caller has it already (a road box rides on it; saves looking it up twice). */
+  placeBox(id: number, x: number, z: number, yaw: number, ground?: number): void {
     const box = this.boxes.get(id);
     if (!box) return;
-    box.collider.setTranslation({ x, y: this.boxY(box, x, z), z });
+    const y = ground !== undefined && box.road ? box.centre + box.lift + ground : this.boxY(box, x, z);
+    // Put back exactly where it already is (a car waiting at a light, one parked): nothing for the queries to update.
+    if (box.px === x && box.py === y && box.pz === z && box.pyaw === yaw) return;
+    box.px = x;
+    box.py = y;
+    box.pz = z;
+    box.pyaw = yaw;
+    box.collider.setTranslation({ x, y, z });
     box.collider.setRotation(yawQuat(yaw));
     this.dirty = true;
+  }
+
+  /**
+   * Puts a box anywhere in 3D with a full attitude (an aircraft in the air): `q` from attitudeQuat. Bullets, rockets
+   * and cars meet it where it is drawn. Ground boxes go back on the ground with placeBox.
+   */
+  placeBoxAt(id: number, x: number, y: number, z: number, q: { x: number; y: number; z: number; w: number }): void {
+    const box = this.boxes.get(id);
+    if (!box) return;
+    box.collider.setTranslation({ x, y, z });
+    box.collider.setRotation(q);
+    box.px = NaN;
+    this.dirty = true;
+  }
+
+  /**
+   * Sweeps a box of `half` extents from (x, y, z) by (dx, dy, dz) in 3D, turned by `q`: what an aircraft flies into.
+   * It meets the static world (not the ground's own slabs: aircraft land on the floor below them) and vehicles other
+   * than `skip`, never people. Returns the fraction of the move to the hit and the hit's normal (facing back at the
+   * box), or null for a clear move.
+   */
+  sweepAir(skip: number, half: { x: number; y: number; z: number }, x: number, y: number, z: number, q: { x: number; y: number; z: number; w: number }, dx: number, dy: number, dz: number): { fraction: number; nx: number; ny: number; nz: number; vehicle?: number; chunk?: number } | null {
+    this.flush();
+    const own = this.boxes.get(skip)?.collider;
+    const shape = new RAPIER.Cuboid(half.x, half.y, half.z);
+    const hit = this.world.castShape({ x, y, z }, q, { x: dx, y: dy, z: dz }, shape, 0.01, 1, false, undefined, undefined, own, undefined, (other) => this.airSolid(other, own));
+    if (!hit) return null;
+    const n = hit.normal1;
+    const length = Math.hypot(n.x, n.y, n.z) || 1;
+    const out: { fraction: number; nx: number; ny: number; nz: number; vehicle?: number; chunk?: number } = { fraction: Math.max(0, hit.time_of_impact), nx: n.x / length, ny: n.y / length, nz: n.z / length };
+    const vehicle = this.boxByHandle.get(hit.collider.handle);
+    if (vehicle !== undefined) out.vehicle = vehicle;
+    const chunk = this.chunkByHandle.get(hit.collider.handle);
+    if (chunk !== undefined) out.chunk = chunk;
+    return out;
+  }
+
+  /** Whether a box of `half` extents at (x, y, z) turned by `q` overlaps the static world or a vehicle other than `skip` (a rotor disc in a wall). */
+  airBlocked(skip: number, half: { x: number; y: number; z: number }, x: number, y: number, z: number, q: { x: number; y: number; z: number; w: number }): boolean {
+    this.flush();
+    const own = this.boxes.get(skip)?.collider;
+    return this.world.intersectionWithShape({ x, y, z }, q, new RAPIER.Cuboid(half.x, half.y, half.z), undefined, undefined, own, undefined, (other) => this.airSolid(other, own)) !== null;
+  }
+
+  private airSolid(other: RAPIER.Collider, own: RAPIER.Collider | undefined): boolean {
+    return other.handle !== own?.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && !this.vehicleWalls.has(other.handle) && !this.bayWalls.has(other.handle) && !this.rails.has(other.handle) && !this.poolFloors.has(other.handle);
   }
 
   /**
@@ -654,7 +741,7 @@ export class PhysicsWorld {
         undefined,
         own,
         undefined,
-        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)),
+        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)) && !(this.flat.has(other.handle) && this.rollers.has(id)),
       );
       if (!hit) return null;
       // World.castShape gives normal1 on the hit collider, in world space: it faces back at us.
@@ -700,7 +787,7 @@ export class PhysicsWorld {
       const lz = b * e.z;
       const px = x + lx * c + lz * s;
       const pz = z - lx * s + lz * c;
-      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)));
+      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)) && !(this.flat.has(other.handle) && this.rollers.has(id)));
       if (!hit || !hit.isInside) continue;
       const dx = hit.point.x - px;
       const dz = hit.point.z - pz;
@@ -734,7 +821,7 @@ export class PhysicsWorld {
       undefined,
       own,
       undefined,
-      (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)),
+      (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)) && !(this.flat.has(other.handle) && this.rollers.has(id)),
     );
     return found !== null;
   }
@@ -743,16 +830,18 @@ export class PhysicsWorld {
    * The first static thing (ground, building, wall chunk, rubble or vehicle) along a unit ray,
    * ignoring characters. Bullets use it to stop at walls; players are traced separately.
    */
-  /** `skip`: a vehicle the ray passes through (the shooter's own, fired from inside it). */
-  /** `skip` leaves out one vehicle (a shot fired from it), or every vehicle it returns true for. */
-  raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, skip?: number | ((vehicle: number) => boolean)): RayHit | null {
+  /**
+   * `skip` leaves out one vehicle (a shot fired from it, from inside), or every vehicle it returns true for. `air`: a ray
+   * from an aircraft, which the bay's invisible edge walls don't stop (they are there for boats and swimmers).
+   */
+  raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, skip?: number | ((vehicle: number) => boolean), air = false): RayHit | null {
     this.flush();
     const skips = (c: RAPIER.Collider): boolean => {
       if (skip === undefined) return false;
       const box = this.boxByHandle.get(c.handle);
       return box !== undefined && (typeof skip === 'number' ? box === skip : skip(box));
     };
-    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !skips(c));
+    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !(air && this.bayWalls.has(c.handle)) && !skips(c));
     if (!hit) return null;
     const chunk = this.chunkByHandle.get(hit.collider.handle);
     if (chunk !== undefined) return { t: hit.timeOfImpact, chunk };

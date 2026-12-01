@@ -112,6 +112,8 @@ export interface VehicleState {
   health?: number;
   /** Blown up: nobody can get in, and it doesn't move until the server respawns it. */
   wrecked?: boolean;
+  /** Flattened under a tank (always also `wrecked`): squashed flat, not burnt, and a tank rolls over it. The server owns it. */
+  crushed?: boolean;
   /** Crumple zones, 0..255 each, indexed by Dent (dents.ts). Missing means untouched. The server owns them. */
   dents?: number[];
   /** How hard the driven wheels are spinning on the road, 0..1 (a burnout or power oversteer). Sent, for smoke and squeal. */
@@ -288,12 +290,16 @@ export const TRAFFIC_SHARES: readonly number[] = [1, 4, 3, 3, 2, 1];
 /** Police interceptors: strong enough to keep up, with traction control that never lets go. */
 export const POLICE_CAR: CarSpec = car('police', 1700, 17000, 220000, 42);
 /** The layout's own car is always the Cheetah. */
-const OWN_CAR = 1;
+/**
+ * The layout's own cars are supercars (the Cheetah class): id 1 at the spawn and ids 2 and 3 at Club Lucero's valet stand
+ * (CITY.vehicles). Every other car's class comes from a hash of its id.
+ */
+export const SUPERCAR_IDS = 3;
 
 /** Which of CAR_CLASSES a car is: stable for a car id, spread so neighbouring ids differ, weighted by TRAFFIC_SHARES. */
 export function carClassIndex(id: number): number {
-  // The player's own car and the casino's turntable cars are Cheetahs.
-  if (id === OWN_CAR || isShowroomCar(id)) return 0;
+  // The layout's own cars (the spawn's and Club Lucero's) and the casino's turntable cars are Cheetahs.
+  if ((id >= 1 && id <= SUPERCAR_IDS) || isShowroomCar(id)) return 0;
   let total = 0;
   for (const share of TRAFFIC_SHARES) total += share;
   let h = Math.imul(id ^ 0x7f4a7c15, 0x2c1b3c6d);

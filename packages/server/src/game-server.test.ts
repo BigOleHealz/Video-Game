@@ -155,6 +155,16 @@ describe('game server', () => {
 });
 
 describe('rooms', () => {
+  it("tells each joiner the room's day clock, so everyone in it shares one sky", async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', dayLength: 1200, dayStartHour: 20.5 });
+    const a = enter(server.url);
+    const b = enter(server.url);
+    const [ha, hb] = [await a.hello(), await b.hello()];
+    expect(ha.room).toBe(hb.room);
+    expect(ha.day).toEqual({ length: 1200, start: 20.5 });
+    expect(hb.day).toEqual(ha.day);
+  });
+
   it('quick join fills a room to its soft cap, then opens the next; the room list shows both', async () => {
     server = await startGameServer({ port: 0, host: '127.0.0.1', roomCapacity: 3, roomReserve: 1 });
     const clients: ReturnType<typeof enter>[] = [];

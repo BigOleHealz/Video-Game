@@ -1,5 +1,5 @@
 import { TICK_DT } from './constants';
-import { BODY_RADIUS, HEAD_Y, type Target } from './combat';
+import { aimRay, BODY_RADIUS, HEAD_Y, type Target } from './combat';
 
 /**
  * Rockets, shared so the server's flight and the client's drawing of it agree.
@@ -22,9 +22,10 @@ export const ROCKET_START = 0.7;
 export const ROCKET_HIT_RADIUS = BODY_RADIUS + 0.1;
 
 /**
- * What flew: an RPG rocket or a tank's main-gun shell (tank.ts). Aircraft weapons take 2 and up. One byte on the wire.
+ * What flew: an RPG rocket, a tank's main-gun shell (tank.ts), the Apache's Hydra rockets or the F-35's missiles
+ * (aircraft.ts; unguided, fired along the nose). One byte on the wire.
  */
-export const RocketKind = { Rpg: 0, Shell: 1 } as const;
+export const RocketKind = { Rpg: 0, Shell: 1, Hydra: 2, Missile: 3 } as const;
 /** A tank shell's speed (m/s): far quicker than a rocket (a real one does 1,700), slow enough to see the tracer go. */
 export const SHELL_SPEED = 160;
 /** A shell that meets nothing bursts in the air after this long (600 m). */
@@ -43,11 +44,27 @@ export interface Rocket {
   tick: number;
   /** RocketKind; left out for an RPG rocket. */
   kind?: number;
+  /** Server only: the aircraft it was fired from, which its path doesn't meet. */
+  vehicle?: number;
+  /**
+   * Server only: a homing missile's target (homing.ts lockTargets ids) and the tick it was fired. Each tick it turns,
+   * its launch is moved up to where it is (origin, direction and tick), so the wire's launch always places it.
+   */
+  target?: number;
+  born?: number;
 }
 
 /** A rocket's speed (m/s) and how many ticks it flies before it bursts in the air. */
-export const rocketSpeed = (r: Pick<Rocket, 'kind'>): number => (r.kind === RocketKind.Shell ? SHELL_SPEED : ROCKET_SPEED);
-export const rocketLife = (r: Pick<Rocket, 'kind'>): number => (r.kind === RocketKind.Shell ? SHELL_LIFE_TICKS : ROCKET_LIFE_TICKS);
+/** Each kind's speed (m/s) and life in ticks, by RocketKind. Aircraft rockets outrun the aircraft. */
+const KINDS: readonly { speed: number; life: number }[] = [
+  { speed: ROCKET_SPEED, life: ROCKET_LIFE_TICKS },
+  { speed: SHELL_SPEED, life: SHELL_LIFE_TICKS },
+  { speed: 160, life: Math.round(700 / 160 / TICK_DT) },
+  { speed: 260, life: Math.round(1000 / 260 / TICK_DT) },
+];
+const kindOf = (r: Pick<Rocket, 'kind'>) => KINDS[r.kind ?? 0] ?? KINDS[0]!;
+export const rocketSpeed = (r: Pick<Rocket, 'kind'>): number => kindOf(r).speed;
+export const rocketLife = (r: Pick<Rocket, 'kind'>): number => kindOf(r).life;
 
 /** The unit direction for a view yaw and pitch (forward is -Z at yaw 0, as aimRay). */
 export function rocketDirection(yaw: number, pitch: number): { dx: number; dy: number; dz: number } {
@@ -92,3 +109,56 @@ export function rocketMeetsPerson(r: Rocket, from: { x: number; y: number; z: nu
   return best;
 }
 
+
+/**
+ * The flamethrower's fire runs down the crosshair's line: its cone starts FLAME_FORWARD out along the aim ray (from
+ * over the shoulder, aimRay), so whatever the crosshair is on, close in or out at the end of the stream, is in it.
+ * The client draws the stream from the nozzle at the hip into that line.
+ */
+export const FLAME_FORWARD = 0.9;
+
+/** Where the flamethrower's cone starts for someone at (x, y, z) aiming along (yaw, pitch) with this aim height. */
+export function flameOrigin(x: number, y: number, z: number, yaw: number, pitch: number, aimHeight: number): { x: number; y: number; z: number } {
+  const r = aimRay(x, y, z, yaw, pitch, aimHeight);
+  return { x: r.ox + r.dx * FLAME_FORWARD, y: r.oy + r.dy * FLAME_FORWARD, z: r.oz + r.dz * FLAME_FORWARD };
+}
+
+/**
+ * Everyone inside a cone of fire from (x, y, z) along (yaw, pitch): within `range` of the apex (to the body's
+ * surface) and within `cone` radians of the axis (widened by the body's own angular size). Sorted nearest first.
+ * Walls are the caller's: it rays to each one it burns.
+ */
+export function flameTargets(x: number, y: number, z: number, yaw: number, pitch: number, range: number, cone: number, targets: Iterable<Target>, skip: number): { id: number; distance: number }[] {
+  const { dx, dy, dz } = rocketDirection(yaw, pitch);
+  const out: { id: number; distance: number }[] = [];
+  for (const p of targets) {
+    if (p.id === skip) continue;
+    const tx = p.x - x;
+    const tz = p.z - z;
+    const along = tx * dx + tz * dz;
+    if (along <= 0) continue;
+    // The body's nearest height to the cone's axis at that distance (a body is about a metre and a half tall).
+    const axisY = y + dy * along - p.y;
+    const ty = Math.max(0.2, Math.min(1.5, axisY)) + p.y - y;
+    const distance = Math.hypot(tx, ty, tz);
+    if (distance - BODY_RADIUS > range) continue;
+    const dot = (tx * dx + ty * dy + tz * dz) / (distance || 1);
+    const angle = Math.acos(Math.max(-1, Math.min(1, dot)));
+    if (distance > BODY_RADIUS && angle > cone + Math.atan(BODY_RADIUS / distance)) continue;
+    out.push({ id: p.id, distance });
+  }
+  return out.sort((a, b) => a.distance - b.distance);
+}
+
+/** Whether a point (a car's centre) is in the cone, allowing for its size `radius`. */
+export function inFlame(x: number, y: number, z: number, yaw: number, pitch: number, range: number, cone: number, px: number, py: number, pz: number, radius: number): boolean {
+  const { dx, dy, dz } = rocketDirection(yaw, pitch);
+  const tx = px - x;
+  const ty = py - y;
+  const tz = pz - z;
+  const distance = Math.hypot(tx, ty, tz);
+  if (distance - radius > range) return false;
+  if (distance <= radius) return true;
+  const angle = Math.acos(Math.max(-1, Math.min(1, (tx * dx + ty * dy + tz * dz) / distance)));
+  return angle <= cone + Math.atan(radius / distance);
+}

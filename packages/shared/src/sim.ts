@@ -1,5 +1,6 @@
 import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
+import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
 import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
 import { endLedge, onLedge, stepLedge, tryLedge } from './ledge';
 import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
@@ -32,11 +33,45 @@ import type { BlockLayout, Pose } from './world/block';
 
 /** Boats take ids from here (cars count up from 1, traffic from 100). */
 export const BOAT_ID_BASE = 50;
+/** Aircraft (the military base's) take ids from here. */
+export const AIRCRAFT_ID_BASE = 80;
+/** The pilot's keys: Space climbs, C descends, Q swings the jet's nozzle, R works its gear. */
+const FLY_BUTTONS = { rise: Buttons.Rise, dive: Buttons.Dive, nozzle: Buttons.Switch, gear: Buttons.Reload } as const;
 
 /** Impact speed (m/s, into the wall) that breaks a wall panel. A parked-speed nudge doesn't. */
 export const BREAK_SPEED = 6;
 /** A tank breaks walls from this speed (m/s): it pushes through them at a crawl. */
 export const TANK_BREAK_SPEED = 1.2;
+/**
+ * A vehicle that snaps trees (the tank) knocks over any knockable prop it presses into at this speed (m/s) or more:
+ * any push at all, even its first tick of throttle from a standstill nose to the pole (about 0.1 m/s), puts a lamp
+ * post, a signal or a palm over in front of 60 t of steel.
+ */
+export const TANK_KNOCK_SPEED = 0.01;
+/** Share of its speed the tank keeps through a prop: next to its mass a pole or a palm is nothing. */
+export const TANK_KNOCK_KEEP = 0.97;
+
+/**
+ * The push the tank gives a prop: a car's knock, but never too soft to put it down. A pole on a hinge (a lamp, a
+ * signal, a meter, a palm) is driven over to its full lean at any speed, short of snapping off and flying (the tank
+ * leans on it, it doesn't hit it); anything loose is shoved off at least at a jog.
+ */
+export function tankPush(kind: PropKind, cvx: number, cvz: number, nx: number, nz: number, into: number): { vx: number; vz: number } {
+  const push = knockPush(kind, cvx, cvz, nx, nz, into);
+  const hinge = PROP_KINDS[kind].hinge;
+  // simulateBend leans a pole to min(maxLean, minLean + 0.1 per m/s of push).
+  const floor = hinge ? Math.min((hinge.maxLean - hinge.minLean) / 0.1, hinge.snap - 0.05) : TANK_SHOVE;
+  const s = Math.hypot(push.vx, push.vz);
+  if (s >= floor) return push;
+  // Along the push if it has one, else straight ahead of the tank.
+  let [dx, dz] = s > 1e-6 ? [push.vx / s, push.vz / s] : [-nx, -nz];
+  const n = Math.hypot(dx, dz) || 1;
+  dx /= n;
+  dz /= n;
+  return { vx: Math.round(dx * floor * 100) / 100, vz: Math.round(dz * floor * 100) / 100 };
+}
+/** The least push (m/s) the tank gives a loose prop (a bin, a bench, a chair). */
+const TANK_SHOVE = 3;
 
 /** A land vehicle parked at a pose: a car, or the Humvee or tank its pose names. */
 function createLand(id: number, pose: Pose & { model?: number }): VehicleState {
@@ -155,7 +190,7 @@ export class Simulation {
   };
 
   /**
-   * Whether a vehicle drives over trees, snapping them flat (PropKindSpec.crushSpeed) instead of stopping at them.
+   * Whether a vehicle drives through every knockable prop (palms, lamps, signals) at any speed (TANK_KNOCK_SPEED), knocking them flat instead of stopping at them.
    * The tank's CarSpec sets `snapsTrees`; a vehicle whose spec doesn't come from carSpec can be told here instead.
    */
   snapsTrees: (v: VehicleState) => boolean = (v) => carSpec(v).snapsTrees === true;
@@ -216,15 +251,15 @@ export class Simulation {
     const prop = this.props.props[hit.prop];
     if (!prop) return null;
     const spec = PROP_KINDS[prop.kind];
-    const min = spec.crushSpeed !== undefined && this.snapsTrees(v) ? spec.crushSpeed : spec.minSpeed;
-    if (incoming < min) return null;
-    const push = knockPush(prop.kind, vx, vz, hit.nx, hit.nz, incoming);
+    const tank = this.snapsTrees(v);
+    if (incoming < (tank ? Math.min(TANK_KNOCK_SPEED, spec.minSpeed) : spec.minSpeed)) return null;
+    const push = tank ? tankPush(prop.kind, vx, vz, hit.nx, hit.nz, incoming) : knockPush(prop.kind, vx, vz, hit.nx, hit.nz, incoming);
     const knock = { at: this.clock(), vx: push.vx, vz: push.vz };
     if (this.props.knock(prop.id, knock)) {
       this.physics.setPropStanding(prop.id, false);
       this.onKnock?.(prop.id, knock, v, incoming);
     }
-    return PROP_KINDS[prop.kind].keep;
+    return tank ? Math.max(spec.keep, TANK_KNOCK_KEEP) : spec.keep;
   };
 
   /**
@@ -303,6 +338,11 @@ export class Simulation {
       this.spawns.set(id, { ...pose, model: boat.model ?? 0 });
       this.setVehicle(boat);
     });
+    (this.layout.aircraft ?? []).forEach((pose, i) => {
+      const id = AIRCRAFT_ID_BASE + i;
+      this.spawns.set(id, { ...pose, model: pose.model ?? 0 });
+      this.setVehicle(createAircraft(id, pose.x, pose.z, pose.yaw, pose.model ?? 0, this.physics.carGround(pose.x, pose.z).y));
+    });
     // The casino terrace's turntable supercars, where the layout has the resort quay.
     if (this.layout.lands.some((l) => l.name === PALMA_QUAY.name)) {
       for (const c of SHOWROOM_CARS) {
@@ -313,12 +353,12 @@ export class Simulation {
   }
 
   /** One more car parked at `pose`, after the layout's (it respawns there like theirs). Returns its id. */
-  parkVehicle(pose: Pose): number {
+  parkVehicle(pose: Pose & { model?: number }): number {
     let id = 1;
     while (this.spawns.has(id)) id++;
     if (id >= BOAT_ID_BASE) throw new Error('no car ids left');
     this.spawns.set(id, pose);
-    this.setVehicle(createVehicle(id, pose.x, pose.z, pose.yaw));
+    this.setVehicle(createLand(id, pose));
     return id;
   }
 
@@ -326,6 +366,7 @@ export class Simulation {
   respawnVehicle(id: number): VehicleState | undefined {
     const at = this.spawns.get(id);
     if (!at) return undefined;
+    if (at.model && isAircraft(at)) return createAircraft(id, at.x, at.z, at.yaw, at.model, this.physics.carGround(at.x, at.z).y);
     return at.model && !isArmor(at) ? createBoat(id, at.x, at.z, at.yaw, at.model) : createLand(id, at);
   }
 
@@ -339,7 +380,10 @@ export class Simulation {
     }
     else {
       this.vehicles.set(v.id, { ...v });
-      if (isBoat(v)) {
+      if (isAircraft(v)) {
+        const spec = aircraftSpec(v);
+        this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
+      } else if (isBoat(v)) {
         const spec = boatSpec(v);
         this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
       } else {
@@ -348,9 +392,17 @@ export class Simulation {
         this.vehicles.get(v.id)!.y = Math.fround(this.physics.carGround(v.x, v.z).y);
       }
     }
-    this.physics.placeBox(v.id, v.x, v.z, v.yaw);
+    if (isAircraft(v)) this.physics.placeBoxAt(v.id, v.x, v.y + aircraftSpec(v).centre, v.z, attitudeQuat(v.yaw, v.pitch, v.roll));
+    else this.physics.placeBox(v.id, v.x, v.z, v.yaw);
     // A wrecked boat is sinking: nothing bumps into it.
     if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked);
+    this.syncFlat(this.vehicles.get(v.id)!);
+  }
+
+  /** A tank rolls over cars crushed flat (its box passes over theirs); call after `crushed` changes. */
+  syncFlat(v: VehicleState): void {
+    this.physics.setBoxRoller(v.id, isTank(v));
+    this.physics.setBoxFlat(v.id, !!v.crushed);
   }
 
   /** Removes a vehicle (traffic leaving the map, a cleared wreck). Its driver, if any, is put out first. */
@@ -488,6 +540,18 @@ export class Simulation {
       else this.unseat(p);
       return;
     }
+    if (v && v.driver === id && isAircraft(v)) {
+      stepAircraft(v, flyInput(input, FLY_BUTTONS), dt, true, this.physics, this.hooks, this.layout.bounds);
+      // Ditched and gone under: out, and swimming.
+      if (aircraftSubmerged(v)) return this.toggleVehicle(id, p);
+      p.x = v.x;
+      p.y = v.y;
+      p.z = v.z;
+      p.vx = -Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.lateral;
+      p.vz = -Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.lateral;
+      p.yaw = v.yaw;
+      return;
+    }
     if (v && v.driver === id && isBoat(v)) {
       // An empty tank: the helm still answers, the screw doesn't.
       const throttle = v.fuel === 0 ? 0 : -input.moveZ;
@@ -587,6 +651,11 @@ export class Simulation {
   stepUnoccupied(dt: number): void {
     for (const v of this.vehicles.values()) {
       if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked);
+      this.syncFlat(v);
+      if (isAircraft(v)) {
+        if (v.driver === 0 && aircraftActive(v)) stepAircraft(v, NO_PILOT, dt, false, this.physics, this.hooks, this.layout.bounds);
+        continue;
+      }
       if (v.driver !== 0 || v.ai) continue;
       // A wreck lies where it fell, but one a blast threw (or that hopped as it blew up) flies and lands first.
       if (v.wrecked && (isBoat(v) || !vehicleActive(v))) continue;
@@ -643,6 +712,7 @@ export class Simulation {
       if (v) {
         if (v.driver === id && !seat) v.driver = 0;
         if (isBoat(v)) this.leaveBoat(p, v, seat);
+        else if (isAircraft(v)) this.leaveAircraft(id, p, v, seat);
         else {
           const out = seat ? seatExit(v, seat) : exitPoint(v);
           p.x = out.x;
@@ -653,7 +723,7 @@ export class Simulation {
           if (p.y < SWIM_REST_Y) startSwimming(p, out.x, out.z);
         }
         // Out of a moving car onto the ground: thrown down with part of its momentum, tumbling along the road.
-        const bail = !isBoat(v) && !inWater(p) ? bailVelocity(v) : null;
+        const bail = !isBoat(v) && !isAircraft(v) && !inWater(p) ? bailVelocity(v) : null;
         if (bail) {
           p.vx = bail.vx;
           p.vz = bail.vz;
@@ -669,11 +739,14 @@ export class Simulation {
     let best: VehicleState | null = null;
     let bestDistance = Infinity;
     for (const v of this.vehicles.values()) {
-      // Someone at the wheel already: in beside them if there's a free seat.
+      // Someone at the controls already: in beside them if there's a free seat.
       if (v.wrecked || (v.driver !== 0 && !this.freeSeat(v, p.x, p.z))) continue;
-      // Boats board from the water or from the seawall beside them, within reach of the hull. Cars only from the street.
-      const d = isBoat(v) ? hullDistance(v, p.x, p.z) : Math.hypot(v.x - p.x, v.z - p.z) - landShape(v).halfLength;
-      const reach = isBoat(v) ? boatSpec(v).boardRange : landShape(v).boardRange;
+      // Boats board from the water or from the seawall beside them, within reach of the hull. Cars only from the street,
+      // aircraft only standing on the ground beside them.
+      const air = isAircraft(v);
+      if (air && (airborne(v) || Math.abs(v.y - p.y) > 1.5)) continue;
+      const d = isBoat(v) ? hullDistance(v, p.x, p.z) : air ? aircraftDistance(v, p.x, p.z) : Math.hypot(v.x - p.x, v.z - p.z) - landShape(v).halfLength;
+      const reach = isBoat(v) ? boatSpec(v).boardRange : air ? aircraftSpec(v).boardRange : landShape(v).boardRange;
       if (d > reach || (!isBoat(v) && inWater(p))) continue;
       if (d < bestDistance) {
         best = v;
@@ -818,6 +891,28 @@ export class Simulation {
       this.seatPassenger(p, v);
       snapPlayerToWire(p);
     }
+  }
+
+  /**
+   * Out of an aircraft: beside the cockpit on the ground; in the air, out of the door and falling (no parachute); over
+   * the sea, into it.
+   */
+  private leaveAircraft(id: number, p: SimPlayer, v: VehicleState): void {
+    const out = aircraftExit(v);
+    p.x = out.x;
+    p.z = out.z;
+    if (airborne(v) || v.sinking) {
+      const ground = this.physics.carGround(out.x, out.z).y;
+      p.y = Math.max(v.y, ground);
+      if (p.y < SWIM_REST_Y + 0.5 && ground < SWIM_REST_Y) {
+        startSwimming(p, out.x, out.z);
+        return;
+      }
+      this.physics.placeCharacter(id, p.x, p.y, p.z);
+      checkFall(id, p, this.physics);
+      return;
+    }
+    p.y = Math.fround(this.physics.carGround(out.x, out.z).y);
   }
 
   /** Off a boat: onto the promenade when she's alongside it, otherwise into the water. A passenger goes over their own side. */

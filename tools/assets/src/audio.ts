@@ -40,6 +40,8 @@ export const SOUNDS: Record<string, SoundSource> = {
   launch: { files: n('weapons', 'launch', 1), gain: 1.4 },
   /** A rocket motor in flight, a seamless loop (synthesized in-house, see assets/audio/sfx/CREDITS.md). */
   rocket: { files: n('weapons', 'rocket', 1), gain: 1.2 },
+  /** The flamethrower's roar while it sprays, a seamless loop (Nox_Sound, credited under ambience). */
+  flamethrower: { files: ['ambience/flamethrower'], gain: 1.6 },
   'bullet-flyby': { files: n('impacts', 'bullet-flyby', 6) },
   'bullet-metal': { files: n('impacts', 'bullet-metal', 4) },
   'bullet-glass': { files: n('impacts', 'bullet-glass', 3), gain: 1.2 },
@@ -50,12 +52,22 @@ export const SOUNDS: Record<string, SoundSource> = {
   /** Boats: an outboard (speedboat and RIB, and the jet ski pitched up), the cruiser's diesel inboard (a truck's diesel idle), and the hull's wash. */
   'engine-outboard': { files: ['vehicles/outboard'], gain: 1.8 },
   'engine-inboard': { files: ['vehicles/civilian-truck'], gain: 1.8 },
+  /** The tank: a Leopard 2A4's diesel and its tracks rattling, a seamless loop (JoniHeinonen, CC BY 3.0; see CREDITS.md). */
+  'engine-tank': { files: ['vehicles/tank-engine'], gain: 2.4 },
+  /** A Chieftain tank crushing a car (nicStage, CC BY 4.0; see CREDITS.md). */
+  'tank-crush': { files: ['vehicles/tank-crush'], gain: 1.5 },
   'boat-wash': { files: ['vehicles/wake'], gain: 1.4 },
   'step/concrete': { files: n('footsteps', 'concrete', 8) },
   'amb/neighborhood': { files: ['ambience/neighborhood'] },
   fire: { files: ['ambience/fire'], gain: 3 },
   /** The police helicopter's main rotor, a seamless loop. */
   rotor: { files: ['vehicles/rotor'], gain: 1.4 },
+  /** The Apache's and the Black Hawk's rotor: an MH-60S Sea Hawk (the Black Hawk's navy twin) in flight, a seamless loop. */
+  'rotor-military': { files: ['vehicles/military-rotor'], gain: 1.5 },
+  /** The F-35B's engine: its own roar in the hover (a seamless loop), a turbine's whine, and a fighter's pass for the afterburner. */
+  'jet-f35': { files: ['vehicles/jet-f35'], gain: 1.6 },
+  'jet-whine': { files: ['vehicles/jet-whine'], gain: 1 },
+  'jet-roar': { files: ['vehicles/jet-roar'], gain: 1.3 },
   /** Herring gulls: everyday calls, and the shriek a flock gives when gunfire scatters it. */
   gull: { files: n('birds', 'gull', 3) },
   'gull-alarm': { files: ['birds/gull-alarm'], gain: 1.2 },
@@ -73,6 +85,8 @@ export const SINGLE_FORMAT: Record<string, { file: string; gain?: number }> = {
   'ball-net': { file: 'outdoor-net.mp3', gain: 1.2 },
   /** A window coming out and its shards landing (an MP3 copy of plate-glass.ogg, for Safari). */
   'plate-glass': { file: 'plate-glass.mp3', gain: 1.3 },
+  /** A car crushed flat under the tank: a close metal smash layered over the tank-crush recording (JoelAudio, CC BY 4.0; see CREDITS.md). */
+  'car-crush': { file: 'tank-car-crush.mp3', gain: 1.4 },
 };
 
 /** The artist-supplied songs, streamed one at a time (never decoded whole). */
