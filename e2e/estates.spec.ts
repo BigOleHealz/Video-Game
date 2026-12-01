@@ -44,27 +44,45 @@ async function join(page: Page): Promise<number> {
 }
 
 /**
- * Walks to within `reach` metres of a point, steering at it as it goes, and comes to a stop there. On a slow runner a frame
- * can carry the player most of a metre past the point before the key is let go, so it checks where they stopped and walks
- * back (at a walk, Alt) until they stand within `reach`.
+ * Walks to within `reach` metres of a point and comes to a stop there. The steering runs in the page, once a frame, so it
+ * lets go of W on the frame the player comes within reach: steered from the test, each look and key press is a round trip
+ * that a slow runner (two clients in software WebGL, a couple of frames a second) answers a frame or more late, and the
+ * player swung past the point each way for good. The last few metres are at a walk (Alt), well under `reach` a frame even
+ * at two frames a second. If they still slide out of reach, it walks back the same way.
  */
 async function walkTo(page: Page, x: number, z: number, reach = 1): Promise<void> {
   for (let attempt = 0; ; attempt++) {
-    const walk = attempt > 0;
-    if (walk) await game(page, (g) => g.press('AltLeft', true));
-    await game(page, (g) => g.press('KeyW', true));
-    await expect
-      .poll(
-        async () => {
-          const s = (await game(page, (g) => g.self))!;
-          await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
-          return Math.hypot(s.x - x, s.z - z);
-        },
-        { timeout: 90_000, intervals: [100] },
-      )
-      .toBeLessThan(reach);
-    await game(page, (g) => g.press('KeyW', false));
-    if (walk) await game(page, (g) => g.press('AltLeft', false));
+    const end = await page.evaluate(
+      ([x, z, reach, walkAll]) =>
+        new Promise<{ ok: boolean; x: number; z: number; room: string | null }>((resolve) => {
+          const g = (window as unknown as { __game: GameDebug }).__game;
+          const start = performance.now();
+          let walking = false;
+          const gait = (walk: boolean) => {
+            if (walk !== walking) g.press('AltLeft', (walking = walk));
+          };
+          const done = (ok: boolean, s: { x: number; z: number } | null) => {
+            g.press('KeyW', false);
+            gait(false);
+            resolve({ ok, x: s?.x ?? NaN, z: s?.z ?? NaN, room: g.estateRoom });
+          };
+          const frame = () => {
+            const s = g.self;
+            if (s) {
+              const d = Math.hypot(x! - s.x, z! - s.z);
+              if (d < reach!) return done(true, s);
+              if (performance.now() - start > 90_000) return done(false, s);
+              g.setYaw(Math.atan2(-(x! - s.x), -(z! - s.z)));
+              gait(walkAll === 1 || d < 3);
+              g.press('KeyW', true);
+            }
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }),
+      [x, z, reach, attempt > 0 ? 1 : 0],
+    );
+    expect(end.ok, `walking to (${x}, ${z}): stalled at (${end.x.toFixed(2)}, ${end.z.toFixed(2)}) in ${end.room ?? 'no room'}`).toBe(true);
     await expect.poll(async () => { const s = (await game(page, (g) => g.self))!; return Math.hypot(s.vx, s.vz); }, { timeout: 30_000, intervals: [100] }).toBeLessThan(0.05);
     const s = (await game(page, (g) => g.self))!;
     if (Math.hypot(s.x - x, s.z - z) < reach) return;
