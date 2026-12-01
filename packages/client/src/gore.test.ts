@@ -1,3 +1,4 @@
+import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { GORE, Gore, goreProfile, loadGoreSetting, markAlpha, poolRadius, Ring } from './gore';
 
@@ -60,7 +61,35 @@ describe('Gore', () => {
     gore.dispose();
   });
 
-  it('skips wall splats on the low tier', () => {
+  it('blood on the ground sits over the road paint (crosswalks, lines); blood on a wall stays on the wall', () => {
+    const gore = new Gore(GORE.medium, cast);
+    gore.hit([0, 1.3, 0], [1, 0, 0], 0, false);
+    gore.update(0.016, []);
+    const layer = gore.group.children.find((c) => (c as THREE.InstancedMesh).count === 2) as THREE.InstancedMesh;
+    const m = new THREE.Matrix4();
+    const p = new THREE.Vector3();
+    const ys: number[] = [];
+    const xs: number[] = [];
+    for (let i = 0; i < layer.count; i++) {
+      layer.getMatrixAt(i, m);
+      p.setFromMatrixPosition(m);
+      ys.push(p.y);
+      xs.push(p.x);
+    }
+    // The ground splat: above the 3 cm paint. The wall splat: just off the wall (x = 1), not pushed up or out.
+    expect(Math.min(...ys)).toBeGreaterThan(0.03);
+    expect(Math.max(...xs)).toBeGreaterThan(0.97);
+    expect(Math.max(...xs)).toBeLessThan(1);
+    gore.dispose();
+  });
+
+    it('marks discard their clear pixels, so the quad never reaches the normal buffer (dark squares past ledges)', () => {
+    const gore = new Gore(GORE.medium, cast);
+    for (const c of gore.group.children) expect(((c as THREE.Mesh).material as THREE.Material).alphaTest).toBeGreaterThan(0);
+    gore.dispose();
+  });
+
+    it('skips wall splats on the low tier', () => {
     const gore = new Gore(GORE.low, cast);
     gore.hit([0, 1.3, 0], [1, 0, 0], 0, false);
     gore.update(0.016, []);

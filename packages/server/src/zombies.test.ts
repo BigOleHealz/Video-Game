@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, POLICE_LOOK, ZOMBIE_ALLIES, ZOMBIE_CAP, ZOMBIE_DESPAWN_FAR, ZOMBIE_PLAYER_RISE_TICKS, ZOMBIE_TURN_TICKS, ZOMBIE_ALLY_HEALTH, ZOMBIE_ALLY_RESPAWN_TICKS, initPhysics, MAX_HEALTH, ZOMBIE_POLICE_BODY, zombieBody, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
+import { Buttons, CITY, POLICE_LOOK, ZOMBIE_ALLIES, ZOMBIE_CAP, ZOMBIE_DESPAWN_FAR, ZOMBIE_PLAYER_RISE_TICKS, ZOMBIE_TURN_TICKS, ZOMBIE_ALLY_HEALTH, ZOMBIE_ALLY_RESPAWN_TICKS, initPhysics, MAX_HEALTH, HitZone, severs, type ShotEvent, ZOMBIE_POLICE_BODY, zombieBody, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -296,15 +296,26 @@ describe('Zombie Survival in a Room', () => {
     z.z = ally.z + 8;
     room.combat.takeShots();
     let mine = 0;
+    let last: ShotEvent | undefined;
     for (let i = 0; i < 30 * 20 && z.health > 0; i++) {
       // Hold it in place so the test is about the shooting.
       z.x = ally.x;
       z.z = ally.z + 8;
       room.step();
-      mine += room.combat.takeShots().filter((s) => s.shooter === ally.id).length;
+      for (const s of room.combat.takeShots()) {
+        if (s.shooter === ally.id) mine++;
+        // Any officer's (another may get the kill).
+        if (s.target !== z.id) continue;
+        // Every hit lands on a part of the body (gore reads it).
+        expect(s.zone).toBeDefined();
+        expect(s.head).toBe(s.zone === HitZone.Head);
+        last = s;
+      }
     }
     expect(z.health).toBe(0);
     expect(mine).toBeGreaterThan(0);
+    // The killing round takes off whatever it hit, unless that was the torso.
+    expect(last!.sever ?? false).toBe(severs(last!.zone!));
   });
 
   it('an officer on duty who is bitten falls and rises as one of the infected, and another is sent a while later', () => {

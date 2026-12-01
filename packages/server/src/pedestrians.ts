@@ -4,6 +4,7 @@ import {
   CHEETAH,
   isDead,
   createRng,
+  POLICE_LOOK,
   OFFICER_ID_BASE,
   PED_HEALTH,
   PED_ID_BASE,
@@ -23,6 +24,7 @@ import {
 } from '@game/shared';
 
 import { slide } from './knockback';
+import { POLICE_LOOKS } from './police';
 
 /** A car's half width, for reaching its door. */
 const CAR_HALF_WIDTH = CHEETAH.halfWidth;
@@ -35,6 +37,8 @@ const CAR_HALF_WIDTH = CHEETAH.halfWidth;
 export const PED_COUNT = 22;
 /** How many bodies the client's cast has; `look` indexes it. */
 export const PED_LOOKS = 15;
+/** The share of a police-enabled room's walkers who are officers on the beat (about two of 22). */
+export const BEAT_SHARE = 0.1;
 /** Places people go to and linger at: shopfronts, cafés and the like. */
 const ERRAND_KINDS: ReadonlySet<FootprintKind> = new Set(['storefront', 'cafe', 'market', 'bank', 'fuel', 'beachclub', 'casino', 'club', 'hero']);
 /** A spot is where a sidewalk edge passes a building's face: no further from the face than this (m). */
@@ -194,15 +198,20 @@ export class Pedestrians {
 
   /** Shopfronts and the like on the sidewalk graph, where people go on errands and linger. */
   readonly spots: ErrandSpot[];
+  /** Its own stream, so a room with officers on the beat walks everyone else exactly as one without. */
+  private readonly beatRng: Rng;
 
   constructor(
     private sim: Simulation,
     seed = 7,
     readonly count = PED_COUNT,
+    /** The share of walkers who are on the beat: officers in uniform walking the sidewalks, who are people like anyone (they only come after a player through Police). */
+    private readonly beat = 0,
   ) {
     this.nodes = buildSidewalks(sim.layout);
     this.spots = errandSpots(sim.layout, this.nodes);
     this.rng = createRng(seed);
+    this.beatRng = createRng(seed + 41);
   }
 
   populate(): void {
@@ -223,6 +232,7 @@ export class Pedestrians {
       lane: (this.rng.next() - 0.5) * 1.4, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0,
       knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0,
     };
+    if (this.beat && !force && this.beatRng.next() < this.beat) ped.look = POLICE_LOOK + this.beatRng.int(0, POLICE_LOOKS);
     this.peds.set(id, ped);
     this.place(ped);
     this.alive.push(ped);
