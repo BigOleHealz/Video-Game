@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { withSyncPipelines } from './async-pipelines';
 
 /** The private PMREMGenerator steps a bake is split into (three r187; see SkyLight.step for the fallback). */
 interface PmremInternals {
@@ -35,7 +36,7 @@ export class SkyLight {
   private again = false;
   private readonly internals: PmremInternals | null;
 
-  constructor(renderer: THREE.WebGPURenderer, sky: THREE.Mesh) {
+  constructor(private readonly renderer: THREE.WebGPURenderer, sky: THREE.Mesh) {
     // Its own generator: the shared one's source cube is reused by other captures (the resort tower's reflection)
     // that could land between two stages.
     this.pmrem = new THREE.PMREMGenerator(renderer);
@@ -68,7 +69,8 @@ export class SkyLight {
     this.stage = -1;
     this.again = false;
     this.allowed = null;
-    this.target = this.pmrem.fromScene(this.scene, 0, 0.1, 100, { renderTarget: this.target });
+    // Synchronous compiles: a background one skips the sky and bakes a black environment (async-pipelines.ts).
+    this.target = withSyncPipelines(this.renderer, () => this.pmrem.fromScene(this.scene, 0, 0.1, 100, { renderTarget: this.target }));
   }
 
   /**
@@ -84,6 +86,17 @@ export class SkyLight {
   /** Runs the next stage of a spread bake, if one is under way. Call once a frame. */
   step(): void {
     if (this.stage < 0 || !this.target || !this.internals) return;
+    withSyncPipelines(this.renderer, () => this.runStage());
+    if (this.stage < LOD_GROUPS.length) this.stage++;
+    else {
+      this.stage = this.again ? 0 : -1;
+      this.again = false;
+    }
+  }
+
+  /** Draws the current stage of a spread bake. */
+  private runStage(): void {
+    if (!this.target || !this.internals) return;
     try {
       if (this.stage === 0) {
         // The sky into the source cube only: every prefilter level is held back.
@@ -101,11 +114,6 @@ export class SkyLight {
       }
     } finally {
       this.allowed = null;
-    }
-    if (this.stage < LOD_GROUPS.length) this.stage++;
-    else {
-      this.stage = this.again ? 0 : -1;
-      this.again = false;
     }
   }
 

@@ -129,6 +129,8 @@ export class PhysicsWorld {
    */
   private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid; centre: number; road: boolean; lift: number; px: number; py: number; pz: number; pyaw: number }>();
   private boxByHandle = new Map<number, number>();
+  /** Aircraft whose box people walk through: their body is just a narrow core (half width, m) down the middle (see pushOutOfCores). */
+  private walkCores = new Map<number, number>();
   /** Cars crushed flat under a tank, by collider handle: a tank's box rolls over them; everything else still meets them. */
   private flat = new Set<number>();
   /** Vehicle boxes that roll over flattened cars (the tank), by vehicle id. */
@@ -420,9 +422,10 @@ export class PhysicsWorld {
       // On a beach's slope or a bridge's deck: slide along whatever stands there at this height (not the ground
       // slabs or the deck's, which the controller would climb or snap to in steps), and stand on the slope's
       // profile where the move ends.
-      const move = this.sweep(this.swimController, t, dx, dz, (other) => !this.ground.has(other.handle) && !this.vehicleWalls.has(other.handle));
+      const move = this.sweep(this.swimController, t, dx, dz, (other) => !this.ground.has(other.handle) && !this.vehicleWalls.has(other.handle) && !this.walkThrough(other));
       let x = t.x + move.x;
       let z = t.z + move.z;
+      [x, z] = this.pushOutOfCores(x, t.y - CAPSULE_LIFT, z);
       // Not off a raised leaf's end into the gap.
       if (deckHeight(this.bridges, x, z, this.bridgeAngles) === null) [x, z] = [t.x, t.z];
       const feet = Math.fround(this.slopeAt(x, z) ?? 0);
@@ -434,12 +437,11 @@ export class PhysicsWorld {
     // brings players down off rubble. Pushing down into the offset made the controller return
     // zero movement for a tick every second or so, a stall that differed between server and
     // client and showed as 10 to 30 cm corrections.
-    const move = this.sweep(this.controller, t, dx, dz, (other) => !this.vehicleWalls.has(other.handle));
+    const move = this.sweep(this.controller, t, dx, dz, (other) => !this.vehicleWalls.has(other.handle) && !this.walkThrough(other));
     // Store the capsule at exactly the returned feet height. The client's
     // prediction re-places characters from snapshots, so any hidden offset here
     // (the controller's skin, ground snapping) would make the two sides diverge.
-    const nx = t.x + move.x;
-    const nz = t.z + move.z;
+    const [nx, nz] = this.pushOutOfCores(t.x + move.x, t.y + move.y - CAPSULE_LIFT, t.z + move.z);
     // Stepping off the sand's edge onto a beach's slope, or onto a bridge's ramp.
     const beach = this.slopeAt(nx, nz);
     const feet = beach !== undefined ? Math.fround(beach) : Math.max(this.floorAt(nx, nz), t.y + move.y - CAPSULE_LIFT);
@@ -532,6 +534,45 @@ export class PhysicsWorld {
     return t;
   }
 
+
+  /** An aircraft box people pass through (the core stands in for it). */
+  private walkThrough(other: RAPIER.Collider): boolean {
+    const id = this.boxByHandle.get(other.handle);
+    return id !== undefined && this.walkCores.has(id);
+  }
+
+  /**
+   * People can't walk into an aircraft's fuselage, but its box also covers the wings, and they can walk under those:
+   * the box stops at the walking core, a slimmer box (`walkHalfWidth`) down the body's middle, same height and length.
+   * Someone standing inside it (it moved onto them, or they were pushed) comes out the nearest side.
+   */
+  private pushOutOfCores(x: number, feet: number, z: number): [number, number] {
+    for (const [id, hw] of this.walkCores) {
+      const box = this.boxes.get(id);
+      if (!box) continue;
+      const t = box.collider.translation();
+      const q = box.collider.rotation();
+      // The body's frame, yaw only (a parked aircraft is level; one in the air has nobody beside it).
+      const yaw = 2 * Math.atan2(q.y, q.w);
+      const c = Math.cos(yaw);
+      const s = Math.sin(yaw);
+      const dx = x - t.x;
+      const dz = z - t.z;
+      const lx = dx * c - dz * s;
+      const lz = dx * s + dz * c;
+      const half = box.shape.halfExtents;
+      if (feet > t.y + half.y || feet + 2 * (PLAYER_HALF_HEIGHT + PLAYER_RADIUS) < t.y - half.y) continue;
+      const ox = hw + PLAYER_RADIUS - Math.abs(lx);
+      const oz = half.z + PLAYER_RADIUS - Math.abs(lz);
+      if (ox <= 0 || oz <= 0) continue;
+      const nlx = ox < oz ? Math.sign(lx || 1) * (hw + PLAYER_RADIUS) : lx;
+      const nlz = ox < oz ? lz : Math.sign(lz || 1) * (half.z + PLAYER_RADIUS);
+      x = Math.fround(t.x + nlx * c + nlz * s);
+      z = Math.fround(t.z - nlx * s + nlz * c);
+    }
+    return [x, z];
+  }
+
   /** Runs `controller` for the probe capsule standing at `at`, then parks the probe again. */
   private sweep(controller: RAPIER.KinematicCharacterController, at: { x: number; y: number; z: number }, dx: number, dz: number, keep: (other: RAPIER.Collider) => boolean): { x: number; y: number; z: number } {
     this.flush();
@@ -602,11 +643,12 @@ export class PhysicsWorld {
   }
 
   /** `centre` defaults to resting on the ground (y = halfHeight over the street, a bridge's deck or a beach's slope); given, it's fixed. */
-  addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre?: number): void {
+  addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre?: number, walkHalfWidth?: number): void {
     const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
     const collider = this.world.createCollider(desc);
     this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0, px: NaN, py: NaN, pz: NaN, pyaw: NaN });
     this.boxByHandle.set(collider.handle, id);
+    if (walkHalfWidth !== undefined) this.walkCores.set(id, walkHalfWidth);
     this.placeBox(id, x, z, yaw);
   }
 
@@ -645,6 +687,7 @@ export class PhysicsWorld {
     const box = this.boxes.get(id);
     if (!box) return;
     this.boxByHandle.delete(box.collider.handle);
+    this.walkCores.delete(id);
     this.flat.delete(box.collider.handle);
     this.rollers.delete(id);
     this.world.removeCollider(box.collider, false);
