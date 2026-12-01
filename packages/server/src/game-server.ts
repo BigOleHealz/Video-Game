@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes } from 'node:crypto';
-import { CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type BirdStateMessage, type PropStateMessage, type PedSnapshot } from '@game/shared';
+import { CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type PedSnapshot } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { Room } from './room';
@@ -93,7 +93,7 @@ interface RoomNet {
   meanTickMs: number;
 }
 
-type StateMessage = CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SprintStateMessage | GearStateMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage;
+type StateMessage = CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SprintStateMessage | GearStateMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage | WallStateMessage;
 
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
@@ -205,6 +205,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       room.gear.flush(room.players.keys(), sendEvent);
       room.birds.flush(room.players.keys(), sendEvent);
       room.props.flush(room.players.keys(), sendEvent);
+      room.walls.flush(room.players.keys(), sendEvent);
       net.ticksSinceSnapshot += ran;
       if (net.ticksSinceSnapshot >= SNAPSHOT_EVERY_TICKS) {
         net.ticksSinceSnapshot -= SNAPSHOT_EVERY_TICKS * Math.floor(net.ticksSinceSnapshot / SNAPSHOT_EVERY_TICKS);

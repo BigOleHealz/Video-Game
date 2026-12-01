@@ -322,6 +322,11 @@ export class EstateHousesView {
    * Each frame: draw within the draw distance, build or free interiors by the camera's distance, and open the doors
    * for the people standing at them.
    */
+  /** Casa Luma's own view, when it's in this layout: its group holds the breakable walls, its materials draw them. */
+  get casaLuma(): CasaLumaView | null {
+    return this.casa;
+  }
+
   update(dt: number, camera: { x: number; z: number }, people: readonly { x: number; y?: number; z: number }[]): void {
     this.casa?.update(camera);
     this.lastCamera.x = camera.x;

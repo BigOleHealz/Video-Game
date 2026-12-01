@@ -1,4 +1,5 @@
 import type { StaticBox } from '../casino/geometry';
+import type { WallRun } from '../breakable-walls';
 import { casaLuma } from './casa-luma';
 import { palazzoMare } from './palazzo-mare';
 
@@ -135,6 +136,8 @@ export interface House {
   safe: HouseSafe;
   /** Warm lights for the interior: points in the rooms (the client lights a few of them). */
   lights: readonly { x: number; y: number; z: number }[];
+  /** Street and garden walls a vehicle can smash through (breakable-walls.ts): drawn and collided as panels, not parts. */
+  walls: readonly WallRun[];
   /** Bounds of everything, for culling. */
   bounds: { west: number; east: number; north: number; south: number; top: number };
 }
@@ -187,6 +190,11 @@ export function houseStatics(house: House): StaticBox[] {
     out.push({ x: f.x, y: f.y + f.h / 2, z: f.z, hx, hy: f.h / 2, hz });
   }
   return out;
+}
+
+/** Every breakable wall run of these houses, in house order (the panel ids follow it). */
+export function houseWalls(houses: readonly House[]): WallRun[] {
+  return houses.flatMap((h) => h.walls);
 }
 
 /** The houses whose buildings are all in the layout (a test layout without Lantern Point has none). */

@@ -25,8 +25,10 @@ import { PALMA_QUAY } from './world/resort';
 import { isArmor, isTank } from './armor';
 import { stepTank } from './tank';
 import type { SlamHandler } from './tumble';
-import { carSpec, carSubmerged, CHEETAH, createVehicle, exitPoint, landShape, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState, VEHICLE_FIELDS } from './vehicle';
+import { carSpec, carSubmerged, CHEETAH, createVehicle, exitPoint, landShape, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type WallHandler, type VehicleState, VEHICLE_FIELDS } from './vehicle';
 import { bailVelocity } from './bail';
+import { WallField, wallBreak, type WallBreak } from './breakable-walls';
+import { houseWalls, housesIn } from './estates/houses';
 import { seatCount, seatExit, seatWorld } from './seats';
 import { clearStance, stanceBusy, stepStance } from './stance';
 import { knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, PropKind } from './props';
@@ -178,6 +180,10 @@ export class Simulation {
   onBail?: (id: number, speed: number) => void;
   /** Knockable props (sunbeds, umbrellas, lamp posts, the hoop and the net): which stand and which were knocked over. */
   readonly props: PropField;
+  /** Breakable walls (the mansions' street walls): which panels stand and which a vehicle has smashed. */
+  readonly walls: WallField;
+  /** Told whenever a vehicle smashes wall panels (the server bumps the walls' state; the client throws the blocks early). */
+  onWallBreak?: (ids: readonly number[], v: VehicleState, incoming: number) => void;
   /** The tick a knock is stamped with: the server's tick, or the client's estimate of it. */
   clock: () => number = () => 0;
   /** Told whenever a car knocks a prop over (the server bumps the props' state; the client starts the tumble early). */
@@ -186,6 +192,7 @@ export class Simulation {
   private hooks: VehicleHooks = {
     impact: (v, hit, incoming) => this.impact(v, hit, incoming),
     knock: (v, hit, vx, vz, incoming) => this.knock(v, hit, vx, vz, incoming),
+    wall: (v, hit, vx, vz, incoming) => this.breakWall(v, hit, vx, vz, incoming),
     crash: (v, incoming, nx, nz, contact) => this.onCrash?.(v, incoming, nx, nz, contact),
     vehicle: (id) => this.vehicles.get(id),
     bump: (v, other, closing, nx, nz, contact) => this.onBump?.(v, other, closing, nx, nz, contact),
@@ -225,6 +232,8 @@ export class Simulation {
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
     this.props = new PropField(layout);
     for (const p of this.props.props) this.physics.addProp(p.id, propColliders(p));
+    this.walls = new WallField(houseWalls(housesIn(layout.buildings)));
+    for (const p of this.walls.panels) this.physics.addWallPanel(p.id, p);
     this.water = { physics: this.physics, lands: layout.lands, hulls: () => this.hulls() };
   }
 
@@ -265,6 +274,53 @@ export class Simulation {
     }
     return tank ? Math.max(spec.keep, TANK_KNOCK_KEEP) : spec.keep;
   };
+
+  /**
+   * A vehicle bringing enough momentum into a wall panel smashes it, with the panels beside it that its bumper spans,
+   * and keeps some of its speed (breakable-walls.ts wallBreak). Below that the wall holds and it's an ordinary crash.
+   */
+  private breakWall: WallHandler = (v, hit, vx, vz, incoming) => {
+    const field = this.walls;
+    const panel = field.panels[hit.wall];
+    if (!panel || !field.isStanding(panel.id)) return null;
+    const run = field.runs[panel.run]!;
+    const keep = wallBreak(run.strength, carSpec(v).mass, incoming, isTank(v));
+    if (keep === null) return null;
+    // The hole is the vehicle's front, across the run: its bumper's span along it, and a little more for a car hitting
+    // at an angle, whose front corner goes in first.
+    const shape = landShape(v);
+    const [fx, fz] = [-Math.sin(v.yaw), -Math.cos(v.yaw)];
+    const [rx, rz] = [Math.cos(v.yaw), -Math.sin(v.yaw)];
+    const front = run.alongX ? v.x + fx * shape.halfLength : v.z + fz * shape.halfLength;
+    const reach = shape.halfWidth * Math.abs(run.alongX ? rx : rz) + Math.min(shape.halfLength, 1) * Math.abs(run.alongX ? fx : fz);
+    const ids = [panel.id, ...field.besides(panel.id, front, reach * 0.9)];
+    // The blocks go on along the car's path at most of its speed, on the wire's centimetre grid.
+    const k = Math.min(1, 0.75 * (1 + keep) / 2);
+    const hitAt: WallBreak = { at: this.clock(), vx: Math.round(vx * k * 100) / 100, vz: Math.round(vz * k * 100) / 100 };
+    const broke: number[] = [];
+    for (const id of ids) {
+      if (!field.break(id, hitAt)) continue;
+      this.physics.setWallStanding(id, false);
+      broke.push(id);
+    }
+    if (broke.length) this.onWallBreak?.(broke, v, incoming);
+    return keep;
+  };
+
+  /** Stands a broken wall panel again (the server's rebuild). */
+  restoreWall(id: number): boolean {
+    if (!this.walls.restore(id)) return false;
+    this.physics.setWallStanding(id, true);
+    return true;
+  }
+
+  /** Client: takes the server's walls state (see WallField.applyServer). Returns the panels that fell or stood up here. */
+  applyWalls(broken: readonly ({ id: number } & WallBreak)[], now: number, grace: number): { down: number[]; up: number[] } {
+    const changed = this.walls.applyServer(broken, now, grace);
+    for (const id of changed.down) this.physics.setWallStanding(id, false);
+    for (const id of changed.up) this.physics.setWallStanding(id, true);
+    return changed;
+  }
 
   /**
    * A blast at (x, z) throws over every standing prop within `radius`, away from the centre at up to `speed` m/s

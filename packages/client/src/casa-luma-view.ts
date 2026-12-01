@@ -48,6 +48,8 @@ export class CasaLumaView {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly night = uniform(0);
   private readonly onyx: THREE.MeshStandardNodeMaterial;
+  /** The materials the breakable street walls and hedges are drawn in (breakable-walls-view.ts), by surface. */
+  private wallMats: Record<string, THREE.Material> = {};
 
   constructor(
     private readonly house: House,
@@ -84,6 +86,7 @@ export class CasaLumaView {
       lamp: glowing(0x2a2622, 0xffe0b0, 3.0, 0.4),
       lawn: kit?.materials.get('grass') ?? m.plain(0x6c8f4a, { roughness: 0.95 }),
     };
+    this.wallMats = { travertine: M.travertine, hedge: M.hedge };
     this.onyx = m.surface('onyx', 0xe0b070, { color: 0xffe2b8, roughness: 0.15, emissive: 0xffa850, emissiveIntensity: 0.35, backlit: true });
     const glass = m.plain(0x7d9396, { roughness: 0.02, metalness: 0.55 });
     Object.assign(glass, { transparent: true, opacity: 0.36, depthWrite: false });
@@ -315,6 +318,11 @@ export class CasaLumaView {
   }
 
   /** Each frame: starts the texture downloads once the camera comes near. */
+  /** A breakable wall's material by surface (shared CASA_WALLS): the same travertine and hedge as the rest of the grounds. */
+  wallMaterial(surface: string): THREE.Material | undefined {
+    return this.wallMats[surface];
+  }
+
   update(camera: { x: number; z: number }): void {
     const b = this.house.bounds;
     const d = Math.hypot(Math.max(b.west - camera.x, 0, camera.x - b.east), Math.max(b.north - camera.z, 0, camera.z - b.south));

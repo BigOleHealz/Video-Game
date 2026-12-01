@@ -78,6 +78,8 @@ export interface SweepHit {
   vehicle?: number;
   /** The knockable prop that was hit, if any (props.ts). */
   prop?: number;
+  /** The breakable wall panel that was hit, if any (breakable-walls.ts). */
+  wall?: number;
   /** A point of the contact, world space (on the obstacle's surface). */
   px: number;
   pz: number;
@@ -174,6 +176,8 @@ export class PhysicsWorld {
   /** Knockable props (props.ts), by prop id, and back by handle. A knocked prop's collider is disabled until it stands again. */
   private props = new Map<number, RAPIER.Collider[]>();
   private propByHandle = new Map<number, number>();
+  private walls = new Map<number, RAPIER.Collider>();
+  private wallByHandle = new Map<number, number>();
 
   constructor(layout: BlockLayout) {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
@@ -570,6 +574,22 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
+  /** A breakable wall panel's collider (breakable-walls.ts): an axis-aligned box. */
+  addWallPanel(id: number, b: { x: number; y: number; z: number; hx: number; hy: number; hz: number }): void {
+    const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    this.walls.set(id, collider);
+    this.wallByHandle.set(collider.handle, id);
+    this.dirty = true;
+  }
+
+  /** Takes a broken wall panel out of collision, or puts it back when it stands again. */
+  setWallStanding(id: number, standing: boolean): void {
+    const collider = this.walls.get(id);
+    if (!collider || collider.isEnabled() === standing) return;
+    collider.setEnabled(standing);
+    this.dirty = true;
+  }
+
   /** Takes a knocked prop out of collision, or puts it back when it stands again. */
   setPropStanding(id: number, standing: boolean): void {
     const colliders = this.props.get(id);
@@ -766,6 +786,8 @@ export class PhysicsWorld {
     if (vehicle !== undefined) out.vehicle = vehicle;
     const prop = this.propByHandle.get(hit.collider.handle);
     if (prop !== undefined) out.prop = prop;
+    const wall = this.wallByHandle.get(hit.collider.handle);
+    if (wall !== undefined) out.wall = wall;
     return out;
   }
 
