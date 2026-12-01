@@ -16,9 +16,17 @@ import { VehicleModel } from '../boat';
  * between the airfield and the accommodation and ends in a turning circle at each end. Traffic never drives in: a
  * road with no way on is pruned from its routes (lanes.ts routableLanes).
  *
- * Island x -250..-151 (99 m, inside the bay's west edge at -260), z -328..-122.
+ * Island x -256..-151 (105 m, inside the bay's west edge at -260), z -328..-122. The airstrip runs past both ends of
+ * the island on two narrow strips of made land along the bay's west edge (AIRFIELD_NORTH and AIRFIELD_SOUTH), which
+ * gives it 310 m of runway, enough for a jet with short take-off and landing.
  */
-export const MILITARY_ISLAND: Land = { name: 'Military island', kind: 'land', west: -250, east: -151, north: -328, south: -122 };
+export const MILITARY_ISLAND: Land = { name: 'Military island', kind: 'land', west: -256, east: -151, north: -328, south: -122 };
+/** The airfield's made land north of the island, carrying the runway's north end . */
+export const AIRFIELD_NORTH: Land = { name: 'Military airfield north', kind: 'land', west: -256, east: -208, north: -387, south: -328 };
+/** The airfield's made land south of the island, carrying the runway's south end . */
+export const AIRFIELD_SOUTH: Land = { name: 'Military airfield south', kind: 'land', west: -256, east: -208, north: -122, south: -64 };
+/** Every land the base stands on. */
+export const BASE_LANDS: readonly Land[] = [MILITARY_ISLAND, AIRFIELD_NORTH, AIRFIELD_SOUTH];
 export const MILITARY_BRIDGE: Land = { name: 'Military Bridge', kind: 'bridge', west: -151, east: HARBOR_KEY.west, north: -226, south: -206 };
 
 /** The street the bridge carries: Harbor Key's middle cross street. */
@@ -26,12 +34,23 @@ export const BASE_ROAD_Z = HARBOR_STREETS_Z[1]!;
 /** The spine road's centre line (x). */
 export const SPINE_X = -181;
 
-/** The airstrip: 20 m of asphalt, x -244..-224, with 6 m of grass at each end before the fence. */
-export const RUNWAY = { west: -244, east: -224, north: -318, south: -132 } as const;
-/** The apron in front of the hangars, joined to the runway's north half by the taxiway. */
-export const APRON = { west: -224, east: -208, north: -316, south: -240 } as const;
+/**
+ * The runway, 18/36: 30 m of asphalt (x -250..-220, centre line x -235) running north-south for 310 m, z -382..-72.
+ * Each end's first 15 m is a displaced threshold (painted arrows, approach lights), so the landing distance between
+ * the thresholds is 280 m and the full length is there for take-off. Runway 36 is landed heading north (from the
+ * south end), 18 heading south.
+ */
+export const RUNWAY = { west: -250, east: -220, north: -382, south: -72 } as const;
+/** The runway's centre line (x). */
+export const RUNWAY_X = (RUNWAY.west + RUNWAY.east) / 2;
+/** How far each threshold sits in from its end of the runway (m). */
+export const RUNWAY_DISPLACED = 15;
+/** The landing thresholds (z): where the wheels may first touch, at each end. */
+export const THRESHOLDS = { north: RUNWAY.north + RUNWAY_DISPLACED, south: RUNWAY.south - RUNWAY_DISPLACED } as const;
+/** The apron in front of the hangars, joined to the runway along its west edge. */
+export const APRON = { west: -220, east: -208, north: -316, south: -240 } as const;
 /** Concrete under the helipads and the control tower, south of the base road. */
-export const HELI_APRON = { west: -224, east: -204, north: -210, south: -138 } as const;
+export const HELI_APRON = { west: -220, east: -204, north: -210, south: -138 } as const;
 /** The motor pool's lot, open to the spine road. */
 export const MOTOR_POOL = { west: -205, east: -189, north: -176, south: -136 } as const;
 /** The helipads' centres: 16 m concrete squares with the painted H and touchdown circle. */
@@ -50,13 +69,12 @@ export const BASE_AIRCRAFT: readonly { x: number; z: number; yaw: number; model:
 export const FENCE_INSET = 1.5;
 /** The gate across the base road (x), just inside the fence, with the guard post beside it. */
 export const GATE_X = MILITARY_ISLAND.east - FENCE_INSET - 0.5;
-/** Watchtowers inside each corner and halfway along the west shore. */
+/** Watchtowers inside the fence's corners: the airfield's far ends (east of the runway) and the island's east corners. */
 export const WATCHTOWERS: readonly { x: number; z: number }[] = [
-  { x: -246, z: -324 },
+  { x: -212.5, z: -381 },
+  { x: -212.5, z: -70 },
   { x: -155, z: -324 },
-  { x: -246, z: -126 },
   { x: -155, z: -126 },
-  { x: -246, z: -225 },
 ];
 
 /**
@@ -90,28 +108,40 @@ export const BASE_BUILDINGS: Footprint[] = [
 const ROADS: Road[] = CITY.roads.map((r) => (r.axis === 'ew' && r.at === BASE_ROAD_Z ? { ...r, from: SPINE_X - ROAD_WIDTH / 2 } : r));
 ROADS.push(...SPINE_ROADS);
 
-const LANDS: Land[] = [...CITY.lands, MILITARY_BRIDGE, MILITARY_ISLAND];
+const LANDS: Land[] = [...CITY.lands, MILITARY_BRIDGE, ...BASE_LANDS];
 const BUILDINGS: Footprint[] = [...CITY.buildings, ...BASE_BUILDINGS];
 
-/** The fence line: FENCE_INSET in from the shore all round, open across the base road and its sidewalks at the gate. */
+/** The fence line: FENCE_INSET in from the shore all round the island and the airfield, open at the gate. */
 export const FENCE = {
   west: MILITARY_ISLAND.west + FENCE_INSET,
   east: MILITARY_ISLAND.east - FENCE_INSET,
+  /** The island's north and south shores. */
   north: MILITARY_ISLAND.north + FENCE_INSET,
   south: MILITARY_ISLAND.south - FENCE_INSET,
+  /** The airfield strips' east shore and their far ends. */
+  stripEast: AIRFIELD_NORTH.east - FENCE_INSET,
+  farNorth: AIRFIELD_NORTH.north + FENCE_INSET,
+  farSouth: AIRFIELD_SOUTH.south - FENCE_INSET,
   /** The gate's opening on the east side (z). */
   gateNorth: BASE_ROAD_Z - ROAD_WIDTH / 2 - 3,
   gateSouth: BASE_ROAD_Z + ROAD_WIDTH / 2 + 3,
   height: 2.4,
 } as const;
 
-/** The fence as straight runs [x0, z0, x1, z1], the east side in two with the gate between. */
+/**
+ * The fence as straight runs [x0, z0, x1, z1], clockwise round the base seen from above (north up) from its north-west
+ * corner, so each run's outward side is (dz, -dx) of its direction. The east side is in two, with the gate between.
+ */
 export const FENCE_RUNS: readonly (readonly [number, number, number, number])[] = [
-  [FENCE.west, FENCE.north, FENCE.east, FENCE.north],
-  [FENCE.west, FENCE.south, FENCE.east, FENCE.south],
-  [FENCE.west, FENCE.north, FENCE.west, FENCE.south],
+  [FENCE.west, FENCE.farNorth, FENCE.stripEast, FENCE.farNorth],
+  [FENCE.stripEast, FENCE.farNorth, FENCE.stripEast, FENCE.north],
+  [FENCE.stripEast, FENCE.north, FENCE.east, FENCE.north],
   [FENCE.east, FENCE.north, FENCE.east, FENCE.gateNorth],
   [FENCE.east, FENCE.gateSouth, FENCE.east, FENCE.south],
+  [FENCE.east, FENCE.south, FENCE.stripEast, FENCE.south],
+  [FENCE.stripEast, FENCE.south, FENCE.stripEast, FENCE.farSouth],
+  [FENCE.stripEast, FENCE.farSouth, FENCE.west, FENCE.farSouth],
+  [FENCE.west, FENCE.farSouth, FENCE.west, FENCE.farNorth],
 ];
 
 /** The guard post: a booth on the island between the inbound lane and the north sidewalk, just inside the gate. */
@@ -170,7 +200,7 @@ export const RADIO_MAST = { x: -157.5, z: -245, h: 30, w: 1.4 } as const;
 /** The flagpole on HQ's forecourt, by the spine road. */
 export const FLAGPOLE = { x: -172.5, z: -194, h: 12 } as const;
 /** The windsock beside the runway, off the control tower. */
-export const WINDSOCK = { x: -220, z: -214, h: 6 } as const;
+export const WINDSOCK = { x: -216, z: -214, h: 6 } as const;
 /** The motor pool's open canopy: steel columns along its long sides under a flat roof. */
 export const MOTOR_CANOPY = { west: -204, east: -190, north: -174, south: -144, h: 5, columns: 4 } as const;
 /** Floodlight masts lighting the apron, the pads, the motor pool and the gate. */
@@ -222,7 +252,7 @@ export const BASE_STATICS: readonly StaticBox[] = [
 
 /** Whether (x, z) is on the military island (within `pad` of its shore). */
 export const onBase = (x: number, z: number, pad = 0): boolean =>
-  x > MILITARY_ISLAND.west - pad && x < MILITARY_ISLAND.east + pad && z > MILITARY_ISLAND.north - pad && z < MILITARY_ISLAND.south + pad;
+  BASE_LANDS.some((l) => x > l.west - pad && x < l.east + pad && z > l.north - pad && z < l.south + pad);
 
 /** Whether a layout has the military island. */
 export const hasBase = (layout: Pick<BlockLayout, 'lands'>): boolean => layout.lands.some((l) => l.name === MILITARY_ISLAND.name);

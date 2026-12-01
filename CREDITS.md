@@ -115,6 +115,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 Used as the 12-gauge pump shotgun. Converted with `tools/assets/src/import-model.ts` (turned barrel-forward, sized to 0.97 m, textures downscaled to 512 px, parts kept separate so the pump can slide). Nothing was remodelled or repainted.
 
+## rpg-launcher
+
+"Low-Poly RPG-7" by TastyTony
+https://sketchfab.com/3d-models/low-poly-rpg-7-5243ac034391491f9a47f797ea212afe
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Used as the rocket launcher, and its warhead as the rocket in flight. Converted with `tools/assets/src/import-model.ts` (specular-glossiness materials to metal-roughness, turned warhead-forward, sized to 1.33 m with the rocket loaded, textures downscaled to 512 px). The warhead's nose fuse is cut from the part it shares at load time so the rocket can leave the tube. Nothing was remodelled or repainted.
+
 ## coral-fish
 
 "coral fish" by polyplant3d

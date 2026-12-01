@@ -148,6 +148,11 @@ export class PhysicsWorld {
   private swimController: RAPIER.KinematicCharacterController;
   /** The skate park's rails, by handle: walkers meet them, riders grind them (ride.ts) and pass by them. */
   private skateRails = new Set<number>();
+  /**
+   * The bay's invisible edge walls, by collider handle (16 m tall, for swimmers and boats). Aircraft should filter
+   * these out: the military runway's ends are only 9 m from the north and south walls.
+   */
+  readonly bayWalls = new Set<number>();
   private dirty = true;
   private vaultDoor: RAPIER.Collider;
   /** Knockable props (props.ts), by prop id, and back by handle. A knocked prop's collider is disabled until it stands again. */
@@ -207,7 +212,7 @@ export class PhysicsWorld {
       const { west, east, north, south } = BAY_BOUNDS;
       const [cx, cz, hx, hz] = [(west + east) / 2, (north + south) / 2, (east - west) / 2, (south - north) / 2];
       for (const [x, z, wx, wz] of [[east + 1, cz, 1, hz + 2], [west - 1, cz, 1, hz + 2], [cx, south + 1, hx + 2, 1], [cx, north - 1, hx + 2, 1]] as const) {
-        this.world.createCollider(RAPIER.ColliderDesc.cuboid(wx, 16, wz).setTranslation(x, 0, z));
+        this.bayWalls.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(wx, 16, wz).setTranslation(x, 0, z)).handle);
       }
     }
     for (const b of layout.buildings) {

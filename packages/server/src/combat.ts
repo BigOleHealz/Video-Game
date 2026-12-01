@@ -89,6 +89,18 @@ import {
   aircraftGunRay,
   aircraftCrashDamage,
   airborne,
+  BLAST_CAR_LIFT,
+  BLAST_CAR_PUSH,
+  BLAST_PROP_FRACTION,
+  EXPLODE_HOP,
+  MAX_ROCKETS,
+  ROCKET_LIFE_TICKS,
+  ROCKET_SPEED,
+  rocketAt,
+  rocketMeetsPerson,
+  ROCKET_START,
+  WATER_LEVEL,
+  type Rocket,
 } from '@game/shared';
 
 export interface Arms {
@@ -136,6 +148,8 @@ const RUNOVER_COOLDOWN_TICKS = 15;
 const PERSON_DENT_SHARE = 0.15;
 /** Centre of a vehicle blast above the ground: the fuel tank, not the roof. */
 const BLAST_HEIGHT = 0.7;
+/** A standing prop at a blast's centre is thrown this fast (m/s), less further out. */
+const PROP_BLAST_SPEED = 10;
 
 /**
  * Server-only combat: weapons, hitscan shots with lag compensation, health, regeneration and
@@ -186,6 +200,9 @@ export class Combat {
   glass?: Glass;
   /** Where guns come from (shared combat.ts): what people start and respawn with, and whether officers drop one. */
   armory: Armory = 'testing';
+  /** Rockets in the air, oldest first (rockets.ts). */
+  private rockets: Rocket[] = [];
+  private nextRocket = 1;
 
   constructor(
     private sim: Simulation,
@@ -246,6 +263,20 @@ export class Combat {
     }
     if (input.buttons & Buttons.Reload && !arms.reloadUntil && arms.ammo[slot]! < weapon.magazine) this.reload(arms, slot, tick);
     if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || arms.reloadUntil || tick < arms.nextShot) return;
+    if (weapon.kind === 'launcher') {
+      // Not from a car or in the water.
+      if (seat || inWater(p)) return;
+      if (arms.ammo[slot]! <= 0) {
+        this.reload(arms, slot, tick);
+        return;
+      }
+      arms.ammo[slot]!--;
+      arms.nextShot = tick + weapon.interval;
+      this.launch(id, input, tick);
+      // One rocket to a tube: the reload starts straight away.
+      if (arms.ammo[slot]! <= 0) this.reload(arms, slot, tick);
+      return;
+    }
     const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
     // Straight ahead out of a car is its own windscreen: the trigger does nothing there.
     if (!ray) return;
@@ -444,6 +475,95 @@ export class Combat {
     if (v.health === 0 && !airborne(v)) this.explode(v, tick);
   }
 
+  /** A rocket out of the tube along the aim. It flies in step(). */
+  private launch(id: number, input: InputCommand, tick: number): void {
+    const p = this.sim.players.get(id)!;
+    const ray = aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
+    // The oldest goes off where it is to make room (a room full of rockets is a war, not a bug).
+    if (this.rockets.length >= MAX_ROCKETS) {
+      const oldest = this.rockets.shift()!;
+      this.burst(oldest, tick, rocketAt(oldest, tick));
+    }
+    const rocket: Rocket = { id: this.nextRocket, shooter: id, x: ray.ox + ray.dx * ROCKET_START, y: ray.oy + ray.dy * ROCKET_START, z: ray.oz + ray.dz * ROCKET_START, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick };
+    this.nextRocket = this.nextRocket >= 0xffff ? 1 : this.nextRocket + 1;
+    this.rockets.push(rocket);
+    if (this.peds) {
+      this.peds.alarm(ray.ox, ray.oz, GUNFIRE_SCARE, tick);
+      if (!this.zombies?.isPlaying(id)) this.peds.witness(id, p.x, p.z, tick);
+    }
+    this.birds?.alarm(ray.ox, ray.oz, tick);
+  }
+
+  /** Flies every rocket one tick: the first thing its path meets this tick sets it off. */
+  private flyRockets(tick: number): void {
+    if (!this.rockets.length) return;
+    const step = ROCKET_SPEED * TICK_DT;
+    const people = this.history[this.history.length - 1]?.players ?? [];
+    for (let i = 0; i < this.rockets.length; i++) {
+      const r = this.rockets[i]!;
+      // Launched this tick: it starts at the tube.
+      const from = tick - 1 < r.tick ? { x: r.x, y: r.y, z: r.z } : rocketAt(r, tick - 1);
+      let reach = step;
+      const wall = this.sim.physics.raycast(from.x, from.y, from.z, r.dx, r.dy, r.dz, reach);
+      if (wall) reach = wall.t;
+      // The sea: it goes off at the surface.
+      if (r.dy < 0 && from.y + r.dy * reach < WATER_LEVEL) reach = Math.max(0, (WATER_LEVEL - from.y) / r.dy);
+      // The ground (roads, sand, decks), taken as flat over one tick's flight.
+      if (r.dy < 0) {
+        const ground = this.sim.physics.carGround(from.x + r.dx * reach, from.z + r.dz * reach).y;
+        if (from.y + r.dy * reach < ground) reach = Math.max(0, Math.min(reach, (ground - from.y) / r.dy));
+      }
+      const person = rocketMeetsPerson(r, from, reach, people.filter((t) => this.alive(t.id)), r.shooter);
+      if (person) reach = person.t;
+      const air = this.aircraft?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach, tick) ?? null;
+      if (air) reach = air.t;
+      const hit = air || person || wall || reach < step - 1e-6;
+      if (!hit && tick - r.tick < ROCKET_LIFE_TICKS) continue;
+      // Just short of what it hit, so the blast is on this side of a wall.
+      const back = Math.max(0, reach - 0.25);
+      this.rockets.splice(i--, 1);
+      if (air) this.aircraft!.damage(air.id, BLAST_VEHICLE_DAMAGE, tick, r.shooter);
+      this.burst(r, tick, { x: from.x + r.dx * back, y: from.y + r.dy * back, z: from.z + r.dz * back });
+    }
+  }
+
+  private burst(r: Rocket, tick: number, at: { x: number; y: number; z: number }): void {
+    this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0);
+  }
+
+  /** Rockets in the air, for the snapshot. */
+  rocketList(): readonly Rocket[] {
+    return this.rockets;
+  }
+
+  /** A blast's shove on a car: away from the centre and, close in, off its wheels. */
+  private shove(v: VehicleState, x: number, z: number, d: number): void {
+    if (isBoat(v) || isAircraft(v)) return;
+    const k = Math.max(0, 1 - d / BLAST_RADIUS);
+    if (k <= 0) return;
+    let kx = v.x - x;
+    let kz = v.z - z;
+    const h = Math.hypot(kx, kz);
+    if (h < 1e-3) {
+      kx = 1;
+      kz = 0;
+    } else {
+      kx /= h;
+      kz /= h;
+    }
+    const push = BLAST_CAR_PUSH * k;
+    const s = Math.sin(v.yaw);
+    const c = Math.cos(v.yaw);
+    // World velocity into the car's frame (vehicle.ts: forward is (-sin, -cos), right is (cos, -sin)).
+    v.speed += -s * kx * push - c * kz * push;
+    v.lateral += c * kx * push - s * kz * push;
+    v.spin += k * 1.2 * (kx * c - kz * s > 0 ? 1 : -1);
+    const lift = BLAST_CAR_LIFT * k;
+    if (lift > 1.5) v.vy = Math.fround(Math.max(v.vy ?? 0, lift));
+    // A traffic driver blown off course stops driving (police cruisers carry on with the chase).
+    if (v.ai && !v.police && push > 2) v.ai = false;
+  }
+
   /** A round that struck a car low by a wheel pops that tyre (boats and wrecks have none to pop). */
   shootTyre(id: number, at: readonly [number, number, number]): number {
     const v = this.sim.vehicles.get(id);
@@ -624,7 +744,9 @@ export class Combat {
       // A car already burning goes up straight after: chain reactions.
       const at = this.burning.get(v.id);
       if (at !== undefined) this.burning.set(v.id, Math.min(at, tick + CHAIN_DELAY_TICKS));
+      this.shove(v, x, z, d);
     }
+    this.sim.blastProps(x, z, BLAST_RADIUS * BLAST_PROP_FRACTION, PROP_BLAST_SPEED);
     const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS);
     if (chunks.length) this.sim.breakChunks(chunks);
   }
@@ -643,8 +765,9 @@ export class Combat {
     if (isAircraft(v) && airborne(v)) v.steer = v.spin = 0;
     else stopVehicle(v);
     v.driver = 0;
-    // An aircraft in the sky goes up where it is, and its wreck falls (aircraft.ts).
-    this.blast(v.x, v.y + (isAircraft(v) ? aircraftSpec(v).centre : BLAST_HEIGHT), v.z, tick, v.id, attacker);
+    // It jumps off its wheels as it goes up, and comes down a wreck; an aircraft in the sky goes up where it is and its wreck falls (aircraft.ts).
+    if (!isBoat(v) && !(isAircraft(v) && airborne(v))) v.vy = Math.fround(EXPLODE_HOP);
+    this.blast(v.x, isAircraft(v) ? v.y + aircraftSpec(v).centre : BLAST_HEIGHT, v.z, tick, v.id, attacker);
   }
 
   /** Fast cars hurt the people they drive through (collision ignores characters, so they pass on). */
@@ -754,6 +877,7 @@ export class Combat {
 
   /** Once per tick, after movement: reloads, regeneration, respawns, vehicles, and the rewind history. */
   step(tick: number): void {
+    this.flyRockets(tick);
     this.runOver(tick);
     // Run-over cooldowns for people who have long gone (pedestrian ids keep coming).
     if (tick % 300 === 0) for (const [id, at] of this.runover) if (tick - at > RUNOVER_COOLDOWN_TICKS) this.runover.delete(id);
