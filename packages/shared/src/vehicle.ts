@@ -1,4 +1,6 @@
+import { unset } from './shape';
 import type { PhysicsWorld, SweepHit } from './physics';
+import type { Fields } from './shape';
 import { alongGrade, bridgeSurface, LEAF_OPEN } from './bridge';
 import { dentPull, dentSpeedScale } from './dents';
 import { axleGrip, FLAT_DRAG, FLAT_PULL, FLAT_DRAG_PACE, FLAT_TOP_SPEED, flatCount, sideFlats } from './tyres';
@@ -148,6 +150,9 @@ export interface VehicleState {
   turret?: number;
   gun?: number;
 }
+
+/** Every VehicleState field, in one order: the simulation's vehicles start from this so they share one shape (shape.ts). */
+export const VEHICLE_FIELDS: Fields<VehicleState> = { id: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: undefined, wrecked: undefined, crushed: undefined, dents: undefined, wheelspin: undefined, flats: undefined, fuel: undefined, sinking: undefined, vy: undefined, ai: undefined, model: undefined, occupant: undefined, police: undefined, siren: undefined, horn: undefined, glass: undefined, slumped: undefined, corpse: undefined, turret: undefined, gun: undefined };
 
 export const VEHICLE_HEALTH = 250;
 /** Below this the engine smokes (client only). */
@@ -477,7 +482,7 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
   }
   if (!throttle && Math.abs(v.speed) < 0.01 && Math.abs(v.lateral) < 0.01 && Math.abs(v.spin) < 0.002) v.speed = v.lateral = v.spin = 0;
   if (spinning > 0.01) v.wheelspin = spinning;
-  else delete v.wheelspin;
+  else unset(v, 'wheelspin');
   // Reverse (or first gear from reverse) engages only once the wheels have stopped.
   if (v.shift > 0) v.shift = Math.max(0, v.shift - dt);
   else if (opposing && v.speed === 0) v.shift = 0.3;
@@ -610,7 +615,7 @@ export function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: n
     v.sinking = false;
     return;
   }
-  delete v.vy;
+  unset(v, 'vy');
   // A hard landing is a crash (the server's damage), as hard as the drop was fast, taken on the nose.
   if (air && next <= g && vy0 < -LANDING_SPEED) hooks?.crash?.(v, -vy0, Math.sin(v.yaw), Math.cos(v.yaw), { x: v.x - Math.sin(v.yaw) * landShape(v).halfLength, z: v.z - Math.cos(v.yaw) * landShape(v).halfLength, impulse: 0 });
   // Down from the air: on the ground, or into the water short of it (and sinking from there).

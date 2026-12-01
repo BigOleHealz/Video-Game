@@ -1,3 +1,4 @@
+import { unset } from './shape';
 import type { InputCommand } from './input';
 import { Buttons, MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
@@ -105,9 +106,9 @@ export function stepJump(pid: number, p: PlayerState, lands: readonly Land[], ph
   if (tick >= JUMP_TICKS) {
     // Down at take-off height: the walk's ground snap takes it from here.
     p.y = ground;
-    delete p.mode;
-    delete p.move;
-    delete p.side;
+    unset(p, 'mode');
+    unset(p, 'move');
+    unset(p, 'side');
   } else {
     p.y = ground + jumpArc(tick);
     p.move = tick;

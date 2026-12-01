@@ -1,3 +1,4 @@
+import { unset } from './shape';
 import type { InputCommand } from './input';
 import { Buttons, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
@@ -99,16 +100,16 @@ export function rackedRides(): Ride[] {
 
 /** Clears the rolling state (getting off, a bail, a respawn, a snapshot on foot). */
 export function resetRide(p: PlayerState): void {
-  delete p.ride;
-  delete p.speed;
-  delete p.steer;
-  delete p.airborne;
-  delete p.vy;
-  delete p.fakie;
-  delete p.grind;
-  delete p.trick;
-  delete p.trickTicks;
-  delete p.takeoff;
+  unset(p, 'ride');
+  unset(p, 'speed');
+  unset(p, 'steer');
+  unset(p, 'airborne');
+  unset(p, 'vy');
+  unset(p, 'fakie');
+  unset(p, 'grind');
+  unset(p, 'trick');
+  unset(p, 'trickTicks');
+  unset(p, 'takeoff');
 }
 
 /** The surface under a rider at (x, z) no higher than a step above `y`: the park's, or whatever the world has there. */
@@ -296,7 +297,7 @@ export function stepRide(id: number, p: PlayerState, input: InputCommand, world:
   } else speed = Math.min(speed, Math.hypot(dx, dz) / dt);
   p.speed = speedGrid(speed);
   if (airborne) p.airborne = true;
-  else delete p.airborne;
+  else unset(p, 'airborne');
 
   // Tricks: in a board's flight, Fire flips it and C shoves it round (over a plain ollie, never over each other).
   if (board && airborne && !wasGrounded) {
@@ -324,12 +325,12 @@ export function stepRide(id: number, p: PlayerState, input: InputCommand, world:
       const bail = landBoard(p);
       if (bail) return bail;
     }
-    delete p.trick;
-    delete p.trickTicks;
-    delete p.takeoff;
+    unset(p, 'trick');
+    unset(p, 'trickTicks');
+    unset(p, 'takeoff');
   }
-  if (!airborne) delete p.takeoff;
-  if (!p.trick) delete p.trickTicks;
+  if (!airborne) unset(p, 'takeoff');
+  if (!p.trick) unset(p, 'trickTicks');
   physics.placeCharacter(id, p.x, p.y, p.z);
   return event;
 }
@@ -348,7 +349,7 @@ function landBoard(p: PlayerState): RideEvent | undefined {
   p.vx = speedGrid(fx * along);
   p.vz = speedGrid(fz * along);
   if (along < 0) p.fakie = true;
-  else delete p.fakie;
+  else unset(p, 'fakie');
   return undefined;
 }
 
@@ -372,7 +373,7 @@ function lockRail(id: number, p: PlayerState, rail: number, board: boolean, phys
   const sign = board ? Math.sign(-p.vz) || 1 : Math.sign(Math.cos(p.yaw)) || 1;
   const fakie = board && sign * Math.cos(p.yaw) < 0;
   if (fakie) p.fakie = true;
-  else delete p.fakie;
+  else unset(p, 'fakie');
   p.yaw = (fakie ? -sign : sign) > 0 ? 0 : yawGrid(Math.PI);
   p.grind = rail + 1;
   p.x = Math.fround(r.x);
@@ -381,10 +382,10 @@ function lockRail(id: number, p: PlayerState, rail: number, board: boolean, phys
   p.vz = speedGrid(-sign * speed);
   p.vy = 0;
   p.speed = speedGrid(speed);
-  delete p.airborne;
-  delete p.takeoff;
-  delete p.trick;
-  delete p.trickTicks;
+  unset(p, 'airborne');
+  unset(p, 'takeoff');
+  unset(p, 'trick');
+  unset(p, 'trickTicks');
   physics.placeCharacter(id, p.x, p.y, p.z);
 }
 
@@ -398,7 +399,7 @@ function grindStep(id: number, p: PlayerState, spec: RideSpec, throttle: number,
   const z = Math.fround(p.z - sign * speed * dt);
   p.steer = steer;
   if (jump || speed < 0.55 || z < r.north || z > r.south) {
-    delete p.grind;
+    unset(p, 'grind');
     p.airborne = true;
     p.vy = jump ? spec.hop : 0;
     p.speed = speed;

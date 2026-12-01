@@ -185,17 +185,17 @@ interface Ped {
    * knocked about like a walker. `act` is what they're doing (PartyAct), `fixedY` the height they're at (a swimmer
    * floats, the seated sit), `stance` 1 for a seated one (0 standing) (a crouch's height to gunfire).
    */
-  party?: boolean;
-  act?: number;
-  fixedY?: number;
-  stance?: number;
+  party?: boolean | undefined;
+  act?: number | undefined;
+  fixedY?: number | undefined;
+  stance?: number | undefined;
 }
 
 /**
  * The fields a person only gets later (posted, an errand, a call to the police...), present from the start so every
  * person has the same shape: added one by one as each needed them, the hot loops ended up reading many shapes.
  */
-const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined } as const;
+const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined, party: undefined, act: undefined, fixedY: undefined, stance: undefined } as const;
 
 /**
  * Server-side pedestrians: people walking the sidewalk graph, waiting at crosswalks for the traffic

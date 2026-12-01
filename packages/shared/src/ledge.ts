@@ -1,3 +1,4 @@
+import { unset } from './shape';
 import type { InputCommand } from './input';
 import { Buttons, MoveMode, type PlayerState } from './movement';
 import { PLAYER_RADIUS, type PhysicsWorld } from './physics';
@@ -122,8 +123,8 @@ export function startLedge(p: PlayerState, found: { ledge: Ledge; kind: number }
   p.ledge = found.ledge;
   p.vx = p.vz = 0;
   p.yaw = Math.atan2(-dx, -dz);
-  delete p.stance;
-  delete p.stanceTicks;
+  unset(p, 'stance');
+  unset(p, 'stanceTicks');
 }
 
 /** On foot with Jump just pressed, facing a ledge: grabs it. Returns true when it did (the jump doesn't happen). */
@@ -231,8 +232,8 @@ export function stepLedge(pid: number, p: PlayerState, physics: PhysicsWorld, dt
 
 /** Clears a ledge move's fields: on their feet where they are (also a knockdown partway, which drops them). */
 export function endLedge(p: PlayerState): void {
-  delete p.mode;
-  delete p.move;
-  delete p.side;
-  delete p.ledge;
+  unset(p, 'mode');
+  unset(p, 'move');
+  unset(p, 'side');
+  unset(p, 'ledge');
 }

@@ -1,3 +1,4 @@
+import { unset } from './shape';
 import { MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
 import { poolFloorAt, poolSurfaceAt } from './pools';
@@ -95,9 +96,9 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
     const y = Math.fround(Math.max(floor, drop !== null ? p.y - drop : floor));
     landing = { drop: fallDistance(before) + (p.y - y), floor: y <= floor };
     p.y = y;
-    delete p.mode;
-    delete p.move;
-    delete p.side;
+    unset(p, 'mode');
+    unset(p, 'move');
+    unset(p, 'side');
   } else {
     p.y = Math.fround(p.y - down);
     p.move = Math.min(tick, MAX_TICK);

@@ -1,3 +1,4 @@
+import { unset } from './shape';
 import type { PhysicsWorld } from './physics';
 import type { VehicleHooks, VehicleState } from './vehicle';
 import type { Bounds } from './world/block';
@@ -297,7 +298,7 @@ function setVelocity(v: VehicleState, x: number, y: number, z: number, aloft: bo
   v.speed = -s * x - c * z;
   v.lateral = c * x - s * z;
   if (aloft) v.vy = y;
-  else delete v.vy;
+  else unset(v, 'vy');
 }
 
 /** Puts the state on the snapshot's grid (see the file comment). */
@@ -471,7 +472,7 @@ function flyJet(v: VehicleState, spec: AircraftSpec, input: FlyInput, dt: number
     if (off) {
       v.vy = n > 0.9 ? 1 : 1.5;
       if (n <= 0.9) v.pitch = -0.12;
-    } else delete v.vy;
+    } else unset(v, 'vy');
     return;
   }
   // Wing-borne: bank into the turn towards the camera, and pull the nose round to its pitch.

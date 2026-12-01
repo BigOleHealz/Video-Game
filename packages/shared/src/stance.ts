@@ -1,3 +1,4 @@
+import { unset } from './shape';
 import type { InputCommand } from './input';
 import { Buttons, type PlayerState } from './movement';
 
@@ -29,8 +30,8 @@ export const aimHeight = (p: Pick<PlayerState, 'stance'>): number => AIM_HEIGHTS
 
 /** Back on their feet at once (got into a car, started swimming, knocked down...). */
 export function clearStance(p: PlayerState): void {
-  delete p.stance;
-  delete p.stanceTicks;
+  unset(p, 'stance');
+  unset(p, 'stanceTicks');
 }
 
 function setStance(p: PlayerState, next: number): void {
@@ -38,10 +39,10 @@ function setStance(p: PlayerState, next: number): void {
   if (next === was) return;
   // Onto the belly or up off it takes a moment; between standing and a crouch is instant.
   const ticks = next === Stance.Prone ? PRONE_DOWN_TICKS : was === Stance.Prone ? PRONE_UP_TICKS : 0;
-  if (next === Stance.Stand) delete p.stance;
+  if (next === Stance.Stand) unset(p, 'stance');
   else p.stance = next;
   if (ticks) p.stanceTicks = ticks;
-  else delete p.stanceTicks;
+  else unset(p, 'stanceTicks');
 }
 
 /**
@@ -53,7 +54,7 @@ export function stepStance(p: PlayerState, input: InputCommand): { buttons: numb
   let buttons = input.buttons;
   if (p.stanceTicks) {
     p.stanceTicks--;
-    if (!p.stanceTicks) delete p.stanceTicks;
+    if (!p.stanceTicks) unset(p, 'stanceTicks');
   }
   if (!stanceBusy(p)) {
     const stance = stanceOf(p);

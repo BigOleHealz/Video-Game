@@ -1,3 +1,4 @@
+import { unset } from './shape';
 import type { StaticBox } from './casino/geometry';
 import type { VehicleState } from './vehicle';
 
@@ -86,7 +87,7 @@ export function stepFuel(v: VehicleState, throttle: number, dt: number, marine =
   if (fuelSiteAt(v, marine)) {
     if (fuel < FUEL_FULL) {
       const next = Math.min(FUEL_FULL, fuel + PUMP_RATE * dt);
-      if (next >= FUEL_FULL) delete v.fuel;
+      if (next >= FUEL_FULL) unset(v, 'fuel');
       else v.fuel = next;
     }
     return;

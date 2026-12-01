@@ -337,9 +337,9 @@ export interface Target {
   y: number;
   z: number;
   /** Crouching or prone (stance.ts Stance): a lower, or a lying, body. Missing means standing. */
-  stance?: number;
+  stance?: number | undefined;
   /** Facing, for a prone body (it lies along it). */
-  yaw?: number;
+  yaw?: number | undefined;
 }
 
 /** A crouched body: the head and the top of the body segment, above the feet. */
