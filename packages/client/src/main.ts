@@ -308,6 +308,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const sim = new Simulation(layout);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   destructionView.group.name = 'destruction';
+  destructionView.onFall = (at, chunks) => audio.masonryBreak(at, Math.ceil(chunks / 3), 0.6);
   world.scene.add(destructionView.group);
   // Broken windows: the server's list of panes, drawn into every kit mesh that has them.
   const glassMap = new GlassMap(layout);
@@ -499,7 +500,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const wallViews: BreakableWallsView[] = [];
   const addWalls = (owner: string, parent: THREE.Group, look: WallLook): void => {
     if (!sim.walls.runs.some((r) => r.owner === owner)) return;
-    const walls = new BreakableWallsView(sim.walls, owner, look, { shadows: profile.tier !== 'low', maxBlocks: wallBlocks });
+    const walls = new BreakableWallsView(sim.walls, owner, look, { shadows: profile.tier !== 'low', maxBlocks: wallBlocks, onBreak: (at, panels, force) => audio.masonryBreak(at, panels, force) });
     parent.add(walls.group);
     wallViews.push(walls);
     disposers.push(() => walls.dispose());

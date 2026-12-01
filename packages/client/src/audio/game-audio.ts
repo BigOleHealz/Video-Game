@@ -120,7 +120,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-far', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal'];
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-far', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'concrete-break', 'concrete-settle', 'rubble'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -601,6 +601,21 @@ export class GameAudio {
     this.play('car-crush', at, PROFILES.impact, { level: 1.0, rate: 0.82 });
     this.play('metal-hit', at, PROFILES.impact, { level: 0.45, rate: 0.5, after: 0.12 });
     this.play('plate-glass', at, PROFILES.impact, { level: 0.7, rate: 1.1, after: 0.06 });
+  }
+
+  /**
+   * Masonry breaking (a wall panel, a pillar, a chunk of building, whatever brought it down): the crack as it goes, the
+   * blocks landing and settling a moment later, and for several panels at once the long rumble of a collapse. `panels`
+   * is how many broke together; `force` (0..1) is how hard they were hit.
+   */
+  masonryBreak(at: { x: number; y?: number; z: number }, panels: number, force: number): void {
+    if (!this.listener) return;
+    const hard = Math.max(0, Math.min(1, force));
+    this.play('concrete-break', at, PROFILES.impact, { level: 0.8 + 0.5 * hard, rate: 1.05 - 0.2 * hard });
+    this.play('concrete-break', at, PROFILES.impact, { level: 0.4 + 0.3 * hard, rate: 0.75, after: 0.09 });
+    this.play('concrete-settle', at, PROFILES.impact, { level: 0.6 + 0.3 * hard, rate: 0.9, after: 0.45 });
+    if (panels > 1) this.play('concrete-settle', at, PROFILES.impact, { level: 0.5, rate: 0.75, after: 0.85 });
+    if (panels > 2) this.play('rubble', at, PROFILES.impact, { level: Math.min(1, 0.5 + panels * 0.1), after: 0.12 });
   }
 
   /** A tyre shot out: a sharp bang and the rim's clank. No dedicated recording yet; a sped-up blast is the stand-in. */
