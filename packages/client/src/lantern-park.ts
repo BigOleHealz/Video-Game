@@ -244,7 +244,7 @@ export class LanternParkView {
     const marbleMat = std(0xf1ece2, 0.28);
     const graniteMat = std(0x1f1f22, 0.3);
     const coralMat = tinted(surfaces?.stucco, 0xe6d6b0, 0.9, 0xdccba6);
-    const teakMat = std(0x9a6a44, 0.6);
+    const teakMat = std(0x8f6a4c, 0.6);
     this.teak = teakMat;
     const soilMat = std(0x3b2516, 1);
     const bronzeMat = std(0x7a5530, 0.32, 1);
@@ -640,7 +640,7 @@ export class LanternParkView {
         // The deck's grain, warmed to oiled teak.
         this.teak.map = deck.map;
         this.teak.normalMap = deck.normalMap;
-        this.teak.color.set(0xe0a070);
+        this.teak.color.set(0xc8956a);
         this.teak.needsUpdate = true;
       });
     }
