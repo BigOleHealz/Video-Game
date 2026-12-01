@@ -84,6 +84,16 @@ describe('Palazzo Mare', () => {
   });
 });
 
+describe('Palazzo Mare dock', () => {
+  it('walks from the north lawn through the balustrade gap, out along the dock to its head', () => {
+    const sim = new Simulation(CITY);
+    const end = walk(sim, [29, -496], [[29, -505], [29, -512.4], [35, -512.4]]);
+    expect(Math.hypot(end.x - 35, end.z + 512.4)).toBeLessThan(0.5);
+    expect(end.y).toBeGreaterThan(-0.2);
+    sim.dispose();
+  });
+});
+
 describe('Palazzo Mare pool', () => {
   it('lets you walk down the steps at the shallow end and swim in the deep end', async () => {
     const { poolSurfaceAt, poolFloorAt: poolFloor } = await import('../pools');

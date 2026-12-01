@@ -1,5 +1,6 @@
 import { boatSpec, JET_SKI, VehicleModel } from '../boat';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
+import { MARE_DOCK } from '../estates/palazzo-mare';
 import { PALMA_QUAY, RESORT_BUILDINGS } from './resort';
 import { OVERLOOK } from './lantern-park';
 import { MAINLAND, MAINLAND_BUILDINGS, MAINLAND_LAND, MAINLAND_ROADS, ROAD_WIDTH, SIDEWALK } from './mainland';
@@ -47,6 +48,13 @@ export const EAST_QUAY: Land[] = [
   { name: 'East Quay jetty', kind: 'land', piled: true, west: 67, east: 85, north: -427.5, south: -424.5 },
   { name: 'East Quay jetty head', kind: 'land', piled: true, west: 85, east: 90, north: -428, south: -423 },
 ];
+/** Palazzo Mare's private dock off the north lawn: a timber walk out from the gap in its balustrade to a T-head. */
+export const MARE_DOCK_LANDS: Land[] = [
+  { name: 'Palazzo Mare dock', kind: 'land', piled: true, west: MARE_DOCK.west, east: MARE_DOCK.east, north: MARE_DOCK.north, south: LANTERN_NORTH.north },
+  { name: 'Palazzo Mare dock head', kind: 'land', piled: true, west: MARE_DOCK.headWest, east: MARE_DOCK.headEast, north: MARE_DOCK.headNorth, south: MARE_DOCK.north },
+];
+/** Every timber deck on piles (dock-view.ts draws them; no paving, lawn or seawall on them). */
+export const DOCK_LANDS: Land[] = [...EAST_QUAY, ...MARE_DOCK_LANDS];
 
 /** Water left between a moored hull and the stone it lies against (m). */
 const BERTH_GAP = 0.72;
@@ -164,7 +172,7 @@ const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP
 
 const ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS, ...LANTERN_ROADS];
 const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS];
-const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, PALMA_QUAY];
+const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...MARE_DOCK_LANDS, PALMA_QUAY];
 
 /** The playable world: the mainland, the causeway, Harbor Key, the Lantern Bridge, Lantern Point and East Quay. */
 export const CITY: BlockLayout = {
