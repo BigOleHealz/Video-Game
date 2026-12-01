@@ -30,7 +30,7 @@ export interface BackgroundPipelines {
  * and logs once, and drawing stays as it was (with nothing pending, so the loading screen doesn't wait on it).
  */
 export function compilePipelinesInBackground(renderer: THREE.WebGPURenderer): BackgroundPipelines {
-  const state = { pending: 0, started: 0 };
+  const state = { pending: 0, started: 0, sync: 0 };
   const none: BackgroundPipelines = { get pending() { return 0; }, get started() { return 0; }, reset: () => {}, dispose: () => {} };
   const backend = renderer.backend as { isWebGPUBackend?: boolean };
   if (!backend.isWebGPUBackend) return none;
@@ -42,7 +42,7 @@ export function compilePipelinesInBackground(renderer: THREE.WebGPURenderer): Ba
   }
   /** The backend pushes its compile into this list; each one is counted until it settles, then the list is dropped. */
   pipelines.getForRender = function (this: unknown, renderObject: unknown, promises: Promise<unknown>[] | null = null) {
-    if (promises !== null) return original.call(this, renderObject, promises);
+    if (promises !== null || state.sync > 0) return original.call(this, renderObject, promises);
     const sink: Promise<unknown>[] = [];
     const result = original.call(this, renderObject, sink);
     for (const p of sink) {
@@ -52,10 +52,34 @@ export function compilePipelinesInBackground(renderer: THREE.WebGPURenderer): Ba
     }
     return result;
   };
+  syncState.set(renderer, state);
   return {
     get pending() { return state.pending; },
     get started() { return state.started; },
     reset: () => { state.started = state.pending; },
-    dispose: () => { pipelines.getForRender = original; },
+    dispose: () => {
+      pipelines.getForRender = original;
+      syncState.delete(renderer);
+    },
   };
+}
+
+/** Each renderer's background-compile state, so {@link withSyncPipelines} can find it (a lookup, not world state). */
+const syncState = new WeakMap<object, { sync: number }>();
+
+/**
+ * Runs `draw` with the renderer's normal synchronous pipeline compiles. Use it for one-off renders whose result is kept
+ * rather than redrawn next frame: a PMREM bake of the sky or an HDR. With background compiles, a mesh whose pipeline
+ * isn't ready is skipped, so the first sky bake came out black (no image light: every shadow pitch black) and, with the
+ * day held at 14:00, was never baked again. A sync compile there costs once; the pipelines are cached after it.
+ */
+export function withSyncPipelines<T>(renderer: object, draw: () => T): T {
+  const state = syncState.get(renderer);
+  if (!state) return draw();
+  state.sync++;
+  try {
+    return draw();
+  } finally {
+    state.sync--;
+  }
 }

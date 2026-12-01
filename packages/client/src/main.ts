@@ -353,7 +353,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => loading.dispose(), () => backgroundPipelines.dispose());
   const fade = new ScreenFade();
   disposers.push(() => fade.dispose());
-  const interiorLight = new InteriorLight(world.pmrem, haveAssets ? assets : null);
+  const interiorLight = new InteriorLight(renderer, world.pmrem, haveAssets ? assets : null);
   disposers.push(() => interiorLight.dispose());
   let skin: ChunkSkin | null = null;
   let props: StreetProps | null = null;

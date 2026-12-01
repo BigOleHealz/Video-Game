@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import type { AssetLibrary } from './assets';
+import { withSyncPipelines } from './async-pipelines';
 
 /**
  * Image-based light for pocket interiors: an equirectangular HDR of a real lit hall (assets/environments), prefiltered
@@ -13,6 +14,7 @@ export class InteriorLight {
   private disposed = false;
 
   constructor(
+    private readonly renderer: THREE.WebGPURenderer,
     private readonly pmrem: THREE.PMREMGenerator,
     private readonly assets: AssetLibrary | null,
   ) {}
@@ -31,7 +33,8 @@ export class InteriorLight {
             return null;
           }
           hdr.mapping = THREE.EquirectangularReflectionMapping;
-          const target = this.pmrem.fromEquirectangular(hdr);
+          // Kept, not redrawn: compile synchronously or the bake can come out black (async-pipelines.ts).
+          const target = withSyncPipelines(this.renderer, () => this.pmrem.fromEquirectangular(hdr));
           hdr.dispose();
           this.targets.push(target);
           return target.texture;
