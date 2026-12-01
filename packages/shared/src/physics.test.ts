@@ -89,3 +89,23 @@ describe('refreshing the query structures', () => {
     sim.dispose();
   });
 });
+
+describe('surfaceRay', () => {
+  // Regression: blood cast down onto whatever was there landed on a car's roof (or started inside its box and stuck at
+  // the ray's start), then hung in the air once the car moved. Blood only ever lands on the fixed world.
+  it('passes through cars to the ground, reports the ground facing up, and says when it starts inside something', () => {
+    const sim = new Simulation(CITY);
+    sim.spawnVehicles();
+    const physics = sim.physics;
+    const v = [...sim.vehicles.values()][0]!;
+    physics.placeBox(v.id, 30, -216, 0);
+    expect(physics.raycast(30, 3, -216, 0, -1, 0, 5)?.vehicle).toBe(v.id);
+    const down = physics.surfaceRay(30, 3, -216, 0, -1, 0, 5)!;
+    const open = physics.surfaceRay(30, 3, -260, 0, -1, 0, 5)!;
+    expect(down.t).toBeCloseTo(open.t, 2);
+    expect(down.ny).toBeGreaterThan(0.9);
+    physics.addChunk({ id: 9_999_002, building: 'test', x: 30, y: 1, z: -240, hx: 2, hy: 1, hz: 0.5 });
+    expect(physics.surfaceRay(30, 1, -240, 0, -1, 0, 5)?.t).toBe(0);
+    sim.dispose();
+  });
+});

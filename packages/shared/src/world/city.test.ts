@@ -53,6 +53,18 @@ describe('city layout', () => {
     expect(avenue[0]!.to).toBe(STREETS_Z[STREETS_Z.length - 1]! + avenue[0]!.width / 2);
   });
 
+  it("leaves Lantern Point's south-west and north-east corners free of roads, for the waterfront estates", () => {
+    const crosses = (x0: number, x1: number, z0: number, z1: number) =>
+      roads.some((r) => {
+        const [lo, hi] = r.axis === 'ns' ? [x0, x1] : [z0, z1];
+        const [a, b] = r.axis === 'ns' ? [z0, z1] : [x0, x1];
+        return r.at + r.width / 2 > lo && r.at - r.width / 2 < hi && r.to > a && r.from < b;
+      });
+    // Casa Luma's lot (to the west and south shores) and Palazzo Mare's (to the north and east shores).
+    expect(crosses(LANTERN_POINT.west, -8, -429, LANTERN_POINT.south)).toBe(false);
+    expect(crosses(8, LANTERN_POINT.east, LANTERN_POINT.north, -445)).toBe(false);
+  });
+
   it('runs no road into the bay or onto the beach: each end meets a crossing, carries on over land, or turns in a cul-de-sac', () => {
     const solid = (x: number, z: number) => lands.some((l) => l.kind !== 'sand' && x > l.west && x < l.east && z > l.north && z < l.south);
     for (const r of roads) {

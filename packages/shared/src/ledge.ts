@@ -74,7 +74,7 @@ export function findLedge(physics: PhysicsWorld, x: number, y: number, z: number
   // The face: the nearest of three rays at shin, waist and chest height.
   let face = Infinity;
   for (const h of [0.4, 0.85, 1.3]) {
-    const hit = physics.ledgeRay(x, y + h, z, dx, 0, dz, PLAYER_RADIUS + reach);
+    const hit = physics.surfaceRay(x, y + h, z, dx, 0, dz, PLAYER_RADIUS + reach);
     if (hit && hit.t < face) face = hit.t;
   }
   if (face === Infinity) return null;
@@ -82,7 +82,7 @@ export function findLedge(physics: PhysicsWorld, x: number, y: number, z: number
   // wall taller than that) gives 0, which reads as too high.
   const from = y + LEDGE_MAX + 0.4;
   const topAt = (d: number): number | null => {
-    const hit = physics.ledgeRay(x + dx * d, from, z + dz * d, 0, -1, 0, from - y + 0.5);
+    const hit = physics.surfaceRay(x + dx * d, from, z + dz * d, 0, -1, 0, from - y + 0.5);
     return hit ? from - hit.t : null;
   };
   const top = topAt(face + 0.12);
@@ -90,13 +90,13 @@ export function findLedge(physics: PhysicsWorld, x: number, y: number, z: number
   // Wide enough to take both hands: the face and the top run on to either side (not a post, a meter or a hydrant).
   for (const s of [-WIDE, WIDE]) {
     const [sx, sz] = [x - dz * s, z + dx * s];
-    const side = physics.ledgeRay(sx, top - 0.15, sz, dx, 0, dz, face + 0.2);
+    const side = physics.surfaceRay(sx, top - 0.15, sz, dx, 0, dz, face + 0.2);
     if (!side || Math.abs(side.t - face) > 0.2) return null;
-    const hit = physics.ledgeRay(sx + dx * (face + 0.12), from, sz + dz * (face + 0.12), 0, -1, 0, from - y + 0.5);
+    const hit = physics.surfaceRay(sx + dx * (face + 0.12), from, sz + dz * (face + 0.12), 0, -1, 0, from - y + 0.5);
     if (!hit || Math.abs(from - hit.t - top) > 0.15) return null;
   }
   // Room to come up over it: nothing at head height above the top, out past where they'll go.
-  for (const h of [0.35, 1.2]) if (physics.ledgeRay(x, top + h, z, dx, 0, dz, face + ONTO + 0.3)) return null;
+  for (const h of [0.35, 1.2]) if (physics.surfaceRay(x, top + h, z, dx, 0, dz, face + ONTO + 0.3)) return null;
   // How deep the top is: walk the probe back from the face until it drops away.
   let depth = 0;
   for (let d = face + 0.12 + DEPTH_STEP; d <= face + DEPTH_LOOK; d += DEPTH_STEP) {
@@ -110,7 +110,7 @@ export function findLedge(physics: PhysicsWorld, x: number, y: number, z: number
   }
   // Over a thin one: the far side must be clear at the height they go across.
   const r = depth + DEPTH_STEP + OVER;
-  if (physics.ledgeRay(x + dx * face, top + 0.5, z + dz * face, dx, 0, dz, r)) return null;
+  if (physics.surfaceRay(x + dx * face, top + 0.5, z + dz * face, dx, 0, dz, r)) return null;
   return { ledge: { x: Math.fround(x + dx * (face + r)), z: Math.fround(z + dz * (face + r)), top: Math.fround(top + CLEAR), reach: Math.fround(r) }, kind: top - y <= VAULT_MAX ? LedgeKind.Over : LedgeKind.ClimbOver };
 }
 
