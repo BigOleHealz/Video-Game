@@ -37,6 +37,16 @@ export function trafficEngine(speed: number): { rate: number; level: number } {
   return { rate: 0.75 + 0.55 * v, level: 0.35 + 0.45 * v };
 }
 
+/**
+ * The tank's diesel (its own recording, engine-tank): a deep idle with someone in the hatch, rising in pitch and
+ * weight with the hull's speed (m/s, out of TANK_AHEAD 9) or a pivot turn on the spot (spin, rad/s, out of 1).
+ */
+export function tankEngine(speed: number, spin: number, manned: boolean): { rate: number; level: number } {
+  const load = Math.min(1, Math.max(Math.abs(speed) / 9, Math.abs(spin) * 0.75));
+  if (!manned && load < 0.02) return { rate: 0.8, level: 0 };
+  return { rate: 0.8 + 0.42 * load, level: 0.5 + 0.45 * load };
+}
+
 /** Tyre squeal level (0..1) from sideways slip (m/s) and speed: it takes a real slide, not a gentle turn. */
 export function squealLevel(lateral: number, speed: number): number {
   const slip = Math.abs(lateral);
