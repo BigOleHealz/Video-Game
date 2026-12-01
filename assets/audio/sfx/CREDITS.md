@@ -223,3 +223,7 @@ All CC0 1.0, read from the LAION Freesound mirror. Built by `reference/tools/sfx
 | `tank-turbine` | [Start-up Sound - U.S. Army M1A1 Tank - Gas Turbine Engine by adr1911](https://freesound.org/people/adr1911/sounds/542582/) | the steady stretch after the spool-up (16 to 22.4 s), high-passed at 40 Hz, crossfaded into a 6.4-second loop; pitched with the load |
 | `tank-tracks` | [tank ride mono by monosfera](https://freesound.org/people/monosfera/sounds/572294/) (the id 572294 "tank engine" ride) | the dense track clatter (44 to 52.8 s), high-passed at 110 Hz, an 8.8-second loop; its rate follows the track speed and it stops when the hull does |
 | `tank-squeal` | [G15-24-M-4 Squeaky Pass By by craigsmith](https://freesound.org/people/craigsmith/sounds/438120/) (a pass-by of tanks) | the tonal squeal only (narrow-band peaks between 1.2 and 6 kHz kept, engine rumble and broadband noise removed), a 5.6-second loop; plays under a hard turn |
+
+## Tank coax machine gun (`weapons/coax-*`)
+
+The tank's coax keeps the AR-15 takes the carbine used before its real-recording rework: the same Free Firearms SFX Library recordings (CC0 1.0, Ben Jaszczak) and edit described under "Rifle, carbine and sidearm gunshots" in the earlier revision of this file (`D_31`, `D_32` near; `D_25`, `D_26` far; `D_27`, `D_29` behind the shooter). `coax`, `coax-far` and `coax-own` are copies of those files.
