@@ -79,6 +79,9 @@ export const SOUNDS: Record<string, SoundSource> = {
   'tank-squeal': { files: ['vehicles/tank-squeal'], gain: 2.0 },
   /** A Chieftain tank crushing a car (nicStage, CC BY 4.0; see CREDITS.md). */
   'tank-crush': { files: ['vehicles/tank-crush'], gain: 1.5 },
+  /** Steel folding and scraping under the tank, layered over it (mixed from Freesound recordings, see CREDITS.md), and the scream of whoever was inside. */
+  'car-crush-metal': { files: ['vehicles/car-crush-metal'], gain: 1.6 },
+  'crush-scream': { files: n('voice', 'crush-scream', 2), gain: 1.3 },
   'boat-wash': { files: ['vehicles/wake'], gain: 1.4 },
   'step/concrete': { files: n('footsteps', 'concrete', 8) },
   'amb/neighborhood': { files: ['ambience/neighborhood'] },
@@ -114,8 +117,6 @@ export const SINGLE_FORMAT: Record<string, { file: string; gain?: number }> = {
   'concrete-break': { file: 'concrete-impact.mp3', gain: 1.5 },
   'concrete-settle': { file: 'concrete-settle.mp3', gain: 1.3 },
   rubble: { file: 'building-collapse-567249.mp3', gain: 0.8 },
-  /** A car crushed flat under the tank: a close metal smash layered over the tank-crush recording (JoelAudio, CC BY 4.0; see CREDITS.md). */
-  'car-crush': { file: 'tank-car-crush.mp3', gain: 1.4 },
 };
 
 /** The artist-supplied songs, streamed one at a time (never decoded whole). */
