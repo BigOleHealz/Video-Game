@@ -75,8 +75,9 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  // Both load at once: on a slow runner two joins one after the other took most of the 60 s, leaving too little for the
+  // shooting, the four-second burn and the blast (the car was taking hits when the clock ran out).
+  await Promise.all([join(a), join(b)]);
   const car = () => game(a, (g) => (g as unknown as Debug).vehicles.find((v) => v.id === 1)!);
   await expect.poll(async () => (await car())?.wrecked).toBe(false);
 
