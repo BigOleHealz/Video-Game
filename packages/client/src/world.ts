@@ -30,7 +30,8 @@ export class World {
   private shadowLead: number;
   readonly pmrem: THREE.PMREMGenerator;
   private envTarget: THREE.RenderTarget | null = null;
-  private envHour = -1;
+  /** The sky state the image lighting was last baked for (see setTimeOfDay). */
+  private envHour = Number.NaN;
   /** 0 by day, 1 at full dark. Street lamps and window lights follow it. */
   night = 0;
   /** 0 outside dusk and dawn, 1 at the height of the afterglow (sun just under the horizon). */
@@ -127,8 +128,12 @@ export class World {
     }
     // The sun's shadow map has nothing to light indoors: stop re-rendering it (the whole city's casters) until we're out.
     this.sun.shadow.autoUpdate = !this.indoors;
-    // Re-baking the sky into image lighting costs a few ms, so do it per in-game quarter hour, not per frame.
-    const bucket = Math.round(hour * 4);
+    // Re-baking the sky into image lighting costs a few ms (a hitch on a phone, seconds in a software renderer), so it
+    // happens only when the sky has visibly changed: the sun's height in steps, finer round the horizon where the
+    // colours move fast, coarse in the full night where only the moon creeps along.
+    const sunY = this.sky.sunPosition.value.y;
+    const step = this.night >= 0.999 ? 0.15 : Math.abs(sunY) < 0.3 ? 0.04 : 0.1;
+    const bucket = Math.round(sunY / step) * 1000 + Math.round(step * 100);
     if (bucket !== this.envHour) {
       this.envHour = bucket;
       this.refreshEnvironment();

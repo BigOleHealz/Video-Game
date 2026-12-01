@@ -37,8 +37,11 @@ test('two players in a room share one time of day from the room clock', async ({
   const hourA = await game(a, (g) => g.hour);
   const hourB = await game(b, (g) => g.hour);
   const gap = Math.abs(hourA - hourB);
-  const perSecond = 24 / clockA!.length;
-  expect(Math.min(gap, 24 - gap)).toBeLessThan(perSecond * 2);
+  // The e2e servers hold the clock (DAY_MINUTES=0, playwright.config.ts): the same hour exactly. A running clock moves
+  // 24 / length hours a second.
+  const slack = clockA!.length > 0 ? (24 / clockA!.length) * 2 : 1e-9;
+  expect(Math.min(gap, 24 - gap)).toBeLessThan(slack);
+  expect(hourA).toBeCloseTo(clockA!.length > 0 ? hourA : clockA!.start, 6);
 });
 
 test('two players see each other move, with no snapback for the mover', async ({ browser }) => {

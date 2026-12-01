@@ -1,8 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Every e2e server (the shared one and each spec's own, which spread process.env) starts its rooms at 17:30, as the
-// game always was before the shared day clock: a run's hour, and so its lights and frame cost, don't depend on when it ran.
+// Every e2e server (the shared one and each spec's own, which spread process.env) holds its rooms at 17:30, as the game
+// always was before the shared day clock: a run's hour, its lights and frame cost, don't depend on when it ran, and no
+// client re-bakes its sky lighting mid-test (a multi-second stall in the software renderer, which threw walks off).
 process.env.DAY_START_HOUR ??= '17.5';
+process.env.DAY_MINUTES ??= '0';
 
 const HEAVY = /(casino|bank|market|towers|marine|water-police|basketball|estates|helicopter|volleyball|spearfish|skatepark|birds|zombies|knockable-props)\.spec/;
 
@@ -31,7 +33,7 @@ export default defineConfig({
     {
       command: 'pnpm --filter @game/server exec tsx src/main.ts',
       url: 'http://127.0.0.1:8787/healthz',
-      env: { PORT: '8787', POLICE_ON: '1', DAY_START_HOUR: process.env.DAY_START_HOUR },
+      env: { PORT: '8787', POLICE_ON: '1', DAY_START_HOUR: process.env.DAY_START_HOUR, DAY_MINUTES: process.env.DAY_MINUTES },
       reuseExistingServer: !process.env.CI,
       stdout: 'pipe',
       timeout: 120_000,
