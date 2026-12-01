@@ -27,7 +27,7 @@ describe('armory', () => {
     expect(arms.owned).toBe(weaponBit(Weapon.Bat) | weaponBit(Weapon.Fists));
     expect(arms.weapon).toBe(Weapon.Bat);
     expect(room.snapshotPlayers()[0]).toMatchObject({ weapon: Weapon.Bat, owned: LOADOUTS.street.owned });
-    const guns = room.pickups.list().filter((k) => k.weapon === Weapon.Sidearm || k.weapon === Weapon.Carbine || k.weapon === Weapon.Shotgun);
+    const guns = room.pickups.list().filter((k) => k.weapon === Weapon.Sidearm || k.weapon === Weapon.Carbine || k.weapon === Weapon.Shotgun || k.weapon === Weapon.Launcher);
     expect(guns).toHaveLength(STREET_GUN_SPOTS.length);
     const sidearm = STREET_GUN_SPOTS.find((s) => s.weapon === Weapon.Sidearm)!;
     room.sim.setPlayer(a.id, { x: sidearm.x, y: 0, z: sidearm.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });

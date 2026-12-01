@@ -1,8 +1,11 @@
 import { PLAYER_RADIUS } from './physics';
 import { TICK_HZ } from './constants';
 
-/** Guns fire hitscan rounds; melee weapons swing at whoever is in front of you. */
-export type WeaponKind = 'gun' | 'melee';
+/**
+ * Guns fire hitscan rounds; melee weapons swing at whoever is in front of you. A launcher fires a rocket the server
+ * flies tick by tick (rockets.ts) that bursts as a blast.
+ */
+export type WeaponKind = 'gun' | 'melee' | 'launcher';
 
 /** Weapons a player carries. Damage is per hit; headshots multiply it. Times are in ticks. */
 export interface WeaponDef {
@@ -41,6 +44,7 @@ export const Weapon = {
   Sword: 4,
   Fists: 5,
   Shotgun: 6,
+  Launcher: 7,
 } as const;
 
 /**
@@ -66,15 +70,18 @@ export const WEAPONS: readonly WeaponDef[] = [
   // 12-gauge pump shotgun (a Remington 870): nine 00-buckshot pellets in a 3.4-degree cone, a pump a second, five in
   // the tube. Point blank all nine put anyone down; past 12 m they spread and weaken (a quarter at 45 m).
   { name: 'shotgun', kind: 'gun', damage: 16, headshot: 1.5, interval: 27, magazine: 5, reloadTicks: Math.round(2.8 * TICK_HZ), range: 45, pellets: 9, spread: 0.06, falloff: 12 },
+  // Shoulder-fired rocket launcher (an RPG-7): one rocket, then a long reload. The rocket does its damage as an
+  // explosion (BLAST_*); `range` is how far it flies before it bursts in the air.
+  { name: 'rpg', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(2.6 * TICK_HZ), range: 300 },
 ];
 
 /** Bit per weapon in a player's inventory. */
 export const weaponBit = (weapon: number): number => 1 << weapon;
 /**
- * What everyone starts (and respawns) with: the carbine, the sidearm and the shotgun (kept for testing), and fists,
- * which are never dropped. The rest are picked up.
+ * What everyone starts (and respawns) with: the carbine, the sidearm, the shotgun and the rocket launcher (kept for
+ * testing), and fists, which are never dropped. The rest are picked up.
  */
-export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Fists);
+export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Fists);
 
 /**
  * Where guns come from. `testing` (the default, and what the live game runs) starts everyone with the carbine and the
@@ -139,6 +146,14 @@ export const BLAST_VEHICLE_DAMAGE = 330;
 export const BLAST_CHUNK_RADIUS = 3.2;
 /** A burning car caught in a blast goes up this many ticks later, so a row of cars ripples. */
 export const CHAIN_DELAY_TICKS = 8;
+
+/** Blasts shove cars: this much speed (m/s) away from the centre, and this much up, falling off to the edge of BLAST_RADIUS. */
+export const BLAST_CAR_PUSH = 9;
+export const BLAST_CAR_LIFT = 7;
+/** A car that blows up hops this fast (m/s up) off its wheels. */
+export const EXPLODE_HOP = 4.5;
+/** Standing props (sunbeds, bins, lamps) within this share of BLAST_RADIUS are thrown over by a blast. */
+export const BLAST_PROP_FRACTION = 0.8;
 
 /** The camera orbits a point over the right shoulder on foot, so the crosshair isn't hidden behind the head. */
 export const AIM_HEIGHT = 1.5;

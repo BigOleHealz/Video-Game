@@ -72,7 +72,8 @@ import { PED_CAST, POLICE_CAST, PedestrianView } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { PoliceLights } from './police-lights';
-import { CARBINE_MODEL, SHOTGUN_MODEL, Weapons } from './weapons';
+import { CARBINE_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, Weapons } from './weapons';
+import { RocketsView } from './rockets-view';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
@@ -389,6 +390,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   if (weapons.light) world.scene.add(weapons.light);
   if (haveAssets && assets.has(CARBINE_MODEL)) void assets.instantiate(CARBINE_MODEL).then((m) => weapons.setCarbine(m)).catch((e: unknown) => console.warn('carbine failed to load', e));
   if (haveAssets && assets.has(SHOTGUN_MODEL)) void assets.instantiate(SHOTGUN_MODEL).then((m) => weapons.setShotgun(m)).catch((e: unknown) => console.warn('shotgun failed to load', e));
+  if (haveAssets && assets.has(LAUNCHER_MODEL)) void assets.instantiate(LAUNCHER_MODEL).then((m) => weapons.setLauncher(m)).catch((e: unknown) => console.warn('rocket launcher failed to load', e));
   const muzzle = new THREE.Vector3();
   const pickupsView = new PickupsView(weapons);
   world.scene.add(pickupsView.group);
@@ -679,6 +681,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low');
   // A tyre shot out: the bang from the wheel (the dust and sparks are fx's own).
   fx.onTyrePop = (x, y, z) => audio.tyrePop({ x, y, z });
+  // Rockets in the air: ours from the moment we fire, others' as the server sends them (with their launch's bang).
+  const rocketsView = new RocketsView(fx, () => weapons.rocket, (r) => {
+    audio.launch({ x: r.x, y: r.y, z: r.z });
+    weapons.fire(r.shooter);
+  });
+  world.scene.add(rocketsView.group);
   // Sharks, dolphins and manatees, and the blood a bite leaves in the water.
   const seaLife = new SeaLife(haveAssets ? assets : null, profile.marine);
   world.scene.add(seaLife.group);
@@ -827,6 +835,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           tracers.add(tracerFrom(shot.shooter, shot.from), shot.to);
         }
       }
+      rocketsView.sync(snapshot.rockets ?? [], playerId);
       for (const b of snapshot.blasts) {
         fx.blast(b.x, b.y, b.z, camera);
         ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
@@ -1124,6 +1133,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get corrections() { return corrections; },
     get lastOwnShot() { return lastOwnShot; },
     get blasts() { return fx.blasts; },
+    get rockets() { return rocketsView.count; },
+    get rocketsServed() { return rocketsView.served; },
     get puffs() { return fx.puffs; },
     /** Plays an explosion effect locally (no damage): for screenshots and tuning. */
     blastFx: (x: number, y: number, z: number) => fx.blast(x, y, z, camera),
@@ -1368,11 +1379,15 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         const aim = aimRay(me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0, aimHeight(me));
         weapons.fire(playerId);
         audio.localShot(selfSnap.weapon);
-        const from = tracerFrom(playerId, [me.x + Math.cos(cmd.yaw) * 0.25, me.y + aimHeight(me) - 0.15, me.z - Math.sin(cmd.yaw) * 0.25]);
-        // A shotgun's pellets each get a tracer, in the server's pattern (its seed differs, so the spread does too).
-        for (const ray of weapon.pellets ? pelletRays(aim, weapon.pellets, weapon.spread ?? 0, localTick) : [aim]) {
-          const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range)?.t ?? weapon.range;
-          tracers.add(from, [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
+        // A rocket: ours flies at once, and the server's takes it over when it arrives. No tracers.
+        if (weapon.kind === 'launcher') rocketsView.predict(playerId, me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0, localTick, me);
+        else {
+          const from = tracerFrom(playerId, [me.x + Math.cos(cmd.yaw) * 0.25, me.y + aimHeight(me) - 0.15, me.z - Math.sin(cmd.yaw) * 0.25]);
+          // A shotgun's pellets each get a tracer, in the server's pattern (its seed differs, so the spread does too).
+          for (const ray of weapon.pellets ? pelletRays(aim, weapon.pellets, weapon.spread ?? 0, localTick) : [aim]) {
+            const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range)?.t ?? weapon.range;
+            tracers.add(from, [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
+          }
         }
       } else if (armed && me?.vehicle && selfSnap && selfSnap.driveBy !== undefined && (cmd.buttons & Buttons.Aim) !== 0 && !selfSnap.reloading && selfSnap.ammo > 0) {
         // Out of the car window: the same ray the server fires, through the car's own body and never out of its windscreen.
@@ -1862,6 +1877,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     destructionView.update(frameDt, movers);
     glassView.update(frameDt);
     tracers.update(frameDt);
+    rocketsView.timeScale = debug.fxSpeed;
+    rocketsView.update(estimatedTick, frameDt);
     spears.update(frameDt);
     bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
@@ -2103,6 +2120,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     skateUi.dispose();
     tracers.dispose();
     spears.dispose();
+    rocketsView.dispose();
     bags.dispose();
     fx.dispose();
     gore?.dispose();
