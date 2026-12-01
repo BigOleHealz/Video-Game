@@ -13,6 +13,11 @@ export interface InputCommand {
   /** The server tick this client was drawing other players at, for lag-compensated hits. Defaults to 0 (no rewind). */
   view?: number;
   buttons: number;
+  /**
+   * The jet's control stick, -1 (push, nose down) .. 1 (pull, nose up): the mouse's vertical movement while flying on
+   * the wings (the camera's pitch then follows the jet instead). Quantised to 1/127. Defaults to 0.
+   */
+  stick?: number;
   /** Edge event: switch straight to this weapon (an index into WEAPONS) if you carry it. */
   select?: number;
 }

@@ -30,6 +30,8 @@ export interface CarSound {
   air?: boolean;
   /** Squashed flat under a tank: a crunch as it goes, and no fire. */
   crushed?: boolean;
+  /** Someone is at the wheel (a player or a traffic driver), so a crush draws a scream. */
+  occupied?: boolean;
   /** Yaw rate (rad/s): the tank's engine works hard in a pivot turn. */
   spin?: number;
 }

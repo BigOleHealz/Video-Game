@@ -1,4 +1,4 @@
-import { Buttons, type InputCommand } from '@game/shared';
+import { Buttons, type InputCommand, TICK_DT } from '@game/shared';
 import { TouchState } from './touch-controls';
 import { wheelFactor } from './camera-zoom';
 
@@ -9,6 +9,17 @@ import { wheelFactor } from './camera-zoom';
  */
 export const PITCH_LIMIT = 1.4;
 export const clampPitch = (pitch: number): number => Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch));
+
+/**
+ * The jet's stick from the mouse: moving the view up by this many radians (0.0025 rad a pixel, so about 100 px)
+ * pulls it all the way. Like a sprung stick it eases back to the centre (this fast, 1/s) unless the mouse keeps
+ * pulling, so letting go flies straight on (the jet holds its path with the stick centred).
+ */
+export const STICK_PER_RAD = 4;
+export const STICK_RECENTER = 2.5;
+
+/** The stick after a look movement of `up` rad (mouse up positive) and `dt` s of easing back. Pure, for tests. */
+export const stickAfter = (stick: number, up: number, dt: number): number => Math.max(-1, Math.min(1, stick + up * STICK_PER_RAD)) * Math.exp(-STICK_RECENTER * dt);
 
 /**
  * Ticks (30 Hz) the body keeps facing the aim after the trigger is let go: about 0.6 s. Firing turns the body to the
@@ -38,7 +49,7 @@ export class InputSampler {
   private usePressed = false;
   /** Space went down: a jump on foot, sent once per press (held, Space is still the handbrake and RISE). */
   private jumpPressed = false;
-  /** C and Z went down: toggle a crouch, or prone (sent once per press; held, C is still Dive in the water). */
+  /** C and Z went down: toggle a crouch, or prone (sent once per press; held, C and Shift are Dive in the water and aircraft). */
   private crouchPressed = false;
   private pronePressed = false;
   private reloadPressed = false;
@@ -72,6 +83,17 @@ export class InputSampler {
   }
   /** Look speed multiplier: the game lowers it while zoomed through a scope so aim stays steady. */
   lookScale = 1;
+  /**
+   * Set by the game each frame: flying the jet on its wings (or rolling down the runway). The mouse's vertical
+   * movement is then the stick, not the view's pitch (the game points the camera along the jet instead).
+   */
+  stickMode = false;
+  /** The jet's stick, -1 push .. 1 pull, before this sample's easing back (stickAfter). */
+  stick = 0;
+  /** Tests and screenshots: the stick held here instead of the mouse's (null: the mouse). */
+  stickHold: number | null = null;
+  /** Mouse or touch movement up (rad) since the last sample, for the stick. */
+  private stickUp = 0;
   /** The right mouse held, or the touch AIM toggle on: at the wheel, the drive-by's aim. */
   get wantsScope(): boolean {
     return this.aiming || this.touch.scope;
@@ -144,7 +166,8 @@ export class InputSampler {
       (this.wantsScope || this.wantsSights ? Buttons.Aim : 0) |
       (this.wantsSights ? Buttons.Sights : 0) |
       (k.has('Space') ? Buttons.Handbrake : 0) |
-      (k.has('KeyC') ? Buttons.Dive : 0) |
+      // Shift and C both go down: in the water and in aircraft (Dive is their descend); on foot Shift is still the sprint.
+      (k.has('KeyC') || k.has('ShiftLeft') ? Buttons.Dive : 0) |
       (this.reloadPressed || this.touch.reloadPressed ? Buttons.Reload : 0) |
       (this.switchPressed || this.touch.switchPressed ? Buttons.Switch : 0) |
       (this.flarePressed || this.touch.flarePressed ? Buttons.Flare : 0) |
@@ -164,11 +187,17 @@ export class InputSampler {
     this.select = undefined;
     this.touch.usePressed = this.touch.reloadPressed = this.touch.switchPressed = this.touch.flarePressed = this.touch.jumpPressed = this.touch.crouchPressed = this.touch.pronePressed = false;
     const look = this.touch.takeLook();
-    if (look.dx !== 0 || look.dy !== 0) this.looked = true;
+    if (look.dx !== 0 || (look.dy !== 0 && !this.stickMode)) this.looked = true;
     this.yaw -= look.dx * this.lookScale;
-    this.pitch = clampPitch(this.pitch - look.dy * this.lookScale);
+    if (this.stickMode) this.stickUp -= look.dy * this.lookScale;
+    else this.pitch = clampPitch(this.pitch - look.dy * this.lookScale);
+    this.stick = !this.stickMode ? 0 : this.stickHold ?? stickAfter(this.stick, this.stickUp, 0);
+    this.stickUp = 0;
     this.seq = (this.seq + 1) >>> 0;
     const cmd: InputCommand = { seq: this.seq, moveX, moveZ, yaw: this.yaw, pitch: this.pitch, view: this.viewTick, buttons };
+    if (this.stick !== 0) cmd.stick = this.stick;
+    // Sprung: it eases back towards the centre before the next sample.
+    this.stick = stickAfter(this.stick, 0, TICK_DT);
     if (select !== undefined) cmd.select = select;
     return cmd;
   }
@@ -338,8 +367,9 @@ export class InputSampler {
   };
   private onMouseMove = (e: MouseEvent): void => {
     if (!this.locked) return;
-    if (e.movementX !== 0 || e.movementY !== 0) this.looked = true;
+    if (e.movementX !== 0 || (e.movementY !== 0 && !this.stickMode)) this.looked = true;
     this.yaw -= e.movementX * 0.0025 * this.lookScale;
-    this.pitch = clampPitch(this.pitch - e.movementY * 0.0025 * this.lookScale);
+    if (this.stickMode) this.stickUp -= e.movementY * 0.0025 * this.lookScale;
+    else this.pitch = clampPitch(this.pitch - e.movementY * 0.0025 * this.lookScale);
   };
 }

@@ -1359,6 +1359,17 @@ export class Combat {
     if (damage > 0) this.hurt(id, damage, tick);
   }
 
+  /** Out cold (a drink too many, drink.ts): on the ground, still, and held down for `ticks`. */
+  passOut(id: number, ticks: number, tick: number): void {
+    const arms = this.arms.get(id);
+    const p = this.sim.players.get(id);
+    if (!arms || !p || isDead(p)) return;
+    p.down = true;
+    p.vx = 0;
+    p.vz = 0;
+    arms.downUntil = tick + ticks;
+  }
+
   /** A fall (thrown off a skateboard or bicycle): damage, and knocked down with a shove if they survive it. */
   knockDown(id: number, amount: number, tick: number, kvx: number, kvz: number): void {
     this.hurtKnock(id, amount, tick, 0, kvx, kvz);

@@ -1,0 +1,28 @@
+name: Playwright Chromium
+description: >
+  Installs Playwright's Chromium and the system packages it needs, without failing the job when an Ubuntu mirror
+  is down. The browser is cached by Playwright version; apt retries, then falls back to other mirrors, and if every
+  mirror fails but Chromium still launches (the runner image has its libraries; what's missing is fonts), the job
+  goes on with a warning.
+runs:
+  using: composite
+  steps:
+    - id: version
+      shell: bash
+      run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-chromium-${{ runner.os }}-${{ steps.version.outputs.version }}
+    - name: Chromium
+      shell: bash
+      run: |
+        for attempt in 1 2 3; do
+          pnpm exec playwright install chromium && exit 0
+          echo "::warning::downloading Chromium failed (attempt $attempt)"
+          sleep $((attempt * 15))
+        done
+        exit 1
+    - name: System packages
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install-deps.sh"
