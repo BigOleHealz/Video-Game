@@ -6,7 +6,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own that starts everyone at Harbor Key Skate Park's rack (SPAWN). Spawn slots go by player id, 1.2 m
 // apart southward, so only ids 1 and 2 stand within reach of the middle board: the phone test (id 1) runs first and
-// leaves the board where it was, then the two-player test's A (id 2) takes it while B (id 3) watches. No traffic,
+// leaves the board where it was, then the two-player test's A (id 2, whichever page got it) takes it while B (id 3) watches. No traffic,
 // pedestrians or police.
 const PORT = 8799;
 const SERVER = `http://127.0.0.1:${PORT}`;
@@ -87,12 +87,16 @@ test('phone: by the rack the button reads RIDE; on a board OFF, OLLIE, FLIP and 
 test('one player takes a skateboard and pops an ollie; the other sees the board go, the ride and the air', async ({ browser }) => {
   test.setTimeout(180_000);
   const viewport = { width: 480, height: 270 };
-  const a = await (await browser.newContext({ viewport })).newPage();
-  const b = await (await browser.newContext({ viewport })).newPage();
+  const first = await (await browser.newContext({ viewport })).newPage();
+  const second = await (await browser.newContext({ viewport })).newPage();
   const errors: string[] = [];
-  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await Promise.all([join(a), join(b)]);
-  const idA = await game(a, (g) => g.playerId);
+  for (const page of [first, second]) page.on('pageerror', (e) => errors.push(e.message));
+  // Both join at once, so either can get the lower id. A is the one whose spawn slot is by the middle board (the
+  // lower id, 2); taking the pages in join order put A at id 3, out of reach, whenever B's join won the race.
+  await Promise.all([join(first), join(second)]);
+  const ids = await Promise.all([first, second].map((page) => game(page, (g) => g.playerId)));
+  const [a, b] = ids[0]! < ids[1]! ? [first, second] : [second, first];
+  const idA = Math.min(...ids);
   // Both have the racked boards and bikes, and A is offered one.
   for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.rides.length)).toBe(5);
   await expect.poll(() => game(a, (g) => g.skatePrompt)).toContain('skateboard');
