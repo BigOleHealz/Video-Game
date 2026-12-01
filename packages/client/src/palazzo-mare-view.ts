@@ -30,7 +30,9 @@ const MODELS: Record<string, { id: string; turn?: number; fit?: 'length' }> = {
     ['sofa-classic', 'armchair-classic', 'armchair-green', 'coffee-table-carved', 'console-carved', 'table-round-pedestal', 'dining-chair-tufted', 'chandelier-brass', 'bust-marble', 'vase-blue-white', 'sofa-chesterfield', 'coffee-table-modern', 'sideboard-modern', 'ottoman-leather', 'plant-potted'].map((k) => [k, { id: `props/estate/${k}` }]),
   ),
   'grand-piano': { id: 'props/casino/grand-piano', fit: 'length' },
-  'chandelier-deco': { id: 'props/casino/chandelier-deco' },
+  // The hall's huge crystal chandelier, and a small version for the rooms (the same model, thinned: see CREDITS.md).
+  'chandelier-grand': { id: 'props/estate/chandelier-grand' },
+  'chandelier-crystal': { id: 'props/estate/chandelier-crystal' },
   'planter-urn': { id: 'props/casino/planter-urn' },
   'statue-marble-amphora': { id: 'props/casino/statue-marble-amphora' },
   'lounge-sofa-green': { id: 'props/casino/lounge-sofa-green', fit: 'length' },
@@ -780,6 +782,7 @@ export class PalazzoMareView {
         g.traverse((o) => {
           const mesh = o as THREE.Mesh;
           if (mesh.isMesh) {
+            if (g.name.includes('chandelier')) glowChandelier(mesh.material as THREE.MeshStandardMaterial);
             mesh.castShadow = this.opts.shadows;
             mesh.receiveShadow = true;
           }
@@ -820,6 +823,31 @@ export class PalazzoMareView {
     for (const o of this.owned) o.dispose();
     this.group.removeFromParent();
   }
+}
+
+/**
+ * Chandelier materials: the crystals read as clear, bright glass and the gilt arms catch a warm glow. The glow is
+ * emissive only (the interior's one point light does the lighting), so the chandeliers cost no lights or shadows.
+ */
+function glowChandelier(m: THREE.MeshStandardMaterial): void {
+  if (!m || m.userData['chandelierGlow']) return;
+  m.userData['chandelierGlow'] = true;
+  if (/glass/i.test(m.name)) {
+    m.color.set(0xffffff);
+    m.emissive.set(0xfff0d2);
+    m.emissiveIntensity = 1.2;
+    m.metalness = 0;
+    m.roughness = 0.08;
+    m.transparent = false;
+    m.opacity = 1;
+    (m as THREE.MeshPhysicalMaterial).transmission = 0;
+  } else {
+    m.emissive.set(0xa87020);
+    m.emissiveIntensity = 0.5;
+    m.metalness = 0.9;
+    m.roughness = 0.3;
+  }
+  m.needsUpdate = true;
 }
 
 /** Distance in the floor plane from (x, z) to a rect (0 inside). */

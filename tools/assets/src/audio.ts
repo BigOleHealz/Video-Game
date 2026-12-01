@@ -56,8 +56,6 @@ export const SOUNDS: Record<string, SoundSource> = {
   'jetski-idle': { files: ['vehicles/jetski-idle'], gain: 1.9 },
   'jetski-run': { files: ['vehicles/jetski-run'], gain: 1.9 },
   'jetski-hard': { files: ['vehicles/jetski-hard'], gain: 1.9 },
-  /** The hull slapping a wave or landing in a splash (Water Splash 01 by aglinder, CC0). */
-  splash: { files: n('water', 'splash', 4), gain: 1.4 },
   /** The tank: a Leopard 2A4's diesel and its tracks rattling, a seamless loop (JoniHeinonen, CC BY 3.0; see CREDITS.md). */
   'engine-tank': { files: ['vehicles/tank-engine'], gain: 2.4 },
   /** A Chieftain tank crushing a car (nicStage, CC BY 4.0; see CREDITS.md). */
@@ -70,6 +68,8 @@ export const SOUNDS: Record<string, SoundSource> = {
   rotor: { files: ['vehicles/rotor'], gain: 1.4 },
   /** The Apache's and the Black Hawk's rotor: an MH-60S Sea Hawk (the Black Hawk's navy twin) in flight, a seamless loop. */
   'rotor-military': { files: ['vehicles/military-rotor'], gain: 1.5 },
+  /** Their turbines: a helicopter's cabin with the rotor out of earshot, all turbine whine, a seamless loop. */
+  'heli-turbine': { files: ['vehicles/heli-turbine'], gain: 1 },
   /** The F-35B's engine: its own roar in the hover (a seamless loop), a turbine's whine, and a fighter's pass for the afterburner. */
   'jet-f35': { files: ['vehicles/jet-f35'], gain: 1.6 },
   'jet-whine': { files: ['vehicles/jet-whine'], gain: 1 },

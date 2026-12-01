@@ -2,7 +2,7 @@ import { BEACH_SETS, BEACH_UMBRELLA, LOUNGER, loungerAt } from './leisure/beach'
 import { HOOP } from './leisure/basketball';
 import { VOLLEY_COURT, VOLLEY_POSTS } from './leisure/volleyball';
 import { HARBOR_BEACH } from './world/city';
-import { beachClubFloor, CLUB_LOOSE, type Fixture } from './leisure/beach-club';
+import { beachClubFloor, CLUB_FIXTURES, CLUB_LOOSE, type Fixture } from './leisure/beach-club';
 import { onLand, type BlockLayout, type Land } from './world/block';
 import { bridgeSurface, bridgesOf, overBridge } from './bridge';
 import { onBase } from './world/military';
@@ -24,7 +24,7 @@ import { TICK_HZ } from './constants';
  * knockableProps(). The client draws each prop from a vertex range of a merged mesh (props-mesh.ts) or an instance.
  */
 
-export const PropKind = { Lounger: 0, Umbrella: 1, LampPost: 2, Hoop: 3, VolleyNet: 4, Stool: 5, ClubTable: 6, Sofa: 7, Daybed: 8, Bin: 9, Hydrant: 10, Bench: 11, Meter: 12, CafeTable: 13, CafeChair: 14, Signal: 15, Palm: 16 } as const;
+export const PropKind = { Lounger: 0, Umbrella: 1, LampPost: 2, Hoop: 3, VolleyNet: 4, Stool: 5, ClubTable: 6, Sofa: 7, Daybed: 8, Bin: 9, Hydrant: 10, Bench: 11, Meter: 12, CafeTable: 13, CafeChair: 14, Signal: 15, Palm: 16, Planter: 17, PlanterSide: 18, Booth: 19, Speaker: 20, Cabana: 21 } as const;
 export type PropKind = (typeof PropKind)[keyof typeof PropKind];
 
 /** A collider box in a prop's own frame: foot at the origin, unturned (half sizes, centre). */
@@ -130,12 +130,38 @@ export const STREET_MODEL: Partial<Record<PropKind, string>> = {
 };
 
 /** The kind each piece of the Beach Club's loose furniture becomes. */
-const CLUB_KIND: Record<string, PropKind> = { stool: PropKind.Stool, table: PropKind.ClubTable, sofa: PropKind.Sofa, daybed: PropKind.Daybed };
+export function clubKind(f: Fixture): PropKind {
+  switch (f.kind) {
+    case 'stool': return PropKind.Stool;
+    case 'table': return PropKind.ClubTable;
+    case 'sofa': return PropKind.Sofa;
+    case 'daybed': return PropKind.Daybed;
+    case 'planter': return f.w > f.d ? PropKind.Planter : PropKind.PlanterSide;
+    case 'booth': return PropKind.Booth;
+    case 'speaker': return PropKind.Speaker;
+    default: return PropKind.Cabana;
+  }
+}
+/** The kinds that are the Beach Club's furniture, drawn by its view (not the street's or the beach's). */
+export const isClubKind = (k: PropKind): boolean => (k >= PropKind.Stool && k <= PropKind.Daybed) || k >= PropKind.Planter;
 
 /** A light box of furniture `w` × `h` × `d`: one collider over it, tumbling as a solid box. */
-function furniture(kind: Fixture['kind'], keep: number, launch: number): PropKindSpec {
-  const { w, h, d } = CLUB_LOOSE.find((f) => f.kind === kind)!;
-  return boxBody(w, h, d, keep, launch);
+function furniture(kind: PropKind, keep: number, launch: number, heavy?: { minSpeed: number; damage: number }): PropKindSpec {
+  const { w, h, d } = CLUB_LOOSE.find((f) => clubKind(f) === kind)!;
+  return boxBody(w, h, d, keep, launch, heavy);
+}
+
+/**
+ * A cabana: four corner posts under a canvas roof. A car brushing a post leans on it; a real hit (or a tank, at any
+ * speed) brings the whole thing down, roof and all, as one box.
+ */
+function cabana(): PropKindSpec {
+  const f = CLUB_LOOSE.find((l) => l.kind === 'cabana')!;
+  const posts = CLUB_FIXTURES.filter((p) => p.of === 'cabana' && Math.abs(p.z - f.z) < 2 && Math.abs(p.x - f.x) < 2);
+  return {
+    ...boxBody(f.w, f.h, f.d, 0.8, 0.4, { minSpeed: 4, damage: 3 }),
+    colliders: posts.map((p) => ({ x: p.x - f.x, y: p.h / 2, z: p.z - f.z, hx: p.w / 2, hy: p.h / 2, hz: p.d / 2 })),
+  };
 }
 
 /** A box-shaped thing `w` × `h` × `d` (x, y, z) standing on its foot: one collider, tumbling as a solid box. */
@@ -216,10 +242,16 @@ export const PROP_KINDS: Readonly<Record<PropKind, PropKindSpec>> = {
     tip: 1,
     hinge: { minLean: 1.25, maxLean: 1.5, snap: Infinity, across: true },
   },
-  [PropKind.Stool]: furniture('stool', 0.97, 1.15),
-  [PropKind.ClubTable]: furniture('table', 0.95, 1.0),
-  [PropKind.Sofa]: furniture('sofa', 0.85, 0.8),
-  [PropKind.Daybed]: furniture('daybed', 0.85, 0.75),
+  [PropKind.Stool]: furniture(PropKind.Stool, 0.97, 1.15),
+  [PropKind.ClubTable]: furniture(PropKind.ClubTable, 0.95, 1.0),
+  [PropKind.Sofa]: furniture(PropKind.Sofa, 0.85, 0.8),
+  [PropKind.Daybed]: furniture(PropKind.Daybed, 0.85, 0.75),
+  // Stone planters, the DJ booth and the line arrays: heavier, so they take a real push to go over (a tank, any).
+  [PropKind.Planter]: furniture(PropKind.Planter, 0.8, 0.5, { minSpeed: 3, damage: 2 }),
+  [PropKind.PlanterSide]: furniture(PropKind.PlanterSide, 0.8, 0.5, { minSpeed: 3, damage: 2 }),
+  [PropKind.Booth]: furniture(PropKind.Booth, 0.75, 0.45, { minSpeed: 3, damage: 3 }),
+  [PropKind.Speaker]: furniture(PropKind.Speaker, 0.85, 0.7, { minSpeed: 2, damage: 2 }),
+  [PropKind.Cabana]: cabana(),
   // Street furniture (sourced models, props/street/*: the boxes are their bounds).
   [PropKind.Bin]: boxBody(STREET.bin.w, STREET.bin.h, STREET.bin.d, 0.92, 1.0),
   // A hydrant is cast iron bolted to a main: it takes a real hit, and snaps off low.
@@ -316,7 +348,7 @@ export function knockableProps(layout: BlockLayout): KnockableProp[] {
     }
     add(PropKind.Hoop, HOOP_FOOT.x, HOOP_FOOT.z, 0);
     add(PropKind.VolleyNet, NET_FOOT.x, NET_FOOT.z, 0);
-    for (const f of CLUB_LOOSE) add(CLUB_KIND[f.kind]!, f.x, f.z, 0);
+    for (const f of CLUB_LOOSE) add(clubKind(f), f.x, f.z, 0);
   }
   for (const lamp of streetLamps(layout)) add(PropKind.LampPost, lamp.x, lamp.z, lamp.yaw);
   for (const f of streetFurniture(layout)) add(f.kind, f.x, f.z, f.yaw);
@@ -386,7 +418,7 @@ export function streetFurniture(layout: BlockLayout): { kind: PropKind; x: numbe
 export function propColliders(prop: KnockableProp): (PropBox & { yaw: number })[] {
   const [c, s] = [Math.cos(prop.yaw), Math.sin(prop.yaw)];
   // The club's furniture stands on its deck, a step above the sand.
-  const base = prop.kind >= PropKind.Stool ? (beachClubFloor(prop.x, prop.z) ?? 0) : 0;
+  const base = isClubKind(prop.kind) ? (beachClubFloor(prop.x, prop.z) ?? 0) : 0;
   return PROP_KINDS[prop.kind].colliders.map((b) => ({ ...b, x: prop.x + b.x * c + b.z * s, y: base + b.y, z: prop.z - b.x * s + b.z * c, yaw: prop.yaw }));
 }
 

@@ -59,6 +59,11 @@ export function tyreLevel(lateral: number, speed: number, wheelspin = 0): number
   return Math.max(squealLevel(lateral, speed), Math.min(1, wheelspin));
 }
 
+/** Squeal level: only paving screeches. Sand, grass and dirt just scrub, so they stay quiet. */
+export function squealOn(surface: 'hard' | 'sand' | 'grass' | undefined, lateral: number, speed: number, wheelspin = 0): number {
+  return surface === undefined || surface === 'hard' ? tyreLevel(lateral, speed, wheelspin) : 0;
+}
+
 /** Which engine recording a boat runs on: the cruiser's inboard diesel, a two-stroke jet ski, or an outboard. */
 export type BoatEngine = 'inboard' | 'jetski' | 'outboard';
 

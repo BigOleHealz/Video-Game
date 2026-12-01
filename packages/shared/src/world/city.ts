@@ -101,6 +101,17 @@ export const RENTAL_BERTHS: Mooring[] = [
 ];
 /** Casa Luma's boat at its dock head (CASA_DOCK). */
 export const CASA_BERTH: Mooring = { x: -88 - BERTH_GAP - boatSpec({ model: VehicleModel.Paloma }).halfWidth, z: -402, yaw: Math.PI, model: VehicleModel.Paloma };
+/**
+ * Palazzo Mare's three boats at its private dock (MARE_DOCK), each port side to the timber, BERTH_GAP off it: the
+ * cruiser along the T-head's north face (bow west), a speedboat down the walk's west face (bow south) and a jet ski
+ * down its east face (bow north). Ids BOAT_ID_BASE + 11 on.
+ */
+const MARE_WALK_Z = (MARE_DOCK.north + LANTERN_NORTH.north) / 2;
+export const MARE_BERTHS: Mooring[] = [
+  { x: (MARE_DOCK.headWest + MARE_DOCK.headEast) / 2, z: MARE_DOCK.headNorth - BERTH_GAP - boatSpec({ model: VehicleModel.Paloma }).halfWidth, yaw: Math.PI / 2, model: VehicleModel.Paloma },
+  { x: MARE_DOCK.west - BERTH_GAP - boatSpec({ model: VehicleModel.Speedboat }).halfWidth, z: MARE_WALK_Z, yaw: Math.PI, model: VehicleModel.Speedboat },
+  { x: MARE_DOCK.east + BERTH_GAP + JET_SKI.halfWidth, z: MARE_WALK_Z, yaw: 0, model: VehicleModel.JetSki },
+];
 /** A hire: the fee is kept, the deposit comes back when the hirer brings the boat in to its berth. */
 export const RENTAL_FEE = 50;
 export const RENTAL_DEPOSIT = 150;
@@ -207,6 +218,8 @@ export const CITY: BlockLayout = {
     ...RENTAL_BERTHS,
     // Casa Luma's cruiser at its private dock, port side to the head's west face, bow south: id BOAT_ID_BASE + 10.
     CASA_BERTH,
+    // Palazzo Mare's boats at its private dock (MARE_BERTHS): ids BOAT_ID_BASE + 11 on.
+    ...MARE_BERTHS,
   ],
   lamps: curbLamps(ROADS, BUILDINGS),
 };

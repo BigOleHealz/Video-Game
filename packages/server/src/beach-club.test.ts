@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BAR_ENDS, beachClubFloor, CLUB_CAST, CLUB_DECK, CLUB_EXITS, CLUB_POOL, CLUB_POOL_SURFACE, CLUB_STAGE, guestAt, initPhysics, MoveMode, PartyAct, PARTY_SPOTS, POOL_TREADS, poolBands, SWIM_DRAFT } from '@game/shared';
+import { BAR_ENDS, beachClubFloor, CLUB_CAST, CLUB_DECK, CLUB_EXITS, CLUB_POOL, CLUB_POOL_SURFACE, CLUB_STAGE, createVehicle, guestAt, initPhysics, PropKind, MoveMode, PartyAct, PARTY_SPOTS, POOL_TREADS, poolBands, SWIM_DRAFT } from '@game/shared';
 import { BeachClub } from './beach-club';
 import { Room } from './room';
 
@@ -173,6 +173,23 @@ describe('Beach Club', () => {
       }
       // They're posted: the street's walkers aren't thinned out to make room for them.
       expect([...room.peds.peds.values()].filter((p) => !p.posted).length).toBe(room.peds.count);
+    });
+
+    it('a vehicle smashing the club furniture sends the party running', () => {
+      const { room, put } = setup();
+      put(10, -100);
+      room.step();
+      const party = room.beachClub!.partiers();
+      const planter = room.sim.props.props.find((p) => p.kind === PropKind.Planter)!;
+      // A car coming up from the sand into the planters along the deck's south edge.
+      const car = createVehicle(900, planter.x, planter.z + 7, 0);
+      car.speed = 9;
+      room.sim.setVehicle(car);
+      for (let i = 0; i < 2 * S && room.sim.props.isStanding(planter.id); i++) room.step();
+      expect(room.sim.props.isStanding(planter.id)).toBe(false);
+      for (let i = 0; i < 2 * S; i++) room.step();
+      const peds = snap(room);
+      expect(party.filter((p) => peds.get(p.id)?.running).length).toBeGreaterThan(5);
     });
 
     it('runs off the deck at gunfire, waits outside until it is quiet, then strolls back to the party', () => {

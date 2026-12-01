@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { CITY } from '../world/city';
 import { GROUNDS_STATICS } from '../world/estates';
 import { ESTATES } from './geometry';
-import { HOUSES, houseAt, housesIn, houseStatics } from './houses';
+import { CASA_STAIR, CASA_UPPER_CEILING, CASA_UPPER_FLOOR } from './casa-luma';
+import { HOUSES, houseAt, houseOf, housesIn, houseStatics, roomCeiling } from './houses';
 
 /**
  * Whether a player's capsule (radius 0.3) standing at (x, z) on a floor at `floor` would touch any of the boxes at
@@ -42,5 +43,33 @@ describe('walk-in houses', () => {
     for (const h of HOUSES) {
       for (const f of h.furniture) if (!f.outdoor) expect(houseAt(f.x, f.z, f.y)?.house, `${f.kind} at ${f.x}, ${f.z}`).toBe(h);
     }
+  });
+});
+
+describe('Casa Luma stairwell', () => {
+  const casa = houseOf('casa');
+  const S = CASA_STAIR;
+  const end = S.west + (S.risers - 1) * S.run;
+  const mid = { x: (S.west + end) / 2, z: (S.north + S.south) / 2 };
+
+  it('is open through the upper floor: nothing is laid across it above the stairs', () => {
+    for (const p of casa.parts) {
+      if (p.bottom < CASA_UPPER_FLOOR - 0.01 || p.top > CASA_UPPER_FLOOR + 0.1) continue;
+      const covers = Math.abs(p.x - mid.x) < p.w / 2 && Math.abs(p.z - mid.z) < p.d / 2;
+      expect(covers, `${p.surface} part at ${p.x},${p.z} covers the stairwell`).toBe(false);
+    }
+  });
+
+  it('is guarded on its north and south edges upstairs', () => {
+    for (const z of [S.north, S.south]) {
+      const rail = casa.parts.find((p) => p.surface === 'pane' && p.bottom >= CASA_UPPER_FLOOR - 0.01 && Math.abs(p.z - z) < 0.05 && p.x - p.w / 2 <= S.west + 0.01 && p.x + p.w / 2 >= end - 0.01);
+      expect(rail, `rail at z ${z}`).toBeDefined();
+    }
+  });
+
+  it('lets the camera rise to the upper ceiling over the stairs, and keeps the ground ceiling elsewhere', () => {
+    const ground = houseAt(mid.x, mid.z, 2)!.room;
+    expect(roomCeiling(ground, mid.x, mid.z)).toBe(CASA_UPPER_CEILING);
+    expect(roomCeiling(ground, -55, -405)).toBe(ground.ceiling);
   });
 });
