@@ -1,16 +1,26 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { float, instancedBufferAttribute, smoothstep, uniform, uv, vec3 } from 'three/tsl';
 import type { Pose, PropPose } from '@game/shared';
 
 const POLE_HEIGHT = 7;
 const ARM = 1.6;
 /** Candela at full night. Tuned by eye against the AgX exposure in world.ts. */
 const LAMP_CANDELA = 450;
+/** The light pool painted on the ground under each lamp (no real light): its radius (m), brightness and height. */
+const POOL_RADIUS = 7.5;
+const POOL_GLOW = 0.4;
+/** Just over the kerb (0.11 m), so a pool that straddles it shows on the sidewalk too. */
+const POOL_Y = 0.125;
+/** A lamp in the real-light pool keeps this share of its painted pool (the spot light does the rest). */
+const POOL_UNDER_SPOT = 0.3;
 
 /**
  * Street lamps: instanced posts and heads, plus a small fixed pool of real spot lights that
  * follows the camera at night. The pool never changes size, so shaders don't recompile when
- * lights move between lamps.
+ * lights move between lamps. Every lamp also paints a soft warm pool of light on the ground under
+ * it (one additive instanced draw), so lamps outside the real-light pool, and every lamp on a tier
+ * with no real lights (Low), still light the street.
  */
 export class StreetLights {
   readonly group = new THREE.Group();
@@ -25,6 +35,13 @@ export class StreetLights {
   private down = new Set<number>();
   private readonly lamps: Pose[];
   private night = 0;
+  private pools: THREE.InstancedMesh;
+  private poolMaterial: THREE.MeshBasicNodeMaterial;
+  private poolNight = uniform(0);
+  /** Per lamp: how much of its painted pool shows (0 down, POOL_UNDER_SPOT while a spot light covers it, else 1). */
+  private poolStrength: THREE.InstancedBufferAttribute;
+  /** Which lamps the real-light pool covered last frame. */
+  private spotted = new Set<number>();
 
   /**
    * `extra` are lights that have no lamp post of their own but share the pool: the Beach Club's party lighting over its
@@ -58,6 +75,25 @@ export class StreetLights {
     for (const e of extra) this.bulbs.push(new THREE.Vector3(e.x, e.y, e.z));
     this.group.add(this.posts, this.heads);
 
+    // Painted light pools: a disc under each bulb, brightest under it and fading out, warm like the lamps.
+    const poolGeometry = new THREE.PlaneGeometry(POOL_RADIUS * 2, POOL_RADIUS * 2).rotateX(-Math.PI / 2);
+    this.poolStrength = new THREE.InstancedBufferAttribute(new Float32Array(lamps.length).fill(1), 1).setUsage(THREE.DynamicDrawUsage);
+    this.poolMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const r = uv().sub(0.5).length().mul(2);
+    const fall = smoothstep(1.0, 0.0, r);
+    const strength = instancedBufferAttribute(this.poolStrength, 'float' as const) as unknown as ReturnType<typeof float>;
+    this.poolMaterial.colorNode = vec3(1.0, 0.7, 0.42).mul(fall.mul(fall).mul(fall.mul(0.6).add(0.4))).mul(strength).mul(this.poolNight.mul(POOL_GLOW));
+    this.poolMaterial.polygonOffset = true;
+    this.poolMaterial.polygonOffsetFactor = -2;
+    this.poolMaterial.polygonOffsetUnits = -2;
+    this.pools = new THREE.InstancedMesh(poolGeometry, this.poolMaterial, lamps.length);
+    this.pools.name = 'lamp-pools';
+    this.pools.renderOrder = 1;
+    // A pool under each lamp post's bulb only (the extra lights hang over the club's deck, not a street).
+    for (let i = 0; i < lamps.length; i++) this.pools.setMatrixAt(i, m.makeTranslation(this.bulbs[i]!.x, POOL_Y, this.bulbs[i]!.z));
+    this.pools.visible = false;
+    this.group.add(this.pools);
+
     for (let i = 0; i < Math.min(poolSize, this.bulbs.length); i++) {
       const light = new THREE.SpotLight(0xffc48a, 0, 30, 1.1, 1, 2);
       light.castShadow = false;
@@ -79,6 +115,8 @@ export class StreetLights {
       m = this.scratch.compose(this.at.set(pose.x, pose.y, pose.z), this.turn.set(pose.qx, pose.qy, pose.qz, pose.qw), this.one);
       this.down.add(i);
     } else this.down.delete(i);
+    this.poolStrength.setX(i, pose ? 0 : 1);
+    this.poolStrength.needsUpdate = true;
     this.posts.setMatrixAt(i, m);
     this.heads.setMatrixAt(i, m);
     this.posts.instanceMatrix.needsUpdate = true;
@@ -112,6 +150,8 @@ export class StreetLights {
   setNight(night: number): void {
     this.night = night;
     this.headMaterial.emissiveIntensity = 6 * night;
+    this.poolNight.value = night;
+    this.pools.visible = night > 0.01;
   }
 
   /** Moves the light pool onto the lamps nearest the camera. Cheap; call every frame. */
@@ -121,7 +161,10 @@ export class StreetLights {
     // shader rebuild at dusk and dawn, which is cheaper than four idle lights all day.
     const on = intensity > 0;
     for (const light of this.pool) light.visible = on;
-    if (!on) return;
+    if (!on) {
+      this.markSpotted([]);
+      return;
+    }
     const order = this.bulbs
       .map((b, i) => ({ i, d: this.down.has(i) ? Infinity : (b.x - focus.x) ** 2 + (b.z - focus.z) ** 2 }))
       .sort((a, b) => a.d - b.d);
@@ -134,6 +177,26 @@ export class StreetLights {
       light.target.position.set(bulb.x, 0, bulb.z);
       light.intensity = Number.isFinite(d) ? intensity * Math.min(1, Math.max(0, (edge - Math.sqrt(d)) / 8)) : 0;
     });
+    this.markSpotted(order.slice(0, this.pool.length).filter((o) => Number.isFinite(o.d)).map((o) => o.i));
+  }
+
+  /** Dims the painted pools of the lamps a real spot light now covers, and restores the rest. */
+  private markSpotted(lit: number[]): void {
+    // Only lamp posts have painted pools (the club's extra bulbs come after them).
+    const now = new Set(lit.filter((i) => i < this.poolStrength.count));
+    let changed = false;
+    for (const i of this.spotted) {
+      if (now.has(i)) continue;
+      this.poolStrength.setX(i, this.down.has(i) ? 0 : 1);
+      changed = true;
+    }
+    for (const i of now) {
+      if (this.spotted.has(i)) continue;
+      this.poolStrength.setX(i, POOL_UNDER_SPOT);
+      changed = true;
+    }
+    this.spotted = now;
+    if (changed) this.poolStrength.needsUpdate = true;
   }
 
   dispose(): void {
@@ -143,6 +206,9 @@ export class StreetLights {
     this.headMaterial.dispose();
     this.posts.dispose();
     this.heads.dispose();
+    this.pools.geometry.dispose();
+    this.poolMaterial.dispose();
+    this.pools.dispose();
     for (const light of this.pool) light.dispose();
   }
 }
