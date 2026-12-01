@@ -55,6 +55,7 @@ import {
   REGEN_PER_SECOND,
   RESPAWN_TICKS,
   TICK_DT,
+  TICK_HZ,
   traceTargets,
   meleeTarget,
   nextWeapon,
@@ -225,6 +226,11 @@ interface Burn {
  * Server-only combat: weapons, hitscan shots with lag compensation, health, regeneration and
  * respawn. Health lives on the shared SimPlayer so both sides stop a dead player's movement.
  */
+/** Ticks a body takes to fall `height` metres from rest (and a moment to lie there), capped at 6 s. */
+export function fallTicks(height: number): number {
+  return Math.min(6 * TICK_HZ, Math.ceil((Math.sqrt((2 * Math.max(0, height)) / 9.81) + 0.5) * TICK_HZ));
+}
+
 export class Combat {
   readonly arms = new Map<number, Arms>();
   /** Shots since the last snapshot. */
@@ -239,6 +245,8 @@ export class Combat {
   readonly burningPeople = new Map<number, Burn>();
   /** Wrecks: the tick each one blew up. */
   readonly wrecks = new Map<number, number>();
+  /** Aircraft blown up in the air and still falling, with who brought them down: they go off again where they hit. */
+  private falling = new Map<number, number>();
   /** Cars lying on their side or roof, and the tick they came to rest there. */
   private flipped = new Map<number, number>();
   /** Cars sunk in the bay with nobody aboard, by id: when each went under. */
@@ -1111,15 +1119,23 @@ export class Combat {
     const attacker = this.vehicleAttacker.get(v.id) ?? 0;
     this.vehicleAttacker.delete(v.id);
     if (attacker && this.sim.players.has(attacker)) this.onCrime?.(attacker, 'wreck', tick);
-    // Whoever is still inside dies with it.
-    if (v.driver) this.hurt(v.driver, MAX_HEALTH * 10, tick, attacker);
+    // Whoever is still inside dies with it. A pilot blown out of the sky is given the time their body takes to fall
+    // before they respawn, so it isn't gone halfway down.
+    if (v.driver) {
+      const pilot = v.driver;
+      this.hurt(pilot, MAX_HEALTH * 10, tick, attacker);
+      const arms = this.arms.get(pilot);
+      if (arms && isAircraft(v) && airborne(v)) arms.diedAt = tick + fallTicks(v.y);
+    }
     v.wrecked = true;
     v.health = 0;
     v.driver = 0;
     if (isAircraft(v)) {
       // An aircraft goes up where it is; a wreck in the sky keeps its way on as it falls (aircraft.ts).
-      if (airborne(v)) v.steer = v.spin = 0;
-      else stopVehicle(v);
+      if (airborne(v)) {
+        v.steer = v.spin = 0;
+        this.falling.set(v.id, attacker);
+      } else stopVehicle(v);
     } else if (tumbling(v) || v.vy !== undefined) {
       // Already flying (thrown by the blast that set it off, or by an earlier one): it carries on along its throw. A
       // second kick here, from level, turned every thrown car's tail up so it came down on its grille.
@@ -1130,6 +1146,19 @@ export class Combat {
       this.tankThrow(v, tick);
     }
     this.blast(v.x, v.y + (isAircraft(v) ? aircraftSpec(v).centre : BLAST_HEIGHT), v.z, tick, v.id, attacker);
+  }
+
+  /**
+   * A wreck that fell out of the sky has hit the ground: what's left of its fuel goes up there, a second blast that
+   * hurts whoever it came down on and sets off the cars round it. Into the sea it just goes under (aircraft.ts).
+   */
+  private crashWrecks(tick: number): void {
+    for (const [id, attacker] of this.falling) {
+      const v = this.sim.vehicles.get(id);
+      if (v && v.wrecked && airborne(v) && !v.sinking) continue;
+      this.falling.delete(id);
+      if (v?.wrecked && !v.sinking) this.blast(v.x, v.y + aircraftSpec(v).centre, v.z, tick, v.id, this.sim.players.has(attacker) ? attacker : 0);
+    }
   }
 
   /** Fast cars hurt the people they drive through (collision ignores characters, so they pass on). */
@@ -1271,6 +1300,7 @@ export class Combat {
       else if (tick >= at) this.explode(v, tick);
     }
     this.flippedFires(tick);
+    this.crashWrecks(tick);
     this.clearSunk(tick);
     this.respawnWrecks(tick);
     for (const [id, arms] of this.arms) {

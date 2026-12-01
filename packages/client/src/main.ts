@@ -678,6 +678,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** The helicopters as the last snapshot had them, with its tick (for tests that compare two clients). */
   let heliSnap: { tick: number; helis: HeliSnapshot[] } = { tick: 0, helis: [] };
   const fxSeen = new Set<number>();
+  /** Whether each aircraft was whole last frame, so the frame it's wrecked sets off its own explosion. */
+  const aircraftAlive = new Map<number, boolean>();
   /** Bodies go limp on death and knockdowns. Only so many simulate at once (older ones freeze where they lie). */
   const ragdolls = new Ragdolls(sim.physics, profile.tier === 'low' ? 3 : profile.tier === 'high' ? 10 : 6);
   /** Each player's last seat: the slide they'd bail out with (shared bailVelocity, as the server gives it) and when. */
@@ -1689,6 +1691,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     /** For screenshots: seat a street-cast driver (1 + look) in a car by id. */
     occupants: {} as Record<number, number>,
     /** For screenshots: draws these cars at these poses instead of where the server has them (replaying a recorded tumble frame by frame). */
+    /** Poses forced onto aircraft by id, for screenshots (a recorded fall replayed frame by frame). */
+    aircraftPose: {} as Record<number, Partial<VehicleSnapshot>>,
     carPose: {} as Record<number, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; wrecked?: boolean; vy?: number }>,
     get roof() { return fleet.roof; },
     /** Each fleet's roof top in its car's frame (road at y = 0), for checking that seated heads clear it. */
@@ -1905,9 +1909,24 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       // A boat gets no wheel spray or tyre smoke: those drew white puffs up over its deck.
       const boat = isBoat(v);
       if (isAircraft(v)) {
-        // Smoke and fire when hit, at the airframe; no wheels to smoke or splash.
-        fx.car({ ...v, ...(predicted ? { x: predicted.x, y: predicted.y, z: predicted.z } : {}), y: (predicted?.y ?? v.y) + aircraftSpec(v).centre - 1.1, speed: 0, lateral: 0, wheelspin: 0, boat: true }, frameDt);
-        aircraftPoses.push(v);
+        const pose = { ...v, ...debug.aircraftPose[v.id] };
+        // Smoke and fire when hit, at the airframe's engines, and the wreck burning along its length.
+        const spec = aircraftSpec(v);
+        const ax = predicted?.x ?? pose.x;
+        const ay = predicted?.y ?? pose.y;
+        const az = predicted?.z ?? pose.z;
+        fx.aircraft({ id: v.id, x: ax, y: ay + spec.centre, z: az, yaw: predicted?.yaw ?? pose.yaw, health: v.health, wrecked: pose.wrecked, half: spec.halfLength, engine: isJet(v) ? spec.halfLength * 0.8 : 1, ground: groundUnder(ax, ay + 1, az, v.id), falling: !!pose.wrecked && (pose.vy ?? 0) < -1 }, frameDt * debug.fxSpeed);
+        // Going up: the fuel and the ammunition go with it, a blast at each end of the airframe on top of the server's
+        // one at its middle (client-only; the damage was the server's).
+        if (pose.wrecked && aircraftAlive.get(v.id)) {
+          for (const end of [-0.55, 0.5]) {
+            const ex = ax - Math.sin(pose.yaw) * spec.halfLength * end;
+            const ez = az - Math.cos(pose.yaw) * spec.halfLength * end;
+            fx.blast(ex, ay + spec.centre, ez, camera, groundUnder(ex, ay + spec.centre, ez, v.id));
+          }
+        }
+        aircraftAlive.set(v.id, !pose.wrecked);
+        aircraftPoses.push(pose);
         continue;
       }
       fx.car(predicted ? { ...v, x: predicted.x, y: predicted.y, z: predicted.z, yaw: predicted.yaw, speed: predicted.speed, lateral: predicted.lateral, wheelspin: predicted.wheelspin, boat } : { ...v, y: boat && v.wrecked ? (v.y ?? WATER_LEVEL) - marine.sunk(v.id) : v.y, boat }, frameDt);
@@ -1922,7 +1941,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}), ...debug.carPose[v.id] });
     }
     for (const c of debug.extraCars) carPoses.push(c);
-    for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
+    for (const id of fxSeen) if (!seenCars.has(id)) {
+      fx.forget(id);
+      aircraftAlive.delete(id);
+    }
     fxSeen.clear();
     for (const id of seenCars) fxSeen.add(id);
     // Drivers are drawn at the controls once the seated clips are in (until then they're hidden inside). The dead and knocked down lie as ragdolls.
@@ -2510,6 +2532,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
       walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: driving }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
       cars: vehicles.filter((v) => !isAircraft(v)).map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn, ...(v.model !== undefined ? { model: v.model } : {}) })),
+      aircraftFires: aircraftPoses.filter((a) => a.wrecked || a.health <= 0).map((a) => ({ id: a.id, x: a.x, y: a.y, z: a.z, yaw: a.yaw, speed: 0, lateral: 0, driver: 0, wrecked: !!a.wrecked, health: a.health })),
       driving,
       helis: helis.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, stopped: h.down && h.y < 0.5 })).concat(aircraftPoses.filter((a) => isHelicopter(a)).map((a) => ({ id: 1000 + a.id, x: a.x, y: a.y, z: a.z, stopped: a.wrecked || a.health <= 0, rpm: power(a), military: true }))),
       jets: aircraftPoses.filter((a) => isJet(a)).map((a) => {
