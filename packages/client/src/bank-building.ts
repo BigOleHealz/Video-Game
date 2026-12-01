@@ -93,7 +93,6 @@ interface Interior {
   panelLamp: THREE.Mesh;
   panelMats: { armed: THREE.Material; cut: THREE.Material; tripped: THREE.Material };
   loot: THREE.Object3D[];
-  strobe: THREE.PointLight | null;
 }
 
 export class BankBuildingView {
@@ -104,6 +103,8 @@ export class BankBuildingView {
   private readonly leaves: Leaf[] = [];
   private readonly leafGeometries: THREE.BufferGeometry[] = [];
   private readonly night: { lamps: THREE.MeshStandardNodeMaterial; upper: THREE.MeshStandardNodeMaterial };
+  /** Kept in the scene with the bank shell so loading or freeing the interior doesn't change the scene's light count. */
+  private readonly strobe: THREE.PointLight;
   private interior: Interior | null = null;
   private building = false;
   private disposed = false;
@@ -120,6 +121,18 @@ export class BankBuildingView {
     this.group.name = 'bank';
     this.shell.name = 'bank:shell';
     this.group.add(this.shell);
+    // Light-count changes force the renderer to rebuild scene-wide pipelines. Keep these short-range lights in the
+    // scene from startup; they are too far away to light anything while the bank interior is unloaded.
+    const vaultLight = BANK_LAYOUT.lights.find((l) => l.z < BACK_WALL_Z && l.x < VAULT_EAST_X)!;
+    const others = BANK_LAYOUT.lights.filter((l) => l !== vaultLight).slice(0, Math.max(1, opts.lights));
+    for (const l of [...others, vaultLight]) {
+      const light = new THREE.PointLight(l.z < BACK_WALL_Z ? 0xe8f0ff : 0xffe2b8, 22, 14, 2);
+      light.position.set(l.x, l.y, l.z);
+      this.group.add(light);
+    }
+    this.strobe = new THREE.PointLight(0xff2a1a, 0, 20, 2);
+    this.strobe.position.set(HALL_CX - 3, HALL_CEILING - 0.8, HALL_CZ);
+    this.group.add(this.strobe);
     const m = (this.shellMats = new InteriorMaterials(assets, opts.textureSize, opts.textureSize === 512 ? 2 : 8));
     const travertine = m.surface('travertine', 0xd8c6a4, { color: 0xf2dcb4, roughness: 0.72, normalScale: 1.2 });
     const granite = m.surface('marble-black', 0x1e1d1f, { roughness: 0.22 });
@@ -277,7 +290,7 @@ export class BankBuildingView {
     if (s?.vault === 'drilling') i.drillBit.rotation.z += dt * 40;
     i.chargeLight.visible = s?.vault === 'fuse' && Math.floor(this.time * 4) % 2 === 0;
     const loud = !!s && (s.alarm || s.teller === 'alarm' || s.teller === 'handoff');
-    if (i.strobe) i.strobe.intensity = loud ? 40 * Math.max(0, Math.sin(this.time * 9)) : 0;
+    this.strobe.intensity = loud ? 40 * Math.max(0, Math.sin(this.time * 9)) : 0;
     if (loud) i.panelLamp.visible = Math.floor(this.time * 3) % 2 === 0;
     else i.panelLamp.visible = true;
   }
@@ -318,6 +331,7 @@ export class BankBuildingView {
     const i = this.interior;
     if (!i) return;
     this.interior = null;
+    this.strobe.intensity = 0;
     for (const g of i.instances) disposeInstances(g);
     i.group.traverse((o) => {
       if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
@@ -1005,21 +1019,9 @@ function buildInterior(assets: AssetLibrary | null, opts: { lights: number; text
     loot.push(holder);
   }
 
-  // Lights: warm in the hall and teller line, cool in the vault, and the alarm's red strobe (on any tier).
-  // The vault's own light is always lit (on every tier) so the open door shows the room behind it.
-  const vaultLight = BANK_LAYOUT.lights.find((l) => l.z < BACK_WALL_Z && l.x < VAULT_EAST_X)!;
-  const others = BANK_LAYOUT.lights.filter((l) => l !== vaultLight).slice(0, Math.max(1, opts.lights));
-  for (const l of [...others, vaultLight]) {
-    const light = new THREE.PointLight(l.z < BACK_WALL_Z ? 0xe8f0ff : 0xffe2b8, 22, 14, 2);
-    light.position.set(l.x, l.y, l.z);
-    group.add(light);
-  }
-  const strobe = new THREE.PointLight(0xff2a1a, 0, 20, 2);
-  strobe.position.set(HALL_CX - 3, HALL_CEILING - 0.8, HALL_CZ);
-  group.add(strobe);
   drill.visible = false;
   charge.visible = false;
-  return { group, mats, geometries, instances: [], vaultDoor, drill, drillBit, charge, chargeLight, panelLamp, panelMats, loot, strobe };
+  return { group, mats, geometries, instances: [], vaultDoor, drill, drillBit, charge, chargeLight, panelLamp, panelMats, loot };
 }
 
 function applyState(i: Interior, state: BankStateMessage): void {
