@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
@@ -72,6 +72,7 @@ import { poseRider, riderPlacement, type RiderFrame } from './ride-pose';
 import { SkateUi } from './skate';
 import { HeistBags } from './heist-bags';
 import { Tracers } from './tracers';
+import { GunRounds } from './gun-rounds';
 import { CashBags } from './cash-bags';
 import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
@@ -888,6 +889,23 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const strokes = new Map<number, { speed: number; phase: number; pushing: number }>();
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
+  /** Aircraft gun rounds: bright streaks muzzle to impact, with dust, water, sparks and chips where they land. */
+  const gunRounds = new GunRounds();
+  world.scene.add(gunRounds.mesh);
+  gunRounds.onLand = (x, y, z, dx, dy, dz) => {
+    const hit = sim.physics.raycast(x - dx * 2, y - dy * 2, z - dz * 2, dx, dy, dz, 4);
+    fx.gunImpact(x, y, z, dx, dy, dz, sim.physics.carGround(x, z).y, hit?.vehicle !== undefined);
+  };
+  const burstIndex = new Map<number, number>();
+  /** Where a pilot's gun muzzle is on the aircraft as drawn now (null if they aren't flying a gunship). */
+  const gunshipOf = (shooter: number, snapshot: { players: readonly { id: number; vehicle?: number }[] }): { muzzle: [number, number, number]; interval: number } | null => {
+    const vid = snapshot.players.find((p) => p.id === shooter)?.vehicle;
+    const pose = vid ? aircraftPoses.find((a) => a.id === vid) : undefined;
+    const gun = pose ? aircraftGun(pose) : null;
+    if (!pose || !gun) return null;
+    const ray = aircraftGunRay(pose, gun, pose.yaw, 0);
+    return { muzzle: [ray.ox, ray.oy, ray.oz], interval: gun.weapon.interval };
+  };
   // Spear shafts in flight; each leaves its diver's speargun muzzle.
   const spears = new Spears();
   world.scene.add(spears.mesh);
@@ -1202,6 +1220,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           wounds.hit(ragdolls, bodyKey(target, snapshot), m.from, [m.to[0]! / m.n, m.to[1]! / m.n, m.to[2]! / m.n], true);
         }
       }
+      burstIndex.clear();
       for (const shot of snapshot.shots) {
         shotsSeen++;
         if (shot.target) {
@@ -1236,8 +1255,19 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
             if (dismember && !TORSO_PARTS.has(dead.part)) dismember.cut(ragdolls, dead.key, dead.part, dir);
           }
         }
-        // Our own tracers were drawn when we fired; the server's word only adds the hit marker.
-        if (shot.shooter === playerId) {
+        // A gun on an aircraft: a glowing round streaks out from its muzzle (ours too: nothing draws it before the server's word).
+        const gunship = gunshipOf(shot.shooter, snapshot);
+        if (gunship) {
+          const n = burstIndex.get(shot.shooter) ?? 0;
+          burstIndex.set(shot.shooter, n + 1);
+          gunRounds.add(gunship.muzzle, shot.to, Math.min(n * gunship.interval * TICK_DT, 0.1));
+          fx.muzzleFlash(gunship.muzzle[0], gunship.muzzle[1], gunship.muzzle[2], dir[0], dir[1], dir[2]);
+          if (shot.shooter === playerId) {
+            lastOwnShot = { tick: snapshot.tick, from: shot.from, to: shot.to, target: shot.target };
+            if (shot.target) hud.marker(shot.head);
+          }
+        } else if (shot.shooter === playerId) {
+          // Our own tracers were drawn when we fired; the server's word only adds the hit marker.
           lastOwnShot = { tick: snapshot.tick, from: shot.from, to: shot.to, target: shot.target };
           if (shot.target) hud.marker(shot.head);
         } else {
@@ -1644,6 +1674,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     blastFx: (x: number, y: number, z: number) => fx.blast(x, y, z, camera, sim.physics.carGround(x, z).y),
     /** Slows effects down (e.g. 0.05) so a slow headless renderer can catch a fireball. */
     fxSpeed: 1,
+    /** Aircraft gun rounds in flight, for tests; and a round fired between two world points, for screenshots. */
+    gunRoundsActive: () => gunRounds.active,
+    gunRound: (from: number[], to: number[], delay = 0) => gunRounds.add(from, to, delay),
     /** Steps the effects on by `seconds` in sixtieths (with fxSpeed 0 to hold them there), for frame-exact screenshots. */
     fxAdvance: (seconds: number) => {
       for (let t = 0; t < seconds; t += 1 / 60) fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
@@ -2653,6 +2686,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     destructionView.update(frameDt, movers);
     glassView.update(frameDt);
     tracers.update(frameDt);
+    gunRounds.update(frameDt * debug.fxSpeed, camera);
     rocketsView.timeScale = debug.fxSpeed;
     rocketsView.update(estimatedTick, frameDt);
     flaresView.update(estimatedTick);
@@ -2999,6 +3033,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     ridesView.dispose();
     skateUi.dispose();
     tracers.dispose();
+    gunRounds.dispose();
     spears.dispose();
     rocketsView.dispose();
     flaresView.dispose();
