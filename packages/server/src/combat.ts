@@ -20,6 +20,7 @@ import {
   axlesCrossed,
   BODY_BUMP_MIN_SPEED,
   bumpOverBody,
+  DENT_FULL,
   dentRoof,
   dentVehicle,
   DENT_BLAST,
@@ -257,6 +258,8 @@ export class Combat {
   private lastPose = new Map<number, { x: number; z: number; yaw: number }>();
   /** Scratch list of everyone lying on the ground this tick (reused, not allocated per tick). */
   private lyingNow: Target[] = [];
+  /** Scratch: who cars can run down besides players (runOver). */
+  private runOverTargets: Target[] = [];
   /** Who last damaged each vehicle: blowing it up, and what its blast kills, are theirs. */
   private vehicleAttacker = new Map<number, number>();
   /** Police officers, once the room has them: shootable, and their hits come through here. */
@@ -896,16 +899,37 @@ export class Combat {
   }
 
   /**
-   * A tank rolled onto a car: its roof is crushed flat and it's done for (on fire, it goes up as cars do). Whoever was
-   * at the wheel is killed. Credited to the tank's driver.
+   * A tank rolled onto a car: it's squashed flat (roof down to the sills, every panel caved in) and done for, but it
+   * doesn't burn or go up: there's nothing left to explode. Whoever was inside dies (a player at the wheel, or a
+   * traffic driver or police crew, who are never seen again). Already a wreck, it's only flattened. Credited to the
+   * tank's driver. Returns false if there was nothing to crush (armour, a boat, or flat already).
    */
-  crush(v: VehicleState, tick: number, attacker = 0): void {
-    if (v.wrecked || isArmor(v)) return;
-    dentRoof(v, 255);
+  crush(v: VehicleState, tick: number, attacker = 0): boolean {
+    if (v.crushed || isArmor(v) || isBoat(v) || isAircraft(v)) return false;
+    const whole = !v.wrecked;
+    v.crushed = true;
+    dentRoof(v, DENT_FULL);
     for (let z = 0; z < 4; z++) dentVehicle(v, Math.cos(z * Math.PI / 2), Math.sin(z * Math.PI / 2), 120);
-    if (v.driver) this.hurt(v.driver, MAX_HEALTH * 10, tick, attacker);
-    this.damageVehicle(v.id, VEHICLE_HEALTH, tick, attacker, 'crash');
-    v.speed = v.lateral = v.spin = 0;
+    // Squashed flat, not set alight: a burning car that's crushed never goes up.
+    this.burning.delete(v.id);
+    if (whole) {
+      const by = attacker || this.vehicleAttacker.get(v.id) || 0;
+      if (by && this.sim.players.has(by)) {
+        this.onCrime?.(by, 'wreck', tick);
+        if (v.occupant) this.onCrime?.(by, v.police ? 'officer' : 'defeat', tick);
+      }
+      if (v.driver) this.hurt(v.driver, MAX_HEALTH * 10, tick, attacker);
+      this.wrecks.set(v.id, tick);
+    }
+    this.vehicleAttacker.delete(v.id);
+    v.occupant = 0;
+    v.siren = false;
+    v.horn = false;
+    v.wrecked = true;
+    v.health = 0;
+    stopVehicle(v);
+    v.driver = 0;
+    return true;
   }
 
   /** A round that struck a car low by a wheel pops that tyre (boats and wrecks have none to pop). */
@@ -1164,6 +1188,10 @@ export class Combat {
   /** Fast cars hurt the people they drive through (collision ignores characters, so they pass on). */
   private runOver(tick: number): void {
     this.bumpOverBodies();
+    // Pedestrians, officers and zombies, gathered once (not copied out for every moving car) and again after a hit,
+    // which can kill someone or turn them.
+    const others = this.runOverTargets;
+    let stale = true;
     for (const v of this.sim.vehicles.values()) {
       const pace = Math.abs(v.speed);
       // Aircraft only run people down rolling on the ground (a jet taxiing); in the air they pass over.
@@ -1171,28 +1199,47 @@ export class Combat {
       const shape = isBoat(v) ? boatSpec(v) : isAircraft(v) ? aircraftSpec(v) : CHEETAH;
       const fx = -Math.sin(v.yaw);
       const fz = -Math.cos(v.yaw);
-      const hit = (id: number, x: number, z: number): void => {
-        const dx = x - v.x;
-        const dz = z - v.z;
-        const along = dx * fx + dz * fz;
-        const side = dx * -fz + dz * fx;
-        if (Math.abs(along) > shape.halfLength + 0.35 || Math.abs(side) > shape.halfWidth + 0.35) return;
-        if (tick - (this.runover.get(id) ?? -Infinity) < RUNOVER_COOLDOWN_TICKS) return;
-        this.runover.set(id, tick);
-        this.hurtKnock(id, pace * RUNOVER_DAMAGE_PER_MS, tick, v.driver, fx * v.speed * KNOCKBACK_CAR_FRACTION, fz * v.speed * KNOCKBACK_CAR_FRACTION);
-        // The hit takes some of the car's speed and dents it a little. (Boats shoulder swimmers aside.)
-        if (!isBoat(v) && !isAircraft(v)) {
-          hitPerson(v, Math.abs(v.speed));
-          this.damageVehicle(v.id, (pace - RUNOVER_SPEED) * PERSON_HIT_DAMAGE_PER_MS, tick, 0, 'crash');
-          // A person is soft next to a wall: a small dent where they were hit (about 7% of the panel at 15 m/s).
-          dentVehicle(v, Math.sign(v.speed) * fx, Math.sign(v.speed) * fz, (pace - RUNOVER_SPEED) * DENT_PER_MS * PERSON_DENT_SHARE);
-          this.onPersonHit?.(v, pace, -Math.sign(v.speed) * fx, -Math.sign(v.speed) * fz);
-        }
-      };
+      const reachAlong = shape.halfLength + 0.35;
+      const reachSide = shape.halfWidth + 0.35;
       // A swimmer deep enough to pass under a hull is missed.
-      for (const [id, p] of this.sim.players) if (!p.vehicle && !isDead(p) && !(isBoat(v) && p.y + SWIM_HEIGHT < boatSpec(v).keel)) hit(id, p.x, p.z);
-      for (const p of [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? []), ...(this.zombies?.targets() ?? [])]) hit(p.id, p.x, p.z);
+      for (const [id, p] of this.sim.players) {
+        if (p.vehicle || isDead(p) || (isBoat(v) && p.y + SWIM_HEIGHT < boatSpec(v).keel)) continue;
+        const dx = p.x - v.x;
+        const dz = p.z - v.z;
+        if (Math.abs(dx * fx + dz * fz) > reachAlong || Math.abs(dx * -fz + dz * fx) > reachSide) continue;
+        if (this.runOverHit(v, id, pace, fx, fz, tick)) stale = true;
+      }
+      if (stale) {
+        others.length = 0;
+        for (const t of this.peds?.targets() ?? []) others.push(t);
+        for (const t of this.police?.targets() ?? []) others.push(t);
+        for (const t of this.zombies?.targets() ?? []) others.push(t);
+        stale = false;
+      }
+      for (let i = 0; i < others.length; i++) {
+        const p = others[i]!;
+        const dx = p.x - v.x;
+        const dz = p.z - v.z;
+        if (Math.abs(dx * fx + dz * fz) > reachAlong || Math.abs(dx * -fz + dz * fx) > reachSide) continue;
+        if (this.runOverHit(v, p.id, pace, fx, fz, tick)) stale = true;
+      }
     }
+  }
+
+  /** Car `v` (facing fx, fz) running down person `id` under it: false while they're still in the cooldown from a hit. */
+  private runOverHit(v: VehicleState, id: number, pace: number, fx: number, fz: number, tick: number): boolean {
+    if (tick - (this.runover.get(id) ?? -Infinity) < RUNOVER_COOLDOWN_TICKS) return false;
+    this.runover.set(id, tick);
+    this.hurtKnock(id, pace * RUNOVER_DAMAGE_PER_MS, tick, v.driver, fx * v.speed * KNOCKBACK_CAR_FRACTION, fz * v.speed * KNOCKBACK_CAR_FRACTION);
+    // The hit takes some of the car's speed and dents it a little. (Boats shoulder swimmers aside.)
+    if (!isBoat(v) && !isAircraft(v)) {
+      hitPerson(v, Math.abs(v.speed));
+      this.damageVehicle(v.id, (pace - RUNOVER_SPEED) * PERSON_HIT_DAMAGE_PER_MS, tick, 0, 'crash');
+      // A person is soft next to a wall: a small dent where they were hit (about 7% of the panel at 15 m/s).
+      dentVehicle(v, Math.sign(v.speed) * fx, Math.sign(v.speed) * fz, (pace - RUNOVER_SPEED) * DENT_PER_MS * PERSON_DENT_SHARE);
+      this.onPersonHit?.(v, pace, -Math.sign(v.speed) * fx, -Math.sign(v.speed) * fz);
+    }
+    return true;
   }
 
   /**
@@ -1262,6 +1309,7 @@ export class Combat {
       if (fresh) {
         delete fresh.dents;
         delete fresh.flats;
+        delete fresh.crushed;
       }
     }
   }

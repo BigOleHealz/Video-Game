@@ -2,7 +2,7 @@ import { Chain, type Bus } from './chain';
 import type { SoundBank } from './sound-bank';
 import { closingSpeed, dopplerFactor, PROFILES, placement, type Listener } from './spatial';
 import { boatSpec, isBoat, VehicleModel } from '@game/shared';
-import { boatEngine, engineState, hullWash, trafficEngine, tyreLevel, type BoatEngine } from './vehicle-sound';
+import { boatEngine, engineState, hullWash, tankEngine, trafficEngine, tyreLevel, type BoatEngine } from './vehicle-sound';
 
 export interface CarSound {
   id: number;
@@ -24,6 +24,10 @@ export interface CarSound {
   horn?: boolean;
   /** Vehicle model (VehicleModel): boats get an engine of their own and the hull's wash. */
   model?: number;
+  /** Squashed flat under a tank: a crunch as it goes, and no fire. */
+  crushed?: boolean;
+  /** Yaw rate (rad/s): the tank's engine works hard in a pivot turn. */
+  spin?: number;
 }
 
 /** The engine each boat runs on, and the recording for it. */
@@ -46,15 +50,18 @@ class Voice {
   /** A boat's engine (else a car). Its second loop is the hull's wash, and it has no tyres to squeal. */
   readonly boat: BoatEngine | null;
 
-  /** The saloon recording's pitch for a heavy diesel (the Humvee, the tank), and its loudness; 1 for a car. */
+  /** The saloon recording's pitch for the Humvee's diesel, and its loudness; 1 for a car. */
   private heavy: { pitch: number; level: number };
+  /** The tank, on its own recording (engine-tank). */
+  private readonly tank: boolean;
 
   constructor(private bus: Bus, bank: SoundBank, readonly id: number, supercar: boolean, boat: BoatEngine | null = null, model?: number) {
-    this.heavy = model === VehicleModel.Tank ? { pitch: 0.5, level: 1.5 } : model === VehicleModel.Humvee ? { pitch: 0.72, level: 1.25 } : { pitch: 1, level: 1 };
+    this.heavy = model === VehicleModel.Humvee ? { pitch: 0.72, level: 1.25 } : { pitch: 1, level: 1 };
+    this.tank = model === VehicleModel.Tank;
     this.supercar = supercar;
     this.boat = boat;
     this.chain = new Chain(bus, PROFILES.engine.echo);
-    const names = boat ? [BOAT_RECORDING[boat], 'boat-wash'] : supercar ? ['engine-supercar', 'engine-supercar-high'] : ['engine-sedan'];
+    const names = boat ? [BOAT_RECORDING[boat], 'boat-wash'] : this.tank ? ['engine-tank'] : supercar ? ['engine-supercar', 'engine-supercar-high'] : ['engine-sedan'];
     for (const name of names) this.loops.push(this.loop(bank.loop(name)));
     // Tracks don't squeal.
     if (boat || model === VehicleModel.Tank) return;
@@ -92,6 +99,11 @@ class Voice {
       // The wash follows each slap quickly, so the bow's thump over a wave comes through.
       wash!.gain.gain.setTargetAtTime(hullWash(c.speed, t, this.id) * 0.9, t, 0.03);
       wash!.src.playbackRate.setTargetAtTime(0.85 + 0.3 * Math.min(1, Math.abs(c.speed) / 14), t, 0.1);
+    } else if (this.tank) {
+      const e = tankEngine(c.speed, c.spin ?? 0, c.driver !== 0);
+      const [only] = this.loops;
+      only!.src.playbackRate.setTargetAtTime(e.rate * doppler, t, 0.12);
+      only!.gain.gain.setTargetAtTime(e.level, t, 0.12);
     } else if (this.supercar) {
       const e = engineState(c.speed, c.driver !== 0);
       const [low, high] = this.loops;
@@ -144,6 +156,7 @@ export class EngineSounds {
     if (!this.bank.has('engine-sedan') || !this.bank.has('engine-supercar')) return;
     // Boats wait for theirs too (they load with the rest; this only matters for the first second or so).
     const boatsReady = this.bank.has('engine-outboard') && this.bank.has('engine-inboard') && this.bank.has('boat-wash');
+    const tankReady = this.bank.has('engine-tank');
     if (this.lastListener && dt > 0) {
       const k = Math.min(1, dt * 6);
       this.velocity.x += ((listener.x - this.lastListener.x) / dt - this.velocity.x) * k;
@@ -153,7 +166,7 @@ export class EngineSounds {
 
     const all = own ? [...cars.filter((c) => c.id !== own.id), own] : cars;
     const candidates = all
-      .filter((c) => !c.wrecked && (boatsReady || !isBoat(c)) && (c.id === driving || ((Math.abs(c.speed) > 0.5 || c.driver !== 0) && Math.hypot(c.x - listener.x, c.z - listener.z) < RANGE)))
+      .filter((c) => !c.wrecked && (boatsReady || !isBoat(c)) && (tankReady || c.model !== VehicleModel.Tank) && (c.id === driving || ((Math.abs(c.speed) > 0.5 || c.driver !== 0) && Math.hypot(c.x - listener.x, c.z - listener.z) < RANGE)))
       .map((c) => ({ c, d: c.id === driving ? -1 : Math.hypot(c.x - listener.x, c.z - listener.z) }))
       .sort((a, b) => a.d - b.d)
       .slice(0, MAX_VOICES);
@@ -173,7 +186,7 @@ export class EngineSounds {
       }
       if (!v) {
         // Cars a player sits in are the supercar; traffic uses the saloon recording; boats their own engine.
-        // The Humvee and the tank are diesels: the saloon's recording pitched down, whoever drives.
+        // The Humvee is a diesel: the saloon's recording pitched down, whoever drives. The tank has its own.
         const heavy = c.model === VehicleModel.Humvee || c.model === VehicleModel.Tank;
         v = new Voice(this.bus, this.bank, c.id, !heavy && (c.driver !== 0 || c.id === driving), boat, c.model);
         this.voices.set(c.id, v);

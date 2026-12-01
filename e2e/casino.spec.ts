@@ -35,7 +35,7 @@ interface CasinoView {
 interface GameDebug {
   playerId: number;
   snapshots: number;
-  self: { x: number; z: number } | null;
+  self: { x: number; y: number; z: number; mode?: number } | null;
   casino: CasinoView | null;
   casinoRoom: boolean;
   press(code: string, down: boolean): void;
@@ -53,15 +53,23 @@ async function join(page: Page): Promise<void> {
 
 /** Walks to within `reach` metres of a point, steering at it as it goes. */
 async function walkTo(page: Page, x: number, z: number, reach = 1, sprint = false): Promise<void> {
+  // Face the point before setting off: a slow runner takes a second or more between page calls, and W held with the view
+  // still turned the way the last walk ended once walked a player arriving in the lobby straight back out of its doorway.
+  const start = (await game(page, (g) => g.self))!;
+  await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - start.x, z - start.z]);
   if (sprint) await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
   let tick = 0;
   let last: unknown = null;
+  const trail: number[][] = [];
   await expect
     .poll(
       async () => {
         const s = (await game(page, (g) => g.self))!;
         last = s;
+        // The last few positions (x, z, feet height, move mode), for the message if the walk sticks.
+        trail.push([Math.round(s.x * 10) / 10, Math.round(s.z * 10) / 10, Math.round(s.y * 100) / 100, s.mode ?? 0]);
+        if (trail.length > 40) trail.shift();
         const d = Math.hypot(s.x - x, s.z - z);
         // Each poll waits on a frame, which takes a few hundred ms on a slow runner: at running pace (3.4 m/s) one poll
         // steps past a small reach and the player circles the point. Close in, walk (Alt) and step in taps.
@@ -82,7 +90,7 @@ async function walkTo(page: Page, x: number, z: number, reach = 1, sprint = fals
     .toBeLessThan(reach)
     .catch(async (e: Error) => {
       const c = await game(page, (g) => ({ inside: g.casino?.inside, room: g.casinoRoom })).catch(() => null);
-      throw new Error(`walkTo(${x}, ${z}) stuck at ${JSON.stringify(last)} casino ${JSON.stringify(c)}\n${e.message}`);
+      throw new Error(`walkTo(${x}, ${z}) stuck at ${JSON.stringify(last)} casino ${JSON.stringify(c)}\ntrail ${JSON.stringify(trail)}\n${e.message}`);
     });
   await game(page, (g) => g.press('KeyW', false));
   await game(page, (g) => g.press('AltLeft', false));

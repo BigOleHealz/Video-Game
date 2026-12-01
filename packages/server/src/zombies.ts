@@ -336,7 +336,8 @@ export class Zombies {
     if (out.cleared) for (const p of up) this.host.give(p.id, ZOMBIE_WAVE_BONUS * out.cleared, 'zombie wave');
     this.riseFallen(tick);
     this.callAllies(up, tick);
-    const prey = this.gather();
+    // Only the infected hunt: with none on the street (any free-roam room), nobody needs gathering.
+    const prey = this.zombies.size ? this.gather() : this.prey;
     const scare = tick % SCARE_EVERY === 0;
     for (const z of this.zombies.values()) {
       if (z.health <= 0) {

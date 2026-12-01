@@ -159,7 +159,7 @@ interface Ped {
   ox: number;
   oz: number;
   /** A shopkeeper or the like: stands at their post, never walks or flees. */
-  posted?: boolean;
+  posted?: boolean | undefined;
   /** Tick a pending shove lands (a driver pulled out falls a moment after appearing at the door), 0 for none. */
   knockAt: number;
   /** The player this person is fighting (off the sidewalk graph while they are), 0 for nobody. */
@@ -169,11 +169,11 @@ interface Ped {
   /** The tick a punch in the air lands, or 0. */
   punchAt: number;
   /** A thrown-out driver who begs rather than fights or runs: kneels once up (see BEG_CHANCE). */
-  begs?: boolean;
+  begs?: boolean | undefined;
   /** Tick cowering (crouched, hands over head) ends, 0 when not. They run once it does. */
-  cowerUntil?: number;
+  cowerUntil?: number | undefined;
   /** Tick a stop on the sidewalk ends, unset or 0 when walking. The client shows the idle clip since they don't move. */
-  pauseUntil?: number;
+  pauseUntil?: number | undefined;
   /** A shooter this person saw and is phoning the police about, and the tick the call gets through. */
   calling?: { shooter: number; at: number } | undefined;
   /** The errand they're on (an index into `spots`), the corners still to pass on the way, and the tick lingering there ends. */
@@ -190,6 +190,12 @@ interface Ped {
   fixedY?: number;
   stance?: number;
 }
+
+/**
+ * The fields a person only gets later (posted, an errand, a call to the police...), present from the start so every
+ * person has the same shape: added one by one as each needed them, the hot loops ended up reading many shapes.
+ */
+const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined } as const;
 
 /**
  * Server-side pedestrians: people walking the sidewalk graph, waiting at crosswalks for the traffic
@@ -253,7 +259,7 @@ export class Pedestrians {
       id, x: node.x, y: 0, z: node.z, yaw: 0, from: at, to, s: force ? 0 : this.rng.next() * this.edgeLength(at, to) * 0.8,
       speed: PED_WALK_SPEED * (0.85 + this.rng.next() * 0.3), health: PED_HEALTH, look: this.rng.int(0, PED_LOOKS),
       lane: (this.rng.next() - 0.5) * 1.4, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0,
-      knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0,
+      knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0, ...PED_LATER,
     };
     if (this.beat && !force && this.beatRng.next() < this.beat) ped.look = POLICE_LOOK + this.beatRng.int(0, POLICE_LOOKS);
     this.peds.set(id, ped);
@@ -269,7 +275,7 @@ export class Pedestrians {
   post(x: number, z: number, yaw: number, look: number, y = 0): number {
     const id = this.nextId++;
     if (this.nextId >= OFFICER_ID_BASE) this.nextId = PED_ID_BASE;
-    const ped: Ped = { id, x, y, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look, lane: 0, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0, knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0, posted: true };
+    const ped: Ped = { id, x, y, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look, lane: 0, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0, knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0, ...PED_LATER, posted: true };
     this.peds.set(id, ped);
     this.alive.push(ped);
     this.posts++;
@@ -344,7 +350,7 @@ export class Pedestrians {
     const ped: Ped = {
       id, x, y: 0, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look: look % PED_LOOKS, lane: 0,
       fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0,
-      knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0,
+      knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0, ...PED_LATER,
     };
     this.attach(ped);
     this.peds.set(id, ped);
@@ -563,6 +569,8 @@ export class Pedestrians {
       if ((p.posted && !p.party) || p.downUntil || p.knockAt || Math.abs(p.y - y) > 1) continue;
       const dx = p.x - x;
       const dz = p.z - z;
+      // Out of reach on either axis is out of reach (the cheap test first: most people are nowhere near).
+      if (dx > SHOVE_REACH || dx < -SHOVE_REACH || dz > SHOVE_REACH || dz < -SHOVE_REACH) continue;
       const d = Math.hypot(dx, dz);
       // In reach, and ahead of the runner rather than beside or behind them.
       if (d > SHOVE_REACH || dx * vx + dz * vz < 0) continue;
