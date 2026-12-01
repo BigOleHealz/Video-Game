@@ -1033,6 +1033,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   seaLife.onBlood = (x, y, z, amount) => {
     if (goreSetting !== 'off') fx.blood(x, y, z, amount, BAY_CURRENT);
   };
+  seaLife.onBreath = (x, z, size) => fx.breath(x, z, size);
   /** The reef's fish schools and the speargun's overlay. */
   const reefFish = new ReefFish(haveAssets ? assets : null, Math.min(80, profile.marine.range));
   world.scene.add(reefFish.group);
@@ -1075,6 +1076,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.scene.add(wounds.group);
     ragdolls.onReset = (key) => wounds.forget(key);
   }
+  // Anything thrown off a dock or shore by a blast comes down on the water, not on air at street level.
+  const overOpenWater = (x: number, y: number, z: number): boolean => !onLandOrWall(layout.lands, x, z) && sim.physics.raycast(x, y + 0.3, z, 0, -1, 0, 60) === null;
+  fx.setOverWater(overOpenWater);
+  destructionView.overWater = overOpenWater;
+  destructionView.onSplash = (x, z) => fx.splash(x, z, 0.3);
   // Dismemberment (full gore only): the server says which part a killing round or sword cut took; the limb flies, a
   // head bursts into bone and brain, and the stump pumps blood. Shooting the dead, and blasts, take parts off too.
   const dismember = gore && goreSetting === 'full'
@@ -1082,7 +1088,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         gush: (x, y, z, dx, dy, dz, amount, floor) => fx.gush(x, y, z, dx, dy, dz, amount * gore.profile.spray, floor),
         burst: (x, y, z, dx, dz, amount, floor) => fx.burst(x, y, z, dx, dz, amount * gore.profile.spray, floor),
         splat: (x, y, z, nx, ny, nz, size) => gore.mark(x, y, z, nx, ny, nz, size),
-      })
+        splash: (x, z, size) => fx.splash(x, z, size),
+      }, (x, z) => !onLandOrWall(layout.lands, x, z))
     : null;
   if (dismember) {
     world.scene.add(dismember.group);
@@ -2648,7 +2655,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         if (!seaLife.isWarm(a.species) && Math.hypot(a.x - target.x, a.z - target.z) < profile.marine.range) void warmSea([a.species]);
       }
     }
-    seaLife.update(animals, camera, frameDt);
+    seaLife.update(animals, camera, frameDt, estimatedTick - INTERP_DELAY_TICKS);
     waterBlood.update(frameDt, animals);
     reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position);
     birds.frame(estimatedTick - INTERP_DELAY_TICKS, camera.position, frameDt);

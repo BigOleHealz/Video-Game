@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { RocketSound } from './audio/rockets';
-import { aimHeight, aimRay, ROCKET_START, RocketKind, rocketAt, tankMuzzle, TICK_DT, type Rocket, type VehicleState } from '@game/shared';
+import { WATER_LEVEL, aimHeight, aimRay, ROCKET_START, RocketKind, rocketAt, tankMuzzle, TICK_DT, type Rocket, type VehicleState } from '@game/shared';
 import type { Effects } from './fx';
 import { missileIncoming } from './lock-hud';
 import { STINGER_MISSILE_TAIL } from './weapons';
@@ -212,9 +212,17 @@ export class RocketsView {
       if (Math.hypot(f.offset.x, f.offset.y, f.offset.z) < 0.01) delete f.offset;
     }
     f.lastTick = tick;
+    // Crossing the surface: a splash going in, and the rocket is out of sight (no trail) while it runs under water.
+    const under = at.y < WATER_LEVEL;
+    if (under && f.last && f.last.y >= WATER_LEVEL) this.fx.splash(at.x, at.z, 0.8);
+    f.mesh.visible = !under;
     f.mesh.position.set(at.x, at.y, at.z);
     f.mesh.quaternion.copy(this.q.setFromUnitVectors(this.forward, this.p.set(r.dx, r.dy, r.dz)));
     const from = f.last ?? { x: r.x, y: r.y, z: r.z };
+    if (under) {
+      f.last = at;
+      return;
+    }
     if (r.kind === RocketKind.Shell) this.fx.shellTrail(from.x, from.y, from.z, at.x, at.y, at.z);
     else this.fx.rocketTrail(from.x, from.y, from.z, at.x, at.y, at.z, r.dx, r.dy, r.dz);
     f.last = at;

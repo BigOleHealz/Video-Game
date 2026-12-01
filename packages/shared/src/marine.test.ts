@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openWater } from './marine';
+import { manateeStroke, openWater } from './marine';
 import { BAY_BOUNDS, beachProfile, distanceOut, FLOOR_DEPTH, onLandOrWall, SEAWALL_THICKNESS, seabedY, SHELF_DEPTH, SHELF_REACH, WATER_LEVEL } from './water';
 import { CITY } from './world/city';
 import { createRng } from './rng';
@@ -58,5 +58,19 @@ describe('openWater', () => {
       if (y < WATER_LEVEL - FLOOR_DEPTH + 1e-9) floor++;
     }
     expect(floor).toBeGreaterThan(1000);
+  });
+});
+
+describe('manatee strokes', () => {
+  it('beats a few times then glides, differently for each animal', () => {
+    for (const id of [1, 12, 13]) {
+      const effort = Array.from({ length: 400 }, (_, i) => manateeStroke(id, i * 0.05));
+      expect(Math.min(...effort)).toBe(0);
+      expect(Math.max(...effort)).toBe(1);
+      for (const e of effort) expect(e).toBeGreaterThanOrEqual(0);
+      // Gliding more of the time than stroking.
+      expect(effort.filter((e) => e === 0).length).toBeGreaterThan(effort.length / 2);
+    }
+    expect(manateeStroke(12, 3)).not.toBe(manateeStroke(13, 3));
   });
 });
