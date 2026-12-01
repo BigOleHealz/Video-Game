@@ -35,7 +35,7 @@ export interface QualityProfile {
   maxCars: number;
   /** The car models' LOD (0 full). */
   carLod: number;
-  /** Palms are drawn within this distance and in view, m (Infinity: every palm, always). Off-screen palms still cast shadows where props do. */
+  /** Palms are drawn within this distance and in view, m (Infinity: every full palm, in view or not, so off-screen ones still cast shadows where props do; lighter palms are only drawn in view). */
   palmRange: number;
   /** Palms closer than this, m, are drawn as the full model; the rest as the lighter one. */
   palmNear: number;
