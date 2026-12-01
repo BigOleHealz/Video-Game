@@ -618,6 +618,81 @@ export class Effects {
     if (this.light) this.light.position.set(x, y, z);
   }
 
+  /** A gun's muzzle flash at (x, y, z) along (dx, dy, dz): a short bright flare and a puff of gas. */
+  muzzleFlash(x: number, y: number, z: number, dx: number, dy: number, dz: number): void {
+    const f = this.fire.spawn();
+    Object.assign(f, { x: x + dx * 0.8, y: y + dy * 0.8, z: z + dz * 0.8, vx: dx * 12, vy: dy * 12, vz: dz * 12, life: 0.06, s0: 0.9, s1: 2.2, alpha: 1, lift: 0, drag: 0, spin: 0, floor: -30 });
+    f.c0.set(0xfff2c8);
+    f.c1.set(0xff9a30);
+    const s = this.smoke.spawn();
+    Object.assign(s, { x, y, z, vx: dx * 6, vy: dy * 6 + 0.4, vz: dz * 6, life: 0.7, s0: 0.5, s1: 1.8, alpha: 0.35, lift: 0.2, drag: 2, spin: 0, floor: -30, e1: 0.4 });
+    s.c0.set(0xb0aaa0);
+    s.c1.set(0xd0cbc2);
+  }
+
+  /**
+   * A gun round landing at (x, y, z), flying along (dx, dy, dz): `ground` is the terrain height there. Water throws
+   * up a white geyser and a ring; bare ground a spurt of dirt and a dust puff; a wall or roof dust, chips and a few
+   * sparks; a vehicle's metal a spray of sparks. Cheap: a handful of pooled puffs and sparks per round.
+   */
+  gunImpact(x: number, y: number, z: number, dx: number, dy: number, dz: number, ground: number, metal: boolean): void {
+    if (metal) {
+      for (let i = 0, n = this.count(8); i < n; i++) {
+        const a = this.r() * Math.PI * 2;
+        const up = this.r() * 0.9 - 0.1;
+        const flat = Math.sqrt(1 - up * up);
+        const speed = 6 + this.r() * 10;
+        this.sparks.spawn(x, y, z, Math.cos(a) * flat * speed - dx * 3, up * speed, Math.sin(a) * flat * speed - dz * 3, 0.25 + this.r() * 0.4, ground);
+      }
+      const f = this.fire.spawn();
+      Object.assign(f, { x, y, z, vx: 0, vy: 0, vz: 0, life: 0.07, s0: 0.5, s1: 1.1, alpha: 1, lift: 0, drag: 0, spin: 0, floor: -30 });
+      f.c0.set(0xfff0c0);
+      f.c1.set(0xff9a30);
+      return;
+    }
+    if (ground < WATER_LEVEL && y < WATER_LEVEL + 1.5) {
+      for (let i = 0, n = this.count(7); i < n; i++) {
+        const a = this.r() * Math.PI * 2;
+        const out = this.r() * 2.4;
+        const s = this.smoke.spawn();
+        Object.assign(s, { x: x + Math.cos(a) * 0.2, y: WATER_LEVEL + 0.1, z: z + Math.sin(a) * 0.2, vx: Math.cos(a) * out, vy: 11 + this.r() * 8, vz: Math.sin(a) * out, life: 1.1 + this.r() * 0.6, s0: 0.9, s1: 3.2 + this.r() * 1.5, alpha: 1, lift: -9.8, drag: 0.4, spin: 0, floor: WATER_LEVEL - 0.2, e1: 0.5 });
+        s.c0.set(0xf6fafc).multiplyScalar(1.7);
+        s.c1.set(0xdce6ec).multiplyScalar(1.5);
+      }
+      this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 11, 0.6, 0.6, true, 0);
+      return;
+    }
+    const onGround = y - ground < 0.6;
+    const flash = this.fire.spawn();
+    Object.assign(flash, { x, y: y + 0.2, z, vx: 0, vy: 1, vz: 0, life: 0.08, s0: 0.8, s1: 1.8, alpha: 0.9, lift: 0, drag: 0, spin: 0, floor: -30 });
+    flash.c0.set(0xfff0c0);
+    flash.c1.set(0xff9a30);
+    // Dust or dirt, kicked up and back along the way the round came from.
+    for (let i = 0, n = this.count(onGround ? 6 : 4); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const out = this.r() * (onGround ? 4 : 2);
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y: y + 0.1, z, vx: Math.cos(a) * out - dx * 1.5, vy: (onGround ? 3 : 1) + this.r() * 3, vz: Math.sin(a) * out - dz * 1.5, life: 1.1 + this.r() * 0.9, s0: 0.9, s1: 3.4 + this.r() * 2, alpha: 0.85, lift: onGround ? -4 : 0.2, drag: 1.6, spin: (this.r() - 0.5) * 0.8, floor: ground + 0.05, e1: 0.5 });
+      s.c0.set(onGround ? 0x7a6a56 : 0x9a958c);
+      s.c1.set(onGround ? 0xa39682 : 0xc2beb5);
+    }
+    for (let i = 0, n = this.count(onGround ? 5 : 6); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const up = onGround ? 0.5 + this.r() * 0.5 : this.r() * 2 - 1;
+      const flat = Math.sqrt(1 - up * up);
+      const speed = 5 + this.r() * 8;
+      this.debrisSeed += 1.618;
+      this.debris.spawn(x, y + 0.1, z, Math.cos(a) * flat * speed, up * speed, Math.sin(a) * flat * speed, 0.06 + this.r() * 0.1, 6 + this.r() * 4, ground, this.debrisSeed);
+    }
+    if (!onGround) {
+      for (let i = 0, n = this.count(3); i < n; i++) {
+        const a = this.r() * Math.PI * 2;
+        const speed = 4 + this.r() * 6;
+        this.sparks.spawn(x, y, z, Math.cos(a) * speed, this.r() * 4, Math.sin(a) * speed, 0.2 + this.r() * 0.3, ground);
+      }
+    }
+  }
+
   /** A tank shell's tracer between where it was drawn last frame and now: a short white-hot streak, no smoke. */
   shellTrail(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
     for (let k = 0; k < 3; k++) {
