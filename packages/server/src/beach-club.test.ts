@@ -132,6 +132,29 @@ describe('Beach Club', () => {
     const snap = (room: Room) => new Map(room.peds.snapshot().map((p) => [p.id, p]));
     const onDeck = (p: { x: number; z: number }) => beachClubFloor(p.x, p.z) !== undefined;
 
+    it('costs little while the party is calm: no ground lookups, and each partier looked at only now and then', () => {
+      // A regression for the tick cost (the casino's long test slowed by half): a calm crowd shouldn't redo work every tick.
+      let ground = 0;
+      let staged = 0;
+      let next = 1;
+      const club = new BeachClub({
+        post: () => next++,
+        steer: () => {},
+        isAlive: () => true,
+        postPartier: () => next++,
+        stage: () => staged++,
+        fright: () => null,
+        where: () => null,
+        ground: () => (ground++, 0),
+        players: () => [],
+      });
+      ground = staged = 0;
+      for (let t = 1; t <= 90; t++) club.step(t);
+      expect(ground).toBe(0);
+      expect(staged).toBeLessThanOrEqual((PARTY_SPOTS.length * 90) / 3 + PARTY_SPOTS.length);
+      expect(staged).toBeGreaterThan(0);
+    });
+
     it('packs the deck: every partier at their mark, doing their thing, at the right height', () => {
       const { room, put } = setup();
       put(10, -100);

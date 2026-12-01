@@ -183,7 +183,7 @@ interface Ped {
   /**
    * At the Beach Club's party (server/beach-club.ts moves them): posted, but frightened like anyone, and shoved and
    * knocked about like a walker. `act` is what they're doing (PartyAct), `fixedY` the height they're at (a swimmer
-   * floats, the seated sit), `stance` 1 for a seated one (a crouch's height to gunfire).
+   * floats, the seated sit), `stance` 1 for a seated one (0 standing) (a crouch's height to gunfire).
    */
   party?: boolean;
   act?: number;
@@ -298,16 +298,22 @@ export class Pedestrians {
     p.speed = speed;
     p.act = act;
     p.fixedY = y;
-    if (stance) p.stance = stance;
-    else delete p.stance;
+    // Assigned, never deleted, so every ped keeps one shape for the engine.
+    p.stance = stance;
   }
 
   /** Where a partier is, and whether they can be moved (not down, cowering or dead), or null when there's nobody living by that id. */
   partierAt(id: number): { x: number; z: number; free: boolean } | null {
     const p = this.peds.get(id);
     if (!p || p.health <= 0) return null;
-    return { x: p.x, z: p.z, free: !p.downUntil && !p.knockAt && !p.cowerUntil };
+    // One answer object reused (read at once by the caller), as this is asked for every partier every tick.
+    const at = this.partierScratch;
+    at.x = p.x;
+    at.z = p.z;
+    at.free = !p.downUntil && !p.knockAt && !p.cowerUntil;
+    return at;
   }
+  private readonly partierScratch = { x: 0, z: 0, free: true };
 
   /** A partier's fright: the tick it ends and where the danger was, or null when they're calm (or aren't a partier). */
   fright(id: number, tick: number): { until: number; x: number; z: number } | null {
@@ -611,7 +617,7 @@ export class Pedestrians {
     if (p.party) {
       // A partier stops what they're doing; BeachClub runs them off the deck (fright()). Some drop where they are first.
       p.act = 0;
-      delete p.stance;
+      p.stance = 0;
       if (mayCower && p.fleeUntil <= tick && Math.hypot(p.x - x, p.z - z) < COWER_RANGE && freezes(p.id)) {
         p.cowerUntil = tick + COWER_MIN_TICKS + this.rng.int(0, COWER_SPREAD_TICKS);
         p.speed = 0;

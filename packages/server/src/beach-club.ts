@@ -33,6 +33,8 @@ export interface ClubHooks {
 }
 
 const SECOND = Math.round(1 / TICK_DT);
+/** A partier at their mark is stepped every this many ticks. */
+const PARTY_EVERY = 3;
 /** Someone hurt at the club is replaced this long later. */
 const RETURN_TICKS = 60 * SECOND;
 /** Partiers stay out this long after the last fright before strolling back in. */
@@ -56,6 +58,8 @@ interface Partier {
   speed: number;
   x: number;
   z: number;
+  /** The feet's height off the mark (set as they move, kept while they wait outside). */
+  y: number;
   yaw: number;
   exit: number;
   /** The tick the last fright ended (or will). */
@@ -76,14 +80,18 @@ export class BeachClub {
   private readonly ids: number[];
   private readonly back: number[];
   private readonly party: Partier[] = [];
+  /** Each mark's feet height, worked out once: the floor and seats don't move. */
+  private readonly spotY: number[] = [];
 
   constructor(private hooks: ClubHooks) {
     this.ids = CLUB_CAST.map((c) => this.post(c.x, c.z, c.yaw, c.look));
     this.back = CLUB_CAST.map(() => 0);
     if (hooks.postPartier) {
       for (const [i, s] of PARTY_SPOTS.entries()) {
-        const p: Partier = { id: 0, phase: 'party', path: [], speed: 0, x: s.x, z: s.z, yaw: s.yaw, exit: 0, calmAt: 0, back: 0 };
-        p.id = hooks.postPartier(s.x, s.z, s.yaw, this.look(i), this.height(i, s.x, s.z));
+        const p: Partier = { id: 0, phase: 'party', path: [], speed: 0, x: s.x, z: s.z, y: 0, yaw: s.yaw, exit: 0, calmAt: 0, back: 0 };
+        this.spotY.push(this.height(i, s.x, s.z));
+        p.id = hooks.postPartier(s.x, s.z, s.yaw, this.look(i), this.spotY[i]!);
+        hooks.stage?.(p.id, s.x, s.z, s.yaw, 0, s.act, this.spotY[i]!, s.seat !== undefined ? 1 : 0);
         this.party.push(p);
       }
     }
@@ -125,7 +133,13 @@ export class BeachClub {
       const at = guestAt(g, tick * TICK_DT);
       this.hooks.steer(id, at.x, at.z, at.yaw);
     }
-    for (const [i, p] of this.party.entries()) this.stepPartier(i, p, tick);
+    // Someone partying at their mark only needs looking at now and then (a fright or a knock shows up a tick or two
+    // later, which nobody sees): a third of them each tick, in turn. Anyone on the move steps every tick.
+    for (let i = 0; i < this.party.length; i++) {
+      const p = this.party[i]!;
+      if (p.phase === 'party' && p.id && (tick + i) % PARTY_EVERY !== 0) continue;
+      this.stepPartier(i, p, tick);
+    }
   }
 
   private stepPartier(i: number, p: Partier, tick: number): void {
@@ -154,6 +168,7 @@ export class BeachClub {
       } else if (p.phase !== 'party' && !where.free) {
         p.x = where.x;
         p.z = where.z;
+        p.y = this.height(i, p.x, p.z, false);
       }
       if (!where.free) return;
     }
@@ -175,7 +190,7 @@ export class BeachClub {
         p.phase = 'in';
         p.speed = PED_WALK_SPEED;
       } else {
-        hooks.stage!(p.id, p.x, p.z, p.yaw, 0, PartyAct.Chat, this.height(i, p.x, p.z, false));
+        hooks.stage!(p.id, p.x, p.z, p.yaw, 0, PartyAct.Chat, p.y);
         return;
       }
     }
@@ -191,16 +206,17 @@ export class BeachClub {
         }
       }
     }
-    const swimming = deepWater(p.x, p.z);
     if (p.phase === 'party') {
       p.x = spot.x;
       p.z = spot.z;
       const seated = spot.seat !== undefined;
-      hooks.stage!(p.id, spot.x, spot.z, spot.yaw, 0, spot.act, this.height(i, spot.x, spot.z), seated ? 1 : 0);
+      hooks.stage!(p.id, spot.x, spot.z, spot.yaw, 0, spot.act, this.spotY[i]!, seated ? 1 : 0);
       return;
     }
-    const act = p.phase === 'away' ? PartyAct.Chat : swimming ? PartyAct.Swim : PartyAct.None;
-    hooks.stage!(p.id, p.x, p.z, p.yaw, p.speed, act, this.height(i, p.x, p.z, false));
+    // Only someone on the move needs the ground under them looked up: the waiting crowd outside keeps its last height.
+    p.y = this.height(i, p.x, p.z, false);
+    const act = p.phase === 'away' ? PartyAct.Chat : deepWater(p.x, p.z) ? PartyAct.Swim : PartyAct.None;
+    hooks.stage!(p.id, p.x, p.z, p.yaw, p.speed, act, p.y);
   }
 
   /** Walks `p` along its path for one tick; true once it's at the end. */
