@@ -26,6 +26,8 @@ export interface Footprint {
   open?: boolean;
   /** Drawn by a mesh of its own (not the kit): the kit's city and its far shell leave it out. Collision and the map still use the footprint. */
   bespoke?: boolean;
+  /** Its glass can't be shot or blown out (no breakable panes): the casino's gold curtain wall, until buildings get their own destruction. */
+  unbreakableGlass?: boolean;
 }
 
 export interface Road {

@@ -55,6 +55,8 @@ export interface VehicleHooks {
   /** Looks up the car a sweep ran into, so the two trade momentum. Without it other cars are walls. */
   vehicle?: (id: number) => VehicleState | undefined;
   bump?: BumpHandler;
+  /** How much harder than a flat wall a knockable prop that holds lands (a pole or a trunk: PropKindSpec.wallHit). */
+  propWall?: (prop: number) => number;
 }
 
 /** The driver's controls for one step. */
@@ -238,6 +240,8 @@ export interface CarSpec {
   brakeForce: number;
   maxSpeed: number;
   spinAt: number;
+  /** Drives over trees, pushing them flat (the tank): see Simulation.snapsTrees. Everything else stops at a tree. */
+  snapsTrees?: boolean;
 }
 
 /** Inertia for a car of this mass with the Cheetah's footprint and weight spread. */
@@ -754,7 +758,7 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
     const car = other && !other.wrecked ? other : undefined;
     const contact = contactImpulse(v, hit, car);
     const closing = contact ? contact.closing : 0;
-    const severity = car ? carHitSeverity(closing, carSpec(v).mass, carSpec(car).mass) : closing;
+    const severity = car ? carHitSeverity(closing, carSpec(v).mass, carSpec(car).mass) : hit.prop !== undefined ? closing * (hooks?.propWall?.(hit.prop) ?? 1) : closing;
     if (contact && severity > hardest) [hardest, hardestX, hardestZ, hardestAt] = [severity, hit.nx, hit.nz, contact];
     if (car && contact) hooks?.bump?.(v, car, closing, hit.nx, hit.nz, contact);
     vx = -Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.lateral;
