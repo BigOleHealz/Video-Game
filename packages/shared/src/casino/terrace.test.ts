@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { initPhysics, PhysicsWorld } from '../physics';
+import { CITY } from '../world/city';
 import { PALMA_QUAY, RESORT_BUILDINGS } from '../world/resort';
 import { FORECOURT_SLAB, type StaticBox } from './geometry';
-import { BAR_STOOLS, CABANAS, COMPASS, HELIPAD, TERRACE_BAR, TERRACE_PALMS, TERRACE_PAVING, TERRACE_POOL, TERRACE_STATICS, TURNTABLES } from './terrace';
+import { BAR_STOOLS, CABANAS, COMPASS, HELIPAD, TERRACE_BAR, TERRACE_PALMS, TERRACE_PAVING, TERRACE_POOL, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turnOnTable, turntableAt, TURNTABLES } from './terrace';
 
 const blocked = (b: StaticBox, x: number, z: number, r = 0.4): boolean => b.y + b.hy > 0.3 && Math.abs(x - b.x) < b.hx + r && Math.abs(z - b.z) < b.hz + r;
 const overlaps = (b: StaticBox, f: { x: number; z: number; w: number; d: number }): boolean => Math.abs(b.x - f.x) < b.hx + f.w / 2 && Math.abs(b.z - f.z) < b.hz + f.d / 2;
@@ -45,5 +47,27 @@ describe('resort terrace', () => {
       expect(r).toBeGreaterThan(TERRACE_BAR.outer + 0.3);
       expect(r).toBeLessThan(TERRACE_BAR.canopy - 0.5);
     }
+  });
+});
+
+describe('terrace car ground', () => {
+  beforeAll(() => initPhysics());
+
+  it('stands cars on the turntables and down in the pool (not hovering over its water)', () => {
+    const physics = new PhysicsWorld(CITY);
+    for (const t of TURNTABLES) expect(physics.carGround(t.x + 1, t.z - 1).y).toBe(TURNTABLE.height);
+    expect(physics.carGround(TERRACE_POOL.x + 6, TERRACE_POOL.z).y).toBe(terracePoolFloor(TERRACE_POOL.x + 6));
+    expect(physics.carGround(TERRACE_POOL.x + 6, TERRACE_POOL.z).y).toBeLessThan(-1);
+  });
+
+  it("turns a point about a turntable the way a car's yaw turns", () => {
+    const t = TURNTABLES[0]!;
+    // A point straight ahead of a car facing yaw 0 (north, -Z) is straight ahead of it a turn later.
+    const yaw = TURNTABLE.spin * 2;
+    const at = turnOnTable(t, t.x, t.z - 2, 2);
+    expect(at.x).toBeCloseTo(t.x - Math.sin(yaw) * 2, 6);
+    expect(at.z).toBeCloseTo(t.z - Math.cos(yaw) * 2, 6);
+    expect(turntableAt(t.x + t.radius - 0.1, t.z)).toBe(t);
+    expect(turntableAt(t.x + t.radius + 0.1, t.z)).toBeUndefined();
   });
 });

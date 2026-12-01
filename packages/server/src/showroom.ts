@@ -1,0 +1,50 @@
+import { isDead, SHOWROOM_CARS, type Simulation } from '@game/shared';
+
+const SECOND = 30;
+/** How long a turntable car must be left alone elsewhere before it's back on its table. */
+export const SHOWROOM_RETURN_SECONDS = 60;
+/** Nobody within this of the car, or of its turntable, for it to go back (no car vanishing or appearing in view). */
+const ALONE = 80;
+/** Within this of its spot it's home (it turns there, so only distance counts). */
+const HOME = 1.5;
+const CHECK_TICKS = 30;
+
+/**
+ * The casino terrace's turntable supercars: once one has been driven off and left alone (no driver, nobody near it or
+ * the table) for SHOWROOM_RETURN_SECONDS, a fresh one is back on the turntable for the next thief. Wrecks go back
+ * through the wreck respawn instead.
+ */
+export class Showroom {
+  /** The tick each away car was last seen attended. */
+  private attended = new Map<number, number>();
+
+  constructor(private readonly sim: Simulation) {}
+
+  step(tick: number): void {
+    if (tick % CHECK_TICKS !== 0) return;
+    for (const c of SHOWROOM_CARS) {
+      const v = this.sim.vehicles.get(c.id);
+      if (!v || v.wrecked || !this.sim.spawns.has(c.id)) continue;
+      if (Math.hypot(v.x - c.x, v.z - c.z) < HOME) {
+        this.attended.delete(c.id);
+        continue;
+      }
+      if (v.driver || this.near(v.x, v.z) || this.near(c.x, c.z)) {
+        this.attended.set(c.id, tick);
+        continue;
+      }
+      const since = this.attended.get(c.id) ?? tick;
+      this.attended.set(c.id, since);
+      if (tick - since < SHOWROOM_RETURN_SECONDS * SECOND || this.sim.physics.boxBlocked(c.id, c.x, c.z, c.yaw)) continue;
+      const fresh = this.sim.respawnVehicle(c.id);
+      if (!fresh) continue;
+      this.sim.setVehicle(fresh);
+      this.attended.delete(c.id);
+    }
+  }
+
+  private near(x: number, z: number): boolean {
+    for (const p of this.sim.players.values()) if (!isDead(p) && Math.hypot(p.x - x, p.z - z) < ALONE) return true;
+    return false;
+  }
+}
