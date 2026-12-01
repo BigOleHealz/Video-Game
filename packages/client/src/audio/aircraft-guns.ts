@@ -13,18 +13,19 @@ export interface AircraftGunner {
 
 /** One voice of a round's report: a recording, its level and its playback rate. */
 export interface GunVoice {
-  name: 'turret' | 'turret-far';
+  name: 'chain' | 'chain-far' | 'cannon' | 'cannon-far';
   level: number;
   rate: number;
 }
 
 /**
- * The heavy machine gun's single shot, pitched down so each round is a deep thump: the chain gun lower and heavier
- * than the F-35's lighter, faster cannon. `body` is the lower copy laid under the report for weight.
+ * Each gun plays its real recording (an M230 round cut from recorded 600 rpm bursts; slices of an M61A2's burst for the
+ * cannon), unpitched: pitching a recording is what made the old take sound fake. The chain gun also gets a quiet
+ * copy a little lower under the report for the weight of a 30 mm round.
  */
-const VOICES: Record<GunKind, { rate: number; level: number; body: number }> = {
-  chain: { rate: 0.68, level: 1.35, body: 0.6 },
-  cannon: { rate: 0.9, level: 1.15, body: 0.5 },
+const VOICES: Record<GunKind, { near: 'chain' | 'cannon'; far: 'chain-far' | 'cannon-far'; level: number; body: number }> = {
+  chain: { near: 'chain', far: 'chain-far', level: 1.2, body: 0.3 },
+  cannon: { near: 'cannon', far: 'cannon-far', level: 1.1, body: 0 },
 };
 
 /**
@@ -39,9 +40,9 @@ export function gunVoices(kind: GunKind, distance: number, closing: number, roun
   const far = distantBlend(distance, 60, 260);
   const out: GunVoice[] = [];
   if (far < 1) {
-    out.push({ name: 'turret', level: v.level * (1 - far), rate: v.rate * doppler });
-    out.push({ name: 'turret', level: v.level * v.body * (1 - far), rate: v.rate * 0.62 * doppler });
+    out.push({ name: v.near, level: v.level * (1 - far), rate: doppler });
+    if (v.body > 0) out.push({ name: v.near, level: v.level * v.body * (1 - far), rate: 0.8 * doppler });
   }
-  if (far > 0 && round % 3 === 0) out.push({ name: 'turret-far', level: far * 1.6, rate: (kind === 'chain' ? 0.85 : 1) * doppler });
+  if (far > 0 && round % 3 === 0) out.push({ name: v.far, level: far * 1.6, rate: doppler });
   return out;
 }

@@ -320,11 +320,13 @@ describe('Casino', () => {
       }
       expect(room.casino.table.phase, `round ${i}`).not.toBe('betting');
       rounds++;
-      // Play the round out: stand for whoever is up until the next betting window.
+      // Play the round out: stand for whoever is up until the next betting window. This is ~130 ticks a round of
+      // nothing but the table, so only the casino ticks here: 600 rounds of whole-room steps took 10-20 s on CI and
+      // timed out on a busy runner. The bets above still go through whole-room steps.
       for (let guard = 0; guard < 3000 && room.casino.table.phase !== 'betting'; guard++) {
         const t = room.casino.table;
         if (t.phase === 'playing') room.casino.action(t.seats[t.active]!.player, Action.Stand, 0, room.tick);
-        room.step();
+        room.casino.step(++room.tick);
       }
     }
     expect(rounds).toBe(600);

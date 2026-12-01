@@ -20,7 +20,7 @@ Every recording in this folder comes from [Freesound](https://freesound.org) and
 
 The rocket motor's flight loop (`weapons/rocket-1`) is not a recording: it is synthesized by `tools/audio/rocket-loop.py` (filtered noise, motor crackle and flutter) and released under CC0 like the rest.
 
-The aircraft guns (the Apache's 30 mm chain gun and the F-35B's cannon, `weapons/turret-*`) play one of the heavy machine gun recordings above (FilmmakersManual, CC0) per round, pitched down and layered, at each gun's real rate (`weapons/chain-gun` is not used). Where their rounds land they use the bullet-hit recordings below.
+The aircraft guns (the Apache's 30 mm chain gun, `weapons/chain-*`, and the F-35B's cannon, `weapons/cannon-*`) are real recordings, all CC0 by qubodup or Seidhepriest and fetched through the LAION Freesound mirror: [m230 chain gun burst 1 to 4](https://freesound.org/people/qubodup/sounds/67560/) (ids 67560 to 67563, the M230 at about 600 rounds a minute, cut into one clip per round), [Mk 46 30mm gun - single shot](https://freesound.org/people/qubodup/sounds/162258/) and [Firing 25mm from LAVS during training](https://freesound.org/people/qubodup/sounds/162262/) (the far-field takes, low-passed at 2.2 kHz), and [M61A2 Minigun by Seidhepriest](https://freesound.org/people/Seidhepriest/sounds/611449/) (steady-burst slices for the cannon, as the F-35's GAU-22 fires too fast to play round by round). Built by `reference/tools/sfx-build/build_aircraft_guns.py`. Where their rounds land they use the bullet-hit recordings below.
 
 ## Bullet impacts, ricochets and metal hits (`impacts/`, explosions in `weapons/`)
 
