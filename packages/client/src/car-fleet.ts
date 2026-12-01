@@ -191,7 +191,24 @@ export function withPanes(g: THREE.BufferGeometry, cabin: Parameters<typeof pane
     const x = (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2)) / 3;
     const y = (pos.getY(t) + pos.getY(t + 1) + pos.getY(t + 2)) / 3;
     const z = (pos.getZ(t) + pos.getZ(t + 1) + pos.getZ(t + 2)) / 3;
-    const pane = paneAt(cabin, x, y, z) ?? -1;
+    // Which way the triangle faces settles side glass from screen glass better than position alone (a quarter
+    // window sits as near the sloped rear window as the side): sideways-facing glass is a side window.
+    const ax = pos.getX(t + 1) - pos.getX(t);
+    const ay = pos.getY(t + 1) - pos.getY(t);
+    const az = pos.getZ(t + 1) - pos.getZ(t);
+    const bx = pos.getX(t + 2) - pos.getX(t);
+    const by = pos.getY(t + 2) - pos.getY(t);
+    const bz = pos.getZ(t + 2) - pos.getZ(t);
+    const nx = ay * bz - az * by;
+    const ny = az * bx - ax * bz;
+    const nz = ax * by - ay * bx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    let pane = paneAt(cabin, x, y, z) ?? -1;
+    if (pane >= 0) {
+      const front = z < cabin.split;
+      if (Math.abs(nx) / l >= 0.6) pane = x < 0 ? (front ? 2 : 3) : front ? 4 : 5;
+      else if (Math.abs(nx) / l < 0.35) pane = z < (cabin.frontLow + cabin.rearLow) / 2 ? 0 : 1;
+    }
     panes[t] = panes[t + 1] = panes[t + 2] = pane;
   }
   flat.setAttribute('carPane', new THREE.BufferAttribute(panes, 1));

@@ -179,8 +179,8 @@ export function slumpBody(model: THREE.Object3D, side = 1): void {
     const upper = get(`Bip01_${s}_UpperArm`);
     const fore = get(`Bip01_${s}_Forearm`);
     // Arms hang: the upper arm swings down off the wheel, the forearm drops to the thigh.
-    if (upper) turnBone(upper, X, 0.5);
-    if (fore) turnBone(fore, X, 0.4);
+    if (upper) turnBone(upper, X, -0.7);
+    if (fore) turnBone(fore, X, -0.5);
   }
   model.updateMatrixWorld(true);
   model.userData.slumped = true;

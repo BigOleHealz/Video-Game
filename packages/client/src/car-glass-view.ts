@@ -416,7 +416,7 @@ export class CarGlassView {
         floor: car.y + (out < 0 ? Math.min(c.belt - 0.35, at.p[1] - 0.2) : 0.012),
         spin: (r() - 0.5) * 30,
         angle: r() * Math.PI * 2,
-        s: 0.012 + r() * 0.02,
+        s: 0.022 + r() * 0.025,
         age: 0,
         resting: false,
       };

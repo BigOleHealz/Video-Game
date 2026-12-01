@@ -39,9 +39,10 @@ describe('car glass view', () => {
     const c = CABINS[1]!;
     const side = panePoint(c, Pane.RearRight, 0.5, 0.5).p;
     const screen = panePoint(c, Pane.Windscreen, 0.5, 0.5).p;
-    const tri = (p: readonly number[]) => [p[0]!, p[1]!, p[2]!, p[0]!, p[1]! + 0.02, p[2]!, p[0]!, p[1]!, p[2]! + 0.02];
+    // A small triangle lying in the pane's plane (across it and up it).
+    const tri = (p: readonly number[], across: readonly number[], up: readonly number[]) => [p[0]!, p[1]!, p[2]!, p[0]! + across[0]! * 0.03, p[1]! + across[1]! * 0.03, p[2]! + across[2]! * 0.03, p[0]! + up[0]! * 0.03, p[1]! + up[1]! * 0.03, p[2]! + up[2]! * 0.03];
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute([...tri(side), ...tri(screen), ...tri([0.5, 0.5, -2.1])], 3));
+    g.setAttribute('position', new THREE.Float32BufferAttribute([...tri(side, [0, 0, 1], [0, 1, 0]), ...tri(screen, [1, 0, 0], [0, 1, 0.5]), ...tri([0.5, 0.5, -2.1], [1, 0, 0], [0, 1, 0])], 3));
     g.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     const tagged = withPanes(g, c);
     expect(Array.from(tagged.getAttribute('carPane').array)).toEqual([Pane.RearRight, Pane.RearRight, Pane.RearRight, Pane.Windscreen, Pane.Windscreen, Pane.Windscreen, -1, -1, -1]);
