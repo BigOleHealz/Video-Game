@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { DOOR_HEIGHT, furnitureExtent, LUMA_BAY, type Estate, type House, type HouseDoor, type HousePart, type HouseSurface, type SafeView } from '@game/shared';
+import { furnitureExtent, type Estate, type House, type HouseDoor, type HousePart, type HouseSurface, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import type { Kit } from './kit/kit-view';
+import { CasaLumaView } from './casa-luma-view';
 import { shadowProxy, type CasterPart } from './shadow-casters';
 
 /**
@@ -43,6 +44,9 @@ const MODELS: Record<string, string> = Object.fromEntries(
     'plant-potted',
   ].map((k) => [k, `props/estate/${k}`]),
 );
+
+/** A furniture kind's model id: Palazzo Mare's are bare names (MODELS), Casa Luma's name their folder ('casa/sofa'). */
+const modelOf = (kind: string): string | undefined => (kind.includes('/') ? `props/${kind}` : MODELS[kind]);
 
 // Colours (sRGB) per house and surface: the old game's palettes.
 const MARE = { stucco: 0xf2c9a1, stone: 0xecdfc6, slab: 0xf1e5ca, shutter: 0x5f8571, iron: 0x2c2b28, walnut: 0x5a3a28 };
@@ -127,6 +131,8 @@ function bucketOf(house: House, surface: HouseSurface): Bucket | null {
       return 'window';
     case 'roof':
       return house.id === 'palazzo' ? null : 'stucco';
+    default:
+      return null;
   }
 }
 
@@ -154,8 +160,8 @@ function colourOf(house: House, surface: HouseSurface): number {
   }
 }
 
-/** Facade dressing: Palazzo Mare's keystones, louvred shutters and Juliet rails; Casa Luma's mullions and curtains. */
-function dress(house: House, p: HousePart, buckets: Record<Bucket, Geo>, seed: { n: number }): void {
+/** Facade dressing: Palazzo Mare's keystones, louvred shutters and Juliet rails. */
+function dress(house: House, p: HousePart, buckets: Record<Bucket, Geo>): void {
   const f = p.face!;
   const along = f.alongX ? p.w : p.d;
   const at = (u: number, n: number, y: number, bucket: Bucket, sx: number, sy: number, sz: number, hex: number) => {
@@ -186,20 +192,6 @@ function dress(house: House, p: HousePart, buckets: Record<Bucket, Geo>, seed: {
     for (let u = -along / 2; u <= along / 2 + 0.01; u += along / 8) at(u, rail, p.bottom + 0.52, 'metal', 0.022, 0.86, 0.022, MARE.iron);
     return;
   }
-  // Casa Luma: bronze mullions every bay and rails top and bottom on glass; linen curtains drawn in some bays.
-  if (p.surface !== 'pane' && p.surface !== 'window') return;
-  const height = p.top - p.bottom;
-  const n = Math.max(1, Math.ceil(along / LUMA_BAY));
-  const bay = along / n;
-  for (let i = 0; i <= n; i++) at(-along / 2 + i * bay, 0, p.bottom + height / 2, 'metal', 0.062, height, 0.14, LUMA.bronze);
-  for (const y of [p.bottom + 0.04, p.top - 0.05]) at(0, 0, y, 'metal', along, 0.075, 0.14, LUMA.bronze);
-  if (height < 2) return;
-  for (let i = 0; i < n; i++) {
-    seed.n = (seed.n * 9301 + 49297) % 233280;
-    if (seed.n % 3 !== 1) continue;
-    const u = -along / 2 + (i + 0.5) * bay;
-    for (let k = 0; k < 4; k++) at(u - bay * 0.34 + k * 0.1, -out * (0.11 + 0.012 * (k % 2)), p.bottom + height / 2, 'linen', 0.12, height - 0.18, 0.038, k % 2 ? 0xd7c8a8 : 0xbbae92);
-  }
 }
 
 interface DoorLeaf {
@@ -229,6 +221,7 @@ export class EstateHousesView {
   private readonly glass: THREE.InstancedMesh;
   private readonly interiors = new Map<Estate, Interior>();
   private readonly pending = new Set<Estate>();
+  private readonly casa: CasaLumaView | null = null;
   private disposed = false;
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -241,14 +234,21 @@ export class EstateHousesView {
     private readonly estates: readonly Estate[],
     kit: Kit | null,
     private readonly assets: AssetLibrary | null,
-    private readonly opts: { drawDistance: number; lights: number; shadows: boolean },
+    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; tier: 'low' | 'medium' | 'high' },
   ) {
     this.group.name = 'estate-houses';
     this.shell.name = 'estate-houses:shell';
     this.group.add(this.shell);
+    const casa = estates.find((e) => e.house.id === 'casa');
+    if (casa) {
+      this.casa = new CasaLumaView(casa.house, kit, assets, { tier: opts.tier });
+      this.shell.add(this.casa.group);
+    }
     const buckets = Object.fromEntries((['stucco', 'plaster', 'floor', 'worktop', 'wood', 'metal', 'pane', 'window', 'linen'] as Bucket[]).map((b) => [b, new Geo()])) as Record<Bucket, Geo>;
     const seed = { n: 7 };
     for (const { house } of estates) {
+      // Casa Luma draws itself (casa-luma-view.ts).
+      if (house.id === 'casa') continue;
       for (const p of house.parts) {
         const bucket = bucketOf(house, p.surface);
         if (!bucket) continue;
@@ -256,21 +256,7 @@ export class EstateHousesView {
         const glow = p.surface === 'window' ? [0.55 + 0.45 * ((seed.n = (seed.n * 9301 + 49297) % 233280) / 233280), 0, 0] : null;
         const rgb = glow ? (glow as [number, number, number]) : linear(colourOf(house, p.surface));
         buckets[bucket].box(p.x - p.w / 2, p.bottom, p.z - p.d / 2, p.x + p.w / 2, p.top, p.z + p.d / 2, rgb);
-        if (p.face) dress(house, p, buckets, seed);
-      }
-      if (house.id === 'casa') {
-        // Teak fins over each wing's stone end wall, and a charcoal fascia round the floating roof.
-        for (const p of house.parts.filter((q) => q.surface === 'stone' && q.face?.alongX && q.d < 0.4 && q.top < 5)) {
-          for (let s = 0; s < 11; s++) buckets.wood.box(p.x - 2.7 + s * 0.51 - 0.075, 0.4, p.z + 0.28, p.x - 2.7 + s * 0.51 + 0.075, 3.85, p.z + 0.54, linear(LUMA.teak));
-        }
-        const roof = house.parts.find((q) => q.surface === 'slab' && q.top > 7)!;
-        const [w, e, n, s] = [roof.x - roof.w / 2, roof.x + roof.w / 2, roof.z - roof.d / 2, roof.z + roof.d / 2];
-        const y0 = roof.bottom - 0.04;
-        const y1 = roof.top + 0.04;
-        buckets.metal.box(w - 0.05, y0, n - 0.05, e + 0.05, y1, n, linear(LUMA.charcoal));
-        buckets.metal.box(w - 0.05, y0, s, e + 0.05, y1, s + 0.05, linear(LUMA.charcoal));
-        buckets.metal.box(w - 0.05, y0, n, w, y1, s, linear(LUMA.charcoal));
-        buckets.metal.box(e, y0, n, e + 0.05, y1, s, linear(LUMA.charcoal));
+        if (p.face) dress(house, p, buckets);
       }
     }
     const material = (bucket: Bucket): THREE.Material => {
@@ -336,7 +322,8 @@ export class EstateHousesView {
    * Each frame: draw within the draw distance, build or free interiors by the camera's distance, and open the doors
    * for the people standing at them.
    */
-  update(dt: number, camera: { x: number; z: number }, people: readonly { x: number; z: number }[]): void {
+  update(dt: number, camera: { x: number; z: number }, people: readonly { x: number; y?: number; z: number }[]): void {
+    this.casa?.update(camera);
     this.lastCamera.x = camera.x;
     this.lastCamera.z = camera.z;
     let nearest = Infinity;
@@ -355,7 +342,7 @@ export class EstateHousesView {
     let moved = false;
     for (const leaf of this.leaves) {
       const { door } = leaf;
-      const someone = people.some((p) => Math.abs(p.x - door.x) < DOOR_REACH && Math.abs(p.z - door.z) < DOOR_REACH && Math.hypot(p.x - door.x, p.z - door.z) < DOOR_REACH);
+      const someone = people.some((p) => (p.y === undefined || Math.abs(p.y - (door.bottom ?? 0)) < 2) && Math.abs(p.x - door.x) < DOOR_REACH && Math.abs(p.z - door.z) < DOOR_REACH && Math.hypot(p.x - door.x, p.z - door.z) < DOOR_REACH);
       const target = someone ? 1 : 0;
       if (leaf.open === target) continue;
       leaf.open += Math.sign(target - leaf.open) * Math.min(Math.abs(target - leaf.open), dt * DOOR_RATE);
@@ -401,14 +388,16 @@ export class EstateHousesView {
       }
       this.q.setFromAxisAngle(this.up, angle);
       const [sx, sz] = door.alongX ? [width - 0.02, 0.06] : [0.06, width - 0.02];
-      this.p.set(centre.x, DOOR_HEIGHT / 2, centre.z);
-      this.s.set(sx, DOOR_HEIGHT - 0.02, sz);
+      const height = door.height;
+      const base = door.bottom ?? 0;
+      this.p.set(centre.x, base + height / 2, centre.z);
+      this.s.set(sx, height - 0.02, sz);
       // Frames: Palazzo Mare's are walnut with glazing; Casa Luma's are slim bronze edges round a glass panel.
       if (door.kind === 'swing') this.frames.setMatrixAt(i, this.m.compose(this.p, this.q, this.s));
-      else this.frames.setMatrixAt(i, this.m.compose(this.p, this.q, this.s.set(door.alongX ? 0.05 : 0.07, DOOR_HEIGHT - 0.02, door.alongX ? 0.07 : 0.05)).premultiply(new THREE.Matrix4().makeTranslation(across.x * half * (width / 2 - 0.03), 0, across.z * half * (width / 2 - 0.03))));
+      else this.frames.setMatrixAt(i, this.m.compose(this.p, this.q, this.s.set(door.alongX ? 0.05 : 0.07, height - 0.02, door.alongX ? 0.07 : 0.05)).premultiply(new THREE.Matrix4().makeTranslation(across.x * half * (width / 2 - 0.03), 0, across.z * half * (width / 2 - 0.03))));
       const inset = door.kind === 'swing' ? 0.2 : 0.04;
-      this.s.set(door.alongX ? width - inset * 2 : 0.07, DOOR_HEIGHT - inset * 2.4, door.alongX ? 0.07 : width - inset * 2);
-      this.p.set(centre.x, DOOR_HEIGHT / 2 + (door.kind === 'swing' ? 0.1 : 0), centre.z);
+      this.s.set(door.alongX ? width - inset * 2 : 0.07, height - inset * 2.4, door.alongX ? 0.07 : width - inset * 2);
+      this.p.set(centre.x, base + height / 2 + (door.kind === 'swing' ? 0.1 : 0), centre.z);
       this.glass.setMatrixAt(i, this.m.compose(this.p, this.q, this.s));
     });
     this.frames.instanceMatrix.needsUpdate = true;
@@ -435,7 +424,7 @@ export class EstateHousesView {
     if (this.assets) {
       const models = await Promise.all(
         estate.house.furniture.map(async (f) => {
-          const id = MODELS[f.kind];
+          const id = modelOf(f.kind);
           if (!id || !this.assets!.has(id)) return null;
           const model = await this.assets!.instantiate(id).catch(() => null);
           if (!model) return null;
@@ -493,7 +482,13 @@ export class EstateHousesView {
     for (const d of interior.disposables) d.dispose();
   }
 
+  /** 0 by day, 1 at night: Casa Luma's lights. */
+  setNight(night: number): void {
+    this.casa?.setNight(night);
+  }
+
   dispose(): void {
+    this.casa?.dispose();
     this.disposed = true;
     for (const interior of this.interiors.values()) this.free(interior);
     this.interiors.clear();

@@ -130,7 +130,7 @@ export class BankBuildingView {
     const lamps = m.plain(0xfff1d8, { roughness: 0.5, emissive: 0xffd7a0, emissiveIntensity: 0 });
     this.night = { lamps, upper };
     const b = new MergeBuilder();
-    const surface: Record<HouseSurface, THREE.Material | null> = {
+    const surface: Partial<Record<HouseSurface, THREE.Material | null>> = {
       stone: travertine,
       slab: travertine,
       stucco: travertine,

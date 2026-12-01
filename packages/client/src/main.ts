@@ -316,7 +316,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   let causeway: Causeway | null = null;
   let baseView: BaseView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
-  let dockWake: { x: number; z: number; r: number; wake: () => void } | null = null;
+  let dockWake: { decks: readonly { west: number; east: number; north: number; south: number }[]; wake: () => void } | null = null;
   /** Shared by every cell, so the debug hook (and later a settings change) can move the switch. */
   const lod = { distance: profile.lodDistance };
   if (kit) {
@@ -335,15 +335,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     world.scene.add(streamer.group);
     const streets = buildStreets(layout, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand'), grass: kit.material('grass') });
     skin = new ChunkSkin(kit, layout, sim.destruction);
-    // The East Quay marina's timber: deck boards, pilings, cleats, fenders, ladders.
+    // The docks' timber (the East Quay marina, Casa Luma's private dock): deck boards, pilings, cleats, fenders, ladders.
     const docks = buildDocks(layout, { deck: kit.material('deck'), timber: kit.material('piling') });
     world.scene.add(streets.group, skin.group, docks.group);
-    const dockBounds = new THREE.Box3().setFromObject(docks.group).getBoundingSphere(new THREE.Sphere());
-    // Its textures and fittings (cleats, ladders) download once the camera comes within drawing range.
+    // Their textures and fittings (cleats, ladders) download once the camera comes within drawing range of any deck.
     dockWake = {
-      x: dockBounds.center.x,
-      z: dockBounds.center.z,
-      r: dockBounds.radius,
+      decks: layout.lands.filter((l) => l.piled),
       wake: () => {
         void kit.wake('deck');
         void kit.wake('piling');
@@ -429,7 +426,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     ESTATES.filter((e) => housesHere.includes(e.house) && e.id !== 'palazzo'),
     kit,
     haveAssets ? assets : null,
-    { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low' },
+    { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low', tier: profile.tier },
   );
   world.scene.add(estateHouses.group);
   disposers.push(() => estateHouses.dispose());
@@ -2082,7 +2079,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       refracted.position.y = underwater.group.visible ? -0.6 : 0;
     }
     world.follow(target, camera);
-    if (dockWake && Math.hypot(camera.position.x - dockWake.x, camera.position.z - dockWake.z) - dockWake.r < profile.drawDistance) {
+    const cx = camera.position.x;
+    const cz = camera.position.z;
+    if (dockWake && dockWake.decks.some((d) => Math.hypot(Math.max(d.west - cx, 0, cx - d.east), Math.max(d.north - cz, 0, cz - d.south)) < profile.drawDistance)) {
       dockWake.wake();
       dockWake = null;
     }
@@ -2530,6 +2529,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
     kit?.setNight(world.night);
+    estateHouses.setNight(world.night);
     palazzo?.setNight(world.night);
     lanternPark?.setNight(world.night);
     skin?.setNight(world.night);
@@ -2593,7 +2593,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
       input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
       input.touch.reloadLabel = !me.ride && hoops.isPlaying(playerId) ? 'PASS' : '';
-      estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car);
+      estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, predictor.state.y);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
       sprintView.frame(!!car && nearSprintStart(predictor.state.x, predictor.state.z));
       zombieUi.frame(estimatedTick);
