@@ -16,6 +16,7 @@
     "sharp": "^0.35.6"
   },
   "devDependencies": {
+    "@dimforge/rapier3d-deterministic-compat": "0.21.0",
     "@types/node": "^22.19.0",
     "tsx": "^4.23.15"
   }
