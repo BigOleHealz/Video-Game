@@ -578,6 +578,21 @@ export class Effects {
     }
   }
 
+  /** Air let go by a sinking hull at (x, y, z), spread across `width`: bubbles that rise to the surface. */
+  bubbles(x: number, y: number, z: number, n: number, width: number): void {
+    for (let i = 0, m = this.count(n); i < m; i++) {
+      const from = Math.min(WATER_LEVEL - 0.1, y + 0.4 + this.r() * 1.2);
+      if (WATER_LEVEL - from < 0.05) continue;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: x + (this.r() - 0.5) * width * 2, y: from, z: z + (this.r() - 0.5) * width * 2, vx: 0, vy: 0.8 + this.r() * 0.8, vz: 0,
+        life: Math.max(0.2, (WATER_LEVEL - from) / 1.2), s0: 0.08, s1: 0.24, alpha: 0.7, lift: 0.6, drag: 0.6, spin: 0, floor: -30,
+      });
+      s.c0.set(0xe8f2f6);
+      s.c1.set(0xffffff);
+    }
+  }
+
   /** Pale smoke rolling off the rear tyres while they spin or slide, thickest in a standing burnout. */
   private tyres(c: CarState, dt: number): void {
     const level = c.wrecked ? 0 : tyreLevel(c.lateral ?? 0, c.speed ?? 0, c.wheelspin);

@@ -77,7 +77,7 @@ export class TouchState {
   reloadLabel = '';
   /** Set by the game each frame: what's in hand, for the button labels and which buttons show. */
   weapon = { name: '', melee: false, scope: false };
-  /** The SCOPE button is a toggle (holding it would tie up the thumb that aims). */
+  /** The AIM button (down the sights) is a toggle: holding it would tie up the thumb that aims. `weapon.scope` says the gun has sights. */
   scope = false;
   /** Look deltas accumulated since the last read, in pixels. */
   lookDx = 0;

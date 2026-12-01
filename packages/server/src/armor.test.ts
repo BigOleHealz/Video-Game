@@ -122,6 +122,30 @@ describe('tank', () => {
 });
 
 describe('Humvee', () => {
+  it('drives on the car physics: heavy off the line, but it gets going', () => {
+    const room = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0, police: false, cruisers: false, drawbridges: false });
+    const a = room.addPlayer();
+    room.step();
+    const h = [...room.sim.vehicles.values()].find(isHumvee)!;
+    let seq = 0;
+    const send = (input: Partial<InputCommand> = {}, ticks = 1): void => {
+      for (let i = 0; i < ticks; i++) {
+        room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: 0, view: room.tick, buttons: 0, ...input }]);
+        room.step();
+      }
+    };
+    room.sim.setPlayer(a.id, { x: h.x, y: h.y, z: h.z + 2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100 });
+    send({ buttons: Buttons.Use });
+    send({}, 3);
+    expect(room.sim.players.get(a.id)!.vehicle).toBe(h.id);
+    const humvee = onRoad(room, h, 35);
+    send({ moveZ: -1 }, 90);
+    expect(humvee.z).toBeLessThan(20);
+    expect(Math.abs(humvee.speed)).toBeGreaterThan(8);
+    expect(Math.abs(humvee.speed)).toBeLessThan(20);
+  });
+
+
   it('takes about a third of a rifle round\'s damage', () => {
     const room = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0, police: false, cruisers: false });
     const h = [...room.sim.vehicles.values()].find(isHumvee)!;

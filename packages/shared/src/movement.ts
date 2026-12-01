@@ -136,7 +136,15 @@ export const Buttons = {
   Crouch: 1 << 11,
   /** Edge event: Z (or the touch PRONE button) went down: down onto the belly, or back up. */
   Prone: 1 << 12,
+  /**
+   * Held: aiming down the sights (right-click toggles it on foot, as does the touch AIM button). Sent with Aim. The view
+   * goes through the gun's sights, shots leave from the eye (combat.aimRay) and the walk slows to ADS_SPEED.
+   */
+  Sights: 1 << 13,
 } as const;
+
+/** Top speed (m/s) aiming down the sights: a steady walk, so the sights don't bounce about. Sprinting is ignored. */
+export const ADS_SPEED = 1.9;
 
 /** Firing or aiming on foot: the body turns to face the aim instead of the direction of travel, so the gun points where the shots go. */
 export const FACE_AIM = Buttons.Fire | Buttons.Aim;
@@ -156,7 +164,8 @@ export function stepPlayer(state: PlayerState, input: InputCommand, dt: number, 
   const length = Math.hypot(input.moveX, input.moveZ);
   const scale = length > 1 ? 1 / length : 1;
   // `gait` is a crouch or a crawl's top speed (stance.ts), in place of the walk, run and sprint.
-  const speed = speedScale * (gait ?? (input.buttons & Buttons.Sprint ? SPRINT_SPEED : input.buttons & Buttons.Walk ? WALK_SPEED : RUN_SPEED));
+  let speed = speedScale * (gait ?? (input.buttons & Buttons.Sprint ? SPRINT_SPEED : input.buttons & Buttons.Walk ? WALK_SPEED : RUN_SPEED));
+  if (input.buttons & Buttons.Sights) speed = Math.min(speed, ADS_SPEED * speedScale);
   // Move input is relative to the camera yaw.
   const sin = Math.sin(input.yaw);
   const cos = Math.cos(input.yaw);

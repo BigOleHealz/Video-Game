@@ -120,11 +120,26 @@ const HARBOR_BUILDINGS: Footprint[] = [
   { id: 'market-2', kind: 'market', x: 15, z: -177, w: 14, d: 16, h: 8 },
 ];
 
-/** Lantern Point's loop: the outer avenues end at the outer streets' far curbs, and the streets at the avenues'. */
+/**
+ * Lantern Point's roads. The two waterfront estates take the island's corners: Casa Luma the south-west (to the west
+ * and south shores) and Palazzo Mare the north-east (to the north and east shores), so the loop is cut back there:
+ * - avenue 0 and the middle street (z -437, x -54..54) run whole;
+ * - the west avenue (x -49) runs from the north street's far kerb to the middle street's far kerb;
+ * - the east avenue (x 49) runs from the middle street's far kerb to the south street's far kerb;
+ * - the north street (z -484) runs from x -54 to avenue 0's far kerb, the south street (z -388) from avenue 0's far
+ *   kerb to x 54.
+ * Every end is a T into a through road (or a corner), so none runs into the bay and traffic has no dead ends.
+ */
 const LANTERN_TOP = LANTERN_STREETS_Z[0]! - ROAD_WIDTH / 2;
+const [LANTERN_NORTH_ST, LANTERN_MID_ST, LANTERN_SOUTH_ST] = LANTERN_STREETS_Z as [number, number, number];
+const [LANTERN_WEST_AV, LANTERN_EAST_AV] = LANTERN_AVENUES_X as [number, number];
+const HALF_ROAD = ROAD_WIDTH / 2;
 const LANTERN_ROADS: Road[] = [
-  ...LANTERN_AVENUES_X.map((at): Road => ({ axis: 'ns', at, width: ROAD_WIDTH, from: LANTERN_TOP, to: LANTERN_STREETS_Z[2]! + ROAD_WIDTH / 2 })),
-  ...LANTERN_STREETS_Z.map((at): Road => ({ axis: 'ew', at, width: ROAD_WIDTH, from: LANTERN_AVENUES_X[0]! - ROAD_WIDTH / 2, to: LANTERN_AVENUES_X[1]! + ROAD_WIDTH / 2 })),
+  { axis: 'ns', at: LANTERN_WEST_AV, width: ROAD_WIDTH, from: LANTERN_TOP, to: LANTERN_MID_ST + HALF_ROAD },
+  { axis: 'ns', at: LANTERN_EAST_AV, width: ROAD_WIDTH, from: LANTERN_MID_ST - HALF_ROAD, to: LANTERN_SOUTH_ST + HALF_ROAD },
+  { axis: 'ew', at: LANTERN_NORTH_ST, width: ROAD_WIDTH, from: LANTERN_WEST_AV - HALF_ROAD, to: HALF_ROAD },
+  { axis: 'ew', at: LANTERN_MID_ST, width: ROAD_WIDTH, from: LANTERN_WEST_AV - HALF_ROAD, to: LANTERN_EAST_AV + HALF_ROAD },
+  { axis: 'ew', at: LANTERN_SOUTH_ST, width: ROAD_WIDTH, from: -HALF_ROAD, to: LANTERN_EAST_AV + HALF_ROAD },
 ];
 
 /**

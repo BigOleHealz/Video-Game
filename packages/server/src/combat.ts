@@ -2,6 +2,7 @@ import {
   bailDamage,
   fallDamage,
   aimRay,
+  sightsAtEye,
   driveByRay,
   DRIVE_BY_WEAPON,
   type WeaponDef,
@@ -133,6 +134,8 @@ export interface Arms {
   /** In a tank: the tick the main gun is loaded again, and the coax machine gun's next round. */
   cannonReady?: number;
   coaxNext?: number;
+  /** On foot, aiming down the sights of a gun that has them (Buttons.Sights). Sent, so others draw the gun at the eye. */
+  sights?: boolean;
 }
 
 /** The coax machine gun's damage and range (its rate is COAX_INTERVAL, shared tank.ts). */
@@ -263,6 +266,7 @@ export class Combat {
       return;
     }
     arms.driveBy = !!seat && !p.down && (input.buttons & Buttons.Aim) !== 0 && (arms.owned & weaponBit(DRIVE_BY_WEAPON)) !== 0;
+    arms.sights = !p.vehicle && !p.down && (input.buttons & Buttons.Sights) !== 0 && !!WEAPONS[arms.weapon]?.ads;
     if (p.vehicle && !arms.driveBy) return;
     const slot = arms.driveBy ? DRIVE_BY_WEAPON : arms.weapon;
     const weapon = WEAPONS[slot]!;
@@ -289,7 +293,7 @@ export class Combat {
       if (arms.ammo[slot]! <= 0) this.reload(arms, slot, tick);
       return;
     }
-    const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
+    const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p), arms.sights && sightsAtEye(slot));
     // Straight ahead out of a car is its own windscreen: the trigger does nothing there.
     if (!ray) return;
     if (arms.ammo[slot]! <= 0) {

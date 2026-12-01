@@ -18,10 +18,17 @@ import {
   WEAPONS,
   WRECK_RESPAWN_TICKS,
   type InputCommand,
+  PropKind,
 } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
+
+/** Takes the street's palms and signal poles (shared props.ts) out of a scene that isn't about them. */
+function clearPoles(room: Room): void {
+  for (const q of room.sim.props.props) if (q.kind === PropKind.Palm || q.kind === PropKind.Signal) room.sim.physics.setPropStanding(q.id, false);
+}
+
 
 const CAR = MAINLAND.vehicles[0]!;
 const stand = (room: Room, id: number, x: number, z: number) => room.sim.setPlayer(id, { x, y: 0, z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
@@ -196,6 +203,8 @@ describe('vehicle damage', () => {
     const { room, run, car } = scene();
     const tower = MAINLAND.buildings.find((x) => x.id === 'hero-810')!;
     const x = tower.x - tower.w / 2 - 30;
+    // Two cars and nothing else: the palms and signal poles at the corner would take part of the hit.
+    clearPoles(room);
     // Car 1 heads east (+X); car 2 faces north (-Z) across its path, so its left side faces car 1.
     room.sim.setVehicle({ ...createVehicle(1, x, tower.z, -Math.PI / 2), speed: 20, health: VEHICLE_HEALTH });
     room.sim.setVehicle({ ...createVehicle(2, x + 9, tower.z, 0), health: VEHICLE_HEALTH });

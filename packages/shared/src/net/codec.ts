@@ -129,6 +129,8 @@ export interface PlayerSnapshot {
   stanceTicks?: number;
   /** At the wheel with the sidearm out of the window (drive-by.ts): the yaw they aim along. Left out otherwise. */
   driveBy?: number;
+  /** Aiming down their gun's sights (Buttons.Sights): everyone draws the gun up at the eye. Left out when not. */
+  sights?: boolean;
 }
 
 /** A shot fired since the last snapshot, for tracers and hit effects. `target` is the player hit, 0 for none. */
@@ -518,7 +520,8 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, p.jack ?? 0); o += 2;
       view.setUint8(o++, Math.max(0, Math.min(255, p.jackTicks ?? 0)));
       view.setInt8(o++, Math.max(-127, Math.min(127, Math.round((p.aim ?? 0) * AIM_SCALE))));
-      view.setUint8(o++, ((p.stance ?? 0) & 3) | (Math.max(0, Math.min(63, p.stanceTicks ?? 0)) << 2));
+      // Stance in the low 2 bits, ticks getting down or up (at most 18) in the next 5, aiming down the sights in the top one.
+      view.setUint8(o++, ((p.stance ?? 0) & 3) | (Math.max(0, Math.min(31, p.stanceTicks ?? 0)) << 2) | (p.sights ? 0x80 : 0));
       if (p.driveBy !== undefined) {
         view.setUint16(o, quantYaw(p.driveBy)); o += 2;
       }
@@ -769,7 +772,8 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       if (aim) player.aim = aim;
       const stance = view.getUint8(o++);
       if (stance & 3) player.stance = stance & 3;
-      if (stance >> 2) player.stanceTicks = stance >> 2;
+      if ((stance >> 2) & 31) player.stanceTicks = (stance >> 2) & 31;
+      if (stance & 0x80) player.sights = true;
       if (flags & 0x20) {
         need(DRIVE_BY_BYTES + (count - 1 - i) * PLAYER_BYTES);
         player.driveBy = yawFrom(view.getUint16(o)); o += 2;

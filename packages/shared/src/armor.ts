@@ -34,9 +34,9 @@ export const HUMVEE_SPEC: CarSpec = { id: 'humvee', mass: 2700, inertia: inertia
 
 /**
  * The tank's mass and inertia for contacts (a 60 t hull: cars bounce off it, it pushes them). Its driving isn't on
- * the tyre model, so the drive numbers here are unused; tank.ts has the tracks.
+ * the tyre model, so the drive numbers here are unused; tank.ts has the tracks. It rolls over trees and snaps them (Simulation.snapsTrees).
  */
-export const TANK_SPEC: CarSpec = { id: 'tank', mass: 60000, inertia: inertia(60000, TANK), driveForce: 0, power: 0, brakeForce: 0, maxSpeed: 0, spinAt: Infinity };
+export const TANK_SPEC: CarSpec = { id: 'tank', mass: 60000, inertia: inertia(60000, TANK), driveForce: 0, power: 0, brakeForce: 0, maxSpeed: 0, spinAt: Infinity, snapsTrees: true };
 
 export const isTank = (v: { model?: number }): boolean => v.model === VehicleModel.Tank;
 export const isHumvee = (v: { model?: number }): boolean => v.model === VehicleModel.Humvee;
