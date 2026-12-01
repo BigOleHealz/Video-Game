@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { RoomLights } from './room-lights';
 import { furnitureExtent, type Estate, type House, type HouseDoor, type HousePart, type HouseSurface, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import type { Kit } from './kit/kit-view';
@@ -230,18 +231,21 @@ export class EstateHousesView {
   private readonly up = new THREE.Vector3(0, 1, 0);
   private safes: readonly SafeView[] = [];
 
+  private readonly roomLights: RoomLights | null;
+
   constructor(
     private readonly estates: readonly Estate[],
     kit: Kit | null,
     private readonly assets: AssetLibrary | null,
-    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; tier: 'low' | 'medium' | 'high' },
+    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; tier: 'low' | 'medium' | 'high'; outdoor?: readonly THREE.Light[] },
   ) {
+    this.roomLights = opts.outdoor ? new RoomLights(opts.outdoor) : null;
     this.group.name = 'estate-houses';
     this.shell.name = 'estate-houses:shell';
     this.group.add(this.shell);
     const casa = estates.find((e) => e.house.id === 'casa');
     if (casa) {
-      this.casa = new CasaLumaView(casa.house, kit, assets, { tier: opts.tier });
+      this.casa = new CasaLumaView(casa.house, kit, assets, { tier: opts.tier, roomLights: this.roomLights });
       this.shell.add(this.casa.group);
     }
     const buckets = Object.fromEntries((['stucco', 'plaster', 'floor', 'worktop', 'wood', 'metal', 'pane', 'window', 'linen'] as Bucket[]).map((b) => [b, new Geo()])) as Record<Bucket, Geo>;
@@ -262,7 +266,11 @@ export class EstateHousesView {
     const material = (bucket: Bucket): THREE.Material => {
       const named: Partial<Record<Bucket, string>> = { stucco: 'stucco', plaster: 'plaster', floor: 'tile', metal: 'metal', pane: 'shopglass', window: 'glass' };
       const name = named[bucket];
-      if (kit && name && kit.materials.has(name)) return kit.material(name);
+      if (kit && name && kit.materials.has(name)) {
+        const material = kit.material(name).clone();
+        this.owned.push(material);
+        return material;
+      }
       const m =
         bucket === 'pane'
           ? new THREE.MeshStandardNodeMaterial({ color: 0x9fb6bd, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.28, depthWrite: false })
@@ -310,6 +318,7 @@ export class EstateHousesView {
     this.frames.frustumCulled = this.glass.frustumCulled = false;
     this.shell.add(this.frames, this.glass);
     this.placeLeaves();
+    this.roomLights?.own(this.shell);
   }
 
   /** The safes as the server last sent them. */
@@ -446,6 +455,7 @@ export class EstateHousesView {
               mesh.receiveShadow = true;
             }
           });
+          this.roomLights?.shared(model, disposables);
           return model;
         }),
       );
@@ -470,6 +480,8 @@ export class EstateHousesView {
       return;
     }
     this.interiors.set(estate, interior);
+    this.roomLights?.setRoom([...this.interiors.values()].flatMap((i) => i.group.children.filter((o): o is THREE.Light => (o as THREE.Light).isLight)));
+    this.roomLights?.own(group);
     this.group.add(group);
   }
 
@@ -485,6 +497,7 @@ export class EstateHousesView {
 
   private free(interior: Interior): void {
     interior.group.removeFromParent();
+    this.roomLights?.setRoom([...this.interiors.values()].filter((i) => i !== interior).flatMap((i) => i.group.children.filter((o): o is THREE.Light => (o as THREE.Light).isLight)));
     // Model clones share the asset cache's geometry and materials; only what this view made is freed.
     for (const d of interior.disposables) d.dispose();
   }
