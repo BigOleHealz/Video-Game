@@ -43,9 +43,14 @@ describe('Lantern Point estate grounds', () => {
     // Palazzo Mare: from the south street's sidewalk, through the gate, up the drive to the front door (25, -453.8).
     const palazzo = walk(sim, 25, -442, 25, -453.8, 10);
     expect(Math.hypot(palazzo.x - 25, palazzo.z + 453.8)).toBeLessThan(0.6);
-    // Casa Luma: from its south street, through the gate and the court between the pools, to the door (-25, -417.8).
-    const luma = walk(sim, -25, -394, -25, -417.8, 12);
-    expect(Math.hypot(luma.x + 25, luma.z + 417.8)).toBeLessThan(0.6);
+    // Casa Luma: from the middle street's sidewalk, through the north gate, round the motor court's fountain,
+    // then west through the entrance door (x -25, z -411.2..-408.2) into the great room.
+    const court = walk(sim, -17, -432, -21.8, -418, 12);
+    expect(Math.hypot(court.x + 21.8, court.z + 418)).toBeLessThan(0.6);
+    const door = walk(sim, court.x, court.z, -22.4, -409.7, 8);
+    expect(Math.hypot(door.x + 22.4, door.z + 409.7)).toBeLessThan(0.6);
+    const inside = walk(sim, door.x, door.z, -28, -409.7, 6);
+    expect(Math.hypot(inside.x + 28, inside.z + 409.7)).toBeLessThan(0.6);
     sim.dispose();
   });
 

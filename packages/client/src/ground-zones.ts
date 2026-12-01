@@ -1,8 +1,8 @@
 import {
+  CASA_LOT,
   CASINO_GARDEN,
   createRng,
   CUL_DE_SAC_RADIUS,
-  EAST_QUAY,
   MARKET_ALLEY,
   PALMA_QUAY,
   MILITARY_ISLAND,
@@ -23,7 +23,8 @@ const APRON = 1.5;
 const RESERVED: readonly Rect[] = [
   [-41, -476, -8, -445],
   [8, -476, 41, -445],
-  [-41, -429, -8, -396],
+  // Casa Luma's lot lays its own lawns, paving, terrace and palms (casa-luma-view.ts).
+  [CASA_LOT.west, CASA_LOT.north, CASA_LOT.east, CASA_LOT.south],
   [MARKET_ALLEY.west - 3, MARKET_ALLEY.north - 3, MARKET_ALLEY.east + 3, MARKET_ALLEY.south + 3],
   [PELICAN_PUMPS.x - 18, PELICAN_PUMPS.z - 8, PELICAN_PUMPS.x + 8, PELICAN_PUMPS.z + 8],
   // The casino's formal garden lays its own paving, beds and palms.
@@ -60,7 +61,7 @@ const grids = new WeakMap<BlockLayout, Grid>();
 export function openGround(layout: BlockLayout): Grid {
   const cached = grids.get(layout);
   if (cached) return cached;
-  const lands = layout.lands.filter((l) => l.kind === 'land' && !EAST_QUAY.includes(l) && l.name !== PALMA_QUAY.name && l.name !== MILITARY_ISLAND.name);
+  const lands = layout.lands.filter((l) => l.kind === 'land' && !l.piled && l.name !== PALMA_QUAY.name && l.name !== MILITARY_ISLAND.name);
   const x0 = Math.floor(Math.min(...lands.map((l) => l.west)));
   const z0 = Math.floor(Math.min(...lands.map((l) => l.north)));
   const cols = Math.ceil(Math.max(...lands.map((l) => l.east)) - x0) / CELL;
@@ -176,7 +177,7 @@ export function groundPalmPoses(layout: BlockLayout, spacing = 14): { x: number;
     const nz = Math.max(1, Math.floor((s - n) / spacing));
     for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) push(w + ((a + 0.5) * (e - w)) / nx, n + ((b + 0.5) * (s - n)) / nz);
   }
-  const lands = layout.lands.filter((l) => l.kind === 'land' && !EAST_QUAY.includes(l) && l.name !== PALMA_QUAY.name && l.name !== MILITARY_ISLAND.name);
+  const lands = layout.lands.filter((l) => l.kind === 'land' && !l.piled && l.name !== PALMA_QUAY.name && l.name !== MILITARY_ISLAND.name);
   for (const e of shoreEdges(layout.lands)) {
     // Along this island's own seawalls only (not the beach, the quay or the docks).
     const inward = -e.out * 2;

@@ -47,6 +47,7 @@ export * from './fall';
 export * from './bail';
 export * from './stance';
 export * from './swim';
+export * from './swim-pools';
 export * from './boat';
 export * from './marine';
 export * from './spearfish';

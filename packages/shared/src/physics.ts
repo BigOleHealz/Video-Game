@@ -7,7 +7,8 @@ import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
-import { beachClubFloor, CLUB_DECK_SLABS, CLUB_PIT, CLUB_POOL_FLOORS, CLUB_STAGE, CLUB_STATICS, type Pit } from './leisure/beach-club';
+import { beachClubFloor, CLUB_DECK_SLABS, CLUB_STAGE, CLUB_STATICS, type Pit } from './leisure/beach-club';
+import { SWIM_POOLS } from './swim-pools';
 import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
@@ -159,8 +160,9 @@ export class PhysicsWorld {
     // A ground slab under each land, and a seawall along every shore (not where lands join, so the
     // causeway connects): from the bay floor up to a parapet people can't step over and cars can't
     // drive through. Swimmers climb out over it and walkers vault it (swim.ts).
-    // Where the layout has Harbor Key's beach, the Beach Club's pool is sunk into it: a pit cut out of the sand's slab.
-    if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) this.pits.push(CLUB_PIT);
+    // The swimming pools (swim-pools.ts) are sunk into their lands: a pit cut out of the land's slab where the layout has it.
+    const pools = SWIM_POOLS.filter((p) => layout.lands.some((l) => l.name === p.land));
+    for (const pool of pools) this.pits.push(pool.pit);
     for (const l of layout.lands) {
       if (l.kind === 'bridge') continue;
       const pit = this.pits.find((p) => p.west >= l.west && p.east <= l.east && p.north >= l.north && p.south <= l.south);
@@ -173,6 +175,8 @@ export class PhysicsWorld {
         this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz)).handle);
       }
     }
+    // Each pool's floor and steps: swimmers float over them (stepSwim keeps them off the floor).
+    for (const pool of pools) for (const b of pool.floors) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     this.bridges = bridgesOf(layout.lands);
     this.bridges.forEach((b, i) => this.addBridge(b, i));
     for (let i = 0; i < this.bridges.length; i++) this.bridgeAngles.push(0);
@@ -232,8 +236,6 @@ export class PhysicsWorld {
       // The deck's paving is ground a car drives up onto (carGround), not a wall; people step up onto it.
       for (const b of CLUB_DECK_SLABS) this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
       this.club = true;
-      // The club pool's floor and steps: swimmers float over them (stepSwim keeps them off the floor).
-      for (const b of CLUB_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
       // And the skate park's rails.
       for (const b of SKATE_STATICS) this.skateRails.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     }

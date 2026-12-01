@@ -4,8 +4,8 @@ import { expect as baseExpect, test, type BrowserContext, type Page } from '@pla
 const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own: no traffic or pedestrians, police off (an alarm would bring officers into the test), and players
-// start in Casa Luma's front court on Lantern Point, a few metres south of its front door (-25, -419), facing it (yaw 0
-// looks down -z). The house is walk-in: no Use at the door.
+// start in Casa Luma's motor court on Lantern Point, a few metres east of its front door (x -25, z -409.7), facing it
+// (yaw 0 looks down -z, so pi/2 looks west). The house is walk-in: no Use at the door.
 const PORT = 8794;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
@@ -13,7 +13,7 @@ let server: ChildProcess | undefined;
 const contexts: BrowserContext[] = [];
 
 test.beforeAll(async () => {
-  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', SPAWN: '-25,-412,0' }, stdio: 'ignore' });
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', SPAWN: '-21.5,-409.7,1.5708' }, stdio: 'ignore' });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
 });
 
@@ -94,22 +94,22 @@ test('a player walks into Casa Luma, cracks its safe and is paid, and walks out 
   await join(b);
   await expect.poll(() => game(b, (g) => g.shownRemotes)).toContain(idA);
 
-  // Casa Luma's interior is built as A comes near; A walks in through the front door and on into the den (the west
-  // wing) by its door from the gallery, without pressing anything. B, outside, still sees A through the glass.
+  // Casa Luma's interior is built as A comes near; A walks in through the front door into the hall, round the study's
+  // west wall and in by its door (shared/estates/casa-luma.ts), without pressing anything. B, outside, still sees A.
   await expect.poll(() => game(a, (g) => g.estateInteriors)).toContain('casa');
-  await walkTo(a, -25, -417.5, 0.8);
-  await walkTo(a, -25, -421, 0.8);
+  await walkTo(a, -24, -409.7, 0.8);
+  await walkTo(a, -27.5, -409.7, 0.8);
   await expect.poll(() => game(a, (g) => g.estateRoom)).toBe('casa');
-  // Behind the sofa (the living room's chairs stand between the door and the den), then into the den.
-  await walkTo(a, -25, -424.6, 0.8);
-  await walkTo(a, -36.45, -424.6, 0.8);
-  await walkTo(a, -36.45, -420.5, 0.8);
-  await walkTo(a, -36.45, -417, 0.8);
+  await walkTo(a, -32.5, -409.7, 0.8);
+  await walkTo(a, -32.5, -402.8, 0.8);
+  // Through the study door, past the end of the desk.
+  await walkTo(a, -30.3, -402.8, 0.8);
+  await walkTo(a, -30.3, -401.5, 0.8);
   expect(await game(b, (g) => g.shownRemotes)).toContain(idA);
 
-  // The safe's pad in the den's end wall (shared/estates/houses.ts), then keep still at the dial.
+  // The safe's pad by the study's east wall, then keep still at the dial.
   const cash = await game(a, (g) => g.cash);
-  await walkTo(a, -34.7, -403.45, 0.8);
+  await walkTo(a, -26.15, -401.5, 0.8);
   await tapUse(a);
   await expect.poll(() => game(a, (g) => g.estates?.safes[1]?.cracker)).toBe(idA);
   await expect.poll(() => game(a, (g) => g.estates?.safes[1]?.phase), { timeout: 60_000 }).toBe('empty');
@@ -117,9 +117,12 @@ test('a player walks into Casa Luma, cracks its safe and is paid, and walks out 
   // B gets the safes too.
   await expect.poll(() => game(b, (g) => g.estates?.safes[1]?.phase)).toBe('empty');
 
-  // Out onto the court through the den's sliding door.
-  await walkTo(a, -34.4, -405.05, 0.8);
-  await walkTo(a, -30.4, -405.05, 0.8);
+  // Back out the way A came, through the front door onto the motor court.
+  await walkTo(a, -30.3, -401.5, 0.8);
+  await walkTo(a, -30.3, -402.8, 0.8);
+  await walkTo(a, -32.5, -402.8, 0.8);
+  await walkTo(a, -32.5, -409.7, 0.8);
+  await walkTo(a, -21.5, -409.7, 0.8);
   await expect.poll(() => game(a, (g) => g.estateRoom)).toBeNull();
   expect(errors).toEqual([]);
 });

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bridgeBounds, bridgesOf, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, EAST_QUAY, edgeOf, shoreEdges, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
+import { bridgeBounds, bridgesOf, CUL_DE_SAC_RADIUS, SWIM_POOLS, frameTurn, deckAt, deckStations, edgeOf, shoreEdges, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { sandParts, shoreMaterial } from './beach-shore';
 import { lawnEdges, lawnRects } from './ground-zones';
@@ -180,8 +180,20 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     mesh.receiveShadow = true;
     group.add(mesh);
   };
-  // The East Quay's decking is dock-view.ts's, not paving.
-  add(layout.lands.filter((l) => l.kind !== 'sand' && !EAST_QUAY.includes(l)).map((l) => rect(l.west, l.east, l.north, l.south, 0.01)), materials.sidewalk, 'sidewalk');
+  // Decks on piles (the East Quay, Casa Luma's dock) are dock-view.ts's, not paving.
+  const piled = layout.lands.filter((l) => l.piled);
+  // A pool sunk into a land (swim-pools.ts: Casa Luma's) leaves a hole in its paving, as in its slab.
+  const paved = (l: Land): THREE.BufferGeometry[] => {
+    const pit = SWIM_POOLS.find((p) => p.land === l.name && l.kind === 'land')?.pit;
+    if (!pit) return [rect(l.west, l.east, l.north, l.south, 0.01)];
+    return [
+      rect(l.west, pit.west, l.north, l.south, 0.01),
+      rect(pit.east, l.east, l.north, l.south, 0.01),
+      rect(pit.west, pit.east, l.north, pit.north, 0.01),
+      rect(pit.west, pit.east, pit.south, l.south, 0.01),
+    ];
+  };
+  add(layout.lands.filter((l) => l.kind !== 'sand' && !l.piled).flatMap(paved), materials.sidewalk, 'sidewalk');
   // Beaches: sand, and the slope walkers wade down into the water (beach-shore.ts).
   const sands = layout.lands.filter((l) => l.kind === 'sand');
   const shore = sands.length ? shoreMaterial(materials.sand) : null;
@@ -211,13 +223,13 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
   // and not along a bridge, whose own deck and parapets stand over open water (water/causeway.ts).
   const bridges = layout.lands.filter((l) => l.kind === 'bridge');
   const alongBridge = (e: ShoreEdge) => bridges.some((l) => (e.axis === 'z' ? (e.at === l.west || e.at === l.east) && e.from >= l.north && e.to <= l.south : (e.at === l.north || e.at === l.south) && e.from >= l.west && e.to <= l.east));
-  const walls = shoreEdges(layout.lands).filter((e) => !alongBridge(e) && !sands.some((l) => edgeOf(e, l)) && !isDockEdge(e, EAST_QUAY)).map((e) => {
+  const walls = shoreEdges(layout.lands).filter((e) => !alongBridge(e) && !sands.some((l) => edgeOf(e, l)) && !isDockEdge(e, piled)).map((e) => {
     const [a0, a1] = [e.from - t, e.to + t];
     const [b0, b1] = e.out > 0 ? [e.at, e.at + t] : [e.at - t, e.at];
     return e.axis === 'x' ? wall(a0, a1, b0, b1) : wall(b0, b1, a0, a1);
   });
   // A coping along the top: a slightly wider, heavier stone that reads as a finished edge, not a box.
-  const coping = shoreEdges(layout.lands).filter((e) => !alongBridge(e) && !sands.some((l) => edgeOf(e, l)) && !isDockEdge(e, EAST_QUAY)).map((e) => {
+  const coping = shoreEdges(layout.lands).filter((e) => !alongBridge(e) && !sands.some((l) => edgeOf(e, l)) && !isDockEdge(e, piled)).map((e) => {
     const [a0, a1] = [e.from - t - COPING_LIP, e.to + t + COPING_LIP];
     const [b0, b1] = e.out > 0 ? [e.at - COPING_LIP, e.at + t + COPING_LIP] : [e.at - t - COPING_LIP, e.at + COPING_LIP];
     return e.axis === 'x' ? slab(a0, a1, b0, b1, SEAWALL_TOP - 0.02, SEAWALL_TOP + COPING_HEIGHT) : slab(b0, b1, a0, a1, SEAWALL_TOP - 0.02, SEAWALL_TOP + COPING_HEIGHT);

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createRng, EAST_QUAY, type BlockLayout } from '@game/shared';
+import { createRng, type BlockLayout } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { DECK_TOP, FASCIA_DROP, FASCIA_RISE, FASCIA_THICKNESS, PILE_FOOT, PILE_RADIUS, PILE_TOP, PLANK_THICKNESS, STRINGER_DROP, planDock, type Fixture, type Rect } from './dock-plan';
 
@@ -74,7 +74,8 @@ export const LADDER_MODEL = 'props/docks/ladder';
 const LADDER_FOOT = -0.95;
 
 export function buildDocks(layout: Pick<BlockLayout, 'lands'>, materials: { deck: THREE.Material; timber: THREE.Material }): { group: THREE.Group; addFittings(assets: AssetLibrary): Promise<void>; dispose(): void } {
-  const plan = planDock(layout.lands, EAST_QUAY);
+  // Every deck on piles: the East Quay marina and Casa Luma's private dock.
+  const plan = planDock(layout.lands, layout.lands.filter((l) => l.piled));
   const group = new THREE.Group();
   group.name = 'docks';
   const geometries: THREE.BufferGeometry[] = [];

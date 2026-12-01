@@ -36,11 +36,25 @@ export class InteriorMaterials {
   private readonly loader = new THREE.TextureLoader();
   private disposed = false;
 
+  /** With `deferred`, surfaces draw in their fallback colour until `wake` starts their textures' download. */
+  private readonly pending: (() => void)[] | null;
+  private woke = false;
+
   constructor(
     private readonly assets: AssetLibrary | null,
     private readonly size: 512 | 1024,
     private readonly anisotropy: number,
-  ) {}
+    deferred = false,
+  ) {
+    this.pending = deferred ? [] : null;
+  }
+
+  /** Starts the deferred surfaces' texture downloads (once). */
+  wake(): void {
+    if (!this.pending || this.woke) return;
+    this.woke = true;
+    for (const start of this.pending.splice(0)) start();
+  }
 
   private textures(name: string): Promise<TextureSet | null> {
     let set = this.sets.get(name);
@@ -77,7 +91,7 @@ export class InteriorMaterials {
    */
   surface(name: string, fallback: number, o: SurfaceOptions = {}): THREE.MeshStandardNodeMaterial {
     const m = this.plain(fallback, o);
-    void this.textures(name).then((set) => {
+    const start = () => void this.textures(name).then((set) => {
       if (!set || this.disposed) return;
       m.normalMap = set.normal;
       m.normalScale.setScalar(o.normalScale ?? 1);
@@ -91,6 +105,8 @@ export class InteriorMaterials {
       if (o.backlit) m.emissiveMap = set.map;
       m.needsUpdate = true;
     });
+    if (this.pending && !this.woke) this.pending.push(start);
+    else start();
     return m;
   }
 

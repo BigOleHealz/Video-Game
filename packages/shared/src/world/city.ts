@@ -47,6 +47,15 @@ export const EAST_QUAY: Land[] = [
   { name: 'East Quay jetty head', kind: 'land', piled: true, west: 85, east: 90, north: -428, south: -423 },
 ];
 
+/**
+ * Casa Luma's private dock off Lantern Point's west shore (x -70): a teak walk out to a T head, on piles like the
+ * marina's, with the estate's boat lying along the head's west face.
+ */
+export const CASA_DOCK: Land[] = [
+  { name: 'Casa Luma dock', kind: 'land', piled: true, west: -84, east: -70, north: -404, south: -400.5 },
+  { name: 'Casa Luma dock head', kind: 'land', piled: true, west: -88, east: -84, north: -411, south: -393 },
+];
+
 /** Water left between a moored hull and the stone it lies against (m). */
 const BERTH_GAP = 0.72;
 /** Finger piers are 2.4 m wide. */
@@ -81,6 +90,8 @@ export const RENTAL_BERTHS: Mooring[] = [
   { x: 73.6, z: -424.5 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
   { x: 87.8, z: -423 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
 ];
+/** Casa Luma's boat at its dock head (CASA_DOCK). */
+export const CASA_BERTH: Mooring = { x: -88 - BERTH_GAP - boatSpec({ model: VehicleModel.Paloma }).halfWidth, z: -402, yaw: Math.PI, model: VehicleModel.Paloma };
 /** A hire: the fee is kept, the deposit comes back when the hirer brings the boat in to its berth. */
 export const RENTAL_FEE = 50;
 export const RENTAL_DEPOSIT = 150;
@@ -150,10 +161,9 @@ export const LANTERN_BUILDINGS: Footprint[] = [
   // Palazzo Mare's limestone body (the old game's ground floor; its upper tiers step back from it). The mansions are
   // walk-in (`open`): estates/houses.ts has their walls, rooms and furniture.
   { id: 'estate-palazzo-mare', kind: 'hero', name: 'Palazzo Mare', x: 25, z: -462, w: 29, d: 14, h: 11, open: true },
-  // Casa Luma: the long gallery, and the two wings that run south from it either side of the court.
-  { id: 'estate-casa-luma', kind: 'hero', name: 'Casa Luma', x: -25, z: -423, w: 30, d: 8, h: 7.5, open: true },
-  { id: 'luma-wing-west', kind: 'hero', x: -36.3, z: -410.5, w: 7.4, d: 17, h: 4.1, open: true },
-  { id: 'luma-wing-east', kind: 'hero', x: -13.7, z: -410.5, w: 7.4, d: 17, h: 4.1, open: true },
+  // Casa Luma: the contemporary villa on the south-west corner (estates/casa-luma.ts): its ground floor and the upper
+  // level that overhangs the motor court and cantilevers over the pool.
+  { id: 'estate-casa-luma', kind: 'hero', name: 'Casa Luma', x: -43.5, z: -402, w: 37, d: 36, h: 8, open: true },
   { id: 'lantern-yacht-club', kind: 'storefront', name: 'Lantern Yacht Club', x: 25, z: -413, w: 24, d: 10, h: 6 },
   { id: 'lantern-service', kind: 'garage', name: 'Lantern Yacht Club Service', x: 61.5, z: -410, w: 8, d: 10, h: 6 },
 ];
@@ -163,7 +173,7 @@ const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP
 
 const ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS, ...LANTERN_ROADS];
 const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS];
-const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, ...EAST_QUAY, PALMA_QUAY];
+const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, ...EAST_QUAY, ...CASA_DOCK, PALMA_QUAY];
 
 /** The playable world: the mainland, the causeway, Harbor Key, the Lantern Bridge, Lantern Point and East Quay. */
 export const CITY: BlockLayout = {
@@ -183,6 +193,8 @@ export const CITY: BlockLayout = {
     ...MARINA_BERTHS,
     // The rental dock (RENTAL_BERTHS): ids BOAT_ID_BASE + 8 on.
     ...RENTAL_BERTHS,
+    // Casa Luma's cruiser at its private dock, port side to the head's west face, bow south: id BOAT_ID_BASE + 10.
+    CASA_BERTH,
   ],
   lamps: curbLamps(ROADS, BUILDINGS),
 };

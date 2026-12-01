@@ -146,7 +146,7 @@ const BANK_CAST_ID = -10;
 /** Which pocket room (or the street) a point is in: people are only drawn to someone on the same side of the walls. */
 /** Which side of the pocket-room walls a point is: '' outdoors, 'casino', 'bank', or a tower room's key. */
 /** People on foot, who open the estates' doors as they come to them: the local player and everyone else in view. */
-const estatePeople = (self: { x: number; z: number; vehicle: number } | null | undefined, remotes: readonly { x: number; z: number; vehicle: number }[]): { x: number; z: number }[] => {
+const estatePeople = (self: { x: number; y?: number; z: number; vehicle: number } | null | undefined, remotes: readonly { x: number; y?: number; z: number; vehicle: number }[]): { x: number; y?: number; z: number }[] => {
   const out = remotes.filter((p) => p.vehicle === 0);
   if (self && self.vehicle === 0) out.push(self);
   return out;
@@ -275,7 +275,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   let causeway: Causeway | null = null;
   let baseView: BaseView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
-  let dockWake: { x: number; z: number; r: number; wake: () => void } | null = null;
+  let dockWake: { decks: readonly { west: number; east: number; north: number; south: number }[]; wake: () => void } | null = null;
   /** Shared by every cell, so the debug hook (and later a settings change) can move the switch. */
   const lod = { distance: profile.lodDistance };
   if (kit) {
@@ -294,15 +294,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     world.scene.add(streamer.group);
     const streets = buildStreets(layout, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand'), grass: kit.material('grass') });
     skin = new ChunkSkin(kit, layout, sim.destruction);
-    // The East Quay marina's timber: deck boards, pilings, cleats, fenders, ladders.
+    // The docks' timber (the East Quay marina, Casa Luma's private dock): deck boards, pilings, cleats, fenders, ladders.
     const docks = buildDocks(layout, { deck: kit.material('deck'), timber: kit.material('piling') });
     world.scene.add(streets.group, skin.group, docks.group);
-    const dockBounds = new THREE.Box3().setFromObject(docks.group).getBoundingSphere(new THREE.Sphere());
-    // Its textures and fittings (cleats, ladders) download once the camera comes within drawing range.
+    // Their textures and fittings (cleats, ladders) download once the camera comes within drawing range of any deck.
     dockWake = {
-      x: dockBounds.center.x,
-      z: dockBounds.center.z,
-      r: dockBounds.radius,
+      decks: layout.lands.filter((l) => l.piled),
       wake: () => {
         void kit.wake('deck');
         void kit.wake('piling');
@@ -367,7 +364,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     ESTATES.filter((e) => housesHere.includes(e.house)),
     kit,
     haveAssets ? assets : null,
-    { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low' },
+    { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low', tier: profile.tier },
   );
   world.scene.add(estateHouses.group);
   disposers.push(() => estateHouses.dispose());
@@ -1148,7 +1145,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     /** The key of the tower room being drawn ("maravela:18"), or null. */
     get towerRoom() { return towerRoom?.room.key ?? null; },
     /** The estate house the local player stands in, the interiors built, the doors' openness, the safes as last sent, and the prompt showing. */
-    get estateRoom() { return predictor?.state ? (houseAt(predictor.state.x, predictor.state.z)?.house.id ?? null) : null; },
+    get estateRoom() { return predictor?.state ? (houseAt(predictor.state.x, predictor.state.z, predictor.state.y)?.house.id ?? null) : null; },
     get estateInteriors() { return estateHouses.builtInteriors; },
     get estateDoors() { return estateHouses.doorsOpen(); },
     get estates() { return estateUi.latest; },
@@ -1740,12 +1737,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const body = avatars.get(playerId);
     if (scoped && body) body.visible = false;
     // In a walk-in house (on foot) the camera comes in closer, stays under the ceiling and pulls in off the walls.
-    const indoors = !driving && !scoped ? houseAt(target.x, target.z) : null;
+    const indoors = !driving && !scoped ? houseAt(target.x, target.z, predictor?.state?.y ?? 0) : null;
     const distance = scoped ? 0.05 : onBoat ? 13 : driving ? 7.5 : seatedNow ? 3.2 : casino || bankRoom || indoors ? 3.6 : 5;
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
     const inPool = poolSurfaceAt(target.x, target.z) !== undefined;
-    const lowest = swimmer ? (inPool ? poolFloor(target.z) : seabedY(layout.lands, target.x, target.z)) + 0.4 : 0.3;
+    const lowest = swimmer ? (inPool ? poolFloor(target.x, target.z) : seabedY(layout.lands, target.x, target.z)) + 0.4 : 0.3;
     // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
     const ceiling = casino ? CASINO_ROOM.height - 0.4 : bankRoom ? BANK_ROOM.height - 0.4 : indoors ? indoors.room.ceiling - 0.35 : Infinity;
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
@@ -1793,7 +1790,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       if (refracted) refracted.visible = !underwater.submerged;
     }
     world.follow(target, camera);
-    if (dockWake && Math.hypot(camera.position.x - dockWake.x, camera.position.z - dockWake.z) - dockWake.r < profile.drawDistance) {
+    const cx = camera.position.x;
+    const cz = camera.position.z;
+    if (dockWake && dockWake.decks.some((d) => Math.hypot(Math.max(d.west - cx, 0, cx - d.east), Math.max(d.north - cz, 0, cz - d.south)) < profile.drawDistance)) {
       dockWake.wake();
       dockWake = null;
     }
@@ -2162,6 +2161,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
     kit?.setNight(world.night);
+    estateHouses.setNight(world.night);
     skin?.setNight(world.night);
     skyline.setNight(world.night);
     bay?.update(camera);
@@ -2217,7 +2217,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
       input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
       input.touch.reloadLabel = !me.ride && hoops.isPlaying(playerId) ? 'PASS' : '';
-      estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car);
+      estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, predictor.state.y);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
       sprintView.frame(!!car && nearSprintStart(predictor.state.x, predictor.state.z));
       zombieUi.frame(estimatedTick);

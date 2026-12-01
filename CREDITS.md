@@ -784,6 +784,9 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 | sand | Ground093C | https://ambientcg.com/view?id=Ground093C |
 | deck (East Quay marina deck boards) | Wood059 | https://ambientcg.com/view?id=Wood059 |
 | piling (marina pilings, stringers, fascia) | Wood062 | https://ambientcg.com/view?id=Wood062 |
+| travertine (Casa Luma cladding, terraces, floors) | Travertine009 | https://ambientcg.com/view?id=Travertine009 |
+| teak (Casa Luma soffits, screens, deck furniture) | Wood049 | https://ambientcg.com/view?id=Wood049 |
+| pool-tile (Casa Luma infinity pool) | Tiles132A | https://ambientcg.com/view?id=Tiles132A |
 
 Downloaded as the 1K-JPG sets by `tools/assets/src/import-materials.ts`, which resizes them to 1024 px and packs ambient occlusion, roughness and metalness into one `orm.jpg` per material (`assets/materials/<name>/`). The asset build re-encodes them as WebP at 1024 and 512 px.
 
@@ -1244,3 +1247,19 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's checkpoint booth, at its real size (2.7 m). Textures resized to 512 px with gltf-transform.
+
+## props/casa/* (Casa Luma)
+
+From Poly Haven, licensed under CC0 1.0 Universal (public domain), https://creativecommons.org/publicdomain/zero/1.0/:
+
+- props/casa/sofa: "Sofa 03", https://polyhaven.com/a/sofa_03
+- props/casa/dining-chair: "Gallinera Chair", https://polyhaven.com/a/gallinera_chair
+- props/casa/side-table: "Side Table Tall 01", https://polyhaven.com/a/side_table_tall_01
+- props/casa/planter: "Planter Box 02", https://polyhaven.com/a/planter_box_02
+- props/casa/fire-pit: "Stone Fire Pit", https://polyhaven.com/a/stone_fire_pit
+- props/casa/vase: "Ceramic Vase 03", https://polyhaven.com/a/ceramic_vase_03
+- props/casa/coffee-table: "Modern Coffee Table 02", https://polyhaven.com/a/modern_coffee_table_02
+
+Furniture for Casa Luma (packages/client/src/casa-luma-view.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
