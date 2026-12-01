@@ -7,7 +7,8 @@ import { TOWER_STATICS } from './towers/geometry';
 import { housesIn, houseStatics } from './estates/houses';
 import { MARE_PIT, MARE_POOL_FLOORS } from './estates/palazzo-mare';
 import { CASA_PIT, CASA_POOL_FLOORS } from './estates/casa-luma';
-import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
+import { BANK_BUILDING_ID, VAULT_DOOR_BOX } from './bank/geometry';
+import { bankStatics } from './bank/building';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
@@ -162,6 +163,8 @@ export class PhysicsWorld {
   readonly bayWalls = new Set<number>();
   private dirty = true;
   private vaultDoor: RAPIER.Collider;
+  /** The layout has the walk-in bank (and so a vault door). */
+  private hasBank = false;
   /** Knockable props (props.ts), by prop id, and back by handle. A knocked prop's collider is disabled until it stands again. */
   private props = new Map<number, RAPIER.Collider[]>();
   private propByHandle = new Map<number, number>();
@@ -254,8 +257,10 @@ export class PhysicsWorld {
     if (quay) for (const b of TERRACE_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     // Lantern Point's walk-in mansions (where the layout has them): walls, glass, slabs, columns and furniture.
     for (const house of housesIn(layout.buildings)) for (const b of houseStatics(house)) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
-    // The bank's pocket room beside it, and its vault door (shut until the vault opens).
-    for (const b of BANK_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // The walk-in bank on Harbor Key (where the layout has it): walls, glass, counter, vault and furniture. Its vault
+    // door (below) is shut until the vault opens.
+    this.hasBank = layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open);
+    if (this.hasBank) for (const b of bankStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Harbor Key Market's counters, where the layout has the market halls.
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Palazzo Mare's pool floor and steps: swimmers float over them.
@@ -284,6 +289,8 @@ export class PhysicsWorld {
     }
     const d = VAULT_DOOR_BOX;
     this.vaultDoor = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz).setTranslation(d.x, d.y, d.z));
+    // A layout without the bank (a test block) has no vault door standing on its own somewhere.
+    if (!this.hasBank) this.vaultDoor.setEnabled(false);
     // Pelican Fuel's pump islands, where the layout has the station.
     if (layout.buildings.some((b) => b.kind === 'fuel')) {
       for (const b of FUEL_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
@@ -351,7 +358,7 @@ export class PhysicsWorld {
 
   /** Opens or shuts the bank vault door. The server and every client switch it as the vault phase changes. */
   setVaultOpen(open: boolean): void {
-    if (this.vaultDoor.isEnabled() === !open) return;
+    if (!this.hasBank || this.vaultDoor.isEnabled() === !open) return;
     this.vaultDoor.setEnabled(!open);
     this.dirty = true;
   }
