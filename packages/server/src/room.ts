@@ -64,6 +64,7 @@ import {
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
+import { LanternCafe } from './lantern-cafe';
 import { Basketball } from './basketball';
 import { Volleyball } from './volleyball';
 import { SkatePark } from './skate-park';
@@ -176,6 +177,8 @@ export class Room {
   readonly bank: Bank;
   /** Harbor Key Market: counters, shopkeepers and inventories. */
   readonly market: Market;
+  /** Caffè Lanterna's barista, scooper and customer. */
+  readonly cafe: LanternCafe;
   /** Gear players own and wear (the scuba set). */
   readonly gear: Gear;
   /** Broken windows on the kit buildings. */
@@ -352,6 +355,7 @@ export class Room {
       isAlive: (id) => this.peds.isAlive(id),
       pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
     });
+    this.cafe = new LanternCafe(this.sim, { post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look), isAlive: (id) => this.peds.isAlive(id) });
     this.economy.onItems = (id, items) => this.market.give(id, items);
     this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) });
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
@@ -564,6 +568,7 @@ export class Room {
     this.skatePark?.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);
+    this.cafe.step(this.tick);
     this.estates.step(this.tick);
     this.sprint.step(this.tick);
     this.zombies.step(this.tick);
