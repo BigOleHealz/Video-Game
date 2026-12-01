@@ -305,7 +305,8 @@ export class Room {
     this.spearfish = new Spearfishing(this.sim, {
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
       traceAnimal: (ray, max) => this.marine.trace(ray, max),
-      hurtAnimal: (id, amount, tick) => this.marine.damage(id, amount, tick),
+      // A spear kills without blowing the animal apart: the body floats up.
+      hurtAnimal: (id, amount, tick) => this.marine.damage(id, amount, tick, false),
     });
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
