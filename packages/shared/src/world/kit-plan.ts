@@ -84,8 +84,8 @@ const LANDMARK: Partial<Record<Style, { tint: number; accent: number; lit: numbe
   hotel: { tint: 0xf3eee2, accent: 0x2f7f73, lit: 0.5 },
   // Limestone-coloured stucco, bronze trim.
   bank: { tint: 0xe6dfcc, accent: 0x6b4f2a, lit: 0.25 },
-  // Dark plum box: the neon sign does the talking.
-  club: { tint: 0x4a3a52, accent: 0x18141c, lit: 0.15 },
+  // Black lacquer box: the neon does the talking (client club-lucero.ts).
+  club: { tint: 0x1e1a22, accent: 0x0d0b10, lit: 0 },
   // Gold-washed Art Deco with teal trim.
   // Cream travertine with brass trim.
   casino: { tint: 0xeadcb8, accent: 0x9a6b1f, lit: 0.7 },
