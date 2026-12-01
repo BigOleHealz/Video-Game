@@ -2,6 +2,7 @@ import {
   bailDamage,
   fallDamage,
   aimRay,
+  sightsAtEye,
   driveByRay,
   DRIVE_BY_WEAPON,
   type WeaponDef,
@@ -104,12 +105,31 @@ import {
   exitPoint,
   BLAST_CAR_LIFT,
   BLAST_CAR_PUSH,
+  BLAST_CAR_TWIST,
+  BODY_PIVOT,
+  CAR_BODY_TOP,
+  EXPLODE_PUSH,
+  EXPLODE_TWIST,
+  FLIPPED_FIRE_TICKS,
+  offWheels,
+  throwVehicle,
+  tumbleBody,
+  tumbleResting,
   BLAST_PROP_FRACTION,
-  EXPLODE_HOP,
   MAX_ROCKETS,
-  ROCKET_LIFE_TICKS,
-  ROCKET_SPEED,
   rocketAt,
+  rocketLife,
+  rocketSpeed,
+  RocketKind,
+  armorFactor,
+  isTank,
+  isArmor,
+  shoveFactor,
+  tankMuzzle,
+  CANNON_RELOAD_TICKS,
+  COAX_INTERVAL,
+  coaxMuzzle,
+  type DamageKind,
   rocketMeetsPerson,
   ROCKET_START,
   WATER_LEVEL,
@@ -139,7 +159,19 @@ export interface Arms {
   reloadSlot?: number;
   /** At the wheel, aiming the sidearm out of the window (drive-by.ts). Sent, so others draw it. */
   driveBy?: boolean;
+  /** In a tank: the tick the main gun is loaded again, and the coax machine gun's next round. */
+  cannonReady?: number;
+  coaxNext?: number;
+  /** On foot, aiming down the sights of a gun that has them (Buttons.Sights). Sent, so others draw the gun at the eye. */
+  sights?: boolean;
 }
+
+/** The coax machine gun's damage and range (its rate is COAX_INTERVAL, shared tank.ts). */
+export const COAX: WeaponDef = { name: 'coax', kind: 'gun', damage: 22, headshot: 2, interval: COAX_INTERVAL, magazine: 1, reloadTicks: 0, range: 220, vehicleDamage: 22 };
+/** A shell's direct hit on a vehicle (before armour), on top of its blast. */
+export const SHELL_HIT_DAMAGE = 200;
+/** A shell's blast is this much stronger than a rocket's (people and vehicles alike). */
+export const SHELL_POWER = 1.5;
 
 import type { Pedestrians } from './pedestrians';
 import type { Police } from './police';
@@ -173,6 +205,8 @@ export const SLUMP_HORN_TICKS = 120;
 const RIDER_REACH = 4;
 /** At most this many cars a round passes through before it's spent. */
 const MAX_CARS_THROUGH = 3;
+/** Cars (not boats, nor the armour), which are met by their glass and cabin (car-glass.ts) rather than a physics box. */
+const hasGlass = (v: VehicleState): boolean => !isBoat(v) && !isArmor(v);
 
 /** A car's pose at a tick, for rewinding shots at it. */
 interface CarPose {
@@ -219,6 +253,8 @@ export class Combat {
   readonly burning = new Map<number, number>();
   /** Wrecks: the tick each one blew up. */
   readonly wrecks = new Map<number, number>();
+  /** Cars lying on their side or roof, and the tick they came to rest there. */
+  private flipped = new Map<number, number>();
   /** Cars sunk in the bay with nobody aboard, by id: when each went under. */
   private sunk = new Map<number, number>();
   /** The last tick each player was run over, so one pass is one hit. */
@@ -265,11 +301,21 @@ export class Combat {
     sim.onCrash = (v, incoming, nx, nz) => {
       // The hit came from against the contact normal.
       if (incoming > DENT_SPEED && !isBoat(v)) dentVehicle(v, -nx, -nz, (incoming - DENT_SPEED) * DENT_PER_MS);
-      if (incoming > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, (incoming - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.clock());
-      // Driven into a shopfront: the glass the car body reaches goes.
-      if (incoming > CAR_GLASS_SPEED) this.glass?.breakNear(v.x, CAR_GLASS_HEIGHT, v.z, CAR_GLASS_REACH);
+      if (incoming > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, (incoming - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.clock(), 0, 'crash');
+      // Driven (or thrown) into a shopfront: the glass the car body reaches goes, at the height it hit.
+      if (incoming > CAR_GLASS_SPEED) this.glass?.breakNear(v.x, v.y + CAR_GLASS_HEIGHT, v.z, CAR_GLASS_REACH);
       // A hard hit takes out the car's own window on that side.
-      if (incoming > CRASH_GLASS_SPEED && !isBoat(v)) v.glass = withPane(v.glass, crashPane(v.yaw, -nx, -nz), SHATTERED);
+      if (incoming > CRASH_GLASS_SPEED && hasGlass(v)) v.glass = withPane(v.glass, crashPane(v.yaw, -nx, -nz), SHATTERED);
+    };
+    sim.onSlam = (v, speed, corner) => {
+      if (isBoat(v)) return;
+      // The corner it came down on takes the dent: the roof's edge, or a wing's.
+      const amount = (speed - DENT_SPEED) * DENT_PER_MS;
+      if (corner.y > 0) dentRoof(v, amount * 0.6);
+      const s = Math.sin(v.yaw);
+      const c = Math.cos(v.yaw);
+      dentVehicle(v, c * corner.x + s * corner.z, -s * corner.x + c * corner.z, amount * (corner.y > 0 ? 0.4 : 1));
+      if (speed > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, (speed - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.clock(), 0, 'crash');
     };
   }
 
@@ -297,7 +343,14 @@ export class Combat {
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     // At the wheel the only gun is the sidearm, out of the window while aiming (drive-by.ts).
     const seat = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
+    // A tank's driver works its guns: the main gun on the trigger, the coax machine gun on aim.
+    if (seat && isTank(seat) && seat.driver === id) {
+      arms.driveBy = false;
+      if (!p.down && !seat.wrecked) this.tankGuns(id, arms, seat, input, tick);
+      return;
+    }
     arms.driveBy = !!seat && !p.down && (input.buttons & Buttons.Aim) !== 0 && (arms.owned & weaponBit(DRIVE_BY_WEAPON)) !== 0;
+    arms.sights = !p.vehicle && !p.down && (input.buttons & Buttons.Sights) !== 0 && !!WEAPONS[arms.weapon]?.ads;
     if (p.vehicle && !arms.driveBy) return;
     const slot = arms.driveBy ? DRIVE_BY_WEAPON : arms.weapon;
     const weapon = WEAPONS[slot]!;
@@ -324,7 +377,7 @@ export class Combat {
       if (arms.ammo[slot]! <= 0) this.reload(arms, slot, tick);
       return;
     }
-    const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
+    const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p), arms.sights && sightsAtEye(slot));
     // Straight ahead out of a car is its own windscreen: the trigger does nothing there.
     if (!ray) return;
     if (arms.ammo[slot]! <= 0) {
@@ -398,7 +451,7 @@ export class Combat {
     const wall = this.sim.physics.raycast(p.x, y, p.z, fx, 0, fz, weapon.range + BODY_RADIUS);
     if (wall?.vehicle !== undefined) {
       if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'vehicle', target: wall.vehicle });
-      this.damageVehicle(wall.vehicle, weapon.vehicleDamage ?? 0, tick, id);
+      this.damageVehicle(wall.vehicle, weapon.vehicleDamage ?? 0, tick, id, 'melee');
     } else if (wall) this.glass?.hitAt(p.x + fx * wall.t, y, p.z + fz * wall.t);
   }
 
@@ -412,7 +465,14 @@ export class Combat {
     // and gore). Only the first raises the alarm: it's one bang.
     const rays = pelletRays(ray, weapon.pellets, weapon.spread ?? 0, tick * 131 + id);
     const rounds: Round[] = [];
-    for (let i = 0; i < rays.length; i++) rounds.push(this.round(id, input, tick, weapon, rays[i]!, own, i === 0));
+    // Everyone a pellet drops is still there for the rest of the shell: one pellet killing a pedestrian mustn't let
+    // the other eight through them (the client throws the body and tears the chest by how many hit it).
+    const dropped = new Set<number>();
+    for (let i = 0; i < rays.length; i++) {
+      const r = this.round(id, input, tick, weapon, rays[i]!, own, i === 0, dropped);
+      if (r.killed) dropped.add(r.shot.target);
+      rounds.push(r);
+    }
     // A close blast that kills tears the body apart: every pellet in a limb or the head takes it off, and one that
     // found only the torso takes a part anyway.
     for (const kill of rounds) {
@@ -433,7 +493,7 @@ export class Combat {
   }
 
   /** One round along `ray`. `loud` raises the alarm (pedestrians, witnesses, birds) for it. */
-  private round(id: number, input: InputCommand, tick: number, weapon: WeaponDef, ray: Ray, own: number | undefined, loud: boolean): Round {
+  private round(id: number, input: InputCommand, tick: number, weapon: WeaponDef, ray: Ray, own: number | undefined, loud: boolean, dropped?: ReadonlySet<number>): Round {
     const p = this.sim.players.get(id)!;
     // Cars are met below, as the shooter saw them (and by the shape they're drawn in): the walls are traced without them.
     this.ownCar = own;
@@ -446,8 +506,8 @@ export class Combat {
     const reach = stop ? stop.t : open;
     // Pedestrians and officers are rewound too: one fleeing at a run covers a body width in the
     // 100 ms a client draws behind, so tracing where they are now misses what the shooter aimed at.
-    // Anyone who has died since that tick is left out.
-    const targets = this.rewound(view).filter((t) => t.id !== id && this.alive(t.id));
+    // Anyone who has died since that tick is left out, except someone this same shell just dropped (`dropped`).
+    const targets = this.rewound(view).filter((t) => t.id !== id && (this.alive(t.id) || !!dropped?.has(t.id)));
     const walker = traceTargets(ray, targets, reach);
     // Someone at a boat's helm (or astride a jet ski) is out in the open, so they're traced by their seat. The hull's
     // own collider meets a round first, so a ray stopped by their own boat still reaches them.
@@ -503,7 +563,10 @@ export class Combat {
     if (bird) this.birds!.hit(bird.key, tick);
     else if (air) this.aircraft!.damage(air.id, damage, tick, id);
     else if (animal) this.marine!.damage(animal.id, damage, tick);
-    else if (hit) {
+    else if (hit && dropped?.has(hit.id)) {
+      // Already dropped by an earlier pellet of this shell: it lands in the body, nothing more to take.
+      return { shot, t, killed: false };
+    } else if (hit) {
       const killed = this.hurt(hit.id, damage * (hit.head ? weapon.headshot : 1), tick, id);
       if (killed && severs(zone)) shot.sever = true;
       return { shot, t, killed };
@@ -528,7 +591,7 @@ export class Combat {
   private skipCars = (vid: number): boolean => {
     if (vid === this.ownCar) return true;
     const v = this.sim.vehicles.get(vid);
-    return !!v && !isBoat(v);
+    return !!v && hasGlass(v);
   };
 
   /** Cars as they stood at `tick` (the nearest recorded tick at or before it). */
@@ -550,7 +613,7 @@ export class Combat {
     for (let n = 0; n < MAX_CARS_THROUGH; n++) {
       let best: { v: VehicleState; pose: CarPose; trace: CarTrace } | null = null;
       for (const v of this.sim.vehicles.values()) {
-        if (isBoat(v) || skip.has(v.id)) continue;
+        if (!hasGlass(v) || skip.has(v.id)) continue;
         const pose = past?.get(v.id) ?? v;
         const trace = traceCar(ray, pose, carCabin(v), best ? best.trace.t : max, v.wrecked ? false : this.seatsTaken(v));
         if (trace && (!best || trace.t < best.trace.t)) best = { v, pose: { id: v.id, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw }, trace };
@@ -686,6 +749,34 @@ export class Combat {
     if (v?.driver !== id) p.vehicle = 0;
   }
 
+  /** A tank's trigger (the main gun) and aim (the coax machine gun). */
+  private tankGuns(id: number, arms: Arms, tank: VehicleState, input: InputCommand, tick: number): void {
+    if (input.buttons & Buttons.Fire && tick >= (arms.cannonReady ?? 0)) {
+      arms.cannonReady = tick + CANNON_RELOAD_TICKS;
+      const m = tankMuzzle(tank);
+      this.addRocket({ id: 0, shooter: id, x: m.x, y: m.y, z: m.z, dx: m.dx, dy: m.dy, dz: m.dz, tick, kind: RocketKind.Shell }, tick);
+      this.peds?.alarm(m.x, m.z, GUNFIRE_SCARE * 2, tick);
+      if (!this.zombies?.isPlaying(id)) this.peds?.witness(id, tank.x, tank.z, tick);
+      this.birds?.alarm(m.x, m.z, tick);
+    }
+    if (input.buttons & Buttons.Aim && tick >= (arms.coaxNext ?? 0)) {
+      arms.coaxNext = tick + COAX_INTERVAL;
+      const m = coaxMuzzle(tank);
+      this.round(id, input, tick, COAX, { ox: m.x, oy: m.y, oz: m.z, dx: m.dx, dy: m.dy, dz: m.dz }, tank.id, true);
+    }
+  }
+
+  /** Puts a rocket (or shell) in the air with the next id; the oldest goes off early when the room is full. */
+  private addRocket(rocket: Rocket, tick: number): void {
+    if (this.rockets.length >= MAX_ROCKETS) {
+      const oldest = this.rockets.shift()!;
+      this.burst(oldest, tick, rocketAt(oldest, tick));
+    }
+    rocket.id = this.nextRocket;
+    this.nextRocket = this.nextRocket >= 0xffff ? 1 : this.nextRocket + 1;
+    this.rockets.push(rocket);
+  }
+
   /** A rocket out of the tube along the aim. It flies in step(). */
   private launch(id: number, input: InputCommand, tick: number): void {
     const p = this.sim.players.get(id)!;
@@ -708,14 +799,16 @@ export class Combat {
   /** Flies every rocket one tick: the first thing its path meets this tick sets it off. */
   private flyRockets(tick: number): void {
     if (!this.rockets.length) return;
-    const step = ROCKET_SPEED * TICK_DT;
     const people = this.history[this.history.length - 1]?.players ?? [];
     for (let i = 0; i < this.rockets.length; i++) {
       const r = this.rockets[i]!;
+      const step = rocketSpeed(r) * TICK_DT;
       // Launched this tick: it starts at the tube.
       const from = tick - 1 < r.tick ? { x: r.x, y: r.y, z: r.z } : rocketAt(r, tick - 1);
       let reach = step;
-      const wall = this.sim.physics.raycast(from.x, from.y, from.z, r.dx, r.dy, r.dz, reach);
+      // A shell leaves its own tank's hull behind (the barrel can reach back over the deck).
+      const own = r.kind === RocketKind.Shell ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined;
+      const wall = this.sim.physics.raycast(from.x, from.y, from.z, r.dx, r.dy, r.dz, reach, own);
       if (wall) reach = wall.t;
       // The sea: it goes off at the surface.
       if (r.dy < 0 && from.y + r.dy * reach < WATER_LEVEL) reach = Math.max(0, (WATER_LEVEL - from.y) / r.dy);
@@ -729,17 +822,19 @@ export class Combat {
       const air = this.aircraft?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach, tick) ?? null;
       if (air) reach = air.t;
       const hit = air || person || wall || reach < step - 1e-6;
-      if (!hit && tick - r.tick < ROCKET_LIFE_TICKS) continue;
+      if (!hit && tick - r.tick < rocketLife(r)) continue;
       // Just short of what it hit, so the blast is on this side of a wall.
       const back = Math.max(0, reach - 0.25);
       this.rockets.splice(i--, 1);
       if (air) this.aircraft!.damage(air.id, BLAST_VEHICLE_DAMAGE, tick, r.shooter);
+      // A shell slams into what it hits before it bursts.
+      if (r.kind === RocketKind.Shell && !air && !person && wall?.vehicle !== undefined) this.damageVehicle(wall.vehicle, SHELL_HIT_DAMAGE, tick, this.sim.players.has(r.shooter) ? r.shooter : 0, 'shell');
       this.burst(r, tick, { x: from.x + r.dx * back, y: from.y + r.dy * back, z: from.z + r.dz * back });
     }
   }
 
   private burst(r: Rocket, tick: number, at: { x: number; y: number; z: number }): void {
-    this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0);
+    this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : 1);
   }
 
   /** Rockets in the air, for the snapshot. */
@@ -747,37 +842,83 @@ export class Combat {
     return this.rockets;
   }
 
-  /** A blast's shove on a car: away from the centre and, close in, off its wheels. */
-  private shove(v: VehicleState, x: number, z: number, d: number): void {
+  /**
+   * A blast's throw on a car: the shock front pushes it away from the centre and, reflected off the ground, up. It
+   * strikes the side of the car nearest the blast, so that side lifts first and the car rolls away over its far wheels,
+   * or flips end over end when the blast is off a bumper. Falls off with distance to the edge of BLAST_RADIUS.
+   */
+  private shove(v: VehicleState, x: number, y: number, z: number, d: number): void {
     if (isBoat(v)) return;
-    const k = Math.max(0, 1 - d / BLAST_RADIUS);
+    const k = Math.max(0, 1 - d / BLAST_RADIUS) * shoveFactor(v);
     if (k <= 0) return;
+    const f = k * Math.sqrt(k);
     let kx = v.x - x;
     let kz = v.z - z;
     const h = Math.hypot(kx, kz);
     if (h < 1e-3) {
-      kx = 1;
-      kz = 0;
+      // Right under it: straight up, tipped a little toward the car's right.
+      kx = Math.cos(v.yaw) * 0.2;
+      kz = -Math.sin(v.yaw) * 0.2;
     } else {
       kx /= h;
       kz /= h;
     }
-    const push = BLAST_CAR_PUSH * k;
+    const body = tumbleBody(v);
+    const m = body.mass;
+    // Where the blast meets the body: the point of its box nearest the centre, in the car's frame (x right, y up, z back).
     const s = Math.sin(v.yaw);
     const c = Math.cos(v.yaw);
-    // World velocity into the car's frame (vehicle.ts: forward is (-sin, -cos), right is (cos, -sin)).
-    v.speed += -s * kx * push - c * kz * push;
-    v.lateral += c * kx * push - s * kz * push;
-    v.spin += k * 1.2 * (kx * c - kz * s > 0 ? 1 : -1);
-    const lift = BLAST_CAR_LIFT * k;
-    if (lift > 1.5) v.vy = Math.fround(Math.max(v.vy ?? 0, lift));
-    // A traffic driver blown off course stops driving (police cruisers carry on with the chase).
-    if (v.ai && !v.police && push > 2) v.ai = false;
+    const dx = x - v.x;
+    const dz = z - v.z;
+    const px = Math.max(-body.halfWidth, Math.min(body.halfWidth, c * dx - s * dz));
+    const pz = Math.max(-body.halfLength, Math.min(body.halfLength, s * dx + c * dz));
+    const py = Math.max(-BODY_PIVOT, Math.min(CAR_BODY_TOP - BODY_PIVOT, y - (v.y + BODY_PIVOT)));
+    // A blast over the roof presses the car down into its springs rather than lifting it.
+    const lift = y < v.y + CAR_BODY_TOP ? BLAST_CAR_LIFT : BLAST_CAR_LIFT * 0.15;
+    const push = BLAST_CAR_PUSH * f;
+    throwVehicle(v, body, m * push * kx, m * lift * f, m * push * kz, c * px + s * pz, py, -s * px + c * pz, BLAST_CAR_TWIST);
+    // A traffic driver blown off course stops driving (police cruisers carry on with the chase once back on their wheels).
+    if (v.ai && !v.police) v.ai = false;
+  }
+
+  /**
+   * A car's own fuel tank going up: under the back, to one side (which side, by the car and the moment). It throws the
+   * car up off that corner, so it lifts its tail, rolls away from the tank and comes down on its side or roof.
+   */
+  private tankThrow(v: VehicleState, tick: number): void {
+    if (isBoat(v)) return;
+    const body = tumbleBody(v);
+    const m = body.mass;
+    const side = ((v.id * 2654435761 + tick * 40503) >>> 0) % 2 ? 1 : -1;
+    const px = side * body.halfWidth * 0.55;
+    const pz = body.halfLength * 0.55;
+    const py = -BODY_PIVOT * 0.7;
+    const s = Math.sin(v.yaw);
+    const c = Math.cos(v.yaw);
+    // Away from the tank across the car (its right is (cos, -sin)), and a little forward of it.
+    const ax = -side * c * 0.85 - s * 0.5;
+    const az = side * s * 0.85 - c * 0.5;
+    throwVehicle(v, body, m * EXPLODE_PUSH * ax * 0.35, m * EXPLODE_PUSH, m * EXPLODE_PUSH * az * 0.35, c * px + s * pz, py, -s * px + c * pz, EXPLODE_TWIST);
+  }
+
+  /**
+   * A tank rolled onto a car: its roof is crushed flat and it's done for (on fire, it goes up as cars do). Whoever was
+   * at the wheel is killed. Credited to the tank's driver.
+   */
+  crush(v: VehicleState, tick: number, attacker = 0): void {
+    if (v.wrecked || isArmor(v)) return;
+    dentRoof(v, 255);
+    for (let z = 0; z < 4; z++) dentVehicle(v, Math.cos(z * Math.PI / 2), Math.sin(z * Math.PI / 2), 120);
+    if (v.driver) this.hurt(v.driver, MAX_HEALTH * 10, tick, attacker);
+    this.damageVehicle(v.id, VEHICLE_HEALTH, tick, attacker, 'crash');
+    v.speed = v.lateral = v.spin = 0;
   }
 
   /** A round that struck a car low by a wheel pops that tyre (boats and wrecks have none to pop). */
   shootTyre(id: number, at: readonly [number, number, number]): number {
     const v = this.sim.vehicles.get(id);
+    // Run-flat inserts on the Humvee; the tank has none.
+    if (v && isArmor(v)) return 0;
     if (!v || v.wrecked || isBoat(v)) return 0;
     const dx = at[0] - v.x;
     const dz = at[2] - v.z;
@@ -890,19 +1031,22 @@ export class Combat {
     // Killed at the wheel of a car: they stay slumped in the seat, the car theirs no longer and left to roll (and
     // their weight on the horn). Out of a boat they go into the water.
     const v = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
-    if (v && v.driver === id && !p.seat && !isBoat(v) && !v.wrecked) {
+    if (v && v.driver === id && !p.seat && hasGlass(v) && !v.wrecked) {
       v.driver = 0;
       v.corpse = id;
       this.slumpHorn.set(v.id, tick + SLUMP_HORN_TICKS);
-    } else if (!(v && p.seat && !isBoat(v) && !v.wrecked)) this.sim.exitVehicle(id);
+    } else if (!(v && p.seat && hasGlass(v) && !v.wrecked)) this.sim.exitVehicle(id);
     p.vx = p.vz = 0;
     return true;
   }
 
   /** Vehicle damage from any source. At zero the car catches fire, then explodes BURN_TICKS later. */
-  damageVehicle(id: number, amount: number, tick: number, attacker = 0): void {
+  damageVehicle(id: number, amount: number, tick: number, attacker = 0, kind: DamageKind = 'bullet'): void {
     const v = this.sim.vehicles.get(id);
-    if (!v || v.wrecked || amount <= 0) return;
+    if (!v || v.wrecked) return;
+    // Armour (armor.ts): the Humvee shrugs off most of it, the tank all but explosions.
+    amount *= armorFactor(v, kind);
+    if (amount <= 0) return;
     if (attacker && attacker !== v.driver) this.vehicleAttacker.set(id, attacker);
     v.health = Math.max(0, (v.health ?? VEHICLE_HEALTH) - amount);
     if (v.health === 0 && !this.burning.has(id)) this.burning.set(id, tick + BURN_TICKS);
@@ -918,7 +1062,7 @@ export class Combat {
     this.glass?.breakNear(x, y, z, BLAST_GLASS_RADIUS);
   }
 
-  blast(x: number, y: number, z: number, tick: number, source = 0, attacker = 0): void {
+  blast(x: number, y: number, z: number, tick: number, source = 0, attacker = 0, power = 1): void {
     if (this.blasts.length < 255) this.blasts.push({ x, y, z });
     this.glass?.breakNear(x, y, z, BLAST_GLASS_RADIUS);
     for (const [id, p] of this.sim.players) {
@@ -927,7 +1071,7 @@ export class Combat {
       const kx = p.x - x;
       const kz = p.z - z;
       if (d >= BLAST_RADIUS) continue;
-      const amount = BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS);
+      const amount = power * BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS);
       if (d < BLAST_RADIUS * KNOCKDOWN_BLAST_FRACTION) this.hurtKnock(id, amount, tick, attacker, ...this.away(kx, kz, d));
       else this.hurt(id, amount, tick, attacker);
     }
@@ -938,7 +1082,7 @@ export class Combat {
       const kx = t.x - x;
       const kz = t.z - z;
       if (d >= BLAST_RADIUS) continue;
-      const amount = BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS);
+      const amount = power * BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS);
       if (d < BLAST_RADIUS * KNOCKDOWN_BLAST_FRACTION) this.hurtKnock(t.id, amount, tick, attacker, ...this.away(kx, kz, d));
       else this.hurt(t.id, amount, tick, attacker);
     }
@@ -949,11 +1093,16 @@ export class Combat {
     this.birds?.alarm(x, z, tick);
     this.peds?.alarm(x, z, BLAST_RADIUS * 5, tick);
     for (const v of this.sim.vehicles.values()) {
-      if (v.id === source || v.wrecked) continue;
-      const d = Math.hypot(v.x - x, BLAST_HEIGHT - y, v.z - z);
+      if (v.id === source) continue;
+      const d = Math.hypot(v.x - x, v.y + BLAST_HEIGHT - y, v.z - z);
       if (d >= BLAST_RADIUS) continue;
-      this.damageVehicle(v.id, BLAST_VEHICLE_DAMAGE * (1 - d / BLAST_RADIUS), tick, attacker);
-      if (!isBoat(v) && d < BLAST_RADIUS * BLAST_CAR_GLASS) v.glass = ALL_SHATTERED;
+      // A wreck takes no more damage, but it is thrown like anything else.
+      if (v.wrecked) {
+        this.shove(v, x, y, z, d);
+        continue;
+      }
+      this.damageVehicle(v.id, power * BLAST_VEHICLE_DAMAGE * (1 - d / BLAST_RADIUS), tick, attacker, 'blast');
+      if (hasGlass(v) && d < BLAST_RADIUS * BLAST_CAR_GLASS) v.glass = ALL_SHATTERED;
       if (!isBoat(v)) {
         const dent = DENT_BLAST * (1 - d / BLAST_RADIUS);
         dentVehicle(v, x - v.x, z - v.z, dent);
@@ -962,7 +1111,7 @@ export class Combat {
       // A car already burning goes up straight after: chain reactions.
       const at = this.burning.get(v.id);
       if (at !== undefined) this.burning.set(v.id, Math.min(at, tick + CHAIN_DELAY_TICKS));
-      this.shove(v, x, z, d);
+      this.shove(v, x, y, z, d);
     }
     this.sim.blastProps(x, z, BLAST_RADIUS * BLAST_PROP_FRACTION, PROP_BLAST_SPEED);
     const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS);
@@ -984,12 +1133,12 @@ export class Combat {
     const corpse = v.corpse ? this.sim.players.get(v.corpse) : undefined;
     if (corpse) this.dropCorpse(v.corpse!, corpse, true);
     v.health = 0;
-    if (!isBoat(v)) v.glass = ALL_SHATTERED;
+    if (hasGlass(v)) v.glass = ALL_SHATTERED;
     stopVehicle(v);
     v.driver = 0;
-    // It jumps off its wheels as it goes up, and comes down a wreck.
-    if (!isBoat(v)) v.vy = Math.fround(EXPLODE_HOP);
-    this.blast(v.x, BLAST_HEIGHT, v.z, tick, v.id, attacker);
+    // The tank throws it off its wheels as it goes up, and it comes down a wreck.
+    this.tankThrow(v, tick);
+    this.blast(v.x, v.y + BLAST_HEIGHT, v.z, tick, v.id, attacker);
   }
 
   /** Fast cars hurt the people they drive through (collision ignores characters, so they pass on). */
@@ -1013,7 +1162,7 @@ export class Combat {
         // The hit takes some of the car's speed and dents it a little. (Boats shoulder swimmers aside.)
         if (!isBoat(v)) {
           hitPerson(v, Math.abs(v.speed));
-          this.damageVehicle(v.id, (pace - RUNOVER_SPEED) * PERSON_HIT_DAMAGE_PER_MS, tick);
+          this.damageVehicle(v.id, (pace - RUNOVER_SPEED) * PERSON_HIT_DAMAGE_PER_MS, tick, 0, 'crash');
           // A person is soft next to a wall: a small dent where they were hit (about 7% of the panel at 15 m/s).
           dentVehicle(v, Math.sign(v.speed) * fx, Math.sign(v.speed) * fz, (pace - RUNOVER_SPEED) * DENT_PER_MS * PERSON_DENT_SHARE);
           this.onPersonHit?.(v, pace, -Math.sign(v.speed) * fx, -Math.sign(v.speed) * fz);
@@ -1098,6 +1247,27 @@ export class Combat {
     }
   }
 
+  /**
+   * A car left on its side or roof catches fire after a while (and burns, then goes up), as in the classic games:
+   * nobody can drive it, and it can't be left lying in the road for good.
+   */
+  private flippedFires(tick: number): void {
+    if (tick % 5 !== 0) return;
+    for (const v of this.sim.vehicles.values()) {
+      if (v.wrecked || isBoat(v) || (v.health ?? VEHICLE_HEALTH) <= 0 || !offWheels(v) || !tumbleResting(v)) {
+        this.flipped.delete(v.id);
+        continue;
+      }
+      const at = this.flipped.get(v.id);
+      if (at === undefined) this.flipped.set(v.id, tick);
+      else if (tick - at >= FLIPPED_FIRE_TICKS) {
+        this.flipped.delete(v.id);
+        this.damageVehicle(v.id, v.health ?? VEHICLE_HEALTH, tick, this.vehicleAttacker.get(v.id) ?? 0);
+      }
+    }
+    for (const id of this.flipped.keys()) if (!this.sim.vehicles.has(id)) this.flipped.delete(id);
+  }
+
   /** Once per tick, after movement: reloads, regeneration, respawns, vehicles, and the rewind history. */
   step(tick: number): void {
     this.flyRockets(tick);
@@ -1109,6 +1279,7 @@ export class Combat {
       if (!v) this.burning.delete(id);
       else if (tick >= at) this.explode(v, tick);
     }
+    this.flippedFires(tick);
     this.clearSunk(tick);
     this.respawnWrecks(tick);
     for (const [id, arms] of this.arms) {

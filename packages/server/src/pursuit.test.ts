@@ -1,9 +1,15 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CASINO_ARRIVE, CHEETAH, ESCAPE_TICKS, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, POLICE_LOOK, TICK_DT, CAR_CLASSES, createVehicle, stepVehicle, type VehicleState } from '@game/shared';
+import { Buttons, CASINO_ARRIVE, CHEETAH, ESCAPE_TICKS, initPhysics, JACK_APPROACH_TICKS, JACK_TICKS, MAINLAND, MAX_HEALTH, POLICE_LOOK, TICK_DT, CAR_CLASSES, createVehicle, stepVehicle, type VehicleState, PropKind } from '@game/shared';
 import { Room } from './room';
 import { CHASE_SPEED, CRUISER_ID_BASE, FLAT_CHASE_SHARE, flatChaseSpeed, ROADBLOCK_STARS } from './pursuit';
 
 beforeAll(() => initPhysics());
+
+/** Takes the street's palms and signal poles (shared props.ts) out of a scene that isn't about them. */
+function clearPoles(room: Room): void {
+  for (const q of room.sim.props.props) if (q.kind === PropKind.Palm || q.kind === PropKind.Signal) room.sim.physics.setPropStanding(q.id, false);
+}
+
 
 let seq = 1;
 const run = (room: Room, ticks: number, each?: () => void) => {
@@ -298,6 +304,8 @@ describe('police pursuit', () => {
     // Nobody is wanted any more: it drives off. Put it on the open middle avenue beside the layout's car, heading
     // north at 12 m/s on a straight route, with a bystander standing in the road 16 m ahead.
     const x = car.x + 3;
+    // That puts its kerb side over the curb, where the palms and signal poles stand: this is about the bystander.
+    clearPoles(room);
     room.sim.setPlayer(p.id, { x: car.x - 6, y: 0, z: car.z + 40, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     room.sim.setVehicle({ ...room.sim.vehicles.get(id)!, x, z: car.z, yaw: 0, speed: 12, lateral: 0, spin: 0 });
     room.sim.physics.placeBox(id, x, car.z, 0);

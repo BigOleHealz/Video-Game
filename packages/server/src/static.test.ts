@@ -17,6 +17,9 @@ describe('static client', () => {
     writeFileSync(join(dir, 'with-br.js'), script);
     writeFileSync(join(dir, 'with-br.js.br'), brotliCompressSync(script));
     writeFileSync(join(dir, 'plain.js'), script);
+    writeFileSync(join(dir, 'model.glb'), script);
+    writeFileSync(join(dir, 'model.glb.br'), brotliCompressSync(script));
+    writeFileSync(join(dir, 'raw.glb'), script);
     const handle = createStaticHandler(dir);
     server = createServer((req, res) => void handle(req, res).then((ok) => { if (!ok) res.writeHead(404).end(); }));
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -50,6 +53,17 @@ describe('static client', () => {
       const r = await get(path, enc);
       expect(r.encoding).toBe('gzip');
       expect(gunzipSync(r.body).toString()).toBe(script);
+    }
+  });
+
+  it('sends a model\'s Brotli copy, and the model as it is otherwise (never gzipped on the fly)', async () => {
+    const br = await get('/model.glb', 'gzip, deflate, br');
+    expect(br.encoding).toBe('br');
+    expect(brotliDecompressSync(br.body).toString()).toBe(script);
+    for (const [path, enc] of [['/model.glb', 'gzip'], ['/raw.glb', 'gzip, br']] as const) {
+      const r = await get(path, enc);
+      expect(r.encoding).toBeUndefined();
+      expect(r.body.toString()).toBe(script);
     }
   });
 

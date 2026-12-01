@@ -87,6 +87,19 @@ export function boatSeat(model: number | undefined, police = false, seat = 0): S
   return { kind, hip, grip: hip.clone(), spread: 0, tilt: 0, free: true, ...(kind === SeatKind.Straddle ? { lean: 0.15, feet: { x: PILLION_FEET.x, y: PILLION_FEET.y, z: hip.z + PILLION_FEET.back } } : {}) };
 }
 
+/**
+ * The Humvee's driver's seat, in its body frame (ground at the wheels, nose -Z, left -X): to the left of the middle
+ * behind the windscreen, under the soft top. The tank's commander stands in the hatch on the turret's right, in the
+ * turret frame (armor-view.ts: the ring's centre, 1.36 m up), hands on the hatch rim 0.9 m over the ring.
+ */
+const HUMVEE_SEAT: Seat & { roof: number } = { ...carSeat(v3(-0.5, 1.08, 0.05)), roof: 1.82 };
+const TANK_SEAT: Seat & { roof: number } = { kind: SeatKind.Stand, hip: v3(0.7, -0.12, -0.03), grip: v3(0.7, 0.95, -0.36), spread: 0.24, tilt: 1.3, roof: Infinity };
+
+/** Where a Humvee's driver or a tank's commander goes, and the roof over them. */
+export function armorSeat(model: number | undefined): Seat & { roof: number } {
+  return model === VehicleModel.Tank ? TANK_SEAT : HUMVEE_SEAT;
+}
+
 /** How far the hands turn the wheel or bars for a full helm, rad. A car's wheel turns further than a jet ski's bars. */
 export const HELM_TURN: Record<SeatKind, number> = { [SeatKind.Wheel]: 1.2, [SeatKind.Straddle]: 0.35, [SeatKind.Stand]: 1.2 };
 
