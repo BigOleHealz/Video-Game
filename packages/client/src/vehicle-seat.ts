@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { VehicleModel } from '@game/shared';
 import { reach, riderRig } from './ride-pose';
-import { aimBone, fitToRoof, leanSpine, seatedAnkle, type DriverFit } from './seated-pose';
+import { aimBone, defaultFit, fitToRoof, leanSpine, seatedAnkle, type DriverFit } from './seated-pose';
 
 /**
  * Players at the controls of a vehicle: where their body sits in the vehicle's frame (forward -Z, y up), what their
@@ -80,7 +80,14 @@ export function boatSeat(model: number | undefined, police = false): Seat {
  * behind the windscreen, under the soft top. The tank's commander stands in the hatch on the turret's right, in the
  * turret frame (armor-view.ts: the ring's centre, 1.36 m up), hands on the hatch rim 0.9 m over the ring.
  */
-const HUMVEE_SEAT: Seat & { roof: number } = { ...carSeat(v3(-0.5, 1.08, 0.05)), roof: 1.82 };
+const HUMVEE_SEAT: Seat & { roof: number } = { ...unmeasured(carSeat(defaultFit(v3(-0.5, 1.08, 0.05)))), roof: 1.82 };
+
+/** A seat whose footwell hasn't been measured off its model: the seated clip keeps its own legs. */
+function unmeasured(seat: Seat): Seat {
+  const rest = { ...seat };
+  delete rest.footwell;
+  return rest;
+}
 const TANK_SEAT: Seat & { roof: number } = { kind: SeatKind.Stand, hip: v3(0.7, -0.12, -0.03), grip: v3(0.7, 0.95, -0.36), spread: 0.24, tilt: 1.3, roof: Infinity };
 
 /** Where a Humvee's driver or a tank's commander goes, and the roof over them. */
