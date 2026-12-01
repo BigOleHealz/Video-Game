@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, float, mix, screenUV, sin, smoothstep, uniform, uv, vec2, vec3, viewportSharedTexture } from 'three/tsl';
+import { screenOnly } from './screen-only';
 import {
   BAR_STOOLS,
   CABANA,
@@ -686,6 +687,7 @@ export class CasinoTerraceView {
     m.opacityNode = fade;
     const mesh = new THREE.Mesh(g, m);
     mesh.name = 'terrace-shimmer';
+    screenOnly(mesh);
     mesh.renderOrder = 4;
     this.group.add(mesh);
   }

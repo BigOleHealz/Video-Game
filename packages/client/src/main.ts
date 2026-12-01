@@ -118,6 +118,7 @@ import { SettingsMenu } from './settings-menu';
 import { loadPolicePreference, policeSyncPress, savePolicePreference } from './settings';
 import { clearRejoin, rejoinFor, saveRejoin, takeRejoin } from './rejoin';
 import { FrameGuard, type FrameError } from './frame-guard';
+import { SCREEN_ONLY_LAYER } from './screen-only';
 import { InputSampler } from './input';
 import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
@@ -321,6 +322,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   document.body.appendChild(renderer.domElement);
 
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, profile.drawDistance * 4);
+  // Heat shimmer and anything else that reads the frame draws for this camera alone (screen-only.ts).
+  camera.layers.enable(SCREEN_ONLY_LAYER);
   const world = new World(renderer, profile);
   // Not over a bridge: its own lamp posts stand on its parapets (water/causeway.ts). The same list the knockable
   // lamp props come from, so lamp prop ids index these instances.
