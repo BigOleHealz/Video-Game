@@ -118,6 +118,7 @@ const AIRFRAMES: Record<number, Airframe> = {
 };
 
 const MODEL_EULER = new THREE.Euler(0, 0, 0, 'YXZ');
+const MODEL_TURN = new THREE.Quaternion();
 const MODEL_AT = new THREE.Vector3();
 /** The F-35's main wheels' contact patch, behind the body's middle (built-model metres, z back): it rotates about it. */
 const MAIN_GEAR_Z = 1.33;
@@ -295,6 +296,11 @@ export class AircraftView {
   static modelPoint(p: Pick<AircraftPose, 'model' | 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll'>, x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3 {
     const centre = aircraftSpec({ model: p.model ?? VehicleModel.Apache }).centre;
     return out.set(x, y - centre, z).applyEuler(MODEL_EULER.set(-p.pitch, p.yaw, -p.roll, 'YXZ')).add(MODEL_AT.set(p.x, p.y + centre, p.z));
+  }
+
+  /** A world direction turned into the drawn aircraft's own frame (the inverse of modelPoint's turn). */
+  static modelDirection(p: Pick<AircraftPose, 'yaw' | 'pitch' | 'roll'>, v: THREE.Vector3): THREE.Vector3 {
+    return v.applyQuaternion(MODEL_TURN.setFromEuler(MODEL_EULER.set(-p.pitch, p.yaw, -p.roll, 'YXZ')).invert());
   }
 
   /** Where the muzzle of the door gun worked from `seat` is drawn now, or null. */

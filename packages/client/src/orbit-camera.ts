@@ -25,3 +25,21 @@ export function orbitPosition(
 
 /** Never closer to the aim point than this (m): any nearer and the camera sits inside the head. */
 export const MIN_DISTANCE = 0.35;
+
+type V3 = { x: number; y: number; z: number };
+
+/**
+ * How far along `offset` (0..1) a camera can go from `from` and stay inside the box `min`..`max`, all in one frame
+ * (a door gunner's camera in the cabin's own frame, so it never rises through the roof or out through the far wall).
+ * Pulling in along the same line keeps the view on the aim, as orbitPosition does. A start outside the box on some
+ * axis doesn't limit that axis.
+ */
+export function insideBoxFraction(from: V3, offset: V3, min: V3, max: V3): number {
+  let t = 1;
+  for (const k of ['x', 'y', 'z'] as const) {
+    const o = offset[k];
+    if (o > 0 && from[k] <= max[k] && from[k] + o > max[k]) t = Math.min(t, (max[k] - from[k]) / o);
+    else if (o < 0 && from[k] >= min[k] && from[k] + o < min[k]) t = Math.min(t, (min[k] - from[k]) / o);
+  }
+  return Math.max(0, t);
+}

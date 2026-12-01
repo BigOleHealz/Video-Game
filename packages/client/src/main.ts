@@ -90,7 +90,7 @@ import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { Gibs, KillDirector } from './shark-kill';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { ViewShadowTest } from './shadow-casters';
-import { orbitPosition } from './orbit-camera';
+import { insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
@@ -575,6 +575,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const Y_UP = new THREE.Vector3(0, 1, 0);
   /** A door gunner's camera rides this far over their gun's pintle (m). */
   const GUNNER_EYE = 0.42;
+  const GUNNER_SHOULDER = 0.3;
+  /** The cabin a door gunner's camera stays in (Black Hawk frame, m): under the roof, short of the far wall. */
+  const GUNNER_CABIN = { min: { x: -1.05, y: 0.9, z: -4.5 }, max: { x: 1.05, y: 2.32, z: 0.5 } };
+  const gunnerOffset = new THREE.Vector3();
+  const gunnerFrom = new THREE.Vector3();
+  const gunnerOrigin = new THREE.Vector3();
   const gunPoint = new THREE.Vector3();
   let hoopsAnimsRequested = false;
   /** Seconds since the first snapshot drew, for fetching late clip sets. */
@@ -2434,6 +2440,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (manned && mannedGun) {
         const inboard = -mannedGun.side * 0.35;
         AircraftView.modelPoint(manned, mannedGun.pivot.right + inboard, mannedGun.pivot.up + GUNNER_EYE, -mannedGun.pivot.forward, target);
+        // Over the right shoulder, as on foot, so the gunner's head isn't in the way.
+        target.x += Math.cos(input.yaw) * GUNNER_SHOULDER;
+        target.z -= Math.sin(input.yaw) * GUNNER_SHOULDER;
       }
       // Down or dead, the camera watches the body wherever it was thrown.
       const body = !inside && ragdolls.mode(`p${playerId}`) === 'limp' ? ragdolls.pelvis(`p${playerId}`, pelvis) : null;
@@ -2573,13 +2582,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
     // Shooting out of the window the helm camera drops its lift, so the crosshair is on the shot's line.
     const aimingOut = drivingBy();
-    const orbit = orbitPosition(target, input.yaw, input.pitch, distance, lowest, ceiling, gunning ? 0.25 : flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
+    const orbit = orbitPosition(target, input.yaw, input.pitch, distance, lowest, ceiling, gunning ? 0 : flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
     camera.position.set(orbit.x, orbit.y, orbit.z);
+    // A door gunner's camera stays inside the cabin, pulled in along the view so it never looks down on the roof.
+    const cabin = gunning && riding ? aircraftPoses.find((a) => a.id === riding) : undefined;
+    if (cabin) {
+      const offset = AircraftView.modelDirection(cabin, gunnerOffset.set(orbit.x - target.x, orbit.y - target.y, orbit.z - target.z));
+      const from = AircraftView.modelDirection(cabin, gunnerFrom.copy(target).sub(AircraftView.modelPoint(cabin, 0, 0, 0, gunnerOrigin)));
+      const t = Math.max(MIN_DISTANCE / Math.max(distance, MIN_DISTANCE), insideBoxFraction(from, offset, GUNNER_CABIN.min, GUNNER_CABIN.max));
+      camera.position.set(target.x + (orbit.x - target.x) * t, target.y + (orbit.y - target.y) * t, target.z + (orbit.z - target.z) * t);
+    }
     if (indoors || flying || (zoomedOut && !casino)) {
       // Pull in along the same line to just short of the first wall, glass or piece of furniture behind.
-      const dx = orbit.x - target.x;
-      const dy = orbit.y - target.y;
-      const dz = orbit.z - target.z;
+      const dx = camera.position.x - target.x;
+      const dy = camera.position.y - target.y;
+      const dz = camera.position.z - target.z;
       const length = Math.hypot(dx, dy, dz);
       const hit = length > 0.01 ? sim.physics.raycast(target.x, target.y, target.z, dx / length, dy / length, dz / length, length, inside || undefined) : null;
       if (hit) {
@@ -2990,7 +3007,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
     }
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
-    if (selfSnap) hud.update({ tank: tankLoad, gunAt, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0 && !drivingBy(), car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, sights: atEye && !scoped && adsK > 0.85, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
+    if (selfSnap) hud.update({ tank: tankLoad, gunAt, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, sights: atEye && !scoped && adsK > 0.85, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
         const v = id === driving ? own : vehicles.find((q) => q.id === id);
