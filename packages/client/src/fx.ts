@@ -273,7 +273,7 @@ export class Effects {
   private emit = new Map<number, number>();
   private wreckAge = new Map<number, number>();
   /** Flames owed to each burning aircraft (fractional, carried frame to frame). */
-  private flameEmit = new Map<number, number>();
+  private airFlames = new Map<number, number>();
   private lastY = new Map<number, number>();
   private wet = new Map<number, number>();
   private tyreEmit = new Map<number, number>();
@@ -789,11 +789,11 @@ export class Effects {
     }
     this.emit.set(a.id, acc);
     if (!flames) {
-      this.flameEmit.delete(a.id);
+      this.airFlames.delete(a.id);
       return;
     }
     // The flames: their own stream (not one per smoke puff), licking up off the engines or out of the whole hull.
-    let lick = (this.flameEmit.get(a.id) ?? 0) + (a.falling ? 30 : a.wrecked ? 26 * fade : 26) * this.detail * dt;
+    let lick = (this.airFlames.get(a.id) ?? 0) + (a.falling ? 30 : a.wrecked ? 26 * fade : 26) * this.detail * dt;
     while (lick >= 1) {
       lick -= 1;
       spot(at);
@@ -806,7 +806,7 @@ export class Effects {
       f.c0.set(this.r() < 0.5 ? 0xffb347 : 0xff8a2a);
       f.c1.set(0x6a1e05);
     }
-    this.flameEmit.set(a.id, lick);
+    this.airFlames.set(a.id, lick);
   }
 
   /**
@@ -982,7 +982,7 @@ export class Effects {
     this.emit.delete(id);
     this.tyreEmit.delete(id);
     this.wreckAge.delete(id);
-    this.flameEmit.delete(id);
+    this.airFlames.delete(id);
     this.lastY.delete(id);
     this.wet.delete(id);
     this.wet.delete(-id - 1);
