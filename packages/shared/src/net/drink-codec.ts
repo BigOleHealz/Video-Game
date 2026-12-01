@@ -1,8 +1,8 @@
 import { BARS, DRINK_NOTICES } from '../drink';
 
 /** Wire bodies for the bar messages. codec.ts owns the header and dispatches here. */
-export const DRINK_ACTION_TYPE = 22;
-export const DRINK_STATE_TYPE = 23;
+export const DRINK_ACTION_TYPE = 23;
+export const DRINK_STATE_TYPE = 24;
 
 /** Client → server: order a drink at the bar (its index in BARS). The server checks they are standing at it. */
 export interface DrinkActionMessage {

@@ -78,5 +78,6 @@ export * from './homing';
 export * from './flares';
 export * from './bridge';
 export * from './props';
+export * from './breakable-walls';
 export * from './pools';
 export * from './shape';

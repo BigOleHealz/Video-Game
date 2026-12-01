@@ -1,4 +1,4 @@
-import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type BirdStateMessage, type PropStateMessage } from '@game/shared';
+import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number, hello: HelloMessage): void;
@@ -11,6 +11,7 @@ export interface ConnectionEvents {
   onSpear?(state: SpearStateMessage): void;
   onBirds?(state: BirdStateMessage): void;
   onProps?(state: PropStateMessage): void;
+  onWalls?(state: WallStateMessage): void;
   onGear?(state: GearStateMessage): void;
   onDrink?(state: DrinkStateMessage): void;
   onVolley?(state: VolleyStateMessage): void;
@@ -115,6 +116,7 @@ export class Connection {
     else if (message.type === MessageType.SpearState) this.events.onSpear?.(message);
     else if (message.type === MessageType.BirdState) this.events.onBirds?.(message);
     else if (message.type === MessageType.PropState) this.events.onProps?.(message);
+    else if (message.type === MessageType.WallState) this.events.onWalls?.(message);
     else if (message.type === MessageType.GearState) this.events.onGear?.(message);
     else if (message.type === MessageType.DrinkState) this.events.onDrink?.(message);
     else if (message.type === MessageType.VolleyState) this.events.onVolley?.(message);
