@@ -6,9 +6,9 @@ import { planBuilding } from './world/kit-plan';
 const map = new GlassMap(CITY);
 
 describe('GlassMap', () => {
-  it('leaves the casino buildings\' glass unbreakable', () => {
+  it('leaves the casino buildings\' glass unbreakable, and the walk-in club has no kit panes to break', () => {
     const casino = CITY.buildings.filter((b) => b.unbreakableGlass);
-    expect(casino.map((b) => b.id)).toEqual(['casino', 'casino-fan-hall', 'casino-supper']);
+    expect(casino.map((b) => b.id)).toEqual(['club', 'casino', 'casino-fan-hall', 'casino-supper']);
     for (const b of casino) {
       expect(map.panesNear(b.x, 10, b.z, 60).filter((id) => map.buildingOf(id) === b.id)).toEqual([]);
       expect(map.paneAt(b.x + b.w / 2, 5, b.z)).toBeNull();

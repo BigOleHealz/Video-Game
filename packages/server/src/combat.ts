@@ -172,7 +172,16 @@ export interface Arms {
   ammo: number[];
   /** Tick a reload finishes, 0 when not reloading. */
   reloadUntil: number;
+  /** The room tick the trigger is next ready on (or `nextShotClock` on `clock`, whichever comes first: see `ready`). */
   nextShot: number;
+  nextShotClock: number;
+  /**
+   * The player's own clock: one step per applied input, never ahead of the room's tick. After a stall the room replays a
+   * client's backlog several inputs a tick (MAX_INPUTS_PER_TICK). Cooldowns counted in room ticks alone dropped all but
+   * one round of a held trigger in each such tick, though the client had fired and drawn every one on its own steps;
+   * each cooldown below is also kept on this clock, and passes on whichever comes first.
+   */
+  clock: number;
   lastHit: number;
   diedAt: number;
   /** Weapons carried, a bit per WEAPONS index. */
@@ -193,12 +202,15 @@ export interface Arms {
   flamed?: number;
   /** Flying: the tick the next rocket or missile may go, and how many have gone (they take the stations in turn). */
   nextRocket?: number;
+  nextRocketClock?: number;
   rocketsFired?: number;
   /** Flying the F-35: what the missiles' seeker is on, and since when (homing.ts). */
   lock?: Lock | null;
   /** In a tank: the tick the main gun is loaded again, and the coax machine gun's next round. */
   cannonReady?: number;
+  cannonClock?: number;
   coaxNext?: number;
+  coaxClock?: number;
   /** On foot, aiming down the sights of a gun that has them (Buttons.Sights). Sent, so others draw the gun at the eye. */
   sights?: boolean;
 }
@@ -282,6 +294,17 @@ interface Burn {
 /** Ticks a body takes to fall `height` metres from rest (and a moment to lie there), capped at 6 s. */
 export function fallTicks(height: number): number {
   return Math.min(6 * TICK_HZ, Math.ceil((Math.sqrt((2 * Math.max(0, height)) / 9.81) + 0.5) * TICK_HZ));
+}
+
+/** Whether a cooldown set for room tick `at` and own-clock step `clockAt` has passed: on either (Arms.clock). */
+function ready(arms: Arms, at: number | undefined, clockAt: number | undefined, tick: number): boolean {
+  return tick >= (at ?? 0) || arms.clock >= (clockAt ?? 0);
+}
+
+/** Starts the trigger's cooldown of `interval` ticks, on the room's ticks and the player's own (Arms.clock). */
+function cool(arms: Arms, interval: number, tick: number): void {
+  arms.nextShot = tick + interval;
+  arms.nextShotClock = arms.clock + interval;
 }
 
 export class Combat {
@@ -380,7 +403,7 @@ export class Combat {
 
   add(id: number): void {
     const start = LOADOUTS[this.armory];
-    this.arms.set(id, { weapon: start.weapon, ammo: WEAPONS.map((w) => w.magazine), reloadUntil: 0, nextShot: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: start.owned, aim: 0, pitch: 0, swing: null });
+    this.arms.set(id, { weapon: start.weapon, ammo: WEAPONS.map((w) => w.magazine), reloadUntil: 0, nextShot: 0, nextShotClock: 0, clock: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: start.owned, aim: 0, pitch: 0, swing: null });
     const p = this.sim.players.get(id);
     if (p) p.health = MAX_HEALTH;
   }
@@ -396,6 +419,7 @@ export class Combat {
     const arms = this.arms.get(id);
     const p = this.sim.players.get(id);
     if (!arms || !p || isDead(p)) return;
+    arms.clock = Math.min(arms.clock + 1, tick);
     arms.aim = input.yaw;
     arms.pitch = input.pitch ?? 0;
     // Flying: the trigger is the aircraft's gun, and Q and R work the jet's nozzle and gear (aircraft.ts), not the hands.
@@ -424,14 +448,14 @@ export class Combat {
     const slot = arms.driveBy ? DRIVE_BY_WEAPON : arms.weapon;
     const weapon = WEAPONS[slot]!;
     if (weapon.kind === 'melee') {
-      if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || stanceBusy(p) || onLedge(p) || arms.swing || tick < arms.nextShot) return;
-      arms.nextShot = tick + weapon.interval;
+      if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || stanceBusy(p) || onLedge(p) || arms.swing || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
+      cool(arms, weapon.interval, tick);
       arms.swing = { at: tick + (weapon.windup ?? 0), lag: tick - this.viewTick(input, tick) };
       if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'swing', target: 0 });
       return;
     }
     if (input.buttons & Buttons.Reload && !arms.reloadUntil && arms.ammo[slot]! < weapon.magazine) this.reload(arms, slot, tick);
-    if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || onLedge(p) || arms.reloadUntil || tick < arms.nextShot) return;
+    if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || onLedge(p) || arms.reloadUntil || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
     if (weapon.kind === 'launcher' || weapon.kind === 'flame') {
       // Neither works from a car or in the water.
       if (seat || inWater(p)) return;
@@ -440,7 +464,7 @@ export class Combat {
         return;
       }
       arms.ammo[slot]!--;
-      arms.nextShot = tick + weapon.interval;
+      cool(arms, weapon.interval, tick);
       if (weapon.kind === 'flame') {
         arms.flamed = tick;
         this.flame(id, input, tick, weapon);
@@ -459,7 +483,7 @@ export class Combat {
       return;
     }
     arms.ammo[slot]!--;
-    arms.nextShot = tick + weapon.interval;
+    cool(arms, weapon.interval, tick);
     this.fire(id, input, tick, weapon, ray, seat?.id);
   }
 
@@ -474,6 +498,7 @@ export class Combat {
     arms.reloadUntil = 0;
     arms.swing = null;
     arms.nextShot = Math.max(arms.nextShot, tick + 8);
+    arms.nextShotClock = Math.max(arms.nextShotClock, arms.clock + 8);
   }
 
   /**
@@ -927,8 +952,8 @@ export class Combat {
   /** The pilot's trigger: the aircraft's gun, if it has one, one round every `interval` ticks while held. */
   private aircraftGun(id: number, v: VehicleState, input: InputCommand, tick: number, arms: Arms): void {
     const gun = aircraftGun(v);
-    if (!gun || !(input.buttons & Buttons.Fire) || tick < arms.nextShot || v.health === 0) return;
-    arms.nextShot = tick + gun.weapon.interval;
+    if (!gun || !(input.buttons & Buttons.Fire) || !ready(arms, arms.nextShot, arms.nextShotClock, tick) || v.health === 0) return;
+    cool(arms, gun.weapon.interval, tick);
     // A seeded scatter, the same for a given shooter and tick.
     const a = Math.sin(tick * 12.9898 + id * 78.233) * 43758.5453;
     const b = Math.sin(tick * 39.346 + id * 11.135) * 24634.6345;
@@ -939,8 +964,9 @@ export class Combat {
   /** The pilot's right mouse button: the aircraft's rockets or missiles, one every `interval` ticks while held. */
   private aircraftRockets(id: number, v: VehicleState, input: InputCommand, tick: number, arms: Arms): void {
     const launcher = aircraftLauncher(v);
-    if (!launcher || !(input.buttons & Buttons.Aim) || tick < (arms.nextRocket ?? 0) || v.health === 0) return;
+    if (!launcher || !(input.buttons & Buttons.Aim) || !ready(arms, arms.nextRocket, arms.nextRocketClock, tick) || v.health === 0) return;
     arms.nextRocket = tick + launcher.interval;
+    arms.nextRocketClock = arms.clock + launcher.interval;
     const shot = arms.rocketsFired ?? 0;
     arms.rocketsFired = shot + 1;
     const ray = aircraftLaunch(v, launcher, input.yaw, input.pitch ?? 0, shot);
@@ -978,16 +1004,18 @@ export class Combat {
 
   /** A tank's trigger (the main gun) and aim (the coax machine gun). */
   private tankGuns(id: number, arms: Arms, tank: VehicleState, input: InputCommand, tick: number): void {
-    if (input.buttons & Buttons.Fire && tick >= (arms.cannonReady ?? 0)) {
+    if (input.buttons & Buttons.Fire && ready(arms, arms.cannonReady, arms.cannonClock, tick)) {
       arms.cannonReady = tick + CANNON_RELOAD_TICKS;
+      arms.cannonClock = arms.clock + CANNON_RELOAD_TICKS;
       const m = tankMuzzle(tank);
       this.addRocket({ id: 0, shooter: id, x: m.x, y: m.y, z: m.z, dx: m.dx, dy: m.dy, dz: m.dz, tick, kind: RocketKind.Shell }, tick);
       this.peds?.alarm(m.x, m.z, GUNFIRE_SCARE * 2, tick);
       if (!this.zombies?.isPlaying(id)) this.peds?.witness(id, tank.x, tank.z, tick);
       this.birds?.alarm(m.x, m.z, tick);
     }
-    if (input.buttons & Buttons.Aim && tick >= (arms.coaxNext ?? 0)) {
+    if (input.buttons & Buttons.Aim && ready(arms, arms.coaxNext, arms.coaxClock, tick)) {
       arms.coaxNext = tick + COAX_INTERVAL;
+      arms.coaxClock = arms.clock + COAX_INTERVAL;
       const m = coaxMuzzle(tank);
       this.round(id, input, tick, COAX, { ox: m.x, oy: m.y, oz: m.z, dx: m.dx, dy: m.dy, dz: m.dz }, tank.id, true);
     }

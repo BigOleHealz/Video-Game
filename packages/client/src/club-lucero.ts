@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attribute, float, mix, sin, texture, uniform, uv, vec3, vertexColor } from 'three/tsl';
-import { LUCERO, LUCERO_CANOPY, LUCERO_DOOR, LUCERO_POSTS, LUCERO_ROPES, LUCERO_VALET, LUCERO_WALL_ROPE, LUCERO_POST_HEIGHT, type Footprint } from '@game/shared';
+import { LUCERO, LUCERO_CANOPY, LUCERO_DOOR, LUCERO_DOOR_HEIGHT, LUCERO_POSTS, LUCERO_ROPES, LUCERO_VALET, LUCERO_WALL_ROPE, LUCERO_POST_HEIGHT, type Footprint } from '@game/shared';
 
 /**
  * Club Lucero's look: a black lacquer box that reads as a gentlemen's club from the end of the street. Each street face
@@ -43,6 +43,8 @@ interface Face {
  * street face is measured out from the skin's face.
  */
 const SKIN = 0.25;
+/** The doors' height (the walk-in club's real doorway: shared LUCERO_DOOR_HEIGHT). */
+const DOOR_TOP = LUCERO_DOOR_HEIGHT;
 const FACES: { north: Face; south: Face } = {
   north: { x: (u) => LUCERO.x - u, z: (out) => NORTH - SKIN - out, nz: -1 },
   south: { x: (u) => LUCERO.x + u, z: (out) => SOUTH + SKIN + out, nz: 1 },
@@ -124,7 +126,7 @@ export function drawDancer(g: CanvasRenderingContext2D): void {
 }
 
 /** Neon tube lettering: a soft halo, the tube in its colour, and a hot white-ish core. */
-function neonText(g: CanvasRenderingContext2D, text: string, cx: number, cy: number, px: number, maxW: number, color: string, spacing = 0): void {
+export function neonText(g: CanvasRenderingContext2D, text: string, cx: number, cy: number, px: number, maxW: number, color: string, spacing = 0): void {
   g.save();
   g.font = FONT(px);
   g.letterSpacing = `${spacing}px`;
@@ -334,7 +336,17 @@ export function clubPlan(b: Footprint = LUCERO): ClubPlan {
     quad('dancer', 5.05, 7.2, 0.12, 2.0, 4.0, { flip: true });
 
     // A black skin over the kit's facade (its pale trim bands and door surround), behind the glass, the door and the board.
-    onFace(f, b.w + SKIN * 2, b.h, SKIN, 0, b.h / 2, -SKIN / 2, LACQUER);
+    // A walk-in club (the north door is real: club-interior.ts) leaves the doorway open in it.
+    const doorway = b.open && side === 'north';
+    if (doorway) {
+      const hw = LUCERO_DOOR.halfWidth;
+      const sideW = b.w / 2 + SKIN - hw;
+      onFace(f, sideW, b.h, SKIN, -(hw + sideW / 2), b.h / 2, -SKIN / 2, LACQUER);
+      onFace(f, sideW, b.h, SKIN, hw + sideW / 2, b.h / 2, -SKIN / 2, LACQUER);
+      onFace(f, hw * 2, b.h - DOOR_TOP, SKIN, 0, (b.h + DOOR_TOP) / 2, -SKIN / 2, LACQUER);
+    } else {
+      onFace(f, b.w + SKIN * 2, b.h, SKIN, 0, b.h / 2, -SKIN / 2, LACQUER);
+    }
 
     // Blacked-out glass either side of the door, on black mullions, with neon lettering behind it.
     for (const s of [-1, 1]) {
@@ -350,14 +362,18 @@ export function clubPlan(b: Footprint = LUCERO): ClubPlan {
     quad('live', -4.05, 2.45, 0.135, 4.6, 0.575, { blink: 2.4 });
     quad('late', 4.05, 2.45, 0.135, 4.6, 0.575);
 
-    // The door: black lacquer with chrome pulls, in a pink neon frame.
+    // The door: black lacquer with chrome pulls, in a pink neon frame. The walk-in club's real doors swing (club-interior.ts).
     const dw = LUCERO_DOOR.halfWidth * 2;
-    onFace(f, dw, 2.95, 0.08, 0, 2.95 / 2, 0.04, LACQUER);
-    onFace(f, 0.02, 2.95, 0.09, 0, 2.95 / 2, 0.05, BLACK);
+    if (!doorway) {
+      onFace(f, dw, DOOR_TOP, 0.08, 0, DOOR_TOP / 2, 0.04, LACQUER);
+      onFace(f, 0.02, DOOR_TOP, 0.09, 0, DOOR_TOP / 2, 0.05, BLACK);
+    }
     for (const s of [-1, 1]) {
-      onFace(f, 0.04, 1.3, 0.04, s * 0.22, 1.45, 0.16, CHROME, { metal: true });
-      onFace(f, 0.04, 0.04, 0.1, s * 0.22, 2.08, 0.11, CHROME, { metal: true });
-      onFace(f, 0.04, 0.04, 0.1, s * 0.22, 0.82, 0.11, CHROME, { metal: true });
+      if (!doorway) {
+        onFace(f, 0.04, 1.3, 0.04, s * 0.22, 1.45, 0.16, CHROME, { metal: true });
+        onFace(f, 0.04, 0.04, 0.1, s * 0.22, 2.08, 0.11, CHROME, { metal: true });
+        onFace(f, 0.04, 0.04, 0.1, s * 0.22, 0.82, 0.11, CHROME, { metal: true });
+      }
       onFace(f, t, 3.1, t, s * (LUCERO_DOOR.halfWidth + 0.15), 1.55, 0.12, PINK, { glow: 1 });
     }
     onFace(f, dw + 0.37, t, t, 0, 3.1, 0.12, PINK, { glow: 1 });
