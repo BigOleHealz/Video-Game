@@ -197,14 +197,29 @@ The molotov takes layer a bottle smash with a slice of the flamethrower loop cre
 | [Fast Collision Reverb](https://freesound.org/people/qubodup/sounds/332057/) | qubodup |
 | [Collision](https://freesound.org/people/qubodup/sounds/332058/) | qubodup |
 
-## Rifle, carbine and sidearm gunshots (`weapons/carbine-*`, `sidearm-*`, `rifle-*`)
+## Carbine and sidearm gunshots (`weapons/carbine-*`, `sidearm-*`)
 
-Real firearm recordings from the [Free Firearms SFX Library](https://www.kickstarter.com/projects/bjjaszcz/the-firearm-sound-library/description) by Ben Jaszczak (2014), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); read from the [GitHub mirror](https://github.com/buddingmonkey/FreeFirearmsSFXLibrary). Attribution is not required. The library labels every master track by microphone position, which gives three takes per gun:
+All CC0 1.0 (attribution not required, credited anyway), read from the LAION Freesound mirror on Hugging Face. Built by `reference/tools/sfx-build/build_military_small_arms.py`.
 
-| Game sound | Gun and master tracks | Take |
+| Game sound | Source recordings | Take |
 | --- | --- | --- |
-| `carbine`, `carbine-far`, `carbine-own` | AR-15 (5.56x45): `D_31`, `D_32`; `D_25`, `D_26`; `D_27`, `D_29` | near; far; behind the shooter |
-| `sidearm`, `sidearm-far`, `sidearm-own` | Colt 1911 (.45): `A_41`, `A_42`; `A_39`, `A_40`; `A_35`, `A_36` | near; far; behind the shooter |
-| `rifle`, `rifle-far`, `rifle-own` | Tikka T3 (.30-06): `W_27`, `W_29`; `W_23`, `W_25`; `W_26`, `W_28` | near; far; behind the shooter |
+| `carbine` (near) | [Rifle Bullet Shots in Afghanistan by qubodup](https://freesound.org/people/qubodup/sounds/172397/) (id 172397, five single M4 shots, from US military footage) and [M16 Rifle Shots by qubodup](https://freesound.org/people/qubodup/sounds/187677/) (id 187677, live-fire training, three shots with their field tails) | close |
+| `carbine-own` | the same shots with the close reflections of the shooter's surroundings (4 to 41 ms) | your own gun |
+| `carbine-far` | two of the 187677 shots low-passed with their field tails; two of the 172397 shots air-absorbed with a long diffuse outdoor tail | distance |
+| `carbine-room` | the reverberant tail (after the first 18 ms) of real indoor-range gunfire: [INT by Triad330670](https://freesound.org/people/Triad330670/sounds/505357/) and [indoor range 02 excerpt by radiovespa](https://freesound.org/people/radiovespa/sounds/91734/) | added when the listener is indoors |
+| `sidearm` (near) | [gun 9mm 5m left side by johanwestling](https://freesound.org/people/johanwestling/sounds/377787/) (five shots at 5 m on a range) and [Beretta M9 Shot](https://freesound.org/people/vabadus/sounds/151065/) / [last round shot](https://freesound.org/people/vabadus/sounds/151066/) by vabadus (the US Army's M9) | close, stopped before the range's baffle echoes |
+| `sidearm-own` | the same with close reflections | your own gun |
+| `sidearm-far` | [gun 9mm 15m in front by johanwestling](https://freesound.org/people/johanwestling/sounds/377789/) (two shots) and [gun 9mm 25m 180 off axis](https://freesound.org/people/johanwestling/sounds/377788/) (two shots), with the range's own echoes left on | distance |
+| `sidearm-room` | the indoor-range tails above (ids 91734 and 505357) | added when the listener is indoors |
 
-Edit: each single shot was cut from its track, mixed to mono, high-passed at 25 Hz, given a low shelf and a slowed, low-passed copy of itself underneath (the weight the shotgun gets from its pitched-down report), then soft saturation to bring the body up to a matched level, faded out, peak-normalised and encoded as Opus and AAC. `*-own` takes play for your own gun; `*-far` takes crossfade in with distance. The shotgun keeps its old sound: the earlier heavy-rifle recording now lives under `shotgun-boom-*` and plays pitched down, exactly as before.
+Edit: each shot cut at its onset, high-passed at 40 Hz, given a low body (a slowed, low-passed copy underneath, then soft saturation), level-matched and encoded as Opus and AAC. The M16 and M4 recordings are of real US military training; DVIDS and Wikimedia were not reachable from the build environment. The rifle (`rifle-*`) is still the Tikka T3 from the [Free Firearms SFX Library](https://www.kickstarter.com/projects/bjjaszcz/the-firearm-sound-library/description) by Ben Jaszczak (CC0), read from the [GitHub mirror](https://github.com/buddingmonkey/FreeFirearmsSFXLibrary). The shotgun is unchanged.
+
+## Tank turbine, tracks and squeal (`vehicles/tank-turbine`, `tank-tracks`, `tank-squeal`)
+
+All CC0 1.0, read from the LAION Freesound mirror. Built by `reference/tools/sfx-build/build_tank.py`. They play over the Leopard 2A4 diesel (`engine-tank`, credited in the main CREDITS.md): the tank layers follow the hull's speed and turn rate (`tankLayers` in `vehicle-sound.ts`).
+
+| Game sound | Source | Edit |
+| --- | --- | --- |
+| `tank-turbine` | [Start-up Sound - U.S. Army M1A1 Tank - Gas Turbine Engine by adr1911](https://freesound.org/people/adr1911/sounds/542582/) | the steady stretch after the spool-up (16 to 22.4 s), high-passed at 40 Hz, crossfaded into a 6.4-second loop; pitched with the load |
+| `tank-tracks` | [tank ride mono by monosfera](https://freesound.org/people/monosfera/sounds/572294/) (the id 572294 "tank engine" ride) | the dense track clatter (44 to 52.8 s), high-passed at 110 Hz, an 8.8-second loop; its rate follows the track speed and it stops when the hull does |
+| `tank-squeal` | [G15-24-M-4 Squeaky Pass By by craigsmith](https://freesound.org/people/craigsmith/sounds/438120/) (a pass-by of tanks) | the tonal squeal only (narrow-band peaks between 1.2 and 6 kHz kept, engine rumble and broadband noise removed), a 5.6-second loop; plays under a hard turn |
