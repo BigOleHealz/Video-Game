@@ -35,6 +35,13 @@ export type MareMat =
   | 'water'
   /** The pool's basin: small glazed tiles, sea green. */
   | 'poolTile'
+  /** Louvred timber shutters beside the upper windows, painted a deep Riviera green. */
+  | 'shutter'
+  /** Hand-knotted rugs: a claret field inside an ivory-and-gold border. */
+  /** Black and cream marble laid in a checker: the hall's floor. */
+  | 'marbleChecker'
+  | 'rug'
+  | 'rugBorder'
   /** The pool's own water, clearer than the fountain's so you see the basin. */
   | 'poolWater'
   | 'marble'
@@ -191,6 +198,8 @@ const LANDING_SOUTH = MARE_STAIR.foot - MARE_STAIR.steps * STEP_RUN;
 export const MARE_GALLERY = { north: MARE_STAIR.foot, frontNorth: -460.6 } as const;
 
 interface Opening {
+  /** No shutters (where the neighbouring windows stand too close for them to fold back). */
+  noShutters?: boolean;
   /** Centre along the wall. */
   at: number;
   width: number;
@@ -235,12 +244,19 @@ class Builder {
     const glass = o.glass ?? 'glass';
     const dress = o.dress ?? true;
     const out = o.side;
+    // A coral stone base course along a dressed stucco wall's foot, stopping at its doorways.
+    const plinth = o.bottom === 0 && dress && mat === 'stucco';
+    const base = (a: number, b: number, top = 0.55): void => {
+      if (plinth && top > 0.05) this.run('coral', o.alongX, o.line + out * (thick / 2), a, b, 0, top, 0.1, out, false);
+    };
     let at = o.from;
     const sorted = [...o.openings].sort((p, q) => p.at - q.at);
     for (const op of sorted) {
       const a = op.at - op.width / 2;
       const b = op.at + op.width / 2;
       this.run(mat, o.alongX, o.line, at, a, o.bottom, o.top, thick, out);
+      base(at, a);
+      if (!op.door) base(a, b, Math.min(0.55, op.blind ? 0.55 : op.sill));
       const sill = o.bottom + op.sill;
       const head = o.bottom + op.head;
       const r = op.width / 2;
@@ -273,10 +289,18 @@ class Builder {
         if (op.arch) this.run('travertine', o.alongX, face, a - band, b + band, spring, head + band, 0.08, out, false, 'archBand', { r, r2: r });
         else this.run('travertine', o.alongX, face, a - band, b + band, head, head + band + 0.06, 0.1, out, false);
         this.run('travertine', o.alongX, o.line + out * (thick / 2 + 0.07), op.at - 0.14, op.at + 0.14, head - 0.05, head + band + 0.12, 0.14, out, false);
+        // An upper window's louvred shutters, folded back against the stucco either side of its surround.
+        if (glass === 'upperGlass' && !op.arch && !op.door && !op.blind && !op.noShutters) {
+          const leaf = op.width / 2;
+          const sf = o.line + out * (thick / 2 + 0.035);
+          this.run('shutter', o.alongX, sf, a - band - 0.02 - leaf, a - band - 0.02, sill + 0.02, head, 0.05, out, false);
+          this.run('shutter', o.alongX, sf, b + band + 0.02, b + band + 0.02 + leaf, sill + 0.02, head, 0.05, out, false);
+        }
       }
       at = b;
     }
     this.run(mat, o.alongX, o.line, at, o.to, o.bottom, o.top, thick, out);
+    base(at, o.to);
   }
 
   /** A classical column standing in a box `size` square (the collider is its shaft). */
@@ -333,7 +357,7 @@ function buildHouse(b: Builder): void {
   // --- The main block's facades, ground and upper storeys.
   // South (the entrance front): the front door and two windows inside the portico, two windows either side.
   b.wall({ alongX: true, line: M.south, side: 1, from: M.west, to: M.east, bottom: 0, top: G.upper, openings: [groundWindow(19.2), groundWindow(22.8), groundWindow(27.25, 1.3), { at: 30, width: 2.4, sill: 0, head: 4.0, arch: true, door: 'swing' }, groundWindow(32.75, 1.3), groundWindow(37.2), groundWindow(40.8)] });
-  b.wall({ alongX: true, line: M.south, side: 1, from: M.west, to: M.east, bottom: G.upper, top, glass: 'upperGlass', glow: 0.8, openings: [upperWindow(19.2), upperWindow(22.8), upperWindow(27.4, 1.2), upperWindow(30, 1.6), upperWindow(32.6, 1.2), upperWindow(37.2), upperWindow(40.8)] });
+  b.wall({ alongX: true, line: M.south, side: 1, from: M.west, to: M.east, bottom: G.upper, top, glass: 'upperGlass', glow: 0.8, openings: [upperWindow(19.2), upperWindow(22.8), { ...upperWindow(27.4, 1.2), noShutters: true }, { ...upperWindow(30, 1.6), noShutters: true }, { ...upperWindow(32.6, 1.2), noShutters: true }, upperWindow(37.2), upperWindow(40.8)] });
   // North (the bay front): the salon's and kitchen's French doors onto the loggia, and the hall's great window over
   // the landing. Upstairs, the suite's doors onto the terrace.
   b.wall({ alongX: true, line: M.north, side: -1, from: M.west, to: H.west - 0.6, bottom: 0, top: G.upper, openings: [groundDoor(19.3), groundDoor(22.7)] });
@@ -350,13 +374,8 @@ function buildHouse(b: Builder): void {
   b.wall({ alongX: false, line: M.east, side: 1, from: M.north, to: M.south, bottom: 0, top: G.upper, dress: false, openings: [{ at: -470.2, width: 1.5, sill: 0, head: 3.75, arch: true, door: 'swing' }] });
   b.wall({ alongX: false, line: M.east, side: 1, from: M.north, to: M.south, bottom: G.upper, top, glass: 'upperGlass', glow: 0.9, openings: [upperWindow(-469.8), upperWindow(-465.8), upperWindow(-461.8)] });
 
-  // Base course of coral stone round the main block, a travertine string course at the upper floor, and quoins.
+  // A travertine string course at the upper floor, and quoins.
   const [w, e, n, s] = [M.west - WALL / 2, M.east + WALL / 2, M.north - WALL / 2, M.south + WALL / 2];
-  for (const [x0, x1, z0, z1] of [
-    [w - 0.05, e + 0.05, n - 0.05, n + 0.05],
-    [w - 0.05, e + 0.05, s - 0.05, s + 0.05],
-  ] as const) b.box('coral', x0, x1, z0, z1, 0, 0.55, false);
-  b.box('coral', e - 0.05, e + 0.05, n, s, 0, 0.55, false);
   b.box('travertine', w - 0.12, e + 0.12, n - 0.12, n + 0.12, G.groundCeiling, G.upper + 0.08, false);
   b.box('travertine', w - 0.12, e + 0.12, s - 0.12, s + 0.12, G.groundCeiling, G.upper + 0.08, false);
   b.box('travertine', e - 0.12, e + 0.12, n, s, G.groundCeiling, G.upper + 0.08, false);
@@ -517,7 +536,6 @@ function buildHouse(b: Builder): void {
   b.box('stucco', W.west + WALL / 2, W.east - WALL / 2, -461.15, -460.85, 0, W.top - 0.3, true);
   b.box('walnut', W.west + WALL / 2, M.west - WALL / 2, W.north + WALL / 2, -461.15, 0, 0.02, false);
   b.box('plaster', W.west + WALL / 2, M.west - WALL / 2, W.north + WALL / 2, W.south - WALL / 2, W.top - 0.3, W.top, true);
-  b.box('coral', W.west - WALL / 2 - 0.05, W.east, W.north - WALL / 2 - 0.05, W.south + WALL / 2 + 0.05, 0, 0.55, false);
   b.box('travertine', W.west - WALL / 2 - 0.3, W.east + 0.3, W.north - WALL / 2 - 0.3, W.south + WALL / 2 + 0.3, W.top - 0.05, W.top + 0.3, true);
   b.roof('hip', W.west - 0.75, W.east + 0.6, W.north - 0.75, W.south + 0.75, W.top + 0.3);
 
@@ -573,11 +591,40 @@ export const MARE_PALMS: readonly [x: number, z: number, scale: number][] = [
   [11, -474.6, 1.4], [11.6, -480.6, 1.3],
 ];
 
+type Rect4 = readonly [west: number, east: number, north: number, south: number];
+
+/** `area` less the `holes`, as rectangles: a grid on every hole's edges, each strip of cells outside them merged along x. */
+export function lawnAround(area: Rect4, holes: readonly Rect4[]): Rect4[] {
+  const [w, e, n, s] = area;
+  const xs = [...new Set([w, e, ...holes.flatMap((h) => [h[0], h[1]]).filter((x) => x > w && x < e)])].sort((a, b) => a - b);
+  const zs = [...new Set([n, s, ...holes.flatMap((h) => [h[2], h[3]]).filter((z) => z > n && z < s)])].sort((a, b) => a - b);
+  const out: Rect4[] = [];
+  for (let j = 0; j + 1 < zs.length; j++) {
+    let start: number | undefined;
+    for (let i = 0; i + 1 <= xs.length; i++) {
+      const open = i + 1 < xs.length && !holes.some((h) => (xs[i]! + xs[i + 1]!) / 2 > h[0] && (xs[i]! + xs[i + 1]!) / 2 < h[1] && (zs[j]! + zs[j + 1]!) / 2 > h[2] && (zs[j]! + zs[j + 1]!) / 2 < h[3]);
+      if (open && start === undefined) start = xs[i]!;
+      if (!open && start !== undefined) {
+        out.push([start, xs[i]!, zs[j]!, zs[j + 1]!]);
+        start = undefined;
+      }
+    }
+  }
+  return out;
+}
+
 function buildGrounds(b: Builder): void {
   const Lt = MARE_LOT;
-  // Lawns over the whole lot, then the paving laid on them.
-  b.box('lawn', Lt.west + 0.3, Lt.notchX, Lt.north + 0.3, Lt.south - 0.3, 0, 0.03, false);
-  b.box('lawn', Lt.notchX, Lt.east - 0.3, Lt.northEast + 0.3, Lt.south - 0.3, 0, 0.03, false);
+  // Lawns over the whole lot but the house's floors and the pool, then the paving laid on them.
+  const P0 = MARE_POOL;
+  const holes: Rect4[] = [
+    [MARE_MAIN.west, MARE_MAIN.east, MARE_LOGGIA.north, MARE_MAIN.south],
+    [MARE_WING.west, MARE_WING.east, MARE_WING.north, MARE_WING.south],
+    [MARE_PAVILION.west, MARE_PAVILION.east, MARE_PAVILION.north, MARE_PAVILION.south],
+    [P0.west - 0.4, P0.east + 0.4, P0.north - 0.85, P0.south],
+  ];
+  for (const r of lawnAround([Lt.west + 0.3, Lt.notchX, Lt.north + 0.3, Lt.south - 0.3], holes)) b.box('lawn', r[0], r[1], r[2], r[3], 0, 0.03, false);
+  for (const r of lawnAround([Lt.notchX, Lt.east - 0.3, Lt.northEast + 0.3, Lt.south - 0.3], holes)) b.box('lawn', r[0], r[1], r[2], r[3], 0, 0.03, false);
   // The drive from the gate, the motor court round the fountain, and the paving up to the portico.
   const C = MARE_COURT;
   b.box('court', C.gateWest - 0.2, C.gateEast + 0.2, C.z, Lt.south, 0, 0.05, false);
@@ -881,6 +928,41 @@ function buildFittings(b: Builder): void {
   };
   bed(MARE_HALL.west - PARTITION / 2, -466.6, -1, 2.1, 2.3);
   bed(M.east - WALL / 2, -463.6, -1, 1.9, 2.2);
+
+  // Rugs: under the salon's sofas, the library's chairs, the dining table and the primary bed.
+  const rug = (w: number, e: number, n: number, so: number, y = 0): void => {
+    b.box('rugBorder', w, e, n, so, y + 0.02, y + 0.03, false);
+    b.box('rug', w + 0.28, e - 0.28, n + 0.28, so - 0.28, y + 0.02, y + 0.034, false);
+  };
+  rug(19.2, 22.8, -465.4, -459.8);
+  rug(11.9, 15.3, -465.7, -462.9);
+  rug(36.3, 44.5, -464.7, -461.1);
+  rug(20.4, 24.5, -468.4, -464.8, U);
+  // The hall's floor: black and cream marble in a checker, inside a black marble border.
+  const H = MARE_HALL;
+  b.box('marbleBlack', H.west + PARTITION / 2, H.east - PARTITION / 2, inN, M.south - WALL / 2, 0.02, 0.024, false);
+  b.box('marbleChecker', H.west + PARTITION / 2 + 0.3, H.east - PARTITION / 2 - 0.3, inN + 0.3, M.south - WALL / 2 - 0.3, 0.02, 0.026, false);
+
+  // Plaster cornices round every room's ceiling, and coffered ceilings in the main block's rooms.
+  for (const r of rooms()) {
+    const top = r.ceiling;
+    const k = 0.2;
+    b.box('plaster', r.west, r.east, r.north, r.north + k, top - 0.26, top, false);
+    b.box('plaster', r.west, r.east, r.south - k, r.south, top - 0.26, top, false);
+    b.box('plaster', r.west, r.west + k, r.north, r.south, top - 0.26, top, false);
+    b.box('plaster', r.east - k, r.east, r.north, r.south, top - 0.26, top, false);
+    if (r.west < M.west || r.east > M.east) continue;
+    const nx = Math.max(2, Math.round((r.east - r.west) / 1.8));
+    const nz = Math.max(2, Math.round((r.south - r.north) / 1.8));
+    for (let i = 1; i < nx; i++) {
+      const x = r.west + ((r.east - r.west) * i) / nx;
+      b.box('plaster', x - 0.1, x + 0.1, r.north, r.south, top - 0.22, top, false);
+    }
+    for (let j = 1; j < nz; j++) {
+      const z = r.north + ((r.south - r.north) * j) / nz;
+      b.box('plaster', r.west, r.east, z - 0.1, z + 0.1, top - 0.22, top, false);
+    }
+  }
 }
 
 function rooms(): HouseRoom[] {

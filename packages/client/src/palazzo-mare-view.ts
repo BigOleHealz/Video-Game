@@ -68,7 +68,11 @@ class Palette {
 
   constructor(readonly lib: InteriorMaterials) {
     const m = this.mats;
-    m.set('stucco', lib.surface('stucco', 0xf1e3ca, { color: 0xf6e9d3, roughness: 0.92 }));
+    // Smooth lime stucco in a warm sand cream (the rough stucco read grey and cheap in shade).
+    const stucco = lib.surface('plaster', 0xeedcbc, { color: 0xf5dab2, roughness: 0.88 });
+    // At night the walls are washed from below by warm uplights in the planting, fading up the facade.
+    stucco.emissiveNode = color(0xffc27a).mul(this.night.mul(0.16)).mul(float(1).sub(smoothstep(0, 9, positionWorld.y)));
+    m.set('stucco', stucco);
     m.set('travertine', lib.surface('travertine', 0xe9dcc2, { color: 0xf4ead6, roughness: 0.55 }));
     m.set('coral', lib.surface('travertine-pavers', 0xd8c4a2, { color: 0xe2cba6, roughness: 0.9, normalScale: 1.6 }));
     m.set('pavers', lib.surface('travertine-pavers', 0xe5d6ba, { color: 0xf5ead8, roughness: 0.7 }));
@@ -79,6 +83,7 @@ class Palette {
     roof.side = THREE.DoubleSide;
     m.set('roof', roof);
     m.set('marble', lib.surface('marble-white', 0xf2eee6, { roughness: 0.12 }));
+    m.set('marbleChecker', lib.surface('marble-checker', 0x8c877e, { color: 0xf2e3c6, roughness: 0.14 }));
     m.set('marbleBlack', lib.surface('marble-black', 0x272625, { roughness: 0.15 }));
     m.set('walnut', lib.surface('walnut', 0x5a3a26, { roughness: 0.5 }));
     m.set('teak', lib.surface('walnut', 0x9a6a42, { color: 0xe0ad7a, roughness: 0.6 }));
@@ -90,8 +95,9 @@ class Palette {
     m.set('canvas', lib.plain(0xf4efe3, { roughness: 0.92 }));
     m.set('linen', lib.plain(0xf2ebde, { roughness: 0.95 }));
     m.set('terracotta', lib.plain(0xb7643e, { roughness: 0.85 }));
-    const ember = lib.plain(0x17120e, { roughness: 0.9 });
-    ember.emissiveNode = color(0xff7a2a).mul(this.night.mul(0.6).add(0.15));
+    const ember = lib.plain(0x0d0b0a, { roughness: 0.9 });
+    // A fire's glow: brightest at the hearth, fading up into the dark firebox.
+    ember.emissiveNode = color(0xff6a1f).mul(this.night.mul(0.9).add(0.03)).mul(float(1).sub(smoothstep(0.12, 0.75, positionWorld.y)).pow(2));
     m.set('stoneDark', ember);
     // Clear ground-floor glass, a little reflective, so you see into the rooms.
     const glass = lib.plain(0xa9c3c9, { roughness: 0.03, metalness: 0.25 });
@@ -100,12 +106,15 @@ class Palette {
     glass.depthWrite = false;
     m.set('glass', glass);
     // Upper windows reflect the sky by day; at night about half the rooms behind them glow warm.
-    const upper = lib.plain(0x3f525a, { roughness: 0.05, metalness: 0.5 });
+    const upper = lib.plain(0x6b8590, { roughness: 0.04, metalness: 0.55 });
     const cell = tslFloor(positionWorld.x.mul(0.62)).add(tslFloor(positionWorld.z.mul(0.62)).mul(7.13)).add(tslFloor(positionWorld.y.mul(0.25)).mul(3.7));
     const hash = fract(sin(cell.mul(12.9898)).mul(43758.5453));
     const lit = smoothstep(0.42, 0.46, hash).mul(mix(float(0.55), float(1), fract(hash.mul(7.3))));
     upper.emissiveNode = color(0xffc68a).mul(lit).mul(this.night).mul(1.2);
     m.set('upperGlass', upper);
+    m.set('shutter', lib.plain(0x3b4d3f, { roughness: 0.6 }));
+    m.set('rug', lib.surface('carpet', 0x6e1f24, { reliefOnly: true, color: 0x7a2228, roughness: 0.95 }));
+    m.set('rugBorder', lib.surface('carpet', 0xd9c79a, { reliefOnly: true, color: 0xd8c08a, roughness: 0.95 }));
     // Pool and fountain water: clear turquoise over a pale floor, lit from underneath at night.
     const water = lib.plain(0x2fa6c8, { roughness: 0.04, metalness: 0.15 });
     water.transparent = true;
@@ -315,10 +324,11 @@ export class PalazzoMareView {
       const mat = mesh.material as THREE.Material;
       const mare = [...this.palette.mats.entries()].find(([, m]) => m === mat)?.[0];
       mesh.name = `palazzo-mare:${mare ?? 'mesh'}`;
-      mesh.receiveShadow = mare !== 'glass' && mare !== 'water';
+      const clear = mare === 'glass' || mare === 'water' || mare === 'poolWater';
+      mesh.receiveShadow = !clear;
       mesh.castShadow = false;
-      if (mare === 'glass' || mare === 'water') mesh.renderOrder = 1;
-      if (mare && !['glass', 'upperGlass', 'water', 'lawn', 'pavers', 'court', 'marble', 'linen', 'velvet'].includes(mare)) {
+      if (clear) mesh.renderOrder = 1;
+      if (mare && !['glass', 'upperGlass', 'water', 'poolWater', 'poolTile', 'rug', 'rugBorder', 'lawn', 'pavers', 'court', 'marble', 'marbleChecker', 'marbleBlack', 'linen', 'velvet'].includes(mare)) {
         const g = mesh.geometry;
         casters.push({ position: g.getAttribute('position').array as Float32Array, index: g.index ? g.index.array as Uint32Array : [...Array(g.getAttribute('position').count).keys()] });
       }
@@ -386,9 +396,14 @@ export class PalazzoMareView {
     const thick = alongX ? p.d : p.w;
     switch (p.shape) {
       case 'box': {
+        if (p.books) {
+          this.books(merge, p);
+          return;
+        }
         merge.box(mat, p.w, h, p.d, p.x, p.bottom + h / 2, p.z);
+        if (p.mat === 'shutter') this.louvres(merge, p);
+        if (p.mat === 'upperGlass' && p.alongX !== undefined) this.casement(merge, p);
         if (p.door) this.panelDoor(merge, p);
-        if (p.books) this.books(merge, p);
         return;
       }
       case 'arch':
@@ -531,6 +546,41 @@ export class PalazzoMareView {
   }
 
   /** Raised panels on a shut walnut door, and a bronze knob each side. */
+  /** A shutter's frame and its louvres: stiles, rails and slats every 9 cm, proud of the panel on the outside. */
+  private louvres(merge: MergeBuilder, p: MarePiece): void {
+    const mat = this.palette.of('shutter');
+    const alongX = p.alongX ?? p.w >= p.d;
+    const len = alongX ? p.w : p.d;
+    const h = p.top - p.bottom;
+    const out = (p.side ?? 1) * 0.035;
+    const at = (u: number, w: number, y: number, hh: number, depth: number) => {
+      const [x, z] = alongX ? [p.x + u, p.z + out] : [p.x + out, p.z + u];
+      merge.box(mat, alongX ? w : depth, hh, alongX ? depth : w, x, p.bottom + y, z);
+    };
+    for (const u of [-len / 2 + 0.03, len / 2 - 0.03]) at(u, 0.06, h / 2, h, 0.04);
+    at(0, len, 0.04, 0.08, 0.04);
+    at(0, len, h - 0.04, 0.08, 0.04);
+    at(0, len, h / 2, 0.07, 0.04);
+    for (let y = 0.14; y < h - 0.1; y += 0.09) if (Math.abs(y - h / 2) > 0.06) at(0, len - 0.1, y, 0.025, 0.03);
+  }
+
+  /** An upper window's bronze casement: a frame, the meeting stiles of its two leaves, and two glazing bars across. */
+  private casement(merge: MergeBuilder, p: MarePiece): void {
+    const bronze = this.palette.of('bronze');
+    const alongX = p.alongX!;
+    const len = alongX ? p.w : p.d;
+    const h = p.top - p.bottom;
+    const at = (u: number, w: number, y: number, hh: number) => {
+      const [x, z] = alongX ? [p.x + u, p.z] : [p.x, p.z + u];
+      merge.box(bronze, alongX ? w : 0.09, hh, alongX ? 0.09 : w, x, p.bottom + y, z);
+    };
+    for (const u of [-len / 2 + 0.03, len / 2 - 0.03]) at(u, 0.06, h / 2, h);
+    at(0, len, 0.03, 0.06);
+    at(0, len, h - 0.03, 0.06);
+    at(0, 0.07, h / 2, h);
+    for (const t of [1 / 3, 2 / 3]) at(0, len, h * t, 0.035);
+  }
+
   private panelDoor(merge: MergeBuilder, p: MarePiece): void {
     const alongX = p.alongX ?? p.w >= p.d;
     const length = alongX ? p.w : p.d;
@@ -560,13 +610,27 @@ export class PalazzoMareView {
     const face = (alongX ? p.z : p.x) + side * (depth / 2);
     const start = (alongX ? p.x : p.z) - length / 2 + 0.06;
     const tones = [this.palette.of('walnut'), this.palette.of('velvet'), this.palette.of('terracotta'), this.palette.of('gold'), this.palette.of('linen')];
+    // The case: open-fronted, so the books show. A back panel against the wall, ends, a plinth and a cornice.
+    const walnut = this.palette.of('walnut');
+    const back = face - side * depth;
+    const slab = (u0: number, u1: number, d0: number, d1: number, y0: number, y1: number): void => {
+      const [cu, cd] = [(u0 + u1) / 2, (d0 + d1) / 2];
+      const [x, z] = alongX ? [cu, cd] : [cd, cu];
+      merge.box(walnut, alongX ? u1 - u0 : Math.abs(d1 - d0), y1 - y0, alongX ? Math.abs(d1 - d0) : u1 - u0, x, (y0 + y1) / 2, z);
+    };
+    const u0 = (alongX ? p.x : p.z) - length / 2;
+    const u1 = u0 + length;
+    slab(u0, u1, back, back + side * 0.04, p.bottom, p.top);
+    slab(u0, u0 + 0.05, back, face, p.bottom, p.top);
+    slab(u1 - 0.05, u1, back, face, p.bottom, p.top);
+    slab(u0, u1, back, face, p.bottom, p.bottom + 0.26);
+    slab(u0 - 0.03, u1 + 0.03, back, face + side * 0.03, p.top - 0.14, p.top);
     let seed = Math.round(Math.abs(p.x * 13 + p.z * 7)) % 997;
     const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
     for (let shelf = 0; shelf < 5; shelf++) {
       const y0 = p.bottom + 0.3 + shelf * 0.64;
       // The shelf board, proud of the books.
-      const [bx, bz] = alongX ? [p.x, face - side * 0.005] : [face - side * 0.005, p.z];
-      merge.box(this.palette.of('walnut'), alongX ? length : 0.03, 0.035, alongX ? 0.03 : length, bx, y0 - 0.02, bz);
+      if (shelf > 0) slab(u0, u1, back, face, y0 - 0.035, y0);
       let u = start;
       while (u < start + length - 0.16) {
         const w = 0.03 + rnd() * 0.05;

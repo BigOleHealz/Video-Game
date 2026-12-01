@@ -5,7 +5,7 @@ import { TICK_DT } from '../constants';
 import { CITY } from '../world/city';
 import { estateAction } from './geometry';
 import { houseAt, houseOf, houseStatics } from './houses';
-import { MARE_GALLERY, MARE_LEVELS, MARE_PIECES, MARE_SAFE, MARE_STAIR } from './palazzo-mare';
+import { lawnAround, MARE_GALLERY, MARE_LEVELS, MARE_MAIN, MARE_PIECES, MARE_POOL, MARE_SAFE, MARE_STAIR } from './palazzo-mare';
 
 beforeAll(() => initPhysics());
 
@@ -56,6 +56,25 @@ describe('Palazzo Mare', () => {
     // Upstairs the room is the suite (its ceiling the upper floor's), not the salon under it.
     expect(houseAt(end.x, end.z, end.y)?.room.ceiling).toBe(MARE_LEVELS.upperCeiling);
     sim.dispose();
+  });
+
+  it('lays no lawn over the house floors or the pool (the lawn sat over both, so rooms and pool read as grass)', () => {
+    const over = (r: { x0: number; x1: number; z0: number; z1: number }, w: number, e: number, n: number, s: number) => r.x0 < e && r.x1 > w && r.z0 < s && r.z1 > n;
+    const lawns = MARE_PIECES.filter((p) => p.mat === 'lawn').map((p) => ({ x0: p.x - p.w / 2, x1: p.x + p.w / 2, z0: p.z - p.d / 2, z1: p.z + p.d / 2 }));
+    expect(lawns.length).toBeGreaterThan(0);
+    for (const l of lawns) {
+      expect(over(l, MARE_MAIN.west, MARE_MAIN.east, MARE_MAIN.north, MARE_MAIN.south)).toBe(false);
+      expect(over(l, MARE_POOL.west, MARE_POOL.east, MARE_POOL.north, MARE_POOL.south)).toBe(false);
+    }
+    // A hole in the middle leaves four pieces of the area, totalling its area less the hole's.
+    const parts = lawnAround([0, 10, 0, 10], [[4, 6, 4, 6]]);
+    expect(parts.reduce((a, [w, e, n, s]) => a + (e - w) * (s - n), 0)).toBeCloseTo(96, 6);
+  });
+
+  it('keeps the library floor clear (a base course block once filled the wing to 0.55 m, burying its furniture)', () => {
+    const [x, z] = [13.6, -465];
+    const over = MARE_PIECES.filter((p) => p.mat !== 'none' && p.bottom < 0.05 && p.top > 0.1 && Math.abs(p.x - x) < p.w / 2 && Math.abs(p.z - z) < p.d / 2);
+    expect(over).toEqual([]);
   });
 
   it('draws every collider it has (nothing invisible but the rails, roofs and fountain stand-ins)', () => {
