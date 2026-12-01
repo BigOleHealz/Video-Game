@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cos, float, mix, normalWorld, positionLocal, sin, texture, time, uv, vec3, vertexColor } from 'three/tsl';
-import { CoralKind, CORAL_KINDS, REEF_SITES, reefPieces, seabedY, treasureSpots, WATER_LEVEL, WRECKS, type Land, type ReefPiece } from '@game/shared';
+import { CoralKind, CORAL_KINDS, REEF_SITES, reefPieces, seabedY, treasureSpots, WATER_LEVEL, waterClarity, WRECKS, type Land, type ReefPiece } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { causticLight, throughWater } from './water-light';
 import { seaFan, seaFanTexture, seaRod, staghorn, tubeSponge } from './soft-corals';
+import { SEE_THROUGH } from '../underwater';
 
 /** The scanned kinds' models (assets/models/reef), by CoralKind. */
 export const REEF_MODELS: Partial<Record<CoralKind, string>> = {
@@ -104,7 +105,8 @@ export class ReefView {
     const c = camera.position;
     const under = c.y < WATER_LEVEL;
     const nearSite = ReefView.nearestSite(c.x, c.z) < this.quality.range;
-    const visible = nearSite && (under || (this.quality.fromAbove && c.y < WATER_LEVEL + 30));
+    // From above only where the water is clear enough to see the bed (never through the murk off the city).
+    const visible = nearSite && (under || (this.quality.fromAbove && c.y < WATER_LEVEL + 30 && waterClarity(c.x, c.z) > SEE_THROUGH));
     this.group.visible = visible;
     if (!visible) {
       this.drawn = 0;
