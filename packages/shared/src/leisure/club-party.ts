@@ -1,4 +1,4 @@
-import { CLUB_DECK, CLUB_POOL_SURFACE, beachClubFloor, poolFloor, poolSurfaceAt } from './beach-club';
+import { CLUB_DECK, CLUB_PIT, CLUB_POOL_SURFACE, beachClubFloor, clubPoolFloor } from './beach-club';
 
 /**
  * The Beach Club's day party: the crowd on the deck (dancers on the dance floor, people at the bar, on the daybeds
@@ -134,7 +134,8 @@ export const PARTY_SPOTS: readonly PartySpot[] = [
 
 /** Deep enough at (x, z) that someone there swims rather than stands: in the pool, past the shallow end. */
 export function deepWater(x: number, z: number): boolean {
-  return poolSurfaceAt(x, z) !== undefined && poolFloor(z) < CLUB_POOL_SURFACE - 1.3;
+  const inPool = x > CLUB_PIT.west && x < CLUB_PIT.east && z > CLUB_PIT.north && z < CLUB_PIT.south;
+  return inPool && clubPoolFloor(z) < CLUB_POOL_SURFACE - 1.3;
 }
 
 /** Where a swimmer's feet hang, matching swim.ts (SWIM_DRAFT under the water). */
