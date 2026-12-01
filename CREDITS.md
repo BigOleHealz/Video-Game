@@ -1321,4 +1321,4 @@ Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by to
 https://sketchfab.com/3d-models/date-palm-11acf710e6c149daa8d6fb8cdc5d087f
 Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
 
-The street palm (all 195 of them, and the knockable ones). 5,318 triangles, 7 m tall with its feet on y = 0, 1024 px textures. Converted by tools/assets/src/import-model.ts. It replaces an earlier palm whose source was not recorded.
+The street palm (all 195 of them, and the knockable ones). 5,318 triangles, 7 m tall with its feet on y = 0, 1024 px textures. Converted by tools/assets/src/import-model.ts. `marina-palm-far.glb` is the same palm with about 40% of its fronds (2,428 triangles, 512 px textures), made by tools/assets/src/make-palm-far.ts, drawn past the near range. It replaces an earlier palm whose source was not recorded.
