@@ -879,9 +879,6 @@ https://creativecommons.org/licenses/by/4.0/
 
 A stainless two-step ladder with grab rails, used as the marina boarding ladder: 1.2 m tall, feet on y = 0, 2,088 triangles. Converted by tools/assets/src/import-model.ts. Metallic, so it reads black without an environment map.
 
-## Not credited
-
-marina-palm.glb has no recorded source. Confirm its license before shipping it.
 
 ## props/estate/sofa-classic
 
@@ -1317,3 +1314,11 @@ Licensed under CC Attribution 4.0 (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (jungle geranium is Ixora; decimated from 6.6k triangles) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+## marina-palm
+
+"Date Palm" by evolveduk
+https://sketchfab.com/3d-models/date-palm-11acf710e6c149daa8d6fb8cdc5d087f
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The street palm (all 195 of them, and the knockable ones). 5,318 triangles, 7 m tall with its feet on y = 0, 1024 px textures. Converted by tools/assets/src/import-model.ts. It replaces an earlier palm whose source was not recorded.
