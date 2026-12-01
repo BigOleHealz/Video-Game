@@ -8,6 +8,7 @@ import { bridgeSurface, bridgesOf, overBridge } from './bridge';
 import { onBase } from './world/military';
 import { beachGround, WATER_LEVEL } from './water';
 import { createRng } from './rng';
+import { palmTrees, signalPoses } from './world/trees';
 import { TICK_HZ } from './constants';
 
 /**
@@ -23,7 +24,7 @@ import { TICK_HZ } from './constants';
  * knockableProps(). The client draws each prop from a vertex range of a merged mesh (props-mesh.ts) or an instance.
  */
 
-export const PropKind = { Lounger: 0, Umbrella: 1, LampPost: 2, Hoop: 3, VolleyNet: 4, Stool: 5, ClubTable: 6, Sofa: 7, Daybed: 8, Bin: 9, Hydrant: 10, Bench: 11, Meter: 12, CafeTable: 13, CafeChair: 14 } as const;
+export const PropKind = { Lounger: 0, Umbrella: 1, LampPost: 2, Hoop: 3, VolleyNet: 4, Stool: 5, ClubTable: 6, Sofa: 7, Daybed: 8, Bin: 9, Hydrant: 10, Bench: 11, Meter: 12, CafeTable: 13, CafeChair: 14, Signal: 15, Palm: 16 } as const;
 export type PropKind = (typeof PropKind)[keyof typeof PropKind];
 
 /** A collider box in a prop's own frame: foot at the origin, unturned (half sizes, centre). */
@@ -61,6 +62,13 @@ export interface PropKindSpec {
    * of `snap` m/s or more breaks one off at the foot, and it tumbles like a light prop.
    */
   hinge?: { minLean: number; maxLean: number; snap: number; across?: boolean };
+  /**
+   * Standing as a wall (below `minSpeed`), a hit on it lands this many times harder than on a flat wall: a pole or a
+   * trunk takes the whole impact on a hand's width of bumper. Scales the crash's damage and dent (1 when missing).
+   */
+  wallHit?: number;
+  /** A vehicle that snaps trees (Simulation.snapsTrees, the tank) flattens it at this speed or more, whatever `minSpeed` says. */
+  crushSpeed?: number;
 }
 
 
@@ -88,6 +96,11 @@ const umbrellaContacts = (): [number, number, number][] => {
 
 /** A street lamp: a 7 m pole with a 1.6 m arm over the road (local -z). Matches the client's street-lights.ts. */
 export const LAMP_POST = { height: 7, arm: 1.6, radius: 0.1 } as const;
+
+/** A mast-arm traffic signal: a 6 m octagonal pole with a 5.4 m arm over the road (local +x). Matches the kit's traffic-signal piece. */
+export const SIGNAL_POLE = { height: 6, arm: 5.4, armY: 5.66, radius: 0.12 } as const;
+/** A palm (the marina-palm model at its median scale, 1.3): trunk radius and height to the crown. */
+export const PALM_TREE = { radius: 0.24, height: 9, scale: 1.3 } as const;
 
 /** The hoop's rig in its own frame: the foot is the post's, at (HOOP.x, HOOP.postZ); the board hangs out over the court (+z). */
 const HOOP_FOOT = { x: HOOP.x, z: HOOP.postZ } as const;
@@ -228,6 +241,37 @@ export const PROP_KINDS: Readonly<Record<PropKind, PropKindSpec>> = {
   },
   [PropKind.CafeTable]: boxBody(STREET.cafeTable.w, STREET.cafeTable.h, STREET.cafeTable.d, 0.96, 1.1),
   [PropKind.CafeChair]: boxBody(STREET.cafeChair.w, STREET.cafeChair.h, STREET.cafeChair.d, 0.97, 1.2),
+  // A traffic signal's mast is a steel pole bolted to a footing, with a heavy arm: it takes a fast hit to fold
+  // (about 50 km/h), robs the car of most of its speed and wrecks the front. Slower, it's a pole the car wraps round.
+  [PropKind.Signal]: {
+    colliders: [{ x: 0, y: SIGNAL_POLE.height / 2, z: 0, hx: SIGNAL_POLE.radius, hy: SIGNAL_POLE.height / 2, hz: SIGNAL_POLE.radius }],
+    keep: 0.4,
+    minSpeed: 13,
+    launch: 0.3,
+    damage: 40,
+    com: 3.6,
+    inertia: [9, 3, 9],
+    contacts: [[0, -3.6, 0], [0, SIGNAL_POLE.height - 3.6, 0], [SIGNAL_POLE.arm, SIGNAL_POLE.armY - 3.6, 0]],
+    tip: 1,
+    hinge: { minLean: 0.3, maxLean: 1.4, snap: 24 },
+    wallHit: 1.3,
+  },
+  // A palm: nothing short of the tank moves it. A car stops dead and takes the hit harder than on a wall; the tank
+  // pushes it flat at the foot and drives over it.
+  [PropKind.Palm]: {
+    colliders: [{ x: 0, y: 2.5, z: 0, hx: PALM_TREE.radius, hy: 2.5, hz: PALM_TREE.radius }],
+    keep: 0.85,
+    minSpeed: Infinity,
+    launch: 0.2,
+    damage: 0,
+    com: 4.5,
+    inertia: [12, 2, 12],
+    contacts: [[0, -4.5, 0], [0, PALM_TREE.height - 4.5, 0]],
+    tip: 1,
+    hinge: { minLean: 1.45, maxLean: 1.52, snap: Infinity },
+    wallHit: 1.5,
+    crushSpeed: 1,
+  },
 };
 
 /** One knockable prop where it stands: its foot at (x, z) on the ground, turned by `yaw` (0 faces -Z, like everything else). */
@@ -258,8 +302,8 @@ export const PROP_RESPAWN_VEHICLE_CLEAR = 3.5;
 /**
  * Every knockable prop on this layout, in a fixed order (the order is the wire id): Harbor Key beach's sunbed rows
  * (each set's two loungers, then its umbrella), the basketball hoop, the volleyball net, the Beach Club's
- * loose furniture (CLUB_LOOSE order), the street lamps (in layout.lamps order), then the street furniture
- * (streetFurniture order).
+ * loose furniture (CLUB_LOOSE order), the street lamps (in layout.lamps order), the street furniture
+ * (streetFurniture order), the traffic signals (signalPoses order), then the palms (palmTrees order).
  */
 export function knockableProps(layout: BlockLayout): KnockableProp[] {
   const out: KnockableProp[] = [];
@@ -278,6 +322,8 @@ export function knockableProps(layout: BlockLayout): KnockableProp[] {
   }
   for (const lamp of streetLamps(layout)) add(PropKind.LampPost, lamp.x, lamp.z, lamp.yaw);
   for (const f of streetFurniture(layout)) add(f.kind, f.x, f.z, f.yaw);
+  for (const s of signalPoses(layout)) add(PropKind.Signal, s.x, s.z, s.yaw);
+  for (const p of palmTrees(layout)) add(PropKind.Palm, p.x, p.z, p.yaw);
   return out;
 }
 

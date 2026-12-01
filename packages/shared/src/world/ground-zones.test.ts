@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CASINO_GARDEN, CITY } from '@game/shared';
+import { CASINO_GARDEN } from '../casino/geometry';
+import { CITY } from './city';
 import { groundPalmPoses, lawnRects, PROMENADE } from './ground-zones';
 
 const solid = (x: number, z: number) => CITY.lands.some((l) => l.kind === 'land' && x > l.west && x < l.east && z > l.north && z < l.south);

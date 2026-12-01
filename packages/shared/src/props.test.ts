@@ -2,12 +2,13 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_DT } from './constants';
 import { initPhysics } from './physics';
 import { Simulation } from './sim';
-import { createVehicle } from './vehicle';
+import { CHEETAH, createVehicle } from './vehicle';
 import { CITY } from './world/city';
 import { MAINLAND } from './world/mainland';
 import { BEACH_SETS } from './leisure/beach';
 import { CLUB_DECK, CLUB_LOOSE } from './leisure/beach-club';
 import { bridgeSurface, bridgesOf } from './bridge';
+import { palmTrees, signalPoses } from './world/trees';
 import { knockableProps, knockDamage, streetLamps, knockPush, propColliders, STREET_MODEL, streetFurniture, PROP_KINDS, PROP_MAX_LAUNCH, PropField, PropKind, propGround, simulateKnock, simulateTumble, tumbleLength, tumblePose, type KnockableProp, type PropPose } from './props';
 
 beforeAll(() => initPhysics());
@@ -30,15 +31,16 @@ const topOf = (p: PropPose, h: number) => ({ x: p.x + h * 2 * (p.qx * p.qy - p.q
 describe('knockable props', () => {
   it('are the beach sunbeds (two loungers and an umbrella a set), the hoop, the net, the club furniture and every street lamp, ids in order', () => {
     const props = knockableProps(CITY);
-    expect(props).toHaveLength(BEACH_SETS.length * 3 + 2 + CLUB_LOOSE.length + streetLamps(CITY).length + streetFurniture(CITY).length);
+    expect(props).toHaveLength(BEACH_SETS.length * 3 + 2 + CLUB_LOOSE.length + streetLamps(CITY).length + streetFurniture(CITY).length + signalPoses(CITY).length + palmTrees(CITY).length);
     expect(CLUB_LOOSE.length).toBe(4 + 3 + 4 + 1); // stools, daybeds, sofas, the bar-side table
     props.forEach((p, i) => expect(p.id).toBe(i));
     expect(props.filter((p) => p.kind === PropKind.Umbrella)).toHaveLength(BEACH_SETS.length);
     expect(props.filter((p) => p.kind === PropKind.Hoop)).toHaveLength(1);
     expect(props.filter((p) => p.kind === PropKind.VolleyNet)).toHaveLength(1);
-    // The mainland has lamps and street furniture but no beach.
-    expect(knockableProps(MAINLAND).every((p) => p.kind === PropKind.LampPost || STREET_MODEL[p.kind])).toBe(true);
-    expect(knockableProps(MAINLAND)).toHaveLength(streetLamps(MAINLAND).length + streetFurniture(MAINLAND).length);
+    // The mainland has lamps, street furniture, signals and palms but no beach.
+    const street = (k: PropKind) => k === PropKind.LampPost || k === PropKind.Signal || k === PropKind.Palm || !!STREET_MODEL[k];
+    expect(knockableProps(MAINLAND).every((p) => street(p.kind))).toBe(true);
+    expect(knockableProps(MAINLAND)).toHaveLength(streetLamps(MAINLAND).length + streetFurniture(MAINLAND).length + signalPoses(MAINLAND).length + palmTrees(MAINLAND).length);
   });
 
   it('the lamp props are the street lamps the client draws, in its order, with none over a bridge', () => {
@@ -303,6 +305,117 @@ describe('street furniture', () => {
     expect(upY(bent)).toBeGreaterThan(0.1);
     const snapped = tumblePose(simulateKnock(meter, { at: 2, vx: 9, vz: 0 }, ground), 99, pose());
     expect(snapped.x).toBeGreaterThan(meter.x + 1);
+  });
+});
+
+describe('trees and signal poles', () => {
+  /** A curb palm on a north-south road, and a car on that road `back` metres off heading straight at it at `speed`. */
+  function atCurbPalm(sim: Simulation, back: number, speed: number) {
+    for (const p of sim.props.props) {
+      if (p.kind !== PropKind.Palm) continue;
+      const road = CITY.roads.find((r) => r.axis === 'ns' && Math.abs(Math.abs(p.x - r.at) - (r.width / 2 + 1.6)) < 0.01 && p.z > r.from + 30 && p.z < r.to - 30);
+      if (!road) continue;
+      const side = Math.sign(p.x - road.at);
+      // Clear of everything else on the way in (the lamps and street furniture stand along the same curb).
+      if (sim.props.props.some((q) => q.id !== p.id && Math.abs(q.z - p.z) < 3 && Math.abs(q.x - p.x) < back + 1)) continue;
+      const v = createVehicle(1, p.x - side * back, p.z, side > 0 ? -Math.PI / 2 : Math.PI / 2);
+      v.speed = speed;
+      sim.setVehicle(v);
+      return { palm: p, v: sim.vehicles.get(1)! };
+    }
+    throw new Error('no clear curb palm');
+  }
+  const drive = (sim: Simulation, v: ReturnType<typeof createVehicle>, ticks: number) => {
+    for (let i = 0; i < ticks; i++) sim.driveAI(v, { throttle: 0, steer: 0 }, TICK_DT);
+  };
+
+  it('stand where the client draws them: every signal and every palm is a prop, in order', () => {
+    const props = knockableProps(CITY);
+    const signals = props.filter((p) => p.kind === PropKind.Signal);
+    const palms = props.filter((p) => p.kind === PropKind.Palm);
+    expect(signals.map((p) => [p.x, p.z, p.yaw])).toEqual(signalPoses(CITY).map((s) => [s.x, s.z, s.yaw]));
+    expect(palms.map((p) => [p.x, p.z, p.yaw])).toEqual(palmTrees(CITY).map((s) => [s.x, s.z, s.yaw]));
+    expect(palms.length).toBeGreaterThan(100);
+    // Appended after everything else, so the older props keep their wire ids.
+    expect(signals[0]!.id).toBe(props.findIndex((p) => p.kind === PropKind.Signal));
+    expect(palms[0]!.id).toBe(signals.at(-1)!.id + 1);
+    expect(palms.at(-1)!.id).toBe(props.length - 1);
+  });
+
+  it('a car at speed stops dead at a palm, takes it harder than a wall, and the palm stands', () => {
+    const sim = new Simulation(CITY);
+    const crashes: number[] = [];
+    sim.onCrash = (_v, incoming) => crashes.push(incoming);
+    const { palm, v } = atCurbPalm(sim, 6, 25);
+    const from = Math.sign(v.x - palm.x);
+    let closest = Infinity;
+    let fastest = 0;
+    for (let i = 0; i < 30; i++) {
+      sim.driveAI(v, { throttle: 0, steer: 0 }, TICK_DT);
+      closest = Math.min(closest, Math.hypot(v.x - palm.x, v.z - palm.z));
+      if (i > 8) fastest = Math.max(fastest, Math.abs(v.speed));
+      // Never past the trunk.
+      expect(Math.sign(v.x - palm.x)).toBe(from);
+    }
+    expect(sim.props.isStanding(palm.id)).toBe(true);
+    // Nose to the trunk, then only the rebound.
+    expect(closest).toBeLessThan(2.8);
+    expect(fastest).toBeLessThan(4);
+    // The trunk takes the whole hit on a hand's width of bumper: harder than the 25 m/s into a flat wall.
+    expect(Math.max(...crashes)).toBeGreaterThan(25 * 1.3);
+  });
+
+  it('the tank (a vehicle that snaps trees) pushes a palm flat and drives on over it', () => {
+    const sim = new Simulation(CITY);
+    sim.snapsTrees = (car) => car.id === 1;
+    const knocked: number[] = [];
+    sim.onKnock = (id) => knocked.push(id);
+    const { palm, v } = atCurbPalm(sim, 5, 4);
+    const from = Math.sign(v.x - palm.x);
+    for (let i = 0; i < 60; i++) sim.driveAI(v, { throttle: 0.3, steer: 0 }, TICK_DT);
+    // Its nose is on past where the trunk stood (up to the building line behind the sidewalk).
+    expect((v.x - palm.x) * from).toBeLessThan(CHEETAH.halfLength - 1);
+    expect(knocked).toContain(palm.id);
+    expect(sim.props.isStanding(palm.id)).toBe(false);
+    // It lies along the ground, not leaning.
+    const lying = tumblePose(simulateKnock(palm, sim.props.knocked.get(palm.id)!, ground), 99, pose());
+    expect(upY(lying)).toBeLessThan(0.15);
+  });
+
+  it('only a vehicle that snaps trees can: the Cheetah flat out still stops at one', () => {
+    const sim = new Simulation(CITY);
+    const { palm, v } = atCurbPalm(sim, 6, 55);
+    drive(sim, v, 30);
+    expect(sim.props.isStanding(palm.id)).toBe(true);
+    expect(PROP_KINDS[PropKind.Palm].minSpeed).toBe(Infinity);
+  });
+
+  it('a signal pole stops a car under 13 m/s; faster, it folds over and wrecks the front far worse than a lamp', () => {
+    const lampAt = (kind: PropKind, speed: number) => {
+      const sim = new Simulation(CITY);
+      const pole = sim.props.props.find((p) => p.kind === kind)!;
+      // Signals reach over the road along local +x; come at the pole from the road, against the arm.
+      const [ax, az] = kind === PropKind.Signal ? [Math.cos(pole.yaw), -Math.sin(pole.yaw)] : [-Math.sin(pole.yaw), -Math.cos(pole.yaw)];
+      const v = createVehicle(1, pole.x + ax * 4.5, pole.z + az * 4.5, Math.atan2(ax, az));
+      v.speed = speed;
+      sim.setVehicle(v);
+      const knocks: number[] = [];
+      sim.onKnock = (_id, _k, _v, incoming) => knocks.push(incoming);
+      drive(sim, sim.vehicles.get(1)!, 30);
+      return { standing: sim.props.isStanding(pole.id), knocks, v: sim.vehicles.get(1)! };
+    };
+    const slow = lampAt(PropKind.Signal, 10);
+    expect(slow.standing).toBe(true);
+    expect(Math.abs(slow.v.speed)).toBeLessThan(1);
+    // A lamp post goes over at that speed.
+    expect(lampAt(PropKind.LampPost, 10).standing).toBe(false);
+    const fast = lampAt(PropKind.Signal, 20);
+    expect(fast.standing).toBe(false);
+    expect(fast.knocks).toHaveLength(1);
+    // Costs most of the car's speed and over three times a lamp's damage at the same speed.
+    expect(Math.abs(fast.v.speed)).toBeLessThan(20 * 0.5);
+    expect(knockDamage(PropKind.Signal, 20)).toBeGreaterThan(3 * knockDamage(PropKind.LampPost, 20));
+    expect(knockDamage(PropKind.Signal, 25)).toBeGreaterThan(60);
   });
 });
 

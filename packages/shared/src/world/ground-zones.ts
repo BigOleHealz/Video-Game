@@ -1,19 +1,13 @@
-import {
-  CASINO_GARDEN,
-  createRng,
-  CUL_DE_SAC_RADIUS,
-  EAST_QUAY,
-  MARKET_ALLEY,
-  PALMA_QUAY,
-  MILITARY_ISLAND,
-  PELICAN_PUMPS,
-  shoreEdges,
-  type BlockLayout,
-  type Road,
-} from '@game/shared';
+import { CASINO_GARDEN } from '../casino/geometry';
+import { PELICAN_PUMPS } from '../fuel';
+import { MARKET_ALLEY } from '../market/index';
+import { createRng } from '../rng';
+import { CUL_DE_SAC_RADIUS, shoreEdges, type BlockLayout, type Road } from './block';
+import { EAST_QUAY } from './city';
+import { MILITARY_ISLAND } from './military';
+import { PALMA_QUAY } from './resort';
+import type { Rect } from './estates';
 
-/** [west, north, east, south] in metres. */
-export type Rect = readonly [number, number, number, number];
 
 /** The paved band along every seawall, kept clear for the waterfront walk. */
 export const PROMENADE = 4;
