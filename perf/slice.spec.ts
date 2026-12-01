@@ -214,6 +214,9 @@ for (const tier of ['low', 'medium'] as const) {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const { bytes, loadMs } = await open(page, tier);
+    // Build every shader first: a mesh whose shader is still building in the background isn't drawn, so its draws and
+    // triangles went uncounted (from #424, main read 733k triangles on Low where the fully built view is 815k).
+    await game(page, 'return g.drawAll()');
     const budget = BUDGETS[tier];
     const frames: Record<string, RenderInfo> = {};
     const groups: Record<string, Record<string, { main: number; shadow: number }>> = {};
