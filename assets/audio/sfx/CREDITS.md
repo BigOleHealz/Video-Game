@@ -197,9 +197,9 @@ The molotov takes layer a bottle smash with a slice of the flamethrower loop cre
 | [Fast Collision Reverb](https://freesound.org/people/qubodup/sounds/332057/) | qubodup |
 | [Collision](https://freesound.org/people/qubodup/sounds/332058/) | qubodup |
 
-## Apache chain gun rounds (`weapons/chain-1..8`)
+## Apache chain gun (`weapons/chain-1`, `weapons/chain-tail-1`)
 
-**"gau8_vs_m61.mp3", supplied by the project owner, source and licence unknown** (the owner chose to use it). It holds three sounds: a GAU-8 burst, its long tail, and a loud M61 burst; the third, the M61 burst, is used, with no voiceover or music over it. Eight 100 ms slices of its steady middle (10.6 to 16.4 s), high-passed at 60 Hz, faded and encoded as Opus and AAC, replace the earlier M230 rounds. The distant take (`chain-far`) stays the CC0 recordings credited above. If the file's source turns out not to allow reuse, rebuild with `reference/tools/sfx-build/build_aircraft_guns.py`. Built by `reference/tools/sfx-build/build_apache_gun.py`.
+**"apache_m230.mp3", supplied by the project owner, source unknown** (the owner chose to use it). A 9.1 s recording of an M230 30 mm burst at about 10 rounds a second. Its first 3 s is an unstructured wash with no round-by-round gunfire and is skipped; the rounds run from 3.08 s to 7.8 s. `chain-1` is the burst's start plus a steady 20-round stretch that loops while the gun fires (the seam is a whole number of rounds long and crossfaded); `chain-tail-1` is the ring-out after the last round. High-passed at 60 Hz and encoded as Opus and AAC. The spectrogram shows no voice or music over the gun (not auditioned by ear). If the file's source turns out not to allow reuse, rebuild the per-round clips with `reference/tools/sfx-build/build_aircraft_guns.py`. Built by `reference/tools/sfx-build/build_apache_m230.py`.
 
 ## Carbine and sidearm gunshots (`weapons/carbine-*`, `sidearm-*`)
 

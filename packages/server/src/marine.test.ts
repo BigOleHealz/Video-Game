@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { aimRay, CITY, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { aimRay, CITY, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
 import { Marine, SHARK_BITE, SHARK_GRACE } from './marine';
 
@@ -21,6 +21,7 @@ describe('sea life', () => {
     expect(room.marine.animals.filter((a) => a.species === Species.Shark)).toHaveLength(4);
     expect(room.marine.animals.filter((a) => a.species === Species.Dolphin)).toHaveLength(6);
     expect(room.marine.animals.filter((a) => a.species === Species.Manatee)).toHaveLength(3);
+    expect(room.marine.animals.filter((a) => a.species === Species.ManateeCalf)).toHaveLength(2);
     let leapt = false;
     const last = room.marine.animals.map((a) => ({ x: a.x, z: a.z }));
     const travelled = room.marine.animals.map(() => 0);
@@ -39,8 +40,8 @@ describe('sea life', () => {
       }
     }
     expect(leapt).toBe(true);
-    // Everyone kept swimming (manatees slowly): none stuck against a shore.
-    room.marine.animals.forEach((a, i) => expect(travelled[i]).toBeGreaterThan(a.species === Species.Manatee ? 20 : 80));
+    // Everyone kept swimming (manatees slowly, and they stop to graze): none stuck against a shore.
+    room.marine.animals.forEach((a, i) => expect(travelled[i]).toBeGreaterThan(isManatee(a.species) ? 8 : 80));
   });
 
   it('sends a shark for a swimmer out in open water: it circles, bites, comes again, and holds the body', () => {
@@ -151,6 +152,60 @@ describe('sea life', () => {
     const p = room.sim.players.get(id)!;
     for (const m of sent) expect(Math.hypot(m.x - p.x, m.z - p.z)).toBeLessThanOrEqual(170);
     expect(sent.length).toBeLessThan(room.marine.animals.length);
+  });
+
+  it('lets manatees glide, graze on the bottom and breathe, with calves at their mothers\' sides', () => {
+    const room = new Room(CITY, { marine: true });
+    const adults = room.marine.animals.filter((a) => a.species === Species.Manatee);
+    const calves = room.marine.animals.filter((a) => a.species === Species.ManateeCalf);
+    const grazed = new Set<number>();
+    const breathed = new Set<number>();
+    const speeds = new Map<number, { lo: number; hi: number }>();
+    let near = 0;
+    let samples = 0;
+    for (let i = 0; i < ticks(180); i++) {
+      room.step();
+      for (const m of adults) {
+        const half = (SPECIES[m.species].length / 2) * m.scale;
+        if (m.phase === MarinePhase.Graze && m.y - seabedY(lands, m.x, m.z) < 0.9 && m.pitch < -0.15) grazed.add(m.id);
+        // The nostrils, at the tip of the nose, reach the surface.
+        if (m.phase === MarinePhase.Breathe && m.y + Math.sin(m.pitch) * half + 0.12 * half > WATER_LEVEL - 0.15) breathed.add(m.id);
+        if (m.phase === MarinePhase.Cruise) {
+          const s = speeds.get(m.id) ?? { lo: Infinity, hi: 0 };
+          s.lo = Math.min(s.lo, m.speed);
+          s.hi = Math.max(s.hi, m.speed);
+          speeds.set(m.id, s);
+        }
+      }
+      for (const c of calves) {
+        const mother = adults.find((m) => m.id === c.mother)!;
+        samples++;
+        if (Math.hypot(c.x - mother.x, c.z - mother.z) < 3.5) near++;
+      }
+    }
+    expect(grazed.size).toBe(adults.length);
+    expect(breathed.size).toBe(adults.length);
+    // Travelling is strokes then glides: the speed rises and falls.
+    for (const s of speeds.values()) expect(s.hi - s.lo).toBeGreaterThan(0.3);
+    expect(calves.map((c) => c.mother).sort()).toEqual(adults.slice(0, 2).map((m) => m.id).sort());
+    expect(near / samples).toBeGreaterThan(0.95);
+  });
+
+  it('keeps an orphaned calf by its mother\'s body, gone with it, and back at her side when she respawns', () => {
+    const room = new Room(CITY, { marine: true });
+    const calf = room.marine.animals.find((a) => a.species === Species.ManateeCalf)!;
+    const mother = room.marine.animals.find((a) => a.id === calf.mother)!;
+    room.marine.damage(mother.id, 1000, room.tick);
+    for (let i = 0; i < ticks(30); i++) room.step();
+    expect(Math.hypot(calf.x - mother.x, calf.z - mother.z)).toBeLessThan(6);
+    for (let i = 0; i < ticks(100); i++) room.step();
+    expect(calf.hidden).toBe(true);
+    expect(room.snapshotMarine(room.addPlayer().id).some((m) => m.id === calf.id)).toBe(false);
+    for (let i = 0; i < ticks(60) && mother.phase === MarinePhase.Dead; i++) room.step();
+    expect(mother.phase).not.toBe(MarinePhase.Dead);
+    for (let i = 0; i < ticks(5); i++) room.step();
+    expect(calf.hidden).toBe(false);
+    expect(Math.hypot(calf.x - mother.x, calf.z - mother.z)).toBeLessThan(4);
   });
 
   it('keeps a manatee by the spawn, so a player who just joined is sent some sea life', () => {
