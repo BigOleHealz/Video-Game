@@ -474,16 +474,19 @@ describe('codec', () => {
     alarm: true,
     silent: true,
     hostages: 'down',
+    holdup: true,
+    keycard: 7,
+    dial: 2,
     carriers: [
       { id: 2, value: 600 },
       { id: 5, value: 2000 },
     ],
-    you: { bag: 600, bagging: 6 },
+    you: { bag: 600, bagging: 6, dialTarget: 42 },
   } as const;
 
   it('round-trips the bank state, carriers and your bag', () => {
     expect(decode(encode({ ...bankState, carriers: [...bankState.carriers] }))).toEqual(bankState);
-    const quiet = { ...bankState, teller: 'ready', claimant: 0, vault: 'sealed', method: 'none', drilled: 0, drillSince: 0, loot: 0, alarm: false, silent: false, hostages: 'calm', carriers: [], you: { bag: 0, bagging: -1 } } as const;
+    const quiet = { ...bankState, teller: 'ready', claimant: 0, vault: 'sealed', method: 'none', drilled: 0, drillSince: 0, loot: 0, alarm: false, silent: false, hostages: 'calm', holdup: false, keycard: 0, dial: 0, carriers: [], you: { bag: 0, bagging: -1, dialTarget: -1 } } as const;
     expect(decode(encode({ ...quiet, carriers: [] }))).toEqual(quiet);
   });
 
