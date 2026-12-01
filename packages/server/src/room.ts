@@ -52,6 +52,7 @@ import {
   DENT_PER_MS,
   DENT_SPEED,
   isBoat,
+  isAircraft,
   onLedge,
   isTank,
   TANK_CRUSH_SPEED,
@@ -239,10 +240,10 @@ export class Room {
       // How hard it lands on the struck car: harder from a heavier car (equal cars take the closing speed).
       const hard = carHitSeverity(closing, carSpec(other).mass, carSpec(v).mass);
       // The car that was hit dents where it was struck (the hitter dents through its own crash hook).
-      if (hard > DENT_SPEED && !isBoat(other)) dentVehicle(other, nx, nz, (hard - DENT_SPEED) * DENT_PER_MS);
+      if (hard > DENT_SPEED && !isBoat(other) && !isAircraft(other)) dentVehicle(other, nx, nz, (hard - DENT_SPEED) * DENT_PER_MS);
       if (hard > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (hard - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver, 'crash');
       // A tank driving into a car rolls up onto it: the roof caves in flat and it's done for.
-      if (isTank(v) && !isTank(other) && !isBoat(other) && !other.wrecked && closing > TANK_CRUSH_SPEED) this.combat.crush(other, this.tick, v.driver);
+      if (isTank(v) && !isTank(other) && !isBoat(other) && !isAircraft(other) && !other.wrecked && closing > TANK_CRUSH_SPEED) this.combat.crush(other, this.tick, v.driver);
       // Police cruisers keep driving through contact (ramming is the point); roadblock cars get shunted.
       if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED && (!other.police || this.pursuit.isRoadblock(other.id))) other.ai = false;
     };
@@ -253,7 +254,7 @@ export class Room {
       if (damage <= 0) return;
       this.combat.damageVehicle(v.id, damage, this.tick, 0, 'crash');
       // And a visible dent where it hit (shared/dents.ts), about a 10 m/s wall hit's for a lamp at speed.
-      if (!isBoat(v)) dentVehicle(v, prop.x - v.x, prop.z - v.z, damage * KNOCK_DENT_PER_DAMAGE);
+      if (!isBoat(v) && !isAircraft(v)) dentVehicle(v, prop.x - v.x, prop.z - v.z, damage * KNOCK_DENT_PER_DAMAGE);
     };
     this.police.shoot = (_officer, target, shot, damage, tick) => {
       const p = this.sim.players.get(target);

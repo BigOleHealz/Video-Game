@@ -1,0 +1,6 @@
+"F-35B Lightning II - RAF 617 Squadron" by mgg8
+https://sketchfab.com/3d-models/f-35b-lightning-ii-raf-617-squadron-1161f64164ce481189ce67d39502c068
+Public domain (CC0 1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Downloaded through the Sketchfab download API. Turned nose to -Z and decimated to 40k triangles with tools/assets/src/import-model.ts. The game cuts the landing gear out at load time to retract it.

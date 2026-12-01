@@ -1,0 +1,6 @@
+"Boeing AH-64D Apache Combat Helicopter" by Muhamad Mirza Arrafi
+https://sketchfab.com/3d-models/boeing-ah-64d-apache-combat-helicopter-c3b58008c46b45048fdd7dd283a3c8c8
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. Turned nose to -Z and scaled to its real size (17.9 m overall) with tools/assets/src/import-model.ts. The game cuts the main and tail rotors out at load time and spins them.

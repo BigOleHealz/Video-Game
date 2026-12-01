@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { labelTriangles } from './airframe-cut';
+
+/** One triangle per corner list, flattened. */
+const tris = (...t: number[][][]): Float32Array => new Float32Array(t.flat(2));
+
+describe('cutting an airframe into its moving parts', () => {
+  it('takes a rotor disc, a tail rotor on one side of the fin, and a gear box, leaving the body', () => {
+    const pos = tris(
+      // 0: the body, under the disc.
+      [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+      // 1: a main rotor blade out at 6 m from the hub at (0, 3, 0).
+      [[5, 3, 0], [6, 3, 0.2], [6, 3, -0.2]],
+      // 2: the mast top inside the core but below the hub floor: stays with the body.
+      [[0.1, 2.5, 0], [0.2, 2.5, 0], [0.1, 2.6, 0.1]],
+      // 3: a tail rotor blade beside the fin (x > 0).
+      [[0.3, 3, 8], [0.3, 3.8, 8.1], [0.3, 3.1, 8.6]],
+      // 4: the fin itself (x < 0): stays.
+      [[-0.1, 3, 8], [-0.1, 3.8, 8.1], [-0.1, 3.1, 8.6]],
+      // 5: a wheel in the gear box.
+      [[1.5, 0.1, 1], [1.6, 0.4, 1.2], [1.5, 0.2, 1.4]],
+    );
+    const labels = labelTriangles(
+      pos,
+      [{ hub: [0, 3, 0], axis: 'y', radius: 7, band: 0.4, core: 1, hubFloor: -0.2 }, { hub: [0.3, 3.3, 8.3], axis: 'x', radius: 1, band: 0.25, side: 1 }],
+      [{ min: [1.2, 0, 0.5], max: [1.9, 1, 2] }],
+    );
+    expect([...labels]).toEqual([0, 1, 0, 2, 0, 3]);
+  });
+
+  it('leaves out a patch of fin skin the tail rotor disc overlaps', () => {
+    const pos = tris([[0.1, 0, 0], [0.1, 0.5, 0], [0.1, 0, 0.5]]);
+    expect([...labelTriangles(pos, [{ hub: [0.1, 0, 0], axis: 'x', radius: 1, band: 0.1 }])]).toEqual([1]);
+    expect([...labelTriangles(pos, [{ hub: [0.1, 0, 0], axis: 'x', radius: 1, band: 0.1, exclude: { min: [0, -1, -1], max: [0.2, 1, 1] } }])]).toEqual([0]);
+  });
+});
