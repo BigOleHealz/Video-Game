@@ -27,6 +27,16 @@ export const CARBINE_MODEL = 'low-poly-colt-m4a1';
  * pump and action bars are their own node, so the pump slides back and forward on each rack.
  */
 export const SHOTGUN_MODEL = 'shotgun-870';
+/**
+ * The rocket launcher: a low-poly RPG-7 (CC BY, see CREDITS.md), 1.33 m with its rocket loaded, warhead along -Z, centred on
+ * its bounds. The warhead is its own mesh, and its nose fuse is cut from the part it shares (splitLauncher), so the
+ * warhead can leave the tube on a launch and come back with the reload, and fly as the rocket.
+ */
+export const LAUNCHER_MODEL = 'rpg-launcher';
+/** The launcher model's warhead mesh, and the shared mesh its nose fuse is part of (vertices ahead of FUSE_Z). */
+const WARHEAD_MESH = 'Cylinder027_0';
+const FUSE_MESH = 'Cylinder001_0';
+const FUSE_Z = -0.55;
 
 type Vec3 = [number, number, number];
 
@@ -56,6 +66,12 @@ function MELEE_HOLD(tip: number): Hold {
   return { pivot: [0.04, 1.22, -0.02], right: [0, 0, MELEE_GRIP - 0.05], left: [0, 0, MELEE_GRIP + 0.04], muzzle: [0, 0, MELEE_GRIP + tip], grip: [[-0.25, -1, 0], [0, 0.3, -1], [0.25, -1, 0], [0, 0.3, -1]], curl: [1.15, 1.15], flash: 0 };
 }
 
+/**
+ * The launcher in the hold: the tube's axis (y 0.026 in the model) LAUNCHER_AXIS over the pivot, and the heat guard's
+ * middle (z 0.2) over the shoulder.
+ */
+const LAUNCHER_AXIS = 0.07;
+
 export const HOLDS: readonly Hold[] = [
   // Carbine: stock in the right shoulder pocket, barrel level, left hand forward on the handguard.
   // Right hand on the pistol grip, palm left, fingers forward and down; left hand under the handguard, palm up.
@@ -73,6 +89,10 @@ export const HOLDS: readonly Hold[] = [
   // Shotgun: shouldered like the carbine, the right hand on the wrist of the stock, the left wrapped under the pump
   // (it rides the pump back and forward on each rack: SHOTGUN_RACK).
   { pivot: [0.13, 1.4, 0.02], right: [0, -0.07, -0.25], left: [-0.005, -0.06, -0.52], muzzle: [0, 0, -0.91], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.8], flash: 0.34 },
+  // Rocket launcher: the tube on top of the right shoulder (its wooden heat guard on the shoulder), the right hand on
+  // the trigger grip by the cheek and the left on the forward grip, both wrapped round from the side. The muzzle is
+  // the front of the tube, where the rocket leaves.
+  { pivot: [0.15, 1.42, 0.03], right: [0, 0.02, -0.13], left: [-0.045, -0.035, -0.29], muzzle: [0, LAUNCHER_AXIS, -0.49], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.7, -0.2, -0.65], [0, 1, 0]], curl: [0.95, 0.95], flash: 0.3 },
 ];
 
 /** Where the pistol sits in the standing two-handed hold: in the right palm (left of the wrist, ahead of it, its top above it). */
@@ -95,6 +115,8 @@ export const driveByHand = (turn: number): 1 | -1 => (turn > 0 ? -1 : 1);
 /** Share of the aim's turn from the bonnet the seated chest twists with (the arm does the rest), and the most it twists (rad). */
 export const DRIVE_BY_TWIST = 0.35;
 export const DRIVE_BY_TWIST_MAX = 0.6;
+
+const LAUNCHER_OFFSET = new THREE.Matrix4().makeTranslation(0, LAUNCHER_AXIS - 0.026, -0.2);
 
 /** Offset that puts the carbine model (barrel along +X, muzzle at x = 0) into the hold: muzzle forward, stock at the pivot. */
 const CARBINE_OFFSET = new THREE.Matrix4().compose(new THREE.Vector3(0, 0.0, -0.86), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), new THREE.Vector3(1, 1, 1));
@@ -119,6 +141,49 @@ export function rackOffset(t: number): number {
   // Eased: a snap back and a push home.
   return stroke * (k * k * (3 - 2 * k));
 }
+/**
+ * Cuts the launcher model's rocket out: the warhead mesh, and the nose fuse's triangles from the mesh it shares (the
+ * rest of that mesh stays as it was). Returns the rocket (the warhead with its fuse, in the model's frame), or null if
+ * the model isn't the one we expect. Changes `model` in place; geometry is copied, not shared with the asset cache.
+ */
+export function splitLauncher(model: THREE.Object3D): THREE.Group | null {
+  const warhead = model.getObjectByName(WARHEAD_MESH) as THREE.Mesh | undefined;
+  const shared = model.getObjectByName(FUSE_MESH) as THREE.Mesh | undefined;
+  if (!warhead?.isMesh || !shared?.isMesh) return null;
+  model.updateMatrixWorld(true);
+  const rocket = new THREE.Group();
+  rocket.name = 'rocket';
+  const inModel = (o: THREE.Object3D): THREE.Matrix4 => new THREE.Matrix4().copy(model.matrixWorld).invert().multiply(o.matrixWorld);
+  // The fuse: the shared mesh's triangles that lie wholly ahead of FUSE_Z (in the model's frame).
+  const geo = shared.geometry;
+  const pos = geo.getAttribute('position');
+  const toModel = inModel(shared);
+  const p = new THREE.Vector3();
+  const ahead = (i: number): boolean => p.fromBufferAttribute(pos, i).applyMatrix4(toModel).z < FUSE_Z;
+  const index = geo.index ? Array.from(geo.index.array as ArrayLike<number>) : Array.from({ length: pos.count }, (_, i) => i);
+  const keep: number[] = [];
+  const fuse: number[] = [];
+  for (let t = 0; t + 2 < index.length; t += 3) {
+    const tri = [index[t]!, index[t + 1]!, index[t + 2]!];
+    (tri.every(ahead) ? fuse : keep).push(...tri);
+  }
+  if (fuse.length) {
+    const body = geo.clone();
+    body.setIndex(keep);
+    shared.geometry = body;
+    const tip = geo.clone();
+    tip.setIndex(fuse);
+    const fuseMesh = new THREE.Mesh(tip, shared.material);
+    fuseMesh.applyMatrix4(toModel);
+    rocket.add(fuseMesh);
+  }
+  const head = new THREE.Mesh(warhead.geometry, warhead.material);
+  head.applyMatrix4(inModel(warhead));
+  rocket.add(head);
+  warhead.removeFromParent();
+  return rocket;
+}
+
 /**
  * Long guns blade the stance: the chest turns this far (rad) toward the gun side, which brings the support shoulder
  * forward so the left hand reaches a shotgun's pump.
@@ -211,6 +276,8 @@ interface View {
   shotAge: number;
   /** The shotgun's sliding pump (null if the model has none), and where it sits home in its parent's frame. */
   action?: THREE.Object3D | null;
+  /** The launcher's loaded rocket, found once the model is in. */
+  rocket?: THREE.Object3D | null;
   actionHome?: number;
 }
 
@@ -311,6 +378,8 @@ function curlFingers(arm: Arm, angle: number): void {
 }
 
 const FLASH_LIFE = 0.05;
+/** A fired launcher shows an empty tube at least this long (s), before the server's reload state arrives. */
+const LAUNCH_HIDE = 0.4;
 /** How much of a swing the upper body turns with: the arms do the rest. */
 const SPINE_TWIST = 0.4;
 /** Share of a gun's aim pitch the chest takes (leaning back to aim up, hunching over to aim down), so the arms still reach a steep gun. */
@@ -353,6 +422,9 @@ export class Weapons {
   private views = new Map<number, View>();
   private carbine: THREE.Object3D | null = null;
   private shotgun: THREE.Object3D | null = null;
+  private launcher: THREE.Object3D | null = null;
+  /** The launcher's rocket (warhead and fuse), in the launcher model's frame: shown in the tube when loaded, and flown. */
+  rocket: THREE.Group | null = null;
   private pistol = sidearmGeometry();
   private polymer = new THREE.MeshStandardNodeMaterial({ color: 0x1d1e20, roughness: 0.65, metalness: 0 });
   private steel = new THREE.MeshStandardNodeMaterial({ color: 0x2a2c2f, roughness: 0.38, metalness: 0.8 });
@@ -401,6 +473,12 @@ export class Weapons {
     this.shotgun = model;
   }
 
+  /** The rocket launcher model, once loaded: its rocket is cut out to be shown or hidden on its own. */
+  setLauncher(model: THREE.Object3D): void {
+    this.rocket = splitLauncher(model);
+    this.launcher = model;
+  }
+
   /** A fresh mesh group for one weapon, sharing geometry and materials (no carbine until it has loaded). */
   model(weapon: number): THREE.Group {
     const g = new THREE.Group();
@@ -418,6 +496,12 @@ export class Weapons {
     } else if (weapon === Weapon.Shotgun && this.shotgun) {
       const m = this.shotgun.clone();
       m.applyMatrix4(SHOTGUN_OFFSET);
+      m.traverse((o) => { o.castShadow = true; });
+      g.add(m);
+    } else if (weapon === Weapon.Launcher && this.launcher) {
+      const m = this.launcher.clone();
+      if (this.rocket) m.add(this.rocket.clone());
+      m.applyMatrix4(LAUNCHER_OFFSET);
       m.traverse((o) => { o.castShadow = true; });
       g.add(m);
     } else if (weapon === Weapon.Sidearm) {
@@ -453,7 +537,7 @@ export class Weapons {
     const sword = this.model(Weapon.Sword);
     bat.position.z = sword.position.z = MELEE_GRIP;
     // Indexed by weapon: fists hold nothing, and the shotgun fills in once its model has loaded (like the carbine).
-    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun)];
+    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher)];
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
@@ -502,6 +586,7 @@ export class Weapons {
     const melee = def?.kind === 'melee';
     if (this.carbine && v.guns[0]!.children.length === 0) v.guns[0]!.add(...this.model(Weapon.Carbine).children);
     if (this.shotgun && v.guns[Weapon.Shotgun]!.children.length === 0) v.guns[Weapon.Shotgun]!.add(...this.model(Weapon.Shotgun).children);
+    if (this.launcher && v.guns[Weapon.Launcher]!.children.length === 0) v.guns[Weapon.Launcher]!.add(...this.model(Weapon.Launcher).children);
     v.root.position.set(...hold.pivot);
     v.guns[Weapon.Sidearm]!.position.set(...PISTOL_AT);
     v.swingAge += dt * this.timeScale;
@@ -509,6 +594,12 @@ export class Weapons {
     if (melee) v.root.rotation.set(swing.pitch, swing.yaw, swing.roll, 'YXZ');
     // Reloading tips the muzzle down and in, like a magazine change.
     else v.root.rotation.set(reloading ? -0.7 : pitch, reloading ? 0.35 : 0, 0, 'YXZ');
+    if (weapon === Weapon.Launcher) {
+      // The rocket sits in the tube until it's fired, and is back once the reload is done.
+      v.shotAge += dt * this.timeScale;
+      const rocket = (v.rocket ??= v.guns[Weapon.Launcher]!.getObjectByName('rocket') ?? null);
+      if (rocket) rocket.visible = !reloading && v.shotAge > LAUNCH_HIDE;
+    }
     v.flash.position.set(...hold.muzzle);
     v.flashAge += dt;
     v.flash.visible = v.flashAge < FLASH_LIFE && avatar.visible;
