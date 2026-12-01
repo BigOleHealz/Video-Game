@@ -89,6 +89,7 @@ import { blastParts, Dismember, DISMEMBER, zonePart } from './dismember';
 import { MESS_PELLETS, MESS_RANGE, Wounds, WOUNDS } from './wounds';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { Gibs, KillDirector } from './shark-kill';
+import { drawBurst, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-life/sea-gore';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { ViewShadowTest } from './shadow-casters';
 import { orbitPosition } from './orbit-camera';
@@ -1100,8 +1101,27 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   }
   // Shark kills: blood pulses, limbs torn off and gibs drifting down (full gore), the same on every client.
   const kills = new KillDirector(goreSetting === 'off' ? null : goreSetting === 'reduced' ? 'reduced' : 'full');
-  const gibs = goreSetting === 'full' ? new Gibs(profile.tier === 'low' ? 10 : 28, (x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT)) : null;
+  // (Room enough for a sea animal blown apart too: its guts float up and lie at the surface.)
+  const gibs = goreSetting === 'full' ? new Gibs(profile.tier === 'low' ? 36 : 90, (x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT)) : null;
   if (gibs) world.scene.add(gibs.mesh);
+  // Sharks, dolphins and manatees blown apart by guns and blasts: blood, guts floating up, the same on every client.
+  const seaGore = new SeaGore();
+  const seaGoreLevel: SeaGoreLevel = goreSetting === 'off' ? null : goreSetting === 'reduced' ? 'reduced' : 'full';
+  const seaGoreSinks: SeaGoreSinks = {
+    blood: (x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT),
+    chunks: (x, y, z, count, size, look) => gibs?.burst(x, y, z, count, size, look),
+    splash: (x, z, size) => fx.splash(x, z, size),
+  };
+  // A feeding frenzy: white water where a shark thrashes at the surface, and its jaws take what floats in the blood.
+  seaLife.onChurn = (x, z, size) => {
+    fx.thrash(x, z, size);
+    if (goreSetting !== 'off') fx.blood(x, WATER_LEVEL - 0.12, z, size, BAY_CURRENT);
+  };
+  seaLife.onSnap = (x, y, z) => {
+    if (gibs && gibs.eat(x, y, z, 1.3) > 0) fx.blood(x, y, z, 0.6, BAY_CURRENT);
+  };
+  /** The sea life as last drawn, for bullets the server traced into an animal. */
+  let drawnAnimals: readonly MarineSnapshot[] = [];
   const killAt = new THREE.Vector3();
   const tornAt = new THREE.Vector3();
   // Speargun hits bleed into the water for everyone (a trail behind a wounded animal); none with gore off.
@@ -1345,6 +1365,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           // A traffic driver shot through the glass: blood in the cabin, and a head gone with a killing headshot.
           fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
           if (shot.car !== undefined && shot.sever && shot.head) drivers.behead(shot.car);
+        } else if (gore && !shot.target && waterBlood.bullet(shot.to[0], shot.to[1], shot.to[2], drawnAnimals)) {
+          // Into a shark, dolphin or manatee: blood in the water, and a trail behind it.
         } else if (gore && !shot.target) {
           // The server traces only the living: a round through a body lying in the street is ours to find.
           const dead = ragdolls.traceDead(shot.from, shot.to);
@@ -2661,6 +2683,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }
     }
     seaLife.update(animals, camera, frameDt, estimatedTick - INTERP_DELAY_TICKS);
+    drawnAnimals = animals;
+    for (const e of seaGore.step(animals, camera.position.x, camera.position.y, camera.position.z)) {
+      drawBurst(e, seaGoreSinks, seaGoreLevel, profile.tier === 'low' ? 10 : 22, goreSettings?.spray ?? 1);
+    }
     waterBlood.update(frameDt, animals);
     reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position);
     birds.frame(estimatedTick - INTERP_DELAY_TICKS, camera.position, frameDt);
