@@ -1,5 +1,6 @@
 import { Buttons, type InputCommand } from '@game/shared';
 import { TouchState } from './touch-controls';
+import { wheelFactor } from './camera-zoom';
 
 /**
  * How far the view (and the aim) can pitch, rad, up positive: about 80 degrees each way, so a player
@@ -80,6 +81,10 @@ export class InputSampler {
   }
   /** The server tick other players are drawn at; sent so the server can rewind them for hits. Set by the game each frame. */
   viewTick = 0;
+  /** Camera zoom asked for since takeZoom(): the wheel, a trackpad scroll or pinch (a multiplier on the distance; 1 = none). */
+  private zoomBy = 1;
+  /** Safari's trackpad pinch reports a running scale: the last one seen. */
+  private gestureScale = 1;
   /** The player moved the view (mouse or touch drag) since takeLooked() was last called. */
   private looked = false;
   /**
@@ -112,6 +117,17 @@ export class InputSampler {
     window.addEventListener('mouseup', this.onMouseUp);
     document.addEventListener('mousemove', this.onMouseMove);
     target.addEventListener('contextmenu', this.onContextMenu);
+    // Scroll and pinch zoom the camera. Not passive: they must not scroll or zoom the page.
+    target.addEventListener('wheel', this.onWheel, { passive: false });
+    target.addEventListener('gesturestart', this.onGestureStart as EventListener);
+    target.addEventListener('gesturechange', this.onGestureChange as EventListener);
+  }
+
+  /** The camera zoom asked for since the last call (a distance multiplier, 1 for none), wheel and touch pinch together. */
+  takeZoom(): number {
+    const z = this.zoomBy * this.touch.takeZoom();
+    this.zoomBy = 1;
+    return z;
   }
 
   sample(): InputCommand {
@@ -205,6 +221,27 @@ export class InputSampler {
     window.removeEventListener('mouseup', this.onMouseUp);
     document.removeEventListener('mousemove', this.onMouseMove);
     this.target.removeEventListener('contextmenu', this.onContextMenu);
+    this.target.removeEventListener('wheel', this.onWheel);
+    this.target.removeEventListener('gesturestart', this.onGestureStart as EventListener);
+    this.target.removeEventListener('gesturechange', this.onGestureChange as EventListener);
+  }
+
+  /** Mouse wheel, trackpad two-finger scroll, and a trackpad pinch (which Chrome sends as ctrl+wheel). */
+  private onWheel = (e: WheelEvent): void => {
+    e.preventDefault();
+    this.zoomBy *= wheelFactor(e.deltaY, e.deltaMode, e.ctrlKey);
+  };
+  private onGestureStart = (e: Event): void => {
+    e.preventDefault();
+    this.gestureScale = 1;
+  };
+  /** Safari's pinch: spreading the fingers (scale up) comes in, so the distance scales by the inverse. */
+  private onGestureChange = (e: Event): void => {
+    e.preventDefault();
+    const scale = (e as Event & { scale?: number }).scale;
+    if (!scale || !(scale > 0)) return;
+    this.zoomBy *= this.gestureScale / scale;
+    this.gestureScale = scale;
   }
 
   private get locked(): boolean {
