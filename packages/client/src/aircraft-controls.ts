@@ -1,0 +1,172 @@
+/**
+ * The military aircraft's controls on screen: a key card when the pilot boards (H shows it again) and a small weapon
+ * readout that stays up while flying. DOM only; one dispose().
+ */
+
+export type AircraftKind = 'apache' | 'blackhawk' | 'f35';
+
+export interface AircraftWeapon {
+  /** The button that fires it. */
+  key: 'LMB' | 'RMB';
+  name: string;
+}
+
+export interface ControlsCard {
+  title: string;
+  rows: readonly (readonly [keys: string, what: string])[];
+  weapons: readonly AircraftWeapon[];
+  /** One line under the rows. */
+  note: string;
+}
+
+/** What each aircraft's card lists. Pure, for tests. */
+export function controlsFor(kind: AircraftKind, hover = false): ControlsCard {
+  if (kind === 'f35') {
+    return {
+      title: 'F-35B',
+      rows: [
+        ['W / S', 'Throttle up / down'],
+        ['Mouse', 'Steer: moves left/right and up/down (climb and dive)'],
+        ['Q', 'Switch hover (nozzle down) and wing flight'],
+        ['Space / C', 'Climb / descend while hovering'],
+        ['R', 'Landing gear up / down'],
+        ['LMB', 'Fire cannon (hold)'],
+        ['RMB', 'Fire missile. Keep the crosshair on a target about a second to lock it'],
+        ['E', 'Leave'],
+      ],
+      weapons: [{ key: 'LMB', name: 'CANNON' }, { key: 'RMB', name: 'MISSILE' }],
+      note: hover ? 'Hovering: press Q to fly on the wings' : 'Both weapons are always ready; there is no weapon switch.',
+    };
+  }
+  const base: [string, string][] = [
+    ['W / S', 'Fly forward / back'],
+    ['A / D', 'Slide left / right'],
+    ['Mouse', 'Turn the nose'],
+    ['Space', 'Climb'],
+    ['C', 'Descend'],
+  ];
+  if (kind === 'blackhawk') {
+    return { title: 'BLACK HAWK', rows: [...base, ['E', 'Leave']], weapons: [], note: 'This helicopter carries no weapons.' };
+  }
+  return {
+    title: 'AH-64 APACHE',
+    rows: [...base, ['LMB', 'Fire the chain gun (hold). It aims where you look'], ['RMB', 'Fire rockets (hold)'], ['E', 'Leave']],
+    weapons: [{ key: 'LMB', name: 'CHAIN GUN' }, { key: 'RMB', name: 'ROCKETS' }],
+    note: 'Both weapons are always ready; there is no weapon switch.',
+  };
+}
+
+const CSS = `
+.ac-card,.ac-wpn,.ac-hint{z-index:5;pointer-events:none;font-family:system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.ac-card{position:fixed;left:calc(env(safe-area-inset-left) + 20px);top:50%;transform:translateY(-50%);width:min(340px,calc(100vw - 40px));padding:12px 14px;border-radius:8px;background:rgba(10,14,12,.62);border:1px solid rgba(255,255,255,.16);font-size:13px;line-height:1.35;display:none;transition:opacity .5s}
+.ac-card.on{display:block}.ac-card.fade{opacity:0}
+.ac-card h4{margin:0 0 8px;font-size:12px;letter-spacing:.14em;font-weight:700;color:#cfe3c4}
+.ac-card .r{display:flex;gap:10px;padding:2px 0}.ac-card .r b{flex:0 0 74px;font-weight:700;color:#fff;letter-spacing:.03em}.ac-card .r span{flex:1;color:rgba(255,255,255,.86);font-weight:500}
+.ac-card .r.w b{color:#ffd88a}
+.ac-card p{margin:8px 0 0;font-size:11px;color:rgba(255,255,255,.6);font-weight:500}
+.ac-wpn{position:fixed;right:calc(env(safe-area-inset-right) + 20px);bottom:calc(env(safe-area-inset-bottom) + 20px);display:none;flex-direction:column;gap:5px;align-items:stretch;min-width:190px}
+.ac-wpn.on{display:flex}
+.ac-wpn div{display:flex;align-items:center;gap:8px;padding:5px 9px;border-radius:5px;background:rgba(10,14,12,.5);border:1px solid rgba(255,255,255,.14);font-size:12px;letter-spacing:.08em}
+.ac-wpn div b{font-size:10px;padding:1px 5px;border-radius:3px;background:rgba(255,255,255,.85);color:#111;text-shadow:none}
+.ac-wpn div i{margin-left:auto;font-style:normal;opacity:.7}
+.ac-wpn div.fire{border-color:#ffb02a;background:rgba(80,50,0,.55)}.ac-wpn div.lock{border-color:#ff3b30;color:#ff7a70}
+.ac-hint{position:fixed;right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 96px);font-size:10px;letter-spacing:.1em;opacity:.65;display:none}
+@media (pointer:coarse){.ac-card,.ac-hint{display:none!important}.ac-wpn{right:50%;transform:translateX(50%);bottom:auto;top:calc(env(safe-area-inset-top) + 14px);flex-direction:row;min-width:0}}
+`;
+
+export interface AircraftPanelState {
+  kind: AircraftKind;
+  hover: boolean;
+  /** Left mouse (gun) and right mouse (rockets) held. */
+  gun: boolean;
+  rockets: boolean;
+  /** The F-35's seeker: 0 none, 1 acquiring, 2 locked. */
+  lock: number;
+}
+
+const SHOW_MS = 14000;
+
+export class AircraftPanel {
+  private style = document.createElement('style');
+  private card = document.createElement('div');
+  private wpn = document.createElement('div');
+  private hint = document.createElement('div');
+  private shownKind: AircraftKind | null = null;
+  private hideAt = 0;
+  private pinned = false;
+  private wpnKey = '';
+  private onKey = (e: KeyboardEvent): void => {
+    if (e.code !== 'KeyH' || !this.shownKind || e.repeat) return;
+    this.pinned = !this.pinned;
+    this.hideAt = this.pinned ? Infinity : performance.now() + SHOW_MS;
+    this.card.classList.remove('fade');
+    this.card.classList.toggle('on', this.pinned || performance.now() < this.hideAt);
+  };
+
+  constructor(parent: HTMLElement) {
+    this.style.textContent = CSS;
+    document.head.appendChild(this.style);
+    this.card.className = 'ac-card';
+    this.wpn.className = 'ac-wpn';
+    this.hint.className = 'ac-hint';
+    this.hint.textContent = 'H  CONTROLS';
+    parent.append(this.card, this.wpn, this.hint);
+    window.addEventListener('keydown', this.onKey);
+  }
+
+  /** Once a frame; `s` is null when we aren't piloting an aircraft (or are dead). */
+  update(s: AircraftPanelState | null): void {
+    if (!s) {
+      if (this.shownKind) {
+        this.shownKind = null;
+        this.pinned = false;
+        this.card.classList.remove('on');
+        this.wpn.classList.remove('on');
+        this.hint.style.display = 'none';
+        this.wpnKey = '';
+      }
+      return;
+    }
+    const now = performance.now();
+    const card = controlsFor(s.kind, s.hover);
+    if (this.shownKind !== s.kind) {
+      this.shownKind = s.kind;
+      this.pinned = false;
+      this.hideAt = now + SHOW_MS;
+      this.card.classList.remove('fade');
+      this.card.innerHTML = `<h4>${card.title} · CONTROLS</h4>${card.rows.map(([k, w]) => `<div class="r${k === 'LMB' || k === 'RMB' ? ' w' : ''}"><b>${k}</b><span>${w}</span></div>`).join('')}<p>${card.note} H hides this.</p>`;
+      this.wpn.innerHTML = card.weapons.length ? card.weapons.map((w) => `<div data-k="${w.key}"><b>${w.key}</b>${w.name}<i>∞</i></div>`).join('') : '<div><b>—</b>UNARMED</div>';
+      this.card.classList.add('on');
+      this.wpn.classList.add('on');
+      this.hint.style.display = 'block';
+      this.wpnKey = '';
+    }
+    if (!this.pinned && this.card.classList.contains('on')) {
+      if (now > this.hideAt) {
+        this.card.classList.remove('on', 'fade');
+      } else if (now > this.hideAt - 600) {
+        this.card.classList.add('fade');
+      }
+    }
+    const key = `${s.gun}${s.rockets}${s.lock}`;
+    if (key !== this.wpnKey) {
+      this.wpnKey = key;
+      for (const el of this.wpn.querySelectorAll<HTMLElement>('div[data-k]')) {
+        const k = el.dataset.k;
+        el.classList.toggle('fire', k === 'LMB' ? s.gun : s.rockets);
+        el.classList.toggle('lock', k === 'RMB' && s.kind === 'f35' && s.lock === 2);
+        const tail = el.querySelector('i')!;
+        const t = k === 'RMB' && s.kind === 'f35' ? (s.lock === 2 ? 'LOCKED' : s.lock === 1 ? 'SEEKING' : '∞') : '∞';
+        if (tail.textContent !== t) tail.textContent = t;
+      }
+    }
+  }
+
+  dispose(): void {
+    window.removeEventListener('keydown', this.onKey);
+    this.card.remove();
+    this.wpn.remove();
+    this.hint.remove();
+    this.style.remove();
+  }
+}

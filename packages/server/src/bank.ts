@@ -4,6 +4,9 @@ import {
   atManager,
   atVaultDoor,
   BAG_CAPACITY,
+  BANK_PED_ID_BASE,
+  BANK_PEOPLE,
+  BANK_TELLER_INDEX,
   BankActionCode,
   CHARGE_DAMAGE,
   CHARGE_RADIUS,
@@ -68,7 +71,17 @@ export interface BankHooks {
   give(player: number, amount: number, reason: string): void;
   /** Loose cash on the ground: a dead robber's bag. */
   spill(x: number, y: number, z: number, cash: number, tick: number): void;
+  /** The branch's people are server pedestrians: post one at its spot under its fixed id, ask if it is alive or about at all, take it off the floor. */
+  people: {
+    post(id: number, x: number, z: number, yaw: number, look: number): void;
+    alive(id: number): boolean;
+    exists(id: number): boolean;
+    take(id: number): void;
+  };
 }
+
+/** Seconds after a bank employee or customer is killed before a replacement turns up (nobody may be inside by then). */
+export const BANK_RESPAWN_SECONDS = 90;
 
 type Send = (player: number, message: BankStateMessage) => void;
 
@@ -121,6 +134,10 @@ export class Bank {
   private readonly grabs = new Map<number, { item: LootItem; done: number }>();
   /** Heist bags by player: what is in each. */
   readonly bags = new Map<number, number>();
+  /** People missing from their posts (killed, run off) and the tick they may be replaced. */
+  private readonly missing = new Map<number, number>();
+  /** The hold-up was started by someone's death rather than a robber drawing a gun: the first robber to act is adopted. */
+  private panicked = false;
   private sentRevision = -1;
   /** Players whose own part (bag, bagging) changed, or who just joined. */
   private readonly dirty = new Set<number>();
@@ -128,7 +145,19 @@ export class Bank {
   constructor(
     private readonly sim: Simulation,
     private readonly hooks: BankHooks,
-  ) {}
+  ) {
+    for (let i = 0; i < BANK_PEOPLE.length; i++) this.place(i);
+  }
+
+  /** The person at index `i` in BANK_PEOPLE, standing at their post. */
+  private place(i: number): void {
+    const p = BANK_PEOPLE[i]!;
+    this.hooks.people.post(BANK_PED_ID_BASE + i, p.x, p.z, p.yaw, p.look);
+  }
+
+  private personAlive(i: number): boolean {
+    return this.hooks.people.alive(BANK_PED_ID_BASE + i);
+  }
 
   /** True while the vault job has the alarm or the door to deal with. */
   get vaultActive(): boolean {
@@ -154,10 +183,21 @@ export class Bank {
    * everyone gets down, and the silent alarm goes off HOLDUP_ALARM_SECONDS later unless the panel has been cut.
    */
   holdUp(id: number, tick: number): void {
+    if (this.holdup && this.panicked) {
+      // A death set everyone down before anyone drew: whoever draws now has the bank held up.
+      const p = this.sim.players.get(id);
+      if (!p || p.vehicle || isDead(p) || !inBankLobby(p.x, p.z)) return;
+      this.panicked = false;
+      this.robbers.add(id);
+      this.lastWatched = tick;
+      this.report(id, tick, !this.alarm);
+      return;
+    }
     if (this.holdup) return;
     const p = this.sim.players.get(id);
     if (!p || p.vehicle || isDead(p) || !inBankLobby(p.x, p.z)) return;
     this.holdup = true;
+    this.panicked = false;
     this.holdupSeen = tick;
     this.robbers.add(id);
     this.lastWatched = tick;
@@ -243,6 +283,7 @@ export class Bank {
   }
 
   step(tick: number): void {
+    this.stepPeople(tick);
     if (this.holdup) this.stepHoldup(tick);
     this.stepVault(tick);
     this.stepTeller(tick);
@@ -360,6 +401,46 @@ export class Bank {
     this.revision++;
   }
 
+  /**
+   * The branch's people are pedestrians the players can kill. A death sets everyone else down (as a hold-up does, so the
+   * bank's hostages cower and the silent alarm starts), and the dead are replaced a while later, once the bank is calm
+   * and empty. Customers who fled come back the same way. A dead manager is no softlock: the keycard is taken from
+   * their office whether they are standing or lying there.
+   */
+  private stepPeople(tick: number): void {
+    let died = false;
+    for (let i = 0; i < BANK_PEOPLE.length; i++) {
+      const id = BANK_PED_ID_BASE + i;
+      if (this.missing.has(id)) continue;
+      if (this.hooks.people.alive(id)) continue;
+      died ||= this.hooks.people.exists(id);
+      this.missing.set(id, tick + BANK_RESPAWN_SECONDS * SECOND);
+    }
+    if (died) this.panic(tick);
+    if (!this.missing.size || tick % 15) return;
+    if (this.holdup || this.vaultActive || this.hostages !== 'calm' || this.teller === 'alarm' || this.teller === 'handoff') return;
+    for (const p of this.sim.players.values()) if (!isDead(p) && inBankRoom(p.x, p.z)) return;
+    for (const [id, at] of this.missing) {
+      if (tick < at || this.hooks.people.exists(id)) continue;
+      this.missing.delete(id);
+      this.place(id - BANK_PED_ID_BASE);
+    }
+  }
+
+  /** Someone was killed in the branch: everyone gets down, and the police are called after the usual delay. The nearest person inside is the culprit if nobody else is. */
+  private panic(tick: number): void {
+    if (this.holdup) {
+      this.holdupSeen = tick;
+      return;
+    }
+    this.holdup = true;
+    this.panicked = true;
+    this.holdupSeen = tick;
+    this.lastWatched = tick;
+    if (!this.silent && !this.alarm) this.alarmAt = Math.min(this.alarmAt, tick + HOLDUP_ALARM_SECONDS * SECOND);
+    this.revision++;
+  }
+
   private stepHoldup(tick: number): void {
     if (!this.alarm && tick >= this.alarmAt && !this.vaultActive) this.soundAlarm(tick);
     if (tick % 15) return;
@@ -385,6 +466,14 @@ export class Bank {
   }
 
   private stepTeller(tick: number): void {
+    // Nobody to rob while the teller is dead: the window stays shut until they are replaced.
+    if (!this.personAlive(BANK_TELLER_INDEX) && (this.teller === 'ready' || this.teller === 'cooldown')) {
+      if (this.teller === 'ready') {
+        this.outcome = 'aborted';
+        this.setTeller('cooldown', tick + 5 * SECOND);
+      } else if (tick >= this.tellerDeadline) this.tellerDeadline = tick + 5 * SECOND;
+      return;
+    }
     if (this.teller === 'cooldown') {
       if (tick >= this.tellerDeadline) {
         this.outcome = 'none';
@@ -395,7 +484,7 @@ export class Bank {
     if (!this.claimant) return;
     const p = this.sim.players.get(this.claimant);
     // Walking out, dying or driving off interrupts the job.
-    if (!p || isDead(p) || p.vehicle || !inBankLobby(p.x, p.z)) return this.endTeller('aborted', tick);
+    if (!p || isDead(p) || p.vehicle || !inBankLobby(p.x, p.z) || !this.personAlive(BANK_TELLER_INDEX)) return this.endTeller('aborted', tick);
     this.hooks.hold(this.claimant, tick);
     if (tick < this.tellerDeadline) return;
     if (this.teller === 'alarm') this.setTeller('handoff', tick + TELLER_HANDOFF_SECONDS * SECOND);
@@ -515,6 +604,13 @@ export class Bank {
     }
     if (tick - this.lastWatched >= HOSTAGE_SECONDS * SECOND) {
       this.setHostages('fled');
+      // The customers run out: they are off the floor until the bank is calm and empty.
+      BANK_PEOPLE.forEach((p, i) => {
+        const id = BANK_PED_ID_BASE + i;
+        if (p.role !== 'customer' || !this.hooks.people.alive(id)) return;
+        this.hooks.people.take(id);
+        this.missing.set(id, tick);
+      });
       for (const id of this.crews) this.hooks.record(id, 'defeat', tick);
     }
   }

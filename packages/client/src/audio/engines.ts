@@ -2,7 +2,7 @@ import { Chain, type Bus } from './chain';
 import type { SoundBank } from './sound-bank';
 import { closingSpeed, dopplerFactor, PROFILES, placement, type Listener } from './spatial';
 import { boatSpec, isBoat, VehicleModel } from '@game/shared';
-import { boatEngine, engineState, hullWash, tankEngine, trafficEngine, tyreLevel, type BoatEngine } from './vehicle-sound';
+import { boatEngine, engineState, jetskiEngine, jetskiRev, hullWash, tankEngine, trafficEngine, tyreLevel, type BoatEngine } from './vehicle-sound';
 
 export interface CarSound {
   id: number;
@@ -24,6 +24,8 @@ export interface CarSound {
   horn?: boolean;
   /** Vehicle model (VehicleModel): boats get an engine of their own and the hull's wash. */
   model?: number;
+  /** A jet ski clear of the water (a client-side hop), so its engine screams. */
+  air?: boolean;
   /** Squashed flat under a tank: a crunch as it goes, and no fire. */
   crushed?: boolean;
   /** Yaw rate (rad/s): the tank's engine works hard in a pivot turn. */
@@ -36,7 +38,7 @@ export function boatKind(model: number | undefined): BoatEngine {
   if (model === VehicleModel.Paloma) return 'inboard';
   return 'outboard';
 }
-const BOAT_RECORDING: Record<BoatEngine, string> = { inboard: 'engine-inboard', jetski: 'engine-outboard', outboard: 'engine-outboard' };
+const BOAT_RECORDING: Record<BoatEngine, string> = { inboard: 'engine-inboard', jetski: 'jetski-run', outboard: 'engine-outboard' };
 
 /** Engine loops, and tyre squeal, for the nearest cars. */
 const MAX_VOICES = 5;
@@ -51,6 +53,11 @@ class Voice {
   readonly boat: BoatEngine | null;
 
   /** The saloon recording's pitch for the Humvee's diesel, and its loudness; 1 for a car. */
+  /** The jet ski's rev, and what the revs are read from: last frame's clock and speed, and a smoothed acceleration. */
+  private rev = 0;
+  private lastT = 0;
+  private lastSpeed = 0;
+  private accel = 0;
   private heavy: { pitch: number; level: number };
   /** The tank, on its own recording (engine-tank). */
   private readonly tank: boolean;
@@ -61,7 +68,7 @@ class Voice {
     this.supercar = supercar;
     this.boat = boat;
     this.chain = new Chain(bus, PROFILES.engine.echo);
-    const names = boat ? [BOAT_RECORDING[boat], 'boat-wash'] : this.tank ? ['engine-tank'] : supercar ? ['engine-supercar', 'engine-supercar-high'] : ['engine-sedan'];
+    const names = boat === 'jetski' ? ['jetski-run', 'boat-wash', 'jetski-idle', 'jetski-hard'] : boat ? [BOAT_RECORDING[boat], 'boat-wash'] : this.tank ? ['engine-tank'] : supercar ? ['engine-supercar', 'engine-supercar-high'] : ['engine-sedan'];
     for (const name of names) this.loops.push(this.loop(bank.loop(name)));
     // Tracks don't squeal.
     if (boat || model === VehicleModel.Tank) return;
@@ -91,7 +98,28 @@ class Voice {
     const vz = -Math.cos(c.yaw) * c.speed - listenerVel.z;
     const doppler = own ? 1 : dopplerFactor(closingSpeed(listener, c, vx, vz));
     this.chain.place(p, 1, 0.06);
-    if (this.boat) {
+    if (this.boat === 'jetski') {
+      // A real two-stroke: the revs chase the throttle (read off the hull's acceleration), so a launch screams ahead of the speed.
+      const dt = Math.max(1 / 120, t - this.lastT);
+      const accel = this.lastT > 0 && dt < 0.5 ? (c.speed - this.lastSpeed) / dt : 0;
+      this.lastT = t;
+      this.lastSpeed = c.speed;
+      this.accel += (accel - this.accel) * Math.min(1, dt * 8);
+      const target = jetskiRev(c.speed / boatSpec(c).ahead, this.accel, c.driver !== 0, !!c.air);
+      this.rev += (target - this.rev) * Math.min(1, dt * (target > this.rev ? 9 : 4));
+      const e = jetskiEngine(this.rev);
+      const [run, wash, idle, hard] = this.loops;
+      run!.src.playbackRate.setTargetAtTime(e.rate * doppler, t, 0.05);
+      hard!.src.playbackRate.setTargetAtTime(e.rate * doppler, t, 0.05);
+      idle!.src.playbackRate.setTargetAtTime(e.idleRate * doppler, t, 0.08);
+      const occupied = c.driver !== 0 || Math.abs(c.speed) > 0.5;
+      const level = occupied ? e.level : 0;
+      run!.gain.gain.setTargetAtTime(e.run * level, t, 0.06);
+      hard!.gain.gain.setTargetAtTime(e.hard * level, t, 0.06);
+      idle!.gain.gain.setTargetAtTime(e.idle * level * 0.9, t, 0.08);
+      wash!.gain.gain.setTargetAtTime(c.air ? 0.05 : hullWash(c.speed, t, this.id) * 0.9, t, 0.03);
+      wash!.src.playbackRate.setTargetAtTime(0.85 + 0.3 * Math.min(1, Math.abs(c.speed) / 14), t, 0.1);
+    } else if (this.boat) {
       const e = boatEngine(this.boat, c.speed / boatSpec(c).ahead, c.driver !== 0);
       const [engine, wash] = this.loops;
       engine!.src.playbackRate.setTargetAtTime(e.rate * doppler, t, 0.08);
@@ -155,7 +183,7 @@ export class EngineSounds {
     // Voices built before the recordings decode would stay silent for good.
     if (!this.bank.has('engine-sedan') || !this.bank.has('engine-supercar')) return;
     // Boats wait for theirs too (they load with the rest; this only matters for the first second or so).
-    const boatsReady = this.bank.has('engine-outboard') && this.bank.has('engine-inboard') && this.bank.has('boat-wash');
+    const boatsReady = this.bank.has('engine-outboard') && this.bank.has('engine-inboard') && this.bank.has('boat-wash') && this.bank.has('jetski-run') && this.bank.has('jetski-idle') && this.bank.has('jetski-hard');
     const tankReady = this.bank.has('engine-tank');
     if (this.lastListener && dt > 0) {
       const k = Math.min(1, dt * 6);

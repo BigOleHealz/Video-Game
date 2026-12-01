@@ -1,4 +1,4 @@
-import { ARMORIES } from '@game/shared';
+import { ARMORIES, FROZEN_DAY_HOUR } from '@game/shared';
 import { startGameServer } from './game-server';
 import { TRAFFIC_COUNT } from './traffic';
 import { PED_COUNT } from './pedestrians';
@@ -38,11 +38,14 @@ const positive = (value: string | undefined): number | undefined => (value && Nu
 const roomCapacity = positive(process.env.ROOM_CAPACITY);
 const maxRooms = positive(process.env.MAX_ROOMS);
 const roomName = process.env.ROOM_NAME || undefined;
-// Time of day: DAY_MINUTES real minutes per in-game day (0 stops it), DAY_START_HOUR pins where every room starts.
+// Time of day. The day-night cycle is OFF by default (it cost frame time in constant sky and shadow re-lighting): every
+// room is held at FROZEN_DAY_HOUR, or DAY_START_HOUR if set. DAYNIGHT=1 turns the cycle back on: DAY_MINUTES real
+// minutes per in-game day (default 48; 0 stops it), DAY_START_HOUR pins where every room starts.
+const cycleOn = process.env.DAYNIGHT === '1';
 const dayMinutes = process.env.DAY_MINUTES === undefined ? undefined : Number(process.env.DAY_MINUTES);
-const dayLength = dayMinutes !== undefined && Number.isFinite(dayMinutes) && dayMinutes >= 0 ? dayMinutes * 60 : undefined;
+const dayLength = !cycleOn ? 0 : dayMinutes !== undefined && Number.isFinite(dayMinutes) && dayMinutes >= 0 ? dayMinutes * 60 : undefined;
 const dayStart = process.env.DAY_START_HOUR === undefined ? undefined : Number(process.env.DAY_START_HOUR);
-const dayStartHour = dayStart !== undefined && Number.isFinite(dayStart) ? dayStart : undefined;
+const dayStartHour = dayStart !== undefined && Number.isFinite(dayStart) ? dayStart : cycleOn ? undefined : FROZEN_DAY_HOUR;
 
 const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, pedAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);

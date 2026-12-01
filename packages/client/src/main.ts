@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, aimHeight, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, type Hostages, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TELLERS, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, aimHeight, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
@@ -79,10 +79,12 @@ import { Gibs, KillDirector } from './shark-kill';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { ViewShadowTest } from './shadow-casters';
 import { orbitPosition } from './orbit-camera';
+import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
+import { AircraftPanel, type AircraftKind } from './aircraft-controls';
 import { AircraftView, type AircraftPose } from './aircraft-view';
 import { LockHud } from './lock-hud';
 import { ArmorView, type ArmorPose } from './armor-view';
@@ -96,7 +98,7 @@ import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, type DayClock } from '@game/shared';
+import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
@@ -163,8 +165,6 @@ const HOOPS_CLIPS = 'rocketbox/female-hoops';
 const SEAT_CLIPS = 'rocketbox/female-seat';
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
-/** The bank's teller and customers are drawn by the pedestrian view under these ids (client-only, never on the wire). */
-const BANK_CAST_ID = -10;
 
 /** People on foot, who open the estates' doors as they come to them: the local player and everyone else in view. */
 const estatePeople = (self: { x: number; y?: number; z: number; vehicle: number } | null | undefined, remotes: readonly { x: number; y?: number; z: number; vehicle: number }[]): { x: number; y?: number; z: number }[] => {
@@ -175,46 +175,22 @@ const estatePeople = (self: { x: number; y?: number; z: number; vehicle: number 
 /** Which side of the pocket-room walls a point is: '' outdoors (the walk-in bank too), 'casino', or a tower room's key. */
 const spaceOf = (x: number, z: number): string => (inCasinoRoom(x, z) ? 'casino' : towerRoomAt(x, z)?.key ?? '');
 
-/**
- * The bank's staff and customers: the tellers behind the counter, the manager in the glass office, a guard by the doors
- * and three customers in the hall. They are scenery, not people the server knows about, drawn while the bank's
- * interior is built. Everyone but the teller being robbed crouches as a hostage while the alarm sounds; the customers
- * are gone once they have fled.
- */
-const BANK_STAFF = [
-  { x: TELLERS[0]!.x, z: TELLERS[0]!.z, yaw: TELLERS[0]!.yaw, look: 4 },
-  { x: TELLERS[1]!.x, z: TELLERS[1]!.z, yaw: TELLERS[1]!.yaw, look: 2 },
-  // The manager behind the desk, facing the hall; the guard inside the doors, facing the counter.
-  { x: -13.4, z: -184.75, yaw: Math.PI, look: 7 },
-  { x: -10.4, z: -177.9, yaw: Math.PI / 2, look: 5 },
-];
-const BANK_CUSTOMERS = [
-  { x: -19.2, z: -175.6, yaw: Math.PI / 2, look: 1 },
-  { x: -18.0, z: -178.8, yaw: Math.PI / 2, look: 6 },
-  { x: -14.2, z: -175.0, yaw: Math.PI * 0.8, look: 9 },
-];
-const isHostage = (id: number): boolean => id < BANK_CAST_ID && id >= BANK_CAST_ID - BANK_STAFF.length - BANK_CUSTOMERS.length + 1;
-
 let keycardSeen = 0;
 let managerHandsOverUntil = 0;
-const MANAGER_ID = BANK_CAST_ID - 2;
 /** Seconds after the keycard changes hands that the manager is held to the hand-over, which then plays once. */
 const HAND_OVER_HOLD = 2.5;
 
 /**
- * Who does what while a hold-up's hostages are down: the staff stand with their hands up (the tellers behind the counter,
- * the guard, the manager, who hands the keycard over when it is taken), and the customers cower with their hands over
- * their heads. Everyone else stands normally.
+ * Who does what while a hold-up's hostages are down. The bank's people are server pedestrians (ids from BANK_PED_ID_BASE,
+ * see shared/bank/geometry.ts), so they can be shot like anyone; the staff stand with their hands up (the tellers behind
+ * the counter, the guard, the manager, who hands the keycard over when it is taken), and the customers cower with their
+ * hands over their heads. Everyone else stands normally.
  */
 function bankAct(id: number, down: boolean, handingOver: boolean): PedAct | null {
-  if (!isHostage(id) || !down) return null;
-  if (id === MANAGER_ID && handingOver) return 'handOver';
-  return id > BANK_CAST_ID - BANK_STAFF.length ? 'handsUp' : 'cower';
-}
-
-function bankCast(hostages: Hostages): PedSnapshot[] {
-  const people = hostages === 'fled' ? BANK_STAFF : [...BANK_STAFF, ...BANK_CUSTOMERS];
-  return people.map((p, i) => ({ id: BANK_CAST_ID - i, x: p.x, y: 0, z: p.z, yaw: p.yaw, health: 100, running: false, down: false, look: p.look }));
+  const i = bankPersonIndex(id);
+  if (i < 0 || !down) return null;
+  if (i === BANK_MANAGER_INDEX && handingOver) return 'handOver';
+  return BANK_PEOPLE[i]!.role === 'customer' ? 'cower' : 'handsUp';
 }
 
 /** Club Lucero's bouncer, valet and queue are drawn by the pedestrian view under these ids (client-only, never on the wire). */
@@ -328,7 +304,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // it for testing and screenshots, and ?cycle runs a fast local day (an hour every 10 s).
   let pinnedHour: number | null = params.has('time') ? Number(params.get('time')) : null;
   let dayClock: DayClock | null = null;
-  let hour = pinnedHour ?? 17.5;
+  let hour = pinnedHour ?? FROZEN_DAY_HOUR;
   world.setTimeOfDay(hour);
 
   const assets = new AssetLibrary(renderer);
@@ -638,6 +614,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // Wrecks come to rest on the same seabed the shelf and the diver's floor use.
   marine.seabed = (x, z) => seabedY(layout.lands, x, z);
   marine.bubbles = (x, y, z, n, width) => fx.bubbles(x, y, z, n, width);
+  marine.onSpray = (e, dt) => fx.jetSpray(e, dt);
+  marine.onLanding = (e) => {
+    fx.hullLanding(e);
+    audio.hullSplash(e, e.impact);
+  };
   // Hulls and wakes ride the swell the water draws (it only lifts the surface on tiers with a grid).
   // Its clock is the renderer's node time, the same one the water shader animates on.
   if (bay && profile.water.grid > 0) {
@@ -787,6 +768,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
   const hud = new Hud();
+  const aircraftPanel = new AircraftPanel(document.body);
   const lockHud = new LockHud();
   /** The casino table as the server last described it, while we are inside the gaming room. */
   let casino: CasinoStateMessage | null = null;
@@ -1512,6 +1494,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get bankPrompt() { return bankUi.prompting; },
     get bankDial() { return bankUi.dialing; },
     bankAction: (action: number, item = 0) => connection.sendBank(action, item),
+    /** For screenshots: draws the bank as if the server sent this (the vault open, say), until the next real update. */
+    showBank: (patch: Partial<BankStateMessage>) => { if (bank) bankView?.show({ ...bank, ...patch }); },
     get heistBags() { return heistBags.count; },
     /** The market as the server last sent it (counters, your goods), the counter panel where we stand, the reply on screen, and its buttons. */
     get market() { return marketUi.latest; },
@@ -1838,6 +1822,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Riders seen in the air last frame, by player id, for the clack when their wheels come down. */
   const aloft = new Map<number, number>();
   const chaseYaw = new ChaseYaw();
+  const cameraZoom = new CameraZoom();
   let last = performance.now();
 
   // `?stats`: frame-time readout for checking the budget on a real device.
@@ -2242,7 +2227,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const indoors = !inside && !(atEye && adsK > 0.5) ? (houseAt(target.x, target.z, predictor?.state?.y ?? 0) ?? bankIndoors(target.x, target.z) ?? clubIndoors(target.x, target.z)) : null;
     const inArmor = !!inside && !!predictor?.vehicle && isArmor(predictor.vehicle);
     const inTank = inArmor && isTank(predictor!.vehicle!);
-    const baseDistance = flying ? (isHelicopter(predictor!.vehicle!) ? 19 : 21) : onBoat ? 13 : inTank ? 11 : inArmor ? 8.5 : inside ? 7.5 : seatedNow ? 3.2 : casino || indoors ? 3.6 : 5;
+    // Scroll, trackpad scroll or pinch and the touch pinch move the camera in and out; each way of getting about keeps its own distance.
+    // Not with the map open (it zooms itself) or seated at a casino table.
+    const zoomAsked = input.takeZoom();
+    const zoomMode: ZoomMode | null = seatedNow ? null : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? 'boat' : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : casino || indoors ? 'indoor' : 'foot';
+    if (zoomMode && !mapUi.isOpen) cameraZoom.zoom(zoomMode, zoomAsked);
+    const baseDistance = zoomMode ? cameraZoom.distance(zoomMode, frameDt) : 3.2;
+    const zoomedOut = !!zoomMode && baseDistance > ZOOM_RANGES[zoomMode].base * 1.02;
     const distance = ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance;
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
@@ -2255,13 +2246,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const aimingOut = drivingBy();
     const orbit = orbitPosition(target, input.yaw, input.pitch, distance, lowest, ceiling, flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
     camera.position.set(orbit.x, orbit.y, orbit.z);
-    if (indoors || flying) {
+    if (indoors || flying || (zoomedOut && !casino)) {
       // Pull in along the same line to just short of the first wall, glass or piece of furniture behind.
       const dx = orbit.x - target.x;
       const dy = orbit.y - target.y;
       const dz = orbit.z - target.z;
       const length = Math.hypot(dx, dy, dz);
-      const hit = length > 0.01 ? sim.physics.raycast(target.x, target.y, target.z, dx / length, dy / length, dz / length, length, flying ? inside : undefined) : null;
+      const hit = length > 0.01 ? sim.physics.raycast(target.x, target.y, target.z, dx / length, dy / length, dz / length, length, inside || undefined) : null;
       if (hit) {
         const t = Math.max(0.2, hit.t - 0.25) / length;
         camera.position.set(target.x + dx * t, target.y + dy * t, target.z + dz * t);
@@ -2605,6 +2596,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const seekerJet = own && aircraftLauncher(own)?.kind === RocketKind.Missile && (selfSnap?.health ?? 0) > 0 ? own : null;
     const seeker = seekerJet ? { ...seekerFrame(seekerJet, input.yaw, input.pitch), skip: seekerJet.id } : null;
     const threatened = own ? { x: own.x, y: own.y + (isAircraft(own) ? aircraftSpec(own).centre : 1), z: own.z } : self ? { x: self.x, y: self.y + 1, z: self.z } : null;
+    {
+      const kind: AircraftKind | null = own && isAircraft(own) ? (isJet(own) ? 'f35' : aircraftGun(own) ? 'apache' : 'blackhawk') : null;
+      aircraftPanel.update(kind && (selfSnap?.health ?? 0) > 0 ? { kind, hover: !!own && isJet(own) && hoverSet(own), gun: input.firing, rockets: input.wantsScope, lock: lockHud.state } : null);
+    }
     lockHud.update(seeker, seekerJet ? lockTargets(vehicles.filter((v) => v.id !== seekerJet.id), helis) : [], estimatedTick, camera, !!threatened && (selfSnap?.health ?? 0) > 0 && rocketsView.incoming(threatened, playerId));
     spears.update(frameDt);
     bags.update(frameDt);
@@ -2664,7 +2659,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       clock: (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
       walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: inside }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
-      cars: vehicles.filter((v) => !isAircraft(v)).map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn, spin: v.spin, ...(v.crushed ? { crushed: true } : {}), ...(v.model !== undefined ? { model: v.model } : {}) })),
+      cars: vehicles.filter((v) => !isAircraft(v)).map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn, spin: v.spin, ...(v.crushed ? { crushed: true } : {}), ...(v.model !== undefined ? { model: v.model } : {}), ...(marine.airborne(v.id) ? { air: true } : {}) })),
       aircraftFires: aircraftPoses.filter((a) => a.wrecked || a.health <= 0).map((a) => ({ id: a.id, x: a.x, y: a.y, z: a.z, yaw: a.yaw, speed: 0, lateral: 0, driver: 0, wrecked: !!a.wrecked, health: a.health })),
       driving,
       helis: helis.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, stopped: h.down && h.y < 0.5 })).concat(aircraftPoses.filter((a) => isHelicopter(a)).map((a) => ({ id: 1000 + a.id, x: a.x, y: a.y, z: a.z, stopped: a.wrecked || a.health <= 0, rpm: power(a), military: true }))),
@@ -2679,7 +2674,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       burning: burnSounds,
       lock: lockHud.state,
       incoming: lockHud.incoming,
-      own: own && ownSnap ? { id: driving, x: own.x, y: own.y, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, wheelspin: own.wheelspin, driver: playerId, wrecked: false, health: ownSnap.health, spin: own.spin, ...(own.model !== undefined ? { model: own.model } : {}) } : undefined,
+      own: own && ownSnap ? { id: driving, x: own.x, y: own.y, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, wheelspin: own.wheelspin, driver: playerId, wrecked: false, health: ownSnap.health, spin: own.spin, ...(own.model !== undefined ? { model: own.model } : {}), ...(marine.airborne(driving) ? { air: true } : {}) } : undefined,
     });
     for (const list of fleetCars) list.length = 0;
     // Low draws only the nearest few cars in view, so busy traffic can't push the frame over its triangle budget.
@@ -2768,8 +2763,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     pedView.lift = (id, at) => hoops.dunkOffset(id, at, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.seconds = (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT;
     const nearClub = selfSpace === '' && Math.hypot(camera.position.x - LUCERO_DOOR.x, camera.position.z - LUCERO_DOOR.z) < CLUB_CAST_RANGE;
-    const extras = bankView?.near ? bankCast(bank?.hostages ?? 'calm') : nearClub ? clubCast(profile.tier !== 'low') : [];
-    pedView.update(holdPeople ? [] : extras.length ? [...peds, ...extras] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id), (id) => bankAct(id, hostagesDown, managerHanding));
+    const extras = nearClub ? clubCast(profile.tier !== 'low') : [];
+    // The bank's people are server pedestrians, drawn only while its interior is built (the walls hide them from the street).
+    const shown = bankView?.near ? peds : peds.filter((p) => bankPersonIndex(p.id) < 0);
+    pedView.update(holdPeople ? [] : extras.length ? [...shown, ...extras] : shown, camera, frameDt, viewTick, (id) => hostagesDown && bankPersonIndex(id) >= 0, (id) => bankAct(id, hostagesDown, managerHanding));
     // The basketball, once everyone is posed: in its holder's hands as the clips drew them (bouncing on the dribble),
     // or replaying the server's shot.
     const handBall = (id: number): HandBall | null => {
@@ -2901,6 +2898,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     input.dispose();
     unmountTouch?.();
     unmountStats?.();
+    aircraftPanel.dispose();
     hud.dispose();
     lockHud.dispose();
     casinoUi.dispose();

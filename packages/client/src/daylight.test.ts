@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { FROZEN_DAY_HOUR } from '@game/shared';
 import { duskOf, goldenOf, nightOf, sunHeight } from './daylight';
 
 describe('time of day light curves', () => {
+  it('holds the frozen hour in plain daylight: no dusk, no golden hour, no night', () => {
+    const y = sunHeight(FROZEN_DAY_HOUR);
+    expect(nightOf(y)).toBe(0);
+    expect(duskOf(y)).toBe(0);
+    expect(goldenOf(y)).toBe(0);
+  });
+
   it('is full day at noon and full night at midnight', () => {
     expect(nightOf(sunHeight(13))).toBe(0);
     expect(nightOf(sunHeight(0))).toBe(1);

@@ -228,3 +228,48 @@ describe('boats', () => {
     });
   });
 });
+
+describe('jet ski handling', () => {
+  const drive = (model: number, steps: { throttle: number; steer: number; secs: number }[]) => {
+    const v = createBoat(1, 0, 0, 0, model);
+    const trace: { speed: number; lateral: number; pitch: number; roll: number; spin: number }[] = [];
+    for (const s of steps) for (let i = 0; i < s.secs * 30; i++) {
+      stepBoat(v, { throttle: s.throttle, steer: s.steer }, 1 / 30);
+      trace.push({ speed: v.speed, lateral: v.lateral, pitch: v.pitch, roll: v.roll, spin: v.spin });
+    }
+    return { v, trace };
+  };
+
+  it('lifts its bow when the throttle is floored from rest and settles as she planes out', () => {
+    const { trace } = drive(VehicleModel.JetSki, [{ throttle: 1, steer: 0, secs: 8 }]);
+    const early = Math.min(...trace.slice(0, 45).map((t) => t.pitch));
+    const late = trace[trace.length - 1]!.pitch;
+    expect(early).toBeLessThan(-0.12);
+    expect(late).toBeGreaterThan(early + 0.08);
+    // The other hulls only trim with speed: they never lift the bow harder than their trim.
+    for (const m of [VehicleModel.Paloma, VehicleModel.Speedboat, VehicleModel.Rib]) {
+      const { trace: t } = drive(m, [{ throttle: 1, steer: 0, secs: 8 }]);
+      expect(Math.min(...t.map((x) => x.pitch))).toBeGreaterThanOrEqual(-boatSpec({ model: m }).trim - 1e-3);
+    }
+  });
+
+  it('leans into the turn the moment the wheel goes over, without waiting for the yaw', () => {
+    const { trace } = drive(VehicleModel.JetSki, [{ throttle: 1, steer: 0, secs: 6 }, { throttle: 1, steer: 1, secs: 0.4 }]);
+    const after = trace[trace.length - 1]!;
+    expect(after.roll).toBeGreaterThan(0.2);
+    expect(Math.abs(after.roll)).toBeLessThanOrEqual(JET_SKI.maxHeel + 1e-3);
+  });
+
+  it('slides wider coasting through a turn than under power, and steers softer', () => {
+    const lead = [{ throttle: 1, steer: 0, secs: 6 }];
+    const powered = drive(VehicleModel.JetSki, [...lead, { throttle: 1, steer: 1, secs: 2 }]).trace.at(-1)!;
+    const coasting = drive(VehicleModel.JetSki, [...lead, { throttle: 0, steer: 1, secs: 2 }]).trace.at(-1)!;
+    expect(Math.abs(coasting.spin)).toBeLessThan(Math.abs(powered.spin));
+    // The slide is a larger share of the speed she still has.
+    expect(Math.abs(coasting.lateral) / coasting.speed).toBeGreaterThan(Math.abs(powered.lateral) / powered.speed);
+  });
+
+  it('keeps the 36 m/s top speed', () => {
+    expect(drive(VehicleModel.JetSki, [{ throttle: 1, steer: 0, secs: 12 }]).v.speed).toBeCloseTo(36, 1);
+  });
+});

@@ -190,7 +190,7 @@ export function bankPrompt(view: BankView, you: BankYou, self: number, x: number
     if (view.keycard) return { action: null, label: '', detail: "Manager's office · The keycard's been taken" };
     if (view.vault !== 'sealed') return null;
     if (!view.holdup) return { action: null, label: '', detail: "Manager's office · Draw a gun to hold the bank up" };
-    return { action: 'keycard', label: 'Take keycard', detail: "Manager · Hand over the vault keycard" };
+    return { action: 'keycard', label: 'Take keycard', detail: "Manager's office · Take the vault keycard" };
   }
   if (atVaultDoor(x, z)) {
     switch (view.vault) {

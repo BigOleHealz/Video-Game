@@ -52,6 +52,12 @@ export const SOUNDS: Record<string, SoundSource> = {
   /** Boats: an outboard (speedboat and RIB, and the jet ski pitched up), the cruiser's diesel inboard (a truck's diesel idle), and the hull's wash. */
   'engine-outboard': { files: ['vehicles/outboard'], gain: 1.8 },
   'engine-inboard': { files: ['vehicles/civilian-truck'], gain: 1.8 },
+  /** The jet ski: a real two-stroke PWC (jetski by sagetyrtle, CC0; see CREDITS.md) as an idle, a steady run and a harder, brighter run, crossfaded by the throttle. */
+  'jetski-idle': { files: ['vehicles/jetski-idle'], gain: 1.9 },
+  'jetski-run': { files: ['vehicles/jetski-run'], gain: 1.9 },
+  'jetski-hard': { files: ['vehicles/jetski-hard'], gain: 1.9 },
+  /** The hull slapping a wave or landing in a splash (Water Splash 01 by aglinder, CC0). */
+  splash: { files: n('water', 'splash', 4), gain: 1.4 },
   /** The tank: a Leopard 2A4's diesel and its tracks rattling, a seamless loop (JoniHeinonen, CC BY 3.0; see CREDITS.md). */
   'engine-tank': { files: ['vehicles/tank-engine'], gain: 2.4 },
   /** A Chieftain tank crushing a car (nicStage, CC BY 4.0; see CREDITS.md). */
