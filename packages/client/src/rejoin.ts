@@ -3,6 +3,8 @@
  * a backgrounded tab. Session storage, so it is per tab and never in a URL. Taking it clears it, so a page that
  * fails to rejoin falls back to the home screen instead of looping.
  */
+import { isGameMode, modeOfRoomId } from '@game/shared';
+
 export interface Rejoin {
   room: string;
   resume?: string;
@@ -47,4 +49,19 @@ export function takeRejoin(now = Date.now()): Rejoin | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The saved rejoin, unless the link asks for somewhere else: `?room=` another room, `?military` or `?play=<mode>`
+ * a room of another mode. Editing the address of a tab that was in Bay 1 to `?military` must land on the island,
+ * not back in Bay 1. A link that matches the saved room (a reload of it) still resumes the character.
+ */
+export function rejoinFor(rejoin: Rejoin | null, params: URLSearchParams): Rejoin | null {
+  if (!rejoin) return null;
+  const room = params.get('room');
+  if (room !== null) return room === rejoin.room ? rejoin : null;
+  const play = params.get('play');
+  const mode = params.has('military') ? 'military' : play !== null ? (isGameMode(play) ? play : 'free') : null;
+  if (mode !== null && (rejoin.room === '' || modeOfRoomId(rejoin.room) !== mode)) return null;
+  return rejoin;
 }
