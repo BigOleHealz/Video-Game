@@ -26,7 +26,11 @@ export class StreetLights {
   private readonly lamps: Pose[];
   private night = 0;
 
-  constructor(lamps: Pose[], poolSize: number, castShadows: boolean) {
+  /**
+   * `extra` are lights that have no lamp post of their own but share the pool: the Beach Club's party lighting over its
+   * dance floor and pool, so the crowd isn't a row of silhouettes at night.
+   */
+  constructor(lamps: Pose[], poolSize: number, castShadows: boolean, extra: readonly { x: number; y: number; z: number }[] = []) {
     this.lamps = lamps;
     const pole = new THREE.CylinderGeometry(0.07, 0.1, POLE_HEIGHT, 8).translate(0, POLE_HEIGHT / 2, 0);
     const arm = new THREE.BoxGeometry(0.08, 0.08, ARM).translate(0, POLE_HEIGHT - 0.1, -ARM / 2);
@@ -51,9 +55,10 @@ export class StreetLights {
       this.rest.push(m.clone());
       return new THREE.Vector3(0, POLE_HEIGHT - 0.3, -ARM + 0.1).applyQuaternion(q).add(new THREE.Vector3(lamp.x, 0, lamp.z));
     });
+    for (const e of extra) this.bulbs.push(new THREE.Vector3(e.x, e.y, e.z));
     this.group.add(this.posts, this.heads);
 
-    for (let i = 0; i < Math.min(poolSize, lamps.length); i++) {
+    for (let i = 0; i < Math.min(poolSize, this.bulbs.length); i++) {
       const light = new THREE.SpotLight(0xffc48a, 0, 30, 1.1, 1, 2);
       light.castShadow = false;
       light.visible = false;

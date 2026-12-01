@@ -1,10 +1,11 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes } from 'node:crypto';
-import { CITY_WITH_BASE, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type BirdStateMessage, type PropStateMessage } from '@game/shared';
+import { CITY_WITH_BASE, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type BirdStateMessage, type PropStateMessage, type PedSnapshot } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { Room } from './room';
+import { BeachClub } from './beach-club';
 import { DEFAULT_ROOM_OPTIONS, RoomManager, type RoomSlot } from './room-manager';
 import { createStaticHandler } from './static';
 
@@ -129,6 +130,14 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const shots = room.combat.takeShots();
     const blasts = room.combat.takeBlasts();
     const peds = room.snapshotPeds();
+    // The Beach Club's party goes only to players near enough to see it: the rest get the snapshot without them.
+    const party = room.beachClub ? new Set(room.beachClub.partiers().map((p) => p.id)) : null;
+    let pedsAway: PedSnapshot[] | null = null;
+    const pedsFor = (id: number): PedSnapshot[] => {
+      const p = room.sim.players.get(id);
+      if (!party || !p || BeachClub.seesParty(p.x, p.z)) return peds;
+      return (pedsAway ??= peds.filter((q) => !party.has(q.id)));
+    };
     const swings = room.combat.takeSwings();
     const pickups = room.pickups.list();
     const helis = room.helis.snapshot();
@@ -152,7 +161,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     for (const [id, ws] of sockets) {
       if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_BUFFERED) continue;
       const ack = room.players.get(id)?.ack ?? 0;
-      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles, chunks: room.takeChunks(id), shots, blasts, peds, drops: room.dropsFor(id), swings, pickups, marine: room.snapshotMarine(id), helis, treasures: room.treasuresFor(id), bridges: room.sim.bridgeStates, glass: room.takeGlass(id), rockets: room.combat.rocketList() }));
+      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles, chunks: room.takeChunks(id), shots, blasts, peds: pedsFor(id), drops: room.dropsFor(id), swings, pickups, marine: room.snapshotMarine(id), helis, treasures: room.treasuresFor(id), bridges: room.sim.bridgeStates, glass: room.takeGlass(id), rockets: room.combat.rocketList() }));
     }
   };
 

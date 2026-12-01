@@ -58,3 +58,10 @@ for t in 086/86_14 015/15_12 124/124_06; do curl -LO https://raw.githubuserconte
 The dribble's beats and the shot's set point and release (`hoops.ts`) are read off the right hand's height in that take.
 A CMU subject faces wherever the take began, so each span is turned about the vertical to face the way its rest pose does
 (measured on the hip joints at the span's first frame); without that, 86_14's clips played a quarter turn to the side.
+
+The Beach Club party set (`female-party.glb` and `male-party.glb`, fetched the first time a partier is drawn) is CMU mocap too, each span picked to loop:
+
+```
+for t in 141/141_12 061/61_01 093/93_03 079/79_69 079/79_39 018/18_08; do curl -LO https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/$t.bvh; done
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-party.glb twist=141_12.bvh@0.80-3.43 salsa=61_01.bvh@4.37-8.77 charleston=93_03.bvh@1.00-2.33 cheer=79_69.bvh@0.07-6.77 drink=79_39.bvh@0.07-6.70 chat=18_08.bvh@8.43-16.23 sit=$Q/sitting-idle.glb
+```

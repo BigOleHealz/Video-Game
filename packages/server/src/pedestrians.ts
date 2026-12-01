@@ -180,6 +180,15 @@ interface Ped {
   errand?: number | undefined;
   route?: number[] | undefined;
   dwellUntil?: number | undefined;
+  /**
+   * At the Beach Club's party (server/beach-club.ts moves them): posted, but frightened like anyone, and shoved and
+   * knocked about like a walker. `act` is what they're doing (PartyAct), `fixedY` the height they're at (a swimmer
+   * floats, the seated sit), `stance` 1 for a seated one (a crouch's height to gunfire).
+   */
+  party?: boolean;
+  act?: number;
+  fixedY?: number;
+  stance?: number;
 }
 
 /**
@@ -265,6 +274,46 @@ export class Pedestrians {
     this.alive.push(ped);
     this.posts++;
     return id;
+  }
+
+  /** A partier at the Beach Club: posted like the staff, but they take fright and run (BeachClub moves them). Returns their id. */
+  postPartier(x: number, z: number, yaw: number, look: number, y: number): number {
+    const id = this.post(x, z, yaw, look, y);
+    const p = this.peds.get(id)!;
+    p.party = true;
+    p.fixedY = y;
+    return id;
+  }
+
+  /**
+   * Moves a partier: where they are, facing, how fast they're going (for the walk or run the client draws), what
+   * they're doing there and at what height. Ignored while they're down, cowering or dead.
+   */
+  stage(id: number, x: number, z: number, yaw: number, speed: number, act: number, y: number, stance = 0): void {
+    const p = this.peds.get(id);
+    if (!p?.party || p.health <= 0 || p.downUntil || p.knockAt || p.cowerUntil) return;
+    p.x = x;
+    p.z = z;
+    p.yaw = yaw;
+    p.speed = speed;
+    p.act = act;
+    p.fixedY = y;
+    if (stance) p.stance = stance;
+    else delete p.stance;
+  }
+
+  /** Where a partier is, and whether they can be moved (not down, cowering or dead), or null when there's nobody living by that id. */
+  partierAt(id: number): { x: number; z: number; free: boolean } | null {
+    const p = this.peds.get(id);
+    if (!p || p.health <= 0) return null;
+    return { x: p.x, z: p.z, free: !p.downUntil && !p.knockAt && !p.cowerUntil };
+  }
+
+  /** A partier's fright: the tick it ends and where the danger was, or null when they're calm (or aren't a partier). */
+  fright(id: number, tick: number): { until: number; x: number; z: number } | null {
+    const p = this.peds.get(id);
+    if (!p?.party || p.health <= 0 || p.fleeUntil <= tick) return null;
+    return { until: p.fleeUntil, x: p.fleeX, z: p.fleeZ };
   }
 
   /** Share of thrown-out drivers who fight (FIGHT_CHANCE; tests pin it to 0 or 1). */
@@ -440,7 +489,7 @@ export class Pedestrians {
   /** Moves a posted person who plays a part (a court regular): where they stand and which way they face. */
   steer(id: number, x: number, z: number, yaw: number): void {
     const p = this.peds.get(id);
-    if (!p?.posted || p.health <= 0 || p.downUntil || p.knockAt || p.fight) return;
+    if (!p?.posted || p.party || p.health <= 0 || p.downUntil || p.knockAt || p.fight) return;
     p.x = x;
     p.z = z;
     p.yaw = yaw;
@@ -505,7 +554,7 @@ export class Pedestrians {
     if (speed < SHOVE_SPOOK_SPEED) return 0;
     let knocked = 0;
     for (const p of this.alive) {
-      if (p.posted || p.downUntil || p.knockAt || Math.abs(p.y - y) > 1) continue;
+      if ((p.posted && !p.party) || p.downUntil || p.knockAt || Math.abs(p.y - y) > 1) continue;
       const dx = p.x - x;
       const dz = p.z - z;
       const d = Math.hypot(dx, dz);
@@ -535,7 +584,7 @@ export class Pedestrians {
     let best: Ped | null = null;
     let bd = WITNESS_RANGE;
     for (const p of this.alive) {
-      if (p.posted || p.fight || p.calling || p.downUntil || p.knockAt) continue;
+      if ((p.posted && !p.party) || p.fight || p.calling || p.downUntil || p.knockAt) continue;
       const d = Math.hypot(p.x - x, p.z - z);
       if (d >= bd || d < 1) continue;
       const dx = x - p.x;
@@ -557,8 +606,21 @@ export class Pedestrians {
   }
 
   private scare(p: Ped, x: number, z: number, tick: number, mayCower = true): void {
-    if (p.posted) return;
+    if (p.posted && !p.party) return;
     if (p.cowerUntil && p.cowerUntil > tick) return;
+    if (p.party) {
+      // A partier stops what they're doing; BeachClub runs them off the deck (fright()). Some drop where they are first.
+      p.act = 0;
+      delete p.stance;
+      if (mayCower && p.fleeUntil <= tick && Math.hypot(p.x - x, p.z - z) < COWER_RANGE && freezes(p.id)) {
+        p.cowerUntil = tick + COWER_MIN_TICKS + this.rng.int(0, COWER_SPREAD_TICKS);
+        p.speed = 0;
+      }
+      p.fleeUntil = Math.max(p.fleeUntil, (p.cowerUntil ?? 0) + FLEE_TICKS, tick + FLEE_TICKS);
+      p.fleeX = x;
+      p.fleeZ = z;
+      return;
+    }
     p.pauseUntil = 0;
     const calm = p.fleeUntil <= tick;
     // Some people are the kind who freeze (a fixed share, by who they are), the rest run.
@@ -646,6 +708,11 @@ export class Pedestrians {
         p.cowerUntil = 0;
         p.speed = PED_RUN_SPEED * (0.9 + this.rng.next() * 0.2);
       }
+      if (p.party) {
+        // A partier stays where a slide left them: BeachClub runs them off from there.
+        p.ox = p.oz = 0;
+        continue;
+      }
       if (p.posted) {
         // Back to their post once up (a slide moved them by exactly the offset).
         p.x -= p.ox;
@@ -705,7 +772,7 @@ export class Pedestrians {
     this.alive.length = 0;
     for (const p of this.peds.values()) {
       // On a bridge's deck, up its ramps (bridge.ts); the street everywhere else.
-      p.y = this.sim.physics.roadAt(p.x, p.z);
+      p.y = p.fixedY ?? this.sim.physics.roadAt(p.x, p.z);
       if (p.health > 0) this.alive.push(p);
     }
     if (this.peds.size - this.posts < this.count && tick % 20 === 0) this.spawn(this.rng.int(0, this.nodes.length), false);
@@ -763,7 +830,11 @@ export class Pedestrians {
 
   snapshot(): PedSnapshot[] {
     const out: PedSnapshot[] = [];
-    for (const p of this.peds.values()) out.push({ id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, health: p.health, running: p.health > 0 && !p.downUntil && !p.knockAt && p.speed > PED_WALK_SPEED * 1.5, look: p.look, down: p.health > 0 && p.downUntil > 0, cower: p.health > 0 && !p.downUntil && (p.cowerUntil ?? 0) > 0 });
+    for (const p of this.peds.values()) {
+      const s: PedSnapshot = { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, health: p.health, running: p.health > 0 && !p.downUntil && !p.knockAt && p.speed > PED_WALK_SPEED * 1.5, look: p.look, down: p.health > 0 && p.downUntil > 0, cower: p.health > 0 && !p.downUntil && (p.cowerUntil ?? 0) > 0 };
+      if (p.act && p.health > 0 && !p.downUntil && !p.knockAt && !p.cowerUntil) s.act = p.act;
+      out.push(s);
+    }
     return out;
   }
 }

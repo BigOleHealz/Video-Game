@@ -329,6 +329,12 @@ export class Room {
           post: (x, z, yaw, look, y) => this.peds.post(x, z, yaw, look, y),
           steer: (id, x, z, yaw) => this.peds.steer(id, x, z, yaw),
           isAlive: (id) => this.peds.isAlive(id),
+          postPartier: (x, z, yaw, look, y) => this.peds.postPartier(x, z, yaw, look, y),
+          stage: (id, x, z, yaw, speed, act, y, stance) => this.peds.stage(id, x, z, yaw, speed, act, y, stance),
+          fright: (id, tick) => this.peds.fright(id, tick),
+          where: (id) => this.peds.partierAt(id),
+          ground: (x, z) => this.sim.physics.roadAt(x, z),
+          players: () => this.sim.players.values(),
         })
       : null;
     this.volleyball = this.basketball
