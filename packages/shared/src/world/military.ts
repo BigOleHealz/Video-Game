@@ -114,6 +114,46 @@ export const FUEL_TANKS: readonly { x: number; z: number; r: number; h: number }
   { x: -160, z: -315, r: 3, h: 5.2 },
 ];
 export const FUEL_BUND = { west: -172.5, east: -155.5, north: -319.5, south: -310.5, h: 0.8 } as const;
+/** The bund wall's thickness (m). */
+export const BUND_WALL = 0.3;
+/**
+ * Step-overs on the bund wall, so nobody gets shut in the fuel farm: two concrete steps up each side of the wall
+ * (each under the character's 0.3 m step-up), at the middle of the north and south walls between the tanks and at
+ * the south end of the west and east walls. `out` is the outward direction across the wall.
+ */
+export const BUND_STAIRS: readonly { x: number; z: number; out: readonly [number, number] }[] = [
+  { x: -164, z: FUEL_BUND.north + BUND_WALL / 2, out: [0, -1] },
+  { x: -164, z: FUEL_BUND.south - BUND_WALL / 2, out: [0, 1] },
+  { x: FUEL_BUND.west + BUND_WALL / 2, z: FUEL_BUND.south - 1.4, out: [-1, 0] },
+  { x: FUEL_BUND.east - BUND_WALL / 2, z: FUEL_BUND.south - 1.4, out: [1, 0] },
+];
+const STAIR_WIDTH = 1.4;
+const STAIR_TREAD = 0.38;
+
+/** The bund's four walls and its step-overs, as boxes: the server's collision and the client's concrete. */
+export function bundBoxes(): StaticBox[] {
+  const b = FUEL_BUND;
+  const t = BUND_WALL;
+  const out: StaticBox[] = [
+    box(b.west, b.east, 0, b.h, b.north, b.north + t),
+    box(b.west, b.east, 0, b.h, b.south - t, b.south),
+    box(b.west, b.west + t, 0, b.h, b.north, b.south),
+    box(b.east - t, b.east, 0, b.h, b.north, b.south),
+  ];
+  for (const s of BUND_STAIRS) {
+    for (const side of [1, -1]) {
+      // Two steps (h/3 and 2h/3 high) against each face of the wall; the wall top is the third.
+      for (let k = 1; k <= 2; k++) {
+        const near = t / 2 + (2 - k) * STAIR_TREAD;
+        const far = t / 2 + (3 - k) * STAIR_TREAD;
+        const [a0, a1] = [near * side, far * side].sort((p, q) => p - q) as [number, number];
+        const y = (b.h * k) / 3;
+        out.push(s.out[0] !== 0 ? box(s.x + a0, s.x + a1, 0, y, s.z - STAIR_WIDTH / 2, s.z + STAIR_WIDTH / 2) : box(s.x - STAIR_WIDTH / 2, s.x + STAIR_WIDTH / 2, 0, y, s.z + a0, s.z + a1));
+      }
+    }
+  }
+  return out;
+}
 /** The radio mast beside the radome. */
 export const RADIO_MAST = { x: -157.5, z: -245, h: 30, w: 1.4 } as const;
 /** The flagpole on HQ's forecourt, by the spine road. */
@@ -155,11 +195,8 @@ export const BASE_STATICS: readonly StaticBox[] = [
     return box(x - 0.2, x + 0.2, 0, WATCHTOWER_HEIGHT - 2.6, z - 0.2, z + 0.2);
   }))),
   ...WATCHTOWERS.map((t) => box(t.x - 1.9, t.x + 1.9, WATCHTOWER_HEIGHT - 2.6, WATCHTOWER_HEIGHT, t.z - 1.9, t.z + 1.9)),
-  ...FUEL_TANKS.map((t) => box(t.x - t.r * 0.9, t.x + t.r * 0.9, 0, t.h, t.z - t.r * 0.9, t.z + t.r * 0.9)),
-  box(FUEL_BUND.west, FUEL_BUND.east, 0, FUEL_BUND.h, FUEL_BUND.north, FUEL_BUND.north + 0.3),
-  box(FUEL_BUND.west, FUEL_BUND.east, 0, FUEL_BUND.h, FUEL_BUND.south - 0.3, FUEL_BUND.south),
-  box(FUEL_BUND.west, FUEL_BUND.west + 0.3, 0, FUEL_BUND.h, FUEL_BUND.north, FUEL_BUND.south),
-  box(FUEL_BUND.east - 0.3, FUEL_BUND.east, 0, FUEL_BUND.h, FUEL_BUND.north, FUEL_BUND.south),
+  // The tanks are round: physics adds them as cylinders (FUEL_TANKS).
+  ...bundBoxes(),
   box(RADIO_MAST.x - RADIO_MAST.w / 2, RADIO_MAST.x + RADIO_MAST.w / 2, 0, RADIO_MAST.h, RADIO_MAST.z - RADIO_MAST.w / 2, RADIO_MAST.z + RADIO_MAST.w / 2),
   box(FLAGPOLE.x - 0.1, FLAGPOLE.x + 0.1, 0, FLAGPOLE.h, FLAGPOLE.z - 0.1, FLAGPOLE.z + 0.1),
   box(WINDSOCK.x - 0.08, WINDSOCK.x + 0.08, 0, WINDSOCK.h, WINDSOCK.z - 0.08, WINDSOCK.z + 0.08),
