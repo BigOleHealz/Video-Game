@@ -64,6 +64,7 @@ import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { blastParts, Dismember, DISMEMBER, zonePart } from './dismember';
+import { MESS_PELLETS, MESS_RANGE, Wounds, WOUNDS } from './wounds';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { Gibs, KillDirector } from './shark-kill';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
@@ -74,7 +75,8 @@ import { PED_CAST, POLICE_CAST, PedestrianView } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { PoliceLights } from './police-lights';
-import { CARBINE_MODEL, SHOTGUN_MODEL, Weapons } from './weapons';
+import { CARBINE_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, Weapons } from './weapons';
+import { RocketsView } from './rockets-view';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
@@ -404,6 +406,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   if (weapons.light) world.scene.add(weapons.light);
   if (haveAssets && assets.has(CARBINE_MODEL)) void assets.instantiate(CARBINE_MODEL).then((m) => weapons.setCarbine(m)).catch((e: unknown) => console.warn('carbine failed to load', e));
   if (haveAssets && assets.has(SHOTGUN_MODEL)) void assets.instantiate(SHOTGUN_MODEL).then((m) => weapons.setShotgun(m)).catch((e: unknown) => console.warn('shotgun failed to load', e));
+  if (haveAssets && assets.has(LAUNCHER_MODEL)) void assets.instantiate(LAUNCHER_MODEL).then((m) => weapons.setLauncher(m)).catch((e: unknown) => console.warn('rocket launcher failed to load', e));
   const muzzle = new THREE.Vector3();
   const pickupsView = new PickupsView(weapons);
   world.scene.add(pickupsView.group);
@@ -700,6 +703,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low');
   // A tyre shot out: the bang from the wheel (the dust and sparks are fx's own).
   fx.onTyrePop = (x, y, z) => audio.tyrePop({ x, y, z });
+  // Rockets in the air: ours from the moment we fire, others' as the server sends them (with their launch's bang).
+  const rocketsView = new RocketsView(fx, () => weapons.rocket, (r) => {
+    audio.launch({ x: r.x, y: r.y, z: r.z });
+    weapons.fire(r.shooter);
+  });
+  world.scene.add(rocketsView.group);
   // Sharks, dolphins and manatees, and the blood a bite leaves in the water.
   const seaLife = new SeaLife(haveAssets ? assets : null, profile.marine);
   world.scene.add(seaLife.group);
@@ -731,8 +740,23 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // Blood: splats where shots hit people and pools under bodies, client-only, per tier (?gore=reduced|off).
   const goreSetting = loadGoreSetting(location.search);
   const goreSettings = goreProfile(profile.tier, goreSetting);
-  const gore = goreSettings ? new Gore(goreSettings, (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max)?.t ?? null) : null;
+  // Blood lands only on the fixed world (never a car: it drives off and leaves the mark hanging in the air).
+  const gore = goreSettings ? new Gore(goreSettings, (ox, oy, oz, dx, dy, dz, max) => sim.physics.surfaceRay(ox, oy, oz, dx, dy, dz, max)) : null;
   if (gore) world.scene.add(gore.group);
+  // Bullet holes where each round went in (full gore), bleeding drops that fall and mark the ground, a torn chest from
+  // a close shotgun blast; pools spread from the worst wounds and from stumps once the body lies still.
+  const wounds = gore && goreSetting === 'full'
+    ? new Wounds(WOUNDS[profile.tier], {
+        drip: (x, y, z, dx, dy, dz, amount) => {
+          const floor = gore.drop(x, y, z, 0.05 + amount * 0.1);
+          fx.gush(x, y, z, dx, dy, dz, amount * gore.profile.spray, floor ?? y - 1.3);
+        },
+      })
+    : null;
+  if (wounds) {
+    world.scene.add(wounds.group);
+    ragdolls.onReset = (key) => wounds.forget(key);
+  }
   // Dismemberment (full gore only): the server says which part a killing round or sword cut took; the limb flies, a
   // head bursts into bone and brain, and the stump pumps blood. Shooting the dead, and blasts, take parts off too.
   const dismember = gore && goreSetting === 'full'
@@ -882,6 +906,25 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       sim.applyDestroyed(snapshot.chunks);
       // The first few snapshots catch a joiner up on windows broken before they came: no shards or sound for those.
       if (snapshot.glass?.length) audio.glass(glassView.apply(snapshot.glass, snapshotCount > 5));
+      // A shotgun's pellets in someone's torso from close by tear one bloody mess instead of a pattern of holes.
+      const messes = new Map<string, { from: readonly number[]; to: number[]; n: number }>();
+      if (wounds) {
+        for (const shot of snapshot.shots) {
+          if (!shot.target || shot.head || (shot.zone ?? 0) !== 0) continue;
+          const id = `${shot.shooter}:${shot.target}`;
+          const m = messes.get(id) ?? { from: shot.from, to: [0, 0, 0], n: 0 };
+          m.to = [m.to[0]! + shot.to[0], m.to[1]! + shot.to[1], m.to[2]! + shot.to[2]];
+          m.n++;
+          messes.set(id, m);
+        }
+        for (const [id, m] of messes) {
+          if (m.n < MESS_PELLETS || Math.hypot(m.to[0]! / m.n - m.from[0]!, m.to[2]! / m.n - m.from[2]!) > MESS_RANGE) messes.delete(id);
+        }
+        for (const [id, m] of messes) {
+          const target = Number(id.split(':')[1]);
+          wounds.hit(ragdolls, bodyKey(target, snapshot), m.from, [m.to[0]! / m.n, m.to[1]! / m.n, m.to[2]! / m.n], true);
+        }
+      }
       for (const shot of snapshot.shots) {
         shotsSeen++;
         if (shot.target) {
@@ -896,9 +939,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         const dir = [sdx / slen, sdy / slen, sdz / slen] as const;
         const flat = Math.hypot(dir[0], dir[2]) || 1;
         if (gore && shot.target) {
-          const body = whereIs(shot.target, snapshot);
           fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
-          gore.hit(shot.to, dir, body ? body.y - 1.1 : shot.to[1] - 1.1, shot.head);
+          gore.hit(shot.to, dir, shot.head);
+          if (wounds && !messes.has(`${shot.shooter}:${shot.target}`)) wounds.hit(ragdolls, bodyKey(shot.target, snapshot), shot.from, shot.to);
           // A killing round to a head or a limb: it comes off once the body goes down here.
           const part = shot.sever && shot.zone ? zonePart(shot.zone) : null;
           if (dismember && part) dismember.call(bodyKey(shot.target, snapshot), part, dir, part === 'head' ? 1 : 1.2);
@@ -907,7 +950,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           const dead = ragdolls.traceDead(shot.from, shot.to);
           if (dead) {
             fx.spray(dead.at.x, dead.at.y, dead.at.z, dir[0] / flat, dir[2] / flat, gore.profile.spray);
-            gore.hit([dead.at.x, dead.at.y, dead.at.z], dir, dead.at.y - 0.3, dead.part === 'head');
+            gore.hit([dead.at.x, dead.at.y, dead.at.z], dir, dead.part === 'head');
+            wounds?.hit(ragdolls, dead.key, shot.from, shot.to);
             if (dismember && !TORSO_PARTS.has(dead.part)) dismember.cut(ragdolls, dead.key, dead.part, dir);
           }
         }
@@ -920,6 +964,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           tracers.add(tracerFrom(shot.shooter, shot.from), shot.to);
         }
       }
+      rocketsView.sync(snapshot.rockets ?? [], playerId);
       for (const b of snapshot.blasts) {
         fx.blast(b.x, b.y, b.z, camera);
         ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
@@ -1235,6 +1280,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get corrections() { return corrections; },
     get lastOwnShot() { return lastOwnShot; },
     get blasts() { return fx.blasts; },
+    get rockets() { return rocketsView.count; },
+    get rocketsServed() { return rocketsView.served; },
     get puffs() { return fx.puffs; },
     /** Plays an explosion effect locally (no damage): for screenshots and tuning. */
     blastFx: (x: number, y: number, z: number) => fx.blast(x, y, z, camera),
@@ -1290,10 +1337,15 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     goreHit: (x: number, y: number, z: number, dx: number, dz: number, head = false) => {
       if (!gore) return;
       fx.spray(x, y, z, dx, dz, (head ? 1.8 : 1) * gore.profile.spray);
-      gore.hit([x, y, z], [dx, 0, dz], y - 1.3, head);
+      gore.hit([x, y, z], [dx, 0, dz], head);
     },
     /** For screenshots: a splat of `size` m at a point on a surface facing (nx, ny, nz). */
     goreMark: (x: number, y: number, z: number, nx: number, ny: number, nz: number, size = 1) => gore?.mark(x, y, z, nx, ny, nz, size),
+    /** Bullet wounds drawn (null below full gore), and the wounds on one body by part. */
+    get wounds() { return wounds?.count ?? null; },
+    woundsOn: (key: string) => wounds?.on(key) ?? [],
+    /** Shoot a wound onto a drawn body from `from` to `to` (big: a shotgun mess), as a server hit would. */
+    goreWound: (key: string, from: number[], to: number[], big = false) => wounds?.hit(ragdolls, key, from, to, big) ?? false,
     goreBody: (x: number, y: number, z: number, on = true) => {
       debugBodies.length = 0;
       if (on) debugBodies.push({ key: 'debug', x, y, z });
@@ -1513,11 +1565,15 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         const aim = aimRay(me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0, aimHeight(me));
         weapons.fire(playerId);
         audio.localShot(selfSnap.weapon);
-        const from = tracerFrom(playerId, [me.x + Math.cos(cmd.yaw) * 0.25, me.y + aimHeight(me) - 0.15, me.z - Math.sin(cmd.yaw) * 0.25]);
-        // A shotgun's pellets each get a tracer, in the server's pattern (its seed differs, so the spread does too).
-        for (const ray of weapon.pellets ? pelletRays(aim, weapon.pellets, weapon.spread ?? 0, localTick) : [aim]) {
-          const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range)?.t ?? weapon.range;
-          tracers.add(from, [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
+        // A rocket: ours flies at once, and the server's takes it over when it arrives. No tracers.
+        if (weapon.kind === 'launcher') rocketsView.predict(playerId, me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0, localTick, me);
+        else {
+          const from = tracerFrom(playerId, [me.x + Math.cos(cmd.yaw) * 0.25, me.y + aimHeight(me) - 0.15, me.z - Math.sin(cmd.yaw) * 0.25]);
+          // A shotgun's pellets each get a tracer, in the server's pattern (its seed differs, so the spread does too).
+          for (const ray of weapon.pellets ? pelletRays(aim, weapon.pellets, weapon.spread ?? 0, localTick) : [aim]) {
+            const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range)?.t ?? weapon.range;
+            tracers.add(from, [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
+          }
         }
       } else if (armed && me?.vehicle && selfSnap && selfSnap.driveBy !== undefined && (cmd.buttons & Buttons.Aim) !== 0 && !selfSnap.reloading && selfSnap.ammo > 0) {
         // Out of the car window: the same ray the server fires, through the car's own body and never out of its windscreen.
@@ -1845,7 +1901,18 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     jawHeld.clear();
     for (const key of jawHolding) jawHeld.add(key);
     ragdolls.step(frameDt);
-    gore?.update(frameDt, [...ragdolls.bodies().filter((b) => !b.simulating), ...debugBodies]);
+    if (gore) {
+      const still = ragdolls.bodies().filter((b) => !b.simulating);
+      const bleeding: { key: string; x: number; y: number; z: number }[] = [...still, ...debugBodies];
+      if (wounds) {
+        wounds.update(frameDt, (key) => ragdolls.aliveOf(key));
+        const lying = new Set(still.map((b) => b.key));
+        bleeding.push(...wounds.pools((key) => lying.has(key)));
+        // Stumps bleed out onto the ground too.
+        for (const b of still) for (const s of ragdolls.stumpsOf(b.key)) bleeding.push({ key: `${b.key}^${s.part}`, x: s.at.x, y: s.at.y, z: s.at.z });
+      }
+      gore.update(frameDt, bleeding);
+    }
     const modes = new Map<number, Mode>();
     const viewTick = Math.round(estimatedTick - INTERP_DELAY_TICKS);
     const swimmers = new Set<number>(remotes.filter(swimmingPose).map((p) => p.id));
@@ -2008,6 +2075,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     destructionView.update(frameDt, movers);
     glassView.update(frameDt);
     tracers.update(frameDt);
+    rocketsView.timeScale = debug.fxSpeed;
+    rocketsView.update(estimatedTick, frameDt);
     spears.update(frameDt);
     bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
@@ -2274,9 +2343,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     skateUi.dispose();
     tracers.dispose();
     spears.dispose();
+    rocketsView.dispose();
     bags.dispose();
     fx.dispose();
     gore?.dispose();
+    wounds?.dispose();
     dismember?.dispose();
     gibs?.dispose();
     for (const f of fleets) f.dispose();

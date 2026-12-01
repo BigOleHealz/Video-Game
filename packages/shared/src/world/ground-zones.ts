@@ -4,7 +4,7 @@ import { MARKET_ALLEY } from '../market/index';
 import { createRng } from '../rng';
 import { CUL_DE_SAC_RADIUS, shoreEdges, type BlockLayout, type Road } from './block';
 import { EAST_QUAY } from './city';
-import { MILITARY_ISLAND } from './military';
+import { BASE_LANDS } from './military';
 import { PALMA_QUAY } from './resort';
 import type { Rect } from './estates';
 
@@ -54,7 +54,7 @@ const grids = new WeakMap<BlockLayout, Grid>();
 export function openGround(layout: BlockLayout): Grid {
   const cached = grids.get(layout);
   if (cached) return cached;
-  const lands = layout.lands.filter((l) => l.kind === 'land' && !EAST_QUAY.includes(l) && l.name !== PALMA_QUAY.name && l.name !== MILITARY_ISLAND.name);
+  const lands = layout.lands.filter((l) => l.kind === 'land' && !EAST_QUAY.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name));
   const x0 = Math.floor(Math.min(...lands.map((l) => l.west)));
   const z0 = Math.floor(Math.min(...lands.map((l) => l.north)));
   const cols = Math.ceil(Math.max(...lands.map((l) => l.east)) - x0) / CELL;
@@ -170,7 +170,7 @@ export function groundPalmPoses(layout: BlockLayout, spacing = 14): { x: number;
     const nz = Math.max(1, Math.floor((s - n) / spacing));
     for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) push(w + ((a + 0.5) * (e - w)) / nx, n + ((b + 0.5) * (s - n)) / nz);
   }
-  const lands = layout.lands.filter((l) => l.kind === 'land' && !EAST_QUAY.includes(l) && l.name !== PALMA_QUAY.name && l.name !== MILITARY_ISLAND.name);
+  const lands = layout.lands.filter((l) => l.kind === 'land' && !EAST_QUAY.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name));
   for (const e of shoreEdges(layout.lands)) {
     // Along this island's own seawalls only (not the beach, the quay or the docks).
     const inward = -e.out * 2;
