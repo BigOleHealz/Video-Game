@@ -81,6 +81,17 @@ describe('melee', () => {
     const s = scuffle(gap, Weapon.Sword);
     s.send(s.a.id, Buttons.Fire, {}, sword.interval + sword.windup! + 1);
     expect(isDead(s.room.state(s.b.id)!)).toBe(true);
+    // The killing cut takes a head or a limb off, and says which; the first cut didn't.
+    const cuts = s.room.combat.takeSwings().filter((w) => w.kind === 'person');
+    expect(cuts).toHaveLength(2);
+    expect(cuts[0]!.sever).toBeUndefined();
+    expect(cuts[1]!.sever).toBeGreaterThan(0);
+  });
+
+  it('a killing bat blow takes nothing off', () => {
+    const { room, a, send } = scuffle();
+    send(a.id, Buttons.Fire, {}, bat.interval * 2 + bat.windup! + 1);
+    expect(room.combat.takeSwings().some((w) => w.sever !== undefined)).toBe(false);
   });
 
   it('misses someone behind, and the swing follows where you face as it lands', () => {

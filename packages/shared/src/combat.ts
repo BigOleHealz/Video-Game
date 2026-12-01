@@ -360,3 +360,77 @@ export function meleeTarget(x: number, y: number, z: number, yaw: number, weapon
   }
   return best;
 }
+
+/**
+ * Where on the body a round landed, for gore: the head, the torso, or one segment of a limb (upper or lower). The
+ * server works it out from the hit point and sends it with the shot, so every client tears off the same limb.
+ */
+export const HitZone = {
+  Torso: 0,
+  Head: 1,
+  LUpperArm: 2,
+  LForearm: 3,
+  RUpperArm: 4,
+  RForearm: 5,
+  LThigh: 6,
+  LCalf: 7,
+  RThigh: 8,
+  RCalf: 9,
+} as const;
+export type HitZone = (typeof HitZone)[keyof typeof HitZone];
+export const HIT_ZONES = 10;
+
+/** Arms hang this far either side of the spine (m, measured across the body): a hit further out is an arm. */
+export const ARM_OUT = 0.17;
+/** Heights above the feet (standing): below the hips is a leg, below the knee its calf; below the elbow, a forearm. */
+export const HIP_Y = 0.92;
+export const KNEE_Y = 0.5;
+export const ELBOW_Y = 1.1;
+/** Above the shoulders a hit is no longer an arm (the neck and the top of the chest are torso). */
+export const SHOULDER_Y = 1.48;
+
+/**
+ * Which part of `t` a round hit at `(x, y, z)` (on its body; `head` when the trace said head). Across the body is
+ * measured against its facing when known, else across the round's path (the side seen from the shooter). Crouched
+ * bodies are scaled to their lower height; prone ones only tell head from body.
+ */
+export function hitZone(t: Target, x: number, y: number, z: number, head: boolean, ray?: Pick<Ray, 'dx' | 'dz'>): HitZone {
+  if (head) return HitZone.Head;
+  if (t.stance === 2) return HitZone.Torso;
+  const scale = t.stance === 1 ? (CROUCH_BODY_TOP + BODY_RADIUS) / (BODY_TOP + BODY_RADIUS) : 1;
+  const h = (y - t.y) / scale;
+  const dx = x - t.x;
+  const dz = z - t.z;
+  // The body's right: (cos, -sin) of its facing (forward is (-sin, -cos)).
+  let across: number;
+  if (t.yaw !== undefined) across = dx * Math.cos(t.yaw) - dz * Math.sin(t.yaw);
+  else if (ray) {
+    // Without a facing, assume they face the shooter: their right is the shooter's left.
+    const len = Math.hypot(ray.dx, ray.dz) || 1;
+    across = (dx * ray.dz - dz * ray.dx) / len;
+  } else across = 0;
+  const right = across > 0;
+  if (h < HIP_Y) {
+    if (h < KNEE_Y) return right ? HitZone.RCalf : HitZone.LCalf;
+    return right ? HitZone.RThigh : HitZone.LThigh;
+  }
+  if (Math.abs(across) >= ARM_OUT && h < SHOULDER_Y) {
+    if (h < ELBOW_Y) return right ? HitZone.RForearm : HitZone.LForearm;
+    return right ? HitZone.RUpperArm : HitZone.LUpperArm;
+  }
+  return HitZone.Torso;
+}
+
+/** Whether a killing blow to this zone takes the part off (a limb flies, a head bursts). The torso stays whole. */
+export const severs = (zone: HitZone): boolean => zone !== HitZone.Torso;
+
+/**
+ * A killing sword cut: which part it takes, picked from the attacker, the victim and the tick so every client
+ * agrees. Half of them take the head.
+ */
+export function swordCut(attacker: number, target: number, tick: number): HitZone {
+  const n = (Math.imul(attacker, 73856093) ^ Math.imul(target, 19349663) ^ Math.imul(tick, 83492791)) >>> 0;
+  if (n % 2 === 0) return HitZone.Head;
+  const limbs = [HitZone.LUpperArm, HitZone.RUpperArm, HitZone.LForearm, HitZone.RForearm, HitZone.LThigh, HitZone.RThigh] as const;
+  return limbs[(n >>> 1) % limbs.length]!;
+}

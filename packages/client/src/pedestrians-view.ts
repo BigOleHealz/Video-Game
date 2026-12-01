@@ -89,6 +89,8 @@ export class PedestrianView {
   lift?: (id: number, at: { x: number; z: number }) => { x: number; y: number; z: number } | null;
   private hoopsSets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
   ragdolls?: Ragdolls;
+  /** Full gore: a crawling zombie has really lost its legs below the knee (stumps and all). */
+  legless = false;
 
   constructor(
     private assets: AssetLibrary | null,
@@ -291,6 +293,10 @@ export class PedestrianView {
       const mode = this.ragdolls
         ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick }, dt, () => view.loco?.getUp() ?? null)
         : p.health <= 0 ? 'limp' : 'anim';
+      if (this.legless && p.crawl) {
+        this.ragdolls?.sever(key, 'Lcalf', true);
+        this.ragdolls?.sever(key, 'Rcalf', true);
+      }
       if (mode === 'limp') {
         if (!this.ragdolls) {
           // No ragdolls: lie on the back, pivoting about the feet.
