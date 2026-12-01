@@ -1,6 +1,6 @@
 import type { StaticBox } from '../casino/geometry';
 import type { HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSurface } from '../estates/houses';
-import { furnitureExtent } from '../estates/houses';
+import { furnitureExtent, isLooseSeat } from '../estates/houses';
 import {
   BACK_WALL_Z,
   BANK,
@@ -42,6 +42,8 @@ export interface BankLayout {
   parts: readonly HousePart[];
   doors: readonly HouseDoor[];
   furniture: readonly HouseFurniture[];
+  /** Chairs and stools that knock over (props.ts looseSeats), apart from the fixed furniture. */
+  loose: readonly HouseFurniture[];
   rooms: readonly (HouseRoom & { name: 'hall' | 'vault' | 'security' | 'manager' })[];
   /** Warm lights inside (the client lights a few). */
   lights: readonly { x: number; y: number; z: number }[];
@@ -255,7 +257,8 @@ function build(): BankLayout {
   return {
     parts,
     doors,
-    furniture,
+    furniture: furniture.filter((f) => !isLooseSeat(f)),
+    loose: furniture.filter(isLooseSeat),
     rooms: [
       { name: 'hall', west: W + t, east: E - t, north: vs + half, south: S - t, ceiling: HALL_CEILING },
       { name: 'vault', west: VAULT.west, east: VAULT.east, north: VAULT.north, south: VAULT.south, ceiling: VAULT_CEILING },
