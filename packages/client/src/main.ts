@@ -95,6 +95,7 @@ import { AircraftView, type AircraftPose } from './aircraft-view';
 import { LockHud } from './lock-hud';
 import { ArmorView, type ArmorPose } from './armor-view';
 import { TankRide } from './tank-ride';
+import { CrushView } from './crush-view';
 import { PoliceLights } from './police-lights';
 import { CarLights } from './car-lights';
 import { ADS_TIME, CARBINE_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, Weapons } from './weapons';
@@ -767,6 +768,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const armorPoses: ArmorPose[] = [];
   /** Tanks climb onto the cars they crush: their drawn hull rides up over the flattened shells. */
   const tankRide = new TankRide();
+  /** Cars a tank went over cave in where its tracks and belly pass (eased, and stamped at once under a drawn tank). */
+  const crushView = new CrushView();
   let helis: HeliSnapshot[] = [];
   /** The helicopters as the last snapshot had them, with its tick (for tests that compare two clients). */
   let heliSnap: { tick: number; helis: HeliSnapshot[] } = { tick: 0, helis: [] };
@@ -2120,7 +2123,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         armorPoses.push({ id: v.id, model: v.model ?? 0, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, speed: v.speed, spin: v.spin, wheel: wheelAngle(v), wrecked: v.wrecked, ...(v.turret !== undefined ? { turret: v.turret } : {}), ...(v.gun !== undefined ? { gun: v.gun } : {}) });
         continue;
       }
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, ...(v.crushed ? { crushed: true } : {}), driven: !!v.driver, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}), ...(v.glass ? { glass: v.glass } : {}), ...(v.slumped ? { slumped: true } : {}), ...debug.carPose[v.id] });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, ...(v.crushed ? { crushed: true, crush: v.crush ?? 0 } : {}), driven: !!v.driver, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}), ...(v.glass ? { glass: v.glass } : {}), ...(v.slumped ? { slumped: true } : {}), ...debug.carPose[v.id] });
     }
     for (const c of debug.extraCars) carPoses.push(c);
     for (const id of fxSeen) if (!seenCars.has(id)) {
@@ -2752,6 +2755,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       dt: frameDt,
       clock: (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
+      indoors: !!indoors || !!casino || inClub,
       walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: inside }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
       cars: vehicles.filter((v) => !isAircraft(v)).map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, surface: tyreSurface(layout, v.x, v.z), driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn, spin: v.spin, ...(v.crushed ? { crushed: true } : {}), ...(v.model !== undefined ? { model: v.model } : {}), ...(marine.airborne(v.id) ? { air: true } : {}) })),
       aircraftFires: aircraftPoses.filter((a) => a.wrecked || a.health <= 0).map((a) => ({ id: a.id, x: a.x, y: a.y, z: a.z, yaw: a.yaw, speed: 0, lateral: 0, driver: 0, wrecked: !!a.wrecked, health: a.health })),
@@ -2777,6 +2781,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       own: own && ownSnap ? { id: driving, x: own.x, y: own.y, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, wheelspin: own.wheelspin, surface: tyreSurface(layout, own.x, own.z), driver: playerId, wrecked: false, health: ownSnap.health, spin: own.spin, ...(own.model !== undefined ? { model: own.model } : {}), ...(marine.airborne(driving) ? { air: true } : {}) } : undefined,
     });
     for (const list of fleetCars) list.length = 0;
+    crushView.update(carPoses, armorPoses, frameDt);
     // Low draws only the nearest few cars in view, so busy traffic can't push the frame over its triangle budget.
     carView.setCamera(camera);
     const seatedCars = new Set<CarPose>();

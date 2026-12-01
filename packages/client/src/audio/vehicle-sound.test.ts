@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boatEngine, jetskiEngine, jetskiRev, engineState, hullWash, squealLevel, squealOn, tankEngine, trafficEngine, tyreLevel } from './vehicle-sound';
+import { boatEngine, jetskiEngine, jetskiRev, engineState, hullWash, squealLevel, squealOn, tankEngine, tankLayers, trafficEngine, tyreLevel } from './vehicle-sound';
 
 describe('engineState', () => {
   it('idles when occupied and stopped, and is silent when empty', () => {
@@ -96,6 +96,29 @@ describe('tank engine', () => {
     expect(cruising.level).toBeGreaterThan(idle.level);
     expect(pivot.rate).toBeGreaterThan(idle.rate + 0.2);
     expect(tankEngine(0, 0, false).level).toBe(0);
+  });
+});
+
+describe('tank layers', () => {
+  it('clatters only on the move, at a rate that follows the tracks', () => {
+    expect(tankLayers(0, 0, true).tracks.level).toBe(0);
+    const slow = tankLayers(2, 0, true).tracks;
+    const fast = tankLayers(9, 0, true).tracks;
+    expect(slow.level).toBeGreaterThan(0.3);
+    expect(fast.rate).toBeGreaterThan(slow.rate + 0.3);
+    // A pivot turn runs the tracks too.
+    expect(tankLayers(0, 1, true).tracks.level).toBeGreaterThan(0.5);
+  });
+  it('squeals under a hard turn and stays quiet on a straight line', () => {
+    expect(tankLayers(9, 0, true).squeal.level).toBe(0);
+    expect(tankLayers(0, 0.1, true).squeal.level).toBe(0);
+    expect(tankLayers(0, 1, true).squeal.level).toBeGreaterThan(0.4);
+    expect(tankLayers(5, 0.6, true).squeal.level).toBeGreaterThan(tankLayers(5, 0.3, true).squeal.level);
+  });
+  it('whines with the load, and is silent parked and empty', () => {
+    expect(tankLayers(0, 0, true).turbine.level).toBeGreaterThan(0.3);
+    expect(tankLayers(9, 0, true).turbine.rate).toBeGreaterThan(tankLayers(0, 0, true).turbine.rate + 0.3);
+    expect(tankLayers(0, 0, false).turbine.level).toBe(0);
   });
 });
 
