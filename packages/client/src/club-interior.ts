@@ -72,6 +72,9 @@ const SEATS: Record<ClubSeat['seat'], { height: number; back: number }> = {
 };
 
 /** Model ids for the props (CC0, Poly Haven: see CREDITS.md) and the size each is fitted to. */
+/** Frames the room is drawn after loading even when it can't be seen, so its shaders are compiled. */
+const WARM_FRAMES = 30;
+
 const PROPS: Record<string, { id: string; fit: { height?: number; length?: number } }> = {
   'tub-chair': { id: 'props/casino/supper-tub-chair', fit: { height: 0.78 } },
   'bar-stool': { id: 'props/casino/bar-stool-leather', fit: { height: 0.82 } },
@@ -107,6 +110,8 @@ interface Interior {
   loaded: boolean;
   /** Materials copied for this room (freed with it). */
   ownMaterials: THREE.Material[];
+  /** Frames drawn since everything loaded (see WARM_FRAMES). */
+  warm: number;
 }
 
 export interface ClubInteriorOptions {
@@ -211,6 +216,10 @@ export class ClubInteriorView {
       i.lit = true;
       for (const l of i.lights) i.group.add(l);
     }
+    // From outside, with the doors shut, none of the room can be seen: don't draw it (about 80 draws on Medium from the
+    // sidewalk). It stays drawn for a moment once loaded, so its shaders are built before anyone walks in.
+    if (i.loaded && i.warm < WARM_FRAMES) i.warm++;
+    i.group.visible = i.warm < WARM_FRAMES || ClubInteriorView.inside(camera.x, camera.z) || this.leaves.some((l) => l.open > 0);
     i.ball.rotation.y += dt * 0.35;
     for (const p of i.people) {
       const r = p.routine;
@@ -762,7 +771,7 @@ function buildRoom(assets: AssetLibrary | null, opts: ClubInteriorOptions): Inte
       o.receiveShadow = false;
     }
   });
-  return { group, mats: m, geometries, instances: [], people: [], ball, cones, lights, lit: false, loaded: false, ownMaterials: [] };
+  return { group, mats: m, geometries, instances: [], people: [], ball, cones, lights, lit: false, loaded: false, ownMaterials: [], warm: 0 };
 }
 
 function mergeAll(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
