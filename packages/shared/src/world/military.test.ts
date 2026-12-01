@@ -10,7 +10,7 @@ import { createBoat, VehicleModel } from '../boat';
 import { WATER_LEVEL } from '../water';
 import { buildLanes, routableLanes } from './lanes';
 import { CITY, HARBOR_KEY } from './city';
-import { BASE_BUILDINGS, BASE_ROAD_Z, BASE_STATICS, CITY_WITH_BASE, hasBase, MILITARY_BRIDGE, MILITARY_ISLAND, SPINE_X } from './military';
+import { BASE_BUILDINGS, BASE_ROAD_Z, BASE_STATICS, BUND_STAIRS, CITY_WITH_BASE, FUEL_BUND, FUEL_TANKS, hasBase, MILITARY_BRIDGE, MILITARY_ISLAND, SPINE_X } from './military';
 
 const bridges = bridgesOf(CITY_WITH_BASE.lands);
 const span = bridges.find((b) => b.name === MILITARY_BRIDGE.name)!;
@@ -196,6 +196,38 @@ describe('crossing the military bridge', () => {
     expect(v.x).toBeLessThan(xAt(span.openSouth));
     expect(v.vy).toBeUndefined();
     s.dispose();
+  });
+
+  it('lets a walker out of the fuel farm over every step-over in the bund wall', () => {
+    const inBund = (x: number, z: number) => x > FUEL_BUND.west && x < FUEL_BUND.east && z > FUEL_BUND.north && z < FUEL_BUND.south;
+    for (const st of BUND_STAIRS) {
+      const sim = new Simulation(CITY_WITH_BASE);
+      // Start inside, 1.1 m in from the wall, and walk straight out.
+      const [x, z] = [st.x - st.out[0] * 1.1, st.z - st.out[1] * 1.1];
+      expect(inBund(x, z)).toBe(true);
+      sim.setPlayer(1, { x, y: 0, z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+      for (let i = 1; i < 30 * 3; i++) sim.applyInput(1, { seq: i, moveX: st.out[0], moveZ: st.out[1], yaw: 0, buttons: 0 }, TICK_DT);
+      const p = sim.players.get(1)!;
+      expect(inBund(p.x, p.z), `out over the steps at ${st.x}, ${st.z}`).toBe(false);
+      expect(p.y).toBeCloseTo(0, 1);
+      // And back in the same way.
+      for (let i = 90; i < 30 * 6; i++) sim.applyInput(1, { seq: i, moveX: -st.out[0], moveZ: -st.out[1], yaw: 0, buttons: 0 }, TICK_DT);
+      const q = sim.players.get(1)!;
+      expect(inBund(q.x, q.z), `back in at ${st.x}, ${st.z}`).toBe(true);
+      sim.dispose();
+    }
+  });
+
+  it('collides with the fuel tanks as round, so a walker brushes past right at the steel', () => {
+    const sim = new Simulation(CITY_WITH_BASE);
+    const t = FUEL_TANKS[0]!;
+    // On the diagonal from the tank's centre, just outside its radius: a box collider's corner would be here.
+    const d = (t.r + 0.45) / Math.SQRT2;
+    sim.setPlayer(1, { x: t.x - d, y: 0, z: t.z + d, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    for (let i = 1; i < 10; i++) sim.applyInput(1, { seq: i, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }, TICK_DT);
+    const p = sim.players.get(1)!;
+    expect(Math.hypot(p.x - t.x, p.z - t.z)).toBeCloseTo(t.r + 0.45, 1);
+    sim.dispose();
   });
 
   it('takes a small boat under the closed deck north to south', () => {

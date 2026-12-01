@@ -1,4 +1,5 @@
 import {
+  CASINO_GARDEN,
   createRng,
   CUL_DE_SAC_RADIUS,
   EAST_QUAY,
@@ -25,6 +26,8 @@ const RESERVED: readonly Rect[] = [
   [-41, -429, -8, -396],
   [MARKET_ALLEY.west - 3, MARKET_ALLEY.north - 3, MARKET_ALLEY.east + 3, MARKET_ALLEY.south + 3],
   [PELICAN_PUMPS.x - 18, PELICAN_PUMPS.z - 8, PELICAN_PUMPS.x + 8, PELICAN_PUMPS.z + 8],
+  // The casino's formal garden lays its own paving, beds and palms.
+  [CASINO_GARDEN.west, CASINO_GARDEN.north, CASINO_GARDEN.east, CASINO_GARDEN.south],
 ];
 /** Buildings that keep a wider paved plaza round them. */
 const PLAZA_APRON: Record<string, number> = { cafe: 7, bank: 4 };

@@ -15,6 +15,7 @@ const TYPES: Record<string, string> = {
   '.gltf': 'model/gltf+json',
   '.ktx2': 'image/ktx2',
   '.webp': 'image/webp',
+  '.hdr': 'image/vnd.radiance',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',

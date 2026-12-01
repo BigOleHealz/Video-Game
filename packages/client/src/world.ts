@@ -16,11 +16,17 @@ export class World {
   private sunDirection = new THREE.Vector3();
   private shadowCentre = new THREE.Vector3();
   private shadowLead: number;
-  private pmrem: THREE.PMREMGenerator;
+  readonly pmrem: THREE.PMREMGenerator;
   private envTarget: THREE.RenderTarget | null = null;
   private envHour = -1;
   /** 0 by day, 1 at full dark. Street lamps and window lights follow it. */
   night = 0;
+  /** In a pocket interior (the casino): the room lights itself, so no sun, sky light or night exposure gets in. */
+  private indoors = false;
+  private hour = 12;
+  /** The interior's own image-based light while indoors (a prefiltered HDR of a lit hall), and how strong it is. */
+  private interiorEnv: THREE.Texture | null = null;
+  private interiorIntensity = 1;
 
   constructor(private readonly renderer: THREE.WebGPURenderer, profile: QualityProfile) {
     this.sky.scale.setScalar(4500);
@@ -54,6 +60,7 @@ export class World {
 
   /** hour: 0..24. Moves the sun, sets light colour and strength, and refreshes image lighting when it has changed enough. */
   setTimeOfDay(hour: number): void {
+    this.hour = hour;
     // Sun rises at 6, peaks at 13, sets at 20 (Miami-ish).
     const dayAngle = ((hour - 6) / 14) * Math.PI;
     const elevation = Math.sin(dayAngle) * 1.25;
@@ -78,12 +85,48 @@ export class World {
     this.hemi.color.setHSL(0.6, 0.5, 0.7);
     // Open the exposure at night, as an eye or a camera would.
     this.renderer.toneMappingExposure = 0.75 + 0.35 * this.night;
+    if (this.indoors) {
+      this.sun.intensity = 0;
+      this.scene.environmentIntensity = this.interiorEnv ? this.interiorIntensity : 0.03;
+      if (this.interiorEnv) this.scene.environment = this.interiorEnv;
+      this.hemi.intensity = 0;
+      this.renderer.toneMappingExposure = 0.95;
+    }
+    // The sun's shadow map has nothing to light indoors: stop re-rendering it (the whole city's casters) until we're out.
+    this.sun.shadow.autoUpdate = !this.indoors;
     // Re-baking the sky into image lighting costs a few ms, so do it per in-game quarter hour, not per frame.
     const bucket = Math.round(hour * 4);
     if (bucket !== this.envHour) {
       this.envHour = bucket;
       this.refreshEnvironment();
     }
+  }
+
+  /** Turns the outside light off (or back on) for a pocket interior that lights itself. */
+  setIndoors(indoors: boolean): void {
+    if (indoors === this.indoors) return;
+    this.indoors = indoors;
+    if (!indoors && this.envTarget) this.scene.environment = this.envTarget.texture;
+    this.setTimeOfDay(this.hour);
+  }
+
+  /** The image-based light to use while indoors (owned by the caller), or null for the dim default. */
+  /** Runs `draw` (an extra view such as a reflection capture) without re-rendering the sun's shadow map for it. */
+  withoutShadowUpdate<T>(draw: () => T): T {
+    const was = this.sun.shadow.autoUpdate;
+    this.sun.shadow.autoUpdate = false;
+    try {
+      return draw();
+    } finally {
+      this.sun.shadow.autoUpdate = was;
+    }
+  }
+
+  setInteriorEnvironment(texture: THREE.Texture | null, intensity = 1): void {
+    this.interiorEnv = texture;
+    this.interiorIntensity = intensity;
+    if (!texture && this.envTarget) this.scene.environment = this.envTarget.texture;
+    this.setTimeOfDay(this.hour);
   }
 
   /** Under water the sky is never visible: anything that would show it shows the murk instead. */
@@ -120,7 +163,7 @@ export class World {
     skyOnly.add(clone);
     const previous = this.envTarget;
     this.envTarget = this.pmrem.fromScene(skyOnly);
-    this.scene.environment = this.envTarget.texture;
+    if (!(this.indoors && this.interiorEnv)) this.scene.environment = this.envTarget.texture;
     previous?.dispose();
   }
 
