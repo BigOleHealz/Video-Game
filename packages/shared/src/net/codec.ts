@@ -44,7 +44,7 @@ import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
 import { MAX_PICKUPS_PER_SNAPSHOT, type WeaponPickup } from '../pickups';
 import { MAX_ROCKETS, rocketDirection, type Rocket } from '../rockets';
 import { MAX_SALVOS, type FlareSalvo } from '../flares';
-import { VehicleModel } from '../boat';
+import { isBoat, VehicleModel } from '../boat';
 import { HELI_HEALTH, MAX_HELIS, type HeliSnapshot } from '../heli';
 import { MAX_TREASURES_PER_SNAPSHOT, type Treasure } from '../reef';
 import { MAX_MARINE_PER_SNAPSHOT, type MarinePhase, type MarineSnapshot, type Species } from '../marine';
@@ -216,6 +216,8 @@ export interface VehicleSnapshot {
   glass?: number;
   /** The traffic driver (`occupant`) is dead, slumped at the wheel. */
   slumped?: boolean;
+  /** A wrecked boat: seconds since it went up (quarter seconds, to WRECK_AGE_MAX), so a late joiner sees it as far gone as everyone else. Boats only. */
+  wreckAge?: number;
   /** A tank's turret (rad from the hull's heading) and gun elevation (rad); sent for tanks only (armor.ts). */
   turret?: number;
   gun?: number;
@@ -300,7 +302,7 @@ export interface SnapshotMessage {
   treasures?: Treasure[];
   /** Each bridge's leaf cycle by layout index (bridge.ts): phase and the tick it began. Left out when sending means none. */
   bridges?: BridgeState[];
-  /** Panes newly broken that this client hasn't been sent (glass.ts ids; a joiner gets the room's whole log, in pieces). Left out means none. */
+  /** Window panes whose level changed that this client hasn't been sent (glass.ts glassEntry: the id with its level in the top two bits; level 0 is mended). A joiner gets every damaged pane, in pieces. Left out means none. */
   glass?: number[];
   /** Rockets in the air (rockets.ts): each one's launch, from which everyone works out where it is. Left out means none. */
   rockets?: readonly Rocket[];
@@ -380,6 +382,11 @@ const SALVO_BYTES = 2 + 2 + 4 * 3 + 2 * 3 + 2 + 1;
 /** An aircraft's flares left, after its other fields. */
 const FLARE_COUNT_BYTES = 1;
 const flying = (m: number | undefined): boolean => m === VehicleModel.Apache || m === VehicleModel.BlackHawk || m === VehicleModel.F35B;
+/** A wrecked boat carries how long ago it went up, in quarter seconds (to WRECK_AGE_MAX), so every client sees its wreck at the same point. */
+const WRECK_AGE_BYTES = 1;
+const WRECK_AGE_STEP = 4;
+export const WRECK_AGE_MAX = 255 / WRECK_AGE_STEP;
+const boatWreck = (v: { wrecked: boolean; model?: number | undefined }): boolean => v.wrecked && isBoat({ model: v.model ?? 0 });
 export const MAX_BRIDGES = 8;
 const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
@@ -508,7 +515,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.WallState) size += wallSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
   else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) size += drinkSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -641,6 +648,7 @@ export function encode(message: Message): ArrayBuffer {
         view.setInt16(o, quantPitch(v.gun ?? 0)); o += 2;
       }
       if (flying(v.model)) view.setUint8(o++, Math.max(0, Math.min(255, Math.round(v.flares ?? 0))));
+      if (boatWreck(v)) view.setUint8(o++, Math.max(0, Math.min(255, Math.round((v.wreckAge ?? 0) * WRECK_AGE_STEP))));
     }
     if (message.chunks.length > MAX_CHUNKS_PER_SNAPSHOT) throw new ProtocolError('too many chunks in one snapshot');
     view.setUint16(o, message.chunks.length); o += 2;
@@ -975,7 +983,12 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         need(FLARE_COUNT_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
         flares = view.getUint8(o++);
       }
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}), ...(crushed ? { crushed } : {}), ...(crush ? { crush } : {}), ...(aim ?? {}), ...(glass ? { glass } : {}), ...(slumped ? { slumped } : {}), ...(flares !== undefined ? { flares } : {}) });
+      let wreckAge: number | undefined;
+      if (wrecked && isBoat({ model })) {
+        need(WRECK_AGE_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
+        wreckAge = view.getUint8(o++) / WRECK_AGE_STEP;
+      }
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}), ...(crushed ? { crushed } : {}), ...(crush ? { crush } : {}), ...(aim ?? {}), ...(glass ? { glass } : {}), ...(slumped ? { slumped } : {}), ...(flares !== undefined ? { flares } : {}), ...(wreckAge !== undefined ? { wreckAge } : {}) });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;

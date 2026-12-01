@@ -33,6 +33,10 @@ export const MarinePhase = {
   Dead: 8,
   /** A manatee settled on the bottom, nose down in the seagrass, cropping it. */
   Graze: 9,
+  /** Blown apart by gunfire or a blast: nothing left to draw. Clients throw the guts and the blood cloud as it starts. */
+  Burst: 10,
+  /** A shark in a feeding frenzy at blood in the water: circling tight with its fin out and lunging through the middle. */
+  Frenzy: 11,
 } as const;
 export type MarinePhase = (typeof MarinePhase)[keyof typeof MarinePhase];
 

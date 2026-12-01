@@ -37,6 +37,7 @@ import {
   type HouseSurface,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
+import { lights } from 'three/tsl';
 import { disposeInstances, goldLettering, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder } from './interior-kit';
 
 /**
@@ -52,6 +53,12 @@ import { disposeInstances, goldLettering, instanceModel, InteriorMaterials, Merg
 
 /** The interior builds inside this distance of the building and frees beyond the second (m). */
 const INTERIOR_NEAR = 45;
+/**
+ * The layer the room's lamps sit on: one no camera draws, so they never join the scene's lights. Adding a light to the
+ * scene changes every lit shader in the city, and building the room 45 m out used to rebuild them all at once (a 1 s
+ * freeze walking onto Harbor Key). The lamps light the bank's own materials through {@link BankBuildingView.roomLights}.
+ */
+const ROOM_LIGHT_LAYER = 30;
 const INTERIOR_FAR = 65;
 /** A door opens for anyone this close to it (m), at this rate (fraction a second). */
 const DOOR_REACH = 2.4;
@@ -112,10 +119,16 @@ export class BankBuildingView {
   private time = 0;
   /** True while the interior is built: the bank's cast is worth drawing. */
   near = false;
+  /** What lights the bank's own materials: the outdoor lights, plus the room's lamps while the room is built. */
+  private readonly roomLights = lights();
+  /** Copies of library furniture materials made to take {@link roomLights}; freed with the room. */
+  private furnitureMats: THREE.Material[] = [];
+  /** The shell's materials (built before the room's lamps exist), rebuilt when the room's lights change. */
+  private litShell = new Set<THREE.Material>();
 
   constructor(
     private readonly assets: AssetLibrary | null,
-    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; textureSize: 512 | 1024 },
+    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; textureSize: 512 | 1024; outdoor?: readonly THREE.Light[] },
   ) {
     this.group.name = 'bank';
     this.shell.name = 'bank:shell';
@@ -156,6 +169,8 @@ export class BankBuildingView {
     for (const mesh of this.shell.children as THREE.Mesh[]) {
       mesh.castShadow = opts.shadows && mesh.material !== glass;
       mesh.receiveShadow = true;
+      // The windows' merged glass: glass-view finds its panes by this name and takes out the ones that break.
+      if (mesh.material === glass) mesh.name = 'bank:glass';
     }
     // Lettering: BISCAYNE MUTUAL in bronze-gold on the band over the cornice, avenue and street faces, and over the doors.
     const letters = m.own(bronzeLettering('BISCAYNE MUTUAL', 2048, 192, 138));
@@ -231,6 +246,42 @@ export class BankBuildingView {
         this.leaves.push({ door, half, pivot, open: 0 });
       }
     }
+    this.roomLights.setLights([...(this.opts.outdoor ?? [])]);
+    this.lightWith(this.group, false, this.litShell);
+  }
+
+  /**
+   * Swaps the lights the bank's materials see. A shader built with the old set keeps it (a material's own lights node
+   * isn't part of the render object's light key), so the shell's materials are marked for a rebuild; the room's own
+   * materials are made after the swap.
+   */
+  private setRoomLights(list: THREE.Light[]): void {
+    this.roomLights.setLights(list);
+    for (const m of this.litShell) m.needsUpdate = true;
+  }
+
+  /** Points every node material under `root` at the bank's own lights (library materials get a copy first). */
+  private lightWith(root: THREE.Object3D, shared = false, track?: Set<THREE.Material>): void {
+    if (!this.opts.outdoor) return;
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const lit = list.map((m) => {
+        const node = m as THREE.NodeMaterial;
+        if (!node.isNodeMaterial) return m;
+        if (shared) {
+          const copy = node.clone();
+          copy.lightsNode = this.roomLights;
+          this.furnitureMats.push(copy);
+          return copy;
+        }
+        node.lightsNode = this.roomLights;
+        track?.add(m);
+        return m;
+      });
+      mesh.material = Array.isArray(mesh.material) ? lit : lit[0]!;
+    });
   }
 
   /** The heist as the server last described it. */
@@ -289,6 +340,17 @@ export class BankBuildingView {
     // Furniture models load in the background; the room shows at once without them.
     this.interior = interior;
     this.group.add(interior.group);
+    if (this.opts.outdoor) {
+      const lamps: THREE.Light[] = [];
+      interior.group.traverse((o) => {
+        if (!(o as THREE.Light).isLight) return;
+        o.layers.set(ROOM_LIGHT_LAYER);
+        lamps.push(o as THREE.Light);
+      });
+      this.setRoomLights([...this.opts.outdoor, ...lamps]);
+      this.lightWith(interior.group);
+      for (const m of Object.values(interior.panelMats)) (m as THREE.NodeMaterial).lightsNode = this.roomLights;
+    }
     this.building = false;
     if (!this.assets) return;
     const kinds = new Map<string, typeof BANK_LAYOUT.furniture[number][]>();
@@ -308,6 +370,7 @@ export class BankBuildingView {
             mesh.receiveShadow = true;
           }
         });
+        this.lightWith(g, true);
         interior.instances.push(g);
         interior.group.add(g);
       }),
@@ -325,6 +388,9 @@ export class BankBuildingView {
     for (const g of i.geometries) g.dispose();
     i.mats.dispose();
     i.group.removeFromParent();
+    for (const m of this.furnitureMats) m.dispose();
+    this.furnitureMats = [];
+    if (this.opts.outdoor) this.setRoomLights([...this.opts.outdoor]);
   }
 
   dispose(): void {

@@ -26,7 +26,7 @@ export interface PieceFlight {
   /** Angular velocity, world axes (rad/s). */
   w: THREE.Vector3;
   q: THREE.Quaternion;
-  state: 'flying' | 'settling' | 'resting' | 'sinking';
+  state: 'flying' | 'settling' | 'resting' | 'floating' | 'sinking';
   /** Seconds in the current state. */
   age: number;
   /** The flat-lying attitude it settles to (set when it lands). */
@@ -75,12 +75,26 @@ export type StepEvent = 'none' | 'bounce' | 'land' | 'splash';
 
 /**
  * Steps a piece `dt` seconds. `bottom` is how far its lowest point is below its pivot right now (m, positive) and
- * `ground` the height of whatever is under it (the bay's surface over the water, which `water` says). Returns what
+ * `ground` the height of whatever is under it (the bay's surface over the water, which `water` says). A piece that
+ * comes down on the water floats there for `float` seconds before it goes down (0: straight down). Returns what
  * happened, for the dust, the clang and the splash. Pure apart from `f`.
  */
-export function stepPiece(f: PieceFlight, dt: number, bottom: number, ground: number, water: boolean): StepEvent {
+export function stepPiece(f: PieceFlight, dt: number, bottom: number, ground: number, water: boolean, float = 0): StepEvent {
   f.age += dt;
   if (f.state === 'resting') return 'none';
+  if (f.state === 'floating') {
+    // Lying low in the water, drifting to a stop and turning flat, bobbing on the swell until it waterlogs.
+    f.v.multiplyScalar(Math.exp(-1.1 * dt));
+    f.p.x += f.v.x * dt;
+    f.p.z += f.v.z * dt;
+    f.p.y = WATER_LEVEL + bottom * 0.3 + Math.sin(f.age * 1.6 + f.bounces) * 0.035;
+    f.q.slerp(f.rest!, 1 - Math.exp(-1.8 * dt));
+    if (f.age >= float) {
+      f.state = 'sinking';
+      f.age = 0;
+    }
+    return 'none';
+  }
   if (f.state === 'sinking') {
     f.p.y -= SINK_SPEED * dt;
     f.v.multiplyScalar(Math.exp(-3 * dt));
@@ -115,9 +129,17 @@ export function stepPiece(f: PieceFlight, dt: number, bottom: number, ground: nu
     return 'none';
   }
   if (water) {
-    f.state = 'sinking';
+    // Light wreckage (`float` > 0 s of it) floats a while where it lands; the rest goes straight down.
+    f.state = float > 0 ? 'floating' : 'sinking';
     f.age = 0;
     f.p.y = Math.min(f.p.y, WATER_LEVEL + bottom);
+    if (float > 0) {
+      f.v.y = 0;
+      f.v.x *= 0.35;
+      f.v.z *= 0.35;
+      f.w.set(0, 0, 0);
+      f.rest = flatAttitude(f.q, new THREE.Quaternion());
+    }
     return 'splash';
   }
   f.p.y = ground + bottom;

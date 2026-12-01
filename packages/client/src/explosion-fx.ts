@@ -42,6 +42,7 @@ function sparkColour(t: number, out: THREE.Color): THREE.Color {
 }
 
 const GRAVITY = 9.8;
+const UP = new THREE.Vector3(0, 1, 0);
 
 
 interface Spark {
@@ -195,6 +196,10 @@ interface Chunk {
   resting: boolean;
   /** Smoke trailed so far (puffs), for the caller's trail. */
   trail: number;
+  /** Flotsam (a boat's fibreglass and timber): it floats where it comes down on the water instead of going under. */
+  floats: boolean;
+  /** Afloat now, bobbing and drifting to a stop. */
+  afloat: boolean;
 }
 
 /** Chunks of charred debris: thrown out, tumbling, bouncing to rest, then shrinking away after a few seconds. */
@@ -214,26 +219,38 @@ export class DebrisLayer extends Layer<Chunk> {
     this.mesh.receiveShadow = false;
   }
 
-  spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, floor: number, seed: number): void {
+  spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, floor: number, seed: number, floats = false): void {
     const a = seed * 12.9898;
     const ax = new THREE.Vector3(Math.sin(a), Math.cos(a * 1.7), Math.sin(a * 2.3)).normalize();
     this.add({
       x, y, z, vx, vy, vz,
       q: new THREE.Quaternion().setFromAxisAngle(ax, seed * 6.28),
       ax, spin: 6 + (seed % 1) * 10,
-      sx: size, sy: size * (0.35 + (seed * 3.1 % 1) * 0.4), sz: size * (0.55 + (seed * 7.7 % 1) * 0.5),
-      age: 0, life, floor, resting: false, trail: 0,
+      // Flotsam is splintered fibreglass and planking: thin.
+      sx: size, sy: size * (floats ? 0.12 + (seed * 3.1 % 1) * 0.1 : 0.35 + (seed * 3.1 % 1) * 0.4), sz: size * (0.55 + (seed * 7.7 % 1) * 0.5),
+      age: 0, life, floor, resting: false, trail: 0, floats, afloat: false,
     });
   }
 
   /** Chunks still in the air, for the smoke they trail. */
   flying(): readonly { x: number; y: number; z: number; age: number }[] {
-    return this.items.filter((c) => !c.resting && c.age < 1.6);
+    return this.items.filter((c) => !c.resting && !c.afloat && c.age < 1.6);
   }
 
   update(dt: number): void {
     this.run(dt, (c, n) => {
-      if (!c.resting) {
+      if (c.afloat) {
+        // Lying in the water: drifting to a stop, turning slowly, bobbing on the swell.
+        const drag = Math.exp(-0.9 * dt);
+        c.vx *= drag;
+        c.vz *= drag;
+        c.x += c.vx * dt;
+        c.z += c.vz * dt;
+        c.spin *= Math.exp(-1.5 * dt);
+        this.dq.setFromAxisAngle(UP, c.spin * 0.2 * dt);
+        c.q.premultiply(this.dq);
+        c.y = WATER_LEVEL + 0.02 + Math.sin(c.age * 1.7 + c.sx * 40) * 0.03;
+      } else if (!c.resting) {
         c.vy -= GRAVITY * dt;
         c.x += c.vx * dt;
         c.y += c.vy * dt;
@@ -245,7 +262,13 @@ export class DebrisLayer extends Layer<Chunk> {
         const wet = c.vy < 0 && c.y < bottom && !!this.overWater?.(c.x, c.y, c.z);
         if (wet && c.y < WATER_LEVEL + 0.2) {
           this.onSplash?.(c.x, c.z, Math.min(0.6, 0.15 + c.sx));
-          return false;
+          if (!c.floats) return false;
+          // Flotsam lies flat on the water (its thin side down) and floats.
+          c.afloat = true;
+          c.vy = 0;
+          c.vx *= 0.3;
+          c.vz *= 0.3;
+          c.q.setFromAxisAngle(UP, c.spin);
         }
         if (c.y < bottom && !wet) {
           c.y = bottom;
@@ -263,9 +286,10 @@ export class DebrisLayer extends Layer<Chunk> {
       const k = Math.min(1, (c.life - c.age) * 2);
       this.m.compose(this.p.set(c.x, c.y, c.z), c.q, this.s.set(c.sx * k, c.sy * k, c.sz * k));
       this.mesh.setMatrixAt(n, this.m);
-      // Soot black to scorched grey, glowing a moment while it's fresh.
+      // Soot black to scorched grey, glowing a moment while it's fresh. Flotsam is charred fibreglass: a little paler.
       const glow = Math.max(0, 1 - c.age * 1.5);
-      this.mesh.setColorAt(n, this.c.setRGB(0.05 + glow * 1.2, 0.045 + glow * 0.4, 0.04 + glow * 0.05));
+      const pale = c.floats ? 0.025 : 0;
+      this.mesh.setColorAt(n, this.c.setRGB(0.05 + pale + glow * 1.2, 0.045 + pale + glow * 0.4, 0.04 + pale * 0.9 + glow * 0.05));
       this.fade[n] = 1;
       return true;
     });
@@ -282,11 +306,12 @@ interface Mark {
   flat: boolean;
 }
 
-export type MarkKind = 'shock' | 'scorch';
+export type MarkKind = 'shock' | 'scorch' | 'slick';
 
 /**
  * Flat marks: the shock front (a ring racing out over the ground, or facing the camera in the air) or scorch marks
- * (soot left on the street that fades after a while). One layer per kind.
+ * (soot left on the street that fades after a while), or a slick of fuel spreading on the water round a boat wreck
+ * (darker and denser than soot, so it reads over the glitter of the bay). One layer per kind.
  */
 export class MarkLayer extends Layer<Mark> {
   private map: THREE.Texture;
@@ -303,14 +328,15 @@ export class MarkLayer extends Layer<Mark> {
     const material = new THREE.MeshBasicNodeMaterial({
       transparent: true, depthWrite: false, fog: true, side: THREE.DoubleSide,
       // Soot lies on the street without fighting it for depth.
-      polygonOffset: kind === 'scorch', polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+      polygonOffset: kind !== 'shock', polygonOffsetFactor: -2, polygonOffsetUnits: -4,
     });
     super(new THREE.PlaneGeometry(1, 1), material, capacity);
     this.map = map;
     material.colorNode = texture(map).rgb;
-    material.opacityNode = texture(map).a.mul(instancedDynamicBufferAttribute(this.fadeAttr));
-    // Soot draws under the smoke and fire; the shock front over the smoke.
-    this.mesh.renderOrder = kind === 'scorch' ? 1 : 3;
+    const alpha = texture(map).a.mul(instancedDynamicBufferAttribute(this.fadeAttr));
+    material.opacityNode = kind === 'slick' ? alpha.mul(1.7).clamp(0, 0.93) : alpha;
+    // Soot and slicks draw under the smoke and fire; the shock front over the smoke.
+    this.mesh.renderOrder = kind === 'shock' ? 3 : 1;
   }
 
   spawn(x: number, y: number, z: number, s0: number, s1: number, life: number, alpha: number, flat: boolean, yaw: number): void {
@@ -327,6 +353,12 @@ export class MarkLayer extends Layer<Mark> {
         size = m.s0 + (m.s1 - m.s0) * (1 - (1 - t) ** 3);
         fade = m.alpha * (1 - t) ** 1.5;
         this.c.setRGB(1.3 * tint, 1.18 * tint, 1.0 * tint);
+      } else if (this.kind === 'slick') {
+        // Spreading out over its first seconds, then creeping on; fading out over its last ten.
+        const k = Math.min(1, m.age / 5);
+        size = m.s0 + (m.s1 - m.s0) * (0.75 * k * k * (3 - 2 * k) + 0.25 * Math.min(1, m.age / 25));
+        fade = m.alpha * Math.min(1, m.age * 2) * Math.min(1, (m.life - m.age) / 10);
+        this.c.setRGB(0.012, 0.011, 0.01);
       } else {
         size = m.s1;
         // Soot darkens in fast and fades over its last fifteen seconds.

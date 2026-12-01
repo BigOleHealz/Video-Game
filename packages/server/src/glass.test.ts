@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { aimRay, Buttons, initPhysics, MAX_GLASS_PER_SNAPSHOT, MAX_HEALTH, Weapon, WEAPONS, type InputCommand, type PaneRect } from '@game/shared';
+import { aimRay, Buttons, glassEntry, GLASS_REPAIR_CLEAR, GLASS_REPAIR_TICKS, initPhysics, MAX_GLASS_PER_SNAPSHOT, MAX_HEALTH, PANE_GONE, PANE_HOLED, PANE_WEBBED, Weapon, WEAPONS, type InputCommand, type PaneRect } from '@game/shared';
 import { Room } from './room';
 import { BLAST_GLASS_RADIUS } from './glass';
 
@@ -50,7 +50,7 @@ function shooter(room: Room) {
 }
 
 describe('breakable glass', () => {
-  it('a bullet breaks the pane it hits, and each player is sent it once', () => {
+  it('a round holes the pane it hits, a second webs it, a third takes it out, and each player is sent each change once', () => {
     const room = new Room();
     const { a, send } = shooter(room);
     const watcher = room.addPlayer();
@@ -58,25 +58,110 @@ describe('breakable glass', () => {
     room.sim.setPlayer(a.id, { x: pane.x, y: 0, z: pane.z, vx: 0, vz: 0, yaw: pane.yaw, vehicle: 0, health: MAX_HEALTH });
     room.step();
     expect(room.takeGlass(a.id)).toEqual([]);
+    expect(room.takeGlass(watcher.id)).toEqual([]);
+    const interval = WEAPONS[0]!.interval;
+    send({ yaw: pane.yaw, pitch: pane.pitch, buttons: Buttons.Fire });
+    expect(room.glass.level(pane.id)).toBe(PANE_HOLED);
+    expect(room.glass.isBroken(pane.id)).toBe(false);
+    expect(room.takeGlass(a.id)).toEqual([glassEntry(pane.id, PANE_HOLED)]);
+    expect(room.takeGlass(a.id)).toEqual([]);
+    send({ yaw: pane.yaw, pitch: pane.pitch }, interval);
+    send({ yaw: pane.yaw, pitch: pane.pitch, buttons: Buttons.Fire });
+    expect(room.glass.level(pane.id)).toBe(PANE_WEBBED);
+    send({ yaw: pane.yaw, pitch: pane.pitch }, interval);
     send({ yaw: pane.yaw, pitch: pane.pitch, buttons: Buttons.Fire });
     expect(room.glass.isBroken(pane.id)).toBe(true);
     expect(room.glass.count).toBe(1);
-    expect(room.takeGlass(a.id)).toEqual([pane.id]);
-    expect(room.takeGlass(a.id)).toEqual([]);
-    expect(room.takeGlass(watcher.id)).toEqual([pane.id]);
-    // A joiner gets the whole log.
+    expect(room.takeGlass(a.id)).toEqual([glassEntry(pane.id, PANE_GONE)]);
+    // The watcher missed the steps between: they get where the pane is now, once.
+    expect(room.takeGlass(watcher.id)).toEqual([glassEntry(pane.id, PANE_GONE)]);
+    expect(room.takeGlass(watcher.id)).toEqual([]);
+    // A joiner gets every damaged pane.
     const late = room.addPlayer();
-    expect(room.takeGlass(late.id)).toEqual([pane.id]);
+    expect(room.takeGlass(late.id)).toEqual([glassEntry(pane.id, PANE_GONE)]);
   });
 
-  it('a second shot through the broken pane carries on to the wall behind', () => {
+  it('one heavy round (the rifle) takes a pane out at once', () => {
+    const room = new Room();
+    const { a, send } = shooter(room);
+    const pane = clearPane(room, 6);
+    room.sim.setPlayer(a.id, { x: pane.x, y: 0, z: pane.z, vx: 0, vz: 0, yaw: pane.yaw, vehicle: 0, health: MAX_HEALTH });
+    expect(room.combat.give(a.id, Weapon.Rifle, room.tick)).toBe(true);
+    send({ yaw: pane.yaw, pitch: pane.pitch, select: Weapon.Rifle }, 40);
+    send({ yaw: pane.yaw, pitch: pane.pitch, select: Weapon.Rifle, buttons: Buttons.Fire });
+    expect(room.glass.isBroken(pane.id)).toBe(true);
+  });
+
+  it('rounds after the pane is gone carry on to the wall behind', () => {
     const room = new Room();
     const { a, send } = shooter(room);
     const pane = clearPane(room, 6);
     room.sim.setPlayer(a.id, { x: pane.x, y: 0, z: pane.z, vx: 0, vz: 0, yaw: pane.yaw, vehicle: 0, health: MAX_HEALTH });
     room.step();
-    send({ yaw: pane.yaw, pitch: pane.pitch, buttons: Buttons.Fire }, WEAPONS[0]!.interval * 3);
+    send({ yaw: pane.yaw, pitch: pane.pitch, buttons: Buttons.Fire }, WEAPONS[0]!.interval * 6);
+    expect(room.glass.isBroken(pane.id)).toBe(true);
     expect(room.glass.count).toBe(1);
+  });
+
+  it('mends a pane ten minutes after its last hit, once nobody is near enough to see', () => {
+    const room = new Room();
+    const p = room.addPlayer();
+    const [first] = room.glass.map.ids();
+    const r = room.glass.map.rect(first!)!;
+    const [mx, my, mz] = middle(r);
+    room.sim.setPlayer(p.id, { x: mx + r.nx * 5, y: 0, z: mz + r.nz * 5, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.glass.breakNear(mx, my, mz, 0.01);
+    expect(room.takeGlass(p.id)).toEqual([glassEntry(first!, PANE_GONE)]);
+    // Ten minutes on with someone standing at it: still broken.
+    const start = room.tick;
+    room.glass.step(start + GLASS_REPAIR_TICKS + 30, [{ x: mx + r.nx * 5, z: mz + r.nz * 5 }]);
+    expect(room.glass.isBroken(first!)).toBe(true);
+    // Too soon, with nobody near.
+    room.glass.step(start + GLASS_REPAIR_TICKS - 30, [{ x: mx + GLASS_REPAIR_CLEAR + 10, z: mz }]);
+    expect(room.glass.isBroken(first!)).toBe(true);
+    room.glass.step(start + GLASS_REPAIR_TICKS + 60, [{ x: mx + GLASS_REPAIR_CLEAR + 10, z: mz }]);
+    expect(room.glass.level(first!)).toBe(0);
+    expect(room.takeGlass(p.id)).toEqual([glassEntry(first!, 0)]);
+    // Mended panes aren't sent to a joiner.
+    expect(room.takeGlass(room.addPlayer().id)).toEqual([]);
+  });
+
+  it('the bank has breakable windows, and a round goes in through one that is gone', () => {
+    const room = new Room();
+    const map = room.glass.map;
+    const bank = map.ids().filter((id) => map.buildingOf(id) === 'bank');
+    expect(bank.length).toBeGreaterThanOrEqual(8);
+    for (const id of bank) {
+      expect(map.exact(id)).toBe(true);
+      expect(map.hollow(id)).toBe(false);
+    }
+    const { a, send } = shooter(room);
+    // A pane on the street face, shot square on from the sidewalk.
+    const id = bank.find((p) => map.rect(p)!.nz === 1)!;
+    const r = map.rect(id)!;
+    const target: [number, number, number] = [r.x + r.dx * r.width * 0.3, 1.6, r.z];
+    const x = target[0];
+    const z = target[2] + 5;
+    let yaw = 0;
+    let pitch = 0;
+    for (let i = 0; i < 3; i++) {
+      const o = aimRay(x, 0, z, yaw, 0);
+      yaw = Math.atan2(-(target[0] - o.ox), -(target[2] - o.oz));
+      pitch = Math.atan2(target[1] - o.oy, Math.hypot(target[0] - o.ox, target[2] - o.oz));
+    }
+    room.sim.setPlayer(a.id, { x, y: 0, z, vx: 0, vz: 0, yaw, vehicle: 0, health: MAX_HEALTH });
+    room.step();
+    expect(room.combat.give(a.id, Weapon.Rifle, room.tick)).toBe(true);
+    send({ yaw, pitch, select: Weapon.Rifle }, 40);
+    send({ yaw, pitch, select: Weapon.Rifle, buttons: Buttons.Fire });
+    expect(room.glass.isBroken(id)).toBe(true);
+    room.combat.takeShots();
+    send({ yaw, pitch, select: Weapon.Rifle }, 40);
+    send({ yaw, pitch, select: Weapon.Rifle, buttons: Buttons.Fire });
+    const shots = room.combat.takeShots();
+    expect(shots.length).toBe(1);
+    // The second round stopped inside the hall, past the window line.
+    expect(shots[shots.length - 1]!.to[2]).toBeLessThan(r.z - 0.5);
   });
 
   it('a bat swung at a window breaks it', () => {
@@ -148,15 +233,15 @@ describe('breakable glass', () => {
     throw new Error('no clear upper pane');
   });
 
-  it('a player who reconnects is sent the whole log again (their page may have reloaded)', () => {
+  it('a player who reconnects is sent every damaged pane again (their page may have reloaded)', () => {
     const room = new Room();
     const p = room.addPlayer();
     const [first] = room.glass.map.ids();
     room.glass.breakNear(...middle(room.glass.map.rect(first!)!), 0.01);
-    expect(room.takeGlass(p.id)).toEqual([first]);
+    expect(room.takeGlass(p.id)).toEqual([glassEntry(first!, PANE_GONE)]);
     expect(room.takeGlass(p.id)).toEqual([]);
     room.resetConnection(p.id);
-    expect(room.takeGlass(p.id)).toEqual([first]);
+    expect(room.takeGlass(p.id)).toEqual([glassEntry(first!, PANE_GONE)]);
   });
 
   it('a joiner catches up on a long log a snapshot-sized piece at a time', () => {

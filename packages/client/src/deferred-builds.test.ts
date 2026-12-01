@@ -1,0 +1,244 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as THREE from 'three/webgpu';
+import { deferShaderBuilds } from './deferred-builds';
+
+type RO = { initialCacheKey: unknown; material: { name: string; side: number }; object: { name: string; parent: object | null }; _nodeBuilderState?: unknown; attributes?: unknown };
+type View = { _renderTarget: unknown; _mrt: unknown; _currentRenderContext: unknown; _bindings: { getSharedBindGroup(g: unknown): unknown } };
+
+/** A stand-in for the parts of three r187's WebGPURenderer the deferral touches. */
+function fakeRenderer() {
+  const cache = new Map<unknown, unknown>();
+  const data = new Map<unknown, { nodeBuilderState?: unknown }>();
+  const renderObjects = new Map<unknown, RO>();
+  /** What each node builder saw of the renderer, and of the material's side, at each stage. */
+  const seen: { target: unknown; mrt: unknown; context: unknown; shared: unknown; side: number }[] = [];
+  const syncBuilds: RO[] = [];
+  const bindingData = new Map<unknown, { initialized?: boolean }>();
+  /** Bind groups each render object destroyed on dispose (the shared ones lose a use each time). */
+  const destroyed: RO[] = [];
+  const bindings = {
+    deleteForRender: vi.fn(function (this: typeof bindings, ro: RO) { r._nodes.getForRender(ro); destroyed.push(ro); this.delete(ro); }),
+    delete: vi.fn((ro: RO) => { bindingData.delete(ro); }),
+    get: (ro: RO) => {
+      let d = bindingData.get(ro);
+      if (!d) bindingData.set(ro, (d = {}));
+      return d;
+    },
+    getSharedBindGroup: (_g: unknown, ctx: unknown = null) => ctx ?? r._currentRenderContext,
+    /** A draw creates the render object's bindings and works out its attributes. */
+    updateForRender: (ro: RO) => { bindings.get(ro).initialized = true; ro.attributes = []; },
+    updateSharedForRender: (ro: RO) => { bindings.get(ro).initialized = true; ro.attributes = []; },
+  };
+  const r = {
+    _currentRenderContext: 'frame-context' as unknown,
+    _currentRenderBundle: null,
+    _renderTarget: null as unknown,
+    _mrt: null as unknown,
+    _activeCubeFace: 0,
+    _activeMipmapLevel: 0,
+    info: {},
+    backend: { get: () => ({}), draw: vi.fn() },
+    _renderObjectDirect: () => {},
+    _objects: {
+      get: (object: { name: string; parent: object | null }, material: { name: string; side: number }) => {
+        let ro = renderObjects.get(object);
+        if (!ro) {
+          ro = { initialCacheKey: material.name, material, object };
+          renderObjects.set(object, ro);
+        }
+        return ro;
+      },
+    },
+    _nodes: {
+      nodeBuilderCache: cache,
+      get: (ro: unknown) => {
+        let d = data.get(ro);
+        if (!d) data.set(ro, (d = {}));
+        return d;
+      },
+      _createNodeBuilder: (...args: [RO, unknown]) => { void args; return { renderer: r as unknown }; },
+      /** The sync path: builds at once (what a dispose of an unbuilt render object used to trigger). */
+      getForRender: (ro: RO) => {
+        const d = r._nodes.get(ro);
+        if (!d.nodeBuilderState) {
+          syncBuilds.push(ro);
+          d.nodeBuilderState = { sync: true };
+        }
+        return d.nodeBuilderState;
+      },
+      getForRenderAsync: async (ro: RO, yieldFn: () => Promise<void>) => {
+        const builder = r._nodes._createNodeBuilder(ro, ro.material);
+        const view = builder.renderer as View;
+        for (let stage = 0; stage < 3; stage++) {
+          seen.push({ target: view._renderTarget, mrt: view._mrt, context: view._currentRenderContext, shared: view._bindings.getSharedBindGroup({}), side: ro.material.side });
+          await yieldFn();
+        }
+        const state = { ok: true };
+        cache.set(ro.initialCacheKey, state);
+        r._nodes.get(ro).nodeBuilderState = state;
+        return state;
+      },
+      /** Full on a render object's first draw, as in three. */
+      needsRefresh: (ro: RO) => (bindings.get(ro).initialized ? 0 : 2),
+      updateBefore: () => {},
+      updateForRender: () => {},
+      updateAfter: () => {},
+    },
+    _geometries: { updateForRender: () => {}, deleteNodeAttributes: vi.fn() },
+    _bindings: bindings,
+    _pipelines: { updateForRender: () => {}, isReady: () => true },
+  };
+  return { r, seen, syncBuilds, destroyed, renderer: r as unknown as THREE.WebGPURenderer };
+}
+
+const SCENE = { isScene: true };
+const mesh = (name: string) => ({ name, parent: {}, geometry: { drawRange: {} } });
+const draw = (r: ReturnType<typeof fakeRenderer>['r'], object: object, material: { name: string; side: number }, scene: object = SCENE) =>
+  (r._renderObjectDirect as unknown as (...a: unknown[]) => void)(object, material, scene, {}, {}, null, null, 'default');
+/** Lets queued builds run, a frame at a time. */
+const frames = async (n: number) => { for (let i = 0; i < n; i++) await vi.advanceTimersByTimeAsync(16); };
+
+describe('deferShaderBuilds', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('requestAnimationFrame', (cb: (t: number) => void) => setTimeout(() => cb(performance.now()), 16) as unknown as number);
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('draws as before until enabled', () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    draw(r, mesh('a'), { name: 'stucco', side: 0 });
+    expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    expect(builds.pending).toBe(0);
+    builds.dispose();
+  });
+
+  it('skips a mesh whose shader is not built, builds it in the background, then draws it', async () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    const m = mesh('a');
+    const mat = { name: 'stucco', side: 0 };
+    draw(r, m, mat);
+    draw(r, m, mat);
+    expect(r.backend.draw).not.toHaveBeenCalled();
+    expect(builds.pending).toBe(1);
+    await frames(20);
+    expect(builds.pending).toBe(0);
+    expect(builds.log.map((l) => l.material)).toEqual(['stucco']);
+    draw(r, m, mat);
+    expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    builds.dispose();
+  });
+
+  it('draws at once a mesh whose shader another mesh already built', async () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    const mat = { name: 'stucco', side: 0 };
+    draw(r, mesh('a'), mat);
+    await frames(20);
+    draw(r, mesh('b'), mat);
+    expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    builds.dispose();
+  });
+
+  it("gives the node builder the pass's render target, MRT and context without touching the renderer's live state", async () => {
+    const { r, seen, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    r._renderTarget = 'scene-pass-target';
+    r._mrt = 'scene-pass-mrt';
+    r._currentRenderContext = 'scene-pass-context';
+    const mat = { name: 'glass', side: 1 };
+    draw(r, mesh('a'), mat);
+    // The pass ends and the frame goes on with other state before the build gets its turn.
+    r._renderTarget = null;
+    r._mrt = null;
+    r._currentRenderContext = 'frame-context';
+    mat.side = 2;
+    await frames(20);
+    expect(seen).toHaveLength(3);
+    for (const s of seen) expect(s).toEqual({ target: 'scene-pass-target', mrt: 'scene-pass-mrt', context: 'scene-pass-context', shared: 'scene-pass-context', side: 1 });
+    expect(r._renderTarget).toBeNull();
+    expect(r._mrt).toBeNull();
+    expect(r._currentRenderContext).toBe('frame-context');
+    expect(mat.side).toBe(2);
+    builds.dispose();
+  });
+
+  it('disposing a render object that never built frees it without building it, and drops its queued build', async () => {
+    const { r, syncBuilds, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    const m = mesh('a');
+    draw(r, m, { name: 'stucco', side: 0 });
+    const ro = r._objects.get(m, { name: 'stucco', side: 0 });
+    r._bindings.deleteForRender(ro);
+    r._geometries.deleteNodeAttributes(ro);
+    expect(syncBuilds).toHaveLength(0);
+    expect(r._bindings.delete).toHaveBeenCalledWith(ro);
+    await frames(20);
+    expect(builds.pending).toBe(0);
+    expect(builds.log).toHaveLength(0);
+    builds.dispose();
+  });
+
+  it('disposing a render object built in the background but never drawn leaves the shared bind groups alone', async () => {
+    const { r, destroyed, syncBuilds, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    const m = mesh('a');
+    const mat = { name: 'stucco', side: 0 };
+    draw(r, m, mat);
+    await frames(20);
+    expect(builds.log).toHaveLength(1);
+    // The lights change before its first draw, so three replaces the render object and disposes the old one.
+    const ro = r._objects.get(m, mat);
+    r._bindings.deleteForRender(ro);
+    r._geometries.deleteNodeAttributes(ro);
+    expect(destroyed).toHaveLength(0);
+    expect(syncBuilds).toHaveLength(0);
+    expect(r._bindings.delete).toHaveBeenCalledWith(ro);
+    builds.dispose();
+  });
+
+  it('disposing a render object that has drawn destroys its bindings as three does', async () => {
+    const { r, destroyed, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    const m = mesh('a');
+    const mat = { name: 'stucco', side: 0 };
+    draw(r, m, mat);
+    await frames(20);
+    draw(r, m, mat);
+    const ro = r._objects.get(m, mat);
+    r._bindings.deleteForRender(ro);
+    expect(destroyed).toEqual([ro]);
+    builds.dispose();
+  });
+
+  it('builds at once a mesh drawn in another scene (a light bake)', () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    draw(r, mesh('sky'), { name: 'sky', side: 0 }, { isScene: true });
+    expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    expect(builds.pending).toBe(0);
+    builds.dispose();
+  });
+
+  it('never defers a full-screen pass', () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    draw(r, Object.assign(mesh('quad'), { isQuadMesh: true }), { name: 'output', side: 0 });
+    expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    builds.dispose();
+  });
+});

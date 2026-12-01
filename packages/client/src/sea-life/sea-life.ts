@@ -38,8 +38,10 @@ const LOOKS: Partial<Record<Species, Look>> = {
 };
 
 export interface SeaLifeOptions {
-  /** Most animals drawn at once, and how far from the camera (m). */
+  /** Most animals drawn at once (manatees aside), and how far from the camera (m). */
   count: number;
+  /** Most manatees and calves drawn at once: they're one instanced draw however many, so a group shows whole. */
+  manatees?: number;
   range: number;
   /** Model LOD to load (dolphins have a lighter LOD1). */
   lod: number;
@@ -69,6 +71,9 @@ interface View {
   nod: number;
   /** The nostrils were out of the water last frame. */
   surfaced: boolean;
+  /** A frenzied shark: lunging now, and seconds to its next splash at the surface. */
+  lunging: boolean;
+  churn: number;
 }
 
 const FORWARD = new THREE.Vector3();
@@ -99,13 +104,17 @@ export class SeaLife {
   onBlood?: (x: number, y: number, z: number, amount: number) => void;
   /** A manatee's nostrils broke the surface for a breath (for a splash and a puff). */
   onBreath?: (x: number, z: number, size: number) => void;
+  /** A frenzied shark thrashing at the surface: white water at (x, z), `size` its scale. */
+  onChurn?: (x: number, z: number, size: number) => void;
+  /** A frenzied shark's jaws snapping through the blood (it takes what floats there). */
+  onSnap?: (x: number, y: number, z: number) => void;
 
   constructor(
     private assets: AssetLibrary | null,
     private options: SeaLifeOptions,
   ) {
     this.group.name = 'sea-life';
-    this.herd = new Manatees(Math.max(1, options.count));
+    this.herd = new Manatees(Math.max(1, (options.manatees ?? options.count) + options.count));
     this.group.add(this.herd.mesh);
   }
 
@@ -203,7 +212,7 @@ export class SeaLife {
     root.add(body);
     root.rotation.order = 'YXZ';
     this.group.add(root);
-    const view: View = { id: a.id, species: a.species, root, body, mixer: null, swim: null, bite: null, herd: false, loading: true, speed: 0, last: null, phase: a.phase, roll: 0, jaw: 0, stroke: a.id, nod: 0, surfaced: false };
+    const view: View = { id: a.id, species: a.species, root, body, mixer: null, swim: null, bite: null, herd: false, loading: true, speed: 0, last: null, phase: a.phase, roll: 0, jaw: 0, stroke: a.id, nod: 0, surfaced: false, lunging: false, churn: 0 };
     this.views.set(a.id, view);
     const length = SPECIES[a.species].length * marineScale(a.id);
     const look = LOOKS[a.species];
@@ -267,11 +276,14 @@ export class SeaLife {
     camera.getWorldPosition(this.camPos);
     this.time += dt;
     const seconds = tick !== undefined ? tick * TICK_DT : this.time;
-    const near = animals
+    const inRange = animals
       .map((a) => ({ a, d: Math.hypot(a.x - this.camPos.x, a.y - this.camPos.y, a.z - this.camPos.z) }))
       .filter((e) => e.d < this.options.range)
-      .sort((x, y) => x.d - y.d)
-      .slice(0, this.options.count);
+      .sort((x, y) => x.d - y.d);
+    const near = [
+      ...inRange.filter((e) => !isManatee(e.a.species)).slice(0, this.options.count),
+      ...inRange.filter((e) => isManatee(e.a.species)).slice(0, this.options.manatees ?? this.options.count),
+    ];
     const keep = new Set(near.map((e) => e.a.id));
     for (const id of [...this.views.keys()]) if (!keep.has(id)) this.remove(id);
     this.herd.begin();
@@ -298,6 +310,9 @@ export class SeaLife {
       if (a.phase === MarinePhase.Feed) this.blood(a, 2.5);
       v.phase = a.phase;
     }
+    // Blown apart: nothing left to draw (sea-gore throws the pieces).
+    v.root.visible = a.phase !== MarinePhase.Burst;
+    if (!v.root.visible) return;
     const dead = a.phase === MarinePhase.Dead;
     v.roll += ((dead ? Math.PI : 0) - v.roll) * Math.min(1, dt * (dead ? 0.6 : 3));
     // Body: heading, nose up or down, a little bank into turns (from the yaw rate), belly up when dead.
@@ -307,19 +322,23 @@ export class SeaLife {
       v.root.rotation.y += Math.sin(this.time * 13 + a.id) * 0.38;
       v.root.rotation.z += Math.sin(this.time * 9.5 + a.id) * 0.22;
     }
+    if (a.phase === MarinePhase.Frenzy) this.frenzy(v, a, dt);
+    else v.lunging = false;
     const look = LOOKS[a.species];
     const pace = look?.pace ?? SPECIES[a.species].speed;
     const effort = Math.max(0, Math.min(1, v.speed / (pace * 2)));
-    const feeding = a.phase === MarinePhase.Feed;
+    const feeding = a.phase === MarinePhase.Feed || v.lunging;
     if (v.mixer) {
       if (v.swim) {
         // Strokes follow speed; a feeding shark thrashes; a leaping dolphin glides; the dead are still.
-        const rate = dead ? 0 : feeding ? 2.6 : a.phase === MarinePhase.Leap ? 0.35 : Math.max(0.5, Math.min(2.6, v.speed / pace));
+        const rate = dead ? 0 : feeding || a.phase === MarinePhase.Frenzy ? 2.6 : a.phase === MarinePhase.Leap ? 0.35 : Math.max(0.5, Math.min(2.6, v.speed / pace));
         v.swim.timeScale = rate;
       }
       if (v.bite) {
-        const open = a.phase === MarinePhase.Charge && v.speed > 4 ? 1 : 0;
-        const shut = a.phase === MarinePhase.Bite || feeding;
+        // Snapping open and shut through a lunge.
+        const snapping = v.lunging && Math.sin(this.time * 9 + a.id) > 0;
+        const open = (a.phase === MarinePhase.Charge && v.speed > 4) || snapping ? 1 : 0;
+        const shut = a.phase === MarinePhase.Bite || (feeding && !snapping);
         v.jaw += ((shut ? 0.35 : open) - v.jaw) * Math.min(1, dt * 10);
         v.bite.setEffectiveWeight(v.jaw);
       }
@@ -367,6 +386,30 @@ export class SeaLife {
       }
       v.surfaced = up;
     }
+  }
+
+  /** A frenzied shark: a lunge is its burst of speed; it thrashes its head, snaps, and churns the surface when up there. */
+  private frenzy(v: View, a: MarineSnapshot, dt: number): void {
+    const lunging = v.speed > 5;
+    if (lunging && !v.lunging) {
+      const m = this.mouth(a, FORWARD);
+      this.onSnap?.(m.x, m.y, m.z);
+      // Blood stirred up where it bites, as a slick at the surface it's lunging up through (a cloud down deep reads as murk from above).
+      this.bites++;
+      this.onBlood?.(m.x, WATER_LEVEL - 0.12, m.z, 0.5);
+    }
+    v.lunging = lunging;
+    if (lunging) {
+      v.root.rotation.y += Math.sin(this.time * 11 + a.id) * 0.22;
+      v.root.rotation.z += Math.sin(this.time * 8 + a.id) * 0.18;
+    }
+    // Thrashing at the surface through a lunge: white water (circling, only the fin cuts the surface).
+    v.churn -= dt;
+    if (!lunging || v.churn > 0 || a.y < WATER_LEVEL - 0.9) return;
+    v.churn = 0.22;
+    const m = this.mouth(a, FORWARD);
+    this.onChurn?.(m.x, m.z, 1);
+    this.onSnap?.(m.x, m.y, m.z);
   }
 
   private blood(a: MarineSnapshot, amount: number): void {

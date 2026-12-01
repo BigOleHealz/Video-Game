@@ -89,6 +89,17 @@ describe('manatees', () => {
     life.dispose();
   });
 
+  it('draws a whole group under its own cap, beside the other animals\' cap', () => {
+    const life = new SeaLife(null, { count: 1, range: 100, lod: 0, manatees: 5 });
+    const group = [0, 1, 2, 3, 4, 5].map((i) => manatee({ id: 30 + i, x: i * 2 }));
+    life.update([shark({ id: 1, z: -5 }), shark({ id: 2, z: -6 }), ...group], camera(), 1 / 60, 10);
+    // One shark (the nearer) and the five nearest manatees.
+    expect(life.drawn).toBe(6);
+    expect(life.jaws(1, new THREE.Vector3())).not.toBeNull();
+    expect(life.jaws(2, new THREE.Vector3())).toBeNull();
+    life.dispose();
+  });
+
   it('dips its head to graze, and splashes once when its nostrils break the surface', () => {
     const life = new SeaLife(null, { count: 5, range: 100, lod: 0 });
     const herd = life.group.getObjectByName('manatees') as THREE.Mesh;

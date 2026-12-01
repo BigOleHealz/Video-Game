@@ -1418,6 +1418,8 @@ https://creativecommons.org/licenses/by/4.0/
 
 Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (specular-glossiness converted to metal-roughness first) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
 
+Also planted in Caffè Lanterna's terrace troughs, window boxes and indoor pots (packages/client/src/lantern-cafe.ts).
+
 ## props/park/sago
 
 "Sago Palm, Game ready, Low poly, baked textures." by Valykor on Sketchfab
@@ -1454,6 +1456,8 @@ https://creativecommons.org/licenses/by/4.0/
 
 Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (decimated from 13.6k triangles) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
 
+Also planted in Caffè Lanterna's terrace troughs, window boxes and indoor pots (packages/client/src/lantern-cafe.ts).
+
 ## props/park/ixora
 
 "Realistic HD Chinese jungle geranium (6/10)" by PlantCatalog on Sketchfab
@@ -1462,6 +1466,8 @@ Licensed under CC Attribution 4.0 (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (jungle geranium is Ixora; decimated from 6.6k triangles) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+Also planted in Caffè Lanterna's terrace troughs, window boxes and indoor pots (packages/client/src/lantern-cafe.ts).
 
 ## marina-palm
 

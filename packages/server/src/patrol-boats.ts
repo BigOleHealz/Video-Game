@@ -22,7 +22,7 @@ import {
   VEHICLE_HEALTH,
   VehicleModel,
   WATER_LEVEL,
-  WRECK_RESPAWN_TICKS,
+  BOAT_WRECK_TICKS,
   type Rng,
   type Simulation,
   type VehicleState,
@@ -148,7 +148,7 @@ export class PatrolBoats {
           v.ai = false;
           v.occupant = 0;
           b.crew = [];
-          if (tick - at >= WRECK_RESPAWN_TICKS) this.remove(b);
+          if (tick - at >= BOAT_WRECK_TICKS) this.remove(b);
         } else this.boats.delete(b.id);
         continue;
       }

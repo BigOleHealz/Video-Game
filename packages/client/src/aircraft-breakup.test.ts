@@ -72,6 +72,34 @@ describe('aircraft breakup', () => {
     expect(f.p.y).toBeLessThan(WATER_LEVEL - 4);
   });
 
+  it('light wreckage floats at the surface, drifting to a stop and lying flat, before it goes down', () => {
+    const f = thrown(81, 2);
+    let floatedFor = 0;
+    let lowest = Infinity;
+    for (let i = 0; i < 60 * 40 && !sunk(f); i++) {
+      stepPiece(f, 1 / 60, 0.4, WATER_LEVEL, true, 20);
+      if (f.state === 'floating') {
+        floatedFor += 1 / 60;
+        lowest = Math.min(lowest, f.p.y);
+        expect(f.p.y).toBeGreaterThan(WATER_LEVEL);
+        expect(f.p.y).toBeLessThan(WATER_LEVEL + 0.4);
+      }
+    }
+    expect(floatedFor).toBeGreaterThan(19.9);
+    expect(floatedFor).toBeLessThan(20.1);
+    expect(lowest).toBeGreaterThan(WATER_LEVEL);
+    expect(sunk(f)).toBe(true);
+  });
+
+  it('a floating piece comes to rest lying flat and stops drifting', () => {
+    const f = thrown(82, 1);
+    for (let i = 0; i < 60 * 15; i++) stepPiece(f, 1 / 60, 0.4, WATER_LEVEL, true, 30);
+    expect(f.state).toBe('floating');
+    expect(Math.hypot(f.v.x, f.v.z)).toBeLessThan(0.05);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(f.q);
+    expect(Math.abs(up.y)).toBeGreaterThan(0.98);
+  });
+
   it('lies flat keeping its heading, right way up or upside down, whichever is nearer', () => {
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.4, 1.1, 2.8, 'YXZ'));
     const flat = flatAttitude(q, new THREE.Quaternion());
