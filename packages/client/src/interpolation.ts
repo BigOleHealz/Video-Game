@@ -73,8 +73,19 @@ export class SnapshotBuffer {
     for (const v of out) {
       const ea = a.vehicles.get(v.id);
       if (!ea) continue;
-      v.pitch = lerp(ea.pitch, v.pitch, t);
-      v.roll = lerp(ea.roll, v.roll, t);
+      // The short way round (a car rolling over passes ±π). A car that came to rest end over end is put back on its
+      // wheels the usual way round in one step (yaw, pitch and roll all turn by π: the same pose): no blend there.
+      if (Math.abs(angleDelta(ea.pitch, v.pitch)) > FLIP_JUMP || Math.abs(angleDelta(ea.yaw, v.yaw)) > FLIP_JUMP) {
+        const eb = b.vehicles.get(v.id);
+        if (t < 0.5) Object.assign(v, { yaw: ea.yaw, pitch: ea.pitch, roll: ea.roll });
+        else if (eb) v.yaw = eb.yaw;
+        continue;
+      }
+      v.pitch = lerpAngle(ea.pitch, v.pitch, t);
+      v.roll = lerpAngle(ea.roll, v.roll, t);
+      // A tank's turret turns smoothly too (the short way round), and its gun elevates.
+      if (v.turret !== undefined && ea.turret !== undefined) v.turret = ea.turret + Math.atan2(Math.sin(v.turret - ea.turret), Math.cos(v.turret - ea.turret)) * t;
+      if (v.gun !== undefined && ea.gun !== undefined) v.gun = lerp(ea.gun, v.gun, t);
     }
     return out;
   }
@@ -154,6 +165,13 @@ export class SnapshotBuffer {
 }
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+/** A body turning more than this between two snapshots (rad) has been re-said, not turned (a tumble's fastest is ~1). */
+const FLIP_JUMP = 2.5;
+
+function angleDelta(a: number, b: number): number {
+  return Math.atan2(Math.sin(b - a), Math.cos(b - a));
+}
 
 function lerpAngle(a: number, b: number, t: number): number {
   let d = (b - a) % (Math.PI * 2);

@@ -27,6 +27,21 @@ describe('drivers view', () => {
     expect(view.spares).toBe(0);
   });
 
+  it('drawing no cars then dropping spares leaves no driver bodies held', () => {
+    const view = new DriversView(null, new THREE.MeshBasicMaterial(), 4, 60, 3, 0, (_c, out) => out.identity());
+    view.update([car(100, 5), car(101, 9), car(102, 14)], camera);
+    view.update([], camera);
+    expect(view.drawn).toBe(0);
+    expect(view.spares).toBe(3);
+    view.dropSpares();
+    expect(view.spares).toBe(0);
+    // The next car gets a fresh body.
+    view.update([car(100, 5)], camera);
+    expect(view.drawn).toBe(1);
+    expect(view.group.children[0]!.children.length).toBe(1);
+    view.dispose();
+  });
+
   it('a car whose driver changed gets the new driver', () => {
     const view = new DriversView(null, new THREE.MeshBasicMaterial(), 4, 60, 3, 0, (_c, out) => out.identity());
     view.update([car(100, 5, 1)], camera);

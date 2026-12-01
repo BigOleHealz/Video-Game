@@ -5,6 +5,7 @@ import { STYLES, styleFor } from './car-styles';
 import { POLICE_LOOK } from '@game/shared';
 import { PED_CAST, POLICE_CAST } from './pedestrians-view';
 import { beheadBody, fitToRoof, headRise, HEADROOM, leanBody, MAX_LEAN, seatBody, slumpBody } from './seated-pose';
+import { releaseClone } from './release';
 
 /**
  * The two officers drawn in a police boat (marine.ts draws it as the patrol RHIB), in its frame (the waterline
@@ -166,7 +167,7 @@ export class DriversView {
       this.spare.set(seat.look, list);
       this.spareCount++;
     } else {
-      seat.root.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
+      releaseClone(seat.root);
     }
   }
 
@@ -210,11 +211,16 @@ export class DriversView {
     this.drawn = near.length;
   }
 
-  dispose(): void {
-    for (const id of [...this.seated.keys()]) this.remove(id);
-    for (const list of this.spare.values()) for (const body of list) body.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
+  /** Frees the bodies held for reuse (dispose, and the perf soak's like-for-like heap reading). */
+  dropSpares(): void {
+    for (const list of this.spare.values()) for (const body of list) releaseClone(body);
     this.spare.clear();
     this.spareCount = 0;
+  }
+
+  dispose(): void {
+    for (const id of [...this.seated.keys()]) this.remove(id);
+    this.dropSpares();
     this.capsule.dispose();
   }
 }

@@ -1,6 +1,8 @@
 import {
   PUNCH_WINDUP,
   buildSidewalks,
+  parkWalks,
+  VENDOR,
   CHEETAH,
   isDead,
   createRng,
@@ -60,6 +62,10 @@ export interface ErrandSpot {
   yaw: number;
   building: string;
 }
+
+/** Lantern Park's coconut vendor: their body from the street cast, and how long until they're back after being killed (2 min). */
+const VENDOR_LOOK = 8;
+const VENDOR_RETURN_TICKS = 120 * 30;
 
 /** Seconds a frightened pedestrian keeps running. */
 const FLEE_TICKS = 8 * 30;
@@ -198,6 +204,9 @@ export class Pedestrians {
 
   /** Shopfronts and the like on the sidewalk graph, where people go on errands and linger. */
   readonly spots: ErrandSpot[];
+  /** Whether the layout has Lantern Park, whose coconut cart has a vendor (back on duty a while after being killed). */
+  private readonly hasPark: boolean;
+  private vendor = { id: 0, returnAt: 0 };
   /** Its own stream, so a room with officers on the beat walks everyone else exactly as one without. */
   private readonly beatRng: Rng;
 
@@ -210,11 +219,16 @@ export class Pedestrians {
   ) {
     this.nodes = buildSidewalks(sim.layout);
     this.spots = errandSpots(sim.layout, this.nodes);
+    // Lantern Park's walks join the graph (where the layout has the park), with places to stop along them.
+    const park = parkWalks(this.nodes);
+    for (const s of park) this.spots.push({ from: s.from, to: s.to, s: s.s, yaw: s.yaw, building: `lantern-park-${s.name}` });
+    this.hasPark = park.length > 0;
     this.rng = createRng(seed);
     this.beatRng = createRng(seed + 41);
   }
 
   populate(): void {
+    if (this.hasPark && !this.vendor.id) this.vendor.id = this.post(VENDOR.x, VENDOR.z, VENDOR.yaw, VENDOR_LOOK);
     for (let tries = 0; this.peds.size - this.posts < this.count && tries < this.count * 20; tries++) this.spawn(this.rng.int(0, this.nodes.length), false);
   }
 
@@ -571,6 +585,13 @@ export class Pedestrians {
   }
 
   step(tick: number): void {
+    if (this.vendor.id && (this.peds.get(this.vendor.id)?.health ?? 0) <= 0) {
+      this.vendor.id = 0;
+      this.vendor.returnAt = tick + VENDOR_RETURN_TICKS;
+    } else if (!this.vendor.id && this.vendor.returnAt && tick >= this.vendor.returnAt) {
+      this.vendor.returnAt = 0;
+      this.vendor.id = this.post(VENDOR.x, VENDOR.z, VENDOR.yaw, VENDOR_LOOK);
+    }
     const seconds = tick * TICK_DT;
     for (const p of this.peds.values()) {
       if (p.health <= 0) {

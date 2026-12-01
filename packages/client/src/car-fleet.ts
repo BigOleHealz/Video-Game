@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attribute, exp2, float, floor, instancedDynamicBufferAttribute, mod, positionGeometry, positionLocal, sin, smoothstep, step, vec3 } from 'three/tsl';
-import { CHEETAH, Dent, DENT_FULL, paneAt, shatteredMask, Wheel } from '@game/shared';
+import { BODY_PIVOT, CHEETAH, Dent, DENT_FULL, offWheels, paneAt, shatteredMask, Wheel } from '@game/shared';
 import { cabinFor, CHEETAH_STYLE, type CarStyle } from './car-styles';
 
 export interface CarPose {
@@ -116,7 +116,6 @@ export const CAR_CULL_RADIUS = 6;
 const WARM_FRAMES = 3;
 const WARM_DEPTH = -1000;
 const CULL_RADIUS = CAR_CULL_RADIUS;
-const BODY_PIVOT = 0.45;
 /** Wrecks: every part darkened to burnt metal. */
 const BURNT = new THREE.Color(0x161412);
 /** The Cheetah model's fake contact shadow: a quad wider and longer than the car, so it must not set the fit. */
@@ -612,6 +611,8 @@ export class CarFleet {
       this.q.setFromEuler(this.e.set(tilt?.pitch ?? 0, car.yaw, tilt?.roll ?? 0, 'YXZ'));
       this.base.compose(this.p.set(car.x, car.y, car.z), this.q, this.one);
       this.bodyMatrix(car, this.m);
+      // Off its wheels (thrown over by a blast) the wheels go round with the body; on them they stay on the road.
+      if (offWheels({ pitch: car.pitch ?? 0, roll: car.roll ?? 0 })) this.base.copy(this.m);
       const turns = this.roll(car, dt);
       const paint = car.police ? POLICE_PAINT : this.style.repaint ? paintFor(car.id) : ORIGINAL;
       const d = car.dents;

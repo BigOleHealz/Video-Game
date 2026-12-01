@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { boatSpec, VehicleModel } from '@game/shared';
+import * as THREE from 'three/webgpu';
+import { boatSpec, VehicleModel, WATER_LEVEL } from '@game/shared';
 import { hullCovers } from './water/hull-mask';
-import { HULL_WATERLINE, POLICE_HULL, waterlineFootprint } from './marine';
+import { HULL_WATERLINE, POLICE_HULL, waterlineFootprint, wreckPose } from './marine';
 
 describe('the water mask follows each hull drawing’s waterline', () => {
   it('is narrower than the collision box for every hull, so no hole shows the seabed beside it', () => {
@@ -24,5 +25,49 @@ describe('the water mask follows each hull drawing’s waterline', () => {
     expect(hullCovers(f, ...p(0, -4.6))).toBe(false);
     expect(hullCovers(f, ...p(0.6, -3.6))).toBe(false);
     expect(hullCovers(f, ...p(1.3, 0))).toBe(false);
+  });
+});
+
+describe('wreckPose', () => {
+  const spec = boatSpec({ model: VehicleModel.Paloma });
+  const slope = (x: number) => -7 + 0.12 * x; // a seabed rising toward +x
+  const flat = () => -6;
+
+  it('never takes the keel below the seabed, at any moment of the sinking', () => {
+    for (const [name, floor] of [['flat', flat], ['slope', (x: number) => slope(x)]] as const) {
+      for (let i = 0; i <= 40; i++) {
+        const p = wreckPose(i / 40, spec, 0, 0, 0.7, floor);
+        const o = new THREE.Object3D();
+        o.position.set(0, WATER_LEVEL - p.drop, 0);
+        o.rotateY(0.7);
+        o.rotateX(-p.trim);
+        o.rotateZ(p.list);
+        o.updateMatrix();
+        for (const [lx, lz] of [[0, 0], [spec.halfWidth * 0.8, spec.halfLength * 0.8], [-spec.halfWidth * 0.8, -spec.halfLength * 0.8]] as const) {
+          const w = new THREE.Vector3(lx, spec.keel - WATER_LEVEL, lz).applyMatrix4(o.matrix);
+          expect(w.y, `${name} t=${i / 40}`).toBeGreaterThanOrEqual(floor(w.x) - 0.06);
+        }
+      }
+    }
+  });
+
+  it('comes to rest on the bottom, lying along the slope, and stays put', () => {
+    const a = wreckPose(1, spec, 0, 0, 0, (x) => slope(x));
+    const b = wreckPose(5, spec, 0, 0, 0, (x) => slope(x));
+    expect(b).toEqual(a);
+    expect(a.settled).toBeCloseTo(1, 5);
+    // The bow (-Z) is on level ground across x, so it lies level front to back.
+    expect(Math.abs(a.trim)).toBeLessThan(0.05);
+    expect(a.drop).toBeLessThan(7);
+  });
+
+  it('goes down monotonically and stops short of the old fixed depth in shallow water', () => {
+    let last = 0;
+    for (let i = 0; i <= 30; i++) {
+      const d = wreckPose(i / 30, spec, 0, 0, 0, () => -3).drop;
+      expect(d).toBeGreaterThanOrEqual(last - 1e-9);
+      last = d;
+    }
+    expect(last).toBeLessThan(3);
   });
 });
