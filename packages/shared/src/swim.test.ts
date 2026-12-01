@@ -85,6 +85,21 @@ describe('swimming', () => {
     sim.dispose();
   });
 
+  it('Shift (Sprint with Dive) descends instead of sprint-swimming, and Sprint alone still sprints', () => {
+    const a = intoWater();
+    const x0 = a.sim.players.get(1)!.x;
+    const sprint = a.run(east(Buttons.Sprint), 60);
+    const sprinted = sprint.x - x0;
+    expect(sprinted / 2).toBeGreaterThan(SWIM_SPEED * 1.1);
+    a.sim.dispose();
+    const b = intoWater();
+    const y0 = b.sim.players.get(1)!.x;
+    const dived = b.run(east(Buttons.Sprint | Buttons.Dive), 60);
+    expect(swimDepth(dived)).toBeGreaterThan(1.5);
+    expect((dived.x - y0) / 2).toBeLessThan(SWIM_SPEED * 1.1);
+    b.sim.dispose();
+  });
+
   it('dives on C, holds the depth it is left at, and rises on Space', () => {
     const { sim, run } = intoWater();
     run(east(), 60);
