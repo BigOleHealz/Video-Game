@@ -76,6 +76,7 @@ const BUTTON_CSS = `
 .snd.off{color:#ffd27a;border-color:#ffd27a}
 .snd.radio{top:calc(env(safe-area-inset-top) + 134px)}
 .snd.radio[hidden]{display:none}
+@media (pointer:coarse) and (max-height:500px){.snd{top:calc(env(safe-area-inset-top) + 20px);right:calc(env(safe-area-inset-right) + 80px)}.snd.radio{top:calc(env(safe-area-inset-top) + 52px)}}
 .snd-debug{position:fixed;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 164px);z-index:12;max-width:300px;font:500 10px ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.6);padding:6px;border-radius:6px;white-space:pre-wrap;pointer-events:none}
 `;
 
