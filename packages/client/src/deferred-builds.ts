@@ -7,8 +7,12 @@ export interface DeferredBuilds {
   readonly pending: number;
   /** Builds finished, with their material and the main-thread milliseconds each took (the last 200, for `__game`). */
   readonly log: readonly { material: string; object: string; ms: number; at: number }[];
-  /** Turns the deferral on (it starts off, so the world's first frames build as before, under the loading screen). */
-  enable(): void;
+  /**
+   * Turns the deferral on for meshes drawn as part of `scene` (it starts off, so the world's first frames build as
+   * before, under the loading screen). Renders of other scenes (sky and interior light bakes, the map) build at once:
+   * they render once and must come out whole.
+   */
+  enable(scene: THREE.Object3D): void;
   /** Puts the renderer's synchronous builds back. */
   dispose(): void;
 }
@@ -85,7 +89,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     _nodes?: NodeManagerLike;
   };
   const log: { material: string; object: string; ms: number; at: number }[] = [];
-  const state = { pending: 0, enabled: false };
+  const state = { pending: 0, scene: null as unknown };
   const original = r._renderObjectDirect;
   const objects = r._objects;
   const nodes = r._nodes;
@@ -199,7 +203,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
    */
   const wrapped: DrawFn = function (object, material, scene, camera, lightsNode, group, clippingContext, passId) {
     const renderObject = objects.get(object, material, scene, camera, lightsNode, rr._currentRenderContext, clippingContext, passId) as RenderObjectLike & Record<string, unknown>;
-    if (state.enabled && !object.isQuadMesh && !built.has(renderObject)) {
+    if (scene === state.scene && !object.isQuadMesh && !built.has(renderObject)) {
       if (nodes.get(renderObject).nodeBuilderState === undefined && !nodes.nodeBuilderCache.has(renderObject.initialCacheKey)) {
         if (!queued.has(renderObject)) {
           queued.add(renderObject);
@@ -242,7 +246,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   return {
     get pending() { return state.pending; },
     log,
-    enable: () => { state.enabled = true; },
+    enable: (scene) => { state.scene = scene; },
     dispose: () => {
       r._renderObjectDirect = original;
       cancelAnimationFrame(raf);

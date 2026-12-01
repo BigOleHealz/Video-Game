@@ -1933,7 +1933,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     frameStats.push(now, now - last);
     // The first frames (under the loading screen) build every shader in view at once, as fast as possible; after that,
     // a shader met mid-game builds in the background a few ms a frame (deferred-builds.ts).
-    if (++framesDrawn === 120) shaderBuilds.enable();
+    // `?builds=sync` keeps every build in its frame (to compare); `?builds=now` defers from the first frame (to debug).
+    if (++framesDrawn === (params.get('builds') === 'now' ? 1 : 120) && params.get('builds') !== 'sync') shaderBuilds.enable(world.scene);
     // Allow catching up a few input samples after a slow frame, but not a long stall (tab in background).
     const frameDt = debug.fixedDt ?? Math.min(0.25, (now - last) / 1000);
     last = now;

@@ -35,6 +35,28 @@ const [, , url, label = 'run', gpu] = process.argv;
     requestAnimationFrame(tick);
     new PerformanceObserver((l) => { for (const e of l.getEntries()) w.__cross.longtasks.push([e.startTime, e.duration]); }).observe({ type: 'longtask', buffered: false });
   });
+  // TRACE=1: record every synchronous node build (the kind that stalls a frame) with its material and call stack.
+  if (process.env.TRACE) {
+    await page.evaluate(() => {
+      const w = window;
+      w.__syncBuilds = [];
+      const backend = w.__game.renderer.backend;
+      const create = backend.createNodeBuilder.bind(backend);
+      backend.createNodeBuilder = (object, renderer) => {
+        const builder = create(object, renderer);
+        const build = builder.build.bind(builder);
+        builder.build = () => {
+          const t = performance.now();
+          const r = build();
+          const ms = performance.now() - t;
+          const stack = new Error().stack.split('\n').slice(2, 16).map((l) => l.trim().replace(/^at /, '').replace(/\(?https?:\/\/[^)]*\/assets\//, '(')).join(' < ');
+          w.__syncBuilds.push({ at: Math.round(t), ms: Math.round(ms * 10) / 10, material: builder.material?.name || builder.material?.type || (builder.compute ? 'compute' : '?'), object: object?.name || object?.type || '', z: Math.round(w.__game.self?.z ?? 0), stack });
+          return r;
+        };
+        return builder;
+      };
+    });
+  }
   const t0 = await page.evaluate(() => performance.now());
   await cdp.send('Profiler.start');
   await page.mouse.click(640, 360).catch(() => {});
@@ -78,6 +100,7 @@ const [, , url, label = 'run', gpu] = process.argv;
   const { profile } = await cdp.send('Profiler.stop');
   const data = await page.evaluate(() => { window.__cross.stop = true; return window.__cross; });
   const builds = await page.evaluate(() => window.__game?.shaderBuilds ?? null);
+  const syncBuilds = await page.evaluate(() => window.__syncBuilds ?? null);
   const frames = data.frames.slice(2);
   const dts = frames.map((f) => f[1]).sort((a, b) => a - b);
   const pct = (p) => dts[Math.min(dts.length - 1, Math.floor(p * dts.length))];
@@ -104,13 +127,25 @@ const [, , url, label = 'run', gpu] = process.argv;
   };
   const spikes = frames.filter((f) => f[1] > 50).sort((a, b) => b[1] - a[1]).slice(0, 12)
     .map((f) => ({ ms: Math.round(f[1]), z: Math.round(f[2]), x: Math.round(f[3]), ...attribute(f[0] - f[1], f[0]) }));
+  /** Synchronous builds grouped by call stack, heaviest first, with a few example materials and where they happened. */
+  const groupStacks = (list) => {
+    const m = new Map();
+    for (const b of list) {
+      const g = m.get(b.stack) ?? { n: 0, ms: 0, examples: [] };
+      g.n++;
+      g.ms += b.ms;
+      if (g.examples.length < 6) g.examples.push(`${b.material} / ${b.object} ${b.ms}ms z${b.z}`);
+      m.set(b.stack, g);
+    }
+    return [...m].sort((a, b) => b[1].ms - a[1].ms).slice(0, 10).map(([stack, g]) => ({ n: g.n, ms: Math.round(g.ms), examples: g.examples, stack }));
+  };
   // Frame times by stretch of road.
   const zones = [['mainland', 36, -60], ['causeway', -60, -152], ['harbor key', -152, -400]];
   const byZone = zones.map(([n, a, b]) => {
     const fs = frames.filter((f) => f[2] <= a && f[2] > b).map((f) => f[1]);
     return { zone: n, frames: fs.length, max: Math.round(Math.max(0, ...fs)), over50: fs.filter((d) => d > 50).length, over100: fs.filter((d) => d > 100).length, sumOver33: Math.round(fs.filter((d) => d > 33.4).reduce((s, d) => s + d, 0)) };
   });
-  const out = { label, backend, url, endZ: Math.round(z), frames: frames.length, p50: pct(0.5)?.toFixed(1), p95: pct(0.95)?.toFixed(1), p99: pct(0.99)?.toFixed(1), max: Math.round(dts.at(-1)), over50: dts.filter((d) => d > 50).length, over100: dts.filter((d) => d > 100).length, longtasks: data.longtasks.length, longtaskMs: Math.round(data.longtasks.reduce((s, l) => s + l[1], 0)), byZone, whole: attribute(t0, Infinity), spikes, shaderBuilds: builds && { pending: builds.pending, count: builds.log.length, totalMs: Math.round(builds.log.reduce((a, b) => a + b.ms, 0)), worst: [...builds.log].sort((a, b) => b.ms - a.ms).slice(0, 15) } };
+  const out = { label, backend, url, endZ: Math.round(z), frames: frames.length, p50: pct(0.5)?.toFixed(1), p95: pct(0.95)?.toFixed(1), p99: pct(0.99)?.toFixed(1), max: Math.round(dts.at(-1)), over50: dts.filter((d) => d > 50).length, over100: dts.filter((d) => d > 100).length, longtasks: data.longtasks.length, longtaskMs: Math.round(data.longtasks.reduce((s, l) => s + l[1], 0)), byZone, whole: attribute(t0, Infinity), spikes, shaderBuilds: builds && { pending: builds.pending, count: builds.log.length, totalMs: Math.round(builds.log.reduce((a, b) => a + b.ms, 0)), worst: [...builds.log].sort((a, b) => b.ms - a.ms).slice(0, 15) }, syncBuilds: syncBuilds && { count: syncBuilds.length, totalMs: Math.round(syncBuilds.reduce((a, b) => a + b.ms, 0)), byStack: groupStacks(syncBuilds) } };
   console.log(JSON.stringify(out, null, 1));
   await browser.close();
 })();

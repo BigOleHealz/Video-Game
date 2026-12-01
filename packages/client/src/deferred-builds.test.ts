@@ -61,9 +61,10 @@ function fakeRenderer() {
   return { r, state, seen, renderer: r as unknown as THREE.WebGPURenderer };
 }
 
+const SCENE = { isScene: true };
 const mesh = (name: string) => ({ name, parent: {}, geometry: { drawRange: {} } });
 const draw = (r: ReturnType<typeof fakeRenderer>['r'], object: ReturnType<typeof mesh>, material: { name: string; side: number }) =>
-  (r._renderObjectDirect as unknown as (...a: unknown[]) => void)(object, material, {}, {}, {}, null, null, 'default');
+  (r._renderObjectDirect as unknown as (...a: unknown[]) => void)(object, material, SCENE, {}, {}, null, null, 'default');
 /** Lets queued builds run: three frames per stage is plenty. */
 const frames = async (n: number) => { for (let i = 0; i < n; i++) await vi.advanceTimersByTimeAsync(16); };
 
@@ -90,7 +91,7 @@ describe('deferShaderBuilds', () => {
   it('skips a mesh whose shader is not built, builds it in the background, then draws it', async () => {
     const { r, renderer } = fakeRenderer();
     const builds = deferShaderBuilds(renderer);
-    builds.enable();
+    builds.enable(SCENE as never);
     const m = mesh('a');
     const mat = { name: 'stucco', side: 0 };
     draw(r, m, mat);
@@ -108,7 +109,7 @@ describe('deferShaderBuilds', () => {
   it('draws at once a mesh whose shader another mesh already built', async () => {
     const { r, renderer } = fakeRenderer();
     const builds = deferShaderBuilds(renderer);
-    builds.enable();
+    builds.enable(SCENE as never);
     const mat = { name: 'stucco', side: 0 };
     draw(r, mesh('a'), mat);
     await frames(20);
@@ -121,7 +122,7 @@ describe('deferShaderBuilds', () => {
   it('builds with the render target, MRT, context and side of the pass that met the mesh, and puts the real ones back between slices', async () => {
     const { r, state, seen, renderer } = fakeRenderer();
     const builds = deferShaderBuilds(renderer);
-    builds.enable();
+    builds.enable(SCENE as never);
     state.target = 'scene-pass-target';
     state.mrt = 'scene-pass-mrt';
     r._currentRenderContext = 'scene-pass-context';
@@ -142,10 +143,20 @@ describe('deferShaderBuilds', () => {
     builds.dispose();
   });
 
+  it('builds at once a mesh drawn in another scene (a light bake)', () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    (r._renderObjectDirect as unknown as (...a: unknown[]) => void)(mesh('sky'), { name: 'sky', side: 0 }, { isScene: true }, {}, {}, null, null, 'default');
+    expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    expect(builds.pending).toBe(0);
+    builds.dispose();
+  });
+
   it('never defers a full-screen pass', () => {
     const { r, renderer } = fakeRenderer();
     const builds = deferShaderBuilds(renderer);
-    builds.enable();
+    builds.enable(SCENE as never);
     draw(r, Object.assign(mesh('quad'), { isQuadMesh: true }), { name: 'output', side: 0 });
     expect(r.backend.draw).toHaveBeenCalledTimes(1);
     builds.dispose();
