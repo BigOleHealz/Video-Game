@@ -34,7 +34,7 @@ describe('knockable props', () => {
   it('are the beach sunbeds (two loungers and an umbrella a set), the hoop, the net, the club furniture and every street lamp, ids in order', () => {
     const props = knockableProps(CITY);
     expect(props).toHaveLength(BEACH_SETS.length * 3 + 2 + CLUB_LOOSE.length + streetLamps(CITY).length + streetFurniture(CITY).length + signalPoses(CITY).length + palmTrees(CITY).length);
-    expect(CLUB_LOOSE.length).toBe(4 + 3 + 4 + 1); // stools, daybeds, sofas, the bar-side table
+    expect(CLUB_LOOSE.length).toBe(4 + 3 + 4 + 1 + 5 + 1 + 2 + 3); // stools, daybeds, sofas, the bar-side table, planters, the DJ booth, its speakers, cabanas
     props.forEach((p, i) => expect(p.id).toBe(i));
     expect(props.filter((p) => p.kind === PropKind.Umbrella)).toHaveLength(BEACH_SETS.length);
     expect(props.filter((p) => p.kind === PropKind.Hoop)).toHaveLength(1);
@@ -303,6 +303,66 @@ describe('the Beach Club', () => {
     // Out over the pool: it ends up in the water, down on the pool's floor side.
     const wet = tumblePose(simulateKnock(stool, { at: 4, vx: 6, vz: 0 }, ground), 99, pose());
     expect(wet.y).toBeLessThan(0);
+  });
+});
+
+describe('the Beach Club, smashed up', () => {
+  const kinds = (sim: Simulation, k: PropKind) => sim.props.props.filter((p) => p.kind === k);
+
+  it('a car rolls up the stage step and knocks the DJ booth and a speaker', () => {
+    const sim = new Simulation(CITY);
+    const booth = kinds(sim, PropKind.Booth)[0]!;
+    const v = createVehicle(1, booth.x, booth.z + 7, 0); // facing -Z, north across the dance floor
+    v.speed = 8;
+    sim.setVehicle(v);
+    const car = sim.vehicles.get(1)!;
+    let onStage = 0;
+    for (let i = 0; i < 90; i++) {
+      sim.driveAI(car, { throttle: 0.3, steer: 0 }, TICK_DT);
+      onStage = Math.max(onStage, car.y);
+    }
+    expect(onStage).toBeGreaterThan(CLUB_DECK.y + 0.2); // it climbed onto the stage, which is no longer a wall
+    expect(sim.props.isStanding(booth.id)).toBe(false);
+  });
+
+  it('a car knocks a planter at the deck edge, but only at a real push', () => {
+    for (const [speed, down] of [[1.5, false], [9, true]] as const) {
+      const sim = new Simulation(CITY);
+      const planter = kinds(sim, PropKind.Planter)[1]!;
+      const v = createVehicle(1, planter.x, planter.z + 8, 0);
+      v.speed = speed;
+      sim.setVehicle(v);
+      const car = sim.vehicles.get(1)!;
+      for (let i = 0; i < 50; i++) sim.driveAI(car, { throttle: speed > 5 ? 0.3 : 0, steer: 0 }, TICK_DT);
+      expect(sim.props.isStanding(planter.id)).toBe(!down);
+    }
+  });
+
+  it('a cabana comes down whole under a hit, and the tank brings it down at a crawl', () => {
+    for (const [tank, speed, down] of [[false, 2, false], [false, 12, true], [true, 1, true]] as const) {
+      const sim = new Simulation(CITY);
+      const cabana = kinds(sim, PropKind.Cabana)[0]!;
+      const v = createVehicle(1, cabana.x + 7, cabana.z + 1.45, Math.PI / 2); // along the cabana's east post, heading west
+      v.speed = speed;
+      if (tank) {
+        v.model = VehicleModel.Tank;
+        v.turret = 0;
+        v.gun = 0;
+      }
+      sim.setVehicle(v);
+      const car = sim.vehicles.get(1)!;
+      for (let i = 0; i < 120; i++) sim.driveAI(car, { throttle: tank ? 1 : speed > 5 ? 0.3 : 0, steer: 0 }, TICK_DT);
+      expect(sim.props.isStanding(cabana.id), `${tank ? 'tank' : 'car'} at ${speed}`).toBe(!down);
+    }
+  });
+
+  it('a knocked cabana tumbles from the deck and settles on it', () => {
+    const cabana = knockableProps(CITY).find((p) => p.kind === PropKind.Cabana)!;
+    const frames = simulateKnock(cabana, { at: 4, vx: -6, vz: 0 }, ground);
+    const rest = tumblePose(frames, 99, pose());
+    expect(rest.x).toBeLessThan(cabana.x - 1);
+    expect(rest.y).toBeGreaterThan(CLUB_DECK.y - 0.5);
+    expect(rest.y).toBeLessThan(CLUB_DECK.y + 2);
   });
 });
 
