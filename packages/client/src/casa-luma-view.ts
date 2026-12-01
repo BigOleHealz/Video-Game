@@ -140,7 +140,7 @@ export class CasaLumaView {
       farHedge: m.plain(0x5f7a4a, { roughness: 0.9 }),
       lawn: kit?.materials.get('grass') ?? m.plain(0x6c8f4a, { roughness: 0.95 }),
     };
-    this.wallMats = { travertine: M.travertine, hedge: M.hedge };
+    this.wallMats = { travertine: M.travertine, hedge: M.hedge, bronze: M.bronze };
     this.onyx = m.surface('onyx', 0xe0b070, { color: 0xffe2b8, roughness: 0.15, emissive: 0xffa850, emissiveIntensity: 0.35, backlit: true });
     const glass = m.plain(0x7d9396, { roughness: 0.02, metalness: 0.55 });
     Object.assign(glass, { transparent: true, opacity: 0.36, depthWrite: false });
