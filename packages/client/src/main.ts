@@ -430,7 +430,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   }
   // Inside the club (where the layout has it walk-in): the room, its dancers and patrons, built as you come near.
   const clubInterior = layout.buildings.some((b) => b.id === LUCERO.id && b.open)
-    ? new ClubInteriorView(haveAssets ? assets : null, { lights: profile.tier === 'low' ? 0 : 3, tier: profile.tier === 'low' ? 0 : profile.tier === 'medium' ? 1 : 2, textureSize: profile.kitTextureSize, lod: profile.tier === 'low' ? 1 : 0, environment: { load: () => interiorLight.load('music-hall'), intensity: profile.tier === 'low' ? CLUB_ENV_LOW : CLUB_ENV } })
+    ? new ClubInteriorView(haveAssets ? assets : null, { lights: profile.tier === 'low' ? 0 : 3, tier: profile.tier === 'low' ? 0 : profile.tier === 'medium' ? 1 : 2, textureSize: profile.kitTextureSize, lod: profile.tier === 'low' ? 2 : 0, environment: { load: () => interiorLight.load('music-hall'), intensity: profile.tier === 'low' ? CLUB_ENV_LOW : CLUB_ENV } })
     : null;
   if (clubInterior) {
     world.scene.add(clubInterior.group);
@@ -558,7 +558,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     world.scene.add(avatar);
     const holder = avatar;
     if (haveAssets && assets.has(PLAYER_MODEL)) {
-      void assets.instantiate(PLAYER_MODEL).then((model) => {
+      void assets.instantiate(PLAYER_MODEL, profile.tier === 'low' ? 2 : 0).then((model) => {
         model.traverse((o) => { o.castShadow = true; });
         if (avatars.get(id) !== holder) return;
         holder.add(model);
@@ -699,10 +699,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
   const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
+  /** People's LOD: Low draws the one with half-size textures (the same mesh as Medium's). */
+  const personLod = profile.tier === 'high' ? 0 : profile.tier === 'low' ? 2 : 1;
   const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
   // The Beach Club's party is drawn on top of the street's people: a phone draws the nearest few, without shadows.
   const partyLimit = profile.tier === 'low' ? 18 : profile.tier === 'high' ? 34 : 24;
-  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, profile.tier === 'high' ? 0 : 1, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low');
+  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, personLod, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low');
   pedView.infectedShadows = profile.tier !== 'low';
   world.scene.add(pedView.group);
   // Officers carry the sidearm, posed like a player's.
@@ -713,7 +715,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Traffic drivers seated in their cars: posed once, no mixer, so cheaper than walkers. */
   const driverLimit = profile.tier === 'low' ? 4 : profile.tier === 'high' ? 10 : 8;
   const driverRange = profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60;
-  const drivers = new DriversView(haveAssets ? assets : null, placeholderMaterial, driverLimit, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (car, out) => fleet.bodyMatrix(car, out), profile.carStyles, (car) => fleets[styleIndexFor(car.id, car.police, profile.carStyles)]?.roof.y ?? Infinity, (car) => {
+  const drivers = new DriversView(haveAssets ? assets : null, placeholderMaterial, driverLimit, driverRange, pedCast, personLod, (car, out) => fleet.bodyMatrix(car, out), profile.carStyles, (car) => fleets[styleIndexFor(car.id, car.police, profile.carStyles)]?.roof.y ?? Infinity, (car) => {
     // The seat of the fleet the car is drawn in: the first style's until its own model is in (as for players, below).
     const f = styleIndexFor(car.id, car.police, profile.carStyles);
     return driverFit(stylesFor(profile.carStyles)[fleets[f]?.loaded ? f : 0]!);
@@ -725,7 +727,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const carGlass = new CarGlassView(profile.tier, (car, out) => fleet.bodyMatrix(car, out), (car) => cabinFor(styleFor(car.id, !!car.police, profile.carStyles)));
   world.scene.add(carGlass.group);
   // The officers in police boats: two to a boat, carried with the hull marine.ts draws (a crew pose's id is its boat's, or its negation for the second officer).
-  const boatCrewView = new DriversView(haveAssets ? assets : null, placeholderMaterial, 6, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (crew, out) => marine.matrixOf(Math.abs(crew.id), out), profile.carStyles, () => Infinity, boatCrewSeat);
+  const boatCrewView = new DriversView(haveAssets ? assets : null, placeholderMaterial, 6, driverRange, pedCast, personLod, (crew, out) => marine.matrixOf(Math.abs(crew.id), out), profile.carStyles, () => Infinity, boatCrewSeat);
   world.scene.add(boatCrewView.group);
   /** Police helicopters, with a real searchlight on tiers that have lights. */
   const heliView = new HeliView(haveAssets ? assets : null, placeholderMaterial, profile.tier !== 'low', profile.tier === 'high' ? 0 : 1);
@@ -1476,7 +1478,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       if (!Number.isFinite(profile.maxCars) || !haveAssets) return Infinity;
       const heaviest = (models: string[], lod: number) => Math.max(0, ...models.map((m) => assets.triangles(m, lod)));
       const people = [...PED_CAST.slice(0, pedCast), ...POLICE_CAST].map((c) => c.model);
-      const characterLod = profile.tier === 'high' ? 0 : 1;
+      const characterLod = personLod;
       const cars = profile.maxCars * heaviest(stylesFor(profile.carStyles).map((st) => st.model), profile.carLod) * 2;
       return cars + pedLimit * heaviest(people, characterLod) * 2 + driverLimit * heaviest(people, characterLod);
     },
