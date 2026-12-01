@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { mix, mrt, normalView, output, pass, renderOutput, uniform, vec4 } from 'three/tsl';
+import { mix, mrt, normalView, output, pass, renderOutput, saturation, uniform, vec4 } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
@@ -23,6 +23,19 @@ export function aoTargets(): ReturnType<typeof mrt> {
 const AO_STRENGTH = 0.75;
 const DAY_BLOOM_THRESHOLD = 20;
 const NIGHT_BLOOM_THRESHOLD = 1.2;
+/**
+ * The daytime grade, applied to the display image after tone mapping: +15% saturation and slightly deeper midtones
+ * (a gamma over 1). It fades out with the night factor so dusk and night keep their own colour (the lamps and the
+ * night sky are already saturated). +30% was tried and turned the palms lime green.
+ */
+export const DAY_SATURATION = 1.15;
+export const DAY_MIDTONE_GAMMA = 1.1;
+
+/** The grade's saturation and gamma for a night factor (0 day .. 1 night). Neutral (1, 1) at full night. */
+export function gradeFor(night: number): { saturation: number; gamma: number } {
+  const day = 1 - Math.min(1, Math.max(0, night));
+  return { saturation: 1 + (DAY_SATURATION - 1) * day, gamma: 1 + (DAY_MIDTONE_GAMMA - 1) * day };
+}
 
 export interface Frame {
   render(): void;
@@ -58,6 +71,8 @@ export function createFrame(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
   let color = scenePass.getTextureNode('output');
   let image: THREE.Node<'vec4'> = color;
   const aoStrength = uniform(AO_STRENGTH);
+  const gradeSat = uniform(DAY_SATURATION);
+  const gradeGamma = uniform(DAY_MIDTONE_GAMMA);
   if (profile.ssao) {
     scenePass.setMRT(aoTargets());
     color = scenePass.getTextureNode('output');
@@ -78,7 +93,9 @@ export function createFrame(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
   if (profile.antialias) {
     // SMAA works on the display image, so tone map and convert first.
     pipeline.outputColorTransform = false;
-    const aa = smaa(renderOutput(image));
+    const shown = renderOutput(image);
+    const graded = vec4(saturation(shown.rgb, gradeSat).clamp(0, 1).pow(gradeGamma), shown.a);
+    const aa = smaa(graded);
     disposables.push(aa);
     pipeline.outputNode = aa;
   } else {
@@ -102,6 +119,9 @@ export function createFrame(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
       aoStrength.value = under ? 0 : AO_STRENGTH;
     },
     setNight: (night: number) => {
+      const grade = gradeFor(night);
+      gradeSat.value = grade.saturation;
+      gradeGamma.value = grade.gamma;
       if (glow) glow.threshold.value = NIGHT_BLOOM_THRESHOLD + (DAY_BLOOM_THRESHOLD - NIGHT_BLOOM_THRESHOLD) * (1 - night);
     },
     dispose: () => {

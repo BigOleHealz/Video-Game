@@ -54,15 +54,21 @@ function inBox(pos: ArrayLike<number>, t: number, box: BoxCut): boolean {
   return true;
 }
 
+/** The label of a triangle that is removed from the model altogether. */
+export const STRIPPED = 255;
+
 /**
  * Labels each triangle of a non-indexed position array: 0 the body, 1 + i the i-th rotor of `rotors`, then
- * 1 + rotors.length + j the j-th box of `boxes`. The first part that takes a triangle keeps it.
+ * 1 + rotors.length + j the j-th box of `boxes`. The first part that takes a triangle keeps it. Triangles inside a `strip`
+ * box get STRIPPED and belong to no part (the Apache's radar dome, which the owner doesn't want).
  */
-export function labelTriangles(pos: ArrayLike<number>, rotors: readonly RotorCut[], boxes: readonly BoxCut[] = []): Uint8Array {
+export function labelTriangles(pos: ArrayLike<number>, rotors: readonly RotorCut[], boxes: readonly BoxCut[] = [], strip: readonly BoxCut[] = []): Uint8Array {
   const n = Math.floor(pos.length / 9);
   const out = new Uint8Array(n);
   for (let t = 0; t < n; t++) {
     let label = 0;
+    // Triangles wholly inside a strip box are dropped (label STRIPPED), before any part can take them.
+    for (let s = 0; s < strip.length && !label; s++) if (inBox(pos, t, strip[s]!)) label = STRIPPED;
     for (let r = 0; r < rotors.length && !label; r++) if (inRotor(pos, t, rotors[r]!)) label = 1 + r;
     for (let b = 0; b < boxes.length && !label; b++) if (inBox(pos, t, boxes[b]!)) label = 1 + rotors.length + b;
     out[t] = label;

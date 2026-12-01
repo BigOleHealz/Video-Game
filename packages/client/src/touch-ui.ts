@@ -121,21 +121,50 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   let lookId = -1;
   let lx = 0;
   let ly = 0;
+  // A second finger on the right half turns the drag into a pinch: spreading comes in, pinching pulls back.
+  const fingers = new Map<number, { x: number; y: number }>();
+  let pinchDist = 0;
+  const spread = (): number => {
+    const [a, b] = [...fingers.values()];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  };
   on(right, 'pointerdown', (e: PointerEvent) => {
-    if (lookId !== -1) return;
-    lookId = e.pointerId;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     right.setPointerCapture(e.pointerId);
+    if (fingers.size === 2) {
+      lookId = -1;
+      pinchDist = spread();
+      return;
+    }
+    if (lookId !== -1 || fingers.size > 2) return;
+    lookId = e.pointerId;
     lx = e.clientX;
     ly = e.clientY;
   });
   on(right, 'pointermove', (e: PointerEvent) => {
+    const f = fingers.get(e.pointerId);
+    if (f) {
+      f.x = e.clientX;
+      f.y = e.clientY;
+    }
+    if (fingers.size === 2) {
+      const d = spread();
+      if (pinchDist > 0 && d > 0) state.zoom *= pinchDist / d;
+      pinchDist = d;
+      return;
+    }
     if (e.pointerId !== lookId) return;
     state.lookDx += (e.clientX - lx) * LOOK_SENSITIVITY;
     state.lookDy += (e.clientY - ly) * LOOK_SENSITIVITY;
     lx = e.clientX;
     ly = e.clientY;
   });
-  for (const t of ['pointerup', 'pointercancel']) on(right, t, (e: PointerEvent) => { if (e.pointerId === lookId) lookId = -1; });
+  for (const t of ['pointerup', 'pointercancel']) on(right, t, (e: PointerEvent) => {
+    fingers.delete(e.pointerId);
+    pinchDist = 0;
+    if (e.pointerId === lookId) lookId = -1;
+    // The finger left on the glass after a pinch doesn't start a look jump: it has to lift and touch again.
+  });
 
   // Buttons. Hold buttons track their own pointer.
   const hold = (node: HTMLElement, set: (down: boolean) => void): void => {
