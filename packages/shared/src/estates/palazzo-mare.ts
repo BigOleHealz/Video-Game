@@ -38,8 +38,6 @@ export type MareMat =
   /** Louvred timber shutters beside the upper windows, painted a deep Riviera green. */
   | 'shutter'
   /** Hand-knotted rugs: a claret field inside an ivory-and-gold border. */
-  /** Black and cream marble laid in a checker: the hall's floor. */
-  | 'marbleChecker'
   | 'rug'
   | 'rugBorder'
   /** The pool's own water, clearer than the fountain's so you see the basin. */
@@ -457,6 +455,17 @@ function buildHouse(b: Builder): void {
       b.box('marble', x0, x1, sz0, sz1, 0, S.landing + k * STEP_RISE, true);
   }
   b.box('marble', hw, he, inN, LANDING_SOUTH, 0, S.landing, true);
+  // A claret runner down the middle of every flight and across the landing, over each tread and down each riser.
+  const runner = (x0: number, x1: number, zTread0: number, zTread1: number, top: number, riserZ: number): void => {
+    b.box('rug', x0, x1, zTread0, zTread1, top, top + 0.012, false);
+    b.box('rug', x0, x1, riserZ - 0.006, riserZ + 0.006, top - STEP_RISE, top + 0.012, false);
+  };
+  const cx = (S.centreWest + S.centreEast) / 2;
+  for (let k = 1; k <= S.steps; k++) {
+    runner(cx - 0.8, cx + 0.8, S.foot - k * STEP_RUN, S.foot - (k - 1) * STEP_RUN, k * STEP_RISE, S.foot - (k - 1) * STEP_RUN + 0.006);
+    for (const sx of [hw + sideW / 2, he - sideW / 2]) runner(sx - 0.55, sx + 0.55, LANDING_SOUTH + (k - 1) * STEP_RUN, LANDING_SOUTH + k * STEP_RUN, S.landing + k * STEP_RISE, LANDING_SOUTH + (k - 1) * STEP_RUN - 0.006);
+  }
+  b.box('rug', cx - 0.8, cx + 0.8, inN + 0.4, LANDING_SOUTH, S.landing, S.landing + 0.012, false);
   // Balustrades: up both sides of the centre flight, the return flights' open sides, the landing's open edges, and
   // round the gallery.
   const stairRun = S.steps * STEP_RUN;
@@ -938,10 +947,14 @@ function buildFittings(b: Builder): void {
   rug(11.9, 15.3, -465.7, -462.9);
   rug(36.3, 44.5, -464.7, -461.1);
   rug(20.4, 24.5, -468.4, -464.8, U);
-  // The hall's floor: black and cream marble in a checker, inside a black marble border.
+  // The hall's floor: white marble inside a black marble border, set with black cabochons on a 1.2 m grid.
   const H = MARE_HALL;
-  b.box('marbleBlack', H.west + PARTITION / 2, H.east - PARTITION / 2, inN, M.south - WALL / 2, 0.02, 0.024, false);
-  b.box('marbleChecker', H.west + PARTITION / 2 + 0.3, H.east - PARTITION / 2 - 0.3, inN + 0.3, M.south - WALL / 2 - 0.3, 0.02, 0.026, false);
+  const [hw0, hw1, hn, hs] = [H.west + PARTITION / 2 + 0.25, H.east - PARTITION / 2 - 0.25, MARE_STAIR.foot + 0.2, M.south - WALL / 2 - 0.25];
+  b.box('marbleBlack', hw0, hw1, hn, hn + 0.22, 0.02, 0.024, false);
+  b.box('marbleBlack', hw0, hw1, hs - 0.22, hs, 0.02, 0.024, false);
+  b.box('marbleBlack', hw0, hw0 + 0.22, hn, hs, 0.02, 0.024, false);
+  b.box('marbleBlack', hw1 - 0.22, hw1, hn, hs, 0.02, 0.024, false);
+  for (let x = hw0 + 0.8; x < hw1 - 0.5; x += 1.2) for (let z = hn + 0.8; z < hs - 0.5; z += 1.2) b.box('marbleBlack', x - 0.12, x + 0.12, z - 0.12, z + 0.12, 0.02, 0.024, false);
 
   // Plaster cornices round every room's ceiling, and coffered ceilings in the main block's rooms.
   for (const r of rooms()) {

@@ -83,7 +83,6 @@ class Palette {
     roof.side = THREE.DoubleSide;
     m.set('roof', roof);
     m.set('marble', lib.surface('marble-white', 0xf2eee6, { roughness: 0.12 }));
-    m.set('marbleChecker', lib.surface('marble-checker', 0x8c877e, { color: 0xf2e3c6, roughness: 0.14 }));
     m.set('marbleBlack', lib.surface('marble-black', 0x272625, { roughness: 0.15 }));
     m.set('walnut', lib.surface('walnut', 0x5a3a26, { roughness: 0.5 }));
     m.set('teak', lib.surface('walnut', 0x9a6a42, { color: 0xe0ad7a, roughness: 0.6 }));
@@ -328,7 +327,7 @@ export class PalazzoMareView {
       mesh.receiveShadow = !clear;
       mesh.castShadow = false;
       if (clear) mesh.renderOrder = 1;
-      if (mare && !['glass', 'upperGlass', 'water', 'poolWater', 'poolTile', 'rug', 'rugBorder', 'lawn', 'pavers', 'court', 'marble', 'marbleChecker', 'marbleBlack', 'linen', 'velvet'].includes(mare)) {
+      if (mare && !['glass', 'upperGlass', 'water', 'poolWater', 'poolTile', 'rug', 'rugBorder', 'lawn', 'pavers', 'court', 'marble', 'marbleBlack', 'linen', 'velvet'].includes(mare)) {
         const g = mesh.geometry;
         casters.push({ position: g.getAttribute('position').array as Float32Array, index: g.index ? g.index.array as Uint32Array : [...Array(g.getAttribute('position').count).keys()] });
       }
