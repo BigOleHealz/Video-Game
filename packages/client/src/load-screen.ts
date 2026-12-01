@@ -10,8 +10,8 @@ export const LOAD_STEPS = {
   download: { label: 'Downloading the city', weight: 40 },
   build: { label: 'Building the city', weight: 12 },
   characters: { label: 'Loading characters', weight: 10 },
-  shaders: { label: 'Preparing shaders', weight: 24 },
   join: { label: 'Joining the room', weight: 10 },
+  shaders: { label: 'Preparing shaders', weight: 24 },
 } as const;
 export type LoadStep = keyof typeof LOAD_STEPS;
 
@@ -50,7 +50,7 @@ export class LoadScreen {
   private bytes = 0;
   private observer: PerformanceObserver | null = null;
   private timer = 0;
-  private finished = false;
+  private closed = false;
   private noteText: string | null = null;
 
   constructor() {
@@ -84,9 +84,14 @@ export class LoadScreen {
     this.draw();
   }
 
+  /** The game is playable and the screen is going or gone. */
+  get finished(): boolean {
+    return this.closed;
+  }
+
   /** Starts a step (marking the end of the one before). */
   step(step: LoadStep): void {
-    if (this.finished || step === this.current) return;
+    if (this.closed || step === this.current) return;
     this.current = step;
     this.part = 0;
     this.noteText = null;
@@ -108,8 +113,8 @@ export class LoadScreen {
 
   /** Playable: fades out and frees itself. */
   done(): void {
-    if (this.finished) return;
-    this.finished = true;
+    if (this.closed) return;
+    this.closed = true;
     performance.mark('load:done');
     this.fill.style.width = '100%';
     this.root.classList.add('done');
@@ -117,7 +122,7 @@ export class LoadScreen {
   }
 
   dispose(): void {
-    this.finished = true;
+    this.closed = true;
     clearInterval(this.timer);
     this.observer?.disconnect();
     this.root.remove();
@@ -125,7 +130,7 @@ export class LoadScreen {
   }
 
   private draw(): void {
-    if (this.finished) return;
+    if (this.closed) return;
     const share = this.current ? loadShare(this.current, this.part) : 0;
     this.fill.style.width = `${Math.round(share * 100)}%`;
     if (this.current) this.stepEl.textContent = this.noteText ?? `${LOAD_STEPS[this.current].label}…`;

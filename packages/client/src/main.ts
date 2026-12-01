@@ -316,7 +316,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const renderer = new THREE.WebGPURenderer({ antialias: profile.antialias, forceWebGL: params.has('webgl') });
   await renderer.init();
   // New shaders met mid-game compile in the background instead of freezing the GPU for seconds (async-pipelines.ts).
-  compilePipelinesInBackground(renderer);
+  const backgroundPipelines = compilePipelinesInBackground(renderer);
   loading.step('download');
   const assets = new AssetLibrary(renderer);
   const assetsReady = assets.init();
@@ -361,7 +361,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const kit = await kitReady;
   loading.step('build');
   const disposers: (() => void)[] = [];
-  disposers.push(() => loading.dispose());
+  disposers.push(() => loading.dispose(), () => backgroundPipelines.dispose());
   const fade = new ScreenFade();
   disposers.push(() => fade.dispose());
   const interiorLight = new InteriorLight(world.pmrem, haveAssets ? assets : null);
@@ -1189,7 +1189,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     onSnapshot(snapshot) {
       snapshotCount++;
-      if (snapshotCount === 1 && compiled) loading.done();
       badge.players(snapshot.players.length);
       lastSnapshotAt = performance.now();
       buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles, snapshot.peds, snapshot.marine, snapshot.helis ?? []);
@@ -1455,8 +1454,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }, wait);
     },
   };
-  // Opened as the shaders start compiling (below). The loading screen stays until they're compiled and the first snapshot is in.
-  let compiled = false;
+  // Opened once the world is built (below), just before the first frame.
   let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume });
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
   const end = (notice?: HomeNotice): void => {
@@ -1846,7 +1844,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The map: open state, waypoint and route (e2e and screenshots). */
     map: mapUi,
   };
-  (window as unknown as { __game: typeof debug }).__game = debug;
 
   const target = new THREE.Vector3();
   /** How far over the waterline the swimming camera looks from: the head, or 0 (the spear's line) when diving armed. */
@@ -1879,34 +1876,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       })
     : undefined;
 
-  // Every shader the loaded world needs is compiled before the first frame, in parallel and a slice at a time, so the
-  // page keeps answering (the loading screen moves) instead of the first frame holding it for seconds. Frustum culling
-  // is off for it, so what's behind the spawn camera is ready too and turning round doesn't hitch.
-  loading.step('shaders');
-  // The server can have our Join while the shaders compile: the compile yields, so the page answers the Hello and keeps
-  // up with snapshots, and the server holds our player until the first frame's inputs come.
+  // The server has our Join now. Until the first snapshot the camera sits at the spawn (the world origin), so the
+  // first frames already start compiling what's around it.
+  loading.step('join');
   connection.connect();
-  camera.position.set(layout.spawn.x, 2, layout.spawn.z);
-  camera.lookAt(layout.spawn.x + Math.sin(layout.spawn.yaw), 2, layout.spawn.z + Math.cos(layout.spawn.yaw));
-  camera.updateMatrixWorld();
-  const culled: THREE.Object3D[] = [];
-  world.scene.traverse((o) => {
-    if (o.frustumCulled) {
-      o.frustumCulled = false;
-      culled.push(o);
-    }
-  });
-  try {
-    await frame.compile((done) => loading.progress(done));
-  } catch (e: unknown) {
-    console.warn('shader warm-up failed', e);
-  } finally {
-    for (const o of culled) o.frustumCulled = true;
-  }
-  if (ended) return { leave: () => {} };
-  compiled = true;
-  if (snapshotCount > 0) loading.done();
-  else loading.step('join');
+  (window as unknown as { __game: typeof debug }).__game = debug;
+  /** Frames drawn since the first snapshot, and when it came: the loading screen waits for the view's shaders. */
+  let framesSinceSnapshot = 0;
+  let firstSnapshotAt = 0;
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     frameStats.push(now, now - last);
@@ -2939,6 +2916,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     diveView.update(camera.position);
     smallCull.update(camera);
     frame.render();
+    if (!loading.finished && snapshotCount > 0) {
+      // Playable once the view around us has its shaders: they compile in the background (async-pipelines.ts), and a
+      // mesh without one isn't drawn yet, so the screen stays up until nothing is half-drawn. At most 30 s.
+      if (framesSinceSnapshot++ === 0) {
+        firstSnapshotAt = now;
+        loading.step('shaders');
+        backgroundPipelines.reset();
+      }
+      const started = backgroundPipelines.started;
+      loading.progress(started > 0 ? 1 - backgroundPipelines.pending / started : 1);
+      if ((framesSinceSnapshot > 3 && backgroundPipelines.pending === 0) || now - firstSnapshotAt > 30_000) loading.done();
+    }
   });
 
   const onOrientation = (): void => void setTimeout(() => dispatchEvent(new Event('resize')), 200);

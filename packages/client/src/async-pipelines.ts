@@ -1,5 +1,17 @@
 import type * as THREE from 'three/webgpu';
 
+/** Render pipelines being compiled in the background (see {@link compilePipelinesInBackground}). */
+export interface BackgroundPipelines {
+  /** Still compiling. */
+  readonly pending: number;
+  /** Started since the last {@link reset}. */
+  readonly started: number;
+  /** Starts counting `started` afresh. */
+  reset(): void;
+  /** Puts the renderer's synchronous compiles back. */
+  dispose(): void;
+}
+
 /**
  * Makes every render pipeline the renderer creates while drawing compile in the background.
  *
@@ -15,25 +27,35 @@ import type * as THREE from 'three/webgpu';
  * compile happens on the main thread where it would at least show up in a profile.
  *
  * This reaches into the renderer's private `_pipelines` (three r187). If a three.js upgrade renames it, it does nothing
- * and logs once, and drawing stays as it was.
+ * and logs once, and drawing stays as it was (with nothing pending, so the loading screen doesn't wait on it).
  */
-export function compilePipelinesInBackground(renderer: THREE.WebGPURenderer): () => void {
+export function compilePipelinesInBackground(renderer: THREE.WebGPURenderer): BackgroundPipelines {
+  const state = { pending: 0, started: 0 };
+  const none: BackgroundPipelines = { get pending() { return 0; }, get started() { return 0; }, reset: () => {}, dispose: () => {} };
   const backend = renderer.backend as { isWebGPUBackend?: boolean };
-  if (!backend.isWebGPUBackend) return () => {};
-  const pipelines = (renderer as unknown as { _pipelines?: { getForRender?: (renderObject: unknown, promises?: unknown[] | null) => unknown } })._pipelines;
+  if (!backend.isWebGPUBackend) return none;
+  const pipelines = (renderer as unknown as { _pipelines?: { getForRender?: (renderObject: unknown, promises?: Promise<unknown>[] | null) => unknown } })._pipelines;
   const original = pipelines?.getForRender;
   if (!pipelines || typeof original !== 'function') {
     console.warn('async pipelines: renderer internals changed, pipelines compile synchronously');
-    return () => {};
+    return none;
   }
-  /** The promises are only collected so the backend takes its async path; nothing waits on them. Emptied as it grows. */
-  let sink: unknown[] = [];
-  pipelines.getForRender = function (this: unknown, renderObject: unknown, promises: unknown[] | null = null) {
+  /** The backend pushes its compile into this list; each one is counted until it settles, then the list is dropped. */
+  pipelines.getForRender = function (this: unknown, renderObject: unknown, promises: Promise<unknown>[] | null = null) {
     if (promises !== null) return original.call(this, renderObject, promises);
-    if (sink.length > 64) sink = [];
-    return original.call(this, renderObject, sink);
+    const sink: Promise<unknown>[] = [];
+    const result = original.call(this, renderObject, sink);
+    for (const p of sink) {
+      state.pending++;
+      state.started++;
+      void p.finally(() => { state.pending--; });
+    }
+    return result;
   };
-  return () => {
-    pipelines.getForRender = original;
+  return {
+    get pending() { return state.pending; },
+    get started() { return state.started; },
+    reset: () => { state.started = state.pending; },
+    dispose: () => { pipelines.getForRender = original; },
   };
 }
