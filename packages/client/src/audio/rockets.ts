@@ -21,6 +21,11 @@ export interface LoopKind {
   profile: Profile;
   /** The sources' speed along (dx, dy, dz) for the doppler shift (m/s); 0 for none. */
   speed: number;
+  /** Seconds a source's loop takes to swell to full (an ignition's one-shot covers the start); 0 for none. */
+  attack?: number;
+  /** A source's loop has begun, and ended (at its last place): the one-shots that bracket it. */
+  onStart?: (r: RocketSound) => void;
+  onStop?: (r: RocketSound) => void;
 }
 
 /** The nearest few rockets roar; more would only be noise. Heard from 220 m. */
@@ -46,6 +51,9 @@ export function loopOffset(id: number, duration: number): number {
 class Loop {
   private chain: Chain;
   private src: AudioBufferSourceNode;
+  private born: number;
+  /** Where it was last placed, for the sound that closes it. */
+  last: RocketSound | null = null;
 
   constructor(private bus: Bus, buffer: AudioBuffer, id: number, private kind: LoopKind) {
     this.chain = new Chain(bus, kind.profile.echo);
@@ -55,10 +63,13 @@ class Loop {
     this.src.loop = true;
     this.src.start(0, loopOffset(id, buffer.duration));
     this.src.connect(this.chain.input);
+    this.born = bus.ctx.currentTime;
   }
 
   update(r: RocketSound, listener: Listener, gain: number): void {
-    const { profile, range, speed } = this.kind;
+    const { profile, range, speed, attack } = this.kind;
+    this.last = r;
+    if (attack) gain *= Math.min(1, (this.bus.ctx.currentTime - this.born) / attack) ** 2;
     const p = placement(listener, r, profile);
     if (p.distance >= range) {
       this.chain.place(p, 0, 0.05);
@@ -107,6 +118,7 @@ export class RocketSounds {
     const keep = new Set(near.map((x) => x.r.id));
     for (const [id, r] of this.rockets) {
       if (!keep.has(id)) {
+        if (r.last) this.kind.onStop?.(r.last);
         r.release();
         this.rockets.delete(id);
       }
@@ -116,6 +128,7 @@ export class RocketSounds {
       if (!s) {
         s = new Loop(this.bus, buffer, r.id, this.kind);
         this.rockets.set(r.id, s);
+        this.kind.onStart?.(r);
       }
       s.update(r, listener, this.bank.gain(name));
     }

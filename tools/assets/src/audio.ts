@@ -48,6 +48,9 @@ export const SOUNDS: Record<string, SoundSource> = {
   rocket: { files: n('weapons', 'rocket', 1), gain: 1.2 },
   /** The flamethrower's roar while it sprays, a seamless loop (Nox_Sound, credited under ambience). */
   flamethrower: { files: ['ambience/flamethrower'], gain: 1.6 },
+  /** The flamethrower catching as it starts, and sputtering out as it stops (built from that roar, see tools/audio/flame-edges.py). */
+  'flame-ignite': { files: n('weapons', 'flame-ignite', 1), gain: 1.5 },
+  'flame-tail': { files: n('weapons', 'flame-tail', 1), gain: 1.4 },
   /** One round of an aircraft's gun (the Apache's 30 mm chain gun, the F-35's cannon): a heavy machine gun's report, played pitched down, once per round at the gun's real rate. `-far` is its long distant take. */
   /** The Apache's M230 30 mm chain gun: one real recording of a burst (supplied by the owner, see CREDITS.md), the start plus a steady stretch that loops while it fires (loop points in client/src/audio/gun-bursts.ts), and its tail. The F-35B's cannon: real recordings (CC0), one clip per round, plus a far-field take with its outdoor tail. */
   chain: { files: n('weapons', 'chain', 1), gain: 1.4 },
