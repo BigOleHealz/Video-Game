@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { cameraFar, cameraNear, clamp, floor, instancedDynamicBufferAttribute, max, mod, perspectiveDepthToViewZ, positionView, screenUV, texture, uv, vec2, vec3, viewportDepthTexture } from 'three/tsl';
 import { CAR_ROOF, createRng, SMOKE_HEALTH, WATER_LEVEL } from '@game/shared';
+import { CHURN_TIME, DitchTracker } from './ditch-fx';
 import { tyreLevel } from './audio/vehicle-sound';
 import { LandingWatch } from './car-landing';
 import { DebrisLayer, fireRamp, MarkLayer, SparkLayer } from './explosion-fx';
@@ -41,6 +42,12 @@ interface Puff {
   /** How hot a ramp puff burns (scales its colour): a big fireball's outer lobes burn deeper and redder than its core. */
   heat: number;
 }
+
+/**
+ * White water's brightness over its colour: the puff texture shades its belly like smoke's, so at 1 a splash against the
+ * sky reads as grey smoke. Brighter, it reads as spray.
+ */
+const WHITE_WATER = 2.3;
 
 /** Over this depth (m) a soft puff fades in from where it meets the scene behind it. */
 const SOFT_DEPTH = 1.2;
@@ -244,6 +251,8 @@ export interface AirFire {
   ground: number;
   /** A wreck still falling out of the sky: it streams a thick trail from its middle. */
   falling?: boolean;
+  /** Down in the sea (ditched, sinking): the water has put any fire out, so no smoke or flames. */
+  afloat?: boolean;
 }
 
 /** An aircraft going up (Effects.airBlast): where, which way it points and how long it is, the ground under it and its velocity. */
@@ -329,6 +338,9 @@ export class Effects {
   /** Catches each car touching down, from its simulated vertical speed. */
   private landings = new LandingWatch(LAND_SPEED);
   private wet = new Map<number, number>();
+  /** Aircraft going into the bay (Effects.ditch), and each one's emitter remainders for churn and bubbles. */
+  private ditches = new DitchTracker();
+  private ditchEmit = new Map<number, number>();
   private tyreEmit = new Map<number, number>();
   private flatsSeen = new Map<number, number>();
   private sparkEmit = new Map<number, number>();
@@ -735,6 +747,129 @@ export class Effects {
   /** A piece of wreckage hitting the water: a column of white water, `size` its scale. */
   splash(x: number, z: number, size: number): void {
     this.waterColumn(x, z, size);
+  }
+
+  /**
+   * Per frame for every aircraft and police helicopter, its floor at (x, y, z), `half` m half-length, `width` m half-width,
+   * pointing `yaw`, over open water or not. Going into the bay it throws up a splash as big as it is and as hard as it
+   * hit (a column of white water, a sheet thrown on ahead along its way and spray off both ends), churns white water
+   * round its hull while it wallows and fills, and boils up bubbles as it sinks, with a last gulp of foam as it goes
+   * under. No fireball: the water puts it out (the server's ditching, aircraft.ts touchdown).
+   */
+  ditch(id: number, x: number, y: number, z: number, yaw: number, half: number, width: number, water: boolean, dt: number): void {
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    for (const e of this.ditches.step(id, x, y, z, half, water, dt)) {
+      if (e.kind === 'hit') {
+        const size = e.size;
+        const white = (p: Puff, a: number, b: number) => {
+          p.c0.set(a).multiplyScalar(WHITE_WATER);
+          p.c1.set(b).multiplyScalar(WHITE_WATER);
+        };
+        // A crown of spray thrown up and out all round the hull, falling back in a second or so: frayed, white.
+        for (let i = 0, n = this.count(36 + 22 * size); i < n; i++) {
+          const a = this.r() * Math.PI * 2;
+          const ca = Math.cos(a);
+          const sa = Math.sin(a);
+          // On the hull's outline (an ellipse its length by its width), thrown outward.
+          const along = ca * half * 0.9;
+          const side = sa * (width + 0.6);
+          const out = (2 + this.r() * 3) * Math.sqrt(size);
+          const p = this.smoke.spawn();
+          Object.assign(p, {
+            x: x + fx * along - fz * side, y: WATER_LEVEL + 0.2, z: z + fz * along + fx * side,
+            vx: (fx * ca - fz * sa) * out, vy: (4.5 + this.r() * 6) * Math.sqrt(size), vz: (fz * ca + fx * sa) * out,
+            life: 0.9 + this.r() * 0.7, s0: 0.35 * size, s1: (1.2 + this.r()) * size, alpha: 0.95, lift: -9.8, drag: 0.6, spin: (this.r() - 0.5) * 2,
+            floor: WATER_LEVEL - 0.3, e0: 0.1, e1: 0.75,
+          });
+          white(p, 0xf6fafc, 0xe2ecf0);
+        }
+        // Going in hard: a plume straight up from the middle.
+        for (let i = 0, n = e.speed > 20 ? this.count(6 + size * 4) : 0; i < n; i++) {
+          const p = this.smoke.spawn();
+          Object.assign(p, {
+            x: x + (this.r() - 0.5) * half * 0.6 * fx, y: WATER_LEVEL + 0.3, z: z + (this.r() - 0.5) * half * 0.6 * fz,
+            vx: (this.r() - 0.5) * 2, vy: (9 + this.r() * 6) * Math.sqrt(size), vz: (this.r() - 0.5) * 2,
+            life: 1.3 + this.r() * 0.6, s0: 0.8 * size, s1: (1.8 + this.r()) * size, alpha: 0.9, lift: -9.8, drag: 0.4, spin: (this.r() - 0.5),
+            floor: WATER_LEVEL - 0.3, e0: 0.05, e1: 0.7,
+          });
+          white(p, 0xf6fafc, 0xe2ecf0);
+        }
+        // White water rolling out across the surface from it, slow to clear.
+        for (let i = 0, n = this.count(16 + half * 1.5); i < n; i++) {
+          const a = ((i + this.r()) / n) * Math.PI * 2;
+          const speed = (2.5 + this.r() * 3) * Math.sqrt(size);
+          const p = this.smoke.spawn();
+          Object.assign(p, {
+            x: x + Math.cos(a) * width, y: WATER_LEVEL + 0.1, z: z + Math.sin(a) * width,
+            vx: Math.cos(a) * speed, vy: 0.6 + this.r() * 0.6, vz: Math.sin(a) * speed,
+            life: 2.2 + this.r() * 1.2, s0: 0.8 * size, s1: (2.6 + this.r() * 1.4) * size, alpha: 0.7, lift: -3, drag: 1.2, spin: 0, floor: WATER_LEVEL, e0: 0, e1: 0.6,
+          });
+          white(p, 0xf0f6f8, 0xdce8ec);
+        }
+        this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 6 + half * 1.6 * Math.sqrt(size), 0.8, 0.5, true, 0);
+        // A sheet of white water thrown on ahead the way it was going, the faster the further.
+        const ground = Math.hypot(e.vx, e.vz);
+        if (ground > 4) {
+          const ux = e.vx / ground;
+          const uz = e.vz / ground;
+          for (let i = 0, n = this.count(Math.min(70, 12 + ground * 0.8)); i < n; i++) {
+            const spread = (this.r() - 0.5) * 0.9;
+            const out = ground * (0.25 + this.r() * 0.35);
+            const p = this.smoke.spawn();
+            Object.assign(p, {
+              x: x + ux * half * 0.5 + (this.r() - 0.5) * width * 2, y: WATER_LEVEL + 0.2, z: z + uz * half * 0.5 + (this.r() - 0.5) * width * 2,
+              vx: (ux - uz * spread) * out, vy: 4 + this.r() * 6 * Math.sqrt(size), vz: (uz + ux * spread) * out,
+              life: 1.2 + this.r() * 0.9, s0: 0.7 * size, s1: (2 + this.r() * 1.5) * size, alpha: 0.85, lift: -9.8, drag: 0.7, spin: (this.r() - 0.5) * 1.5,
+              floor: WATER_LEVEL - 0.2, e0: 0, e1: 0.55,
+            });
+            p.c0.set(0xf2f7f9).multiplyScalar(WHITE_WATER);
+            p.c1.set(0xd6e2e8).multiplyScalar(WHITE_WATER);
+          }
+        }
+      } else if (e.kind === 'churn') {
+        // White water working round the hull while it settles, dying away.
+        const k = 1 - e.age / CHURN_TIME;
+        let acc = (this.ditchEmit.get(id) ?? 0) + (10 + half * 2) * k * this.detail * dt;
+        while (acc >= 1) {
+          acc -= 1;
+          const a = this.r() * Math.PI * 2;
+          const along = (this.r() * 2 - 1) * half * 0.9;
+          const side = (this.r() < 0.5 ? -1 : 1) * width * (0.8 + this.r() * 0.5);
+          const p = this.smoke.spawn();
+          Object.assign(p, {
+            x: x + fx * along - fz * side, y: WATER_LEVEL + 0.05, z: z + fz * along + fx * side,
+            vx: Math.cos(a) * 0.8, vy: 0.6 + this.r() * 1.2, vz: Math.sin(a) * 0.8,
+            life: 1.2 + this.r() * 0.8, s0: 0.6, s1: 2 + this.r() * 1.2, alpha: 0.65 * (0.4 + 0.6 * k), lift: -6, drag: 1.5, spin: 0, floor: WATER_LEVEL, e0: 0, e1: 0.5,
+          });
+          p.c0.set(0xeef4f6).multiplyScalar(WHITE_WATER);
+          p.c1.set(0xd4e0e6).multiplyScalar(WHITE_WATER);
+        }
+        this.ditchEmit.set(id, acc);
+      } else if (e.kind === 'sinking') {
+        // Air coming out of the cabin and the tanks as it goes down.
+        let acc = (this.ditchEmit.get(-id - 1) ?? 0) + (14 + half * 2) * this.detail * dt;
+        const n = Math.floor(acc);
+        acc -= n;
+        this.ditchEmit.set(-id - 1, acc);
+        if (n) this.bubbles(x, y, z, n, Math.max(1, width));
+      } else {
+        // Gone under: a last gulp of air, a boil of foam and a ring spreading where it was.
+        this.bubbles(x, Math.max(y, WATER_LEVEL - 3), z, this.count(30 + half * 3), Math.max(1.2, width));
+        for (let i = 0, n = this.count(10 + half); i < n; i++) {
+          const a = this.r() * Math.PI * 2;
+          const p = this.smoke.spawn();
+          Object.assign(p, {
+            x: x + Math.cos(a) * width, y: WATER_LEVEL + 0.1, z: z + Math.sin(a) * width,
+            vx: Math.cos(a) * 1.5, vy: 1.5 + this.r() * 2, vz: Math.sin(a) * 1.5,
+            life: 1 + this.r() * 0.6, s0: 0.6, s1: 2 + this.r(), alpha: 0.7, lift: -6, drag: 1.4, spin: 0, floor: WATER_LEVEL, e0: 0, e1: 0.5,
+          });
+          p.c0.set(0xeef4f6).multiplyScalar(WHITE_WATER);
+          p.c1.set(0xd4e0e6).multiplyScalar(WHITE_WATER);
+        }
+        this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 3 + half, 1.2, 0.45, true, 0);
+      }
+    }
   }
 
   /**
@@ -1179,7 +1314,7 @@ export class Effects {
    * and from more than one place, since a burning airframe is 15 m long. Nothing under the water.
    */
   aircraft(a: AirFire, dt: number): void {
-    if (a.y + 1 < WATER_LEVEL) {
+    if (a.afloat || a.y + 1 < WATER_LEVEL) {
       this.wreckAge.delete(a.id);
       return;
     }
@@ -1549,6 +1684,8 @@ export class Effects {
   /** `tint` darkens unlit smoke at night (0..1). */
   update(dt: number, camera: THREE.Camera, tint: number, night = 0): void {
     this.time += dt;
+    this.ditches.sweep();
+    if (this.ditchEmit.size > 64) this.ditchEmit.clear();
     // Flames are HDR-bright so they read against a sunlit street and catch the bloom.
     // The night exposure is about half again the day's (world.ts): flames would wash out pale, so they dim to match.
     this.fire.update(dt, camera, 1.7 / (1 + 0.47 * night));

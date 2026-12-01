@@ -167,18 +167,39 @@ export function flyTowards(h: HeliState, gx: number, gy: number, gz: number, spe
   flyVelocity(h, d > 1e-3 ? (dx / d) * want : 0, d > 1e-3 ? (dz / d) * want : 0, gy, dt, face);
 }
 
-/** One tick of a shot-down helicopter's fall: it keeps some way on, spins, and drops. True once on the ground. */
-export function fall(h: HeliState, dt: number): boolean {
-  if (h.y <= 0) return true;
+/**
+ * One tick of a shot-down helicopter's fall: it keeps some way on, spins, and drops. True once down on `floor` (the
+ * ground, or the sea's surface).
+ */
+export function fall(h: HeliState, dt: number, floor = 0): boolean {
+  if (h.y <= floor) return true;
   h.vx *= 1 - 0.3 * dt;
   h.vz *= 1 - 0.3 * dt;
   h.vy -= GRAVITY * 0.6 * dt;
   h.x += h.vx * dt;
-  h.y = Math.max(0, h.y + h.vy * dt);
+  h.y = Math.max(floor, h.y + h.vy * dt);
   h.z += h.vz * dt;
   h.yaw = wrap(h.yaw + HELI_FALL_SPIN * dt);
   h.roll += (0.3 - h.roll) * Math.min(1, dt);
-  return h.y <= 0;
+  return h.y <= floor;
+}
+
+/** A downed helicopter in the sea: it wallows while it fills (m/s, to this far under), then goes down nose first. */
+const HELI_SETTLE_RATE = 0.2;
+const HELI_SETTLE_DEPTH = 0.6;
+const HELI_SINK_RATE = 0.7;
+/** How far under the surface (m) it sinks to, short of a shallower seabed. */
+export const HELI_SINK_DEPTH = 10;
+
+/** One tick of a downed helicopter sinking from `surface` to `floor` (the seabed under it), leaning over as it goes. */
+export function sinkHeli(h: HeliState, dt: number, surface: number, floor: number): void {
+  const bottom = Math.max(floor, surface - HELI_SINK_DEPTH);
+  const rate = h.y > surface - HELI_SETTLE_DEPTH ? HELI_SETTLE_RATE : HELI_SINK_RATE;
+  h.y = Math.max(bottom, h.y - rate * dt);
+  h.vx = h.vz = 0;
+  h.vy = h.y > bottom ? -rate : 0;
+  h.pitch += (0.35 - h.pitch) * Math.min(1, 0.25 * dt);
+  h.roll += (0.55 - h.roll) * Math.min(1, 0.25 * dt);
 }
 
 export function createHeli(id: number, x: number, y: number, z: number, yaw: number): HeliState {
