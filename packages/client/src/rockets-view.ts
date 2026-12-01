@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import type { RocketSound } from './audio/rockets';
 import { aimHeight, aimRay, ROCKET_START, rocketAt, TICK_DT, type Rocket } from '@game/shared';
 import type { Effects } from './fx';
+import { missileIncoming } from './lock-hud';
 
 /** How long our own predicted rocket waits for the server's (s) before it's taken as never fired. */
 const PREDICT_WAIT = 0.6;
@@ -15,9 +16,17 @@ const MOTOR_LENGTH = 0.4;
 interface Flying {
   rocket: Rocket;
   mesh: THREE.Object3D;
-  /** Where it was drawn last frame, for the smoke between. */
+  /** Where it was drawn last frame, for the smoke between, and at which tick. */
   last: { x: number; y: number; z: number } | null;
+  lastTick?: number;
+  /** A homing missile's launch moves up each tick it turns: set when a new one arrives, so the draw blends across. */
+  rebased?: boolean;
+  /** What's left of the jump between where it was drawn and where the new launch puts it (m), fading out. */
+  offset?: { x: number; y: number; z: number };
 }
+
+/** How quickly a homing missile's drawn position settles onto a new launch (s). */
+const REBASE_BLEND = 0.08;
 
 /**
  * Rockets in the air (shared rockets.ts), drawn where their launch puts them at the server's present tick, each a
@@ -83,6 +92,7 @@ export class RocketsView {
       this.seen.add(r.id);
       const f = this.flying.get(r.id);
       if (f) {
+        if (f.rocket.tick !== r.tick) f.rebased = true;
         f.rocket = r;
         continue;
       }
@@ -121,9 +131,15 @@ export class RocketsView {
     return out;
   }
 
+  /** Whether a missile someone else fired is coming at `me` (lock-hud.ts missileIncoming), as drawn this frame. */
+  incoming(me: { x: number; y: number; z: number }, self: number): boolean {
+    for (const f of this.flying.values()) if (f.rocket.shooter !== self && missileIncoming(f.rocket, f.mesh.position, me)) return true;
+    return false;
+  }
+
   /** Places every rocket at server tick `now` (fractional) and lays its smoke. */
   update(now: number, dt: number): void {
-    for (const f of this.flying.values()) this.place(f, now);
+    for (const f of this.flying.values()) this.place(f, now, dt);
     const mine = this.predicted;
     if (mine) {
       mine.age += dt * this.timeScale;
@@ -134,9 +150,26 @@ export class RocketsView {
     }
   }
 
-  private place(f: Flying, tick: number): void {
+  private place(f: Flying, tick: number, dt = 0): void {
     const r = f.rocket;
+    if (f.rebased && f.last && f.lastTick !== undefined) {
+      // A homing missile turned: carry on from where it was drawn and close the gap over a few frames.
+      const was = rocketAt(r, Math.max(r.tick, f.lastTick));
+      f.offset = { x: f.last.x - was.x, y: f.last.y - was.y, z: f.last.z - was.z };
+    }
+    f.rebased = false;
     const at = rocketAt(r, Math.max(r.tick, tick));
+    if (f.offset) {
+      const k = Math.exp(-dt / REBASE_BLEND);
+      f.offset.x *= k;
+      f.offset.y *= k;
+      f.offset.z *= k;
+      at.x += f.offset.x;
+      at.y += f.offset.y;
+      at.z += f.offset.z;
+      if (Math.hypot(f.offset.x, f.offset.y, f.offset.z) < 0.01) delete f.offset;
+    }
+    f.lastTick = tick;
     f.mesh.position.set(at.x, at.y, at.z);
     f.mesh.quaternion.copy(this.q.setFromUnitVectors(this.forward, this.p.set(r.dx, r.dy, r.dz)));
     const from = f.last ?? { x: r.x, y: r.y, z: r.z };
