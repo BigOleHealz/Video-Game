@@ -59,7 +59,14 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
         async () => {
           const s = (await game(page, (g) => g.self))!;
           await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
-          if (last && arrived && (await game(page, arrived))) return 0;
+          if (last && arrived && (await game(page, arrived))) {
+            // Stop, let the shopper settle, and only then call it arrived: a lagging page sees "served" while still
+            // walking past the counter's end, and a stop there coasts out of reach.
+            await game(page, (g) => g.press('KeyW', false));
+            await page.waitForTimeout(600);
+            if (await game(page, arrived)) return 0;
+            await game(page, (g) => g.press('KeyW', true));
+          }
           return Math.hypot(s.x - x, s.z - z);
         },
         { timeout: 120_000, intervals: [100] },
