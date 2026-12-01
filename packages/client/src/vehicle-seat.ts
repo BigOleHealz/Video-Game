@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { VehicleModel } from '@game/shared';
 import { reach, riderRig } from './ride-pose';
-import { aimBone, fitToRoof, leanSpine } from './seated-pose';
+import { aimBone, defaultFit, fitToRoof, leanSpine, seatedAnkle, type DriverFit } from './seated-pose';
 
 /**
  * Players at the controls of a vehicle: where their body sits in the vehicle's frame (forward -Z, y up), what their
@@ -33,14 +33,16 @@ export interface Seat {
   lean?: number;
   /** Feet in a straddle's footwells: out from the middle, height, and place along. */
   feet?: { x: number; y: number; z: number };
+  /** A car's footwell: the floor's height and where the toe board meets it. The feet are put there, not left to the clip. */
+  footwell?: { floor: number; pedals: number };
 }
 
-/** The wheel from a car seat's hip point, m: forward and up, from the traffic drivers' measurements (seated-pose.ts). */
-const CAR_WHEEL = { forward: 0.42, up: 0.33, spread: 0.19, tilt: 0.45 };
+/** How far a car's steering wheel tilts back from upright toward the driver, rad (the column rises at about 30 degrees). */
+const CAR_WHEEL_TILT = 0.45;
 
-/** A car's seat from its style's hip point (car-styles.ts). */
-export function carSeat(hip: THREE.Vector3): Seat {
-  return { kind: SeatKind.Wheel, hip, grip: new THREE.Vector3(hip.x, hip.y + CAR_WHEEL.up, hip.z - CAR_WHEEL.forward), spread: CAR_WHEEL.spread, tilt: CAR_WHEEL.tilt };
+/** A car's seat from its style's measured driver fit (car-styles.ts `driverFit`): the same wheel and footwell the traffic drivers use. */
+export function carSeat(fit: DriverFit): Seat {
+  return { kind: SeatKind.Wheel, hip: fit.hip, grip: fit.wheel, spread: fit.spread, tilt: CAR_WHEEL_TILT, footwell: { floor: fit.floor, pedals: fit.pedals } };
 }
 
 const v3 = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
@@ -71,6 +73,26 @@ const POLICE_SEAT: Seat = { kind: SeatKind.Stand, hip: v3(-0.29, 0.18, 1.85), gr
 export function boatSeat(model: number | undefined, police = false): Seat {
   if (police) return POLICE_SEAT;
   return BOAT_SEATS[model ?? VehicleModel.Paloma] ?? BOAT_SEATS[VehicleModel.Paloma]!;
+}
+
+/**
+ * The Humvee's driver's seat, in its body frame (ground at the wheels, nose -Z, left -X): to the left of the middle
+ * behind the windscreen, under the soft top. The tank's commander stands in the hatch on the turret's right, in the
+ * turret frame (armor-view.ts: the ring's centre, 1.36 m up), hands on the hatch rim 0.9 m over the ring.
+ */
+const HUMVEE_SEAT: Seat & { roof: number } = { ...unmeasured(carSeat(defaultFit(v3(-0.5, 1.08, 0.05)))), roof: 1.82 };
+
+/** A seat whose footwell hasn't been measured off its model: the seated clip keeps its own legs. */
+function unmeasured(seat: Seat): Seat {
+  const rest = { ...seat };
+  delete rest.footwell;
+  return rest;
+}
+const TANK_SEAT: Seat & { roof: number } = { kind: SeatKind.Stand, hip: v3(0.7, -0.12, -0.03), grip: v3(0.7, 0.95, -0.36), spread: 0.24, tilt: 1.3, roof: Infinity };
+
+/** Where a Humvee's driver or a tank's commander goes, and the roof over them. */
+export function armorSeat(model: number | undefined): Seat & { roof: number } {
+  return model === VehicleModel.Tank ? TANK_SEAT : HUMVEE_SEAT;
 }
 
 /** How far the hands turn the wheel or bars for a full helm, rad. A car's wheel turns further than a jet ski's bars. */
@@ -149,6 +171,17 @@ export function seatAvatar(avatar: THREE.Object3D, seat: Seat, matrix: THREE.Mat
   const right = v.side.set(1, 0, 0).applyQuaternion(v.q);
   const forward = v.axis.set(0, 0, -1).applyQuaternion(v.q);
   if (seat.lean) leanSpine(rig.spine, right, -seat.lean);
+  if (seat.footwell) {
+    // Feet on the car's floor short of the pedals, knees up and a little out: the seated clip's legs are for no car in particular.
+    for (const side of [-1, 1] as const) {
+      const leg = rig.legs[side > 0 ? 'R' : 'L'];
+      if (!leg) continue;
+      const length = (leg[0].getWorldPosition(v.goal).distanceTo(leg[1].getWorldPosition(v.pole)) + v.pole.distanceTo(leg[2].getWorldPosition(v.head))) / scale;
+      seatedAnkle(seat.hip, side, length, seat.footwell.floor, seat.footwell.pedals, v.goal).applyMatrix4(matrix);
+      v.pole.copy(forward).multiplyScalar(0.4).addScaledVector(v.up.set(0, 1, 0).applyQuaternion(v.q), 1).addScaledVector(right, side * 0.2);
+      reach(leg, v.goal, v.pole);
+    }
+  }
   if (seat.kind === SeatKind.Straddle && seat.feet) {
     for (const side of [-1, 1] as const) {
       const leg = rig.legs[side > 0 ? 'R' : 'L'];

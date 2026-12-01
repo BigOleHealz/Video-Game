@@ -1,0 +1,895 @@
+import * as THREE from 'three/webgpu';
+import { color, float, fract, mix, positionWorld, sin, smoothstep, uniform, floor as tslFloor } from 'three/tsl';
+import { houseAt, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PIECES, type Estate, type HouseDoor, type MareMat, type MarePiece, type SafeView } from '@game/shared';
+import type { AssetLibrary } from './assets';
+import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, type Placement } from './interior-kit';
+import { shadowProxy, type CasterPart } from './shadow-casters';
+
+/**
+ * Palazzo Mare (shared/estates/palazzo-mare.ts), drawn piece for piece: ivory stucco, honed travertine, coral stone,
+ * barrel-tile roofs, bronze-framed arched glass, the pool, the fountain, the parterre and the tempietto. The whole
+ * estate is merged per material (about twenty draws, one shadow proxy) and drawn within the draw distance; its stone,
+ * paving and roof textures download when the camera first comes within range. The interiors' furniture models, the safe
+ * and a few warm lights are built when you come near the house and freed when you leave; doors swing open for anyone at
+ * them.
+ */
+
+/** Textures download inside this distance of the estate (m). */
+const WAKE_DISTANCE = 220;
+/** The house's furniture builds inside this distance of the main block and frees beyond the second (m). */
+const INTERIOR_NEAR = 45;
+const INTERIOR_FAR = 65;
+const DOOR_REACH = 2.4;
+const DOOR_RATE = 2.2;
+const UP = new THREE.Vector3(0, 1, 0);
+
+/** Furniture models by kind: the estate props (Poly Haven, CC0) and the casino's (see CREDITS.md). */
+const MODELS: Record<string, { id: string; turn?: number; fit?: 'length' }> = {
+  ...Object.fromEntries(
+    ['sofa-classic', 'armchair-classic', 'armchair-green', 'coffee-table-carved', 'console-carved', 'table-round-pedestal', 'dining-chair-tufted', 'chandelier-brass', 'bust-marble', 'vase-blue-white', 'sofa-chesterfield', 'coffee-table-modern', 'sideboard-modern', 'ottoman-leather', 'plant-potted'].map((k) => [k, { id: `props/estate/${k}` }]),
+  ),
+  'grand-piano': { id: 'props/casino/grand-piano', fit: 'length' },
+  'chandelier-deco': { id: 'props/casino/chandelier-deco' },
+  'planter-urn': { id: 'props/casino/planter-urn' },
+  'statue-marble-amphora': { id: 'props/casino/statue-marble-amphora' },
+  'lounge-sofa-green': { id: 'props/casino/lounge-sofa-green', fit: 'length' },
+  'lounge-sofa-red': { id: 'props/casino/lounge-sofa-red', fit: 'length' },
+  'floor-lamp-brass': { id: 'props/casino/floor-lamp-brass' },
+  'bar-stool-leather': { id: 'props/casino/bar-stool-leather' },
+  'urn-garden': { id: 'props/casino/urn-garden' },
+};
+
+/** Sun loungers along the pool's south deck (the shared colliders stand in the same places). */
+export const LOUNGER_SPOTS: readonly Placement[] = [22, 24.2, 26.4, 33.6, 35.8, 38].map((x) => ({ x, z: -478.0, yaw: Math.PI }));
+
+interface DoorLeaf {
+  door: HouseDoor;
+  half: -1 | 1;
+  open: number;
+  interior: boolean;
+}
+
+interface Interior {
+  group: THREE.Group;
+  safeDoor: THREE.Object3D;
+  painting: THREE.Object3D;
+  cash: THREE.Object3D[];
+  open: number;
+  target: number;
+  lights: THREE.PointLight[];
+  owned: { dispose(): void }[];
+  instances: THREE.Group[];
+}
+
+/** One merged mesh per material: what each surface looks like, with a plain colour until its textures arrive. */
+class Palette {
+  readonly mats = new Map<MareMat, THREE.Material>();
+  readonly night = uniform(0);
+
+  constructor(readonly lib: InteriorMaterials) {
+    const m = this.mats;
+    // Smooth lime stucco in a warm sand cream (the rough stucco read grey and cheap in shade).
+    const stucco = lib.surface('plaster', 0xeedcbc, { color: 0xf5dab2, roughness: 0.88 });
+    // At night the walls are washed from below by warm uplights in the planting, fading up the facade.
+    stucco.emissiveNode = color(0xffc27a).mul(this.night.mul(0.16)).mul(float(1).sub(smoothstep(0, 9, positionWorld.y)));
+    m.set('stucco', stucco);
+    m.set('travertine', lib.surface('travertine', 0xe9dcc2, { color: 0xf4ead6, roughness: 0.55 }));
+    m.set('coral', lib.surface('travertine-pavers', 0xd8c4a2, { color: 0xe2cba6, roughness: 0.9, normalScale: 1.6 }));
+    m.set('pavers', lib.surface('travertine-pavers', 0xe5d6ba, { color: 0xf5ead8, roughness: 0.7 }));
+    m.set('court', lib.surface('court-pavers', 0xcbb393, { roughness: 0.85 }));
+    m.set('lawn', lib.surface('grass', 0x5f8a3c, { color: 0xb5d08a, roughness: 0.95 }));
+    m.set('hedge', lib.surface('grass', 0x2d5226, { color: 0x4d7a3c, roughness: 0.95, normalScale: 2 }));
+    const roof = lib.surface('barrel-tile', 0xb4633b, { reliefOnly: true, color: 0xb4633b, roughness: 0.78, normalScale: 1.4 });
+    roof.side = THREE.DoubleSide;
+    m.set('roof', roof);
+    m.set('marble', lib.surface('marble-white', 0xf2eee6, { roughness: 0.12 }));
+    m.set('marbleBlack', lib.surface('marble-black', 0x272625, { roughness: 0.15 }));
+    m.set('walnut', lib.surface('walnut', 0x5a3a26, { roughness: 0.5 }));
+    m.set('teak', lib.surface('walnut', 0x9a6a42, { color: 0xe0ad7a, roughness: 0.6 }));
+    m.set('plaster', lib.surface('plaster', 0xf3ece0, { color: 0xfbf4e8, roughness: 0.85 }));
+    m.set('velvet', lib.surface('velvet', 0x6d5d4b, { reliefOnly: true, color: 0x7b6650, roughness: 0.9 }));
+    m.set('gold', lib.plain(0xd9b45e, { roughness: 0.25, metalness: 1 }));
+    m.set('bronze', lib.plain(0x6a4c2c, { roughness: 0.32, metalness: 0.95 }));
+    m.set('iron', lib.plain(0x242322, { roughness: 0.5, metalness: 0.7 }));
+    m.set('canvas', lib.plain(0xf4efe3, { roughness: 0.92 }));
+    m.set('linen', lib.plain(0xf2ebde, { roughness: 0.95 }));
+    m.set('terracotta', lib.plain(0xb7643e, { roughness: 0.85 }));
+    const ember = lib.plain(0x0d0b0a, { roughness: 0.9 });
+    // A fire's glow: brightest at the hearth, fading up into the dark firebox.
+    ember.emissiveNode = color(0xff6a1f).mul(this.night.mul(0.9).add(0.03)).mul(float(1).sub(smoothstep(0.12, 0.75, positionWorld.y)).pow(2));
+    m.set('stoneDark', ember);
+    // Clear ground-floor glass, a little reflective, so you see into the rooms.
+    const glass = lib.plain(0xa9c3c9, { roughness: 0.03, metalness: 0.25 });
+    glass.transparent = true;
+    glass.opacity = 0.26;
+    glass.depthWrite = false;
+    m.set('glass', glass);
+    // Upper windows reflect the sky by day; at night about half the rooms behind them glow warm.
+    const upper = lib.plain(0x6b8590, { roughness: 0.04, metalness: 0.55 });
+    const cell = tslFloor(positionWorld.x.mul(0.62)).add(tslFloor(positionWorld.z.mul(0.62)).mul(7.13)).add(tslFloor(positionWorld.y.mul(0.25)).mul(3.7));
+    const hash = fract(sin(cell.mul(12.9898)).mul(43758.5453));
+    const lit = smoothstep(0.42, 0.46, hash).mul(mix(float(0.55), float(1), fract(hash.mul(7.3))));
+    upper.emissiveNode = color(0xffc68a).mul(lit).mul(this.night).mul(1.2);
+    m.set('upperGlass', upper);
+    m.set('shutter', lib.plain(0x3b4d3f, { roughness: 0.6 }));
+    const lantern = lib.plain(0xf4e6c8, { roughness: 0.2 });
+    lantern.emissiveNode = color(0xffc070).mul(this.night.mul(5).add(0.05));
+    m.set('lantern', lantern);
+    m.set('rug', lib.surface('carpet', 0x6e1f24, { reliefOnly: true, color: 0x7a2228, roughness: 0.95 }));
+    m.set('rugBorder', lib.surface('carpet', 0xd9c79a, { reliefOnly: true, color: 0xd8c08a, roughness: 0.95 }));
+    // Pool and fountain water: clear turquoise over a pale floor, lit from underneath at night.
+    const water = lib.plain(0x2fa6c8, { roughness: 0.04, metalness: 0.15 });
+    water.transparent = true;
+    water.opacity = 0.86;
+    water.emissiveNode = color(0x2ad0ff).mul(this.night.mul(0.9));
+    m.set('water', water);
+    const pool = lib.plain(0x46b8cf, { roughness: 0.03, metalness: 0.1 });
+    pool.transparent = true;
+    pool.opacity = 0.5;
+    pool.depthWrite = false;
+    pool.emissiveNode = color(0x20b8e8).mul(this.night.mul(0.5));
+    m.set('poolWater', pool);
+    // The basin: small glazed tiles in sea green, lit from the pool lights at night.
+    const tile = lib.surface('tile', 0x3f9fa8, { color: 0x6fc4c4, roughness: 0.25 });
+    tile.emissiveNode = color(0x1fa8d8).mul(this.night.mul(0.55));
+    m.set('poolTile', tile);
+  }
+
+  of(mat: MareMat): THREE.Material {
+    return this.mats.get(mat)!;
+  }
+}
+
+/** A semicircular-headed opening's spandrel: a panel `w` wide, `h` tall, with a semicircle of radius r cut from its foot. */
+function archPanel(w: number, h: number, r: number, depth: number): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  const half = w / 2;
+  s.moveTo(-half, 0);
+  if (r < half - 1e-3) s.lineTo(-r, 0);
+  s.absarc(0, 0, r, Math.PI, 0, true);
+  if (r < half - 1e-3) s.lineTo(half, 0);
+  s.lineTo(half, h);
+  s.lineTo(-half, h);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 14 });
+  g.translate(0, 0, -depth / 2);
+  return g;
+}
+
+/** A round-headed pane: a rectangle `rect` tall and 2r wide, with a semicircle on top. */
+function archPane(r: number, rect: number): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-r, 0);
+  s.lineTo(r, 0);
+  s.lineTo(r, rect);
+  s.absarc(0, rect, r, 0, Math.PI, false);
+  s.lineTo(-r, 0);
+  return new THREE.ShapeGeometry(s, 16);
+}
+
+/** A half annulus (an arch's architrave), inner radius r, outer R, extruded `depth`. */
+function archBand(r: number, R: number, depth: number): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(R, 0);
+  s.absarc(0, 0, R, 0, Math.PI, false);
+  s.lineTo(-r, 0);
+  s.absarc(0, 0, r, Math.PI, 0, true);
+  s.lineTo(R, 0);
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 16 });
+  g.translate(0, 0, -depth / 2);
+  return g;
+}
+
+/** A turned baluster, about 0.7 m tall: a vase on a square-ish foot, for instancing. */
+function balusterGeometry(height: number, segments: number): THREE.BufferGeometry {
+  const k = height / 0.7;
+  const profile = [
+    [0.0, 0],
+    [0.055, 0],
+    [0.055, 0.05],
+    [0.04, 0.08],
+    [0.05, 0.16],
+    [0.068, 0.3],
+    [0.052, 0.44],
+    [0.03, 0.56],
+    [0.038, 0.6],
+    [0.055, 0.63],
+    [0.055, 0.7],
+    [0.0, 0.7],
+  ].map(([r, y]) => new THREE.Vector2(r! * Math.min(1.15, k), y! * k));
+  return new THREE.LatheGeometry(profile, segments);
+}
+
+/** Roof planes over a hip, pyramid or gable plan, with UVs in metres along the eaves and up the slope. */
+function roofGeometry(p: MarePiece): { planes: THREE.BufferGeometry; pediment: THREE.BufferGeometry | null; caps: [THREE.Vector3, THREE.Vector3][] } {
+  const [x0, x1, z0, z1] = [p.x - p.w / 2, p.x + p.w / 2, p.z - p.d / 2, p.z + p.d / 2];
+  const y0 = p.bottom;
+  const y1 = p.top;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const caps: [THREE.Vector3, THREE.Vector3][] = [];
+  const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  /** A planar polygon (fan), UVs: u along `along`, v up the slope from the eave line through `eave`. */
+  const plane = (pts: THREE.Vector3[], along: THREE.Vector3, eave: THREE.Vector3) => {
+    const slope = new THREE.Vector3().crossVectors(pts[1]!.clone().sub(pts[0]!), pts[2]!.clone().sub(pts[0]!)).normalize();
+    const upSlope = new THREE.Vector3().crossVectors(slope, along).normalize();
+    for (let i = 1; i < pts.length - 1; i++) {
+      for (const q of [pts[0]!, pts[i]!, pts[i + 1]!]) {
+        pos.push(q.x, q.y, q.z);
+        const d = q.clone().sub(eave);
+        uv.push(d.dot(along), d.dot(upSlope));
+      }
+    }
+  };
+  const X = v(1, 0, 0);
+  const Z = v(0, 0, 1);
+  if (p.shape === 'gable') {
+    // Ridge along z (the portico's): planes either side; the pediment closes the south end.
+    const xm = p.x;
+    plane([v(x0, y0, z1), v(x0, y0, z0), v(xm, y1, z0), v(xm, y1, z1)], Z.clone().negate(), v(x0, y0, z1));
+    plane([v(x1, y0, z0), v(x1, y0, z1), v(xm, y1, z1), v(xm, y1, z0)], Z, v(x1, y0, z0));
+    caps.push([v(xm, y1, z0), v(xm, y1, z1)]);
+    const ped = new THREE.BufferGeometry();
+    const inset = 0.45;
+    ped.setAttribute('position', new THREE.Float32BufferAttribute([x0 + inset, y0, z1 - inset, x1 - inset, y0, z1 - inset, xm, y1 - inset * 0.55, z1 - inset], 3));
+    ped.setAttribute('uv', new THREE.Float32BufferAttribute([x0, y0, x1, y0, xm, y1], 2));
+    ped.computeVertexNormals();
+    return { planes: finish(pos, uv), pediment: ped, caps };
+  }
+  if (p.w >= p.d) {
+    const h = p.d / 2;
+    const [a, c] = [x0 + h, x1 - h];
+    const zm = p.z;
+    plane([v(x0, y0, z1), v(x1, y0, z1), v(c, y1, zm), v(a, y1, zm)], X, v(x0, y0, z1));
+    plane([v(x1, y0, z0), v(x0, y0, z0), v(a, y1, zm), v(c, y1, zm)], X.clone().negate(), v(x1, y0, z0));
+    plane([v(x0, y0, z0), v(x0, y0, z1), v(a, y1, zm)], Z, v(x0, y0, z0));
+    plane([v(x1, y0, z1), v(x1, y0, z0), v(c, y1, zm)], Z.clone().negate(), v(x1, y0, z1));
+    if (c - a > 0.01) caps.push([v(a, y1, zm), v(c, y1, zm)]);
+    caps.push([v(x0, y0, z0), v(a, y1, zm)], [v(x0, y0, z1), v(a, y1, zm)], [v(x1, y0, z0), v(c, y1, zm)], [v(x1, y0, z1), v(c, y1, zm)]);
+  } else {
+    const h = p.w / 2;
+    const [a, c] = [z0 + h, z1 - h];
+    const xm = p.x;
+    plane([v(x1, y0, z1), v(x1, y0, z0), v(xm, y1, a), v(xm, y1, c)], Z.clone().negate(), v(x1, y0, z1));
+    plane([v(x0, y0, z0), v(x0, y0, z1), v(xm, y1, c), v(xm, y1, a)], Z, v(x0, y0, z0));
+    plane([v(x0, y0, z1), v(x1, y0, z1), v(xm, y1, c)], X, v(x0, y0, z1));
+    plane([v(x1, y0, z0), v(x0, y0, z0), v(xm, y1, a)], X.clone().negate(), v(x1, y0, z0));
+    if (c - a > 0.01) caps.push([v(xm, y1, a), v(xm, y1, c)]);
+    caps.push([v(x0, y0, z0), v(xm, y1, a)], [v(x1, y0, z0), v(xm, y1, a)], [v(x0, y0, z1), v(xm, y1, c)], [v(x1, y0, z1), v(xm, y1, c)]);
+  }
+  return { planes: finish(pos, uv), pediment: null, caps };
+}
+
+function finish(pos: number[], uv: number[]): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A rounded tile cap (half round) along a hip or ridge from a to b. */
+function capGeometry(a: THREE.Vector3, b: THREE.Vector3, r: number): THREE.BufferGeometry {
+  const len = a.distanceTo(b);
+  const g = new THREE.CylinderGeometry(r, r, len, 8, 1, true, 0, Math.PI);
+  // The half cylinder's open side faces down the roof.
+  g.rotateY(-Math.PI / 2);
+  const dir = b.clone().sub(a).normalize();
+  const q = new THREE.Quaternion().setFromUnitVectors(UP, dir);
+  g.applyQuaternion(q);
+  const mid = a.clone().add(b).multiplyScalar(0.5);
+  g.translate(mid.x, mid.y + r * 0.2, mid.z);
+  return g;
+}
+
+export class PalazzoMareView {
+  readonly group = new THREE.Group();
+  private readonly shell = new THREE.Group();
+  private readonly lib: InteriorMaterials;
+  private readonly palette: Palette;
+  private readonly owned: { dispose(): void }[] = [];
+  private readonly leaves: DoorLeaf[] = [];
+  private readonly frames: THREE.InstancedMesh;
+  private readonly glass: THREE.InstancedMesh;
+  private interior: Interior | null = null;
+  private pending = false;
+  private woken = false;
+  private disposed = false;
+  private safe: SafeView | undefined;
+  private readonly m = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+  private readonly s = new THREE.Vector3();
+  private readonly p = new THREE.Vector3();
+  private readonly lastCamera = { x: 0, z: 0 };
+
+  constructor(
+    private readonly estate: Estate,
+    private readonly assets: AssetLibrary | null,
+    shadowMaterial: THREE.Material | null,
+    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; balusters: boolean; textureSize: 512 | 1024 },
+  ) {
+    this.group.name = 'palazzo-mare';
+    this.shell.name = 'palazzo-mare:shell';
+    this.group.add(this.shell);
+    // Textures load only once woken (see update): the palette draws in plain colours until then.
+    this.lib = new InteriorMaterials(assets, opts.textureSize, 8, true);
+    this.palette = new Palette(this.lib);
+    this.owned.push(this.lib);
+
+    const merge = new MergeBuilder();
+    const balusters = new Map<MareMat, THREE.Matrix4[]>();
+    const casters: CasterPart[] = [];
+    for (const piece of MARE_PIECES) this.addPiece(merge, piece, balusters);
+    const built = merge.build(this.shell);
+    this.owned.push(...built);
+    for (const mesh of this.shell.children as THREE.Mesh[]) {
+      const mat = mesh.material as THREE.Material;
+      const mare = [...this.palette.mats.entries()].find(([, m]) => m === mat)?.[0];
+      mesh.name = `palazzo-mare:${mare ?? 'mesh'}`;
+      const clear = mare === 'glass' || mare === 'water' || mare === 'poolWater';
+      mesh.receiveShadow = !clear;
+      mesh.castShadow = false;
+      if (clear) mesh.renderOrder = 1;
+      if (mare && !['glass', 'upperGlass', 'water', 'poolWater', 'poolTile', 'rug', 'rugBorder', 'lawn', 'pavers', 'court', 'marble', 'marbleBlack', 'linen', 'velvet'].includes(mare)) {
+        const g = mesh.geometry;
+        casters.push({ position: g.getAttribute('position').array as Float32Array, index: g.index ? g.index.array as Uint32Array : [...Array(g.getAttribute('position').count).keys()] });
+      }
+    }
+    // Balusters: one instanced draw per stone.
+    const segs = 7;
+    for (const [mat, list] of balusters) {
+      if (!list.length) continue;
+      const geo = balusterGeometry(0.7, segs);
+      this.owned.push(geo);
+      const inst = new THREE.InstancedMesh(geo, this.palette.of(mat), list.length);
+      list.forEach((mm, i) => inst.setMatrixAt(i, mm));
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      inst.name = `palazzo-mare:balusters-${mat}`;
+      inst.receiveShadow = true;
+      inst.castShadow = opts.shadows;
+      this.shell.add(inst);
+      this.owned.push(inst);
+    }
+    if (shadowMaterial) {
+      const proxy = shadowProxy(casters, shadowMaterial);
+      this.owned.push(proxy.geometry);
+      this.shell.add(proxy);
+    } else {
+      for (const c of this.shell.children) if ((c as THREE.Mesh).isMesh && !((c as THREE.Mesh).material as THREE.Material).transparent) (c as THREE.Mesh).castShadow = true;
+    }
+
+    // Door leaves, two per doorway: bronze-and-glass outside, walnut panels inside.
+    for (const door of estate.house.doors) {
+      const interior = this.interiorDoor(door);
+      for (const half of [-1, 1] as const) this.leaves.push({ door, half, open: 0, interior });
+    }
+    const unit = new THREE.BoxGeometry(1, 1, 1);
+    this.owned.push(unit);
+    const frameMat = new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.6 });
+    this.owned.push(frameMat);
+    this.frames = new THREE.InstancedMesh(unit, frameMat, Math.max(1, this.leaves.length));
+    this.frames.name = 'palazzo-mare:door-frames';
+    this.glass = new THREE.InstancedMesh(unit, this.palette.of('glass'), Math.max(1, this.leaves.length));
+    this.glass.name = 'palazzo-mare:door-glass';
+    this.glass.renderOrder = 1;
+    this.leaves.forEach((leaf, i) => this.frames.setColorAt(i, new THREE.Color(leaf.interior ? 0x4a2f1f : 0x5e4426)));
+    this.frames.frustumCulled = this.glass.frustumCulled = false;
+    this.shell.add(this.frames, this.glass);
+    this.owned.push(this.frames, this.glass);
+    this.placeLeaves();
+  }
+
+  /** A door between two rooms of the house (walnut), rather than one to the outside (bronze and glass). */
+  private interiorDoor(d: HouseDoor): boolean {
+    const y = (d.bottom ?? 0) + 0.1;
+    const [ax, az, bx, bz] = d.alongX ? [d.x, d.z - 0.6, d.x, d.z + 0.6] : [d.x - 0.6, d.z, d.x + 0.6, d.z];
+    return !!houseAt(ax, az, y) && !!houseAt(bx, bz, y);
+  }
+
+  /** Adds one piece's geometry to the merge (or its balusters to the instance lists). */
+  private addPiece(merge: MergeBuilder, p: MarePiece, balusters: Map<MareMat, THREE.Matrix4[]>): void {
+    if (p.mat === 'none') return;
+    const mat = this.palette.of(p.mat);
+    const h = p.top - p.bottom;
+    const alongX = p.alongX ?? p.w >= p.d;
+    const yaw = alongX ? 0 : Math.PI / 2;
+    const length = alongX ? p.w : p.d;
+    const thick = alongX ? p.d : p.w;
+    switch (p.shape) {
+      case 'box': {
+        if (p.books) {
+          this.books(merge, p);
+          return;
+        }
+        merge.box(mat, p.w, h, p.d, p.x, p.bottom + h / 2, p.z);
+        if (p.mat === 'shutter') this.louvres(merge, p);
+        if (p.mat === 'upperGlass' && p.alongX !== undefined) this.casement(merge, p);
+        if (p.door) this.panelDoor(merge, p);
+        return;
+      }
+      case 'arch':
+        merge.add(mat, archPanel(length, h, p.r ?? length / 2, thick), p.x, p.bottom, p.z, yaw);
+        return;
+      case 'archGlass': {
+        const r = p.r ?? length / 2;
+        const rect = Math.max(0, h - r);
+        merge.add(mat, archPane(r, rect), p.x, p.bottom, p.z, yaw);
+        // Bronze glazing bars: a centre bar, two transoms, a bar at the spring and two in the fan.
+        const bronze = this.palette.of('bronze');
+        const add = (w: number, hh: number, x: number, y: number, roll = 0) => {
+          const g = metreBox(w, hh, thick + 0.03).rotateZ(roll).translate(x, y, 0).rotateY(yaw).translate(p.x, p.bottom, p.z);
+          merge.add(bronze, g);
+        };
+        add(0.045, h - 0.02, 0, h / 2);
+        for (const t of [1 / 3, 2 / 3]) if (rect > 0.6) add(2 * r, 0.04, 0, rect * t);
+        add(2 * r, 0.05, 0, rect);
+        for (const a of [Math.PI / 4, -Math.PI / 4]) add(0.04, r, Math.sin(a) * (r / 2) * -1, rect + Math.cos(a) * (r / 2), a);
+        add(2 * r + 0.06, 0.07, 0, 0.035);
+        return;
+      }
+      case 'archBand': {
+        const r = p.r ?? 0.5;
+        const R = length / 2;
+        merge.add(mat, archBand(r, R, thick), p.x, p.bottom, p.z, yaw);
+        return;
+      }
+      case 'column': {
+        const r = p.r ?? p.w / 2;
+        const base = Math.min(0.32, h * 0.07);
+        const cap = Math.min(0.36, h * 0.08);
+        merge.box(mat, r * 2.5, base * 0.55, r * 2.5, p.x, p.bottom + base * 0.275, p.z);
+        merge.cyl(mat, r * 1.18, r * 1.22, base * 0.45, p.x, p.bottom + base * 0.55, p.z, 20);
+        // The shaft tapers a sixth toward the top (entasis, simplified).
+        merge.cyl(mat, r * 0.84, r, h - base - cap, p.x, p.bottom + base, p.z, 20);
+        merge.cyl(mat, r * 1.2, r * 0.86, cap * 0.5, p.x, p.top - cap, p.z, 20);
+        merge.box(mat, r * 2.5, cap * 0.5, r * 2.5, p.x, p.top - cap * 0.25, p.z);
+        return;
+      }
+      case 'cyl': {
+        const top = p.r ?? p.w / 2;
+        const bottom = p.r2 ?? top;
+        merge.cyl(mat, top, bottom, h, p.x, p.bottom, p.z, 24);
+        return;
+      }
+      case 'disc':
+        merge.cyl(mat, p.r ?? p.w / 2, p.r ?? p.w / 2, h, p.x, p.bottom, p.z, 40);
+        return;
+      case 'ring': {
+        const s = new THREE.Shape().absarc(0, 0, p.r ?? p.w / 2, 0, Math.PI * 2, false);
+        s.holes.push(new THREE.Path().absarc(0, 0, p.r2 ?? (p.r ?? p.w / 2) * 0.8, 0, Math.PI * 2, true));
+        const g = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 40 }).rotateX(-Math.PI / 2);
+        merge.add(mat, g, p.x, p.bottom, p.z);
+        return;
+      }
+      case 'dome': {
+        const r = p.r ?? p.w / 2;
+        const g = new THREE.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(r, h, r);
+        merge.add(mat, g, p.x, p.bottom, p.z);
+        return;
+      }
+      case 'hip':
+      case 'pyramid':
+      case 'gable': {
+        const { planes, pediment, caps } = roofGeometry(p);
+        merge.add(mat, planes);
+        const terracotta = this.palette.of('terracotta');
+        for (const [a, b] of caps) merge.add(terracotta, capGeometry(a, b, 0.12));
+        // A travertine fascia and a copper-bronze gutter along the eaves (not under a gable's open end).
+        const trav = this.palette.of('travertine');
+        const [x0, x1, z0, z1] = [p.x - p.w / 2, p.x + p.w / 2, p.z - p.d / 2, p.z + p.d / 2];
+        const y = p.bottom;
+        const edges: [number, number, number, number][] = p.shape === 'gable' ? [[x0, z0, x0, z1], [x1, z0, x1, z1]] : [[x0, z0, x1, z0], [x0, z1, x1, z1], [x0, z0, x0, z1], [x1, z0, x1, z1]];
+        for (const [ax, az, bx, bz] of edges) {
+          const along = ax === bx ? 'z' : 'x';
+          const len = along === 'x' ? bx - ax : bz - az;
+          const [cx, cz] = [(ax + bx) / 2, (az + bz) / 2];
+          merge.box(trav, along === 'x' ? len + 0.1 : 0.16, 0.2, along === 'x' ? 0.16 : len + 0.1, cx, y - 0.1, cz);
+          const gutter = metreCylinder(0.07, 0.07, len, 8, true).rotateZ(Math.PI / 2);
+          if (along === 'z') gutter.rotateY(Math.PI / 2);
+          merge.add(this.palette.of('bronze'), gutter, cx + (along === 'z' ? (ax < p.x ? -0.1 : 0.1) : 0), y - 0.04, cz + (along === 'x' ? (az < p.z ? -0.1 : 0.1) : 0));
+        }
+        if (pediment) {
+          merge.add(trav, pediment);
+          // The pediment's raking cornices.
+          const ym = p.top - 0.25;
+          for (const sx of [-1, 1]) {
+            const dx = (p.w / 2) * sx;
+            const len = Math.hypot(p.w / 2, ym - y);
+            const ang = Math.atan2(ym - y, p.w / 2);
+            const g = metreBox(len, 0.24, 0.5).rotateZ(sx > 0 ? -ang : ang).translate(p.x + dx / 2, (y + ym) / 2 + 0.02, z1 - 0.25);
+            merge.add(trav, g);
+          }
+          // An oculus in the tympanum.
+          merge.add(this.palette.of('bronze'), new THREE.CylinderGeometry(0.42, 0.42, 0.06, 28).rotateX(Math.PI / 2), p.x, y + (ym - y) * 0.42, z1 - 0.43);
+          merge.add(trav, new THREE.TorusGeometry(0.47, 0.07, 6, 28), p.x, y + (ym - y) * 0.42, z1 - 0.4);
+        }
+        return;
+      }
+      case 'rail': {
+        const rise = p.rise ?? 0;
+        const run = alongX ? p.w : p.d;
+        const slope = Math.atan2(rise, run);
+        const len = Math.hypot(run, rise);
+        const plinth = 0.16;
+        const capH = 0.12;
+        const capW = 0.3;
+        const ym = p.bottom + rise / 2;
+        // Plinth and cap rail, sloped with the stair.
+        const tilt = (g: THREE.BufferGeometry) => (alongX ? g.rotateZ(slope) : g.rotateX(-slope));
+        const lenBox = (w: number, hh: number) => (alongX ? metreBox(len, hh, w) : metreBox(w, hh, len));
+        merge.add(mat, tilt(lenBox(capW, plinth)).translate(p.x, ym + plinth / 2, p.z));
+        merge.add(mat, tilt(lenBox(capW + 0.04, capH)).translate(p.x, ym + (p.top - p.bottom) - capH / 2, p.z));
+        const between = p.top - p.bottom - plinth - capH;
+        if (!this.opts.balusters) {
+          merge.add(mat, tilt(lenBox(0.12, between)).translate(p.x, ym + plinth + between / 2, p.z));
+          return;
+        }
+        const list = balusters.get(p.mat) ?? [];
+        balusters.set(p.mat, list);
+        const n = Math.max(2, Math.round(run / 0.26));
+        const a = (alongX ? p.x : p.z) - run / 2;
+        const k = between / 0.7;
+        for (let i = 0; i < n; i++) {
+          const t = (i + 0.5) / n;
+          const along = a + run * t;
+          const y = p.bottom + rise * t + plinth;
+          const mtx = new THREE.Matrix4().compose(new THREE.Vector3(alongX ? along : p.x, y, alongX ? p.z : along), new THREE.Quaternion(), new THREE.Vector3(1, k, 1));
+          list.push(mtx);
+        }
+        // Square newels at each end.
+        for (const e of [a + 0.1, a + run - 0.1]) {
+          const y = p.bottom + rise * ((e - a) / run);
+          merge.box(mat, 0.3, p.top - p.bottom + 0.06, 0.3, alongX ? e : p.x, y + (p.top - p.bottom + 0.06) / 2, alongX ? p.z : e);
+        }
+        return;
+      }
+    }
+  }
+
+  /** Raised panels on a shut walnut door, and a bronze knob each side. */
+  /** A shutter's frame and its louvres: stiles, rails and slats every 9 cm, proud of the panel on the outside. */
+  private louvres(merge: MergeBuilder, p: MarePiece): void {
+    const mat = this.palette.of('shutter');
+    const alongX = p.alongX ?? p.w >= p.d;
+    const len = alongX ? p.w : p.d;
+    const h = p.top - p.bottom;
+    const out = (p.side ?? 1) * 0.035;
+    const at = (u: number, w: number, y: number, hh: number, depth: number) => {
+      const [x, z] = alongX ? [p.x + u, p.z + out] : [p.x + out, p.z + u];
+      merge.box(mat, alongX ? w : depth, hh, alongX ? depth : w, x, p.bottom + y, z);
+    };
+    for (const u of [-len / 2 + 0.03, len / 2 - 0.03]) at(u, 0.06, h / 2, h, 0.04);
+    at(0, len, 0.04, 0.08, 0.04);
+    at(0, len, h - 0.04, 0.08, 0.04);
+    at(0, len, h / 2, 0.07, 0.04);
+    for (let y = 0.14; y < h - 0.1; y += 0.09) if (Math.abs(y - h / 2) > 0.06) at(0, len - 0.1, y, 0.025, 0.03);
+  }
+
+  /** An upper window's bronze casement: a frame, the meeting stiles of its two leaves, and two glazing bars across. */
+  private casement(merge: MergeBuilder, p: MarePiece): void {
+    const bronze = this.palette.of('bronze');
+    const alongX = p.alongX!;
+    const len = alongX ? p.w : p.d;
+    const h = p.top - p.bottom;
+    const at = (u: number, w: number, y: number, hh: number) => {
+      const [x, z] = alongX ? [p.x + u, p.z] : [p.x, p.z + u];
+      merge.box(bronze, alongX ? w : 0.09, hh, alongX ? 0.09 : w, x, p.bottom + y, z);
+    };
+    for (const u of [-len / 2 + 0.03, len / 2 - 0.03]) at(u, 0.06, h / 2, h);
+    at(0, len, 0.03, 0.06);
+    at(0, len, h - 0.03, 0.06);
+    at(0, 0.07, h / 2, h);
+    for (const t of [1 / 3, 2 / 3]) at(0, len, h * t, 0.035);
+  }
+
+  private panelDoor(merge: MergeBuilder, p: MarePiece): void {
+    const alongX = p.alongX ?? p.w >= p.d;
+    const length = alongX ? p.w : p.d;
+    const h = p.top - p.bottom;
+    const walnut = this.palette.of('walnut');
+    for (const side of [-1, 1]) {
+      for (const u of [-length / 4, length / 4]) {
+        for (const [y0, y1] of [
+          [0.25, h * 0.45],
+          [h * 0.52, h - 0.25],
+        ] as const) {
+          const off = side * ((alongX ? p.d : p.w) / 2 + 0.012);
+          const [x, z] = alongX ? [p.x + u, p.z + off] : [p.x + off, p.z + u];
+          const [w, d] = alongX ? [length / 2 - 0.22, 0.025] : [0.025, length / 2 - 0.22];
+          merge.box(walnut, w, y1 - y0, d, x, p.bottom + (y0 + y1) / 2, z);
+        }
+      }
+    }
+  }
+
+  /** Rows of books on a shelf unit's open face: five shelves, spines in leather colours. */
+  private books(merge: MergeBuilder, p: MarePiece): void {
+    const alongX = p.alongX ?? true;
+    const side = p.side ?? 1;
+    const length = alongX ? p.w : p.d;
+    const depth = alongX ? p.d : p.w;
+    const face = (alongX ? p.z : p.x) + side * (depth / 2);
+    const start = (alongX ? p.x : p.z) - length / 2 + 0.06;
+    const tones = [this.palette.of('walnut'), this.palette.of('velvet'), this.palette.of('terracotta'), this.palette.of('gold'), this.palette.of('linen')];
+    // The case: open-fronted, so the books show. A back panel against the wall, ends, a plinth and a cornice.
+    const walnut = this.palette.of('walnut');
+    const back = face - side * depth;
+    const slab = (u0: number, u1: number, d0: number, d1: number, y0: number, y1: number): void => {
+      const [cu, cd] = [(u0 + u1) / 2, (d0 + d1) / 2];
+      const [x, z] = alongX ? [cu, cd] : [cd, cu];
+      merge.box(walnut, alongX ? u1 - u0 : Math.abs(d1 - d0), y1 - y0, alongX ? Math.abs(d1 - d0) : u1 - u0, x, (y0 + y1) / 2, z);
+    };
+    const u0 = (alongX ? p.x : p.z) - length / 2;
+    const u1 = u0 + length;
+    slab(u0, u1, back, back + side * 0.04, p.bottom, p.top);
+    slab(u0, u0 + 0.05, back, face, p.bottom, p.top);
+    slab(u1 - 0.05, u1, back, face, p.bottom, p.top);
+    slab(u0, u1, back, face, p.bottom, p.bottom + 0.26);
+    slab(u0 - 0.03, u1 + 0.03, back, face + side * 0.03, p.top - 0.14, p.top);
+    let seed = Math.round(Math.abs(p.x * 13 + p.z * 7)) % 997;
+    const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+    for (let shelf = 0; shelf < 5; shelf++) {
+      const y0 = p.bottom + 0.3 + shelf * 0.64;
+      // The shelf board, proud of the books.
+      if (shelf > 0) slab(u0, u1, back, face, y0 - 0.035, y0);
+      let u = start;
+      while (u < start + length - 0.16) {
+        const w = 0.03 + rnd() * 0.05;
+        const hh = 0.22 + rnd() * 0.12;
+        const mat = tones[Math.floor(rnd() * tones.length)]!;
+        const gap = rnd() < 0.07 ? 0.12 : 0.004;
+        const inset = 0.03 + rnd() * 0.02;
+        const c = face - side * (inset + 0.11);
+        const [x, z] = alongX ? [u + w / 2, c] : [c, u + w / 2];
+        merge.box(mat, alongX ? w : 0.22, hh, alongX ? 0.22 : w, x, y0 + hh / 2, z);
+        u += w + gap;
+      }
+    }
+  }
+
+  /** The safe as the server last sent it. */
+  show(safes: readonly SafeView[] | undefined): void {
+    this.safe = safes?.[this.estate.index];
+    if (this.interior) this.showSafe(this.interior);
+  }
+
+  setNight(night: number): void {
+    this.palette.night.value = night;
+    if (this.interior) for (const l of this.interior.lights) l.intensity = 10 + 22 * night;
+  }
+
+  /** Each frame: draw within range, wake the textures, build or free the interior, open doors for people at them. */
+  update(dt: number, camera: { x: number; z: number }, people: readonly { x: number; y?: number; z: number }[]): void {
+    this.lastCamera.x = camera.x;
+    this.lastCamera.z = camera.z;
+    const lot = boxDistance(MARE_LOT.west, MARE_LOT.east, MARE_DOCK.headNorth, MARE_LOT.south, camera.x, camera.z);
+    this.group.visible = lot < this.opts.drawDistance;
+    if (!this.woken && lot < WAKE_DISTANCE) {
+      this.woken = true;
+      this.lib.wake();
+    }
+    const near = boxDistance(MARE_MAIN.west - 10, MARE_MAIN.east + 12, MARE_MAIN.north - 18, MARE_MAIN.south + 12, camera.x, camera.z);
+    if (near < INTERIOR_NEAR && !this.interior && !this.pending) void this.build();
+    else if (near > INTERIOR_FAR && this.interior) {
+      this.free(this.interior);
+      this.interior = null;
+    }
+    if (!this.group.visible) return;
+    let moved = false;
+    for (const leaf of this.leaves) {
+      const { door } = leaf;
+      const floor = door.bottom ?? 0;
+      const someone = people.some((p) => Math.abs(p.x - door.x) < DOOR_REACH && Math.abs(p.z - door.z) < DOOR_REACH && Math.abs((p.y ?? 0) - floor) < 1.6 && Math.hypot(p.x - door.x, p.z - door.z) < DOOR_REACH);
+      const target = someone ? 1 : 0;
+      if (leaf.open === target) continue;
+      leaf.open += Math.sign(target - leaf.open) * Math.min(Math.abs(target - leaf.open), dt * DOOR_RATE);
+      moved = true;
+    }
+    if (moved) this.placeLeaves();
+    const it = this.interior;
+    if (it && it.open !== it.target) {
+      it.open += Math.sign(it.target - it.open) * Math.min(Math.abs(it.target - it.open), dt * 1.2);
+      it.safeDoor.rotation.y = -it.open * 1.7;
+    }
+  }
+
+  /** Door openness by door, for tests. */
+  doorsOpen(): number[] {
+    return this.leaves.filter((l) => l.half === 1).map((l) => l.open);
+  }
+
+  get builtInterior(): boolean {
+    return !!this.interior;
+  }
+
+  private placeLeaves(): void {
+    this.leaves.forEach((leaf, i) => {
+      const { door, half } = leaf;
+      const width = door.width / 2;
+      const y0 = door.bottom ?? 0;
+      const height = door.height;
+      const t = 1 - (1 - leaf.open) * (1 - leaf.open);
+      const across = door.alongX ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+      const hinge = new THREE.Vector3(door.x, 0, door.z).addScaledVector(across, (half * door.width) / 2);
+      // French doors swing into the room they open from (against `side`), hinged at the jambs.
+      const angle = t * 1.75 * half * (door.alongX ? -door.side : door.side);
+      const dir = across.clone().multiplyScalar(-half).applyAxisAngle(UP, angle);
+      const centre = hinge.clone().addScaledVector(dir, width / 2);
+      this.q.setFromAxisAngle(UP, angle);
+      const [sx, sz] = door.alongX ? [width - 0.02, 0.07] : [0.07, width - 0.02];
+      this.p.set(centre.x, y0 + height / 2, centre.z);
+      this.s.set(sx, height - 0.02, sz);
+      this.frames.setMatrixAt(i, this.m.compose(this.p, this.q, this.s));
+      // Glass in the outside doors; the walnut ones are solid (their glass shrinks to nothing).
+      const inset = 0.14;
+      this.s.set(door.alongX ? width - inset * 2 : 0.075, leaf.interior ? 0.001 : height - inset * 2.6, door.alongX ? 0.075 : width - inset * 2);
+      this.p.set(centre.x, y0 + height / 2 + 0.06, centre.z);
+      this.glass.setMatrixAt(i, this.m.compose(this.p, this.q, this.s));
+    });
+    this.frames.instanceMatrix.needsUpdate = true;
+    this.glass.instanceMatrix.needsUpdate = true;
+    if (this.frames.instanceColor) this.frames.instanceColor.needsUpdate = true;
+  }
+
+  /** The interior: furniture models (instanced per kind), the safe, a few warm lights; the loungers on the deck. */
+  private async build(): Promise<void> {
+    this.pending = true;
+    const group = new THREE.Group();
+    group.name = 'palazzo-mare:interior';
+    const owned: { dispose(): void }[] = [];
+    const safe = buildSafe(this.estate, owned);
+    group.add(safe.group);
+    const lights: THREE.PointLight[] = [];
+    for (const l of this.estate.house.lights.slice(0, this.opts.lights)) {
+      const light = new THREE.PointLight(0xffd6a0, 10 + 22 * this.palette.night.value, 14, 2);
+      light.position.set(l.x, l.y, l.z);
+      group.add(light);
+      lights.push(light);
+    }
+    const it: Interior = { group, safeDoor: safe.door, painting: safe.painting, cash: safe.cash, open: 0, target: 0, lights, owned, instances: [] };
+    this.showSafe(it);
+    if (this.assets) {
+      const byKind = new Map<string, Placement[]>();
+      const heights = new Map<string, number>();
+      for (const f of this.estate.house.furniture) {
+        const list = byKind.get(f.kind) ?? [];
+        list.push({ x: f.x, y: f.y, z: f.z, yaw: f.yaw });
+        byKind.set(f.kind, list);
+        heights.set(f.kind, MODELS[f.kind]?.fit === 'length' ? Math.max(f.w, f.d) : f.h);
+      }
+      const groups = await Promise.all([
+        ...[...byKind].map(([kind, places]) => {
+          const spec = MODELS[kind];
+          if (!spec) return Promise.resolve(null);
+          const size = heights.get(kind)!;
+          const fit = spec.fit === 'length' ? { length: size, turn: spec.turn ?? 0 } : { height: size, turn: spec.turn ?? 0 };
+          return instanceModel(this.assets!, spec.id, places, fit).catch(() => null);
+        }),
+        instanceModel(this.assets, 'palma-lounge-chair', LOUNGER_SPOTS, { length: 1.95 }).catch(() => null),
+      ]);
+      for (const g of groups) {
+        if (!g) continue;
+        g.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (mesh.isMesh) {
+            mesh.castShadow = this.opts.shadows;
+            mesh.receiveShadow = true;
+          }
+        });
+        it.instances.push(g);
+        group.add(g);
+      }
+    }
+    this.pending = false;
+    const near = boxDistance(MARE_MAIN.west - 10, MARE_MAIN.east + 12, MARE_MAIN.north - 18, MARE_MAIN.south + 12, this.lastCamera.x, this.lastCamera.z);
+    if (this.disposed || near > INTERIOR_FAR) {
+      this.free(it);
+      return;
+    }
+    this.interior = it;
+    this.group.add(group);
+  }
+
+  private showSafe(it: Interior): void {
+    const s = this.safe;
+    const cracking = s?.phase === 'cracking' || (s?.progress ?? 0) > 0;
+    it.painting.rotation.y = cracking || s?.phase === 'empty' ? -1.9 : 0;
+    it.target = s?.phase === 'empty' ? 1 : 0;
+    for (const c of it.cash) c.visible = s?.phase !== 'empty';
+  }
+
+  private free(it: Interior): void {
+    it.group.removeFromParent();
+    for (const g of it.instances) disposeInstances(g);
+    for (const d of it.owned) d.dispose();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.interior) this.free(this.interior);
+    this.interior = null;
+    for (const o of this.owned) o.dispose();
+    this.group.removeFromParent();
+  }
+}
+
+/** Distance in the floor plane from (x, z) to a rect (0 inside). */
+function boxDistance(west: number, east: number, north: number, south: number, x: number, z: number): number {
+  return Math.hypot(Math.max(west - x, 0, x - east), Math.max(north - z, 0, z - south));
+}
+
+/**
+ * The wall safe: a steel box in the library wall, its door hinged on the left, behind a gilt-framed seascape hinged
+ * the same way, with cash inside. Built in the safe's own frame (+Z out of the wall) and turned to face the room.
+ */
+function buildSafe(estate: Estate, owned: { dispose(): void }[]): { group: THREE.Group; door: THREE.Object3D; painting: THREE.Object3D; cash: THREE.Object3D[] } {
+  const std = (c: number, roughness: number, metalness = 0) => {
+    const m = new THREE.MeshStandardNodeMaterial({ color: c, roughness, metalness });
+    owned.push(m);
+    return m;
+  };
+  const group = new THREE.Group();
+  group.name = 'palazzo-mare:safe';
+  group.position.set(estate.safe.x, 0, estate.safe.z);
+  group.rotation.y = estate.safe.facing;
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, parent: THREE.Object3D = group) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    owned.push(g);
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.position.set(x, y, z);
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  };
+  const steel = std(0x3a3d41, 0.35, 0.85);
+  const gilt = std(0xcfa95a, 0.28, 1);
+  box(0.8, 0.8, 0.02, 0, 1.4, 0.012, std(0x15161a, 0.6, 0.5));
+  const notes = std(0x6f8f5c, 0.8);
+  const cash: THREE.Object3D[] = [];
+  for (let i = 0; i < 3; i++) cash.push(box(0.3, 0.08, 0.16, -0.15 + (i % 2) * 0.25, 1.08 + i * 0.09, 0.1, notes));
+  const door = new THREE.Group();
+  door.position.set(-0.4, 1.4, 0.05);
+  group.add(door);
+  box(0.76, 0.76, 0.06, 0.38, 0, 0, steel, door);
+  const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 24), std(0xc8ccd0, 0.25, 0.95));
+  owned.push(dial.geometry);
+  dial.rotation.x = Math.PI / 2;
+  dial.position.set(0.46, 0.08, 0.05);
+  door.add(dial);
+  box(0.22, 0.05, 0.03, 0.46, -0.16, 0.04, steel, door);
+  // The painting: a seascape in a carved gilt frame.
+  const painting = new THREE.Group();
+  painting.position.set(-0.72, 1.5, 0.11);
+  group.add(painting);
+  box(1.44, 1.16, 0.08, 0.72, 0, 0, gilt, painting);
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 200;
+  const c = canvas.getContext('2d')!;
+  const sky = c.createLinearGradient(0, 0, 0, 120);
+  sky.addColorStop(0, '#d9c49a');
+  sky.addColorStop(1, '#e8dcc0');
+  c.fillStyle = sky;
+  c.fillRect(0, 0, 256, 120);
+  const sea = c.createLinearGradient(0, 110, 0, 200);
+  sea.addColorStop(0, '#5b7c86');
+  sea.addColorStop(1, '#2e4a52');
+  c.fillStyle = sea;
+  c.fillRect(0, 110, 256, 90);
+  c.fillStyle = '#f3ead8';
+  c.beginPath();
+  c.moveTo(150, 112);
+  c.lineTo(162, 60);
+  c.lineTo(176, 112);
+  c.fill();
+  c.fillStyle = '#4a3a2a';
+  c.fillRect(140, 112, 44, 6);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  owned.push(tex);
+  const art = new THREE.MeshStandardNodeMaterial({ map: tex, roughness: 0.85 });
+  owned.push(art);
+  box(1.24, 0.96, 0.02, 0.72, 0, 0.045, art, painting);
+  return { group, door, painting, cash };
+}

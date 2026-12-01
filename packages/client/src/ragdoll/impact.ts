@@ -17,6 +17,12 @@ export interface CarPoseLite { x: number; z: number; yaw: number; speed: number 
 
 /** Events this many ticks either side of the moment someone fell are taken as its cause (the drawn world is ~3 ticks behind). */
 export const CAUSE_WINDOW = 15;
+/**
+ * A shot is matched over a longer window: the round that killed someone always arrives before we draw them dying,
+ * and on a slow frame (a phone, a hitch) the two can be a second or more apart. Nothing else here kills by itself
+ * later, so the latest round into them is still the cause.
+ */
+export const SHOT_WINDOW = 75;
 
 /** Distance from a point to a car's footprint (0 inside). */
 export function carDistance(c: CarPoseLite, x: number, z: number): number {
@@ -66,7 +72,7 @@ export function chooseImpact(
   if (best.kind === 'car') return best;
   let latest = -Infinity;
   for (const s of shots) {
-    if (s.target !== person.id || Math.abs(s.tick - tick) > CAUSE_WINDOW || s.tick <= latest) continue;
+    if (s.target !== person.id || s.tick > tick + CAUSE_WINDOW || s.tick < tick - SHOT_WINDOW || s.tick <= latest) continue;
     const dx = s.to[0] - s.from[0];
     const dy = s.to[1] - s.from[1];
     const dz = s.to[2] - s.from[2];

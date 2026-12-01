@@ -4,7 +4,9 @@ import { PALMA_QUAY } from './resort';
 import { bridgesOf, overBridge } from '../bridge';
 import { createRng } from '../rng';
 import { onLand, type BlockLayout } from './block';
-import { HARBOR_BEACH } from './city';
+import { HARBOR_BEACH, LANTERN_POINT } from './city';
+import { parkPalmPoses } from './lantern-park';
+import { MARE_PALMS } from '../estates/palazzo-mare';
 import { groundPalmPoses } from './ground-zones';
 import { onBase } from './military';
 
@@ -116,7 +118,14 @@ export function beachPalmPoses(layout: BlockLayout): (StandPose & { scale: numbe
   return BEACH_PALMS.map(([x, z]) => ({ x, z, yaw: rng.next() * Math.PI * 2, scale: 1.2 + rng.next() * 0.5 }));
 }
 
-/** Every palm on the layout, in a fixed order (the prop ids follow it): curbs, the beach, then the lawns and seawalls. */
+/** Palazzo Mare's royal palms, where the layout has the house. */
+export function palazzoPalmPoses(layout: BlockLayout): (StandPose & { scale: number })[] {
+  if (!layout.buildings.some((b) => b.id === 'estate-palazzo-mare')) return [];
+  return MARE_PALMS.map(([x, z, scale], i) => ({ x, z, yaw: (i * 2.39996) % (Math.PI * 2), scale }));
+}
+
+/** Every palm on the layout, in a fixed order (the prop ids follow it): curbs, the beach, the lawns and seawalls, Lantern Park, then Palazzo Mare. */
 export function palmTrees(layout: BlockLayout): (StandPose & { scale: number })[] {
-  return [...palmPoses(layout), ...beachPalmPoses(layout), ...groundPalmPoses(layout)];
+  const park = layout.lands.some((l) => l.name === LANTERN_POINT.name) ? parkPalmPoses() : [];
+  return [...palmPoses(layout), ...beachPalmPoses(layout), ...groundPalmPoses(layout), ...park, ...palazzoPalmPoses(layout)];
 }

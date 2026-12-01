@@ -6,6 +6,7 @@ import { batGeometry, rifleGeometry, SPEARGUN, speargunGeometry, swordGeometry }
 import { speargunPose } from './speargun';
 import { SHADOW_ONLY_LAYER } from './shadow-casters';
 import { READY, swingPose } from './swing';
+import { releaseClone } from './release';
 
 /**
  * Guns in the avatars' hands. Each avatar gets a gun root in its own frame (forward -Z, right +X,
@@ -1100,6 +1101,7 @@ export class Weapons {
     if (v.headHidden && v.head) v.head.scale.setScalar(1);
     v.headShadow?.removeFromParent();
     v.avatar.remove(v.root);
+    releaseClone(v.root);
     this.views.delete(id);
   }
 

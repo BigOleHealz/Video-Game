@@ -1,3 +1,4 @@
+import { OVERLOOK, PARK_CENTRE } from './lantern-park';
 import { COURT } from '../leisure/basketball';
 import { CLUB_DECK } from '../leisure/beach-club';
 import { SKATE_PARK } from '../leisure/skate-park';
@@ -31,6 +32,7 @@ export const PoiKind = {
   Race: 'race',
   Fuel: 'fuel',
   Base: 'base',
+  Park: 'park',
 } as const;
 export type PoiKind = (typeof PoiKind)[keyof typeof PoiKind];
 
@@ -62,6 +64,12 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   building('casino', PoiKind.Casino, 'Casino', CASINO_DOOR);
   building('estate-palazzo-mare', PoiKind.Estate, 'Palazzo Mare');
   building('estate-casa-luma', PoiKind.Estate, 'Casa Luma');
+  // Lantern Park and its Sunset Overlook, where the layout has the overlook's terrace.
+  const overlook = land(OVERLOOK.name);
+  if (overlook) {
+    out.push({ id: 'lantern-park', kind: PoiKind.Park, name: 'Lantern Park', x: PARK_CENTRE.x, z: PARK_CENTRE.z });
+    out.push({ id: 'sunset-overlook', kind: PoiKind.Park, name: 'Sunset Overlook', x: (overlook.west + overlook.east) / 2, z: (overlook.north + overlook.south) / 2 });
+  }
   // Only in the military rooms' layout: the base, marked at its gate.
   const island = land('Military island');
   if (island) out.push({ id: 'military-base', kind: PoiKind.Base, name: 'Naval Air Station', note: 'restricted', x: island.east - 4, z: (island.north + island.south) / 2 });

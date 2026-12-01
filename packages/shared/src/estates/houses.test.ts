@@ -4,9 +4,12 @@ import { GROUNDS_STATICS } from '../world/estates';
 import { ESTATES } from './geometry';
 import { HOUSES, houseAt, housesIn, houseStatics } from './houses';
 
-/** Whether a player's capsule (radius 0.3) standing at (x, z) would touch any of the boxes at walking height. */
-const blocked = (boxes: ReturnType<typeof houseStatics>, x: number, z: number): boolean =>
-  boxes.some((b) => b.y - b.hy < 1.5 && b.y + b.hy > 0.1 && Math.abs(x - b.x) < b.hx + 0.3 && Math.abs(z - b.z) < b.hz + 0.3);
+/**
+ * Whether a player's capsule (radius 0.3) standing at (x, z) on a floor at `floor` would touch any of the boxes at
+ * walking height (a step under the controller's 0.3 m doesn't count).
+ */
+const blocked = (boxes: ReturnType<typeof houseStatics>, x: number, z: number, floor = 0): boolean =>
+  boxes.some((b) => b.y - b.hy < floor + 1.5 && b.y + b.hy > floor + 0.3 && Math.abs(x - b.x) < b.hx + 0.3 && Math.abs(z - b.z) < b.hz + 0.3);
 
 describe('walk-in houses', () => {
   it('are both in the city, replacing the solid estate blocks', () => {
@@ -22,7 +25,7 @@ describe('walk-in houses', () => {
         for (const step of [-0.6, 0, 0.6]) {
           const x = d.x + (d.alongX ? 0 : step);
           const z = d.z + (d.alongX ? step : 0);
-          expect(blocked(boxes, x, z), `${h.id} door at ${d.x}, ${d.z}`).toBe(false);
+          expect(blocked(boxes, x, z, d.bottom ?? 0), `${h.id} door at ${d.x}, ${d.z}`).toBe(false);
         }
       }
     }
@@ -37,7 +40,7 @@ describe('walk-in houses', () => {
 
   it('keep the furniture inside the rooms and off the doorways', () => {
     for (const h of HOUSES) {
-      for (const f of h.furniture) expect(houseAt(f.x, f.z)?.house, `${f.kind} at ${f.x}, ${f.z}`).toBe(h);
+      for (const f of h.furniture) expect(houseAt(f.x, f.z, f.y)?.house, `${f.kind} at ${f.x}, ${f.z}`).toBe(h);
     }
   });
 });

@@ -234,6 +234,18 @@ describe('weapon inventory', () => {
     expect(room.combat.arms.get(a.id)!.ammo[Weapon.Shotgun]).toBe(shotgun.magazine - 1);
   });
 
+  it('every pellet of a point-blank shell hits someone the first pellets already dropped (a pedestrian, a hurt player)', () => {
+    // Regression: the server traced only the living, so once two pellets killed a pedestrian the other seven flew
+    // through the body: the client saw two hits and gave the kill no shotgun knockback and no torn chest.
+    const { room, a, b, send } = scuffle(3, Weapon.Shotgun);
+    room.state(b.id)!.health = 20;
+    room.combat.takeShots();
+    send(a.id, Buttons.Fire, { yaw: Math.atan2(0.55, 3), pitch: Math.atan2(1.0 - 1.5, 3) });
+    const shots = room.combat.takeShots();
+    expect(isDead(room.state(b.id)!)).toBe(true);
+    expect(shots.filter((s) => s.target === b.id).length).toBeGreaterThanOrEqual(8);
+  });
+
   it('a point-blank shotgun kill tears the body apart: something always comes off, more when pellets hit limbs', () => {
     for (const aim of [1.0, 0.45, 1.6]) {
       const { room, a, b, send } = scuffle(3, Weapon.Shotgun);
