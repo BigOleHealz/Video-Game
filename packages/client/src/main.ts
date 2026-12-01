@@ -564,6 +564,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const carView = new ViewShadowTest();
   /** Debug: draw no cars, drivers or people, so the perf check can count the rest of the world on its own. */
   let hideTraffic = false;
+  /**
+   * Debug: draw no people at all (walkers, drivers, boat crews) and free the drivers' spare bodies, so the
+   * soak reads the heap with the same people in memory each time (each is a full skinned rig, about a megabyte).
+   */
+  let holdPeople = false;
   const carCentre = new THREE.Vector3();
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
   const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
@@ -1184,6 +1189,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get playerId() { return playerId; },
     /** Hides cars, drivers and people (see {@link trafficWorst}). */
     set hideTraffic(on: boolean) { hideTraffic = on; },
+    /** Drops every drawn person and the drivers' spare bodies while on (see holdPeople above). */
+    set holdPeople(on: boolean) { holdPeople = on; },
+    /** People drawn and driver bodies held for reuse: all 0 a frame after holdPeople is set. */
+    get peopleHeld() { return pedView.drawn + drivers.drawn + drivers.spares + boatCrewView.drawn + boatCrewView.spares; },
     /**
      * The most triangles traffic can add to a frame on this tier: the cap of cars and people each at the
      * heaviest model they can wear, cars and walkers in both passes. Infinity when cars aren't capped.
@@ -2220,8 +2229,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     marine.update(boatPoses, frameDt, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : target);
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(shownCars, camera, now / 1000);
-    drivers.update(shownCars, camera);
-    boatCrewView.update(boatCrew(boatPoses), camera);
+    drivers.update(holdPeople ? [] : shownCars, camera);
+    boatCrewView.update(holdPeople ? [] : boatCrew(boatPoses), camera);
+    if (holdPeople) { drivers.dropSpares(); boatCrewView.dropSpares(); }
     if (hideTraffic) {
       for (const f of fleets) f.group.visible = false;
       drivers.group.visible = false;
@@ -2261,7 +2271,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const hostagesDown = bank?.hostages === 'down';
     pedView.hoop = (id) => hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.lift = (id, at) => hoops.dunkOffset(id, at, estimatedTick - INTERP_DELAY_TICKS, playerId);
-    pedView.update(bankRoom ? [...peds, ...bankCast(bank?.hostages ?? 'calm')] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));
+    pedView.update(holdPeople ? [] : bankRoom ? [...peds, ...bankCast(bank?.hostages ?? 'calm')] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));
     // The basketball, once everyone is posed: in its holder's hands as the clips drew them (bouncing on the dribble),
     // or replaying the server's shot.
     const handBall = (id: number): HandBall | null => {
