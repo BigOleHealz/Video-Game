@@ -99,7 +99,7 @@ export const JACK_THROW = { speed: 3.9, x: -0.97, z: 0.24 } as const;
  * The driver as they're thrown out of car `v`: where they stand (world), which way they face (out from the car) and the
  * shove (m/s, world), carrying some of the car's own motion.
  */
-export function jackEject(v: VehicleState): { x: number; z: number; yaw: number; vx: number; vz: number } {
+export function jackEject(v: Pick<VehicleState, 'x' | 'z' | 'yaw' | 'speed'>): { x: number; z: number; yaw: number; vx: number; vz: number } {
   const rx = Math.cos(v.yaw);
   const rz = -Math.sin(v.yaw);
   // The car's back (+z in its frame) in the world.

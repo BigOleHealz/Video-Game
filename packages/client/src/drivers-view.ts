@@ -56,7 +56,16 @@ interface Seated {
   fitted?: number;
   /** Being hauled out by a carjacker (the body is spent afterwards: it isn't pooled). */
   haul?: DriverHaul;
+  /** Frames a hauled body is still drawn after the server has let go of them (the car's seat shows empty). */
+  hold?: number;
 }
+
+/**
+ * Frames (about a fifth of a second) a hauled-out driver stays drawn, standing where the haul left them, once the car
+ * shows them gone: the person the server throws out is drawn a tick later (and their model takes a frame or two), so
+ * without it they blink out at the door.
+ */
+const HAUL_HOLD_FRAMES = 12;
 
 
 /**
@@ -225,6 +234,15 @@ export class DriversView {
     seat.haul.apply(u, seat.seat, body.userData.hip as THREE.Vector3);
   }
 
+  /** Whether the driver thrown out of car `id` is drawn as a person on the street yet (they take over from the haul). */
+  thrownOut?: (id: number) => boolean;
+
+  /** A car whose hauled-out driver is still drawn though its seat shows empty, until the thrown person is (HAUL_HOLD_FRAMES). */
+  private holding(c: CarPose): boolean {
+    const seat = this.seated.get(c.id);
+    return !!seat?.haul && c.jack !== undefined && (seat.hold ?? HAUL_HOLD_FRAMES) > 0 && !this.thrownOut?.(c.id);
+  }
+
   /** Cars whose driver is being hauled out right now (for tests). */
   get hauling(): number[] {
     return [...this.seated].filter(([, s]) => s.haul).map(([id]) => id);
@@ -244,7 +262,7 @@ export class DriversView {
   update(cars: readonly CarPose[], camera: THREE.Camera): void {
     camera.getWorldPosition(this.camPos);
     const near = cars
-      .filter((c) => (c.occupant ?? 0) > 0 && !c.wrecked)
+      .filter((c) => ((c.occupant ?? 0) > 0 || this.holding(c)) && !c.wrecked)
       // Drivers already seated get a few metres' grace, so cars at the edge of the set don't swap in and out every frame.
       .map((c) => ({ c, d: Math.hypot(c.x - this.camPos.x, c.z - this.camPos.z) - (this.seated.has(c.id) ? HOLD : 0) }))
       .filter((e) => e.d < this.range)
@@ -254,7 +272,7 @@ export class DriversView {
     for (const [id, seat] of [...this.seated]) {
       // A car that changed hands keeps its id but not its driver's body.
       const car = near.find((e) => e.c.id === id)?.c;
-      if (!keep.has(id) || (car && car.occupant! - 1 !== seat.look)) this.remove(id);
+      if (!keep.has(id) || (car && car.occupant! - 1 !== seat.look && !(seat.haul && !car.occupant))) this.remove(id);
     }
     for (const id of this.headless) if (!cars.some((c) => c.id === id && c.slumped)) this.headless.delete(id);
     for (const { c } of near) {
@@ -275,6 +293,7 @@ export class DriversView {
       if (seat.body?.userData.hip && c.slumped && this.headless.has(c.id) && !seat.body.userData.headless) beheadBody(seat.body);
       // A carjacker at the door: the flinch as it comes open, then hauled out over the sill.
       if (c.jack !== undefined && seat.body?.userData.hip) this.haul(seat, c, c.jack);
+      if (seat.haul && !c.occupant) seat.hold = (seat.hold ?? HAUL_HOLD_FRAMES) - 1;
       this.bodyMatrix(c, this.m);
       seat.root.matrix.copy(this.m);
       seat.root.matrixWorldNeedsUpdate = true;

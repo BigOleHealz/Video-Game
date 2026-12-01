@@ -378,3 +378,44 @@ export function pullDoorShut(avatar: THREE.Object3D, matrix: THREE.Matrix4, hing
   shut.pole.set(-1, -0.6, 0.3).transformDirection(matrix).add(arm[1].getWorldPosition(shut.hand));
   reach(arm, shut.goal, shut.pole);
 }
+
+/** How long, s, and how near, m, a person who goes down must be to a carjack's throw to tumble out with its shove. */
+const THROW_FOR = 1.5;
+const THROW_NEAR = 1.2;
+
+/**
+ * Drivers just thrown out of cars (shared jackEject, worked out from the drawn car as the jack passes JACK_EJECT): the
+ * person the server puts there tumbles out with the shove instead of folding up on the spot, since a ped's snapshot
+ * carries no velocity. Belongs to the world session.
+ */
+export class JackThrows {
+  private list: Array<{ car: number; x: number; z: number; vx: number; vz: number; at: number; taken: boolean }> = [];
+
+  add(car: number, x: number, z: number, vx: number, vz: number, now: number): void {
+    this.list.push({ car, x, z, vx, vz, at: now, taken: false });
+  }
+
+  /** The shove of a recent throw near (x, z), or null; the throw's driver is drawn from now on. */
+  near(x: number, z: number, now: number): { vx: number; vz: number; thrown: true } | null {
+    this.list = this.list.filter((t) => now - t.at <= THROW_FOR);
+    for (const t of this.list) {
+      if (Math.hypot(t.x - x, t.z - z) >= THROW_NEAR) continue;
+      t.taken = true;
+      return { vx: t.vx, vz: t.vz, thrown: true };
+    }
+    return null;
+  }
+
+  /** Whether the driver thrown out of car `car` is drawn as a person on the street yet. */
+  taken(car: number): boolean {
+    return this.list.some((t) => t.car === car && t.taken);
+  }
+
+  get size(): number {
+    return this.list.length;
+  }
+
+  clear(): void {
+    this.list.length = 0;
+  }
+}

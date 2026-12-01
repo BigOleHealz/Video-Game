@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { CHEETAH, JACK_EJECT, JACK_SPOTS, jackSpot } from '@game/shared';
-import { carToWorld, EntryBlend, haulPose, JackClock, lerpAngle, SIT_AT, thiefPose } from './carjack-view';
+import { carToWorld, EntryBlend, haulPose, JackClock, JackThrows, lerpAngle, SIT_AT, thiefPose } from './carjack-view';
 import { driverFit, STYLES } from './car-styles';
 import { doorHinge, doorProfile, doorTriangles, splitAtDoor } from './car-fleet';
 
@@ -93,6 +93,20 @@ describe('carjack drawing', () => {
     blend.blend(avatar, 0.5);
     expect(avatar.position.x).toBeCloseTo(2, 6);
     expect(2 * Math.acos(bone.quaternion.w)).toBeCloseTo(0.5, 5);
+  });
+});
+
+describe('thrown drivers', () => {
+  it('gives the shove to whoever goes down near the throw, soon after it, and forgets it after', () => {
+    const t = new JackThrows();
+    t.add(7, 10, 20, -3.9, 1, 5);
+    expect(t.taken(7)).toBe(false);
+    expect(t.near(10.5, 20.3, 5.2)).toEqual({ vx: -3.9, vz: 1, thrown: true });
+    // The thrown person is drawn now: the hauled body at the door can go.
+    expect(t.taken(7)).toBe(true);
+    expect(t.near(13, 20, 5.2)).toBeNull();
+    expect(t.near(10, 20, 7)).toBeNull();
+    expect(t.size).toBe(0);
   });
 });
 

@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
-import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
+import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -87,7 +87,7 @@ import { ViewShadowTest } from './shadow-casters';
 import { orbitPosition } from './orbit-camera';
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-styles';
-import { carToWorld, doorReach, EntryBlend, JackClock, pullDoorShut, thiefPose } from './carjack-view';
+import { carToWorld, doorReach, EntryBlend, JackClock, JackThrows, pullDoorShut, thiefPose } from './carjack-view';
 import { PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
@@ -715,6 +715,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const jackers = new Map<number, number | null>();
   const entryBlend = new EntryBlend();
   const jackAt = new THREE.Vector3();
+  /** Each drawn jack's progress last frame (to catch the throw), and the throws people tumble out with. */
+  const jackWas = new Map<number, number>();
+  const jackThrows = new JackThrows();
   const carView = new ViewShadowTest();
   /** Debug: draw no cars, drivers or people, so the perf check can count the rest of the world on its own. */
   let hideTraffic = false;
@@ -796,6 +799,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     return seat.launch;
   };
   pedView.ragdolls = ragdolls;
+  pedView.launch = (x, z) => (jackThrows.size ? jackThrows.near(x, z, performance.now() / 1000) : null);
+  drivers.thrownOut = (id) => jackThrows.taken(id);
   // A car knocking someone down: a thud from the spot, and a jolt through the camera if it's the car we're driving.
   ragdolls.onCarHit = (car, x, z, speed) => {
     audio.personHit({ x, y: 1, z }, speed);
@@ -1924,6 +1929,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     jack: null as { car: number; u: number } | null,
     /** Cars whose driver is being hauled out this frame (tests). */
     get hauling() { return drivers.hauling; },
+    /** Carjack throws waiting for someone to go down near them. */
+    get jackThrows() { return jackThrows.size; },
+    /** Where person `id` is drawn (feet), or null. */
+    drawnAt: (id: number) => { const v = drawnAt(id); return v ? { x: v.x, y: v.y, z: v.z } : null; },
     /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
     extraCars: [] as CarPose[],
     /** Tests and screenshots: hold every drawbridge open in this client's drawing and physics (the server's schedule aside). */
@@ -2142,6 +2151,18 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     if (ownJack !== null && predictor?.state?.jack) jackTargets.set(predictor.state.jack, { thief: playerId, u: ownJack });
     if (debug.jack) jackTargets.set(debug.jack.car, { thief: playerId, u: debug.jack.u });
     jackClock.update(jackTargets, frameDt);
+    // The driver is thrown as a jack passes JACK_EJECT: whoever the server puts there tumbles out with the shove.
+    for (const j of jackClock.live()) {
+      if ((jackWas.get(j.car) ?? 1) < JACK_EJECT && j.u >= JACK_EJECT) {
+        const v = vehicles.find((c) => c.id === j.car) ?? debug.extraCars.find((c) => c.id === j.car);
+        if (v) {
+          const e = jackEject({ x: v.x, z: v.z, yaw: v.yaw, speed: v.speed ?? 0 });
+          jackThrows.add(j.car, e.x, e.z, e.vx, e.vz, now / 1000);
+        }
+      }
+      jackWas.set(j.car, j.u);
+    }
+    for (const id of jackWas.keys()) if (!jackClock.get(id)) jackWas.delete(id);
     for (const v of vehicles) {
       seenCars.add(v.id);
       const predicted = v.id === driving ? sim.vehicles.get(driving) : undefined;
