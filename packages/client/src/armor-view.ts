@@ -123,7 +123,6 @@ export function splitDetail(g: THREE.BufferGeometry, cutoff = TURRET_DETAIL_CUTO
 /** Splits the track belts' mesh (model units) into the two sides by the sign of x. Model +x is the tank's left once turned nose -Z. */
 export function splitBelts(g: THREE.BufferGeometry): { left: THREE.BufferGeometry | null; right: THREE.BufferGeometry | null } {
   const pos = g.getAttribute('position');
-  const tris = (g.index ? g.index.count : pos.count) / 3;
   const side = (t: number): number => pos.getX(vert(g, t, 0)) + pos.getX(vert(g, t, 1)) + pos.getX(vert(g, t, 2));
   return { left: pick(g, (t) => side(t) >= 0), right: pick(g, (t) => side(t) < 0) };
 }

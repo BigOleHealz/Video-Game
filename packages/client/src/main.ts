@@ -1704,8 +1704,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         target.x += Math.cos(input.yaw) * SHOULDER_OFFSET;
         target.z -= Math.sin(input.yaw) * SHOULDER_OFFSET;
       }
-      // In a car the camera turns with it and keeps wherever the player pointed it: no snapping back.
-      input.yaw = chaseYaw.update(input.yaw, driving ? visual.yaw : null, input.takeLooked(), frameDt);
+      // In a car the camera turns with it and keeps wherever the player pointed it: no snapping back. In a tank the
+      // view stays put in the world while the hull turns under it, so the turret holds its aim through a pivot.
+      const hullTurns = driving && !(predictor.vehicle && isTank(predictor.vehicle));
+      input.yaw = chaseYaw.update(input.yaw, hullTurns ? visual.yaw : null, input.takeLooked(), frameDt);
     }
 
     // Skateboards and bicycles: under their riders (ours where prediction puts us), the rest where they stand. Riders

@@ -723,6 +723,7 @@ export class Room {
       ...(v.dents ? { dents: v.dents } : {}),
       ...(v.flats ? { flats: v.flats } : {}),
       ...(v.vy !== undefined ? { vy: v.vy } : {}),
+      ...(isTank(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
     }));
   }
 }

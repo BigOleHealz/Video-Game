@@ -75,6 +75,9 @@ export class SnapshotBuffer {
       if (!ea) continue;
       v.pitch = lerp(ea.pitch, v.pitch, t);
       v.roll = lerp(ea.roll, v.roll, t);
+      // A tank's turret turns smoothly too (the short way round), and its gun elevates.
+      if (v.turret !== undefined && ea.turret !== undefined) v.turret = ea.turret + Math.atan2(Math.sin(v.turret - ea.turret), Math.cos(v.turret - ea.turret)) * t;
+      if (v.gun !== undefined && ea.gun !== undefined) v.gun = lerp(ea.gun, v.gun, t);
     }
     return out;
   }

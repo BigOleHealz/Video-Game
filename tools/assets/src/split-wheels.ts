@@ -46,7 +46,7 @@ for (const node of root.listNodes()) {
     const pos = prim.getAttribute('POSITION')!;
     const indices = prim.getIndices();
     if (!indices) continue;
-    const idx = Array.from(indices.getArray()!);
+    const idx = Array.from(indices.getArray()!, Number);
     const keep: number[] = [];
     const cut = new Map<string, number[]>();
     const v = [0, 0, 0];
