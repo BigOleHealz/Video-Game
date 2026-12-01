@@ -124,6 +124,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 Used as the rocket launcher, and its warhead as the rocket in flight. Converted with `tools/assets/src/import-model.ts` (specular-glossiness materials to metal-roughness, turned warhead-forward, sized to 1.33 m with the rocket loaded, textures downscaled to 512 px). The warhead's nose fuse is cut from the part it shares at load time so the rocket can leave the tube. Nothing was remodelled or repainted.
 
+## flamethrower
+
+"Flame Thrower" by Pieter Ferreira (Badboy17Aiden)
+https://sketchfab.com/3d-models/flame-thrower-78ee33188c7040808d142725f05bb738
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Used as the flamethrower. Converted with `tools/assets/src/import-model.ts` (turned nozzle-forward, sized to 1 m, textures downscaled to 512 px). Nothing was remodelled or repainted. Its roar is the CC0 flamethrower loop by Nox_Sound already in `assets/audio/sfx`.
+
 ## coral-fish
 
 "coral fish" by polyplant3d
@@ -788,7 +797,9 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 | sand | Ground093C | https://ambientcg.com/view?id=Ground093C |
 | deck (East Quay marina deck boards) | Wood059 | https://ambientcg.com/view?id=Wood059 |
 | piling (marina pilings, stringers, fascia) | Wood062 | https://ambientcg.com/view?id=Wood062 |
-| travertine (Palazzo Mare trim, columns, balustrades; the Harbor Key bank's facades) | Travertine009 | https://ambientcg.com/view?id=Travertine009 |
+| travertine (Palazzo Mare trim, columns, balustrades; Casa Luma cladding, terraces, floors; the Harbor Key bank's facades) | Travertine009 | https://ambientcg.com/view?id=Travertine009 |
+| teak (Casa Luma soffits, screens, deck furniture) | Wood049 | https://ambientcg.com/view?id=Wood049 |
+| pool-tile (Casa Luma infinity pool) | Tiles132A | https://ambientcg.com/view?id=Tiles132A |
 | travertine-pavers (Palazzo Mare terraces and pool deck) | Tiles143 | https://ambientcg.com/view?id=Tiles143 |
 | court-pavers (Palazzo Mare drive and motor court) | PavingStones146 | https://ambientcg.com/view?id=PavingStones146 |
 | barrel-tile (Palazzo Mare roofs, relief only) | RoofingTiles008 | https://ambientcg.com/view?id=RoofingTiles008 |
@@ -1258,6 +1269,21 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's checkpoint booth, at its real size (2.7 m). Textures resized to 512 px with gltf-transform.
+
+## props/casa/* (Casa Luma)
+
+From Poly Haven, licensed under CC0 1.0 Universal (public domain), https://creativecommons.org/publicdomain/zero/1.0/:
+
+- props/casa/sofa: "Sofa 03", https://polyhaven.com/a/sofa_03
+- props/casa/dining-chair: "Gallinera Chair", https://polyhaven.com/a/gallinera_chair
+- props/casa/side-table: "Side Table Tall 01", https://polyhaven.com/a/side_table_tall_01
+- props/casa/planter: "Planter Box 02", https://polyhaven.com/a/planter_box_02
+- props/casa/fire-pit: "Stone Fire Pit", https://polyhaven.com/a/stone_fire_pit
+- props/casa/vase: "Ceramic Vase 03", https://polyhaven.com/a/ceramic_vase_03
+- props/casa/coffee-table: "Modern Coffee Table 02", https://polyhaven.com/a/modern_coffee_table_02
+
+Furniture for Casa Luma (packages/client/src/casa-luma-view.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
 
 ## military/ah-64-apache
 

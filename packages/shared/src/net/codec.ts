@@ -4,7 +4,7 @@ import { ALL_WHEELS } from '../tyres';
 import { LeafPhase, type BridgeState } from '../bridge';
 import type { InputCommand } from '../input';
 import type { Ledge } from '../ledge';
-import { HIT_ZONES, STARTING_WEAPONS, type HitZone } from '../combat';
+import { HIT_ZONES, MAX_BURNING, STARTING_WEAPONS, type HitZone } from '../combat';
 import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
 
 import { BANK_ACTION_TYPE, BANK_STATE_TYPE, bankSize, BankCodecError, readBank, writeBank, type BankActionMessage, type BankStateMessage } from './bank-codec';
@@ -275,6 +275,10 @@ export interface SnapshotMessage {
   glass?: number[];
   /** Rockets in the air (rockets.ts): each one's launch, from which everyone works out where it is. Left out means none. */
   rockets?: readonly Rocket[];
+  /** Everyone on fire (players and pedestrians by id), for the flames on their bodies. Left out means none. */
+  burning?: readonly number[];
+  /** Players spraying the flamethrower this tick, so everyone draws the stream. Left out means none. */
+  flaming?: readonly number[];
 }
 
 export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage;
@@ -457,7 +461,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.BirdState) size += birdSize(message);
   else if (message.type === MessageType.PropState) size += propSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -705,6 +709,13 @@ export function encode(message: Message): ArrayBuffer {
       view.setInt16(o, quantPitch(Math.asin(Math.max(-1, Math.min(1, r.dy))))); o += 2;
       view.setUint16(o, Math.max(0, Math.min(0xffff, message.tick - r.tick))); o += 2;
       view.setUint8(o++, r.kind ?? 0);
+    }
+    for (const list of [message.burning ?? [], message.flaming ?? []]) {
+      if (list.length > MAX_BURNING) throw new ProtocolError('too many burning in one snapshot');
+      view.setUint8(o++, list.length);
+      for (const id of list) {
+        view.setUint16(o, id & 0xffff); o += 2;
+      }
     }
   }
   return buffer;
@@ -1037,7 +1048,20 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) throw new ProtocolError('bad rocket position');
       rockets.push({ id, shooter, x, y, z, ...rocketDirection(yaw, pitch), tick: tick - age, ...(kind ? { kind } : {}) });
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets };
+    const ids = (): number[] => {
+      need(1);
+      const count = view.getUint8(o++);
+      if (count > MAX_BURNING) throw new ProtocolError('too many burning in one snapshot');
+      need(count * 2);
+      const out: number[] = [];
+      for (let i = 0; i < count; i++) {
+        out.push(view.getUint16(o)); o += 2;
+      }
+      return out;
+    };
+    const burning = ids();
+    const flaming = ids();
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets, burning, flaming };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {
