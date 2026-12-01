@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { SkyMesh } from 'three/addons/objects/SkyMesh.js';
-import { cameraPosition, dot, exp, float, floor, fract, max, mix, normalize, positionWorld, pow, sin, smoothstep, time, uniform, vec3, vec4 } from 'three/tsl';
+import { cameraPosition, dot, exp, float, floor, fract, Fn, If, max, mix, normalize, positionWorld, pow, sin, smoothstep, time, uniform, vec3, vec4 } from 'three/tsl';
 
 /**
  * What the physical sky (Preetham, SkyMesh) can't draw: a Miami dusk's pink and violet, and a night that isn't black.
@@ -48,20 +48,23 @@ export function addNightSky(sky: SkyMesh): NightSkyUniforms {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const physical = material.colorNode as any;
 
-  const dir = normalize(positionWorld.sub(cameraPosition));
-  const up = max(dir.y, 0);
-
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const duskTerm = (dir: any, up: any) => {
   // Dusk: how far round toward the sun this direction faces (0 away, 1 toward), on the horizontal.
   const flatSun = normalize(vec3(sunDir.x, 0.0001, sunDir.z));
   const toward = dot(normalize(vec3(dir.x, 0.0001, dir.z)), flatSun).mul(0.5).add(0.5);
   const roseBand = smoothstep(0.0, 0.06, up).mul(smoothstep(0.42, 0.08, up)).mul(toward.mul(0.75).add(0.25));
   const lilacBand = smoothstep(0.1, 0.3, up).mul(smoothstep(0.85, 0.35, up));
   const violetBand = smoothstep(0.05, 0.6, up).mul(float(1).sub(toward));
-  const duskAdd = vec3(ROSE.r, ROSE.g, ROSE.b).mul(roseBand)
+  return vec3(ROSE.r, ROSE.g, ROSE.b).mul(roseBand)
     .add(vec3(LILAC.r, LILAC.g, LILAC.b).mul(lilacBand))
     .add(vec3(VIOLET.r, VIOLET.g, VIOLET.b).mul(violetBand))
     .mul(dusk);
 
+  };
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const nightTerm = (dir: any, up: any) => {
   // Night dome: zenith to horizon, and the city glow in the lowest few degrees (all round: the bay is ringed by town).
   const dome = mix(vec3(HORIZON.r, HORIZON.g, HORIZON.b), vec3(ZENITH.r, ZENITH.g, ZENITH.b), pow(up, 0.45))
     .add(vec3(CITY_GLOW.r, CITY_GLOW.g, CITY_GLOW.b).mul(exp(up.mul(-16))));
@@ -91,10 +94,24 @@ export function addNightSky(sky: SkyMesh): NightSkyUniforms {
   const moonAbove = smoothstep(-0.02, 0.06, moonDir.y);
   const moon = vec3(1.05, 1.06, 1.1).mul(disc).mul(maria).mul(1.6).add(vec3(0.45, 0.55, 0.8).mul(halo)).mul(moonAbove).mul(smoothstep(-0.01, 0.02, dir.y));
 
-  const nightAdd = dome.add(stars.mul(float(1).sub(disc))).add(moon).mul(night);
+  return dome.add(stars.mul(float(1).sub(disc))).add(moon).mul(night);
+  };
+
   // The physical sun disc runs to thousands: in view, it bloomed into a white veil over the whole frame (and its glare
   // flooded the golden hour). Capped, it is still far over the bloom threshold, so it keeps a bright core and halo.
-  material.colorNode = vec4(physical.rgb.min(vec3(SUN_CAP)).add(duskAdd).add(nightAdd), 1);
+  // The dusk and night terms only run while they show (a uniform branch), so the day sky costs what it did.
+  material.colorNode = Fn(() => {
+    const dir = normalize(positionWorld.sub(cameraPosition)).toVar();
+    const up = max(dir.y, 0).toVar();
+    const color = physical.rgb.min(vec3(SUN_CAP)).toVar();
+    If(dusk.greaterThan(0.001), () => {
+      color.addAssign(duskTerm(dir, up));
+    });
+    If(night.greaterThan(0.001), () => {
+      color.addAssign(nightTerm(dir, up));
+    });
+    return vec4(color, 1);
+  })();
   material.needsUpdate = true;
   return { night, dusk, moonDir, sunDir } as unknown as NightSkyUniforms;
 }
