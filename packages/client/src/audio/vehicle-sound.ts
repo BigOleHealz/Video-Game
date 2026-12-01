@@ -59,6 +59,11 @@ export function tyreLevel(lateral: number, speed: number, wheelspin = 0): number
   return Math.max(squealLevel(lateral, speed), Math.min(1, wheelspin));
 }
 
+/** Squeal level: only paving screeches. Sand, grass and dirt just scrub, so they stay quiet. */
+export function squealOn(surface: 'hard' | 'sand' | 'grass' | undefined, lateral: number, speed: number, wheelspin = 0): number {
+  return surface === undefined || surface === 'hard' ? tyreLevel(lateral, speed, wheelspin) : 0;
+}
+
 /** Which engine recording a boat runs on: the cruiser's inboard diesel, a two-stroke jet ski, or an outboard. */
 export type BoatEngine = 'inboard' | 'jetski' | 'outboard';
 
@@ -73,6 +78,42 @@ export function boatEngine(kind: BoatEngine, pace: number, occupied: boolean): {
   if (kind === 'inboard') return { rate: 0.8 + 0.35 * p, level: 0.4 + 0.4 * p };
   if (kind === 'jetski') return { rate: 1.1 + 1.0 * p, level: 0.35 + 0.55 * p };
   return { rate: 0.85 + 0.75 * p, level: 0.35 + 0.5 * p };
+}
+
+/**
+ * The jet ski's two-stroke, as three layers of one recording (an idle, a steady run and a harder, brighter run)
+ * crossfaded by the revs. `rev` is how hard the engine works, 0..1: the jet follows the throttle, so a launch jumps
+ * the revs ahead of the speed, coasting drops them straight to idle, and a hull in the air (the jet pump sucking air)
+ * screams to the limiter. `accel` is m/s² along the hull.
+ */
+export function jetskiRev(pace: number, accel: number, occupied: boolean, air = false): number {
+  const p = Math.min(1, Math.abs(pace));
+  if (p < 0.02 && !occupied) return 0;
+  if (air) return Math.min(1, Math.max(p, 0.8) + 0.15);
+  if (accel > 1.2) return Math.min(1, Math.max(Math.pow(p, 0.7), 0.5 + 0.5 * Math.min(1, accel / 9)));
+  if (accel < -1.5) return 0.08 + 0.1 * p;
+  // Steady pace: she's holding a throttle that keeps it there.
+  return Math.max(0.1, Math.pow(p, 0.75));
+}
+
+export interface JetskiEngine {
+  idle: number;
+  run: number;
+  hard: number;
+  /** Playback rates: the idle loop's, and the run and hard loops' (same recording pitch, so one rate). */
+  idleRate: number;
+  rate: number;
+  level: number;
+}
+
+/** Layer gains and pitch for a given rev (see jetskiRev). */
+export function jetskiEngine(rev: number): JetskiEngine {
+  const r = Math.min(1, Math.max(0, rev));
+  const fade = (lo: number, hi: number) => Math.min(1, Math.max(0, (r - lo) / (hi - lo)));
+  const idle = Math.cos(fade(0.05, 0.4) * Math.PI / 2);
+  const hard = Math.sin(fade(0.5, 0.95) * Math.PI / 2);
+  const run = Math.sin(fade(0.05, 0.4) * Math.PI / 2) * Math.cos(fade(0.6, 1) * Math.PI / 2);
+  return { idle, run, hard, idleRate: 0.85 + 0.3 * r, rate: 0.5 + 1.25 * r, level: 0.5 + 0.5 * r };
 }
 
 /**

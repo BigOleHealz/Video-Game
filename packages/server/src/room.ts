@@ -56,6 +56,7 @@ import {
   isAircraft,
   onLedge,
   isTank,
+  isClubKind,
   TANK_CRUSH_SPEED,
   DAY_LENGTH_S,
   DEFAULT_START_HOUR,
@@ -115,6 +116,9 @@ export interface RoomPlayer {
  * One authoritative world: the shared Simulation plus per-player input queues.
  * No sockets or timers, so it is easy to test. Call `await initPhysics()` first.
  */
+/** How far (m) the crash of a smashed piece of club furniture frightens the people round it. */
+const CLUB_ALARM_RADIUS = 12;
+
 export class Room {
   readonly players = new Map<number, RoomPlayer>();
   readonly sim: Simulation;
@@ -261,6 +265,8 @@ export class Room {
     // Knocking over a lamp post or the hoop dents the car a little (sunbeds and umbrellas don't).
     this.sim.onKnock = (id, _knock, v, incoming) => {
       const prop = this.sim.props.props[id]!;
+      // Smashing the club's furniture scares the party: partiers near it run for the exits.
+      if (isClubKind(prop.kind)) this.peds.alarm(prop.x, prop.z, CLUB_ALARM_RADIUS, this.tick);
       const damage = knockDamage(prop.kind, incoming);
       if (damage <= 0) return;
       this.combat.damageVehicle(v.id, damage, this.tick, 0, 'crash');
@@ -327,6 +333,12 @@ export class Room {
       blast: (x, y, z) => this.combat.addBlast(x, y, z),
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
       spill: (x, y, z, cash, tick) => this.economy.drop(x, y, z, cash, tick),
+      people: {
+        post: (id, x, z, yaw, look) => void this.peds.post(x, z, yaw, look, 0, id),
+        alive: (id) => this.peds.isAlive(id),
+        exists: (id) => this.peds.peds.has(id),
+        take: (id) => void this.peds.take(id),
+      },
     });
     this.showroom = new Showroom(this.sim);
     this.marina = new Marina(this.sim, {

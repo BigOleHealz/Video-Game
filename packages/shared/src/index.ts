@@ -40,6 +40,7 @@ export * from './world/lanes';
 export * from './casino';
 export * from './world/sidewalks';
 export * from './world/ground-zones';
+export * from './world/surface';
 export * from './world/trees';
 export * from './heat';
 export * from './economy';

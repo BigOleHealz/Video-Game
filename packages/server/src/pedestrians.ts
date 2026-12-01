@@ -7,7 +7,7 @@ import {
   isDead,
   createRng,
   POLICE_LOOK,
-  OFFICER_ID_BASE,
+  BANK_PED_ID_BASE,
   PED_HEALTH,
   PED_ID_BASE,
   PED_RUN_SPEED,
@@ -253,7 +253,7 @@ export class Pedestrians {
     if (!node || !node.edges.length) return 0;
     if (!force) for (const p of this.sim.players.values()) if (Math.hypot(p.x - node.x, p.z - node.z) < SPAWN_CLEAR) return 0;
     const id = this.nextId++;
-    if (this.nextId >= OFFICER_ID_BASE) this.nextId = PED_ID_BASE;
+    if (this.nextId >= BANK_PED_ID_BASE) this.nextId = PED_ID_BASE;
     const to = node.edges[this.rng.int(0, node.edges.length)]!.to;
     const ped: Ped = {
       id, x: node.x, y: 0, z: node.z, yaw: 0, from: at, to, s: force ? 0 : this.rng.next() * this.edgeLength(at, to) * 0.8,
@@ -272,9 +272,9 @@ export class Pedestrians {
    * Puts someone at a fixed post (a shopkeeper): they stand there facing `yaw`, can be shot and run over like
    * anyone, and don't count towards the walkers. Returns their id.
    */
-  post(x: number, z: number, yaw: number, look: number, y = 0): number {
-    const id = this.nextId++;
-    if (this.nextId >= OFFICER_ID_BASE) this.nextId = PED_ID_BASE;
+  post(x: number, z: number, yaw: number, look: number, y = 0, fixedId = 0): number {
+    const id = fixedId || this.nextId++;
+    if (!fixedId && this.nextId >= BANK_PED_ID_BASE) this.nextId = PED_ID_BASE;
     const ped: Ped = { id, x, y, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look, lane: 0, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0, knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0, ...PED_LATER, posted: true };
     this.peds.set(id, ped);
     this.alive.push(ped);
@@ -346,7 +346,7 @@ export class Pedestrians {
    */
   eject(x: number, z: number, yaw: number, look: number, tick: number, shove: { x: number; z: number } | null, attacker = 0): number {
     const id = this.nextId++;
-    if (this.nextId >= OFFICER_ID_BASE) this.nextId = PED_ID_BASE;
+    if (this.nextId >= BANK_PED_ID_BASE) this.nextId = PED_ID_BASE;
     const ped: Ped = {
       id, x, y: 0, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look: look % PED_LOOKS, lane: 0,
       fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0,

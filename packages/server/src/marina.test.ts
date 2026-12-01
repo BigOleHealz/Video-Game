@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BOAT_ID_BASE, boatSpec, Buttons, CITY, FUEL_DOCK, FUEL_FULL, fuelOf, fuelSiteAt, initPhysics, MARINA_BERTHS, MAX_HEALTH, onLandOrWall, PUMP_RATE, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE, VehicleModel, type Mooring } from '@game/shared';
+import { BOAT_ID_BASE, boatSpec, Buttons, CITY, FUEL_DOCK, FUEL_FULL, fuelOf, fuelSiteAt, initPhysics, MARE_BERTHS, MARINA_BERTHS, MAX_HEALTH, onLandOrWall, PUMP_RATE, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE, VehicleModel, type Mooring } from '@game/shared';
 import { Room } from './room';
 import { RETURN_SECONDS } from './marina';
 
@@ -201,5 +201,49 @@ describe('East Quay rental dock and fuel dock', () => {
     for (let i = 0; i < 30 * 4; i++) press(0);
     expect(fuelSiteAt(fill, true)?.name).toBe('East Quay Fuel');
     expect(fuelOf(fill)).toBeGreaterThan(10 + PUMP_RATE * 3.5);
+  });
+});
+
+describe('Palazzo Mare private dock', () => {
+  it('moors a cruiser, a speedboat and a jet ski afloat, clear of the timber and each other', () => {
+    const room = new Room(CITY, { traffic: 0, peds: 0 });
+    const ids = MARE_BERTHS.map((b) => BOAT_ID_BASE + CITY.boats!.findIndex((o) => o.x === b.x && o.z === b.z));
+    expect(ids.every((id) => id > BOAT_ID_BASE)).toBe(true);
+    const boxes = MARE_BERTHS.map((b, i) => {
+      const v = room.sim.vehicles.get(ids[i]!)!;
+      expect(v.model).toBe(b.model);
+      const spec = boatSpec(b);
+      const c = Math.cos(b.yaw);
+      const s = Math.sin(b.yaw);
+      for (const [a, f] of [[-1, -1], [-1, 1], [1, -1], [1, 1]] as const) {
+        // Clear of every deck and the shore, with at least half a metre of water to spare.
+        for (const k of [0, 0.5]) {
+          const x = b.x + c * a * (spec.halfWidth + k) - s * f * spec.halfLength;
+          const z = b.z - s * a * (spec.halfWidth + k) - c * f * spec.halfLength;
+          if (k === 0) expect(onLandOrWall(CITY.lands, x, z)).toBe(false);
+        }
+      }
+      expect(room.sim.physics.boxBlocked(ids[i]!, b.x, b.z, b.yaw)).toBe(false);
+      const along = Math.abs(Math.sin(b.yaw)) > 0.5;
+      return { x: b.x, z: b.z, hx: along ? spec.halfLength : spec.halfWidth, hz: along ? spec.halfWidth : spec.halfLength };
+    });
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = 0; j < i; j++) {
+        const a = boxes[i]!;
+        const o = boxes[j]!;
+        expect(Math.abs(a.x - o.x) > a.hx + o.hx + 0.5 || Math.abs(a.z - o.z) > a.hz + o.hz + 0.5).toBe(true);
+      }
+    }
+  });
+
+  it('puts a boat taken from the dock back once it has been left alone', () => {
+    const room = new Room(CITY, { traffic: 0, peds: 0 });
+    const berth = MARE_BERTHS[1]!;
+    const id = BOAT_ID_BASE + CITY.boats!.findIndex((o) => o.x === berth.x && o.z === berth.z);
+    const v = room.sim.vehicles.get(id)!;
+    room.sim.setVehicle({ ...v, x: berth.x - 150, z: berth.z - 150 });
+    for (let t = 0; t < (RETURN_SECONDS + 20) * 30; t++) room.step();
+    const back = room.sim.vehicles.get(id)!;
+    expect(Math.hypot(back.x - berth.x, back.z - berth.z)).toBeLessThan(0.5);
   });
 });

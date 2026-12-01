@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PropMeshes } from './props-mesh';
-import { CLUB_LOOSE, knockableFixture, type KnockableProp, type PropPose, CLUB_DECK, CLUB_FIXTURES, CLUB_PIT, CLUB_POOL, CLUB_POOL_SURFACE, CLUB_STAGE, CLUB_TEMPO, fixtureBase, poolBands, type Fixture } from '@game/shared';
+import { clubKind, CLUB_LOOSE, knockableFixture, type KnockableProp, type PropPose, CLUB_DECK, CLUB_FIXTURES, CLUB_PIT, CLUB_POOL, CLUB_POOL_SURFACE, CLUB_STAGE, CLUB_TEMPO, fixtureBase, poolBands, type Fixture } from '@game/shared';
 
 /**
  * The club's party lighting at night, high over the dance floor and the pool: lights from the street lamps' pool
@@ -95,10 +95,14 @@ export class BeachClubView {
     stone.push(slab(dw, pw, dn, ds, D.y - 0.02), slab(pe, de, dn, ds, D.y - 0.02), slab(pw, pe, dn, pn, D.y - 0.02), slab(pw, pe, ps, ds, D.y - 0.02));
     stone.push(slab(S.x - S.w / 2, S.x + S.w / 2, S.z - S.d / 2, S.z + S.d / 2, D.y + S.rise, D.y));
     for (const f of CLUB_FIXTURES) {
-      if (f.kind === 'pylon' || f.kind === 'planter') stone.push([f.w, f.h, f.d, f.x, top(f) + f.h / 2, f.z]);
+      if (f.kind === 'pylon' || (f.kind === 'planter' && !knockableFixture(f))) stone.push([f.w, f.h, f.d, f.x, top(f) + f.h / 2, f.z]);
       if (f.kind === 'lintel') stone.push([f.w, f.h - f.bottom!, f.d, f.x, top(f) + (f.bottom! + f.h) / 2, f.z]);
     }
-    this.boxes(stone, std({ color: 0xe3d7bd, roughness: 0.85 }), shadows);
+    const stoneMat = std({ color: 0xe3d7bd, roughness: 0.85 });
+    const blackMat = std({ color: 0x1a1a1c, roughness: 0.5 });
+    const greenMat = std({ color: 0x41703c, roughness: 0.95 });
+    this.materials.push(greenMat);
+    this.boxes(stone, stoneMat, shadows);
 
     const paving = pavingTexture();
     this.textures.push(paving);
@@ -147,8 +151,7 @@ export class BeachClubView {
     const canvas: Box[] = [];
     const black: Box[] = [];
     const onyx: Box[] = [];
-    const green: Box[] = [];
-    const furniture = (f: Fixture, b: number, wood: Box[], canvas: Box[]): void => {
+    const furniture = (f: Fixture, b: number, wood: Box[], canvas: Box[], stoneP: Box[] = [], blackP: Box[] = [], greenP: Box[] = []): void => {
       switch (f.kind) {
         case 'table':
           wood.push([f.w, f.h, f.d, f.x, b + f.h / 2, f.z]);
@@ -168,14 +171,29 @@ export class BeachClubView {
           canvas.push([f.w, f.h - 0.2, 0.18, f.x, b + 0.2 + (f.h - 0.2) / 2, f.z + back * (f.d / 2 - 0.09)]);
           break;
         }
+        case 'planter':
+          stoneP.push([f.w, f.h, f.d, f.x, b + f.h / 2, f.z]);
+          greenP.push([f.w - 0.1, 0.35, f.d - 0.1, f.x, b + f.h + 0.17, f.z]);
+          break;
+        case 'booth':
+        case 'speaker':
+          blackP.push([f.w, f.h, f.d, f.x, b + f.h / 2, f.z]);
+          break;
+        case 'cabana':
+          // The roof and its drapes, and the four posts that carry it.
+          canvas.push([f.w, f.h - f.bottom!, f.d, f.x, b + (f.bottom! + f.h) / 2, f.z]);
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) canvas.push([0.3, f.bottom! - 0.1, 0.05, f.x + sx * (f.w / 2 - 0.15), b + (f.bottom! + 0.1) / 2, f.z + sz * (f.d / 2 - 0.05)]);
+          for (const p of CLUB_FIXTURES) if (p.of === 'cabana' && Math.abs(p.x - f.x) < 2 && Math.abs(p.z - f.z) < 2) wood.push([p.w, p.h, p.d, p.x, b + p.h / 2, p.z]);
+          break;
         default:
           break;
       }
     };
     for (const f of CLUB_FIXTURES) {
       const b = top(f);
-      if (knockableFixture(f)) continue;
-      if (f.kind === 'table' || f.kind === 'stool' || f.kind === 'daybed' || f.kind === 'sofa') {
+      if (knockableFixture(f) || f.of === 'cabana') continue;
+      if (f.kind === 'table') {
+        // The fire bowl's table: fixed.
         furniture(f, b, wood, canvas);
         continue;
       }
@@ -194,23 +212,13 @@ export class BeachClubView {
           for (const s of [-1, 1]) wood.push([0.12, 0.16, f.d, f.x + s * (f.w / 2 - 0.1), b + f.bottom! + 0.08, f.z]);
           for (let z = f.z - f.d / 2 + 0.2; z <= f.z + f.d / 2 - 0.1; z += 0.45) wood.push([f.w, 0.06, 0.08, f.x, b + f.h - 0.03, z]);
           break;
-        case 'cabana':
-          canvas.push([f.w, f.h - f.bottom!, f.d, f.x, b + (f.bottom! + f.h) / 2, f.z]);
-          // Drapes tied back at the corners.
-          for (const sx of [-1, 1]) for (const sz of [-1, 1]) canvas.push([0.3, f.bottom! - 0.1, 0.05, f.x + sx * (f.w / 2 - 0.15), b + (f.bottom! + 0.1) / 2, f.z + sz * (f.d / 2 - 0.05)]);
-          break;
         case 'counter':
           onyx.push([f.w, f.h - 0.06, f.d, f.x, b + (f.h - 0.06) / 2, f.z]);
           black.push([f.w + 0.1, 0.06, f.d + 0.06, f.x + 0.05, b + f.h - 0.03, f.z]);
           break;
-        case 'booth':
-        case 'speaker':
         case 'portalPost':
         case 'lightPost':
           black.push([f.w, f.h, f.d, f.x, b + f.h / 2, f.z]);
-          break;
-        case 'planter':
-          green.push([f.w - 0.1, 0.35, f.d - 0.1, f.x, b + f.h + 0.17, f.z]);
           break;
         default:
           break;
@@ -224,12 +232,12 @@ export class BeachClubView {
     // The loose furniture, each piece in its own frame (foot at the origin) so it can be knocked about.
     if (loose.length) {
       const parts = (prop: KnockableProp): THREE.BufferGeometry[][] => {
-        const f = CLUB_LOOSE.find((l) => l.x === prop.x && l.z === prop.z)!;
+        const f = CLUB_LOOSE.find((l) => l.x === prop.x && l.z === prop.z && clubKind(l) === prop.kind)!;
         // Built where it stands (the sofa's backrest side depends on that), then brought to its own frame.
-        const [w, c]: [Box[], Box[]] = [[], []];
-        furniture(f, 0, w, c);
-        for (const b of [...w, ...c]) [b[3], b[5]] = [b[3] - f.x, b[5] - f.z];
-        return [w, c].map((list) =>
+        const lists: [Box[], Box[], Box[], Box[], Box[]] = [[], [], [], [], []];
+        furniture(f, 0, lists[0], lists[1], lists[2], lists[3], lists[4]);
+        for (const b of lists.flat()) [b[3], b[5]] = [b[3] - f.x, b[5] - f.z];
+        return lists.map((list) =>
           list.map(([bw, bh, bd, x, y, z]) => {
             const g = new THREE.BoxGeometry(bw, bh, bd).translate(x, y, z);
             const flat = g.toNonIndexed();
@@ -239,16 +247,15 @@ export class BeachClubView {
           }),
         );
       };
-      this.loose = new PropMeshes(loose, [woodMat, canvasMat], parts, ['club-loose-wood', 'club-loose-canvas'], D.y);
+      this.loose = new PropMeshes(loose, [woodMat, canvasMat, stoneMat, blackMat, greenMat], parts, ['club-loose-wood', 'club-loose-canvas', 'club-loose-stone', 'club-loose-black', 'club-loose-green'], D.y);
       for (const mesh of this.loose.meshes) {
         mesh.castShadow = shadows;
         mesh.receiveShadow = true;
         this.group.add(mesh);
       }
     }
-    this.boxes(black, std({ color: 0x1a1a1c, roughness: 0.5 }), shadows);
+    this.boxes(black, blackMat, shadows);
     this.boxes(onyx, std({ color: 0xf3dfbf, roughness: 0.25, emissive: 0xffb36b, emissiveIntensity: 0.55 }), false);
-    this.boxes(green, std({ color: 0x41703c, roughness: 0.95 }), false);
 
     // The LED portal over the stage, and the fire bowl on the sunset lounge's table.
     const portalTex = portalTexture();
