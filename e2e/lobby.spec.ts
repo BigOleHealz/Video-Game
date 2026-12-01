@@ -5,6 +5,7 @@ interface GameDebug {
   status: string;
   room: string;
   snapshots: number;
+  avatarsReleased: number;
   self: { x: number; z: number } | null;
   dropConnection(holdMs?: number): void;
   press(code: string, down: boolean): void;
@@ -12,7 +13,7 @@ interface GameDebug {
 
 const debug = (page: Page) => page.evaluate(() => {
   const g = (window as unknown as { __game?: GameDebug }).__game;
-  return g ? { playerId: g.playerId, status: g.status, room: g.room, snapshots: g.snapshots } : null;
+  return g ? { playerId: g.playerId, status: g.status, room: g.room, snapshots: g.snapshots, avatarsReleased: g.avatarsReleased } : null;
 });
 
 test('the home screen lists rooms, Play joins one, and the menu leaves for home without a reload', async ({ page }) => {
@@ -94,6 +95,9 @@ test('back after the grace ran out, the page carries on as a new player without 
   expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(7);
   const snapshots = after.snapshots;
   await expect.poll(async () => (await debug(page))?.snapshots ?? 0).toBeGreaterThan(snapshots + 2);
+  // The old player's body is dropped and handed back to the renderer, not kept (it leaked once per frozen page, and
+  // once per remote player who ever left).
+  await expect.poll(async () => (await debug(page))?.avatarsReleased ?? 0).toBeGreaterThan(before.avatarsReleased);
   // And it plays: the new player moves.
   const from = (await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.self))!;
   await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('KeyW', true));
