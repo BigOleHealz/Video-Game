@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BAR_ENDS, CLUB_CAST, CLUB_DECK, CLUB_POOL, CLUB_POOL_SURFACE, CLUB_STAGE, guestAt, initPhysics, MoveMode, POOL_TREADS, poolBands, SWIM_DRAFT } from '@game/shared';
+import { BAR_ENDS, beachClubFloor, CLUB_CAST, CLUB_DECK, CLUB_EXITS, CLUB_POOL, CLUB_POOL_SURFACE, CLUB_STAGE, guestAt, initPhysics, MoveMode, PartyAct, PARTY_SPOTS, POOL_TREADS, poolBands, SWIM_DRAFT } from '@game/shared';
+import { BeachClub } from './beach-club';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -125,5 +126,125 @@ describe('Beach Club', () => {
     expect(next).not.toBe(bar);
     const p = room.peds.snapshot().find((q) => q.id === next)!;
     expect([p.x, p.z]).toEqual([CLUB_CAST[0].x, CLUB_CAST[0].z]);
+  });
+
+  describe('the day party', () => {
+    const snap = (room: Room) => new Map(room.peds.snapshot().map((p) => [p.id, p]));
+    const onDeck = (p: { x: number; z: number }) => beachClubFloor(p.x, p.z) !== undefined;
+
+    it('costs little while the party is calm: no ground lookups, and each partier looked at only now and then', () => {
+      // A regression for the tick cost (the casino's long test slowed by half): a calm crowd shouldn't redo work every tick.
+      let ground = 0;
+      let staged = 0;
+      let next = 1;
+      const club = new BeachClub({
+        post: () => next++,
+        steer: () => {},
+        isAlive: () => true,
+        postPartier: () => next++,
+        stage: () => staged++,
+        fright: () => null,
+        where: () => null,
+        ground: () => (ground++, 0),
+        players: () => [],
+      });
+      ground = staged = 0;
+      for (let t = 1; t <= 90; t++) club.step(t);
+      expect(ground).toBe(0);
+      expect(staged).toBeLessThanOrEqual((PARTY_SPOTS.length * 90) / 3 + PARTY_SPOTS.length);
+      expect(staged).toBeGreaterThan(0);
+    });
+
+    it('packs the deck: every partier at their mark, doing their thing, at the right height', () => {
+      const { room, put } = setup();
+      put(10, -100);
+      room.step();
+      const party = room.beachClub!.partiers();
+      expect(party.length).toBe(PARTY_SPOTS.length);
+      const peds = snap(room);
+      for (const [i, s] of PARTY_SPOTS.entries()) {
+        const p = peds.get(party[i]!.id)!;
+        expect([p.x, p.z]).toEqual([s.x, s.z]);
+        expect(p.act).toBe(s.act);
+        expect(p.running).toBe(false);
+        if (s.act === PartyAct.Swim) expect(p.y).toBeCloseTo(CLUB_POOL_SURFACE - SWIM_DRAFT, 3);
+        // The seated are as low as a crouch to gunfire: their head about where a seated body's is.
+        if (s.seat !== undefined) expect(room.peds.peds.get(p.id)!.stance).toBe(1);
+      }
+      // They're posted: the street's walkers aren't thinned out to make room for them.
+      expect([...room.peds.peds.values()].filter((p) => !p.posted).length).toBe(room.peds.count);
+    });
+
+    it('runs off the deck at gunfire, waits outside until it is quiet, then strolls back to the party', () => {
+      const { room, put } = setup();
+      put(10, -100);
+      room.step();
+      const party = room.beachClub!.partiers();
+      // Shots at the gate: everyone heads out by the sand at the far corners.
+      room.peds.alarm(43, -195.3, 40, room.tick);
+      for (let i = 0; i < 2 * S; i++) room.step();
+      let peds = snap(room);
+      const running = party.filter((p) => peds.get(p.id)?.running).length;
+      expect(running).toBeGreaterThan(party.length / 2);
+      expect(party.every((p) => !peds.get(p.id)?.act || peds.get(p.id)?.act === PartyAct.Swim)).toBe(true);
+      for (let i = 0; i < 14 * S; i++) room.step();
+      peds = snap(room);
+      // Out on the sand (none went out of the gate towards the shots), facing back to the club.
+      const out = party.filter((p) => !onDeck(peds.get(p.id)!));
+      expect(out.length).toBe(party.length);
+      for (const p of party) expect(peds.get(p.id)!.x).toBeGreaterThan(55);
+      // Back after the quiet: everyone at their mark again.
+      for (let i = 0; i < 70 * S; i++) room.step();
+      peds = snap(room);
+      for (const [i, s] of PARTY_SPOTS.entries()) {
+        const p = peds.get(party[i]!.id)!;
+        expect(Math.hypot(p.x - s.x, p.z - s.z), `slot ${i}`).toBeLessThan(0.01);
+        expect(p.act).toBe(s.act);
+      }
+    });
+
+    it('a sprinting player bowls a dancer over, and the dancer runs off once up', () => {
+      const { room, put } = setup();
+      put(10, -100);
+      room.step();
+      const s = PARTY_SPOTS.findIndex((p) => p.act === PartyAct.Dance);
+      const id = room.beachClub!.partiers()[s]!.id;
+      const spot = PARTY_SPOTS[s]!;
+      expect(room.peds.shove(spot.x, CLUB_DECK.y, spot.z + 0.5, 0, -6, room.tick)).toBe(1);
+      room.step();
+      expect(snap(room).get(id)!.down).toBe(true);
+      for (let i = 0; i < 3 * S; i++) room.step();
+      const p = snap(room).get(id)!;
+      expect(p.down).toBe(false);
+      expect(p.running).toBe(true);
+    });
+
+    it('someone killed at the party is replaced by a newcomer who walks in from out of sight', () => {
+      const { room, put } = setup();
+      put(52, -204);
+      room.step();
+      const slot = PARTY_SPOTS.findIndex((p) => p.seat !== undefined);
+      const dead = room.beachClub!.partiers()[slot]!.id;
+      room.peds.damage(dead, 1000, room.tick);
+      // Everyone else scatters; give it time to settle, past the minute it takes to replace them.
+      for (let i = 0; i < 62 * S; i++) room.step();
+      const next = room.beachClub!.partiers()[slot]!;
+      expect(next.id).toBeGreaterThan(0);
+      expect(next.id).not.toBe(dead);
+      const p = snap(room).get(next.id)!;
+      // They appear at a way in, far from the player, and walk.
+      const from = CLUB_EXITS.map((e) => Math.hypot(p.x - e.from.x, p.z - e.from.z));
+      expect(Math.min(...from)).toBeLessThan(5);
+      for (let i = 0; i < 90 * S; i++) room.step();
+      const there = snap(room).get(next.id)!;
+      expect([there.x, there.z]).toEqual([PARTY_SPOTS[slot]!.x, PARTY_SPOTS[slot]!.z]);
+      expect(there.act).toBe(PartyAct.Sit);
+    });
+
+    it('is sent only to players near the club', () => {
+      expect(BeachClub.seesParty(52, -204)).toBe(true);
+      expect(BeachClub.seesParty(0, 0)).toBe(false);
+      expect(BeachClub.seesParty(36.5, -260)).toBe(true);
+    });
   });
 });

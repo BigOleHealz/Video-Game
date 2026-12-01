@@ -3,6 +3,15 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PropMeshes } from './props-mesh';
 import { CLUB_LOOSE, knockableFixture, type KnockableProp, type PropPose, CLUB_DECK, CLUB_FIXTURES, CLUB_PIT, CLUB_POOL, CLUB_POOL_SURFACE, CLUB_STAGE, CLUB_TEMPO, fixtureBase, poolBands, type Fixture } from '@game/shared';
 
+/**
+ * The club's party lighting at night, high over the dance floor and the pool: lights from the street lamps' pool
+ * (street-lights.ts), so the crowd is lit without adding a light to every shader.
+ */
+export const CLUB_LAMPS: readonly { x: number; y: number; z: number }[] = [
+  { x: CLUB_STAGE.x, y: 7, z: -207.2 },
+  { x: 51.5, y: 7, z: -199.8 },
+];
+
 const std = (params: THREE.MeshStandardNodeMaterialParameters): THREE.MeshStandardNodeMaterial => new THREE.MeshStandardNodeMaterial({ metalness: 0, ...params });
 
 type Box = [w: number, h: number, d: number, x: number, y: number, z: number];

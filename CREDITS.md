@@ -772,6 +772,12 @@ Basketball dribble and jump shot from the CMU Graphics Lab Motion Capture Databa
 Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/086/86_14.bvh`, `data/015/15_12.bvh`, `data/124/124_06.bvh`).
 `tools/rig/rocketbox.py clips` retargets four spans onto the Rocketbox Bip01 rigs, in place: `dribble` (86_14, 17.20 to 20.75 s, four right-handed beats), `shot` (86_14, 5.5 to 7.1 s, gather, jump shot and landing), `pass` (15_12, 16.8 to 18.0 s, a two-handed chest pass) and `dunk` (124_06, 2.4 to 4.4 s, the last steps, take-off, one-handed lay-up and landing).
 
+## animations/rocketbox/female-party and male-party (CMU Graphics Lab Motion Capture Database, Quaternius)
+
+The Beach Club crowd's clips, from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu: the twist from subject 141, take 141_12 ("Dance, Twist"), salsa steps from subject 61, take 61_01 ("salsa dance"), the charleston from subject 93, take 93_03 ("charleston_01"), cheering from subject 79, take 79_69 ("very happy"), sipping a drink from 79_39 ("sipping martinee") and talking with the hands from subject 18, take 18_08 ("conversation - explain with hand gestures"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/141/141_12.bvh`, `data/061/61_01.bvh`, `data/093/93_03.bvh`, `data/079/79_69.bvh`, `data/079/79_39.bvh`, `data/018/18_08.bvh`).
+`tools/rig/rocketbox.py clips` retargets these spans onto the Rocketbox Bip01 rigs, in place, each chosen to loop (its first and last poses match): `twist` (141_12, 0.80 to 3.43 s), `salsa` (61_01, 4.37 to 8.77 s), `charleston` (93_03, 1.00 to 2.33 s), `cheer` (79_69, 0.07 to 6.77 s), `drink` (79_39, 0.07 to 6.70 s) and `chat` (18_08, 8.43 to 16.23 s). The set's `sit` is the Quaternius Universal Animation Library's `sitting-idle` (CC0), as in the seat set.
+
 ## models/characters (Microsoft Rocketbox, MIT)
 
 The Rocketbox pedestrians (formerly `models/civilians`, fitted to a 14-bone rig), rebuilt with their original 80-bone Bip01 rig and skin weights.
@@ -1445,3 +1451,8 @@ https://sketchfab.com/3d-models/date-palm-11acf710e6c149daa8d6fb8cdc5d087f
 Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
 
 The street palm (all 195 of them, and the knockable ones). 5,318 triangles, 7 m tall with its feet on y = 0, 512 px colour-only textures (--color-only). Converted by tools/assets/src/import-model.ts. `marina-palm-far.glb` is the same palm with about 40% of its fronds (2,428 triangles, 256 px textures), made by tools/assets/src/make-palm-far.ts, drawn past the near range. It replaces an earlier palm whose source was not recorded.
+
+## animations/rocketbox/female-hostage and male-hostage (CMU Graphics Lab Motion Capture Database)
+
+The bank hold-up's clips, from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu: hands up, from subject 13, take 13_10 ("jump up to grab, reach for, tiptoe"); cowering with the hands over the head, from subject 77, take 77_09 ("duck to avoid flying object"); and the manager handing the vault keycard over, from subject 80, take 80_06 ("paying for something"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/013/13_10.bvh`, `data/077/77_09.bvh`, `data/080/80_06.bvh`).

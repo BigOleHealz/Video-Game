@@ -404,6 +404,28 @@ export const SEAT_CLIPS = ['drive', 'sit'] as const;
 export type SeatClip = (typeof SEAT_CLIPS)[number];
 /** Easing into and out of the seated clip, s (the time constant). */
 const SEAT_FADE = 0.08;
+/** The Beach Club party's clips (CMU mocap: dances, cheering, a drink, talking; and the sit), from their own set fetched near the club. */
+export const PARTY_CLIPS = ['twist', 'salsa', 'charleston', 'cheer', 'drink', 'chat', 'sit'] as const;
+export type PartyClip = (typeof PARTY_CLIPS)[number];
+/** Crossfade between party clips, and into and out of them, s (the time constant). */
+const PARTY_FADE = 0.25;
+/**
+ * The bank hold-up's clips (CMU mocap, from their own set fetched when a bank's people are drawn): hands up standing and
+ * cowering with the hands over the head, each as the way in, a hold and the way out (getting back up), and the manager's
+ * hand-over of the vault keycard.
+ */
+export const HOSTAGE_CLIPS = ['handsUpIn', 'handsUpHold', 'handsUpOut', 'cowerIn', 'cowerHold', 'cowerOut', 'handOver'] as const;
+/** How a person at gunpoint holds themselves: arms raised where they stand, or ducked down with the hands over the head. */
+export type Surrender = 'handsUp' | 'cower';
+/** Seconds the hand-over blends in and out over. */
+const HAND_OVER_FADE = 0.3;
+
+/** Where a hold clip is `t` seconds in: it plays forwards then backwards, so a short span of mocap holds without a seam. */
+export function pingPong(t: number, duration: number): number {
+  if (duration <= 0) return 0;
+  const m = ((t % (2 * duration)) + 2 * duration) % (2 * duration);
+  return m < duration ? m : 2 * duration - m;
+}
 
 export class Locomotion {
   private mixer: THREE.AnimationMixer;
@@ -584,6 +606,89 @@ export class Locomotion {
   seated: SeatClip | null = null;
   private seatClips: Map<SeatClip, THREE.AnimationAction> | null = null;
   private seatWeight = 0;
+
+  /**
+   * The party clips, from their own set fetched near the Beach Club; a set without them is ignored. While `party` names
+   * one, it owns the body standing still (walking off fades it out). `partyOffset` (s) and `partyRate` keep a crowd out
+   * of step with each other.
+   */
+  addPartyClips(clips: Map<string, THREE.AnimationClip>): void {
+    if (this.partyClips) return;
+    const found = PARTY_CLIPS.map((n) => [n, clips.get(n)] as const).filter((e): e is readonly [PartyClip, THREE.AnimationClip] => !!e[1]);
+    if (!found.length) return;
+    this.partyClips = new Map(found.map(([n, clip]) => {
+      const a = this.mixer.clipAction(clip);
+      a.play();
+      a.timeScale = 0; // timed by hand
+      a.setEffectiveWeight(0);
+      return [n, { action: a, weight: 0 }];
+    }));
+  }
+
+  /** True once the party clips are in. */
+  get hasParty(): boolean {
+    return this.partyClips !== null;
+  }
+
+  /**
+   * The hold-up clips (HOSTAGE_CLIPS), from their own set; a set without them is ignored. While `surrender` names a pose
+   * the body takes it (the way in, the hold, and the way out once it is null again). `startHandOver()` plays the keycard
+   * hand-over once.
+   */
+  addHostageClips(clips: Map<string, THREE.AnimationClip>): void {
+    if (this.hostageClips) return;
+    const found = HOSTAGE_CLIPS.map((n) => [n, clips.get(n)] as const).filter((e): e is readonly [(typeof HOSTAGE_CLIPS)[number], THREE.AnimationClip] => !!e[1]);
+    if (found.length < HOSTAGE_CLIPS.length) return;
+    this.hostageClips = new Map(found.map(([n, clip]) => {
+      const a = this.mixer.clipAction(clip);
+      a.play();
+      a.timeScale = 0; // timed by hand
+      a.setEffectiveWeight(0);
+      return [n, a];
+    }));
+  }
+
+  /** True once the hold-up clips are in. */
+  get hasHostage(): boolean {
+    return this.hostageClips !== null;
+  }
+
+  /** The pose to hold (hands up, or cowering), or null to stand normally; changing to null plays the way out. */
+  surrender: Surrender | null = null;
+  private surrenderPose: Surrender = 'cower';
+  private surrenderState: CrouchState = { phase: 'stand', t: 0 };
+  private hostageClips: Map<string, THREE.AnimationAction> | null = null;
+  /** Seconds into the keycard hand-over, or -1 when not handing over. */
+  private handing = -1;
+
+  /** Starts the keycard hand-over (once; it plays to its end). */
+  startHandOver(): void {
+    if (this.hostageClips && this.handing < 0) this.handing = 0;
+  }
+
+  /** How much the hold-up clips hold the body (0..1). */
+  get hostageWeight(): number {
+    return this.surrendered;
+  }
+  private surrendered = 0;
+
+  party: PartyClip | null = null;
+  partyOffset = 0;
+  partyRate = 1;
+  private partyClock = 0;
+  private partyClips: Map<PartyClip, { action: THREE.AnimationAction; weight: number }> | null = null;
+
+  /** How much of the body the party clips hold (0..1), e.g. for seating a body by its pelvis only once it sits. */
+  get partyWeight(): number {
+    let w = 0;
+    if (this.partyClips) for (const c of this.partyClips.values()) w += c.weight;
+    return Math.min(1, w);
+  }
+
+  /** How much the `sit` clip holds the body. */
+  get sitWeight(): number {
+    return this.partyClips?.get('sit')?.weight ?? 0;
+  }
 
   /** The strafing clips (STRAFES), from their own small set fetched with the jump clips; a set without them is ignored. */
   addStrafeClips(clips: Map<string, THREE.AnimationClip>, info: Record<string, ClipInfo>): void {
@@ -974,7 +1079,62 @@ export class Locomotion {
       sitting = this.seatWeight;
       for (const [name, a] of this.seatClips) a.setEffectiveWeight(name === this.seated || (target === 0 && a.getEffectiveWeight() > 0) ? sitting : 0);
     }
-    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - diving) * (1 - jumping) * (1 - shooting) * (1 - sitting) * (1 - ledging);
+    // At gunpoint: the way in, the hold (played forwards then back) and the way out of the chosen pose, and the keycard
+    // hand-over over the top of any of them.
+    let surrendering = 0;
+    const hc = this.hostageClips;
+    if (hc) {
+      if (this.surrender) this.surrenderPose = this.surrender;
+      const pose = this.surrenderPose;
+      const into = hc.get(`${pose}In`)!;
+      const hold = hc.get(`${pose}Hold`)!;
+      const out = hc.get(`${pose}Out`)!;
+      const outD = out.getClip().duration;
+      this.surrenderState = crouchStep(this.surrenderState, this.surrender !== null, dt, into.getClip().duration, outD);
+      const { phase, t } = this.surrenderState;
+      surrendering = crouchWeight(this.surrenderState, outD) * (1 - prone);
+      for (const [name, a] of hc) {
+        if (name === 'handOver') continue;
+        const mine = name.startsWith(pose) ? name.slice(pose.length) : '';
+        const weight = (mine === 'In' && phase === 'in') || (mine === 'Hold' && phase === 'hold') || (mine === 'Out' && phase === 'out') ? surrendering : 0;
+        a.setEffectiveWeight(weight);
+      }
+      into.time = Math.min(t, into.getClip().duration);
+      hold.time = pingPong(t, hold.getClip().duration);
+      out.time = Math.min(t, outD);
+      const give = hc.get('handOver')!;
+      const giveD = give.getClip().duration;
+      let giving = 0;
+      if (this.handing >= 0) {
+        this.handing += dt;
+        if (this.handing >= giveD) this.handing = -1;
+        else giving = Math.min(1, this.handing / HAND_OVER_FADE, (giveD - this.handing) / HAND_OVER_FADE);
+        give.time = Math.max(0, this.handing);
+      }
+      give.setEffectiveWeight(giving);
+      // The hand-over takes the body over from the pose it is held in; either one covers locomotion.
+      for (const [name, a] of hc) if (name !== 'handOver') a.setEffectiveWeight(a.getEffectiveWeight() * (1 - giving));
+      surrendering = Math.min(1, surrendering * (1 - giving) + giving);
+    }
+    this.surrendered = surrendering;
+    // At the party: the clip owns the body while they stand there, eased between clips and out as they walk off.
+    let partying = 0;
+    if (this.partyClips) {
+      this.partyClock += dt * this.partyRate;
+      const still = Math.max(0, 1 - this.speed / 0.6) * land * (1 - crouched) * (1 - sitting) * (1 - ledging) * (1 - surrendering);
+      const k = 1 - Math.exp(-dt / PARTY_FADE);
+      for (const [name, c] of this.partyClips) {
+        const target = name === this.party ? still : 0;
+        c.weight += (target - c.weight) * k;
+        if (Math.abs(target - c.weight) < 0.01) c.weight = target;
+        c.action.setEffectiveWeight(c.weight);
+        const length = c.action.getClip().duration;
+        c.action.time = (((this.partyClock + this.partyOffset) % length) + length) % length;
+        partying += c.weight;
+      }
+      partying = Math.min(1, partying);
+    }
+    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - diving) * (1 - jumping) * (1 - shooting) * (1 - sitting) * (1 - ledging) * (1 - partying) * (1 - surrendering);
     // Running one way while facing another (aiming): share the moving weight out between the forward gaits and the strafes.
     let forward = 1;
     if (this.strafes) {
