@@ -2,7 +2,7 @@ import { Chain, type Bus } from './chain';
 import type { SoundBank } from './sound-bank';
 import { closingSpeed, dopplerFactor, PROFILES, placement, type Listener } from './spatial';
 import { boatSpec, isAircraft, isBoat, VehicleModel } from '@game/shared';
-import { boatEngine, engineState, jetskiEngine, jetskiRev, hullWash, tankEngine, trafficEngine, tyreLevel, type BoatEngine } from './vehicle-sound';
+import { boatEngine, engineState, jetskiEngine, jetskiRev, hullWash, tankEngine, trafficEngine, squealOn, type BoatEngine } from './vehicle-sound';
 
 export interface CarSound {
   id: number;
@@ -18,6 +18,8 @@ export interface CarSound {
   health?: number;
   /** Driven wheels spinning, 0..1: a burnout screeches. */
   wheelspin?: number | undefined;
+  /** What the tyres are on; only 'hard' (or unset) squeals. */
+  surface?: 'hard' | 'sand' | 'grass' | undefined;
   /** A police car with its lights and siren on. */
   siren?: boolean;
   /** Its horn is sounding. */
@@ -153,7 +155,7 @@ class Voice {
       only!.src.playbackRate.setTargetAtTime(e.rate * this.heavy.pitch * doppler, t, 0.08);
       only!.gain.gain.setTargetAtTime(Math.min(1, e.level * this.heavy.level), t, 0.08);
     }
-    if (this.squeal) this.squeal.gain.gain.setTargetAtTime(tyreLevel(c.lateral, c.speed, c.wheelspin) * 0.7, t, 0.04);
+    if (this.squeal) this.squeal.gain.gain.setTargetAtTime(squealOn(c.surface, c.lateral, c.speed, c.wheelspin) * 0.7, t, 0.04);
   }
 
   /** Fades out, then frees the nodes. */

@@ -192,6 +192,8 @@ export interface CarState {
   speed?: number;
   lateral?: number;
   wheelspin?: number | undefined;
+  /** What the tyres are on: sand and grass throw dust, not smoke. */
+  surface?: 'hard' | 'sand' | 'grass' | undefined;
   /** Tyres shot out (shared tyres.ts Wheel bits). */
   flats?: number | undefined;
   /** A boat: no tyres to smoke and no wheels to throw spray (its wake and bow wave are marine.ts's). */
@@ -977,8 +979,9 @@ export class Effects {
         drag: 1.4,
         spin: (this.r() - 0.5) * 0.8,
       });
-      s.c0.set(0xd8d6d2);
-      s.c1.set(0xeceae6);
+      // Sand and grass throw dust (tan or earth), a little lower and quicker to settle than smoke.
+      if (c.surface === 'sand') { s.c0.set(0xd9c79a); s.c1.set(0xe8dbb8); } else if (c.surface === 'grass') { s.c0.set(0x7a6a4c); s.c1.set(0x9a8c6c); } else { s.c0.set(0xd8d6d2); s.c1.set(0xeceae6); }
+      if (c.surface === 'sand' || c.surface === 'grass') { s.life *= 0.6; s.alpha *= 0.8; }
     }
     this.tyreEmit.set(c.id, acc);
   }

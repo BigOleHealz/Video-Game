@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boatEngine, jetskiEngine, jetskiRev, engineState, hullWash, squealLevel, tankEngine, trafficEngine, tyreLevel } from './vehicle-sound';
+import { boatEngine, jetskiEngine, jetskiRev, engineState, hullWash, squealLevel, squealOn, tankEngine, trafficEngine, tyreLevel } from './vehicle-sound';
 
 describe('engineState', () => {
   it('idles when occupied and stopped, and is silent when empty', () => {
@@ -125,5 +125,15 @@ describe('jet ski engine', () => {
   });
   it('screams in the air', () => {
     expect(jetskiRev(0.6, 0, true, true)).toBeGreaterThan(0.9);
+  });
+});
+
+describe('squealOn', () => {
+  it('screeches in a slide on paving but is silent on sand and grass', () => {
+    expect(squealOn('hard', 6, 20)).toBeGreaterThan(0.5);
+    expect(squealOn(undefined, 6, 20)).toBeGreaterThan(0.5);
+    expect(squealOn('sand', 6, 20)).toBe(0);
+    expect(squealOn('grass', 6, 20, 1)).toBe(0);
+    expect(squealOn('hard', 0, 0, 1)).toBe(1);
   });
 });
