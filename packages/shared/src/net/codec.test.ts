@@ -193,6 +193,24 @@ describe('codec', () => {
     expect(decoded.vehicles.map((v) => v.fuel)).toEqual([100, 100, 0, 42.3]);
   });
 
+  it('round-trips car glass, a slumped driver and shots through glass, and refuses a cut-off car or shot', () => {
+    const car = { id: 1, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 250, wrecked: false, occupant: 3, police: false, siren: false, fuel: 100 };
+    const vehicles = [car, { ...car, id: 2, glass: 0xfff, model: 4 }, { ...car, id: 3, slumped: true, vy: -2.5 }, { ...car, id: 4, glass: 0b010001, slumped: true, dents: [1, 2, 3, 4, 5] }];
+    const shot = { shooter: 3, from: [1, 2, 3] as [number, number, number], to: [4, 5, 6] as [number, number, number], target: 0, head: true };
+    const shots = [{ ...shot, car: 4, seated: true, zone: 1 as const, sever: true }, shot, { ...shot, target: 7, car: 65535 }];
+    const bytes = encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles, chunks: [], shots, blasts: [], peds: [] });
+    const decoded = decode(bytes);
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.vehicles.map((v) => v.glass)).toEqual([undefined, 0xfff, undefined, 0b010001]);
+    expect(decoded.vehicles.map((v) => v.slumped)).toEqual([undefined, undefined, true, true]);
+    expect(decoded.vehicles.map((v) => v.model)).toEqual([undefined, 4, undefined, undefined]);
+    expect(decoded.vehicles[2]!.vy).toBe(-2.5);
+    expect(decoded.vehicles[3]!.dents).toEqual([1, 2, 3, 4, 5]);
+    expect(decoded.shots.map((s) => [s.car, s.seated, s.target])).toEqual([[4, true, 0], [undefined, undefined, 0], [65535, undefined, 7]]);
+    expect(decoded.shots[0]).toMatchObject({ zone: 1, sever: true, head: true });
+    for (let cut = 10; cut < bytes.byteLength; cut++) expect(() => decode(bytes.slice(0, cut))).toThrow(ProtocolError);
+  });
+
   it('round-trips a player\'s aim pitch to under a degree, and leaves level aim off', () => {
     const base = { x: 1, y: 0, z: 2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false };
     const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [{ ...base, id: 1, aim: 1.4 }, { ...base, id: 2 }, { ...base, id: 3, aim: -1.4, ride: 1, speed: 2, steer: 0 }, { ...base, id: 4, aim: 0.3 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));

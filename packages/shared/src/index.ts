@@ -14,6 +14,7 @@ export * from './runover';
 export * from './sim';
 export * from './destruction';
 export * from './glass';
+export * from './car-glass';
 export * from './world/block';
 export * from './world/kit-plan';
 export * from './world/mainland';

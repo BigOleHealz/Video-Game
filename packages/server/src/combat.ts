@@ -83,6 +83,19 @@ import {
   stanceBusy,
   pelletRays,
   roundDamage,
+  carCabin,
+  traceCar,
+  hitPane,
+  paneLevel,
+  withPane,
+  toCarFrame,
+  fromCarFrame,
+  Pane,
+  SHATTERED,
+  ALL_SHATTERED,
+  PED_HEALTH,
+  POLICE_LOOK,
+  type CarTrace,
 } from '@game/shared';
 
 export interface Arms {
@@ -130,6 +143,35 @@ const RUNOVER_COOLDOWN_TICKS = 15;
 const PERSON_DENT_SHARE = 0.15;
 /** Centre of a vehicle blast above the ground: the fuel tank, not the roof. */
 const BLAST_HEIGHT = 0.7;
+/** A whole pane takes this much out of a round going through it (tempered and laminated glass turn and slow it). */
+export const GLASS_PASS = 0.85;
+/** A car hit harder than this (m/s into the obstacle) loses the window on the side it hit. */
+export const CRASH_GLASS_SPEED = 11;
+/** A blast takes out every window within this share of BLAST_RADIUS. */
+const BLAST_CAR_GLASS = 0.7;
+/** A traffic driver shot dead slumps onto the horn for this long (30 Hz ticks). */
+export const SLUMP_HORN_TICKS = 120;
+/** At most this many cars a round passes through before it's spent. */
+const MAX_CARS_THROUGH = 3;
+
+/** A car's pose at a tick, for rewinding shots at it. */
+interface CarPose {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+/** What a round meets on its way through cars: a pane it cracks, the person at a wheel, or a car body that stops it. */
+interface CarEvent {
+  t: number;
+  v: VehicleState;
+  pose: CarPose;
+  trace: CarTrace;
+  kind: 'pane-in' | 'pane-out' | 'occupant' | 'stop';
+  pane?: number;
+}
 
 /**
  * Server-only combat: weapons, hitscan shots with lag compensation, health, regeneration and
@@ -141,6 +183,14 @@ export class Combat {
   private shots: ShotEvent[] = [];
   /** Where every player stood at the end of each recent tick, oldest first. */
   private history: { tick: number; players: Target[] }[] = [];
+  /** Where every car stood at the end of each recent tick, oldest first: a shot at a car (or someone in it) meets it as the shooter saw it. */
+  private carHistory: { tick: number; cars: Map<number, CarPose> }[] = [];
+  /** Traffic drivers' health, by car (reset when someone else is at the wheel). */
+  private driverHealth = new Map<number, { occupant: number; health: number }>();
+  /** Cars whose dead driver is slumped on the horn: until when. */
+  private slumpHorn = new Map<number, number>();
+  /** A traffic driver was shot dead at the wheel (the room sends a cruiser's crew out, and so on). */
+  onDriverKilled?: (v: VehicleState, attacker: number, tick: number) => void;
   private chunkDamage = new Map<number, number>();
   private blasts: BlastEvent[] = [];
   /** Burning vehicles: the tick each one explodes. */
@@ -193,6 +243,8 @@ export class Combat {
       if (incoming > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, (incoming - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.clock());
       // Driven into a shopfront: the glass the car body reaches goes.
       if (incoming > CAR_GLASS_SPEED) this.glass?.breakNear(v.x, CAR_GLASS_HEIGHT, v.z, CAR_GLASS_REACH);
+      // A hard hit takes out the car's own window on that side.
+      if (incoming > CRASH_GLASS_SPEED && !isBoat(v)) v.glass = withPane(v.glass, crashPane(v.yaw, -nx, -nz), SHATTERED);
     };
   }
 
@@ -343,10 +395,15 @@ export class Combat {
   /** One round along `ray`. `loud` raises the alarm (pedestrians, witnesses, birds) for it. */
   private round(id: number, input: InputCommand, tick: number, weapon: WeaponDef, ray: Ray, own: number | undefined, loud: boolean): Round {
     const p = this.sim.players.get(id)!;
-    const wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, own);
-    const reach = wall ? wall.t : weapon.range;
+    // Cars are met below, as the shooter saw them (and by the shape they're drawn in): the walls are traced without them.
+    this.ownCar = own;
+    const wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, this.skipCars);
+    const open = wall ? wall.t : weapon.range;
     // Others as this shooter saw them: rewound to the tick their client was drawing.
     const view = this.viewTick(input, tick);
+    const cars = this.throughCars(ray, view, open, own);
+    const stop = cars.length && cars[cars.length - 1]!.kind !== 'pane-out' ? cars[cars.length - 1]! : null;
+    const reach = stop ? stop.t : open;
     // Pedestrians and officers are rewound too: one fleeing at a run covers a body width in the
     // 100 ms a client draws behind, so tracing where they are now misses what the shooter aimed at.
     // Anyone who has died since that tick is left out.
@@ -361,6 +418,15 @@ export class Combat {
     const t = bird ? bird.t : air ? air.t : animal ? animal.t : hit ? hit.t : reach;
     const to: [number, number, number] = [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t];
     const shot: ShotEvent = { shooter: id, from: [ray.ox, ray.oy, ray.oz], to, target: hit?.id ?? 0, head: hit?.head ?? false };
+    // The windows it went through on the way crack (only those before whatever it hit), and each whole one slows it.
+    let through = 1;
+    for (const e of cars) {
+      if (e.t > t + 1e-6 || (e.kind !== 'pane-in' && e.kind !== 'pane-out')) continue;
+      if (shot.car === undefined) shot.car = e.v.id;
+      if (paneLevel(e.v.glass, e.pane!) !== SHATTERED) through *= GLASS_PASS;
+      e.v.glass = hitPane(e.v.glass, e.pane!, roundDamage(weapon, e.t));
+    }
+    const atCar = !bird && !air && !animal && !hit && stop && Math.abs(stop.t - t) < 1e-6 ? stop : null;
     // Which part it hit, for gore (a killing round takes it off below).
     const struck = hit ? targets.find((o) => o.id === hit.id) : undefined;
     const zone = struck ? hitZone(struck, to[0], to[1], to[2], hit!.head, ray) : HitZone.Torso;
@@ -378,7 +444,17 @@ export class Combat {
       this.birds.alarm(ray.ox, ray.oz, tick);
       this.birds.alarm(to[0], to[2], tick);
     }
-    const damage = roundDamage(weapon, t);
+    const damage = roundDamage(weapon, t) * through;
+    if (atCar) {
+      if (atCar.kind === 'occupant') return this.shootOccupant(shot, atCar, weapon, damage, tick, id, t);
+      // The body, the roof, or into the seats from inside: the car takes it, and a tyre if it was by a wheel.
+      this.damageVehicle(atCar.v.id, damage, tick, id);
+      if (atCar.trace.part !== 'glass') {
+        const local = toCarFrame(atCar.pose, ...to);
+        this.shootTyre(atCar.v.id, fromCarFrame(atCar.v, ...local));
+      }
+      return { shot, t, killed: false };
+    }
     if (bird) this.birds!.hit(bird.key, tick);
     else if (air) this.aircraft!.damage(air.id, damage, tick, id);
     else if (animal) this.marine!.damage(animal.id, damage, tick);
@@ -399,6 +475,99 @@ export class Combat {
       } else this.chunkDamage.set(wall.chunk, total);
     }
     return { shot, t, killed: false };
+  }
+
+  /** The vehicle a round is fired from (left out of its own trace), for skipCars. */
+  private ownCar: number | undefined;
+  /** Walls are traced without land cars (throughCars meets those) or the shooter's own vehicle. */
+  private skipCars = (vid: number): boolean => {
+    if (vid === this.ownCar) return true;
+    const v = this.sim.vehicles.get(vid);
+    return !!v && !isBoat(v);
+  };
+
+  /** Cars as they stood at `tick` (the nearest recorded tick at or before it). */
+  private carsAt(tick: number): Map<number, CarPose> | undefined {
+    for (let i = this.carHistory.length - 1; i >= 0; i--) if (this.carHistory[i]!.tick <= tick) return this.carHistory[i]!.cars;
+    return this.carHistory[0]?.cars;
+  }
+
+  /**
+   * What a round along `ray` meets among the land cars, within `max`, in order: panes it goes in and out through, and
+   * last whatever stops it (the person at a wheel, a body, a roof, or the inside of the car). Cars are where the
+   * shooter saw them (`view`). `own` is the car it's fired from.
+   */
+  throughCars(ray: Ray, view: number, max: number, own?: number): CarEvent[] {
+    const out: CarEvent[] = [];
+    const past = this.carsAt(view);
+    const skip = new Set<number>();
+    if (own !== undefined) skip.add(own);
+    for (let n = 0; n < MAX_CARS_THROUGH; n++) {
+      let best: { v: VehicleState; pose: CarPose; trace: CarTrace } | null = null;
+      for (const v of this.sim.vehicles.values()) {
+        if (isBoat(v) || skip.has(v.id)) continue;
+        const pose = past?.get(v.id) ?? v;
+        const occupied = (!!v.driver && !!this.sim.players.get(v.driver) && !isDead(this.sim.players.get(v.driver)!)) || !!v.occupant;
+        const trace = traceCar(ray, pose, carCabin(v), best ? best.trace.t : max, occupied && !v.wrecked);
+        if (trace && (!best || trace.t < best.trace.t)) best = { v, pose: { id: v.id, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw }, trace };
+      }
+      if (!best) break;
+      const { v, pose, trace } = best;
+      if (trace.part !== 'glass') {
+        out.push({ t: trace.t, v, pose, trace, kind: 'stop' });
+        break;
+      }
+      out.push({ t: trace.t, v, pose, trace, kind: 'pane-in', pane: trace.pane! });
+      if (trace.occupant) {
+        out.push({ t: trace.occupant.t, v, pose, trace, kind: 'occupant' });
+        break;
+      }
+      if (trace.outPane === undefined) {
+        // Down into the seats or up into the roof from inside: it stops in the car.
+        out.push({ t: Math.min(trace.out ?? trace.t, max), v, pose, trace, kind: 'stop' });
+        break;
+      }
+      out.push({ t: trace.out!, v, pose, trace, kind: 'pane-out', pane: trace.outPane });
+      skip.add(v.id);
+    }
+    return out;
+  }
+
+  /** A round through the glass into whoever is at the wheel: a player, or a traffic driver (who has no id of their own). */
+  private shootOccupant(shot: ShotEvent, e: CarEvent, weapon: WeaponDef, damage: number, tick: number, attacker: number, t: number): Round {
+    const v = e.v;
+    const head = e.trace.occupant!.head;
+    shot.seated = true;
+    shot.head = head;
+    if (head) shot.zone = HitZone.Head;
+    const amount = damage * (head ? weapon.headshot : 1);
+    if (v.driver) {
+      shot.target = v.driver;
+      const killed = this.hurt(v.driver, amount, tick, attacker);
+      if (killed && head) shot.sever = true;
+      return { shot, t, killed };
+    }
+    // A traffic driver: alive, or already slumped at the wheel (the round only bloodies them).
+    if (!v.occupant || v.slumped) return { shot, t, killed: false };
+    let h = this.driverHealth.get(v.id);
+    if (!h || h.occupant !== v.occupant) this.driverHealth.set(v.id, (h = { occupant: v.occupant, health: PED_HEALTH }));
+    h.health -= amount;
+    if (h.health > 0) return { shot, t, killed: false };
+    if (head) shot.sever = true;
+    this.killDriver(v, attacker, tick);
+    return { shot, t, killed: true };
+  }
+
+  /** A traffic driver (or an officer at a cruiser's wheel) is dead: slumped over the wheel and the horn, the car left to roll. */
+  killDriver(v: VehicleState, attacker: number, tick: number): void {
+    if (!v.occupant || v.slumped) return;
+    v.slumped = true;
+    v.ai = false;
+    v.siren = false;
+    this.driverHealth.delete(v.id);
+    this.slumpHorn.set(v.id, tick + SLUMP_HORN_TICKS);
+    this.onDriverKilled?.(v, attacker, tick);
+    if (attacker && this.sim.players.has(attacker)) this.onCrime?.(attacker, v.occupant - 1 >= POLICE_LOOK ? 'officer' : 'defeat', tick);
   }
 
   /** A round that struck a car low by a wheel pops that tyre (boats and wrecks have none to pop). */
@@ -572,6 +741,7 @@ export class Combat {
       const d = Math.hypot(v.x - x, BLAST_HEIGHT - y, v.z - z);
       if (d >= BLAST_RADIUS) continue;
       this.damageVehicle(v.id, BLAST_VEHICLE_DAMAGE * (1 - d / BLAST_RADIUS), tick, attacker);
+      if (!isBoat(v) && d < BLAST_RADIUS * BLAST_CAR_GLASS) v.glass = ALL_SHATTERED;
       if (!isBoat(v)) {
         const dent = DENT_BLAST * (1 - d / BLAST_RADIUS);
         dentVehicle(v, x - v.x, z - v.z, dent);
@@ -595,6 +765,7 @@ export class Combat {
     if (v.driver) this.hurt(v.driver, MAX_HEALTH * 10, tick, attacker);
     v.wrecked = true;
     v.health = 0;
+    if (!isBoat(v)) v.glass = ALL_SHATTERED;
     stopVehicle(v);
     v.driver = 0;
     this.blast(v.x, BLAST_HEIGHT, v.z, tick, v.id, attacker);
@@ -700,6 +871,8 @@ export class Combat {
       if (fresh) {
         delete fresh.dents;
         delete fresh.flats;
+        delete fresh.glass;
+        delete fresh.slumped;
       }
     }
   }
@@ -751,6 +924,19 @@ export class Combat {
     for (const t of this.zombies?.targets() ?? []) players.push(standing(t));
     this.history.push({ tick, players });
     if (this.history.length > HISTORY) this.history.shift();
+    const cars = new Map<number, CarPose>();
+    for (const v of this.sim.vehicles.values()) if (!isBoat(v)) cars.set(v.id, { id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw });
+    this.carHistory.push({ tick, cars });
+    if (this.carHistory.length > HISTORY) this.carHistory.shift();
+    // A dead driver's weight on the horn, for a while; their health is forgotten with the car.
+    for (const [vid, until] of this.slumpHorn) {
+      const v = this.sim.vehicles.get(vid);
+      if (!v || !v.slumped || tick >= until) {
+        if (v) v.horn = false;
+        this.slumpHorn.delete(vid);
+      } else v.horn = true;
+    }
+    if (tick % 300 === 0) for (const vid of this.driverHealth.keys()) if (!this.sim.vehicles.has(vid)) this.driverHealth.delete(vid);
   }
 
   /** Whether a rewound target can still take a hit: on foot and alive now. */
@@ -816,4 +1002,15 @@ function standing(t: Target): Target {
   if (t.yaw !== undefined) out.yaw = t.yaw;
   if (t.stance !== undefined) out.stance = t.stance;
   return out;
+}
+
+/**
+ * The window a car loses in a crash, hit from world direction (fromX, fromZ) (pointing from the car toward what it hit):
+ * the windscreen nose-on, the rear window from behind, else the front side window on that side.
+ */
+export function crashPane(yaw: number, fromX: number, fromZ: number): number {
+  const along = fromX * -Math.sin(yaw) + fromZ * -Math.cos(yaw);
+  const side = fromX * Math.cos(yaw) - fromZ * Math.sin(yaw);
+  if (Math.abs(along) >= Math.abs(side)) return along > 0 ? Pane.Windscreen : Pane.Rear;
+  return side > 0 ? Pane.FrontRight : Pane.FrontLeft;
 }

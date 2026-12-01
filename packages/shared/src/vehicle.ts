@@ -129,6 +129,10 @@ export interface VehicleState {
   siren?: boolean;
   /** The horn is sounding (a traffic driver held up or startled). Sent. */
   horn?: boolean;
+  /** Cracked and broken windows, two bits a pane (car-glass.ts). Missing means whole. The server owns it. Sent. */
+  glass?: number;
+  /** Its traffic driver (`occupant`) was shot dead at the wheel and sits slumped over it. Sent. */
+  slumped?: boolean;
 }
 
 export const VEHICLE_HEALTH = 250;

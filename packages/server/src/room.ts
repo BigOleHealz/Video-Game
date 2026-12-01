@@ -208,6 +208,7 @@ export class Room {
     this.helis.onCrime = (id, tick) => this.police.record(id, 'officer', tick);
     this.helis.onCrash = (x, y, z, tick, attacker) => this.combat.blast(x, y, z, tick, 0, attacker);
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
+    this.combat.onDriverKilled = (v, attacker) => this.driverKilled(v, attacker);
     this.peds.onCall = (id, x, z, tick) => this.police.report(id, x, z, tick);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
     this.combat.onDeath = (id, tick) => {
@@ -565,6 +566,7 @@ export class Room {
     const v = this.sim.vehicles.get(id);
     if (!v) return;
     if (v.occupant || (v.police && (this.pursuit.cruisers.has(id) || this.patrol.boats.has(id)))) this.police.record(thief, 'theft', this.tick);
+    if (v.slumped) return this.dragOutBody(v, thief);
     if (v.police && this.patrol.isPatrol(id)) {
       // A patrol boat's crew go over the side and swim for the shore: out of the game.
       this.patrol.takeCrew(id);
@@ -596,6 +598,41 @@ export class Room {
     this.peds.eject(door.x, door.z, v.yaw, look, this.tick, { x: door.lx * EJECT_SHOVE + carVx * 0.5, z: door.lz * EJECT_SHOVE + carVz * 0.5 }, thief);
   }
 
+  /**
+   * The person at a car's wheel was shot dead through the glass. A cruiser's partner gets out after the shooter (the
+   * pursuit stops driving it); a patrol car's too. The car rolls on with nobody at the controls.
+   */
+  private driverKilled(v: VehicleState, attacker: number): void {
+    const look = (v.occupant ?? 0) - 1;
+    if (!v.police || look < POLICE_LOOK) return;
+    const crew = this.pursuit.isCruiser(v.id) ? this.pursuit.abandon(v.id).slice(1) : [(look - POLICE_LOOK + 1) % POLICE_LOOKS];
+    const target = attacker && this.sim.players.has(attacker) ? attacker : 0;
+    if (!target) return;
+    // Out of the passenger door, the car's right.
+    const fx = -Math.sin(v.yaw);
+    const fz = -Math.cos(v.yaw);
+    const out = CHEETAH.halfWidth + 0.45;
+    crew.forEach((l, i) => this.police.deploy(target, v.x - fz * out + fx * (DRIVER_SEAT_FORWARD + i * 0.8), v.z + fx * out + fz * (DRIVER_SEAT_FORWARD + i * 0.8), v.yaw, this.tick, l));
+  }
+
+  /** A dead driver pulled out of their seat: a body on the road by the door. */
+  private dragOutBody(v: VehicleState, thief: number): void {
+    const door = this.driverDoor(v);
+    const look = (v.occupant ?? 0) - 1;
+    v.occupant = 0;
+    v.slumped = false;
+    v.horn = false;
+    v.siren = false;
+    if (look < 0) return;
+    if (look >= POLICE_LOOK) {
+      const officer = this.police.deploy(thief, door.x, door.z, v.yaw, this.tick, look - POLICE_LOOK);
+      this.police.damage(officer, Infinity, this.tick);
+      return;
+    }
+    const ped = this.peds.eject(door.x, door.z, v.yaw, look, this.tick, { x: door.lx * 1.5, z: door.lz * 1.5 });
+    this.peds.damage(ped, Infinity, this.tick);
+  }
+
   /** Traffic drivers abandon a burning car and run. */
   /** Players on foot running into pedestrians: a sprint knocks them flying, a jog startles them aside. */
   private shoves(): void {
@@ -607,7 +644,8 @@ export class Room {
 
   private bailOut(): void {
     for (const v of this.sim.vehicles.values()) {
-      if (!v.occupant || ((v.health ?? VEHICLE_HEALTH) > 0 && !v.wrecked)) continue;
+      // A dead driver stays where they slumped.
+      if (!v.occupant || v.slumped || ((v.health ?? VEHICLE_HEALTH) > 0 && !v.wrecked)) continue;
       const door = this.driverDoor(v);
       const look = v.occupant - 1;
       v.occupant = 0;
@@ -719,6 +757,8 @@ export class Room {
       ...(v.dents ? { dents: v.dents } : {}),
       ...(v.flats ? { flats: v.flats } : {}),
       ...(v.vy !== undefined ? { vy: v.vy } : {}),
+      ...(v.glass ? { glass: v.glass } : {}),
+      ...(v.slumped ? { slumped: true } : {}),
     }));
   }
 }
