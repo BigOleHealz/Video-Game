@@ -18,11 +18,6 @@ export const BODY_PIVOT = 0.45;
 export const CAR_BODY_TOP = 1.3;
 /** A thrown car falls at the same game gravity as a car off a ramp (vehicle.ts AIR_G): heavier than real, so it lands rather than floats. */
 export const TUMBLE_G = 2 * 9.81;
-/**
- * Body rates (rad/s) past anything the springs make: a car in the air turning this fast is tumbling, even while it
- * passes through level (a full roll goes through upright in about one tick).
- */
-export const TUMBLE_RATE = 2.5;
 /** The sprung body's limits (vehicle.ts MAX_PITCH, MAX_ROLL): past them the car is off its wheels. */
 export const SPRUNG_PITCH = 0.1;
 export const SPRUNG_ROLL = 0.11;
@@ -55,6 +50,34 @@ const FLOAT_DEPTH = 1;
 const SINK_RATE = 0.45;
 /** Landing this hard (m/s into the ground at a corner) is a crash. */
 export const SLAM_SPEED = 4;
+/**
+ * The wheels, while the car is the right way up: each reaches WHEEL_DROOP below the floor and sags that much under its
+ * share of the weight, and can be squeezed WHEEL_TRAVEL up before it bottoms out. A little under critically damped,
+ * so a landing squats, rebounds once and settles.
+ */
+const WHEEL_DROOP = 0.08;
+const WHEEL_TRAVEL = 0.16;
+const WHEEL_DAMPING = 0.45;
+/** What the suspension soaks off a landing that bottoms it out (m/s): only the rest of it is a slam. */
+const WHEEL_SOAK = 7;
+/** The four low corners (CORNERS' order: side, then top, then end). */
+const WHEEL_MASK = 0b110011;
+/** How far either side of its contact (m, along the car) a tyre finds road to roll on over a slot. */
+const TYRE_SPAN = 0.6;
+/** Ground standing more than this over a corner (m) is a wall to it, not a slope to land on. */
+const STEP = 0.6;
+/** How much of its speed into a wall of road a car keeps, bouncing off. */
+const WALL_BOUNCE = 0.15;
+/** A ramp tilted back this much (the normal's backward share, about 10 degrees) is one a rising car leaves. */
+const RAMP_LEAVE = 0.17;
+/** The ground's slope is read over this much either side of a point (m). */
+const NORMAL_SPAN = 0.3;
+/** Steeper than this (rise over run) the ground is a step, not a slope. */
+const STEP_SLOPE = 1.2;
+/** The road under a car's middle this far off its wheels' plane (m): it's bridging a gap, not on the road. */
+const BRIDGING = 0.3;
+/** A surface tilted more than this (rad) isn't one a car rests on. */
+const MAX_SURFACE = 0.6;
 
 /** What the tumble needs to know about the car's body. */
 export interface TumbleBody {
@@ -86,7 +109,8 @@ export function offWheels(v: Pick<VehicleState, 'pitch' | 'roll'>): boolean {
 
 /** Whether the car moves under the tumble rather than on its tyres. */
 export function tumbling(v: VehicleState): boolean {
-  return offWheels(v) || (v.vy !== undefined && (Math.abs(v.pitchRate) > TUMBLE_RATE || Math.abs(v.rollRate) > TUMBLE_RATE));
+  // In the air for any reason (off a raised leaf, thrown), it flies as a rigid body until it lands and settles.
+  return offWheels(v) || v.vy !== undefined;
 }
 
 /** At rest off its wheels (on its side or roof): nothing to step. */
@@ -189,9 +213,74 @@ export function throwVehicle(v: VehicleState, body: TumbleBody, ix: number, iy: 
   v.sinking = false;
 }
 
+/** A point of contact found this substep. */
+interface Touch {
+  k: number;
+  q: ReturnType<typeof corner>;
+  /** How far the ground is over the corner (m, vertical): negative while a wheel is still reaching for it. */
+  depth: number;
+  wheel: boolean;
+  /** The ground's normal there, in the car's axes (right, up, back). */
+  nr: number;
+  nu: number;
+  nb: number;
+}
+
 /**
- * One step of a tumbling car. `ground` gives the height of the road (or seabed) under it, `move` sweeps the step's
- * travel against the world (the driving model's collide, at the car's height) and `slam` hears hard landings.
+ * The ground's normal at (x, z) as world (x, y, z), from its slope there. Next to a step (a raised leaf's end, a kerb
+ * of the deck) the slope means nothing, so it's taken as flat.
+ */
+function groundNormal(ground: (x: number, z: number) => number, x: number, z: number, here: number): [number, number, number] {
+  const nx = -slope(ground(x - NORMAL_SPAN, z), here, ground(x + NORMAL_SPAN, z));
+  const nz = -slope(ground(x, z - NORMAL_SPAN), here, ground(x, z + NORMAL_SPAN));
+  const n = Math.hypot(nx, 1, nz);
+  return [nx / n, 1 / n, nz / n];
+}
+
+/** The ground's slope along one axis from heights either side of a point: one-sided at a step's edge, flat at a spike. */
+function slope(before: number, here: number, after: number): number {
+  const a = (here - before) / NORMAL_SPAN;
+  const b = (after - here) / NORMAL_SPAN;
+  const aOk = Math.abs(a) <= STEP_SLOPE;
+  const bOk = Math.abs(b) <= STEP_SLOPE;
+  if (aOk && bOk) return (a + b) / 2;
+  if (aOk) return a;
+  if (bOk) return b;
+  return 0;
+}
+
+/**
+ * The ground's own pitch and roll under a car at (x, z, yaw), as the body would sit on it (pitch positive nose down,
+ * roll positive right side down), from the heights under its four wheels; undefined where they disagree too much to be
+ * one surface (straddling a gap or a step).
+ */
+export function groundAttitude(ground: (x: number, z: number) => number, body: Pick<TumbleBody, 'halfWidth' | 'halfLength'>, x: number, z: number, yaw: number): { pitch: number; roll: number; height: number } | undefined {
+  const s = Math.sin(yaw);
+  const c = Math.cos(yaw);
+  const at = (right: number, back: number) => ground(x + c * right + s * back, z - s * right + c * back);
+  const fl = at(-body.halfWidth, -body.halfLength);
+  const fr = at(body.halfWidth, -body.halfLength);
+  const bl = at(-body.halfWidth, body.halfLength);
+  const br = at(body.halfWidth, body.halfLength);
+  const pitch = Math.atan2((bl + br - fl - fr) / 2, 2 * body.halfLength);
+  const roll = Math.atan2((fl + bl - fr - br) / 2, 2 * body.halfWidth);
+  // A plane through three of them leaves the fourth this far out (m): a twist the body can't sit on.
+  const twist = Math.abs(fl + br - fr - bl);
+  if (Math.abs(pitch) > MAX_SURFACE || Math.abs(roll) > MAX_SURFACE || twist > 0.3) return undefined;
+  return { pitch, roll, height: (fl + fr + bl + br) / 4 };
+}
+
+/**
+ * One step of a tumbling car, or of one in the air off a ramp. `ground` gives the height of the road (or seabed) at a
+ * point, `move` sweeps the step's travel against the world (the driving model's collide, at the car's height) and
+ * `slam` hears hard landings and hits.
+ *
+ * Every corner of the box finds the ground under itself, and pushes back along the ground's normal there, so a car
+ * coming down onto a ramp's slope lands along it, not against it. The right way up, the four low corners are its
+ * wheels: they reach a little below the floor and take the landing on springs, squatting and rebounding, and only a
+ * landing too hard for their travel bottoms them out on the bump stops (a slam, with sparks and a dent). Ground that
+ * stands more than a step over a corner is a wall (a raised leaf's end met from the gap): the car glances off it
+ * rather than climbing it.
  */
 export function stepTumble(
   v: VehicleState,
@@ -200,6 +289,7 @@ export function stepTumble(
   ground: (x: number, z: number) => number,
   move: (yaw0: number, dx: number, dz: number) => void,
   slam?: SlamHandler,
+  drive = 0,
 ): void {
   if (tumbleResting(v)) return;
   const m = body.mass;
@@ -217,11 +307,18 @@ export function stepTumble(
   let dx = 0;
   let dz = 0;
   let contact = false;
+  // Something actually held it up this step (a corner touching the ground but moving off it doesn't).
+  let held = false;
+  let wheelsOn = 0;
   let hardest = 0;
   let hardestCorner = { x: 0, y: 0, z: 0 };
   const hw = body.halfWidth;
   const hl = body.halfLength;
+  // Each wheel's spring: the weight (under the game's gravity) spread over four, sagging WHEEL_DROOP at rest.
+  const stiffness = (m * TUMBLE_G) / (4 * WHEEL_DROOP);
+  const damping = 2 * WHEEL_DAMPING * Math.sqrt((stiffness * m) / 4);
   const total = new Float64Array(CORNERS.length);
+  const touches: Touch[] = [];
   for (let n = 0; n < SUBSTEPS; n++) {
     vy -= TUMBLE_G * h;
     if (deep && v.y + BODY_PIVOT < WATER_LEVEL) {
@@ -244,76 +341,158 @@ export function stepTumble(
     const cp = Math.cos(v.pitch);
     const sr = Math.sin(v.roll);
     const cr = Math.cos(v.roll);
-    const base = v.y + BODY_PIVOT;
-    const low = lowestPoint(body, v.pitch, v.roll);
-    if (base + low > g + 0.005) continue;
-    contact = true;
-    // Out of the ground first (position only), then the impulses.
-    if (base + low < g) v.y += g - (base + low);
-    const pivot = v.y + BODY_PIVOT;
-    // The car's frame for the sliding: forward speed and rightward slide.
+    const px = v.x + dx;
+    const pz = v.z + dz;
     const s = Math.sin(v.yaw);
     const c = Math.cos(v.yaw);
+    const wheelsDown = cp * cr > WHEELS_DOWN;
+    const pivot = v.y + BODY_PIVOT;
+    touches.length = 0;
+    let lift = 0;
+    let wall: { nx: number; nz: number; q: ReturnType<typeof corner>; k: number } | undefined;
+    for (let k = 0; k < CORNERS.length; k++) {
+      const [sx, top, sz] = CORNERS[k]!;
+      const q = corner(sx * hw, top ? CAR_BODY_TOP - BODY_PIVOT : -BODY_PIVOT, sz * hl, sp, cp, sr, cr);
+      const cx = px + c * q.x1 + s * q.z2;
+      const cz = pz - s * q.x1 + c * q.z2;
+      const wheel = !top && wheelsDown;
+      let gc = ground(cx, cz);
+      // A tyre spans a slot narrower than itself (the one between two raised leaves): it rides on the edges either side.
+      if (wheel && gc < pivot + q.h - WHEEL_DROOP) gc = Math.max(gc, Math.min(ground(cx - s * TYRE_SPAN, cz - c * TYRE_SPAN), ground(cx + s * TYRE_SPAN, cz + c * TYRE_SPAN)));
+      const depth = gc - (pivot + q.h);
+      if (depth < (wheel ? -WHEEL_DROOP : -0.005)) continue;
+      const [gx, gy, gz] = groundNormal(ground, cx, cz, gc);
+      // Into the car's axes: right (cos, 0, -sin), up, back (sin, 0, cos).
+      const nb = gx * s + gz * c;
+      // Rising off a steep ramp's lip, the wheels still over it are leaving it, not landing on it: the launch already
+      // took the ramp's climb (less what the springs soaked) and its tip forward.
+      if (wheel && vy > 0 && nb * Math.sign(-wx * s - wz * c) > RAMP_LEAVE) continue;
+      if (depth > STEP) {
+        // A wall of road: the corner ran into it sideways. Pushed back the way it came (horizontally).
+        const pace = Math.hypot(wx, wz);
+        if (pace > 1e-6 && !wall) wall = { nx: -wx / pace, nz: -wz / pace, q, k };
+        continue;
+      }
+      if (wheel) wheelsOn |= 1 << k;
+      lift = Math.max(lift, depth - (wheel ? WHEEL_TRAVEL : 0));
+      touches.push({ k, q, depth, wheel, nr: gx * c - gz * s, nu: gy, nb });
+    }
+    if (wall) {
+      // Back out of the wall's footprint this substep, and off it with a knock.
+      dx -= wx * h;
+      dz -= wz * h;
+      const into = -(wx * wall.nx + wz * wall.nz);
+      if (into > 0) {
+        wx += (1 + WALL_BOUNCE) * into * wall.nx;
+        wz += (1 + WALL_BOUNCE) * into * wall.nz;
+        if (into > hardest) {
+          hardest = into;
+          const [sx, top, sz] = CORNERS[wall.k]!;
+          hardestCorner = { x: sx * hw, y: top ? CAR_BODY_TOP - BODY_PIVOT : -BODY_PIVOT, z: sz * hl };
+        }
+        // The low edge catches and the body pitches over it: a nose into a wall drops.
+        pr += (into * 0.25 * (wall.q.z2 < 0 ? 1 : -1)) / Math.max(1, hl);
+      }
+      contact = true;
+    }
+    if (!touches.length) continue;
+    contact = true;
+    // Out of the ground first (position only), then the impulses.
+    if (lift > 0) {
+      v.y += lift;
+      for (const t of touches) t.depth -= lift;
+    }
     let speed = -s * wx - c * wz;
     let lat = c * wx - s * wz;
+    let pressed = false;
     total.fill(0);
+    // An impulse j along a touch's normal (and its effect on every rate).
+    const push = (t: Touch, j: number, Jp: number, Jr: number) => {
+      vy += (t.nu * j) / m;
+      speed -= (t.nb * j) / m;
+      lat += (t.nr * j) / m;
+      pr += (Jp * j) / I.pitch;
+      rr += (Jr * j) / I.roll;
+      total[t.k]! += j;
+      held = true;
+      pressed = true;
+    };
+    const friction = (t: Touch, push = 0) => {
+      const q = t.q;
+      // Friction at the corner, sideways and along, within the friction cone of what pressed it this step.
+      const Zp = -q.h;
+      const Zr = q.x1 * sp;
+      const vl = lat + q.y1 * rr;
+      const vb = -speed + Zp * pr + Zr * rr;
+      const kl = 1 / m + (q.y1 * q.y1) / I.roll;
+      const kb = 1 / m + (Zp * Zp) / I.pitch + (Zr * Zr) / I.roll;
+      let jl = -vl / kl;
+      let jb = -vb / kb;
+      const most = FRICTION * total[t.k]!;
+      if (t.wheel) {
+        // Still the right way up, the low corners are its tyres: they grip sideways but roll on along the car, so a
+        // car kicked up by its tail runs on over its front wheels rather than digging its nose in and stopping.
+        const roll = TYRE_ROLL * total[t.k]!;
+        // Driven (or braked) wheels push along the car as far as their grip goes.
+        jb = clamp(clamp(jb, -roll, roll) - push, -most, most);
+        jl = clamp(jl, -most, most);
+      } else {
+        const want = Math.hypot(jl, jb);
+        if (want > most) {
+          jl *= most / want;
+          jb *= most / want;
+        }
+      }
+      lat += jl / m;
+      rr += (jl * q.y1) / I.roll;
+      speed -= jb / m;
+      pr += (jb * Zp) / I.pitch;
+      rr += (jb * Zr) / I.roll;
+    };
+    const jac = (t: Touch) => {
+      const q = t.q;
+      const Hp = q.z2;
+      const Hr = -q.x1 * cp;
+      const Zp = -q.h;
+      const Zr = q.x1 * sp;
+      const Jp = t.nu * Hp + t.nb * Zp;
+      const Jr = t.nu * Hr + t.nb * Zr + t.nr * q.y1;
+      return { Jp, Jr, vn: t.nu * vy - t.nb * speed + t.nr * lat + Jp * pr + Jr * rr, k: 1 / m + (Jp * Jp) / I.pitch + (Jr * Jr) / I.roll };
+    };
+    // The wheels' springs and dampers, once a substep: they hold the weight and soak a landing within their travel.
+    for (const t of touches) {
+      if (!t.wheel) continue;
+      const { Jp, Jr, vn } = jac(t);
+      const force = stiffness * (t.depth * t.nu + WHEEL_DROOP) - damping * vn;
+      if (force <= 0) continue;
+      push(t, force * h, Jp, Jr);
+      friction(t, (m * drive * h) / 4);
+    }
+    // What the springs can't hold: the body on the ground, or a wheel bottomed out on its bump stop.
     for (let it = 0; it < ITERATIONS; it++) {
-      for (let k = 0; k < CORNERS.length; k++) {
-        const [sx, top, sz] = CORNERS[k]!;
-        const bx = sx * hw;
-        const by = top ? CAR_BODY_TOP - BODY_PIVOT : -BODY_PIVOT;
-        const bz = sz * hl;
-        const q = corner(bx, by, bz, sp, cp, sr, cr);
-        if (pivot + q.h > g + 0.01) continue;
-        const Hp = q.z2;
-        const Hr = -q.x1 * cp;
-        const vn = vy + Hp * pr + Hr * rr;
+      for (const t of touches) {
+        if (t.wheel && t.depth < WHEEL_TRAVEL - 1e-3) continue;
+        const { Jp, Jr, vn, k } = jac(t);
         if (vn >= 0) continue;
-        if (it === 0 && -vn > hardest) {
-          hardest = -vn;
-          hardestCorner = { x: bx, y: by, z: bz };
+        // A wheel that bottoms out has already had its spring's worth taken off the hit.
+        const hit = t.wheel ? -vn - WHEEL_SOAK : -vn;
+        if (it === 0 && hit > hardest) {
+          hardest = hit;
+          const [sx, top, sz] = CORNERS[t.k]!;
+          hardestCorner = { x: sx * hw, y: top ? CAR_BODY_TOP - BODY_PIVOT : -BODY_PIVOT, z: sz * hl };
         }
         const e = it === 0 && -vn > BOUNCE_SPEED ? RESTITUTION : 0;
-        const kn = 1 / m + (Hp * Hp) / I.pitch + (Hr * Hr) / I.roll;
-        const jn = (-(1 + e) * vn) / kn;
-        total[k]! += jn;
-        vy += jn / m;
-        pr += (jn * Hp) / I.pitch;
-        rr += (jn * Hr) / I.roll;
-        // Friction at the corner, sideways and along, within the friction cone of what pressed it this step.
-        const Zp = -q.h;
-        const Zr = q.x1 * sp;
-        const vl = lat + q.y1 * rr;
-        const vb = -speed + Zp * pr + Zr * rr;
-        const kl = 1 / m + (q.y1 * q.y1) / I.roll;
-        const kb = 1 / m + (Zp * Zp) / I.pitch + (Zr * Zr) / I.roll;
-        let jl = -vl / kl;
-        let jb = -vb / kb;
-        const most = FRICTION * total[k]!;
-        if (!top && cp * cr > WHEELS_DOWN) {
-          // Still the right way up, the low corners are its tyres: they grip sideways but roll on along the car, so a
-          // car kicked up by its tail runs on over its front wheels rather than digging its nose in and stopping.
-          const roll = TYRE_ROLL * total[k]!;
-          jb = clamp(jb, -roll, roll);
-          jl = clamp(jl, -most, most);
-        } else {
-          const want = Math.hypot(jl, jb);
-          if (want > most) {
-            jl *= most / want;
-            jb *= most / want;
-          }
-        }
-        lat += jl / m;
-        rr += (jl * q.y1) / I.roll;
-        speed -= jb / m;
-        pr += (jb * Zp) / I.pitch;
-        rr += (jb * Zr) / I.roll;
+        push(t, (-(1 + e) * vn) / k, Jp, Jr);
+        friction(t);
       }
     }
-    const damp = Math.exp(-CONTACT_DAMPING * h);
-    pr *= damp;
-    rr *= damp;
-    v.spin -= Math.sign(v.spin) * Math.min(Math.abs(v.spin), SPIN_DRAG * h);
+    // Scrape and crumple only where something pressed (a wheel hanging just over the road takes nothing off).
+    if (pressed) {
+      const damp = Math.exp(-CONTACT_DAMPING * h);
+      pr *= damp;
+      rr *= damp;
+      v.spin -= Math.sign(v.spin) * Math.min(Math.abs(v.spin), SPIN_DRAG * h);
+    }
     wx = -s * speed + c * lat;
     wz = -c * speed - s * lat;
   }
@@ -325,24 +504,36 @@ export function stepTumble(
   v.sinking = deep && !contact && v.y + BODY_PIVOT < WATER_LEVEL;
   move(yaw0, dx, dz);
   if (hardest > SLAM_SPEED) slam?.(v, hardest, hardestCorner);
-  if (!contact) return;
-  const face = nearestFace(v.pitch, v.roll);
+  if (!held) return;
+  // Settling is judged against the ground it sits on (a ramp's slope, a raised leaf), not the horizontal.
+  const attitude = groundAttitude(ground, body, v.x, v.z, v.yaw);
+  const surface = attitude ?? (deep ? { pitch: 0, roll: 0, height: g } : undefined);
+  if (!surface) return;
+  // Bridging a gap (over the slot between two raised leaves, say): the wheels have ground, its middle doesn't. It rolls
+  // on as a body until it's over road the tyres alone can follow.
+  const under = ground(v.x, v.z);
+  if (attitude && Math.abs(under - attitude.height) > BRIDGING) return;
+  const relPitch = wrap(v.pitch - surface.pitch);
+  const relRoll = wrap(v.roll - surface.roll);
+  const face = nearestFace(relPitch, relRoll);
   if (face.off > FACE_NEAR) {
     // Up on an end or a corner and not turning fast: it topples on toward the nearest face. (The corner contacts
     // alone, worked in the car's own angles, let a box teeter there far longer than a real car stays up.)
-    const dp = wrap(face.pitch - v.pitch);
-    const dr = wrap(face.roll - v.roll);
+    const dp = wrap(face.pitch - relPitch);
+    const dr = wrap(face.roll - relRoll);
     if (Math.abs(dp) >= Math.abs(dr)) {
       if (Math.abs(v.pitchRate) < TOPPLE_RATE) v.pitchRate += Math.sign(dp) * TOPPLE_ACCEL * dt;
     } else if (Math.abs(v.rollRate) < TOPPLE_RATE) v.rollRate += Math.sign(dr) * TOPPLE_ACCEL * dt;
     return;
   }
-  // Coming to rest.
+  // Coming to rest: its speed into the surface (a car rolling down a slope is going down with it, not into it).
   const pace = Math.hypot(v.speed, v.lateral);
-  if (Math.abs(vy) > REST_SPEED || Math.abs(pr) > REST_RATE || Math.abs(rr) > REST_RATE) return;
+  const into = vy + v.speed * Math.tan(surface.pitch) + v.lateral * Math.tan(surface.roll);
+  if (Math.abs(into) > REST_SPEED || Math.abs(pr) > REST_RATE || Math.abs(rr) > REST_RATE) return;
   if (isUpright(face.pitch, face.roll)) {
-    // Not yet sitting flat on its wheels: gravity and the corners settle it a little more first.
+    // Not yet sitting flat on its wheels, all four of them: gravity and the springs settle it a little more first.
     if (face.off > SPRUNG_PITCH + 0.03) return;
+    if (face.pitch === 0 && (wheelsOn & WHEEL_MASK) !== WHEEL_MASK) return;
     if (face.pitch !== 0) {
       // Came down on its wheels end over end: the same pose, said the usual way (facing the other way, level).
       if (pace > REST_SPEED) return;
@@ -351,24 +542,32 @@ export function stepTumble(
       v.roll = wrap(v.roll + Math.PI);
       v.speed = -v.speed;
       v.lateral = -v.lateral;
+      // Turned round, the surface's pitch is seen from the other end.
+      const turned = groundAttitude(ground, body, v.x, v.z, v.yaw) ?? surface;
+      v.pitch = wrap(v.pitch - turned.pitch);
+      v.roll = wrap(v.roll - turned.roll);
+    } else {
+      v.pitch = relPitch;
+      v.roll = relRoll;
     }
-    // Back on its wheels: the tyres take over (still sliding, if it was), the springs settle the rest.
+    // Back on its wheels: the tyres take over (still sliding, if it was), the springs settle the rest. From here the
+    // pitch and roll are the suspension's, over the road's own slope again.
     v.pitch = Math.fround(clamp(v.pitch, -SPRUNG_PITCH, SPRUNG_PITCH));
     v.roll = Math.fround(clamp(v.roll, -SPRUNG_ROLL, SPRUNG_ROLL));
     v.pitchRate = v.rollRate = 0;
-    v.y = Math.fround(g);
+    v.y = Math.fround(under);
     unset(v, 'vy');
     v.sinking = false;
     return;
   }
   if (pace > REST_SPEED || Math.abs(v.spin) > REST_RATE) return;
   // Settled on its side or roof (or on its wheels the wrong way round, end over end): exactly on the face.
-  v.pitch = Math.fround(wrap(face.pitch));
-  v.roll = Math.fround(wrap(face.roll));
+  v.pitch = Math.fround(wrap(face.pitch + surface.pitch));
+  v.roll = Math.fround(wrap(face.roll + surface.roll));
   v.pitchRate = v.rollRate = 0;
   v.speed = v.lateral = v.spin = 0;
   if (!v.sinking) {
-    v.y = Math.fround(g - BODY_PIVOT - lowestPoint(body, v.pitch, v.roll));
+    v.y = Math.fround(ground(v.x, v.z) - BODY_PIVOT - lowestPoint(body, v.pitch, v.roll));
     unset(v, 'vy');
   }
 }

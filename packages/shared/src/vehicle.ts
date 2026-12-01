@@ -438,7 +438,7 @@ export function steerWheels(v: VehicleState, input: number, dt: number): void {
  */
 export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, physics?: PhysicsWorld, hooks?: VehicleHooks): VehicleState {
   // Thrown off its wheels: it flies, rolls and slides as a box until it settles, and nobody drives it meanwhile.
-  if (tumbling(v)) return tumbleVehicle(v, dt, physics, hooks);
+  if (tumbling(v)) return tumbleVehicle(v, dt, physics, hooks, tumbleDrive(v, input));
   const throttle = clamp(input.throttle, -1, 1);
   const handbrake = !!input.handbrake;
   // A bent car pulls while it rolls (not at rest, so a parked wreck still settles).
@@ -515,8 +515,22 @@ export function tumbleBody(v: VehicleState): TumbleBody {
   return { mass: spec.mass, halfWidth: CHEETAH.halfWidth, halfLength: CHEETAH.halfLength, yawInertia: spec.inertia };
 }
 
+/**
+ * What the pedals ask of the wheels while the body is settling after a landing (m/s² along the car): the engine pulls
+ * and the brakes hold through whichever tyres are touching (tumble.ts limits it to their grip). Nothing while it's
+ * on its side or roof, or out of fuel.
+ */
+function tumbleDrive(v: VehicleState, input: DriveInput): number {
+  const throttle = clamp(input.throttle, -1, 1);
+  if (!throttle || offWheels(v) || v.fuel === 0) return 0;
+  const spec = carSpec(v);
+  if (v.speed * throttle < 0) return -Math.sign(v.speed) * Math.min(spec.brakeForce / spec.mass, Math.abs(v.speed) * 30);
+  if (throttle > 0 && v.speed >= spec.maxSpeed) return 0;
+  return (throttle * Math.min(spec.driveForce, spec.power / Math.max(1, Math.abs(v.speed)))) / spec.mass;
+}
+
 /** One step of a car off its wheels (tumble.ts), sweeping against the world at its own height. */
-function tumbleVehicle(v: VehicleState, dt: number, physics?: PhysicsWorld, hooks?: VehicleHooks): VehicleState {
+function tumbleVehicle(v: VehicleState, dt: number, physics?: PhysicsWorld, hooks?: VehicleHooks, drive = 0): VehicleState {
   if (tumbleResting(v)) return v;
   const ground = (x: number, z: number) => (physics ? physics.carGround(x, z).y : 0);
   stepTumble(
@@ -534,6 +548,7 @@ function tumbleVehicle(v: VehicleState, dt: number, physics?: PhysicsWorld, hook
       if (v.yaw !== yaw0 || dx * dx + dz * dz > 1e-12) collide(v, yaw0, dx, dz, dt, physics, hooks);
     },
     hooks?.slam,
+    drive,
   );
   if (physics) {
     // Back on its wheels, the box rides on the road again.
@@ -565,8 +580,42 @@ const ROAD_STEP = 0.6;
  * leaf throws a car at 200 km/h 20 m up and nearly 200 m on; the real thing's suspension soaks the kink at the hinge
  * and the leaf is too short to pitch the car up, so it leaves flatter: over the gap, down onto the far ramp or just past it.
  */
-const LAUNCH_LIFT = 0.5;
-const LAUNCH_MAX = 8;
+const LAUNCH_LIFT = 0.8;
+const LAUNCH_MAX = 7.5;
+/**
+ * Leaving a ramp's lip, the front wheels run out of road while the rear ones still push the tail up: the car pitches
+ * nose down, more the slower it goes (the rear stays on the ramp longer). The rate it leaves with (rad/s) is this over
+ * its speed (m/s): weight about the rear axle (game gravity) over the time the wheelbase takes to cross the lip.
+ */
+const TIP_OVER = 5;
+/**
+ * The share of its flight path's climb the body's nose takes as it leaves (the rest went with the front wheels running
+ * out of road first): this keeps its tail up clear of the far leaf's tip as it crosses the slot.
+ */
+const LAUNCH_PITCH = 0.75;
+/** The most of that tip it takes (rad/s): a car creeping off still noses into the gap, it doesn't flip. */
+const TIP_OVER_MAX = 1.6;
+
+/** How fast a car leaves a raised leaf's end upward (m/s), from how fast it was climbing it. */
+function launchSpeed(v: VehicleState, climb: number): number {
+  const lift = LAUNCH_LIFT * (CHEETAH.mass / carSpec(v).mass) ** LAUNCH_MASS;
+  return LAUNCH_MAX * Math.tanh((climb * lift) / LAUNCH_MAX);
+}
+
+/**
+ * Off a raised leaf's end: the car takes the leaf's climb (less what its suspension soaks at the hinge, more for a
+ * heavy car), leaves at the leaf's angle and starts to pitch forward over the lip. From here the rigid body flies it
+ * (tumble.ts): its pitch is its own, not the road's, until it lands and settles on its wheels.
+ */
+function launch(v: VehicleState, climb: number): void {
+  const forward = Math.abs(v.speed) > 0.5 ? v.speed : 0.5;
+  // Nose up along the way it leaves (pitch is positive nose down); backwards off it, tail up. What the springs soaked
+  // at the hinge they took off the body's pitch too: a fast car leaves flatter than the leaf.
+  v.pitch = v.pitch - LAUNCH_PITCH * Math.atan((v.vy ?? climb) / forward);
+  v.pitchRate += Math.sign(forward) * Math.min(TIP_OVER_MAX, TIP_OVER / Math.abs(forward));
+}
+/** How strongly a car's mass cuts its launch (the heavier it is, the more of the kink its springs soak). */
+const LAUNCH_MASS = 0.35;
 /** An airborne car falls this fast (m/s²): a game car's weight, heavier than real, so a jump lands rather than floats. */
 const AIR_G = 2 * G;
 /** A car this close to a deck's road (m), or over it, is driving on it. */
@@ -599,7 +648,7 @@ export function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: n
   const tipped = !!ahead && ahead.grade * alongGrade(ahead.bridge, v.x - x0, v.z - z0) < 0;
   const hold = air || tipped ? 0 : climb !== undefined ? DECK_HOLD : AIR_GAP;
   // Off a raised leaf's end the car keeps only part of the leaf's climb (LAUNCH_LIFT), and in the air it falls with AIR_G.
-  const rise = (ground: number) => (air ? v.vy! : climb === undefined ? (ground - v.y) / dt : climb > 0 ? Math.min(climb * LAUNCH_LIFT, LAUNCH_MAX) : climb);
+  const rise = (ground: number) => (air ? v.vy! : climb === undefined ? (ground - v.y) / dt : climb > 0 ? launchSpeed(v, climb) : climb);
   const fall = ((climb === undefined && !air ? G : AIR_G) * dt * dt) / 2;
   let vy0 = rise(g);
   let next = v.y + vy0 * dt - fall;
@@ -624,6 +673,7 @@ export function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: n
     v.y = Math.fround(next);
     v.vy = Math.fround(vy0 - AIR_G * dt);
     v.sinking = false;
+    if (!air && climb !== undefined && climb > 0) launch(v, climb);
     return;
   }
   unset(v, 'vy');
