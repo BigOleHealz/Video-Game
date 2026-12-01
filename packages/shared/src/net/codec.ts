@@ -1,6 +1,7 @@
 import { PROTOCOL_VERSION } from '../constants';
 import { fuelTenths } from '../fuel';
 import { ALL_WHEELS } from '../tyres';
+import { CRUSH_BYTES, crushBytes, crushFromBytes } from '../crush';
 import { LeafPhase, type BridgeState } from '../bridge';
 import type { InputCommand } from '../input';
 import type { Ledge } from '../ledge';
@@ -187,6 +188,8 @@ export interface VehicleSnapshot {
   wrecked: boolean;
   /** Flattened under a tank (shared VehicleState.crushed); left out otherwise. */
   crushed?: boolean;
+  /** Where the tank went over it (crush.ts), sent with `crushed`. */
+  crush?: number;
   /** VehicleModel; left out for the Cheetah. */
   model?: number;
   /** Who sits at the wheel when no player does (a traffic driver): 0 nobody, else 1 + a street-cast look. */
@@ -501,7 +504,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.PropState) size += propSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
   else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) size += drinkSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(glazed).length * 2 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -625,6 +628,7 @@ export function encode(message: Message): ArrayBuffer {
       if (glazed(v)) {
         view.setUint16(o, ((v.glass ?? 0) & 0xfff) | (v.slumped ? SLUMPED_BIT : 0)); o += 2;
       }
+      if (v.crushed) for (const b of crushBytes(v.crush)) view.setUint8(o++, b);
       if (v.model === VehicleModel.Tank) {
         view.setUint16(o, quantYaw(v.turret ?? 0)); o += 2;
         view.setInt16(o, quantPitch(v.gun ?? 0)); o += 2;
@@ -944,6 +948,13 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         glass = word & 0xfff;
         slumped = (word & SLUMPED_BIT) !== 0;
       }
+      let crush = 0;
+      if (crushed) {
+        need(CRUSH_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
+        const bytes: number[] = [];
+        for (let b = 0; b < CRUSH_BYTES; b++) bytes.push(view.getUint8(o++));
+        crush = crushFromBytes(bytes);
+      }
       let aim: { turret: number; gun: number } | undefined;
       if (model === VehicleModel.Tank) {
         need(TURRET_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
@@ -955,7 +966,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         need(FLARE_COUNT_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
         flares = view.getUint8(o++);
       }
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}), ...(crushed ? { crushed } : {}), ...(aim ?? {}), ...(glass ? { glass } : {}), ...(slumped ? { slumped } : {}), ...(flares !== undefined ? { flares } : {}) });
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}), ...(crushed ? { crushed } : {}), ...(crush ? { crush } : {}), ...(aim ?? {}), ...(glass ? { glass } : {}), ...(slumped ? { slumped } : {}), ...(flares !== undefined ? { flares } : {}) });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;
