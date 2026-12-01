@@ -2453,6 +2453,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     resortTower?.setNight(world.night);
     terrace.setNight(world.night);
     garden.setNight(world.night);
+    forecourt.setNight(world.night);
     // The tower's glass mirrors the scene round it, captured from the tower: a few seconds into the session, on each new
     // in-game hour (so a noon capture never lights the glass at night), and again once the player has been near for a
     // while, when the cells round it have streamed in. Not inside, where it can't be seen, and only on High: six
