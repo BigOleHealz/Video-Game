@@ -780,8 +780,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Our last snapshot entry: health, weapon and ammo for the HUD. */
   let selfSnap: PlayerSnapshot | null = null;
   /** At the wheel, aiming the sidearm out of the window (drive-by.ts): right mouse held, or SHOOT held on touch. */
+  // Not from an aircraft: its pilot's right mouse button fires its rockets.
   const drivingBy = (): boolean =>
-    (predictor?.state?.vehicle ?? 0) !== 0 && !!selfSnap && selfSnap.health > 0 && ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0 && (input.wantsScope || (input.touch.driveBy && input.touch.fire));
+    (predictor?.state?.vehicle ?? 0) !== 0 && !(predictor?.vehicle && isAircraft(predictor.vehicle)) && !!selfSnap && selfSnap.health > 0 && ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0 && (input.wantsScope || (input.touch.driveBy && input.touch.fire));
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
   let nextLocalShot = 0;
   /** The local tick the speargun is loaded again: a shot is drawn at once and the server's shot then says where it stopped. */
@@ -1784,13 +1785,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const aimingOut = drivingBy();
     const orbit = orbitPosition(target, input.yaw, input.pitch, distance, lowest, ceiling, flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
     camera.position.set(orbit.x, orbit.y, orbit.z);
-    if (indoors) {
+    if (indoors || flying) {
       // Pull in along the same line to just short of the first wall, glass or piece of furniture behind.
       const dx = orbit.x - target.x;
       const dy = orbit.y - target.y;
       const dz = orbit.z - target.z;
       const length = Math.hypot(dx, dy, dz);
-      const hit = length > 0.01 ? sim.physics.raycast(target.x, target.y, target.z, dx / length, dy / length, dz / length, length) : null;
+      const hit = length > 0.01 ? sim.physics.raycast(target.x, target.y, target.z, dx / length, dy / length, dz / length, length, flying ? driving : undefined) : null;
       if (hit) {
         const t = Math.max(0.2, hit.t - 0.25) / length;
         camera.position.set(target.x + dx * t, target.y + dy * t, target.z + dz * t);

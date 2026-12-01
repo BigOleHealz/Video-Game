@@ -257,6 +257,23 @@ describe('aircraft', () => {
     expect(start - v.z).toBeLessThan(220);
   });
 
+  it('flies over the seawall rail and through the bay edge walls (they are for people, cars and boats)', () => {
+    const { sim, v, run, use } = base();
+    use();
+    run(fly(v.yaw, { buttons: Buttons.Rise }), 30 * 4);
+    expect(airborne(v)).toBe(true);
+    // Low over the water just inside the west wall (x -261), heading west.
+    v.x = -250;
+    v.y = 8;
+    sim.setVehicle(v);
+    const west = Math.PI / 2;
+    let t = 0;
+    while (v.x > -275 && t++ < 30 * 8) run(fly(west, { moveZ: -1 }), 1);
+    expect(v.x).toBeLessThan(-275);
+    expect(v.health ?? 1).toBeGreaterThan(0);
+    expect(v.wrecked).toBeFalsy();
+  });
+
   it('the F-35B ignores the nozzle switch above transition speed and the gear switch on the ground', () => {
     const { v, run, use } = base(JET_ID);
     use();
