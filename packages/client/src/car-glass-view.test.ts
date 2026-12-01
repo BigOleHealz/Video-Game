@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { CABINS, Pane, paneAt, POLICE_CABIN, withPane } from '@game/shared';
-import { glassChanges, panePoint } from './car-glass-view';
+import { CAR_GLASS_FX, CarGlassView, glassChanges, panePoint, pebbleGeometry } from './car-glass-view';
 import { withPanes } from './car-fleet';
 import { cabinFor, POLICE_STYLE, STYLES } from './car-styles';
 
@@ -46,5 +46,45 @@ describe('car glass view', () => {
     g.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     const tagged = withPanes(g, c);
     expect(Array.from(tagged.getAttribute('carPane').array)).toEqual([Pane.RearRight, Pane.RearRight, Pane.RearRight, Pane.Windscreen, Pane.Windscreen, Pane.Windscreen, -1, -1, -1]);
+  });
+
+  it('glass pebbles are flat chips, few and short-lived, so a shot-out car leaves a fleck of glass, not a pile of dice', () => {
+    const g = pebbleGeometry();
+    g.computeBoundingBox();
+    const size = g.boundingBox!.getSize(new THREE.Vector3());
+    expect(size.y).toBeLessThan(size.x * 0.6);
+    expect(size.y).toBeLessThan(size.z * 0.6);
+    for (const fx of Object.values(CAR_GLASS_FX)) {
+      expect(fx.maxShards).toBeLessThanOrEqual(300);
+      expect(fx.shards).toBeLessThanOrEqual(30);
+      expect(fx.life).toBeLessThanOrEqual(16);
+    }
+  });
+
+  it('glass pebbles lie on top of the asphalt and nothing on them is self-lit (they glowed like dice at night)', () => {
+    const view = new CarGlassView('high', (_car, out) => out.identity(), () => CABINS[1]!) as unknown as {
+      spill(car: { id: number; x: number; y: number; z: number; yaw: number }, c: unknown, pane: number): void;
+      update(cars: never[], dt: number): void;
+      pebbleMesh: THREE.InstancedMesh;
+    };
+    view.spill({ id: 1, x: 0, y: 0, z: 0, yaw: 0 }, CABINS[1], Pane.FrontLeft);
+    for (let f = 0; f < 180; f++) view.update([], 1 / 60);
+    const mesh = view.pebbleMesh;
+    expect((mesh.material as THREE.MeshStandardNodeMaterial).emissiveNode).toBeFalsy();
+    const m = new THREE.Matrix4();
+    const p = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    let onRoad = 0;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, m);
+      m.decompose(p, q, s);
+      if (Math.abs(p.x) < 1.2) continue; // fell inside the car
+      onRoad++;
+      // Underside at or over the road's surface (asphalt is 2 cm proud of the ground), lying flat.
+      expect(p.y - s.y * 0.2).toBeGreaterThanOrEqual(0.0219);
+      expect(Math.abs(q.x) + Math.abs(q.z)).toBeLessThan(1e-6);
+    }
+    expect(onRoad).toBeGreaterThan(0);
   });
 });
