@@ -99,6 +99,16 @@ export class Skyline {
   }
 }
 
+/**
+ * Where the skyline ring is centred: on the player, or on what the screenshot camera (`__game.view`) looks at.
+ * Centred on the player during a far screenshot, the ring's shore and towers (356 m out on Low) stood on the
+ * very place being shot and washed it out pale grey.
+ */
+export function skylineAnchor(target: { x: number; z: number }, view: readonly number[] | null | undefined): { x: number; z: number } {
+  if (view && view.length >= 6) return { x: view[3]!, z: view[5]! };
+  return { x: target.x, z: target.z };
+}
+
 /** Marks every vertex of a part with its tower's look. */
 function tag(g: THREE.BufferGeometry, look: number): void {
   g.setAttribute('look', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(look), 1));

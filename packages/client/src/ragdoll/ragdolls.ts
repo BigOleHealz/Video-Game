@@ -308,7 +308,8 @@ export class Ragdolls {
 
   step(dt: number): void {
     this.clock += dt;
-    const oldest = (this.blasts.at(-1)?.tick ?? this.shots.at(-1)?.tick ?? 0) - 90;
+    // The newest of either (a stale blast mustn't keep every shot since).
+    const oldest = Math.max(this.blasts.at(-1)?.tick ?? 0, this.shots.at(-1)?.tick ?? 0) - 90;
     while (this.shots.length && this.shots[0]!.tick < oldest) this.shots.shift();
     while (this.blasts.length && this.blasts[0]!.tick < oldest) this.blasts.shift();
     for (const [key, c] of this.cache) if (this.clock - c.at > CACHE_SECONDS) this.cache.delete(key);
@@ -1159,7 +1160,8 @@ export function applyImpact(bodies: RAPIER.RigidBody[], impact: Impact, key: str
   bodies.forEach((b, i) => {
     const leg = i >= 2 && i < 6;
     const k = force.whole * (leg ? 0.75 : i >= 6 ? 1.15 : 1);
-    const extra = b === hit ? force.local : 0;
+    // A head shot snaps the head back and the chest with it (the head may be blown off the moment they go down).
+    const extra = b === hit ? force.local : impact.head && i === 6 ? force.local * 0.5 : 0;
     push(b, fx * (k + extra), force.up + impact.dy * extra * 0.5, fz * (k + extra));
     const w = b.angvel();
     b.setAngvel({ x: w.x + fz * force.spin, y: w.y + (r - 0.5) * 0.6, z: w.z - fx * force.spin }, true);

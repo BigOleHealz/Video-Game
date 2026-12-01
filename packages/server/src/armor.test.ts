@@ -1,0 +1,155 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  BOAT_ID_BASE,
+  Buttons,
+  CANNON_RELOAD_TICKS,
+  CITY,
+  CITY_WITH_BASE,
+  createVehicle,
+  initPhysics,
+  isDead,
+  isHumvee,
+  isTank,
+  RocketKind,
+  VEHICLE_HEALTH,
+  VehicleModel,
+  type InputCommand,
+  type VehicleState,
+} from '@game/shared';
+import { Room } from './room';
+
+beforeAll(() => initPhysics());
+
+/** A military room with nobody else about, one player in the motor pool's tank. */
+function inTank() {
+  const room = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0, police: false, cruisers: false, drawbridges: false });
+  const a = room.addPlayer();
+  room.step();
+  const tank = [...room.sim.vehicles.values()].find(isTank)!;
+  let seq = 0;
+  const send = (input: Partial<InputCommand> = {}, ticks = 1): void => {
+    for (let i = 0; i < ticks; i++) {
+      room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: tank.yaw, view: room.tick, buttons: 0, ...input }]);
+      room.step();
+    }
+  };
+  // Beside the hull, then in.
+  room.sim.setPlayer(a.id, { x: tank.x, y: tank.y, z: tank.z + 2.6, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100 });
+  send({ buttons: Buttons.Use });
+  send({}, 3);
+  return { room, a, tank, send };
+}
+
+/** Moves a vehicle onto the mainland's north road (x 2.5, flat and clear from z 40 to -60), heading north. */
+function onRoad(room: Room, v: VehicleState, z: number): VehicleState {
+  room.sim.setVehicle({ ...v, x: 2.5, y: room.sim.physics.carGround(2.5, z).y, z, yaw: 0, speed: 0, spin: 0 });
+  return room.sim.vehicles.get(v.id)!;
+}
+
+describe('motor pool', () => {
+  it('parks three Humvees and a tank in military rooms only, with car ids', () => {
+    const base = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0, police: false, cruisers: false });
+    const parked = [...base.sim.vehicles.values()];
+    expect(parked.filter(isHumvee)).toHaveLength(3);
+    expect(parked.filter(isTank)).toHaveLength(1);
+    for (const v of parked.filter((v) => isHumvee(v) || isTank(v))) expect(v.id).toBeLessThan(BOAT_ID_BASE);
+    const city = new Room(CITY, { traffic: 0, peds: 0, police: false, cruisers: false });
+    expect([...city.sim.vehicles.values()].some((v) => isHumvee(v) || isTank(v))).toBe(false);
+  });
+});
+
+describe('tank', () => {
+  it('can be boarded, and the turret follows where the driver looks', () => {
+    const { room, a, tank, send } = inTank();
+    expect(room.sim.players.get(a.id)!.vehicle).toBe(tank.id);
+    send({ yaw: tank.yaw + 1, pitch: 0.2 }, 45);
+    expect(tank.turret).toBeCloseTo(1, 3);
+    expect(tank.gun).toBeCloseTo(0.2, 3);
+  });
+
+  // Regression: the snapshot left the turret out, so every client drew it straight ahead and the driver's own
+  // prediction was pulled back to it on each snapshot (the turret crawled round and never held its aim).
+  it('sends the turret and gun in the snapshot, for tanks only', () => {
+    const { room, tank, send } = inTank();
+    send({ yaw: tank.yaw + 1, pitch: 0.2 }, 45);
+    const wire = room.snapshotVehicles();
+    const t = wire.find((v) => v.id === tank.id)!;
+    expect(t.turret).toBeCloseTo(1, 3);
+    expect(t.gun).toBeCloseTo(0.2, 3);
+    expect(wire.filter((v) => v.turret !== undefined)).toHaveLength(1);
+  });
+
+  it('fires a shell on Fire, then waits out its reload', () => {
+    const { room, send } = inTank();
+    send({ buttons: Buttons.Fire });
+    const shells = room.combat.rocketList().filter((r) => r.kind === RocketKind.Shell);
+    expect(shells).toHaveLength(1);
+    send({ buttons: Buttons.Fire }, CANNON_RELOAD_TICKS - 2);
+    expect(room.combat.rocketList().filter((r) => r.kind === RocketKind.Shell).length).toBeLessThanOrEqual(1);
+    send({ buttons: Buttons.Fire }, 3);
+    expect(room.combat.rocketList().filter((r) => r.kind === RocketKind.Shell).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('wrecks another tank in a few shells, and shrugs off rifle fire and crashes', () => {
+    const { room, tank, send } = inTank();
+    const shooter = onRoad(room, tank, 30);
+    const target = { ...createVehicle(900, 2.5, -5, 0), model: VehicleModel.Tank, turret: 0, gun: 0 } as VehicleState;
+    room.sim.setVehicle({ ...target, y: room.sim.physics.carGround(2.5, -5).y });
+    const enemy = room.sim.vehicles.get(900)!;
+    room.combat.damageVehicle(900, 100, room.tick, 0, 'bullet');
+    room.combat.damageVehicle(900, 100, room.tick, 0, 'crash');
+    expect(enemy.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+    let shots = 0;
+    for (; shots < 8 && (enemy.health ?? VEHICLE_HEALTH) > 0; shots++) send({ yaw: shooter.yaw, pitch: -0.01, buttons: Buttons.Fire }, CANNON_RELOAD_TICKS + 1);
+    // Out of health: it burns, then goes up.
+    expect(enemy.health).toBe(0);
+    expect(shots).toBeGreaterThanOrEqual(2);
+    expect(shots).toBeLessThanOrEqual(4);
+  });
+
+  it('rolls over a car it drives into, crushing it and its driver', () => {
+    const { room, tank, send } = inTank();
+    onRoad(room, tank, 30);
+    const car = createVehicle(901, 2.5, 12, 0);
+    room.sim.setVehicle({ ...car, y: room.sim.physics.carGround(2.5, 12).y });
+    const victim = room.addPlayer();
+    room.sim.setPlayer(victim.id, { x: 2.5, y: 0, z: 12, vx: 0, vz: 0, yaw: 0, vehicle: 901, health: 100 });
+    room.sim.vehicles.get(901)!.driver = victim.id;
+    send({ moveZ: -1 }, 120);
+    expect(room.sim.vehicles.get(901)!.health).toBe(0);
+    expect(isDead(room.sim.players.get(victim.id)!)).toBe(true);
+  });
+});
+
+describe('Humvee', () => {
+  it('drives on the car physics: heavy off the line, but it gets going', () => {
+    const room = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0, police: false, cruisers: false, drawbridges: false });
+    const a = room.addPlayer();
+    room.step();
+    const h = [...room.sim.vehicles.values()].find(isHumvee)!;
+    let seq = 0;
+    const send = (input: Partial<InputCommand> = {}, ticks = 1): void => {
+      for (let i = 0; i < ticks; i++) {
+        room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: 0, view: room.tick, buttons: 0, ...input }]);
+        room.step();
+      }
+    };
+    room.sim.setPlayer(a.id, { x: h.x, y: h.y, z: h.z + 2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100 });
+    send({ buttons: Buttons.Use });
+    send({}, 3);
+    expect(room.sim.players.get(a.id)!.vehicle).toBe(h.id);
+    const humvee = onRoad(room, h, 35);
+    send({ moveZ: -1 }, 90);
+    expect(humvee.z).toBeLessThan(20);
+    expect(Math.abs(humvee.speed)).toBeGreaterThan(8);
+    expect(Math.abs(humvee.speed)).toBeLessThan(20);
+  });
+
+
+  it('takes about a third of a rifle round\'s damage', () => {
+    const room = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0, police: false, cruisers: false });
+    const h = [...room.sim.vehicles.values()].find(isHumvee)!;
+    room.combat.damageVehicle(h.id, 100, room.tick, 0, 'bullet');
+    expect(h.health).toBeCloseTo(VEHICLE_HEALTH - 35, 5);
+  });
+});
