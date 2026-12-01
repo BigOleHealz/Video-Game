@@ -7,7 +7,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune, simplify, textureCompress, weld } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
-import { assetId, lodRatios, MATERIAL_SIZES, outputName, type Manifest, type MaterialEntry, type MaterialMaps } from './manifest';
+import { assetId, lodTextureSize, modelLodRatios, MATERIAL_SIZES, outputName, type Manifest, type MaterialEntry, type MaterialMaps } from './manifest';
 import { kitDocument } from './kit-gltf';
 import { buildAudio } from './audio';
 import { buildClipSet, clipSetKey, listClipSets } from './animations';
@@ -18,7 +18,7 @@ const modelsRoot = join(repo, 'assets/models');
 const outRoot = join(repo, 'dist-assets');
 const cacheFile = join(outRoot, '.cache.json');
 /** Bump to rebuild everything after a pipeline change. */
-const PIPELINE_VERSION = 4;
+const PIPELINE_VERSION = 5;
 /** Bump to re-encode the material maps only. */
 const MATERIAL_VERSION = 3;
 const MAX_TEXTURE = 2048;
@@ -78,13 +78,13 @@ async function build(): Promise<void> {
     }
     const lods: Manifest['models'][string]['lods'] = [];
     const sourceTriangles = triangles(await nodeIO.readBinary(source));
-    for (const [lod, ratio] of lodRatios(sourceTriangles).entries()) {
+    for (const [lod, ratio] of modelLodRatios(id, sourceTriangles).entries()) {
       const doc = await nodeIO.readBinary(source);
       const steps = [dedup(), prune(), weld()];
       // The last LOD is only seen from far away, so it may drift further from the source to reach its ratio.
       if (ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio, error: lod >= 2 ? 0.2 : 0.01 }));
       // Lower LODs are seen from further away, so they get smaller textures.
-      const size = Math.max(256, MAX_TEXTURE >> (lod >= 2 ? lod + 1 : lod));
+      const size = lodTextureSize(id, lod, MAX_TEXTURE);
       steps.push(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size] }));
       steps.push(meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
       await doc.transform(...steps);

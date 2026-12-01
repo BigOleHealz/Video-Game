@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
+import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { poseLedgeHands, unposeLedgeHands } from './ledge-pose';
@@ -72,6 +73,7 @@ import { poseRider, riderPlacement, type RiderFrame } from './ride-pose';
 import { SkateUi } from './skate';
 import { HeistBags } from './heist-bags';
 import { Tracers } from './tracers';
+import { GunRounds } from './gun-rounds';
 import { CashBags } from './cash-bags';
 import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
@@ -139,6 +141,7 @@ import { AmbientFish } from './reef/ambient-fish';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
+import { BreakableWallsView, type WallLook } from './breakable-walls-view';
 import { downloadWorld, setupOfflineCache } from './offline/register';
 /** Ragdoll parts that are the trunk: a round through a corpse there bleeds, but takes nothing off. */
 const TORSO_PARTS = new Set(['pelvis', 'abdomen', 'chest']);
@@ -430,7 +433,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   }
   // Inside the club (where the layout has it walk-in): the room, its dancers and patrons, built as you come near.
   const clubInterior = layout.buildings.some((b) => b.id === LUCERO.id && b.open)
-    ? new ClubInteriorView(haveAssets ? assets : null, { lights: profile.tier === 'low' ? 0 : 3, tier: profile.tier === 'low' ? 0 : profile.tier === 'medium' ? 1 : 2, textureSize: profile.kitTextureSize, lod: profile.tier === 'low' ? 1 : 0, environment: { load: () => interiorLight.load('music-hall'), intensity: profile.tier === 'low' ? CLUB_ENV_LOW : CLUB_ENV } })
+    ? new ClubInteriorView(haveAssets ? assets : null, { lights: profile.tier === 'low' ? 0 : 3, tier: profile.tier === 'low' ? 0 : profile.tier === 'medium' ? 1 : 2, textureSize: profile.kitTextureSize, lod: profile.tier === 'low' ? 2 : 0, environment: { load: () => interiorLight.load('music-hall'), intensity: profile.tier === 'low' ? CLUB_ENV_LOW : CLUB_ENV } })
     : null;
   if (clubInterior) {
     world.scene.add(clubInterior.group);
@@ -489,6 +492,25 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     world.scene.add(palazzo.group);
     disposers.push(() => palazzo.dispose());
   }
+  // The mansions' street walls and hedges, which vehicles smash through (shared/breakable-walls.ts): drawn in each
+  // house's own materials, inside its group so they cull with it.
+  const wallBlocks = profile.tier === 'low' ? 48 : profile.tier === 'medium' ? 120 : 200;
+  const wallViews: BreakableWallsView[] = [];
+  const addWalls = (owner: string, parent: THREE.Group, look: WallLook): void => {
+    if (!sim.walls.runs.some((r) => r.owner === owner)) return;
+    const walls = new BreakableWallsView(sim.walls, owner, look, { shadows: profile.tier !== 'low', maxBlocks: wallBlocks });
+    parent.add(walls.group);
+    wallViews.push(walls);
+    disposers.push(() => walls.dispose());
+  };
+  const casaView = estateHouses.casaLuma;
+  // Casa Luma draws its boxwood hedges itself; the walls view tells it which panels are down.
+  if (casaView) addWalls('casa', casaView.group, { material: (s) => casaView.wallMaterial(s), draws: (run) => casaView.drawsWall(run), setStanding: (run, i, up) => casaView.setWallStanding(run, i, up) });
+  if (palazzo) addWalls('palazzo', palazzo.group, { material: (s) => palazzo.wallMaterial(s) });
+  /** A break this client predicted stands this long (ticks, 1 s) before the server must have confirmed it. */
+  const WALL_GRACE = TICK_HZ;
+  let latestWalls: WallStateMessage | null = null;
+  let wallRecheck = 0;
   const placeholder = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8).translate(0, 0.9, 0);
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
@@ -558,7 +580,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     world.scene.add(avatar);
     const holder = avatar;
     if (haveAssets && assets.has(PLAYER_MODEL)) {
-      void assets.instantiate(PLAYER_MODEL).then((model) => {
+      void assets.instantiate(PLAYER_MODEL, profile.tier === 'low' ? 2 : 0).then((model) => {
         model.traverse((o) => { o.castShadow = true; });
         if (avatars.get(id) !== holder) return;
         holder.add(model);
@@ -699,10 +721,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Pedestrians: only the nearest few are drawn, by tier (each is a skinned mesh and a mixer). */
   const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
+  /** People's LOD: Low draws the one with half-size textures (the same mesh as Medium's). */
+  const personLod = profile.tier === 'high' ? 0 : profile.tier === 'low' ? 2 : 1;
   const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
   // The Beach Club's party is drawn on top of the street's people: a phone draws the nearest few, without shadows.
   const partyLimit = profile.tier === 'low' ? 18 : profile.tier === 'high' ? 34 : 24;
-  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, profile.tier === 'high' ? 0 : 1, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low');
+  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, personLod, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low');
   pedView.infectedShadows = profile.tier !== 'low';
   world.scene.add(pedView.group);
   // Officers carry the sidearm, posed like a player's.
@@ -713,7 +737,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Traffic drivers seated in their cars: posed once, no mixer, so cheaper than walkers. */
   const driverLimit = profile.tier === 'low' ? 4 : profile.tier === 'high' ? 10 : 8;
   const driverRange = profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60;
-  const drivers = new DriversView(haveAssets ? assets : null, placeholderMaterial, driverLimit, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (car, out) => fleet.bodyMatrix(car, out), profile.carStyles, (car) => fleets[styleIndexFor(car.id, car.police, profile.carStyles)]?.roof.y ?? Infinity, (car) => {
+  const drivers = new DriversView(haveAssets ? assets : null, placeholderMaterial, driverLimit, driverRange, pedCast, personLod, (car, out) => fleet.bodyMatrix(car, out), profile.carStyles, (car) => fleets[styleIndexFor(car.id, car.police, profile.carStyles)]?.roof.y ?? Infinity, (car) => {
     // The seat of the fleet the car is drawn in: the first style's until its own model is in (as for players, below).
     const f = styleIndexFor(car.id, car.police, profile.carStyles);
     return driverFit(stylesFor(profile.carStyles)[fleets[f]?.loaded ? f : 0]!);
@@ -725,7 +749,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const carGlass = new CarGlassView(profile.tier, (car, out) => fleet.bodyMatrix(car, out), (car) => cabinFor(styleFor(car.id, !!car.police, profile.carStyles)));
   world.scene.add(carGlass.group);
   // The officers in police boats: two to a boat, carried with the hull marine.ts draws (a crew pose's id is its boat's, or its negation for the second officer).
-  const boatCrewView = new DriversView(haveAssets ? assets : null, placeholderMaterial, 6, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (crew, out) => marine.matrixOf(Math.abs(crew.id), out), profile.carStyles, () => Infinity, boatCrewSeat);
+  const boatCrewView = new DriversView(haveAssets ? assets : null, placeholderMaterial, 6, driverRange, pedCast, personLod, (crew, out) => marine.matrixOf(Math.abs(crew.id), out), profile.carStyles, () => Infinity, boatCrewSeat);
   world.scene.add(boatCrewView.group);
   /** Police helicopters, with a real searchlight on tiers that have lights. */
   const heliView = new HeliView(haveAssets ? assets : null, placeholderMaterial, profile.tier !== 'low', profile.tier === 'high' ? 0 : 1);
@@ -888,6 +912,23 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const strokes = new Map<number, { speed: number; phase: number; pushing: number }>();
   const tracers = new Tracers();
   world.scene.add(tracers.mesh);
+  /** Aircraft gun rounds: bright streaks muzzle to impact, with dust, water, sparks and chips where they land. */
+  const gunRounds = new GunRounds();
+  world.scene.add(gunRounds.mesh);
+  gunRounds.onLand = (x, y, z, dx, dy, dz) => {
+    const hit = sim.physics.raycast(x - dx * 2, y - dy * 2, z - dz * 2, dx, dy, dz, 4);
+    fx.gunImpact(x, y, z, dx, dy, dz, sim.physics.carGround(x, z).y, hit?.vehicle !== undefined);
+  };
+  const burstIndex = new Map<number, number>();
+  /** Where a pilot's gun muzzle is on the aircraft as drawn now (null if they aren't flying a gunship). */
+  const gunshipOf = (shooter: number, snapshot: { players: readonly { id: number; vehicle?: number }[] }): { muzzle: [number, number, number]; interval: number } | null => {
+    const vid = snapshot.players.find((p) => p.id === shooter)?.vehicle;
+    const pose = vid ? aircraftPoses.find((a) => a.id === vid) : undefined;
+    const gun = pose ? aircraftGun(pose) : null;
+    if (!pose || !gun) return null;
+    const ray = aircraftGunRay(pose, gun, pose.yaw, 0);
+    return { muzzle: [ray.ox, ray.oy, ray.oz], interval: gun.weapon.interval };
+  };
   // Spear shafts in flight; each leaves its diver's speargun muzzle.
   const spears = new Spears();
   world.scene.add(spears.mesh);
@@ -899,6 +940,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low', profile.water.refraction);
   // A tyre shot out: the bang from the wheel (the dust and sparks are fx's own).
   fx.onTyrePop = (x, y, z) => audio.tyrePop({ x, y, z });
+  fx.onLanding = (x, y, z, impact) => audio.carLanding({ x, y, z }, impact);
   // Rockets in the air: ours from the moment we fire, others' as the server sends them (with their launch's bang).
   const rocketsView = new RocketsView(fx, () => weapons.rocket, (r) => {
     if (r.kind === RocketKind.Shell) {
@@ -1202,6 +1244,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           wounds.hit(ragdolls, bodyKey(target, snapshot), m.from, [m.to[0]! / m.n, m.to[1]! / m.n, m.to[2]! / m.n], true);
         }
       }
+      burstIndex.clear();
       for (const shot of snapshot.shots) {
         shotsSeen++;
         if (shot.target) {
@@ -1236,8 +1279,19 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
             if (dismember && !TORSO_PARTS.has(dead.part)) dismember.cut(ragdolls, dead.key, dead.part, dir);
           }
         }
-        // Our own tracers were drawn when we fired; the server's word only adds the hit marker.
-        if (shot.shooter === playerId) {
+        // A gun on an aircraft: a glowing round streaks out from its muzzle (ours too: nothing draws it before the server's word).
+        const gunship = gunshipOf(shot.shooter, snapshot);
+        if (gunship) {
+          const n = burstIndex.get(shot.shooter) ?? 0;
+          burstIndex.set(shot.shooter, n + 1);
+          gunRounds.add(gunship.muzzle, shot.to, Math.min(n * gunship.interval * TICK_DT, 0.1));
+          fx.muzzleFlash(gunship.muzzle[0], gunship.muzzle[1], gunship.muzzle[2], dir[0], dir[1], dir[2]);
+          if (shot.shooter === playerId) {
+            lastOwnShot = { tick: snapshot.tick, from: shot.from, to: shot.to, target: shot.target };
+            if (shot.target) hud.marker(shot.head);
+          }
+        } else if (shot.shooter === playerId) {
+          // Our own tracers were drawn when we fired; the server's word only adds the hit marker.
           lastOwnShot = { tick: snapshot.tick, from: shot.from, to: shot.to, target: shot.target };
           if (shot.target) hud.marker(shot.head);
         } else {
@@ -1304,7 +1358,15 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           (gunners ??= new Map()).set(shot.shooter, { gun: isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
         }
       }
-      audio.snapshot(gunners ? { ...snapshot, gunners } : snapshot, playerId);
+      // Tank crews firing the coax keep its own machine-gun sound, not the carbine's.
+      let coaxGunners: Set<number> | undefined;
+      for (const shot of snapshot.shots) {
+        if (coaxGunners?.has(shot.shooter) || gunners?.has(shot.shooter)) continue;
+        const vid = snapshot.players.find((p) => p.id === shot.shooter)?.vehicle;
+        const car = vid ? snapshot.vehicles.find((v) => v.id === vid) : undefined;
+        if (car && isTank(car)) (coaxGunners ??= new Set()).add(shot.shooter);
+      }
+      audio.snapshot(gunners || coaxGunners ? { ...snapshot, ...(gunners && { gunners }), ...(coaxGunners && { coaxGunners }) } : snapshot, playerId);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
       selfSnap = self;
@@ -1385,6 +1447,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     },
     onProps(state) {
       propsView.update(state, serverTick());
+    },
+    onWalls(state) {
+      latestWalls = state;
+      sim.applyWalls(state.broken, serverTick(), WALL_GRACE);
     },
     onSpear(state) {
       spearUi.update(state);
@@ -1476,7 +1542,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       if (!Number.isFinite(profile.maxCars) || !haveAssets) return Infinity;
       const heaviest = (models: string[], lod: number) => Math.max(0, ...models.map((m) => assets.triangles(m, lod)));
       const people = [...PED_CAST.slice(0, pedCast), ...POLICE_CAST].map((c) => c.model);
-      const characterLod = profile.tier === 'high' ? 0 : 1;
+      const characterLod = personLod;
       const cars = profile.maxCars * heaviest(stylesFor(profile.carStyles).map((st) => st.model), profile.carLod) * 2;
       return cars + pedLimit * heaviest(people, characterLod) * 2 + driverLimit * heaviest(people, characterLod);
     },
@@ -1644,6 +1710,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     blastFx: (x: number, y: number, z: number) => fx.blast(x, y, z, camera, sim.physics.carGround(x, z).y),
     /** Slows effects down (e.g. 0.05) so a slow headless renderer can catch a fireball. */
     fxSpeed: 1,
+    /** Aircraft gun rounds in flight, for tests; and a round fired between two world points, for screenshots. */
+    gunRoundsActive: () => gunRounds.active,
+    gunRound: (from: number[], to: number[], delay = 0) => gunRounds.add(from, to, delay),
     /** Steps the effects on by `seconds` in sixtieths (with fxSpeed 0 to hold them there), for frame-exact screenshots. */
     fxAdvance: (seconds: number) => {
       for (let t = 0; t < seconds; t += 1 / 60) fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
@@ -1678,6 +1747,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     palmStanding: (i: number) => props?.palmStanding(i) ?? false,
     propIds: () => ({ signal: firstSignal, palm: firstPalm }),
     propAt: (id: number) => sim.props.props[id],
+    get walls() { return { broken: [...sim.walls.broken.keys()], panels: sim.walls.panels.length, views: wallViews.map((w) => w.counts) }; },
     get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
@@ -1854,6 +1924,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get seeker() { return { target: lockHud.target, state: lockHud.state, incoming: lockHud.incoming }; },
     /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
     extraCars: [] as CarPose[],
+    /** Tests and screenshots: hold every drawbridge open in this client's drawing and physics (the server's schedule aside). */
+    openBridges: false,
+    /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
+    fixedDt: null as number | null,
     /** The map: open state, waypoint and route (e2e and screenshots). */
     map: mapUi,
   };
@@ -1872,7 +1946,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** The local player's drawn pose before the latest tick; frames between ticks blend from it. */
   let previous: { x: number; z: number; yaw: number } | null = null;
   /** The driven car's body attitude before the last predicted step, blended like `previous`. */
-  let previousBody = { pitch: 0, roll: 0 };
+  let previousBody = { pitch: 0, roll: 0, air: false };
   /** The local player's height before the latest tick (a rider in the air rises and falls between ticks). */
   let previousY = 0;
   /** Riders seen in the air last frame, by player id, for the clack when their wheels come down. */
@@ -1894,7 +1968,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const now = performance.now();
     frameStats.push(now, now - last);
     // Allow catching up a few input samples after a slow frame, but not a long stall (tab in background).
-    const frameDt = Math.min(0.25, (now - last) / 1000);
+    const frameDt = debug.fixedDt ?? Math.min(0.25, (now - last) / 1000);
     last = now;
 
     // Remote players are drawn in the past; the server rewinds them to this tick when our shots arrive.
@@ -1928,7 +2002,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       previous = predictor.visual;
       previousY = predictor.state?.y ?? 0;
       const body = predictor.vehicle;
-      previousBody = { pitch: body?.pitch ?? 0, roll: body?.roll ?? 0 };
+      previousBody = { pitch: body?.pitch ?? 0, roll: body?.roll ?? 0, air: body?.vy !== undefined };
       predictor.apply(cmd);
       connection.sendInput(cmd);
       localTick++;
@@ -1962,7 +2036,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           nextCoax = localTick + COAX_INTERVAL;
           const m = coaxMuzzle(myTank);
           const t = sim.physics.raycast(m.x, m.y, m.z, m.dx, m.dy, m.dz, 220, myTank.id)?.t ?? 220;
-          audio.localShot(Weapon.Carbine);
+          audio.localCoax();
           tracers.add([m.x, m.y, m.z], [m.x + m.dx * t, m.y + m.dy * t, m.z + m.dz * t]);
         }
       } else if (myAircraft && aircraftGun(myAircraft) && myAircraft.health !== 0 && !myAircraft.wrecked && selfSnap && selfSnap.health > 0 && (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot) {
@@ -2083,7 +2157,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         aircraftPoses.push(pose);
         continue;
       }
-      fx.car(predicted ? { ...v, x: predicted.x, y: predicted.y, z: predicted.z, yaw: predicted.yaw, speed: predicted.speed, lateral: predicted.lateral, wheelspin: predicted.wheelspin, surface: tyreSurface(layout, predicted.x, predicted.z), boat } : { ...v, surface: tyreSurface(layout, v.x, v.z), y: boat && v.wrecked ? (v.y ?? WATER_LEVEL) - marine.sunk(v.id) : v.y, boat }, frameDt);
+      fx.car(predicted ? { ...v, x: predicted.x, y: predicted.y, z: predicted.z, yaw: predicted.yaw, speed: predicted.speed, lateral: predicted.lateral, wheelspin: predicted.wheelspin, surface: tyreSurface(layout, predicted.x, predicted.z), boat, own: true } : { ...v, surface: tyreSurface(layout, v.x, v.z), y: boat && v.wrecked ? (v.y ?? WATER_LEVEL) - marine.sunk(v.id) : v.y, boat }, frameDt);
       if (boat) {
         boatPoses.push(v);
         continue;
@@ -2150,7 +2224,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         own.yaw = visual.yaw;
         const car = predictor.vehicle;
         if (car) {
-          const t = Math.min(1, accumulator / TICK_DT);
+          // Taking off or landing, the pitch changes meaning (the road's tilt plus the springs', or the body's own in the
+          // air), not the drawn attitude: blending across it would dip the body for a frame.
+          const t = previousBody.air !== (car.vy !== undefined) ? 1 : Math.min(1, accumulator / TICK_DT);
           // The short way round: a car rolling over goes through ±π.
           own.pitch = previousBody.pitch + Math.atan2(Math.sin(car.pitch - previousBody.pitch), Math.cos(car.pitch - previousBody.pitch)) * t;
           own.roll = previousBody.roll + Math.atan2(Math.sin(car.roll - previousBody.roll), Math.cos(car.roll - previousBody.roll)) * t;
@@ -2653,6 +2729,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     destructionView.update(frameDt, movers);
     glassView.update(frameDt);
     tracers.update(frameDt);
+    gunRounds.update(frameDt * debug.fxSpeed, camera);
     rocketsView.timeScale = debug.fxSpeed;
     rocketsView.update(estimatedTick, frameDt);
     flaresView.update(estimatedTick);
@@ -2702,6 +2779,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT, camera.position);
     beachView.update(camera.position);
     propsView.frame(serverTick());
+    // Once a second: a predicted wall break the server never confirmed stands again.
+    if (latestWalls && ++wallRecheck >= 60) {
+      wallRecheck = 0;
+      sim.applyWalls(latestWalls.broken, serverTick(), WALL_GRACE);
+    }
+    for (const walls of wallViews) walls.frame(frameDt, serverTick());
     debug.peds = peds;
     // The basketball: in its holder's hands as they're drawn, or replaying the server's shot.
     const poseOf = (id: number): Pose | null => {
@@ -2880,6 +2963,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     causeway?.setNight(world.night);
     baseView?.setNight(world.night);
     // The drawbridges' leaves where the prediction has them (the own car drives on them), the gates on game time.
+    if (debug.openBridges) sim.setBridges(sim.bridgeStates.map(() => ({ phase: LeafPhase.Open, since: 0 })), 1000);
     causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
@@ -2999,6 +3083,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     ridesView.dispose();
     skateUi.dispose();
     tracers.dispose();
+    gunRounds.dispose();
     spears.dispose();
     rocketsView.dispose();
     flaresView.dispose();
