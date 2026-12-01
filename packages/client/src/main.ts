@@ -91,7 +91,7 @@ import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
 import { loadPolicePreference, policeSyncPress, savePolicePreference } from './settings';
-import { clearRejoin, saveRejoin, takeRejoin } from './rejoin';
+import { clearRejoin, rejoinFor, saveRejoin, takeRejoin } from './rejoin';
 import { InputSampler } from './input';
 import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
@@ -1938,7 +1938,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
     forecourt.update(frameDt);
-    garden.update(frameDt);
     lanternPark?.update(camera.position);
     terrace.update(frameDt, camera.position);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
@@ -2320,6 +2319,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     resortLights?.setNight(world.night);
     resortTower?.setNight(world.night);
     terrace.setNight(world.night);
+    garden.setNight(world.night);
     // The tower's glass mirrors the scene round it, captured from the tower: a few seconds into the session, on each new
     // in-game hour (so a noon capture never lights the glass at night), and again once the player has been near for a
     // while, when the cells round it have streamed in. Not inside, where it can't be seen, and only on High: six
@@ -2521,10 +2521,10 @@ function boot(): void {
     hideHome?.();
     hideHome = showHome({ onPlay: (room, mode) => enter(room, mode), ...(notice ? { notice } : {}) });
   };
-  const rejoin = takeRejoin();
   // A named room (a rejoin, ?room=) has its own mode, read from its id so the world is built for it (the military
   // island's rooms are base-N). `?military` quick-joins a room with the island, while it is being built.
   const playMode = params.get('play');
+  const rejoin = rejoinFor(takeRejoin(), params);
   if (rejoin) enter(rejoin.room, modeOfRoomId(rejoin.room), rejoin.resume);
   else if (params.has('room')) enter(params.get('room')!, modeOfRoomId(params.get('room')!));
   else if (params.has('military')) enter('', 'military');
