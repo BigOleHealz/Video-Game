@@ -109,14 +109,17 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
 
   // Aim at the body over the right shoulder, the same solve as the duel test. Hold fire while
   // another car is in the line (traffic passes; shooting it would leave wrecks in the way).
+  // The whole aim is one round trip into the page: on a slow runner each evaluate waits out a software-rendered frame,
+  // and five a poll left the aim stale for seconds at a time.
   /** What the shooter saw each poll, printed if the car never goes down. */
   const trail: string[] = [];
-  const aim = async () => {
-    const me = (await game(a, (g) => g.self))!;
-    const all = await game(a, (g) => (g as unknown as Debug).vehicles);
-    const c = all.find((v) => v.id === 1)!;
+  const aim = () => a.evaluate(() => {
+    const g = (window as unknown as { __game: Debug & { self: { x: number; z: number; health?: number } | null; wanted: { stars: number } | null } }).__game;
+    const me = g.self;
+    const c = g.vehicles.find((v) => v.id === 1);
+    if (!me || !c) return { health: -1, line: `me ${me ? 'ok' : 'none'} car ${c ? 'ok' : 'none'}` };
     const len = Math.hypot(c.x - me.x, c.z - me.z);
-    const blocked = all.some((v) => {
+    const blocked = g.vehicles.some((v) => {
       if (v.id === 1) return false;
       const along = ((v.x - me.x) * (c.x - me.x) + (v.z - me.z) * (c.z - me.z)) / len;
       const side = Math.abs((v.x - me.x) * (c.z - me.z) - (v.z - me.z) * (c.x - me.x)) / len;
@@ -124,20 +127,18 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
     });
     let yaw = Math.atan2(-(c.x - me.x), -(c.z - me.z));
     for (let i = 0; i < 3; i++) yaw = Math.atan2(-(c.x - (me.x + Math.cos(yaw) * 0.55)), -(c.z - (me.z - Math.sin(yaw) * 0.55)));
-    const pitch = Math.atan2(0.6 - 1.5, Math.hypot(c.x - me.x, c.z - me.z) - 1);
-    await a.evaluate(([y, p]) => {
-      const g = (window as unknown as { __game: Debug }).__game;
-      g.setYaw(y!);
-      g.setPitch(p!);
-    }, [yaw, pitch]);
-    await a.evaluate((down) => (window as unknown as { __game: Debug }).__game.press('Mouse0', down), !blocked);
-    trail.push(`me ${me.x.toFixed(1)},${me.z.toFixed(1)} car ${c.x.toFixed(1)},${c.z.toFixed(1)} hp ${c.health} ${blocked ? 'blocked' : 'firing'}`);
-  };
+    g.setYaw(yaw);
+    g.setPitch(Math.atan2(0.6 - 1.5, len - 1));
+    g.press('Mouse0', !blocked);
+    const line = `me ${me.x.toFixed(1)},${me.z.toFixed(1)} hp ${me.health ?? '?'} stars ${g.wanted?.stars ?? '-'} car ${c.x.toFixed(1)},${c.z.toFixed(1)} hp ${c.health} snaps ${g.snapshots} ${blocked ? 'blocked' : 'firing'}`;
+    return { health: c.health, line };
+  });
   await expect.poll(async () => {
-    await aim();
-    return (await car()).health;
+    const seen = await aim();
+    trail.push(seen.line);
+    return seen.health;
   }, { timeout: 30_000, intervals: [250] }).toBe(0).catch((e: unknown) => {
-    console.log(trail.filter((_, i) => i % 8 === 0).join('\n'));
+    console.log(trail.filter((_, i) => i % Math.max(1, Math.ceil(trail.length / 15)) === 0 || i === trail.length - 1).join('\n'));
     throw e;
   });
   await game(a, (g) => g.press('Mouse0', false));

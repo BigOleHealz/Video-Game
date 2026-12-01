@@ -74,6 +74,35 @@ describe('vehicle damage', () => {
     expect(room.snapshotVehicles()[0]).toMatchObject({ id: 1, health: 0, wrecked: true });
   });
 
+  it('a stalled client\'s held trigger fires every round it drew: inputs replayed together after a stall keep their own cadence', () => {
+    // Regression: a client rendering a frame every second or two sends its inputs in bursts, and the room replays up to
+    // MAX_INPUTS_PER_TICK of them a tick. The trigger's cooldown counted room ticks, so all but one round of each burst
+    // was dropped (the spec's shot Cheetah sat at 140 health for 30 s) though the client had fired and drawn every one.
+    const shoot = (burst: boolean): number => {
+      const { room, a, car } = scene();
+      stand(room, a.id, CAR.x - 0.55, CAR.z + 12);
+      room.step();
+      const fire = { moveX: 0, moveZ: 0, yaw: 0, pitch: Math.atan2(0.6 - 1.5, 12 - 2.3), buttons: Buttons.Fire };
+      const inputs = WEAPONS[0]!.interval * 6;
+      let seq = 0;
+      if (burst) {
+        // The client steps these inputs over the stall while none reach the room, then they all arrive at once.
+        for (let i = 0; i < inputs; i++) room.step();
+        room.receiveInputs(a.id, Array.from({ length: inputs }, () => ({ ...fire, seq: ++seq, view: room.tick })));
+        for (let i = 0; i < inputs; i++) room.step();
+      } else {
+        for (let i = 0; i < inputs; i++) {
+          room.receiveInputs(a.id, [{ ...fire, seq: ++seq, view: room.tick }]);
+          room.step();
+        }
+      }
+      return VEHICLE_HEALTH - car().health!;
+    };
+    const steady = shoot(false);
+    expect(steady).toBeCloseTo(WEAPONS[0]!.damage * 6);
+    expect(shoot(true)).toBeCloseTo(steady);
+  });
+
   it('a round low by a wheel pops that tyre; one through the door pops nothing, and a respawned wreck has whole tyres', () => {
     const { room, a, send, run, car } = scene();
     // A stands 10 m off the car's left side (it faces -Z), level with the front axle, and shoots at the tyre.
