@@ -11,7 +11,6 @@ import {
   isBoat,
   MAX_HEALTH,
   SEATED_HEAD,
-  SEATED_TORSO,
   seatCount,
   seatPoint,
   seatWorld,
