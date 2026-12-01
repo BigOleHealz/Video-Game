@@ -200,6 +200,8 @@ export interface CarState {
   boat?: boolean;
   /** Squashed flat under a tank: a wreck that never burned, so no fire or smoke. */
   crushed?: boolean;
+  /** The player's own car: a hard landing shakes the camera. */
+  own?: boolean;
 }
 
 /** Whether a vehicle gets the wheels' effects: tyre smoke, and white water thrown up as it ploughs through the sea. Not a boat. */
@@ -209,6 +211,9 @@ export function wheelEffects(c: Pick<CarState, 'boat'>): boolean {
 
 /** Wheel contact points in the car's frame (x right, z back), m, in Wheel bit order: FL, FR, RL, RR. */
 const WHEELS = [[-0.86, -1.21], [0.86, -1.21], [-0.86, 1.31], [0.86, 1.31]] as const;
+/** Coming down faster than this (m/s) onto its wheels is a landing worth a thud and dust; faster than LAND_SPARKS the floor hits the road. */
+const LAND_SPEED = 5;
+const LAND_SPARKS = 9;
 /** Above this road speed (m/s) a rim on the tarmac throws sparks. */
 const SPARK_SPEED = 7;
 
@@ -281,6 +286,8 @@ export class Effects {
   /** Flames owed to each burning aircraft (fractional, carried frame to frame). */
   private airFlames = new Map<number, number>();
   private lastY = new Map<number, number>();
+  /** Each car's height and vertical speed last frame, to catch it landing. */
+  private fall = new Map<number, { y: number; vy: number; t: number }>();
   private wet = new Map<number, number>();
   private tyreEmit = new Map<number, number>();
   private flatsSeen = new Map<number, number>();
@@ -292,6 +299,8 @@ export class Effects {
   private flameLight: { x: number; y: number; z: number; d: number } | null = null;
   /** Told when a car's tyre goes (world position of the wheel), for the bang. */
   onTyrePop?: (x: number, y: number, z: number) => void;
+  /** A car came down hard on its wheels (off a raised drawbridge leaf): how hard, m/s down. */
+  onLanding?: (x: number, y: number, z: number, impact: number) => void;
   private time = 0;
   private v = new THREE.Vector3();
   /** Explosions seen, for tests. */
@@ -822,6 +831,7 @@ export class Effects {
     if (wheels) {
       this.tyres(c, dt);
       this.rims(c, dt);
+      this.landing(c, dt);
     }
     // Crushed flat, it never caught fire.
     if (c.crushed) return;
@@ -1110,6 +1120,57 @@ export class Effects {
     return [c.x + cos * wx + sin * wz, c.z - sin * wx + cos * wz];
   }
 
+  /**
+   * A car coming down hard on its wheels: falling fast one frame, all but stopped the next. A thud and a puff of dust
+   * from under it; past what the springs soak, the sump and bumpers hit the road and throw sparks; the driver's camera
+   * jolts with it.
+   */
+  private landing(c: CarState, dt: number): void {
+    const y = c.y ?? 0;
+    const was = this.fall.get(c.id);
+    // The driven car moves at the simulation's tick, not every frame: its speed is read across the frames it held still.
+    if (was && y === was.y) {
+      was.t += dt;
+      return;
+    }
+    const vy = was ? (y - was.y) / Math.max(1e-3, was.t + dt) : 0;
+    // A jump in height (respawned, or the first frame) isn't a fall.
+    this.fall.set(c.id, { y, vy: Math.abs(vy) < 40 ? vy : 0, t: 0 });
+    if (!was || was.vy > -LAND_SPEED || vy < was.vy + LAND_SPEED * 0.6) return;
+    const impact = -was.vy;
+    this.onLanding?.(c.x, y, c.z, impact);
+    if (c.own) this.shake = Math.min(1, Math.max(this.shake, (impact - LAND_SPEED) / 14));
+    const sin = Math.sin(c.yaw);
+    const cos = Math.cos(c.yaw);
+    const speed = c.speed ?? 0;
+    const fwd = [-sin * speed, -cos * speed] as const;
+    // Dust off the road under the wheels.
+    for (let i = 0; i < this.count(6 + impact); i++) {
+      const [wx, wz] = this.wheelAt(c, i % 4);
+      const a = this.r() * Math.PI * 2;
+      const d = this.smoke.spawn();
+      Object.assign(d, { x: wx, y: y + 0.15, z: wz, vx: Math.cos(a) * 2.5 + fwd[0] * 0.4, vy: 0.4 + this.r() * 0.8, vz: Math.sin(a) * 2.5 + fwd[1] * 0.4, life: 0.7 + this.r() * 0.6, s0: 0.4, s1: 1.6, alpha: 0.35, lift: 0.2, drag: 2.5, spin: (this.r() - 0.5) * 2 });
+      d.c0.set(0x8c8378);
+      d.c1.set(0xb8b0a4);
+    }
+    if (impact < LAND_SPARKS) return;
+    // Bottomed out: sparks sprayed forward and out from the floor, more the harder it hit.
+    const n = this.count(Math.min(70, (impact - LAND_SPARKS) * 9 + 14));
+    for (let i = 0; i < n; i++) {
+      const along = (this.r() - 0.5) * 3.6;
+      const side = (this.r() - 0.5) * 1.6;
+      const f = this.fire.spawn();
+      const spread = (this.r() - 0.5) * 6;
+      Object.assign(f, {
+        x: c.x - sin * along + cos * side, y: y + 0.08, z: c.z - cos * along - sin * side,
+        vx: fwd[0] * (0.5 + this.r() * 0.4) + cos * spread, vy: 0.8 + this.r() * 2.4, vz: fwd[1] * (0.5 + this.r() * 0.4) - sin * spread,
+        life: 0.2 + this.r() * 0.35, s0: 0.1, s1: 0.03, alpha: 1, lift: -9.8, drag: 0.6, spin: 0, floor: y + 0.02,
+      });
+      f.c0.set(0xffe08a);
+      f.c1.set(0xff7a1a);
+    }
+  }
+
   /** A tyre that has just gone puffs out rubber dust; a rim on the road at speed throws sparks behind it. */
   private rims(c: CarState, dt: number): void {
     const flats = c.wrecked ? 0 : (c.flats ?? 0);
@@ -1167,6 +1228,7 @@ export class Effects {
     this.wreckAge.delete(id);
     this.airFlames.delete(id);
     this.lastY.delete(id);
+    this.fall.delete(id);
     this.wet.delete(id);
     this.wet.delete(-id - 1);
   }

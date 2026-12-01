@@ -20,6 +20,21 @@ export function lodRatios(triangles: number): number[] {
   return [1, 0.35, 0.1];
 }
 
+/**
+ * People get one more LOD than their triangle count calls for: the same mesh as the one before, with
+ * half-size textures, which the Low tier draws so a phone holds a quarter of the texture memory per person.
+ */
+export function modelLodRatios(id: string, triangles: number): number[] {
+  const ratios = lodRatios(triangles);
+  return id.startsWith('characters/') && ratios.length === 2 ? [...ratios, ratios[1]!] : ratios;
+}
+
+/** The largest texture edge, in px, baked into a model's LOD. */
+export function lodTextureSize(id: string, lod: number, maxTexture: number): number {
+  if (id.startsWith('characters/') && lod === 2) return Math.max(256, maxTexture >> 2);
+  return Math.max(256, maxTexture >> (lod >= 2 ? lod + 1 : lod));
+}
+
 export interface Manifest {
   version: 1;
   models: Record<string, { lods: { file: string; triangles: number; bytes: number }[] }>;
