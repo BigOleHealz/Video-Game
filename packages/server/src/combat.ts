@@ -124,6 +124,16 @@ import {
   rocketMeetsPerson,
   ROCKET_START,
   WATER_LEVEL,
+  closestApproach,
+  HELI_TARGET,
+  homeDirection,
+  isLocked,
+  lockTargets,
+  MISSILE_FUSE,
+  seekerFrame,
+  updateLock,
+  type Lock,
+  type LockTarget,
   type Rocket,
 } from '@game/shared';
 
@@ -153,6 +163,8 @@ export interface Arms {
   /** Flying: the tick the next rocket or missile may go, and how many have gone (they take the stations in turn). */
   nextRocket?: number;
   rocketsFired?: number;
+  /** Flying the F-35: what the missiles' seeker is on, and since when (homing.ts). */
+  lock?: Lock | null;
   /** In a tank: the tick the main gun is loaded again, and the coax machine gun's next round. */
   cannonReady?: number;
   coaxNext?: number;
@@ -223,7 +235,7 @@ export class Combat {
   /** The infected of Zombie Survival: shot, blasted and run over like anyone on foot, but killing one is no crime. */
   zombies?: Zombies;
   /** Aircraft (the police helicopter): shootable, traced after people and before walls. */
-  aircraft?: { trace(ray: Ray, reach: number, view: number): { id: number; t: number } | null; damage(id: number, amount: number, tick: number, attacker: number): void };
+  aircraft?: { trace(ray: Ray, reach: number, view: number): { id: number; t: number } | null; damage(id: number, amount: number, tick: number, attacker: number): void; snapshot?(): readonly { id: number; x: number; y: number; z: number; down?: boolean }[] };
   private swings: SwingEvent[] = [];
   /** Someone died holding a weapon they had picked up: it falls where they stood. */
   onDrop?: (weapon: number, x: number, y: number, z: number, tick: number) => void;
@@ -243,6 +255,7 @@ export class Combat {
   armory: Armory = 'testing';
   /** Rockets in the air, oldest first (rockets.ts). */
   private rockets: Rocket[] = [];
+  private lockCache: { tick: number; targets: LockTarget[] } | null = null;
   private nextRocket = 1;
 
   constructor(
@@ -294,10 +307,12 @@ export class Combat {
     const flying = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
     if (flying && isAircraft(flying) && flying.driver === id) {
       arms.driveBy = false;
+      this.seek(flying, input, tick, arms);
       this.aircraftGun(id, flying, input, tick, arms);
       this.aircraftRockets(id, flying, input, tick, arms);
       return;
     }
+    arms.lock = null;
     if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     // At the wheel the only gun is the sidearm, out of the window while aiming (drive-by.ts).
@@ -542,7 +557,25 @@ export class Combat {
     const shot = arms.rocketsFired ?? 0;
     arms.rocketsFired = shot + 1;
     const ray = aircraftLaunch(v, launcher, input.yaw, input.pitch ?? 0, shot);
-    this.putRocket({ id: 0, shooter: id, x: ray.ox, y: ray.oy, z: ray.oz, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick, kind: launcher.kind, vehicle: v.id }, ray.ox, ray.oz, tick);
+    // Locked on: the missile goes after its target.
+    const homing = launcher.kind === RocketKind.Missile && isLocked(arms.lock ?? null, tick) ? { target: arms.lock!.target, born: tick } : {};
+    this.putRocket({ id: 0, shooter: id, x: ray.ox, y: ray.oy, z: ray.oz, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick, kind: launcher.kind, vehicle: v.id, ...homing }, ray.ox, ray.oz, tick);
+  }
+
+  /** The F-35's seeker, each input: holds a lock while the aim stays on it, or picks up what the aim is on. */
+  private seek(v: VehicleState, input: InputCommand, tick: number, arms: Arms): void {
+    if (aircraftLauncher(v)?.kind !== RocketKind.Missile || v.health === 0) {
+      arms.lock = null;
+      return;
+    }
+    const frame = seekerFrame(v, input.yaw, input.pitch ?? 0);
+    arms.lock = updateLock(arms.lock ?? null, frame.origin, frame.aim, frame.nose, this.lockables(tick), v.id, tick);
+  }
+
+  /** Everything a missile can lock this tick (worked out once a tick, and only when someone needs it). */
+  private lockables(tick: number): readonly LockTarget[] {
+    if (this.lockCache?.tick !== tick) this.lockCache = { tick, targets: lockTargets(this.sim.vehicles.values(), this.aircraft?.snapshot?.() ?? []) };
+    return this.lockCache.targets;
   }
 
   /** An aircraft hit something: crash damage, and a burning one that hits anything hard goes up at once. */
@@ -611,6 +644,19 @@ export class Combat {
       const step = rocketSpeed(r) * TICK_DT;
       // Launched this tick: it starts at the tube.
       const from = tick - 1 < r.tick ? { x: r.x, y: r.y, z: r.z } : rocketAt(r, tick - 1);
+      // A homing missile turns after its target, and its launch moves up to here so the wire still places it.
+      const target = r.target !== undefined ? this.lockables(tick).find((t) => t.id === r.target) : undefined;
+      if (target) {
+        const d = homeDirection({ x: r.dx, y: r.dy, z: r.dz }, from, target, rocketSpeed(r), TICK_DT);
+        r.born ??= r.tick;
+        r.x = from.x;
+        r.y = from.y;
+        r.z = from.z;
+        r.dx = d.x;
+        r.dy = d.y;
+        r.dz = d.z;
+        r.tick = tick - 1;
+      }
       let reach = step;
       // An aircraft's own rockets leave from inside its box, and a shell its own tank's hull (the barrel can reach back
       // over the deck): they pass through. Aircraft rockets also fly over the bay's invisible edge walls.
@@ -626,12 +672,19 @@ export class Combat {
       }
       const person = rocketMeetsPerson(r, from, reach, people.filter((t) => this.alive(t.id)), r.shooter);
       if (person) reach = person.t;
-      const air = this.aircraft?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach, tick) ?? null;
+      let air = this.aircraft?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach, tick) ?? null;
       if (air) reach = air.t;
-      const hit = air || person || wall || reach < step - 1e-6;
-      if (!hit && tick - r.tick < rocketLife(r)) continue;
+      // The proximity fuse: passing close enough to its target sets a homing missile off beside it.
+      const near = target ? closestApproach(from, { x: r.dx, y: r.dy, z: r.dz }, reach, target) : null;
+      const fused = !!near && near.distance < MISSILE_FUSE;
+      if (fused) {
+        reach = near!.t;
+        if (target!.id >= HELI_TARGET) air = { id: target!.id - HELI_TARGET, t: reach };
+      }
+      const hit = air || person || wall || fused || reach < step - 1e-6;
+      if (!hit && tick - (r.born ?? r.tick) < rocketLife(r)) continue;
       // Just short of what it hit, so the blast is on this side of a wall.
-      const back = Math.max(0, reach - 0.25);
+      const back = fused ? reach : Math.max(0, reach - 0.25);
       this.rockets.splice(i--, 1);
       if (air) this.aircraft!.damage(air.id, BLAST_VEHICLE_DAMAGE, tick, r.shooter);
       // A shell slams into what it hits before it bursts.
