@@ -349,22 +349,31 @@ test('pedestrians walk the sidewalks and both players see the same people', asyn
 
 // The ped-kill test's own server: police on, no traffic, and a civilian at a fixed post (PED_AT) 6 m up the sidewalk
 // from the spawn, so the shot is the same every run whatever earlier tests did to the shared server's streets.
-const PED_PORT = 8812;
-const PED_SERVER = `http://127.0.0.1:${PED_PORT}`;
 let pedServer: ChildProcess | undefined;
-async function startPedServer(): Promise<void> {
-  // A fresh one each run (--repeat-each): the last run's civilian is dead.
-  await stopPedServer();
-  pedServer = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PED_PORT), POLICE_ON: '1', TRAFFIC: '0', PEDS: '12', MARINE: '0', PED_AT: '6.5,30,3.14' }, stdio: 'ignore' });
-  await expect.poll(async () => (await fetch(`${PED_SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
+/** Starts the server on a free port (a fresh one each run, so a server left from an earlier run can't answer) and returns its URL. */
+async function startPedServer(): Promise<string> {
+  const port = await new Promise<number>((resolve) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      probe.close(() => resolve(typeof address === 'object' && address ? address.port : 0));
+    });
+  });
+  const url = `http://127.0.0.1:${port}`;
+  // Its own process group, so stopping it takes pnpm, tsx and the server under them together.
+  pedServer = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(port), POLICE_ON: '1', TRAFFIC: '0', PEDS: '12', MARINE: '0', PED_AT: '6.5,30,3.14' }, stdio: 'ignore', detached: true });
+  await expect.poll(async () => (await fetch(`${url}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
+  return url;
 }
-async function stopPedServer(): Promise<void> {
-  if (!pedServer) return;
-  pedServer.kill('SIGTERM');
+test.afterEach(() => {
+  if (pedServer?.pid) {
+    try {
+      process.kill(-pedServer.pid, 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
+  }
   pedServer = undefined;
-  await expect.poll(async () => (await fetch(`${PED_SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 30_000, intervals: [250] }).toBe(false);
-}
-test.afterAll(stopPedServer);
+});
 
 test('killing a pedestrian brings a wanted star, an officer and a bag of cash both players see', async ({ browser }) => {
   // Two joins, a kill, an officer and a walk: each wait has its own timeout, and together they can run past the default 60 s.
@@ -380,10 +389,10 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   // Both join, and B has finished loading, before A goes hunting. B used to join once the officers were on A, but a
   // software-rendered join can take 20 s or more, and the officers shoot a suspect who stands still: A was shot dead
   // while B loaded (dying clears the stars and stands the police down), leaving A 'clear' with no officers for B to see.
-  await startPedServer();
+  const server = await startPedServer();
   // A server of its own: a page's first join to it can take longer than to the warm shared one.
-  await join(a, PED_SERVER, 90_000);
-  await join(b, PED_SERVER, 90_000);
+  await join(a, server, 90_000);
+  await join(b, server, 90_000);
   await expect.poll(() => game(b, (g) => (g as unknown as { pedsDrawn: number }).pedsDrawn), { timeout: 30_000 }).toBeGreaterThan(0);
   // Then B's page is frozen (no scripts, no frames; its socket stays open) while A hunts: even a small second client
   // rendering took enough of the runner that A's rounds missed for the whole 45 s (#260's first runs). B thaws once
