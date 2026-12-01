@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
-import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
+import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -89,16 +89,19 @@ import { blastParts, Dismember, DISMEMBER, zonePart } from './dismember';
 import { MESS_PELLETS, MESS_RANGE, Wounds, WOUNDS } from './wounds';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { Gibs, KillDirector } from './shark-kill';
+import { drawBurst, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-life/sea-gore';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { ViewShadowTest } from './shadow-casters';
 import { orbitPosition } from './orbit-camera';
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-styles';
+import { carToWorld, doorReach, EntryBlend, JackClock, JackThrows, pullDoorShut, thiefPose } from './carjack-view';
 import { PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { AircraftPanel, type AircraftKind } from './aircraft-controls';
 import { AircraftView, type AircraftBlast, type AircraftPose, type WreckPiece } from './aircraft-view';
+import type { BoatWreckPiece, DeckFire, Slick } from './marine';
 import { LockHud } from './lock-hud';
 import { ArmorView, type ArmorPose } from './armor-view';
 import { TankRide } from './tank-ride';
@@ -721,6 +724,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(reefLife.group);
   const wetness = new Wetness();
   const boatPoses: VehicleSnapshot[] = [];
+  /** The boats as drawn: the snapshot's, with any screenshot override (debug.boatPose) on top. */
+  const withBoatPose = (poses: VehicleSnapshot[]): VehicleSnapshot[] => (Object.keys(debug.boatPose).length ? poses.map((b) => (debug.boatPose[b.id] ? { ...b, ...debug.boatPose[b.id] } : b)) : poses);
   /** The military aircraft drawn this frame (ours where prediction puts it). */
   const aircraftPoses: AircraftPose[] = [];
   /** How far above its feet a person in the water is drawn: the swim clips put the waterline at the root. */
@@ -753,6 +758,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   loadFleet(0);
   const carPoses: CarPose[] = [];
+  /** Carjacks as drawn (door, driver and thief all run off it), the thieves this frame (with how far they've sat), and the blend into the seat. */
+  const jackClock = new JackClock(JACK_TICKS * TICK_DT);
+  const jackers = new Map<number, number | null>();
+  const entryBlend = new EntryBlend();
+  const jackAt = new THREE.Vector3();
+  /** Each drawn jack's progress last frame (to catch the throw), and the throws people tumble out with. */
+  const jackWas = new Map<number, number>();
+  const jackThrows = new JackThrows();
   const carView = new ViewShadowTest();
   /** Debug: draw no cars, drivers or people, so the perf check can count the rest of the world on its own. */
   let hideTraffic = false;
@@ -821,6 +834,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (event === 'splash') fx.splash(x, z, Math.min(1.4, 0.4 + size * 0.1));
     else if (event === 'bounce' || event === 'land') fx.pieceImpact(x, y, z, size);
   };
+  // A boat going up: a fireball low over the water and a plume of spray, on top of the server's blast. Its pieces
+  // (the cabin top, the mast, the engines) come down on the water or a dock; its deck, its slick and its pieces burn.
+  marine.onBreakup = (e) => fx.boatBlast(e, camera);
+  marine.onPiece = aircraftView.onPiece;
+  marine.ground = (x, y, z) => groundUnder(x, y, z, 0);
+  marine.water = (x, z) => !onLandOrWall(layout.lands, x, z);
+  const deckFires: DeckFire[] = [];
+  const slicks: Slick[] = [];
+  const boatPieces: BoatWreckPiece[] = [];
+  /** A boat wreck's fires this frame: along its deck, on the slick round it, and on its broken-off pieces. */
+  const burnBoats = (dt: number): void => {
+    for (const f of marine.deckFires(deckFires)) fx.deckFire(f, dt);
+    for (const sl of marine.slicks(slicks)) fx.slickFire(sl, dt);
+    for (const piece of marine.pieces(boatPieces)) fx.burningPiece(piece, dt);
+  };
   /** The base's Humvees and tank (armor.ts): their own view, with the tank's turret, gun and tracks. */
   const armorView = new ArmorView(haveAssets ? assets : null, placeholderMaterial, profile.tier === 'high' ? 0 : 1, profile.tier !== 'low', carGroundTilt);
   world.scene.add(armorView.group);
@@ -848,6 +876,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     return seat.launch;
   };
   pedView.ragdolls = ragdolls;
+  pedView.launch = (x, z) => (jackThrows.size ? jackThrows.near(x, z, performance.now() / 1000) : null);
+  drivers.thrownOut = (id) => jackThrows.taken(id);
   // A car knocking someone down: a thud from the spot, and a jolt through the camera if it's the car we're driving.
   ragdolls.onCarHit = (car, x, z, speed) => {
     audio.personHit({ x, y: 1, z }, speed);
@@ -1102,8 +1132,27 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   }
   // Shark kills: blood pulses, limbs torn off and gibs drifting down (full gore), the same on every client.
   const kills = new KillDirector(goreSetting === 'off' ? null : goreSetting === 'reduced' ? 'reduced' : 'full');
-  const gibs = goreSetting === 'full' ? new Gibs(profile.tier === 'low' ? 10 : 28, (x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT)) : null;
+  // (Room enough for a sea animal blown apart too: its guts float up and lie at the surface.)
+  const gibs = goreSetting === 'full' ? new Gibs(profile.tier === 'low' ? 36 : 90, (x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT)) : null;
   if (gibs) world.scene.add(gibs.mesh);
+  // Sharks, dolphins and manatees blown apart by guns and blasts: blood, guts floating up, the same on every client.
+  const seaGore = new SeaGore();
+  const seaGoreLevel: SeaGoreLevel = goreSetting === 'off' ? null : goreSetting === 'reduced' ? 'reduced' : 'full';
+  const seaGoreSinks: SeaGoreSinks = {
+    blood: (x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT),
+    chunks: (x, y, z, count, size, look) => gibs?.burst(x, y, z, count, size, look),
+    splash: (x, z, size) => fx.splash(x, z, size),
+  };
+  // A feeding frenzy: white water where a shark thrashes at the surface, and its jaws take what floats in the blood.
+  seaLife.onChurn = (x, z, size) => {
+    fx.thrash(x, z, size);
+    if (goreSetting !== 'off') fx.blood(x, WATER_LEVEL - 0.12, z, size, BAY_CURRENT);
+  };
+  seaLife.onSnap = (x, y, z) => {
+    if (gibs && gibs.eat(x, y, z, 1.3) > 0) fx.blood(x, y, z, 0.6, BAY_CURRENT);
+  };
+  /** The sea life as last drawn, for bullets the server traced into an animal. */
+  let drawnAnimals: readonly MarineSnapshot[] = [];
   const killAt = new THREE.Vector3();
   const tornAt = new THREE.Vector3();
   // Speargun hits bleed into the water for everyone (a trail behind a wounded animal); none with gore off.
@@ -1353,6 +1402,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           // A traffic driver shot through the glass: blood in the cabin, and a head gone with a killing headshot.
           fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
           if (shot.car !== undefined && shot.sever && shot.head) drivers.behead(shot.car);
+        } else if (gore && !shot.target && waterBlood.bullet(shot.to[0], shot.to[1], shot.to[2], drawnAnimals)) {
+          // Into a shark, dolphin or manatee: blood in the water, and a trail behind it.
         } else if (gore && !shot.target) {
           // The server traces only the living: a round through a body lying in the street is ours to find.
           const dead = ragdolls.traceDead(shot.from, shot.to);
@@ -2016,6 +2067,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** For screenshots: draws these cars at these poses instead of where the server has them (replaying a recorded tumble frame by frame). */
     /** Poses forced onto aircraft by id, for screenshots (a recorded fall replayed frame by frame). */
     aircraftPose: {} as Record<number, Partial<VehicleSnapshot>>,
+    /** Overrides on a boat's pose as drawn (e.g. `{ wrecked: true, wreckAge: 0 }` blows it up locally), for screenshots. */
+    boatPose: {} as Record<number, Partial<VehicleSnapshot>>,
+    /** How many boat-wreck fires burn this frame (deck fires, slicks, pieces), for tests. */
+    boatFires: () => ({ deck: deckFires.length, slicks: slicks.length, pieces: boatPieces.length }),
+    /** Steps the boats (a wreck breaking up, its pieces flying, floating and burning) and the effects on by `seconds` in sixtieths. */
+    boatAdvance: (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        marine.update(withBoatPose(boatPoses), 1 / 60, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : { x: camera.position.x, z: camera.position.z });
+        burnBoats(1 / 60);
+        fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
+      }
+    },
     carPose: {} as Record<number, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; wrecked?: boolean; vy?: number }>,
     get roof() { return fleet.roof; },
     /** Each fleet's roof top in its car's frame (road at y = 0), for checking that seated heads clear it. */
@@ -2031,6 +2094,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get aircraft() { return aircraftPoses; },
     /** The F-35 pilot's missile seeker: what it's on, and 0 searching, 1 acquiring, 2 locked. */
     get seeker() { return { target: lockHud.target, state: lockHud.state, incoming: lockHud.incoming }; },
+    /** Screenshots: draw us carjacking car `car` (an extra car, say) at progress `u` (0..1), or null. */
+    jack: null as { car: number; u: number } | null,
+    /** Cars whose driver is being hauled out this frame (tests). */
+    get hauling() { return drivers.hauling; },
+    /** Carjack throws waiting for someone to go down near them. */
+    get jackThrows() { return jackThrows.size; },
+    /** Where person `id` is drawn (feet), or null. */
+    drawnAt: (id: number) => { const v = drawnAt(id); return v ? { x: v.x, y: v.y, z: v.z } : null; },
     /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
     extraCars: [] as CarPose[],
     /** Tests and screenshots: hold every drawbridge open in this client's drawing and physics (the server's schedule aside). */
@@ -2296,6 +2367,28 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     aircraftPoses.length = 0;
     armorPoses.length = 0;
     const seenCars = new Set<number>();
+    // Carjacks under way: each car being pulled open, by whom and how far (ours from prediction, so it starts on time).
+    const jackTargets = new Map<number, { thief: number; u: number }>();
+    for (const p of remotes) {
+      const u = jackPull(p);
+      if (u !== null && p.jack) jackTargets.set(p.jack, { thief: p.id, u });
+    }
+    const ownJack = predictor?.state ? jackPull(predictor.state) : null;
+    if (ownJack !== null && predictor?.state?.jack) jackTargets.set(predictor.state.jack, { thief: playerId, u: ownJack });
+    if (debug.jack) jackTargets.set(debug.jack.car, { thief: playerId, u: debug.jack.u });
+    jackClock.update(jackTargets, frameDt);
+    // The driver is thrown as a jack passes JACK_EJECT: whoever the server puts there tumbles out with the shove.
+    for (const j of jackClock.live()) {
+      if ((jackWas.get(j.car) ?? 1) < JACK_EJECT && j.u >= JACK_EJECT) {
+        const v = vehicles.find((c) => c.id === j.car) ?? debug.extraCars.find((c) => c.id === j.car);
+        if (v) {
+          const e = jackEject({ x: v.x, z: v.z, yaw: v.yaw, speed: v.speed ?? 0 });
+          jackThrows.add(j.car, e.x, e.z, e.vx, e.vz, now / 1000);
+        }
+      }
+      jackWas.set(j.car, j.u);
+    }
+    for (const id of jackWas.keys()) if (!jackClock.get(id)) jackWas.delete(id);
     for (const v of vehicles) {
       seenCars.add(v.id);
       const predicted = v.id === driving ? sim.vehicles.get(driving) : undefined;
@@ -2325,9 +2418,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         armorPoses.push({ id: v.id, model: v.model ?? 0, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, speed: v.speed, spin: v.spin, wheel: wheelAngle(v), wrecked: v.wrecked, ...(v.turret !== undefined ? { turret: v.turret } : {}), ...(v.gun !== undefined ? { gun: v.gun } : {}) });
         continue;
       }
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, ...(v.crushed ? { crushed: true, crush: v.crush ?? 0 } : {}), driven: !!v.driver, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}), ...(v.glass ? { glass: v.glass } : {}), ...(v.slumped ? { slumped: true } : {}), ...debug.carPose[v.id] });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, ...(v.crushed ? { crushed: true, crush: v.crush ?? 0 } : {}), driven: !!v.driver, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}), ...(v.glass ? { glass: v.glass } : {}), ...(v.slumped ? { slumped: true } : {}), ...(jackClock.door(v.id) > 0 ? { door: jackClock.door(v.id) } : {}), ...(jackClock.get(v.id) ? { jack: jackClock.get(v.id)!.u } : {}), ...debug.carPose[v.id] });
     }
-    for (const c of debug.extraCars) carPoses.push(c);
+    // Drawn test cars play a debug jack too (door and driver), unless the test sets them itself.
+    for (const c of debug.extraCars) carPoses.push(jackClock.get(c.id) && c.door === undefined ? { ...c, door: jackClock.door(c.id), jack: jackClock.get(c.id)!.u } : c);
     for (const id of fxSeen) if (!seenCars.has(id)) {
       fx.forget(id);
     }
@@ -2671,6 +2765,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }
     }
     seaLife.update(animals, camera, frameDt, estimatedTick - INTERP_DELAY_TICKS);
+    drawnAnimals = animals;
+    for (const e of seaGore.step(animals, camera.position.x, camera.position.y, camera.position.z)) {
+      drawBurst(e, seaGoreSinks, seaGoreLevel, profile.tier === 'low' ? 10 : 22, goreSettings?.spray ?? 1);
+    }
     waterBlood.update(frameDt, animals);
     reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position);
     birds.frame(estimatedTick - INTERP_DELAY_TICKS, camera.position, frameDt);
@@ -2825,7 +2923,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     for (const p of remotes) if (p.vehicle && avatars.get(p.id)?.visible) seatIn(p.id, p.vehicle, p.health <= 0, p.seat ?? 0);
     if (inside && avatars.get(playerId)?.visible) seatIn(playerId, inside, !!selfSnap && selfSnap.health <= 0, predictor?.state?.seat ?? 0);
     // The seated clips: with the jump clips, or as soon as anyone takes the controls of a vehicle.
-    if (haveAssets && !seatAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || !!predictor?.state?.vehicle || remotes.some((p) => p.vehicle !== 0))) {
+    if (haveAssets && !seatAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || !!predictor?.state?.vehicle || remotes.some((p) => p.vehicle !== 0) || jackClock.size > 0)) {
       seatAnimsRequested = true;
       void assets.clipSet(SEAT_CLIPS).then((set) => {
         if (!set) return;
@@ -2833,8 +2931,25 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         for (const loco of locomotion.values()) loco.addSeatClips(set.clips);
       }).catch((e: unknown) => console.warn('seat clips failed to load', e));
     }
-    const pulls = new Map<number, number | null>(remotes.map((p) => [p.id, jackPull(p)]));
-    if (predictor?.state) pulls.set(playerId, jackPull(predictor.state));
+    // Carjackers: walked through the beats round the door in the car's frame, the pull clip timed to the haul, and into
+    // the seat once their weight goes onto it (the seated pose blended in from how they stood at the sill).
+    const pulls = new Map<number, number | null>();
+    jackers.clear();
+    for (const j of jackClock.live()) {
+      const avatar = avatars.get(j.thief);
+      const car = carPoses.find((c) => c.id === j.car);
+      if (!avatar?.visible || !car || modes.get(j.thief) === 'limp') continue;
+      const f = styleIndexFor(car.id, car.police, profile.carStyles);
+      const style = stylesFor(profile.carStyles)[fleets[f]!.loaded ? f : 0]!;
+      const pose = thiefPose(j.u, driverFit(style));
+      jackers.set(j.thief, pose.sit);
+      pulls.set(j.thief, pose.pull);
+      carToWorld(car, pose.x, pose.z, jackAt);
+      avatar.position.set(jackAt.x, avatar.position.y, jackAt.z);
+      avatar.rotation.y = car.yaw + pose.yaw;
+      if (pose.sit !== null && !seatings.has(j.thief)) seatIn(j.thief, j.car);
+    }
+    for (const [id, avatar] of avatars) if (!jackers.has(id)) entryBlend.drop(avatar);
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
       loco.hoop = hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
@@ -2854,9 +2969,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       loco.party = sipping ? 'drink' : null;
       if (avatar) drinkView.update(id, avatar, sipping, frameDt);
       loco.doorPull = pulls.get(id) ?? null;
+      // Standing at the sill: held, to blend from once they sit.
+      if (avatar && jackers.has(id) && jackers.get(id) === null) entryBlend.hold(avatar);
       const diver = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       loco.dive = diver ? divePose(diver) : null;
-      loco.pullSeconds = JACK_TICKS * TICK_DT;
+      loco.pullSeconds = JACK_EJECT * JACK_TICKS * TICK_DT;
       const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       // A fall shows the jump's air loop (past its take-off), and its landing.
       loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : jumper && isFalling(jumper) ? FALL_AIR + (underCanopy(jumper) ? 0.5 : (jumper.move ?? 0) * TICK_DT) : null;
@@ -2908,6 +3025,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       else if (myBall >= 0) weapons.ball(playerId, mine, myBall);
       else weapons.remove(playerId);
     } else if (!(seatings.has(playerId) && drivingBy())) weapons.remove(playerId);
+    // Both hands on the door and the driver: no gun.
+    for (const id of jackers.keys()) weapons.remove(id);
     weapons.update(frameDt);
     for (const p of remotes) {
       const avatar = avatars.get(p.id);
@@ -3050,7 +3169,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Hulls are drawn round the viewer: the screenshot camera's target when it's set, like the streamed cells.
     tankRide.apply(armorPoses, carPoses, frameDt);
     armorView.update(armorPoses, frameDt);
-    marine.update(boatPoses, frameDt, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : target);
+    marine.update(withBoatPose(boatPoses), frameDt * debug.fxSpeed, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : target);
+    burnBoats(frameDt * debug.fxSpeed);
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(shownCars, camera, now / 1000);
     carLights.setNight(world.night);
@@ -3075,6 +3195,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const m = st.armor ? armorView.seatFrame(st.vid, seatMatrix) : st.car ? fleet.bodyMatrix(st.car, seatMatrix) : st.air ? aircraftView.matrixOf(st.vid, seatMatrix) : marine.matrixOf(st.vid, seatMatrix);
       if (!m) continue;
       seatAvatar(avatar, st.seat, m, st.steer, st.roof, st.dead);
+      // Still dropping into the seat of a car they've just pulled the driver out of.
+      const sitting = jackers.get(id);
+      if (sitting !== undefined && sitting !== null) entryBlend.blend(avatar, sitting);
+      // Then reaching out for the door and pulling it shut behind them.
+      const jacked = st.car && sitting !== undefined ? jackClock.get(st.car.id) : null;
+      if (jacked && st.car) {
+        const f = styleIndexFor(st.car.id, st.car.police, profile.carStyles);
+        const fl = fleets[fleets[f]!.loaded ? f : 0]!;
+        pullDoorShut(avatar, m, fl.hinge, fl.style.door, jackClock.door(st.car.id) * DOOR_SWING, doorReach(jacked.u));
+      }
       // The sidearm out of the window, over the hands on the wheel.
       if (id === playerId) {
         if (drivingBy()) weapons.driveBy(id, avatar, input.yaw, input.pitch, frameDt);
@@ -3157,7 +3287,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     bankView?.setNight(world.night);
     bay?.update(camera);
     // Keep the bay out of the hulls afloat (a sinking one fills).
-    bay?.setHulls(boatPoses.filter((v) => !v.wrecked).map(waterlineFootprint), camera.position);
+    bay?.setHulls(withBoatPose(boatPoses).filter((v) => !v.wrecked || marine.afloatWreck(v.id)).map(waterlineFootprint), camera.position);
     causeway?.setNight(world.night);
     baseView?.setNight(world.night);
     // The drawbridges' leaves where the prediction has them (the own car drives on them), the gates on game time.

@@ -181,6 +181,11 @@ export const CRASH_DAMAGE_PER_MS = 2.6;
 export const BURN_TICKS = 120;
 /** A wreck is replaced at its spawn after this long (30 s). */
 export const WRECK_RESPAWN_TICKS = 900;
+/**
+ * A boat's wreck lasts longer (45 s): it burns afloat, listing, for about ten seconds, goes down over the next
+ * fifteen, and its slick burns out on the water after it. Then it's back at its berth, or a patrol boat is cleared.
+ */
+export const BOAT_WRECK_TICKS = 1350;
 /** A car moving faster than this hurts people it drives through. */
 export const RUNOVER_SPEED = 4;
 export const RUNOVER_DAMAGE_PER_MS = 4.5;

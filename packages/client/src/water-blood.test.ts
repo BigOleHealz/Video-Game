@@ -52,3 +52,18 @@ describe('WaterBlood', () => {
     expect(off.puffs).toEqual([]);
   });
 });
+
+describe('WaterBlood bullets', () => {
+  it('bleeds where a round went into a drawn animal, and trails it', () => {
+    const { blood, puffs } = record();
+    const shark: Animal = { id: 2, x: 10, y: -3, z: 0 };
+    expect(blood.bullet(30, -3, 0, [shark])).toBe(false);
+    expect(blood.bullet(11.2, -2.8, 0, [shark])).toBe(true);
+    expect(puffs).toHaveLength(1);
+    expect(blood.trailing).toBe(1);
+    // With gore off it still counts as the animal's (nothing else happens to the round), but draws nothing.
+    const off = record(null);
+    expect(off.blood.bullet(11.2, -2.8, 0, [shark])).toBe(true);
+    expect(off.puffs).toHaveLength(0);
+  });
+});

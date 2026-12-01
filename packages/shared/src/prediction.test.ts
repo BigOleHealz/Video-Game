@@ -3,7 +3,8 @@ import { TICK_DT } from './constants';
 import { Buttons } from './movement';
 import { initPhysics } from './physics';
 import { Predictor } from './prediction';
-import { jackPull, JACK_APPROACH_TICKS, JACK_TICKS, Simulation, type SimPlayer } from './sim';
+import { jackPull, JACK_APPROACH_TICKS, Simulation, type SimPlayer } from './sim';
+import { JACK_TICKS } from './carjack';
 import { MAINLAND } from './world/mainland';
 import type { InputCommand } from './input';
 
