@@ -42,6 +42,12 @@ export const SOUNDS: Record<string, SoundSource> = {
   rocket: { files: n('weapons', 'rocket', 1), gain: 1.2 },
   /** The flamethrower's roar while it sprays, a seamless loop (Nox_Sound, credited under ambience). */
   flamethrower: { files: ['ambience/flamethrower'], gain: 1.6 },
+  /** One round of an aircraft's gun (the Apache's 30 mm chain gun, the F-35's cannon): a heavy machine gun's report, played pitched down, once per round at the gun's real rate. `-far` is its long distant take. */
+  turret: { files: n('weapons', 'turret', 5), gain: 1.8 },
+  'turret-far': { files: n('weapons', 'turret-far', 1), gain: 1.3 },
+  /** Where a round lands: in dirt or concrete, and in a body. */
+  'bullet-ground': { files: n('impacts', 'bullet-ground', 6), gain: 1.4 },
+  'bullet-body': { files: n('impacts', 'bullet-body', 4), gain: 1.3 },
   'bullet-flyby': { files: n('impacts', 'bullet-flyby', 6) },
   'bullet-metal': { files: n('impacts', 'bullet-metal', 4) },
   'bullet-glass': { files: n('impacts', 'bullet-glass', 3), gain: 1.2 },

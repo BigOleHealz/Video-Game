@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
-import { LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
+import { CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -10,6 +10,8 @@ import { BirdsView } from './birds-view';
 import { holdsSpeargun, Spears } from './speargun';
 import { GearUi } from './gear-ui';
 import { ScubaView } from './scuba-view';
+import { ChuteView } from './chute-view';
+import { chutePrompt, underCanopy, flared } from './chute-prompt';
 import { buildDocks } from './dock-view';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
@@ -33,9 +35,11 @@ import { DiveView, divePose, divePrompt } from './dive-view';
 import { PromptLine } from './prompt-line';
 import { TreasureView } from './treasure-view';
 import { DockUi, rentalBerths } from './dock-ui';
+import { CHUTE_LOOK } from './chute-prompt';
 import { jumpInPrompt } from './jump-prompt';
 import { CasinoForecourtView } from './casino-forecourt';
 import { ClubLuceroView } from './club-lucero';
+import { LanternCafeView } from './lantern-cafe';
 import { ClubInteriorView } from './club-interior';
 import { CasinoGardenView } from './casino-garden';
 import { CasinoTerraceView } from './casino-terrace';
@@ -123,6 +127,7 @@ import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
 import { GameAudio } from './audio/game-audio';
+import type { AircraftGunner } from './audio/aircraft-guns';
 import type { RocketSound } from './audio/rockets';
 import { rotorLoad } from './audio/rotors';
 import { Marine, waterlineFootprint } from './marine';
@@ -133,6 +138,7 @@ import { AmbientFish } from './reef/ambient-fish';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
+import { downloadWorld, setupOfflineCache } from './offline/register';
 /** Ragdoll parts that are the trunk: a round through a corpse there bleeds, but takes nothing off. */
 const TORSO_PARTS = new Set(['pelvis', 'abdomen', 'chest']);
 
@@ -415,6 +421,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const clubLucero = new ClubLuceroView(profile.tier !== 'low');
   world.scene.add(clubLucero.group);
   disposers.push(() => clubLucero.dispose());
+  // Caffè Lanterna on Lantern Point (shared world/lantern-cafe.ts), where the layout has it.
+  const lanternCafe = layout.buildings.some((b) => b.id === CAFE.id && b.open) ? new LanternCafeView(profile.tier !== 'low') : null;
+  if (lanternCafe) {
+    world.scene.add(lanternCafe.group);
+    disposers.push(() => lanternCafe.dispose());
+  }
   // Inside the club (where the layout has it walk-in): the room, its dancers and patrons, built as you come near.
   const clubInterior = layout.buildings.some((b) => b.id === LUCERO.id && b.open)
     ? new ClubInteriorView(haveAssets ? assets : null, { lights: profile.tier === 'low' ? 0 : 3, tier: profile.tier === 'low' ? 0 : profile.tier === 'medium' ? 1 : 2, textureSize: profile.kitTextureSize, lod: profile.tier === 'low' ? 1 : 0, environment: { load: () => interiorLight.load('music-hall'), intensity: profile.tier === 'low' ? CLUB_ENV_LOW : CLUB_ENV } })
@@ -579,6 +591,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     locomotion.delete(id);
     weapons.remove(id);
     scubaView.remove(id);
+    chuteView.remove(id);
     wetness.remove(id);
     // The rig is a clone of the shared player model: without this the renderer kept every player who ever left (and
     // our own old body after a frozen page came back as a new player), skeleton and all.
@@ -810,6 +823,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Gear: the dive desk's scuba set, its on/off switch, and the tank and mask on whoever wears one. */
   const gearUi = new GearUi((action, item) => connection.sendGear(action, item), detectTouch(location.search));
   const scubaView = new ScubaView();
+  /** Parachutes: the canopy and lines on whoever is under one. */
+  const chuteView = new ChuteView(world.scene);
+  const chuteLine = new PromptLine();
+  disposers.push(() => chuteLine.dispose());
   const marketView = new MarketView(profile.tier !== 'low');
   world.scene.add(marketView.group);
   /** Harbor Key basketball: the court and its ball, and the scoreboard, meter and prompts. */
@@ -1272,7 +1289,19 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         if (at) audio.meleeHit(weapon, at, s.kind === 'vehicle');
         if (s.kind === 'person') flinch(s.target);
       }
-      audio.snapshot(snapshot, playerId);
+      // Pilots firing an aircraft's gun: their rounds sound like it (and drift with it), not like the carbine in their hands.
+      let gunners: Map<number, AircraftGunner> | undefined;
+      if (snapshot.shots.length) {
+        for (const shot of snapshot.shots) {
+          if (gunners?.has(shot.shooter)) continue;
+          const vid = snapshot.players.find((p) => p.id === shot.shooter)?.vehicle;
+          const craft = vid ? snapshot.vehicles.find((v) => v.id === vid) : undefined;
+          if (!craft || !isAircraft(craft) || !aircraftGun(craft)) continue;
+          const vel = airVelocity(craft);
+          (gunners ??= new Map()).set(shot.shooter, { gun: isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
+        }
+      }
+      audio.snapshot(gunners ? { ...snapshot, gunners } : snapshot, playerId);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
       selfSnap = self;
@@ -1507,6 +1536,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get market() { return marketUi.latest; },
     get marketPanel() { return marketUi.prompting; },
     get marketNotice() { return marketUi.notice; },
+    /** Parachutes drawn, and the prompt line on screen. */
+    get chutes() { return { open: chuteView.open, prompt: chuteLine.text }; },
     get gear() { return { state: gearUi.latest, desk: gearUi.prompting, notice: gearUi.notice, wearers: scubaView.wearers }; },
     marketAction: (action: number, stall: number, item: number) => connection.sendMarket(action, stall, item),
     /** Basketball: the court as the server last sent it, our predicted charge, the prompt and toast on screen, and where the ball is drawn. */
@@ -1916,6 +1947,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         spears.launch(playerId, spearFrom(playerId, [ray.ox, ray.oy, ray.oz]), [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
       }
       const myTank = me?.vehicle ? sim.vehicles.get(me.vehicle) : undefined;
+      const myAircraft = myTank && isAircraft(myTank) ? myTank : undefined;
       if (myTank && isTank(myTank) && !myTank.wrecked && selfSnap && selfSnap.health > 0) {
         // The tank's guns: Fire is the main gun, Aim the coax beside it. Both leave from the barrel as the server fires them.
         if ((cmd.buttons & Buttons.Fire) !== 0 && localTick >= cannonLoaded) {
@@ -1930,6 +1962,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           audio.localShot(Weapon.Carbine);
           tracers.add([m.x, m.y, m.z], [m.x + m.dx * t, m.y + m.dy * t, m.z + m.dz * t]);
         }
+      } else if (myAircraft && aircraftGun(myAircraft) && myAircraft.health !== 0 && !myAircraft.wrecked && selfSnap && selfSnap.health > 0 && (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot) {
+        // The pilot's gun: one round every few ticks, as the server fires them. The sound is ours at once.
+        nextLocalShot = localTick + aircraftGun(myAircraft)!.weapon.interval;
+        audio.localAircraftShot(isJet(myAircraft) ? 'cannon' : 'chain');
       } else if (hooping) {
         // Nothing: the ball's flight comes from the server.
       } else if (me?.ride) {
@@ -2551,7 +2587,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       loco.pullSeconds = JACK_TICKS * TICK_DT;
       const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       // A fall shows the jump's air loop (past its take-off), and its landing.
-      loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : jumper && isFalling(jumper) ? FALL_AIR + (jumper.move ?? 0) * TICK_DT : null;
+      loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : jumper && isFalling(jumper) ? FALL_AIR + (underCanopy(jumper) ? 0.5 : (jumper.move ?? 0) * TICK_DT) : null;
       // The legs pick their strafe from the heading the body is drawn at, so they turn with it.
       loco.travel = jumper ? { yaw: avatar?.rotation.y ?? jumper.yaw, vx: jumper.vx, vz: jumper.vz } : null;
       loco.stance = jumper ? stanceOf(jumper) : 0;
@@ -2604,6 +2640,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       if (avatar) scubaView.update(p.id, avatar, !!p.scuba);
     }
     if (mine) scubaView.update(playerId, mine, !!predictor?.state?.scuba);
+    for (const p of remotes) chuteView.update(p.id, avatars.get(p.id), underCanopy(p), flared(p), frameDt);
+    chuteView.update(playerId, mine, underCanopy(predictor?.state ?? {}), flared(predictor?.state ?? {}), frameDt);
     pickupsView.update(frameDt);
     treasureView.update(frameDt);
     const movers = vehicles.map((v) => ({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed }));
@@ -2651,6 +2689,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       // The high-dive's climb and jump prompt wins, then the dock's hire prompt, which sits in the same spot.
       const dive = me && !me.ride ? divePrompt(me, !inside, touchUi) : null;
       divePromptLine.show(dive);
+      const clearance = me && isFalling(me) && !me.side ? sim.physics.groundBelow(playerId, CHUTE_LOOK) : null;
+      chuteLine.show(me ? chutePrompt(me, clearance, touchUi) : null);
       jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !inside, touchUi, layout.lands, beenInWater) : null);
     } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
@@ -2839,6 +2879,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
     clubLucero.setNight(world.night);
+    lanternCafe?.setNight(world.night);
     resortTower?.setNight(world.night);
     terrace.setNight(world.night);
     garden.setNight(world.night);
@@ -2987,6 +3028,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     ragdolls.dispose();
     weapons.dispose();
     scubaView.dispose();
+    chuteView.dispose();
     gearUi.dispose();
     audio.dispose();
     for (const id of [...avatars.keys()]) removeAvatar(id);
@@ -3023,6 +3065,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
  */
 function boot(): void {
   const params = new URLSearchParams(location.search);
+  // `?offline` only: keep game files on disk and fetch the rest of the world in the background. Every other
+  // page removes the worker, so the default game never runs with one.
+  const offline = setupOfflineCache();
   let session: WorldSession | null = null;
   let starting = false;
   const enter = (room: string, mode: GameMode, resume?: string): void => {
@@ -3043,6 +3088,7 @@ function boot(): void {
     }).then((s) => {
       session = s;
       starting = false;
+      if (offline) void downloadWorld(offline).catch((error: unknown) => (offline.status = `failed: ${String(error)}`));
     }, (error: unknown) => {
       starting = false;
       console.error('world failed to start', error);

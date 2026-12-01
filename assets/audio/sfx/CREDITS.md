@@ -20,6 +20,8 @@ Every recording in this folder comes from [Freesound](https://freesound.org) and
 
 The rocket motor's flight loop (`weapons/rocket-1`) is not a recording: it is synthesized by `tools/audio/rocket-loop.py` (filtered noise, motor crackle and flutter) and released under CC0 like the rest.
 
+The aircraft guns (the Apache's 30 mm chain gun and the F-35B's cannon, `weapons/turret-*`) play one of the heavy machine gun recordings above (FilmmakersManual, CC0) per round, pitched down and layered, at each gun's real rate (`weapons/chain-gun` is not used). Where their rounds land they use the bullet-hit recordings below.
+
 ## Bullet impacts, ricochets and metal hits (`impacts/`, explosions in `weapons/`)
 
 | Recording | Recordist |

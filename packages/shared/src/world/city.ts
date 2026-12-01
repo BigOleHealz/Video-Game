@@ -1,4 +1,5 @@
 import { LUCERO_CARS } from './club-lucero';
+import { CAFE } from './lantern-cafe';
 import { boatSpec, JET_SKI, VehicleModel } from '../boat';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { MARE_DOCK } from '../estates/palazzo-mare';
@@ -21,7 +22,7 @@ import { MAINLAND, MAINLAND_BUILDINGS, MAINLAND_LAND, MAINLAND_ROADS, ROAD_WIDTH
  * The Lantern Bridge (x -10..10, z -370..-280) carries avenue 0 on north from Harbor Key's north shore to Lantern
  * Point (x -70..67, z -499..-370), laid out as in the old game's lantern-point.js: a loop of avenues at x -49 and 49
  * and streets at z -484, -437 and -388 round the centre avenue. Its four blocks hold Palazzo Mare (limestone villa,
- * north-east), Casa Luma (a two-level glass, travertine and bronze house over an infinity pool, south-west), the Lantern Yacht Club
+ * north-east), Casa Luma (a two-level glass, travertine and bronze house over an infinity pool, south-west), Caffè Lanterna
  * (south-east) and a walled garden (north-west), with the yacht club's service garage on the east quay. East Quay
  * is the island's east shore: a ramp out to the guest marina's spine and three finger piers, and south of them the
  * fixed jetty with its wider head: timber decks on piles (`piled`), walkable, with the water running under them.
@@ -186,7 +187,8 @@ export const LANTERN_BUILDINGS: Footprint[] = [
   // Casa Luma: the contemporary villa on the south-west corner (estates/casa-luma.ts): its ground floor and the upper
   // level that overhangs the motor court and cantilevers over the pool.
   { id: 'estate-casa-luma', kind: 'hero', name: 'Casa Luma', x: -43.5, z: -402, w: 37, d: 36, h: 8, open: true },
-  { id: 'lantern-yacht-club', kind: 'storefront', name: 'Lantern Yacht Club', x: 25, z: -413, w: 24, d: 10, h: 6 },
+  // Caffè Lanterna, the walk-in espresso and gelato café on the east block (world/lantern-cafe.ts has the whole building).
+  CAFE,
   { id: 'lantern-service', kind: 'garage', name: 'Lantern Yacht Club Service', x: 61.5, z: -410, w: 8, d: 10, h: 6 },
 ];
 
