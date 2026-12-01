@@ -1,4 +1,4 @@
-const CSS = `.rb{position:absolute;left:calc(env(safe-area-inset-left) + 138px);top:calc(env(safe-area-inset-top) + 10px);display:flex;align-items:center;gap:8px;z-index:6;font:600 13px system-ui,sans-serif;color:#f2f4f0}
+const CSS = `.rb{position:absolute;left:calc(env(safe-area-inset-left) + 138px);top:calc(env(safe-area-inset-top) + 10px);display:flex;align-items:center;gap:8px;z-index:12;font:600 13px system-ui,sans-serif;color:#f2f4f0}
 .rb button{width:40px;height:40px;border:0;border-radius:10px;background:rgba(8,14,16,.6);color:#f2f4f0;font-size:18px;line-height:40px;padding:0;cursor:pointer;touch-action:manipulation}
 .rb span{background:rgba(8,14,16,.45);border-radius:999px;padding:4px 10px;white-space:nowrap}
 .rb em{font-style:normal;color:#ffd27a;margin-left:6px}
@@ -8,7 +8,7 @@ const CSS = `.rb{position:absolute;left:calc(env(safe-area-inset-left) + 138px);
 /**
  * Top-left, beside the minimap (map-ui.ts: 112 px, 92 px below 430 px tall, hidden below 421 px wide) so the
  * minimap never covers it: a menu button that leaves for the home screen, the room's name and head count, and a
- * connection note.
+ * connection note. Above the touch controls' layer (z-index 10), or on a phone the button is never reached.
  */
 export class RoomBadge {
   readonly root = document.createElement('div');

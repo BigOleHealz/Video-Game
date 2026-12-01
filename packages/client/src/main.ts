@@ -85,6 +85,8 @@ import { StreetFurnitureView } from './street-furniture';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
+import { SettingsMenu } from './settings-menu';
+import { loadPolicePreference, policeSyncPress, savePolicePreference } from './settings';
 import { clearRejoin, saveRejoin, takeRejoin } from './rejoin';
 import { InputSampler } from './input';
 import { detectTouch } from './touch-controls';
@@ -546,7 +548,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
   /** True once the pedestrian and officer cast is loaded and compiled (or there is nothing to warm). */
   let pedsWarm = !haveAssets;
-  if (haveAssets) void pedView.warm(renderer, world.scene, camera).finally(() => { pedsWarm = true; });
+  if (haveAssets) void pedView.warm(renderer, world.scene, camera).then(() => weapons.warm(renderer, world.scene, camera)).finally(() => { pedsWarm = true; });
   /** Traffic drivers seated in their cars: posed once, no mixer, so cheaper than walkers. */
   const driverLimit = profile.tier === 'low' ? 4 : profile.tier === 'high' ? 10 : 8;
   const driverRange = profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60;
@@ -788,7 +790,39 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Tests: how long the next reconnect waits at least (ms), standing in for a page frozen that long. */
   let holdReconnect = 0;
   let ended = false;
-  const badge = new RoomBadge(() => end());
+  // The menu button opens the settings card (Resume, Leave room); the police switch there is the same one P flips.
+  const settings = new SettingsMenu(() => end());
+  const badge = new RoomBadge(() => settings.toggle());
+  const policeSwitch = settings.addToggle({
+    id: 'police',
+    title: 'Police',
+    detail: 'Off: officers and patrol cars carry on as bystanders. On: crimes give you a wanted level and they come after you.',
+    key: 'P',
+    onChange: (on) => {
+      if (on === policeOn) return;
+      savePolicePreference(on);
+      input.pressPolice();
+    },
+  });
+  /** Whether the server has the police against us, as the last snapshot showed (they start off). */
+  let policeOn = false;
+  /** Whether this player's saved choice has been carried to the server yet (once per join). */
+  let policeSynced = false;
+  // P is the same switch: remember what it makes of it.
+  input.onPolice = () => savePolicePreference(!policeOn);
+  const syncPolice = (wanted: { phase: string } | undefined): void => {
+    if (!wanted) return;
+    const server = wanted.phase !== 'off';
+    if (!policeSynced) {
+      policeSynced = true;
+      // A new player starts with the police off: switch them on again if that is what the player chose last time.
+      if (policeSyncPress(loadPolicePreference(), server)) input.pressPolice();
+    } else if (server !== policeOn) {
+      hud.say(server ? 'POLICE ON' : 'POLICE OFF');
+    }
+    policeOn = server;
+    policeSwitch.set(server);
+  };
   const events: ConnectionEvents = {
     onHello(id, _tick, hello) {
       // A fresh player in a world we were already drawing. If the server restarted (its clock went back), the room's
@@ -817,6 +851,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       resume = hello.resume;
       reconnectTries = 0;
       badge.joined(hello.roomName, hello.capacity);
+      settings.setRoom(hello.roomName);
+      // A new player starts with the police off again: the saved choice is carried over once more.
+      policeSynced = false;
+      policeOn = false;
       // Zombie notices belong to zombie rooms; a Free Roam room's (an idle game nobody plays) would sit on screen for good.
       zombieRoom = hello.mode === 'zombies';
       if (!zombieRoom) zombieUi.update(null);
@@ -1965,6 +2003,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     spears.update(frameDt);
     bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
+    if (selfSnap) syncPolice(selfSnap.wanted);
     if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0 && !drivingBy(), car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state) });
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
@@ -2195,6 +2234,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // Closing the tab or leaving for the menu frees our slot at once; a page being discarded can still resume.
     connection.dispose(leave);
     badge.dispose();
+    settings.dispose();
     renderer.domElement.remove();
     delete (window as unknown as { __game?: unknown }).__game;
     input.dispose();
