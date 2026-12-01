@@ -40,6 +40,9 @@ describe('aircraft guns', () => {
 
   it('the cannon plays its own recording, unlayered', () => {
     expect(gunVoices('cannon', 10, 0, 1).map((x) => x.name)).toEqual(['cannon']);
+    // The door minigun plays the Gatling burst, a touch quieter than the cannon's.
+    expect(gunVoices('minigun', 10, 0, 1).map((x) => x.name)).toEqual(['cannon']);
+    expect(gunVoices('minigun', 10, 0, 1)[0]!.level).toBeLessThan(gunVoices('cannon', 10, 0, 1)[0]!.level);
   });
 
   it('gives way to the distant take with range, one round in three', () => {

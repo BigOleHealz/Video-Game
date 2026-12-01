@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { aircraftSpec, isAircraft } from './aircraft';
 import { BOAT_RIDERS, cabinHead, carCabin, fromCarFrame, SEATED_HEAD, SEATED_TORSO, toCarFrame, traceCar, traceRider } from './car-glass';
 import { boatSpec, isBoat, VehicleModel } from './boat';
-import { hullCover, seatCount, seatExit, seatPoint, seatWorld } from './seats';
+import { BLACK_HAWK_COPILOT, hullCover, preferredSeat, seatCount, seatExit, seatPoint, seatWorld } from './seats';
+import { doorGun } from './door-guns';
 import { CAR_CLASSES, createVehicle, landShape, type VehicleState } from './vehicle';
 import { WATER_LEVEL } from './water';
 import type { Ray } from './combat';
@@ -82,14 +83,23 @@ describe('seats', () => {
     expect(seatCount(armor(VehicleModel.Tank))).toBe(1);
   });
 
-  it('a Black Hawk carries a co-pilot and four in its cabin; the Apache and the F-35B only their pilot', () => {
+  it('a Black Hawk carries two door gunners, a co-pilot and four on its rear bench; the Apache and the F-35B only their pilot', () => {
     const hawk = armor(VehicleModel.BlackHawk);
-    expect(seatCount(hawk)).toBe(6);
-    // The co-pilot beside the pilot; the cabin's seats behind the cockpit, inside the fuselage's walls.
-    expect(seatPoint(hawk, 1).at[2]).toBe(seatPoint(hawk, 0).at[2]);
-    for (let s = 2; s < 6; s++) {
-      expect(seatPoint(hawk, s).at[2]).toBeGreaterThan(seatPoint(hawk, 0).at[2] + 1);
+    expect(seatCount(hawk)).toBe(8);
+    // The gunners in the left and right doorways, by their guns; the co-pilot beside the pilot; the bench behind.
+    expect(seatPoint(hawk, 1).at[0]).toBeLessThan(0);
+    expect(seatPoint(hawk, 2).at[0]).toBeGreaterThan(0);
+    for (const s of [1, 2]) {
+      const gun = doorGun(hawk, s)!;
+      expect(Math.sign(gun.pivot.right)).toBe(Math.sign(seatPoint(hawk, s).at[0]));
+      expect(seatPoint(hawk, s).at[2]).toBeCloseTo(-gun.pivot.forward, 6);
+      expect(preferredSeat(hawk, s)).toBe(true);
+    }
+    expect(seatPoint(hawk, BLACK_HAWK_COPILOT).at[2]).toBe(seatPoint(hawk, 0).at[2]);
+    for (let s = 4; s < 8; s++) {
+      expect(seatPoint(hawk, s).at[2]).toBeGreaterThan(seatPoint(hawk, 1).at[2] + 1);
       expect(Math.abs(seatPoint(hawk, s).at[0])).toBeLessThan(1.1);
+      expect(preferredSeat(hawk, s)).toBe(false);
     }
     expect(seatCount(armor(VehicleModel.Apache))).toBe(1);
     expect(seatCount(armor(VehicleModel.F35B))).toBe(1);

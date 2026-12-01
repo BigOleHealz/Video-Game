@@ -184,6 +184,10 @@ import {
   shaped,
   unset,
   type Fields,
+  doorGun,
+  doorGunRay,
+  type DoorGun,
+  MINIGUN,
 } from '@game/shared';
 
 export interface Arms {
@@ -481,6 +485,16 @@ export class Combat {
       return;
     }
     arms.lock = null;
+    // A Black Hawk's door gunner: the trigger is the minigun in their doorway. Q moves seats there (sim.ts), so it
+    // doesn't switch weapons.
+    const gun = flying && isAircraft(flying) ? doorGun(flying, p.seat) : null;
+    if (flying && gun) {
+      arms.driveBy = false;
+      arms.sights = false;
+      if (!p.down) this.doorGunFire(id, flying, gun, input, tick, arms);
+      return;
+    }
+    if (flying && isAircraft(flying) && p.seat && input.buttons & Buttons.Switch && input.select === undefined) return;
     if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     // At the wheel the only gun is the sidearm, out of the window while aiming (drive-by.ts).
@@ -1014,6 +1028,17 @@ export class Combat {
     const b = Math.sin(tick * 39.346 + id * 11.135) * 24634.6345;
     const ray = aircraftGunRay(v, gun, input.yaw, input.pitch ?? 0, [(a - Math.floor(a)) * 2 - 1, (b - Math.floor(b)) * 2 - 1]);
     this.round(id, input, tick, gun.weapon, ray, v.id, true);
+  }
+
+  /** A door gunner's trigger: the minigun's rounds out of their doorway toward their aim, within the gun's arc. */
+  private doorGunFire(id: number, v: VehicleState, gun: DoorGun, input: InputCommand, tick: number, arms: Arms): void {
+    if (!(input.buttons & Buttons.Fire) || !ready(arms, arms.nextShot, arms.nextShotClock, tick) || v.health === 0 || v.wrecked) return;
+    cool(arms, MINIGUN.interval, tick);
+    // A seeded scatter, the same for a given shooter and tick.
+    const a = Math.sin(tick * 12.9898 + id * 78.233) * 43758.5453;
+    const b = Math.sin(tick * 39.346 + id * 11.135) * 24634.6345;
+    const ray = doorGunRay(v, gun, input.yaw, input.pitch ?? 0, [(a - Math.floor(a)) * 2 - 1, (b - Math.floor(b)) * 2 - 1]);
+    this.round(id, input, tick, MINIGUN, ray, v.id, true);
   }
 
   /** The pilot's right mouse button: the aircraft's rockets or missiles, one every `interval` ticks while held. */

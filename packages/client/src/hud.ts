@@ -81,6 +81,8 @@ export interface HudState {
   tank?: number | undefined;
   /** Where the tank's gun points on screen (px), or null off screen. */
   gunAt?: { x: number; y: number } | null;
+  /** Manning a Black Hawk's door gun: `gunAt` is where its rounds go (it stops at its arc while the view looks on). */
+  doorGun?: boolean;
   /** Looking down a gun's own sights: they are the aim, so the crosshair goes. */
   sights?: boolean | undefined;
   /** Tank of the car being driven, 0..100. */
@@ -275,11 +277,11 @@ export class Hud {
       if (this.tankText.textContent !== text) this.tankText.textContent = text;
       this.tankBar.style.width = `${(Math.min(1, s.tank!) * 100).toFixed(0)}%`;
     }
-    const gun = tank && s.gunAt;
+    const gun = (tank || (!dead && !!s.doorGun)) && s.gunAt;
     this.gun.style.display = gun ? 'block' : 'none';
     if (gun) {
       this.gun.style.transform = `translate(${s.gunAt!.x.toFixed(0)}px,${s.gunAt!.y.toFixed(0)}px)`;
-      this.gun.classList.toggle('loading', s.tank! < 1);
+      this.gun.classList.toggle('loading', tank && s.tank! < 1);
     }
   }
 

@@ -2,7 +2,7 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
@@ -92,7 +92,7 @@ import { Gibs, KillDirector } from './shark-kill';
 import { drawBurst, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-life/sea-gore';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { ViewShadowTest } from './shadow-casters';
-import { orbitPosition } from './orbit-camera';
+import { insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { carToWorld, doorReach, EntryBlend, JackClock, JackThrows, pullDoorShut, thiefPose } from './carjack-view';
@@ -101,6 +101,7 @@ import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { AircraftPanel, type AircraftKind } from './aircraft-controls';
 import { AircraftView, type AircraftBlast, type AircraftPose, type WreckPiece } from './aircraft-view';
+import type { DoorGunAim } from './door-gun-view';
 import type { BoatWreckPiece, DeckFire, Slick } from './marine';
 import { LockHud } from './lock-hud';
 import { ArmorView, type ArmorPose } from './armor-view';
@@ -133,7 +134,7 @@ import { mountTouchControls } from './touch-ui';
 import { MapUi } from './map-ui';
 import { GAITS, JUMP_TAKEOFF, Locomotion } from './locomotion';
 import { AirTilt } from './air-tilt';
-import { AIRCRAFT_ROOF, armorSeat, boatSeat, carSeat, pilotSeat, seatAvatar, SeatKind, unseatAvatar, type Seat } from './vehicle-seat';
+import { AIRCRAFT_ROOF, aircraftSeatShown, armorSeat, BLACK_HAWK_CABIN_ROOF, boatSeat, cabinSeat, carSeat, gunnerSeat, pilotSeat, seatAvatar, SeatKind, unseatAvatar, type Seat } from './vehicle-seat';
 import { SnapshotBuffer } from './interpolation';
 import { ChaseYaw, JetCamera } from './chase-camera';
 import { loadQualitySetting, resolveQuality, type DeviceHints } from './quality';
@@ -576,6 +577,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Players drawn at the controls of a vehicle last frame, so they're stood up again when they get out. */
   const seatedLast = new Set<number>();
   const seatMatrix = new THREE.Matrix4();
+  const gunnerTurn = new THREE.Matrix4();
+  const Y_UP = new THREE.Vector3(0, 1, 0);
+  /** A door gunner's camera rides this far over their gun's pintle (m). */
+  const GUNNER_EYE = 0.42;
+  const GUNNER_SHOULDER = 0.3;
+  /** The cabin a door gunner's camera stays in (Black Hawk frame, m): under the roof, short of the far wall. */
+  const GUNNER_CABIN = { min: { x: -1.05, y: 0.9, z: -4.5 }, max: { x: 1.05, y: 2.32, z: 0.5 } };
+  const gunnerOffset = new THREE.Vector3();
+  const gunnerFrom = new THREE.Vector3();
+  const gunnerOrigin = new THREE.Vector3();
   const gunPoint = new THREE.Vector3();
   let hoopsAnimsRequested = false;
   /** Seconds since the first snapshot drew, for fetching late clip sets. */
@@ -1022,14 +1033,24 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   const burstIndex = new Map<number, number>();
   /** Where a pilot's gun muzzle is on the aircraft as drawn now (null if they aren't flying a gunship). */
-  const gunshipOf = (shooter: number, snapshot: { players: readonly { id: number; vehicle?: number }[] }): { muzzle: [number, number, number]; interval: number } | null => {
-    const vid = snapshot.players.find((p) => p.id === shooter)?.vehicle;
+  const gunshipOf = (shooter: number, snapshot: { players: readonly { id: number; vehicle?: number; seat?: number }[] }): { muzzle: [number, number, number]; interval: number } | null => {
+    const who = snapshot.players.find((p) => p.id === shooter);
+    const vid = who?.vehicle;
     const pose = vid ? aircraftPoses.find((a) => a.id === vid) : undefined;
-    const gun = pose ? aircraftGun(pose) : null;
-    if (!pose || !gun) return null;
+    if (!pose || !who) return null;
+    // A Black Hawk's door gunner: from the muzzle of their minigun as it's drawn.
+    if (who.seat && doorGun(pose, who.seat)) {
+      const m = aircraftView.doorMuzzle(pose.id, who.seat, doorMuzzlePoint);
+      return m ? { muzzle: [m.x, m.y, m.z], interval: MINIGUN.interval } : null;
+    }
+    const gun = who.seat ? null : aircraftGun(pose);
+    if (!gun) return null;
     const ray = aircraftGunRay(pose, gun, pose.yaw, 0);
     return { muzzle: [ray.ox, ray.oy, ray.oz], interval: gun.weapon.interval };
   };
+  const doorMuzzlePoint = new THREE.Vector3();
+  /** When each player last fired, for spinning a door gun's barrels while its gunner holds the trigger. */
+  const lastShotAt = new Map<number, number>();
   // Spear shafts in flight; each leaves its diver's speargun muzzle.
   const spears = new Spears();
   world.scene.add(spears.mesh);
@@ -1415,6 +1436,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           }
         }
         // A gun on an aircraft: a glowing round streaks out from its muzzle (ours too: nothing draws it before the server's word).
+        lastShotAt.set(shot.shooter, performance.now());
         const gunship = gunshipOf(shot.shooter, snapshot);
         if (gunship) {
           const n = burstIndex.get(shot.shooter) ?? 0;
@@ -1486,11 +1508,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (snapshot.shots.length) {
         for (const shot of snapshot.shots) {
           if (gunners?.has(shot.shooter)) continue;
-          const vid = snapshot.players.find((p) => p.id === shot.shooter)?.vehicle;
+          const who = snapshot.players.find((p) => p.id === shot.shooter);
+          const vid = who?.vehicle;
           const craft = vid ? snapshot.vehicles.find((v) => v.id === vid) : undefined;
-          if (!craft || !isAircraft(craft) || !aircraftGun(craft)) continue;
+          if (!craft || !isAircraft(craft)) continue;
+          const door = !!who?.seat && !!doorGun(craft, who.seat);
+          if (!door && (who?.seat || !aircraftGun(craft))) continue;
           const vel = airVelocity(craft);
-          (gunners ??= new Map()).set(shot.shooter, { id: shot.shooter, gun: isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
+          (gunners ??= new Map()).set(shot.shooter, { id: shot.shooter, gun: door ? 'minigun' : isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
         }
       }
       // Tank crews firing the coax keep its own machine-gun sound, not the carbine's.
@@ -2213,11 +2238,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const flyingIn = predictor?.vehicle && isAircraft(predictor.vehicle) && !predictor.state?.seat ? predictor.vehicle : null;
     input.touch.flying = !!flyingIn;
     input.touch.jet = !!flyingIn && isJet(flyingIn);
-    input.touch.gun = !!flyingIn && !!aircraftGun(flyingIn);
+    // Touch: SHOOT and ROCKETS show for any armed aircraft (the Black Hawk's pilot has only the missiles).
+    input.touch.gun = !!flyingIn && (!!aircraftGun(flyingIn) || !!aircraftLauncher(flyingIn));
     // The jet on its wings (or rolling down the runway, nozzle aft): the mouse's vertical movement is its stick.
     input.stickMode = !!flyingIn && isJet(flyingIn) && !hoverSet(flyingIn) && !flyingIn.wrecked && (flyingIn.health ?? 1) > 0;
     input.touch.tank = input.touch.driving && !!predictor?.vehicle && isTank(predictor.vehicle);
-    input.touch.driveBy = input.touch.driving && !input.touch.tank && !!selfSnap && ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0;
+    // A Black Hawk's door gunner fires the minigun with the same SHOOT button.
+    const touchGunner = !!predictor?.vehicle && !!doorGun(predictor.vehicle, predictor.state?.seat);
+    input.touch.driveBy = input.touch.driving && !input.touch.tank && !!selfSnap && (touchGunner || ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0);
     input.touch.swimming = !!predictor?.state && inWater(predictor.state);
     input.touch.stance = predictor?.state ? stanceOf(predictor.state) : 0;
     const myRide = predictor?.state?.ride ? sim.rides.get(predictor.state.ride) : undefined;
@@ -2272,6 +2300,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           audio.localCoax();
           tracers.add([m.x, m.y, m.z], [m.x + m.dx * t, m.y + m.dy * t, m.z + m.dz * t]);
         }
+      } else if (myAircraft && doorGun(myAircraft, me?.seat) && myAircraft.health !== 0 && !myAircraft.wrecked && selfSnap && selfSnap.health > 0 && !selfSnap.down && (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot) {
+        // A door gunner's minigun: its burst is heard at once; the rounds come with the server's word.
+        nextLocalShot = localTick + MINIGUN.interval;
+        audio.localAircraftShot('minigun');
+      } else if (myAircraft && me?.seat) {
+        // Riding in an aircraft's cabin: no gun to fire.
       } else if (myAircraft && aircraftGun(myAircraft) && myAircraft.health !== 0 && !myAircraft.wrecked && selfSnap && selfSnap.health > 0 && (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot) {
         // The pilot's gun: one round every few ticks, as the server fires them. The sound is ours at once.
         nextLocalShot = localTick + aircraftGun(myAircraft)!.weapon.interval;
@@ -2396,12 +2430,26 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // A boat gets no wheel spray or tyre smoke: those drew white puffs up over its deck.
       const boat = isBoat(v);
       if (isAircraft(v)) {
-        const pose = { ...v, ...debug.aircraftPose[v.id] };
+        const pose: AircraftPose = { ...v, ...debug.aircraftPose[v.id] };
         // Smoke and fire when hit, at the airframe's engines, and the wreck burning along its length.
         const spec = aircraftSpec(v);
         const ax = predicted?.x ?? pose.x;
         const ay = predicted?.y ?? pose.y;
         const az = predicted?.z ?? pose.z;
+        fx.aircraft({ id: v.id, x: ax, y: ay + spec.centre, z: az, yaw: predicted?.yaw ?? pose.yaw, health: v.health, wrecked: pose.wrecked, half: spec.halfLength, engine: isJet(v) ? spec.halfLength * 0.8 : 1, ground: groundUnder(ax, ay + 1, az, v.id), falling: !!pose.wrecked && (pose.vy ?? 0) < -1 }, frameDt * debug.fxSpeed);
+        // Its door guns: each where its gunner aims (ours from the mouse this frame), spinning while they fire.
+        if (doorGuns(v).length) {
+          const guns = new Map<number, DoorGunAim>();
+          const recent = now - 160;
+          for (const r of remotes) {
+            const gun = r.vehicle === v.id && r.seat ? doorGun(v, r.seat) : null;
+            if (gun && r.health > 0) guns.set(r.seat!, { ...doorGunAim(pose, gun, r.yaw, r.aim ?? 0), firing: (lastShotAt.get(r.id) ?? -Infinity) > recent });
+          }
+          const mySeat = inside === v.id ? predictor?.state?.seat : undefined;
+          const myGun = mySeat ? doorGun(v, mySeat) : null;
+          if (myGun && (selfSnap?.health ?? 0) > 0) guns.set(mySeat!, { ...doorGunAim(pose, myGun, input.yaw, input.pitch), firing: input.firing || (lastShotAt.get(playerId) ?? -Infinity) > recent });
+          if (guns.size) pose.guns = guns;
+        }
         fx.aircraft({ id: v.id, x: ax, y: ay + spec.centre, z: az, yaw: predicted?.yaw ?? pose.yaw, health: v.health, wrecked: pose.wrecked, half: spec.halfLength, engine: isJet(v) ? spec.halfLength * 0.8 : 1, ground: groundUnder(ax, ay + 1, az, v.id), falling: !!pose.wrecked && (pose.vy ?? 0) < -1, afloat: inSea(ax, ay, az) }, frameDt * debug.fxSpeed);
         // Into the bay: a splash as big and hard as it hit, white water while it wallows, bubbles as it sinks.
         fx.ditch(v.id, ax, ay, az, predicted?.yaw ?? pose.yaw, spec.halfLength, spec.halfWidth, !onLandOrWall(layout.lands, ax, az), frameDt * debug.fxSpeed);
@@ -2429,9 +2477,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     for (const id of seenCars) fxSeen.add(id);
     // Drivers are drawn at the controls once the seated clips are in (until then they're hidden inside). The dead and knocked down lie as ragdolls.
     const canSit = (id: number): boolean => !haveAssets || !locomotion.has(id) || locomotion.get(id)!.hasSeat;
-    // Pilots sit in the cockpit where the model has room for one; the Black Hawk's model has its own crew.
-    const flown = new Set(aircraftPoses.filter((a) => !pilotSeat(a.model)).map((a) => a.id));
-    for (const p of remotes) avatars.get(p.id)!.visible = (p.vehicle === 0 || (canSit(p.id) && !flown.has(p.vehicle))) && spaceOf(p.x, p.z) === selfSpace;
+    // Pilots sit in the cockpit where the model has room for one; the Black Hawk's model has its own pilots, but its
+    // door gunners and the passengers on its bench show in the open cabin.
+    const flownModel = new Map(aircraftPoses.map((a) => [a.id, a.model]));
+    const hiddenAboard = (vid: number, seat?: number): boolean => flownModel.has(vid) && !aircraftSeatShown(flownModel.get(vid), seat ?? 0);
+    for (const p of remotes) avatars.get(p.id)!.visible = (p.vehicle === 0 || (canSit(p.id) && !hiddenAboard(p.vehicle, p.seat))) && spaceOf(p.x, p.z) === selfSpace;
 
     // Local player: prediction plus smoothed correction.
     const self = predictor?.state;
@@ -2440,7 +2490,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Prediction steps at 30 Hz; blend between the last two steps so motion is smooth at any refresh rate.
       const visual = blendPose(previous, predictor.visual, accumulator / TICK_DT);
       const avatar = avatarFor(playerId);
-      avatar.visible = !inside || (canSit(playerId) && !flown.has(inside));
+      avatar.visible = !inside || (canSit(playerId) && !hiddenAboard(inside, self.seat));
       avatar.position.set(visual.x, self.y + swimLift(self), visual.z);
       avatar.rotation.y = bodyTurn.yaw(playerId, visual.yaw, frameDt, !!inside);
       drunkShown = easeStrength(drunkShown, selfSnap?.health ? (selfSnap.drunk ?? 0) : 0, frameDt);
@@ -2509,6 +2559,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Riding along: the camera follows the vehicle as it's drawn (interpolated, like everyone else's).
       const carried = riding ? (carPoses.find((c) => c.id === riding) ?? boatPoses.find((b) => b.id === riding) ?? armorPoses.find((t) => t.id === riding) ?? aircraftPoses.find((a) => a.id === riding)) : undefined;
       if (carried) target.set(carried.x, carried.y + vehicleEye("model" in carried ? carried : {}), carried.z);
+      // A door gunner's camera sits close over their minigun's pintle, so they look along the gun.
+      const manned = riding && self.seat ? aircraftPoses.find((a) => a.id === riding) : undefined;
+      const mannedGun = manned ? doorGun(manned, self.seat) : null;
+      if (manned && mannedGun) {
+        const inboard = -mannedGun.side * 0.35;
+        AircraftView.modelPoint(manned, mannedGun.pivot.right + inboard, mannedGun.pivot.up + GUNNER_EYE, -mannedGun.pivot.forward, target);
+        // Over the right shoulder, as on foot, so the gunner's head isn't in the way.
+        target.x += Math.cos(input.yaw) * GUNNER_SHOULDER;
+        target.z -= Math.sin(input.yaw) * GUNNER_SHOULDER;
+      }
       // Down or dead, the camera watches the body wherever it was thrown.
       const body = !inside && ragdolls.mode(`p${playerId}`) === 'limp' ? ragdolls.pelvis(`p${playerId}`, pelvis) : null;
       if (body) target.set(body.x, body.y + 0.9, body.z);
@@ -2632,7 +2692,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Scroll, trackpad scroll or pinch and the touch pinch move the camera in and out; each way of getting about keeps its own distance.
     // Not with the map open (it zooms itself) or seated at a casino table.
     const zoomAsked = input.takeZoom();
-    const zoomMode: ZoomMode | null = seatedNow ? null : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? 'boat' : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : casino || indoors ? 'indoor' : 'foot';
+    const gunning = flying && !!doorGun(predictor!.vehicle!, predictor!.state?.seat);
+    const zoomMode: ZoomMode | null = seatedNow ? null : gunning ? 'gunner' : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? 'boat' : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : casino || indoors ? 'indoor' : 'foot';
     if (zoomMode && !mapUi.isOpen) cameraZoom.zoom(zoomMode, zoomAsked);
     const baseDistance = zoomMode ? cameraZoom.distance(zoomMode, frameDt) : 3.2;
     const zoomedOut = !!zoomMode && baseDistance > ZOOM_RANGES[zoomMode].base * 1.02;
@@ -2646,13 +2707,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
     // Shooting out of the window the helm camera drops its lift, so the crosshair is on the shot's line.
     const aimingOut = drivingBy();
-    const orbit = orbitPosition(target, input.yaw, input.pitch, distance, lowest, ceiling, flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
+    const orbit = orbitPosition(target, input.yaw, input.pitch, distance, lowest, ceiling, gunning ? 0 : flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
     camera.position.set(orbit.x, orbit.y, orbit.z);
+    // A door gunner's camera stays inside the cabin, pulled in along the view so it never looks down on the roof.
+    const cabin = gunning && riding ? aircraftPoses.find((a) => a.id === riding) : undefined;
+    if (cabin) {
+      const offset = AircraftView.modelDirection(cabin, gunnerOffset.set(orbit.x - target.x, orbit.y - target.y, orbit.z - target.z));
+      const from = AircraftView.modelDirection(cabin, gunnerFrom.copy(target).sub(AircraftView.modelPoint(cabin, 0, 0, 0, gunnerOrigin)));
+      const t = Math.max(MIN_DISTANCE / Math.max(distance, MIN_DISTANCE), insideBoxFraction(from, offset, GUNNER_CABIN.min, GUNNER_CABIN.max));
+      camera.position.set(target.x + (orbit.x - target.x) * t, target.y + (orbit.y - target.y) * t, target.z + (orbit.z - target.z) * t);
+    }
     if (indoors || flying || (zoomedOut && !casino)) {
       // Pull in along the same line to just short of the first wall, glass or piece of furniture behind.
-      const dx = orbit.x - target.x;
-      const dy = orbit.y - target.y;
-      const dz = orbit.z - target.z;
+      const dx = camera.position.x - target.x;
+      const dy = camera.position.y - target.y;
+      const dz = camera.position.z - target.z;
       const length = Math.hypot(dx, dy, dz);
       const hit = length > 0.01 ? sim.physics.raycast(target.x, target.y, target.z, dx / length, dy / length, dz / length, length, inside || undefined) : null;
       if (hit) {
@@ -2890,7 +2959,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }).catch((e: unknown) => console.warn('drink clips failed to load', e));
     }
     // Who is at the controls of what, this frame: their seat in the vehicle as it's drawn, the helm, and the roof to clear.
-    const seatings = new Map<number, { boat: boolean; armor?: boolean; car?: CarPose; air?: boolean; vid: number; seat: Seat; steer: number; roof: number; dead?: boolean }>();
+    const seatings = new Map<number, { boat: boolean; armor?: boolean; car?: CarPose; air?: boolean; vid: number; seat: Seat; steer: number; roof: number; dead?: boolean; gunner?: number }>();
     const seatIn = (id: number, vid: number, dead = false, seatNo = 0): void => {
       const car = carPoses.find((c) => c.id === vid);
       const steer = (vid === driving ? sim.vehicles.get(vid)?.steer : undefined) ?? vehicles.find((v) => v.id === vid)?.steer ?? 0;
@@ -2914,9 +2983,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         seatings.set(id, { boat: true, vid, seat: boatSeat(boat.model, boat.police, seatNo), steer, roof: Infinity });
         return;
       }
-      // A pilot, in the cockpit of an aircraft that shows one.
+      // A pilot, in the cockpit of an aircraft that shows one; a Black Hawk's door gunner behind their gun (posed with it,
+      // below, once the guns have turned this frame), and its other passengers on the bench.
       const plane = aircraftPoses.find((a) => a.id === vid);
-      const cockpit = plane ? pilotSeat(plane.model) : null;
+      if (plane && seatNo && aircraftSeatShown(plane.model, seatNo)) {
+        const seat = cabinSeat(plane.model, seatNo);
+        seatings.set(id, { boat: false, air: true, vid, seat, steer: 0, roof: BLACK_HAWK_CABIN_ROOF, ...(doorGun(plane, seatNo) && !dead ? { gunner: seatNo } : {}) });
+        return;
+      }
+      const cockpit = plane && !seatNo ? pilotSeat(plane.model) : null;
       if (plane && cockpit) seatings.set(id, { boat: false, air: true, vid, seat: cockpit, steer: 0, roof: AIRCRAFT_ROOF[plane.model ?? -1] ?? Infinity });
     };
     // Someone killed at the wheel of a car stays in the seat, slumped over it, until the body is taken out.
@@ -3050,9 +3125,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The F-35's missile seeker (the server runs the same lock), and a warning for anyone a missile is coming at.
     const seekerJet = own && aircraftLauncher(own)?.kind === RocketKind.Missile && (selfSnap?.health ?? 0) > 0 ? own : null;
     const seeker = seekerJet ? { ...seekerFrame(seekerJet, input.yaw, input.pitch), skip: seekerJet.id } : null;
+    // Manning a Black Hawk's door gun (its pipper, its controls card).
+    let gunnerIn: AircraftPose | undefined;
+    let gunnerGun: ReturnType<typeof doorGun>;
     const threatened = own ? { x: own.x, y: own.y + (isAircraft(own) ? aircraftSpec(own).centre : 1), z: own.z } : self ? { x: self.x, y: self.y + 1, z: self.z } : null;
     {
-      const kind: AircraftKind | null = own && isAircraft(own) ? (isJet(own) ? 'f35' : aircraftGun(own) ? 'apache' : 'blackhawk') : null;
+      const aboard = riding ? sim.vehicles.get(riding) : undefined;
+      gunnerIn = riding && predictor?.state?.seat ? aircraftPoses.find((a) => a.id === riding) : undefined;
+      gunnerGun = gunnerIn ? doorGun(gunnerIn, predictor!.state!.seat) : null;
+      const kind: AircraftKind | null = own && isAircraft(own) ? (isJet(own) ? 'f35' : aircraftGun(own) ? 'apache' : 'blackhawk') : aboard && aboard.model === VehicleModel.BlackHawk ? (gunnerGun ? 'gunner' : 'cabin') : null;
       aircraftPanel.update(kind && (selfSnap?.health ?? 0) > 0 ? { kind, hover: !!own && isJet(own) && hoverSet(own), gun: input.firing, rockets: input.wantsScope, lock: lockHud.state, flares: own?.flares ?? 0 } : null);
     }
     lockHud.update(seeker, seekerJet ? lockTargets(vehicles.filter((v) => v.id !== seekerJet.id), helis) : [], estimatedTick, camera, !!threatened && (selfSnap?.health ?? 0) > 0 && rocketsView.incoming(threatened, playerId));
@@ -3069,8 +3150,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       gunPoint.set(m.x + m.dx * t, m.y + m.dy * t, m.z + m.dz * t).project(camera);
       if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
     }
+    // A door gunner: where their minigun's rounds would land, for its pipper (the gun stops at its arc; the view doesn't).
+    if (gunnerIn && gunnerGun && (selfSnap?.health ?? 0) > 0) {
+      const r = doorGunRay(gunnerIn, gunnerGun, input.yaw, input.pitch);
+      const t = sim.physics.raycast(r.ox, r.oy, r.oz, r.dx, r.dy, r.dz, MINIGUN.range, riding, true)?.t ?? 220;
+      gunPoint.set(r.ox + r.dx * t, r.oy + r.dy * t, r.oz + r.dz * t).project(camera);
+      if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
+    }
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
-    if (selfSnap) hud.update({ tank: tankLoad, gunAt, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0 && !drivingBy(), car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, sights: atEye && !scoped && adsK > 0.85, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
+    if (selfSnap) hud.update({ tank: tankLoad, gunAt, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, sights: atEye && !scoped && adsK > 0.85, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
         const v = id === driving ? own : vehicles.find((q) => q.id === id);
@@ -3194,6 +3282,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (!avatar) continue;
       const m = st.armor ? armorView.seatFrame(st.vid, seatMatrix) : st.car ? fleet.bodyMatrix(st.car, seatMatrix) : st.air ? aircraftView.matrixOf(st.vid, seatMatrix) : marine.matrixOf(st.vid, seatMatrix);
       if (!m) continue;
+      // A door gunner turns on the bench with their gun, about their hip, hands on its grips.
+      const manning = st.gunner ? aircraftView.doorGunner(st.vid, st.gunner) : null;
+      if (manning) {
+        const hip = st.seat.hip;
+        m.multiply(gunnerTurn.makeTranslation(hip.x, hip.y, hip.z)).multiply(gunnerTurn.makeRotationY(manning.yaw)).multiply(gunnerTurn.makeTranslation(-hip.x, -hip.y, -hip.z));
+        const unturn = (g: THREE.Vector3) => g.sub(hip).applyAxisAngle(Y_UP, -manning.yaw).add(hip);
+        st.seat = gunnerSeat(hip, unturn(manning.left), unturn(manning.right));
+      }
       seatAvatar(avatar, st.seat, m, st.steer, st.roof, st.dead);
       // Still dropping into the seat of a car they've just pulled the driver out of.
       const sitting = jackers.get(id);
