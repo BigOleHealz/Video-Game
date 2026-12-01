@@ -6,7 +6,7 @@
  * result.
  *
  *   tsx src/import-model.ts <in.glb> <out.glb> [--tris 12000] [--error 0.02] [--tex 1024] [--length 5.8] [--rx 0] [--ry 0] [--rz 0]
- *                           [--ground] [--no-join] [--car [--prefix Name_]] [--mirror [--flip-u]]
+ *                           [--ground] [--no-join] [--car [--prefix Name_]] [--mirror [--flip-u]] [--color-only]
  *
  * --rx/--ry/--rz: rotations in degrees (applied X, then Y, then Z) to put the model's nose on -Z (or -X for the
  * reef fish: see packages/client/src/reef-fish.ts) and its up on +Y. --length scales the longest axis to that many
@@ -125,6 +125,8 @@ export interface ImportOptions {
   mirror?: boolean;
   /** With `mirror`: also flip the texture coordinates of the body paint (the material named like "body"), which reads mirrored text the right way round. */
   flipU?: boolean;
+  /** Keep only each material's colour texture (flat roughness): for foliage seen from a distance, to save download. */
+  colorOnly?: boolean;
 }
 
 export async function importModel(input: Uint8Array, opts: ImportOptions): Promise<Uint8Array> {
@@ -323,6 +325,9 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
   if (before > opts.tris) {
     await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: opts.tris / before, error: opts.error ?? 0.02, lockBorder: false }));
   }
+  if (opts.colorOnly) {
+    for (const m of root.listMaterials()) m.setNormalTexture(null).setOcclusionTexture(null).setMetallicRoughnessTexture(null).setMetallicFactor(0).setRoughnessFactor(0.85);
+  }
   for (const t of root.listTextures()) if (t.listParents().every((p) => p.propertyType === 'Root')) t.dispose();
   await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [opts.tex, opts.tex] }), prune({ keepLeaves: true }));
   console.error(`${before} -> ${total()} triangles, ${root.listMaterials().length} materials, ${root.listTextures().length} textures`);
@@ -351,6 +356,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     prefix: args.includes('--prefix') ? args[args.indexOf('--prefix') + 1] : undefined,
     mirror: args.includes('--mirror'),
     flipU: args.includes('--flip-u'),
+    colorOnly: args.includes('--color-only'),
   });
   writeFileSync(output, bytes);
   console.error(`${output}: ${(bytes.byteLength / 1024).toFixed(0)} KB`);
