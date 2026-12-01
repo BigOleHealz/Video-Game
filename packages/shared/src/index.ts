@@ -63,6 +63,7 @@ export * from './gear';
 export * from './leisure';
 export * from './ride';
 export * from './heli';
+export * from './aircraft';
 export * from './bridge';
 export * from './props';
 export * from './pools';
