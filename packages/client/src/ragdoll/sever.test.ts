@@ -161,7 +161,7 @@ describe('dismemberment', () => {
 
   const sinks = (): GoreSinks & { log: string[] } => {
     const log: string[] = [];
-    return { log, gush: () => log.push('gush'), burst: () => log.push('burst'), splat: () => log.push('splat') };
+    return { log, gush: () => log.push('gush'), burst: () => log.push('burst'), splat: () => log.push('splat'), splash: () => log.push('splash') };
   };
   const cast = (ox: number, oy: number, _oz: number, _dx: number, dy: number): number | null => (dy < -0.5 && oy > 0 ? oy : null);
 
@@ -230,6 +230,40 @@ describe('dismemberment', () => {
     expect(s.log).toContain('splat');
     d.dispose();
     expect(d.group.parent).toBeNull();
+    r.dispose();
+  });
+
+  it('a limb that comes down over the bay splashes and sinks out of sight instead of hovering at street height', () => {
+    const r = new Ragdolls(physics, 8);
+    const s = sinks();
+    // Nothing to hit below, and the water everywhere: the bay.
+    const d = new Dismember(DISMEMBER.medium, () => null, s, () => true);
+    r.stumps = (radius, part) => d.stump(radius, part);
+    const scene = new THREE.Scene();
+    scene.add(d.group);
+    const { root } = avatar(11);
+    scene.add(root);
+    run(r, root, person(), 0.05);
+    d.call('p7', 'Rthigh', [1, 0, 0]);
+    run(r, root, person({ alive: false }), 0.5, 'p7', (dt) => {
+      d.settle(r, dt);
+      d.update(dt);
+    });
+    expect(d.counts.limbs).toBe(1);
+    const limb = d.group.getObjectByName('severed-limb')!;
+    const bone = limb.children.find((c) => (c as THREE.Bone).isBone)!;
+    let lowest = Infinity;
+    let t = 0;
+    for (; t < 1.5; t += 1 / 60) {
+      d.update(1 / 60);
+      lowest = Math.min(lowest, bone.getWorldPosition(new THREE.Vector3()).y);
+    }
+    // It went into the water (-0.9) and kept going: not resting on it.
+    expect(s.log).toContain('splash');
+    expect(lowest).toBeLessThan(-0.9);
+    for (; t < 12 && d.counts.limbs > 0; t += 1 / 60) d.update(1 / 60);
+    expect(d.counts.limbs).toBe(0);
+    d.dispose();
     r.dispose();
   });
 
