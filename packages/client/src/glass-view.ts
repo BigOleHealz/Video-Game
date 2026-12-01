@@ -1,12 +1,17 @@
 import * as THREE from 'three/webgpu';
-import { createRng, type BlockLayout, type GlassMap, type PaneRect } from '@game/shared';
+import { createRng, entryLevel, entryPane, PANE_GONE, PANE_WEBBED, type GlassMap, type PaneRect, type ShotEvent } from '@game/shared';
+import { crackTexture } from './car-glass-view';
 import type { QualityTier } from './quality';
 
 /**
- * Broken windows, drawn: a broken pane's glass collapses out of the merged kit meshes (city cells and the destructible
- * buildings alike), a dark void goes in behind its frame (the kit's buildings are hollow, so the hole would otherwise
- * show sky through the far wall), and shards fall into the street. The server says which panes are broken; shards
- * are this client's alone, seeded from the pane id.
+ * Windows, drawn damaged. The server sends each pane's level (shared glass.ts): a holed pane gets a bullet hole with a
+ * star of cracks where the round went in, a webbed one a spider web over it, and a pane that's gone collapses out of
+ * its merged mesh (the kit's city cells, the destructible buildings, the bank's shell) leaving a jagged rim of glass in
+ * the frame, a few matte shards falling into the street and, where the kit building is hollow behind it, a plain room
+ * in place of the sky you'd otherwise see through the far wall. A mended pane (level 0) puts it all back.
+ *
+ * Where the holes sit comes from the rounds this client saw land (snapshot shots); a pane already holed when we joined
+ * gets holes seeded from its id. Shards and rims are seeded from the pane id too.
  */
 
 export interface GlassFx {
@@ -16,27 +21,60 @@ export interface GlassFx {
   maxShards: number;
   /** Seconds a shard lies in the street before it's gone. */
   life: number;
+  /** Bullet holes and webs on the glass at once (oldest go first). */
+  marks: number;
 }
 
 export const GLASS_FX: Record<QualityTier, GlassFx> = {
-  low: { shards: 4, maxShards: 64, life: 5 },
-  medium: { shards: 9, maxShards: 256, life: 10 },
-  high: { shards: 14, maxShards: 512, life: 15 },
+  low: { shards: 3, maxShards: 48, life: 5, marks: 48 },
+  medium: { shards: 6, maxShards: 160, life: 9, marks: 128 },
+  high: { shards: 9, maxShards: 320, life: 14, marks: 224 },
 };
 
-/** How far behind the facade line the dark void sits, m: behind the glass (0.1 in) and the wall's inner face. */
-const VOID_DEPTH = 0.35;
+/** How far behind the facade line a hollow building's stand-in room starts, m: just behind the glass (0.1 in). */
+const ROOM_SET = 0.13;
+/** And how deep it goes: a shop on the street deeper than an office upstairs (never past the building's back wall). */
+const ROOM_DEPTH = 2.8;
+const SHOP_DEPTH = 4.5;
+const ROOM_FLOOR = 0.03;
 const GRAVITY = 9.8;
 /** Breaks within this far of each other are one sound. */
 const SPOT_MERGE = 6;
+/** A bullet hole's star and a web's largest span, m. */
+const HOLE_SIZE = 0.5;
+const WEB_SIZE = 1.5;
+/** Marks sit this far out from the glass's face so they don't fight it for depth. */
+const LIFT = 0.012;
+/** Where a shard comes to rest: over the asphalt and paving (laid a few mm proud of the ground). */
+const SHARD_FLOOR = 0.03;
+/** Matte-ish green-grey: shards read as broken glass in the street without flashing like mirrors. */
+const SHARD_COLOR = 0x9db4b1;
+const RIM_COLOR = 0xb4cac8;
 
-/** A merged kit mesh's glass, by pane: the vertex indices each pane's triangles use. */
+/** A pane's glass in its own frame: along the facade from the rect's start corner, up from the ground, and out from the facade line. */
+export interface PaneBounds {
+  a0: number;
+  a1: number;
+  y0: number;
+  y1: number;
+  /** The glass's outer face, out from the facade line (negative is in). */
+  out: number;
+}
+
+/** A merged mesh's glass, by pane: the vertex indices each pane's triangles use, and their positions before any collapse. */
 interface Target {
   array: Float32Array;
   stride: number;
   offset: number;
   panes: Map<number, Uint32Array>;
+  saved: Map<number, Float32Array>;
   touch(): void;
+}
+
+interface Mark {
+  pane: number;
+  web: boolean;
+  matrix: THREE.Matrix4;
 }
 
 /**
@@ -75,6 +113,41 @@ export function collapse(array: Float32Array, stride: number, offset: number, ve
   }
 }
 
+/** A pane's vertex positions, to put back when it's mended. */
+export function savePositions(array: Float32Array, stride: number, offset: number, vertices: Uint32Array): Float32Array {
+  const out = new Float32Array(vertices.length * 3);
+  vertices.forEach((i, k) => out.set(array.subarray(i * stride + offset, i * stride + offset + 3), k * 3));
+  return out;
+}
+
+export function restorePositions(array: Float32Array, stride: number, offset: number, vertices: Uint32Array, saved: Float32Array): void {
+  vertices.forEach((i, k) => array.set(saved.subarray(k * 3, k * 3 + 3), i * stride + offset));
+}
+
+/** The extent of a pane's glass from its vertices, in the pane's frame. */
+export function measurePane(r: PaneRect, array: ArrayLike<number>, stride: number, offset: number, vertices: Uint32Array): PaneBounds {
+  const b: PaneBounds = { a0: Infinity, a1: -Infinity, y0: Infinity, y1: -Infinity, out: -Infinity };
+  for (const i of vertices) {
+    const x = array[i * stride + offset]! - r.x;
+    const y = array[i * stride + offset + 1]!;
+    const z = array[i * stride + offset + 2]! - r.z;
+    const a = x * r.dx + z * r.dz;
+    b.a0 = Math.min(b.a0, a);
+    b.a1 = Math.max(b.a1, a);
+    b.y0 = Math.min(b.y0, y);
+    b.y1 = Math.max(b.y1, y);
+    b.out = Math.max(b.out, x * r.nx + z * r.nz);
+  }
+  return b;
+}
+
+/** Where a pane's glass is when no mesh of it has been measured: the kit sets its glass in the middle of a cell, sill to head. */
+export function guessBounds(r: PaneRect, exact: boolean): PaneBounds {
+  return exact
+    ? { a0: 0, a1: r.width, y0: r.y, y1: r.y + r.height, out: 0.03 }
+    : { a0: r.width * 0.12, a1: r.width * 0.88, y0: r.y + r.height * 0.2, y1: r.y + r.height * 0.75, out: -0.1 };
+}
+
 /** A pane's middle, at the facade line. */
 export function paneMiddle(p: PaneRect): { x: number; y: number; z: number } {
   return { x: p.x + (p.dx * p.width) / 2, y: p.y + p.height / 2, z: p.z + (p.dz * p.width) / 2 };
@@ -94,65 +167,195 @@ export function glassSpots(map: GlassMap, ids: readonly number[]): { x: number; 
   return spots;
 }
 
+/**
+ * The jagged rim a pane leaves in its frame when it goes: long teeth of glass in from each edge and the corners, the
+ * middle open. Drawn once; each pane flips it its own way.
+ */
+function rimTexture(): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+  if (!g) return null;
+  const rng = createRng(9091);
+  const r = () => rng.next();
+  // Corners first (a big shard tends to hang on in a corner), then a jagged strip along each edge.
+  const corners: [number, number, number, number][] = [[0, 0, 1, 1], [size, 0, -1, 1], [size, size, -1, -1], [0, size, 1, -1]];
+  const shapes: [number, number][][] = [];
+  for (const [cx, cy, sx, sy] of corners) {
+    const a = 30 + r() * 60;
+    const b = 30 + r() * 60;
+    shapes.push([[cx, cy], [cx + sx * a, cy], [cx + sx * a * (0.2 + r() * 0.3), cy + sy * b * (0.3 + r() * 0.4)], [cx, cy + sy * b]]);
+  }
+  for (let edge = 0; edge < 4; edge++) {
+    const pts: [number, number][] = [];
+    const teeth = 7 + Math.floor(r() * 5);
+    for (let i = 0; i <= teeth; i++) {
+      const t = i / teeth;
+      const depth = i % 2 ? 6 + r() * r() * 44 : 2 + r() * 8;
+      const along = t * size + (i > 0 && i < teeth ? (r() - 0.5) * (size / teeth) * 0.6 : 0);
+      pts.push(edge === 0 ? [along, depth] : edge === 1 ? [size - depth, along] : edge === 2 ? [size - along, size - depth] : [depth, size - along]);
+    }
+    const start: [number, number] = edge === 0 ? [size, 0] : edge === 1 ? [size, size] : edge === 2 ? [0, size] : [0, 0];
+    const end: [number, number] = edge === 0 ? [0, 0] : edge === 1 ? [size, 0] : edge === 2 ? [size, size] : [0, size];
+    shapes.push([end, ...pts, start]);
+  }
+  for (const s of shapes) {
+    g.fillStyle = 'rgba(205,224,222,0.5)';
+    g.beginPath();
+    g.moveTo(s[0]![0], s[0]![1]);
+    for (const [x, y] of s.slice(1)) g.lineTo(x, y);
+    g.closePath();
+    g.fill();
+    // The broken edges catch the light: a brighter line along each one.
+    g.strokeStyle = 'rgba(240,248,248,0.9)';
+    g.lineWidth = 1.6;
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * A stand-in room seen through a gone window of a hollow building: floor, ceiling, back and side walls of a box 1 wide,
+ * 1 tall and 1 deep (into -Z, the open side at z = 0 facing +Z), faces turned inward, shaded darker toward the back.
+ */
+export function roomGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const nor: number[] = [];
+  const quad = (a: number[], b: number[], c: number[], d: number[], n: number[], colour: number, back: number) => {
+    const base = new THREE.Color(colour);
+    const shade = (p: number[]) => {
+      const k = 1 - 0.45 * -p[2]! * back;
+      return [base.r * k, base.g * k, base.b * k];
+    };
+    for (const p of [a, b, c, a, c, d]) {
+      pos.push(...p);
+      nor.push(...n);
+      col.push(...shade(p));
+    }
+  };
+  const [l, r, f, k] = [-0.5, 0.5, 0, -1];
+  // Counter-clockwise seen from inside.
+  quad([l, 0, k], [r, 0, k], [r, 1, k], [l, 1, k], [0, 0, 1], 0x6b6258, 0.3);
+  quad([l, 0, f], [r, 0, f], [r, 0, k], [l, 0, k], [0, 1, 0], 0x4a3a2c, 1);
+  quad([l, 1, k], [r, 1, k], [r, 1, f], [l, 1, f], [0, -1, 0], 0x8f8a80, 1);
+  quad([l, 0, f], [l, 0, k], [l, 1, k], [l, 1, f], [1, 0, 0], 0x5d564d, 1);
+  quad([r, 0, k], [r, 0, f], [r, 1, f], [r, 1, k], [-1, 0, 0], 0x5d564d, 1);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+
+/** Wall tints for the stand-in rooms: plaster, warm and cool. */
+const ROOM_TINTS = [0xffffff, 0xf2e6d2, 0xdfe6ea, 0xe8dcc8, 0xd4d0c8];
+
 export class GlassView {
   readonly group = new THREE.Group();
-  private broken = new Set<number>();
+  /** Each damaged pane's level (missing is whole). */
+  private levels = new Map<number, number>();
   private targets = new Map<THREE.Object3D, Target[]>();
+  /** Measured glass extents, kept once a pane's mesh has been seen. */
+  private bounds = new Map<number, PaneBounds>();
   private fx: GlassFx;
-  private voids: THREE.InstancedMesh;
-  private voidCount = 0;
+  private rooms: THREE.InstancedMesh;
+  private rims: THREE.InstancedMesh;
+  private holes: THREE.InstancedMesh;
+  private webs: THREE.InstancedMesh;
   private shardMesh: THREE.InstancedMesh;
+  private marks: Mark[] = [];
+  /** Instances need rewriting (rooms and rims, marks). */
+  private goneDirty = false;
+  private marksDirty = false;
   /** Per shard: position, velocity, spin axis and rate, angle, scale, age; -1 age is free. */
   private shards: { x: number; y: number; z: number; vx: number; vy: number; vz: number; ax: number; ay: number; az: number; spin: number; angle: number; s: number; age: number; resting: boolean }[] = [];
   private next = 0;
   private dummy = new THREE.Object3D();
   private axis = new THREE.Vector3();
-  private destructible: Set<string>;
+  private colour = new THREE.Color();
+  private owned: { dispose(): void }[] = [];
+  private warmed = false;
 
-  constructor(private map: GlassMap, layout: BlockLayout, tier: QualityTier) {
+  constructor(private map: GlassMap, tier: QualityTier) {
     this.group.name = 'glass';
     this.fx = GLASS_FX[tier];
-    this.destructible = new Set(layout.buildings.filter((b) => b.destructible).map((b) => b.id));
-    // The void: a dark, matte room seen from the street. Lit (faintly) like everything else, so haze and dusk reach it.
+    const instanced = (geometry: THREE.BufferGeometry, material: THREE.Material, count: number, name: string): THREE.InstancedMesh => {
+      const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, count));
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.count = 0;
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      mesh.castShadow = false;
+      mesh.name = name;
+      this.group.add(mesh);
+      this.owned.push(material);
+      return mesh;
+    };
+    // The stand-in rooms: matte, lit like everything else (haze and dusk reach them), in the building's shadow.
+    const room = roomGeometry();
+    const roomMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+    roomMaterial.name = 'glass-room';
+    this.owned.push(room);
+    const hollow = map.ids().filter((id) => map.hollow(id)).length;
+    this.rooms = instanced(room, roomMaterial, hollow, 'glass:rooms');
+    this.rooms.receiveShadow = true;
+    this.rooms.setColorAt(0, this.colour.set(0xffffff));
     const plane = new THREE.PlaneGeometry(1, 1);
-    plane.translate(0, 0.5, 0);
-    const voidMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x1b1d1f, roughness: 1, metalness: 0 });
-    voidMaterial.name = 'glass-void';
-    this.voids = new THREE.InstancedMesh(plane, voidMaterial, Math.max(1, map.count));
-    this.voids.count = 0;
-    this.voids.frustumCulled = false;
-    this.voids.name = 'glass:voids';
-    this.group.add(this.voids);
-    // A shard: a thin sliver of a triangle, both sides lit.
+    this.owned.push(plane);
+    const decal = (map: THREE.Texture | null, name: string, colour: number, roughness: number, count: number): THREE.InstancedMesh => {
+      const material = new THREE.MeshStandardNodeMaterial({ map, color: colour, roughness, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
+      material.name = name;
+      if (map) this.owned.push(map);
+      const mesh = instanced(plane, material, count, name);
+      // After the kit's shop glass (renderOrder 1), so the glass never washes over its own cracks.
+      mesh.renderOrder = 2;
+      return mesh;
+    };
+    this.rims = decal(rimTexture(), 'glass:rims', RIM_COLOR, 0.35, map.count);
+    this.holes = decal(crackTexture(31, false, 2.6), 'glass:holes', 0xffffff, 0.3, this.fx.marks);
+    this.webs = decal(crackTexture(47, true, 1.7), 'glass:webs', 0xffffff, 0.3, Math.max(8, Math.round(this.fx.marks / 3)));
+    // A shard: a thin sliver of a triangle, both sides lit, matte enough not to flash.
     const shard = new THREE.BufferGeometry();
     shard.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.1, 1, 0], 3));
     shard.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
-    const shardMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xa9c4cc, roughness: 0.08, metalness: 0.5, side: THREE.DoubleSide });
+    this.owned.push(shard);
+    const shardMaterial = new THREE.MeshStandardNodeMaterial({ color: SHARD_COLOR, roughness: 0.45, metalness: 0, side: THREE.DoubleSide });
     shardMaterial.name = 'glass-shard';
-    this.shardMesh = new THREE.InstancedMesh(shard, shardMaterial, this.fx.maxShards);
-    this.shardMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.shardMesh.count = 0;
-    this.shardMesh.frustumCulled = false;
-    this.shardMesh.castShadow = false;
-    this.shardMesh.name = 'glass:shards';
-    this.group.add(this.shardMesh);
+    this.shardMesh = instanced(shard, shardMaterial, this.fx.maxShards, 'glass:shards');
   }
 
   get brokenCount(): number {
-    return this.broken.size;
+    let n = 0;
+    for (const l of this.levels.values()) if (l === PANE_GONE) n++;
+    return n;
   }
 
   isBroken(id: number): boolean {
-    return this.broken.has(id);
+    return this.levels.get(id) === PANE_GONE;
+  }
+
+  level(id: number): number {
+    return this.levels.get(id) ?? 0;
   }
 
   get liveShards(): number {
     return this.shards.filter((s) => s.age >= 0).length;
   }
 
+  /** For tests and screenshots: what's drawn. */
+  get drawn(): { holes: number; webs: number; rims: number; rooms: number } {
+    return { holes: this.marks.filter((m) => !m.web).length, webs: this.marks.filter((m) => m.web).length, rims: this.brokenCount, rooms: this.rooms.count };
+  }
+
   /**
-   * Starts tracking a group's kit glass meshes (a streamed city cell, or the destructible buildings) and takes out
-   * any pane already broken. Call `detach` before the group's geometry is disposed.
+   * Starts tracking a group's glass meshes (a streamed city cell, the destructible buildings, the bank's shell) and
+   * takes out any pane already gone. Call `detach` before the group's geometry is disposed.
    */
   attach(group: THREE.Object3D): void {
     const targets: Target[] = [];
@@ -172,73 +375,221 @@ export class GlassView {
         if (interleaved) (pos as THREE.InterleavedBufferAttribute).data.needsUpdate = true;
         else (pos as THREE.BufferAttribute).needsUpdate = true;
       };
-      const t: Target = { array, stride, offset, panes, touch };
+      const t: Target = { array, stride, offset, panes, saved: new Map(), touch };
       let any = false;
-      for (const id of this.broken) {
-        const v = panes.get(id);
-        if (v) {
-          collapse(array, stride, offset, v);
+      for (const [id, v] of panes) {
+        if (!this.bounds.has(id)) this.bounds.set(id, measurePane(this.map.rect(id)!, array, stride, offset, v));
+        if (this.isBroken(id)) {
+          this.hide(t, id, v);
           any = true;
         }
       }
       if (any) touch();
       targets.push(t);
     });
-    if (targets.length) this.targets.set(group, targets);
+    if (targets.length) {
+      this.targets.set(group, targets);
+      // Rims and marks placed before this mesh was measured move onto its real glass.
+      this.goneDirty = true;
+    }
   }
 
   detach(group: THREE.Object3D): void {
     this.targets.delete(group);
   }
 
+  private hide(t: Target, id: number, v: Uint32Array): void {
+    if (!t.saved.has(id)) t.saved.set(id, savePositions(t.array, t.stride, t.offset, v));
+    collapse(t.array, t.stride, t.offset, v);
+  }
+
+  /** A pane's glass, measured from its mesh when one has been seen. */
+  glassOf(id: number): PaneBounds | null {
+    const r = this.map.rect(id);
+    if (!r) return null;
+    return this.bounds.get(id) ?? guessBounds(r, this.map.exact(id));
+  }
+
   /**
-   * Panes the server says broke. `fresh` is false for the log a joiner catches up on: those were broken before they
-   * came, so they get no shards or sound. Returns where the fresh breaks were, for the sound.
+   * Rounds that landed this snapshot: one that stopped on a pane still standing leaves a bullet hole where it hit.
+   * Call before `apply` with the same snapshot's levels.
    */
-  apply(ids: readonly number[], fresh = true): { x: number; y: number; z: number; panes: number }[] {
-    const now: number[] = [];
+  shots(shots: readonly Pick<ShotEvent, 'to' | 'target' | 'car'>[]): number {
+    let n = 0;
+    for (const s of shots) {
+      if (s.target || s.car !== undefined) continue;
+      const id = this.map.paneAt(s.to[0], s.to[1], s.to[2]);
+      if (id === null || this.isBroken(id)) continue;
+      const r = this.map.rect(id)!;
+      const along = (s.to[0] - r.x) * r.dx + (s.to[2] - r.z) * r.dz;
+      this.addMark(id, false, along, s.to[1], hashSpin(s.to[0] * 7.1 + s.to[1] * 3.3 + s.to[2]));
+      n++;
+    }
+    return n;
+  }
+
+  /**
+   * Pane levels the server sent (glassEntry: id and level). `fresh` is false for what a joiner catches up on: those
+   * were broken before they came, so no shards or sound. Returns where to play glass breaking and glass being holed.
+   */
+  apply(entries: readonly number[], fresh = true): { breaks: { x: number; y: number; z: number; panes: number }[]; cracks: { x: number; y: number; z: number }[] } {
+    const gone: number[] = [];
+    const cracks: { x: number; y: number; z: number }[] = [];
     const touched = new Set<Target>();
-    for (const id of ids) {
-      if (this.broken.has(id) || !this.map.has(id)) continue;
-      this.broken.add(id);
-      now.push(id);
-      for (const list of this.targets.values()) {
-        for (const t of list) {
-          const v = t.panes.get(id);
-          if (!v) continue;
-          collapse(t.array, t.stride, t.offset, v);
-          touched.add(t);
+    for (const e of entries) {
+      const id = entryPane(e);
+      const level = entryLevel(e);
+      if (!this.map.has(id)) continue;
+      const was = this.level(id);
+      if (level === was) continue;
+      if (level === 0) this.levels.delete(id);
+      else this.levels.set(id, level);
+      if (level === PANE_GONE) {
+        gone.push(id);
+        this.dropMarks(id);
+        for (const list of this.targets.values()) {
+          for (const t of list) {
+            const v = t.panes.get(id);
+            if (!v) continue;
+            this.hide(t, id, v);
+            touched.add(t);
+          }
         }
+        if (fresh) this.spawnShards(id);
+        this.goneDirty = true;
+        continue;
       }
-      const rect = this.map.rect(id)!;
-      const building = this.map.buildingOf(id);
-      if (building && !this.destructible.has(building)) this.addVoid(rect);
-      if (fresh) this.spawnShards(id, rect);
+      if (was === PANE_GONE || level < was) {
+        // Mended: the glass goes back as it was.
+        for (const list of this.targets.values()) {
+          for (const t of list) {
+            const v = t.panes.get(id);
+            const saved = t.saved.get(id);
+            if (!v || !saved) continue;
+            restorePositions(t.array, t.stride, t.offset, v, saved);
+            t.saved.delete(id);
+            touched.add(t);
+          }
+        }
+        this.dropMarks(id);
+        this.goneDirty = true;
+      }
+      if (level > 0) {
+        const at = this.ensureMarks(id, level);
+        if (fresh && level > was && at) cracks.push(at);
+      }
     }
     for (const t of touched) t.touch();
-    return fresh ? glassSpots(this.map, now) : [];
+    return { breaks: fresh ? glassSpots(this.map, gone) : [], cracks };
   }
 
-  private addVoid(r: PaneRect): void {
-    if (this.voidCount >= this.voids.instanceMatrix.count) return;
+  /** At least `level` holes on a pane (seeded where no round was seen), and a web once it's webbed. Returns the newest hole. */
+  private ensureMarks(id: number, level: number): { x: number; y: number; z: number } | null {
+    const mine = this.marks.filter((m) => m.pane === id);
+    const holes = mine.filter((m) => !m.web).length;
+    const b = this.glassOf(id);
+    if (!b) return null;
+    const rng = createRng(id * 7 + holes + 3);
+    for (let i = holes; i < Math.min(level, 2); i++) {
+      this.addMark(id, false, b.a0 + (0.25 + rng.next() * 0.5) * (b.a1 - b.a0), b.y0 + (0.3 + rng.next() * 0.45) * (b.y1 - b.y0), rng.next() * Math.PI * 2);
+    }
+    const last = [...this.marks].reverse().find((m) => m.pane === id && !m.web);
+    if (level >= PANE_WEBBED && !mine.some((m) => m.web) && last) {
+      // The web spreads from the newest hole.
+      const r = this.map.rect(id)!;
+      const p = new THREE.Vector3().setFromMatrixPosition(last.matrix);
+      const along = (p.x - r.x) * r.dx + (p.z - r.z) * r.dz;
+      this.addMark(id, true, along, p.y, hashSpin(id));
+    }
+    return last ? new THREE.Vector3().setFromMatrixPosition(last.matrix) : null;
+  }
+
+  private addMark(id: number, web: boolean, along: number, y: number, spin: number): void {
+    const r = this.map.rect(id)!;
+    const b = this.glassOf(id)!;
+    const width = b.a1 - b.a0;
+    const height = b.y1 - b.y0;
+    const size = web ? Math.min(WEB_SIZE, width * 1.1, height * 1.1) : Math.min(HOLE_SIZE, width * 0.5, height * 0.5);
+    const inset = web ? size * 0.25 : size * 0.3;
+    const a = Math.min(b.a1 - inset, Math.max(b.a0 + inset, along));
+    const h = Math.min(b.y1 - inset, Math.max(b.y0 + inset, y));
     const d = this.dummy;
-    d.position.set(r.x + (r.dx * r.width) / 2 - r.nx * VOID_DEPTH, r.y, r.z + (r.dz * r.width) / 2 - r.nz * VOID_DEPTH);
-    // The plane faces +Z: turn it to face out along the normal.
-    d.rotation.set(0, Math.atan2(r.nx, r.nz), 0);
-    d.scale.set(r.width - 0.05, r.height - 0.05, 1);
+    d.position.set(r.x + r.dx * a + r.nx * (b.out + LIFT), h, r.z + r.dz * a + r.nz * (b.out + LIFT));
+    d.rotation.set(0, Math.atan2(r.nx, r.nz), spin, 'YXZ');
+    d.scale.set(size, size, 1);
     d.updateMatrix();
-    this.voids.setMatrixAt(this.voidCount++, d.matrix);
-    this.voids.count = this.voidCount;
-    this.voids.instanceMatrix.needsUpdate = true;
+    const mark = { pane: id, web, matrix: d.matrix.clone() };
+    const ofKind = this.marks.filter((m) => m.web === web);
+    const cap = web ? this.webs.instanceMatrix.count : this.holes.instanceMatrix.count;
+    if (ofKind.length >= cap) this.marks.splice(this.marks.indexOf(ofKind[0]!), 1);
+    this.marks.push(mark);
+    this.marksDirty = true;
   }
 
-  private spawnShards(id: number, r: PaneRect): void {
+  private dropMarks(id: number): void {
+    const before = this.marks.length;
+    this.marks = this.marks.filter((m) => m.pane !== id);
+    if (this.marks.length !== before) this.marksDirty = true;
+  }
+
+  /** Rewrites the rooms and rims behind every gone pane. */
+  private writeGone(): void {
+    this.goneDirty = false;
+    const d = this.dummy;
+    let rooms = 0;
+    let rims = 0;
+    for (const [id, level] of this.levels) {
+      if (level !== PANE_GONE) continue;
+      const r = this.map.rect(id)!;
+      const b = this.glassOf(id)!;
+      const face = Math.atan2(r.nx, r.nz);
+      const rng = createRng(id + 17);
+      // The rim: the glass's own size, flipped the pane's way so neighbours don't match.
+      const a = (b.a0 + b.a1) / 2;
+      d.position.set(r.x + r.dx * a + r.nx * (b.out - 0.005), (b.y0 + b.y1) / 2, r.z + r.dz * a + r.nz * (b.out - 0.005));
+      d.rotation.set(0, face, 0);
+      d.scale.set((b.a1 - b.a0) * (rng.next() < 0.5 ? -1 : 1), (b.y1 - b.y0) * (rng.next() < 0.5 ? -1 : 1), 1);
+      d.updateMatrix();
+      this.rims.setMatrixAt(rims++, d.matrix);
+      if (!this.map.hollow(id) || rooms >= this.rooms.instanceMatrix.count) continue;
+      // Its floor a little over the paving the kit lays under its buildings.
+      d.position.set(r.x + (r.dx * r.width) / 2 - r.nx * ROOM_SET, r.y + ROOM_FLOOR, r.z + (r.dz * r.width) / 2 - r.nz * ROOM_SET);
+      d.rotation.set(0, face, 0);
+      d.scale.set(r.width - 0.05, r.height - 0.05 - ROOM_FLOOR, Math.min(r.y < 1 ? SHOP_DEPTH : ROOM_DEPTH, this.map.depthBehind(id) / 2 - 0.3));
+      d.updateMatrix();
+      this.rooms.setMatrixAt(rooms, d.matrix);
+      this.rooms.setColorAt(rooms, this.colour.set(ROOM_TINTS[Math.floor(rng.next() * ROOM_TINTS.length)]!));
+      rooms++;
+    }
+    this.rims.count = rims;
+    this.rooms.count = rooms;
+    this.rims.instanceMatrix.needsUpdate = true;
+    this.rooms.instanceMatrix.needsUpdate = true;
+    if (this.rooms.instanceColor) this.rooms.instanceColor.needsUpdate = true;
+  }
+
+  private writeMarks(): void {
+    this.marksDirty = false;
+    let holes = 0;
+    let webs = 0;
+    for (const m of this.marks) {
+      if (m.web) this.webs.setMatrixAt(webs++, m.matrix);
+      else this.holes.setMatrixAt(holes++, m.matrix);
+    }
+    this.holes.count = holes;
+    this.webs.count = webs;
+    this.holes.instanceMatrix.needsUpdate = true;
+    this.webs.instanceMatrix.needsUpdate = true;
+  }
+
+  private spawnShards(id: number): void {
+    const r = this.map.rect(id)!;
+    const b = this.glassOf(id)!;
     const random = createRng(id + 1);
     const rng = () => random.next();
     for (let i = 0; i < this.fx.shards; i++) {
-      const along = (0.15 + rng() * 0.7) * r.width;
-      // Glass sits in the lower two-thirds of a cell (sill to head), out from the facade line a little.
-      const up = r.y + (0.2 + rng() * 0.55) * r.height;
+      const along = b.a0 + (0.1 + rng() * 0.8) * (b.a1 - b.a0);
+      const up = b.y0 + (0.1 + rng() * 0.8) * (b.y1 - b.y0);
       // Mostly out into the street, some back into the room.
       const out = rng() < 0.75 ? 0.6 + rng() * 2.2 : -(0.3 + rng());
       const ax = rng() - 0.5;
@@ -246,9 +597,9 @@ export class GlassView {
       const az = rng() - 0.5;
       const n = Math.hypot(ax, ay, az) || 1;
       const s = {
-        x: r.x + r.dx * along + r.nx * 0.05,
+        x: r.x + r.dx * along + r.nx * (b.out + 0.05),
         y: up,
-        z: r.z + r.dz * along + r.nz * 0.05,
+        z: r.z + r.dz * along + r.nz * (b.out + 0.05),
         vx: r.nx * out + r.dx * (rng() - 0.5) * 1.5,
         vy: rng() * 1.5,
         vz: r.nz * out + r.dz * (rng() - 0.5) * 1.5,
@@ -257,7 +608,7 @@ export class GlassView {
         az: az / n,
         spin: (rng() - 0.5) * 24,
         angle: rng() * Math.PI * 2,
-        s: 0.06 + rng() * rng() * 0.22,
+        s: 0.07 + rng() * rng() * 0.2,
         age: 0,
         resting: false,
       };
@@ -267,7 +618,38 @@ export class GlassView {
     }
   }
 
-  update(dt: number): void {
+  /**
+   * Steps the shards and rewrites what changed. While `warming` (the loading screen is up) every mesh draws one empty
+   * instance, so its shader compiles before the first window is shot instead of a few frames after.
+   */
+  update(dt: number, warming = false): void {
+    if (this.goneDirty) this.writeGone();
+    if (this.marksDirty) this.writeMarks();
+    this.stepShards(dt);
+    const meshes = [this.rooms, this.rims, this.holes, this.webs, this.shardMesh];
+    if (warming) {
+      this.warmed = true;
+      const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+      for (const m of meshes) {
+        if (m.count > 0) continue;
+        m.setMatrixAt(0, zero);
+        m.count = 1;
+        m.instanceMatrix.needsUpdate = true;
+        m.userData.warm = true;
+      }
+    } else if (this.warmed) {
+      this.warmed = false;
+      for (const m of meshes) {
+        if (!m.userData.warm) continue;
+        m.userData.warm = false;
+        m.count = 0;
+      }
+      this.goneDirty = this.marksDirty = true;
+    }
+    for (const m of meshes) m.visible = m.count > 0;
+  }
+
+  private stepShards(dt: number): void {
     if (!this.shards.length) return;
     const d = this.dummy;
     let n = 0;
@@ -284,9 +666,9 @@ export class GlassView {
         s.y += s.vy * dt;
         s.z += s.vz * dt;
         s.angle += s.spin * dt;
-        if (s.y <= 0.01) {
+        if (s.y <= SHARD_FLOOR) {
           // A shard landing skitters a little, then lies flat.
-          s.y = 0.01;
+          s.y = SHARD_FLOOR;
           if (Math.abs(s.vy) > 2) {
             s.vy *= -0.2;
             s.vx *= 0.4;
@@ -318,10 +700,13 @@ export class GlassView {
 
   dispose(): void {
     this.targets.clear();
-    for (const m of [this.voids, this.shardMesh]) {
-      m.geometry.dispose();
-      (m.material as THREE.Material).dispose();
-      m.dispose();
-    }
+    for (const m of [this.rooms, this.rims, this.holes, this.webs, this.shardMesh]) m.dispose();
+    for (const o of this.owned) o.dispose();
   }
+}
+
+/** A turn about the glass's normal from a number, so every client turns the same hole the same way. */
+function hashSpin(v: number): number {
+  const s = Math.sin(v * 12.9898) * 43758.5453;
+  return (s - Math.floor(s)) * Math.PI * 2;
 }

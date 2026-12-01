@@ -93,6 +93,7 @@ import {
   hullCover,
   seatPoint,
   hitPane,
+  HEAVY_ROUND,
   paneLevel,
   withPane,
   toCarFrame,
@@ -261,6 +262,10 @@ const RUNOVER_COOLDOWN_TICKS = 15;
 const PERSON_DENT_SHARE = 0.15;
 /** Centre of a vehicle blast above the ground: the fuel tank, not the roof. */
 const BLAST_HEIGHT = 0.7;
+/** A blow this hard (a bat, a sword) smashes a window outright; a punch only cracks it. */
+const SMASHING_BLOW = 30;
+/** How far past a gone window's frame a round is traced on from (m): through the thickness of the frame's collider. */
+const PAST_PANE = 0.15;
 /** A whole pane takes this much out of a round going through it (tempered and laminated glass turn and slow it). */
 export const GLASS_PASS = 0.85;
 /** A car hit harder than this (m/s into the obstacle) loses the window on the side it hit. */
@@ -590,7 +595,7 @@ export class Combat {
     if (wall?.vehicle !== undefined) {
       if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'vehicle', target: wall.vehicle });
       this.damageVehicle(wall.vehicle, weapon.vehicleDamage ?? 0, tick, id, 'melee');
-    } else if (wall) this.glass?.hitAt(p.x + fx * wall.t, y, p.z + fz * wall.t);
+    } else if (wall) this.glass?.hitAt(p.x + fx * wall.t, y, p.z + fz * wall.t, weapon.damage >= SMASHING_BLOW ? HEAVY_ROUND : 0);
   }
 
   /** A shot along `ray`: one round, or a shotgun's spread of pellets. `own` is the vehicle it's fired from, which it leaves through the window. */
@@ -636,7 +641,13 @@ export class Combat {
     // Cars are met below, as the shooter saw them (and by the shape they're drawn in): the walls are traced without them.
     this.ownCar = own;
     const from = own !== undefined ? this.sim.vehicles.get(own) : undefined;
-    const wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, this.skipCars, !!from && isAircraft(from));
+    let wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, this.skipCars, !!from && isAircraft(from));
+    // A window that's gone with a room behind it (the bank's): the round carries on in past its frame.
+    for (let k = 0; k < 2 && wall && wall.vehicle === undefined && this.glass?.openAt(ray.ox + ray.dx * wall.t, ray.oy + ray.dy * wall.t, ray.oz + ray.dz * wall.t); k++) {
+      const skip = wall.t + PAST_PANE;
+      const on = this.sim.physics.raycast(ray.ox + ray.dx * skip, ray.oy + ray.dy * skip, ray.oz + ray.dz * skip, ray.dx, ray.dy, ray.dz, weapon.range - skip, this.skipCars);
+      wall = on ? { ...on, t: on.t + skip } : null;
+    }
     const open = wall ? wall.t : weapon.range;
     // Others as this shooter saw them: rewound to the tick their client was drawing.
     const view = this.viewTick(input, tick);
@@ -712,7 +723,7 @@ export class Combat {
     } else if (wall?.vehicle !== undefined) {
       this.damageVehicle(wall.vehicle, damage * this.armour(wall.vehicle), tick, id);
       this.shootTyre(wall.vehicle, to);
-    } else if (wall && this.glass?.hitAt(...to)) {
+    } else if (wall && this.glass?.hitAt(...to, damage)) {
       // Through the glass: the pane takes the round.
     } else if (wall?.chunk !== undefined) {
       const total = (this.chunkDamage.get(wall.chunk) ?? 0) + damage;

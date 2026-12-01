@@ -140,7 +140,8 @@ export interface GlassCar {
   glass?: number;
 }
 
-function crackTexture(seed: number, web: boolean): THREE.Texture | null {
+/** A bullet hole's star of cracks (or a spider web), white on clear. `weight` thickens the lines and the crushed ring, for glass seen from further off. */
+export function crackTexture(seed: number, web: boolean, weight = 1): THREE.Texture | null {
   if (typeof document === 'undefined') return null;
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -165,17 +166,28 @@ function crackTexture(seed: number, web: boolean): THREE.Texture | null {
       pts.push([c + Math.cos(ang) * d, c + Math.sin(ang) * d]);
     }
     spokes.push({ a, pts });
-    g.strokeStyle = `rgba(236,244,248,${0.75 + r() * 0.2})`;
-    g.lineWidth = 1.6 - Math.min(0.9, len / reach);
-    g.beginPath();
-    g.moveTo(c, c);
-    for (const [x, y] of pts) g.lineTo(x, y);
-    g.stroke();
+    const width = (1.6 - Math.min(0.9, len / reach)) * weight;
+    const alpha = 0.75 + r() * 0.2;
+    const line = () => {
+      g.beginPath();
+      g.moveTo(c, c);
+      for (const [x, y] of pts) g.lineTo(x, y);
+      g.stroke();
+    };
+    // Heavier marks (window glass, seen from further off) get a dark edge under the white so they read on pale glass too.
+    if (weight > 1) {
+      g.strokeStyle = `rgba(28,36,40,${alpha * 0.45})`;
+      g.lineWidth = width * 1.9;
+      line();
+    }
+    g.strokeStyle = `rgba(236,244,248,${alpha})`;
+    g.lineWidth = width;
+    line();
   }
   if (web) {
     // Rings: each a run of short chords between neighbouring spokes, bowed in a little, some missing.
     for (const ringR of [0.16, 0.3, 0.47, 0.66, 0.84]) {
-      g.lineWidth = 0.9;
+      g.lineWidth = 0.9 * weight;
       g.strokeStyle = 'rgba(232,240,246,0.7)';
       for (let i = 0; i < spokes.length; i++) {
         if (r() < 0.22) continue;
@@ -191,17 +203,18 @@ function crackTexture(seed: number, web: boolean): THREE.Texture | null {
     }
   }
   // The hole: crushed white glass round a dark core.
-  const crush = g.createRadialGradient(c, c, 2, c, c, web ? 16 : 13);
+  const ring = (web ? 16 : 13) * Math.sqrt(weight);
+  const crush = g.createRadialGradient(c, c, 2, c, c, ring);
   crush.addColorStop(0, 'rgba(250,252,255,0.95)');
   crush.addColorStop(0.6, 'rgba(235,242,248,0.6)');
   crush.addColorStop(1, 'rgba(235,242,248,0)');
   g.fillStyle = crush;
   g.beginPath();
-  g.arc(c, c, web ? 16 : 13, 0, Math.PI * 2);
+  g.arc(c, c, ring, 0, Math.PI * 2);
   g.fill();
   g.fillStyle = 'rgba(18,18,20,0.95)';
   g.beginPath();
-  g.arc(c, c, 3.6, 0, Math.PI * 2);
+  g.arc(c, c, 3.6 * Math.sqrt(weight), 0, Math.PI * 2);
   g.fill();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

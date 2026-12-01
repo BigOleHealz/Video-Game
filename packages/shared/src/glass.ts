@@ -1,3 +1,6 @@
+import { BANK_LAYOUT } from './bank/building';
+import { BANK } from './bank/geometry';
+import { TICK_HZ } from './constants';
 import type { BlockLayout, Footprint } from './world/block';
 import { MODULE, planBuilding, sides, storeys } from './world/kit-plan';
 
@@ -7,9 +10,31 @@ import { MODULE, planBuilding, sides, storeys } from './world/kit-plan';
  * pane. Pane ids are global and stable for a layout: the building's index in `layout.buildings` in the high bits and
  * the cell's index within the building in the low 16, so the server and every client name the same pane alike.
  *
- * Only which panes are broken is state (the room's, sent as an append-only log like destroyed chunks). Shards are
- * client-only and seeded from the pane id.
+ * Each pane has a level, as car windows do (car-glass.ts): 0 whole, 1 holed, 2 spider-webbed, 3 gone. Levels are the
+ * room's state, sent as changes (a pane id with its level packed into one u32); a pane mended after GLASS_REPAIR_TICKS
+ * goes back to 0. Where the holes sit, the shards and the sound are the clients'.
+ *
+ * Only buildings the kit draws have kit panes; walk-in and bespoke buildings draw their own glass, so they have no grid
+ * of panes. The bank has its own: its ground-storey windows on the avenue and the street (BANK_LAYOUT's 'pane' parts).
  */
+
+/** A pane's levels, like a car window's. */
+export const PANE_WHOLE = 0;
+export const PANE_HOLED = 1;
+export const PANE_WEBBED = 2;
+export const PANE_GONE = 3;
+
+/** A broken or cracked pane is mended this long after its last hit (ticks), like the mansions' walls: ten minutes. */
+export const GLASS_REPAIR_TICKS = 600 * TICK_HZ;
+/** ...once nobody is within this many metres of it to watch the glass come back. */
+export const GLASS_REPAIR_CLEAR = 120;
+
+/** Pane ids fit in 30 bits; the level rides in the top two of the u32 on the wire. */
+const ID_BITS = 0x3fffffff;
+/** One pane's level, as the snapshot carries it. */
+export const glassEntry = (id: number, level: number): number => ((level & 3) * 0x40000000) + (id & ID_BITS);
+export const entryPane = (entry: number): number => entry % 0x40000000;
+export const entryLevel = (entry: number): number => Math.floor(entry / 0x40000000) & 3;
 
 /** Kit pieces with glazing (the kit's `windows: 1` pieces, tools/assets/src/kit.ts). */
 export const GLASS_PIECES: ReadonlySet<string> = new Set([
@@ -56,6 +81,10 @@ interface Facade {
 
 interface Building {
   index: number;
+  /** Panes placed by hand (the bank's), by local index, instead of the kit's grid. */
+  custom?: Map<number, PaneRect>;
+  /** The kit's buildings are hollow behind their glass; walk-in ones have a real room there. */
+  hollow: boolean;
   footprint: Footprint;
   facades: Facade[];
   ground: number;
@@ -79,10 +108,17 @@ export class GlassMap {
         base += n;
         return f;
       });
-      const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set() };
+      const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set(), hollow: !b.destructible };
       // A glazed piece's origin is its cell's start corner: find the cell from a point just inside it.
-      // The military base's buildings are drawn by their own module, with no kit windows to break, and `unbreakableGlass` ones keep theirs whole.
-      for (const p of b.kind === 'base' || b.unbreakableGlass ? [] : planBuilding(b, layout)) {
+      // Only the kit's own buildings: the military base, the walk-in buildings and the bespoke ones draw their own
+      // glass (a kit pane there would break nothing but stamp a hole in the air), and `unbreakableGlass` ones keep theirs whole.
+      const kitDrawn = b.kind !== 'base' && !b.unbreakableGlass && !b.open && !b.bespoke;
+      if (b.id === 'bank' && !b.unbreakableGlass && Math.abs(b.x - (BANK.west + BANK.east) / 2) < 0.5) {
+        building.custom = bankPanes();
+        building.hollow = false;
+        for (const local of building.custom.keys()) building.glass.add(local);
+      }
+      for (const p of kitDrawn ? planBuilding(b, layout) : []) {
         if (!GLASS_PIECES.has(p.piece)) continue;
         const along = 0.5;
         const local = this.cellOf(building, p.x + Math.cos(p.yaw) * along, p.y + 1, p.z - Math.sin(p.yaw) * along);
@@ -137,6 +173,10 @@ export class GlassMap {
   /** The pane at a point on a facade (a bullet's or a blow's hit point), or null where there is no glass. */
   paneAt(x: number, y: number, z: number): number | null {
     for (const b of this.grid.get(`${Math.floor(x / GRID)},${Math.floor(z / GRID)}`) ?? []) {
+      if (b.custom) {
+        for (const [local, r] of b.custom) if (onRect(r, x, y, z)) return paneId(b.index, local);
+        continue;
+      }
       const local = this.cellOf(b, x, y, z);
       if (local !== null && b.glass.has(local)) return paneId(b.index, local);
     }
@@ -189,12 +229,32 @@ export class GlassMap {
     return this.rectOf(b, paneLocal(id));
   }
 
+  /** Whether a pane has an empty kit shell behind it (true), or a real room (a walk-in building, or a destructible one's floors). */
+  hollow(id: number): boolean {
+    return this.buildings[paneBuilding(id)]?.hollow ?? false;
+  }
+
+  /** How deep the building goes behind a pane (m), straight in from its facade. */
+  depthBehind(id: number): number {
+    const b = this.buildings[paneBuilding(id)];
+    const r = this.rect(id);
+    if (!b || !r) return 0;
+    return Math.abs(r.nx) > 0.5 ? b.footprint.w : b.footprint.d;
+  }
+
+  /** Whether the pane's rect is its glass exactly (hand-placed panes), not a whole storey-high cell of the facade. */
+  exact(id: number): boolean {
+    return !!this.buildings[paneBuilding(id)]?.custom;
+  }
+
   /** The building (its layout id) a pane belongs to. */
   buildingOf(id: number): string | null {
     return this.buildings[paneBuilding(id)]?.footprint.id ?? null;
   }
 
   private rectOf(b: Building, local: number): PaneRect {
+    const own = b.custom?.get(local);
+    if (own) return own;
     const level = local % (b.floors + 1);
     const column = Math.floor(local / (b.floors + 1));
     const f = b.facades.find((s) => column >= s.base && column < s.base + s.n)!;
@@ -203,4 +263,37 @@ export class GlassMap {
     const y = level === 0 ? 0 : b.ground + (level - 1) * b.floorHeight;
     return { x: f.ox + f.dx * along, y, z: f.oz + f.dz * along, dx: f.dx, dz: f.dz, nx: -f.dz, nz: f.dx, width, height: level === 0 ? b.ground : b.floorHeight };
   }
+}
+
+/** A point on a hand-placed pane: within it, and within the facade tolerance of its plane. */
+function onRect(r: PaneRect, x: number, y: number, z: number): boolean {
+  const rx = x - r.x;
+  const rz = z - r.z;
+  const along = rx * r.dx + rz * r.dz;
+  const off = rx * r.nx + rz * r.nz;
+  return along >= 0 && along <= r.width && y >= r.y && y <= r.y + r.height && Math.abs(off) <= FACADE_TOLERANCE;
+}
+
+/**
+ * The bank's breakable windows: the glass of each ground-storey bay on its outer faces (the 'pane' parts that face out,
+ * from sill to head), as rects on the glass's own plane. Local ids are their order in BANK_LAYOUT.parts.
+ */
+function bankPanes(): Map<number, PaneRect> {
+  const out = new Map<number, PaneRect>();
+  BANK_LAYOUT.parts.forEach((p, i) => {
+    if (p.surface !== 'pane' || !p.face || p.bottom > 1.5) return;
+    const { alongX, side } = p.face;
+    const width = alongX ? p.w : p.d;
+    // Outer faces only (the security partitions are glass too, inside).
+    const line = alongX ? (side > 0 ? BANK.south : BANK.north) : side > 0 ? BANK.east : BANK.west;
+    if (width < 0.8 || Math.abs((alongX ? p.z : p.x) - line) > 0.3) return;
+    // The outward normal, and the run direction that keeps it on the left of up (as the kit's facades do).
+    const nx = alongX ? 0 : side;
+    const nz = alongX ? side : 0;
+    const dx = nz;
+    const dz = -nx;
+    const half = width / 2;
+    out.set(i, { x: p.x - dx * half, y: p.bottom, z: p.z - dz * half, dx, dz, nx, nz, width, height: p.top - p.bottom });
+  });
+  return out;
 }
