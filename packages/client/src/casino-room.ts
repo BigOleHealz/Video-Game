@@ -85,6 +85,9 @@ const CHIP_COLORS: Record<number, number> = { 0: 0xd8d4c8, 10: 0xe9e6df, 20: 0xc
  * and the blackjack table with its cards and chips. Built when the player walks in and disposed when they leave.
  * The interior art thread can replace everything except `showTable`, which only needs the table's felt position.
  */
+/** The room's soft warm fill, through the world's sky light while you're inside (World.setIndoorFill). */
+export const CASINO_ROOM_FILL = { sky: 0xffe0b8, ground: 0x3a2418, intensity: 0.35 } as const;
+
 export class CasinoRoom {
   readonly group = new THREE.Group();
   private readonly cards: THREE.Mesh[] = [];
@@ -102,9 +105,9 @@ export class CasinoRoom {
     g.add(this.wings.group);
     this.floor = new CasinoFloor(lights, assets, textureSize);
     g.add(this.floor.group);
-    // The room is lit by its own image-based light (the world swaps the sky for an interior one while you're in here),
-    // its glowing coffers and sconces, and a soft warm fill so nothing falls to black on tiers without point lights.
-    g.add(new THREE.HemisphereLight(0xffe0b8, 0x3a2418, 0.35));
+    // The room is lit by its own image-based light (on copies of its materials, see setEnvironment), its glowing coffers
+    // and sconces, and a soft warm fill (CASINO_ROOM_FILL, through the world's own sky light) so nothing falls to black on
+    // tiers without point lights.
 
     // Card and chip pools, positioned when the table changes.
     const cardMat = new THREE.MeshStandardNodeMaterial({ map: this.atlas, roughness: 0.6 });
@@ -137,10 +140,51 @@ export class CasinoRoom {
   }
 
   private chipMaterials: Map<number, THREE.Material>;
+  /** The hall's image light, once loaded, and the copies of the room's materials that carry it (freed with the room). */
+  private env: { texture: THREE.Texture; intensity: number } | null = null;
+  private readonly envCopies = new Map<THREE.Material, THREE.Material>();
+  private readonly envCopySet = new Set<THREE.Material>();
+  private envCheck = 0;
 
   /** Scrolls the waterfall. `dt` is seconds. */
   update(dt: number): void {
     this.roulette.update(dt);
+    // Furniture models arrive after the light: give them its copies too, a couple of times a second.
+    this.envCheck -= dt;
+    if (this.env && this.envCheck <= 0) {
+      this.envCheck = 0.5;
+      this.applyEnvironment();
+    }
+  }
+
+  /**
+   * Lights the room with an image light of its own: every standard material in the room is swapped for a copy that
+   * carries it. The scene's environment stays the sky's, as swapping it would change the key of every lit shader in view
+   * and black the city out while they all rebuilt (the room's own copies build in the background instead).
+   */
+  setEnvironment(texture: THREE.Texture, intensity: number): void {
+    this.env = { texture, intensity };
+    this.applyEnvironment();
+  }
+
+  private applyEnvironment(): void {
+    const env = this.env;
+    if (!env) return;
+    this.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      if (!mat.isMeshStandardMaterial || this.envCopySet.has(mat)) return;
+      let copy = this.envCopies.get(mat) as THREE.MeshStandardMaterial | undefined;
+      if (!copy) {
+        copy = mat.clone();
+        copy.envMap = env.texture;
+        copy.envMapIntensity = env.intensity;
+        this.envCopies.set(mat, copy);
+        this.envCopySet.add(copy);
+      }
+      mesh.material = copy;
+    });
   }
 
   /** Lays the cards and chips out the way the server says the table is. */
@@ -192,6 +236,9 @@ export class CasinoRoom {
     this.group.traverse(disposeObject);
     this.atlas.dispose();
     this.roulette.dispose();
+    for (const copy of this.envCopySet) copy.dispose();
+    this.envCopies.clear();
+    this.envCopySet.clear();
     this.group.removeFromParent();
   }
 }
