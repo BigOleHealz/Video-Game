@@ -79,6 +79,7 @@ import { Gibs, KillDirector } from './shark-kill';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { ViewShadowTest } from './shadow-casters';
 import { orbitPosition } from './orbit-camera';
+import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
@@ -1838,6 +1839,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Riders seen in the air last frame, by player id, for the clack when their wheels come down. */
   const aloft = new Map<number, number>();
   const chaseYaw = new ChaseYaw();
+  const cameraZoom = new CameraZoom();
   let last = performance.now();
 
   // `?stats`: frame-time readout for checking the budget on a real device.
@@ -2242,7 +2244,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const indoors = !inside && !(atEye && adsK > 0.5) ? (houseAt(target.x, target.z, predictor?.state?.y ?? 0) ?? bankIndoors(target.x, target.z) ?? clubIndoors(target.x, target.z)) : null;
     const inArmor = !!inside && !!predictor?.vehicle && isArmor(predictor.vehicle);
     const inTank = inArmor && isTank(predictor!.vehicle!);
-    const baseDistance = flying ? (isHelicopter(predictor!.vehicle!) ? 19 : 21) : onBoat ? 13 : inTank ? 11 : inArmor ? 8.5 : inside ? 7.5 : seatedNow ? 3.2 : casino || indoors ? 3.6 : 5;
+    // Scroll, trackpad scroll or pinch and the touch pinch move the camera in and out; each way of getting about keeps its own distance.
+    // Not with the map open (it zooms itself) or seated at a casino table.
+    const zoomAsked = input.takeZoom();
+    const zoomMode: ZoomMode | null = seatedNow ? null : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? 'boat' : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : casino || indoors ? 'indoor' : 'foot';
+    if (zoomMode && !mapUi.isOpen) cameraZoom.zoom(zoomMode, zoomAsked);
+    const baseDistance = zoomMode ? cameraZoom.distance(zoomMode, frameDt) : 3.2;
+    const zoomedOut = !!zoomMode && baseDistance > ZOOM_RANGES[zoomMode].base * 1.02;
     const distance = ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance;
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
@@ -2255,13 +2263,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const aimingOut = drivingBy();
     const orbit = orbitPosition(target, input.yaw, input.pitch, distance, lowest, ceiling, flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
     camera.position.set(orbit.x, orbit.y, orbit.z);
-    if (indoors || flying) {
+    if (indoors || flying || (zoomedOut && !casino)) {
       // Pull in along the same line to just short of the first wall, glass or piece of furniture behind.
       const dx = orbit.x - target.x;
       const dy = orbit.y - target.y;
       const dz = orbit.z - target.z;
       const length = Math.hypot(dx, dy, dz);
-      const hit = length > 0.01 ? sim.physics.raycast(target.x, target.y, target.z, dx / length, dy / length, dz / length, length, flying ? inside : undefined) : null;
+      const hit = length > 0.01 ? sim.physics.raycast(target.x, target.y, target.z, dx / length, dy / length, dz / length, length, inside || undefined) : null;
       if (hit) {
         const t = Math.max(0.2, hit.t - 0.25) / length;
         camera.position.set(target.x + dx * t, target.y + dy * t, target.z + dz * t);
