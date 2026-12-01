@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { carSeatHip, HUMVEE_REAR_ROW, seatPoint, VehicleModel } from '@game/shared';
+import { BLACK_HAWK_COPILOT, carSeatHip, HUMVEE_REAR_ROW, seatPoint, VehicleModel } from '@game/shared';
 import { reach, riderRig } from './ride-pose';
 import { aimBone, fitToRoof, leanSpine, seatedAnkle, type DriverFit } from './seated-pose';
 
@@ -117,6 +117,32 @@ export const AIRCRAFT_ROOF: Record<number, number> = { [VehicleModel.F35B]: 3.06
 /** The pilot's seat in an aircraft model, or null when the model has its own pilots (or none to show). */
 export function pilotSeat(model: number | undefined): Seat | null {
   return AIRCRAFT_SEATS[model ?? -1] ?? null;
+}
+
+/** The Black Hawk's cabin ceiling (m, model frame), for scaling a tall passenger to fit under it. */
+export const BLACK_HAWK_CABIN_ROOF = 2.45;
+
+/**
+ * Whether whoever sits in `seat` of an aircraft is drawn: a pilot where the model has room for one (pilotSeat), and
+ * in the Black Hawk everyone in its open cabin (door gunners and the rear bench), not its built-in pilot and co-pilot.
+ */
+export function aircraftSeatShown(model: number | undefined, seat = 0): boolean {
+  if (model === VehicleModel.BlackHawk) return seat > 0 && seat !== BLACK_HAWK_COPILOT;
+  return !seat && !!pilotSeat(model);
+}
+
+/** A Black Hawk passenger's seat on the cabin's bench (shared seats.ts), hands in the lap. */
+export function cabinSeat(model: number | undefined, seat: number): Seat {
+  const hip = v3(...seatPoint({ id: 0, model: model ?? VehicleModel.BlackHawk, police: false }, seat).at);
+  return { kind: SeatKind.Wheel, hip, grip: hip.clone(), spread: 0, tilt: 0, free: true };
+}
+
+/**
+ * A door gunner on the bench behind their minigun, in their own frame (the model's, turned with the gun about their
+ * hip: aircraft-view.ts doorGunner): leaning into the gun, both hands on its spade grips.
+ */
+export function gunnerSeat(hip: THREE.Vector3, left: THREE.Vector3, right: THREE.Vector3): Seat {
+  return { kind: SeatKind.Wheel, hip, grip: left.clone().add(right).multiplyScalar(0.5), spread: 0, tilt: 0, lean: 0.25, hands: { left, right } };
 }
 
 /**

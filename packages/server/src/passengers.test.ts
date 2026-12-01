@@ -222,15 +222,15 @@ describe('Humvee, tank and aircraft passengers', () => {
     expect(room.state(c.id)!.vehicle).not.toBe(v.id);
   });
 
-  it('a Black Hawk passenger rides up with the pilot and, jumping out in the air, falls from beside the cabin door', () => {
+  it('a Black Hawk passenger (in the left door gunner\'s seat) rides up with the pilot and, jumping out in the air, falls from beside the cabin door', () => {
     const { room, v, b, c, send } = armorScene(VehicleModel.BlackHawk, -2.8, -3.1);
-    expect(room.state(c.id)).toMatchObject({ vehicle: v.id, seat: 2 });
+    expect(room.state(c.id)).toMatchObject({ vehicle: v.id, seat: 1 });
     const ground = v.y;
     // Spool up and climb.
     send(b.id, { moveX: 0, moveZ: 0, yaw: v.yaw, buttons: Buttons.Rise }, 150);
     expect(v.y).toBeGreaterThan(ground + 8);
-    const seat = seatWorld(v, 2);
-    expect(room.state(c.id)).toMatchObject({ vehicle: v.id, seat: 2 });
+    const seat = seatWorld(v, 1);
+    expect(room.state(c.id)).toMatchObject({ vehicle: v.id, seat: 1 });
     expect(room.state(c.id)!.y).toBeCloseTo(v.y, 3);
     expect(room.state(c.id)!.x).toBeCloseTo(seat.x, 2);
     expect(room.state(c.id)!.z).toBeCloseTo(seat.z, 2);

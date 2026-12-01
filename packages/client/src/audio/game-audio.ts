@@ -676,6 +676,12 @@ export class GameAudio {
     }
   }
 
+  /** A round holing a window (or spidering it): a sharp tick of glass, no shatter. */
+  glassHit(at: { x: number; y: number; z: number }): void {
+    if (!this.listener) return;
+    this.play('bullet-glass', at, PROFILES.impact, { level: 0.7, rate: 0.95 });
+  }
+
   /**
    * A car window hit: a round holing it is a sharp tick of glass; one going (a pane shattering) is the crunch of
    * tempered glass falling in, smaller than a shopfront's.

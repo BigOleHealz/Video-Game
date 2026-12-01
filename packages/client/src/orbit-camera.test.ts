@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MIN_DISTANCE, orbitPosition } from './orbit-camera';
+import { insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
 import { clampPitch, PITCH_LIMIT } from './input';
 
 const target = { x: 10, y: 1.6, z: -4 };
@@ -41,5 +41,21 @@ describe('orbit camera', () => {
     const c = orbitPosition({ x: 0, y: 0.5, z: 0 }, 0, PITCH_LIMIT, 5, 0.3);
     expect(c.y).toBeGreaterThanOrEqual(0.3);
     expect(Math.hypot(c.x, c.z)).toBeCloseTo(MIN_DISTANCE * Math.cos(PITCH_LIMIT), 6);
+  });
+});
+
+describe('insideBoxFraction', () => {
+  const min = { x: -1, y: 0, z: -1 };
+  const max = { x: 1, y: 2, z: 1 };
+  it('keeps an offset that stays inside', () => {
+    expect(insideBoxFraction({ x: 0, y: 1, z: 0 }, { x: 0.5, y: 0.5, z: 0 }, min, max)).toBe(1);
+  });
+  it('pulls in to the first face crossed', () => {
+    // Up 2 from y 1 crosses the roof at half way; sideways 1 would be fine.
+    expect(insideBoxFraction({ x: 0, y: 1, z: 0 }, { x: 1, y: 2, z: 0 }, min, max)).toBeCloseTo(0.5);
+    expect(insideBoxFraction({ x: 0.5, y: 1, z: 0 }, { x: -3, y: 0, z: 0 }, min, max)).toBeCloseTo(0.5);
+  });
+  it('ignores an axis the start is already outside of', () => {
+    expect(insideBoxFraction({ x: 1.2, y: 1, z: 0 }, { x: 0.5, y: 0, z: 0 }, min, max)).toBe(1);
   });
 });

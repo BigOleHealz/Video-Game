@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GlassMap, paneBuilding, paneId, paneLocal } from './glass';
+import { entryLevel, entryPane, glassEntry, GlassMap, PANE_GONE, paneBuilding, paneId, paneLocal } from './glass';
 import { CITY } from './world/city';
 import { planBuilding } from './world/kit-plan';
 
@@ -12,6 +12,36 @@ describe('GlassMap', () => {
     for (const b of casino) {
       expect(map.panesNear(b.x, 10, b.z, 60).filter((id) => map.buildingOf(id) === b.id)).toEqual([]);
       expect(map.paneAt(b.x + b.w / 2, 5, b.z)).toBeNull();
+    }
+  });
+
+  it('packs a pane and its level into one u32 for the wire', () => {
+    for (const id of [0, 1, paneId(5, 77), paneId(16000, 65535)]) {
+      for (let level = 0; level <= PANE_GONE; level++) {
+        const e = glassEntry(id, level);
+        expect(e).toBeGreaterThanOrEqual(0);
+        expect(e).toBeLessThan(2 ** 32);
+        expect(entryPane(e)).toBe(id);
+        expect(entryLevel(e)).toBe(level);
+      }
+    }
+    expect(CITY.buildings.length).toBeLessThan(16384);
+  });
+
+  it('gives walk-in buildings no kit panes (they draw their own glass), but the bank its own windows', () => {
+    for (const b of CITY.buildings.filter((f) => f.open && f.id !== 'bank')) {
+      expect(map.panesNear(b.x, 3, b.z, 60).filter((id) => map.buildingOf(id) === b.id)).toEqual([]);
+    }
+    const bank = map.ids().filter((id) => map.buildingOf(id) === 'bank');
+    expect(bank.length).toBeGreaterThanOrEqual(8);
+    for (const id of bank) {
+      const r = map.rect(id)!;
+      expect(r.height).toBeGreaterThan(4);
+      // Facing out of the building, onto the avenue (+x) or the street (+z).
+      expect(r.nx + r.nz).toBe(1);
+      const mid = { x: r.x + (r.dx * r.width) / 2 + r.nx * 0.2, y: r.y + r.height / 2, z: r.z + (r.dz * r.width) / 2 + r.nz * 0.2 };
+      expect(map.paneAt(mid.x, mid.y, mid.z)).toBe(id);
+      expect(map.paneAt(mid.x, r.y - 0.2, mid.z)).toBeNull();
     }
   });
 

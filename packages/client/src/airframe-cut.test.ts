@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gearPhase, labelTriangles, STRIPPED } from './airframe-cut';
+import { gearPhase, labelTriangles, slideTriangles, STRIPPED } from './airframe-cut';
 
 /** One triangle per corner list, flattened. */
 const tris = (...t: number[][][]): Float32Array => new Float32Array(t.flat(2));
@@ -59,5 +59,20 @@ describe('cutting an airframe into its moving parts', () => {
     expect(gearPhase(0.73).legs).toBe(1);
     expect(gearPhase(0.73).doors).toBeGreaterThan(0);
     expect(gearPhase(0.9).doors).toBeLessThan(1);
+  });
+});
+
+describe('sliding a door open', () => {
+  it('moves only the triangles wholly inside the box, by the offset', () => {
+    // One triangle inside the door's box, one straddling its edge, one outside.
+    const pos = new Float32Array([
+      -1.3, 1, -2, -1.3, 2, -2, -1.3, 1, -1.5,
+      -1.3, 1, -2, -1.3, 2, -0.5, -1.3, 1, -1.5,
+      1.3, 1, -2, 1.3, 2, -2, 1.3, 1, -1.5,
+    ]);
+    const before = Array.from(pos);
+    slideTriangles(pos, [{ cut: { min: [-1.8, 0.85, -2.95], max: [-1.1, 2.5, -0.95] }, by: [-0.1, 0, 1.85] }]);
+    for (let k = 0; k < 9; k++) expect(pos[k]).toBeCloseTo(before[k]! + [-0.1, 0, 1.85][k % 3]!, 5);
+    expect(Array.from(pos.slice(9))).toEqual(before.slice(9).map((v) => Math.fround(v)));
   });
 });

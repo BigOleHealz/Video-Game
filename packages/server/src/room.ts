@@ -520,6 +520,7 @@ export class Room {
 
   step(): void {
     this.tick++;
+    this.glass.now = this.tick;
     // The bridges' leaves: up on their schedule, or early for a tall boat at the opening; everything moves on them.
     if (this.drawbridges) this.sim.physics.bridges.forEach((b, i) => stepBridge(this.sim.bridgeStates[i]!, this.tick, this.tallBoatAt(b)));
     this.sim.setBridgeTick(this.tick);
@@ -612,6 +613,7 @@ export class Room {
     this.showroom.step(this.tick);
     this.treasure.step(this.tick);
     this.breakFallenGlass();
+    this.glass.step(this.tick, this.sim.players.values());
   }
 
   /** A chunk coming down takes the glass round it with it. */
@@ -780,7 +782,7 @@ export class Room {
     return next;
   }
 
-  /** Broken panes this player hasn't been sent yet. */
+  /** Window changes (packed pane and level) this player hasn't been sent yet. */
   takeGlass(id: number): number[] {
     return this.players.has(id) ? this.glass.take(id) : [];
   }

@@ -1,4 +1,4 @@
-import { GlassMap, MAX_GLASS_PER_SNAPSHOT, type BlockLayout } from '@game/shared';
+import { GLASS_REPAIR_CLEAR, GLASS_REPAIR_TICKS, GlassMap, glassEntry, HEAVY_ROUND, MAX_GLASS_PER_SNAPSHOT, PANE_GONE, TICK_HZ, type BlockLayout } from '@game/shared';
 
 /** A blast breaks every pane within this many metres. */
 export const BLAST_GLASS_RADIUS = 9;
@@ -9,60 +9,118 @@ export const CAR_GLASS_REACH = 3.3;
 export const CAR_GLASS_HEIGHT = 1.2;
 /** A chunk coming down breaks panes this far round it (it falls past, and its debris hits them). */
 export const FALL_GLASS_MARGIN = 2.5;
+/** How often (ticks) the room looks for damaged glass it can mend. */
+const REPAIR_CHECK_TICKS = TICK_HZ;
 
 /**
- * The room's broken glass: which panes are gone (they never come back for the room's life, like destroyed chunks),
- * as an append-only log each player is sent from where they last got to. Bullets, blows, blasts, cars and falling
- * chunks break panes; everything else about glass (shards, sound) is the clients'.
+ * The room's glass: how damaged each pane is (shared glass.ts levels: holed, webbed, gone), as changes each player is
+ * sent once (a joiner, or a player whose page reloaded, gets every damaged pane). A round holes a pane, a second webs
+ * it, a third (or one heavy round) takes it out; blows do the same; blasts, cars and falling chunks take panes out at
+ * once. A pane is mended GLASS_REPAIR_TICKS after its last hit, once nobody is near enough to watch. Where holes sit,
+ * shards and sound are the clients'.
+ *
+ * Cost: a map lookup per hit; once a second a pass over the damaged panes only, each against the players.
  */
 export class Glass {
   readonly map: GlassMap;
-  private broken = new Set<number>();
-  /** Every broken pane, in the order it broke. */
-  readonly log: number[] = [];
-  private sent = new Map<number, number>();
+  /** Damaged panes: level, and the tick of the last hit. */
+  private panes = new Map<number, { level: number; at: number }>();
+  /** Per player, the changes they haven't been sent (pane id to its level now). Missing means they get everything. */
+  private pending = new Map<number, Map<number, number>>();
+  /** The room's tick, set each step. */
+  now = 0;
 
   constructor(layout: BlockLayout) {
     this.map = new GlassMap(layout);
   }
 
+  /** Panes gone. */
   get count(): number {
-    return this.log.length;
-  }
-
-  isBroken(id: number): boolean {
-    return this.broken.has(id);
-  }
-
-  private break(id: number): boolean {
-    if (this.broken.has(id)) return false;
-    this.broken.add(id);
-    this.log.push(id);
-    return true;
-  }
-
-  /** A hit on a facade (a bullet's or a blow's stopping point): breaks the pane there, if there is one. */
-  hitAt(x: number, y: number, z: number): boolean {
-    const id = this.map.paneAt(x, y, z);
-    return id !== null && this.break(id);
-  }
-
-  /** Breaks every pane within `r` of a point. Returns how many broke. */
-  breakNear(x: number, y: number, z: number, r: number): number {
     let n = 0;
-    for (const id of this.map.panesNear(x, y, z, r)) if (this.break(id)) n++;
+    for (const p of this.panes.values()) if (p.level === PANE_GONE) n++;
     return n;
   }
 
-  /** Panes this player hasn't been sent (a joiner gets the whole log, in pieces). Marks them sent. */
-  take(player: number): number[] {
-    const from = this.sent.get(player) ?? 0;
-    const next = this.log.slice(from, from + MAX_GLASS_PER_SNAPSHOT);
-    this.sent.set(player, from + next.length);
-    return next;
+  level(id: number): number {
+    return this.panes.get(id)?.level ?? 0;
   }
 
+  isBroken(id: number): boolean {
+    return this.level(id) === PANE_GONE;
+  }
+
+  private set(id: number, level: number): void {
+    if (level <= 0) this.panes.delete(id);
+    else this.panes.set(id, { level, at: this.now });
+    for (const queue of this.pending.values()) queue.set(id, level);
+  }
+
+  /** Takes a pane up to `level` (never down). True if it changed. */
+  private raise(id: number, level: number): boolean {
+    const was = this.level(id);
+    if (was === PANE_GONE) return false;
+    this.set(id, Math.max(was, Math.min(PANE_GONE, level)));
+    return true;
+  }
+
+  /**
+   * A hit on a facade (a bullet's or a blow's stopping point) for `damage`: holes, webs or takes out the pane there.
+   * True if there was a pane there still standing (the round stops in it).
+   */
+  hitAt(x: number, y: number, z: number, damage = 0): boolean {
+    const id = this.map.paneAt(x, y, z);
+    if (id === null || this.isBroken(id)) return false;
+    return this.raise(id, damage >= HEAVY_ROUND ? PANE_GONE : this.level(id) + 1);
+  }
+
+  /** Whether a point is on a pane that's gone and has a room behind it a round carries on into (the bank's windows). */
+  openAt(x: number, y: number, z: number): boolean {
+    const id = this.map.paneAt(x, y, z);
+    return id !== null && this.isBroken(id) && !this.map.hollow(id);
+  }
+
+  /** Takes out every pane within `r` of a point. Returns how many went. */
+  breakNear(x: number, y: number, z: number, r: number): number {
+    let n = 0;
+    for (const id of this.map.panesNear(x, y, z, r)) if (this.raise(id, PANE_GONE)) n++;
+    return n;
+  }
+
+  /** Mends glass whose last hit was GLASS_REPAIR_TICKS ago, where nobody is near enough to see it come back. */
+  step(tick: number, players: Iterable<{ x: number; z: number }>): void {
+    this.now = tick;
+    if (tick % REPAIR_CHECK_TICKS !== 0 || !this.panes.size) return;
+    const people = [...players];
+    for (const [id, p] of [...this.panes]) {
+      if (tick - p.at < GLASS_REPAIR_TICKS) continue;
+      const r = this.map.rect(id);
+      if (!r) continue;
+      const mx = r.x + (r.dx * r.width) / 2;
+      const mz = r.z + (r.dz * r.width) / 2;
+      if (people.some((q) => Math.hypot(q.x - mx, q.z - mz) < GLASS_REPAIR_CLEAR)) continue;
+      this.set(id, 0);
+    }
+  }
+
+  /** Changes this player hasn't been sent, as packed entries (glassEntry), a snapshot-sized piece at a time. */
+  take(player: number): number[] {
+    let queue = this.pending.get(player);
+    if (!queue) {
+      queue = new Map([...this.panes].map(([id, p]) => [id, p.level]));
+      this.pending.set(player, queue);
+    }
+    if (!queue.size) return [];
+    const out: number[] = [];
+    for (const [id, level] of queue) {
+      out.push(glassEntry(id, level));
+      queue.delete(id);
+      if (out.length >= MAX_GLASS_PER_SNAPSHOT) break;
+    }
+    return out;
+  }
+
+  /** Drops what was queued for a player: the next take sends them every damaged pane. */
   forget(player: number): void {
-    this.sent.delete(player);
+    this.pending.delete(player);
   }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CITY, GlassMap } from '@game/shared';
-import { collapse, GLASS_FX, glassSpots, paneMiddle, paneVertices } from './glass-view';
+import * as THREE from 'three/webgpu';
+import { CITY, glassEntry, GlassMap, PANE_GONE, PANE_HOLED, PANE_WEBBED } from '@game/shared';
+import { collapse, GLASS_FX, GlassView, glassSpots, measurePane, paneMiddle, paneVertices, restorePositions, roomGeometry, savePositions } from './glass-view';
 
 const map = new GlassMap(CITY);
 
@@ -57,5 +58,79 @@ describe('glass view', () => {
     expect(GLASS_FX.low.maxShards).toBeLessThan(GLASS_FX.medium.maxShards);
     expect(GLASS_FX.medium.maxShards).toBeLessThan(GLASS_FX.high.maxShards);
     expect(GLASS_FX.low.shards).toBeLessThan(GLASS_FX.high.shards);
+  });
+
+  it('measures a pane’s glass from its vertices, and a mended pane gets its exact positions back', () => {
+    const positions = new Float32Array([...quad(a!), ...quad(b!)]);
+    const panes = paneVertices(map, positions, 3, 0, [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    const r = map.rect(a!)!;
+    const m = measurePane(r, positions, 3, 0, panes.get(a!)!);
+    expect(m.a0).toBeCloseTo(r.width * 0.2, 4);
+    expect(m.a1).toBeCloseTo(r.width * 0.8, 4);
+    expect(m.y0).toBeCloseTo(r.y + r.height * 0.2, 4);
+    expect(m.out).toBeCloseTo(-0.1, 4);
+    const original = positions.slice();
+    const saved = savePositions(positions, 3, 0, panes.get(a!)!);
+    collapse(positions, 3, 0, panes.get(a!)!);
+    restorePositions(positions, 3, 0, panes.get(a!)!, saved);
+    expect([...positions]).toEqual([...original]);
+  });
+
+  it('builds the stand-in room open at the front, its faces turned inward', () => {
+    const g = roomGeometry();
+    const pos = g.getAttribute('position');
+    expect(pos.count).toBe(30);
+    for (let i = 0; i < pos.count; i++) expect(pos.getZ(i)).toBeLessThanOrEqual(0);
+  });
+
+  it('holes a pane where rounds land, webs it, drops its marks when it goes, and puts it back when mended', () => {
+    const view = new GlassView(map, 'medium');
+    const group = new THREE.Group();
+    const positions = new Float32Array([...quad(a!), ...quad(b!)]);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    const mesh = new THREE.Mesh(geometry);
+    mesh.name = 'kit:glass';
+    group.add(mesh);
+    view.attach(group);
+    const r = map.rect(a!)!;
+    const m = paneMiddle(r);
+    // A round stopping on the wall's collider a little proud of the glass.
+    expect(view.shots([{ to: [m.x + r.nx * 0.2, m.y, m.z + r.nz * 0.2], target: 0 }])).toBe(1);
+    expect(view.shots([{ to: [m.x, m.y, m.z], target: 3 }])).toBe(0);
+    let heard = view.apply([glassEntry(a!, PANE_HOLED)]);
+    expect(view.drawn.holes).toBe(1);
+    expect(heard.cracks.length).toBe(1);
+    expect(heard.breaks).toEqual([]);
+    // Webbed without a second round seen (it came in while we weren't looking): a seeded hole and the web.
+    view.apply([glassEntry(a!, PANE_WEBBED)]);
+    expect(view.drawn).toMatchObject({ holes: 2, webs: 1 });
+    const original = positions.slice(0, 12);
+    heard = view.apply([glassEntry(a!, PANE_GONE)]);
+    expect(heard.breaks.length).toBe(1);
+    expect(view.isBroken(a!)).toBe(true);
+    expect(view.drawn).toMatchObject({ holes: 0, webs: 0, rims: 1 });
+    view.update(0.016);
+    expect(view.drawn.rooms).toBe(map.hollow(a!) ? 1 : 0);
+    expect(view.liveShards).toBe(GLASS_FX.medium.shards);
+    expect(positions[3]).toBe(positions[0]);
+    // A round through the hole leaves no mark.
+    expect(view.shots([{ to: [m.x + r.nx * 0.2, m.y, m.z + r.nz * 0.2], target: 0 }])).toBe(0);
+    view.apply([glassEntry(a!, 0)]);
+    view.update(0.016);
+    expect(view.isBroken(a!)).toBe(false);
+    expect(view.drawn).toMatchObject({ holes: 0, webs: 0, rims: 0, rooms: 0 });
+    expect([...positions.slice(0, 12)]).toEqual([...original]);
+    view.dispose();
+  });
+
+  it('gives a joiner the panes broken before they came with no shards or sound', () => {
+    const view = new GlassView(map, 'low');
+    const heard = view.apply([glassEntry(a!, PANE_GONE), glassEntry(b!, PANE_HOLED)], false);
+    expect(heard).toEqual({ breaks: [], cracks: [] });
+    expect(view.liveShards).toBe(0);
+    expect(view.drawn).toMatchObject({ holes: 1, rims: 1 });
+    view.dispose();
   });
 });
