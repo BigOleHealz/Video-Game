@@ -44,8 +44,12 @@ async function join(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
 }
 
-/** Walks to within `reach` metres of each point in turn, steering at it as it goes. */
-async function walk(page: Page, points: [number, number][], reach = 1, sprint = false): Promise<void> {
+/**
+ * Walks to within `reach` metres of each point in turn, steering at it as it goes. `arrived` ends the last leg early: it is
+ * the game's own answer to "is the shopper at the counter", which a distance to a point can't give on a slow page that
+ * reacts a few hundred milliseconds late and so rides back and forth along a counter 2.2 m wide.
+ */
+async function walk(page: Page, points: [number, number][], reach = 1, sprint = false, arrived?: (g: GameDebug) => boolean): Promise<void> {
   if (sprint) await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
   for (const [i, [x, z]] of points.entries()) {
@@ -55,6 +59,7 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
         async () => {
           const s = (await game(page, (g) => g.self))!;
           await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
+          if (last && arrived && (await game(page, arrived))) return 0;
           return Math.hypot(s.x - x, s.z - z);
         },
         { timeout: 120_000, intervals: [100] },
@@ -92,7 +97,10 @@ test('a shopper walks over the causeway to Harbor Key Market and buys a snack, a
   // The last step aims into Nora's counter (its customer edge is z -186.25), so the counter stops the shopper with their
   // back to Isabel's: at the counter (z about -186.55) Nora's front is 0.3 m away and Isabel's 1.2 m. Aiming at a point
   // in the open alley let a 0.6 m reach end up to z -187.2, past the middle, where Isabel's counter is nearer.
-  await walk(a, [[11.5, -186.2]], 0.6);
+  // The walk ends when the game serves the shopper at Nora's counter (stall 2), not at a distance from one point: the
+  // counter is 2.2 m wide, and a slow runner steering with a few hundred ms of lag rode past x 11.5 by a metre (CI: 0.92
+  // to 1.09 m from the point, a metre from Nora's counter front the whole time).
+  await walk(a, [[11.5, -186.2]], 0.6, false, (g) => g.marketPanel?.stall === 2);
   await expect.poll(() => game(a, (g) => g.marketPanel?.stall)).toBe(2);
   const title = await game(a, (g) => g.marketPanel!.title);
   expect(title).toContain('Nora');
