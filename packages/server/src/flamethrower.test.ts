@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
-  BLAST_IGNITE_FRACTION,
   BLAST_RADIUS,
   Buttons,
   CITY,
