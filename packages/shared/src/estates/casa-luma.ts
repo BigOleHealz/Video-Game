@@ -213,6 +213,8 @@ export function casaLuma(): House {
   add(boxPart('teak', U.west + 0.05, U.east - 0.05, G.south + 0.4, U.south - 0.05, CASA_CEILING - 0.04, CASA_CEILING, false));
   // The stairwell's guard: glass round the open side up top.
   add(boxPart('pane', S.west, stairTop, S.south - 0.02, S.south + 0.02, CASA_UPPER_FLOOR, CASA_UPPER_FLOOR + 1.05, true, { alongX: true, side: 1 }));
+  // And along its north edge, where the lounge's floor meets the void (nothing there before: a step north was a fall).
+  add(boxPart('pane', S.west, stairTop, S.north - 0.02, S.north + 0.02, CASA_UPPER_FLOOR, CASA_UPPER_FLOOR + 1.05, true, { alongX: true, side: -1 }));
   // The terrace: glass balustrades round the ground floor's roof west of the upper level, on a travertine coping.
   const rail = CASA_UPPER_FLOOR + 1.1;
   add(boxPart('pane', G.west - 0.3, U.west, G.north - 0.32, G.north - 0.28, CASA_UPPER_FLOOR, rail, true, { alongX: true, side: -1 }));
@@ -236,7 +238,11 @@ export function casaLuma(): House {
   // The suite's walnut partition with a doorway, and the dressing room's.
   wall(true, -400, U.west + 0.15, U.east - 0.15, u0, u1, 1, [[-36.6, -34.8, 'door']], 'walnut');
   // Floors upstairs: walnut.
-  add(boxPart('walnut', U.west + 0.15, U.east - 0.15, U.north + 0.06, U.south - 0.06, u0, u0 + 0.02, false));
+  // The walnut stops at the stairwell's edge (a plate laid across it read, from the stair, as a solid ceiling).
+  const stairEnd = S.west + (S.risers - 1) * S.run;
+  add(boxPart('walnut', U.west + 0.15, U.east - 0.15, U.north + 0.06, S.north, u0, u0 + 0.02, false));
+  add(boxPart('walnut', U.west + 0.15, U.east - 0.15, S.south, U.south - 0.06, u0, u0 + 0.02, false));
+  add(boxPart('walnut', stairEnd, U.east - 0.15, S.north, S.south, u0, u0 + 0.02, false));
   // The roof: a thin floating plate proud of the walls all round.
   add(boxPart('roof', U.west - 0.6, U.east + 0.6, U.north - 0.6, U.south + 0.6, u1, CASA_ROOF));
 
@@ -352,7 +358,11 @@ export function casaLuma(): House {
   const safe = { x: G.east - 0.18, z: -401.5, facing: -QUARTER, pad: { x: G.east - 1.15, z: -401.5 } };
   const rooms: HouseRoom[] = [
     // The ground floor (the study, the hall and the rest share one ceiling height).
-    { west: G.west, east: G.east, north: G.north, south: G.south, ceiling: CASA_CEILING },
+    {
+      west: G.west, east: G.east, north: G.north, south: G.south, ceiling: CASA_CEILING,
+      // The stairwell and the hall at its foot: the camera may rise through the void to the upper ceiling.
+      well: { west: S.west - 4, east: S.west + (S.risers - 1) * S.run + 0.6, north: G.north, south: S.south + 1.2, ceiling: CASA_UPPER_CEILING },
+    },
     // The upper level: the stairwell rises into its north half.
     { west: U.west, east: U.east, north: U.north, south: U.south, ceiling: CASA_UPPER_CEILING, floor: CASA_UPPER_FLOOR },
   ];
