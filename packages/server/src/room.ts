@@ -1,5 +1,6 @@
 import {
   severs,
+  jackEject,
   boatSpec,
   stepBridge,
   tallBoatAt,
@@ -123,6 +124,8 @@ const CLUB_ALARM_RADIUS = 12;
 
 export class Room {
   readonly players = new Map<number, RoomPlayer>();
+  /** Cars whose driver a carjack has already thrown out, until the thief gets in (or the car is gone). */
+  private jackedOut = new Set<number>();
   readonly sim: Simulation;
   readonly combat: Combat;
   readonly pickups: WeaponPickups;
@@ -407,6 +410,13 @@ export class Room {
     this.sim.onRide = (id, event) => this.skatePark?.onRide(id, event, this.tick);
     this.sim.onHardLanding = (id, drop) => this.combat.hardLanding(id, drop, this.tick);
     this.sim.onBail = (id, speed) => this.combat.bail(id, speed, this.tick);
+    // Halfway through a carjack the driver is out of the seat and thrown: they're a person on the street from here.
+    this.sim.onJackEject = (id, v) => {
+      this.jackedOut.add(v.id);
+      this.pullOutDriver(v.id, id);
+      // Nobody at the wheel any more: traffic lets go of it (if the thief is stopped now, it just rolls to a halt).
+      v.ai = false;
+    };
     // Officers can't follow anyone into a pocket room; they go by the street door.
     this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : this.towers.doorOf(id));
   }
@@ -551,7 +561,8 @@ export class Room {
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
         // Riding along in someone else's car or boat takes it from nobody.
         if (now && now !== was && !this.sim.players.get(player.id)?.seat) {
-          this.pullOutDriver(now, player.id);
+          // A carjack already threw the driver out halfway through it (onJackEject).
+          if (!this.jackedOut.delete(now)) this.pullOutDriver(now, player.id);
           // A yacht-club boat taken in the dockmaster's sight is theft too.
           this.marina.boarded(player.id, now, this.tick);
         }
@@ -560,6 +571,8 @@ export class Room {
         player.ack = input.seq;
       }
     }
+    // A carjack called off after the driver was thrown (the thief shot, the car taken first) leaves nothing to skip.
+    for (const id of this.jackedOut) if (![...this.sim.players.values()].some((p) => p.jack === id)) this.jackedOut.delete(id);
     this.sim.stepUnoccupied(TICK_DT);
     // Everyone riding along goes where their vehicle went.
     this.sim.carryPassengers();
@@ -637,7 +650,9 @@ export class Room {
     const v = this.sim.vehicles.get(id);
     if (!v) return;
     if (v.occupant || (v.police && (this.pursuit.cruisers.has(id) || this.patrol.boats.has(id)))) this.police.record(thief, 'theft', this.tick);
-    if (v.slumped) return this.dragOutBody(v, thief);
+    // A carjack's haul ends with the driver standing just out of the door, thrown out and back (shared carjack.ts).
+    const thrown = this.jackedOut.has(id) ? jackEject(v) : null;
+    if (v.slumped) return this.dragOutBody(v, thief, thrown);
     if (v.police && this.patrol.isPatrol(id)) {
       // A patrol boat's crew go over the side and swim for the shore: out of the game.
       this.patrol.takeCrew(id);
@@ -654,15 +669,25 @@ export class Room {
       v.siren = false;
       const door = this.driverDoor(v);
       crew.forEach((look, i) => {
+        // The officer the thief hauled out lands where the haul threw them; a partner scrambles out after.
+        if (thrown && i === 0) {
+          const officer = this.police.deploy(thief, thrown.x, thrown.z, thrown.yaw, this.tick, look);
+          this.police.knockDown(officer, this.tick, thrown.vx, thrown.vz, 45);
+          return;
+        }
         const officer = this.police.deploy(thief, door.x + door.lx * i * 0.8, door.z + door.lz * i * 0.8, v.yaw, this.tick, look);
         this.police.knockDown(officer, this.tick, door.lx * EJECT_SHOVE, door.lz * EJECT_SHOVE, 45);
       });
       return;
     }
     if (!v.occupant) return;
-    const door = this.driverDoor(v);
     const look = v.occupant - 1;
     v.occupant = 0;
+    if (thrown) {
+      this.peds.eject(thrown.x, thrown.z, thrown.yaw, look, this.tick, { x: thrown.vx, z: thrown.vz }, thief);
+      return;
+    }
+    const door = this.driverDoor(v);
     // Thrown clear of the door, carrying a little of the car's motion.
     const carVx = -Math.sin(v.yaw) * v.speed;
     const carVz = -Math.cos(v.yaw) * v.speed;
@@ -687,8 +712,10 @@ export class Room {
   }
 
   /** A dead driver pulled out of their seat: a body on the road by the door. */
-  private dragOutBody(v: VehicleState, thief: number): void {
+  private dragOutBody(v: VehicleState, thief: number, thrown: ReturnType<typeof jackEject> | null = null): void {
     const door = this.driverDoor(v);
+    // Hauled out by a carjack: dropped where the haul ends, a dead weight with far less throw in it.
+    const at = thrown ? { x: thrown.x, z: thrown.z, yaw: thrown.yaw, vx: thrown.vx * 0.45, vz: thrown.vz * 0.45 } : { x: door.x, z: door.z, yaw: v.yaw, vx: door.lx * 1.5, vz: door.lz * 1.5 };
     const look = (v.occupant ?? 0) - 1;
     v.occupant = 0;
     v.slumped = false;
@@ -696,11 +723,11 @@ export class Room {
     v.siren = false;
     if (look < 0) return;
     if (look >= POLICE_LOOK) {
-      const officer = this.police.deploy(thief, door.x, door.z, v.yaw, this.tick, look - POLICE_LOOK);
+      const officer = this.police.deploy(thief, at.x, at.z, at.yaw, this.tick, look - POLICE_LOOK);
       this.police.damage(officer, Infinity, this.tick);
       return;
     }
-    const ped = this.peds.eject(door.x, door.z, v.yaw, look, this.tick, { x: door.lx * 1.5, z: door.lz * 1.5 });
+    const ped = this.peds.eject(at.x, at.z, at.yaw, look, this.tick, { x: at.vx, z: at.vz });
     this.peds.damage(ped, Infinity, this.tick);
   }
 

@@ -75,7 +75,10 @@ describe('car fleet', () => {
       box.union(mesh.geometry.boundingBox!);
       verts += mesh.geometry.getAttribute('position').count;
     }
-    expect(verts).toBe(5 * 36);
+    // Every triangle kept: the four wheels as they were, and the body's too, though its left side is cut along the driver's
+    // door seams (splitAtDoor), so it has a few more.
+    expect(verts).toBeGreaterThan(5 * 36);
+    expect(verts % 3).toBe(0);
     const size = box.getSize(new THREE.Vector3());
     // Fitted to the collision box: length along z, sitting on y = 0, nothing torn or wrapped.
     expect(size.z).toBeCloseTo(CHEETAH.halfLength * 2, 2);
