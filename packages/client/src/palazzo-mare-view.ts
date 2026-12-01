@@ -4,6 +4,7 @@ import { houseAt, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, t
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, type Placement } from './interior-kit';
 import { addCourtyardStone, PalazzoCourtyardView } from './palazzo-courtyard';
+import { drawPalazzoKitchen, kitchenBuilder, type PalazzoKitchenMaterials } from './palazzo-kitchen';
 import { shadowProxy, type CasterPart } from './shadow-casters';
 
 /**
@@ -40,6 +41,8 @@ const MODELS: Record<string, { id: string; turn?: number; fit?: 'length' }> = {
   'floor-lamp-brass': { id: 'props/casino/floor-lamp-brass' },
   'bar-stool-leather': { id: 'props/casino/bar-stool-leather' },
   'urn-garden': { id: 'props/casino/urn-garden' },
+  // The kitchen's lanterns over the island (Poly Haven, CC0: see CREDITS.md).
+  'kitchen-lantern': { id: 'props/palazzo/lantern' },
 };
 
 /** Sun loungers along the pool's south deck (the shared colliders stand in the same places). */
@@ -70,6 +73,8 @@ interface Interior {
 class Palette {
   readonly mats = new Map<MareMat, THREE.Material>();
   readonly night = uniform(0);
+  /** The kitchen's own finishes (palazzo-kitchen.ts), drawn only with the interior. */
+  readonly kitchen: PalazzoKitchenMaterials;
 
   constructor(readonly lib: InteriorMaterials) {
     const m = this.mats;
@@ -141,6 +146,33 @@ class Palette {
     const tile = lib.surface('tile', 0x3f9fa8, { color: 0x6fc4c4, roughness: 0.25 });
     tile.emissiveNode = color(0x1fa8d8).mul(this.night.mul(0.55));
     m.set('poolTile', tile);
+    // The kitchen: painted cabinetry in a deeper shade of the shutters' green, cream paint and enamel, unlacquered
+    // brass, copper, glazed cream zellige.
+    const glow = lib.plain(0xffe2b0, { roughness: 0.6, emissive: 0xffb860, emissiveIntensity: 1.3 });
+    this.kitchen = {
+      paint: lib.plain(0x3e5443, { roughness: 0.42 }),
+      ivory: lib.plain(0xebe2cf, { roughness: 0.45 }),
+      enamel: lib.plain(0xf1e6cc, { roughness: 0.18, metalness: 0.05 }),
+      brass: lib.plain(0xc29a55, { roughness: 0.32, metalness: 1 }),
+      copper: lib.plain(0xc0703f, { roughness: 0.3, metalness: 1 }),
+      zellige: lib.surface('tile', 0xeee8dc, { color: 0xfbf6ec, roughness: 0.12, normalScale: 1.4 }),
+      marble: m.get('marble')!,
+      // Honed (not polished) so the floor doesn't mirror the blue sky: the house's cream travertine, and a warm
+      // near-black stone (the marble maps read navy here, whatever their tint).
+      floorLight: m.get('travertine')!,
+      floorDark: indoors(lib.plain(0x2c2723, { roughness: 0.62 })),
+      plaster: m.get('plaster')!,
+      travertine: m.get('travertine')!,
+      glass,
+      china: lib.plain(0xf6f2ea, { roughness: 0.2 }),
+      iron: m.get('iron')!,
+      walnut: m.get('walnut')!,
+      hedge: m.get('hedge')!,
+      terracotta: m.get('terracotta')!,
+      lemon: lib.plain(0xe9c43a, { roughness: 0.55 }),
+      bottle: lib.plain(0x4a5a1c, { roughness: 0.15, metalness: 0.1 }),
+      glow,
+    };
   }
 
   of(mat: MareMat): THREE.Material {
@@ -808,6 +840,19 @@ export class PalazzoMareView {
     const it: Interior = { group, safeDoor: safe.door, painting: safe.painting, cash: safe.cash, open: 0, target: 0, lights, slots, owned, instances: [] };
     this.showSafe(it);
     group.add(buildPaintings(MARE_PAINTINGS, owned));
+    // The kitchen's cabinetry, range, hood, floor and styling: one draw per finish (about 18; 11 on Low), only while
+    // you're near.
+    const kitchen = kitchenBuilder(this.palette.kitchen, this.opts.lean);
+    drawPalazzoKitchen(kitchen, this.palette.kitchen);
+    const kitchenGroup = new THREE.Group();
+    kitchenGroup.name = 'palazzo-mare:kitchen';
+    owned.push(...kitchen.build(kitchenGroup));
+    for (const mesh of kitchenGroup.children as THREE.Mesh[]) {
+      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      if ((mesh.material as THREE.Material).transparent) mesh.renderOrder = 1;
+    }
+    group.add(kitchenGroup);
     if (this.assets) {
       const byKind = new Map<string, Placement[]>();
       const heights = new Map<string, number>();
@@ -833,6 +878,7 @@ export class PalazzoMareView {
           const mesh = o as THREE.Mesh;
           if (mesh.isMesh) {
             if (g.name.includes('chandelier')) glowChandelier(mesh.material as THREE.MeshStandardMaterial);
+            if (g.name.includes('lantern')) glowLantern(mesh.material as THREE.MeshStandardMaterial);
             mesh.castShadow = this.opts.shadows;
             mesh.receiveShadow = true;
           }
@@ -896,6 +942,29 @@ function glowChandelier(m: THREE.MeshStandardMaterial): void {
     m.emissiveIntensity = 0.5;
     m.metalness = 0.9;
     m.roughness = 0.3;
+  }
+  m.needsUpdate = true;
+}
+
+/**
+ * A floor inside: it reflects the room, not the open sky the environment map holds, so its sky reflection is turned
+ * well down (a dark stone at a grazing angle otherwise reads navy).
+ */
+function indoors(m: THREE.MeshStandardNodeMaterial): THREE.MeshStandardNodeMaterial {
+  m.envMapIntensity = 0.2;
+  return m;
+}
+
+/** The kitchen lanterns: the bulbs glow and the glass catches it; the bronze frame keeps its own look. */
+function glowLantern(m: THREE.MeshStandardMaterial): void {
+  if (!m || m.userData['lanternGlow']) return;
+  m.userData['lanternGlow'] = true;
+  if (/lamp/i.test(m.name)) {
+    m.emissive.set(0xffd9a0);
+    m.emissiveIntensity = 2.2;
+  } else if (/glass/i.test(m.name)) {
+    m.emissive.set(0xffcf8a);
+    m.emissiveIntensity = 0.35;
   }
   m.needsUpdate = true;
 }
