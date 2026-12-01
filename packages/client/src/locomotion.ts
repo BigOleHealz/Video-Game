@@ -359,6 +359,19 @@ export function groundIdleClip(idle: THREE.AnimationClip, moving: THREE.Animatio
   }
   return idle;
 }
+/** Easing into and out of a ledge climb (s, the time constant). */
+export const LEDGE_FADE = 0.06;
+/**
+ * Which ledge clip shows, and where in it, `t` (0..1) through a ledge move of LedgeKind `kind`: the grab (climbEnter,
+ * from standing up onto the wall) then the pull up and over (climbExit, from the wall to standing), crossfaded about
+ * the moment the hands take the weight. Vaults (kind 1) grab sooner.
+ */
+export function ledgeWeights(t: number, kind: number): { enter: number; exit: number; enterAt: number; exitAt: number } {
+  const split = kind === 1 ? 0.3 : 0.4;
+  const blend = 0.08;
+  const exit = Math.min(1, Math.max(0, (t - (split - blend)) / (2 * blend)));
+  return { enter: 1 - exit, exit, enterAt: Math.min(1, t / split) * 0.95, exitAt: Math.min(1, Math.max(0, (t - split) / (1 - split))) };
+}
 /** Speed (m/s) at which a low body is fully into its moving clip rather than its idle. */
 const LOW_MOVING = 0.4;
 /** The fastest and slowest a low body's moving clip plays against its own pace, so the feet and hands keep up. */
@@ -435,6 +448,11 @@ export class Locomotion {
   private diveWeight = { climb: 0, spring: 0, drop: 0 };
   /** Seconds since take-off while in the air, else null. Ignored without the jump clips. */
   jump: number | null = null;
+  /** Climbing or vaulting a ledge: how far through the move (0..1) and its LedgeKind, else null. Ignored without the clips. */
+  ledge: { t: number; kind: number } | null = null;
+  private ledgeClips: { enter: THREE.AnimationAction; exit: THREE.AnimationAction } | null = null;
+  private ledgeWeight = 0;
+  private ledgeMix = { enter: 1, exit: 0 };
   private jumpClips: { start: THREE.AnimationAction; air: THREE.AnimationAction; land: THREE.AnimationAction } | null = null;
   /** Seconds since the last landing while its clip plays, else null. */
   private landed: number | null = null;
@@ -481,6 +499,22 @@ export class Locomotion {
   /** True once the basketball clips are in. */
   get hasHoops(): boolean {
     return this.hoopClips !== null;
+  }
+
+  /** The ledge clips (climbEnter, climbExit), from their own small set fetched with the jump clips; a set without them is ignored. */
+  addLedgeClips(clips: Map<string, THREE.AnimationClip>): void {
+    if (this.ledgeClips) return;
+    const enter = clips.get('climbEnter');
+    const exit = clips.get('climbExit');
+    if (!enter || !exit) return;
+    const start = (clip: THREE.AnimationClip): THREE.AnimationAction => {
+      const a = this.mixer.clipAction(clip);
+      a.play();
+      a.timeScale = 0; // timed by hand from the move's ticks
+      a.setEffectiveWeight(0);
+      return a;
+    };
+    this.ledgeClips = { enter: start(enter), exit: start(exit) };
   }
 
   /** The jump clips (jumpStart, jump, land), from their own small set fetched after the first download; a set without them is ignored. */
@@ -903,6 +937,23 @@ export class Locomotion {
         }
       }
     }
+    // A ledge: the grab and the pull up own the body, timed to the move; it eases back to the legs (or the fall) after.
+    let ledging = 0;
+    if (this.ledgeClips) {
+      const target = this.ledge ? 1 : 0;
+      this.ledgeWeight += (target - this.ledgeWeight) * (1 - Math.exp(-dt / LEDGE_FADE));
+      if (Math.abs(target - this.ledgeWeight) < 0.01) this.ledgeWeight = target;
+      ledging = this.ledgeWeight;
+      const c = this.ledgeClips;
+      if (this.ledge) {
+        const w = ledgeWeights(this.ledge.t, this.ledge.kind);
+        c.enter.time = w.enterAt * c.enter.getClip().duration;
+        c.exit.time = w.exitAt * c.exit.getClip().duration;
+        this.ledgeMix = w;
+      }
+      c.enter.setEffectiveWeight(ledging * this.ledgeMix.enter);
+      c.exit.setEffectiveWeight(ledging * this.ledgeMix.exit);
+    }
     // A jump: the push off, the air, and the first moments of the landing over whatever the legs were doing.
     let jumping = 0;
     if (this.jump !== null) this.landed = null;
@@ -912,10 +963,10 @@ export class Locomotion {
     if (this.jumpClips) {
       const w = jumpWeights(this.jump, this.landed);
       const c = this.jumpClips;
-      c.start.setEffectiveWeight(w.start);
-      c.air.setEffectiveWeight(w.air);
-      c.land.setEffectiveWeight(w.land);
-      jumping = Math.min(1, w.start + w.air + w.land);
+      c.start.setEffectiveWeight(w.start * (1 - ledging));
+      c.air.setEffectiveWeight(w.air * (1 - ledging));
+      c.land.setEffectiveWeight(w.land * (1 - ledging));
+      jumping = Math.min(1, w.start + w.air + w.land) * (1 - ledging);
       if (this.jump !== null) {
         const start = c.start.getClip().duration;
         c.start.time = start * (JUMP_START_FROM + (JUMP_START_TO - JUMP_START_FROM) * Math.min(1, this.jump / JUMP_TAKEOFF));
@@ -973,7 +1024,7 @@ export class Locomotion {
     let partying = 0;
     if (this.partyClips) {
       this.partyClock += dt * this.partyRate;
-      const still = Math.max(0, 1 - this.speed / 0.6) * land * (1 - crouched) * (1 - sitting);
+      const still = Math.max(0, 1 - this.speed / 0.6) * land * (1 - crouched) * (1 - sitting) * (1 - ledging);
       const k = 1 - Math.exp(-dt / PARTY_FADE);
       for (const [name, c] of this.partyClips) {
         const target = name === this.party ? still : 0;
@@ -986,7 +1037,7 @@ export class Locomotion {
       }
       partying = Math.min(1, partying);
     }
-    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - diving) * (1 - jumping) * (1 - shooting) * (1 - sitting) * (1 - partying);
+    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - diving) * (1 - jumping) * (1 - shooting) * (1 - sitting) * (1 - ledging) * (1 - partying);
     // Running one way while facing another (aiming): share the moving weight out between the forward gaits and the strafes.
     let forward = 1;
     if (this.strafes) {
