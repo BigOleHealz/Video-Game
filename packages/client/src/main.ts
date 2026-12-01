@@ -56,7 +56,7 @@ import { CourtView } from './court-view';
 import { handBallOf, Hoops, liftFor, type HandBall, type Pose } from './hoops';
 import { Volley, VOLLEY_WATCH_RADIUS } from './volley';
 import { VolleyView } from './volley-view';
-import { BeachClubView } from './beach-club-view';
+import { BeachClubView, CLUB_LAMPS } from './beach-club-view';
 import { BeachView } from './beach-view';
 import { PropsView } from './props-view';
 import { placeRig } from './props-mesh';
@@ -275,7 +275,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const world = new World(renderer, profile);
   // Not over a bridge: its own lamp posts stand on its parapets (water/causeway.ts). The same list the knockable
   // lamp props come from, so lamp prop ids index these instances.
-  const lamps = new StreetLights(streetLamps(layout), profile.streetLights, profile.shadowsSoft);
+  const lamps = new StreetLights(streetLamps(layout), profile.streetLights, profile.shadowsSoft, CLUB_LAMPS);
   lamps.group.name = 'street-lamps';
   world.scene.add(lamps.group);
   /** Low: meshes a few pixels across aren't drawn (see small-cull.ts). */
@@ -652,7 +652,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
   const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
-  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, profile.tier === 'high' ? 0 : 1, profile.offscreenCharacterShadows);
+  // The Beach Club's party is drawn on top of the street's people: a phone draws the nearest few, without shadows.
+  const partyLimit = profile.tier === 'low' ? 18 : profile.tier === 'high' ? 34 : 24;
+  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, profile.tier === 'high' ? 0 : 1, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low');
   pedView.infectedShadows = profile.tier !== 'low';
   world.scene.add(pedView.group);
   // Officers carry the sidearm, posed like a player's.
@@ -2652,6 +2654,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const hostagesDown = bank?.hostages === 'down';
     pedView.hoop = (id) => hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.lift = (id, at) => hoops.dunkOffset(id, at, estimatedTick - INTERP_DELAY_TICKS, playerId);
+    pedView.seconds = (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT;
     const nearClub = selfSpace === '' && Math.hypot(camera.position.x - LUCERO_DOOR.x, camera.position.z - LUCERO_DOOR.z) < CLUB_CAST_RANGE;
     const extras = bankView?.near ? bankCast(bank?.hostages ?? 'calm') : nearClub ? clubCast(profile.tier !== 'low') : [];
     pedView.update(holdPeople ? [] : extras.length ? [...peds, ...extras] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));

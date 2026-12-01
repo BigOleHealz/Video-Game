@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
+import { deepWater, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
 import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infected';
 import { GAITS, groundIdleClip, Locomotion, type HoopPose } from './locomotion';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
 import { setCasting, ViewShadowTest } from './shadow-casters';
 import { releaseClone } from './release';
+import { PELVIS_ON_SEAT, partyClip, partySpotAt, personal, SWIMMER_ROOT_Y } from './party-pose';
 
 type ClipSet = NonNullable<Awaited<ReturnType<AssetLibrary['clipSet']>>>;
 type GaitInfo = Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>;
@@ -54,6 +55,9 @@ export const STAFF_CAST: readonly { model: string; clips: 'rocketbox/female' | '
 const isOfficer = (look: number): boolean => look >= POLICE_LOOK && look < ZOMBIE_LOOK;
 const isInfected = (look: number): boolean => look >= ZOMBIE_LOOK;
 
+/** Dancers are drawn ahead of other partiers this much further away (m). */
+const DANCER_PRIORITY = 6;
+
 /** Metres round a person kept in view for their shadow: a body's height plus a long evening shadow. */
 const SHADOW_MARGIN = 6;
 
@@ -66,6 +70,10 @@ interface View {
   clips: string;
   /** The basketball clips have been asked for. */
   hoops?: boolean;
+  /** The party clips have been asked for. */
+  party?: boolean;
+  /** The pelvis bone, found the first time this body sits (null: the rig has none). */
+  pelvis?: THREE.Object3D | null;
   /** An infected body's state: its crawl clips (once loaded), how far into a lunge it is, and a per-body offset for its sway. */
   infected?: { seed: number; lunge: number; lastX?: number; lastZ?: number; crawl: { mixer: THREE.AnimationMixer; moving: THREE.AnimationAction; idle: THREE.AnimationAction } | null; clock: number };
   /** The body's shadow-casting meshes, whose shadows go off out of view when `offscreenShadows` is false. */
@@ -103,6 +111,12 @@ export class PedestrianView {
   ragdolls?: Ragdolls;
   /** Full gore: a crawling zombie has really lost its legs below the knee (stumps and all). */
   legless = false;
+  /** The world clock (s), which picks each partier's dance so every client sees the same. */
+  seconds = 0;
+  private partySets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
+  /** Everyone seen at the Beach Club's party: they're drawn from the crowd's own allowance, even while running off. */
+  private partiers = new Set<number>();
+  private seen = new Set<number>();
 
   constructor(
     private assets: AssetLibrary | null,
@@ -113,6 +127,10 @@ export class PedestrianView {
     private lod = 0,
     /** False (Low): people out of view cast no shadow. */
     private offscreenShadows = true,
+    /** The Beach Club party drawn on top of `limit`: the nearest this many partiers. */
+    private crowdLimit = 0,
+    /** Whether partiers cast sun shadows (off on Low). */
+    private crowdShadows = true,
   ) {
     this.group.name = 'pedestrians';
     this.castSize = Math.max(1, Math.min(PED_CAST.length, castSize));
@@ -253,6 +271,39 @@ export class PedestrianView {
     });
   }
 
+  /** Fetches the party clips for this body's skeleton (once per set) and gives them to its locomotion. */
+  private addParty(view: View): void {
+    if (view.party) return;
+    view.party = true;
+    const id = `${view.clips}-party`;
+    let p = this.partySets.get(id);
+    if (!p) {
+      p = (this.assets?.clipSet(id) ?? Promise.resolve(null)).then((set) => set?.clips ?? null).catch(() => null);
+      this.partySets.set(id, p);
+    }
+    void p.then((clips) => {
+      if (clips && view.loco && !this.disposed) view.loco.addPartyClips(clips);
+    });
+  }
+
+  /** Sits a partier's body with the pelvis on their seat: (x, z) is where the pelvis goes, `top` the seat's height. */
+  private seat(view: View, x: number, z: number, top: number, weight: number): void {
+    if (view.pelvis === undefined) {
+      const m = view.model;
+      view.pelvis = m ? (m.getObjectByName('Bip01_Pelvis') ?? m.getObjectByName('Bip01 Pelvis') ?? null) : null;
+    }
+    const pelvis = view.pelvis;
+    if (!pelvis) return;
+    const root = view.root;
+    root.updateMatrixWorld(true);
+    const local = root.worldToLocal(pelvis.getWorldPosition(this.tmp));
+    // Where the root goes so the pelvis lands on the seat, blended with where it stands by how far into the sit they are.
+    const goal = this.tmp2.set(x, top + PELVIS_ON_SEAT, z).sub(local.applyQuaternion(root.quaternion));
+    root.position.lerp(goal, weight);
+  }
+  private tmp = new THREE.Vector3();
+  private tmp2 = new THREE.Vector3();
+
   /** A drawn person's body and locomotion (for the basketball in a regular's hands). */
   drawnAs(id: number): { root: THREE.Object3D; loco: Locomotion } | null {
     const v = this.views.get(id);
@@ -288,19 +339,34 @@ export class PedestrianView {
   update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number, tick = 0, crouched?: (id: number) => boolean): void {
     camera.getWorldPosition(this.camPos);
     if (!this.offscreenShadows) this.shadowTest.setCamera(camera);
+    // Partiers are remembered while they're in the snapshot, so running off (no act) doesn't take them out of the crowd's allowance.
+    this.seen.clear();
+    for (const p of peds) {
+      this.seen.add(p.id);
+      if (p.act) this.partiers.add(p.id);
+    }
+    for (const id of this.partiers) if (!this.seen.has(id)) this.partiers.delete(id);
+    let crowd = 0;
+    let others = 0;
+    // The dance floor is the party: when the crowd's allowance runs short (a phone), the dancers are drawn first.
+    const rank = (p: PedSnapshot, d: number): number => (p.act === PartyAct.Dance || p.act === PartyAct.Cheer ? d - DANCER_PRIORITY : d);
     const near = peds
       .map((p) => ({ p, d: Math.hypot(p.x - this.camPos.x, p.z - this.camPos.z) }))
       .filter((e) => e.d < this.range)
-      .sort((a, b) => a.d - b.d)
-      .slice(0, this.limit);
+      .sort((a, b) => rank(a.p, a.d) - rank(b.p, b.d))
+      .filter((e) => (this.partiers.has(e.p.id) ? crowd++ < this.crowdLimit : others++ < this.limit));
     const keep = new Set(near.map((e) => e.p.id));
     for (const id of [...this.views.keys()]) if (!keep.has(id)) this.remove(id);
     for (const { p } of near) {
       let view = this.views.get(p.id) ?? this.create(p.id, p.look);
       if (isInfected(p.look) && !isInfected(view.look)) view = this.turn(p.id, view, p.look);
-      view.root.position.set(p.x, p.y, p.z);
+      // A partier swimming (or running out of the deep end) floats with the waterline at the root, like a player.
+      const partier = this.partiers.has(p.id);
+      const swimming = partier && (p.act === PartyAct.Swim || deepWater(p.x, p.z)) && p.health > 0 && !p.down;
+      view.root.position.set(p.x, swimming ? SWIMMER_ROOT_Y : p.y, p.z);
       view.root.rotation.set(0, p.yaw, 0);
-      if (!this.offscreenShadows) setCasting(view.casters, this.shadowTest.inView(view.root.position, SHADOW_MARGIN));
+      if (partier && !this.crowdShadows) setCasting(view.casters, false);
+      else if (!this.offscreenShadows) setCasting(view.casters, this.shadowTest.inView(view.root.position, SHADOW_MARGIN));
       const key = `n${p.id}`;
       const mode = this.ragdolls
         ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick }, dt, () => view.loco?.getUp() ?? null)
@@ -326,6 +392,12 @@ export class PedestrianView {
         if (view.loco.hoop && !view.loco.hasHoops) this.addHoops(view);
         const lift = view.loco.hoop?.dunk != null ? this.lift?.(p.id, view.root.position) : null;
         if (lift) view.root.position.set(p.x + lift.x, p.y + lift.y, p.z + lift.z);
+        if (partier) {
+          if (p.act && !view.loco.hasParty) this.addParty(view);
+          view.loco.party = p.act ? partyClip(p.act, p.id, this.seconds) : null;
+          view.loco.partyOffset = personal(p.id, 7) * 10;
+          view.loco.partyRate = 0.92 + personal(p.id, 13) * 0.16;
+        }
       }
       const inf = view.infected;
       // Last frame's infected pose comes off before the clips run again (see unposeInfected).
@@ -339,7 +411,12 @@ export class PedestrianView {
         inf.crawl.idle.play().setEffectiveWeight(moving ? 0 : 1);
         inf.crawl.mixer.update(dt);
       } else {
-        view.loco?.update(dt, view.root.position);
+        view.loco?.update(dt, view.root.position, swimming);
+      }
+      // Seated: the pelvis on the seat, as far as the sit has taken hold.
+      if (partier && view.loco && view.loco.sitWeight > 0) {
+        const spot = partySpotAt(p.x, p.z);
+        if (spot?.seat !== undefined) this.seat(view, p.x, p.z, p.y + spot.seat, view.loco.sitWeight);
       }
       this.ragdolls?.afterAnimation(key);
       if (inf && !(p.crawl && inf.crawl)) {
