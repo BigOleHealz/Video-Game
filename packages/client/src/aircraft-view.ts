@@ -258,6 +258,8 @@ export class AircraftView {
   ground: (x: number, y: number, z: number, id: number) => number = () => 0;
   /** Whether (x, z) is open water. */
   water: (x: number, z: number) => boolean = () => false;
+  /** Whether an aircraft at (x, z) is near enough to download its model (they stay far from most players' first view). */
+  near: (x: number, z: number) => boolean = () => true;
   /** An aircraft just went up (seen whole, now a wreck): for the blast. */
   onBreakup?: (e: AircraftBlast) => void;
   /** A wreck falling out of the sky just hit the ground (or the water): for the second blast where it lands. */
@@ -337,7 +339,7 @@ export class AircraftView {
     for (const [id, d] of this.drawn) if (!keep.has(id)) this.remove(id, d);
     for (const p of poses) {
       const model = p.model ?? VehicleModel.Apache;
-      if (!this.built.has(model) && !this.loading.has(model)) void this.load(model);
+      if (!this.built.has(model) && !this.loading.has(model) && this.near(p.x, p.z)) void this.load(model);
       let d = this.drawn.get(p.id);
       if (d && d.model !== model) {
         this.remove(p.id, d);

@@ -40,6 +40,15 @@ export const LAUNCHER_MODEL = 'rpg-launcher';
  * axis at y 0.1 and the rear grip and fuel tank hanging under its back half.
  */
 export const FLAMETHROWER_MODEL = 'flamethrower';
+/**
+ * The lock-on launcher: "FIM-92 Stinger (Low-Poly)" by GoldbergR (CC BY, see CREDITS.md), 1.52 m, the tube's mouth
+ * along -Z. Its missile is its own set of meshes (names with "Missile"), cut out like the RPG's rocket so it can leave
+ * the tube, come back with the reload, and fly. Loaded only in rooms with the military base, where it's found.
+ */
+export const STINGER_MODEL = 'military/fim-92-stinger';
+/** The Stinger model's missile meshes, and where the missile's middle sits along the bore (z, model frame). */
+const STINGER_MISSILE = /Missile/;
+export const STINGER_MISSILE_TAIL = 0.704;
 /** The launcher model's warhead mesh, and the shared mesh its nose fuse is part of (vertices ahead of FUSE_Z). */
 const WARHEAD_MESH = 'Cylinder027_0';
 const FUSE_MESH = 'Cylinder001_0';
@@ -89,6 +98,12 @@ const LAUNCHER_AXIS = 0.07;
  * place under its barrel, in the hold (the model sits FLAMER_OFFSET in).
  */
 const FLAME_RIGHT: Vec3 = [0, -0.11, -0.09];
+/**
+ * The Stinger in the hold: its tube's axis (x 0.013, y -0.0225 in the model) on the RPG's line over the shoulder, the
+ * tube's back end STINGER_BACK behind the shoulder; the gripstock's pistol grip (model z 0.31, y -0.14) under the cheek.
+ */
+const STINGER_BACK = 0.35;
+const STINGER_LENGTH = 1.52;
 const FLAME_LEFT: Vec3 = [-0.01, -0.075, -0.52];
 
 export const HOLDS: readonly Hold[] = [
@@ -121,6 +136,9 @@ export const HOLDS: readonly Hold[] = [
   // Flamethrower: carried low at the hip, the butt under the right arm, the right hand on the rear grip and the left
   // forward on the barrel. The muzzle is the nozzle, where the fire comes out (no flash: the flame is fx.flame's).
   { pivot: [0.16, 1.22, 0.02], right: FLAME_RIGHT, left: FLAME_LEFT, muzzle: [0, 0, -0.9], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.85], flash: 0 },
+  // Stinger: the tube on the right shoulder like the RPG, the right hand on the gripstock's pistol grip under the cheek
+  // and the left forward under the tube. The muzzle is the tube's mouth, where the missile leaves.
+  { pivot: [0.15, 1.42, 0.03], right: [0, -0.035, -0.06], left: [-0.03, LAUNCHER_AXIS - 0.075, -0.4], muzzle: [0, LAUNCHER_AXIS, STINGER_BACK - STINGER_LENGTH], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.7, -0.2, -0.65], [0, 1, 0]], curl: [0.95, 0.95], flash: 0.3 },
 ];
 
 /** Where the pistol sits in the standing two-handed hold: in the right palm (left of the wrist, ahead of it, its top above it). */
@@ -183,6 +201,7 @@ export const DRIVE_BY_TWIST = 0.35;
 export const DRIVE_BY_TWIST_MAX = 0.6;
 
 const LAUNCHER_OFFSET = new THREE.Matrix4().makeTranslation(0, LAUNCHER_AXIS - 0.026, -0.2);
+const STINGER_OFFSET = new THREE.Matrix4().makeTranslation(-0.013, LAUNCHER_AXIS + 0.0225, -(STINGER_LENGTH / 2 - STINGER_BACK));
 /** The flamethrower model's barrel axis on the root's -Z, its butt 0.1 m behind the pivot. */
 const FLAMER_OFFSET = new THREE.Matrix4().makeTranslation(0, -0.1, -0.4);
 
@@ -358,6 +377,8 @@ interface View {
   action?: THREE.Object3D | null;
   /** The launcher's loaded rocket, found once the model is in. */
   rocket?: THREE.Object3D | null;
+  /** The Stinger's loaded missile, likewise. */
+  missile?: THREE.Object3D | null;
   actionHome?: number;
 }
 
@@ -511,6 +532,9 @@ export class Weapons {
   private shotgun: THREE.Object3D | null = null;
   private launcher: THREE.Object3D | null = null;
   private flamer: THREE.Object3D | null = null;
+  private stinger: THREE.Object3D | null = null;
+  /** The Stinger's missile, in the launcher model's frame: shown in the tube when loaded, and flown (rockets-view.ts). */
+  missile: THREE.Group | null = null;
   /** The launcher's rocket (warhead and fuse), in the launcher model's frame: shown in the tube when loaded, and flown. */
   rocket: THREE.Group | null = null;
   private pistol = sidearmGeometry();
@@ -575,6 +599,28 @@ export class Weapons {
     this.flamer = model;
   }
 
+  /** The Stinger model, once loaded: its missile is taken out to be shown or hidden on its own. */
+  setStinger(model: THREE.Object3D): void {
+    const parts: THREE.Object3D[] = [];
+    model.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && STINGER_MISSILE.test(o.name)) parts.push(o);
+    });
+    const missile = new THREE.Group();
+    missile.name = 'stinger-missile';
+    model.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(model.matrixWorld).invert();
+    for (const o of parts) {
+      const m = o as THREE.Mesh;
+      const copy = new THREE.Mesh(m.geometry, m.material);
+      copy.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+      copy.name = m.name;
+      missile.add(copy);
+      m.removeFromParent();
+    }
+    this.missile = parts.length ? missile : null;
+    this.stinger = model;
+  }
+
   /** A fresh mesh group for one weapon, sharing geometry and materials (no carbine until it has loaded). */
   model(weapon: number): THREE.Group {
     const g = new THREE.Group();
@@ -598,6 +644,12 @@ export class Weapons {
       const m = this.launcher.clone();
       if (this.rocket) m.add(this.rocket.clone());
       m.applyMatrix4(LAUNCHER_OFFSET);
+      m.traverse((o) => { o.castShadow = true; });
+      g.add(m);
+    } else if (weapon === Weapon.Stinger && this.stinger) {
+      const m = this.stinger.clone();
+      if (this.missile) m.add(this.missile.clone());
+      m.applyMatrix4(STINGER_OFFSET);
       m.traverse((o) => { o.castShadow = true; });
       g.add(m);
     } else if (weapon === Weapon.Flamethrower && this.flamer) {
@@ -638,7 +690,7 @@ export class Weapons {
     const sword = this.model(Weapon.Sword);
     bat.position.z = sword.position.z = MELEE_GRIP;
     // Indexed by weapon: fists hold nothing, and the shotgun fills in once its model has loaded (like the carbine).
-    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower)];
+    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger)];
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
@@ -704,6 +756,7 @@ export class Weapons {
     if (this.shotgun && v.guns[Weapon.Shotgun]!.children.length === 0) v.guns[Weapon.Shotgun]!.add(...this.model(Weapon.Shotgun).children);
     if (this.launcher && v.guns[Weapon.Launcher]!.children.length === 0) v.guns[Weapon.Launcher]!.add(...this.model(Weapon.Launcher).children);
     if (this.flamer && v.guns[Weapon.Flamethrower]!.children.length === 0) v.guns[Weapon.Flamethrower]!.add(...this.model(Weapon.Flamethrower).children);
+    if (this.stinger && v.guns[Weapon.Stinger]!.children.length === 0) v.guns[Weapon.Stinger]!.add(...this.model(Weapon.Stinger).children);
     v.root.position.set(...hold.pivot);
     v.swingAge += dt * this.timeScale;
     const swing = melee ? swingPose(def, v.swingAge) : READY;
@@ -715,6 +768,10 @@ export class Weapons {
       v.shotAge += dt * this.timeScale;
       const rocket = (v.rocket ??= v.guns[Weapon.Launcher]!.getObjectByName('rocket') ?? null);
       if (rocket) rocket.visible = !reloading && v.shotAge > LAUNCH_HIDE;
+    } else if (weapon === Weapon.Stinger) {
+      v.shotAge += dt * this.timeScale;
+      const missile = (v.missile ??= v.guns[Weapon.Stinger]!.getObjectByName('stinger-missile') ?? null);
+      if (missile) missile.visible = !reloading && v.shotAge > LAUNCH_HIDE;
     }
     v.flash.position.set(...hold.muzzle);
     v.flashAge += dt;

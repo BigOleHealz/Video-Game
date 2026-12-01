@@ -1,4 +1,6 @@
-import { createRng, shoreEdges, type Land, type ShoreEdge } from '@game/shared';
+import { createRng, dockEdges, fixtureAt, isDockEdge, isLadderEdge, type DockFixture, type Land } from '@game/shared';
+
+export { dockEdges, isDockEdge };
 
 /**
  * Where everything on a timber dock goes: pure numbers, so the layout is testable without Three.js.
@@ -50,13 +52,8 @@ export interface Rect {
   z1: number;
 }
 
-/** A fixture on an open edge: `at` is the point on the land's edge, `edge` says which way the water is. */
-export interface Fixture {
-  x: number;
-  z: number;
-  axis: 'x' | 'z';
-  out: 1 | -1;
-}
+/** A fixture on an open edge: the point on the land's edge, and which way the water is. */
+export type Fixture = DockFixture;
 
 export interface DockPlan {
   planks: Plank[];
@@ -71,15 +68,6 @@ export interface DockPlan {
 }
 
 const inside = (l: Land, x: number, z: number, tol = 0) => x > l.west - tol && x < l.east + tol && z > l.north - tol && z < l.south + tol;
-
-/** True when the shore edge is the dock's own (not the island's seawall it joins). */
-export function isDockEdge(e: ShoreEdge, dock: readonly Land[]): boolean {
-  const mid = (e.from + e.to) / 2;
-  const [x, z] = e.axis === 'x' ? [mid, e.at - e.out * 0.02] : [e.at - e.out * 0.02, mid];
-  return dock.some((l) => inside(l, x, z));
-}
-
-export const dockEdges = (all: readonly Land[], dock: readonly Land[]): ShoreEdge[] => shoreEdges(all).filter((e) => isDockEdge(e, dock));
 
 export function planDock(all: readonly Land[], dock: readonly Land[]): DockPlan {
   const rng = createRng(0xd0c4);
@@ -132,7 +120,7 @@ export function planDock(all: readonly Land[], dock: readonly Land[]): DockPlan 
   const cleats: Fixture[] = [];
   const bumpers: Fixture[] = [];
   const ladders: Fixture[] = [];
-  const at = (e: ShoreEdge, t: number): Fixture => (e.axis === 'x' ? { x: t, z: e.at, axis: 'x', out: e.out } : { x: e.at, z: t, axis: 'z', out: e.out });
+  const at = fixtureAt;
   const offset = FASCIA_THICKNESS + PILE_RADIUS;
 
   for (const e of edges) {
@@ -151,8 +139,7 @@ export function planDock(all: readonly Land[], dock: readonly Land[]): DockPlan 
     }
 
     // A ladder at the open ends and tips; cleats and fenders in the bays between piles elsewhere.
-    const end = len <= 6 && ((e.axis === 'z' && e.out === 1) || (e.axis === 'x' && e.out === -1 && len >= 3.5));
-    if (end) {
+    if (isLadderEdge(e)) {
       ladders.push(at(e, (e.from + e.to) / 2));
       continue;
     }

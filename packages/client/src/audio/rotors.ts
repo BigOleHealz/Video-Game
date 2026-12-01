@@ -192,6 +192,9 @@ class Rotor {
   }
 }
 
+/** How near a military helicopter must come before its recordings download (m). */
+const MILITARY_EARSHOT = 250;
+
 /** The thud of the nearest helicopters' rotors: the police helicopter's loop, and the military helicopters' rotor and turbine. */
 export class RotorSounds {
   private rotors = new Map<number, Rotor>();
@@ -204,7 +207,8 @@ export class RotorSounds {
   }
 
   update(helis: readonly RotorSound[], listener: Listener): void {
-    if (!this.requested && helis.some((h) => h.military)) {
+    // Every room has the base's helicopters: their recordings download once one is within earshot, not at the spawn.
+    if (!this.requested && helis.some((h) => h.military && Math.hypot(h.x - listener.x, h.z - listener.z) < MILITARY_EARSHOT)) {
       this.requested = true;
       void this.bank.load([MILITARY_ROTOR, HELI_TURBINE]);
     }

@@ -3,6 +3,7 @@ import type { RocketSound } from './audio/rockets';
 import { WATER_LEVEL, aimHeight, aimRay, ROCKET_START, RocketKind, rocketAt, tankMuzzle, TICK_DT, type Rocket, type VehicleState } from '@game/shared';
 import type { Effects } from './fx';
 import { missileIncoming } from './lock-hud';
+import { STINGER_MISSILE_TAIL } from './weapons';
 
 /** How long our own predicted rocket waits for the server's (s) before it's taken as never fired. */
 const PREDICT_WAIT = 0.6;
@@ -24,6 +25,9 @@ interface Flying {
   /** What's left of the jump between where it was drawn and where the new launch puts it (m), fading out. */
   offset?: { x: number; y: number; z: number };
 }
+
+/** Where the Stinger missile's tail sits behind the rocket's point (m), by the motor flame (fx.rocketTrail). */
+const MISSILE_TAIL = 0.3;
 
 /** How quickly a homing missile's drawn position settles onto a new launch (s). */
 const REBASE_BLEND = 0.08;
@@ -56,6 +60,9 @@ export class RocketsView {
   private shellGeometry = new THREE.CylinderGeometry(0.045, 0.06, 0.7, 10).rotateX(Math.PI / 2);
   private shellMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x2b2a26, roughness: 0.45, metalness: 0.7, emissive: 0x3a1a00 });
 
+  /** The Stinger's missile (its launcher's model, weapons.ts), once loaded; till then its missile draws as an RPG rocket. */
+  missileModel: () => THREE.Group | null = () => null;
+
   constructor(private readonly fx: Effects, private readonly model: () => THREE.Group | null, private readonly onLaunch: (r: Rocket) => void) {
     this.group.name = 'rockets';
   }
@@ -73,6 +80,14 @@ export class RocketsView {
       return shell;
     }
     const m = new THREE.Group();
+    const missile = kind === RocketKind.Stinger ? this.missileModel()?.clone() : undefined;
+    if (missile) {
+      // The whole missile ahead of the point, its tail where the motor's flame is drawn.
+      missile.position.z = MISSILE_TAIL - STINGER_MISSILE_TAIL;
+      m.add(missile);
+      this.group.add(m);
+      return m;
+    }
     const head = this.model()?.clone();
     if (head) {
       head.position.z = -WARHEAD_Z;
@@ -85,11 +100,11 @@ export class RocketsView {
   }
 
   /** We fired: our rocket leaves the tube now, along the aim from where we stand (as the server will fire it). */
-  predict(shooter: number, x: number, y: number, z: number, yaw: number, pitch: number, tick: number, stance: Parameters<typeof aimHeight>[0]): void {
+  predict(shooter: number, x: number, y: number, z: number, yaw: number, pitch: number, tick: number, stance: Parameters<typeof aimHeight>[0], kind: number = RocketKind.Rpg): void {
     const ray = aimRay(x, y, z, yaw, pitch, aimHeight(stance));
-    const rocket: Rocket = { id: -1, shooter, x: ray.ox + ray.dx * ROCKET_START, y: ray.oy + ray.dy * ROCKET_START, z: ray.oz + ray.dz * ROCKET_START, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick };
+    const rocket: Rocket = { id: -1, shooter, x: ray.ox + ray.dx * ROCKET_START, y: ray.oy + ray.dy * ROCKET_START, z: ray.oz + ray.dz * ROCKET_START, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick, ...(kind ? { kind } : {}) };
     if (this.predicted) this.drop(this.predicted);
-    this.predicted = { rocket, mesh: this.mesh(), last: null, age: 0 };
+    this.predicted = { rocket, mesh: this.mesh(kind), last: null, age: 0 };
     // Our own launch is heard through the local shot.
     this.fx.launch(rocket.x, rocket.y, rocket.z, rocket.dx, rocket.dy, rocket.dz, TUBE_LENGTH);
   }
@@ -124,7 +139,7 @@ export class RocketsView {
       }
       this.flying.set(r.id, { rocket: r, mesh: this.mesh(r.kind), last: null });
       // An aircraft's rockets aren't predicted, so our own launch flashes here too.
-      if (r.shooter !== self || (r.kind ?? 0) >= RocketKind.Hydra) {
+      if (r.shooter !== self || r.kind === RocketKind.Hydra || r.kind === RocketKind.Missile) {
         if (r.kind === RocketKind.Shell) this.fx.cannon(r.x, r.y, r.z, r.dx, r.dy, r.dz);
         else this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, TUBE_LENGTH);
         this.onLaunch(r);
@@ -156,6 +171,12 @@ export class RocketsView {
   incoming(me: { x: number; y: number; z: number }, self: number): boolean {
     for (const f of this.flying.values()) if (f.rocket.shooter !== self && missileIncoming(f.rocket, f.mesh.position, me)) return true;
     return false;
+  }
+
+  /** Where rocket `id` was drawn this frame (null if it isn't in the air or hasn't been drawn yet). */
+  position(id: number): THREE.Vector3 | null {
+    const f = this.flying.get(id);
+    return f?.last ? f.mesh.position : null;
   }
 
   /** Places every rocket at server tick `now` (fractional) and lays its smoke. */

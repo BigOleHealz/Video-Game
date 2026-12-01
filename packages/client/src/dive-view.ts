@@ -1,20 +1,18 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BOARD_END_Z, BOARD_TIP, DIVE_HEIGHT, DIVE_SPRING_TICKS, DIVE_TOWER, DivePhase, LADDER_FOOT, LADDER_REACH, MoveMode, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { BOARD_END_Z, BOARD_TIP, DIVE_HEIGHT, DIVE_SPRING_TICKS, DIVE_TOWER, DivePhase, LADDER_Z, MoveMode, RUNG_COUNT, RUNG_HALF, RUNG_PITCH, STILE_TOP, TICK_DT, WATER_LEVEL } from '@game/shared';
 import type { DivePose } from './locomotion';
 
 /** A player's place in the high-dive, for the clips; null when they aren't on it. */
-export function divePose(p: { mode?: number; side?: number; move?: number; y: number }): DivePose | null {
+export function divePose(p: { mode?: number; side?: number; move?: number; y: number }, height = p.y): DivePose | null {
   if (p.mode !== MoveMode.Dive) return null;
-  return { phase: p.side ?? DivePhase.Climb, seconds: (p.move ?? 0) * TICK_DT, spring: DIVE_SPRING_TICKS * TICK_DT, wet: p.y < WATER_LEVEL };
+  return { phase: p.side ?? DivePhase.Climb, seconds: (p.move ?? 0) * TICK_DT, spring: DIVE_SPRING_TICKS * TICK_DT, wet: p.y < WATER_LEVEL, height };
 }
 
-/** What the high-dive tells the player: climb at the ladder, jump at the end of the board. Pure, for tests. */
-export function divePrompt(p: { x: number; z: number; y: number; mode?: number; side?: number }, onFoot: boolean, touch: boolean): string | null {
-  if (!onFoot) return null;
-  if (p.mode === MoveMode.Dive) return p.side === DivePhase.Ready ? (touch ? 'Tap JUMP, or push forward, to jump' : 'Space, E or forward to jump') : null;
-  if (p.mode || p.y > 0.5 || Math.hypot(p.x - LADDER_FOOT.x, p.z - LADDER_FOOT.z) > LADDER_REACH) return null;
-  return touch ? 'Tap CLIMB for the high-dive' : 'Press E to climb the high-dive';
+/** What the high-dive tells the player: how to jump at the end of the board. The ladder needs no prompt: walking into it climbs. Pure, for tests. */
+export function divePrompt(p: { mode?: number; side?: number }, onFoot: boolean, touch: boolean): string | null {
+  if (!onFoot || p.mode !== MoveMode.Dive || p.side !== DivePhase.Ready) return null;
+  return touch ? 'Tap JUMP, or push forward, to jump' : 'Space, E or forward to jump';
 }
 
 const std = (color: number, roughness: number, metalness = 0): THREE.MeshStandardNodeMaterial => new THREE.MeshStandardNodeMaterial({ color, roughness, metalness });
@@ -46,10 +44,10 @@ export class DiveView {
       for (const sz of [-1, 1]) steel.push(box(hx * 2, 0.08, 0.08, x, y, z + sz * (hz - 0.04)));
       for (const sx of [-1, 1]) steel.push(box(0.08, 0.08, hz * 2, x + sx * (hx - 0.04), y, z));
     }
-    // The ladder on the south face: two stiles and a rung every 0.3 m, standing just proud of the frame.
-    const lz = z + hz + 0.06;
-    for (const sx of [-1, 1]) steel.push(box(0.05, H + 1.0, 0.05, x + sx * 0.25, (H + 1.0) / 2, lz));
-    for (let y = 0.3; y < H; y += 0.3) steel.push(box(0.5, 0.035, 0.035, x, y, lz));
+    // The ladder on the south face: two stiles and a rung every 0.3 m, standing just proud of the frame (where the climbers' hands and feet go).
+    const lz = LADDER_Z;
+    for (const sx of [-1, 1]) steel.push(box(0.05, STILE_TOP, 0.05, x + sx * RUNG_HALF, STILE_TOP / 2, lz));
+    for (let i = 1; i <= RUNG_COUNT; i++) steel.push(box(RUNG_HALF * 2, 0.035, 0.035, x, i * RUNG_PITCH, lz));
     // The deck over the frame, railed on three sides (open to the board on the north).
     deck.push(box(hx * 2 + 0.2, 0.12, hz * 2 + 0.2, x, H - 0.06, z));
     const rail = 1.05;
