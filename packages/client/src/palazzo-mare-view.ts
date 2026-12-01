@@ -113,7 +113,7 @@ class Palette {
     m.set('upperGlass', upper);
     m.set('shutter', lib.plain(0x3b4d3f, { roughness: 0.6 }));
     const lantern = lib.plain(0xf4e6c8, { roughness: 0.2 });
-    lantern.emissiveNode = color(0xffc070).mul(this.night.mul(2.4).add(0.05));
+    lantern.emissiveNode = color(0xffc070).mul(this.night.mul(5).add(0.05));
     m.set('lantern', lantern);
     m.set('rug', lib.surface('carpet', 0x6e1f24, { reliefOnly: true, color: 0x7a2228, roughness: 0.95 }));
     m.set('rugBorder', lib.surface('carpet', 0xd9c79a, { reliefOnly: true, color: 0xd8c08a, roughness: 0.95 }));
