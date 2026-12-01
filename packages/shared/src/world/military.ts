@@ -3,7 +3,6 @@ import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, typ
 import { VehicleModel } from '../boat';
 import { CITY, HARBOR_KEY, HARBOR_STREETS_Z } from './city';
 import { ROAD_WIDTH } from './mainland';
-import { VehicleModel } from '../boat';
 
 /**
  * The military island (M5), west of Harbor Key, as in reference/map/world-map.json: a base with a north-south airstrip
