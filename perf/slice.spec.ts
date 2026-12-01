@@ -333,19 +333,28 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // Raised from 600 s on 2026-11-30: with the resort tower, raised bridges and car crumple in the Medium scene, CI runs hit
   // 600 s in the last lap (a slow frame, not a hang). The job's own 20-minute limit still bounds it.
   test.setTimeout(900_000);
+  // Seconds into the test at each step, printed and kept in the report: where the time went when a run runs long.
+  const t0 = Date.now();
+  const phases: Record<string, number> = {};
+  const mark = (step: string): void => { phases[step] = Math.round((Date.now() - t0) / 1000); console.log(`soak ${step}: ${phases[step]} s`); };
   await page.setViewportSize({ width: 480, height: 270 });
   const { cdp } = await open(page, 'medium');
+  mark('loaded');
   // The pedestrian and officer cast loads and compiles in the background, which takes a while under
   // SwiftShader. Counting before it lands made a late warm-up look like growth between laps.
   await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 180_000 }).toBe(true);
+  mark('people warm');
   // Car styles load on first sight, and the police cruiser's (10 geometries, 6 textures) arrives with the first patrol, which
   // the crash can bring in any lap. Load them all before counting so a late patrol isn't read as a leak.
   await game(page, 'g.loadCarStyles()');
   await expect.poll(() => game<boolean>(page, 'return g.carRoofs.every((f) => f.onGpu)'), { timeout: 120_000 }).toBe(true);
+  mark('cars on GPU');
   // The street furniture loads once the first download is well over (eight seconds of play, which under SwiftShader
   // is many more on the clock); its geometry and textures land on the GPU with its first drawn frame. Count after that.
   await expect.poll(() => game<boolean>(page, 'return g.props.furnitureReady'), { timeout: 120_000 }).toBe(true);
+  mark('furniture');
   const heapStart = await heapWithoutPeople(page, cdp);
+  mark('heap start');
 
   // A bot on its own socket drives the Cheetah into the café while this page watches and walks.
   const crash = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'perf/crash.ts', ORIGIN.replace('http', 'ws') + '/ws', '60'], { stdio: 'pipe' });
@@ -371,21 +380,27 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
     await page.waitForTimeout(1000);
   };
   await lap();
+  mark('lap 1');
   expect(await crashed, 'the crash bot hit the café').toBe(0);
   const before = await worstFrame(page, 300);
   const sceneBefore = await sceneResources(page);
   const heapBefore = await heapWithoutPeople(page, cdp);
+  mark('heap before');
   await lap();
+  mark('lap 2');
   await lap();
+  mark('lap 3');
   const destroyed = await game<number>(page, 'return g.destroyed');
   const after = await worstFrame(page, 300);
   const heapAfter = await heapWithoutPeople(page, cdp);
+  mark('heap after');
   const sceneGained = gained(sceneBefore, await sceneResources(page));
 
   // GPU resources are created on first use, so compare the end of lap 1 with the end of lap 3.
   results.soak = {
     destroyed,
     peakDebris,
+    phases,
     heapMb: { start: heapStart, before: heapBefore, after: heapAfter, growth: +(heapAfter - heapBefore).toFixed(2) },
     gpu: {
       before: { geometries: before.geometries, textures: before.textures, renderTargets: before.renderTargets, programs: before.programs },
