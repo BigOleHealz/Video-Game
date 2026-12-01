@@ -10,6 +10,20 @@ export interface RotorSound {
   z: number;
   /** Shot down and on the ground: the rotor has stopped. */
   stopped: boolean;
+  /** The rotor's speed, 0..1, when it's known (the military helicopters spool up and down); left out is flat out. */
+  rpm?: number;
+  /** A military helicopter (the Apache and the Black Hawk): the Sea Hawk recording instead of the police helicopter's. */
+  military?: boolean;
+}
+
+/** The military helicopters' rotor, loaded the first time one is about. */
+export const MILITARY_ROTOR = 'rotor-military';
+
+/** A spooling rotor's level and pitch: it whines up from a slow chop to the full thud. Pure, for tests. */
+export function rotorSpool(rpm: number | undefined): { level: number; rate: number } {
+  if (rpm === undefined) return { level: 1, rate: 1 };
+  const r = Math.max(0, Math.min(1, rpm));
+  return { level: r < 0.05 ? 0 : 0.25 + 0.75 * r, rate: 0.45 + 0.55 * r };
 }
 
 const MAX_ROTORS = 2;
@@ -27,7 +41,7 @@ class Rotor {
   private src: AudioBufferSourceNode;
   private gain: GainNode;
 
-  constructor(private bus: Bus, buffer: AudioBuffer, id: number) {
+  constructor(private bus: Bus, buffer: AudioBuffer, id: number, readonly military = false) {
     this.chain = new Chain(bus, PROFILES.rotor.echo);
     this.gain = bus.ctx.createGain();
     this.gain.gain.value = 0;
@@ -42,7 +56,9 @@ class Rotor {
     const t = this.bus.ctx.currentTime;
     const p = placement(listener, h, PROFILES.rotor);
     this.chain.place(p, 1, 0.1);
-    this.gain.gain.setTargetAtTime(h.stopped ? 0 : rotorLevel(p.distance) * gain, t, 0.3);
+    const spool = rotorSpool(h.rpm);
+    this.gain.gain.setTargetAtTime(h.stopped ? 0 : rotorLevel(p.distance) * gain * spool.level, t, 0.3);
+    this.src.playbackRate.setTargetAtTime(spool.rate, t, 0.4);
   }
 
   release(): void {
@@ -61,6 +77,7 @@ class Rotor {
 /** The thud of the nearest police helicopters' rotors. */
 export class RotorSounds {
   private rotors = new Map<number, Rotor>();
+  private requested = false;
 
   constructor(private bus: Bus, private bank: SoundBank) {}
 
@@ -69,8 +86,13 @@ export class RotorSounds {
   }
 
   update(helis: readonly RotorSound[], listener: Listener): void {
-    const buffer = this.bank.loop('rotor');
-    if (!buffer) return;
+    if (!this.requested && helis.some((h) => h.military)) {
+      this.requested = true;
+      void this.bank.load([MILITARY_ROTOR]);
+    }
+    const police = this.bank.loop('rotor');
+    if (!police) return;
+    const military = this.bank.loop(MILITARY_ROTOR);
     const near = helis
       .map((h) => ({ h, d: Math.hypot(h.x - listener.x, h.y - listener.y, h.z - listener.z) }))
       .filter((x) => x.d < RANGE)
@@ -85,11 +107,17 @@ export class RotorSounds {
     }
     for (const { h } of near) {
       let r = this.rotors.get(h.id);
+      const sea = !!h.military && !!military;
+      if (r && r.military !== sea) {
+        // The Sea Hawk recording has just come in: swap to it.
+        r.release();
+        r = undefined;
+      }
       if (!r) {
-        r = new Rotor(this.bus, buffer, h.id);
+        r = new Rotor(this.bus, sea ? military! : police, h.id, sea);
         this.rotors.set(h.id, r);
       }
-      r.update(h, listener, this.bank.gain('rotor'));
+      r.update(h, listener, this.bank.gain(sea ? MILITARY_ROTOR : 'rotor'));
     }
   }
 

@@ -413,6 +413,8 @@ The sound effects listed below use edited mono recordings. Their source recordin
 | Vehicle through house walls | [35 wooden cracks/hits/destructions by Independent.nu](https://opengameart.org/content/35-wooden-crackshitsdestructions) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) | `crack02.mp3.flac`, `crack03.mp3.flac`, and `crack06.mp3.flac` from the same pack, renamed `wood-crack-02.flac`, `wood-crack-03.flac`, and `wood-crack-06.flac`; no samples edited. Attribution is not required. |
 | Breaking trees | [35 wooden cracks/hits/destructions by Independent.nu](https://opengameart.org/content/35-wooden-crackshitsdestructions) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) | `crack09.mp3.flac` from the pack, renamed `tree-crack-09.flac`; no samples edited. Attribution is not required. |
 | Fatal shark bite | [Screaming “Help” by Fabrizio84](https://freesound.org/people/Fabrizio84/sounds/457961/) (CC0 1.0). | Mixed the call and intake of breath with the [Male_Scream_6.wav by tonsil5](https://freesound.org/people/tonsil5/sounds/416540/), then filtered the cry into submerged bubbles. |
+| F-35B engine (`vehicles/jet-f35`) | [F-35B Jet Vertical Landing by qubodup](https://freesound.org/people/qubodup/sounds/162439/) (CC0 1.0), fetched through the LAION Freesound mirror | Took the steady full-power hover roar (2 to 14 s), high-passed at 25 Hz, levelled to -16 dB RMS and crossfaded the last 0.6 s into the start to make an 11.4-second loop. The game layers it with the existing `jet-whine` and `jet-roar` loops and changes pitch and tone with the throttle. |
+| Military helicopter rotor (`vehicles/military-rotor`) | [MH-60S Sea Hawk Test Flight Rotor Loop by qubodup](https://freesound.org/people/qubodup/sounds/162437/) (CC0 1.0), fetched through the LAION Freesound mirror | Took 8 s of steady flight (62 to 70 s), high-passed at 25 Hz, levelled to -17.5 dB RMS and crossfaded 0.5 s into the start to make a 7.5-second loop for the Apache and the Black Hawk. |
 | Crowd warnings | [Kenney’s Voiceover Pack](https://kenney.nl/assets/voiceover-pack), [My Voice Overs by pyro13djt](https://freesound.org/people/pyro13djt/packs/18677/), and [Screaming “Help” by Fabrizio84](https://freesound.org/people/Fabrizio84/sounds/457961/) | Selected male and female warnings and separate spoken takes of six street reactions. |
 | Crowd cries | [Screaming, Shouting, Yelling by tonsil5](https://freesound.org/people/tonsil5/packs/23509/), [Woman Screaming by DanJFilms](https://freesound.org/people/DanJFilms/sounds/845164/), [Female RPG Voice Starter Pack by cicifyre](https://opengameart.org/content/female-rpg-voice-starter-pack), and [Male Adventurer by Brandon Song](https://opengameart.org/content/voice-clip-pack-male-adventurer-rpg) | Trimmed individual performances, level-matched and faded them, then packed the cries and warnings into one mono Opus track. |
 
@@ -890,9 +892,6 @@ https://creativecommons.org/licenses/by/4.0/
 
 A stainless two-step ladder with grab rails, used as the marina boarding ladder: 1.2 m tall, feet on y = 0, 2,088 triangles. Converted by tools/assets/src/import-model.ts. Metallic, so it reads black without an environment map.
 
-## Not credited
-
-marina-palm.glb has no recorded source. Confirm its license before shipping it.
 
 ## props/estate/sofa-classic
 
@@ -1419,3 +1418,11 @@ Licensed under CC Attribution 4.0 (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (jungle geranium is Ixora; decimated from 6.6k triangles) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+## marina-palm
+
+"Date Palm" by evolveduk
+https://sketchfab.com/3d-models/date-palm-11acf710e6c149daa8d6fb8cdc5d087f
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The street palm (all 195 of them, and the knockable ones). 5,318 triangles, 7 m tall with its feet on y = 0, 512 px colour-only textures (--color-only). Converted by tools/assets/src/import-model.ts. `marina-palm-far.glb` is the same palm with about 40% of its fronds (2,428 triangles, 256 px textures), made by tools/assets/src/make-palm-far.ts, drawn past the near range. It replaces an earlier palm whose source was not recorded.

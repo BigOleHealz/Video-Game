@@ -46,6 +46,12 @@ export interface Rocket {
   kind?: number;
   /** Server only: the aircraft it was fired from, which its path doesn't meet. */
   vehicle?: number;
+  /**
+   * Server only: a homing missile's target (homing.ts lockTargets ids) and the tick it was fired. Each tick it turns,
+   * its launch is moved up to where it is (origin, direction and tick), so the wire's launch always places it.
+   */
+  target?: number;
+  born?: number;
 }
 
 /** A rocket's speed (m/s) and how many ticks it flies before it bursts in the air. */

@@ -4,6 +4,8 @@ import { ClubMusic } from './club-music';
 import { FireSounds } from './fires';
 import { RocketSounds, ROCKET_LOOP, type RocketSound } from './rockets';
 import { RotorSounds, type RotorSound } from './rotors';
+import { JetSounds, type JetSound } from './jets';
+import { LockTone } from './lock-tone';
 import { EngineSounds, type CarSound } from './engines';
 import { StepTracker, type Walker } from './footsteps';
 import { Radio } from './radio';
@@ -90,6 +92,11 @@ export interface AudioFrame {
   clock?: number;
   /** Police helicopters in the air. */
   helis?: readonly RotorSound[];
+  /** The F-35 pilot's seeker (0 searching, 1 acquiring, 2 locked), and whether a missile is coming at us: the cockpit's tones. */
+  lock?: 0 | 1 | 2;
+  incoming?: boolean;
+  /** The F-35Bs about, for the engine's roar. */
+  jets?: readonly JetSound[];
   /** Rockets in flight, for the motor's roar. */
   rockets?: readonly RocketSound[];
   /** Flamethrowers spraying, at the nozzle (no direction needed), and people on fire. */
@@ -128,6 +135,8 @@ export class GameAudio {
   private engines: EngineSounds | null = null;
   private fires: FireSounds | null = null;
   private rotors: RotorSounds | null = null;
+  private jets: JetSounds | null = null;
+  private lockTone: LockTone | null = null;
   private rockets: RocketSounds | null = null;
   private flames: RocketSounds | null = null;
   private burning: RocketSounds | null = null;
@@ -212,6 +221,8 @@ export class GameAudio {
     this.engines = new EngineSounds(this.bus, this.bank);
     this.fires = new FireSounds(this.bus, this.bank);
     this.rotors = new RotorSounds(this.bus, this.bank);
+    this.jets = new JetSounds(this.bus, this.bank);
+    this.lockTone = new LockTone(this.bus);
     this.rockets = new RocketSounds(this.bus, this.bank, ROCKET_LOOP(ROCKET_SPEED));
     this.flames = new RocketSounds(this.bus, this.bank, { name: 'flamethrower', max: 2, range: 90, profile: PROFILES.flame, speed: 0 });
     this.burning = new RocketSounds(this.bus, this.bank, { name: 'fire', max: 3, range: 40, profile: PROFILES.fire, speed: 0 });
@@ -580,6 +591,8 @@ export class GameAudio {
     this.engines?.update(frame.cars, frame.driving, frame.own, frame.listener, frame.dt);
     this.fires?.update(frame.cars, frame.listener);
     this.rotors?.update(frame.helis ?? [], frame.listener);
+    this.jets?.update(frame.jets ?? [], frame.listener);
+    this.lockTone?.update(frame.lock ?? 0, !!frame.incoming, frame.dt);
     this.rockets?.update(frame.rockets ?? [], frame.listener);
     this.flames?.update(frame.flames ?? [], frame.listener);
     this.burning?.update(frame.burning ?? [], frame.listener);
@@ -615,7 +628,7 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; rockets: number; flames: number; burning: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; jets: number; rockets: number; flames: number; burning: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
@@ -623,6 +636,7 @@ export class GameAudio {
       engines: this.engines?.active ?? 0,
       fires: this.fires?.active ?? 0,
       rotors: this.rotors?.active ?? 0,
+      jets: this.jets?.active ?? 0,
       rockets: this.rockets?.active ?? 0,
       flames: this.flames?.active ?? 0,
       burning: this.burning?.active ?? 0,
@@ -651,6 +665,8 @@ export class GameAudio {
     this.engines?.dispose();
     this.fires?.dispose();
     this.rotors?.dispose();
+    this.jets?.dispose();
+    this.lockTone?.dispose();
     this.rockets?.dispose();
     this.flames?.dispose();
     this.burning?.dispose();
