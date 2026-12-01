@@ -135,6 +135,38 @@ describe('players at the controls of a vehicle', () => {
     expect(avatar.quaternion.angleTo(new THREE.Quaternion().setFromRotationMatrix(m))).toBeLessThan(1e-4);
   });
 
+  it('seats passengers where the server traces them: the front one mirrored across the car, hands in the lap', () => {
+    const driver = carSeat(STYLES[1]!.seat);
+    const front = carSeat(STYLES[1]!.seat, 1);
+    const rear = carSeat(STYLES[1]!.seat, 3);
+    expect(front.hip.x).toBeCloseTo(-driver.hip.x, 6);
+    expect(front.hip.z).toBeCloseTo(driver.hip.z, 6);
+    expect(rear.hip.z).toBeGreaterThan(driver.hip.z + 0.5);
+    expect(driver.free).toBeUndefined();
+    expect(front.free).toBe(true);
+    const avatar = body();
+    const m = placed();
+    seatAvatar(avatar, front, m, 0);
+    expect(world(avatar, 'Bip01_Pelvis').distanceTo(front.hip.clone().applyMatrix4(m))).toBeLessThan(1e-4);
+    // Nothing to hold: both hands down in front of the hips, not up on a wheel.
+    const inv = m.clone().invert();
+    for (const side of ['L', 'R']) {
+      const hand = world(avatar, `Bip01_${side}_Hand`).applyMatrix4(inv);
+      expect(hand.y).toBeLessThan(front.hip.y + 0.2);
+      expect(hand.z).toBeLessThan(front.hip.z);
+    }
+  });
+
+  it('puts boat passengers aboard at the shared seat points: a pillion astride behind the jet ski\'s helm', () => {
+    const helm = boatSeat(VehicleModel.JetSki);
+    const pillion = boatSeat(VehicleModel.JetSki, false, 1);
+    expect(pillion.kind).toBe(SeatKind.Straddle);
+    expect(pillion.hip.z).toBeGreaterThan(helm.hip.z + 0.4);
+    expect(pillion.feet!.z).toBeLessThan(pillion.hip.z);
+    expect(boatSeat(VehicleModel.Rib, false, 1).kind).toBe(SeatKind.Stand);
+    expect(boatSeat(VehicleModel.Speedboat, false, 1).hip.x).toBeLessThan(0);
+  });
+
   it('turns the hands with the helm: a right turn drops the right hand and raises the left', () => {
     const seat = carSeat(STYLES[0]!.seat);
     const r0 = gripPoint(seat, 1, 0, new THREE.Vector3());

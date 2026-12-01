@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { VehicleModel } from '@game/shared';
+import { carSeatHip, seatPoint, VehicleModel } from '@game/shared';
 import { reach, riderRig } from './ride-pose';
 import { aimBone, fitToRoof, leanSpine } from './seated-pose';
 
@@ -33,14 +33,17 @@ export interface Seat {
   lean?: number;
   /** Feet in a straddle's footwells: out from the middle, height, and place along. */
   feet?: { x: number; y: number; z: number };
+  /** A passenger's seat: nothing to hold, so the hands rest in the lap (standing, they hang). */
+  free?: boolean;
 }
 
 /** The wheel from a car seat's hip point, m: forward and up, from the traffic drivers' measurements (seated-pose.ts). */
 const CAR_WHEEL = { forward: 0.42, up: 0.33, spread: 0.19, tilt: 0.45 };
 
-/** A car's seat from its style's hip point (car-styles.ts). */
-export function carSeat(hip: THREE.Vector3): Seat {
-  return { kind: SeatKind.Wheel, hip, grip: new THREE.Vector3(hip.x, hip.y + CAR_WHEEL.up, hip.z - CAR_WHEEL.forward), spread: CAR_WHEEL.spread, tilt: CAR_WHEEL.tilt };
+/** A car's seat from its style's driver's hip point (car-styles.ts): seat 0 at the wheel, the rest passengers (shared seats.ts). */
+export function carSeat(driver: THREE.Vector3, seat = 0): Seat {
+  const hip = seat ? new THREE.Vector3(...carSeatHip([driver.x, driver.y, driver.z], seat)) : driver;
+  return { kind: SeatKind.Wheel, hip, grip: new THREE.Vector3(hip.x, hip.y + CAR_WHEEL.up, hip.z - CAR_WHEEL.forward), spread: CAR_WHEEL.spread, tilt: CAR_WHEEL.tilt, ...(seat ? { free: true } : {}) };
 }
 
 const v3 = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
@@ -67,10 +70,21 @@ const BOAT_SEATS: Record<number, Seat> = {
  */
 const POLICE_SEAT: Seat = { kind: SeatKind.Stand, hip: v3(-0.29, 0.18, 1.85), grip: v3(-0.29, 1.28, 1.27), spread: 0.15, tilt: 0.9 };
 
-/** The helm of a hull model (the cruiser's for anything unknown); a patrol boat is drawn as the police boat. */
-export function boatSeat(model: number | undefined, police = false): Seat {
+/** Where a straddling pillion's feet go: the footwells, the helmsman's spacing, under their own hip. */
+const PILLION_FEET = { x: 0.27, y: 0.27, back: -0.15 };
+
+/**
+ * A seat aboard a hull model (the cruiser's for anything unknown): seat 0 the helm, the rest passengers at the points
+ * the server traces them at (shared seats.ts). A patrol boat is drawn as the police boat.
+ */
+export function boatSeat(model: number | undefined, police = false, seat = 0): Seat {
   if (police) return POLICE_SEAT;
-  return BOAT_SEATS[model ?? VehicleModel.Paloma] ?? BOAT_SEATS[VehicleModel.Paloma]!;
+  const helm = BOAT_SEATS[model ?? VehicleModel.Paloma] ?? BOAT_SEATS[VehicleModel.Paloma]!;
+  if (!seat) return helm;
+  const point = seatPoint({ id: 0, model: model ?? VehicleModel.Paloma, police: false }, seat);
+  const hip = v3(...point.at);
+  const kind = point.kind === 'straddle' ? SeatKind.Straddle : point.kind === 'stand' ? SeatKind.Stand : SeatKind.Wheel;
+  return { kind, hip, grip: hip.clone(), spread: 0, tilt: 0, free: true, ...(kind === SeatKind.Straddle ? { lean: 0.15, feet: { x: PILLION_FEET.x, y: PILLION_FEET.y, z: hip.z + PILLION_FEET.back } } : {}) };
 }
 
 /** How far the hands turn the wheel or bars for a full helm, rad. A car's wheel turns further than a jet ski's bars. */
@@ -166,10 +180,12 @@ export function seatAvatar(avatar: THREE.Object3D, seat: Seat, matrix: THREE.Mat
       reach(leg, v.goal, v.pole);
     }
   }
+  // Standing with nothing to hold, the arms hang as the clip has them.
+  if (seat.free && seat.kind === SeatKind.Stand && !slumped) return;
   for (const side of [-1, 1] as const) {
     const arm = rig.arms[side > 0 ? 'R' : 'L'];
     if (!arm) continue;
-    if (slumped) {
+    if (slumped || seat.free) {
       // Off the wheel and into the lap.
       v.goal.copy(seat.hip).add(v.pole.set(side * 0.17, 0.08, -0.28)).applyMatrix4(matrix);
       v.pole.copy(right).multiplyScalar(side * 0.7);
