@@ -1,3 +1,4 @@
+import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, aimHeight, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, type Hostages, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TELLERS, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
@@ -290,14 +291,34 @@ export interface WorldSession {
 const RECONNECT_TRIES = 12;
 
 async function startWorld(join: WorldJoin): Promise<WorldSession> {
+  const loading = new LoadScreen();
+  try {
+    return await buildWorld(join, loading);
+  } catch (error) {
+    loading.dispose();
+    throw error;
+  }
+}
+
+async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSession> {
+  loading.step('renderer');
   // The room's world: the city, or (in a `military` room, ?military) the city with the military island.
   const layout = join.mode === 'military' ? CITY_WITH_BASE : CITY;
   /** Its bridges, in the order the room's bridge states come in (bridge.ts bridgesOf). */
   const spans = layout.lands.filter((l) => l.kind === 'bridge').map(bridgeSpec);
   const params = new URLSearchParams(location.search);
   const profile = resolveQuality((params.get('quality') as ReturnType<typeof loadQualitySetting> | null) ?? loadQualitySetting(), deviceHints());
+  // Physics, the asset downloads and the GPU all start at once: each step below waits only for what it needs.
+  const physicsReady = initPhysics();
   const renderer = new THREE.WebGPURenderer({ antialias: profile.antialias, forceWebGL: params.has('webgl') });
   await renderer.init();
+  loading.step('download');
+  const assets = new AssetLibrary(renderer);
+  const assetsReady = assets.init();
+  // Kit-built buildings and textured streets when the asset build has the kit; the greybox otherwise (dev without `pnpm assets`).
+  const kitReady = assetsReady.then((ok) => (ok ? Kit.load(assets, profile).catch((e: unknown) => { console.warn('building kit failed to load', e); return null; }) : null));
+  // The player's clips download alongside the kit (they're needed before the first frame either way).
+  const animsReady = assetsReady.then((ok) => (ok ? assets.clipSet(PLAYER_CLIPS).catch(() => null) : null));
   renderer.setPixelRatio(Math.min(devicePixelRatio, profile.maxPixelRatio));
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.AgXToneMapping;
@@ -315,7 +336,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Low: meshes a few pixels across aren't drawn (see small-cull.ts). */
   const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize);
   const frame = createFrame(renderer, world.scene, camera, profile);
-  await initPhysics();
+  await physicsReady;
   const sim = new Simulation(layout);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   destructionView.group.name = 'destruction';
@@ -331,11 +352,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   let hour = pinnedHour ?? 17.5;
   world.setTimeOfDay(hour);
 
-  const assets = new AssetLibrary(renderer);
-  const haveAssets = await assets.init();
-  // Kit-built buildings and textured streets when the asset build has the kit; the greybox otherwise (dev without `pnpm assets`).
-  const kit = haveAssets ? await Kit.load(assets, profile).catch((e: unknown) => { console.warn('building kit failed to load', e); return null; }) : null;
+  const haveAssets = await assetsReady;
+  const kit = await kitReady;
+  loading.step('build');
   const disposers: (() => void)[] = [];
+  disposers.push(() => loading.dispose());
   const fade = new ScreenFade();
   disposers.push(() => fade.dispose());
   const interiorLight = new InteriorLight(world.pmrem, haveAssets ? assets : null);
@@ -499,7 +520,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const placeholder = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8).translate(0, 0.9, 0);
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
-  const anims = haveAssets ? await assets.clipSet(PLAYER_CLIPS).catch(() => null) : null;
+  loading.step('characters');
+  const anims = await animsReady;
   let diveAnims: Map<string, THREE.AnimationClip> | null = null;
   let diveAnimsRequested = false;
   let jumpAnims: Map<string, THREE.AnimationClip> | null = null;
@@ -1161,6 +1183,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     },
     onSnapshot(snapshot) {
       snapshotCount++;
+      if (snapshotCount === 1) loading.done();
       badge.players(snapshot.players.length);
       lastSnapshotAt = performance.now();
       buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles, snapshot.peds, snapshot.marine, snapshot.helis ?? []);
@@ -1426,8 +1449,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       }, wait);
     },
   };
-  // Opened after the first frame (below): that frame compiles every shader, which can hold the page for longer than
-  // the server waits for our Join on a slow device.
+  // Opened once the shaders are compiled (below): compiling holds a slow device for longer than the server waits for our Join.
   let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume });
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
   const end = (notice?: HomeNotice): void => {
@@ -1849,6 +1871,31 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       })
     : undefined;
 
+  // Every shader the loaded world needs is compiled before the first frame, in parallel and a slice at a time, so the
+  // page keeps answering (the loading screen moves) instead of the first frame holding it for seconds. Frustum culling
+  // is off for it, so what's behind the spawn camera is ready too and turning round doesn't hitch.
+  loading.step('shaders');
+  camera.position.set(layout.spawn.x, 2, layout.spawn.z);
+  camera.lookAt(layout.spawn.x + Math.sin(layout.spawn.yaw), 2, layout.spawn.z + Math.cos(layout.spawn.yaw));
+  camera.updateMatrixWorld();
+  const culled: THREE.Object3D[] = [];
+  world.scene.traverse((o) => {
+    if (o.frustumCulled) {
+      o.frustumCulled = false;
+      culled.push(o);
+    }
+  });
+  try {
+    await frame.compile((done) => loading.progress(done));
+  } catch (e: unknown) {
+    console.warn('shader warm-up failed', e);
+  } finally {
+    for (const o of culled) o.frustumCulled = true;
+  }
+  if (ended) return { leave: () => {} };
+  // The world's first frame comes next, and with the shaders ready it's quick: the server can have our Join now.
+  loading.step('join');
+  connection.connect();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     frameStats.push(now, now - last);
@@ -2871,7 +2918,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     diveView.update(camera.position);
     smallCull.update(camera);
     frame.render();
-    if (!connection.started) connection.connect();
   });
 
   const onOrientation = (): void => void setTimeout(() => dispatchEvent(new Event('resize')), 200);

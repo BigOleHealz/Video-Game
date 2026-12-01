@@ -26,6 +26,11 @@ const NIGHT_BLOOM_THRESHOLD = 1.2;
 
 export interface Frame {
   render(): void;
+  /**
+   * Compiles every pipeline the scene pass draws with, in parallel and a slice at a time (the page keeps answering), into
+   * the same render target and buffers the frame renders to, so the first frame finds them ready.
+   */
+  compile(onProgress: (done: number) => void): Promise<void>;
   /** 0 by day, 1 at night: moves the bloom threshold so only lights bloom. */
   setNight(night: number): void;
   /**
@@ -42,7 +47,10 @@ export interface Frame {
  */
 export function createFrame(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, profile: QualityProfile): Frame {
   if (!profile.ssao && !profile.bloom && !profile.antialias) {
-    return { render: () => renderer.render(scene, camera), setNight: () => {}, setUnderwater: () => {}, dispose: () => {} };
+    const compile = async (onProgress: (done: number) => void): Promise<void> => {
+      await renderer.compileAsync(scene, camera, null, (e: ProgressEvent) => { if (e.total) onProgress(e.loaded / e.total); });
+    };
+    return { render: () => renderer.render(scene, camera), compile, setNight: () => {}, setUnderwater: () => {}, dispose: () => {} };
   }
   const pipeline = new THREE.RenderPipeline(renderer);
   const scenePass = pass(scene, camera);
@@ -78,6 +86,18 @@ export function createFrame(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
   }
   return {
     render: () => pipeline.render(),
+    compile: async (onProgress) => {
+      // The pass sets up its own target and buffers (as its render does) and compiles through the renderer; the
+      // renderer's progress is passed on for the length of it.
+      const compileAsync = renderer.compileAsync;
+      renderer.compileAsync = (s, c, target = null, progress = null) =>
+        compileAsync.call(renderer, s, c, target, progress ?? ((e: ProgressEvent) => { if (e.total) onProgress(e.loaded / e.total); }));
+      try {
+        await scenePass.compileAsync(renderer);
+      } finally {
+        renderer.compileAsync = compileAsync;
+      }
+    },
     setUnderwater: (under: boolean) => {
       aoStrength.value = under ? 0 : AO_STRENGTH;
     },
