@@ -94,7 +94,8 @@ export class RocketsView {
         continue;
       }
       this.flying.set(r.id, { rocket: r, mesh: this.mesh(), last: null });
-      if (r.shooter !== self) {
+      // An aircraft's rockets aren't predicted, so our own launch flashes here too.
+      if (r.shooter !== self || r.kind) {
         this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, TUBE_LENGTH);
         this.onLaunch(r);
       }

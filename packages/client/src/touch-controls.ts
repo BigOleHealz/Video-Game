@@ -95,6 +95,8 @@ export class TouchState {
       if (this.rise) buttons |= Buttons.Rise;
       if (this.dive) buttons |= Buttons.Dive;
       if (this.gun && this.fire) buttons |= Buttons.Fire;
+      // SPRINT's place holds ROCKETS (or the jet's MISSILE): the right mouse button.
+      if (this.gun && this.sprint) buttons |= Buttons.Aim;
     } else if (this.driving) {
       if (this.gas) moveZ = -1;
       if (this.brake) moveZ = 1;

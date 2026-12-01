@@ -88,14 +88,16 @@ import {
   aircraftGun,
   aircraftGunRay,
   aircraftCrashDamage,
+  aircraftLauncher,
+  aircraftLaunch,
   airborne,
   BLAST_CAR_LIFT,
   BLAST_CAR_PUSH,
   BLAST_PROP_FRACTION,
   EXPLODE_HOP,
   MAX_ROCKETS,
-  ROCKET_LIFE_TICKS,
-  ROCKET_SPEED,
+  rocketLifeTicks,
+  rocketSpeed,
   rocketAt,
   rocketMeetsPerson,
   ROCKET_START,
@@ -126,6 +128,9 @@ export interface Arms {
   reloadSlot?: number;
   /** At the wheel, aiming the sidearm out of the window (drive-by.ts). Sent, so others draw it. */
   driveBy?: boolean;
+  /** Flying: the tick the next rocket or missile may go, and how many have gone (they take the stations in turn). */
+  nextRocket?: number;
+  rocketsFired?: number;
 }
 
 import type { Pedestrians } from './pedestrians';
@@ -244,6 +249,7 @@ export class Combat {
     if (flying && isAircraft(flying) && flying.driver === id) {
       arms.driveBy = false;
       this.aircraftGun(id, flying, input, tick, arms);
+      this.aircraftRockets(id, flying, input, tick, arms);
       return;
     }
     if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
@@ -464,6 +470,17 @@ export class Combat {
     this.round(id, input, tick, gun.weapon, ray, v.id, true);
   }
 
+  /** The pilot's right mouse button: the aircraft's rockets or missiles, one every `interval` ticks while held. */
+  private aircraftRockets(id: number, v: VehicleState, input: InputCommand, tick: number, arms: Arms): void {
+    const launcher = aircraftLauncher(v);
+    if (!launcher || !(input.buttons & Buttons.Aim) || tick < (arms.nextRocket ?? 0) || v.health === 0) return;
+    arms.nextRocket = tick + launcher.interval;
+    const shot = arms.rocketsFired ?? 0;
+    arms.rocketsFired = shot + 1;
+    const ray = aircraftLaunch(v, launcher, input.yaw, input.pitch ?? 0, shot);
+    this.putRocket({ id: 0, shooter: id, x: ray.ox, y: ray.oy, z: ray.oz, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick, kind: launcher.kind, vehicle: v.id }, ray.ox, ray.oz, tick);
+  }
+
   /** An aircraft hit something: crash damage, and a burning one that hits anything hard goes up at once. */
   private crashAircraft(v: VehicleState, incoming: number): void {
     const tick = this.clock();
@@ -479,32 +496,39 @@ export class Combat {
   private launch(id: number, input: InputCommand, tick: number): void {
     const p = this.sim.players.get(id)!;
     const ray = aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
+    this.putRocket({ id: 0, shooter: id, x: ray.ox + ray.dx * ROCKET_START, y: ray.oy + ray.dy * ROCKET_START, z: ray.oz + ray.dz * ROCKET_START, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick }, p.x, p.z, tick);
+  }
+
+  /** Puts a rocket in the air (it takes the next id), scaring people and birds near the shooter at (x, z). */
+  private putRocket(rocket: Rocket, x: number, z: number, tick: number): void {
+    const id = rocket.shooter;
     // The oldest goes off where it is to make room (a room full of rockets is a war, not a bug).
     if (this.rockets.length >= MAX_ROCKETS) {
       const oldest = this.rockets.shift()!;
       this.burst(oldest, tick, rocketAt(oldest, tick));
     }
-    const rocket: Rocket = { id: this.nextRocket, shooter: id, x: ray.ox + ray.dx * ROCKET_START, y: ray.oy + ray.dy * ROCKET_START, z: ray.oz + ray.dz * ROCKET_START, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick };
+    rocket.id = this.nextRocket;
     this.nextRocket = this.nextRocket >= 0xffff ? 1 : this.nextRocket + 1;
     this.rockets.push(rocket);
     if (this.peds) {
-      this.peds.alarm(ray.ox, ray.oz, GUNFIRE_SCARE, tick);
-      if (!this.zombies?.isPlaying(id)) this.peds.witness(id, p.x, p.z, tick);
+      this.peds.alarm(x, z, GUNFIRE_SCARE, tick);
+      if (!this.zombies?.isPlaying(id)) this.peds.witness(id, x, z, tick);
     }
-    this.birds?.alarm(ray.ox, ray.oz, tick);
+    this.birds?.alarm(x, z, tick);
   }
 
   /** Flies every rocket one tick: the first thing its path meets this tick sets it off. */
   private flyRockets(tick: number): void {
     if (!this.rockets.length) return;
-    const step = ROCKET_SPEED * TICK_DT;
     const people = this.history[this.history.length - 1]?.players ?? [];
     for (let i = 0; i < this.rockets.length; i++) {
       const r = this.rockets[i]!;
+      const step = rocketSpeed(r) * TICK_DT;
       // Launched this tick: it starts at the tube.
       const from = tick - 1 < r.tick ? { x: r.x, y: r.y, z: r.z } : rocketAt(r, tick - 1);
       let reach = step;
-      const wall = this.sim.physics.raycast(from.x, from.y, from.z, r.dx, r.dy, r.dz, reach);
+      // An aircraft's own rockets leave from inside its box: they pass through it.
+      const wall = this.sim.physics.raycast(from.x, from.y, from.z, r.dx, r.dy, r.dz, reach, r.vehicle);
       if (wall) reach = wall.t;
       // The sea: it goes off at the surface.
       if (r.dy < 0 && from.y + r.dy * reach < WATER_LEVEL) reach = Math.max(0, (WATER_LEVEL - from.y) / r.dy);
@@ -518,7 +542,7 @@ export class Combat {
       const air = this.aircraft?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach, tick) ?? null;
       if (air) reach = air.t;
       const hit = air || person || wall || reach < step - 1e-6;
-      if (!hit && tick - r.tick < ROCKET_LIFE_TICKS) continue;
+      if (!hit && tick - r.tick < rocketLifeTicks(r)) continue;
       // Just short of what it hit, so the blast is on this side of a wall.
       const back = Math.max(0, reach - 0.25);
       this.rockets.splice(i--, 1);

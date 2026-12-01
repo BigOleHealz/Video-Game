@@ -33,6 +33,7 @@ const CSS = `
 .tc-fs{top:calc(env(safe-area-inset-top) + 12px);right:calc(env(safe-area-inset-right) + 12px);width:44px;height:44px;font-size:18px}
 .tc-car.tc-fly .tc-gas,.tc-car.tc-fly .tc-brake,.tc-car.tc-fly .tc-drift{display:none}.tc-car.tc-fly .tc-rise,.tc-car.tc-fly .tc-dive{display:flex}
 .tc-car.tc-fly.tc-armed .tc-fire{display:flex;right:calc(env(safe-area-inset-right) + 30px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:64px;height:64px;font-size:11px}
+.tc-car.tc-fly.tc-armed .tc-sprint{display:flex;font-size:11px}
 .tc-car.tc-fly.tc-jet .tc-switch,.tc-car.tc-fly.tc-jet .tc-reload{display:flex}
 .tc-fly .tc-switch{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 28px)}.tc-fly .tc-reload{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 196px)}
 .tc-rotate{position:fixed;inset:0;z-index:20;background:#0b0d10;color:#fff;font:600 18px system-ui,sans-serif;display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
@@ -205,6 +206,8 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     layer.classList.toggle('tc-pass', !!state.reloadLabel);
     const again = state.flying ? 'GEAR' : state.reloadLabel || 'RELOAD';
     if (reload.textContent !== again) reload.textContent = again;
+    const sprintLabel = state.flying ? (state.jet ? 'MISSILE' : 'ROCKETS') : 'SPRINT';
+    if (sprint.textContent !== sprintLabel) sprint.textContent = sprintLabel;
     const label = state.flying ? 'HOVER' : w.name.toUpperCase() || 'WEAPON';
     if (swap.textContent !== label) swap.textContent = label;
   }, 100);

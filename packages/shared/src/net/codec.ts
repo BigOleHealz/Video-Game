@@ -313,6 +313,7 @@ const BLAST_BYTES = 4 * 3;
 const BRIDGE_BYTES = 1 + 2;
 /** A rocket: id, shooter, origin, direction as yaw and pitch, ticks since launch. */
 const ROCKET_BYTES = 2 + 2 + 4 * 3 + 2 + 2 + 2;
+const ROCKET_AGE_MASK = 0x3fff;
 export const MAX_BRIDGES = 8;
 const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
@@ -671,7 +672,8 @@ export function encode(message: Message): ArrayBuffer {
       view.setFloat32(o, r.z); o += 4;
       view.setUint16(o, quantYaw(Math.atan2(-r.dx, -r.dz))); o += 2;
       view.setInt16(o, quantPitch(Math.asin(Math.max(-1, Math.min(1, r.dy))))); o += 2;
-      view.setUint16(o, Math.max(0, Math.min(0xffff, message.tick - r.tick))); o += 2;
+      // Ticks since launch in the low 14 bits, the kind in the top 2.
+      view.setUint16(o, Math.max(0, Math.min(ROCKET_AGE_MASK, message.tick - r.tick)) | ((r.kind ?? 0) << 14)); o += 2;
     }
   }
   return buffer;
@@ -983,9 +985,11 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const z = view.getFloat32(o); o += 4;
       const yaw = yawFrom(view.getUint16(o)); o += 2;
       const pitch = view.getInt16(o) / 10000; o += 2;
-      const age = view.getUint16(o); o += 2;
+      const packed = view.getUint16(o); o += 2;
+      const age = packed & ROCKET_AGE_MASK;
+      const kind = packed >> 14;
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) throw new ProtocolError('bad rocket position');
-      rockets.push({ id, shooter, x, y, z, ...rocketDirection(yaw, pitch), tick: tick - age });
+      rockets.push({ id, shooter, x, y, z, ...rocketDirection(yaw, pitch), tick: tick - age, ...(kind ? { kind } : {}) });
     }
     return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets };
   }

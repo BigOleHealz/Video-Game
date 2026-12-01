@@ -97,10 +97,10 @@ export interface FlightView {
 /** The flight readout's two lines (and the key hints on a desktop). Pure, for tests. */
 export function flightLines(f: FlightView): { top: string; mode: string; keys: string } {
   const top = `${Math.round(Math.max(0, f.altitude))} m · ${Math.round(f.speed * 3.6)} km/h`;
-  if (!f.jet) return { top, mode: `ROTOR ${Math.round(f.power * 100)}%`, keys: 'SPACE climb · C descend · W/S/A/D fly · E leave' };
+  if (!f.jet) return { top, mode: `ROTOR ${Math.round(f.power * 100)}%`, keys: `SPACE climb · C descend · W/S/A/D fly${f.gun ? ' · LMB gun · RMB rockets' : ''} · E leave` };
   const nozzle = f.hover ? 'HOVER' : (f.nozzle ?? 0) < 0.02 ? 'WINGBORNE' : `NOZZLE ${Math.round((f.nozzle ?? 0) * 90)}°`;
   const mode = `${f.stall ? 'STALL · ' : ''}${nozzle} · THR ${Math.round(f.power * 100)}% · GEAR ${f.gearUp ? 'UP' : 'DOWN'}`;
-  return { top, mode, keys: f.hover ? 'SPACE climb · C descend · Q fly on the wings · R gear' : 'W/S throttle · mouse to climb and dive · Q hover · R gear' };
+  return { top, mode, keys: `${f.hover ? 'SPACE climb · C descend · Q fly on the wings' : 'W/S throttle · mouse climbs and dives · Q hover'} · R gear · LMB cannon · RMB missile` };
 }
 
 /** The fuel line over the car's health bar: the tank, or the fill while stopped at a pump. */

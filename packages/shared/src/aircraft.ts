@@ -5,6 +5,7 @@ import { VehicleModel } from './boat';
 import { WATER_LEVEL } from './water';
 import { quantYaw, yawFrom } from './net/codec';
 import type { Ray, WeaponDef } from './combat';
+import { RocketKind } from './rockets';
 
 /**
  * Military aircraft flown by players (the military rooms' base): an AH-64 Apache attack helicopter, a UH-60 Black
@@ -212,7 +213,7 @@ const DEATH_SPIN = 2.8;
 const GROUND_FRICTION = 9;
 /** Jet taxiing: rolling drag, and the brakes with S at idle (m/s²). */
 const ROLL_DRAG = 0.25;
-const BRAKES = 6;
+const BRAKES = 11;
 /** Sinking after ditching (m/s), to this far below the surface before it's gone. */
 const SINK_RATE = 0.5;
 export const SINK_DEPTH = 6;
@@ -445,7 +446,9 @@ function flyJet(v: VehicleState, spec: AircraftSpec, input: FlyInput, dt: number
   v.shift = n + (hover ? HOVER_FLAG : 0);
   // The throttle: W/S wing-borne (in hover the engine follows the stick on its own).
   const idle = piloted ? 0 : -1;
-  v.steer = clamp(piloted ? (hover ? v.steer + (0.55 - v.steer) * dt : v.steer + input.forward * 0.6 * dt) : v.steer + idle * dt * 0.5, 0, 1);
+  // On the runway S chops the throttle quickly, so the brakes come on soon after touchdown.
+  const chop = !aloft && input.forward < 0 ? 2.5 : 0.6;
+  v.steer = clamp(piloted ? (hover ? v.steer + (0.55 - v.steer) * dt : v.steer + input.forward * chop * dt) : v.steer + idle * dt * 0.5, 0, 1);
   const throttle = v.steer;
   const fx = -Math.sin(v.yaw);
   const fz = -Math.cos(v.yaw);
@@ -564,7 +567,10 @@ function keepInAirspace(v: VehicleState, b: Bounds, dt: number): void {
     else vel.z -= cut;
     out = true;
   }
-  if (v.y > AIR_CEILING && vel.y > 0) (vel.y = 0), (out = true);
+  if (v.y > AIR_CEILING && vel.y > 0) {
+    vel.y = 0;
+    out = true;
+  }
   if (out) setVelocity(v, vel.x, vel.y, vel.z, airborne(v));
 }
 
@@ -809,4 +815,47 @@ function rotate(q: { x: number; y: number; z: number; w: number }, x: number, y:
   const iz = q.w * z + q.x * y - q.y * x;
   const iw = -q.x * x - q.y * y - q.z * z;
   return { x: ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y, y: iy * q.w + iw * -q.y + iz * -q.x - ix * -q.z, z: iz * q.w + iw * -q.z + ix * -q.y - iy * -q.x };
+}
+
+/**
+ * An aircraft's rockets or missiles (the pilot's right mouse button): rockets.ts projectiles of a faster kind, fired
+ * in turn from each station toward the camera's aim within `cone` (rad) of the nose. The Black Hawk carries none.
+ */
+export interface AircraftLauncher {
+  kind: number;
+  /** Ticks between shots. */
+  interval: number;
+  /** Stations in the body frame (m): right, up over the origin, forward. */
+  stations: readonly { right: number; up: number; forward: number }[];
+  cone: number;
+}
+
+const APACHE_ROCKETS: AircraftLauncher = {
+  kind: RocketKind.Hydra,
+  interval: 6,
+  // The two pods under the stub wings.
+  stations: [{ right: -2.2, up: 1.35, forward: 1.6 }, { right: 2.2, up: 1.35, forward: 1.6 }],
+  cone: 0.3,
+};
+
+const F35_MISSILES: AircraftLauncher = {
+  kind: RocketKind.Missile,
+  interval: 15,
+  // The weapon bays either side of the belly.
+  stations: [{ right: -1.1, up: 0.75, forward: 1 }, { right: 1.1, up: 0.75, forward: 1 }],
+  cone: 0.2,
+};
+
+export const aircraftLauncher = (v: Pick<VehicleState, 'model'>): AircraftLauncher | null => (v.model === VehicleModel.Apache ? APACHE_ROCKETS : v.model === VehicleModel.F35B ? F35_MISSILES : null);
+
+/** Where the `shot`-th rocket leaves and which way it flies, for a camera aim of `yaw`, `pitch`. Pure. */
+export function aircraftLaunch(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll'>, launcher: AircraftLauncher, yaw: number, pitch: number, shot: number): Ray {
+  const q = attitudeQuat(v.yaw, v.pitch, v.roll);
+  const s = launcher.stations[shot % launcher.stations.length]!;
+  const m = rotate(q, s.right, s.up, -s.forward);
+  // Toward the aim, but no further off the nose than the cone (the body's own pitch is nose-down positive).
+  const dirYaw = v.yaw + clamp(wrap(yaw - v.yaw), -launcher.cone, launcher.cone);
+  const dirPitch = -v.pitch + clamp(pitch + v.pitch, -launcher.cone * 2, launcher.cone);
+  const d = noseVector(dirYaw, -dirPitch);
+  return { ox: v.x + m.x, oy: v.y + m.y, oz: v.z + m.z, dx: d.x, dy: d.y, dz: d.z };
 }

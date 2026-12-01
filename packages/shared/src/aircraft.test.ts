@@ -6,7 +6,7 @@ import { Buttons } from './movement';
 import type { InputCommand } from './input';
 import { VehicleModel } from './boat';
 import { aircraftCrashDamage, aircraftSpec, createAircraft, stepAircraft, airborne, attitudeQuat, F35B, gearUp, hoverSet, isAircraft, isHelicopter, isJet, nozzle, ROTATE_SPEED, STALL_SPEED } from './aircraft';
-import { CITY_WITH_BASE, HELIPADS } from './world/military';
+import { CITY_WITH_BASE, HELIPADS, RUNWAY, RUNWAY_X, THRESHOLDS } from './world/military';
 import { CITY } from './world/city';
 import { WATER_LEVEL } from './water';
 
@@ -212,18 +212,18 @@ describe('aircraft', () => {
     expect(Math.abs(Math.atan2(Math.sin(v.yaw - right), Math.cos(v.yaw - right)))).toBeLessThan(0.15);
   });
 
-  it('the F-35B takes off along the ground with the nozzle aft, rotating once it has the speed', () => {
+  it('the F-35B takes off from the 310 m runway well inside its length, rotating once it has the speed', () => {
     const { sim, v, run, use } = base(JET_ID);
     use();
-    // Nozzle aft on the ground, then lined up south down a long clear stretch (here: the open sea's edge is far).
+    // Nozzle aft on the ground, then lined up south on the runway's north end.
     run(fly(v.yaw, { buttons: Buttons.Switch }), 1);
     run(fly(v.yaw), 30 * 4);
     expect(nozzle(v)).toBe(0);
-    // Put it on the runway's north end facing south (yaw π) and open the throttle.
-    v.x = -234;
-    v.z = -316;
+    v.x = RUNWAY_X;
+    v.z = RUNWAY.north + 8;
     v.yaw = Math.PI;
     sim.setVehicle(v);
+    const start = v.z;
     run(fly(Math.PI, { moveZ: -1 }), 30 * 3);
     expect(airborne(v)).toBe(false);
     expect(v.speed).toBeGreaterThan(10);
@@ -231,6 +231,30 @@ describe('aircraft', () => {
     while (!airborne(v) && t++ < 30 * 12) run(fly(Math.PI, { moveZ: -1, pitch: 0.2 }), 1);
     expect(airborne(v)).toBe(true);
     expect(v.speed).toBeGreaterThan(ROTATE_SPEED * 0.9);
+    // Off the ground within 250 m of a standing start.
+    expect(v.z - start).toBeLessThan(250);
+  });
+
+  it('the F-35B stops from a wing-borne touchdown inside the runway past its threshold', () => {
+    const { sim, v, run, use } = base(JET_ID);
+    use();
+    run(fly(v.yaw, { buttons: Buttons.Switch }), 1);
+    run(fly(v.yaw), 30 * 4);
+    // Rolling out at just over the stall speed with some throttle still on, at the south threshold heading north.
+    v.x = RUNWAY_X;
+    v.z = THRESHOLDS.south;
+    v.yaw = 0;
+    v.speed = STALL_SPEED + 4;
+    v.steer = 0.5;
+    sim.setVehicle(v);
+    const start = v.z;
+    let t = 0;
+    while (v.speed > 0 && t++ < 30 * 30) run(fly(0, { moveZ: 1 }), 1);
+    expect(v.speed).toBe(0);
+    expect(airborne(v)).toBe(false);
+    // Stopped short of the far threshold (280 m away).
+    expect(start - v.z).toBeLessThan(THRESHOLDS.south - THRESHOLDS.north);
+    expect(start - v.z).toBeLessThan(220);
   });
 
   it('the F-35B ignores the nozzle switch above transition speed and the gear switch on the ground', () => {

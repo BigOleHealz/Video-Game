@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AIRCRAFT_ID_BASE, Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, type InputCommand } from '@game/shared';
+import { AIRCRAFT_ID_BASE, Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, RocketKind, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -54,6 +54,24 @@ describe('aircraft in a room', () => {
     expect(target.health ?? VEHICLE_HEALTH).toBeLessThan(VEHICLE_HEALTH);
     // Rounds into the Apache itself do a fraction of their damage.
     room.combat.damageVehicle(APACHE, 0, room.tick);
+    expect(v.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+  });
+
+  it("the Apache's rockets (right mouse) fly fast from its pods and blow up a car ahead of it", () => {
+    const { room, a, v, send, board } = scene();
+    board();
+    // A car 25 m off the nose (yaw π/2 faces -X), out on the runway.
+    const car = room.sim.parkVehicle({ x: v.x - 25, z: v.z, yaw: 0 });
+    const target = room.sim.vehicles.get(car)!;
+    send({ yaw: v.yaw, pitch: -0.012, buttons: Buttons.Aim }, 1);
+    const fired = room.combat.rocketList().filter((r) => r.shooter === a.id);
+    expect(fired.length).toBe(1);
+    expect(fired[0]!.kind).toBe(RocketKind.Hydra);
+    // It leaves from a pod beside the body, not the pilot's seat.
+    expect(Math.abs(fired[0]!.z - v.z)).toBeGreaterThan(1.5);
+    send({ yaw: v.yaw, pitch: -0.012 }, 30);
+    expect(target.health ?? VEHICLE_HEALTH).toBeLessThan(VEHICLE_HEALTH);
+    // The Apache that fired them is untouched.
     expect(v.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
   });
 
