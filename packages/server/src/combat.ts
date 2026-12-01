@@ -40,6 +40,7 @@ import {
   VEHICLE_HEALTH,
   WRECK_RESPAWN_TICKS,
   carSubmerged,
+  aircraftSubmerged,
   Buttons,
   CHUNK_HEALTH,
   MAX_HEALTH,
@@ -1071,6 +1072,13 @@ export class Combat {
   /** An aircraft hit something: crash damage, and a burning one that hits anything hard goes up at once. */
   private crashAircraft(v: VehicleState, incoming: number): void {
     const tick = this.clock();
+    // Into the sea (aircraft.ts touchdown marks it sinking first): a splash, not a fireball. The water puts out any fire
+    // it came down with, and it settles and goes under (the crew swim clear as it floods). Only a missile or a fresh
+    // fire once it's afloat can still blow it up.
+    if (v.sinking) {
+      this.burning.delete(v.id);
+      return;
+    }
     if (v.health === 0 && !v.wrecked) {
       if (incoming > aircraftSpec(v).safeLanding) this.explode(v, tick);
       return;
@@ -1461,7 +1469,7 @@ export class Combat {
     if (amount <= 0) return;
     if (attacker && attacker !== v.driver) this.vehicleAttacker.set(id, attacker);
     v.health = Math.max(0, (v.health ?? VEHICLE_HEALTH) - amount);
-    if (v.health === 0 && !this.burning.has(id)) this.burning.set(id, tick + BURN_TICKS);
+    if (v.health === 0 && !this.burning.has(id) && !doused(v)) this.burning.set(id, tick + BURN_TICKS);
   }
 
   /**
@@ -1736,7 +1744,7 @@ export class Combat {
   private flippedFires(tick: number): void {
     if (tick % 5 !== 0) return;
     for (const v of this.sim.vehicles.values()) {
-      if (v.wrecked || isBoat(v) || (v.health ?? VEHICLE_HEALTH) <= 0 || !offWheels(v) || !tumbleResting(v)) {
+      if (v.wrecked || isBoat(v) || (v.health ?? VEHICLE_HEALTH) <= 0 || !offWheels(v) || !tumbleResting(v) || doused(v)) {
         this.flipped.delete(v.id);
         continue;
       }
@@ -1785,6 +1793,8 @@ export class Combat {
     for (const [id, at] of this.burning) {
       const v = this.sim.vehicles.get(id);
       if (!v) this.burning.delete(id);
+      // Gone under burning: the sea puts it out, and it sinks rather than goes up.
+      else if (doused(v)) this.burning.delete(id);
       else if (tick >= at) this.explode(v, tick);
     }
     this.flippedFires(tick);
@@ -1933,6 +1943,15 @@ function keep(slot: HistorySlot, id: number, x: number, y: number, z: number, st
   t.stance = stance;
   t.yaw = yaw;
   return t;
+}
+
+/**
+ * Under the water: a car or tank with its roof under, an aircraft gone under after ditching. Nothing there catches fire
+ * or goes up from a fire (a missile still blows it up). Boats burn and sink by their own rules.
+ */
+export function doused(v: VehicleState): boolean {
+  if (isBoat(v)) return false;
+  return isAircraft(v) ? aircraftSubmerged(v) : carSubmerged(v);
 }
 
 /**

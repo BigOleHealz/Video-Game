@@ -24,9 +24,11 @@ import {
   MAX_HELIS,
   orbitVelocity,
   raySphere,
+  sinkHeli,
   starsFor,
   submerged,
   TICK_DT,
+  WATER_LEVEL,
   yawTowards,
   type HeliSnapshot,
   type HeliState,
@@ -74,6 +76,8 @@ interface Heli {
   landedAt: number;
   /** Who shot it down. */
   killer: number;
+  /** Came down in the sea: it splashes in and sinks instead of going up. */
+  sinking?: boolean;
   away: { x: number; z: number };
   history: { tick: number; x: number; y: number; z: number }[];
 }
@@ -83,7 +87,7 @@ interface Heli {
  * helicopter flies in from beyond sight and circles the suspect, nose and searchlight on them,
  * reporting contact to the police while it can see them, so they are much harder to shake; it
  * follows a car from above. Lost, it circles the last sighting. A marksman in the door fires on a
- * cooldown. It can be shot down: it spins and falls, explodes where it lands, and the pilot's
+ * cooldown. It can be shot down: it spins and falls, explodes where it lands (or splashes into the bay and sinks), and the pilot's
  * death is a crime against an officer. Under HELI_STARS it flies off.
  */
 export class PoliceHelis {
@@ -272,13 +276,19 @@ export class PoliceHelis {
   private falling(h: Heli, tick: number): void {
     const v = h.state;
     if (!h.landedAt) {
-      if (fall(v, TICK_DT)) {
+      // Over the bay it comes down onto the water, not the seabed.
+      const ground = this.sim.physics.carGround(v.x, v.z).y;
+      const water = ground < WATER_LEVEL;
+      if (fall(v, TICK_DT, water ? WATER_LEVEL : 0)) {
         h.landedAt = tick;
         v.vx = v.vy = v.vz = 0;
-        this.onCrash?.(v.x, 1, v.z, tick, h.killer);
+        // Into the sea it splashes in and sinks (the client draws the splash); on land it goes up.
+        if (water) h.sinking = true;
+        else this.onCrash?.(v.x, 1, v.z, tick, h.killer);
       }
       return;
     }
+    if (h.sinking) sinkHeli(v, TICK_DT, WATER_LEVEL, this.sim.physics.carGround(v.x, v.z).y);
     if (tick - h.landedAt >= HELI_WRECK_TICKS) this.helis.delete(v.id);
   }
 
