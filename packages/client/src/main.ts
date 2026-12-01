@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, pelletRays, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye } from '@game/shared';
+import { aimRay, pelletRays, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_BUILDING_ID, BANK_DESK, BLACKJACK_DEALER, bankRoomAt, inBankRoom, TELLERS, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye } from '@game/shared';
 import { poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -46,7 +46,7 @@ import { SprintUi, nearSprintStart } from './sprint-ui';
 import { SprintView } from './sprint-view';
 import { ZombieUi } from './zombie-ui';
 import { BankUi } from './bank-ui';
-import { BankRoom } from './bank-room';
+import { BankBuildingView } from './bank-building';
 import { MarketUi } from './market-ui';
 import { MarketView } from './market-view';
 import { CourtView } from './court-view';
@@ -153,33 +153,45 @@ const DEALER_ID = -1;
 /** The bank's teller and customers are drawn by the pedestrian view under these ids (client-only, never on the wire). */
 const BANK_CAST_ID = -10;
 
-/** Which pocket room (or the street) a point is in: people are only drawn to someone on the same side of the walls. */
-/** Which side of the pocket-room walls a point is: '' outdoors, 'casino', 'bank', or a tower room's key. */
 /** People on foot, who open the estates' doors as they come to them: the local player and everyone else in view. */
 const estatePeople = (self: { x: number; y?: number; z: number; vehicle: number } | null | undefined, remotes: readonly { x: number; y?: number; z: number; vehicle: number }[]): { x: number; y?: number; z: number }[] => {
   const out = remotes.filter((p) => p.vehicle === 0);
   if (self && self.vehicle === 0) out.push(self);
   return out;
 };
-const spaceOf = (x: number, z: number): string => (inCasinoRoom(x, z) ? 'casino' : inBankRoom(x, z) ? 'bank' : towerRoomAt(x, z)?.key ?? '');
+/** Which side of the pocket-room walls a point is: '' outdoors (the walk-in bank too), 'casino', or a tower room's key. */
+const spaceOf = (x: number, z: number): string => (inCasinoRoom(x, z) ? 'casino' : towerRoomAt(x, z)?.key ?? '');
 
 /**
- * The bank's teller behind the counter and three customers. They are scenery, not people the server knows about:
- * customers queue in the lobby, press against the west wall while the alarm sounds (there is no kneeling clip yet),
- * and are gone once they have fled.
+ * The bank's staff and customers: the tellers behind the counter, the manager in the glass office, a guard by the doors
+ * and three customers in the hall. They are scenery, not people the server knows about, drawn while the bank's
+ * interior is built. Everyone but the teller being robbed crouches as a hostage while the alarm sounds; the customers
+ * are gone once they have fled.
  */
-/** The bank customers (not the teller), who crouch as hostages while the alarm sounds. */
-/** The camera's aim above the waterline at the helm: over the deck (2.4 m on the cruiser, lower on a jet ski). */
-const isHostage = (id: number): boolean => id < BANK_CAST_ID && id >= BANK_CAST_ID - 3;
+const BANK_STAFF = [
+  { x: TELLERS[0]!.x, z: TELLERS[0]!.z, yaw: TELLERS[0]!.yaw, look: 4 },
+  { x: TELLERS[1]!.x, z: TELLERS[1]!.z, yaw: TELLERS[1]!.yaw, look: 2 },
+  // The manager behind the desk, facing the hall; the guard inside the doors, facing the counter.
+  { x: -13.4, z: -184.75, yaw: Math.PI, look: 7 },
+  { x: -10.4, z: -177.9, yaw: Math.PI / 2, look: 5 },
+];
+const BANK_CUSTOMERS = [
+  { x: -19.2, z: -175.6, yaw: Math.PI / 2, look: 1 },
+  { x: -18.0, z: -178.8, yaw: Math.PI / 2, look: 6 },
+  { x: -14.2, z: -175.0, yaw: Math.PI * 0.8, look: 9 },
+];
+const isHostage = (id: number): boolean => id < BANK_CAST_ID && id >= BANK_CAST_ID - BANK_STAFF.length - BANK_CUSTOMERS.length + 1;
 
 function bankCast(hostages: Hostages): PedSnapshot[] {
-  const cast: PedSnapshot[] = [{ id: BANK_CAST_ID, x: TELLER.x, y: 0, z: TELLER.z, yaw: TELLER.yaw, health: 100, running: false, down: false, look: 4 }];
-  if (hostages === 'fled') return cast;
-  // They crouch where they stand when the alarm goes off (see isHostage), rather than jumping to a wall.
-  const spots = [[-21.5, 145.2, 0], [-16.6, 146.4, 0.3], [-25.5, 150.6, Math.PI]];
-  spots.forEach(([x, z, yaw], i) => cast.push({ id: BANK_CAST_ID - 1 - i, x: x!, y: 0, z: z!, yaw: yaw!, health: 100, running: false, down: false, look: [1, 6, 9][i]! }));
-  return cast;
+  const people = hostages === 'fled' ? BANK_STAFF : [...BANK_STAFF, ...BANK_CUSTOMERS];
+  return people.map((p, i) => ({ id: BANK_CAST_ID - i, x: p.x, y: 0, z: p.z, yaw: p.yaw, health: 100, running: false, down: false, look: p.look }));
 }
+
+/** The bank's rooms as the camera sees them: inside, it comes in closer and stays under the room's ceiling. */
+const bankIndoors = (x: number, z: number): { room: { ceiling: number } } | null => {
+  const room = bankRoomAt(x, z);
+  return room ? { room } : null;
+};
 
 function deviceHints(): DeviceHints {
   const nav = navigator as Navigator & { deviceMemory?: number };
@@ -692,7 +704,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
   let bank: BankStateMessage | null = null;
-  let bankRoom: BankRoom | null = null;
+  const bankView = layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open)
+    ? new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize })
+    : null;
+  if (bankView) {
+    world.scene.add(bankView.group);
+    disposers.push(() => bankView.dispose());
+  }
   const bankUi = new BankUi((action, item) => connection.sendBank(action, item), detectTouch(location.search));
   const heistBags = new HeistBags();
   /** Harbor Key Market: counters, your goods and the server's replies. */
@@ -1129,7 +1147,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       bankUi.update(state);
       // The vault door is in our physics too, so prediction walks through it exactly when the server does.
       sim.physics.setVaultOpen(state.vault === 'open');
-      bankRoom?.show(state);
+      bankView?.show(state);
     },
     onGear(state) {
       gearUi.update(state);
@@ -1296,7 +1314,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     casinoAction: (action: number, arg = 0) => connection.sendCasino(action, arg),
     /** The bank as the server last sent it, whether its interior is built, the prompt where we stand, and its buttons. */
     get bank() { return bank; },
-    get bankRoom() { return !!bankRoom; },
+    get bankRoom() { return !!bankView?.near; },
     get bankPrompt() { return bankUi.prompting; },
     bankAction: (action: number, item = 0) => connection.sendBank(action, item),
     get heistBags() { return heistBags.count; },
@@ -1718,14 +1736,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     } else if (avatars.has(DEALER_ID)) removeAvatar(DEALER_ID);
     // The gaming room, the bank and the tower rooms are pockets south of the map: only people on the same side of the walls are drawn.
     const selfSpace = predictor?.state ? spaceOf(predictor.state.x, predictor.state.z) : '';
-    if (selfSpace === 'bank' && !bankRoom) {
-      bankRoom = new BankRoom(profile.tier !== 'low');
-      world.scene.add(bankRoom.group);
-      if (bank) bankRoom.show(bank);
-    } else if (selfSpace !== 'bank' && bankRoom) {
-      bankRoom.dispose();
-      bankRoom = null;
-    }
     const inTower = predictor?.state ? towerRoomAt(predictor.state.x, predictor.state.z) : null;
     if (inTower !== (towerRoom?.room ?? null)) {
       const wasTower = towerRoom?.room.tower;
@@ -1937,17 +1947,17 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const body = avatars.get(playerId);
     if (ads?.view === 'scope' && adsK > 0.6 && body) body.visible = false;
     // In a walk-in house (on foot) the camera comes in closer, stays under the ceiling and pulls in off the walls.
-    const indoors = !driving && !(atEye && adsK > 0.5) ? houseAt(target.x, target.z, predictor?.state?.y ?? 0) : null;
+    const indoors = !driving && !(atEye && adsK > 0.5) ? (houseAt(target.x, target.z, predictor?.state?.y ?? 0) ?? bankIndoors(target.x, target.z)) : null;
     const inArmor = !!driving && !!predictor?.vehicle && isArmor(predictor.vehicle);
     const inTank = inArmor && isTank(predictor!.vehicle!);
-    const baseDistance = onBoat ? 13 : inTank ? 11 : inArmor ? 8.5 : driving ? 7.5 : seatedNow ? 3.2 : casino || bankRoom || indoors ? 3.6 : 5;
+    const baseDistance = onBoat ? 13 : inTank ? 11 : inArmor ? 8.5 : driving ? 7.5 : seatedNow ? 3.2 : casino || indoors ? 3.6 : 5;
     const distance = ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance;
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
     const inPool = poolSurfaceAt(target.x, target.z) !== undefined;
     const lowest = swimmer ? (inPool ? poolFloorAt(target.x, target.z) : seabedY(layout.lands, target.x, target.z)) + 0.4 : 0.3;
     // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
-    const ceiling = casino ? CASINO_ROOM.height - 0.4 : bankRoom ? BANK_ROOM.height - 0.4 : indoors ? indoors.room.ceiling - 0.35 : Infinity;
+    const ceiling = casino ? CASINO_ROOM.height - 0.4 : indoors ? indoors.room.ceiling - 0.35 : Infinity;
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
     // Shooting out of the window the helm camera drops its lift, so the crosshair is on the shot's line.
     const aimingOut = drivingBy();
@@ -1971,13 +1981,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       camera.position.z = Math.max(CASINO_BOUNDS.north + 0.4, Math.min(CASINO_BOUNDS.south - 0.4, camera.position.z));
       camera.position.y = Math.min(CASINO_ROOM.height - 0.4, camera.position.y);
     }
-    // In the bank it stays on its side of the vault wall: the lobby or the vault.
-    if (bankRoom) {
-      const [west, east] = target.x < VAULT_WALL_X ? [BANK_ROOM.west, VAULT_WALL_X - 0.25] : [VAULT.west, BANK_ROOM.east];
-      camera.position.x = Math.max(west + 0.4, Math.min(east - 0.4, camera.position.x));
-      camera.position.z = Math.max(BANK_ROOM.north + 0.4, Math.min(BANK_ROOM.south - 0.4, camera.position.z));
-      camera.position.y = Math.min(BANK_ROOM.height - 0.4, camera.position.y);
-    }
     camera.lookAt(target);
     if (atEye && adsK > 0) {
       // From the orbit to the eye, looking straight along the aim.
@@ -1991,6 +1994,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       camera.lookAt(debug.view[3]!, debug.view[4]!, debug.view[5]!);
     }
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
+    bankView?.update(frameDt, camera.position, estatePeople(self, remotes));
     palazzo?.update(frameDt, camera.position, estatePeople(self, remotes));
     const wasSubmerged = underwater.submerged;
     const murk = underwater.update(camera, world.sunDir, world.night);
@@ -2393,7 +2397,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const hostagesDown = bank?.hostages === 'down';
     pedView.hoop = (id) => hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.lift = (id, at) => hoops.dunkOffset(id, at, estimatedTick - INTERP_DELAY_TICKS, playerId);
-    pedView.update(holdPeople ? [] : bankRoom ? [...peds, ...bankCast(bank?.hostages ?? 'calm')] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));
+    pedView.update(holdPeople ? [] : bankView?.near ? [...peds, ...bankCast(bank?.hostages ?? 'calm')] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));
     // The basketball, once everyone is posed: in its holder's hands as the clips drew them (bouncing on the dribble),
     // or replaying the server's shot.
     const handBall = (id: number): HandBall | null => {
@@ -2412,7 +2416,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     dismember?.settle(ragdolls, frameDt);
     dismember?.update(frameDt);
     ragdolls.sweep();
-    bankRoom?.update(frameDt);
     heistBags.sync(bank?.carriers ?? [], (id) => {
       const avatar = avatars.get(id);
       return avatar?.visible ? avatar : undefined;
@@ -2425,6 +2428,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     lanternPark?.setNight(world.night);
     skin?.setNight(world.night);
     skyline.setNight(world.night);
+    bankView?.setNight(world.night);
     bay?.update(camera);
     // Keep the bay out of the hulls afloat (a sinking one fills).
     bay?.setHulls(boatPoses.filter((v) => !v.wrecked).map(waterlineFootprint), camera.position);
@@ -2532,7 +2536,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     zombieUi.dispose();
     sprintView.dispose();
     bankUi.dispose();
-    bankRoom?.dispose();
     heistBags.dispose();
     hoops.dispose();
     courtView.dispose();
