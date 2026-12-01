@@ -44,6 +44,8 @@ Screenshots, frame traces and CPU profiles are written under `perf-results/lante
 
 ## Validation and limits
 
+Release validation uncovered a related warm-up race: the first full-CI attempt grew by 20 geometries and 17 textures in the Medium soak, and by 16 geometries after the first Low unload. The cast/weapon warm-ups counted two renderer passes as completion even when deferred builds had skipped their meshes. Warm-up now keeps those meshes alive for two rendered animation frames after node and pipeline queues settle. The debug `drawAll` used by the existing streaming test likewise waits for queued work before reporting completion. Resource assertions and budgets are unchanged; the new head must pass the full suite before merging.
+
 - Full Node 22 unit suite: **286 files, 2,101 tests passed**, including shader-state restoration, queued-build disposal and room-light ownership regression tests.
 - Typecheck, lint and `git diff --check` passed. Production baseline build and fixed client builds passed.
 - Real Google Chrome/WebGPU crossing: High passed twice; Medium passed. No black final image, GPU errors, game-frame errors or device loss in those fixed runs.
