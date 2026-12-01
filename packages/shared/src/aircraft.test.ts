@@ -432,3 +432,34 @@ describe('aircraft', () => {
     expect(yawOnly.y).toBeCloseTo(Math.sin(0.2), 9);
   });
 });
+
+describe('walking up to a parked F-35B', () => {
+  const walkAt = (sim: Simulation, id: number, lx: number, lz: number, dirx: number, dirz: number) => {
+    const v = sim.vehicles.get(id)!;
+    const c = Math.cos(v.yaw);
+    const s = Math.sin(v.yaw);
+    const w = (a: number, b: number) => ({ x: a * c + b * s, z: -a * s + b * c });
+    const start = w(lx, lz);
+    const dir = w(dirx, dirz);
+    const pid = 990;
+    sim.physics.addCharacter(pid, v.x + start.x, 0, v.z + start.z);
+    let p = { x: v.x + start.x, z: v.z + start.z };
+    for (let i = 0; i < 600; i++) {
+      const m = sim.physics.moveCharacter(pid, dir.x * 0.05, dir.z * 0.05);
+      p = { x: m.x, z: m.z };
+    }
+    return { right: (p.x - v.x) * c - (p.z - v.z) * s, ahead: (p.x - v.x) * s + (p.z - v.z) * c };
+  };
+
+  it('lets people walk under the wings and stops them at the fuselage and the nose', () => {
+    const sim = new Simulation(CITY_WITH_BASE);
+    sim.spawnVehicles();
+    const side = walkAt(sim, JET_ID, 8, 0, -1, 0);
+    expect(side.right).toBeGreaterThan(1.9);
+    expect(side.right).toBeLessThan(2.2);
+    // Out along the wing, abeam the fuselage's middle: still blocked only at the core.
+    const nose = walkAt(sim, JET_ID, 0, -14, 0, 1);
+    expect(nose.ahead).toBeLessThan(-8);
+    expect(nose.ahead).toBeGreaterThan(-8.4);
+  });
+});
