@@ -86,7 +86,7 @@ describe('Palazzo Mare', () => {
 
 describe('Palazzo Mare pool', () => {
   it('lets you walk down the steps at the shallow end and swim in the deep end', async () => {
-    const { poolSurfaceAt, poolFloor } = await import('../pools');
+    const { poolSurfaceAt, poolFloorAt: poolFloor } = await import('../pools');
     const { MARE_POOL } = await import('./palazzo-mare');
     expect(poolSurfaceAt(30, -482)).toBe(MARE_POOL.surface);
     expect(poolSurfaceAt(30, -478)).toBeUndefined();

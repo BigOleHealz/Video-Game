@@ -28,7 +28,6 @@ export const CLUB_DJ = { x: CLUB_STAGE.x, z: -210.85, y: CLUB_DECK.y + CLUB_STAG
 export const CLUB_TEMPO = 118;
 export const CABANA_ROWS = [-196.9, -200.6, -204.3] as const;
 
-
 /** A hole cut into a land's ground slab, down to `floor` (physics.ts). */
 export interface Pit {
   west: number;

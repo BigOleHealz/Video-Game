@@ -1,3 +1,4 @@
+import { offWheels } from '@game/shared';
 import type { CarPose } from './car-fleet';
 
 /** The ground's tilt under a car (nose-up pitch, right-side-up roll). */
@@ -57,6 +58,11 @@ export class AirTilt {
   }
 
   private step(car: CarPose, dt: number): { pitch: number; roll: number } {
+    // Thrown off its wheels, the body's own pitch and roll are the whole of its attitude.
+    if (offWheels({ pitch: car.pitch ?? 0, roll: car.roll ?? 0 })) {
+      this.states.set(car.id, { pitch: 0, roll: 0, pitchRate: 0, rollRate: 0 });
+      return { pitch: 0, roll: 0 };
+    }
     const road = this.ground(car.x, car.z, car.yaw);
     let s = this.states.get(car.id);
     if (!s) {

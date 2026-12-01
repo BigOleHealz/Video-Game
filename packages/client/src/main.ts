@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, pelletRays, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye } from '@game/shared';
-import { poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
+import { poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { BirdsView } from './birds-view';
@@ -18,7 +18,7 @@ import { BaseView } from './base-view';
 import { GlassView } from './glass-view';
 import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
-import { Skyline } from './skyline';
+import { Skyline, skylineAnchor } from './skyline';
 import { Signs, signPoses } from './signs';
 import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
@@ -92,7 +92,7 @@ import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
 import { loadPolicePreference, policeSyncPress, savePolicePreference } from './settings';
-import { clearRejoin, saveRejoin, takeRejoin } from './rejoin';
+import { clearRejoin, rejoinFor, saveRejoin, takeRejoin } from './rejoin';
 import { InputSampler } from './input';
 import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
@@ -110,7 +110,10 @@ import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
 import { GameAudio } from './audio/game-audio';
 import { Marine, waterlineFootprint } from './marine';
-import { Underwater } from './underwater';
+import { Underwater, underwaterQuality } from './underwater';
+import { ReefView, reefQuality } from './reef/reef-view';
+import { grassQuality, Seagrass } from './reef/seagrass';
+import { AmbientFish } from './reef/ambient-fish';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
@@ -364,7 +367,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const garden = new CasinoGardenView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(garden.group);
   disposers.push(() => garden.dispose());
-  const terrace = new CasinoTerraceView(layout.lands, { shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, models: profile.tier !== 'low', lean: profile.tier === 'low' }, haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
+  const terrace = new CasinoTerraceView(layout.lands, { shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, models: profile.tier !== 'low', lean: profile.tier === 'low', shimmer: profile.water.refraction }, haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(terrace.group);
   disposers.push(() => terrace.dispose());
   const estateGrounds = new EstateGroundsView(profile.tier !== 'low');
@@ -548,9 +551,16 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     marine.surface = (x, z) => heightAt(x, z, nodes?.nodeFrame?.time ?? 0);
   }
   // Under the surface: a seabed with caustics, and fog that closes in when the camera dives.
-  const underwater = new Underwater(layout.lands);
+  const underwater = new Underwater(layout.lands, underwaterQuality(profile.tier, profile.water.refraction));
   world.scene.add(underwater.group);
   world.scene.fog = underwater.fog;
+  // The reefs (coral heads, sea fans, sponges, the wreck) and the sea grass meadows: drawn only under water or low over it.
+  const reefs = new ReefView(haveAssets ? assets : null, layout.lands, reefQuality(profile.tier, profile.water.refraction));
+  world.scene.add(reefs.group);
+  const seagrass = new Seagrass(layout.lands, grassQuality(profile.tier, profile.water.refraction));
+  world.scene.add(seagrass.group);
+  const reefLife = new AmbientFish(layout.lands, profile.tier === 'low' ? 0.5 : 1, profile.tier === 'low' ? 30 : 45);
+  world.scene.add(reefLife.group);
   const wetness = new Wetness();
   const boatPoses: VehicleSnapshot[] = [];
   /** How far above its feet a person in the water is drawn: the swim clips put the waterline at the root. */
@@ -1335,6 +1345,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get corrections() { return corrections; },
     get lastOwnShot() { return lastOwnShot; },
     get blasts() { return fx.blasts; },
+    /** Camera shake, 0..1 (fx.ts shakeCamera). */
+    get trauma() { return fx.trauma; },
     get rockets() { return rocketsView.count; },
     get rocketsServed() { return rocketsView.served; },
     get puffs() { return fx.puffs; },
@@ -1514,6 +1526,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     hits: [] as { shooter: number; target: number; head: boolean; zone: number; sever: boolean }[],
     /** For screenshots: seat a street-cast driver (1 + look) in a car by id. */
     occupants: {} as Record<number, number>,
+    /** For screenshots: draws these cars at these poses instead of where the server has them (replaying a recorded tumble frame by frame). */
+    carPose: {} as Record<number, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; wrecked?: boolean; vy?: number }>,
     get roof() { return fleet.roof; },
     /** Each fleet's roof top in its car's frame (road at y = 0), for checking that seated heads clear it. */
     get carRoofs() { return fleets.map((f) => ({ id: f.style.id, y: f.roof.y, loaded: f.loaded, onGpu: f.loaded && !f.warming })); },
@@ -1707,7 +1721,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         boatPoses.push(v);
         continue;
       }
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}) });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}), ...debug.carPose[v.id] });
     }
     for (const c of debug.extraCars) carPoses.push(c);
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
@@ -1746,8 +1760,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         const car = predictor.vehicle;
         if (car) {
           const t = Math.min(1, accumulator / TICK_DT);
-          own.pitch = previousBody.pitch + (car.pitch - previousBody.pitch) * t;
-          own.roll = previousBody.roll + (car.roll - previousBody.roll) * t;
+          // The short way round: a car rolling over goes through ±π.
+          own.pitch = previousBody.pitch + Math.atan2(Math.sin(car.pitch - previousBody.pitch), Math.cos(car.pitch - previousBody.pitch)) * t;
+          own.roll = previousBody.roll + Math.atan2(Math.sin(car.roll - previousBody.roll), Math.cos(car.roll - previousBody.roll)) * t;
           own.wheel = wheelAngle(car);
           own.speed = car.speed;
           if (car.vy !== undefined) own.vy = car.vy;
@@ -1877,7 +1892,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
     const inPool = poolSurfaceAt(target.x, target.z) !== undefined;
-    const lowest = swimmer ? (inPool ? poolFloor(target.x, target.z) : seabedY(layout.lands, target.x, target.z)) + 0.4 : 0.3;
+    const lowest = swimmer ? (inPool ? poolFloorAt(target.x, target.z) : seabedY(layout.lands, target.x, target.z)) + 0.4 : 0.3;
     // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
     const ceiling = casino ? CASINO_ROOM.height - 0.4 : bankRoom ? BANK_ROOM.height - 0.4 : indoors ? indoors.room.ceiling - 0.35 : Infinity;
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
@@ -1925,12 +1940,26 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
     palazzo?.update(frameDt, camera.position, estatePeople(self, remotes));
     const wasSubmerged = underwater.submerged;
-    const murk = underwater.update(camera);
+    const murk = underwater.update(camera, world.sunDir, world.night);
+    reefs.update(camera);
+    seagrass.update(camera);
+    reefLife.update(performance.now() / 1000, frameDt, camera);
+    // Nothing past the murk can be seen: pull the far plane in to it so the city isn't drawn behind the water.
+    const far = underwater.submerged ? underwater.sight : casinoRoom ? 80 : profile.drawDistance * 4;
+    if (Math.abs(camera.far - far) > 1) {
+      camera.far = far;
+      camera.updateProjectionMatrix();
+    }
     if (underwater.submerged !== wasSubmerged) {
       world.setUnderwater(underwater.submerged ? underwater.color : null);
-      // Below the surface our own seabed (with caustics) takes over from the one the water refracts.
-      const refracted = bay?.group.getObjectByName('seabed');
-      if (refracted) refracted.visible = !underwater.submerged;
+      frame.setUnderwater(underwater.submerged);
+    }
+    // Below the surface, and low over it on tiers that see through it, our own seabed (sand, caustics, grass) takes
+    // over from the plain one the water refracts; that one drops just under ours to fill in beyond the bay's bounds.
+    const refracted = bay?.group.getObjectByName('seabed');
+    if (refracted) {
+      refracted.visible = !underwater.submerged;
+      refracted.position.y = underwater.group.visible ? -0.6 : 0;
     }
     world.follow(target, camera);
     if (dockWake && Math.hypot(camera.position.x - dockWake.x, camera.position.z - dockWake.z) - dockWake.r < profile.drawDistance) {
@@ -1938,7 +1967,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       dockWake = null;
     }
     // The distant city is a backdrop: it travels with the player, so no island ever walks into it.
-    skyline.mesh.position.set(target.x, 0, target.z);
+    // The screenshot camera takes it along too, or a shot far from the player lands inside the ring.
+    const skyAt = skylineAnchor(target, debug.view);
+    skyline.mesh.position.set(skyAt.x, 0, skyAt.z);
+    // Its haze shader ignores the fog: under water it would hang in the murk as dark slabs.
+    skyline.mesh.visible = !underwater.submerged;
     // The screenshot camera streams in the cells round what it looks at.
     if (debug.view) streamer?.update(debug.view[3]!, debug.view[5]!);
     else streamer?.update(target.x, target.z);
@@ -1949,7 +1982,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
     forecourt.update(frameDt);
-    garden.update(frameDt);
     lanternPark?.update(camera.position);
     terrace.update(frameDt, camera.position);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
@@ -2332,6 +2364,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     resortLights?.setNight(world.night);
     resortTower?.setNight(world.night);
     terrace.setNight(world.night);
+    garden.setNight(world.night);
     // The tower's glass mirrors the scene round it, captured from the tower: a few seconds into the session, on each new
     // in-game hour (so a noon capture never lights the glass at night), and again once the player has been near for a
     // while, when the cells round it have streamed in. Not inside, where it can't be seen, and only on High: six
@@ -2451,6 +2484,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     for (const f of fleets) f.dispose();
     marine.dispose();
     underwater.dispose();
+    reefs.dispose();
+    seagrass.dispose();
+    reefLife.dispose();
     wetness.dispose();
     policeLights.dispose();
     heliView.dispose();
@@ -2533,10 +2569,10 @@ function boot(): void {
     hideHome?.();
     hideHome = showHome({ onPlay: (room, mode) => enter(room, mode), ...(notice ? { notice } : {}) });
   };
-  const rejoin = takeRejoin();
   // A named room (a rejoin, ?room=) has its own mode, read from its id so the world is built for it (the military
   // island's rooms are base-N). `?military` quick-joins a room with the island, while it is being built.
   const playMode = params.get('play');
+  const rejoin = rejoinFor(takeRejoin(), params);
   if (rejoin) enter(rejoin.room, modeOfRoomId(rejoin.room), rejoin.resume);
   else if (params.has('room')) enter(params.get('room')!, modeOfRoomId(params.get('room')!));
   else if (params.has('military')) enter('', 'military');

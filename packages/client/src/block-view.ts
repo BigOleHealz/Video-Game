@@ -181,7 +181,7 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     group.add(mesh);
   };
   // The East Quay's decking is dock-view.ts's, not paving.
-  // A pool sunk into a land (Palazzo Mare's) is cut out of its paving, so the basin under it shows.
+  // A pool sunk into a land (Palazzo Mare's, the casino terrace's) is cut out of its paving, so the basin under it shows.
   const paving = (l: Land): [number, number, number, number][] => {
     const p = SWIM_POOLS.map((s) => s.pit).find((k) => k.west >= l.west && k.east <= l.east && k.north >= l.north && k.south <= l.south);
     if (!p) return [[l.west, l.east, l.north, l.south]];
