@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aimRay, BODY_TOP, CAMERA_DISTANCE, HEAD_Y, rayCapsule, raySphere, SHOULDER_OFFSET, traceTargets, type Ray } from './combat';
+import { aimRay, AIM_HEIGHT, BODY_TOP, CAMERA_DISTANCE, HEAD_Y, rayCapsule, raySphere, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, traceTargets, Weapon, WEAPONS, type Ray } from './combat';
 
 const ray = (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): Ray => {
   const n = Math.hypot(dx, dy, dz);
@@ -45,5 +45,27 @@ describe('hitscan geometry', () => {
     expect(Math.hypot(r.dx, r.dy, r.dz)).toBeCloseTo(1, 9);
     // Over the right shoulder: facing yaw, right is (cos yaw, -sin yaw).
     expect(Math.hypot(r.ox - 10, r.oz - 5)).toBeCloseTo(SHOULDER_OFFSET, 9);
+  });
+
+  it('aims down the sights from the eye, along the same view', () => {
+    const yaw = 0.7;
+    const pitch = 0.15;
+    const hip = aimRay(10, 0, 5, yaw, pitch);
+    const eye = aimRay(10, 0, 5, yaw, pitch, AIM_HEIGHT, true);
+    expect([eye.dx, eye.dy, eye.dz]).toEqual([hip.dx, hip.dy, hip.dz]);
+    // Right of centre by SIGHT_EYE_RIGHT and ahead by SIGHT_EYE_FORWARD in the facing's frame (right (cos, -sin), forward (-sin, -cos)).
+    const ox = eye.ox - 10;
+    const oz = eye.oz - 5;
+    expect(ox * Math.cos(yaw) - oz * Math.sin(yaw)).toBeCloseTo(SIGHT_EYE_RIGHT, 9);
+    expect(-ox * Math.sin(yaw) - oz * Math.cos(yaw)).toBeCloseTo(SIGHT_EYE_FORWARD, 9);
+    expect(eye.oy).toBeCloseTo(AIM_HEIGHT + SIGHT_EYE_LIFT, 9);
+  });
+
+  it('gives every gun a way to aim down it, and no melee weapon', () => {
+    for (const w of WEAPONS) expect(!!w.ads).toBe(w.kind === 'gun');
+    expect(sightsAtEye(Weapon.Carbine)).toBe(true);
+    expect(sightsAtEye(Weapon.Rifle)).toBe(true);
+    expect(sightsAtEye(Weapon.Bat)).toBe(false);
+    expect(WEAPONS[Weapon.Rifle]!.ads!.view).toBe('scope');
   });
 });
