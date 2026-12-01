@@ -3,6 +3,7 @@ import { releaseClone } from './release';
 import { AIM_HEIGHT, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
+import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { poseLedgeHands, unposeLedgeHands } from './ledge-pose';
@@ -139,6 +140,7 @@ import { AmbientFish } from './reef/ambient-fish';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
+import { BreakableWallsView, type WallLook } from './breakable-walls-view';
 import { downloadWorld, setupOfflineCache } from './offline/register';
 /** Ragdoll parts that are the trunk: a round through a corpse there bleeds, but takes nothing off. */
 const TORSO_PARTS = new Set(['pelvis', 'abdomen', 'chest']);
@@ -489,6 +491,25 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     world.scene.add(palazzo.group);
     disposers.push(() => palazzo.dispose());
   }
+  // The mansions' street walls and hedges, which vehicles smash through (shared/breakable-walls.ts): drawn in each
+  // house's own materials, inside its group so they cull with it.
+  const wallBlocks = profile.tier === 'low' ? 48 : profile.tier === 'medium' ? 120 : 200;
+  const wallViews: BreakableWallsView[] = [];
+  const addWalls = (owner: string, parent: THREE.Group, look: WallLook): void => {
+    if (!sim.walls.runs.some((r) => r.owner === owner)) return;
+    const walls = new BreakableWallsView(sim.walls, owner, look, { shadows: profile.tier !== 'low', maxBlocks: wallBlocks });
+    parent.add(walls.group);
+    wallViews.push(walls);
+    disposers.push(() => walls.dispose());
+  };
+  const casaView = estateHouses.casaLuma;
+  // Casa Luma draws its boxwood hedges itself; the walls view tells it which panels are down.
+  if (casaView) addWalls('casa', casaView.group, { material: (s) => casaView.wallMaterial(s), draws: (run) => casaView.drawsWall(run), setStanding: (run, i, up) => casaView.setWallStanding(run, i, up) });
+  if (palazzo) addWalls('palazzo', palazzo.group, { material: (s) => palazzo.wallMaterial(s) });
+  /** A break this client predicted stands this long (ticks, 1 s) before the server must have confirmed it. */
+  const WALL_GRACE = TICK_HZ;
+  let latestWalls: WallStateMessage | null = null;
+  let wallRecheck = 0;
   const placeholder = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8).translate(0, 0.9, 0);
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
@@ -1386,6 +1407,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     onProps(state) {
       propsView.update(state, serverTick());
     },
+    onWalls(state) {
+      latestWalls = state;
+      sim.applyWalls(state.broken, serverTick(), WALL_GRACE);
+    },
     onSpear(state) {
       spearUi.update(state);
       for (const shot of state.shots) {
@@ -1678,6 +1703,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     palmStanding: (i: number) => props?.palmStanding(i) ?? false,
     propIds: () => ({ signal: firstSignal, palm: firstPalm }),
     propAt: (id: number) => sim.props.props[id],
+    get walls() { return { broken: [...sim.walls.broken.keys()], panels: sim.walls.panels.length, views: wallViews.map((w) => w.counts) }; },
     get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
@@ -2702,6 +2728,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT, camera.position);
     beachView.update(camera.position);
     propsView.frame(serverTick());
+    // Once a second: a predicted wall break the server never confirmed stands again.
+    if (latestWalls && ++wallRecheck >= 60) {
+      wallRecheck = 0;
+      sim.applyWalls(latestWalls.broken, serverTick(), WALL_GRACE);
+    }
+    for (const walls of wallViews) walls.frame(frameDt, serverTick());
     debug.peds = peds;
     // The basketball: in its holder's hands as they're drawn, or replaying the server's shot.
     const poseOf = (id: number): Pose | null => {
@@ -2724,6 +2756,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       dt: frameDt,
       clock: (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
+      indoors: !!indoors || !!casino || inClub,
       walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: inside }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
       cars: vehicles.filter((v) => !isAircraft(v)).map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, surface: tyreSurface(layout, v.x, v.z), driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn, spin: v.spin, ...(v.crushed ? { crushed: true } : {}), ...(v.model !== undefined ? { model: v.model } : {}), ...(marine.airborne(v.id) ? { air: true } : {}) })),
       aircraftFires: aircraftPoses.filter((a) => a.wrecked || a.health <= 0).map((a) => ({ id: a.id, x: a.x, y: a.y, z: a.z, yaw: a.yaw, speed: 0, lateral: 0, driver: 0, wrecked: !!a.wrecked, health: a.health })),

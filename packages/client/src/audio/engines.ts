@@ -2,7 +2,7 @@ import { Chain, type Bus } from './chain';
 import type { SoundBank } from './sound-bank';
 import { closingSpeed, dopplerFactor, PROFILES, placement, type Listener } from './spatial';
 import { boatSpec, isAircraft, isBoat, VehicleModel } from '@game/shared';
-import { boatEngine, engineState, jetskiEngine, jetskiRev, hullWash, tankEngine, trafficEngine, squealOn, type BoatEngine } from './vehicle-sound';
+import { boatEngine, engineState, jetskiEngine, jetskiRev, hullWash, tankEngine, tankLayers, trafficEngine, squealOn, type BoatEngine } from './vehicle-sound';
 
 export interface CarSound {
   id: number;
@@ -78,7 +78,7 @@ class Voice {
     this.supercar = supercar;
     this.boat = boat;
     this.chain = new Chain(bus, PROFILES.engine.echo);
-    const names = boat === 'jetski' ? ['jetski-run', 'jetski-idle', 'jetski-hard'] : boat ? [BOAT_RECORDING[boat], 'boat-wash'] : this.tank ? ['engine-tank'] : supercar ? ['engine-supercar', 'engine-supercar-high'] : ['engine-sedan'];
+    const names = boat === 'jetski' ? ['jetski-run', 'jetski-idle', 'jetski-hard'] : boat ? [BOAT_RECORDING[boat], 'boat-wash'] : this.tank ? ['engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal'] : supercar ? ['engine-supercar', 'engine-supercar-high'] : ['engine-sedan'];
     for (const name of names) this.loops.push(this.loop(bank.loop(name)));
     // Tracks don't squeal.
     if (boat || model === VehicleModel.Tank) return;
@@ -136,10 +136,19 @@ class Voice {
       wash!.gain.gain.setTargetAtTime(hullWash(c.speed, t, this.id) * 0.9, t, 0.03);
       wash!.src.playbackRate.setTargetAtTime(0.85 + 0.3 * Math.min(1, Math.abs(c.speed) / 14), t, 0.1);
     } else if (this.tank) {
-      const e = tankEngine(c.speed, c.spin ?? 0, c.driver !== 0);
-      const [only] = this.loops;
-      only!.src.playbackRate.setTargetAtTime(e.rate * doppler, t, 0.12);
-      only!.gain.gain.setTargetAtTime(e.level, t, 0.12);
+      const manned = c.driver !== 0;
+      const e = tankEngine(c.speed, c.spin ?? 0, manned);
+      const l = tankLayers(c.speed, c.spin ?? 0, manned);
+      const [diesel, turbine, tracks, squeal] = this.loops;
+      diesel!.src.playbackRate.setTargetAtTime(e.rate * doppler, t, 0.12);
+      // The Leopard's recording carries the low rumble; the turbine and the tracks sit over it.
+      diesel!.gain.gain.setTargetAtTime(e.level * 0.7, t, 0.12);
+      turbine!.src.playbackRate.setTargetAtTime(l.turbine.rate * doppler, t, 0.15);
+      turbine!.gain.gain.setTargetAtTime(l.turbine.level, t, 0.15);
+      tracks!.src.playbackRate.setTargetAtTime(l.tracks.rate * doppler, t, 0.1);
+      tracks!.gain.gain.setTargetAtTime(l.tracks.level, t, 0.08);
+      squeal!.src.playbackRate.setTargetAtTime(l.squeal.rate * doppler, t, 0.1);
+      squeal!.gain.gain.setTargetAtTime(l.squeal.level, t, 0.12);
     } else if (this.supercar) {
       const e = engineState(c.speed, c.driver !== 0);
       const [low, high] = this.loops;
@@ -192,7 +201,7 @@ export class EngineSounds {
     if (!this.bank.has('engine-sedan') || !this.bank.has('engine-supercar')) return;
     // Boats wait for theirs too (they load with the rest; this only matters for the first second or so).
     const boatsReady = this.bank.has('engine-outboard') && this.bank.has('engine-inboard') && this.bank.has('boat-wash') && this.bank.has('jetski-run') && this.bank.has('jetski-idle') && this.bank.has('jetski-hard');
-    const tankReady = this.bank.has('engine-tank');
+    const tankReady = this.bank.has('engine-tank') && this.bank.has('tank-turbine') && this.bank.has('tank-tracks') && this.bank.has('tank-squeal');
     if (this.lastListener && dt > 0) {
       const k = Math.min(1, dt * 6);
       this.velocity.x += ((listener.x - this.lastListener.x) / dt - this.velocity.x) * k;
