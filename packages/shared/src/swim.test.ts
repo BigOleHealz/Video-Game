@@ -4,9 +4,10 @@ import { Simulation } from './sim';
 import { TICK_DT } from './constants';
 import { Buttons, MoveMode } from './movement';
 import type { InputCommand } from './input';
-import { BREATH, CLIMB_TICKS, PUSH_TICKS, SWIM_DRAFT, SWIM_REST_Y, SWIM_SPEED, VAULT_TICKS, swimDepth } from './swim';
+import { BREATH, CLIMB_TICKS, PUSH_TICKS, SWIM_DRAFT, SWIM_REST_Y, SWIM_SPEED, VAULT_TICKS, startSwimming, swimDepth } from './swim';
 import { SEAWALL_THICKNESS, seabedY, WATER_LEVEL } from './water';
 import { CITY } from './world/city';
+import { CITY_WITH_BASE, MILITARY_ISLAND } from './world/military';
 import { MAINLAND_LAND } from './world/mainland';
 import { Predictor } from './prediction';
 
@@ -180,11 +181,33 @@ describe('swimming', () => {
     sim.dispose();
   });
 
-  it('can\'t climb out from under water', () => {
+  it('swims up the wall from under water, then climbs out', () => {
     const { sim, run } = intoWater();
     run(still(Buttons.Dive), 30);
-    const p = run(west(), 90);
-    expect(p.mode).toBe(MoveMode.Swim);
+    expect(swimDepth(sim.players.get(1)!)).toBeGreaterThan(1);
+    let p = run(west(), 60);
+    expect(swimDepth(p)).toBeLessThan(0.5);
+    p = run(west(), PUSH_TICKS + CLIMB_TICKS + 10);
+    expect(p.mode).toBeUndefined();
+    expect(p.x).toBeLessThan(EAST - 0.3);
+    sim.dispose();
+  });
+
+  it('climbs out of the bay beside the military base from under water and on a slant', () => {
+    const sim = new Simulation(CITY_WITH_BASE);
+    const x = MILITARY_ISLAND.east + 3;
+    sim.setPlayer(1, { x, y: 0, z: -250, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    const p = sim.players.get(1)!;
+    startSwimming(p, x, -250);
+    let seq = 0;
+    const go = (input: Omit<InputCommand, 'seq'>, ticks: number) => {
+      for (let i = 0; i < ticks; i++) sim.applyInput(1, { seq: ++seq, ...input }, TICK_DT);
+    };
+    go(still(Buttons.Dive), 40);
+    // Pressing in at about 55 degrees off square, from the depths.
+    go({ moveX: -0.57, moveZ: 0.82, yaw: 0, buttons: 0 }, 200);
+    expect(p.mode ?? 0).not.toBe(MoveMode.Swim);
+    expect(p.x).toBeLessThan(MILITARY_ISLAND.east);
     sim.dispose();
   });
 
