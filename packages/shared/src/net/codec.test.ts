@@ -280,6 +280,10 @@ describe('codec', () => {
     expect(r).toMatchObject({ id: 40001, shooter: 3, x: 12.5, y: 1.75, z: -40.25, tick: 4300 });
     // The direction comes back from a quantised yaw and pitch.
     expect(Math.hypot(r.dx - dir.dx, r.dy - dir.dy, r.dz - dir.dz)).toBeLessThan(2e-4);
+    expect(r.kind).toBeUndefined();
+    // An aircraft's rocket or missile keeps its kind (and so its speed) beside its age.
+    const missile = decode(encode({ type: MessageType.Snapshot, tick: 4321, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], rockets: [{ ...rocket, kind: RocketKind.Missile }] }));
+    expect(missile.type === MessageType.Snapshot && missile.rockets![0]).toMatchObject({ kind: RocketKind.Missile, tick: 4300 });
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.rockets).toEqual([]);
     expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], rockets: Array.from({ length: MAX_ROCKETS + 1 }, (_, i) => ({ ...rocket, id: i })) })).toThrow(ProtocolError);
