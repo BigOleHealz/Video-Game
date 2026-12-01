@@ -19,6 +19,7 @@ import {
   Weapon,
   WEAPONS,
   type InputCommand,
+  CITY_WITH_BASE,
   type VehicleState,
 } from '@game/shared';
 import { Room } from './room';
@@ -167,6 +168,58 @@ describe('passenger seats', () => {
     getIn(c.id, 1.6);
     expect(room.state(c.id)!.jack ?? 0).toBe(0);
     expect(room.police.view(c.id, room.tick).stars).toBe(0);
+  });
+});
+
+describe('Humvee and tank passengers', () => {
+  /** The base's motor-pool vehicle of `model`, B at its wheel and C walked up to car-frame (lx, lz) pressing E. */
+  function armorScene(model: number, lx: number, lz: number) {
+    const room = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0, police: false, cruisers: false, drawbridges: false });
+    const b = room.addPlayer();
+    const c = room.addPlayer();
+    room.step();
+    const v = [...room.sim.vehicles.values()].find((u) => u.model === model)!;
+    const seqs = new Map<number, number>();
+    const send = (id: number, input: Omit<InputCommand, 'seq' | 'view'>, ticks = 1) => {
+      for (let i = 0; i < ticks; i++) {
+        const seq = (seqs.get(id) ?? 0) + 1;
+        seqs.set(id, seq);
+        room.receiveInputs(id, [{ ...input, seq, view: room.tick }]);
+        room.step();
+      }
+    };
+    const board = (id: number, x: number, z: number) => {
+      const p = fromCarFrame(v, x, 0, z);
+      room.sim.setPlayer(id, { x: p[0], y: v.y, z: p[2], vx: 0, vz: 0, yaw: v.yaw, vehicle: 0, health: MAX_HEALTH });
+      send(id, { moveX: 0, moveZ: 0, yaw: v.yaw, buttons: Buttons.Use });
+    };
+    board(b.id, -2.6, 0);
+    expect(v.driver).toBe(b.id);
+    board(c.id, lx, lz);
+    return { room, v, b, c, send };
+  }
+
+  it('a Humvee takes three passengers: one in behind the driver rides along and gets out on their side', () => {
+    const { room, v, b, c, send } = armorScene(VehicleModel.Humvee, -2.6, 1.2);
+    expect(room.state(c.id)).toMatchObject({ vehicle: v.id, seat: 2 });
+    send(b.id, { moveX: 0, moveZ: -1, yaw: v.yaw, buttons: 0 }, 45);
+    const seat = seatWorld(v, 2);
+    expect(room.state(c.id)!.x).toBeCloseTo(seat.x, 2);
+    expect(room.state(c.id)!.z).toBeCloseTo(seat.z, 2);
+    send(b.id, { moveX: 0, moveZ: 0, yaw: v.yaw, buttons: 0 }, 60);
+    room.receiveInputs(c.id, [{ seq: 100, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use, view: room.tick }]);
+    room.step();
+    const out = room.state(c.id)!;
+    expect(out.vehicle).toBe(0);
+    expect(v.driver).toBe(b.id);
+    // Out on the left, clear of the Humvee's flank.
+    const [lx] = toCarFrame(v, out.x, 0, out.z);
+    expect(lx).toBeLessThan(-1.2);
+  });
+
+  it('nobody rides in a tank but its commander', () => {
+    const { room, v, c } = armorScene(VehicleModel.Tank, 2.8, 0);
+    expect(room.state(c.id)!.vehicle).not.toBe(v.id);
   });
 });
 

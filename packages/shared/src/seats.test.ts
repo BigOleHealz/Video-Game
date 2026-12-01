@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BOAT_RIDERS, cabinHead, carCabin, fromCarFrame, SEATED_HEAD, SEATED_TORSO, toCarFrame, traceCar, traceRider } from './car-glass';
-import { boatSpec, VehicleModel } from './boat';
+import { boatSpec, isBoat, VehicleModel } from './boat';
 import { hullCover, seatCount, seatExit, seatPoint, seatWorld } from './seats';
-import { CAR_CLASSES, CHEETAH, createVehicle, type VehicleState } from './vehicle';
+import { CAR_CLASSES, createVehicle, landShape, type VehicleState } from './vehicle';
 import { WATER_LEVEL } from './water';
 import type { Ray } from './combat';
 
@@ -26,6 +26,7 @@ function carsByClass(): VehicleState[] {
 }
 
 const boat = (model: number): VehicleState => ({ ...createVehicle(60, 10, 20, -0.4), model, y: WATER_LEVEL });
+const armor = (model: number): VehicleState => ({ ...createVehicle(70, -4, 12, 1.1), model });
 
 describe('seats', () => {
   it('seat 0 is where the driver already sits: the cabin\'s hip point, the helm the server traces', () => {
@@ -36,11 +37,11 @@ describe('seats', () => {
   });
 
   it('every passenger seat is inside its vehicle, apart from the others, and its exit is outside on its own side', () => {
-    const all = [...carsByClass(), ...[VehicleModel.Paloma, VehicleModel.JetSki, VehicleModel.Speedboat, VehicleModel.Rib].map(boat)];
+    const all = [...carsByClass(), armor(VehicleModel.Humvee), ...[VehicleModel.Paloma, VehicleModel.JetSki, VehicleModel.Speedboat, VehicleModel.Rib].map(boat)];
     for (const v of all) {
       const n = seatCount(v);
       expect(n).toBeGreaterThanOrEqual(2);
-      const half = v.model ? { w: boatSpec(v).halfWidth, l: boatSpec(v).halfLength } : { w: CHEETAH.halfWidth, l: CHEETAH.halfLength };
+      const half = isBoat(v) ? { w: boatSpec(v).halfWidth, l: boatSpec(v).halfLength } : { w: landShape(v).halfWidth, l: landShape(v).halfLength };
       for (let s = 0; s < n; s++) {
         const [x, , z] = seatPoint(v, s).at;
         expect(Math.abs(x)).toBeLessThan(half.w);
@@ -68,6 +69,15 @@ describe('seats', () => {
     expect(counts.filter((n) => n === 2)).toHaveLength(2);
     expect(counts.filter((n) => n === 4)).toHaveLength(CAR_CLASSES.length - 2);
     expect(seatCount({ ...boat(VehicleModel.Rib), police: true })).toBe(1);
+  });
+
+  it('a Humvee seats four in its bucket seats, a row of two behind the front pair; a tank takes nobody but its commander', () => {
+    const h = armor(VehicleModel.Humvee);
+    expect(seatCount(h)).toBe(4);
+    expect(seatPoint(h, 0).at).toEqual([-0.77, 1.28, -0.15]);
+    expect(seatPoint(h, 1).at).toEqual([0.77, 1.28, -0.15]);
+    expect(seatPoint(h, 2).at[2]).toBeCloseTo(0.77, 6);
+    expect(seatCount(armor(VehicleModel.Tank))).toBe(1);
   });
 });
 

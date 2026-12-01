@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { carSeatHip, VehicleModel } from '@game/shared';
+import { carSeatHip, seatPoint, VehicleModel } from '@game/shared';
 import { armorSeat, boatSeat, carSeat, gripPoint, seatAvatar, seatedScale, SeatKind, unseatAvatar } from './vehicle-seat';
 import { cabinFor, driverFit, POLICE_STYLE, STYLES } from './car-styles';
 import { loadGlb } from './test/glb';
@@ -166,6 +166,15 @@ describe('players at the controls of a vehicle', () => {
       expect(hand.y).toBeLessThan(front.hip.y + 0.2);
       expect(hand.z).toBeLessThan(front.hip.z);
     }
+  });
+
+  it('seats Humvee passengers at the shared seat points, hands free; the tank has only its commander\'s place', () => {
+    for (const n of [1, 2, 3]) {
+      const seat = armorSeat(VehicleModel.Humvee, n);
+      expect(seat.hip.toArray()).toEqual([...seatPoint({ id: 900, model: VehicleModel.Humvee }, n).at]);
+      expect(seat.free).toBe(true);
+    }
+    expect(armorSeat(VehicleModel.Tank, 1)).toBe(armorSeat(VehicleModel.Tank));
   });
 
   it('puts boat passengers aboard at the shared seat points: a pillion astride behind the jet ski\'s helm', () => {

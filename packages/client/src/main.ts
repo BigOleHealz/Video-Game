@@ -1869,7 +1869,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       eyeHeight += (aimHeight(self) - eyeHeight) * Math.min(1, frameDt * 6);
       target.set(visual.x, drawnY + (driving ? vehicleEye(hull ?? {}) : inWater(self) ? swimLift(self) + headLift : eyeHeight), visual.z);
       // Riding along: the camera follows the vehicle as it's drawn (interpolated, like everyone else's).
-      const carried = riding ? (carPoses.find((c) => c.id === riding) ?? boatPoses.find((b) => b.id === riding)) : undefined;
+      const carried = riding ? (carPoses.find((c) => c.id === riding) ?? boatPoses.find((b) => b.id === riding) ?? armorPoses.find((t) => t.id === riding)) : undefined;
       if (carried) target.set(carried.x, carried.y + vehicleEye("model" in carried ? carried : {}), carried.z);
       // Down or dead, the camera watches the body wherever it was thrown.
       const body = !inside && ragdolls.mode(`p${playerId}`) === 'limp' ? ragdolls.pelvis(`p${playerId}`, pelvis) : null;
@@ -2203,7 +2203,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const armor = armorPoses.find((a) => a.id === vid);
       if (armor) {
         // The Humvee's driver at the wheel; the tank's commander stands in the turret's hatch (no wheel to turn).
-        const seat = armorSeat(armor.model);
+        const seat = armorSeat(armor.model, seatNo);
         seatings.set(id, { boat: false, armor: true, vid, seat, steer: isTank(armor) ? 0 : steer, roof: seat.roof });
         return;
       }

@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { carSeatHip, seatPoint, VehicleModel } from '@game/shared';
+import { carSeatHip, HUMVEE_REAR_ROW, seatPoint, VehicleModel } from '@game/shared';
 import { reach, riderRig } from './ride-pose';
 import { aimBone, fitToRoof, leanSpine, seatedAnkle, type DriverFit } from './seated-pose';
 
@@ -120,9 +120,10 @@ const HUMVEE_SEAT: Seat & { roof: number } = { ...carSeat(HUMVEE_FIT), roof: HUM
 /** The tank's commander stands in the hatch on the turret's right, in the turret frame (armor-view.ts: the ring's centre, 1.36 m up), hands on the hatch rim 0.9 m over the ring. */
 const TANK_SEAT: Seat & { roof: number } = { kind: SeatKind.Stand, hip: v3(0.7, -0.12, -0.03), grip: v3(0.7, 0.95, -0.36), spread: 0.24, tilt: 1.3, roof: Infinity };
 
-/** Where a Humvee's driver or a tank's commander goes, and the roof over them. */
-export function armorSeat(model: number | undefined): Seat & { roof: number } {
-  return model === VehicleModel.Tank ? TANK_SEAT : HUMVEE_SEAT;
+/** Where a Humvee's driver (or, in `seat` 1 to 3, a passenger: shared seats.ts) or a tank's commander goes, and the roof over them. */
+export function armorSeat(model: number | undefined, seat = 0): Seat & { roof: number } {
+  if (model === VehicleModel.Tank) return TANK_SEAT;
+  return seat ? { ...carSeat(HUMVEE_FIT, seat, HUMVEE_REAR_ROW), roof: HUMVEE_FIT.roof! } : HUMVEE_SEAT;
 }
 
 /** How far the hands turn the wheel or bars for a full helm, rad. A car's wheel turns further than a jet ski's bars. */

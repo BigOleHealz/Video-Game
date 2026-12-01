@@ -1,7 +1,8 @@
+import { isHumvee, isTank } from './armor';
 import { boatSpec, isBoat, VehicleModel } from './boat';
 import { carCabin, carSeatHip, fromCarFrame, type HullCover } from './car-glass';
 import { WATER_LEVEL } from './water';
-import { CAR_CLASSES, carClassIndex, CHEETAH, type VehicleState } from './vehicle';
+import { CAR_CLASSES, carClassIndex, landShape, type VehicleState } from './vehicle';
 
 /**
  * Seats in a vehicle. Seat 0 is the driver's (the helm of a boat); passengers ride in the rest. A player's seat is
@@ -49,6 +50,14 @@ const BOAT_SEATS: Readonly<Record<number, readonly SeatPoint[]>> = {
   ],
 };
 
+/**
+ * The Humvee's four bucket seats (its body frame: ground at the wheels, nose -Z). The driver's hip is the client's
+ * measured fit (vehicle-seat.ts HUMVEE_FIT); the front passenger's seat is its mirror image, and the rear pair stand
+ * 0.92 m behind (the model's rear cushions and seatbacks repeat the front ones that far back).
+ */
+const HUMVEE_DRIVER: readonly [number, number, number] = [-0.77, 1.28, -0.15];
+export const HUMVEE_REAR_ROW = 0.92;
+
 function boatSeats(v: Pick<VehicleState, 'model'>): readonly SeatPoint[] {
   return BOAT_SEATS[v.model ?? VehicleModel.Paloma] ?? BOAT_SEATS[VehicleModel.Paloma]!;
 }
@@ -56,6 +65,9 @@ function boatSeats(v: Pick<VehicleState, 'model'>): readonly SeatPoint[] {
 /** How many seats a vehicle has, the driver's included. A police boat carries its crew only: just the helm. */
 export function seatCount(v: Pick<VehicleState, 'id' | 'model' | 'police'>): number {
   if (isBoat(v)) return v.police ? 1 : boatSeats(v).length;
+  // The tank's crew is its commander in the hatch; the Humvee seats four.
+  if (isTank(v)) return 1;
+  if (isHumvee(v)) return 4;
   return CAR_SEATS[carClassIndex(v.id)] ?? 2;
 }
 
@@ -65,6 +77,7 @@ export function seatPoint(v: Pick<VehicleState, 'id' | 'model' | 'police'>, seat
     const seats = boatSeats(v);
     return seats[Math.min(seat, seats.length - 1)]!;
   }
+  if (isHumvee(v)) return { kind: 'seat', at: carSeatHip(HUMVEE_DRIVER, seat, HUMVEE_REAR_ROW) };
   return { kind: 'seat', at: carSeatHip(carCabin(v).seat, seat, carCabin(v).rearRow) };
 }
 
@@ -82,7 +95,8 @@ export function seatWorld(v: VehicleState, seat: number): { x: number; z: number
 export function seatExit(v: VehicleState, seat: number): { x: number; z: number } {
   const [lx, , lz] = seatPoint(v, seat).at;
   const side = lx > 0 ? 1 : -1;
-  const out = isBoat(v) ? boatSpec(v).halfWidth + boatSpec(v).exitSide : CHEETAH.halfWidth + CHEETAH.exitSide * 0.5;
+  const shape = isBoat(v) ? null : landShape(v);
+  const out = shape ? shape.halfWidth + shape.exitSide * 0.5 : boatSpec(v).halfWidth + boatSpec(v).exitSide;
   const [x, , z] = fromCarFrame(v, side * out, 0, lz);
   return { x, z };
 }
