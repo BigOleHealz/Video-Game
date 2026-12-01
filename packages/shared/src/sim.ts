@@ -13,7 +13,7 @@ import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction } from './destruction';
-import { PhysicsWorld } from './physics';
+import { PhysicsWorld, PLAYER_RADIUS } from './physics';
 import { shaped, unset, type Fields } from './shape';
 import { initialBridgeStates, leafAngle, type BridgeState } from './bridge';
 import { TICK_DT } from './constants';
@@ -155,6 +155,11 @@ export function jackWaypoint(v: VehicleState, x: number, z: number): { x: number
 export const isDead = (p: SimPlayer): boolean => p.health !== undefined && p.health <= 0;
 export const isDown = (p: SimPlayer): boolean => p.down === true && !isDead(p);
 
+/** Cell size for the loose seats' lookup (m), and how close a stepping player's body must come to knock one (m). */
+const FOOT_CELL = 8;
+const FOOT_REACH = 0.1;
+const footCell = (x: number, z: number): number => Math.floor(x / FOOT_CELL) * 100003 + Math.floor(z / FOOT_CELL);
+
 /**
  * The shared gameplay simulation: players on foot or driving, vehicles, and
  * collision. The server runs it authoritatively; the client runs a copy to
@@ -188,7 +193,7 @@ export class Simulation {
   /** The tick a knock is stamped with: the server's tick, or the client's estimate of it. */
   clock: () => number = () => 0;
   /** Told whenever a car knocks a prop over (the server bumps the props' state; the client starts the tumble early). */
-  onKnock?: (id: number, knock: Knock, v: VehicleState, incoming: number) => void;
+  onKnock?: (id: number, knock: Knock, v: VehicleState | null, incoming: number) => void;
   /** What every driving step may touch: breakable walls, knockable props, crash reports and the other cars. */
   private hooks: VehicleHooks = {
     impact: (v, hit, incoming) => this.impact(v, hit, incoming),
@@ -232,10 +237,65 @@ export class Simulation {
     this.destruction = new Destruction(layout);
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
     this.props = new PropField(layout);
-    for (const p of this.props.props) this.physics.addProp(p.id, propColliders(p));
+    for (const p of this.props.props) {
+      this.physics.addProp(p.id, propColliders(p));
+      // Chairs and stools a person walking into goes over: bucketed into 8 m cells so each step looks only nearby.
+      if (PROP_KINDS[p.kind].foot) {
+        const box = propColliders(p)[0]!;
+        this.footBoxes.set(p.id, box);
+        const key = footCell(p.x, p.z);
+        this.footGrid.set(key, [...(this.footGrid.get(key) ?? []), p.id]);
+        // Every cell a step from a seat, so most steps (anyone outside a room with chairs) stop at one lookup.
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) this.footNear.add(footCell(p.x + i * FOOT_CELL, p.z + j * FOOT_CELL));
+      }
+    }
     this.walls = new WallField(houseWalls(housesIn(layout.buildings)));
     for (const p of this.walls.panels) this.physics.addWallPanel(p.id, p);
     this.water = { physics: this.physics, lands: layout.lands, hulls: () => this.hulls() };
+  }
+
+  /** The props people knock over on foot (PropKindSpec.foot): their collider boxes, and their ids by 8 m cell. */
+  private readonly footBoxes = new Map<number, ReturnType<typeof propColliders>[number]>();
+  private readonly footGrid = new Map<number, number[]>();
+  private readonly footNear = new Set<number>();
+
+  /**
+   * Someone on foot walking into a loose chair or stool knocks it over: moving at least its `foot.minSpeed` towards it
+   * and about to touch it, they push it off at `launch` times their speed, and walk on through where it stood. Called
+   * with the step they're about to take, before it's resolved against the world.
+   */
+  private footKnock(p: PlayerState, dx: number, dz: number, dt: number): void {
+    const speed = Math.hypot(dx, dz) / dt;
+    if (speed < 0.5 || !this.footNear.has(footCell(p.x, p.z))) return;
+    const [ux, uz] = [dx / (speed * dt), dz / (speed * dt)];
+    const [ex, ez] = [p.x + dx, p.z + dz];
+    const [cx, cz] = [Math.floor(p.x / FOOT_CELL), Math.floor(p.z / FOOT_CELL)];
+    for (let i = cx - 1; i <= cx + 1; i++) {
+      for (let j = cz - 1; j <= cz + 1; j++) {
+        for (const id of this.footGrid.get(footCell(i * FOOT_CELL, j * FOOT_CELL)) ?? []) {
+          if (!this.props.isStanding(id)) continue;
+          const foot = PROP_KINDS[this.props.props[id]!.kind].foot!;
+          if (speed < foot.minSpeed) continue;
+          const b = this.footBoxes.get(id)!;
+          // Feet over its top (a jump): no knock.
+          if (p.y > b.y + b.hy - 0.15) continue;
+          // The end of the step against its box, in the box's own frame.
+          const [c, sn] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+          const [rx, rz] = [ex - b.x, ez - b.z];
+          const [lx, lz] = [rx * c - rz * sn, rx * sn + rz * c];
+          const [gx, gz] = [lx - Math.max(-b.hx, Math.min(b.hx, lx)), lz - Math.max(-b.hz, Math.min(b.hz, lz))];
+          if (Math.hypot(gx, gz) > PLAYER_RADIUS + FOOT_REACH) continue;
+          // Heading towards it, not sliding past.
+          const away = Math.hypot(b.x - p.x, b.z - p.z) || 1;
+          if (((b.x - p.x) * ux + (b.z - p.z) * uz) / away < 0.3) continue;
+          const knock = { at: this.clock(), vx: Math.round(ux * speed * foot.launch * 100) / 100, vz: Math.round(uz * speed * foot.launch * 100) / 100 };
+          if (this.props.knock(id, knock)) {
+            this.physics.setPropStanding(id, false);
+            this.onKnock?.(id, knock, null, speed);
+          }
+        }
+      }
+    }
   }
 
   private *hulls(): Iterable<Hull> {
@@ -667,6 +727,7 @@ export class Simulation {
     // Standing on a casino turntable: carried round with it (the walk is on top of the turn).
     const table = Math.abs(p.y - TURNTABLE.height) < 0.05 ? turntableAt(p.x, p.z) : undefined;
     const carried = table ? turnOnTable(table, p.x, p.z, dt) : undefined;
+    this.footKnock(p, next.x - p.x, next.z - p.z, dt);
     const resolved = this.physics.moveCharacter(id, next.x - p.x + (carried ? carried.x - p.x : 0), next.z - p.z + (carried ? carried.z - p.z : 0));
     // Velocity follows what actually happened, so walking into a wall doesn't build speed. (Less the turntable's carry,
     // which isn't their own speed and would otherwise feed back into the next step.)

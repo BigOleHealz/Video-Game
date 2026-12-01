@@ -106,8 +106,9 @@ import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock } from '@game/shared';
+import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
+import { SeatsView } from './seats-view';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
@@ -307,6 +308,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const sim = new Simulation(layout);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   destructionView.group.name = 'destruction';
+  destructionView.onFall = (at, chunks) => audio.masonryBreak(at, Math.ceil(chunks / 3), 0.6);
   world.scene.add(destructionView.group);
   // Broken windows: the server's list of panes, drawn into every kit mesh that has them.
   const glassMap = new GlassMap(layout);
@@ -498,7 +500,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const wallViews: BreakableWallsView[] = [];
   const addWalls = (owner: string, parent: THREE.Group, look: WallLook): void => {
     if (!sim.walls.runs.some((r) => r.owner === owner)) return;
-    const walls = new BreakableWallsView(sim.walls, owner, look, { shadows: profile.tier !== 'low', maxBlocks: wallBlocks });
+    const walls = new BreakableWallsView(sim.walls, owner, look, { shadows: profile.tier !== 'low', maxBlocks: wallBlocks, onBreak: (at, panels, force) => audio.masonryBreak(at, panels, force) });
     parent.add(walls.group);
     wallViews.push(walls);
     disposers.push(() => walls.dispose());
@@ -754,7 +756,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Police helicopters, with a real searchlight on tiers that have lights. */
   const heliView = new HeliView(haveAssets ? assets : null, placeholderMaterial, profile.tier !== 'low', profile.tier === 'high' ? 0 : 1);
   world.scene.add(heliView.group);
-  const aircraftView = new AircraftView(haveAssets ? assets : null, placeholderMaterial, profile.tier === 'low' ? 1 : 0);
+  const aircraftView = new AircraftView(haveAssets ? assets : null, placeholderMaterial, profile.tier === 'low' ? 1 : 0, profile.water.refraction);
   world.scene.add(aircraftView.group);
   /** The ground, a roof or the bay under (x, y, z), looking down past aircraft `skip`. */
   const groundUnder = (x: number, y: number, z: number, skip: number): number => {
@@ -891,9 +893,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     await renderer.compileAsync(group, camera, world.scene).catch((e: unknown) => console.warn('street furniture warm-up failed', e));
     world.scene.add(group);
   };
+  /** The loose chairs and stools in the houses and the bank (built as the camera nears them). */
+  const seatsView = new SeatsView(sim.props.props);
   const propsView = new PropsView(sim, layout.lands, (id, pose) => {
     const prop = sim.props.props[id]!;
-    if (STREET_MODEL[prop.kind]) streetFurniture.place(id, pose);
+    if (isSeatKind(prop.kind)) seatsView.place(id, pose);
+    else if (STREET_MODEL[prop.kind]) streetFurniture.place(id, pose);
     else if (prop.kind === PropKind.LampPost) lamps.place(id - firstLamp, pose);
     else if (prop.kind === PropKind.Signal) props?.placeSignal(id - firstSignal, pose);
     else if (prop.kind === PropKind.Palm) props?.placePalm(id - firstPalm, pose);
@@ -1358,7 +1363,15 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           (gunners ??= new Map()).set(shot.shooter, { gun: isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
         }
       }
-      audio.snapshot(gunners ? { ...snapshot, gunners } : snapshot, playerId);
+      // Tank crews firing the coax keep its own machine-gun sound, not the carbine's.
+      let coaxGunners: Set<number> | undefined;
+      for (const shot of snapshot.shots) {
+        if (coaxGunners?.has(shot.shooter) || gunners?.has(shot.shooter)) continue;
+        const vid = snapshot.players.find((p) => p.id === shot.shooter)?.vehicle;
+        const car = vid ? snapshot.vehicles.find((v) => v.id === vid) : undefined;
+        if (car && isTank(car)) (coaxGunners ??= new Set()).add(shot.shooter);
+      }
+      audio.snapshot(gunners || coaxGunners ? { ...snapshot, ...(gunners && { gunners }), ...(coaxGunners && { coaxGunners }) } : snapshot, playerId);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
       selfSnap = self;
@@ -1740,7 +1753,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     propIds: () => ({ signal: firstSignal, palm: firstPalm }),
     propAt: (id: number) => sim.props.props[id],
     get walls() { return { broken: [...sim.walls.broken.keys()], panels: sim.walls.panels.length, views: wallViews.map((w) => w.counts) }; },
-    get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
+    get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, seatsReady: seatsView.ready, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
     get reef() { return { drawn: reefFish.drawn, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
@@ -2028,7 +2041,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           nextCoax = localTick + COAX_INTERVAL;
           const m = coaxMuzzle(myTank);
           const t = sim.physics.raycast(m.x, m.y, m.z, m.dx, m.dy, m.dz, 220, myTank.id)?.t ?? 220;
-          audio.localShot(Weapon.Carbine);
+          audio.localCoax();
           tracers.add([m.x, m.y, m.z], [m.x + m.dx * t, m.y + m.dy * t, m.z + m.dz * t]);
         }
       } else if (myAircraft && aircraftGun(myAircraft) && myAircraft.health !== 0 && !myAircraft.wrecked && selfSnap && selfSnap.health > 0 && (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot) {
@@ -2563,6 +2576,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // The jump clips: on the first jump anyone makes, or once the first download is well over.
     playSeconds += frameDt;
     // The street furniture's models, once the first download is well over (they'd push it over budget).
+    if (haveAssets) seatsView.update(assets, camera.position.x, camera.position.z, showFurniture);
     if (haveAssets && playSeconds > JUMP_CLIPS_AFTER) void streetFurniture.load(assets, showFurniture).catch((e: unknown) => console.warn('street furniture failed to load', e));
     if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || isFalling(predictor?.state ?? {}) || remotes.some((p) => isJumping(p) || isFalling(p)))) {
       jumpAnimsRequested = true;
@@ -3071,6 +3085,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     beachView.dispose();
     propsView.dispose();
     streetFurniture.dispose();
+    seatsView.dispose();
     skateParkView.dispose();
     ridesView.dispose();
     skateUi.dispose();

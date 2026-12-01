@@ -10,6 +10,9 @@ import { beachGround, WATER_LEVEL } from './water';
 import { createRng } from './rng';
 import { palmTrees, signalPoses } from './world/trees';
 import { TICK_HZ } from './constants';
+import { housesIn, LOOSE_SEATS, type HouseFurniture } from './estates/houses';
+import { BANK_BUILDING_ID } from './bank/geometry';
+import { BANK_LAYOUT } from './bank/building';
 
 /**
  * Knockable props: street and beach furniture a vehicle knocks over instead of stopping at. Light things (sunbeds,
@@ -24,7 +27,7 @@ import { TICK_HZ } from './constants';
  * knockableProps(). The client draws each prop from a vertex range of a merged mesh (props-mesh.ts) or an instance.
  */
 
-export const PropKind = { Lounger: 0, Umbrella: 1, LampPost: 2, Hoop: 3, VolleyNet: 4, Stool: 5, ClubTable: 6, Sofa: 7, Daybed: 8, Bin: 9, Hydrant: 10, Bench: 11, Meter: 12, CafeTable: 13, CafeChair: 14, Signal: 15, Palm: 16, Planter: 17, PlanterSide: 18, Booth: 19, Speaker: 20, Cabana: 21 } as const;
+export const PropKind = { Lounger: 0, Umbrella: 1, LampPost: 2, Hoop: 3, VolleyNet: 4, Stool: 5, ClubTable: 6, Sofa: 7, Daybed: 8, Bin: 9, Hydrant: 10, Bench: 11, Meter: 12, CafeTable: 13, CafeChair: 14, Signal: 15, Palm: 16, Planter: 17, PlanterSide: 18, Booth: 19, Speaker: 20, Cabana: 21, SeatChair: 22, SeatStool: 23, SeatArmchair: 24 } as const;
 export type PropKind = (typeof PropKind)[keyof typeof PropKind];
 
 /** A collider box in a prop's own frame: foot at the origin, unturned (half sizes, centre). */
@@ -67,6 +70,11 @@ export interface PropKindSpec {
    * trunk takes the whole impact on a hand's width of bumper. Scales the crash's damage and dent (1 when missing).
    */
   wallHit?: number;
+  /**
+   * Loose furniture a person walking into it knocks over (a chair, a stool): at `minSpeed` m/s or more it goes over,
+   * pushed off at `launch` times their speed. Slower, it's a wall. Left out, only vehicles knock it.
+   */
+  foot?: { minSpeed: number; launch: number };
 }
 
 
@@ -143,7 +151,9 @@ export function clubKind(f: Fixture): PropKind {
   }
 }
 /** The kinds that are the Beach Club's furniture, drawn by its view (not the street's or the beach's). */
-export const isClubKind = (k: PropKind): boolean => (k >= PropKind.Stool && k <= PropKind.Daybed) || k >= PropKind.Planter;
+export const isClubKind = (k: PropKind): boolean => (k >= PropKind.Stool && k <= PropKind.Daybed) || (k >= PropKind.Planter && k <= PropKind.Cabana);
+/** The loose chairs and stools indoors (houses, the bank): drawn by the seats view, knocked by feet as well as cars. */
+export const isSeatKind = (k: PropKind): boolean => k >= PropKind.SeatChair && k <= PropKind.SeatArmchair;
 
 /** A light box of furniture `w` × `h` × `d`: one collider over it, tumbling as a solid box. */
 function furniture(kind: PropKind, keep: number, launch: number, heavy?: { minSpeed: number; damage: number }): PropKindSpec {
@@ -242,7 +252,7 @@ export const PROP_KINDS: Readonly<Record<PropKind, PropKindSpec>> = {
     tip: 1,
     hinge: { minLean: 1.25, maxLean: 1.5, snap: Infinity, across: true },
   },
-  [PropKind.Stool]: furniture(PropKind.Stool, 0.97, 1.15),
+  [PropKind.Stool]: { ...furniture(PropKind.Stool, 0.97, 1.15), foot: { minSpeed: 1, launch: 1 } },
   [PropKind.ClubTable]: furniture(PropKind.ClubTable, 0.95, 1.0),
   [PropKind.Sofa]: furniture(PropKind.Sofa, 0.85, 0.8),
   [PropKind.Daybed]: furniture(PropKind.Daybed, 0.85, 0.75),
@@ -252,6 +262,10 @@ export const PROP_KINDS: Readonly<Record<PropKind, PropKindSpec>> = {
   [PropKind.Booth]: furniture(PropKind.Booth, 0.75, 0.45, { minSpeed: 3, damage: 3 }),
   [PropKind.Speaker]: furniture(PropKind.Speaker, 0.85, 0.7, { minSpeed: 2, damage: 2 }),
   [PropKind.Cabana]: cabana(),
+  // Indoor seats: a person walking into one pushes it over (the boxes are the pieces' footprints).
+  [PropKind.SeatChair]: { ...boxBody(0.5, 0.6, 1.0, 0.97, 1.2), foot: { minSpeed: 1, launch: 1 } },
+  [PropKind.SeatStool]: { ...boxBody(0.45, 0.47, 0.78, 0.97, 1.15), foot: { minSpeed: 1, launch: 1 } },
+  [PropKind.SeatArmchair]: { ...boxBody(0.8, 0.95, 1.0, 0.9, 0.8, { minSpeed: 1.5, damage: 0 }), foot: { minSpeed: 2.5, launch: 0.8 } },
   // Street furniture (sourced models, props/street/*: the boxes are their bounds).
   [PropKind.Bin]: boxBody(STREET.bin.w, STREET.bin.h, STREET.bin.d, 0.92, 1.0),
   // A hydrant is cast iron bolted to a main: it takes a real hit, and snaps off low.
@@ -311,6 +325,8 @@ export interface KnockableProp {
   x: number;
   z: number;
   yaw: number;
+  /** An indoor seat: the model it is drawn with and the height it is fitted to (m). */
+  seat?: { model: string; h: number };
 }
 
 /** A knocked prop: the tick it was hit and the horizontal push it took (m/s). */
@@ -354,6 +370,16 @@ export function knockableProps(layout: BlockLayout): KnockableProp[] {
   for (const f of streetFurniture(layout)) add(f.kind, f.x, f.z, f.yaw);
   for (const s of signalPoses(layout)) add(PropKind.Signal, s.x, s.z, s.yaw);
   for (const p of palmTrees(layout)) add(PropKind.Palm, p.x, p.z, p.yaw);
+  for (const f of looseSeats(layout)) out.push({ id: out.length, kind: SEAT_KIND[LOOSE_SEATS[f.kind]!.seat], x: f.x, z: f.z, yaw: f.yaw, seat: { model: LOOSE_SEATS[f.kind]!.model, h: f.h } });
+  return out;
+}
+
+const SEAT_KIND = { chair: PropKind.SeatChair, stool: PropKind.SeatStool, armchair: PropKind.SeatArmchair } as const;
+
+/** The loose chairs and stools in the houses and the bank this layout has, in a fixed order (the end of knockableProps). */
+export function looseSeats(layout: BlockLayout): HouseFurniture[] {
+  const out = housesIn(layout.buildings).flatMap((h) => h.loose);
+  if (layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open)) out.push(...BANK_LAYOUT.loose);
   return out;
 }
 

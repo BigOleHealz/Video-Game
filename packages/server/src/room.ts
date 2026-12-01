@@ -271,6 +271,8 @@ export class Room {
       const prop = this.sim.props.props[id]!;
       // Smashing the club's furniture scares the party: partiers near it run for the exits.
       if (isClubKind(prop.kind)) this.peds.alarm(prop.x, prop.z, CLUB_ALARM_RADIUS, this.tick);
+      // Someone on foot knocked it over: no damage to anyone.
+      if (!v) return;
       const damage = knockDamage(prop.kind, incoming);
       if (damage <= 0) return;
       this.combat.damageVehicle(v.id, damage, this.tick, 0, 'crash');
