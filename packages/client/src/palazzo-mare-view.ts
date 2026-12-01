@@ -4,6 +4,7 @@ import { houseAt, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, t
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, type Placement } from './interior-kit';
 import { addCourtyardStone, PalazzoCourtyardView } from './palazzo-courtyard';
+import { PalazzoParterreView } from './palazzo-parterre';
 import { drawPalazzoKitchen, kitchenBuilder, type PalazzoKitchenMaterials } from './palazzo-kitchen';
 import { shadowProxy, type CasterPart } from './shadow-casters';
 
@@ -332,6 +333,7 @@ export class PalazzoMareView {
   private readonly frames: THREE.InstancedMesh;
   private readonly glass: THREE.InstancedMesh;
   private readonly courtyard: PalazzoCourtyardView;
+  private readonly parterre: PalazzoParterreView;
   private interior: Interior | null = null;
   private pending = false;
   private woken = false;
@@ -404,6 +406,9 @@ export class PalazzoMareView {
     // The motor court's fountain water and statue, the topiary and the boxwood balls.
     this.courtyard = new PalazzoCourtyardView({ shadows: opts.shadows, lod: opts.lod, lean: opts.lean, assets, night: this.palette.night });
     this.group.add(this.courtyard.group);
+    // The parterre's boxwood, roses and beds (its urns are in the merged stone).
+    this.parterre = new PalazzoParterreView({ shadows: opts.shadows, lod: opts.lod, lean: opts.lean, assets });
+    this.group.add(this.parterre.group);
 
     // Door leaves, two per doorway: bronze-and-glass outside, walnut panels inside.
     for (const door of estate.house.doors) {
@@ -741,6 +746,7 @@ export class PalazzoMareView {
       this.interior = null;
     }
     if (!this.group.visible) return;
+    this.parterre.update(camera);
     let moved = false;
     for (const leaf of this.leaves) {
       const { door } = leaf;
@@ -914,6 +920,7 @@ export class PalazzoMareView {
   dispose(): void {
     this.disposed = true;
     this.courtyard.dispose();
+    this.parterre.dispose();
     if (this.interior) this.free(this.interior);
     this.interior = null;
     for (const o of this.owned) o.dispose();

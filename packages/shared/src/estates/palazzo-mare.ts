@@ -167,12 +167,25 @@ export const MARE_URNS: readonly { x: number; z: number }[] = [
   { x: 35.8, z: -447.0 },
 ];
 
-/** The parterre's pots (0.5 m terracotta, each holding a boxwood ball), as the layout below places them. */
-export const MARE_PARTERRE_POTS: readonly { x: number; z: number }[] = (() => {
-  const out: { x: number; z: number }[] = [];
-  for (let z = -476; z < -450 - 0.1; z += 4.4) for (const x of [57.4 + 1.5, 64.4 - 1.5]) out.push({ x, z: z + 1.8 });
+/**
+ * The parterre along the marina: two columns of box-edged beds, 3 m by 3.6 m, every 4.4 m from north to south, framed
+ * by clipped boxwood 0.45 m thick and 0.6 m tall, each with a stone urn holding a boxwood standard at its centre. The
+ * shared plan holds the colliders only; the client draws the boxwood, the urns and the planting (palazzo-parterre.ts).
+ */
+export const MARE_PARTERRE = { west: 57.4, east: 64.4, north: -476, south: -450, bedW: 3, bedD: 3.6, pitch: 4.4, hedge: 0.45, hedgeH: 0.6, urnR: 0.3, urnTop: 0.97 } as const;
+
+/** Each parterre bed's outer edges (the hedge's outside), north to south, west column then east. */
+export const MARE_PARTERRE_BEDS: readonly { x0: number; x1: number; z0: number; z1: number }[] = (() => {
+  const P = MARE_PARTERRE;
+  const out: { x0: number; x1: number; z0: number; z1: number }[] = [];
+  for (let z = P.north; z < P.south - 0.1; z += P.pitch) {
+    for (const x0 of [P.west, P.east - P.bedW]) out.push({ x0, x1: x0 + P.bedW, z0: z, z1: z + P.bedD });
+  }
   return out;
 })();
+
+/** The parterre's urns: one at the centre of each bed. */
+export const MARE_PARTERRE_POTS: readonly { x: number; z: number }[] = MARE_PARTERRE_BEDS.map((b) => ({ x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2 }));
 
 /** The motor court: a paved circle round the fountain, and the drive from the gate. */
 export const MARE_COURT = { x: 30, z: -450.6, r: 5.4, fountain: 2.0, gateWest: 27.6, gateEast: 32.4 } as const;
@@ -832,21 +845,18 @@ function buildGrounds(b: Builder): void {
     b.box('linen', cx - 1.15, cx + 1.15, cz - 0.95, cz + 0.95, 0.48, 0.62, false);
   }
 
-  // --- The parterre along the marina: box hedges in a knot pattern, gravel walks, a pergola walk on the shore.
-  const Pt = { west: 57.4, east: 64.4, north: -476, south: -450 };
+  // --- The parterre along the marina: box-edged beds on travertine walks, a pergola walk on the shore. The boxwood, the
+  // urns and the planting are the client's (palazzo-parterre.ts): here they are colliders.
+  const Pt = MARE_PARTERRE;
   b.box('pavers', Pt.west - 0.8, Pt.east + 0.8, Pt.north - 0.8, Pt.south + 0.8, 0, 0.04, false);
-  for (let z = Pt.north; z < Pt.south - 0.1; z += 4.4) {
-    for (const [x0, x1] of [
-      [Pt.west, Pt.west + 3],
-      [Pt.east - 3, Pt.east],
-    ] as const) {
-      b.box('hedge', x0, x1, z, z + 0.45, 0, 0.6, true);
-      b.box('hedge', x0, x1, z + 3.15, z + 3.6, 0, 0.6, true);
-      b.box('hedge', x0, x0 + 0.45, z + 0.45, z + 3.15, 0, 0.6, true);
-      b.box('hedge', x1 - 0.45, x1, z + 0.45, z + 3.15, 0, 0.6, true);
-      b.add({ mat: 'terracotta', shape: 'cyl', x: (x0 + x1) / 2, z: z + 1.8, w: 0.6, d: 0.6, bottom: 0, top: 0.5, solid: true, r: 0.3, r2: 0.22 });
-    }
+  for (const { x0, x1, z0, z1 } of MARE_PARTERRE_BEDS) {
+    const t = Pt.hedge;
+    b.box('none', x0, x1, z0, z0 + t, 0, Pt.hedgeH, true);
+    b.box('none', x0, x1, z1 - t, z1, 0, Pt.hedgeH, true);
+    b.box('none', x0, x0 + t, z0 + t, z1 - t, 0, Pt.hedgeH, true);
+    b.box('none', x1 - t, x1, z0 + t, z1 - t, 0, Pt.hedgeH, true);
   }
+  for (const { x, z } of MARE_PARTERRE_POTS) b.add({ mat: 'none', shape: 'cyl', x, z, w: Pt.urnR * 2, d: Pt.urnR * 2, bottom: 0, top: Pt.urnTop, solid: true, r: Pt.urnR, r2: Pt.urnR });
   // The pergola: travertine columns with teak beams along the shore, from the parterre up to the tempietto.
   const pergolaX = Lt.east - 1.8;
   for (let z = -451; z >= -478; z -= 3) {
@@ -869,11 +879,7 @@ function buildGrounds(b: Builder): void {
   b.add({ mat: 'bronze', shape: 'cyl', x: Tp.x, z: Tp.z, w: 0.3, d: 0.3, bottom: 0.32 + Tp.height + 0.55 + Tp.r * 0.85, top: 0.32 + Tp.height + 1.3 + Tp.r * 0.85, solid: false, r: 0.04, r2: 0.12 });
   b.add({ mat: 'bronze', shape: 'cyl', x: Tp.x, z: Tp.z, w: 1.2, d: 1.2, bottom: 0.32, top: 1.15, solid: true, r: 0.32, r2: 0.42 });
 
-  // Clipped hedges framing the motor court and lining the drive's lawns; urns on the court's corners.
-  for (const [x0, x1] of [
-    [Lt.west + 1.2, MARE_WING.west - 0.6],
-    [MARE_PAVILION.east + 0.6, Pt.west - 1.6],
-  ] as const) b.box('hedge', x0, x1, -452.4, -451.6, 0, 1.15, true);
+  // Urns on the motor court's corners.
   for (const { x: ux, z: uz } of MARE_URNS) {
     // A carved plinth, an urn and a boxwood topiary stand here: the client view draws them over this collider.
     b.box('none', ux - 0.4, ux + 0.4, uz - 0.4, uz + 0.4, 0, 0.75, true);
