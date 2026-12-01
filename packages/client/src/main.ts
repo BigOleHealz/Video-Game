@@ -1426,7 +1426,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           const craft = vid ? snapshot.vehicles.find((v) => v.id === vid) : undefined;
           if (!craft || !isAircraft(craft) || !aircraftGun(craft)) continue;
           const vel = airVelocity(craft);
-          (gunners ??= new Map()).set(shot.shooter, { gun: isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
+          (gunners ??= new Map()).set(shot.shooter, { id: shot.shooter, gun: isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
         }
       }
       // Tank crews firing the coax keep its own machine-gun sound, not the carbine's.
