@@ -10,6 +10,7 @@ import {
   CHEETAH,
   POLICE_LOOK,
   Buttons,
+  WEAPONS,
   CASINO_DOOR,
   MAX_CHUNKS_PER_SNAPSHOT,
   MAX_INPUTS_PER_TICK,
@@ -354,6 +355,12 @@ export class Room {
           post: (x, z, yaw, look, y) => this.peds.post(x, z, yaw, look, y),
           steer: (id, x, z, yaw) => this.peds.steer(id, x, z, yaw),
           isAlive: (id) => this.peds.isAlive(id),
+          postPartier: (x, z, yaw, look, y) => this.peds.postPartier(x, z, yaw, look, y),
+          stage: (id, x, z, yaw, speed, act, y, stance) => this.peds.stage(id, x, z, yaw, speed, act, y, stance),
+          fright: (id, tick) => this.peds.fright(id, tick),
+          where: (id) => this.peds.partierAt(id),
+          ground: (x, z) => this.sim.physics.roadAt(x, z),
+          players: () => this.sim.players.values(),
         })
       : null;
     this.volleyball = this.basketball
@@ -505,6 +512,8 @@ export class Room {
         const self: PlayerState = this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
         const unarmed = spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping ? Buttons.Reload : 0)) } : input, this.tick);
+        // A gun drawn (aimed or fired) inside the bank holds it up.
+        if (!unarmed && input.buttons & (Buttons.Aim | Buttons.Fire) && WEAPONS[this.combat.arms.get(player.id)?.weapon ?? -1]?.kind === 'gun') this.bank.holdUp(player.id, this.tick);
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;

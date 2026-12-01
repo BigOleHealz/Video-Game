@@ -1,17 +1,26 @@
 import {
   atAlarmPanel,
   atBankDesk,
+  atManager,
   atVaultDoor,
   BAG_CAPACITY,
   BankActionCode,
   CHARGE_DAMAGE,
   CHARGE_RADIUS,
+  DIAL_MISSES,
+  DIAL_RANGE,
+  DIAL_START,
+  DIAL_STEPS,
+  DIAL_TOLERANCE,
+  dialDistance,
   DRILL_JAMS,
   DRILL_TICKS,
   dropOffAt,
   ESCALATE_SECONDS,
   FUSE_SECONDS,
   GRAB_SECONDS,
+  HOLDUP_ALARM_SECONDS,
+  HOLDUP_CLEAR_SECONDS,
   HOSTAGE_SECONDS,
   inBankLobby,
   inBankRoom,
@@ -86,12 +95,20 @@ export class Bank {
   alarm = false;
   silent = false;
   hostages: Hostages = 'calm';
+  holdup = false;
+  keycard = 0;
+  dial = 0;
   /** Bumps on every change everyone sees, so flush only sends when something happened. */
   revision = 0;
 
   private opener = 0;
-  /** A quiet drill trips the alarm at this tick. */
-  private alarmAt = 0;
+  /** A quiet drill or a hold-up trips the alarm at this tick (never while it's Infinity). */
+  private alarmAt = Infinity;
+  /** The vault dial's combination, and the wrong tries so far. */
+  private combination: number[] = [];
+  private misses = 0;
+  /** Last tick a robber was inside during a hold-up. */
+  private holdupSeen = 0;
   private nextEscalation = 0;
   /** Last tick a robber was watching the lobby while the alarm sounded. */
   private lastWatched = 0;
@@ -115,7 +132,7 @@ export class Bank {
 
   /** True while the vault job has the alarm or the door to deal with. */
   get vaultActive(): boolean {
-    return this.vault === 'drilling' || this.vault === 'jammed' || this.vault === 'fuse' || this.vault === 'open';
+    return this.vault === 'drilling' || this.vault === 'jammed' || this.vault === 'fuse' || this.vault === 'open' || this.vault === 'dialing';
   }
 
   isInside(id: number): boolean {
@@ -130,6 +147,23 @@ export class Bank {
   /** A newly connected player gets the branch as it stands. */
   join(id: number): void {
     this.dirty.add(id);
+  }
+
+  /**
+   * A player aiming or firing a gun this tick. Inside the branch (not the vault) with no hold-up on, that's a hold-up:
+   * everyone gets down, and the silent alarm goes off HOLDUP_ALARM_SECONDS later unless the panel has been cut.
+   */
+  holdUp(id: number, tick: number): void {
+    if (this.holdup) return;
+    const p = this.sim.players.get(id);
+    if (!p || p.vehicle || isDead(p) || !inBankLobby(p.x, p.z)) return;
+    this.holdup = true;
+    this.holdupSeen = tick;
+    this.robbers.add(id);
+    this.lastWatched = tick;
+    this.report(id, tick, !this.alarm);
+    if (!this.silent && !this.alarm) this.alarmAt = Math.min(this.alarmAt, tick + HOLDUP_ALARM_SECONDS * SECOND);
+    this.revision++;
   }
 
   /** A prompt button. Each action checks where the player stands and what phase the job is in; anything else is ignored. */
@@ -154,8 +188,18 @@ export class Bank {
       case BankActionCode.Cut:
         if (!atAlarmPanel(p.x, p.z) || this.vault !== 'sealed' || this.silent || this.alarm) return;
         this.silent = true;
+        this.alarmAt = Infinity;
         this.robbers.add(id);
         this.revision++;
+        return;
+      case BankActionCode.Keycard:
+        if (!this.holdup || this.keycard || this.vault !== 'sealed' || !atManager(p.x, p.z)) return;
+        this.keycard = id;
+        this.robbers.add(id);
+        this.revision++;
+        return;
+      case BankActionCode.Dial:
+        this.turnDial(id, item, tick);
         return;
       case BankActionCode.Drill:
       case BankActionCode.Charge: {
@@ -199,6 +243,7 @@ export class Bank {
   }
 
   step(tick: number): void {
+    if (this.holdup) this.stepHoldup(tick);
     this.stepVault(tick);
     this.stepTeller(tick);
     this.stepHostages(tick);
@@ -214,6 +259,7 @@ export class Bank {
     if (value) this.hooks.spill(x, y, z, value, tick);
     this.clearBag(id);
     if (this.grabs.delete(id)) this.dirty.add(id);
+    this.dropKeycard(id);
   }
 
   /** A disconnect. The bag goes with them, as in the old game. */
@@ -221,6 +267,7 @@ export class Bank {
     if (this.claimant === id) this.endTeller('aborted', tick);
     this.clearBag(id);
     this.grabs.delete(id);
+    this.dropKeycard(id);
     this.crews.delete(id);
     this.pending.delete(id);
     this.robbers.delete(id);
@@ -252,12 +299,89 @@ export class Bank {
       alarm: this.alarm,
       silent: this.silent,
       hostages: this.hostages,
+      holdup: this.holdup,
+      keycard: this.keycard,
+      dial: this.dial,
       carriers: [...this.bags].map(([id, value]) => ({ id, value })),
     };
   }
 
   stateFor(id: number): BankStateMessage {
-    return { type: MessageType.BankState, revision: this.revision, ...this.view(), you: { bag: this.bag(id), bagging: this.grabs.get(id)?.item.id ?? -1 } };
+    return { type: MessageType.BankState, revision: this.revision, ...this.view(), you: { bag: this.bag(id), bagging: this.grabs.get(id)?.item.id ?? -1, dialTarget: this.dialTargetFor(id) } };
+  }
+
+  private dialTargetFor(id: number): number {
+    return this.vault === 'dialing' && this.keycard === id ? (this.combination[this.dial] ?? -1) : -1;
+  }
+
+  /** The keycard holder at the vault door: DIAL_START puts the card in, any other `item` is a number tried. */
+  private turnDial(id: number, item: number, tick: number): void {
+    const p = this.sim.players.get(id)!;
+    if (this.keycard !== id || !atVaultDoor(p.x, p.z)) return;
+    if (item === DIAL_START) {
+      if (this.vault !== 'sealed') return;
+      this.opener = id;
+      this.loot = 0;
+      this.drilled = 0;
+      this.dial = 0;
+      this.misses = 0;
+      this.method = 'dial';
+      // A combination of its own each time: the server's tick and the player, scrambled (not shared code, no RNG needed).
+      this.combination = Array.from({ length: DIAL_STEPS }, (_, i) => scramble(tick * 31 + id * 7 + i * 101) % DIAL_RANGE);
+      this.robbers.add(id);
+      this.lastWatched = tick;
+      this.report(id, tick, !this.alarm);
+      this.dirty.add(id);
+      this.setVault('dialing', 0);
+      return;
+    }
+    if (this.vault !== 'dialing' || item >= DIAL_RANGE) return;
+    const target = this.combination[this.dial]!;
+    if (dialDistance(item, target) <= DIAL_TOLERANCE) {
+      this.dial++;
+      this.dirty.add(id);
+      this.revision++;
+      if (this.dial >= DIAL_STEPS) this.openVault(tick);
+      return;
+    }
+    this.misses++;
+    if (this.misses >= DIAL_MISSES) this.soundAlarm(tick);
+  }
+
+  private dropKeycard(id: number): void {
+    if (this.keycard !== id) return;
+    this.keycard = 0;
+    // A dial half cracked resets: the card came out with them.
+    if (this.vault === 'dialing') {
+      this.dial = 0;
+      this.method = 'none';
+      this.setVault('sealed', 0);
+    }
+    this.revision++;
+  }
+
+  private stepHoldup(tick: number): void {
+    if (!this.alarm && tick >= this.alarmAt && !this.vaultActive) this.soundAlarm(tick);
+    if (tick % 15) return;
+    // Over once every robber has been gone a while and the vault isn't being worked.
+    if ([...this.robbers].some((id) => this.isInside(id))) this.holdupSeen = tick;
+    if (tick - this.holdupSeen < HOLDUP_CLEAR_SECONDS * SECOND || this.vaultActive || this.teller === 'alarm' || this.teller === 'handoff') return;
+    this.endHoldup();
+    if (this.alarm) {
+      this.alarm = false;
+      this.revision++;
+    }
+    this.pending.clear();
+  }
+
+  private endHoldup(): void {
+    this.alarmAt = Infinity;
+    if (!this.holdup && !this.keycard && !this.dial) return;
+    this.holdup = false;
+    this.keycard = 0;
+    this.dial = 0;
+    this.misses = 0;
+    this.revision++;
   }
 
   private stepTeller(tick: number): void {
@@ -288,6 +412,7 @@ export class Bank {
     switch (this.vault) {
       case 'sealed':
       case 'jammed':
+      case 'dialing':
         break;
       case 'drilling': {
         const total = this.drilled + (tick - this.drillSince);
@@ -317,6 +442,7 @@ export class Bank {
           this.pending.clear();
           this.robbers.clear();
           this.crews.clear();
+          this.endHoldup();
           this.setVault('locked', tick + VAULT_LOCK_SECONDS * SECOND);
         }
         break;
@@ -365,10 +491,10 @@ export class Bank {
 
   private stepHostages(tick: number): void {
     const tellerLoud = this.teller === 'alarm' || this.teller === 'handoff';
-    const loud = (this.vaultActive && this.alarm) || tellerLoud;
+    const loud = (this.vaultActive && this.alarm) || tellerLoud || this.holdup;
     if (!loud) {
       // Calm again once both jobs are over.
-      if (this.hostages !== 'calm' && !this.vaultActive && !tellerLoud) this.setHostages('calm');
+      if (this.hostages !== 'calm' && !this.vaultActive && !tellerLoud && !this.holdup) this.setHostages('calm');
       return;
     }
     if (this.hostages === 'calm') {
@@ -476,4 +602,15 @@ export class Bank {
     this.hostages = state;
     this.revision++;
   }
+}
+
+/** A 32-bit integer hash (Murmur3's finaliser): spreads nearby ticks across the dial. */
+function scramble(n: number): number {
+  let h = n >>> 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
 }

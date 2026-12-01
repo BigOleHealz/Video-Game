@@ -404,6 +404,11 @@ export const SEAT_CLIPS = ['drive', 'sit'] as const;
 export type SeatClip = (typeof SEAT_CLIPS)[number];
 /** Easing into and out of the seated clip, s (the time constant). */
 const SEAT_FADE = 0.08;
+/** The Beach Club party's clips (CMU mocap: dances, cheering, a drink, talking; and the sit), from their own set fetched near the club. */
+export const PARTY_CLIPS = ['twist', 'salsa', 'charleston', 'cheer', 'drink', 'chat', 'sit'] as const;
+export type PartyClip = (typeof PARTY_CLIPS)[number];
+/** Crossfade between party clips, and into and out of them, s (the time constant). */
+const PARTY_FADE = 0.25;
 
 export class Locomotion {
   private mixer: THREE.AnimationMixer;
@@ -584,6 +589,47 @@ export class Locomotion {
   seated: SeatClip | null = null;
   private seatClips: Map<SeatClip, THREE.AnimationAction> | null = null;
   private seatWeight = 0;
+
+  /**
+   * The party clips, from their own set fetched near the Beach Club; a set without them is ignored. While `party` names
+   * one, it owns the body standing still (walking off fades it out). `partyOffset` (s) and `partyRate` keep a crowd out
+   * of step with each other.
+   */
+  addPartyClips(clips: Map<string, THREE.AnimationClip>): void {
+    if (this.partyClips) return;
+    const found = PARTY_CLIPS.map((n) => [n, clips.get(n)] as const).filter((e): e is readonly [PartyClip, THREE.AnimationClip] => !!e[1]);
+    if (!found.length) return;
+    this.partyClips = new Map(found.map(([n, clip]) => {
+      const a = this.mixer.clipAction(clip);
+      a.play();
+      a.timeScale = 0; // timed by hand
+      a.setEffectiveWeight(0);
+      return [n, { action: a, weight: 0 }];
+    }));
+  }
+
+  /** True once the party clips are in. */
+  get hasParty(): boolean {
+    return this.partyClips !== null;
+  }
+
+  party: PartyClip | null = null;
+  partyOffset = 0;
+  partyRate = 1;
+  private partyClock = 0;
+  private partyClips: Map<PartyClip, { action: THREE.AnimationAction; weight: number }> | null = null;
+
+  /** How much of the body the party clips hold (0..1), e.g. for seating a body by its pelvis only once it sits. */
+  get partyWeight(): number {
+    let w = 0;
+    if (this.partyClips) for (const c of this.partyClips.values()) w += c.weight;
+    return Math.min(1, w);
+  }
+
+  /** How much the `sit` clip holds the body. */
+  get sitWeight(): number {
+    return this.partyClips?.get('sit')?.weight ?? 0;
+  }
 
   /** The strafing clips (STRAFES), from their own small set fetched with the jump clips; a set without them is ignored. */
   addStrafeClips(clips: Map<string, THREE.AnimationClip>, info: Record<string, ClipInfo>): void {
@@ -974,7 +1020,24 @@ export class Locomotion {
       sitting = this.seatWeight;
       for (const [name, a] of this.seatClips) a.setEffectiveWeight(name === this.seated || (target === 0 && a.getEffectiveWeight() > 0) ? sitting : 0);
     }
-    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - diving) * (1 - jumping) * (1 - shooting) * (1 - sitting) * (1 - ledging);
+    // At the party: the clip owns the body while they stand there, eased between clips and out as they walk off.
+    let partying = 0;
+    if (this.partyClips) {
+      this.partyClock += dt * this.partyRate;
+      const still = Math.max(0, 1 - this.speed / 0.6) * land * (1 - crouched) * (1 - sitting) * (1 - ledging);
+      const k = 1 - Math.exp(-dt / PARTY_FADE);
+      for (const [name, c] of this.partyClips) {
+        const target = name === this.party ? still : 0;
+        c.weight += (target - c.weight) * k;
+        if (Math.abs(target - c.weight) < 0.01) c.weight = target;
+        c.action.setEffectiveWeight(c.weight);
+        const length = c.action.getClip().duration;
+        c.action.time = (((this.partyClock + this.partyOffset) % length) + length) % length;
+        partying += c.weight;
+      }
+      partying = Math.min(1, partying);
+    }
+    const stand = (1 - crouched) * (1 - pulling) * (1 - punched) * (1 - diving) * (1 - jumping) * (1 - shooting) * (1 - sitting) * (1 - ledging) * (1 - partying);
     // Running one way while facing another (aiming): share the moving weight out between the forward gaits and the strafes.
     let forward = 1;
     if (this.strafes) {
