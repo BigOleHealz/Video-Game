@@ -1,5 +1,6 @@
 import { aircraftSpec, isAircraft } from './aircraft';
 import { boatSpec, isBoat } from './boat';
+import { isHumvee, isTank } from './armor';
 import { AIM_HEIGHT, aimRay, type Ray, Weapon } from './combat';
 import type { VehicleState } from './vehicle';
 import { WATER_LEVEL } from './water';
@@ -23,6 +24,9 @@ export const DRIVE_BY_BLIND = 0.4;
  */
 export function vehicleEye(v: Pick<VehicleState, 'model'>): number {
   if (isAircraft(v)) return aircraftSpec(v).eye;
+  // A tank's camera rides over its turret, a Humvee's over its tall roof.
+  if (isTank(v)) return 3.1;
+  if (isHumvee(v)) return 1.7;
   if (!isBoat(v)) return 1.2;
   const spec = boatSpec(v);
   return spec.centre - WATER_LEVEL + spec.halfHeight + 1.3;

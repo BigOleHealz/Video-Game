@@ -322,7 +322,7 @@ export function snapAircraft(v: VehicleState): void {
 function floorUnder(v: VehicleState, physics: PhysicsWorld | undefined, reach: number): { y: number; water: boolean } {
   if (!physics) return { y: 0, water: false };
   const from = v.y + 1;
-  const hit = physics.raycast(v.x, from, v.z, 0, -1, 0, reach + 1, v.id);
+  const hit = physics.raycast(v.x, from, v.z, 0, -1, 0, reach + 1, v.id, true);
   // To the millimetre, so a helicopter on its pad sits at 0 rather than a float's hair above it.
   if (hit && from - hit.t >= WATER_LEVEL - 0.05) return { y: Math.fround(Math.round((from - hit.t) * 1000) / 1000) || 0, water: false };
   return { y: WATER_LEVEL, water: true };

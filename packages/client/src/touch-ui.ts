@@ -11,7 +11,9 @@ const CSS = `
 .tc-btn.on{background:rgba(255,255,255,.4)}
 .tc-foot .tc-sprint,.tc-foot .tc-fire{display:flex}.tc-swim .tc-fire{display:none}.tc-swim .tc-dive,.tc-swim .tc-rise{display:flex}.tc-car .tc-gas,.tc-car .tc-brake,.tc-car .tc-drift{display:flex}.tc-ride .tc-rise{display:flex}.tc-ride.tc-board .tc-dive,.tc-ride.tc-board .tc-fire{display:flex}.tc-ride .tc-dive{bottom:calc(env(safe-area-inset-bottom) + 28px)}
 .tc-use,.tc-fs{display:flex}
-.tc-car.tc-driveby .tc-fire{display:flex;right:calc(env(safe-area-inset-right) + 30px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:64px;height:64px;font-size:11px}
+.tc-car.tc-tank .tc-scope{display:flex;right:calc(env(safe-area-inset-right) + 214px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:56px;height:56px}
+.tc-car.tc-driveby .tc-fire,.tc-car.tc-tank .tc-fire{display:flex;right:calc(env(safe-area-inset-right) + 30px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:64px;height:64px;font-size:11px}
+.tc-car.tc-tank .tc-fire{right:calc(env(safe-area-inset-right) + 200px);bottom:calc(env(safe-area-inset-bottom) + 100px);width:80px;height:80px;font-size:12px}
 .tc-foot .tc-jump,.tc-foot .tc-crouch,.tc-foot .tc-prone{display:flex}.tc-swim .tc-jump,.tc-swim .tc-crouch,.tc-swim .tc-prone{display:none}
 .tc-crouch{right:calc(env(safe-area-inset-right) + 190px);bottom:calc(env(safe-area-inset-bottom) + 106px);width:56px;height:56px;font-size:11px}
 .tc-prone{right:calc(env(safe-area-inset-right) + 192px);bottom:calc(env(safe-area-inset-bottom) + 176px);width:52px;height:52px;font-size:10px}
@@ -186,6 +188,7 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     layer.classList.toggle('tc-fly', state.flying);
     layer.classList.toggle('tc-jet', state.flying && state.jet);
     layer.classList.toggle('tc-armed', state.flying && state.gun);
+    layer.classList.toggle('tc-tank', state.driving && state.tank);
     layer.classList.toggle('tc-foot', !state.driving && !state.riding);
     layer.classList.toggle('tc-swim', !state.driving && !state.riding && state.swimming);
     layer.classList.toggle('tc-ride', state.riding);
@@ -198,12 +201,14 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     if (dive.textContent !== under) dive.textContent = under;
     use.textContent = state.useLabel || (state.driving ? 'EXIT' : 'ENTER');
     const w = state.weapon;
-    // Aiming switches off with a weapon you can't aim down (a melee weapon).
-    if (!w.scope) state.scope = false;
+    // Aiming switches off with a weapon you can't aim down (a melee weapon). In a tank the button is the machine gun.
+    if (!w.scope && !(state.driving && state.tank)) state.scope = false;
+    const scopeLabel = state.driving && state.tank ? 'MG' : 'AIM';
+    if (scope.textContent !== scopeLabel) scope.textContent = scopeLabel;
     layer.classList.toggle('tc-gun', !w.melee);
     layer.classList.toggle('tc-scoped', w.scope);
     scope.classList.toggle('on', state.scope);
-    fire.textContent = state.fireLabel || (state.driving ? 'SHOOT' : w.melee ? 'SWING' : 'FIRE');
+    fire.textContent = state.fireLabel || (state.driving && state.tank ? 'CANNON' : state.driving ? 'SHOOT' : w.melee ? 'SWING' : 'FIRE');
     layer.classList.toggle('tc-pass', !!state.reloadLabel);
     const again = state.flying ? 'GEAR' : state.reloadLabel || 'RELOAD';
     if (reload.textContent !== again) reload.textContent = again;

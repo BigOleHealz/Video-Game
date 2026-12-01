@@ -27,6 +27,8 @@ import {
   type VehicleState,
   POLICE_LOOK,
   carOverlap,
+  isAircraft,
+  airborne,
 } from '@game/shared';
 import { PED_LOOKS } from './pedestrians';
 import { POLICE_LOOKS } from './police';
@@ -774,7 +776,7 @@ export class Traffic {
     };
     for (const o of this.sim.vehicles.values()) {
       // Aircraft in the sky are no obstacle on the road.
-      if (o.id === self || o.id === skip || (ignoreTraffic && this.drivers.has(o.id)) || o.vy !== undefined) continue;
+      if (o.id === self || o.id === skip || (ignoreTraffic && this.drivers.has(o.id)) || (isAircraft(o) && airborne(o))) continue;
       consider(o.x, o.z, CHEETAH.halfLength, CHEETAH.halfWidth, o.id);
     }
     for (const p of this.sim.players.values()) {

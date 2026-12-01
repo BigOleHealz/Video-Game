@@ -87,7 +87,8 @@ export interface BlockLayout {
   sidewalk: number;
   buildings: Footprint[];
   spawn: Pose;
-  vehicles: Pose[];
+  /** Parked land vehicles; `model` (VehicleModel) for a Humvee or a tank, else a car. */
+  vehicles: (Pose & { model?: number })[];
   /** Boats moored in the bay (water.ts). */
   boats?: Mooring[];
   /** Aircraft parked at the military base (aircraft.ts; `model` is the VehicleModel, from 7). */

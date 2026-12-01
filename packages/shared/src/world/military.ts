@@ -1,8 +1,8 @@
 import type { StaticBox } from '../casino/geometry';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Road } from './block';
+import { VehicleModel } from '../boat';
 import { CITY, HARBOR_KEY, HARBOR_STREETS_Z } from './city';
 import { ROAD_WIDTH } from './mainland';
-import { VehicleModel } from '../boat';
 
 /**
  * The military island (M5), west of Harbor Key, as in reference/map/world-map.json: a base with a north-south airstrip
@@ -203,6 +203,14 @@ export const FLAGPOLE = { x: -172.5, z: -194, h: 12 } as const;
 export const WINDSOCK = { x: -216, z: -214, h: 6 } as const;
 /** The motor pool's open canopy: steel columns along its long sides under a flat roof. */
 export const MOTOR_CANOPY = { west: -204, east: -190, north: -174, south: -144, h: 5, columns: 4 } as const;
+/**
+ * The motor pool's vehicles: three Humvees nose-out in the canopy's east bays (every other 4 m bay, so a driver's
+ * door has room), facing the spine road, and the tank on the open lot south of the canopy, facing the road too.
+ */
+export const MOTOR_POOL_VEHICLES: readonly { x: number; z: number; yaw: number; model: number }[] = [
+  ...[-171, -163, -155].map((z) => ({ x: MOTOR_CANOPY.east - 3.75, z, yaw: -Math.PI / 2, model: VehicleModel.Humvee })),
+  { x: -197, z: -139.5, yaw: -Math.PI / 2, model: VehicleModel.Tank },
+];
 /** Floodlight masts lighting the apron, the pads, the motor pool and the gate. */
 export const FLOODLIGHTS: readonly { x: number; z: number; yaw: number }[] = [
   { x: -207, z: -318, yaw: Math.PI / 2 },
@@ -267,6 +275,8 @@ export const CITY_WITH_BASE: BlockLayout = {
   lands: LANDS,
   roads: ROADS,
   buildings: BUILDINGS,
+  // The city's cars keep their ids (1 up); the motor pool's follow.
+  vehicles: [...CITY.vehicles, ...MOTOR_POOL_VEHICLES],
   aircraft: [...BASE_AIRCRAFT],
   // The city's lamps, and the street lamps along the base road's new length and the spine road (curbLamps keeps
   // them off the bridges and building fronts).

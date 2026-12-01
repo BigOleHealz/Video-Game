@@ -5,7 +5,7 @@ import { isJumping, stepJump, tryJump } from './jump';
 import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
-import { poolSurfaceAt } from './leisure/beach-club';
+import { poolSurfaceAt } from './pools';
 import { onLand } from './world/block';
 import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';
@@ -18,7 +18,12 @@ import { stepFuel } from './fuel';
 import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
-import { carSpec, carSubmerged, CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
+import { SHOWROOM_CARS, TURNTABLE, turnOnTable, turntableAt } from './casino/terrace';
+import { PALMA_QUAY } from './world/resort';
+import { isArmor, isTank } from './armor';
+import { stepTank } from './tank';
+import type { SlamHandler } from './tumble';
+import { carSpec, carSubmerged, CHEETAH, createVehicle, exitPoint, landShape, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
 import { bailVelocity } from './bail';
 import { clearStance, stanceBusy, stepStance } from './stance';
 import { knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, PropKind } from './props';
@@ -33,6 +38,19 @@ const FLY_BUTTONS = { rise: Buttons.Rise, dive: Buttons.Dive, nozzle: Buttons.Sw
 
 /** Impact speed (m/s, into the wall) that breaks a wall panel. A parked-speed nudge doesn't. */
 export const BREAK_SPEED = 6;
+/** A tank breaks walls from this speed (m/s): it pushes through them at a crawl. */
+export const TANK_BREAK_SPEED = 1.2;
+
+/** A land vehicle parked at a pose: a car, or the Humvee or tank its pose names. */
+function createLand(id: number, pose: Pose & { model?: number }): VehicleState {
+  const v = createVehicle(id, pose.x, pose.z, pose.yaw);
+  if (pose.model && isArmor(pose)) v.model = pose.model;
+  if (isTank(v)) {
+    v.turret = 0;
+    v.gun = 0;
+  }
+  return v;
+}
 
 const IDLE = { throttle: 0, steer: 0 } as const;
 /** Below this with the stick let go, a walker has stopped (the exponential slow-down never quite reaches zero). */
@@ -110,6 +128,8 @@ export class Simulation {
   onCrash?: CrashHandler;
   /** Server only: one car hitting another (traffic lets go of a car that's knocked hard). */
   onBump?: BumpHandler;
+  /** Server only: a thrown car slamming into the ground on a corner (tumble.ts), for damage and dents. */
+  onSlam?: SlamHandler;
   /** Skateboards and bicycles, by id. The server owns them; the client mirrors them to predict getting on. */
   readonly rides = new Map<number, Ride>();
   /** Server only: a rider's landings, grinds and bails, for the skate park's scoring and knockdowns. */
@@ -131,6 +151,7 @@ export class Simulation {
     crash: (v, incoming, nx, nz, contact) => this.onCrash?.(v, incoming, nx, nz, contact),
     vehicle: (id) => this.vehicles.get(id),
     bump: (v, other, closing, nx, nz, contact) => this.onBump?.(v, other, closing, nx, nz, contact),
+    slam: (v, speed, corner) => this.onSlam?.(v, speed, corner),
     propWall: (id) => PROP_KINDS[this.props.props[id]?.kind ?? PropKind.Lounger].wallHit ?? 1,
   };
 
@@ -179,8 +200,9 @@ export class Simulation {
 
   /** A car hitting a wall fast enough breaks the panels around the impact (and whatever they held up). */
   private impact: ImpactHandler = (v, hit, incoming) => {
-    if (incoming < BREAK_SPEED) return false;
-    const reach = CHEETAH.halfLength * 0.9;
+    // A tank rolls through walls at a walking pace.
+    if (incoming < (isTank(v) ? TANK_BREAK_SPEED : BREAK_SPEED)) return false;
+    const reach = landShape(v).halfLength * 0.9;
     const radius = 0.8 + incoming * 0.06;
     const near = this.destruction.near(v.x - hit.nx * reach, 0.9, v.z - hit.nz * reach, radius);
     this.breakChunks([hit.chunk, ...near]);
@@ -274,7 +296,7 @@ export class Simulation {
   spawnVehicles(): void {
     this.layout.vehicles.forEach((pose, i) => {
       this.spawns.set(i + 1, pose);
-      this.setVehicle(createVehicle(i + 1, pose.x, pose.z, pose.yaw));
+      this.setVehicle(createLand(i + 1, pose));
     });
     (this.layout.boats ?? []).forEach((pose, i) => {
       const id = BOAT_ID_BASE + i;
@@ -287,6 +309,13 @@ export class Simulation {
       this.spawns.set(id, { ...pose, model: pose.model ?? 0 });
       this.setVehicle(createAircraft(id, pose.x, pose.z, pose.yaw, pose.model ?? 0, this.physics.carGround(pose.x, pose.z).y));
     });
+    // The casino terrace's turntable supercars, where the layout has the resort quay.
+    if (this.layout.lands.some((l) => l.name === PALMA_QUAY.name)) {
+      for (const c of SHOWROOM_CARS) {
+        this.spawns.set(c.id, { x: c.x, z: c.z, yaw: c.yaw });
+        this.setVehicle(createVehicle(c.id, c.x, c.z, c.yaw));
+      }
+    }
   }
 
   /** One more car parked at `pose`, after the layout's (it respawns there like theirs). Returns its id. */
@@ -304,7 +333,7 @@ export class Simulation {
     const at = this.spawns.get(id);
     if (!at) return undefined;
     if (at.model && isAircraft(at)) return createAircraft(id, at.x, at.z, at.yaw, at.model, this.physics.carGround(at.x, at.z).y);
-    return at.model ? createBoat(id, at.x, at.z, at.yaw, at.model) : createVehicle(id, at.x, at.z, at.yaw);
+    return at.model && !isArmor(at) ? createBoat(id, at.x, at.z, at.yaw, at.model) : createLand(id, at);
   }
 
   /** Adds or overwrites a vehicle (spawn, or a snapshot on the client). */
@@ -324,7 +353,7 @@ export class Simulation {
         const spec = boatSpec(v);
         this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
       } else {
-        this.physics.addBox(v.id, CHEETAH, v.x, v.z, v.yaw);
+        this.physics.addBox(v.id, landShape(v), v.x, v.z, v.yaw);
         // Spawned on a bridge or a beach: on its deck or the sand.
         this.vehicles.get(v.id)!.y = Math.fround(this.physics.carGround(v.x, v.z).y);
       }
@@ -339,6 +368,7 @@ export class Simulation {
   /** Server only: one driving step for a car or boat an AI controls (police cruisers and patrol boats), with the same physics and contacts as a player's. */
   driveAI(v: VehicleState, input: { throttle: number; steer: number; handbrake?: boolean }, dt: number): void {
     if (isBoat(v)) stepBoat(v, { throttle: input.throttle, steer: input.steer }, dt, this.physics, this.hooks);
+    else if (isTank(v)) stepTank(v, { throttle: input.throttle, steer: input.steer }, dt, this.physics, this.hooks);
     else stepVehicle(v, { throttle: input.throttle, steer: input.steer, handbrake: !!input.handbrake }, dt, this.physics, this.hooks);
   }
 
@@ -476,6 +506,18 @@ export class Simulation {
       p.yaw = v.yaw;
       return;
     }
+    if (v && v.driver === id && isTank(v)) {
+      stepTank(v, { throttle: -input.moveZ, steer: input.moveX, aimYaw: input.yaw, aimPitch: input.pitch ?? 0 }, dt, this.physics, this.hooks);
+      stepFuel(v, -input.moveZ, dt);
+      if (carSubmerged(v)) return this.toggleVehicle(id, p);
+      p.x = v.x;
+      p.y = v.y;
+      p.z = v.z;
+      p.vx = -Math.sin(v.yaw) * v.speed;
+      p.vz = -Math.cos(v.yaw) * v.speed;
+      p.yaw = v.yaw;
+      return;
+    }
     if (v && v.driver === id) {
       stepVehicle(v, { throttle: -input.moveZ, steer: input.moveX, handbrake: (input.buttons & Buttons.Handbrake) !== 0 }, dt, this.physics, this.hooks);
       stepFuel(v, -input.moveZ, dt);
@@ -500,10 +542,14 @@ export class Simulation {
     breathe(p, dt);
     // Wading on a beach or in the Beach Club's pool: slower the deeper the water.
     const next = stepPlayer(p, walk, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL), low.speed);
-    const resolved = this.physics.moveCharacter(id, next.x - p.x, next.z - p.z);
-    // Velocity follows what actually happened, so walking into a wall doesn't build speed.
-    p.vx = (resolved.x - p.x) / dt;
-    p.vz = (resolved.z - p.z) / dt;
+    // Standing on a casino turntable: carried round with it (the walk is on top of the turn).
+    const table = Math.abs(p.y - TURNTABLE.height) < 0.05 ? turntableAt(p.x, p.z) : undefined;
+    const carried = table ? turnOnTable(table, p.x, p.z, dt) : undefined;
+    const resolved = this.physics.moveCharacter(id, next.x - p.x + (carried ? carried.x - p.x : 0), next.z - p.z + (carried ? carried.z - p.z : 0));
+    // Velocity follows what actually happened, so walking into a wall doesn't build speed. (Less the turntable's carry,
+    // which isn't their own speed and would otherwise feed back into the next step.)
+    p.vx = (resolved.x - p.x - (carried ? carried.x - p.x : 0)) / dt;
+    p.vz = (resolved.z - p.z - (carried ? carried.z - p.z : 0)) / dt;
     // Coming to rest: settle at once. Otherwise the controller's few millimetres of skin and ground snap read back as
     // speed and feed the next step, and an idle player creeps along for good (out of reach of a safe dial mid-crack).
     if (!input.moveX && !input.moveZ && Math.hypot(p.vx, p.vz) < REST_SPEED) p.vx = p.vz = 0;
@@ -553,8 +599,27 @@ export class Simulation {
       if (v.wrecked && (isBoat(v) || !vehicleActive(v))) continue;
       if (isBoat(v)) {
         if (boatActive(v)) stepBoat(v, IDLE, dt, this.physics, this.hooks);
-      } else if (vehicleActive(v) || (this.leavesMoving && this.physics.carGround(v.x, v.z).y !== v.y)) stepVehicle(v, IDLE, dt, this.physics, this.hooks);
+      } else if (vehicleActive(v) || (this.leavesMoving && this.physics.carGround(v.x, v.z).y !== v.y)) {
+        if (isTank(v)) stepTank(v, IDLE, dt, this.physics, this.hooks);
+        else stepVehicle(v, IDLE, dt, this.physics, this.hooks);
+      } else if (!v.wrecked) this.turnParked(v, dt);
     }
+  }
+
+  /**
+   * A car parked on a casino turntable turns with it. Only one standing near the middle: a car left across the rim
+   * would swing its tail through whatever is beside the table.
+   */
+  private turnParked(v: VehicleState, dt: number): void {
+    const t = turntableAt(v.x, v.z);
+    if (!t || Math.hypot(v.x - t.x, v.z - t.z) > t.radius * 0.4) return;
+    const at = turnOnTable(t, v.x, v.z, dt);
+    v.x = at.x;
+    v.z = at.z;
+    v.yaw += TURNTABLE.spin * dt;
+    if (v.yaw > Math.PI) v.yaw -= Math.PI * 2;
+    v.y = this.physics.carGround(v.x, v.z).y;
+    this.physics.placeBox(v.id, v.x, v.z, v.yaw);
   }
 
   /**
@@ -616,8 +681,8 @@ export class Simulation {
       // aircraft only standing on the ground beside them.
       const air = isAircraft(v);
       if (air && (airborne(v) || Math.abs(v.y - p.y) > 1.5)) continue;
-      const d = isBoat(v) ? hullDistance(v, p.x, p.z) : air ? aircraftDistance(v, p.x, p.z) : Math.hypot(v.x - p.x, v.z - p.z) - CHEETAH.halfLength;
-      const reach = isBoat(v) ? boatSpec(v).boardRange : air ? aircraftSpec(v).boardRange : CHEETAH.boardRange;
+      const d = isBoat(v) ? hullDistance(v, p.x, p.z) : air ? aircraftDistance(v, p.x, p.z) : Math.hypot(v.x - p.x, v.z - p.z) - landShape(v).halfLength;
+      const reach = isBoat(v) ? boatSpec(v).boardRange : air ? aircraftSpec(v).boardRange : landShape(v).boardRange;
       if (d > reach || (!isBoat(v) && inWater(p))) continue;
       if (d < bestDistance) {
         best = v;
