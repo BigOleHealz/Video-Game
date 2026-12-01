@@ -8,6 +8,7 @@ import { quantYaw, yawFrom } from './net/codec';
 import type { Ray, WeaponDef } from './combat';
 import { RocketKind } from './rockets';
 import { flareLoad } from './flares';
+import { APACHE_HULL, BLACK_HAWK_HULL, F35B_HULL } from './aircraft-hulls';
 
 /**
  * Military aircraft flown by players (the military rooms' base): an AH-64 Apache attack helicopter, a UH-60 Black
@@ -53,8 +54,12 @@ export interface AircraftSpec {
   halfHeight: number;
   halfLength: number;
   centre: number;
-  /** Half width (m) of the part of the body people can't walk through, when it is narrower than the box (the jet's wings). */
-  walkHalfWidth?: number;
+  /**
+   * The body's collision shape: convex hulls fitted to the model (aircraft-hulls.ts, model frame, wheels on y = 0).
+   * People, cars, shots and the aircraft's own flight meet this, not the box: the box above is the rough bounds that
+   * boarding, exits and run-overs measure from.
+   */
+  hull: readonly (readonly number[])[];
   /** Mass (kg), for cars that run into it on the ground. */
   mass: number;
   /** Main rotor radius and its height over the origin (helicopters). */
@@ -98,6 +103,7 @@ export const APACHE: AircraftSpec = {
   halfHeight: 1.45,
   halfLength: 7.4,
   centre: 1.95,
+  hull: APACHE_HULL,
   mass: 6800,
   rotorRadius: 7.3,
   rotorY: 4.4,
@@ -111,7 +117,7 @@ export const APACHE: AircraftSpec = {
   handling: { disc: 1.8, pedal: 2.6, cyclic: 0.5, hover: 18 },
   toughness: 0.35,
   boardRange: 2.4,
-  exitSide: 1.2,
+  exitSide: 2.0,
   eye: 3.2,
   safeLanding: 5,
 };
@@ -124,6 +130,7 @@ export const BLACK_HAWK: AircraftSpec = {
   halfHeight: 1.5,
   halfLength: 7.9,
   centre: 2.0,
+  hull: BLACK_HAWK_HULL,
   mass: 7700,
   rotorRadius: 8.2,
   rotorY: 4.6,
@@ -137,7 +144,7 @@ export const BLACK_HAWK: AircraftSpec = {
   handling: { disc: 1.4, pedal: 2.1, cyclic: 0.4, hover: 16 },
   toughness: 0.55,
   boardRange: 2.6,
-  exitSide: 1.3,
+  exitSide: 2.5,
   eye: 3.4,
   safeLanding: 5.5,
 };
@@ -146,14 +153,12 @@ export const BLACK_HAWK: AircraftSpec = {
 export const F35B: AircraftSpec = {
   kind: 'jet',
   name: 'F-35B Lightning II',
-  // The fuselage and the inner wings (the span is 10.7 m): one box can't follow a delta, and a full-span one would
-  // keep people a wing's length from the cockpit.
+  // The fuselage and the inner wings (the span is 10.7 m), for boarding and exits; the body itself is the hull.
   halfWidth: 3,
   halfHeight: 1.15,
   halfLength: 7.8,
   centre: 2.25,
-  // The fuselage and the gear's track: people walk up to it and under the wings.
-  walkHalfWidth: 1.7,
+  hull: F35B_HULL,
   mass: 14700,
   rotorRadius: 0,
   rotorY: 0,
