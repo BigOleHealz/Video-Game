@@ -2,6 +2,7 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { rubbleBox, rubbleHull, type Chunk } from './destruction';
 import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
 import { luceroStatics } from './world/club-interior';
+import { CAFE, cafeStatics } from './world/lantern-cafe';
 import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
 import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turntableAt, TURNTABLES } from './casino/terrace';
 import { PALMA_QUAY } from './world/resort';
@@ -269,6 +270,8 @@ export class PhysicsWorld {
     for (const house of housesIn(layout.buildings)) for (const b of houseStatics(house)) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The walk-in bank on Harbor Key (where the layout has it): walls, glass, counter, vault and furniture. Its vault
     // door (below) is shut until the vault opens.
+    // Caffè Lanterna: its walls, glass, counters, tables and planters, where the layout has Lantern Point's café.
+    if (layout.buildings.some((b) => b.id === CAFE.id && b.open)) for (const b of cafeStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     this.hasBank = layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open);
     if (this.hasBank) for (const b of bankStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Harbor Key Market's counters, where the layout has the market halls.

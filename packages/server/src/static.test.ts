@@ -70,5 +70,8 @@ describe('static client', () => {
   it('keeps hashed files immutable and the manifest revalidated', () => {
     expect(cacheControl('/assets/index-abc.js')).toContain('immutable');
     expect(cacheControl('/game-assets/manifest.json')).toBe('no-cache');
+    // The offline cache's worker and its file list keep one name: browsers must revalidate them (client src/offline).
+    expect(cacheControl('/offline-sw.js')).toBe('no-cache');
+    expect(cacheControl('/offline-bundle.json')).toBe('no-cache');
   });
 });
