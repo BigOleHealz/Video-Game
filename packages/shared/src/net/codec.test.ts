@@ -371,6 +371,17 @@ describe('codec', () => {
     expect(decoded.type === MessageType.Snapshot && decoded.players[0]?.owned).toBe(0x81ff);
   });
 
+  it('carries drunkenness and the glass in hand, and the bar messages', () => {
+    const player = { id: 3, x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 5, reloading: false, down: false, drunk: 64, drinking: true };
+    const sober = { id: 4, x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 5, reloading: false, down: false };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [player, sober, { ...sober, id: 5, drunk: 100 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('not a snapshot');
+    expect(decoded.players.map((p) => [p.drunk, p.drinking])).toEqual([[64, true], [undefined, undefined], [100, undefined]]);
+    expect(decode(encode({ type: MessageType.DrinkAction, bar: 1 }))).toEqual({ type: MessageType.DrinkAction, bar: 1 });
+    expect(decode(encode({ type: MessageType.DrinkState, notice: 2, noticeSeq: 7 }))).toEqual({ type: MessageType.DrinkState, notice: 2, noticeSeq: 7 });
+    expect(() => decode(encode({ type: MessageType.DrinkAction, bar: 9 }))).toThrow(ProtocolError);
+  });
+
   it('carries the dive button (above the first byte of buttons)', () => {
     const decoded = decode(encode({ type: MessageType.Input, inputs: [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: 1 << 8 | 1 << 7 }] }));
     expect(decoded.type === MessageType.Input && decoded.inputs[0]?.buttons).toBe(1 << 8 | 1 << 7);
