@@ -65,3 +65,25 @@ describe('TouchState', () => {
     expect(t.takeLook()).toEqual({ dx: 0, dy: 0 });
   });
 });
+
+describe('touch controls in an aircraft', () => {
+  it('CLIMB and DESCEND hold, SHOOT fires the gun and ROCKETS the rockets; the car pedals do nothing', () => {
+    const t = new TouchState();
+    t.driving = t.flying = t.gun = true;
+    t.rise = true;
+    expect(t.axes().buttons & Buttons.Rise).toBeTruthy();
+    t.rise = false;
+    t.dive = true;
+    t.fire = true;
+    t.sprint = true;
+    const b = t.axes().buttons;
+    expect(b & Buttons.Dive).toBeTruthy();
+    expect(b & Buttons.Fire).toBeTruthy();
+    expect(b & Buttons.Aim).toBeTruthy();
+    t.gas = true;
+    expect(t.axes().moveZ).toBe(0);
+    // The Black Hawk has no gun: SHOOT does nothing.
+    t.gun = false;
+    expect(t.axes().buttons & (Buttons.Fire | Buttons.Aim)).toBe(0);
+  });
+});

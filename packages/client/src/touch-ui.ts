@@ -33,6 +33,11 @@ const CSS = `
 .tc-foot .tc-switch{display:flex}.tc-foot.tc-gun .tc-reload,.tc-foot.tc-pass .tc-reload{display:flex}.tc-foot.tc-scoped .tc-scope{display:flex}
 .tc-map{left:calc(env(safe-area-inset-left) + 12px);top:calc(env(safe-area-inset-top) + 12px + var(--mm,134px));width:auto;height:30px;padding:0 14px;border-radius:15px;font-size:12px;letter-spacing:.06em;display:flex}
 .tc-fs{top:calc(env(safe-area-inset-top) + 12px);right:calc(env(safe-area-inset-right) + 12px);width:44px;height:44px;font-size:18px}
+.tc-car.tc-fly .tc-gas,.tc-car.tc-fly .tc-brake,.tc-car.tc-fly .tc-drift{display:none}.tc-car.tc-fly .tc-rise,.tc-car.tc-fly .tc-dive{display:flex}
+.tc-car.tc-fly.tc-armed .tc-fire{display:flex;right:calc(env(safe-area-inset-right) + 30px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:64px;height:64px;font-size:11px}
+.tc-car.tc-fly.tc-armed .tc-sprint{display:flex;font-size:11px}
+.tc-car.tc-fly.tc-jet .tc-switch,.tc-car.tc-fly.tc-jet .tc-reload{display:flex}
+.tc-fly .tc-switch{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 28px)}.tc-fly .tc-reload{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 196px)}
 .tc-rotate{position:fixed;inset:0;z-index:20;background:#0b0d10;color:#fff;font:600 18px system-ui,sans-serif;display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
 @media (orientation:portrait){.tc-rotate{display:flex}}
 `;
@@ -179,7 +184,10 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   // Keep the car/foot button sets in step with the game.
   const sync = window.setInterval(() => {
     layer.classList.toggle('tc-car', state.driving);
-    layer.classList.toggle('tc-driveby', state.driving && state.driveBy);
+    layer.classList.toggle('tc-driveby', state.driving && state.driveBy && !state.flying);
+    layer.classList.toggle('tc-fly', state.flying);
+    layer.classList.toggle('tc-jet', state.flying && state.jet);
+    layer.classList.toggle('tc-armed', state.flying && state.gun);
     layer.classList.toggle('tc-tank', state.driving && state.tank);
     layer.classList.toggle('tc-foot', !state.driving && !state.riding);
     layer.classList.toggle('tc-swim', !state.driving && !state.riding && state.swimming);
@@ -187,9 +195,9 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     layer.classList.toggle('tc-board', state.riding && state.board);
     crouch.classList.toggle('low', state.stance === 1);
     prone.classList.toggle('low', state.stance === 2);
-    const ride = state.riding ? (state.board ? 'OLLIE' : 'HOP') : 'RISE';
+    const ride = state.flying ? 'CLIMB' : state.riding ? (state.board ? 'OLLIE' : 'HOP') : 'RISE';
     if (rise.textContent !== ride) rise.textContent = ride;
-    const under = state.riding ? 'SHOVE' : 'DIVE';
+    const under = state.flying ? 'DESCEND' : state.riding ? 'SHOVE' : 'DIVE';
     if (dive.textContent !== under) dive.textContent = under;
     use.textContent = state.useLabel || (state.driving ? 'EXIT' : 'ENTER');
     const w = state.weapon;
@@ -202,9 +210,11 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     scope.classList.toggle('on', state.scope);
     fire.textContent = state.fireLabel || (state.driving && state.tank ? 'CANNON' : state.driving ? 'SHOOT' : w.melee ? 'SWING' : 'FIRE');
     layer.classList.toggle('tc-pass', !!state.reloadLabel);
-    const again = state.reloadLabel || 'RELOAD';
+    const again = state.flying ? 'GEAR' : state.reloadLabel || 'RELOAD';
     if (reload.textContent !== again) reload.textContent = again;
-    const label = w.name.toUpperCase() || 'WEAPON';
+    const sprintLabel = state.flying ? (state.jet ? 'MISSILE' : 'ROCKETS') : 'SPRINT';
+    if (sprint.textContent !== sprintLabel) sprint.textContent = sprintLabel;
+    const label = state.flying ? 'HOVER' : w.name.toUpperCase() || 'WEAPON';
     if (swap.textContent !== label) swap.textContent = label;
   }, 100);
   cleanups.push(() => clearInterval(sync));
