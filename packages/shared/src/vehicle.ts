@@ -254,6 +254,41 @@ export const CHEETAH = {
   boardRange: 2.6,
 } as const;
 
+/** How far round a person's middle counts as them (m): a car's footprint grown by this is where it touches them. */
+export const PERSON_RADIUS = 0.3;
+
+/**
+ * The shortest move (world x, z) that takes someone standing at (x, z) out of a car's footprint grown by `r`, or null
+ * when they're clear of it. They leave by the nearer side or by the end the car is driving toward (`speed` < 0 is
+ * reversing), never by its trailing end: that would put a person the car just struck behind it, as if it had driven
+ * through them. With `anyEnd` (a car at a standstill) either end will do.
+ */
+export function carFootprintExit(
+  car: { x: number; z: number; yaw: number; speed: number },
+  x: number,
+  z: number,
+  r = PERSON_RADIUS,
+  anyEnd = false,
+): { x: number; z: number } | null {
+  const fx = -Math.sin(car.yaw);
+  const fz = -Math.cos(car.yaw);
+  const dx = x - car.x;
+  const dz = z - car.z;
+  const along = dx * fx + dz * fz;
+  const side = dx * -fz + dz * fx;
+  const ha = CHEETAH.halfLength + r;
+  const hs = CHEETAH.halfWidth + r;
+  if (along >= ha || along <= -ha || side >= hs || side <= -hs) return null;
+  // A hair past the edge, so the next test finds them clear.
+  const skin = 0.01;
+  const ahead = car.speed < 0 ? -1 : 1;
+  let da = ahead * (ha + skin) - along;
+  if (anyEnd && Math.abs(-ahead * (ha + skin) - along) < Math.abs(da)) da = -ahead * (ha + skin) - along;
+  const dl = (side >= 0 ? hs + skin : -hs - skin) - side;
+  if (Math.abs(dl) < Math.abs(da)) return { x: -fz * dl, z: fx * dl };
+  return { x: fx * da, z: fz * da };
+}
+
 /**
  * What differs between the cars on the road: weight, power, brakes and top speed. Every car shares the Cheetah's
  * footprint, tyres and suspension (the traffic models are fitted to its box), so the spec is what you feel at the pedals.

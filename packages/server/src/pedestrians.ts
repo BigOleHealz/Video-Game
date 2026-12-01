@@ -4,11 +4,16 @@ import {
   parkWalks,
   VENDOR,
   CHEETAH,
+  carFootprintExit,
+  isAircraft,
+  isBoat,
   isDead,
   createRng,
   POLICE_LOOK,
   BANK_PED_ID_BASE,
   PED_HEALTH,
+  PERSON_RADIUS,
+  RUNOVER_SPEED,
   PED_ID_BASE,
   PED_RUN_SPEED,
   PED_WALK_SPEED,
@@ -30,6 +35,10 @@ import { POLICE_LOOKS } from './police';
 
 /** A car's half width, for reaching its door. */
 const CAR_HALF_WIDTH = CHEETAH.halfWidth;
+/** Past this on either axis from a car's centre, a person is nowhere near its footprint (half its diagonal, and some). */
+const CAR_REACH = CHEETAH.halfLength + 1;
+/** The most a car's body eases someone out of it in a tick (m): 4.5 m/s, a hurried step. */
+const CAR_NUDGE = 0.15;
 
 /**
  * People on the sidewalks at once. They start anywhere on the network, so this grows with it: 16 for the mainland
@@ -783,6 +792,7 @@ export class Pedestrians {
       }
       this.place(p);
     }
+    this.keepOutOfCars();
     this.alive.length = 0;
     for (const p of this.peds.values()) {
       // On a bridge's deck, up its ramps (bridge.ts); the street everywhere else.
@@ -790,6 +800,38 @@ export class Pedestrians {
       if (p.health > 0) this.alive.push(p);
     }
     if (this.peds.size - this.posts < this.count && tick % 20 === 0) this.spawn(this.rng.int(0, this.nodes.length), false);
+  }
+
+  /**
+   * Nobody stands inside a car: collision ignores people, so a car stopped on the pavement, or one that knocked
+   * someone down and stopped over them, would have them walk, cower or get up inside its body. Walkers on their feet
+   * are eased out of any car's footprint (by the nearer side, or the end it's driving toward), at most CAR_NUDGE a
+   * tick so a deep one walks out rather than jumping. The offset rides on their path offset, so they skirt the car.
+   */
+  private keepOutOfCars(): void {
+    const cars = this.sim.vehicles;
+    if (!cars.size) return;
+    for (const p of this.peds.values()) {
+      if (p.health <= 0 || p.posted || p.downUntil || p.knockAt) continue;
+      for (const v of cars.values()) {
+        const dx = p.x - v.x;
+        const dz = p.z - v.z;
+        if (dx > CAR_REACH || dx < -CAR_REACH || dz > CAR_REACH || dz < -CAR_REACH) continue;
+        // A car fast enough to run them over does that instead (Combat.runOver), and one gone to wreck still has a body.
+        if (isBoat(v) || isAircraft(v) || Math.abs(v.speed) >= RUNOVER_SPEED || Math.abs(p.y - v.y) > 1.5) continue;
+        const out = carFootprintExit(v, p.x, p.z, PERSON_RADIUS, Math.abs(v.speed) < 0.5);
+        if (!out) continue;
+        const len = Math.hypot(out.x, out.z);
+        const k = len > CAR_NUDGE ? CAR_NUDGE / len : 1;
+        p.x += out.x * k;
+        p.z += out.z * k;
+        // A brawler is placed by the fight, not their path.
+        if (!p.fight) {
+          p.ox += out.x * k;
+          p.oz += out.z * k;
+        }
+      }
+    }
   }
 
   /** Next node: calm people wander (not straight back unless it's a dead end); frightened ones go away from the danger. */

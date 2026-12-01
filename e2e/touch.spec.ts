@@ -53,6 +53,19 @@ test('phone: the WEAPON button switches weapons and RELOAD shows for guns', asyn
 
   await expect(page.locator('.tc-switch')).toHaveText('CARBINE');
   await expect(page.locator('.tc-reload')).toBeVisible();
+  // The sound button, at its longest label, stays clear of every touch button (it used to cover AIM in landscape).
+  const overlaps = await page.evaluate(() => {
+    const snd = document.querySelector<HTMLElement>('.snd')!;
+    const label = snd.textContent;
+    snd.textContent = 'TAP FOR SOUND';
+    const a = snd.getBoundingClientRect();
+    snd.textContent = label;
+    return [...document.querySelectorAll<HTMLElement>('.tc-btn')]
+      .filter((b) => getComputedStyle(b).display !== 'none')
+      .filter((b) => { const r = b.getBoundingClientRect(); return r.left < a.right && a.left < r.right && r.top < a.bottom && a.top < r.bottom; })
+      .map((b) => b.textContent);
+  });
+  expect(overlaps).toEqual([]);
   // AIM toggles aiming down the carbine's sights: the view zooms in, and a second tap lets go.
   const fov = () => page.evaluate(() => (window as unknown as { __game: { fov: number } }).__game.fov);
   await expect(page.locator('.tc-scope')).toHaveText('AIM');
