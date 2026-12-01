@@ -19,6 +19,8 @@ export interface CarPose {
   wrecked: boolean;
   /** Who sits at the wheel when no player does: 0 nobody, else 1 + an index into the street cast. */
   occupant?: number;
+  /** A player at the wheel (its headlights come on after dark, like a traffic driver's). */
+  driven?: boolean;
   /** A police cruiser, and whether its lights and siren are on. */
   police?: boolean;
   siren?: boolean;
@@ -306,6 +308,10 @@ export class CarFleet {
   private hubAt = new THREE.Vector3();
   private push = { x: 0, z: 0 };
   private toeQ = new THREE.Quaternion();
+  /** The fitted body's extent (half length, half width, height; car frame): where its lamps go. */
+  get extent(): CrumpleBox {
+    return this.crumpleBox;
+  }
   /** The fitted body's crumple extent (set with the model). */
   private crumpleBox: CrumpleBox = { length: CHEETAH.halfLength, width: 1, height: 1.2 };
   private flatScale = new THREE.Matrix4();

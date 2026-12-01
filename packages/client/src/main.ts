@@ -84,6 +84,7 @@ import { AircraftView, type AircraftPose } from './aircraft-view';
 import { LockHud } from './lock-hud';
 import { ArmorView, type ArmorPose } from './armor-view';
 import { PoliceLights } from './police-lights';
+import { CarLights } from './car-lights';
 import { ADS_TIME, CARBINE_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, Weapons } from './weapons';
 import { RocketsView } from './rockets-view';
 import { BodyTurn } from './body-turn';
@@ -91,7 +92,7 @@ import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode } from '@game/shared';
+import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, type DayClock } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
@@ -288,7 +289,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const glassMap = new GlassMap(layout);
   const glassView = new GlassView(glassMap, layout, profile.tier);
   world.scene.add(glassView.group);
-  let hour = Number(params.get('time') ?? 17.5);
+  // The hour follows the room's clock (its Hello) on the server tick, so everyone in a room shares one sky. ?time= pins
+  // it for testing and screenshots, and ?cycle runs a fast local day (an hour every 10 s).
+  let pinnedHour: number | null = params.has('time') ? Number(params.get('time')) : null;
+  let dayClock: DayClock | null = null;
+  let hour = pinnedHour ?? 17.5;
   world.setTimeOfDay(hour);
 
   const assets = new AssetLibrary(renderer);
@@ -614,6 +619,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // Light bars on police cruisers; the nearest also throws real light, except on Low.
   const policeLights = new PoliceLights(16, (car, out) => fleet.bodyMatrix(car, out), profile.tier !== 'low', () => policeFleet.roof);
   world.scene.add(policeLights.group);
+  // Headlights and tail lights after dark; a real headlight spot only on High (a light costs every lit shader).
+  const carLights = new CarLights(profile.maxCars && Number.isFinite(profile.maxCars) ? profile.maxCars : 64, (car, out) => fleet.bodyMatrix(car, out), (car) => {
+    const f = fleets[styleIndexFor(car.id, car.police, profile.carStyles)];
+    return (f?.loaded ? f : fleet).extent;
+  }, profile.tier === 'high');
+  world.scene.add(carLights.group);
   // Patrol boats carry a bar on the cabin roof. No real light from these: two more point lights would change every shader.
   const boatLights = new PoliceLights(4, (boat, out) => marine.matrixOf(boat.id, out), false, () => marine.roof);
   world.scene.add(boatLights.group);
@@ -1049,6 +1060,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   };
   const events: ConnectionEvents = {
     onHello(id, _tick, hello) {
+      dayClock = hello.day;
       // A fresh player in a world we were already drawing. If the server restarted (its clock went back), the room's
       // destruction and NPCs reset too: start over from a clean page, straight back into this room. If only our grace
       // ran out (the page was frozen too long to answer), it's the same world: carry on as the new player.
@@ -1635,7 +1647,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     },
     /** Moves the kit/shell switch distance (metres), e.g. 0 to see every cell as shells. */
     setLodDistance: (d: number) => { lod.distance = d; },
-    setTime: (h: number) => { hour = h; world.setTimeOfDay(h); },
+    /** Pins the hour (0..24) for screenshots and tests; null goes back to the room's clock. */
+    setTime: (h: number | null) => { pinnedHour = h; if (h !== null) { hour = h; world.setTimeOfDay(h); } },
+    get hour() { return hour; },
+    get dayClock() { return dayClock; },
     setYaw: (yaw: number) => { input.yaw = yaw; input.noteLook(); },
     /** The camera's heading (the orbit yaw), for tests of the free-look camera. */
     get yaw() { return input.yaw; },
@@ -1938,7 +1953,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         armorPoses.push({ id: v.id, model: v.model ?? 0, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, speed: v.speed, spin: v.spin, wheel: wheelAngle(v), wrecked: v.wrecked, ...(v.turret !== undefined ? { turret: v.turret } : {}), ...(v.gun !== undefined ? { gun: v.gun } : {}) });
         continue;
       }
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}), ...debug.carPose[v.id] });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, driven: !!v.driver, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}), ...debug.carPose[v.id] });
     }
     for (const c of debug.extraCars) carPoses.push(c);
     for (const id of fxSeen) if (!seenCars.has(id)) {
@@ -2214,9 +2229,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // The screenshot camera streams in the cells round what it looks at.
     if (debug.view) streamer?.update(debug.view[3]!, debug.view[5]!);
     else streamer?.update(target.x, target.z);
-    if (params.has('cycle')) {
-      hour = (hour + frameDt / 10) % 24;
-      world.setTimeOfDay(hour);
+    {
+      const was = hour;
+      if (params.has('cycle')) hour = (hour + frameDt / 10) % 24;
+      else if (pinnedHour !== null) hour = pinnedHour;
+      else if (dayClock) hour = hourAt(dayClock, estimatedTick);
+      if (hour !== was) world.setTimeOfDay(hour);
     }
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
@@ -2572,6 +2590,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     marine.update(boatPoses, frameDt, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : target);
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(shownCars, camera, now / 1000);
+    carLights.setNight(world.night);
+    carLights.update(shownCars, camera);
     drivers.update(holdPeople ? [] : shownCars, camera);
     boatCrewView.update(holdPeople ? [] : boatCrew(boatPoses), camera);
     if (holdPeople) { drivers.dropSpares(); boatCrewView.dropSpares(); }
@@ -2798,6 +2818,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     reefLife.dispose();
     wetness.dispose();
     policeLights.dispose();
+    carLights.dispose();
     heliView.dispose();
     aircraftView.dispose();
     armorView.dispose();
