@@ -129,6 +129,11 @@ export class World {
     this.setTimeOfDay(this.hour);
   }
 
+  /** The direction toward the sun (or where it would be), unit length. */
+  get sunDir(): THREE.Vector3 {
+    return this.sunDirection;
+  }
+
   /** Under water the sky is never visible: anything that would show it shows the murk instead. */
   setUnderwater(color: THREE.Color | null): void {
     this.sky.visible = !color;

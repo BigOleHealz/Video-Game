@@ -45,6 +45,7 @@ export * from './market';
 export * from './fuel';
 export * from './dive';
 export * from './reef';
+export * from './reefs';
 export * from './water';
 export * from './jump';
 export * from './fall';
