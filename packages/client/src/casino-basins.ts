@@ -108,7 +108,8 @@ export class CasinoBasinsView {
     );
     let foam: Node<'float'> = float(0);
     let uplight: Node<'float'> = float(0);
-    BUBBLERS.forEach((g, i) => {
+    // Low draws no bubblers, so their churn and light stay out of its water.
+    (lean ? [] : BUBBLERS).forEach((g, i) => {
       const d = p.sub(vec2(g.x, g.z));
       const r = length(d).add(0.001);
       slope = slope.add(d.div(r).mul(sin(r.mul(9).sub(time.mul(6))).mul(exp(r.mul(-0.9)).mul(0.07 + g.h * 0.04))));
