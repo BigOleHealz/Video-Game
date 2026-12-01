@@ -30,6 +30,8 @@ export * from './pickups';
 export * from './world/lanes';
 export * from './casino';
 export * from './world/sidewalks';
+export * from './world/ground-zones';
+export * from './world/trees';
 export * from './heat';
 export * from './economy';
 export * from './towers';

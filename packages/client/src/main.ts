@@ -668,6 +668,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
    * prediction, and each knocked prop's tumble or bend, drawn by whichever view owns it.
    */
   const firstLamp = sim.props.props.findIndex((p) => p.kind === PropKind.LampPost);
+  const firstSignal = sim.props.props.findIndex((p) => p.kind === PropKind.Signal);
+  const firstPalm = sim.props.props.findIndex((p) => p.kind === PropKind.Palm);
   /** Bins, hydrants, meters, benches and café tables on the sidewalks (sourced models, loaded after the first download). */
   const streetFurniture = new StreetFurnitureView(sim.props.props);
   // Into the scene once its models are in and its pipelines built (StreetFurnitureView.load).
@@ -679,6 +681,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const prop = sim.props.props[id]!;
     if (STREET_MODEL[prop.kind]) streetFurniture.place(id, pose);
     else if (prop.kind === PropKind.LampPost) lamps.place(id - firstLamp, pose);
+    else if (prop.kind === PropKind.Signal) props?.placeSignal(id - firstSignal, pose);
+    else if (prop.kind === PropKind.Palm) props?.placePalm(id - firstPalm, pose);
     else if (prop.kind === PropKind.Hoop) placeRig(courtView.hoop, prop, pose);
     else if (prop.kind === PropKind.VolleyNet) placeRig(volleyView.rig, prop, pose);
     else if (prop.kind >= PropKind.Stool) beachClubView.placeProp(id, pose);
@@ -1308,6 +1312,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get birds() { return { drawn: birds.drawn, state: birds.latest, feathers: birds.feathersFlying }; },
     /** Whether a street lamp is drawn standing at (x, z). */
     lampStanding: (x: number, z: number) => lamps.uprightNear(x, z),
+    signalStanding: (i: number) => props?.signalStanding(i) ?? false,
+    palmStanding: (i: number) => props?.palmStanding(i) ?? false,
+    propIds: () => ({ signal: firstSignal, palm: firstPalm }),
+    propAt: (id: number) => sim.props.props[id],
     get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
