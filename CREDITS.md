@@ -1124,6 +1124,10 @@ Converted by tools/assets/src/import-model.ts.
 
 marble-white Marble021, marble-black Marble016, marble-checker Tiles074, walnut Wood066, velvet Fabric026, carpet Carpet016, onyx Onyx015 (https://ambientcg.com/view?id=<asset>). Imported by tools/assets/src/import-materials.ts.
 
+## Bank materials (ambientCG, CC0)
+
+travertine Travertine009 (https://ambientcg.com/view?id=Travertine009), the Harbor Key bank's facades and piers. Imported by tools/assets/src/import-materials.ts.
+
 ## props/casino/slot-machine
 
 "Slot-machine" by nermin

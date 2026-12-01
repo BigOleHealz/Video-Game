@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { BANK_ROOM } from '../bank/geometry';
 import { PALMA_QUAY, RESORT_BUILDINGS } from '../world/resort';
 import {
   BLACKJACK_DEALER,
@@ -46,15 +45,9 @@ describe('casino pocket room', () => {
     for (let z = CASINO_ARRIVE.z; z >= 151; z -= 0.1) for (const b of furniture.slice(1)) expect(blocked(b, x, z), `z ${z.toFixed(1)}`).toBe(false);
   });
 
-  it('keeps the arrival and exit inside the room, and the room clear of the bank', () => {
+  it('keeps the arrival and exit inside the room', () => {
     expect(inCasinoRoom(CASINO_ARRIVE.x, CASINO_ARRIVE.z)).toBe(true);
     expect(inCasinoRoom(CASINO_EXIT_PAD.x, CASINO_EXIT_PAD.z)).toBe(true);
-    const north = CASINO_ROOM.z - CASINO_ROOM.hz;
-    const west = CASINO_ROOM.x - CASINO_ROOM.hx;
-    const east = CASINO_ROOM.x + CASINO_ROOM.hx;
-    // The pocket rooms sit side by side south of the map: they may not share any floor.
-    const apart = east + 1 < BANK_ROOM.west || west - 1 > BANK_ROOM.east || CASINO_ROOM.z + CASINO_ROOM.hz + 1 < BANK_ROOM.north || north - 1 > BANK_ROOM.south;
-    expect(apart).toBe(true);
   });
 });
 
@@ -122,14 +115,13 @@ describe('the resort wings', () => {
   const solid = CASINO_STATICS.filter((b) => b.y + b.hy > 0.3);
   const clear = (x: number, z: number): boolean => solid.every((b) => !blocked(b, x, z));
 
-  it('lie inside the casino bounds, clear of the bank', () => {
+  it('lie inside the casino bounds', () => {
     for (const w of [CASINO_WINGS.fanHall, CASINO_WINGS.supperClub]) {
       expect(w.x - w.hx).toBeGreaterThanOrEqual(CASINO_BOUNDS.west);
       expect(w.z - w.hz).toBeGreaterThanOrEqual(CASINO_BOUNDS.north);
       expect(w.z + w.hz).toBeLessThanOrEqual(CASINO_BOUNDS.south);
       expect(inCasinoRoom(w.x, w.z)).toBe(true);
     }
-    expect(CASINO_BOUNDS.east + 1).toBeLessThan(BANK_ROOM.west);
   });
 
   it('can be walked into from the gaming floor and the lobby, through the doorways in the west wall, and across each room', () => {

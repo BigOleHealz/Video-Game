@@ -17,5 +17,6 @@
   "walnut": { "source": "ambientCG", "asset": "Wood066", "tile": 1.6, "note": "Dark walnut for casino wall panelling, bar fronts and coffer beams." },
   "velvet": { "source": "ambientCG", "asset": "Fabric026", "tile": 0.5, "note": "Ribbed velvet upholstery for the Supper Club booths and wall panels. Tinted per use." },
   "carpet": { "source": "ambientCG", "asset": "Carpet016", "tile": 0.8, "note": "Carpet pile: only its normal and roughness are used, under the casino's own patterned carpet." },
-  "onyx": { "source": "ambientCG", "asset": "Onyx015", "tile": 2.0, "note": "Banded onyx, backlit behind the Fan Hall's bar." }
+  "onyx": { "source": "ambientCG", "asset": "Onyx015", "tile": 2.0, "note": "Banded onyx, backlit behind the Fan Hall's bar." },
+  "travertine": { "source": "ambientCG", "asset": "Travertine009", "tile": 1.6, "note": "Honed vein-cut beige travertine for the Harbor Key bank's facades and piers. Veins run along U (horizontal on walls)." }
 }
