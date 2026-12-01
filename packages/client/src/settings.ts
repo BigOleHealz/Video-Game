@@ -1,0 +1,34 @@
+/**
+ * Player settings that live in this browser. Reads and writes never throw: with storage blocked (private mode) a
+ * setting just doesn't stick between visits.
+ */
+
+const POLICE_KEY = 'police';
+
+/** What the player last chose for the police, or null when they never did (the server's default stands: off). */
+export function loadPolicePreference(): boolean | null {
+  try {
+    const value = localStorage.getItem(POLICE_KEY);
+    if (value === 'on') return true;
+    if (value === 'off') return false;
+  } catch {
+    /* storage off */
+  }
+  return null;
+}
+
+export function savePolicePreference(on: boolean): void {
+  try {
+    localStorage.setItem(POLICE_KEY, on ? 'on' : 'off');
+  } catch {
+    /* storage off */
+  }
+}
+
+/**
+ * Whether to press the police switch once for a new player so the server matches the player's saved choice. The switch is a
+ * toggle, so this is asked a single time per join: a second press while the first is still on its way would undo it.
+ */
+export function policeSyncPress(saved: boolean | null, server: boolean): boolean {
+  return saved !== null && saved !== server;
+}
