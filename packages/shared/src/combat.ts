@@ -155,7 +155,7 @@ export const BLAST_PLAYER_DAMAGE = 165;
 export const BLAST_VEHICLE_DAMAGE = 330;
 /** Wall chunks within this distance of the centre are blown out. */
 export const BLAST_CHUNK_RADIUS = 3.2;
-/** A burning car caught in a blast goes up this many ticks later, so a row of cars ripples. */
+/** A burning car caught in another car's blast goes up this many ticks later, so a row of cars ripples (a rocket, grenade or falling aircraft sets it off at once). */
 export const CHAIN_DELAY_TICKS = 8;
 
 /**
