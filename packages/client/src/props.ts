@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { color, mix, uniform, vertexColor } from 'three/tsl';
-import { bridgesOf, CASINO_GARDEN, createRng, HARBOR_BEACH, onBase, onLand, overBridge, signalLight, type BlockLayout } from '@game/shared';
+import { bridgesOf, CASINO_GARDEN, createRng, PALMA_QUAY, TERRACE_PALMS, HARBOR_BEACH, onBase, onLand, overBridge, signalLight, type BlockLayout } from '@game/shared';
 import { groundPalmPoses } from './ground-zones';
 import type { AssetLibrary } from './assets';
 import { assemble } from './kit/assemble';
@@ -86,6 +86,8 @@ export function palmPoses(layout: BlockLayout, spacing = 20): (PropPose & { scal
   for (let i = 0; i < GARDEN_PALM_X.length; i++) {
     for (const z of [CASINO_GARDEN.north + 0.7, CASINO_GARDEN.south - 0.7]) out.push({ x: GARDEN_PALM_X[i]!, z, yaw: (i * 1.7 + z) % (Math.PI * 2), scale: 1.05 + (i % 3) * 0.1 });
   }
+  // The resort terrace's palms, each in its marble planter (casino-terrace.ts).
+  if (layout.lands.some((l) => l.name === PALMA_QUAY.name)) TERRACE_PALMS.forEach((p, i) => out.push({ x: p.x, z: p.z, yaw: (i * 2.3) % (Math.PI * 2), scale: 1.1 + (i % 4) * 0.08 }));
   return out;
 }
 
