@@ -54,6 +54,8 @@ export interface Rocket {
   born?: number;
   /** Server only: the flare salvos a homing missile's seeker has already judged (flares.ts decoy). */
   seen?: Set<number>;
+  /** Server only: metres flown under water so far (it plunges in and goes off after a short run). */
+  wet?: number;
 }
 
 /** A rocket's speed (m/s) and how many ticks it flies before it bursts in the air. */
