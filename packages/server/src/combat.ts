@@ -20,7 +20,6 @@ import {
   axlesCrossed,
   BODY_BUMP_MIN_SPEED,
   bumpOverBody,
-  DENT_FULL,
   dentRoof,
   dentVehicle,
   DENT_BLAST,
@@ -136,6 +135,10 @@ import {
   armorFactor,
   isTank,
   isArmor,
+  TANK,
+  stampCrush,
+  crushedTyres,
+  crushedGlass,
   shoveFactor,
   tankMuzzle,
   CANNON_RELOAD_TICKS,
@@ -1263,17 +1266,18 @@ export class Combat {
   }
 
   /**
-   * A tank rolled onto a car: it's squashed flat (roof down to the sills, every panel caved in) and done for, but it
-   * doesn't burn or go up: there's nothing left to explode. Whoever was inside dies (a player at the wheel, or a
-   * traffic driver or police crew, who are never seen again). Already a wreck, it's only flattened. Credited to the
-   * tank's driver. Returns false if there was nothing to crush (armour, a boat, or flat already).
+   * A tank rolled onto a car: it's crushed where the tank goes over it (crush.ts: the tracks mash strips of it to the
+   * floor, the belly caves the roof in) and done for, but it doesn't burn or go up: there's nothing left to explode.
+   * Whoever was inside dies (a player at the wheel, or a traffic driver or police crew, who are never seen again).
+   * Already a wreck, it's only crushed. Credited to the tank's driver. Returns false if there was nothing to crush
+   * (armour, a boat, or crushed already). The tank keeps crushing it as it rolls on (crushUnderTanks).
    */
-  crush(v: VehicleState, tick: number, attacker = 0): boolean {
+  crush(v: VehicleState, tick: number, attacker = 0, tank?: VehicleState): boolean {
     if (v.crushed || isArmor(v) || isBoat(v) || isAircraft(v)) return false;
     const whole = !v.wrecked;
     v.crushed = true;
-    dentRoof(v, DENT_FULL);
-    for (let z = 0; z < 4; z++) dentVehicle(v, Math.cos(z * Math.PI / 2), Math.sin(z * Math.PI / 2), 120);
+    v.crush = 0;
+    if (tank) this.crushUnder(v, tank);
     // Squashed flat, not set alight: a burning car that's crushed never goes up.
     this.burning.delete(v.id);
     if (whole) {
@@ -1692,6 +1696,7 @@ export class Combat {
         unset(fresh, 'glass');
         unset(fresh, 'slumped');
         unset(fresh, 'crushed');
+        unset(fresh, 'crush');
       }
     }
   }
@@ -1717,9 +1722,33 @@ export class Combat {
     for (const id of this.flipped.keys()) if (!this.sim.vehicles.has(id)) this.flipped.delete(id);
   }
 
+  /** Stamps where a tank's tracks and belly cover a crushed car: those strips cave in, tyres there burst, glass over them goes. */
+  private crushUnder(car: VehicleState, tank: VehicleState): void {
+    const crush = stampCrush(car.crush, car, tank);
+    if (crush === car.crush) return;
+    car.crush = crush;
+    const flats = (car.flats ?? 0) | crushedTyres(crush);
+    if (flats) car.flats = flats;
+    const glass = crushedGlass(car);
+    if (glass) car.glass = glass;
+  }
+
+  /** Every tank rolling over a crushed car goes on crushing it where its tracks pass. Tanks are few: a cheap scan. */
+  private crushUnderTanks(): void {
+    let tanks: VehicleState[] | undefined;
+    for (const v of this.sim.vehicles.values()) if (isTank(v)) (tanks ??= []).push(v);
+    if (!tanks) return;
+    const reach = TANK.halfLength + CHEETAH.halfLength + 0.5;
+    for (const car of this.sim.vehicles.values()) {
+      if (!car.crushed) continue;
+      for (const t of tanks) if (Math.abs(car.x - t.x) < reach && Math.abs(car.z - t.z) < reach) this.crushUnder(car, t);
+    }
+  }
+
   /** Once per tick, after movement: reloads, regeneration, respawns, vehicles, and the rewind history. */
   step(tick: number): void {
     this.flyRockets(tick);
+    this.crushUnderTanks();
     this.stepFlares(tick);
     this.burn(tick);
     this.runOver(tick);

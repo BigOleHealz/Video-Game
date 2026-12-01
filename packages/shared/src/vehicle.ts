@@ -116,6 +116,8 @@ export interface VehicleState {
   wrecked?: boolean;
   /** Flattened under a tank (always also `wrecked`): squashed flat, not burnt, and a tank rolls over it. The server owns it. */
   crushed?: boolean;
+  /** Where the tank went over it (crush.ts): two bits a cell of its footprint. Missing with `crushed` unset. The server owns it. */
+  crush?: number;
   /** Crumple zones, 0..255 each, indexed by Dent (dents.ts). Missing means untouched. The server owns them. */
   dents?: number[];
   /** How hard the driven wheels are spinning on the road, 0..1 (a burnout or power oversteer). Sent, for smoke and squeal. */
@@ -154,7 +156,7 @@ export interface VehicleState {
 }
 
 /** Every VehicleState field, in one order: the simulation's vehicles start from this so they share one shape (shape.ts). */
-export const VEHICLE_FIELDS: Fields<VehicleState> = { id: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: undefined, wrecked: undefined, crushed: undefined, dents: undefined, wheelspin: undefined, flats: undefined, fuel: undefined, sinking: undefined, vy: undefined, ai: undefined, model: undefined, occupant: undefined, police: undefined, siren: undefined, horn: undefined, glass: undefined, slumped: undefined, corpse: undefined, turret: undefined, gun: undefined, flares: undefined };
+export const VEHICLE_FIELDS: Fields<VehicleState> = { id: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: undefined, wrecked: undefined, crushed: undefined, crush: undefined, dents: undefined, wheelspin: undefined, flats: undefined, fuel: undefined, sinking: undefined, vy: undefined, ai: undefined, model: undefined, occupant: undefined, police: undefined, siren: undefined, horn: undefined, glass: undefined, slumped: undefined, corpse: undefined, turret: undefined, gun: undefined, flares: undefined };
 
 export const VEHICLE_HEALTH = 250;
 /** Below this the engine smokes (client only). */
