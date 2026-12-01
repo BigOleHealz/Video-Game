@@ -419,7 +419,9 @@ const box = new THREE.Box3();
 
 /** Whether an object belongs in the reflection: every light, and meshes that rise above street clutter. */
 export function reflects(object: THREE.Object3D): boolean {
-  if ((object as THREE.Light).isLight) return true;
+  // Lights on layer 0 light the city; a light kept off it (the bank's lamps, which light only the bank's own
+  // materials) would join the reflection camera's light set and rebuild every reflected shader.
+  if ((object as THREE.Light).isLight) return object.layers.isEnabled(0);
   // A mesh that reads the frame (heat shimmer) mustn't draw in the reflection pass: see screen-only.ts.
   if (isScreenOnly(object)) return false;
   const mesh = object as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; boundingBox?: THREE.Box3 | null; computeBoundingBox?: () => void };

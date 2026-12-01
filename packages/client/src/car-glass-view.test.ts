@@ -45,7 +45,22 @@ describe('car glass view', () => {
     g.setAttribute('position', new THREE.Float32BufferAttribute([...tri(side, [0, 0, 1], [0, 1, 0]), ...tri(screen, [1, 0, 0], [0, 1, 0.5]), ...tri([0.5, 0.5, -2.1], [1, 0, 0], [0, 1, 0])], 3));
     g.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     const tagged = withPanes(g, c);
-    expect(Array.from(tagged.getAttribute('carPane').array)).toEqual([Pane.RearRight, Pane.RearRight, Pane.RearRight, Pane.Windscreen, Pane.Windscreen, Pane.Windscreen, -1, -1, -1]);
+    const pane = tagged.getAttribute('carPane');
+    expect(Array.from({ length: pane.count }, (_, i) => pane.getX(i))).toEqual([Pane.RearRight, Pane.RearRight, Pane.RearRight, Pane.Windscreen, Pane.Windscreen, Pane.Windscreen, -1, -1, -1]);
+    expect(tagged.getAttribute('position').getY(0)).toBeCloseTo(side[1]!, 5);
+  });
+
+  it('keeps tagged glass to one vertex buffer, so instanced glass stays under WebGPU\'s 8 (it drew no windows at 9)', () => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 0, 0.1, 1, 0, 0, 1.1, 0], 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute([1, 0, 0, 1, 0, 0, 1, 0, 0], 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
+    const tagged = withPanes(g, CABINS[1]!);
+    const buffers = new Set(Object.values(tagged.attributes).map((a) => ((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (a as THREE.InterleavedBufferAttribute).data : a)));
+    expect(Object.keys(tagged.attributes).sort()).toEqual(['carPane', 'normal', 'position', 'uv']);
+    expect(buffers.size).toBe(1);
+    expect(tagged.getAttribute('uv').getX(1)).toBe(1);
+    expect(tagged.getAttribute('normal').getX(2)).toBe(1);
   });
 
   it('glass pebbles are flat chips, few and short-lived, so a shot-out car leaves a fleck of glass, not a pile of dice', () => {

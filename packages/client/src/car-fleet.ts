@@ -256,8 +256,35 @@ export function withPanes(g: THREE.BufferGeometry, cabin: Parameters<typeof pane
     }
     panes[t] = panes[t + 1] = panes[t + 2] = pane;
   }
-  flat.setAttribute('carPane', new THREE.BufferAttribute(panes, 1));
-  return flat;
+  return interleaved(flat, panes);
+}
+
+/**
+ * The glass's vertex attributes and its pane tags in one interleaved buffer. Instanced glass reads the instance
+ * matrix, colour and three dent attributes too, and a buffer per attribute came to 9 vertex buffers, one over
+ * WebGPU's limit of 8, so its pipeline failed and traffic cars drew with no windows.
+ */
+function interleaved(flat: THREE.BufferGeometry, panes: Float32Array): THREE.BufferGeometry {
+  const parts: [string, THREE.BufferAttribute | THREE.InterleavedBufferAttribute][] = [];
+  for (const name of ['position', 'normal', 'uv'] as const) {
+    const a = flat.getAttribute(name);
+    if (a) parts.push([name, a]);
+  }
+  parts.push(['carPane', new THREE.BufferAttribute(panes, 1)]);
+  const count = flat.getAttribute('position').count;
+  const stride = parts.reduce((n, [, a]) => n + a.itemSize, 0);
+  const data = new Float32Array(count * stride);
+  const buffer = new THREE.InterleavedBuffer(data, stride);
+  const out = new THREE.BufferGeometry();
+  let offset = 0;
+  for (const [name, a] of parts) {
+    for (let i = 0; i < count; i++) for (let c = 0; c < a.itemSize; c++) data[i * stride + offset + c] = a.getComponent(i, c);
+    out.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, a.itemSize, offset));
+    offset += a.itemSize;
+  }
+  for (const g of flat.groups) out.addGroup(g.start, g.count, g.materialIndex);
+  flat.dispose();
+  return out;
 }
 
 /** Club Lucero's valet cars (layout ids 2 and 3): gloss black and pearl white. The casino turntables' Cheetahs: champagne gold and liquid silver (shared SHOWROOM_CARS). */
