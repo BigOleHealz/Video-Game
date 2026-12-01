@@ -33,3 +33,47 @@ export class ChaseYaw {
     return yaw;
   }
 }
+
+/** How fast (1/s) the jet's chase camera catches up with where its nose points. */
+const JET_FOLLOW = 5;
+/** The chase camera looks this far (rad) under the jet's nose, so the jet sits a little over the crosshair. */
+const JET_LOOK_DOWN = 0.08;
+/** No steeper than this (rad) up or down: input.ts PITCH_LIMIT, short of where yaw stops meaning anything. */
+const JET_PITCH_LIMIT = 1.4;
+
+/**
+ * The jet's chase camera on its wings: the heading the view turns with (ChaseYaw keeps the player's look offset on
+ * top) and the view's pitch. It eases after the direction the nose points, as one direction rather than a yaw and a
+ * pitch, so over the top of a loop (where the jet's yaw flips by π in one step) the view comes over with it instead of
+ * swinging round to the side.
+ */
+export class JetCamera {
+  private dir: { x: number; y: number; z: number } | null = null;
+  private heading = 0;
+
+  update(jet: { yaw: number; pitch: number }, dt: number): { heading: number; pitch: number } {
+    // The nose (pitch nose down positive), as aircraft.ts noseVector.
+    const cp = Math.cos(jet.pitch);
+    const nose = { x: -Math.sin(jet.yaw) * cp, y: -Math.sin(jet.pitch), z: -Math.cos(jet.yaw) * cp };
+    if (!this.dir) {
+      this.dir = nose;
+    } else {
+      const k = 1 - Math.exp(-JET_FOLLOW * dt);
+      const d = this.dir;
+      const x = d.x + (nose.x - d.x) * k;
+      const y = d.y + (nose.y - d.y) * k;
+      const z = d.z + (nose.z - d.z) * k;
+      const l = Math.hypot(x, y, z) || 1;
+      this.dir = { x: x / l, y: y / l, z: z / l };
+    }
+    const d = this.dir;
+    // Straight up or down the heading means nothing: keep the last one.
+    if (Math.hypot(d.x, d.z) > 1e-3) this.heading = Math.atan2(-d.x, -d.z);
+    const pitch = Math.max(-JET_PITCH_LIMIT, Math.min(JET_PITCH_LIMIT, Math.asin(Math.max(-1, Math.min(1, d.y))) - JET_LOOK_DOWN));
+    return { heading: this.heading, pitch };
+  }
+
+  reset(): void {
+    this.dir = null;
+  }
+}

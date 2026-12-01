@@ -1,4 +1,4 @@
-import { ROTATE_SPEED } from '@game/shared';
+import { ROTATE_SPEED, TRANSITION_SPEED } from '@game/shared';
 
 /**
  * The military aircraft's controls on screen: a key card when the pilot boards (H shows it again) and a small weapon
@@ -28,21 +28,41 @@ const FLARES: AircraftWeapon = { key: 'X', name: 'FLARES' };
 /** What each aircraft's card lists. Pure, for tests. */
 export function controlsFor(kind: AircraftKind, hover = false): ControlsCard {
   if (kind === 'f35') {
+    const common = [
+      ['R', 'Landing gear up / down'],
+      ['LMB', 'Fire cannon (hold). It fires along the nose'],
+      ['RMB', 'Fire missile. Keep the crosshair on a target about a second to lock it'],
+      FLARE_ROW,
+      ['E', 'Leave'],
+    ] as const;
+    if (hover) {
+      return {
+        title: 'F-35B · HOVER',
+        rows: [
+          ['W / S', 'Fly forward / back'],
+          ['A / D', 'Slide left / right'],
+          ['Mouse', 'Look around; the nose turns to follow'],
+          ['Space / C', 'Climb / descend'],
+          ['Q', 'Wing flight (nozzle aft). Fly forward first: the nozzle swings back as the wings take the weight'],
+          ...common,
+        ],
+        weapons: [{ key: 'LMB', name: 'CANNON' }, { key: 'RMB', name: 'MISSILE' }, FLARES],
+        note: 'Hovering: hold Space to lift off, then press Q to fly on the wings.',
+      };
+    }
     return {
       title: 'F-35B',
       rows: [
         ['W / S', 'Throttle up / down (S at idle brakes on the runway)'],
-        ['Mouse', 'Steer: moves left/right and up/down (climb and dive)'],
-        ['Q', 'Switch hover (nozzle down) and wing flight'],
-        ['Space / C', 'Climb / descend (on the runway, Space lifts the nose)'],
-        ['R', 'Landing gear up / down'],
-        ['LMB', 'Fire cannon (hold)'],
-        ['RMB', 'Fire missile. Keep the crosshair on a target about a second to lock it'],
-        FLARE_ROW,
-        ['E', 'Leave'],
+        ['A / D', 'Roll left / right (on the runway, steer)'],
+        ['Mouse ↑↓', 'Stick: pull the nose up / push it down. Bank with A/D, then pull to turn'],
+        ['Mouse ←→', 'Look around the jet and aim the missile; it does not steer'],
+        ['Space / C', 'Pull / push the stick from the keyboard'],
+        ['Q', `Hover (nozzle down), under ${Math.round(TRANSITION_SPEED * 3.6)} km/h`],
+        ...common,
       ],
       weapons: [{ key: 'LMB', name: 'CANNON' }, { key: 'RMB', name: 'MISSILE' }, FLARES],
-      note: hover ? 'Hovering: press Q to fly on the wings.' : `Runway take-off: full throttle, then pull the mouse back (or hold Space) at ${Math.round(ROTATE_SPEED * 3.6)} km/h.`,
+      note: `Runway take-off: full throttle, then move the mouse up (or hold Space) at ${Math.round(ROTATE_SPEED * 3.6)} km/h. Let go and it flies straight on, wings easing level.`,
     };
   }
   const base: [string, string][] = [
@@ -65,10 +85,10 @@ export function controlsFor(kind: AircraftKind, hover = false): ControlsCard {
 
 const CSS = `
 .ac-card,.ac-wpn,.ac-hint{z-index:5;pointer-events:none;font-family:system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7)}
-.ac-card{position:fixed;left:calc(env(safe-area-inset-left) + 20px);top:50%;transform:translateY(-50%);width:min(340px,calc(100vw - 40px));padding:12px 14px;border-radius:8px;background:rgba(10,14,12,.62);border:1px solid rgba(255,255,255,.16);font-size:13px;line-height:1.35;display:none;transition:opacity .5s}
+.ac-card{position:fixed;left:calc(env(safe-area-inset-left) + 20px);top:50%;transform:translateY(-50%);width:min(360px,calc(100vw - 40px));padding:12px 14px;border-radius:8px;background:rgba(10,14,12,.62);border:1px solid rgba(255,255,255,.16);font-size:13px;line-height:1.35;display:none;transition:opacity .5s}
 .ac-card.on{display:block}.ac-card.fade{opacity:0}
 .ac-card h4{margin:0 0 8px;font-size:12px;letter-spacing:.14em;font-weight:700;color:#cfe3c4}
-.ac-card .r{display:flex;gap:10px;padding:2px 0}.ac-card .r b{flex:0 0 74px;font-weight:700;color:#fff;letter-spacing:.03em}.ac-card .r span{flex:1;color:rgba(255,255,255,.86);font-weight:500}
+.ac-card .r{display:flex;gap:10px;padding:2px 0}.ac-card .r b{flex:0 0 84px;font-weight:700;color:#fff;letter-spacing:.03em}.ac-card .r span{flex:1;color:rgba(255,255,255,.86);font-weight:500}
 .ac-card .r.w b{color:#ffd88a}
 .ac-card p{margin:8px 0 0;font-size:11px;color:rgba(255,255,255,.6);font-weight:500}
 .ac-wpn{position:fixed;right:calc(env(safe-area-inset-right) + 20px);bottom:calc(env(safe-area-inset-bottom) + 20px);display:none;flex-direction:column;gap:5px;align-items:stretch;min-width:190px}
@@ -101,6 +121,7 @@ export class AircraftPanel {
   private wpn = document.createElement('div');
   private hint = document.createElement('div');
   private shownKind: AircraftKind | null = null;
+  private shownHover = false;
   private hideAt = 0;
   private pinned = false;
   private wpnKey = '';
@@ -138,13 +159,16 @@ export class AircraftPanel {
     }
     const now = performance.now();
     const card = controlsFor(s.kind, s.hover);
-    if (this.shownKind !== s.kind) {
+    if (this.shownKind !== s.kind || this.shownHover !== s.hover) {
+      // A new aircraft shows the card; the jet switching between hover and its wings shows it again with the new keys.
+      const fresh = this.shownKind !== s.kind;
       this.shownKind = s.kind;
-      this.pinned = false;
-      this.hideAt = now + SHOW_MS;
+      this.shownHover = s.hover;
+      if (fresh) this.pinned = false;
+      this.hideAt = this.pinned ? Infinity : now + SHOW_MS;
       this.card.classList.remove('fade');
       this.card.innerHTML = `<h4>${card.title} · CONTROLS</h4>${card.rows.map(([k, w]) => `<div class="r${k === 'LMB' || k === 'RMB' || k === 'X' ? ' w' : ''}"><b>${k}</b><span>${w}</span></div>`).join('')}<p>${card.note} H hides this.</p>`;
-      this.wpn.innerHTML = card.weapons.map((w) => `<div data-k="${w.key}"><b>${w.key}</b>${w.name}<i>∞</i></div>`).join('');
+      if (fresh) this.wpn.innerHTML = card.weapons.map((w) => `<div data-k="${w.key}"><b>${w.key}</b>${w.name}<i>∞</i></div>`).join('');
       this.card.classList.add('on');
       this.wpn.classList.add('on');
       this.hint.style.display = 'block';

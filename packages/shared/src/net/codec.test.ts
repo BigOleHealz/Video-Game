@@ -59,9 +59,18 @@ describe('codec', () => {
       { seq: 1, moveX: 0.5, moveZ: -1, yaw: 1.2, pitch: -0.3333, view: 123456, buttons: 3 },
       { seq: 0xffffffff, moveX: 0, moveZ: 0.25, yaw: -3, buttons: 0 },
       { seq: 2, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, select: 4 },
+      { seq: 3, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, stick: -0.37 },
     ];
     const decoded = decode(encode({ type: MessageType.Input, inputs }));
     expect(decoded).toEqual({ type: MessageType.Input, inputs: inputs.map(quantizeInput) });
+  });
+
+  it("carries the jet's stick (pull and push), and leaves it off when centred", () => {
+    const decoded = decode(encode({ type: MessageType.Input, inputs: [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, stick: 0.5 }, { seq: 2, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, stick: -1.4 }, { seq: 3, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, stick: 0.001 }] }));
+    if (decoded.type !== MessageType.Input) throw new Error('wrong type');
+    expect(decoded.inputs[0]!.stick).toBeCloseTo(0.5, 2);
+    expect(decoded.inputs[1]!.stick).toBe(-1);
+    expect(decoded.inputs[2]!.stick).toBeUndefined();
   });
 
   it('carries a weapon select, including weapon 0, and drops a nonsense one', () => {

@@ -23,6 +23,19 @@ describe('aircraft control cards', () => {
     expect(controlsFor('f35').note).toMatch(/runway take-off.*223 km\/h/i);
     expect(controlsFor('f35', true).note).toMatch(/Q/);
   });
+  it('the F-35B on its wings: W/S throttle, A/D roll, the mouse up and down is the stick and left and right only looks', () => {
+    const rows = Object.fromEntries(controlsFor('f35').rows);
+    expect(rows['W / S']).toMatch(/throttle/i);
+    expect(rows['A / D']).toMatch(/roll/i);
+    expect(rows['Mouse ↑↓']).toMatch(/stick.*nose up/i);
+    expect(rows['Mouse ←→']).toMatch(/look around.*does not steer/i);
+    expect(controlsFor('f35').note).toMatch(/mouse up/i);
+    // In hover it handles like a helicopter, and says so.
+    const hover = Object.fromEntries(controlsFor('f35', true).rows);
+    expect(hover['A / D']).toMatch(/slide/i);
+    expect(hover['Space / C']).toMatch(/climb/i);
+    expect(hover['Mouse']).toMatch(/nose turns/i);
+  });
   it('the Black Hawk is unarmed (only flares) and lists no fire keys', () => {
     const c = controlsFor('blackhawk');
     expect(c.weapons.map((w) => w.key)).toEqual(['X']);
