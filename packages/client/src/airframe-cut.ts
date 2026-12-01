@@ -69,3 +69,15 @@ export function labelTriangles(pos: ArrayLike<number>, rotors: readonly RotorCut
   }
   return out;
 }
+
+/** Share of the gear cycle the legs take to fold; the doors close over the rest (and open first coming down). */
+const LEGS_SHARE = 0.72;
+
+/**
+ * Where the gear is in its cycle, from `stow` (0 down and locked .. 1 stowed): the legs fold over the first part of
+ * it, then the doors swing shut. Run backwards the doors open first and the legs come down through them. Pure.
+ */
+export function gearPhase(stow: number): { legs: number; doors: number } {
+  const s = Math.max(0, Math.min(1, stow));
+  return { legs: Math.min(1, s / LEGS_SHARE), doors: Math.max(0, (s - LEGS_SHARE) / (1 - LEGS_SHARE)) };
+}

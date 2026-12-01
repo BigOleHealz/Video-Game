@@ -1,3 +1,4 @@
+import { LUCERO_CARS } from './club-lucero';
 import { boatSpec, JET_SKI, VehicleModel } from '../boat';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { MARE_DOCK } from '../estates/palazzo-mare';
@@ -184,7 +185,8 @@ export const CITY: BlockLayout = {
   sidewalk: SIDEWALK,
   buildings: BUILDINGS,
   spawn: MAINLAND.spawn,
-  vehicles: MAINLAND.vehicles,
+  // The spawn's Cheetah, then Club Lucero's two at the curb by its valet stand (ids 2 and 3: SUPERCAR_IDS in vehicle.ts).
+  vehicles: [...MAINLAND.vehicles, ...LUCERO_CARS],
   // Two cruisers moored port side to the mainland's seawall: one off the east promenade (bow north),
   // one off the south shore by the garage (bow east).
   boats: [
