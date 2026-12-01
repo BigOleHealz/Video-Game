@@ -1,4 +1,5 @@
 import type { StaticBox } from './geometry';
+import type { Pit } from '../leisure/beach-club';
 
 /**
  * Palma de Sal's waterfront terrace: the open quay round the resort that isn't the forecourt. The south terrace (between
@@ -34,8 +35,60 @@ export const TERRACE_PAVING: readonly TerraceRect[] = [
 /** The marble promenade along the south seawall and the terrace's east seawall: its inner edge. */
 export const PROMENADE = { southZ: 89, eastX: -79 } as const;
 
-/** The fire-and-water pool: water area (centre and half sizes) and its coping's width and height. */
-export const TERRACE_POOL = { x: -100, z: 84.5, hx: 12, hz: 1.2, coping: 0.4, height: 0.45 } as const;
+/**
+ * The fire-and-water pool, sunk into the quay so people can swim in it (as the Beach Club's is): the water's area (centre and
+ * half sizes), its surface a few centimetres under the paving, the coping's width, and how deep it gets. Treads lead down
+ * at the west end to a waist-deep shallow end, then two steps drop to the deep end, deep enough to swim (swim.ts).
+ */
+export const TERRACE_POOL = { x: -100, z: 83.6, hx: 12, hz: 1.9, coping: 0.4, surface: -0.04, shallow: 1.1, deep: 2.3 } as const;
+/** The black marble fire wall along the pool's north edge, flames along its top. */
+export const FIRE_WALL = { x: TERRACE_POOL.x, z: TERRACE_POOL.z - TERRACE_POOL.hz - 0.2, hx: TERRACE_POOL.hx + TERRACE_POOL.coping, hz: 0.2, height: 0.5 } as const;
+/** The pool's pit in the quay's ground slab (physics.ts). */
+export const TERRACE_PIT: Pit = {
+  west: TERRACE_POOL.x - TERRACE_POOL.hx,
+  east: TERRACE_POOL.x + TERRACE_POOL.hx,
+  north: TERRACE_POOL.z - TERRACE_POOL.hz,
+  south: TERRACE_POOL.z + TERRACE_POOL.hz,
+  floor: -TERRACE_POOL.deep,
+};
+const TREADS = 4;
+const TREAD_RUN = 0.5;
+const SHALLOW_RUN = 3;
+const DEEP_STEP_RUN = 0.5;
+
+/** The pool's floor from west to east as bands (west and east edges in x, and the height of each one's top). */
+export function terracePoolBands(): { west: number; east: number; top: number }[] {
+  const out: { west: number; east: number; top: number }[] = [];
+  let x = TERRACE_PIT.west;
+  const band = (run: number, top: number) => {
+    out.push({ west: x, east: x + run, top });
+    x += run;
+  };
+  const rise = TERRACE_POOL.shallow / (TREADS + 1);
+  for (let i = 1; i <= TREADS; i++) band(TREAD_RUN, -i * rise);
+  band(SHALLOW_RUN, -TERRACE_POOL.shallow);
+  const drop = (TERRACE_POOL.deep - TERRACE_POOL.shallow) / 3;
+  for (let i = 1; i <= 2; i++) band(DEEP_STEP_RUN, -TERRACE_POOL.shallow - i * drop);
+  band(TERRACE_PIT.east - x, TERRACE_PIT.floor);
+  return out;
+}
+const BANDS = terracePoolBands();
+
+/** The pool's floor at x: down the treads from the west end, the shallow end, then the deep end. */
+export function terracePoolFloor(x: number): number {
+  for (const b of BANDS) if (x < b.east) return b.top;
+  return TERRACE_PIT.floor;
+}
+
+/** The pool's floor and steps as colliders. Walkers stand on them; swimmers pass over them (physics.ts). */
+export const TERRACE_POOL_FLOORS: readonly StaticBox[] = BANDS.map((b) => ({
+  x: (b.west + b.east) / 2,
+  y: (TERRACE_PIT.floor - 0.5 + b.top) / 2,
+  z: TERRACE_POOL.z,
+  hx: (b.east - b.west) / 2,
+  hy: (b.top - (TERRACE_PIT.floor - 0.5)) / 2,
+  hz: TERRACE_POOL.hz,
+}));
 
 /** Daybeds in pairs facing the water, with a gold umbrella between each pair. */
 export const DAYBED = { hx: 0.4, hz: 1.0, height: 0.42, offset: 0.75 } as const;
@@ -96,8 +149,8 @@ const box = (x: number, y: number, z: number, hx: number, hy: number, hz: number
 
 /** Collision for the terrace: everything solid that it draws. Daybeds, sofas and the bar are walls (you can't sit yet). */
 export const TERRACE_STATICS: readonly StaticBox[] = [
-  // The pool and its coping (no swimming in it).
-  box(TERRACE_POOL.x, TERRACE_POOL.height / 2, TERRACE_POOL.z, TERRACE_POOL.hx + TERRACE_POOL.coping, TERRACE_POOL.height / 2, TERRACE_POOL.hz + TERRACE_POOL.coping),
+  // The fire wall along the pool's north edge (the pool itself is a pit you can walk or jump into: TERRACE_PIT).
+  box(FIRE_WALL.x, FIRE_WALL.height / 2, FIRE_WALL.z, FIRE_WALL.hx, FIRE_WALL.height / 2, FIRE_WALL.hz),
   // Daybeds and the umbrella poles between them.
   ...DAYBED_PAIRS.flatMap((p) => [
     box(p.x - DAYBED.offset, DAYBED.height / 2, p.z, DAYBED.hx, DAYBED.height / 2, DAYBED.hz),

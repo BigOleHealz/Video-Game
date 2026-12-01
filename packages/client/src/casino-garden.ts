@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CASINO_GARDEN, GARDEN_BEDS, GARDEN_POOL, GARDEN_STATUES } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { streaks } from './casino-forecourt';
+import { GardenFountainView, gardenPoolStone } from './casino-garden-fountain';
 import { FoliageView } from './foliage';
 
 const std = (color: number, roughness: number, metalness = 0, emissive = 0x000000, emissiveIntensity = 1): THREE.MeshStandardNodeMaterial =>
@@ -21,19 +21,19 @@ const TOPIARY: readonly { x: number; z: number }[] = [
 
 /**
  * The casino gardens: the old arcade's block, east of the forecourt, as a formal garden. Cream travertine with gold inlay,
- * white marble walks either side of a long reflecting pool with arching jets, boxwood parterres edged in roses,
+ * white marble walks either side of a long reflecting pool with geysers and laminar arcs (casino-garden-fountain.ts), boxwood parterres edged in roses,
  * brass lamps, and (from the asset library, once loaded) two marble statues, and garden urns.
- * Palms are added to the street palms' instanced draw (props.ts). Primitives merge per material into nine draws.
+ * Palms are added to the street palms' instanced draw (props.ts). Primitives merge per material into six draws, plus the fountain's.
  */
 export class CasinoGardenView {
   readonly group = new THREE.Group();
   private readonly materials: THREE.Material[] = [];
-  private readonly water = streaks();
+  private readonly fountain: GardenFountainView;
   private props: THREE.Object3D[] = [];
   private readonly foliage: FoliageView;
   private disposed = false;
 
-  constructor(shadows: boolean, assets: AssetLibrary | null = null, lod = 0) {
+  constructor(shadows: boolean, assets: AssetLibrary | null = null, lod = 0, lean = !shadows) {
     this.group.name = 'palma-garden';
     const G = CASINO_GARDEN;
     const cx = (G.west + G.east) / 2, cz = (G.north + G.south) / 2;
@@ -45,8 +45,6 @@ export class CasinoGardenView {
     const soil: THREE.BufferGeometry[] = [];
     const foliage = new FoliageView('palma-garden-foliage', { shadows, lod, assets }, 23);
     this.foliage = foliage;
-    const pools: THREE.BufferGeometry[] = [];
-    const basin: THREE.BufferGeometry[] = [];
 
     // Paving: a travertine slab over the whole block, cut by gold lines every 3 m and framed in gold.
     stone.push(box(hx * 2, 0.02, hz * 2, cx, 0.04, cz));
@@ -62,19 +60,8 @@ export class CasinoGardenView {
       gold.push(box(P.hx * 2 + 6, 0.01, 0.06, P.x, 0.075, wz - 1.4), box(P.hx * 2 + 6, 0.01, 0.06, P.x, 0.075, wz + 1.4));
     }
 
-    // The reflecting pool: a marble coping all round, a gold lip, a dark basin and the water. Lights run under the coping.
-    const cope = 0.5;
-    marble.push(
-      box(P.hx * 2 + 0.8 + cope, 0.4, cope, P.x, 0.2, P.z - P.hz - 0.4 - cope / 2 + 0.05),
-      box(P.hx * 2 + 0.8 + cope, 0.4, cope, P.x, 0.2, P.z + P.hz + 0.4 + cope / 2 - 0.05),
-      box(cope, 0.4, P.hz * 2 + 0.8, P.x - P.hx - 0.4 - cope / 2 + 0.05, 0.2, P.z),
-      box(cope, 0.4, P.hz * 2 + 0.8, P.x + P.hx + 0.4 + cope / 2 - 0.05, 0.2, P.z),
-    );
-    for (const dz of [-1, 1]) gold.push(box(P.hx * 2 + 0.6, 0.02, 0.1, P.x, 0.41, P.z + dz * (P.hz + 0.25)));
-    for (const dx of [-1, 1]) gold.push(box(0.1, 0.02, P.hz * 2 + 0.6, P.x + dx * (P.hx + 0.25), 0.41, P.z));
-    basin.push(box(P.hx * 2 + 0.3, 0.2, P.hz * 2 + 0.3, P.x, 0.1, P.z));
-    lamps.push(box(P.hx * 2 + 1.5, 0.05, 0.07, P.x, 0.43, P.z - P.hz - 0.55), box(P.hx * 2 + 1.5, 0.05, 0.07, P.x, 0.43, P.z + P.hz + 0.55));
-    pools.push(new THREE.PlaneGeometry(P.hx * 2, P.hz * 2).rotateX(-Math.PI / 2).translate(P.x, 0.3, P.z));
+    // The reflecting pool's coping, gold and light strips merge into the garden's draws; its water is its own view.
+    gardenPoolStone(marble, gold, lamps);
     // Statue plinths at the pool's ends.
     for (const s of GARDEN_STATUES) {
       marble.push(box(1.4, PLINTH, 1.4, s.x, PLINTH / 2, s.z));
@@ -120,7 +107,6 @@ export class CasinoGardenView {
       [gold, std(0xd6b256, 0.3, 0.85)],
       [lamps, std(0xffd58a, 0.4, 0, 0xffb84a, 2.4)],
       [soil, std(0x4f3624, 0.95)],
-      [basin, std(0x147f8c, 0.25, 0.1)],
     ];
     for (const [geos, mat] of parts) {
       const merged = mergeGeometries(geos, false)!;
@@ -132,22 +118,8 @@ export class CasinoGardenView {
       this.materials.push(mat);
     }
 
-    // The water, and arching jets that fall into it.
-    const waterMat = new THREE.MeshStandardNodeMaterial({ map: this.water, color: 0x9fe3f2, emissive: 0x2a9cc8, emissiveIntensity: 0.55, roughness: 0.1, transparent: true, opacity: 0.7 });
-    this.group.add(new THREE.Mesh(mergeGeometries(pools, false)!, waterMat));
-    for (const g of pools) g.dispose();
-    const jets: THREE.BufferGeometry[] = [];
-    for (const jx of [-6, 0, 6]) {
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        const r = (k: number, y: number) => new THREE.Vector3(P.x + jx + Math.cos(a) * k, y, P.z + Math.sin(a) * k * 0.7);
-        jets.push(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(r(0.1, 0.35), r(0.8, 2.6), r(1.7, 0.32)), 12, 0.035, 5, false));
-      }
-      jets.push(new THREE.TubeGeometry(new THREE.LineCurve3(new THREE.Vector3(P.x + jx, 0.3, P.z), new THREE.Vector3(P.x + jx, 3.0, P.z)), 2, 0.05, 5, false));
-    }
-    this.group.add(new THREE.Mesh(mergeGeometries(jets, false)!, waterMat));
-    for (const j of jets) j.dispose();
-    this.materials.push(waterMat);
+    this.fountain = new GardenFountainView(lean);
+    this.group.add(this.fountain.group);
 
     foliage.build();
     this.group.add(foliage.group);
@@ -185,8 +157,9 @@ export class CasinoGardenView {
     place('props/casino/urn-garden', URNS, 1.2, 0);
   }
 
-  update(dt: number): void {
-    this.water.offset.y -= dt * 1.2;
+  /** 0 by day to 1 at night. */
+  setNight(night: number): void {
+    this.fountain.setNight(night);
   }
 
   dispose(): void {
@@ -196,7 +169,7 @@ export class CasinoGardenView {
     for (const p of this.props) this.group.remove(p);
     this.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     for (const m of this.materials) m.dispose();
-    this.water.dispose();
+    this.fountain.dispose();
     this.group.removeFromParent();
   }
 }
