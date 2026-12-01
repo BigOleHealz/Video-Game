@@ -1235,3 +1235,30 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's checkpoint booth, at its real size (2.7 m). Textures resized to 512 px with gltf-transform.
+
+## military/ah-64-apache
+
+"Boeing AH-64D Apache Combat Helicopter" by Muhamad Mirza Arrafi
+https://sketchfab.com/3d-models/boeing-ah-64d-apache-combat-helicopter-c3b58008c46b45048fdd7dd283a3c8c8
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. Turned nose to -Z and scaled to its real size (17.9 m overall) with tools/assets/src/import-model.ts. The game cuts the main and tail rotors out at load time and spins them.
+
+## military/uh-60-black-hawk
+
+"Sikorsky UH-60M Blackhawk" by Muhamad Mirza Arrafi
+https://sketchfab.com/3d-models/sikorsky-uh-60m-blackhawk-12b4e525676a49678ac3006b360c8750
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. Turned nose to -Z, scaled to its real size (19.9 m overall) and decimated to 30k triangles with tools/assets/src/import-model.ts. The game cuts the main and tail rotors out at load time and spins them.
+
+## military/f-35b
+
+"F-35B Lightning II - RAF 617 Squadron" by mgg8
+https://sketchfab.com/3d-models/f-35b-lightning-ii-raf-617-squadron-1161f64164ce481189ce67d39502c068
+Public domain (CC0 1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Downloaded through the Sketchfab download API. Turned nose to -Z and decimated to 40k triangles with tools/assets/src/import-model.ts. The game cuts the landing gear out at load time to retract it.

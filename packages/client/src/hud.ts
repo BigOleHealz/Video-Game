@@ -42,7 +42,9 @@ const CSS = `
 .hud-scope i:nth-child(1){width:1px;height:66vmin;margin:-33vmin 0 0 0}.hud-scope i:nth-child(2){height:1px;width:66vmin;margin:0 0 0 -33vmin}
 .hud-scope i:nth-child(3){width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;background:#c0261c}
 .hud-scope.on~.hud-cross{display:none}
-@media (pointer:coarse){.hud-slots{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}}
+.hud-flight{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);transform:translateX(-50%);text-align:center;font-size:12px;letter-spacing:.08em;display:none;font-variant-numeric:tabular-nums}
+.hud-flight b{display:block;font-size:20px;letter-spacing:.04em;margin-bottom:2px}.hud-flight .warn{color:#ffb02a}
+@media (pointer:coarse){.hud-slots{display:none}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}}
 `;
 
 export interface HudState {
@@ -70,6 +72,35 @@ export interface HudState {
   fuel?: number | undefined;
   /** Stopped at a pump: the name of the station. */
   pump?: string | undefined;
+  /** Flying: the readout over the bottom of the screen. */
+  flight?: FlightView | undefined;
+}
+
+/** What the flight readout shows. */
+export interface FlightView {
+  jet: boolean;
+  /** Height over the ground under it (m), and airspeed (m/s). */
+  altitude: number;
+  speed: number;
+  /** Rotor rpm or throttle, 0..1. */
+  power: number;
+  /** Jet: nozzle 0 aft .. 1 down, whether the hover is set, gear up. */
+  nozzle?: number;
+  hover?: boolean;
+  gearUp?: boolean;
+  /** Too slow for the wings (jet, nozzle aft, airborne). */
+  stall?: boolean;
+  /** It carries a gun (the crosshair shows). */
+  gun: boolean;
+}
+
+/** The flight readout's two lines (and the key hints on a desktop). Pure, for tests. */
+export function flightLines(f: FlightView): { top: string; mode: string; keys: string } {
+  const top = `${Math.round(Math.max(0, f.altitude))} m · ${Math.round(f.speed * 3.6)} km/h`;
+  if (!f.jet) return { top, mode: `ROTOR ${Math.round(f.power * 100)}%`, keys: 'SPACE climb · C descend · W/S/A/D fly · E leave' };
+  const nozzle = f.hover ? 'HOVER' : (f.nozzle ?? 0) < 0.02 ? 'WINGBORNE' : `NOZZLE ${Math.round((f.nozzle ?? 0) * 90)}°`;
+  const mode = `${f.stall ? 'STALL · ' : ''}${nozzle} · THR ${Math.round(f.power * 100)}% · GEAR ${f.gearUp ? 'UP' : 'DOWN'}`;
+  return { top, mode, keys: f.hover ? 'SPACE climb · C descend · Q fly on the wings · R gear' : 'W/S throttle · mouse to climb and dive · Q hover · R gear' };
 }
 
 /** The fuel line over the car's health bar: the tank, or the fill while stopped at a pump. */
@@ -113,6 +144,8 @@ export class Hud {
   private slotsKey = '';
   private toast: HTMLElement;
   private scope: HTMLElement;
+  private flight: HTMLElement;
+  private flightText = '';
   /** What we carried last frame, so a new weapon gets a "picked up" note (unset until the first update). */
   private lastOwned = -1;
   private lastHealth = MAX_HEALTH;
@@ -124,7 +157,7 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML =
       '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div>';
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-flight"></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
@@ -145,6 +178,7 @@ export class Hud {
     this.slots = q('.hud-slots');
     this.toast = q('.hud-toast');
     this.scope = q('.hud-scope');
+    this.flight = q('.hud-flight');
     document.body.appendChild(this.root);
   }
 
@@ -153,7 +187,13 @@ export class Hud {
     this.bar.style.width = `${Math.max(0, Math.min(100, (s.health / MAX_HEALTH) * 100))}%`;
     this.health.classList.toggle('low', s.health < 35);
     this.dead.classList.toggle('on', dead);
-    this.cross.style.display = crosshairShown(s) ? '' : 'none';
+    this.cross.style.display = crosshairShown(s) || (!dead && !!s.flight?.gun) ? '' : 'none';
+    const flight = !dead && s.flight ? flightLines(s.flight) : null;
+    this.flight.style.display = flight ? 'block' : 'none';
+    if (flight) {
+      const text = `<b>${flight.top}</b><span class="${s.flight!.stall ? 'warn' : ''}">${flight.mode}</span><br><i>${flight.keys}</i>`;
+      if (text !== this.flightText) this.flight.innerHTML = this.flightText = text;
+    }
     this.ammo.style.display = dead || s.driving || s.swimming ? 'none' : '';
     const air = !dead && s.air !== undefined && s.air < 0.999;
     this.air.style.display = air ? 'block' : 'none';
@@ -168,7 +208,7 @@ export class Hud {
       this.carBar.style.width = `${(s.car! * 100).toFixed(1)}%`;
       this.car.classList.toggle('low', s.car! < 0.45);
     }
-    const fuel = car && s.fuel !== undefined;
+    const fuel = car && s.fuel !== undefined && !s.flight;
     this.fuel.style.display = fuel ? 'block' : 'none';
     if (fuel) {
       const text = fuelLabel(s.fuel!, s.pump);
