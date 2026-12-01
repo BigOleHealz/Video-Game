@@ -25,6 +25,8 @@ The M1 slice built the full pipeline for one building, the café:
 
 ![The M1 café breach](../reference/destruction/cafe-breach.png)
 
+**Breakable walls** (`shared/breakable-walls.ts`, 2026-12-01) are a second, smaller system that already rebuilds: the mansions' street walls and the hedges behind them are runs cut into 2 m panels. A vehicle breaks a panel when its mass times its speed into the wall passes the wall's strength (a Cheetah or a sedan needs about 45 km/h through Casa Luma's garden wall; the tank goes through at a crawl), keeps some of its speed and takes damage by how much the wall took. The server rebuilds a run 10 minutes after its last hit once nobody is within 150 m. What's synced is the broken list (state, not a log), so restores and late joiners need nothing special. Phase 2b can reuse it for the mansions' own walls, and phase 1's rebuild can follow its state-based sync.
+
 What stops it scaling:
 
 | Problem | Measured | Why it matters |
