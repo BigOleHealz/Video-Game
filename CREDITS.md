@@ -1235,3 +1235,27 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's checkpoint booth, at its real size (2.7 m). Textures resized to 512 px with gltf-transform.
+
+## props/garden/rose-cards
+
+"Rose bush" (Sketchfab model 3f97dc47b0fd4b1382f169d2f1d3b309)
+https://sketchfab.com/3d-models/rose-bush-3f97dc47b0fd4b1382f169d2f1d3b309
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Only this model's textures are used: the photographed rose blossom and the four-sprig rose leaf atlas, on two unit quads so the asset pipeline compresses them (tools/assets/src/make-garden-cards.ts). The casino garden draws them as instanced blossom and leaf cards on its rose shrubs (packages/client/src/foliage.ts). 512 px textures.
+
+## materials/boxwood
+
+"Low poly Bush (Buxus)" by arekusandoru.kurobe
+https://sketchfab.com/3d-models/low-poly-bush-buxus-d3383bb111bc49d6a9d6cfe810e3058b
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+A 512 px seamless crop of the model's baked leaf maps (colour, normal, roughness), drawn dark under the leaf cards of the casino hedges and topiary (packages/client/src/foliage.ts).
+
+## props/garden/palm-date
+
+"Date Palm" by evolveduk
+https://sketchfab.com/3d-models/date-palm-11acf710e6c149daa8d6fb8cdc5d087f
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The casino garden's six palms, in place of the street palm there. 9,941 triangles, 1024 px textures, feet on y = 0, 7.4 to 8.6 m tall. Converted by tools/assets/src/import-model.ts.
