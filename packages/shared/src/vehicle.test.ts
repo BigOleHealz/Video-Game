@@ -5,7 +5,7 @@ import { initPhysics } from './physics';
 import { Buttons } from './movement';
 import { createRng } from './rng';
 import { Simulation } from './sim';
-import { CAR_CLASSES, CHEETAH, CRASH_DAMAGE_PER_MS, CRASH_DAMAGE_SPEED, POLICE_CAR, VEHICLE_HEALTH, TRAFFIC_SHARES, carClassIndex, carHitSeverity, carSpec, coastSpeed, hitPerson, createVehicle, stepVehicle, type DriveInput, type VehicleState } from './vehicle';
+import { CAR_CLASSES, CHEETAH, CRASH_DAMAGE_PER_MS, CRASH_DAMAGE_SPEED, POLICE_CAR, VEHICLE_HEALTH, TRAFFIC_SHARES, carClassIndex, carFootprintExit, carHitSeverity, PERSON_RADIUS, carSpec, coastSpeed, hitPerson, createVehicle, stepVehicle, type DriveInput, type VehicleState } from './vehicle';
 import { MAINLAND } from './world/mainland';
 
 beforeAll(() => initPhysics());
@@ -464,5 +464,27 @@ describe('car classes, wheelspin and power oversteer', () => {
     const compactIntoTruck = ram('compact', 'pickup');
     expect(truckIntoCompact).toBeGreaterThan(6);
     expect(truckIntoCompact).toBeGreaterThan(compactIntoTruck * 1.3);
+  });
+});
+
+describe('carFootprintExit', () => {
+  const car = { x: 0, z: 0, yaw: 0, speed: 10 }; // nose toward -Z
+  it('is null clear of the car, and leaves by the end it drives toward or the nearer side, never the trailing end', () => {
+    expect(carFootprintExit(car, 0, -CHEETAH.halfLength - PERSON_RADIUS - 0.05)).toBeNull();
+    // Half a metre into the bonnet: out ahead of the nose.
+    const nose = carFootprintExit(car, 0.2, -CHEETAH.halfLength + 0.5)!;
+    expect(nose.x).toBeCloseTo(0, 6);
+    expect(nose.z).toBeCloseTo(-0.81, 2);
+    // Behind the middle but driving forward: still out the front or a side, not the back.
+    const rear = carFootprintExit(car, 0, CHEETAH.halfLength - 0.2)!;
+    expect(rear.z).toBeLessThanOrEqual(0);
+    // Reversing, the same spot leaves by the back.
+    expect(carFootprintExit({ ...car, speed: -3 }, 0, CHEETAH.halfLength - 0.2)!.z).toBeGreaterThan(0);
+    // Near the side: out sideways.
+    const side = carFootprintExit(car, CHEETAH.halfWidth - 0.1, 0)!;
+    expect(side.x).toBeCloseTo(0.41, 2);
+    expect(side.z).toBeCloseTo(0, 6);
+    // Standing still, either end will do.
+    expect(carFootprintExit({ ...car, speed: 0 }, 0, CHEETAH.halfLength - 0.2, PERSON_RADIUS, true)!.z).toBeGreaterThan(0);
   });
 });
