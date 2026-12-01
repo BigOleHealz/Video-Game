@@ -113,7 +113,8 @@ export class RocketsView {
         continue;
       }
       this.flying.set(r.id, { rocket: r, mesh: this.mesh(r.kind), last: null });
-      if (r.shooter !== self) {
+      // An aircraft's rockets aren't predicted, so our own launch flashes here too.
+      if (r.shooter !== self || (r.kind ?? 0) >= RocketKind.Hydra) {
         if (r.kind === RocketKind.Shell) this.fx.cannon(r.x, r.y, r.z, r.dx, r.dy, r.dz);
         else this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, TUBE_LENGTH);
         this.onLaunch(r);

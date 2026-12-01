@@ -2,10 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   ALARM_PANEL,
   BAG_CAPACITY,
-  BANK_ARRIVE,
   BANK_DESK,
   BANK_DOOR,
-  BANK_EXIT_PAD,
   BankActionCode as Action,
   Buttons,
   CART_CASH,
@@ -14,6 +12,7 @@ import {
   FULL_HAUL,
   HEAT_POINTS,
   inBankRoom,
+  inVault,
   initPhysics,
   TELLER_PAYOUT,
   VAULT_DOOR,
@@ -56,19 +55,36 @@ function setup(police = true) {
 }
 
 describe('Bank', () => {
-  it('takes a player through the street door with Use, and out again by the pad inside', () => {
-    const { room, join, put, press } = setup(false);
+  it('is walked into through the bronze doors on the avenue, with no Use and no teleport', () => {
+    const { room, join, put, input } = setup(false);
     const id = join();
     put(id, BANK_DOOR.x, BANK_DOOR.z);
-    press(id);
     const p = room.sim.players.get(id)!;
+    // West (-X) through the doors for two seconds: into the banking hall.
+    for (let i = 0; i < 2 * S; i++) {
+      input(id, 0, -1);
+      room.step();
+    }
     expect(inBankRoom(p.x, p.z)).toBe(true);
-    expect(p.z).toBeCloseTo(BANK_ARRIVE.z, 1);
     expect(room.bank.isInside(id)).toBe(true);
-    put(id, BANK_EXIT_PAD.x, BANK_EXIT_PAD.z);
-    press(id);
+    // And back out the same way.
+    for (let i = 0; i < 2 * S; i++) {
+      input(id, 0, 1);
+      room.step();
+    }
     expect(inBankRoom(p.x, p.z)).toBe(false);
-    expect(Math.hypot(p.x - BANK_DOOR.x, p.z - BANK_DOOR.z)).toBeLessThan(BANK_DOOR.radius);
+  });
+
+  it('stops walkers at its walls: a player on the sidewalk beside the doors cannot walk through the stone', () => {
+    const { room, join, put, input } = setup(false);
+    const id = join();
+    put(id, BANK_DOOR.x, BANK_DOOR.z - 4.5);
+    const p = room.sim.players.get(id)!;
+    for (let i = 0; i < 2 * S; i++) {
+      input(id, 0, -1);
+      room.step();
+    }
+    expect(inBankRoom(p.x, p.z)).toBe(false);
   });
 
   it('robs the teller: alarm, handoff, collect $150, heat on the robber, then a cooldown', () => {
@@ -123,18 +139,18 @@ describe('Bank', () => {
     const id = join();
     inside(id, VAULT_DOOR_SPOT);
     const p = room.sim.players.get(id)!;
-    // Walk east (+X) into the door for a second: it stops them at the wall.
+    // Walk north (-Z) into the door for a second: it stops them at the wall.
     for (let i = 0; i < S; i++) {
-      input(id, 0, 1);
+      input(id, -1, 0);
       room.step();
     }
-    expect(p.x).toBeLessThan(VAULT_DOOR.x);
+    expect(p.z).toBeGreaterThan(VAULT_DOOR.z);
     room.sim.physics.setVaultOpen(true);
     for (let i = 0; i < 2 * S; i++) {
-      input(id, 0, 1);
+      input(id, -1, 0);
       room.step();
     }
-    expect(p.x).toBeGreaterThan(VAULT_DOOR.x + 1);
+    expect(inVault(p.x, p.z)).toBe(true);
     run(1);
   });
 
@@ -143,7 +159,7 @@ describe('Bank', () => {
     const robber = join();
     const bystander = join();
     inside(robber, VAULT_DOOR_SPOT);
-    inside(bystander, { x: -18, z: 148 });
+    inside(bystander, { x: -12, z: -172 });
     act(robber, Action.Charge);
     expect(room.bank.vault).toBe('fuse');
     expect(room.bank.alarm).toBe(true);
@@ -227,7 +243,7 @@ describe('Bank', () => {
     inside(a, { x: cart.reachX, z: cart.reachZ });
     act(a, Action.Grab, cart.id);
     run(10);
-    inside(a, { x: -4, z: 146 });
+    inside(a, { x: -15, z: -174.5 });
     run(45);
     expect(room.bank.bag(a)).toBe(0);
     expect(room.bank.loot).toBe(0);
@@ -264,7 +280,7 @@ describe('Bank', () => {
     inside(id, VAULT_DOOR_SPOT);
     act(id, Action.Charge);
     run(5 * S);
-    inside(id, { x: -4, z: 146 });
+    inside(id, { x: -24, z: -184 });
     run(120 * S + 30);
     expect(room.bank.vault).toBe('open');
     put(id, BANK_DOOR.x, BANK_DOOR.z - 4);
@@ -284,7 +300,7 @@ describe('Bank', () => {
     act(id, Action.Charge);
     run(5 * S);
     expect(room.bank.hostages).toBe('down');
-    inside(id, { x: -4, z: 146 });
+    inside(id, { x: -24, z: -184 });
     run(21 * S);
     expect(room.bank.hostages).toBe('fled');
     // The job, then the escalation at 30 s is not due yet; the hostages add a defeat's worth.
@@ -300,9 +316,8 @@ describe('Bank', () => {
     expect(room.police.view(id, room.tick).phase).toBe('pursuit');
     expect(room.police.officers.size).toBeGreaterThan(0);
     for (const o of room.police.officers.values()) {
-      // On the streets, never walking off the map towards the pocket room.
+      // On the streets outside, never inside the branch.
       expect(inBankRoom(o.x, o.z)).toBe(false);
-      expect(o.z).toBeLessThan(80);
       expect(Math.hypot(o.x - BANK_DOOR.x, o.z - BANK_DOOR.z)).toBeLessThan(60);
     }
     // Still holding a minute in: no star has dropped.

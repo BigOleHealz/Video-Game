@@ -43,6 +43,22 @@ describe('casino fountain pool', () => {
     }
   });
 
+  it('has a drum you can stand on, brimming with water, and a solid pedestal on it', () => {
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      const [dx, dz] = [Math.cos(a), Math.sin(a)];
+      // Looking down onto the drum's table between the pedestal and its edge: the table's top, where its water film is.
+      for (const r of [FOUNTAIN_POOL.pedestal + 0.3, 2.5, FOUNTAIN_POOL.column - 0.25]) {
+        const hit = sim.physics.raycast(FOUNTAIN.x + dx * r, 3, FOUNTAIN.z + dz * r, 0, -1, 0, 3);
+        expect(3 - hit!.t, `${i} at ${r}`).toBeCloseTo(FOUNTAIN_POOL.drumTop, 1);
+      }
+      // Walking in across the table meets the pedestal at its edge.
+      const hit = sim.physics.raycast(FOUNTAIN.x + dx * 3, FOUNTAIN_POOL.drumTop + 1, FOUNTAIN.z + dz * 3, -dx, 0, -dz, 3);
+      expect(3 - hit!.t, `${i}`).toBeGreaterThan(FOUNTAIN_POOL.pedestal - 0.1);
+      expect(3 - hit!.t, `${i}`).toBeLessThan(FOUNTAIN_POOL.pedestal + 0.1);
+    }
+  });
+
   it('lets a player stand on its floor and keeps them in until they jump out', () => {
     const x0 = FOUNTAIN.x + 5.5;
     sim.setPlayer(1, { x: x0, y: 0, z: FOUNTAIN.z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
