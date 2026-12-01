@@ -4,7 +4,8 @@ import { PALMA_QUAY } from './resort';
 import { bridgesOf, overBridge } from '../bridge';
 import { createRng } from '../rng';
 import { onLand, type BlockLayout } from './block';
-import { HARBOR_BEACH } from './city';
+import { HARBOR_BEACH, LANTERN_POINT } from './city';
+import { parkPalmPoses } from './lantern-park';
 import { groundPalmPoses } from './ground-zones';
 import { onBase } from './military';
 
@@ -116,7 +117,8 @@ export function beachPalmPoses(layout: BlockLayout): (StandPose & { scale: numbe
   return BEACH_PALMS.map(([x, z]) => ({ x, z, yaw: rng.next() * Math.PI * 2, scale: 1.2 + rng.next() * 0.5 }));
 }
 
-/** Every palm on the layout, in a fixed order (the prop ids follow it): curbs, the beach, then the lawns and seawalls. */
+/** Every palm on the layout, in a fixed order (the prop ids follow it): curbs, the beach, the lawns and seawalls, then Lantern Park. */
 export function palmTrees(layout: BlockLayout): (StandPose & { scale: number })[] {
-  return [...palmPoses(layout), ...beachPalmPoses(layout), ...groundPalmPoses(layout)];
+  const park = layout.lands.some((l) => l.name === LANTERN_POINT.name) ? parkPalmPoses() : [];
+  return [...palmPoses(layout), ...beachPalmPoses(layout), ...groundPalmPoses(layout), ...park];
 }

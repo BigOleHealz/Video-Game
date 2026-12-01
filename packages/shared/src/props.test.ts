@@ -2,6 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_DT } from './constants';
 import { initPhysics } from './physics';
 import { Simulation } from './sim';
+import { VehicleModel } from './boat';
+import { TANK } from './armor';
 import { CHEETAH, createVehicle } from './vehicle';
 import { CITY } from './world/city';
 import { MAINLAND } from './world/mainland';
@@ -380,6 +382,21 @@ describe('trees and signal poles', () => {
     // It lies along the ground, not leaning.
     const lying = tumblePose(simulateKnock(palm, sim.props.knocked.get(palm.id)!, ground), 99, pose());
     expect(upY(lying)).toBeLessThan(0.15);
+  });
+
+  it('the real tank snaps trees by its own spec, with no override', () => {
+    const sim = new Simulation(CITY);
+    const { palm, v } = atCurbPalm(sim, 6, 3);
+    v.model = VehicleModel.Tank;
+    v.turret = 0;
+    v.gun = 0;
+    sim.setVehicle(v);
+    const tank = sim.vehicles.get(1)!;
+    const from = Math.sign(tank.x - palm.x);
+    for (let i = 0; i < 90; i++) sim.driveAI(tank, { throttle: 1, steer: 0 }, TICK_DT);
+    expect(sim.props.isStanding(palm.id)).toBe(false);
+    // Its nose rolls on past where the trunk stood (up to the building line behind the sidewalk).
+    expect((tank.x - palm.x) * from).toBeLessThan(TANK.halfLength - 1);
   });
 
   it('only a vehicle that snaps trees can: the Cheetah flat out still stops at one', () => {

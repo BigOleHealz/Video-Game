@@ -92,10 +92,13 @@ export const COURTYARD_TOPIARY: readonly { x: number; z: number }[] = [
  */
 export const CASINO_GARDEN = { west: -76, east: -46, north: 35, south: 53 } as const;
 export const GARDEN_POOL = { x: -61, z: 44, hx: 10, hz: 2.4 } as const;
-/** Statue plinths at the pool's two ends (the statues face the water). */
+/**
+ * Statue plinths at the pool's two ends. Both statues face east, toward the street (x -38) and away from the casino: the
+ * marble model looks down its -z, so a yaw of -π/2 turns it to +x.
+ */
 export const GARDEN_STATUES: readonly { x: number; z: number; yaw: number }[] = [
   { x: -73.6, z: 44, yaw: -Math.PI / 2 },
-  { x: -48.4, z: 44, yaw: Math.PI / 2 },
+  { x: -48.4, z: 44, yaw: -Math.PI / 2 },
 ];
 /** The two parterre beds (clipped boxwood with a rose border), north and south of the walks. Solid. */
 export const GARDEN_BEDS: readonly StaticBox[] = [

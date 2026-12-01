@@ -14,26 +14,22 @@ import { BODY_RADIUS, HEAD_Y, type Target } from './combat';
 export const ROCKET_SPEED = 45;
 /** A rocket that meets nothing bursts in the air after this long (300 m). */
 export const ROCKET_LIFE_TICKS = Math.round(300 / ROCKET_SPEED / TICK_DT);
-
-/** What fired it: the launcher's RPG, the Apache's rockets, or the F-35's missiles (unguided, fired along the nose). */
-export const RocketKind = { Rpg: 0, Hydra: 1, Missile: 2 } as const;
-/** Each kind's speed (m/s) and how far it flies before bursting in the air (m). Aircraft rockets outrun the aircraft. */
-const KINDS: readonly { speed: number; range: number }[] = [
-  { speed: ROCKET_SPEED, range: 300 },
-  { speed: 160, range: 700 },
-  { speed: 260, range: 1000 },
-];
-const kindOf = (r: Pick<Rocket, 'kind'>) => KINDS[r.kind ?? 0] ?? KINDS[0]!;
-/** A rocket's speed (m/s). */
-export const rocketSpeed = (r: Pick<Rocket, 'kind'>): number => kindOf(r).speed;
-/** Ticks a rocket flies before it bursts in the air. */
-export const rocketLifeTicks = (r: Pick<Rocket, 'kind'>): number => Math.round(kindOf(r).range / kindOf(r).speed / TICK_DT);
 /** Most rockets in the air in one room at once: the oldest bursts early to make room. */
 export const MAX_ROCKETS = 16;
 /** A rocket leaves the tube this far ahead of the aim point over the shoulder (m). */
 export const ROCKET_START = 0.7;
 /** A rocket meets a person within this of its line (their body radius plus the warhead's). */
 export const ROCKET_HIT_RADIUS = BODY_RADIUS + 0.1;
+
+/**
+ * What flew: an RPG rocket, a tank's main-gun shell (tank.ts), the Apache's Hydra rockets or the F-35's missiles
+ * (aircraft.ts; unguided, fired along the nose). One byte on the wire.
+ */
+export const RocketKind = { Rpg: 0, Shell: 1, Hydra: 2, Missile: 3 } as const;
+/** A tank shell's speed (m/s): far quicker than a rocket (a real one does 1,700), slow enough to see the tracer go. */
+export const SHELL_SPEED = 160;
+/** A shell that meets nothing bursts in the air after this long (600 m). */
+export const SHELL_LIFE_TICKS = Math.round(600 / SHELL_SPEED / TICK_DT);
 
 /** A rocket in the air: who fired it, where from, its unit direction, and the tick it left the tube. */
 export interface Rocket {
@@ -46,11 +42,23 @@ export interface Rocket {
   dy: number;
   dz: number;
   tick: number;
-  /** RocketKind; left out is the RPG. */
+  /** RocketKind; left out for an RPG rocket. */
   kind?: number;
   /** Server only: the aircraft it was fired from, which its path doesn't meet. */
   vehicle?: number;
 }
+
+/** A rocket's speed (m/s) and how many ticks it flies before it bursts in the air. */
+/** Each kind's speed (m/s) and life in ticks, by RocketKind. Aircraft rockets outrun the aircraft. */
+const KINDS: readonly { speed: number; life: number }[] = [
+  { speed: ROCKET_SPEED, life: ROCKET_LIFE_TICKS },
+  { speed: SHELL_SPEED, life: SHELL_LIFE_TICKS },
+  { speed: 160, life: Math.round(700 / 160 / TICK_DT) },
+  { speed: 260, life: Math.round(1000 / 260 / TICK_DT) },
+];
+const kindOf = (r: Pick<Rocket, 'kind'>) => KINDS[r.kind ?? 0] ?? KINDS[0]!;
+export const rocketSpeed = (r: Pick<Rocket, 'kind'>): number => kindOf(r).speed;
+export const rocketLife = (r: Pick<Rocket, 'kind'>): number => kindOf(r).life;
 
 /** The unit direction for a view yaw and pitch (forward is -Z at yaw 0, as aimRay). */
 export function rocketDirection(yaw: number, pitch: number): { dx: number; dy: number; dz: number } {
@@ -58,12 +66,12 @@ export function rocketDirection(yaw: number, pitch: number): { dx: number; dy: n
   return { dx: -Math.sin(yaw) * cp, dy: Math.sin(pitch), dz: -Math.cos(yaw) * cp };
 }
 
-/** Distance flown `ticks` after launch (fractional ticks for drawing between them). */
-export const rocketDistance = (ticks: number, kind = 0): number => Math.max(0, ticks) * TICK_DT * rocketSpeed({ kind });
+/** Distance flown `ticks` after launch (fractional ticks for drawing between them), at a kind's speed (an RPG's by default). */
+export const rocketDistance = (ticks: number, speed = ROCKET_SPEED): number => Math.max(0, ticks) * TICK_DT * speed;
 
 /** Where a rocket is at `tick` (fractional for drawing). */
 export function rocketAt(r: Rocket, tick: number, out: { x: number; y: number; z: number } = { x: 0, y: 0, z: 0 }): { x: number; y: number; z: number } {
-  const d = rocketDistance(tick - r.tick, r.kind ?? 0);
+  const d = rocketDistance(tick - r.tick, rocketSpeed(r));
   out.x = r.x + r.dx * d;
   out.y = r.y + r.dy * d;
   out.z = r.z + r.dz * d;

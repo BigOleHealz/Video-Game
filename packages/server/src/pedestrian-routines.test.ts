@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY, initPhysics, MAINLAND } from '@game/shared';
+import { CITY, initPhysics, MAINLAND, VENDOR } from '@game/shared';
 import { Room } from './room';
 
 /** Minutes of simulated world in one test: a few seconds here, about twice that on a CI runner. */
@@ -14,7 +14,8 @@ describe('pedestrian routines', () => {
     const room = new Room(CITY, { peds: 0 });
     const { spots, nodes } = room.peds;
     expect(spots.length).toBeGreaterThan(15);
-    for (const spot of spots) {
+    // (Lantern Park's spots are stops on its walks, not shopfronts: the next test.)
+    for (const spot of spots.filter((s) => !s.building.startsWith('lantern-park-'))) {
       const b = CITY.buildings.find((o) => o.id === spot.building)!;
       const a = nodes[spot.from]!;
       const n = nodes[spot.to]!;
@@ -29,6 +30,17 @@ describe('pedestrian routines', () => {
       const fz = -Math.cos(spot.yaw);
       expect(fx * (b.x - x) + fz * (b.z - z)).toBeGreaterThan(0);
     }
+  });
+
+  it("walks Lantern Park: stops at its fountain, sculpture, pergola, cart and overlook, and a vendor at the cart", () => {
+    const room = new Room(CITY, { peds: 0 });
+    room.peds.populate();
+    const park = room.peds.spots.filter((s) => s.building.startsWith('lantern-park-'));
+    expect(new Set(park.map((s) => s.building))).toEqual(new Set(['lantern-park-fountain', 'lantern-park-sculpture', 'lantern-park-pergola', 'lantern-park-cart', 'lantern-park-overlook']));
+    for (const s of park) expect(room.peds.nodes[s.from]!.edges.some((e) => e.to === s.to)).toBe(true);
+    const vendor = [...room.peds.peds.values()].find((p) => Math.hypot(p.x - VENDOR.x, p.z - VENDOR.z) < 0.01);
+    expect(vendor).toBeDefined();
+    room.dispose();
   });
 
   it('people go on errands: they walk to a shopfront, stop there facing it for a while, then move on', () => {

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { RocketSound } from './audio/rockets';
-import { aimHeight, aimRay, ROCKET_START, rocketAt, TICK_DT, type Rocket } from '@game/shared';
+import { aimHeight, aimRay, ROCKET_START, RocketKind, rocketAt, tankMuzzle, TICK_DT, type Rocket, type VehicleState } from '@game/shared';
 import type { Effects } from './fx';
 
 /** How long our own predicted rocket waits for the server's (s) before it's taken as never fired. */
@@ -23,6 +23,7 @@ interface Flying {
  * Rockets in the air (shared rockets.ts), drawn where their launch puts them at the server's present tick, each a
  * warhead off the launcher model with a motor flame and a smoke trail. Ours shows the moment we fire (a predicted
  * rocket along the same aim the server uses), and the server's takes over its mesh and trail when it arrives.
+ * A tank's shell (kind Shell) is a dark slug with a tracer and no smoke; it leaves the muzzle with the cannon's blast.
  */
 export class RocketsView {
   readonly group = new THREE.Group();
@@ -42,6 +43,9 @@ export class RocketsView {
   /** The sustainer motor's body behind the warhead, and its folded fins' sleeve. */
   private motorGeometry = new THREE.CylinderGeometry(0.02, 0.022, MOTOR_LENGTH, 10).rotateX(Math.PI / 2).translate(0, 0, (WARHEAD_LENGTH + MOTOR_LENGTH) / 2);
   private motorMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x3b3f36, roughness: 0.55, metalness: 0.4 });
+  /** A 120 mm shell: 0.12 m across, 0.7 m long, its tracer glowing at the base. */
+  private shellGeometry = new THREE.CylinderGeometry(0.045, 0.06, 0.7, 10).rotateX(Math.PI / 2);
+  private shellMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x2b2a26, roughness: 0.45, metalness: 0.7, emissive: 0x3a1a00 });
 
   constructor(private readonly fx: Effects, private readonly model: () => THREE.Group | null, private readonly onLaunch: (r: Rocket) => void) {
     this.group.name = 'rockets';
@@ -53,7 +57,12 @@ export class RocketsView {
   }
 
   /** The warhead (in the launcher model's frame, its middle WARHEAD_Z down the bore) centred on the rocket, and its motor behind. */
-  private mesh(): THREE.Object3D {
+  private mesh(kind: number = RocketKind.Rpg): THREE.Object3D {
+    if (kind === RocketKind.Shell) {
+      const shell = new THREE.Mesh(this.shellGeometry, this.shellMaterial);
+      this.group.add(shell);
+      return shell;
+    }
     const m = new THREE.Group();
     const head = this.model()?.clone();
     if (head) {
@@ -76,6 +85,15 @@ export class RocketsView {
     this.fx.launch(rocket.x, rocket.y, rocket.z, rocket.dx, rocket.dy, rocket.dz, TUBE_LENGTH);
   }
 
+  /** We fired the tank's gun: the shell leaves the muzzle now, along the barrel as the server will fire it. */
+  predictShell(shooter: number, tank: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'turret' | 'gun'>, tick: number): void {
+    const m = tankMuzzle(tank);
+    const rocket: Rocket = { id: -1, shooter, x: m.x, y: m.y, z: m.z, dx: m.dx, dy: m.dy, dz: m.dz, tick, kind: RocketKind.Shell };
+    if (this.predicted) this.drop(this.predicted);
+    this.predicted = { rocket, mesh: this.mesh(RocketKind.Shell), last: null, age: 0 };
+    this.fx.cannon(m.x, m.y, m.z, m.dx, m.dy, m.dz);
+  }
+
   /** The snapshot's rockets. `self` is our id: our rocket takes over the predicted one. */
   sync(rockets: readonly Rocket[], self: number): void {
     this.seen.clear();
@@ -94,10 +112,11 @@ export class RocketsView {
         this.predicted = null;
         continue;
       }
-      this.flying.set(r.id, { rocket: r, mesh: this.mesh(), last: null });
+      this.flying.set(r.id, { rocket: r, mesh: this.mesh(r.kind), last: null });
       // An aircraft's rockets aren't predicted, so our own launch flashes here too.
-      if (r.shooter !== self || r.kind) {
-        this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, TUBE_LENGTH);
+      if (r.shooter !== self || (r.kind ?? 0) >= RocketKind.Hydra) {
+        if (r.kind === RocketKind.Shell) this.fx.cannon(r.x, r.y, r.z, r.dx, r.dy, r.dz);
+        else this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, TUBE_LENGTH);
         this.onLaunch(r);
       }
     }
@@ -113,6 +132,8 @@ export class RocketsView {
   sounds(): RocketSound[] {
     const out: RocketSound[] = [];
     const add = (id: number, f: Flying) => {
+      // A tank shell has no motor to roar.
+      if (f.rocket.kind === RocketKind.Shell) return;
       const p = f.mesh.position;
       out.push({ id, x: p.x, y: p.y, z: p.z, dx: f.rocket.dx, dy: f.rocket.dy, dz: f.rocket.dz });
     };
@@ -140,7 +161,8 @@ export class RocketsView {
     f.mesh.position.set(at.x, at.y, at.z);
     f.mesh.quaternion.copy(this.q.setFromUnitVectors(this.forward, this.p.set(r.dx, r.dy, r.dz)));
     const from = f.last ?? { x: r.x, y: r.y, z: r.z };
-    this.fx.rocketTrail(from.x, from.y, from.z, at.x, at.y, at.z, r.dx, r.dy, r.dz);
+    if (r.kind === RocketKind.Shell) this.fx.shellTrail(from.x, from.y, from.z, at.x, at.y, at.z);
+    else this.fx.rocketTrail(from.x, from.y, from.z, at.x, at.y, at.z, r.dx, r.dy, r.dz);
     f.last = at;
   }
 
@@ -155,6 +177,8 @@ export class RocketsView {
     this.predicted = null;
     this.motorGeometry.dispose();
     this.motorMaterial.dispose();
+    this.shellGeometry.dispose();
+    this.shellMaterial.dispose();
     this.group.removeFromParent();
   }
 }

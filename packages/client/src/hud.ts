@@ -44,7 +44,12 @@ const CSS = `
 .hud-scope.on~.hud-cross{display:none}
 .hud-flight{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);transform:translateX(-50%);text-align:center;font-size:12px;letter-spacing:.08em;display:none;font-variant-numeric:tabular-nums}
 .hud-flight b{display:block;font-size:20px;letter-spacing:.04em;margin-bottom:2px}.hud-flight .warn{color:#ffb02a}
-@media (pointer:coarse){.hud-slots{display:none}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}}
+.hud-gun{position:absolute;left:0;top:0;width:30px;height:30px;margin:-15px 0 0 -15px;border:2px solid rgba(255,255,255,.75);border-radius:50%;box-shadow:0 0 2px rgba(0,0,0,.7),inset 0 0 2px rgba(0,0,0,.7);display:none;pointer-events:none}
+.hud-gun.loading{border-color:rgba(255,190,90,.6);border-style:dashed}
+.hud-tank{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 70px);font-size:13px;letter-spacing:.06em;display:none}
+.hud-tank b{display:block;width:120px;height:4px;margin-top:4px;background:rgba(255,255,255,.2)}.hud-tank b i{display:block;height:100%;background:#fff}
+.hud-tank small{display:block;opacity:.7;font-size:11px;margin-top:3px}
+@media (pointer:coarse){.hud-slots{display:none}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}.hud-tank{left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 14px);bottom:auto;text-align:center}.hud-tank b{margin:4px auto 0}.hud-tank small{display:none}}
 `;
 
 export interface HudState {
@@ -68,6 +73,10 @@ export interface HudState {
   owned?: number | undefined;
   /** Looking through a scope. */
   scoped?: boolean | undefined;
+  /** In a tank: how loaded the main gun is (0 just fired, 1 ready). */
+  tank?: number | undefined;
+  /** Where the tank's gun points on screen (px), or null off screen. */
+  gunAt?: { x: number; y: number } | null;
   /** Looking down a gun's own sights: they are the aim, so the crosshair goes. */
   sights?: boolean | undefined;
   /** Tank of the car being driven, 0..100. */
@@ -112,8 +121,9 @@ export function fuelLabel(fuel: number, pump?: string): string {
   return pct <= 0 ? 'OUT OF FUEL' : `FUEL ${Math.max(1, Math.floor(pct))}%`;
 }
 
-/** Whether the crosshair shows: on foot, or under water with the speargun up; never driving, dead or looking down the sights. */
-export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear' | 'sights'> & { driving?: boolean }): boolean {
+/** Whether the crosshair shows: on foot, or under water with the speargun up; never driving, dead or looking down the sights. In a tank it shows where the turret is turning to. */
+export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear' | 'sights' | 'tank'> & { driving?: boolean }): boolean {
+  if (s.tank !== undefined) return s.health > 0;
   return s.health > 0 && !s.driving && !s.sights && (!s.swimming || !!s.spear);
 }
 
@@ -148,6 +158,10 @@ export class Hud {
   private scope: HTMLElement;
   private flight: HTMLElement;
   private flightText = '';
+  private gun: HTMLElement;
+  private tank: HTMLElement;
+  private tankBar: HTMLElement;
+  private tankText: HTMLElement;
   /** What we carried last frame, so a new weapon gets a "picked up" note (unset until the first update). */
   private lastOwned = -1;
   private lastHealth = MAX_HEALTH;
@@ -159,7 +173,7 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML =
       '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-flight"></div>';
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN</small></div><div class="hud-flight"></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
@@ -181,6 +195,10 @@ export class Hud {
     this.toast = q('.hud-toast');
     this.scope = q('.hud-scope');
     this.flight = q('.hud-flight');
+    this.gun = q('.hud-gun');
+    this.tank = q('.hud-tank');
+    this.tankBar = q('.hud-tank b i');
+    this.tankText = q('.hud-tank span');
     document.body.appendChild(this.root);
   }
 
@@ -228,6 +246,20 @@ export class Hud {
     this.showCash(s.cash ?? 0);
     if (s.health < this.lastHealth - 0.5 && !dead) this.flash(this.hurt, 'on', 120);
     this.lastHealth = s.health;
+    const tank = s.tank !== undefined && !dead;
+    this.tank.style.display = tank ? 'block' : 'none';
+    if (tank) {
+      const ready = s.tank! >= 1;
+      const text = ready ? 'CANNON READY' : 'LOADING';
+      if (this.tankText.textContent !== text) this.tankText.textContent = text;
+      this.tankBar.style.width = `${(Math.min(1, s.tank!) * 100).toFixed(0)}%`;
+    }
+    const gun = tank && s.gunAt;
+    this.gun.style.display = gun ? 'block' : 'none';
+    if (gun) {
+      this.gun.style.transform = `translate(${s.gunAt!.x.toFixed(0)}px,${s.gunAt!.y.toFixed(0)}px)`;
+      this.gun.classList.toggle('loading', s.tank! < 1);
+    }
   }
 
   /** The weapons you carry with their number keys, the one in hand lit; and a note when you pick one up. */
