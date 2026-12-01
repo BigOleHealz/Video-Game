@@ -77,7 +77,7 @@ const CSS = `
 .ac-wpn div b{font-size:10px;padding:1px 5px;border-radius:3px;background:rgba(255,255,255,.85);color:#111;text-shadow:none}
 .ac-wpn div i{margin-left:auto;font-style:normal;opacity:.7}
 .ac-wpn div.fire{border-color:#ffb02a;background:rgba(80,50,0,.55)}.ac-wpn div.lock{border-color:#ff3b30;color:#ff7a70}
-.ac-hint{position:fixed;right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 96px);font-size:10px;letter-spacing:.1em;opacity:.65;display:none}
+.ac-hint{position:fixed;right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 128px);font-size:10px;letter-spacing:.1em;opacity:.65;display:none}
 @media (pointer:coarse){.ac-card,.ac-hint{display:none!important}.ac-wpn{right:50%;transform:translateX(50%);bottom:auto;top:calc(env(safe-area-inset-top) + 14px);flex-direction:row;min-width:0}}
 `;
 
