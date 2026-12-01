@@ -1,6 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attribute, texture, uniform, uv, vertexColor } from 'three/tsl';
+import type { AssetLibrary } from './assets';
+import { FoliageView } from './foliage';
+import { disposeInstances, instanceModel, type Placement } from './interior-kit';
 import {
   CAFE,
   CAFE_BACK_COUNTER,
@@ -36,12 +39,14 @@ import {
  * Caffè Lanterna's look (shared/world/lantern-cafe.ts has the plan and the collision): a Miami Deco espresso and gelato
  * café in cream stucco with teal tile and brass trim. The south front has a stepped parapet with a brass-on-teal sign
  * band and a lantern medallion, fluted piers, a coral and cream striped awning over glass bays and the open doorway,
- * lantern sconces, a terrace with bistro tables under parasols and planters of bougainvillea. Inside: terrazzo floor, teal
+ * lantern sconces, a terrace with bistro tables under parasols and cast-stone planter troughs. Inside: terrazzo floor, teal
  * tile wainscot, a long counter with a gelato case and a pastry case, a mirrored back bar with the espresso machine and
  * menu boards, a coral banquette with bistro tables, a window bar with stools, pendant lamps.
  *
- * Everything is procedural (canvas textures, no downloads) and five draws: the solid parts (one merged mesh, vertex
- * colours, with the lamps glowing per vertex), the glass, the striped cloth, the signs (one canvas atlas) and the floor.
+ * The building is procedural (canvas textures, no downloads) and six draws: the solid parts (one merged mesh, vertex
+ * colours, with the lamps glowing per vertex), the glass, the striped cloth, the signs (one canvas atlas), the floor and
+ * the terrace paving. The planting (cafePlanting) is built when the camera comes near: leaf-card boxwood hedges with rose
+ * blossoms (FoliageView), and Lantern Park's hibiscus, ixora and monstera models, one instanced draw per kind.
  */
 
 const CREAM = 0xf0c690;
@@ -54,10 +59,15 @@ const MARBLE = 0xf3f1ea;
 const OAK = 0x9a6a3c;
 const DARK = 0x22302f;
 const STEEL = 0xcfd5d6;
-const TERRACOTTA = 0xc5663f;
-const LEAF = 0x3b7c38;
-const LEAF_LIGHT = 0x5a9a44;
+/** The planters' cast stone (saturated, or the daytime grade washes it to white), its panels, plinth and coping. */
+const STONE = 0xd9b98a;
+const STONE_PANEL = 0xcca97a;
+const STONE_DARK = 0xa88a62;
+const STONE_LIP = 0xe6c99a;
+const SOIL = 0x3a2a1c;
 const BOUGAINVILLEA = 0xd8246f;
+/** The two potted plants inside: by the west window and in the back corner. */
+const INDOOR_POTS = [{ x: 14.2, z: -409.2, r: 0.45 }, { x: 36.0, z: -416.9, r: 0.4 }] as const;
 const WARM = 0xffd79a;
 
 /** Where in the canvas atlas each sign is: x, y, width, height (px). */
@@ -440,15 +450,6 @@ class Parts {
   }
 }
 
-/** A foliage clump: a few overlapping balls, greens with the odd flower. */
-function bush(p: Parts, x: number, y: number, z: number, r: number, flower: number | null, seed: number): void {
-  const spots: [number, number, number, number][] = [[0, 0, 0, 1], [0.55, -0.1, 0.2, 0.7], [-0.5, 0.05, -0.25, 0.75], [0.1, 0.35, -0.1, 0.65], [-0.15, -0.15, 0.5, 0.6]];
-  spots.forEach(([dx, dy, dz, k], i) => {
-    const bloom = flower !== null && (i + seed) % 2 === 1;
-    p.ball(x + dx * r, y + dy * r, z + dz * r, r * k * 0.8, bloom ? flower : i % 2 ? LEAF_LIGHT : LEAF, { rough: 0.85 });
-  });
-}
-
 function chair(p: Parts, x: number, z: number, yaw: number, seat: number, frame: number): void {
   const at = { x, z, yaw };
   // The seat and back (the back on the far side from the table: local -z, since local +z faces the table's way).
@@ -527,11 +528,12 @@ function buildSolid(): THREE.BufferGeometry {
       frame(a - 0.05, a + 0.03, CAFE_END_WINDOW.y0, CAFE_END_WINDOW.y1);
       frame(b - 0.03, b + 0.05, CAFE_END_WINDOW.y0, CAFE_END_WINDOW.y1);
       frame((a + b) / 2 - 0.03, (a + b) / 2 + 0.03, CAFE_END_WINDOW.y0, CAFE_END_WINDOW.y1);
-      // A window box under each, in teal with bougainvillea.
-      p.box(x + out * 0.4, 0.72, (a + b) / 2, 0.4, 0.22, b - a + 0.1, TERRACOTTA, { rough: 0.9 });
+      // A window box under each, teal tile with a stone lip, planted with ixora (cafePlanting).
+      p.box(x + out * 0.4, 0.72, (a + b) / 2, 0.4, 0.22, b - a + 0.1, TEAL, { rough: 0.25 });
+      p.box(x + out * 0.4, 0.845, (a + b) / 2, 0.46, 0.04, b - a + 0.16, STONE_LIP, { rough: 0.8 });
+      p.box(x + out * 0.4, 0.83, (a + b) / 2, 0.36, 0.02, b - a + 0.04, SOIL, { rough: 1 });
     }
   }
-  for (const x of [W - 0.4, E + 0.4]) for (const [a, b] of CAFE_END_WINDOWS) bush(p, x, 0.92, (a + b) / 2, 0.22, BOUGAINVILLEA, 1);
 
   // ---- Front glazing frames: bronze round every bay, a transom, and mullions about every 1.8 m.
   const zf = S - T / 2;
@@ -563,12 +565,26 @@ function buildSolid(): THREE.BufferGeometry {
 
   // The terrace slab's edge (its paving is the floor mesh's second plane).
   p.span(TERRACE.x0, TERRACE.x1, 0, 0.06, S, TERRACE.z1, 0xd9cdb4, { rough: 0.9 });
-  // ---- The terrace: planters with bougainvillea, tables, chairs and parasol poles; an A-frame menu by the door.
+  // ---- The terrace: cast-stone planter troughs (their planting is cafePlanting), tables, chairs and parasol poles; an
+  // A-frame menu by the door. Each trough: a darker plinth, a stone body with sunk panels, a glazed teal tile band under a
+  // moulded coping, and dark soil.
   for (const pl of CAFE_PLANTERS) {
-    p.box(pl.x, 0.36, pl.z, pl.w, 0.72, pl.d, TERRACOTTA, { rough: 0.9 });
-    p.box(pl.x, 0.74, pl.z, pl.w + 0.1, 0.06, pl.d + 0.1, 0xd37a52, { rough: 0.9 });
-    bush(p, pl.x - 0.5, 1.05, pl.z, 0.38, BOUGAINVILLEA, Math.round(pl.x));
-    bush(p, pl.x + 0.5, 1.05, pl.z, 0.38, null, Math.round(pl.x) + 1);
+    const { x, z, w, d } = pl;
+    p.box(x, 0.04, z, w + 0.06, 0.08, d + 0.06, STONE_DARK, { rough: 0.9 });
+    p.box(x, 0.36, z, w, 0.56, d, STONE, { rough: 0.85 });
+    // Sunk panels on the long faces (a shade darker, 1 cm proud of nothing: a thin inset face), pilasters between.
+    const n = 3;
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < n; i++) {
+        const cx = x - w / 2 + (w * (i + 0.5)) / n;
+        p.box(cx, 0.33, z + side * (d / 2 + 0.004), w / n - 0.16, 0.34, 0.01, STONE_PANEL, { rough: 0.9 });
+      }
+    }
+    for (const side of [-1, 1]) p.box(x + side * (w / 2 + 0.004), 0.33, z, 0.01, 0.34, d - 0.16, STONE_PANEL, { rough: 0.9 });
+    p.box(x, 0.6, z, w + 0.03, 0.1, d + 0.03, TEAL, { rough: 0.2, metal: 0.05 });
+    p.box(x, 0.665, z, w + 0.06, 0.03, d + 0.06, BRASS, { metal: 0.7, rough: 0.35 });
+    p.box(x, 0.715, z, w + 0.12, 0.07, d + 0.12, STONE_LIP, { rough: 0.8 });
+    p.box(x, 0.752, z, w - 0.08, 0.01, d - 0.08, SOIL, { rough: 1 });
   }
   CAFE_TERRACE_TABLES.forEach((t, i) => {
     bistroTable(p, t, true, i % 2 ? CORAL : TEAL);
@@ -691,11 +707,11 @@ function buildSolid(): THREE.BufferGeometry {
     p.cyl(s.x, 0.37, s.z, 0.025, 0.025, 0.72, DARK, { metal: 0.6, rough: 0.4 }, 6);
     p.cyl(s.x, 0.2, s.z, 0.14, 0.14, 0.02, DARK, { metal: 0.6, rough: 0.4 }, 12);
   }
-  // Pots with palms by the west window and the back corner.
-  for (const [x, z, r] of [[14.2, -409.2, 0.45], [36.0, -416.9, 0.4]] as const) {
-    p.cyl(x, 0.3, z, r * 0.8, r * 0.6, 0.6, TERRACOTTA, { rough: 0.9 }, 10);
-    bush(p, x, 1.15, z, r * 1.2, null, Math.round(x));
-    bush(p, x + 0.05, 1.75, z, r * 0.9, null, Math.round(x) + 1);
+  // Glazed pots by the west window and the back corner (the monstera in them is cafePlanting's).
+  for (const { x, z, r } of INDOOR_POTS) {
+    p.cyl(x, 0.3, z, r * 0.8, r * 0.6, 0.6, TEAL, { rough: 0.2 }, 16);
+    p.cyl(x, 0.61, z, r * 0.84, r * 0.84, 0.03, BRASS, { metal: 0.7, rough: 0.35 }, 16);
+    p.cyl(x, 0.63, z, r * 0.76, r * 0.76, 0.01, SOIL, { rough: 1 }, 16);
   }
 
   const merged = mergeGeometries(p.geos, false)!;
@@ -828,13 +844,66 @@ function buildFloor(): { floor: THREE.BufferGeometry; terrace: THREE.BufferGeome
   return { floor: g, terrace };
 }
 
+/** Soil level in the terrace troughs and the end-window boxes. */
+const TROUGH_SOIL = 0.755;
+const WINDOW_BOX_SOIL = 0.835;
+/** Build the planting (and start its downloads) once the camera is this close: it is all small, near-field detail. */
+const PLANT_RANGE = 220;
+
+/**
+ * The café's planting: in each terrace trough a clipped boxwood hedge (the casino's and Casa Luma's leaf-card boxwood)
+ * with two red hibiscus standing up out of it; ixora in the end-window boxes; monstera in the indoor pots. Model ids,
+ * placements and fitted heights (the hibiscus, ixora and monstera are Lantern Park's, so no new downloads), and the hedges.
+ */
+export function cafePlanting(): {
+  models: [string, Placement[], number][];
+  hedges: { x: number; z: number; hx: number; hz: number; y0: number; y1: number }[];
+  roses: { x: number; y: number; z: number; scale: number }[];
+} {
+  const hibiscus: Placement[] = [];
+  const ixora: Placement[] = [];
+  const hedges = CAFE_PLANTERS.map((pl) => ({ x: pl.x, z: pl.z, hx: pl.w / 2 - 0.02, hz: pl.d / 2 - 0.02, y0: TROUGH_SOIL - 0.02, y1: TROUGH_SOIL + 0.34 }));
+  const roses: { x: number; y: number; z: number; scale: number }[] = [];
+  CAFE_PLANTERS.forEach((pl, i) => {
+    // Two rose shrubs breaking out of the hedge's crown, for blossom colour along its length.
+    for (const t of [-0.28, 0.28]) roses.push({ x: pl.x + t * pl.w, y: TROUGH_SOIL + 0.1, z: pl.z + (t < 0 ? 0.05 : -0.05), scale: 0.72 });
+    // A hibiscus standing up in the middle, ixora mounding out of the hedge either side and at the ends. Fixed turns and
+    // a little size variety, so the row doesn't read as copies.
+    hibiscus.push({ x: pl.x + (i % 2 ? 0.08 : -0.08), y: TROUGH_SOIL, z: pl.z, yaw: (i * 2.4) % (Math.PI * 2), scale: 0.95 + (i % 3) * 0.05 });
+    [-0.4, -0.15, 0.15, 0.4].forEach((t, k) => {
+      ixora.push({ x: pl.x + t * pl.w, y: TROUGH_SOIL, z: pl.z + (k % 2 ? 0.08 : -0.08), yaw: (i * 1.9 + k * 2.3) % (Math.PI * 2), scale: 0.9 + ((i * 5 + k * 3) % 4) * 0.06 });
+    });
+  });
+  for (const x of [CAFE_WEST - 0.4, CAFE_EAST + 0.4]) {
+    for (const [a, b] of CAFE_END_WINDOWS) {
+      for (const t of [0.18, 0.5, 0.82]) ixora.push({ x, y: WINDOW_BOX_SOIL, z: a + (b - a) * t, yaw: (a * 3 + t * 5) % (Math.PI * 2), scale: 0.9 });
+    }
+  }
+  const monstera: Placement[] = INDOOR_POTS.map((p, i) => ({ x: p.x, y: 0.63, z: p.z, yaw: i * 2.1, scale: p.r / 0.45 }));
+  return {
+    models: [
+      ['props/park/hibiscus', hibiscus, 1.15],
+      ['props/park/ixora', ixora, 0.62],
+      ['props/park/monstera', monstera, 1.25],
+    ],
+    hedges,
+    roses,
+  };
+}
+
 export class LanternCafeView {
   readonly group = new THREE.Group();
   private readonly night = uniform(0);
   private readonly disposables: { dispose(): void }[] = [];
+  private pendingPlants: (() => void) | null = null;
+  private foliage: FoliageView | null = null;
+  private readonly plants: THREE.Group[] = [];
+  private disposed = false;
 
-  constructor(shadows: boolean) {
+  /** `lod` 0 on High, 1 otherwise (the foliage's and the models' detail). Without assets there's no planting. */
+  constructor(shadows: boolean, assets: AssetLibrary | null = null, lod = 1) {
     this.group.name = 'lantern-cafe';
+    if (assets) this.pendingPlants = () => void this.addPlants(shadows, assets, lod);
 
     // The solid parts: vertex colours, with glow, metalness and roughness per vertex.
     const solidGeo = buildSolid();
@@ -906,12 +975,53 @@ export class LanternCafeView {
     this.disposables.push(terraceGeo, paverMat, paverTex);
   }
 
+  /** The planting: the boxwood hedges (built here), and the flowering plants (one instanced draw per kind). */
+  private async addPlants(shadows: boolean, assets: AssetLibrary, lod: number): Promise<void> {
+    const { models, hedges, roses } = cafePlanting();
+    const foliage = new FoliageView('lantern-cafe:hedges', { shadows, lod, assets }, 41);
+    for (const h of hedges) foliage.hedge(h.x, h.z, h.hx, h.hz, h.y0, h.y1);
+    for (const r of roses) foliage.rose(r.x, r.y, r.z, r.scale);
+    foliage.build();
+    this.foliage = foliage;
+    this.group.add(foliage.group);
+    await Promise.all(
+      models.map(async ([id, places, height]) => {
+        const group = await instanceModel(assets, id, places, { height }, lod).catch(() => null);
+        if (!group) return;
+        if (this.disposed) {
+          disposeInstances(group);
+          return;
+        }
+        group.name = `lantern-cafe:${id.split('/').pop()}`;
+        group.traverse((o) => {
+          o.castShadow = false;
+          o.receiveShadow = shadows;
+        });
+        this.plants.push(group);
+        this.group.add(group);
+      }),
+    );
+  }
+
+  /** Builds the planting once the camera comes near. */
+  update(camera: THREE.Vector3): void {
+    if (this.pendingPlants && Math.hypot(camera.x - CAFE.x, camera.z - CAFE.z) < PLANT_RANGE) {
+      const load = this.pendingPlants;
+      this.pendingPlants = null;
+      load();
+    }
+  }
+
   /** 0 by day to 1 at night. */
   setNight(night: number): void {
     this.night.value = night;
   }
 
   dispose(): void {
+    this.disposed = true;
+    this.pendingPlants = null;
+    this.foliage?.dispose();
+    for (const p of this.plants) disposeInstances(p);
     this.group.removeFromParent();
     for (const d of this.disposables) d.dispose();
   }
