@@ -1466,3 +1466,12 @@ The street palm (all 195 of them, and the knockable ones). 5,318 triangles, 7 m 
 
 The bank hold-up's clips, from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu: hands up, from subject 13, take 13_10 ("jump up to grab, reach for, tiptoe"); cowering with the hands over the head, from subject 77, take 77_09 ("duck to avoid flying object"); and the manager handing the vault keycard over, from subject 80, take 80_06 ("paying for something"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
 Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/013/13_10.bvh`, `data/077/77_09.bvh`, `data/080/80_06.bvh`).
+
+## props/estate/chandelier-grand, props/estate/chandelier-crystal
+
+"Antique Bronze & Crystal Chandelier" by crystal_3D
+https://sketchfab.com/3d-models/antique-bronze-crystal-chandelier-d591f9057836424a96586acf98b7ca4e
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The great hall's chandelier at Palazzo Mare (5 m tall) and a smaller copy for its rooms. The source is 400,000 triangles, mostly loose crystals and beads, so a share of the crystals was dropped (tools/assets/src/thin-components.ts) before converting with tools/assets/src/import-model.ts: the hall's keeps 70% of them (121,000 triangles), the rooms' 15% (30,000).
