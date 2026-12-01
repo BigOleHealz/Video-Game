@@ -36,6 +36,8 @@ export const PROFILES = {
   bird: { ref: 14, echo: 0.2, delay: true },
   music: { ref: 10, echo: 0.25, delay: false },
   rotor: { ref: 40, echo: 0.4, delay: false },
+  /** A fighter's engine: louder than anything else in the city, heard right across the bay. */
+  jet: { ref: 70, echo: 0.6, delay: false },
   /** A rocket motor's roar: loud, heard a long way down the street. */
   rocket: { ref: 25, echo: 0.5, delay: false },
 } as const satisfies Record<string, Profile>;
