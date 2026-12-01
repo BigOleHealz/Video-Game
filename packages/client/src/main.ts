@@ -10,6 +10,8 @@ import { BirdsView } from './birds-view';
 import { holdsSpeargun, Spears } from './speargun';
 import { GearUi } from './gear-ui';
 import { ScubaView } from './scuba-view';
+import { ChuteView } from './chute-view';
+import { chutePrompt, underCanopy, flared } from './chute-prompt';
 import { buildDocks } from './dock-view';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
@@ -33,6 +35,7 @@ import { DiveView, divePose, divePrompt } from './dive-view';
 import { PromptLine } from './prompt-line';
 import { TreasureView } from './treasure-view';
 import { DockUi, rentalBerths } from './dock-ui';
+import { CHUTE_LOOK } from './chute-prompt';
 import { jumpInPrompt } from './jump-prompt';
 import { CasinoForecourtView } from './casino-forecourt';
 import { ClubLuceroView } from './club-lucero';
@@ -576,6 +579,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     locomotion.delete(id);
     weapons.remove(id);
     scubaView.remove(id);
+    chuteView.remove(id);
     wetness.remove(id);
     // The rig is a clone of the shared player model: without this the renderer kept every player who ever left (and
     // our own old body after a frozen page came back as a new player), skeleton and all.
@@ -807,6 +811,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Gear: the dive desk's scuba set, its on/off switch, and the tank and mask on whoever wears one. */
   const gearUi = new GearUi((action, item) => connection.sendGear(action, item), detectTouch(location.search));
   const scubaView = new ScubaView();
+  /** Parachutes: the canopy and lines on whoever is under one. */
+  const chuteView = new ChuteView(world.scene);
+  const chuteLine = new PromptLine();
+  disposers.push(() => chuteLine.dispose());
   const marketView = new MarketView(profile.tier !== 'low');
   world.scene.add(marketView.group);
   /** Harbor Key basketball: the court and its ball, and the scoreboard, meter and prompts. */
@@ -1501,6 +1509,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get market() { return marketUi.latest; },
     get marketPanel() { return marketUi.prompting; },
     get marketNotice() { return marketUi.notice; },
+    /** Parachutes drawn, and the prompt line on screen. */
+    get chutes() { return { open: chuteView.open, prompt: chuteLine.text }; },
     get gear() { return { state: gearUi.latest, desk: gearUi.prompting, notice: gearUi.notice, wearers: scubaView.wearers }; },
     marketAction: (action: number, stall: number, item: number) => connection.sendMarket(action, stall, item),
     /** Basketball: the court as the server last sent it, our predicted charge, the prompt and toast on screen, and where the ball is drawn. */
@@ -2529,7 +2539,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       loco.pullSeconds = JACK_TICKS * TICK_DT;
       const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       // A fall shows the jump's air loop (past its take-off), and its landing.
-      loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : jumper && isFalling(jumper) ? FALL_AIR + (jumper.move ?? 0) * TICK_DT : null;
+      loco.jump = jumper && isJumping(jumper) ? (jumper.move ?? 0) * TICK_DT : jumper && isFalling(jumper) ? FALL_AIR + (underCanopy(jumper) ? 0.5 : (jumper.move ?? 0) * TICK_DT) : null;
       // The legs pick their strafe from the heading the body is drawn at, so they turn with it.
       loco.travel = jumper ? { yaw: avatar?.rotation.y ?? jumper.yaw, vx: jumper.vx, vz: jumper.vz } : null;
       loco.stance = jumper ? stanceOf(jumper) : 0;
@@ -2582,6 +2592,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       if (avatar) scubaView.update(p.id, avatar, !!p.scuba);
     }
     if (mine) scubaView.update(playerId, mine, !!predictor?.state?.scuba);
+    for (const p of remotes) chuteView.update(p.id, avatars.get(p.id), underCanopy(p), flared(p), frameDt);
+    chuteView.update(playerId, mine, underCanopy(predictor?.state ?? {}), flared(predictor?.state ?? {}), frameDt);
     pickupsView.update(frameDt);
     treasureView.update(frameDt);
     const movers = vehicles.map((v) => ({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed }));
@@ -2628,6 +2640,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       // The high-dive's climb and jump prompt wins, then the dock's hire prompt, which sits in the same spot.
       const dive = me && !me.ride ? divePrompt(me, !inside, touchUi) : null;
       divePromptLine.show(dive);
+      const clearance = me && isFalling(me) && !me.side ? sim.physics.groundBelow(playerId, CHUTE_LOOK) : null;
+      chuteLine.show(me ? chutePrompt(me, clearance, touchUi) : null);
       jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !inside, touchUi, layout.lands, beenInWater) : null);
     } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
@@ -2963,6 +2977,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     ragdolls.dispose();
     weapons.dispose();
     scubaView.dispose();
+    chuteView.dispose();
     gearUi.dispose();
     audio.dispose();
     for (const id of [...avatars.keys()]) removeAvatar(id);
