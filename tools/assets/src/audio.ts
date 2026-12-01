@@ -31,6 +31,8 @@ export const SOUNDS: Record<string, SoundSource> = {
   'explosion-far': { files: n('weapons', 'explosion-far', 3) },
   /** The rocket launcher's report: a propelled grenade and a TOW launch (credited under weapons). */
   launch: { files: n('weapons', 'launch', 3), gain: 1.4 },
+  /** A rocket motor in flight, a seamless loop (synthesized in-house, see assets/audio/sfx/CREDITS.md). */
+  rocket: { files: n('weapons', 'rocket', 1), gain: 1.2 },
   'bullet-flyby': { files: n('impacts', 'bullet-flyby', 6) },
   'bullet-metal': { files: n('impacts', 'bullet-metal', 4) },
   'bullet-glass': { files: n('impacts', 'bullet-glass', 3), gain: 1.2 },
