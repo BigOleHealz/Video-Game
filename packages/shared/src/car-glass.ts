@@ -259,9 +259,21 @@ function sphereT(o: readonly number[], d: readonly number[], cx: number, cy: num
   return t >= 0 ? t : cc <= 0 ? 0 : null;
 }
 
-/** The first point a ray (car frame) meets the seated occupant within [from, to]: head or torso. */
-export function occupantT(c: CarCabin, o: readonly number[], d: readonly number[], from: number, to: number): { t: number; head: boolean } | null {
-  const [sx, sy, sz] = c.seat;
+/** A car's rear row sits this far behind its front seats, m. */
+export const REAR_ROW = 0.72;
+
+/**
+ * A car seat's hip point from the driver's (seat 0, front left): 1 is the front passenger (mirrored across the car),
+ * 2 and 3 the rear row's left and right (seats.ts).
+ */
+export function carSeatHip(driver: readonly [number, number, number], seat: number): [number, number, number] {
+  const right = seat % 2 === 1;
+  return [right ? -driver[0] : driver[0], driver[1], seat >= 2 ? driver[2] + REAR_ROW : driver[2]];
+}
+
+/** The first point a ray (car frame) meets whoever sits in seat `seat` within [from, to]: head or torso. */
+export function occupantT(c: CarCabin, o: readonly number[], d: readonly number[], from: number, to: number, seat = 0): { t: number; head: boolean } | null {
+  const [sx, sy, sz] = seat ? carSeatHip(c.seat, seat) : c.seat;
   const head = sphereT(o, d, sx + SEATED_HEAD[0], sy + SEATED_HEAD[1], sz + SEATED_HEAD[2], SEATED_HEAD_RADIUS);
   let body: number | null = null;
   for (const [x, y, z] of SEATED_TORSO) {
@@ -281,15 +293,20 @@ export interface CarTrace {
   /** Through the glass: where the round leaves the glasshouse, and by which pane (none when it goes into the body or the roof). */
   out?: number;
   outPane?: Pane;
-  /** Through the glass: the occupant it meets first, if the car has one. */
-  occupant?: { t: number; head: boolean };
+  /** Through the glass: the occupant it meets first (and their seat, 0 the driver's), if anyone sits in its way. */
+  occupant?: { t: number; head: boolean; seat: number };
 }
 
+/** Only the driver's seat taken. */
+const DRIVER_ONLY: readonly number[] = [0];
+const NOBODY: readonly number[] = [];
+
 /**
- * A ray against a car at `pose` drawn with `cabin`, within `max`. `occupied` says whether someone sits at the wheel.
- * Null if the ray misses the car (or starts inside it).
+ * A ray against a car at `pose` drawn with `cabin`, within `max`. `occupied` is the seats someone sits in (seats.ts,
+ * 0 the driver's), or true for just the driver. Null if the ray misses the car (or starts inside it).
  */
-export function traceCar(ray: Ray, pose: { x: number; y: number; z: number; yaw: number }, c: CarCabin, max: number, occupied: boolean): CarTrace | null {
+export function traceCar(ray: Ray, pose: { x: number; y: number; z: number; yaw: number }, c: CarCabin, max: number, occupied: boolean | readonly number[]): CarTrace | null {
+  const seats = occupied === true ? DRIVER_ONLY : occupied === false ? NOBODY : occupied;
   // Cheap reject: the ray's closest approach to the car's middle.
   const mx = pose.x - ray.ox;
   const my = pose.y + 0.7 - ray.oy;
@@ -315,11 +332,13 @@ export function traceCar(ray: Ray, pose: { x: number; y: number; z: number; yaw:
   const hit: CarTrace = { t: g.t0, part: 'glass', pane, out: g.t1 };
   const outPane = g.t1 < max ? paneOfFace(c, g.leave, o[2]! + d[2]! * g.t1) : null;
   if (outPane !== null) hit.outPane = outPane;
-  if (occupied) {
-    // Down through the beltline is still inside the car: the occupant's lap and chest sit below it, behind the door.
+  if (seats.length) {
+    // Down through the beltline is still inside the car: the occupants' laps and chests sit below it, behind the doors.
     const to = g.leave === Face.Belt && body ? Math.max(g.t1, body.t1) : g.t1;
-    const who = occupantT(c, o, d, g.t0, to);
-    if (who) hit.occupant = who;
+    for (const seat of seats) {
+      const who = occupantT(c, o, d, g.t0, to, seat);
+      if (who && (!hit.occupant || who.t < hit.occupant.t)) hit.occupant = { ...who, seat };
+    }
   }
   return hit;
 }
@@ -364,12 +383,48 @@ const STAND_TORSO: readonly (readonly [number, number, number])[] = [
   [0, 1.22, 0],
 ];
 
-/** Where a ray first meets the helmsman of a boat at `pose`, within `max`: head or body. */
-export function traceRider(ray: Ray, pose: { x: number; y: number; z: number; yaw: number }, rider: BoatRider, max: number): { t: number; head: boolean } | null {
+/**
+ * A hull as cover, in its own frame: an open tub from the keel up to the gunwale (`top`), `halfWidth` either side and
+ * `halfLength` fore and aft. A round that comes in through its sides, ends or bottom is stopped by the hull; one that
+ * drops in over the gunwale (or is fired from aboard) is in the open cockpit.
+ */
+export interface HullCover {
+  halfWidth: number;
+  halfLength: number;
+  keel: number;
+  top: number;
+}
+
+/** Faces of a hull's tub, in the order clip() tries them: its top is open. */
+const HULL_TOP = 1;
+function hullPlanes(h: HullCover): [number, number, number, number][] {
+  return [
+    [0, -1, 0, -h.keel],
+    [0, 1, 0, h.top],
+    [-1, 0, 0, h.halfWidth],
+    [1, 0, 0, h.halfWidth],
+    [0, 0, -1, h.halfLength],
+    [0, 0, 1, h.halfLength],
+  ];
+}
+
+/** Where a ray (vehicle frame) goes into a hull through its sides, ends or bottom, or Infinity if it doesn't. */
+function hullT(h: HullCover, o: readonly number[], d: readonly number[], max: number): number {
+  const span = clip(hullPlanes(h), o, d, max);
+  return span && span.enter >= 0 && span.enter !== HULL_TOP ? span.t0 : Infinity;
+}
+
+/**
+ * Where a ray first meets the helmsman (or a passenger) of a boat at `pose`, within `max`: head or body. With `hull`,
+ * the parts of them below the gunwale are behind it: a round into the hull's side before it reaches them doesn't.
+ */
+export function traceRider(ray: Ray, pose: { x: number; y: number; z: number; yaw: number }, rider: BoatRider, max: number, hull?: HullCover): { t: number; head: boolean } | null {
   const o = toCarFrame(pose, ray.ox, ray.oy, ray.oz);
   const cs = Math.cos(pose.yaw);
   const sn = Math.sin(pose.yaw);
   const d = [ray.dx * cs - ray.dz * sn, ray.dy, ray.dx * sn + ray.dz * cs];
+  // Past the point a round goes into the hull's side, nothing aboard is hit.
+  const limit = hull ? Math.min(max, hullT(hull, o, d, max)) : max;
   const [ax, ay, az] = rider.at;
   const headAt = rider.kind === 'seat' ? SEATED_HEAD : rider.kind === 'straddle' ? STRADDLE_HEAD : STAND_HEAD;
   const torso = rider.kind === 'seat' ? SEATED_TORSO : rider.kind === 'straddle' ? STRADDLE_TORSO : STAND_TORSO;
@@ -380,5 +435,5 @@ export function traceRider(ray: Ray, pose: { x: number; y: number; z: number; ya
     if (t !== null && (body === null || t < body)) body = t;
   }
   const best = head !== null && (body === null || head <= body) ? { t: head, head: true } : body !== null ? { t: body, head: false } : null;
-  return best && best.t <= max ? best : null;
+  return best && best.t <= limit ? best : null;
 }

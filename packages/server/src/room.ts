@@ -490,7 +490,8 @@ export class Room {
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
-        if (now && now !== was) {
+        // Riding along in someone else's car or boat takes it from nobody.
+        if (now && now !== was && !this.sim.players.get(player.id)?.seat) {
           this.pullOutDriver(now, player.id);
           // A yacht-club boat taken in the dockmaster's sight is theft too.
           this.marina.boarded(player.id, now, this.tick);
@@ -501,6 +502,8 @@ export class Room {
       }
     }
     this.sim.stepUnoccupied(TICK_DT);
+    // Everyone riding along goes where their vehicle went.
+    this.sim.carryPassengers();
     this.traffic.step(this.tick);
     this.bailOut();
     this.peds.step(this.tick);
@@ -693,6 +696,7 @@ export class Room {
       const weapon = driveBy ? DRIVE_BY_WEAPON : arms?.weapon ?? 0;
       const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? LOADOUTS[this.combat.armory].owned, ...(arms?.pitch ? { aim: arms.pitch } : {}) };
       if (driveBy) snap.driveBy = arms!.aim;
+      if (s.seat) snap.seat = s.seat;
       if (s.mode) snap.mode = s.mode;
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;

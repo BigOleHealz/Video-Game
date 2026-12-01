@@ -1,0 +1,304 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  aimHeight,
+  aimRay,
+  Buttons,
+  carCabin,
+  carSeatHip,
+  fromCarFrame,
+  toCarFrame,
+  initPhysics,
+  isBoat,
+  MAX_HEALTH,
+  SEATED_HEAD,
+  SEATED_TORSO,
+  seatCount,
+  seatPoint,
+  seatWorld,
+  VehicleModel,
+  VEHICLE_HEALTH,
+  Weapon,
+  WEAPONS,
+  type InputCommand,
+  type VehicleState,
+} from '@game/shared';
+import { Room } from './room';
+
+beforeAll(() => initPhysics());
+
+/** A room with a four-door car parked on the street and three players (A the shooter, B the driver, C riding along). */
+function scene() {
+  const room = new Room();
+  const cheetah = room.sim.vehicles.get(1)!;
+  // Park cars a little up the street from the Cheetah until one is a four-seater.
+  const at = fromCarFrame(cheetah, 0, 0, -9);
+  let car: VehicleState | undefined;
+  for (let i = 0; i < 12 && !car; i++) {
+    const v = room.sim.vehicles.get(room.sim.parkVehicle({ x: at[0], z: at[2], yaw: cheetah.yaw }))!;
+    if (seatCount(v) === 4) car = v;
+    else room.sim.removeVehicle(v.id);
+  }
+  if (!car) throw new Error('no four-seater');
+  const a = room.addPlayer();
+  const b = room.addPlayer();
+  const c = room.addPlayer();
+  const away = (id: number, dx: number) => room.sim.setPlayer(id, { x: car.x + dx, y: 0, z: car.z + 30, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+  away(a.id, 20);
+  away(b.id, 24);
+  away(c.id, 28);
+  room.step();
+  const seqs = new Map<number, number>();
+  const send = (id: number, input: Omit<InputCommand, 'seq'>, ticks = 1) => {
+    for (let i = 0; i < ticks; i++) {
+      const seq = (seqs.get(id) ?? 0) + 1;
+      seqs.set(id, seq);
+      room.receiveInputs(id, [{ ...input, seq, view: room.tick }]);
+      room.step();
+    }
+  };
+  const idle = (id: number, ticks = 1) => send(id, { moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }, ticks);
+  /** Walks `id` to just outside the car at car-frame (lx, lz) and presses E. */
+  const getIn = (id: number, lx: number, lz = 0) => {
+    const v = room.sim.vehicles.get(car.id)!;
+    const p = fromCarFrame(v, lx, 0, lz);
+    room.sim.setPlayer(id, { x: p[0], y: 0, z: p[2], vx: 0, vz: 0, yaw: v.yaw, vehicle: 0, health: MAX_HEALTH });
+    send(id, { moveX: 0, moveZ: 0, yaw: v.yaw, buttons: Buttons.Use });
+  };
+  /** A on foot at car-frame (lx, lz). */
+  const stand = (lx: number, lz: number) => {
+    const v = room.sim.vehicles.get(car.id)!;
+    const p = fromCarFrame(v, lx, 0, lz);
+    room.sim.setPlayer(a.id, { x: p[0], y: 0, z: p[2], vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.step();
+  };
+  const aimAt = (x: number, y: number, z: number): { yaw: number; pitch: number } => {
+    const p = room.state(a.id)!;
+    let yaw = Math.atan2(-(x - p.x), -(z - p.z));
+    let pitch = 0;
+    for (let k = 0; k < 6; k++) {
+      const r = aimRay(p.x, p.y, p.z, yaw, pitch, aimHeight(p));
+      yaw = Math.atan2(-(x - r.ox), -(z - r.oz));
+      pitch = Math.atan2(y - r.oy, Math.hypot(x - r.ox, z - r.oz));
+    }
+    return { yaw, pitch };
+  };
+  const shoot = (at: readonly [number, number, number], weapon: number = Weapon.Sidearm) => {
+    const arms = room.combat.arms.get(a.id)!;
+    arms.weapon = weapon;
+    arms.nextShot = 0;
+    arms.ammo[weapon] = WEAPONS[weapon]!.magazine;
+    room.combat.takeShots();
+    send(a.id, { moveX: 0, moveZ: 0, ...aimAt(...at), buttons: Buttons.Fire, select: weapon });
+    send(a.id, { moveX: 0, moveZ: 0, ...aimAt(...at), buttons: 0, select: weapon }, 12);
+    return room.combat.takeShots().filter((s) => s.shooter === a.id);
+  };
+  /** The head of whoever sits in `seat` of the car, in the world. */
+  const headIn = (seat: number) => {
+    const v = room.sim.vehicles.get(car.id)!;
+    const [x, y, z] = carSeatHip(carCabin(v).seat, seat);
+    return fromCarFrame(v, x + SEATED_HEAD[0], y + SEATED_HEAD[1], z + SEATED_HEAD[2]);
+  };
+  return { room, car, a, b, c, send, idle, getIn, stand, shoot, headIn };
+}
+
+describe('passenger seats', () => {
+  it('E beside a car someone is driving gets in beside them, in the seat nearest; they ride along as it drives', () => {
+    const { room, car, b, c, send, getIn } = scene();
+    getIn(b.id, -1.6);
+    expect(room.state(b.id)!.vehicle).toBe(car.id);
+    expect(room.state(b.id)!.seat).toBeUndefined();
+    expect(car.driver).toBe(b.id);
+    // From the right-hand side: the front passenger seat.
+    getIn(c.id, 1.6);
+    expect(room.state(c.id)!.vehicle).toBe(car.id);
+    expect(room.state(c.id)!.seat).toBe(1);
+    expect(car.driver).toBe(b.id);
+    // B drives off; C goes with the car, on their seat.
+    send(b.id, { moveX: 0, moveZ: -1, yaw: car.yaw, buttons: 0 }, 45);
+    const at = seatWorld(car, 1);
+    expect(Math.hypot(car.x - at.x, car.z - at.z)).toBeGreaterThan(0.3);
+    expect(room.state(c.id)!.x).toBeCloseTo(at.x, 2);
+    expect(room.state(c.id)!.z).toBeCloseTo(at.z, 2);
+    expect(Math.hypot(room.state(c.id)!.vx, room.state(c.id)!.vz)).toBeGreaterThan(3);
+    // The wire says which seat.
+    expect(room.snapshotPlayers().find((p) => p.id === c.id)).toMatchObject({ vehicle: car.id, seat: 1 });
+  });
+
+  it('a passenger gets out on their own side; the driver keeps the car', () => {
+    const { room, car, b, c, getIn, idle } = scene();
+    getIn(b.id, -1.6);
+    getIn(c.id, 1.6, 0.8);
+    expect(room.state(c.id)!.seat).toBe(3);
+    const before = { ...room.state(c.id)! };
+    // E again: out of the rear right door.
+    room.receiveInputs(c.id, [{ seq: 100, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use, view: room.tick }]);
+    room.step();
+    idle(b.id);
+    const out = room.state(c.id)!;
+    expect(out.vehicle).toBe(0);
+    expect(out.seat).toBeUndefined();
+    expect(car.driver).toBe(b.id);
+    // Out to the right of the car (+X in its frame), level with their seat.
+    const dx = out.x - car.x;
+    const dz = out.z - car.z;
+    const right = dx * Math.cos(car.yaw) - dz * Math.sin(car.yaw);
+    expect(right).toBeGreaterThan(1);
+    expect(Math.hypot(out.x - before.x, out.z - before.z)).toBeLessThan(2.5);
+  });
+
+  it('an empty car still puts whoever gets in at the wheel, and a full one takes nobody else', () => {
+    const { room, car, a, b, c, getIn } = scene();
+    getIn(c.id, 1.6);
+    expect(room.state(c.id)!.seat).toBeUndefined();
+    expect(car.driver).toBe(c.id);
+    getIn(b.id, -1.6, 0.8);
+    getIn(a.id, 1.6, 0.8);
+    expect(room.state(b.id)!.seat).toBe(2);
+    expect(room.state(a.id)!.seat).toBe(3);
+    const d = room.addPlayer();
+    getIn(d.id, -1.6);
+    expect(room.state(d.id)!.seat).toBe(1);
+    const e = room.addPlayer();
+    getIn(e.id, -1.6);
+    expect(room.state(e.id)!.vehicle).not.toBe(car.id);
+  });
+
+  it('getting in beside a driver is no theft and starts no carjack', () => {
+    const { room, b, c, getIn } = scene();
+    getIn(b.id, -1.6);
+    getIn(c.id, 1.6);
+    expect(room.state(c.id)!.jack ?? 0).toBe(0);
+    expect(room.police.view(c.id, room.tick).stars).toBe(0);
+  });
+});
+
+describe('shooting passengers', () => {
+  it('a round through the front passenger window hits the passenger, not the driver', () => {
+    const { room, b, c, getIn, stand, shoot, headIn } = scene();
+    getIn(b.id, -1.6);
+    getIn(c.id, 1.6);
+    stand(4.5, 0);
+    const [shot] = shoot(headIn(1));
+    expect(shot).toMatchObject({ target: c.id, seated: true, head: true });
+    expect(room.state(c.id)!.health).toBeLessThan(MAX_HEALTH);
+    expect(room.state(b.id)!.health).toBe(MAX_HEALTH);
+  });
+
+  it('a round through a rear side window hits whoever sits behind it', () => {
+    const { room, b, c, getIn, stand, shoot, headIn } = scene();
+    getIn(b.id, -1.6);
+    getIn(c.id, -1.6, 0.8);
+    expect(room.state(c.id)!.seat).toBe(2);
+    stand(-4.5, 0.8);
+    const [shot] = shoot(headIn(2));
+    expect(shot).toMatchObject({ target: c.id, seated: true });
+    expect(room.state(c.id)!.health).toBeLessThan(MAX_HEALTH);
+  });
+
+  it('the near passenger shields the driver behind them from a round across the car', () => {
+    const { room, b, c, getIn, stand, shoot, headIn } = scene();
+    getIn(b.id, -1.6);
+    getIn(c.id, 1.6);
+    stand(4.5, 0);
+    // At the driver's head, from the passenger's side: the passenger's head is in the way.
+    const [shot] = shoot(headIn(0));
+    expect(shot!.target).toBe(c.id);
+    expect(room.state(b.id)!.health).toBe(MAX_HEALTH);
+  });
+
+  it('a passenger killed in their seat rides on slumped with the car, then respawns on foot', () => {
+    const { room, car, b, c, send, getIn, stand, shoot, headIn } = scene();
+    getIn(b.id, -1.6);
+    getIn(c.id, 1.6);
+    stand(4.5, 0);
+    room.state(c.id)!.health = 1;
+    shoot(headIn(1), Weapon.Carbine);
+    const dead = room.state(c.id)!;
+    expect(dead.health).toBe(0);
+    expect(dead.vehicle).toBe(car.id);
+    expect(dead.seat).toBe(1);
+    expect(car.driver).toBe(b.id);
+    send(b.id, { moveX: 0, moveZ: -1, yaw: car.yaw, buttons: 0 }, 30);
+    const at = seatWorld(car, 1);
+    expect(room.state(c.id)!.x).toBeCloseTo(at.x, 2);
+    // The seat stays theirs while they're there: nobody else is put on their lap.
+    expect(room.sim.freeSeat(car, at.x, at.z)).not.toBe(1);
+    for (let i = 0; i < 400 && (room.state(c.id)!.health ?? 0) <= 0; i++) send(b.id, { moveX: 0, moveZ: 0, yaw: 0, buttons: 0 });
+    expect(room.state(c.id)!.health).toBeGreaterThan(0);
+    expect(room.state(c.id)!.vehicle).toBe(0);
+    expect(room.state(c.id)!.seat).toBeUndefined();
+  });
+
+  it('a car blowing up kills its passengers and throws them clear', () => {
+    const { room, car, b, c, getIn, idle } = scene();
+    getIn(b.id, -1.6);
+    getIn(c.id, 1.6);
+    room.combat.damageVehicle(car.id, VEHICLE_HEALTH, room.tick);
+    for (let i = 0; i < 300 && !car.wrecked; i++) idle(b.id);
+    expect(car.wrecked).toBe(true);
+    expect(room.state(c.id)!.health).toBe(0);
+    expect(room.state(c.id)!.vehicle).toBe(0);
+    expect(room.state(c.id)!.seat).toBeUndefined();
+  });
+
+  it('a passenger can shoot out of their window', () => {
+    const { room, b, c, getIn, send } = scene();
+    getIn(b.id, -1.6);
+    getIn(c.id, 1.6);
+    const v = room.sim.vehicles.get(room.state(c.id)!.vehicle)!;
+    room.combat.takeShots();
+    // Out to the right, square to the car.
+    send(c.id, { moveX: 0, moveZ: 0, yaw: v.yaw - Math.PI / 2, pitch: 0, buttons: Buttons.Aim | Buttons.Fire });
+    const shots = room.combat.takeShots().filter((s) => s.shooter === c.id);
+    expect(shots).toHaveLength(1);
+    expect(room.snapshotPlayers().find((p) => p.id === c.id)!.driveBy).toBeDefined();
+  });
+});
+
+describe('boat passengers', () => {
+  /**
+   * B at the helm of a boat of `model` brought onto the street 8 m up from where A stands (off the Cheetah's left),
+   * turned across the street so A is off her port side; C in seat `seat`.
+   */
+  function aboard(model: number, seat: number) {
+    const s = scene();
+    const { room, b, c } = s;
+    const cheetah = room.sim.vehicles.get(1)!;
+    const v = [...room.sim.vehicles.values()].find((u) => isBoat(u) && u.model === model && !u.police)!;
+    const at = fromCarFrame(cheetah, -7, 0, -8);
+    const shooter = fromCarFrame(cheetah, -7, 0, 0);
+    v.x = at[0];
+    v.z = at[2];
+    v.yaw = cheetah.yaw + Math.PI / 2;
+    if (toCarFrame(v, shooter[0], 0, shooter[2])[0] > 0) v.yaw = cheetah.yaw - Math.PI / 2;
+    room.sim.setPlayer(b.id, { x: v.x, y: v.y, z: v.z, vx: 0, vz: 0, yaw: v.yaw, vehicle: v.id, health: MAX_HEALTH });
+    v.driver = b.id;
+    room.sim.setPlayer(c.id, { x: v.x, y: v.y, z: v.z, vx: 0, vz: 0, yaw: v.yaw, vehicle: v.id, seat, health: MAX_HEALTH });
+    room.step();
+    /** A point about C's seat, in the world. */
+    const about = (dy: number, dz = 0) => {
+      const u = room.sim.vehicles.get(v.id)!;
+      const [x, y, z] = seatPoint(u, seat).at;
+      return fromCarFrame(u, x, y + dy, z + dz);
+    };
+    room.sim.setPlayer(s.a.id, { x: shooter[0], y: 0, z: shooter[2], vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.step();
+    return { ...s, v, about };
+  }
+
+  // The hull's cover itself (a round in through her side stops there) is car-glass.test.ts in shared: on the street a
+  // seated passenger's lower half is under the road.
+  it('a seated passenger\'s head over the gunwale is open, and they are hit there', () => {
+    const { room, c, shoot, about } = aboard(VehicleModel.Speedboat, 2);
+    const [shot] = shoot(about(SEATED_HEAD[1], SEATED_HEAD[2]));
+    expect(shot).toMatchObject({ target: c.id, seated: true, head: true });
+    expect(room.state(c.id)!.health).toBeLessThan(MAX_HEALTH);
+  });
+
+  it('a jet ski pillion has no cover to speak of', () => {
+    const { room, c, shoot, about } = aboard(VehicleModel.JetSki, 1);
+    const [shot] = shoot(about(0.3));
+    expect(shot!.target).toBe(c.id);
+    expect(room.state(c.id)!.health).toBeLessThan(MAX_HEALTH);
+  });
+});

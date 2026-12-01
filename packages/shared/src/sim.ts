@@ -19,6 +19,7 @@ import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, ty
 import { skateParkFloor } from './leisure/skate-park';
 import { carSubmerged, CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
 import { bailVelocity } from './bail';
+import { seatCount, seatExit, seatWorld } from './seats';
 import { clearStance, stanceBusy, stepStance } from './stance';
 import { knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, type PropKind } from './props';
 import type { BlockLayout, Pose } from './world/block';
@@ -34,8 +35,10 @@ const IDLE = { throttle: 0, steer: 0 } as const;
 const REST_SPEED = 0.05;
 
 export interface SimPlayer extends PlayerState {
-  /** Vehicle id being driven, 0 on foot. */
+  /** Vehicle id they're in (at the wheel, or riding along), 0 on foot. */
   vehicle: number;
+  /** Riding along in this passenger seat (seats.ts, 1 up). Left out at the wheel and on foot. */
+  seat?: number;
   /** 0 while dead (the server owns damage and respawn). Missing means full health. */
   health?: number;
   /** Knocked down (server-owned, in the snapshot): alive but can't move, drive or fire until they get up. */
@@ -321,6 +324,7 @@ export class Simulation {
     const v = this.vehicles.get(id);
     if (!v) return;
     if (v.driver) this.exitVehicle(v.driver);
+    for (const pid of this.passengers(id)) this.exitVehicle(pid);
     this.vehicles.delete(id);
     this.physics.removeBox(id);
   }
@@ -334,6 +338,7 @@ export class Simulation {
       resetRide(existing);
       delete existing.jack;
       delete existing.jackTicks;
+      delete existing.seat;
       clearStance(existing);
       Object.assign(existing, state);
     } else {
@@ -426,6 +431,12 @@ export class Simulation {
       return;
     }
     const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
+    // Riding along: carried in the seat (Use, above, gets them out).
+    if (p.seat) {
+      if (v) this.seatPassenger(p, v);
+      else this.unseat(p);
+      return;
+    }
     if (v && v.driver === id && isBoat(v)) {
       // An empty tank: the helm still answers, the screw doesn't.
       const throttle = v.fuel === 0 ? 0 : -input.moveZ;
@@ -539,12 +550,13 @@ export class Simulation {
   private toggleVehicle(id: number, p: SimPlayer): void {
     if (p.vehicle) {
       const v = this.vehicles.get(p.vehicle);
-      p.vehicle = 0;
+      const seat = p.seat ?? 0;
+      this.unseat(p);
       if (v) {
-        if (v.driver === id) v.driver = 0;
-        if (isBoat(v)) this.leaveBoat(p, v);
+        if (v.driver === id && !seat) v.driver = 0;
+        if (isBoat(v)) this.leaveBoat(p, v, seat);
         else {
-          const out = exitPoint(v);
+          const out = seat ? seatExit(v, seat) : exitPoint(v);
           p.x = out.x;
           p.z = out.z;
           // Out onto the street, a bridge's deck, or the sand (or into the shallows) where the car stands on a beach.
@@ -569,7 +581,8 @@ export class Simulation {
     let best: VehicleState | null = null;
     let bestDistance = Infinity;
     for (const v of this.vehicles.values()) {
-      if (v.driver !== 0 || v.wrecked) continue;
+      // Someone at the wheel already: in beside them if there's a free seat.
+      if (v.wrecked || (v.driver !== 0 && !this.freeSeat(v, p.x, p.z))) continue;
       // Boats board from the water or from the seawall beside them, within reach of the hull. Cars only from the street.
       const d = isBoat(v) ? hullDistance(v, p.x, p.z) : Math.hypot(v.x - p.x, v.z - p.z) - CHEETAH.halfLength;
       const reach = isBoat(v) ? boatSpec(v).boardRange : CHEETAH.boardRange;
@@ -580,6 +593,7 @@ export class Simulation {
       }
     }
     if (!best) return;
+    if (best.driver !== 0) return this.boardSeat(p, best, this.freeSeat(best, p.x, p.z));
     // Someone at the wheel (traffic or police): get the door open and drag them out first.
     if (best.occupant && !isBoat(best)) {
       p.jack = best.id;
@@ -646,9 +660,81 @@ export class Simulation {
     resetSwim(p);
   }
 
-  /** Off a boat: onto the promenade when she's alongside it, otherwise into the water. */
-  private leaveBoat(p: SimPlayer, v: VehicleState): void {
-    const out = boatExitPoint(v);
+  /** In as a passenger, in seat `seat` (0: none free, nothing happens). */
+  private boardSeat(p: SimPlayer, v: VehicleState, seat: number): void {
+    if (!seat) return;
+    p.vehicle = v.id;
+    p.seat = seat;
+    resetSwim(p);
+    this.seatPassenger(p, v);
+  }
+
+  /** Out of whatever seat they had (the car's own state is the caller's). */
+  private unseat(p: SimPlayer): void {
+    p.vehicle = 0;
+    delete p.seat;
+  }
+
+  /** Everyone riding along in vehicle `vid` (not its driver), the dead included. */
+  *passengers(vid: number): Generator<number> {
+    for (const [id, p] of this.players) if (p.seat && p.vehicle === vid) yield id;
+  }
+
+  /** The free passenger seat nearest (x, z), or 0 when every one is taken (the dead keep theirs until they respawn). */
+  freeSeat(v: VehicleState, x: number, z: number): number {
+    let best = 0;
+    let bestDistance = Infinity;
+    const count = seatCount(v);
+    for (let seat = 1; seat < count; seat++) {
+      let taken = false;
+      for (const p of this.players.values()) if (p.vehicle === v.id && p.seat === seat) taken = true;
+      if (taken) continue;
+      const at = seatWorld(v, seat);
+      const d = Math.hypot(at.x - x, at.z - z);
+      if (d < bestDistance) {
+        best = seat;
+        bestDistance = d;
+      }
+    }
+    return best;
+  }
+
+  /** A passenger's place this tick: on their seat, moving and facing with the vehicle. */
+  private seatPassenger(p: SimPlayer, v: VehicleState): void {
+    const at = seatWorld(v, p.seat!);
+    p.x = Math.fround(at.x);
+    p.y = v.y;
+    p.z = Math.fround(at.z);
+    p.vx = -Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.lateral;
+    p.vz = -Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.lateral;
+    p.yaw = v.yaw;
+  }
+
+  /**
+   * Server only, once a tick after every vehicle has moved: passengers ride on with theirs (alive or dead). A car
+   * gone under puts them out to swim; a vehicle gone puts them where they were.
+   */
+  carryPassengers(): void {
+    for (const [id, p] of this.players) {
+      if (!p.seat) continue;
+      const v = this.vehicles.get(p.vehicle);
+      if (!v) {
+        this.unseat(p);
+        this.physics.placeCharacter(id, p.x, p.y, p.z);
+        continue;
+      }
+      if (!isBoat(v) && carSubmerged(v) && !isDead(p)) {
+        this.toggleVehicle(id, p);
+        continue;
+      }
+      this.seatPassenger(p, v);
+      snapPlayerToWire(p);
+    }
+  }
+
+  /** Off a boat: onto the promenade when she's alongside it, otherwise into the water. A passenger goes over their own side. */
+  private leaveBoat(p: SimPlayer, v: VehicleState, seat = 0): void {
+    const out = seat ? seatExit(v, seat) : boatExitPoint(v);
     const lands = this.layout.lands;
     if (onLand(this.layout, out.x, out.z, 0) || onLandOrWall(lands, out.x, out.z)) {
       // On (or over) the seawall: step down onto the land behind it, clear of the wall.

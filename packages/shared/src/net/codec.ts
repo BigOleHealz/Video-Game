@@ -81,8 +81,10 @@ export interface PlayerSnapshot {
   vx: number;
   vz: number;
   yaw: number;
-  /** Vehicle being driven, 0 on foot. */
+  /** Vehicle they're in (driving, or riding along in `seat`), 0 on foot. */
   vehicle: number;
+  /** Riding along in this passenger seat (seats.ts, 1 up). Left out at the wheel and on foot. */
+  seat?: number;
   /** 0..100; 0 is dead. */
   health: number;
   /** Index into WEAPONS. */
@@ -527,7 +529,8 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, p.jack ?? 0); o += 2;
       view.setUint8(o++, Math.max(0, Math.min(255, p.jackTicks ?? 0)));
       view.setInt8(o++, Math.max(-127, Math.min(127, Math.round((p.aim ?? 0) * AIM_SCALE))));
-      view.setUint8(o++, ((p.stance ?? 0) & 3) | (Math.max(0, Math.min(63, p.stanceTicks ?? 0)) << 2));
+      // In a vehicle nobody crouches: the stance byte carries the passenger seat there instead.
+      view.setUint8(o++, p.vehicle ? Math.max(0, Math.min(255, p.seat ?? 0)) : ((p.stance ?? 0) & 3) | (Math.max(0, Math.min(63, p.stanceTicks ?? 0)) << 2));
       if (p.driveBy !== undefined) {
         view.setUint16(o, quantYaw(p.driveBy)); o += 2;
       }
@@ -778,8 +781,12 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const aim = view.getInt8(o++) / AIM_SCALE;
       if (aim) player.aim = aim;
       const stance = view.getUint8(o++);
-      if (stance & 3) player.stance = stance & 3;
-      if (stance >> 2) player.stanceTicks = stance >> 2;
+      if (vehicle) {
+        if (stance) player.seat = stance;
+      } else {
+        if (stance & 3) player.stance = stance & 3;
+        if (stance >> 2) player.stanceTicks = stance >> 2;
+      }
       if (flags & 0x20) {
         need(DRIVE_BY_BYTES + (count - 1 - i) * PLAYER_BYTES);
         player.driveBy = yawFrom(view.getUint16(o)); o += 2;

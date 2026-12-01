@@ -185,6 +185,20 @@ describe('codec', () => {
     for (let cut = 10; cut < bytes.byteLength; cut++) expect(() => decode(bytes.slice(0, cut))).toThrow(ProtocolError);
   });
 
+  it('round-trips a passenger\'s seat in a vehicle, and a walker\'s stance beside them', () => {
+    const base = { x: 1, y: 0, z: 2, vx: 0, vz: 0, yaw: 0, vehicle: 4, health: 100, weapon: 1, ammo: 12, reloading: false, down: false };
+    const bytes = encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [{ ...base, id: 1 }, { ...base, id: 2, seat: 3, driveBy: 1 }, { ...base, id: 3, vehicle: 0, stance: 1, stanceTicks: 5 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] });
+    const decoded = decode(bytes);
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.players[0]!.seat).toBeUndefined();
+    expect(decoded.players[1]!.seat).toBe(3);
+    expect(decoded.players[1]!.stance).toBeUndefined();
+    expect(decoded.players[1]!.driveBy).toBeCloseTo(1, 3);
+    expect(decoded.players[2]!.seat).toBeUndefined();
+    expect(decoded.players[2]!.stance).toBe(1);
+    expect(decoded.players[2]!.stanceTicks).toBe(5);
+  });
+
   it('round-trips shot-out tyres in the fuel word without touching the fuel', () => {
     const car = { id: 1, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100 };
     const vehicles = [car, { ...car, id: 2, flats: 15 }, { ...car, id: 3, flats: 5, fuel: 0 }, { ...car, id: 4, flats: 8, fuel: 42.3 }];
