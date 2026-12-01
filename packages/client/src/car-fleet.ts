@@ -1,7 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, exp2, float, floor, instancedDynamicBufferAttribute, mod, positionGeometry, positionLocal, sin, smoothstep, step, vec3 } from 'three/tsl';
-import { BODY_PIVOT, CHEETAH, Dent, DENT_FULL, offWheels, paneAt, shatteredMask, Wheel } from '@game/shared';
+import { attribute, exp2, float, floor, instancedDynamicBufferAttribute, max, min, mix, mod, positionGeometry, positionLocal, select, sin, smoothstep, step, vec3 } from 'three/tsl';
+type TslNode = THREE.Node<'float'>;
+import { BODY_PIVOT, CHEETAH, CRUSH_CELLS, CRUSH_COLS, CRUSH_ROWS, Dent, DENT_FULL, offWheels, paneAt, shatteredMask, Wheel } from '@game/shared';
+import { sampleCrush } from './crush-view';
 import { cabinFor, CHEETAH_STYLE, type CarStyle } from './car-styles';
 
 export interface CarPose {
@@ -28,8 +30,12 @@ export interface CarPose {
   dents?: readonly number[];
   /** Tyres shot out (shared tyres.ts Wheel bits); missing with none. */
   flats?: number;
-  /** Squashed flat under a tank (shared VehicleState.crushed). */
+  /** Run over by a tank (shared VehicleState.crushed). */
   crushed?: boolean;
+  /** Where the tank went over it: the server's grid (shared crush.ts), for CrushView. */
+  crush?: number;
+  /** How crushed each cell of its footprint is drawn (0..1, CrushView), eased in; missing draws it whole. */
+  crushCells?: ArrayLike<number>;
   /** The body's tilt this frame (nose-up pitch, right-side-up roll) from AirTilt; missing, the ground's tilt under it. */
   tilt?: { pitch: number; roll: number };
   /** Vertical speed (m/s) while the car is in the air (off a raised drawbridge leaf); missing on its wheels. */
@@ -121,10 +127,38 @@ const WARM_FRAMES = 3;
 const WARM_DEPTH = -1000;
 const CULL_RADIUS = CAR_CULL_RADIUS;
 /**
- * A car a tank rolled over, squashed toward the road: this share of its height left (the roof down at the door sills),
- * splayed a little wider and longer as the panels burst outward. The wheels go with it, pressed into ovals.
+ * A car a tank went over, where it went (CrushView amounts, 0..1): under the hull's belly (0.5) the roof and pillars
+ * come down to about BELLY_TOP, the doors and bonnet keeping their shape; under a track (1) everything above the floor
+ * pan is mashed down to FLOOR_TOP and the panels burst outward. Below KEEP_BELOW (the beltline) nothing moves unless
+ * the ceiling comes lower than it. Heights in m above the road.
  */
-export const CRUSHED_SCALE = { width: 1.08, height: 0.36, length: 1.04 } as const;
+export const CRUSH_SHAPE = { BELLY_TOP: 0.78, FLOOR_TOP: 0.36, KEEP_BELOW: 0.7, FLOOR_GAP: 0.13, DISH: 0.1, SPLAY: 0.07, CREASE: 0.07, SHEAR: 0.5 } as const;
+/** A wheel under a track: crushed to this share of its height, tipped in at the top (rad) and shoved out (m). */
+export const CRUSHED_WHEEL = { squash: 0.5, camber: 0.32, out: 0.09 } as const;
+
+/**
+ * Where a crushed body's point at height `y` goes, for a car `height` tall crushed by `a` (0..1) at `nx` across
+ * (-1..1): the ceiling there and the new height. The same as the vertex stage, without its creases. For the tests.
+ */
+export function crushedHeight(a: number, y: number, height: number, nx = 0): { ceiling: number; y: number } {
+  const S = CRUSH_SHAPE;
+  const belly = Math.min(1, Math.max(0, a * 2));
+  const track = Math.min(1, Math.max(0, a * 2 - 1));
+  const ceiling = Math.max(S.FLOOR_TOP, height + (S.BELLY_TOP - height) * belly + (S.FLOOR_TOP - S.BELLY_TOP) * track - S.DISH * belly * (1 - track) * (1 - nx * nx));
+  const keep = Math.min(ceiling - S.FLOOR_GAP, S.KEEP_BELOW);
+  return { ceiling, y: y <= keep ? y : keep + ((y - keep) * (ceiling - keep)) / Math.max(1e-3, height - keep) };
+}
+
+/** Packs a car's crush amounts (CRUSH_CELLS, 0..1) as four floats of six 4-bit levels each, for the vertex stage. */
+export function packCrush(cells: ArrayLike<number> | undefined, out: number[]): number[] {
+  out[0] = out[1] = out[2] = out[3] = 0;
+  if (!cells) return out;
+  for (let i = 0; i < CRUSH_CELLS; i++) {
+    const n = Math.round(Math.min(1, Math.max(0, cells[i] ?? 0)) * 15);
+    out[Math.floor(i / 6)]! += n * 16 ** (i % 6);
+  }
+  return out;
+}
 /** A crushed car keeps its paint (it never burned), dulled by the dust and the broken glass over it. */
 const CRUSHED_DULL = 0.62;
 
@@ -349,8 +383,12 @@ export class CarFleet {
   /** The fitted car's roof top (height above the road and place along the car, m): police light bars sit there. */
   roof = { y: 1.1, z: 0.12 };
   private drop = new THREE.Matrix4().makeTranslation(0, -BODY_PIVOT, 0);
-  /** Squashes a crushed car about the road under it (the body's frame has its origin there). */
-  private crushScale = new THREE.Matrix4().makeScale(CRUSHED_SCALE.width, CRUSHED_SCALE.height, CRUSHED_SCALE.length);
+  /** Per car: its crush levels (packCrush), read by every body part's vertex stage. */
+  private crushPack: THREE.InstancedBufferAttribute;
+  private packed = [0, 0, 0, 0];
+  private crushSquash = new THREE.Matrix4();
+  private camberQ = new THREE.Quaternion();
+  private along = new THREE.Vector3(0, 0, 1);
   private c = new THREE.Color();
   private hubs = new Map<Corner, Hub>();
   /** Each car's wheel rotation (rad) per corner, by car id: rolled on from its speed every frame. */
@@ -399,6 +437,7 @@ export class CarFleet {
   ) {
     this.dentSides = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.dentMore = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.crushPack = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
     this.placeholder.count = 0;
     this.placeholder.castShadow = true;
@@ -567,11 +606,57 @@ export class CarFleet {
     const top = more.x.mul(smoothstep(height * 0.6, height, p.y));
     const crush = front.add(rear).add(left).add(right).add(top);
     const ripple = sin(p.x.mul(11).add(p.z.mul(6))).mul(sin(p.y.mul(14).add(p.z.mul(9)))).mul(crush);
-    const ox = left.sub(right).mul(CRUMPLE.side).add(ripple.mul(0.025));
-    const oy = top.mul(-CRUMPLE.roof).sub(front.mul(0.1)).sub(rear.mul(0.06)).add(ripple.mul(0.04));
-    const oz = front.mul(CRUMPLE.front).sub(rear.mul(CRUMPLE.rear)).add(ripple.mul(0.025));
+    const tank = this.tankCrush(box, more.w);
+    const ox = left.sub(right).mul(CRUMPLE.side).add(ripple.mul(0.025)).add(tank.x);
+    const oy = top.mul(-CRUMPLE.roof).sub(front.mul(0.1)).sub(rear.mul(0.06)).add(ripple.mul(0.04)).add(tank.y);
+    const oz = front.mul(CRUMPLE.front).sub(rear.mul(CRUMPLE.rear)).add(ripple.mul(0.025)).add(tank.z);
     // A turn about +Y by the yaw: x' = x cos + z sin, z' = z cos - x sin.
     return positionLocal.add(vec3(ox.mul(more.y).add(oz.mul(more.z)), oy, oz.mul(more.y).sub(ox.mul(more.z))));
+  }
+
+  /**
+   * Where a tank went over the car (car frame): the crush amount blended between the grid's cell centres, the ceiling
+   * it brings down (crushedHeight), and the push that takes a point there, with creases seeded by the car so no two
+   * crushed cars fold alike, panels splayed out under the tracks, and the caved-in glasshouse leaning to one side.
+   */
+  private tankCrush(box: CrumpleBox, glassAndSeed: TslNode): { x: TslNode; y: TslNode; z: TslNode } {
+    const S = CRUSH_SHAPE;
+    const p = positionGeometry;
+    const packed = instancedDynamicBufferAttribute(this.crushPack, 'vec4' as const);
+    const nx = p.x.div(box.width).clamp(-1, 1);
+    const nz = p.z.div(box.length).clamp(-1, 1);
+    const u = nx.add(1).mul(CRUSH_COLS / 2).sub(0.5).clamp(0, CRUSH_COLS - 1);
+    const v = nz.add(1).mul(CRUSH_ROWS / 2).sub(0.5).clamp(0, CRUSH_ROWS - 1);
+    const c0 = floor(u);
+    const r0 = floor(v);
+    const c1 = min(c0.add(1), CRUSH_COLS - 1);
+    const r1 = min(r0.add(1), CRUSH_ROWS - 1);
+    const cell = (c: TslNode, r: TslNode): TslNode => {
+      const index = r.mul(CRUSH_COLS).add(c);
+      const slot = floor(index.div(6));
+      const k = index.sub(slot.mul(6));
+      const word = select(slot.lessThan(0.5), packed.x, select(slot.lessThan(1.5), packed.y, select(slot.lessThan(2.5), packed.z, packed.w)));
+      return mod(floor(word.div(exp2(k.mul(4)))), 16).div(15);
+    };
+    const fu = u.sub(c0);
+    const fv = v.sub(r0);
+    const a = mix(mix(cell(c0, r0), cell(c1, r0), fu), mix(cell(c0, r1), cell(c1, r1), fu), fv);
+    const belly = a.mul(2).clamp(0, 1);
+    const track = a.mul(2).sub(1).clamp(0, 1);
+    const height = box.height;
+    const ceiling = max(float(height).add(float(S.BELLY_TOP - height).mul(belly)).add(track.mul(S.FLOOR_TOP - S.BELLY_TOP)).sub(belly.mul(float(1).sub(track)).mul(float(1).sub(nx.mul(nx))).mul(S.DISH)), S.FLOOR_TOP);
+    const keep = min(ceiling.sub(S.FLOOR_GAP), S.KEEP_BELOW);
+    const squashed = keep.add(p.y.sub(keep).mul(ceiling.sub(keep)).div(max(float(height).sub(keep), 1e-3)));
+    const above = smoothstep(keep.sub(0.08), keep.add(0.08), p.y);
+    const dy = mix(p.y, squashed, step(keep, p.y)).sub(p.y);
+    // How much this point was squashed: 0 at the floor, toward 1 where a track mashed the roof down.
+    const hurt = dy.negate().div(height).clamp(0, 1).mul(2).clamp(0, 1);
+    const seed = floor(glassAndSeed.div(64));
+    const crease = sin(p.x.mul(13).add(p.z.mul(5)).add(seed.mul(1.7))).mul(sin(p.z.mul(9).add(p.y.mul(17)).add(seed.mul(2.3))));
+    const lean = mod(seed, 2).mul(2).sub(1);
+    const dx = p.x.mul(track.mul(S.SPLAY).add(belly.mul(0.03))).mul(above).add(crease.mul(hurt).mul(S.CREASE * 0.8)).add(lean.mul(dy.negate()).mul(belly.mul(float(1).sub(track))).mul(S.SHEAR));
+    const dz = p.z.mul(track.mul(0.025)).mul(above).add(crease.mul(hurt).mul(S.CREASE * 0.6));
+    return { x: dx, y: dy.add(crease.mul(hurt).mul(S.CREASE)), z: dz };
   }
 
   /**
@@ -602,7 +687,7 @@ export class CarFleet {
     }
     this.e.set((tilt?.pitch ?? 0) - pitch, car.yaw, (tilt?.roll ?? 0) - roll, 'YXZ');
     out.compose(this.p.set(car.x, car.y + BODY_PIVOT - drop, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
-    return car.crushed ? out.multiply(this.crushScale) : out;
+    return out;
   }
 
   /**
@@ -637,13 +722,14 @@ export class CarFleet {
       this.bodyMatrix(car, this.m);
       // In the air or off its wheels (thrown over by a blast) the wheels go round with the body; on them they stay on the road.
       if (car.vy !== undefined || offWheels({ pitch: car.pitch ?? 0, roll: car.roll ?? 0 })) this.base.copy(this.m);
-      // Flattened, the wheels are pressed down and out with the body.
-      else if (car.crushed) this.base.multiply(this.crushScale);
       const turns = this.roll(car, dt);
       const paint = car.police ? POLICE_PAINT : this.style.repaint ? paintFor(car.id) : ORIGINAL;
       const d = car.dents;
       this.dentSides.setXYZW(i, (d?.[Dent.Front] ?? 0) / DENT_FULL, (d?.[Dent.Rear] ?? 0) / DENT_FULL, (d?.[Dent.Left] ?? 0) / DENT_FULL, (d?.[Dent.Right] ?? 0) / DENT_FULL);
-      this.dentMore.setXYZW(i, (d?.[Dent.Roof] ?? 0) / DENT_FULL, Math.cos(car.yaw), Math.sin(car.yaw), shatteredMask(car.glass));
+      // The glass mask takes the low 6 bits; above them a seed (by id) folds each crushed car its own way.
+      this.dentMore.setXYZW(i, (d?.[Dent.Roof] ?? 0) / DENT_FULL, Math.cos(car.yaw), Math.sin(car.yaw), shatteredMask(car.glass) + 64 * (Math.imul(car.id, 0x9e3779b1) >>> 27));
+      const pk = packCrush(car.crushed ? car.crushCells : undefined, this.packed);
+      this.crushPack.setXYZW(i, pk[0]!, pk[1]!, pk[2]!, pk[3]!);
       for (const part of meshes) {
         if (part.mount.kind === 'body') part.mesh.setMatrixAt(i, this.m);
         else part.mesh.setMatrixAt(i, this.wheelMatrix(part.mount.kind, part.mount.corner, car, turns));
@@ -673,6 +759,7 @@ export class CarFleet {
     for (const id of this.rolled.keys()) if (!this.seen.has(id)) this.rolled.delete(id);
     this.dentSides.needsUpdate = true;
     this.dentMore.needsUpdate = true;
+    this.crushPack.needsUpdate = true;
     for (const part of meshes) {
       part.mesh.count = shown;
       part.mesh.instanceMatrix.needsUpdate = true;
@@ -713,14 +800,23 @@ export class CarFleet {
       const crushed = corner[0] === 'F' ? Math.max(0, zone[0]! * 2 - 1) : 0;
       if (crushed > 0) this.steerQ.premultiply(this.toeQ.setFromAxisAngle(this.up, (corner[1] === 'L' ? 1 : -1) * CRUSHED_TOE * crushed));
     }
+    // Under a track the wheel is crushed into the road with the body: tipped in at the top, shoved out, and squashed.
+    const mashed = car.crushed && car.crushCells ? Math.min(1, Math.max(0, sampleCrush(car.crushCells, hub.at.x / this.crumpleBox.width, hub.at.z / this.crumpleBox.length) * 2 - 1)) : 0;
+    if (mashed > 0) {
+      const side = hub.at.x < 0 ? -1 : 1;
+      this.steerQ.premultiply(this.camberQ.setFromAxisAngle(this.along, side * CRUSHED_WHEEL.camber * mashed));
+      at.x += side * CRUSHED_WHEEL.out * mashed;
+    }
     const flat = ((car.flats ?? 0) & CORNER_BIT[corner]) !== 0;
     if (!flat) {
       this.wheelM.compose(at, this.steerQ, this.one);
-      return this.wheelM.premultiply(this.base);
+    } else {
+      // Down on its rim: the hub drops and the tyre squashes top to bottom (in the car's frame, so it stays squashed as it spins).
+      this.wheelM.compose(this.flatAt.copy(at).setY(hub.at.y - FLAT_HUB_DROP), this.steerQ, this.one);
+      this.wheelM.premultiply(this.flatScale.makeTranslation(0, -hub.at.y + FLAT_HUB_DROP, 0)).premultiply(this.flatSquash).premultiply(this.flatScale.makeTranslation(0, hub.at.y - FLAT_HUB_DROP, 0));
     }
-    // Down on its rim: the hub drops and the tyre squashes top to bottom (in the car's frame, so it stays squashed as it spins).
-    this.wheelM.compose(this.flatAt.copy(at).setY(hub.at.y - FLAT_HUB_DROP), this.steerQ, this.one);
-    this.wheelM.premultiply(this.flatScale.makeTranslation(0, -hub.at.y + FLAT_HUB_DROP, 0)).premultiply(this.flatSquash).premultiply(this.flatScale.makeTranslation(0, hub.at.y - FLAT_HUB_DROP, 0));
+    // Squashed about the road (the car frame's y = 0).
+    if (mashed > 0) this.wheelM.premultiply(this.crushSquash.makeScale(1, 1 - (1 - CRUSHED_WHEEL.squash) * mashed, 1));
     return this.wheelM.premultiply(this.base);
   }
 
