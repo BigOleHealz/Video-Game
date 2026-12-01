@@ -116,8 +116,10 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
 
   // Down the avenue to the street along the south side of the block, then west to Palma de Sal's door.
   for (const page of [a, b]) {
-    await walkTo(page, 6.5, 54.5, 3, true);
-    await walkTo(page, -48, 54.5, 4, true);
+    // West along z = 53.6, clear of the street palm at (-16, 54.4) (knockable props, #333): a walk straight down z = 54.5
+    // met it dead centre and stuck there.
+    await walkTo(page, 6.5, 53.6, 2, true);
+    await walkTo(page, -48, 53.6, 4, true);
     await page.waitForTimeout(500);
     // Round the fountain: down the sidewalk, in along the west side of the forecourt, to the door.
     await walkTo(page, -77, 62, 1.5);

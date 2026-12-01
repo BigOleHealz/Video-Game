@@ -138,6 +138,12 @@ export interface VehicleState {
   siren?: boolean;
   /** The horn is sounding (a traffic driver held up or startled). Sent. */
   horn?: boolean;
+  /** Cracked and broken windows, two bits a pane (car-glass.ts). Missing means whole. The server owns it. Sent. */
+  glass?: number;
+  /** Its traffic driver (`occupant`) was shot dead at the wheel and sits slumped over it. Sent. */
+  slumped?: boolean;
+  /** Server only: a player killed at the wheel, still slumped in the seat (they're the car's no longer; it rolls on). */
+  corpse?: number;
   /** A tank's turret, rad from the hull's heading (positive turns toward the hull's left, as yaw), and its gun's elevation (rad, up positive). Sent for tanks. */
   turret?: number;
   gun?: number;

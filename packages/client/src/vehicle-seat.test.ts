@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { VehicleModel } from '@game/shared';
+import { carSeatHip, seatPoint, VehicleModel } from '@game/shared';
 import { armorSeat, boatSeat, carSeat, gripPoint, seatAvatar, seatedScale, SeatKind, unseatAvatar } from './vehicle-seat';
-import { driverFit, STYLES } from './car-styles';
+import { cabinFor, driverFit, POLICE_STYLE, STYLES } from './car-styles';
 import { loadGlb } from './test/glb';
 
 /** A Rocketbox-shaped body standing with its feet at y = 0, facing -Z: pelvis, spine to the head, arms and legs. */
@@ -134,6 +134,57 @@ describe('players at the controls of a vehicle', () => {
     }
     // Carried with the car: it sits tipped the way the car is.
     expect(avatar.quaternion.angleTo(new THREE.Quaternion().setFromRotationMatrix(m))).toBeLessThan(1e-4);
+  });
+
+  it('seats passengers where the server traces them: the front one mirrored across the car, hands in the lap', () => {
+    // Every style's seats are the shared cabin's (the server shoots at those), the police car's driver on the right.
+    for (const style of [...STYLES, POLICE_STYLE]) {
+      const cabin = cabinFor(style);
+      expect(style.seat.toArray()).toEqual([...cabin.seat]);
+      for (const n of [1, 2, 3]) {
+        expect(carSeat(driverFit(style), n, cabin.rearRow).hip.toArray()).toEqual(carSeatHip(cabin.seat, n, cabin.rearRow));
+      }
+    }
+    const driver = carSeat(driverFit(STYLES[1]!));
+    const front = carSeat(driverFit(STYLES[1]!), 1, cabinFor(STYLES[1]!).rearRow);
+    const rear = carSeat(driverFit(STYLES[1]!), 3, cabinFor(STYLES[1]!).rearRow);
+    expect(front.hip.x).toBeCloseTo(-driver.hip.x, 6);
+    expect(front.hip.z).toBeCloseTo(driver.hip.z, 6);
+    expect(rear.hip.z).toBeGreaterThan(driver.hip.z + 0.5);
+    // A rear passenger's feet go under the seat in front, not to the driver's pedals.
+    expect(rear.footwell!.pedals).toBeGreaterThan(driver.hip.z);
+    expect(driver.free).toBeUndefined();
+    expect(front.free).toBe(true);
+    const avatar = body();
+    const m = placed();
+    seatAvatar(avatar, front, m, 0);
+    expect(world(avatar, 'Bip01_Pelvis').distanceTo(front.hip.clone().applyMatrix4(m))).toBeLessThan(1e-4);
+    // Nothing to hold: both hands down in front of the hips, not up on a wheel.
+    const inv = m.clone().invert();
+    for (const side of ['L', 'R']) {
+      const hand = world(avatar, `Bip01_${side}_Hand`).applyMatrix4(inv);
+      expect(hand.y).toBeLessThan(front.hip.y + 0.2);
+      expect(hand.z).toBeLessThan(front.hip.z);
+    }
+  });
+
+  it('seats Humvee passengers at the shared seat points, hands free; the tank has only its commander\'s place', () => {
+    for (const n of [1, 2, 3]) {
+      const seat = armorSeat(VehicleModel.Humvee, n);
+      expect(seat.hip.toArray()).toEqual([...seatPoint({ id: 900, model: VehicleModel.Humvee }, n).at]);
+      expect(seat.free).toBe(true);
+    }
+    expect(armorSeat(VehicleModel.Tank, 1)).toBe(armorSeat(VehicleModel.Tank));
+  });
+
+  it('puts boat passengers aboard at the shared seat points: a pillion astride behind the jet ski\'s helm', () => {
+    const helm = boatSeat(VehicleModel.JetSki);
+    const pillion = boatSeat(VehicleModel.JetSki, false, 1);
+    expect(pillion.kind).toBe(SeatKind.Straddle);
+    expect(pillion.hip.z).toBeGreaterThan(helm.hip.z + 0.4);
+    expect(pillion.feet!.z).toBeLessThan(pillion.hip.z);
+    expect(boatSeat(VehicleModel.Rib, false, 1).kind).toBe(SeatKind.Stand);
+    expect(boatSeat(VehicleModel.Speedboat, false, 1).hip.x).toBeLessThan(0);
   });
 
   it('turns the hands with the helm: a right turn drops the right hand and raises the left', () => {

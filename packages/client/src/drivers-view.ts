@@ -4,7 +4,7 @@ import type { CarPose } from './car-fleet';
 import { driverFit, STYLES, styleFor } from './car-styles';
 import { POLICE_LOOK } from '@game/shared';
 import { PED_CAST, POLICE_CAST } from './pedestrians-view';
-import { defaultFit, fitToRoof, headRise, HEADROOM, leanBody, MAX_LEAN, seatBody, type DriverFit } from './seated-pose';
+import { beheadBody, defaultFit, fitToRoof, headRise, HEADROOM, leanBody, MAX_LEAN, seatBody, slumpBody, type DriverFit } from './seated-pose';
 import { releaseClone } from './release';
 
 /**
@@ -52,6 +52,7 @@ interface Seated {
   fitted?: number;
 }
 
+
 /**
  * The people at the wheel of traffic cars: a street-cast body posed in the driving seat once (no
  * animation mixer), then carried with the car body each frame, so a driver costs a matrix update.
@@ -67,6 +68,8 @@ export class DriversView {
   /** Posed bodies by look, freed from cars that left the drawn set, for the next car with that look. */
   private spare = new Map<number, THREE.Object3D[]>();
   private spareCount = 0;
+  /** Cars whose dead driver took a killing headshot. */
+  private headless = new Set<number>();
   drawn = 0;
 
   constructor(
@@ -182,8 +185,9 @@ export class DriversView {
     this.group.remove(seat.root);
     this.seated.delete(id);
     // Cars pass in and out of the nearest few all the time: keep their bodies (posed already) for
-    // reuse rather than cloning a skinned model each time. The pool is capped at the draw limit.
-    if (seat.body && this.spareCount < this.limit) {
+    // reuse rather than cloning a skinned model each time. The pool is capped at the draw limit. A dead driver's
+    // slumped (or headless) body isn't one anyone else can sit up in.
+    if (seat.body && this.spareCount < this.limit && !seat.body.userData.slumped && !seat.body.userData.headless) {
       seat.root.remove(seat.body);
       const list = this.spare.get(seat.look) ?? [];
       list.push(seat.body);
@@ -197,6 +201,11 @@ export class DriversView {
   /** Bodies held for reuse (for tests). */
   get spares(): number {
     return this.spareCount;
+  }
+
+  /** A killing headshot through the glass took the head off the driver of car `id`. */
+  behead(id: number): void {
+    this.headless.add(id);
   }
 
   /** `cars` are the drawn car poses; those with an occupant and no wreck get a driver. */
@@ -215,6 +224,7 @@ export class DriversView {
       const car = near.find((e) => e.c.id === id)?.c;
       if (!keep.has(id) || (car && car.occupant! - 1 !== seat.look)) this.remove(id);
     }
+    for (const id of this.headless) if (!cars.some((c) => c.id === id && c.slumped)) this.headless.delete(id);
     for (const { c } of near) {
       const seat = this.seated.get(c.id) ?? this.create(c.id, c.occupant! - 1, c);
       const fit = this.fitOf(c);
@@ -223,6 +233,9 @@ export class DriversView {
         delete seat.fitted;
       }
       if (seat.body && (seat.fitted === undefined || Math.abs((seat.seat.roof ?? this.roofOf(c)) - seat.fitted) > 0.005)) this.sit(seat, c);
+      // Shot dead at the wheel: slumped over it (and headless after a killing headshot).
+      if (seat.body?.userData.hip && c.slumped && !seat.body.userData.slumped) slumpBody(seat.body, c.id % 2 ? 1 : -1);
+      if (seat.body?.userData.hip && c.slumped && this.headless.has(c.id) && !seat.body.userData.headless) beheadBody(seat.body);
       this.bodyMatrix(c, this.m);
       seat.root.matrix.copy(this.m);
       seat.root.matrixWorldNeedsUpdate = true;

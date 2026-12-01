@@ -245,6 +245,19 @@ export class Pursuit {
   }
 
   /** Bodies (police looks) that were in a cruiser when a player took it, for pulling out. Empties the cruiser. */
+  /** The officer at a cruiser's wheel is dead: the pursuit stops driving it. Returns its crew (the driver first). */
+  abandon(id: number): number[] {
+    const crew = this.takeCrew(id);
+    const c = this.cruisers.get(id);
+    if (c) this.drop(c);
+    const v = this.sim.vehicles.get(id);
+    if (v) {
+      v.siren = false;
+      v.ai = false;
+    }
+    return crew;
+  }
+
   takeCrew(id: number): number[] {
     const c = this.cruisers.get(id);
     if (!c) return [];
