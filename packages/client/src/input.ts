@@ -74,6 +74,10 @@ export class InputSampler {
   get wantsScope(): boolean {
     return this.aiming || this.touch.scope;
   }
+  /** The left mouse held or the touch fire button down (an aircraft's gun). */
+  get firing(): boolean {
+    return this.keys.has('Mouse0') || this.touch.fire;
+  }
   /** The server tick other players are drawn at; sent so the server can rewind them for hits. Set by the game each frame. */
   viewTick = 0;
   /** The player moved the view (mouse or touch drag) since takeLooked() was last called. */
