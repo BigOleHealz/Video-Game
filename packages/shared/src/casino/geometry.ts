@@ -154,6 +154,8 @@ export const CASINO_WINGS = {
 export const WINGS_DIVIDER = { z: 157.5, hz: 0.25 } as const;
 /** The Fan Hall's bar along its north wall, for collision and for the view. */
 export const FAN_HALL_BAR = { x: -86, z: 143.4, hx: 6, hz: 0.6, height: 1.1 } as const;
+/** The eight stools along the Fan Hall's bar, facing it (their back to the room). */
+export const FAN_HALL_STOOLS: readonly { x: number; z: number; yaw: number }[] = Array.from({ length: 8 }, (_, i) => ({ x: FAN_HALL_BAR.x - 5.25 + i * 1.5, z: FAN_HALL_BAR.z + FAN_HALL_BAR.hz + 0.62, yaw: Math.PI }));
 /**
  * The Fan Hall's two lounge groups in its south half (a sofa facing a sofa across a low table, an armchair at each
  * end): the footprint each takes, clear of the walk across the room at z 152.
@@ -168,8 +170,16 @@ export const SUPPER_TABLES: readonly { x: number; z: number; r: number }[] = [
   { x: -86, z: 163.5, r: 0.8 },
   { x: -79, z: 163.5, r: 0.8 },
 ];
-/** How far a table's chairs reach past its edge: tables and chairs are one solid block. */
+/** How far a table's chairs reach past its edge (m): the chairs stand this far out, as loose chairs that knock over. */
 export const SUPPER_CHAIR_REACH = 0.75;
+/** The four leather tub chairs round each Supper Club table, facing it (yaw 0 faces +Z). */
+export const SUPPER_CHAIRS: readonly { x: number; z: number; yaw: number }[] = SUPPER_TABLES.flatMap((t) =>
+  [0, 1, 2, 3].map((i) => {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const d = t.r + SUPPER_CHAIR_REACH * 0.62;
+    return { x: t.x + Math.cos(a) * d, z: t.z + Math.sin(a) * d, yaw: Math.atan2(-Math.cos(a), -Math.sin(a)) };
+  }),
+);
 /**
  * Horseshoe booths along the Supper Club's south wall, open to the north: `r` is the table's radius, and the booth's
  * curved seat wraps it at `seat` metres from the centre, its back reaching out to `back`.
@@ -261,12 +271,12 @@ function wingShell(): StaticBox[] {
   return out;
 }
 
-/** The Fan Hall's bar and lounges, the Supper Club's tables with their chairs, its booths and the piano's dais. */
+/** The Fan Hall's bar and lounges, the Supper Club's tables (their chairs are loose props), its booths and the piano's dais. */
 function wingFurniture(): StaticBox[] {
   return [
     { x: FAN_HALL_BAR.x, y: FAN_HALL_BAR.height / 2, z: FAN_HALL_BAR.z, hx: FAN_HALL_BAR.hx, hy: FAN_HALL_BAR.height / 2, hz: FAN_HALL_BAR.hz },
     ...FAN_HALL_LOUNGES.map((l): StaticBox => ({ x: l.x, y: 0.45, z: l.z, hx: l.hx, hy: 0.45, hz: l.hz })),
-    ...SUPPER_TABLES.map((t): StaticBox => ({ x: t.x, y: 0.4, z: t.z, hx: t.r + SUPPER_CHAIR_REACH, hy: 0.4, hz: t.r + SUPPER_CHAIR_REACH })),
+    ...SUPPER_TABLES.map((t): StaticBox => ({ x: t.x, y: 0.4, z: t.z, hx: t.r, hy: 0.4, hz: t.r })),
     // A booth and its table are one block, from the seat's front edge to the wall behind.
     ...SUPPER_BOOTHS.map((b): StaticBox => {
       const north = b.z - b.r - 0.15;
