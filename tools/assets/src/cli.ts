@@ -11,6 +11,7 @@ import { assetId, lodRatios, MATERIAL_SIZES, outputName, type Manifest, type Mat
 import { kitDocument } from './kit-gltf';
 import { buildAudio } from './audio';
 import { buildClipSet, clipSetKey, listClipSets } from './animations';
+import { precompress } from './precompress';
 
 const repo = resolve(import.meta.dirname, '../../..');
 const modelsRoot = join(repo, 'assets/models');
@@ -140,6 +141,8 @@ async function build(): Promise<void> {
   manifest.audio = buildAudio(repo, outRoot);
   manifest.environments = buildEnvironments();
   writeFileSync(join(outRoot, 'manifest.json'), JSON.stringify(manifest, null, 2));
+  const packed = precompress(outRoot);
+  if (packed.files) console.log(`brotli: ${packed.files} files, ${(packed.raw / 1e6).toFixed(1)} → ${(packed.compressed / 1e6).toFixed(1)} MB`);
   writeFileSync(cacheFile, JSON.stringify(cache));
   const total = Object.values(manifest.models).reduce((sum, m) => sum + (m.lods[0]?.bytes ?? 0), 0);
   console.log(`${files.length} models (${built} rebuilt), LOD0 total ${(total / 1e6).toFixed(1)} MB`);
