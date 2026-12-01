@@ -20,6 +20,8 @@ import {
   type Rng,
   type Simulation,
   type VehicleState,
+  isAircraft,
+  airborne,
 } from '@game/shared';
 import type { Police } from './police';
 
@@ -633,7 +635,7 @@ export class Pursuit {
     const own = target !== undefined ? this.sim.players.get(target)?.vehicle : undefined;
     let best = Infinity;
     for (const o of this.sim.vehicles.values()) {
-      if (o.id === v.id || o.id === own || Math.abs(o.speed) > STOPPED_CAR_SPEED || isBoat(o) || o.vy !== undefined) continue;
+      if (o.id === v.id || o.id === own || Math.abs(o.speed) > STOPPED_CAR_SPEED || isBoat(o) || (isAircraft(o) && airborne(o))) continue;
       const dx = o.x - v.x;
       const dz = o.z - v.z;
       const along = dx * fx + dz * fz;

@@ -398,7 +398,8 @@ export class Combat {
   /** One round along `ray`. `loud` raises the alarm (pedestrians, witnesses, birds) for it. */
   private round(id: number, input: InputCommand, tick: number, weapon: WeaponDef, ray: Ray, own: number | undefined, loud: boolean): Round {
     const p = this.sim.players.get(id)!;
-    const wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, own);
+    const from = own !== undefined ? this.sim.vehicles.get(own) : undefined;
+    const wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, own, !!from && isAircraft(from));
     const reach = wall ? wall.t : weapon.range;
     // Others as this shooter saw them: rewound to the tick their client was drawing.
     const view = this.viewTick(input, tick);
@@ -532,7 +533,7 @@ export class Combat {
       const from = tick - 1 < r.tick ? { x: r.x, y: r.y, z: r.z } : rocketAt(r, tick - 1);
       let reach = step;
       // An aircraft's own rockets leave from inside its box: they pass through it.
-      const wall = this.sim.physics.raycast(from.x, from.y, from.z, r.dx, r.dy, r.dz, reach, r.vehicle);
+      const wall = this.sim.physics.raycast(from.x, from.y, from.z, r.dx, r.dy, r.dz, reach, r.vehicle, r.vehicle !== undefined);
       if (wall) reach = wall.t;
       // The sea: it goes off at the surface.
       if (r.dy < 0 && from.y + r.dy * reach < WATER_LEVEL) reach = Math.max(0, (WATER_LEVEL - from.y) / r.dy);
