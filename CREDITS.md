@@ -1240,6 +1240,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's perimeter watchtowers, scaled in the client to 9 m. Textures resized to 1024 px with gltf-transform.
 
+## military/humvee-m998
+
+"HMMWV M998A1 (soft top)" by 42manako
+https://sketchfab.com/3d-models/hmmwv-m998a1-soft-top-ffbc4b053628413fb84acf5b89595d96
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The military base's drivable Humvees, 4.93 m long, with the wheels cut out into their own nodes so they turn and steer.
+
 ## military/guard-booth
 
 "Guard Booth with interior" by castleonsandYT

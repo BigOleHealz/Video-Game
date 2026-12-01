@@ -16,7 +16,8 @@ import type { Land } from './world/block';
  * `roll` the heel (positive to starboard).
  */
 
-export const VehicleModel = { Cheetah: 0, Paloma: 1, JetSki: 2, Speedboat: 3, Rib: 4 } as const;
+/** Land and sea vehicle kinds. Humvee and Tank are land vehicles on the car path (armor.ts); 7 and up are aircraft. */
+export const VehicleModel = { Cheetah: 0, Paloma: 1, JetSki: 2, Speedboat: 3, Rib: 4, Humvee: 5, Tank: 6 } as const;
 
 export interface BoatSpec {
   halfWidth: number;

@@ -1,12 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import {
-  abs, attribute, cameraPosition, cameraProjectionMatrix, clamp, cos, dot, exp, float, fract, length, mix, modelViewMatrix, mx_noise_float,
-  normalView, normalize, positionGeometry, positionViewDirection, positionWorld, pow, reflect, sin, smoothstep, time, uniform, uv, varying,
-  vec2, vec3, vec4,
-} from 'three/tsl';
+import { abs, attribute, cos, exp, float, length, mx_noise_float, positionWorld, sin, smoothstep, time, uniform, vec2, vec3 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 import { GARDEN_POOL } from '@game/shared';
+import { GRAVITY, Spray, arcMesh, geyserMesh, graniteMaterial, mirrorWaterMaterial, mistMesh, tesserae, type Arc } from './fountain-water';
 
 /**
  * The garden's reflecting pool, reimagined: a black-granite basin whose water reads as a dark mirror of the sky, five
@@ -17,7 +14,6 @@ import { GARDEN_POOL } from '@game/shared';
  */
 
 const P = GARDEN_POOL;
-const GRAVITY = 9.8;
 /** The water reaches the coping's inner face: half sizes of the water rectangle. */
 export const POOL_RIM = { hx: P.hx + 0.1, hz: P.hz + 0.1 } as const;
 /** The coping: how far it runs out from the water's edge, and its top. */
@@ -41,8 +37,6 @@ const ARC_FROM = P.hz - 0.12;
 const ARC_LAND = 1.3;
 const ARC_APEX = 1.45;
 
-interface Arc { x0: number; z0: number; x1: number; z1: number; vy: number; vh: number; flight: number; phase: number }
-
 function arcs(): Arc[] {
   const out: Arc[] = [];
   const vy = Math.sqrt(2 * GRAVITY * ARC_APEX);
@@ -52,7 +46,7 @@ function arcs(): Arc[] {
       const x = P.x + ax + side * ARC_STAGGER;
       const z0 = P.z + side * ARC_FROM;
       const z1 = P.z - side * ARC_LAND;
-      out.push({ x0: x, z0, x1: x, z1, vy, vh: (z1 - z0) / flight, flight, phase: (ax + 5) / 10 });
+      out.push({ x0: x, y0: WATER_Y + 0.05, z0, vx: 0, vy, vz: (z1 - z0) / flight, flight, phase: (ax + 5) / 10 });
     }
   }
   return out;
@@ -105,14 +99,14 @@ export class GardenFountainView {
 
   constructor(lean: boolean) {
     this.group.name = 'palma-garden-fountain';
-    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, order = 0): THREE.Mesh => {
-      const mesh = new THREE.Mesh(geo, mat);
+    const addMesh = (mesh: THREE.Mesh, order = 0): THREE.Mesh => {
       mesh.renderOrder = order;
       this.group.add(mesh);
-      this.geometries.push(geo);
-      this.materials.push(mat);
+      this.geometries.push(mesh.geometry);
+      this.materials.push(mesh.material as THREE.Material);
       return mesh;
     };
+    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, order = 0): THREE.Mesh => addMesh(new THREE.Mesh(geo, mat), order);
     const { hx, hz } = POOL_RIM;
     const night = this.night;
     const centre = vec2(P.x, P.z);
@@ -138,7 +132,7 @@ export class GardenFountainView {
       uplight = uplight.add(exp(r.mul(r).mul(-1.6)).mul(0.5 + g.h * 0.15));
     });
     for (const a of ARCS) {
-      const d = p.sub(vec2(a.x1, a.z1));
+      const d = p.sub(vec2(a.x0 + a.vx * a.flight, a.z0 + a.vz * a.flight));
       const r = length(d).add(0.001);
       slope = slope.add(d.div(r).mul(sin(r.mul(12).sub(time.mul(7))).mul(exp(r.mul(-2.2)).mul(0.07))));
       const churn = mx_noise_float(vec3(d.mul(9), time.mul(3).add(a.phase * 7))).mul(0.5).add(0.5);
@@ -163,9 +157,6 @@ export class GardenFountainView {
     floorGeos.forEach((g, i) => { if (g.index) { floorGeos[i] = g.toNonIndexed(); g.dispose(); } });
     floorGeos.push(...fit);
     const aGold = attribute('aGold', 'float');
-    const floorMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.12, metalness: 0.05 });
-    const speck = mx_noise_float(positionWorld.mul(38)).mul(0.5).add(0.5);
-    const granite = mix(vec3(0.012, 0.022, 0.026), vec3(0.06, 0.08, 0.085), pow(speck, 3));
     const inset = float(hz).sub(rel.y).min(float(hx).sub(rel.x));
     const band = smoothstep(0.42, 0.4, inset).mul(smoothstep(0.24, 0.26, inset));
     let ring: Node<'float'> = float(0);
@@ -173,178 +164,32 @@ export class GardenFountainView {
       const r = length(p.sub(g));
       ring = ring.max(smoothstep(0.05, 0.0, abs(r.sub(0.95))).add(smoothstep(0.025, 0.0, abs(r.sub(1.15)))));
     }
-    // Mosaic: the gold breaks into little square tesserae.
-    const tess = fract(p.mul(14));
-    const grout = smoothstep(0.0, 0.12, tess.x).mul(smoothstep(0.0, 0.12, tess.y)).mul(smoothstep(1.0, 0.88, tess.x)).mul(smoothstep(1.0, 0.88, tess.y));
-    const goldK = band.max(ring).mul(grout).mul(smoothstep(FLOOR_Y + 0.02, FLOOR_Y + 0.005, positionWorld.y)).max(aGold);
-    const w1 = sin(p.x.mul(3.1).add(sin(p.y.mul(2.3).add(time.mul(0.9))).mul(1.4)).add(time.mul(0.7)));
-    const w2 = sin(p.y.mul(3.7).add(sin(p.x.mul(1.9).sub(time.mul(0.8))).mul(1.6)).sub(time.mul(0.6)));
-    const caustic = pow(float(1).sub(abs(w1.add(w2).mul(0.5))), 6);
-    floorMat.colorNode = mix(granite, vec3(0.78, 0.58, 0.22), goldK).mul(caustic.mul(1.4).add(1));
-    floorMat.metalnessNode = mix(float(0.05), float(0.9), goldK);
-    floorMat.roughnessNode = mix(float(0.12), float(0.3), goldK);
-    floorMat.emissiveNode = vec3(1.0, 0.82, 0.55).mul(uplight.mul(0.9)).add(vec3(0.25, 0.75, 0.8).mul(wall.mul(0.28))).add(vec3(0.5, 0.8, 0.85).mul(caustic.mul(0.25))).mul(night)
-      .add(vec3(0.9, 0.7, 0.3).mul(goldK.mul(0.04)))
-      .add(vec3(1.0, 0.72, 0.38).mul(aGold.mul(night).mul(0.7)));
+    const goldK = band.max(ring).mul(tesserae()).mul(smoothstep(FLOOR_Y + 0.02, FLOOR_Y + 0.005, positionWorld.y)).max(aGold);
+    const floorMat = graniteMaterial({ gold: goldK, solid: aGold, uplight, wall, night });
     const floorGeo = mergeGeometries(floorGeos, false)!;
     for (const g of floorGeos) g.dispose();
     add(floorGeo, floorMat).receiveShadow = true;
 
-    // The water: a dark mirror. Its normal comes from the ripples' slope; it reflects a sky gradient (day or night) by a
-    // Fresnel term, lets the granite and gold show through when you look straight down, and carries white foam where
-    // the water lands, with warm light rising through it after dark.
-    const n = normalize(vec3(slope.x.negate(), float(1), slope.y.negate()));
-    const view = normalize(cameraPosition.sub(positionWorld));
-    const facing = clamp(dot(view, n), 0, 1);
-    const fresnel = float(0.03).add(pow(float(1).sub(facing), 4).mul(0.97));
-    const refl = reflect(view.negate(), n);
-    const up = clamp(refl.y, 0, 1);
-    const skyDay = mix(vec3(0.78, 0.86, 0.92), vec3(0.32, 0.52, 0.78), pow(up, 0.6));
-    const skyNight = mix(vec3(0.07, 0.08, 0.13), vec3(0.01, 0.015, 0.04), pow(up, 0.6));
-    const sky = mix(skyDay, skyNight, night);
-    const glint = smoothstep(0.985, 1.0, dot(refl, normalize(vec3(-0.35, 0.8, 0.3)))).mul(float(1).sub(night));
-    const deep = mix(vec3(0.01, 0.045, 0.05), vec3(0.03, 0.11, 0.1), uplight.mul(night).min(1));
-    const foamK = clamp(foam, 0, 1);
-    const waterMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-    waterMat.colorNode = mix(deep, sky, fresnel)
-      .add(vec3(1.0, 0.8, 0.5).mul(uplight.mul(night).mul(0.35)))
-      .add(vec3(0.2, 0.6, 0.65).mul(wall.mul(night).mul(0.25)))
-      .add(vec3(1, 0.97, 0.9).mul(glint.mul(1.5)))
-      .mul(float(1).sub(foamK))
-      .add(mix(vec3(0.85, 0.9, 0.92), vec3(1.0, 0.88, 0.66), night).mul(foamK).mul(mix(float(1), float(0.55).add(uplight.mul(0.6)), night)));
-    waterMat.opacityNode = clamp(mix(float(0.62), float(0.97), fresnel).add(foamK.mul(0.4)), 0, 1);
-    add(new THREE.PlaneGeometry(hx * 2, hz * 2).rotateX(-Math.PI / 2).translate(P.x, WATER_Y, P.z), waterMat, 1);
+    // The water: a dark mirror over the granite, foaming where the water lands.
+    add(new THREE.PlaneGeometry(hx * 2, hz * 2).rotateX(-Math.PI / 2).translate(P.x, WATER_Y, P.z), mirrorWaterMaterial({ slope, foam, uplight, wall, night }), 1);
 
-    // Geysers: aerated columns of white water. Each is a lathe swelling into a frothy crown; noise boils up its surface,
-    // the crown frays into spray (holes in the opacity), and each column breathes up and down on its own rhythm.
-    const geyserGeos: THREE.BufferGeometry[] = [];
-    const base: number[] = [];
-    const info: number[] = [];
-    for (const g of GEYSERS) {
-      const pts: THREE.Vector2[] = [];
-      const rows = lean ? 12 : 22;
-      for (let i = 0; i <= rows; i++) {
-        const t = i / rows;
-        const crown = Math.exp(-((t - 0.88) ** 2) / 0.005);
-        const r = g.r * (0.55 + 0.45 * Math.min(1, t / 0.3) + 0.9 * crown) * (1 - Math.pow(t, 10));
-        pts.push(new THREE.Vector2(Math.max(0.01, r), t * g.h));
-      }
-      const lathe = new THREE.LatheGeometry(pts, lean ? 12 : 20).translate(P.x + g.dx, WATER_Y, P.z);
-      const geo = lathe.toNonIndexed();
-      lathe.dispose();
-      const count = geo.attributes.position!.count;
-      for (let v = 0; v < count; v++) {
-        base.push(P.x + g.dx, WATER_Y, P.z);
-        info.push(g.h, g.phase);
-      }
-      geyserGeos.push(geo);
-    }
-    const geysers = mergeGeometries(geyserGeos, false)!;
-    for (const g of geyserGeos) g.dispose();
-    geysers.setAttribute('aBase', new THREE.Float32BufferAttribute(base, 3));
-    geysers.setAttribute('aInfo', new THREE.Float32BufferAttribute(info, 2));
-    const aBase = attribute('aBase', 'vec3');
-    const aInfo = attribute('aInfo', 'vec2');
-    const local = positionGeometry.sub(aBase);
-    const t = local.y.div(aInfo.x);
-    const boil = mx_noise_float(vec3(local.x.mul(8), local.y.mul(2.2).sub(time.mul(4.2)).add(aInfo.y.mul(11)), local.z.mul(8)));
-    const breathe = sin(time.mul(0.75).add(aInfo.y.mul(6.283))).mul(0.12).add(0.9);
-    const swell = boil.mul(t.mul(0.7).add(0.25)).add(1);
-    const foamMat = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, roughness: 0.6, metalness: 0, side: THREE.DoubleSide });
-    foamMat.positionNode = aBase.add(vec3(local.x.mul(swell), local.y.mul(breathe), local.z.mul(swell)));
-    const tv = varying(t);
-    // Rising strands: noise stretched up the column and racing upward, so it reads as ropes of aerated water, not a pipe.
-    const wp = positionWorld;
-    const strands = smoothstep(0.3, 0.75, mx_noise_float(vec3(wp.x.mul(11), wp.y.mul(1.3).sub(time.mul(6)), wp.z.mul(11))).mul(0.5).add(0.5));
-    const fray = mx_noise_float(vec3(wp.x.mul(7), wp.y.mul(4).sub(time.mul(4.5)), wp.z.mul(7))).mul(0.5).add(0.5);
-    const edge = abs(dot(normalView, positionViewDirection));
-    foamMat.colorNode = vec3(0.9, 0.94, 0.97);
-    foamMat.opacityNode = clamp(
-      strands.mul(0.55).add(0.12).mul(edge.mul(0.7).add(0.3)).mul(smoothstep(1.0, 0.7, tv.add(fray.mul(0.3)))).mul(smoothstep(0.0, 0.06, tv).mul(0.5).add(0.5)),
-      0,
-      0.85,
-    );
-    foamMat.emissiveNode = mix(vec3(0.06, 0.07, 0.08), vec3(1.0, 0.82, 0.55).mul(float(1.3).sub(tv.mul(0.9))), night);
-    add(geysers, foamMat, 2).frustumCulled = false;
-
-    // Laminar arcs: glassy ropes of water along each ballistic path, clear in the middle and bright at the edges, with
-    // streaks racing along them and a surge that rolls down the pool every few seconds. After dark they glow warm, lit
-    // from the nozzle like fibre optics.
-    const arcGeos: THREE.BufferGeometry[] = [];
-    const arcPhase: number[] = [];
-    for (const a of ARCS) {
-      const pts: THREE.Vector3[] = [];
-      for (let i = 0; i <= 16; i++) {
-        const s = (i / 16) * a.flight;
-        pts.push(new THREE.Vector3(a.x0, WATER_Y + 0.05 + a.vy * s - 0.5 * GRAVITY * s * s, a.z0 + a.vh * s));
-      }
-      const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), lean ? 20 : 32, 0.034, lean ? 5 : 7, false);
-      for (let v = 0; v < geo.attributes.position!.count; v++) arcPhase.push(a.phase);
-      arcGeos.push(geo);
-    }
-    const arcGeo = mergeGeometries(arcGeos, false)!;
-    for (const g of arcGeos) g.dispose();
-    arcGeo.setAttribute('aPhase', new THREE.Float32BufferAttribute(arcPhase, 1));
-    const aPhase = attribute('aPhase', 'float');
-    const along = uv().x;
-    const streak = fract(along.mul(7).sub(time.mul(2.4)).add(aPhase.mul(3)));
-    const surge = smoothstep(0.25, 0.0, abs(fract(time.mul(0.2).sub(aPhase.mul(0.6))).sub(0.5)).sub(0.25).abs());
-    const rim = pow(float(1).sub(abs(dot(normalView, positionViewDirection))), 2);
-    const arcMat = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, roughness: 0.04, metalness: 0 });
-    arcMat.colorNode = vec3(0.88, 0.96, 1.0);
-    arcMat.emissiveNode = mix(vec3(0.14, 0.2, 0.24), vec3(1.0, 0.8, 0.5).mul(float(1.3).sub(along.mul(0.7))), night).mul(surge.mul(0.6).add(1));
-    arcMat.opacityNode = smoothstep(0.0, 0.5, streak).mul(smoothstep(1.0, 0.6, streak)).mul(0.2).add(0.16).add(rim.mul(0.5)).mul(surge.mul(0.35).add(1))
-      .mul(smoothstep(1.0, 0.9, along)).min(0.95);
-    add(arcGeo, arcMat, 3);
+    // Geysers down the middle, breathing gently, and the woven arcade of laminar arcs.
+    const geysers = geyserMesh(GEYSERS.map((g) => ({ x: P.x + g.dx, y: WATER_Y, z: P.z, h: g.h, r: g.r, phase: g.phase })), lean, night);
+    addMesh(geysers, 2);
+    addMesh(arcMesh(ARCS, lean, night), 3);
 
     if (lean) return;
 
-    // Spray: fine beads. Some break off each arc and fly its path a little wide of it; more fall from each geyser's
-    // crown, outward and down into the pool. Positions come from launch point, velocity and flight time in the shader.
-    const beadGeos: THREE.BufferGeometry[] = [];
-    const origin: number[] = [];
-    const vel: number[] = [];
-    const bead = (o: [number, number, number, number], v: [number, number, number, number], size: number): void => {
-      const geo = new THREE.OctahedronGeometry(size, 0).scale(1, 1.8, 1);
-      beadGeos.push(geo);
-      for (let k = 0; k < geo.attributes.position!.count; k++) {
-        origin.push(...o);
-        vel.push(...v);
-      }
-    };
+    // Spray: some beads break off each arc and fly its path a little wide of it; more fall from each geyser's crown.
+    const spray = new Spray();
     let seed = 11;
     const rnd = (): number => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-    for (const a of ARCS) {
-      for (let k = 0; k < 6; k++) bead([a.x0, WATER_Y + 0.05, a.z0, a.flight], [(rnd() - 0.5) * 0.35, a.vy * (0.96 + rnd() * 0.06), a.vh, k / 6 + rnd() * 0.1], 0.007 + rnd() * 0.005);
-    }
-    for (const g of GEYSERS) {
-      const count = Math.round(8 + g.h * 7);
-      for (let k = 0; k < count; k++) {
-        const ang = rnd() * Math.PI * 2;
-        const out = 0.5 + rnd() * (0.4 + g.h * 0.25);
-        const vy = 0.4 + rnd() * 1.4;
-        const y0 = WATER_Y + g.h * 0.92;
-        const flight = (vy + Math.sqrt(vy * vy + 2 * GRAVITY * (y0 - WATER_Y))) / GRAVITY;
-        bead([P.x + g.dx, y0, P.z, flight], [Math.cos(ang) * out, vy, Math.sin(ang) * out, rnd()], 0.008 + rnd() * 0.006);
-      }
-    }
-    const beads = mergeGeometries(beadGeos, false)!;
-    for (const g of beadGeos) g.dispose();
-    beads.setAttribute('aOrigin', new THREE.Float32BufferAttribute(origin, 4));
-    beads.setAttribute('aVel', new THREE.Float32BufferAttribute(vel, 4));
-    const aOrigin = attribute('aOrigin', 'vec4');
-    const aVel = attribute('aVel', 'vec4');
-    const life = fract(time.mul(0.7).add(aVel.w));
-    const ft = life.mul(aOrigin.w);
-    const flightPos = vec3(aOrigin.x.add(aVel.x.mul(ft)), aOrigin.y.add(aVel.y.mul(ft)).sub(ft.mul(ft).mul(0.5 * GRAVITY)), aOrigin.z.add(aVel.z.mul(ft)));
-    const beadMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-    beadMat.positionNode = positionGeometry.add(flightPos);
-    beadMat.colorNode = mix(vec3(0.92, 0.97, 1.0), vec3(1.0, 0.85, 0.6), night);
-    beadMat.opacityNode = float(0.55).mul(smoothstep(0.0, 0.05, life)).mul(smoothstep(1.0, 0.93, life));
-    add(beads, beadMat, 3).frustumCulled = false;
+    for (const a of ARCS) spray.arc(a, 6, rnd);
+    for (const g of GEYSERS) spray.crown({ x: P.x + g.dx, y: WATER_Y, z: P.z, h: g.h, r: g.r, phase: g.phase }, rnd, WATER_Y);
+    addMesh(spray.build(night), 3);
 
-    // Mist: soft camera-facing puffs round each geyser's base and where the arcs land, rising and thinning. (Puffs up at
-    // the crowns read as grey balls against the night sky, so the crowns get spray only.)
+    // Mist: soft puffs round each geyser's base and where the arcs land, rising and thinning. (Puffs up at the crowns
+    // read as grey balls against the night sky, so the crowns get spray only.)
     const spots: [number, number, number, number][] = [];
     for (const g of GEYSERS) {
       for (let k = 0; k < 4; k++) {
@@ -352,31 +197,8 @@ export class GardenFountainView {
         spots.push([P.x + g.dx + Math.cos(ang) * (g.r + 0.3), WATER_Y + 0.1, P.z + Math.sin(ang) * (g.r + 0.3), 0.8 + g.h * 0.15]);
       }
     }
-    for (const a of ARCS) spots.push([a.x1, WATER_Y + 0.08, a.z1, 0.55]);
-    const puffs: THREE.BufferGeometry[] = [];
-    const centres: number[] = [];
-    const meta: number[] = [];
-    spots.forEach(([x, y, z, s], i) => {
-      puffs.push(new THREE.PlaneGeometry(1, 1));
-      for (let v = 0; v < 4; v++) {
-        centres.push(x, y, z);
-        meta.push((i * 0.37) % 1, s);
-      }
-    });
-    const mist = mergeGeometries(puffs, false)!;
-    for (const g of puffs) g.dispose();
-    mist.setAttribute('aCentre', new THREE.Float32BufferAttribute(centres, 3));
-    mist.setAttribute('aMeta', new THREE.Float32BufferAttribute(meta, 2));
-    const aCentre = attribute('aCentre', 'vec3');
-    const aMeta = attribute('aMeta', 'vec2');
-    const age = fract(time.mul(0.25).add(aMeta.x));
-    const size = mix(float(0.6), float(1.6), age).mul(aMeta.y);
-    const viewPos = modelViewMatrix.mul(vec4(aCentre.add(vec3(0, age.mul(0.8), 0)), 1));
-    const mistMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-    mistMat.vertexNode = cameraProjectionMatrix.mul(vec4(viewPos.x.add(positionGeometry.x.mul(size)), viewPos.y.add(positionGeometry.y.mul(size)), viewPos.z, 1));
-    mistMat.colorNode = mix(vec3(0.92, 0.96, 1.0), vec3(1.0, 0.86, 0.66), night);
-    mistMat.opacityNode = smoothstep(0.5, 0.0, length(uv().sub(0.5))).mul(float(0.2).mul(float(1).sub(age)));
-    add(mist, mistMat, 4).frustumCulled = false;
+    for (const a of ARCS) spots.push([a.x0 + a.vx * a.flight, WATER_Y + 0.08, a.z0 + a.vz * a.flight, 0.55]);
+    addMesh(mistMesh(spots, night), 4);
   }
 
   /** 0 by day to 1 at night: the arcs, geysers and pool lights come up. */
