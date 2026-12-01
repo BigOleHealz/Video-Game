@@ -65,9 +65,10 @@ test('a wanted swimmer brings out a police boat, lights flashing, that closes in
   // Clear of the tower's south edge is enough: officers jostle a sprinter, so don't ask for an exact stop.
   await expect.poll(async () => { await steer(page, x0, z); return (await game(page, (g) => g.self))!.z; }, { timeout: 30_000, intervals: [100] }).toBeLessThan(34);
   await expect.poll(async () => { await steer(page, 60, z); return (await game(page, (g) => g.self))!.mode ?? 0; }, { timeout: 90_000, intervals: [100] }).toBe(MODE_SWIM);
+  // Shift is also the dive key: let go as soon as they swim, or they sink instead of paddling at the surface.
+  await game(page, (g) => g.press('ShiftLeft', false));
   await expect.poll(() => steer(page, 62, z), { timeout: 30_000, intervals: [100] }).toBeLessThan(2);
   await game(page, (g) => g.press('KeyW', false));
-  await game(page, (g) => g.press('ShiftLeft', false));
 
   // Still wanted on arrival: a player shot dead on the way respawns, and boats need a wanted swimmer.
   expect(await game(page, (g) => g.wanted?.stars ?? 0), 'still wanted in the water').toBeGreaterThan(0);

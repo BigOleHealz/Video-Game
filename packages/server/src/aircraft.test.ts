@@ -126,6 +126,27 @@ describe('aircraft in a room', () => {
     expect(room.state(a.id)!.health).toBe(MAX_HEALTH);
   });
 
+  it('destroyVehicle (the hook a missile kill uses) blows an aircraft up in the air at once: it falls and goes off again where it lands', () => {
+    const { room, a, v, send, board } = scene(JET);
+    board();
+    Object.assign(v, { y: 60, vy: 0, speed: 0, lateral: 0 });
+    send({});
+    room.combat.takeBlasts();
+    expect(room.combat.destroyVehicle(v.id, room.tick)).toBe(true);
+    expect(v.wrecked).toBe(true);
+    expect(v.health).toBe(0);
+    expect(room.state(a.id)!.health).toBe(0);
+    expect(room.combat.takeBlasts().filter((b) => b.y > 50).length).toBe(1);
+    // Only once: a wreck can't be destroyed again.
+    expect(room.combat.destroyVehicle(v.id, room.tick)).toBe(false);
+    let ticks = 0;
+    while (airborne(v) && ticks++ < 200) send({});
+    expect(airborne(v)).toBe(false);
+    send({}, 5);
+    expect(room.combat.takeBlasts().length).toBe(1);
+    expect(room.combat.destroyVehicle(9999, room.tick)).toBe(false);
+  });
+
   it('a helicopter wrecked over the sea goes under without a second blast', () => {
     const { room, v, send } = scene();
     // Well off the island's west shore, 30 m up.
@@ -233,6 +254,7 @@ describe('aircraft in a room', () => {
     board();
     const load = flareLoad(v);
     expect(v.flares).toBe(load);
+    const apron = { x: v.x, z: v.z };
     // Up and flying on its wings, gear up.
     Object.assign(v, { y: 250, vy: 0, speed: 100, shift: 0, siren: true, steer: 0.8, pitch: -0.05 });
     room.sim.setVehicle(v);
@@ -251,8 +273,8 @@ describe('aircraft in a room', () => {
     // They burn out and leave the snapshot.
     send({}, 150);
     expect(room.combat.flareList().length).toBeLessThan(2);
-    // Back on the ground: a fresh load.
-    Object.assign(v, { y: 0, speed: 0, shift: 0, siren: false, vy: undefined });
+    // Back on the ground (on the apron: by now it has flown out over the bay): a fresh load.
+    Object.assign(v, { ...apron, y: 0, speed: 0, shift: 0, siren: false, vy: undefined });
     room.sim.setVehicle(v);
     send({}, 16);
     expect(v.flares).toBe(load);

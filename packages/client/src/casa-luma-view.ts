@@ -13,6 +13,9 @@ import {
   CASA_UPPER,
   CASA_UPPER_CEILING,
   CASA_UPPER_FLOOR,
+  LANTERN_AVENUES_X,
+  ROAD_WIDTH,
+  SIDEWALK,
   casaPoolBands,
   type House,
   type HousePart,
@@ -46,6 +49,19 @@ import { FoliageView, type FoliagePiece } from './foliage';
 const WAKE = 260;
 /** The furnishings' models download once the camera is this close to the house (m). */
 const DRESS = 90;
+/**
+ * The clipped boxwood (leaf cards, balls, roses) draws only this close to the lot (m); farther out each hedge panel is one
+ * green box. The full hedges are about 130k triangles of alpha-tested cards: drawn from the basketball court 146 m away
+ * they took the Low tier from 7.7 to 1.4 fps in software rendering, and at that range a card is under a pixel anyway.
+ */
+const HEDGE_DETAIL = { low: 70, medium: 120, high: 120 } as const;
+
+/** Distance (m) from the camera to a box's footprint on the ground; 0 inside it. */
+export const distanceToBounds = (b: { west: number; east: number; north: number; south: number }, x: number, z: number): number =>
+  Math.hypot(Math.max(b.west - x, 0, x - b.east), Math.max(b.north - z, 0, z - b.south));
+
+/** Whether the hedges draw as clipped boxwood at this distance from the lot (else as plain boxes). */
+export const hedgesInDetail = (tier: 'low' | 'medium' | 'high', distance: number): boolean => distance < HEDGE_DETAIL[tier];
 
 /** Palettes for the bookshelves (spines) and the bar's bottles. */
 const SPINES = [0x6b2f2a, 0x2f4a5c, 0xd9ceb5, 0x3d3a2e, 0x9a7a3c, 0x4f6b4a];
@@ -70,6 +86,9 @@ export class CasaLumaView {
   private readonly foliage: FoliageView;
   /** The boxwood of each breakable hedge panel (hedgeKey), hidden while the panel is down. */
   private readonly hedgePieces = new Map<string, FoliagePiece>();
+  /** Each hedge panel as a box (hedgeKey to its matrix), drawn instead of the boxwood beyond HEDGE_DETAIL. */
+  private readonly farPanels = new Map<string, THREE.Matrix4>();
+  private farHedges: THREE.InstancedMesh | null = null;
 
   constructor(
     private readonly house: House,
@@ -120,9 +139,11 @@ export class CasaLumaView {
       fruit: m.plain(0xe0891f, { roughness: 0.5 }),
       warm: m.plain(0xd9a35c, { roughness: 0.6, emissive: 0xff9f40, emissiveIntensity: 1.1 }),
       soil: m.plain(0x3d2c1f, { roughness: 0.95 }),
+      // The far hedges' boxes: the boxwood's own green (foliage.ts body colour), so the swap at HEDGE_DETAIL doesn't flash.
+      farHedge: m.plain(0x5f7a4a, { roughness: 0.9 }),
       lawn: kit?.materials.get('grass') ?? m.plain(0x6c8f4a, { roughness: 0.95 }),
     };
-    this.wallMats = { travertine: M.travertine, hedge: M.hedge };
+    this.wallMats = { travertine: M.travertine, hedge: M.hedge, bronze: M.bronze };
     this.onyx = m.surface('onyx', 0xe0b070, { color: 0xffe2b8, roughness: 0.15, emissive: 0xffa850, emissiveIntensity: 0.35, backlit: true });
     const glass = m.plain(0x7d9396, { roughness: 0.02, metalness: 0.55 });
     Object.assign(glass, { transparent: true, opacity: 0.36, depthWrite: false });
@@ -253,6 +274,13 @@ export class CasaLumaView {
     slabBox(M.paving, CASA_GATE.x - CASA_GATE.half, CASA_GATE.x + CASA_GATE.half, L.north + 0.5, U.north - 0.5, PAVE - 0.01, PAVE);
     slabBox(M.paving, G.east, L.east - 0.5, U.north - 0.5, -404, PAVE - 0.01, PAVE);
     slabBox(M.paving, U.west, G.east, U.north - 0.5, G.north, PAVE - 0.01, PAVE);
+    // The public pavement along the lot (the middle street's south side, avenue 0's west side) in the same travertine as
+    // the drive, so the sidewalk reads as part of the estate. Between the street paving (0.01) and the asphalt (0.02),
+    // so it adds no draw call (the paving batch) and no kerb or corner fill is covered.
+    const WALK_TOP = 0.0155;
+    const roadEdge = ROAD_WIDTH / 2;
+    slabBox(M.paving, LANTERN_AVENUES_X[0]! - roadEdge, -roadEdge, L.north - SIDEWALK, L.north, WALK_TOP - 0.01, WALK_TOP);
+    slabBox(M.paving, L.east, -roadEdge, L.north, L.south, WALK_TOP - 0.01, WALK_TOP);
     // A path from the west doors to the dock.
     slabBox(M.paving, L.west, G.west, -404.2, -400.3, PAVE - 0.01, PAVE);
     // The terrace round the pool (four strips, leaving the pool's opening).
@@ -326,6 +354,15 @@ export class CasaLumaView {
       if (!thin) casters.push({ position: g.getAttribute('position').array as Float32Array, index: g.index ? (g.index.array as Uint32Array) : [...Array(g.getAttribute('position').count).keys()] });
     }
     this.group.add(foliage.group);
+    if (this.farPanels.size) {
+      const far = (this.farHedges = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.farHedge, this.farPanels.size));
+      far.name = 'casa-luma-hedges-far';
+      far.receiveShadow = true;
+      [...this.farPanels.values()].forEach((m4, i) => far.setMatrixAt(i, m4));
+      this.group.add(far);
+    }
+    // Far until the first update says otherwise.
+    foliage.group.visible = false;
     this.addFire(WALL);
     if (kit) {
       const proxy = shadowProxy(casters, kit.shadowCasterMaterial);
@@ -447,6 +484,7 @@ export class CasaLumaView {
         else foliage.ball(p.x, top + r * 0.55, p.z + off, r, r * 0.8, r * 1.1);
       }
       this.hedgePieces.set(hedgeKey(run, i), foliage.endPiece());
+      this.farPanels.set(hedgeKey(run, i), new THREE.Matrix4().compose(new THREE.Vector3(p.x, top / 2, p.z), new THREE.Quaternion(), new THREE.Vector3(hx * 2, top, hz * 2)));
     });
     // The garden side is toward the lot's middle: south of the north hedges, west of the east ones.
     const side = 1;
@@ -479,6 +517,12 @@ export class CasaLumaView {
   setWallStanding(run: WallRun, index: number, standing: boolean): void {
     const piece = this.hedgePieces.get(hedgeKey(run, index));
     if (piece) this.foliage.setHidden(piece, !standing);
+    const key = hedgeKey(run, index);
+    const far = this.farHedges;
+    if (far && this.farPanels.has(key)) {
+      far.setMatrixAt([...this.farPanels.keys()].indexOf(key), standing ? this.farPanels.get(key)! : new THREE.Matrix4().makeScale(0, 0, 0));
+      far.instanceMatrix.needsUpdate = true;
+    }
   }
 
   /** Animated flames behind a glass front, a faint warm glow on the wall and hearth, and the TV's screen. All cheap unlit shaders: no light, no shadow. */
@@ -522,20 +566,10 @@ export class CasaLumaView {
     const hg = new THREE.PlaneGeometry(4.4, 0.55);
     hg.rotateX(-Math.PI / 2);
     add(hg, hearthGlow, -44, 0.455, wall + 0.3, 3);
-    // The TV: a slow sunset over the sea, drawn in the shader (no video, no texture).
-    const t = time;
-    const sx = u.x;
-    const sy = u.y;
-    const horizon = float(0.38);
-    const sky = mix(vec3(1.0, 0.62, 0.28), vec3(0.2, 0.2, 0.46), smoothstep(horizon, 1.0, sy));
-    const sunD = sx.sub(0.64).mul(1.78).pow(2).add(sy.sub(0.46).pow(2)).sqrt();
-    const sun = float(1).sub(smoothstep(0.05, 0.075, sunD)).mul(vec3(1.0, 0.92, 0.7)).add(vec3(1.0, 0.5, 0.2).mul(float(1).sub(smoothstep(0.0, 0.5, sunD)).pow(2).mul(0.5)));
-    const ripple = sin(sy.mul(120).add(sin(sx.mul(9).add(t.mul(0.4))).mul(3)).sub(t.mul(0.8))).mul(0.5).add(0.5);
-    const glint = float(1).sub(sx.sub(0.64).abs().mul(1.8).min(1)).mul(float(1).sub(sy.div(horizon)).pow(0.6)).mul(ripple.pow(3));
-    const sea = mix(vec3(0.06, 0.16, 0.3), vec3(0.5, 0.2, 0.2), float(1).sub(sy.div(horizon)).pow(2).mul(0.5)).add(vec3(1.0, 0.65, 0.3).mul(glint.mul(0.9)));
-    const picture = mix(sea, sky.add(sun), smoothstep(horizon.sub(0.004), horizon, sy));
+    // The TV: switched off. Unlit near-black glass with a faint diagonal sheen, so it stays black in any light and costs no shading.
+    const sheen = float(1).sub(u.x.add(u.y.mul(0.6)).sub(0.55).abs().mul(5).min(1)).pow(2).mul(0.025);
     const screen = new THREE.MeshBasicNodeMaterial();
-    screen.colorNode = picture.mul(this.night.mul(0.25).add(0.8));
+    screen.colorNode = vec3(0.008, 0.008, 0.011).add(vec3(0.6, 0.65, 0.8).mul(sheen));
     add(new THREE.PlaneGeometry(2.3, 1.29), screen, -44, 2.21, wall + 0.045);
   }
 
@@ -572,17 +606,19 @@ export class CasaLumaView {
     }
   }
 
-  /** Each frame: starts the texture downloads once the camera comes near. */
   /** A breakable wall's material by surface (shared CASA_WALLS): the same travertine and hedge as the rest of the grounds. */
   wallMaterial(surface: string): THREE.Material | undefined {
     return this.wallMats[surface];
   }
 
+  /** Each frame: starts the texture downloads once the camera comes near, and swaps the hedges' detail by distance. */
   update(camera: { x: number; z: number }): void {
-    const b = this.house.bounds;
-    const d = Math.hypot(Math.max(b.west - camera.x, 0, camera.x - b.east), Math.max(b.north - camera.z, 0, camera.z - b.south));
+    const d = distanceToBounds(this.house.bounds, camera.x, camera.z);
     if (d < WAKE) this.mats.wake();
     if (d < DRESS) this.dress();
+    const near = hedgesInDetail(this.opts.tier, d);
+    this.foliage.group.visible = near;
+    if (this.farHedges) this.farHedges.visible = !near;
   }
 
   /** Instances the furnishings' models (those flagged `view`): one draw per primitive however many copies. */
@@ -633,6 +669,10 @@ export class CasaLumaView {
       disposeInstances(inst);
     }
     this.foliage.dispose();
+    if (this.farHedges) {
+      this.farHedges.geometry.dispose();
+      this.farHedges.dispose();
+    }
     for (const g of this.geometries) g.dispose();
     for (const m of this.extra) m.dispose();
     this.mats.dispose();

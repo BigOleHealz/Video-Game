@@ -44,12 +44,16 @@ const CSS = `
 .hud-scope.on~.hud-cross{display:none}
 .hud-flight{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);transform:translateX(-50%);text-align:center;font-size:12px;letter-spacing:.08em;display:none;font-variant-numeric:tabular-nums}
 .hud-flight b{display:block;font-size:20px;letter-spacing:.04em;margin-bottom:2px}.hud-flight .warn{color:#ffb02a}
+.hud-stick{position:absolute;left:calc(50% - 190px);bottom:calc(env(safe-area-inset-bottom) + 20px);width:30px;height:46px;display:none;font-size:9px;letter-spacing:.1em;text-align:center}
+.hud-stick s{position:absolute;left:13px;top:0;width:4px;height:46px;background:rgba(255,255,255,.22);border-radius:2px}.hud-stick s:after{content:'';position:absolute;left:-3px;top:22px;width:10px;height:1px;background:rgba(255,255,255,.55)}
+.hud-stick u{position:absolute;left:8px;top:20px;width:14px;height:6px;border-radius:3px;background:#fff;box-shadow:0 0 2px rgba(0,0,0,.7)}
+.hud-stick em{position:absolute;left:-10px;right:-10px;bottom:-14px;font-style:normal;opacity:.7}
 .hud-gun{position:absolute;left:0;top:0;width:30px;height:30px;margin:-15px 0 0 -15px;border:2px solid rgba(255,255,255,.75);border-radius:50%;box-shadow:0 0 2px rgba(0,0,0,.7),inset 0 0 2px rgba(0,0,0,.7);display:none;pointer-events:none}
 .hud-gun.loading{border-color:rgba(255,190,90,.6);border-style:dashed}
 .hud-tank{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 70px);font-size:13px;letter-spacing:.06em;display:none}
 .hud-tank b{display:block;width:120px;height:4px;margin-top:4px;background:rgba(255,255,255,.2)}.hud-tank b i{display:block;height:100%;background:#fff}
 .hud-tank small{display:block;opacity:.7;font-size:11px;margin-top:3px}
-@media (pointer:coarse){.hud-slots{display:none}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}.hud-tank{left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 14px);bottom:auto;text-align:center}.hud-tank b{margin:4px auto 0}.hud-tank small{display:none}}
+@media (pointer:coarse){.hud-slots{display:none}.hud-stick{display:none!important}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}.hud-tank{left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 14px);bottom:auto;text-align:center}.hud-tank b{margin:4px auto 0}.hud-tank small{display:none}}
 `;
 
 export interface HudState {
@@ -105,6 +109,8 @@ export interface FlightView {
   gun: boolean;
   /** Countermeasure flares left (X dispenses a salvo). */
   flares?: number;
+  /** The jet's stick on its wings, -1 push .. 1 pull (the mouse's vertical): drawn as a small gauge. */
+  stick?: number;
 }
 
 /** The flight readout's two lines (and the key hints on a desktop). Pure, for tests. */
@@ -161,6 +167,9 @@ export class Hud {
   private scope: HTMLElement;
   private flight: HTMLElement;
   private flightText = '';
+  private stick: HTMLElement;
+  private stickKnob: HTMLElement;
+  private stickAt = NaN;
   private gun: HTMLElement;
   private tank: HTMLElement;
   private tankBar: HTMLElement;
@@ -176,7 +185,7 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML =
       '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN</small></div><div class="hud-flight"></div>';
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN</small></div><div class="hud-flight"></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
@@ -198,6 +207,8 @@ export class Hud {
     this.toast = q('.hud-toast');
     this.scope = q('.hud-scope');
     this.flight = q('.hud-flight');
+    this.stick = q('.hud-stick');
+    this.stickKnob = q('.hud-stick u');
     this.gun = q('.hud-gun');
     this.tank = q('.hud-tank');
     this.tankBar = q('.hud-tank b i');
@@ -216,6 +227,13 @@ export class Hud {
     if (flight) {
       const text = `<b>${flight.top}</b><span class="${s.flight!.stall ? 'warn' : ''}">${flight.mode}</span>`;
       if (text !== this.flightText) this.flight.innerHTML = this.flightText = text;
+    }
+    const stick = flight && s.flight!.stick !== undefined ? Math.round(s.flight!.stick * 50) / 50 : NaN;
+    if (!Object.is(stick, this.stickAt)) {
+      this.stickAt = stick;
+      this.stick.style.display = Number.isNaN(stick) ? 'none' : 'block';
+      // Pulled, the knob rises; pushed, it drops.
+      if (!Number.isNaN(stick)) this.stickKnob.style.transform = `translateY(${(-stick * 20).toFixed(1)}px)`;
     }
     this.ammo.style.display = dead || s.driving || s.swimming ? 'none' : '';
     const air = !dead && s.air !== undefined && s.air < 0.999;

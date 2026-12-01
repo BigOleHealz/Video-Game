@@ -8,7 +8,7 @@ import { carSpec, createVehicle, type VehicleState } from './vehicle';
 import { CITY } from './world/city';
 import { CASA_WALLS } from './estates/casa-luma';
 import { MARE_WALLS } from './estates/palazzo-mare';
-import { PANEL_LENGTH, TANK_WALL_KEEP, WALL_STRENGTH, WallField, wallBreak, wallPanels } from './breakable-walls';
+import { PANEL_LENGTH, TANK_WALL_KEEP, WALL_BLAST_MAX, WALL_STRENGTH, WallField, wallBlastReach, wallBreak, wallPanels } from './breakable-walls';
 
 beforeAll(() => initPhysics());
 
@@ -30,6 +30,11 @@ describe('breakable walls', () => {
     expect(panels.map((p) => p.id)).toEqual(panels.map((_, i) => i));
     CASA_WALLS.forEach((r, i) => {
       const own = panels.filter((p) => p.run === i);
+      if (r.pier) {
+        // A pier is one panel.
+        expect(own).toHaveLength(1);
+        return;
+      }
       expect(own[0]!.from).toBeCloseTo(r.from, 6);
       expect(own.at(-1)!.to).toBeCloseTo(r.to, 6);
       for (const p of own) {
@@ -131,7 +136,7 @@ describe('breakable walls', () => {
     drive(sim, car, 40);
     expect(sim.walls.broken.size).toBe(0);
     expect(car.z).toBeGreaterThan(-445.6);
-    expect(MARE_WALLS.every((r) => r.strength === WALL_STRENGTH.estate)).toBe(true);
+    expect(MARE_WALLS.every((r) => r.strength === (r.pier ? WALL_STRENGTH.pier : WALL_STRENGTH.estate))).toBe(true);
   });
 
   it('a broken panel lets things through until it stands again', () => {
@@ -168,5 +173,71 @@ describe('breakable walls', () => {
     expect(field.applyServer([{ id: 5, at: 210, vx: 0, vz: 2 }], 215, 30)).toEqual({ down: [5], up: [] });
     expect(field.lastHit(field.panels[5]!.run)).toBe(210);
     expect(field.applyServer([], 300, 30)).toEqual({ down: [], up: [5] });
+  });
+
+  it('every pier of both mansions is a breakable panel (one at the palazzo\'s corner), and both gates have their two', () => {
+    const casa = CASA_WALLS.filter((r) => r.pier);
+    const mare = MARE_WALLS.filter((r) => r.pier);
+    expect(casa).toHaveLength(2);
+    // Eleven along the street, ten up the avenue (the corner one counted once), and the two tall gate piers.
+    expect(mare).toHaveLength(23);
+    expect(mare.filter((r) => r.finial)).toHaveLength(2);
+    const corners = mare.filter((r) => !r.alongX).map((r) => (r.from + r.to) / 2);
+    expect(corners.every((z) => z < -445.6 - 1)).toBe(true);
+  });
+
+  it('a blast reaches further into weaker walls and with more power, and opens a hole about three panels wide', () => {
+    expect(wallBlastReach(WALL_STRENGTH.garden, 1.5)).toBeGreaterThan(wallBlastReach(WALL_STRENGTH.garden, 1));
+    expect(wallBlastReach(WALL_STRENGTH.estate, 1)).toBeLessThan(wallBlastReach(WALL_STRENGTH.garden, 1));
+    expect(wallBlastReach(WALL_STRENGTH.hedge, 1.5)).toBe(WALL_BLAST_MAX);
+    const sim = new Simulation(CITY);
+    // An RPG going off just short of Casa Luma's street wall (its north face at z -429), mid-lot.
+    const broke = sim.blastWalls(-45, 1, -429.3, 1);
+    const wall = broke.filter((id) => sim.walls.runs[sim.walls.panels[id]!.run]!.surface === 'travertine');
+    expect(wall.length).toBeGreaterThanOrEqual(2);
+    expect(wall.length).toBeLessThanOrEqual(3);
+    for (const id of broke) {
+      expect(sim.walls.isStanding(id)).toBe(false);
+      // Blown into the grounds, away from the blast.
+      expect(sim.walls.broken.get(id)!.vz).toBeGreaterThan(0);
+    }
+    // Far along the run, untouched.
+    expect(broke.every((id) => Math.abs(sim.walls.panels[id]!.x + 45) < 6)).toBe(true);
+    // Through the gap now: a ray at bumper height passes where the wall stood.
+    expect(sim.physics.raycast(-45, 0.6, -431, 0, 0, 1, 2.5)).toBeNull();
+    // A second blast on the same spot breaks nothing new there.
+    expect(sim.blastWalls(-45, 1, -429.3, 1).filter((id) => wall.includes(id))).toEqual([]);
+  });
+
+  it('a tank shell at a palazzo pier topples it and the wall either side of it', () => {
+    const sim = new Simulation(CITY);
+    const pier = sim.walls.panels.find((p) => sim.walls.runs[p.run]!.pier && Math.abs(p.x - 14.5) < 0.1)!;
+    // On the street side of it, at chest height.
+    const broke = sim.blastWalls(pier.x, 1.3, pier.z + pier.hz + 0.25, 1.5);
+    expect(broke).toContain(pier.id);
+    expect(broke.filter((id) => sim.walls.runs[sim.walls.panels[id]!.run]!.surface === 'coral' && !sim.walls.runs[sim.walls.panels[id]!.run]!.pier).length).toBeGreaterThanOrEqual(2);
+    // The next pier along (5.9 m off) stands.
+    const next = sim.walls.panels.find((p) => sim.walls.runs[p.run]!.pier && Math.abs(p.x - 20.4) < 0.1)!;
+    expect(sim.walls.isStanding(next.id)).toBe(true);
+  });
+
+  it('the tank rams a palazzo pier down; a car that breaks the wall bounces off it', () => {
+    const pierAt = (sim: Simulation) => sim.walls.panels.find((p) => sim.walls.runs[p.run]!.pier && Math.abs(p.x - 14.5) < 0.1)!;
+    const sim = new Simulation(CITY);
+    // North (-Z) up the middle street square onto the pier.
+    const tank = { ...createVehicle(1, 14.5, -440, 0), model: VehicleModel.Tank, turret: 0, gun: 0 };
+    sim.setVehicle(tank);
+    const t = sim.vehicles.get(1)!;
+    for (let i = 0; i < 300 && sim.walls.isStanding(pierAt(sim).id); i++) sim.driveAI(t, { throttle: 0.15, steer: 0 }, TICK_DT);
+    expect(sim.walls.isStanding(pierAt(sim).id)).toBe(false);
+
+    const sim2 = new Simulation(CITY);
+    const mass = carSpec(createVehicle(1, 0, 0, 0)).mass;
+    const v = createVehicle(1, 14.5, -438, 0);
+    v.speed = (1.1 * WALL_STRENGTH.estate) / mass;
+    expect(v.speed * mass).toBeLessThan(WALL_STRENGTH.pier);
+    sim2.setVehicle(v);
+    drive(sim2, sim2.vehicles.get(1)!, 40);
+    expect(sim2.walls.isStanding(pierAt(sim2).id)).toBe(true);
   });
 });

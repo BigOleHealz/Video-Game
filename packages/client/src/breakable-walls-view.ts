@@ -9,9 +9,11 @@ const SETTLE = 0.5;
 /** A break older than this when it first arrives (a late joiner's) is drawn already at rest (s). */
 const LATE = 4;
 /** Blocks a panel falls into, along the run and up it, and how big each is against its share of the panel. A hedge tears into smaller clumps. */
-const MASONRY = { along: 4, up: 3, size: 0.85, stub: 0.3 } as const;
-const HEDGE = { along: 4, up: 2, size: 0.45, stub: 0.6 } as const;
-const breakup = (run: WallRun) => (run.surface === 'hedge' ? HEDGE : MASONRY);
+const MASONRY = { along: 4, up: 3, across: 1, size: 0.85, stub: 0.3 } as const;
+const HEDGE = { along: 4, up: 2, across: 1, size: 0.45, stub: 0.6 } as const;
+/** A pier falls as a stack of squarish blocks, two by two in plan, and leaves a taller stump. */
+const PIER = { along: 2, up: 5, across: 2, size: 0.85, stub: 0.45 } as const;
+const breakup = (run: WallRun) => (run.pier ? PIER : run.surface === 'hedge' ? HEDGE : MASONRY);
 
 interface Block {
   pos: THREE.Vector3;
@@ -62,7 +64,7 @@ export class BreakableWallsView {
     private readonly field: WallField,
     owner: string,
     private readonly look: WallLook,
-    private readonly opts: { shadows: boolean; maxBlocks: number },
+    private readonly opts: { shadows: boolean; maxBlocks: number; /** Told once per sync of masonry panels that just broke, grouped by place; never for a late joiner's rubble or a hedge. */ onBreak?: (spot: { x: number; y: number; z: number }, panels: number, force: number) => void },
   ) {
     this.group.name = `breakable-walls:${owner}`;
     this.panels = field.panels.filter((p) => field.runs[p.run]!.owner === owner);
@@ -100,12 +102,23 @@ export class BreakableWallsView {
     if (this.field.revision === this.revision) return;
     this.revision = this.field.revision;
     this.rebuild();
+    const fresh: { x: number; y: number; z: number; panels: number; force: number }[] = [];
     for (const p of this.panels) {
       const hit = this.field.broken.get(p.id);
       const run = this.field.runs[p.run]!;
       if (hit && !this.thrown.has(p.id)) {
         this.thrown.add(p.id);
         this.throwBlocks(p, hit, now);
+        const recent = Number.isFinite(now) && (now - hit.at) / TICK_HZ <= LATE;
+        if (recent && run.surface !== 'hedge') {
+          // One sound per cluster: panels broken together (a car takes a few at once) sound as one collapse.
+          const near = fresh.find((f) => Math.hypot(f.x - p.x, f.z - p.z) < 8);
+          const force = Math.min(1, Math.hypot(hit.vx, hit.vz) / 20);
+          if (near) {
+            near.panels++;
+            near.force = Math.max(near.force, force);
+          } else fresh.push({ x: p.x, y: p.y, z: p.z, panels: 1, force });
+        }
         if (this.ownerDraws(run)) this.look.setStanding?.(run, this.indexInRun.get(p.id)!, false);
       } else if (!hit && this.thrown.has(p.id)) {
         this.thrown.delete(p.id);
@@ -114,6 +127,7 @@ export class BreakableWallsView {
       }
     }
     this.draw();
+    for (const f of fresh) this.opts.onBreak?.(f, f.panels, f.force);
   }
 
   /** The standing panels, merged per material, with world-space texture coordinates so the stone runs on across panels. */
@@ -136,12 +150,19 @@ export class BreakableWallsView {
       if (run.cap) {
         const capMat = this.look.material(run.cap.surface);
         // The coping overhangs the run's ends a little, as one laid stone would.
-        const from = p.from - (p.from === run.from ? 0.05 : 0);
-        const to = p.to + (p.to === run.to ? 0.05 : 0);
+        const over = run.cap.overhang ?? 0.05;
+        const from = p.from - (p.from === run.from ? over : 0);
+        const to = p.to + (p.to === run.to ? over : 0);
         const half = (to - from) / 2;
         const mid = (from + to) / 2;
         const [x, z, hx, hz] = run.alongX ? [mid, run.line, half, run.cap.thick / 2] : [run.line, mid, run.cap.thick / 2, half];
         if (capMat) merge.add(capMat, worldBox(x, run.height + run.cap.height / 2, z, hx, run.cap.height / 2, hz));
+      }
+      if (run.finial) {
+        const f = run.finial;
+        const finialMat = this.look.material(f.surface);
+        const base = run.height + (run.cap?.height ?? 0);
+        if (finialMat) merge.add(finialMat, new THREE.CylinderGeometry(f.r2, f.r, f.height, 16).translate(p.x, base + f.height / 2, p.z));
       }
     }
     const holder = new THREE.Group();
@@ -181,15 +202,16 @@ export class BreakableWallsView {
   private throwBlocks(p: WallPanel, hit: WallBreak, now: number): void {
     if (this.opts.maxBlocks === 0) return;
     const run = this.field.runs[p.run]!;
-    const { along, up, size } = breakup(run);
+    const { along, up, across, size } = breakup(run);
     const rng = createRng(((p.id + 1) * 0x9e3779b1) ^ hit.at);
     const fresh: Block[] = [];
     for (let i = 0; i < along; i++) {
-      for (let k = 0; k < up; k++) {
+      for (let k = 0; k < up; k++) for (let j = 0; j < across; j++) {
         const u = (i + 0.5) / along - 0.5;
+        const w = (j + 0.5) / across - 0.5;
         const y = p.y - p.hy + ((k + 0.5) / up) * p.hy * 2;
-        const pos = new THREE.Vector3(p.x + (run.alongX ? u * p.hx * 2 : 0), y, p.z + (run.alongX ? 0 : u * p.hz * 2));
-        const half = run.alongX ? new THREE.Vector3(p.hx / along, p.hy / up, p.hz) : new THREE.Vector3(p.hx, p.hy / up, p.hz / along);
+        const pos = new THREE.Vector3(p.x + (run.alongX ? u * p.hx * 2 : w * p.hx * 2), y, p.z + (run.alongX ? w * p.hz * 2 : u * p.hz * 2));
+        const half = run.alongX ? new THREE.Vector3(p.hx / along, p.hy / up, p.hz / across) : new THREE.Vector3(p.hx / across, p.hy / up, p.hz / along);
         // Shrunk and varied per axis, so the blocks read as broken stone (or torn clumps) rather than a sliced loaf.
         half.set(half.x * (size + rng.next() * 0.2), half.y * (size + rng.next() * 0.2), half.z * (size + rng.next() * 0.2));
         // The top row flies further than the foot, which mostly slumps over.

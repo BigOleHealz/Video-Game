@@ -1,7 +1,7 @@
 import type { StaticBox } from '../casino/geometry';
 import type { Pit } from '../leisure/beach-club';
 import { WALL_STRENGTH, type WallRun } from '../breakable-walls';
-import type { House, HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSafe } from './houses';
+import type { HouseDraft, HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSafe } from './houses';
 
 /**
  * Palazzo Mare, reimagined: a Mediterranean Revival palazzo on Lantern Point's north-east point, in the spirit of
@@ -154,7 +154,28 @@ export const MARE_WALLS: readonly WallRun[] = (() => {
   const C = MARE_COURT;
   const cap = { surface: 'travertine', height: 0.14, thick: 0.68 };
   const run = (alongX: boolean, line: number, from: number, to: number): WallRun => ({ owner: 'palazzo', alongX, line, from, to, thick: W.thick, height: W.height, surface: 'coral', cap, strength: WALL_STRENGTH.estate });
-  return [run(true, W.z, W.x, C.gateWest - W.gatePier * 2), run(true, W.z, C.gateEast + W.gatePier * 2, MARE_LOT.east - 0.3), run(false, W.x, MARE_LOT.north + 0.6, W.z)];
+  const walls = [run(true, W.z, W.x, C.gateWest - W.gatePier * 2), run(true, W.z, C.gateEast + W.gatePier * 2, MARE_LOT.east - 0.3), run(false, W.x, MARE_LOT.north + 0.6, W.z)];
+  // The piers along them, about every 5.5 m from end to end (the corner one once), coral under a travertine cap: they
+  // break as one block each, a little stronger than the wall.
+  const pierTop = W.height + 0.35;
+  const pierCap = { surface: 'travertine', height: 0.2, thick: 1, overhang: 0.1 };
+  const piers: WallRun[] = [];
+  const seen = new Set<string>();
+  for (const w of walls) {
+    const n = Math.max(1, Math.round((w.to - w.from) / 5.5));
+    for (let i = 0; i <= n; i++) {
+      const at = w.from + ((w.to - w.from) * i) / n;
+      const key = w.alongX ? `${at.toFixed(2)},${w.line.toFixed(2)}` : `${w.line.toFixed(2)},${at.toFixed(2)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      piers.push({ owner: 'palazzo', alongX: w.alongX, line: w.line, from: at - 0.4, to: at + 0.4, thick: 0.8, height: pierTop, surface: 'coral', cap: pierCap, pier: true, strength: WALL_STRENGTH.pier });
+    }
+  }
+  // The gate piers: taller travertine with a bronze urn on the cap.
+  const gate = [C.gateWest - W.gatePier, C.gateEast + W.gatePier].map(
+    (gx): WallRun => ({ owner: 'palazzo', alongX: true, line: W.z, from: gx - W.gatePier, to: gx + W.gatePier, thick: W.gatePier * 2, height: 3.4, surface: 'travertine', cap: { surface: 'travertine', height: 0.25, thick: W.gatePier * 2 + 0.24, overhang: 0.12 }, finial: { surface: 'bronze', height: 0.7, r: 0.22, r2: 0.14 }, pier: true, strength: WALL_STRENGTH.pier }),
+  );
+  return [...walls, ...piers, ...gate];
 })();
 /**
  * The pool, sunk into the terrace: its water's edges and surface, a shallow end at the west with steps down into it,
@@ -686,32 +707,8 @@ function buildGrounds(b: Builder): void {
   b.add({ mat: 'none', shape: 'cyl', x: C.x, z: C.z, w: 0.7, d: 0.7, bottom: 0, top: 1.25, solid: true, r: 0.3, r2: 0.42 });
 
   // The street walls: coral stone with travertine caps and piers, the gate's tall piers and its open bronze gates.
-  const wallTop = MARE_WALL.height;
   const wallZ = MARE_WALL.z;
-  const wallX = MARE_WALL.x;
-  const piers = (alongX: boolean, line: number, a: number, c: number) => {
-    const n = Math.max(1, Math.round((c - a) / 5.5));
-    for (let i = 0; i <= n; i++) {
-      const at = a + ((c - a) * i) / n;
-      const [x, z] = alongX ? [at, line] : [line, at];
-      b.box('coral', x - 0.4, x + 0.4, z - 0.4, z + 0.4, 0, wallTop + 0.35, true);
-      b.box('travertine', x - 0.5, x + 0.5, z - 0.5, z + 0.5, wallTop + 0.35, wallTop + 0.55, false);
-    }
-  };
-  const gatePier = MARE_WALL.gatePier;
-  for (const [a, c] of [
-    [wallX, C.gateWest - gatePier * 2],
-    [C.gateEast + gatePier * 2, Lt.east - 0.3],
-  ] as const) {
-    // The coral walls between the piers break (MARE_WALLS, breakable-walls.ts): drawn and collided as panels.
-    piers(true, wallZ, a, c);
-  }
-  piers(false, wallX, Lt.north + 0.6, wallZ);
-  for (const gx of [C.gateWest - gatePier, C.gateEast + gatePier]) {
-    b.box('travertine', gx - gatePier, gx + gatePier, wallZ - gatePier, wallZ + gatePier, 0, 3.4, true);
-    b.box('travertine', gx - gatePier - 0.12, gx + gatePier + 0.12, wallZ - gatePier - 0.12, wallZ + gatePier + 0.12, 3.4, 3.65, false);
-    b.add({ mat: 'bronze', shape: 'cyl', x: gx, z: wallZ, w: 0.5, d: 0.5, bottom: 3.65, top: 4.35, solid: false, r: 0.22, r2: 0.14 });
-  }
+  // The coral walls, their piers and the gate piers break (MARE_WALLS, breakable-walls.ts): drawn and collided as panels.
   // The gatehouse inside the wall, east of the gate.
   b.box('stucco', 37, 40.6, wallZ - 3.6, wallZ - 0.25, 0, 3.3, true);
   b.box('travertine', 36.8, 40.8, wallZ - 3.8, wallZ - 0.05, 3.3, 3.55, false);
@@ -1195,7 +1192,7 @@ buildGrounds(builder);
 export const MARE_PIECES: readonly MarePiece[] = builder.pieces;
 
 /** The house as the estates' systems know it: colliders, doorways, furniture, rooms, the safe and lights. */
-export function palazzoMare(): House {
+export function palazzoMare(): HouseDraft {
   const parts: HousePart[] = MARE_PIECES.filter((p) => p.solid).map((p) => {
     const part: HousePart = { surface: 'stone', x: p.x, z: p.z, w: p.w, d: p.d, bottom: p.bottom, top: p.top, solid: true };
     // Glass is drawn thin; give its collider a face so it is made at least 12 cm thick.

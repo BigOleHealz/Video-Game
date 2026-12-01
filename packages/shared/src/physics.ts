@@ -20,7 +20,7 @@ import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
 import { PARK_STATICS } from './world/lantern-park';
-import { BASE_STATICS, FUEL_TANKS, hasBase } from './world/military';
+import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, shoreEdges, type BlockLayout, type Land } from './world/block';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { BAY_BOUNDS, BEACH_SLOPE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
@@ -39,6 +39,8 @@ export const PLAYER_HALF_HEIGHT = 0.6;
 const CONTROLLER_OFFSET = 0.02;
 /** Capsule centre above the feet. */
 const CAPSULE_LIFT = PLAYER_HALF_HEIGHT + PLAYER_RADIUS + CONTROLLER_OFFSET;
+/** A standing body, feet to the top of the head (m): the capsule's full height. */
+export const STANDING_HEIGHT = 2 * (PLAYER_HALF_HEIGHT + PLAYER_RADIUS);
 /** Where the probe capsule waits between sweeps, far below everything. */
 const PROBE_PARK = { x: 0, y: -10_000, z: 0 } as const;
 /** The capsule that looks for ground under someone's feet: a little slimmer than them, so a wall at their side isn't ground. */
@@ -111,6 +113,9 @@ function framePose(b: Bridge, y: number, lz: number, lx: number, phi: number): {
   return { x, y, z, q: { x: c1 * sx, y: s1 * cx, z: -s1 * sx, w: c1 * cx } };
 }
 
+/** An aircraft's hull this deep (m) in something at the start of a move passes out through it rather than stick. */
+const HULL_OVERLAP = 0.05;
+
 export class PhysicsWorld {
   readonly world: RAPIER.World;
   private controller: RAPIER.KinematicCharacterController;
@@ -129,6 +134,14 @@ export class PhysicsWorld {
    */
   private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid; centre: number; road: boolean; lift: number; px: number; py: number; pz: number; pyaw: number }>();
   private boxByHandle = new Map<number, number>();
+  /**
+   * Aircraft bodies: a compound of convex hulls fitted to the model (aircraft-hulls.ts), by vehicle id, with the half
+   * extents of the box around them. People, cars, shots and the aircraft's own flight all meet this one shape: under the
+   * wings and between the gear legs is open. `boxes` keeps a bounding cuboid for each (disabled: never in a query).
+   */
+  private hulls = new Map<number, { collider: RAPIER.Collider; half: { x: number; y: number; z: number }; bounds: RAPIER.Cuboid }>();
+  private hullHandles = new Set<number>();
+  private bodies = new Map<number, RAPIER.Shape>();
   /** Cars crushed flat under a tank, by collider handle: a tank's box rolls over them; everything else still meets them. */
   private flat = new Set<number>();
   /** Vehicle boxes that roll over flattened cars (the tank), by vehicle id. */
@@ -251,7 +264,7 @@ export class PhysicsWorld {
       }
     }
     for (const b of layout.buildings) {
-      if (b.destructible || b.open) continue; // built from chunks by addChunk, or walk-in (below)
+      if (b.destructible || b.open || b.kind === 'base') continue; // built from chunks by addChunk, walk-in (below), or the base's own solids (BASE_STATICS)
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z));
     }
     // The casino's pocket room, south of the map: floor, walls and the blackjack table.
@@ -300,7 +313,17 @@ export class PhysicsWorld {
     }
     // The military base's fence, watchtowers, booth, tanks, masts and barriers, where the layout has the island.
     if (hasBase(layout)) {
-      for (const b of BASE_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      for (const b of BASE_STATICS) {
+        const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z);
+        if (b.ry) desc.setRotation({ x: 0, y: Math.sin(b.ry / 2), z: 0, w: Math.cos(b.ry / 2) });
+        this.world.createCollider(desc);
+      }
+      // The radome: its drum and the ball above it.
+      const radome = layout.buildings.find((b) => b.id === 'base-radome');
+      if (radome) {
+        this.world.createCollider(RAPIER.ColliderDesc.cylinder(RADOME_SHAPE.drumH / 2, RADOME_SHAPE.drumR).setTranslation(radome.x, RADOME_SHAPE.drumH / 2, radome.z));
+        this.world.createCollider(RAPIER.ColliderDesc.ball(RADOME_SHAPE.ballR).setTranslation(radome.x, RADOME_SHAPE.ballY, radome.z));
+      }
       // Round tanks get round colliders, so no invisible box corner stands out past the steel.
       for (const t of FUEL_TANKS) this.world.createCollider(RAPIER.ColliderDesc.cylinder(t.h / 2, t.r).setTranslation(t.x, t.h / 2, t.z));
     }
@@ -406,7 +429,8 @@ export class PhysicsWorld {
    * ignored so the client's prediction (which can't know where others are
    * exactly) matches the server. Returns the resolved feet position.
    */
-  moveCharacter(id: number, dx: number, dz: number): { x: number; y: number; z: number } {
+  /** `height`: how tall they stand (m; less crouched or prone), for ducking under an aircraft's wing (clearOfHulls). */
+  moveCharacter(id: number, dx: number, dz: number, height = STANDING_HEIGHT): { x: number; y: number; z: number } {
     let t = this.character(id);
     // Left in the gap as the leaves lifted: onto the nearer leaf's tip.
     for (let i = 0; i < this.bridges.length; i++) {
@@ -434,12 +458,14 @@ export class PhysicsWorld {
     // brings players down off rubble. Pushing down into the offset made the controller return
     // zero movement for a tick every second or so, a stall that differed between server and
     // client and showed as 10 to 30 cm corrections.
-    const move = this.sweep(this.controller, t, dx, dz, (other) => !this.vehicleWalls.has(other.handle));
+    // Aircraft hulls are left to clearOfHulls, which knows how tall they stand.
+    const move = this.sweep(this.controller, t, dx, dz, (other) => !this.vehicleWalls.has(other.handle) && !this.hullHandles.has(other.handle));
     // Store the capsule at exactly the returned feet height. The client's
     // prediction re-places characters from snapshots, so any hidden offset here
     // (the controller's skin, ground snapping) would make the two sides diverge.
-    const nx = t.x + move.x;
-    const nz = t.z + move.z;
+    let nx = t.x + move.x;
+    let nz = t.z + move.z;
+    if (this.hulls.size) [nx, nz] = this.clearOfHulls(t.x, t.z, nx, nz, t.y - CAPSULE_LIFT, height);
     // Stepping off the sand's edge onto a beach's slope, or onto a bridge's ramp.
     const beach = this.slopeAt(nx, nz);
     const feet = beach !== undefined ? Math.fround(beach) : Math.max(this.floorAt(nx, nz), t.y + move.y - CAPSULE_LIFT);
@@ -532,6 +558,7 @@ export class PhysicsWorld {
     return t;
   }
 
+
   /** Runs `controller` for the probe capsule standing at `at`, then parks the probe again. */
   private sweep(controller: RAPIER.KinematicCharacterController, at: { x: number; y: number; z: number }, dx: number, dz: number, keep: (other: RAPIER.Collider) => boolean): { x: number; y: number; z: number } {
     this.flush();
@@ -601,13 +628,126 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  /** `centre` defaults to resting on the ground (y = halfHeight over the street, a bridge's deck or a beach's slope); given, it's fixed. */
-  addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre?: number): void {
+  /**
+   * `centre` defaults to resting on the ground (y = halfHeight over the street, a bridge's deck or a beach's slope); given, it's fixed.
+   * `hull`: the body is these convex hulls (each x, y, z after another, in the model's frame with y = 0 its lowest point),
+   * not the box: an aircraft (aircraft-hulls.ts). The box still sets where it stands and turns about (`centre` over the origin).
+   */
+  addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre?: number, hull?: readonly (readonly number[])[]): void {
     const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
     const collider = this.world.createCollider(desc);
     this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0, px: NaN, py: NaN, pz: NaN, pyaw: NaN });
     this.boxByHandle.set(collider.handle, id);
+    if (hull) {
+      const lift = centre ?? shape.halfHeight;
+      const half = { x: 0, y: 0, z: 0 };
+      for (const part of hull) {
+        for (let i = 0; i < part.length; i += 3) {
+          half.x = Math.max(half.x, Math.abs(part[i]!));
+          half.y = Math.max(half.y, Math.abs(part[i + 1]! - lift));
+          half.z = Math.max(half.z, Math.abs(part[i + 2]!));
+        }
+      }
+      const parts = hull.map((p) => new RAPIER.ConvexPolyhedron(Float32Array.from(p), null));
+      const body = this.world.createCollider(RAPIER.ColliderDesc.compound(parts, parts.map(() => ({ x: 0, y: -lift, z: 0 })), parts.map(() => ({ x: 0, y: 0, z: 0, w: 1 }))));
+      this.hulls.set(id, { collider: body, half, bounds: new RAPIER.Cuboid(half.x, half.y, half.z) });
+      this.hullHandles.add(body.handle);
+      this.boxByHandle.set(body.handle, id);
+      // The bounding box stays as the pose's holder; the hull is what everything meets.
+      collider.setEnabled(false);
+    }
     this.placeBox(id, x, z, yaw);
+  }
+
+  /**
+   * Keeps a walker out of the aircraft hulls. The character controller leaves them alone: an airframe is all overhang
+   * (the belly, the intakes, the wings are off the ground), the controller slides under anything it meets with the top
+   * of its capsule, and its capsule is always a standing one. So this tests the body at its real height (a crouch ducks
+   * under a wing): the move if clear, else slid along the hull's surface, else along one axis, else not at all.
+   * Someone already inside (it landed on them) walks out freely.
+   */
+  private clearOfHulls(x0: number, z0: number, x1: number, z1: number, feet: number, height: number): [number, number] {
+    const body = this.bodyShape(height);
+    const y = feet + CONTROLLER_OFFSET + height / 2;
+    const touching = (x: number, z: number): RAPIER.Collider | undefined => {
+      for (const hull of this.hulls.values()) {
+        const c = hull.collider;
+        if (!c.isEnabled()) continue;
+        const t = c.translation();
+        const reach = Math.max(hull.half.x, hull.half.y, hull.half.z) + PLAYER_RADIUS;
+        if (Math.abs(x - t.x) > reach || Math.abs(z - t.z) > reach || Math.abs(y - t.y) > reach + height) continue;
+        if (c.intersectsShape(body, { x, y, z }, IDENTITY)) return c;
+      }
+      return undefined;
+    };
+    const hit = touching(x1, z1);
+    if (!hit) return [x1, z1];
+    // Already in it (it landed on them): out freely. Only properly in: a walker grazing it a hair deep after the
+    // feet settled a few millimetres is still outside, and stays there.
+    const start = touching(x0, z0);
+    if (start && (start.contactShape(body, { x: x0, y, z: z0 }, IDENTITY, 0)?.distance ?? 0) < -HULL_OVERLAP) return [x1, z1];
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    // Slide along the surface met: the move less its part into the hull (horizontally).
+    const contact = hit.contactShape(body, { x: x1, y, z: z1 }, IDENTITY, 0.1);
+    if (contact) {
+      let nx = -contact.normal1.x;
+      let nz = -contact.normal1.z;
+      const n = Math.hypot(nx, nz);
+      if (n > 1e-3) {
+        nx /= n;
+        nz /= n;
+        const into = dx * nx + dz * nz;
+        const sx = x0 + dx - nx * Math.min(0, into);
+        const sz = z0 + dz - nz * Math.min(0, into);
+        if (into < 0 && !touching(sx, sz)) return [Math.fround(sx), Math.fround(sz)];
+      }
+    }
+    if (!touching(x1, z0)) return [x1, z0];
+    if (!touching(x0, z1)) return [x0, z1];
+    return [x0, z0];
+  }
+
+  /** A body `height` tall (a ball when lying prone), cached by height. */
+  private bodyShape(height: number): RAPIER.Shape {
+    let shape = this.bodies.get(height);
+    if (!shape) {
+      const half = height / 2 - PLAYER_RADIUS;
+      shape = half > 0.01 ? new RAPIER.Capsule(half, PLAYER_RADIUS) : new RAPIER.Ball(PLAYER_RADIUS);
+      this.bodies.set(height, shape);
+    }
+    return shape;
+  }
+
+  /** Whether aircraft `id`'s hull, where it stands, touches nothing but the ground (parked clear of hangars and the rest). */
+  hullClear(id: number): boolean {
+    const hull = this.hulls.get(id);
+    if (!hull) return true;
+    this.flush();
+    const own = hull.collider;
+    const t = own.translation();
+    let clear = true;
+    const r = Math.max(hull.half.x, hull.half.y, hull.half.z);
+    this.world.collidersWithAabbIntersectingAabb(t, { x: r, y: r, z: r }, (other) => {
+      if (other.isEnabled() && this.airSolid(other, own) && (own.contactCollider(other, 0)?.distance ?? 1) < 0) clear = false;
+      return clear;
+    });
+    return clear;
+  }
+
+  /** Whether someone standing with their feet at (x, feet, z) would be inside aircraft `id`'s hull (exits test it). */
+  insideHull(id: number, x: number, feet: number, z: number): boolean {
+    const hull = this.hulls.get(id);
+    if (!hull) return false;
+    return hull.collider.intersectsShape(new RAPIER.Capsule(PLAYER_HALF_HEIGHT, PLAYER_RADIUS), { x, y: feet + CAPSULE_LIFT, z }, { x: 0, y: 0, z: 0, w: 1 });
+  }
+
+  /** Puts an aircraft's hull where its box is. */
+  private placeHull(id: number, collider: RAPIER.Collider): void {
+    const hull = this.hulls.get(id);
+    if (!hull) return;
+    hull.collider.setTranslation(collider.translation());
+    hull.collider.setRotation(collider.rotation());
   }
 
   /** A box's centre height at (x, z): a car's rides on the ground there. */
@@ -645,6 +785,13 @@ export class PhysicsWorld {
     const box = this.boxes.get(id);
     if (!box) return;
     this.boxByHandle.delete(box.collider.handle);
+    const hull = this.hulls.get(id);
+    if (hull) {
+      this.boxByHandle.delete(hull.collider.handle);
+      this.hullHandles.delete(hull.collider.handle);
+      this.world.removeCollider(hull.collider, false);
+      this.hulls.delete(id);
+    }
     this.flat.delete(box.collider.handle);
     this.rollers.delete(id);
     this.world.removeCollider(box.collider, false);
@@ -668,9 +815,10 @@ export class PhysicsWorld {
 
   /** Takes a box out of collision (a sinking wreck) or puts it back. */
   setBoxEnabled(id: number, enabled: boolean): void {
-    const box = this.boxes.get(id);
-    if (!box || box.collider.isEnabled() === enabled) return;
-    box.collider.setEnabled(enabled);
+    const hull = this.hulls.get(id);
+    const collider = hull?.collider ?? this.boxes.get(id)?.collider;
+    if (!collider || collider.isEnabled() === enabled) return;
+    collider.setEnabled(enabled);
     this.dirty = true;
   }
 
@@ -687,6 +835,7 @@ export class PhysicsWorld {
     box.pyaw = yaw;
     box.collider.setTranslation({ x, y, z });
     box.collider.setRotation(yawQuat(yaw));
+    this.placeHull(id, box.collider);
     this.dirty = true;
   }
 
@@ -699,6 +848,7 @@ export class PhysicsWorld {
     if (!box) return;
     box.collider.setTranslation({ x, y, z });
     box.collider.setRotation(q);
+    this.placeHull(id, box.collider);
     box.px = NaN;
     this.dirty = true;
   }
@@ -711,11 +861,17 @@ export class PhysicsWorld {
    */
   sweepAir(skip: number, half: { x: number; y: number; z: number }, x: number, y: number, z: number, q: { x: number; y: number; z: number; w: number }, dx: number, dy: number, dz: number): { fraction: number; nx: number; ny: number; nz: number; vehicle?: number; chunk?: number } | null {
     this.flush();
-    const own = this.boxes.get(skip)?.collider;
-    const shape = new RAPIER.Cuboid(half.x, half.y, half.z);
-    const hit = this.world.castShape({ x, y, z }, q, { x: dx, y: dy, z: dz }, shape, 0.01, 1, false, undefined, undefined, own, undefined, (other) => this.airSolid(other, own));
+    const hull = this.hulls.get(skip);
+    const own = hull?.collider ?? this.boxes.get(skip)?.collider;
+    let hit: { collider: RAPIER.Collider; time_of_impact: number; normal: RAPIER.Vector } | null = null;
+    if (hull) {
+      hit = this.sweepHull(hull, x, y, z, q, dx, dy, dz);
+    } else {
+      const cast = this.world.castShape({ x, y, z }, q, { x: dx, y: dy, z: dz }, new RAPIER.Cuboid(half.x, half.y, half.z), 0.01, 1, false, undefined, undefined, own, undefined, (other) => this.airSolid(other, own));
+      if (cast) hit = { collider: cast.collider, time_of_impact: cast.time_of_impact, normal: cast.normal1 };
+    }
     if (!hit) return null;
-    const n = hit.normal1;
+    const n = hit.normal;
     const length = Math.hypot(n.x, n.y, n.z) || 1;
     const out: { fraction: number; nx: number; ny: number; nz: number; vehicle?: number; chunk?: number } = { fraction: Math.max(0, hit.time_of_impact), nx: n.x / length, ny: n.y / length, nz: n.z / length };
     const vehicle = this.boxByHandle.get(hit.collider.handle);
@@ -725,10 +881,54 @@ export class PhysicsWorld {
     return out;
   }
 
+  /**
+   * An aircraft's hull swept from (x, y, z) turned by `q` by (dx, dy, dz): the first thing it meets, with the normal on
+   * that thing (facing back at the hull). Each candidate in the swept bounds is cast against the hull pair by pair:
+   * Rapier's world-wide shape cast would rebuild the compound's hulls on every call (about a millisecond).
+   */
+  private sweepHull(hull: { collider: RAPIER.Collider; half: { x: number; y: number; z: number }; bounds: RAPIER.Cuboid }, x: number, y: number, z: number, q: { x: number; y: number; z: number; w: number }, dx: number, dy: number, dz: number): { collider: RAPIER.Collider; time_of_impact: number; normal: RAPIER.Vector } | null {
+    const own = hull.collider;
+    const move = { x: dx, y: dy, z: dz };
+    // The box around the hull first (one cheap cast): clear air or an open apron needs nothing more.
+    if (!this.world.castShape({ x, y, z }, q, move, hull.bounds, 0.01, 1, false, undefined, undefined, own, undefined, (other) => this.airSolid(other, own))) return null;
+    // The pair casts read the hull where it is now, so it goes to the start of the move for them and back after: the
+    // query structures never see it move, and need no refresh for it.
+    const was = own.translation();
+    const wasQ = own.rotation();
+    own.setTranslation({ x, y, z });
+    own.setRotation(q);
+    // The swept bounds: the box around the turned hull, stretched along the move.
+    const { x: hx, y: hy, z: hz } = hull.half;
+    const [qx, qy, qz, qw] = [q.x, q.y, q.z, q.w];
+    const m = [
+      1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw),
+      2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw),
+      2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy),
+    ];
+    const ex = Math.abs(m[0]!) * hx + Math.abs(m[1]!) * hy + Math.abs(m[2]!) * hz + Math.abs(dx) / 2 + 0.05;
+    const ey = Math.abs(m[3]!) * hx + Math.abs(m[4]!) * hy + Math.abs(m[5]!) * hz + Math.abs(dy) / 2 + 0.05;
+    const ez = Math.abs(m[6]!) * hx + Math.abs(m[7]!) * hy + Math.abs(m[8]!) * hz + Math.abs(dz) / 2 + 0.05;
+    let best: { collider: RAPIER.Collider; time_of_impact: number; normal: RAPIER.Vector } | null = null;
+    const still = { x: 0, y: 0, z: 0 };
+    this.world.collidersWithAabbIntersectingAabb({ x: x + dx / 2, y: y + dy / 2, z: z + dz / 2 }, { x: ex, y: ey, z: ez }, (other) => {
+      if (!other.isEnabled() || !this.airSolid(other, own)) return true;
+      const h = own.castCollider(move, other, still, 0.01, best ? best.time_of_impact : 1, false);
+      if (!h || (best && h.time_of_impact >= best.time_of_impact)) return true;
+      // Already well inside it (another aircraft parked into this one, a respawn on top): it doesn't hold this one
+      // there; it moves out through it. A hull's parts can each be on their way in while the whole leaves.
+      if (h.time_of_impact < 1e-4 && (own.contactCollider(other, 0)?.distance ?? 0) < -HULL_OVERLAP) return true;
+      best = { collider: other, time_of_impact: h.time_of_impact, normal: h.normal2 };
+      return true;
+    });
+    own.setTranslation(was);
+    own.setRotation(wasQ);
+    return best;
+  }
+
   /** Whether a box of `half` extents at (x, y, z) turned by `q` overlaps the static world or a vehicle other than `skip` (a rotor disc in a wall). */
   airBlocked(skip: number, half: { x: number; y: number; z: number }, x: number, y: number, z: number, q: { x: number; y: number; z: number; w: number }): boolean {
     this.flush();
-    const own = this.boxes.get(skip)?.collider;
+    const own = this.hulls.get(skip)?.collider ?? this.boxes.get(skip)?.collider;
     return this.world.intersectionWithShape({ x, y, z }, q, new RAPIER.Cuboid(half.x, half.y, half.z), undefined, undefined, own, undefined, (other) => this.airSolid(other, own)) !== null;
   }
 

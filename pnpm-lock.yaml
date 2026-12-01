@@ -92,6 +92,9 @@ importers:
         specifier: ^0.35.6
         version: 0.35.6(@types/node@22.20.7)
     devDependencies:
+      '@dimforge/rapier3d-deterministic-compat':
+        specifier: 0.21.0
+        version: 0.21.0
       '@types/node':
         specifier: ^22.19.0
         version: 22.20.7

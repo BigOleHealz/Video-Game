@@ -17,6 +17,10 @@ import {
   FUEL_TANKS,
   GATE_X,
   GUARD_BOOTH,
+  archY,
+  CONTROL_TOWER_SCALE,
+  CONTROL_TOWER_YAW,
+  HANGAR_EAVE,
   HELI_APRON,
   HELIPADS,
   MILITARY_ISLAND,
@@ -280,7 +284,6 @@ function gable(shape: THREE.Shape, x: number, depth: number, hex: number): THREE
 }
 
 /** The hangar's barrel roof profile across its span: height at `t` (-1..1 across). */
-const archY = (eave: number, crown: number, t: number) => eave + (crown - eave) * (1 - t * t);
 
 /**
  * A portal-frame hangar on footprint `b`, its doors in the west gable: a concrete plinth, corrugated steel walls with
@@ -289,7 +292,7 @@ const archY = (eave: number, crown: number, t: number) => eave + (crown - eave) 
  */
 function hangar(b: Footprint, number: string, parts: Record<Part, THREE.BufferGeometry[]>): void {
   const [x0, x1, z0, z1] = [b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2];
-  const eave = 8;
+  const eave = HANGAR_EAVE;
   const crown = b.h;
   const half = b.d / 2;
   parts.concrete.push(box(x0 - 0.15, x1 + 0.15, 0, 0.5, z0 - 0.15, z1 + 0.15));
@@ -575,7 +578,7 @@ export class BaseView {
     const tower = BASE_BUILDINGS.find((b) => b.id === 'base-tower')!;
     await Promise.all([
       // The control tower model stands 90 units tall: scaled to 26 m, its cab looking west over the runway.
-      place('military/control-tower', [{ x: tower.x, z: tower.z, yaw: Math.PI / 4, scale: 26 / 90.17 }], true),
+      place('military/control-tower', [{ x: tower.x, z: tower.z, yaw: CONTROL_TOWER_YAW, scale: CONTROL_TOWER_SCALE }], true),
       // The watchtower's legs start at 55.6 units: scaled to WATCHTOWER_HEIGHT, set down onto the ground.
       place('military/watchtower', WATCHTOWERS.map((t, i) => ({ x: t.x, z: t.z, yaw: (i * Math.PI) / 2, scale: WATCHTOWER_HEIGHT / (1316.9 - 55.6), y: (-55.6 * WATCHTOWER_HEIGHT) / (1316.9 - 55.6) })), true),
       place('military/guard-booth', [{ x: GUARD_BOOTH.x, z: GUARD_BOOTH.z, yaw: -Math.PI / 2, scale: 1 }], true),

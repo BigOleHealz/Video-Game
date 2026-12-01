@@ -69,6 +69,7 @@ export * from './boat';
 export * from './marine';
 export * from './spearfish';
 export * from './birds';
+export * from './drink';
 export * from './gear';
 export * from './leisure';
 export * from './ride';

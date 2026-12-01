@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { instancedDynamicBufferAttribute, texture } from 'three/tsl';
+import { WATER_LEVEL } from '@game/shared';
 import { ringTexture, scorchTexture, streakTexture } from './fx-textures';
 
 /**
@@ -201,6 +202,9 @@ export class DebrisLayer extends Layer<Chunk> {
   private s = new THREE.Vector3();
   private p = new THREE.Vector3();
   private dq = new THREE.Quaternion();
+  /** Set by the owner: is (x, y, z) over open bay with nothing below it? A chunk that falls there splashes in and is gone. */
+  overWater: ((x: number, y: number, z: number) => boolean) | null = null;
+  onSplash: ((x: number, z: number, size: number) => void) | null = null;
 
   constructor(capacity: number) {
     const material = new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.1 });
@@ -237,7 +241,13 @@ export class DebrisLayer extends Layer<Chunk> {
         this.dq.setFromAxisAngle(c.ax, c.spin * dt);
         c.q.premultiply(this.dq);
         const bottom = c.floor + c.sy * 0.5;
-        if (c.y < bottom) {
+        // Thrown off a dock or a shore, it comes down over the bay: nothing to lie on, so it falls on to the water.
+        const wet = c.vy < 0 && c.y < bottom && !!this.overWater?.(c.x, c.y, c.z);
+        if (wet && c.y < WATER_LEVEL + 0.2) {
+          this.onSplash?.(c.x, c.z, Math.min(0.6, 0.15 + c.sx));
+          return false;
+        }
+        if (c.y < bottom && !wet) {
           c.y = bottom;
           if (Math.abs(c.vy) < 1.5) {
             c.resting = true;
