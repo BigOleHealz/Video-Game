@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { rubbleBox, rubbleHull, type Chunk } from './destruction';
 import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
+import { luceroStatics } from './world/club-interior';
 import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
 import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turntableAt, TURNTABLES } from './casino/terrace';
 import { PALMA_QUAY } from './world/resort';
@@ -257,6 +258,8 @@ export class PhysicsWorld {
     }
     // Club Lucero's velvet rope and valet stand, where the layout has the club.
     if (layout.buildings.some((b) => b.id === LUCERO.id)) for (const b of LUCERO_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // Its interior, where the layout has it walk-in: walls, the stage, the bar, booths and the VIP lounge.
+    if (layout.buildings.some((b) => b.id === LUCERO.id && b.open)) for (const b of luceroStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The terrace pool's floor and steps: walkers stand on them, swimmers float over them (stepSwim keeps them off the floor).
     // The supercar turntables: low marble drums that are ground (people step up onto them, cars drive over: carGround).
     if (quay) for (const t of TURNTABLES) this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cylinder(TURNTABLE.height / 2, t.radius).setTranslation(t.x, TURNTABLE.height / 2, t.z)).handle);
