@@ -125,6 +125,21 @@ export const MARE_LOGGIA = { north: -476.6, south: -473 } as const;
 export const MARE_TOWER = { west: 40, east: 45, north: -473, south: -468, shaftTop: 12.2, arcadeTop: 14.6, cornice: 14.95 } as const;
 /** The portico: four colossal columns before the front door, under a pediment. */
 export const MARE_PORTICO = { west: 25, east: 35, north: -459, south: -455.4, columnZ: -455.95, columns: [25.65, 28.6, 31.4, 34.35], radius: 0.42 } as const;
+/** The four carved urns round the motor court: each on a 0.75 m plinth, holding a boxwood topiary (the client draws both). */
+export const MARE_URNS: readonly { x: number; z: number }[] = [
+  { x: 24.2, z: -454.2 },
+  { x: 35.8, z: -454.2 },
+  { x: 24.2, z: -447.0 },
+  { x: 35.8, z: -447.0 },
+];
+
+/** The parterre's pots (0.5 m terracotta, each holding a boxwood ball), as the layout below places them. */
+export const MARE_PARTERRE_POTS: readonly { x: number; z: number }[] = (() => {
+  const out: { x: number; z: number }[] = [];
+  for (let z = -476; z < -450 - 0.1; z += 4.4) for (const x of [57.4 + 1.5, 64.4 - 1.5]) out.push({ x, z: z + 1.8 });
+  return out;
+})();
+
 /** The motor court: a paved circle round the fountain, and the drive from the gate. */
 export const MARE_COURT = { x: 30, z: -450.6, r: 5.4, fountain: 2.0, gateWest: 27.6, gateEast: 32.4 } as const;
 /**
@@ -650,17 +665,11 @@ function buildGrounds(b: Builder): void {
   b.box('court', MARE_MAIN.west + 0.2, MARE_WING.east + 6, MARE_PORTICO.south - 0.3, MARE_WING.south, 0, 0.05, false);
   b.box('court', MARE_PORTICO.west - 3, MARE_PORTICO.east + 3, MARE_PORTICO.south - 1.6, MARE_PORTICO.south - 0.3, 0, 0.05, false);
   b.box('court', MARE_WING.east, MARE_WING.east + 3.6, MARE_WING.south + 0.2, MARE_PORTICO.north + 0.4, 0, 0.05, false);
-  // The fountain: a round travertine basin, a fluted pedestal with two tiers of bowls, and the water.
+  // The fountain: the round travertine basin (stone, drawn here) and invisible stand-ins for its carved pedestal and
+  // stacked bowls (the client view draws those, with the statue, the falling veils and the water).
   b.add({ mat: 'travertine', shape: 'ring', x: C.x, z: C.z, w: C.fountain * 2, d: C.fountain * 2, bottom: 0, top: 0.6, solid: false, r: C.fountain, r2: C.fountain - 0.32 });
   b.box('none', C.x - 1.45, C.x + 1.45, C.z - 1.45, C.z + 1.45, 0, 0.6, true);
-  b.add({ mat: 'water', shape: 'disc', x: C.x, z: C.z, w: 2 * (C.fountain - 0.3), d: 2 * (C.fountain - 0.3), bottom: 0.4, top: 0.48, solid: false, r: C.fountain - 0.3 });
-  b.add({ mat: 'travertine', shape: 'cyl', x: C.x, z: C.z, w: 0.7, d: 0.7, bottom: 0, top: 1.25, solid: true, r: 0.3, r2: 0.42 });
-  b.add({ mat: 'travertine', shape: 'cyl', x: C.x, z: C.z, w: 2, d: 2, bottom: 1.25, top: 1.45, solid: false, r: 1.0, r2: 0.55 });
-  b.add({ mat: 'water', shape: 'disc', x: C.x, z: C.z, w: 1.8, d: 1.8, bottom: 1.4, top: 1.44, solid: false, r: 0.92 });
-  b.add({ mat: 'travertine', shape: 'cyl', x: C.x, z: C.z, w: 0.4, d: 0.4, bottom: 1.45, top: 2.25, solid: false, r: 0.15, r2: 0.2 });
-  b.add({ mat: 'travertine', shape: 'cyl', x: C.x, z: C.z, w: 1.1, d: 1.1, bottom: 2.25, top: 2.38, solid: false, r: 0.55, r2: 0.3 });
-  b.add({ mat: 'water', shape: 'disc', x: C.x, z: C.z, w: 1.0, d: 1.0, bottom: 2.34, top: 2.37, solid: false, r: 0.5 });
-  b.add({ mat: 'bronze', shape: 'cyl', x: C.x, z: C.z, w: 0.2, d: 0.2, bottom: 2.38, top: 2.75, solid: false, r: 0.05, r2: 0.1 });
+  b.add({ mat: 'none', shape: 'cyl', x: C.x, z: C.z, w: 0.7, d: 0.7, bottom: 0, top: 1.25, solid: true, r: 0.3, r2: 0.42 });
 
   // The street walls: coral stone with travertine caps and piers, the gate's tall piers and its open bronze gates.
   const wallTop = 2.1;
@@ -795,7 +804,6 @@ function buildGrounds(b: Builder): void {
       b.box('hedge', x0, x0 + 0.45, z + 0.45, z + 3.15, 0, 0.6, true);
       b.box('hedge', x1 - 0.45, x1, z + 0.45, z + 3.15, 0, 0.6, true);
       b.add({ mat: 'terracotta', shape: 'cyl', x: (x0 + x1) / 2, z: z + 1.8, w: 0.6, d: 0.6, bottom: 0, top: 0.5, solid: true, r: 0.3, r2: 0.22 });
-      b.add({ mat: 'hedge', shape: 'dome', x: (x0 + x1) / 2, z: z + 1.8, w: 0.9, d: 0.9, bottom: 0.5, top: 1.35, solid: false, r: 0.45 });
     }
   }
   // The pergola: travertine columns with teak beams along the shore, from the parterre up to the tempietto.
@@ -825,21 +833,19 @@ function buildGrounds(b: Builder): void {
     [Lt.west + 1.2, MARE_WING.west - 0.6],
     [MARE_PAVILION.east + 0.6, Pt.west - 1.6],
   ] as const) b.box('hedge', x0, x1, -452.4, -451.6, 0, 1.15, true);
-  for (const [ux, uz] of [
-    [24.2, -454.2],
-    [35.8, -454.2],
-    [24.2, -447.0],
-    [35.8, -447.0],
-  ] as const) {
-    b.box('travertine', ux - 0.4, ux + 0.4, uz - 0.4, uz + 0.4, 0, 0.75, true);
-    b.add({ mat: 'terracotta', shape: 'cyl', x: ux, z: uz, w: 0.7, d: 0.7, bottom: 0.75, top: 1.4, solid: false, r: 0.34, r2: 0.22 });
-    b.add({ mat: 'hedge', shape: 'dome', x: ux, z: uz, w: 0.9, d: 0.9, bottom: 1.3, top: 2.0, solid: false, r: 0.45 });
+  for (const { x: ux, z: uz } of MARE_URNS) {
+    // A carved plinth, an urn and a boxwood topiary stand here: the client view draws them over this collider.
+    b.box('none', ux - 0.4, ux + 0.4, uz - 0.4, uz + 0.4, 0, 0.75, true);
   }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Furniture, rooms, the safe and the lights
 // ---------------------------------------------------------------------------------------------------------------
+
+/** The hall's crystal chandelier (metres tall, chain to crystal drop) and the smaller ones in the rooms. */
+export const HALL_CHANDELIER_H = 5;
+const ROOM_CHANDELIER_H = 1.7;
 
 function piece(kind: string, x: number, z: number, yaw: number, w: number, d: number, h: number, y = 0, solid = true): HouseFurniture {
   return { kind, x, z, yaw, w, d, h, y, solid };
@@ -848,8 +854,8 @@ function piece(kind: string, x: number, z: number, yaw: number, w: number, d: nu
 function furnish(): HouseFurniture[] {
   const U = G.upper;
   return [
-    // The hall: a chandelier over the stair's foot, urns in the bays beside the centre flight, consoles by the doors.
-    piece('chandelier-deco', 30, -461.8, 0, 1.4, 1.4, 2.4, G.upperCeiling - 2.45, false),
+    // The hall: one huge crystal chandelier hung from the coffered ceiling over the stair, urns in the bays beside the centre flight, consoles by the doors.
+    piece('chandelier-grand', 30, -465.5, 0, 2.9, 2.9, HALL_CHANDELIER_H, G.upperCeiling - HALL_CHANDELIER_H + 0.05, false),
     piece('planter-urn', 27.6, -468.0, 0, 0.7, 0.7, 1.2),
     piece('planter-urn', 32.4, -468.0, 0, 0.7, 0.7, 1.2),
     piece('statue-marble-amphora', 30, -471.9, Math.PI, 0.7, 0.7, 1.6, MARE_STAIR.landing),
@@ -868,8 +874,8 @@ function furnish(): HouseFurniture[] {
     piece('floor-lamp-brass', 23.9, -459.9, 0, 0.45, 0.45, 1.7),
     piece('plant-potted', 17.9, -472.0, 0, 0.6, 0.6, 1.2),
     piece('plant-potted', 24.2, -472.0, 0, 0.6, 0.6, 1.2),
-    piece('chandelier-brass', 21.0, -462.6, 0, 0.9, 0.95, 0.95, G.groundCeiling - 0.98, false),
-    piece('chandelier-brass', 21.0, -469.6, 0, 0.9, 0.95, 0.95, G.groundCeiling - 0.98, false),
+    piece('chandelier-crystal', 21.0, -462.6, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.groundCeiling - ROOM_CHANDELIER_H + 0.05, false),
+    piece('chandelier-crystal', 21.0, -469.6, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.groundCeiling - ROOM_CHANDELIER_H + 0.05, false),
     // The library: a chesterfield and two club chairs round an ottoman, the desk under the window, the safe in the
     // west wall behind a painting.
     piece('sofa-chesterfield', 13.6, -462.4, Math.PI, 1.81, 0.82, 0.71),
@@ -878,13 +884,13 @@ function furnish(): HouseFurniture[] {
     piece('ottoman-leather', 13.6, -464.4, 0, 0.88, 0.62, 0.42),
     piece('console-carved', 13.0, -469.0, 0, 1.54, 0.59, 0.95),
     piece('bust-marble', 13.0, -469.0, 0, 0.27, 0.3, 0.51, 0.95, false),
-    piece('chandelier-brass', 13.6, -465.5, 0, 0.9, 0.95, 0.95, MARE_WING.top - 0.3 - 0.98, false),
+    piece('chandelier-crystal', 13.6, -465.5, 0, 0.9, 0.9, ROOM_CHANDELIER_H, MARE_WING.top - 0.3 - ROOM_CHANDELIER_H + 0.05, false),
     // The dining room: a long walnut table for ten under two chandeliers, a sideboard, palms in the corners.
     ...[38.0, 39.6, 41.2, 42.8].flatMap((x) => [piece('dining-chair-tufted', x, -463.95, 0, 0.43, 0.58, 0.97), piece('dining-chair-tufted', x, -461.85, Math.PI, 0.43, 0.58, 0.97)]),
     piece('dining-chair-tufted', 36.55, -462.9, QUARTER, 0.43, 0.58, 0.97),
     piece('dining-chair-tufted', 44.15, -462.9, -QUARTER, 0.43, 0.58, 0.97),
-    piece('chandelier-brass', 38.8, -462.9, 0, 0.9, 0.95, 0.95, G.groundCeiling - 0.98, false),
-    piece('chandelier-brass', 42.0, -462.9, 0, 0.9, 0.95, 0.95, G.groundCeiling - 0.98, false),
+    piece('chandelier-crystal', 38.8, -462.9, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.groundCeiling - ROOM_CHANDELIER_H + 0.05, false),
+    piece('chandelier-crystal', 42.0, -462.9, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.groundCeiling - ROOM_CHANDELIER_H + 0.05, false),
     piece('sideboard-modern', 35.56, -464.6, QUARTER, 2.44, 0.52, 0.68),
     piece('plant-potted', 35.9, -459.9, 0, 0.6, 0.6, 1.2),
     piece('plant-potted', 44.2, -459.9, 0, 0.6, 0.6, 1.2),
@@ -899,7 +905,7 @@ function furnish(): HouseFurniture[] {
     piece('armchair-classic', 18.4, -470.6, QUARTER, 0.85, 0.77, 1.07, U),
     piece('armchair-classic', 18.4, -468.8, QUARTER, 0.85, 0.77, 1.07, U),
     piece('coffee-table-modern', 19.6, -469.7, 0, 0.6, 1.2, 0.39, U),
-    piece('chandelier-brass', 22.4, -466.6, 0, 0.9, 0.95, 0.95, G.upperCeiling - 0.98, false),
+    piece('chandelier-crystal', 22.4, -466.6, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.upperCeiling - ROOM_CHANDELIER_H + 0.05, false),
     piece('plant-potted', 24.2, -472.0, 0, 0.6, 0.6, 1.2, U),
     piece('floor-lamp-brass', 17.8, -459.9, 0, 0.45, 0.45, 1.7, U),
     // The guest suite: a seating pair round a pedestal table by the south windows, a console and a sideboard, an
@@ -927,9 +933,8 @@ function furnish(): HouseFurniture[] {
     piece('floor-lamp-brass', 36.5, -472.2, 0, 0.45, 0.45, 1.7, U),
     piece('floor-lamp-brass', 44.3, -472.2, 0, 0.45, 0.45, 1.7, U),
     piece('plant-potted', 44.2, -467.1, 0, 0.6, 0.6, 1.2, U),
-    piece('chandelier-brass', 40.4, -469.7, 0, 0.9, 0.95, 0.95, G.upperCeiling - 0.98, false),
-    piece('chandelier-brass', 40.0, -462.9, 0, 0.9, 0.95, 0.95, G.upperCeiling - 0.98, false),
-    piece('chandelier-brass', 30, -466.9, 0, 0.9, 0.95, 0.95, G.upperCeiling - 0.98, false),
+    piece('chandelier-crystal', 40.4, -469.7, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.upperCeiling - ROOM_CHANDELIER_H + 0.05, false),
+    piece('chandelier-crystal', 40.0, -462.9, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.upperCeiling - ROOM_CHANDELIER_H + 0.05, false),
   ];
 }
 
@@ -1185,7 +1190,7 @@ export function palazzoMare(): House {
     rooms: rooms(),
     safe: MARE_SAFE,
     lights: [
-      { x: 30, y: 6.4, z: -463.5 },
+      { x: 30, y: 5.6, z: -465.5 },
       { x: 21, y: 3.4, z: -465 },
       { x: 13.6, y: 3.8, z: -465.5 },
       { x: 40.4, y: 3.4, z: -463 },

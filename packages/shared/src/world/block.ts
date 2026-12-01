@@ -76,6 +76,8 @@ export interface Pose {
 /** A boat's mooring: where it lies and which hull (VehicleModel; missing means the Paloma cruiser). */
 export interface Mooring extends Pose {
   model?: number;
+  /** An F-35B lined up for a runway take-off: it starts with the nozzle aft (wing-borne), not set for hover. */
+  runway?: boolean;
 }
 
 export interface BlockLayout {

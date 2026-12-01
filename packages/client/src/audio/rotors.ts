@@ -1,6 +1,6 @@
 import { Chain, type Bus } from './chain';
 import type { SoundBank } from './sound-bank';
-import { placement, PROFILES, type Listener } from './spatial';
+import { dopplerFactor, placement, PROFILES, type Listener } from './spatial';
 
 /** A helicopter for the audio: where it is, and whether its rotor is turning. */
 export interface RotorSound {
@@ -12,18 +12,74 @@ export interface RotorSound {
   stopped: boolean;
   /** The rotor's speed, 0..1, when it's known (the military helicopters spool up and down); left out is flat out. */
   rpm?: number;
-  /** A military helicopter (the Apache and the Black Hawk): the Sea Hawk recording instead of the police helicopter's. */
+  /** A military helicopter (the Apache and the Black Hawk): the Sea Hawk recording and a turbine, instead of the police helicopter's loop. */
   military?: boolean;
+  /** Velocity (m/s), for the doppler shift as it passes someone. */
+  vx?: number;
+  vy?: number;
+  vz?: number;
+  /** How hard the rotor is working, 0..1 (see rotorLoad): the blades slap harder under load. */
+  load?: number;
+  /** The listener is flying it: no doppler, and the turbine is right overhead. */
+  own?: boolean;
 }
 
-/** The military helicopters' rotor, loaded the first time one is about. */
+/** The military helicopters' rotor, and the turbine that drives it, loaded the first time one is about. */
 export const MILITARY_ROTOR = 'rotor-military';
+export const HELI_TURBINE = 'heli-turbine';
 
 /** A spooling rotor's level and pitch: it whines up from a slow chop to the full thud. Pure, for tests. */
 export function rotorSpool(rpm: number | undefined): { level: number; rate: number } {
   if (rpm === undefined) return { level: 1, rate: 1 };
   const r = Math.max(0, Math.min(1, rpm));
   return { level: r < 0.05 ? 0 : 0.25 + 0.75 * r, rate: 0.45 + 0.55 * r };
+}
+
+/**
+ * How hard a helicopter's rotor is working, 0..1, from how it moves: pulling collective to climb, the disc tilted
+ * hard over (accelerating, braking, banking), and fast flight all load the blades, and a descent into its own wake
+ * (blade-vortex interaction) is when the slap is loudest of all. A steady hover is about a third. Pure, for tests.
+ */
+export function rotorLoad(m: { vy: number; speed: number; tilt: number; top: number }): number {
+  const climb = Math.max(0, m.vy) / 10;
+  const settle = Math.min(1, Math.max(0, -m.vy) / 5) * Math.max(0, 1 - m.speed / 25);
+  const tilt = Math.min(1, Math.abs(m.tilt) / 0.45);
+  const fast = Math.min(1, Math.max(0, m.speed) / Math.max(1, m.top));
+  return Math.max(0, Math.min(1, 0.32 + 0.4 * climb + 0.35 * settle + 0.25 * tilt + 0.2 * fast));
+}
+
+/** How a military helicopter's two layers play: the rotor's thud and slap, and the turbine's whine. */
+export interface HeliMix {
+  rotor: number;
+  rotorRate: number;
+  whine: number;
+  whineRate: number;
+  /** Boost (dB) of the blade slap's thump (~90 Hz) and its crack (~1.8 kHz): both rise with the load. */
+  thump: number;
+  crack: number;
+}
+
+/**
+ * The mix for a rotor speed and load. Starting up, the turbine lights first and screams up on its own before the
+ * blades get going, then the chop comes in under it and slows to the full-speed thud; the slap sharpens and thumps
+ * harder as the collective comes up. Pure, for tests.
+ */
+export function heliMix(rpm: number, load: number, own = false): HeliMix {
+  const r = Math.max(0, Math.min(1, rpm));
+  const l = Math.max(0, Math.min(1, load));
+  const spool = rotorSpool(r);
+  // The turbine leads the rotor: it's at most of its pitch by half rotor speed.
+  const turbine = r < 0.02 ? 0 : Math.min(1, r * 1.8);
+  return {
+    // The blades start as a slow, soft swish and only build to the full thud near speed.
+    rotor: (r < 0.05 ? 0 : r ** 1.3) * (0.7 + 0.45 * l),
+    rotorRate: spool.rate,
+    // Loudest while spooling (nothing masks it yet), then a steady scream under the rotor; louder in the cockpit.
+    whine: turbine === 0 ? 0 : (own ? 0.4 : 0.22) + 0.45 * (1 - r) * turbine,
+    whineRate: 0.55 + 0.5 * turbine + 0.05 * l,
+    thump: 9 * Math.max(0, l - 0.3),
+    crack: 7 * Math.max(0, l - 0.35),
+  };
 }
 
 const MAX_ROTORS = 2;
@@ -36,45 +92,107 @@ export function rotorLevel(d: number): number {
   return Math.min(1, 40 / Math.max(40, d)) * (1 - d / RANGE) ** 0.5;
 }
 
+/** Closing speed (m/s, positive coming towards the listener) of a helicopter, in 3D. Pure, for tests. */
+export function rotorClosing(listener: Listener, h: RotorSound): number {
+  if (h.own || h.vx === undefined) return 0;
+  const lx = listener.x - h.x;
+  const ly = listener.y - h.y;
+  const lz = listener.z - h.z;
+  const d = Math.hypot(lx, ly, lz);
+  return d < 0.5 ? 0 : ((h.vx ?? 0) * lx + (h.vy ?? 0) * ly + (h.vz ?? 0) * lz) / d;
+}
+
+interface Loop {
+  src: AudioBufferSourceNode;
+  gain: GainNode;
+}
+
+function loop(ctx: AudioContext, buffer: AudioBuffer, offset: number, out: AudioNode): Loop {
+  const gain = ctx.createGain();
+  gain.gain.value = 0;
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.loop = true;
+  src.start(0, offset % buffer.duration);
+  src.connect(gain).connect(out);
+  return { src, gain };
+}
+
 class Rotor {
   private chain: Chain;
-  private src: AudioBufferSourceNode;
-  private gain: GainNode;
+  private rotor: Loop;
+  private turbine: Loop | null = null;
+  /** The blade slap's thump and crack (military helicopters). */
+  private thump: BiquadFilterNode | null = null;
+  private crack: BiquadFilterNode | null = null;
 
-  constructor(private bus: Bus, buffer: AudioBuffer, id: number, readonly military = false) {
+  constructor(private bus: Bus, buffer: AudioBuffer, id: number, readonly military = false, turbine: AudioBuffer | null = null) {
+    const ctx = bus.ctx;
     this.chain = new Chain(bus, PROFILES.rotor.echo);
-    this.gain = bus.ctx.createGain();
-    this.gain.gain.value = 0;
-    this.src = bus.ctx.createBufferSource();
-    this.src.buffer = buffer;
-    this.src.loop = true;
-    this.src.start(0, (id * 0.37) % buffer.duration);
-    this.src.connect(this.gain).connect(this.chain.input);
+    let out: AudioNode = this.chain.input;
+    if (military) {
+      this.thump = ctx.createBiquadFilter();
+      this.thump.type = 'peaking';
+      this.thump.frequency.value = 90;
+      this.thump.Q.value = 1.1;
+      this.crack = ctx.createBiquadFilter();
+      this.crack.type = 'highshelf';
+      this.crack.frequency.value = 1800;
+      this.thump.connect(this.crack).connect(this.chain.input);
+      out = this.thump;
+    }
+    this.rotor = loop(ctx, buffer, id * 0.37, out);
+    if (turbine) this.turbine = loop(ctx, turbine, id * 0.61, this.chain.input);
   }
 
-  update(h: RotorSound, listener: Listener, gain: number): void {
+  /** Whether this voice has the turbine layer. */
+  get whines(): boolean {
+    return !!this.turbine;
+  }
+
+  update(h: RotorSound, listener: Listener, gain: number, turbineGain: number): void {
     const t = this.bus.ctx.currentTime;
     const p = placement(listener, h, PROFILES.rotor);
     this.chain.place(p, 1, 0.1);
+    const doppler = dopplerFactor(rotorClosing(listener, h));
+    const level = h.stopped ? 0 : rotorLevel(p.distance) * gain;
+    if (this.military) {
+      const mix = heliMix(h.rpm ?? 1, h.load ?? 0.32, !!h.own);
+      this.rotor.gain.gain.setTargetAtTime(level * mix.rotor, t, 0.3);
+      this.rotor.src.playbackRate.setTargetAtTime(mix.rotorRate * doppler, t, 0.4);
+      this.thump!.gain.setTargetAtTime(mix.thump, t, 0.25);
+      this.crack!.gain.setTargetAtTime(mix.crack, t, 0.25);
+      if (this.turbine) {
+        // The turbine is a small source: it fades with distance faster than the rotor's thud.
+        const near = Math.min(1, 30 / Math.max(30, p.distance));
+        this.turbine.gain.gain.setTargetAtTime(h.stopped ? 0 : level * mix.whine * turbineGain * near, t, 0.3);
+        this.turbine.src.playbackRate.setTargetAtTime(mix.whineRate * doppler, t, 0.5);
+      }
+      return;
+    }
     const spool = rotorSpool(h.rpm);
-    this.gain.gain.setTargetAtTime(h.stopped ? 0 : rotorLevel(p.distance) * gain * spool.level, t, 0.3);
-    this.src.playbackRate.setTargetAtTime(spool.rate, t, 0.4);
+    this.rotor.gain.gain.setTargetAtTime(level * spool.level, t, 0.3);
+    this.rotor.src.playbackRate.setTargetAtTime(spool.rate * doppler, t, 0.4);
   }
 
   release(): void {
-    this.gain.gain.setTargetAtTime(0, this.bus.ctx.currentTime, 0.4);
+    this.chain.input.gain.setTargetAtTime(0, this.bus.ctx.currentTime, 0.4);
     setTimeout(() => this.dispose(), 2000);
   }
 
   dispose(): void {
-    try { this.src.stop(); } catch { /* already stopped */ }
-    this.src.disconnect();
-    this.gain.disconnect();
+    for (const l of [this.rotor, ...(this.turbine ? [this.turbine] : [])]) {
+      try { l.src.stop(); } catch { /* already stopped */ }
+      l.src.disconnect();
+      l.gain.disconnect();
+    }
+    this.thump?.disconnect();
+    this.crack?.disconnect();
     this.chain.dispose();
   }
 }
 
-/** The thud of the nearest police helicopters' rotors. */
+/** The thud of the nearest helicopters' rotors: the police helicopter's loop, and the military helicopters' rotor and turbine. */
 export class RotorSounds {
   private rotors = new Map<number, Rotor>();
   private requested = false;
@@ -88,13 +206,14 @@ export class RotorSounds {
   update(helis: readonly RotorSound[], listener: Listener): void {
     if (!this.requested && helis.some((h) => h.military)) {
       this.requested = true;
-      void this.bank.load([MILITARY_ROTOR]);
+      void this.bank.load([MILITARY_ROTOR, HELI_TURBINE]);
     }
     const police = this.bank.loop('rotor');
     if (!police) return;
     const military = this.bank.loop(MILITARY_ROTOR);
+    const turbine = this.bank.loop(HELI_TURBINE);
     const near = helis
-      .map((h) => ({ h, d: Math.hypot(h.x - listener.x, h.y - listener.y, h.z - listener.z) }))
+      .map((h) => ({ h, d: h.own ? -1 : Math.hypot(h.x - listener.x, h.y - listener.y, h.z - listener.z) }))
       .filter((x) => x.d < RANGE)
       .sort((a, b) => a.d - b.d)
       .slice(0, MAX_ROTORS);
@@ -108,16 +227,16 @@ export class RotorSounds {
     for (const { h } of near) {
       let r = this.rotors.get(h.id);
       const sea = !!h.military && !!military;
-      if (r && r.military !== sea) {
-        // The Sea Hawk recording has just come in: swap to it.
+      if (r && (r.military !== sea || (sea && !r.whines && !!turbine))) {
+        // The Sea Hawk recording or the turbine has just come in: swap to it.
         r.release();
         r = undefined;
       }
       if (!r) {
-        r = new Rotor(this.bus, sea ? military! : police, h.id, sea);
+        r = new Rotor(this.bus, sea ? military! : police, h.id, sea, sea ? turbine : null);
         this.rotors.set(h.id, r);
       }
-      r.update(h, listener, this.bank.gain(sea ? MILITARY_ROTOR : 'rotor'));
+      r.update(h, listener, this.bank.gain(sea ? MILITARY_ROTOR : 'rotor'), this.bank.gain(HELI_TURBINE));
     }
   }
 

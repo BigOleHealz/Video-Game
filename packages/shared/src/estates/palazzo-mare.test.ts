@@ -100,6 +100,20 @@ describe('Palazzo Mare', () => {
   });
 });
 
+describe('Palazzo Mare courtyard dressing', () => {
+  it('keeps a solid stand-in under every urn plinth and a terracotta pot under every parterre ball', async () => {
+    const { MARE_URNS, MARE_PARTERRE_POTS } = await import('./palazzo-mare');
+    expect(MARE_URNS.length).toBe(4);
+    for (const u of MARE_URNS) {
+      expect(MARE_PIECES.some((p) => p.solid && p.mat === 'none' && Math.abs(p.x - u.x) < 0.5 && Math.abs(p.z - u.z) < 0.5 && p.top === 0.75), JSON.stringify(u)).toBe(true);
+    }
+    expect(MARE_PARTERRE_POTS.length).toBe(12);
+    for (const pot of MARE_PARTERRE_POTS) {
+      expect(MARE_PIECES.some((p) => p.mat === 'terracotta' && Math.abs(p.x - pot.x) < 0.01 && Math.abs(p.z - pot.z) < 0.01), JSON.stringify(pot)).toBe(true);
+    }
+  });
+});
+
 describe('Palazzo Mare dock', () => {
   it('walks from the north lawn through the balustrade gap, out along the dock to its head', () => {
     const sim = new Simulation(CITY);
