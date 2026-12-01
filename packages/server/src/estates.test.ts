@@ -47,15 +47,14 @@ describe('Estates', () => {
     expect(s.z).toBeGreaterThan(-419);
   });
 
-  it('walks into Palazzo Mare by either front door, and its walls keep you out elsewhere', () => {
+  it('walks into Palazzo Mare through its front door under the portico, and its walls keep you out elsewhere', () => {
     const { s, put, tick } = setup();
-    for (const x of [25, 15.4]) {
-      put(x, -453.8);
-      for (let i = 0; i < 45; i++) tick(0, -1);
-      expect(estateAt(s.x, s.z)).toBe(PALAZZO);
-    }
-    // A window bay: the wall holds.
-    put(20.5, -453.8);
+    put(30, -457);
+    for (let i = 0; i < 45; i++) tick(0, -1);
+    expect(estateAt(s.x, s.z)).toBe(PALAZZO);
+    expect(s.z).toBeLessThan(-460);
+    // A window bay along the front: the wall holds.
+    put(20.5, -457.6);
     for (let i = 0; i < 45; i++) tick(0, -1);
     expect(estateAt(s.x, s.z)).toBeNull();
   });

@@ -3,7 +3,7 @@ import { Buttons, MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
 import { beachGround, nearestShore, seabedY, SEAWALL_THICKNESS, sideNormal, WATER_LEVEL, type ShoreSide } from './water';
 import type { Land } from './world/block';
-import { poolFloor, poolSurfaceAt } from './leisure/beach-club';
+import { poolFloor, poolSurfaceAt } from './pools';
 
 /**
  * Swimming and diving, from the old game's world.js and scuba.js: a swimmer floats with the head
@@ -113,7 +113,7 @@ export const swimRestY = (x: number, z: number): number => {
 };
 
 /** The ground under the water a swimmer can stand up on, if any: a beach's slope or the pool's floor. */
-const groundUnder = (lands: readonly Land[], x: number, z: number): number | undefined => (poolSurfaceAt(x, z) !== undefined ? poolFloor(z) : beachGround(lands, x, z));
+const groundUnder = (lands: readonly Land[], x: number, z: number): number | undefined => (poolSurfaceAt(x, z) !== undefined ? poolFloor(x, z) : beachGround(lands, x, z));
 
 /** A diver this deep (m below floating, head about a metre under) can't be seen from above or hit by gunfire: water stops bullets within a metre or so. */
 export const HIDDEN_DEPTH = 1.2;
@@ -315,7 +315,7 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   // In the Beach Club's pool, its own surface and floor.
   const rest = swimRestY(p.x, p.z);
   const pool = poolSurfaceAt(p.x, p.z) !== undefined;
-  const floor = (pool ? poolFloor(p.z) : seabedY(world.lands, p.x, p.z)) + SEABED_CLEARANCE - SWIM_DRAFT;
+  const floor = (pool ? poolFloor(p.x, p.z) : seabedY(world.lands, p.x, p.z)) + SEABED_CLEARANCE - SWIM_DRAFT;
   let y = Math.min(rest, Math.max(floor, p.y + rise * DIVE_SPEED * dt));
   // Never up into a hull: at a boat, the head stops under its keel.
   for (const h of world.hulls()) {

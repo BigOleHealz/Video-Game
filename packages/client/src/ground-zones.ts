@@ -3,6 +3,7 @@ import {
   createRng,
   CUL_DE_SAC_RADIUS,
   EAST_QUAY,
+  MARE_LOT,
   MARKET_ALLEY,
   PALMA_QUAY,
   MILITARY_ISLAND,
@@ -22,7 +23,8 @@ const APRON = 1.5;
 /** Lots that are someone else's: the estate gardens (estate-grounds.ts draws them), the market alley, Pelican Fuel's forecourt. */
 const RESERVED: readonly Rect[] = [
   [-41, -476, -8, -445],
-  [8, -476, 41, -445],
+  // Palazzo Mare's whole estate, to the north and east shores (palazzo-mare-view.ts lays its lawns and paving).
+  [MARE_LOT.west, MARE_LOT.north, MARE_LOT.east, MARE_LOT.south],
   [-41, -429, -8, -396],
   [MARKET_ALLEY.west - 3, MARKET_ALLEY.north - 3, MARKET_ALLEY.east + 3, MARKET_ALLEY.south + 3],
   [PELICAN_PUMPS.x - 18, PELICAN_PUMPS.z - 8, PELICAN_PUMPS.x + 8, PELICAN_PUMPS.z + 8],

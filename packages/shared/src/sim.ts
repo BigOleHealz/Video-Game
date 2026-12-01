@@ -4,7 +4,7 @@ import { isJumping, stepJump, tryJump } from './jump';
 import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
-import { poolSurfaceAt } from './leisure/beach-club';
+import { poolSurfaceAt } from './pools';
 import { onLand } from './world/block';
 import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';

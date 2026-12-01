@@ -147,9 +147,9 @@ const LANTERN_ROADS: Road[] = [
  * lantern-buildings-layout.js, palazzo-mare.js and casa-luma.js. The safe heists find the two estates by these ids.
  */
 export const LANTERN_BUILDINGS: Footprint[] = [
-  // Palazzo Mare's limestone body (the old game's ground floor; its upper tiers step back from it). The mansions are
-  // walk-in (`open`): estates/houses.ts has their walls, rooms and furniture.
-  { id: 'estate-palazzo-mare', kind: 'hero', name: 'Palazzo Mare', x: 25, z: -462, w: 29, d: 14, h: 11, open: true },
+  // Palazzo Mare's main block (estates/palazzo-mare.ts has the whole house, its wings, grounds and pool). The mansions
+  // are walk-in (`open`): their walls, rooms and furniture are their own, not this footprint's.
+  { id: 'estate-palazzo-mare', kind: 'hero', name: 'Palazzo Mare', x: 31, z: -466, w: 28, d: 14, h: 12, open: true },
   // Casa Luma: the long gallery, and the two wings that run south from it either side of the court.
   { id: 'estate-casa-luma', kind: 'hero', name: 'Casa Luma', x: -25, z: -423, w: 30, d: 8, h: 7.5, open: true },
   { id: 'luma-wing-west', kind: 'hero', x: -36.3, z: -410.5, w: 7.4, d: 17, h: 4.1, open: true },

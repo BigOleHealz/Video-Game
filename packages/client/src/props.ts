@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { color, mix, uniform, vertexColor } from 'three/tsl';
-import { bridgesOf, CASINO_GARDEN, createRng, HARBOR_BEACH, onBase, onLand, overBridge, signalLight, type BlockLayout } from '@game/shared';
+import { bridgesOf, CASINO_GARDEN, createRng, HARBOR_BEACH, MARE_PALMS, onBase, onLand, overBridge, signalLight, type BlockLayout } from '@game/shared';
 import { groundPalmPoses } from './ground-zones';
 import type { AssetLibrary } from './assets';
 import { assemble } from './kit/assemble';
@@ -106,6 +106,12 @@ export function beachPalmPoses(layout: BlockLayout): (PropPose & { scale: number
   return BEACH_PALMS.map(([x, z]) => ({ x, z, yaw: rng.next() * Math.PI * 2, scale: 1.2 + rng.next() * 0.5 }));
 }
 
+/** Palazzo Mare's royal palms (shared MARE_PALMS), where the layout has the estate. */
+export function palazzoPalmPoses(layout: BlockLayout): (PropPose & { scale: number })[] {
+  if (!layout.buildings.some((b) => b.id === 'estate-palazzo-mare')) return [];
+  return MARE_PALMS.map(([x, z, scale], i) => ({ x, z, yaw: (i * 2.39996) % (Math.PI * 2), scale }));
+}
+
 export const PALM_MODEL = 'marina-palm';
 
 /** Indices of the palms (bounding spheres) within `range` (m, on the ground plane) of `eye` that `inView` accepts, in order. */
@@ -172,7 +178,7 @@ export class StreetProps {
   /** Adds palms once the palm model has loaded. */
   async addPalms(assets: AssetLibrary, layout: BlockLayout): Promise<void> {
     if (!assets.has(PALM_MODEL)) return;
-    const poses = [...palmPoses(layout, this.quality.palmSpacing), ...beachPalmPoses(layout), ...groundPalmPoses(layout, (14 * this.quality.palmSpacing) / 20)];
+    const poses = [...palmPoses(layout, this.quality.palmSpacing), ...beachPalmPoses(layout), ...palazzoPalmPoses(layout), ...groundPalmPoses(layout, (14 * this.quality.palmSpacing) / 20)];
     if (!poses.length) return;
     const gltf = await assets.gltf(PALM_MODEL);
     gltf.scene.updateMatrixWorld(true);

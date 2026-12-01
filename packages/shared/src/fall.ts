@@ -1,6 +1,6 @@
 import { MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
-import { poolFloor, poolSurfaceAt } from './leisure/beach-club';
+import { poolFloor, poolSurfaceAt } from './pools';
 import { startSwimming, swimRestY } from './swim';
 
 /**
@@ -68,8 +68,8 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
   p.x = moved.x;
   p.z = moved.z;
   const floor = physics.floorAt(p.x, p.z);
-  // Into the deep end of the Beach Club's pool: swimming from where they meet its swimming depth.
-  if (poolSurfaceAt(p.x, p.z) !== undefined && poolFloor(p.z) < swimRestY(p.x, p.z) && p.y - down <= swimRestY(p.x, p.z)) {
+  // Into the deep end of a pool: swimming from where they meet its swimming depth.
+  if (poolSurfaceAt(p.x, p.z) !== undefined && poolFloor(p.x, p.z) < swimRestY(p.x, p.z) && p.y - down <= swimRestY(p.x, p.z)) {
     const [vx, vz] = [p.vx, p.vz];
     startSwimming(p, p.x, p.z);
     p.vx = vx;
