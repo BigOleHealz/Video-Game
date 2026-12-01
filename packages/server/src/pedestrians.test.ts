@@ -196,7 +196,7 @@ describe('pedestrians', () => {
     const at = { x: ped.x, z: ped.z };
     run(room, 30);
     expect({ x: ped.x, z: ped.z }).toEqual(at);
-    expect(room.combat.hurt(id, 1, room.tick)).toBeUndefined();
+    expect(room.combat.hurt(id, 1, room.tick)).toBe(false);
     expect(ped.health).toBeLessThan(PED_HEALTH);
     run(room, KNOCKDOWN_TICKS + 40);
     expect(room.snapshotPeds().find((p) => p.id === id)!.down).toBe(false);

@@ -81,6 +81,28 @@ export interface PersonState {
 
 interface Pose { p: THREE.Vector3; q: THREE.Quaternion }
 
+interface Torn {
+  part: string;
+  bone: THREE.Bone;
+  scale: THREE.Vector3;
+  cap: THREE.Object3D | null;
+}
+
+/** A part just cut off: where it joined (world), the way out of the stump (world, unit) and the wound drawn there. */
+export interface Severed {
+  at: THREE.Vector3;
+  axis: THREE.Vector3;
+  cap: THREE.Object3D | null;
+}
+
+/** The wound on a stump, sized by the joint's radius (m); `part` is the ragdoll part that came off ('head' for the neck). */
+export type StumpFactory = (radius: number, part: string) => THREE.Object3D;
+
+/** Joint radius (m) where each part comes off, for the wound; the neck is thinner than the head's body. */
+export function stumpRadius(part: string, bodyRadius: number): number {
+  return part === 'head' ? 0.068 : bodyRadius * 0.95;
+}
+
 interface Limp {
   /** Null once frozen: the pose stays, the bodies are gone. */
   bodies: RAPIER.RigidBody[] | null;
@@ -126,8 +148,8 @@ interface Person {
   seenAt: number;
   /** Held by something (a shark): where it pulls the pelvis, from the last frame and to this one. */
   hold: { from: THREE.Vector3; to: THREE.Vector3 } | null;
-  /** Bones torn off (a shark kill), scaled away until they're alive again: each with its scale as loaded. */
-  torn: { bone: THREE.Bone; scale: THREE.Vector3 }[];
+  /** Parts torn off (a shark kill, a killing shot), scaled away until they're alive again: each bone with its scale as loaded, and the wound on the stump. */
+  torn: Torn[];
 }
 
 const tmp = {
@@ -163,7 +185,13 @@ function hash(s: string): number {
 export class Ragdolls {
   readonly world: RAPIER.World;
   private people = new Map<string, Person>();
-  private cache = new Map<string, { poses: Pose[]; scales: THREE.Vector3[]; rootY: number; rootYaw: number; at: number }>();
+  private cache = new Map<string, { poses: Pose[]; scales: THREE.Vector3[]; rootY: number; rootYaw: number; at: number; torn: string[] }>();
+  /** Parts cut off bodies that weren't drawn here when it happened (out of view): cut as soon as they are. */
+  private marks = new Map<string, { parts: string[]; at: number }>();
+  /** Told when a blast kills someone drawn, as they go limp: their key, the blast (where, how close) and the tick. */
+  onBlastDeath?: (key: string, blast: { x: number; y: number; z: number; strength: number }, tick: number) => void;
+  /** Draws the wound on each stump (gore); unset, a cut part just shrinks away. */
+  stumps?: StumpFactory;
   private statics = new Map<number, RAPIER.Collider>();
   private cars = new Map<number, { body: RAPIER.RigidBody; from: CarPoseLite; to: CarPoseLite }>();
   private carList: (CarPoseLite & { id: number })[] = [];
@@ -282,6 +310,7 @@ export class Ragdolls {
     while (this.shots.length && this.shots[0]!.tick < oldest) this.shots.shift();
     while (this.blasts.length && this.blasts[0]!.tick < oldest) this.blasts.shift();
     for (const [key, c] of this.cache) if (this.clock - c.at > CACHE_SECONDS) this.cache.delete(key);
+    for (const [key, m] of this.marks) if (this.clock - m.at > CACHE_SECONDS) this.marks.delete(key);
     this.underCars();
     const active = [...this.people.values()].filter((p) => p.limp?.bodies);
     if (!active.length) {
@@ -352,7 +381,6 @@ export class Ragdolls {
     }
     p.seenAt = this.clock;
     if (s.alive) p.hold = null;
-    if (s.alive && p.torn.length) mend(p);
     if (p.root !== root) {
       mend(p);
       this.dropBodies(p);
@@ -378,6 +406,13 @@ export class Ragdolls {
     const falls = !s.alive || s.down;
     const wasUp = p.alive && !p.down;
     const respawned = !p.alive && s.alive;
+    // Back from the dead: whole again (the living keep cuts made while alive: the infected crawl legless).
+    if (respawned && p.torn.length) mend(p);
+    // Seen alive: nothing remembered from an earlier death applies to the next one.
+    if (s.alive) {
+      this.cache.delete(key);
+      this.marks.delete(key);
+    }
     p.alive = s.alive;
     p.down = s.down;
     // Someone seen standing goes down under a car: tell the car (a thud, and a jolt if it's ours), rig or not.
@@ -413,6 +448,9 @@ export class Ragdolls {
         const cached = this.cache.get(key);
         if (cached) this.restore(p, cached);
         else this.goLimp(p, s, { kind: 'none' }, true);
+        const marks = this.marks.get(key);
+        this.marks.delete(key);
+        for (const part of marks?.parts ?? []) this.cut(p, part);
       }
     } else if (!falls && p.limp) {
       if (respawned) this.release(p);
@@ -484,9 +522,28 @@ export class Ragdolls {
   forget(key: string): void {
     const p = this.people.get(key);
     if (!p) return;
-    if (p.limp && !p.alive) this.cache.set(key, { poses: p.limp.poses.map(clonePose), scales: p.limp.scales.map((s) => s.clone()), rootY: p.limp.rootY, rootYaw: p.limp.rootYaw, at: this.clock });
+    if (p.limp && !p.alive) this.cache.set(key, { poses: p.limp.poses.map(clonePose), scales: p.limp.scales.map((s) => s.clone()), rootY: p.limp.rootY, rootYaw: p.limp.rootYaw, at: this.clock, torn: p.torn.map((t) => t.part) });
+    // The model may be drawn again for someone else: give it its limbs back.
+    mend(p);
     this.dropBodies(p);
     this.people.delete(key);
+  }
+
+  /**
+   * A body not drawn here lost `part` (a kill out of view, or past the draw limit): it's cut when the body comes into
+   * view. A body that is drawn is cut with `sever` instead.
+   */
+  remember(key: string, part: string): void {
+    if (this.people.get(key)?.rig) return;
+    const cached = this.cache.get(key);
+    if (cached) {
+      if (!cached.torn.includes(part)) cached.torn.push(part);
+      return;
+    }
+    const m = this.marks.get(key) ?? { parts: [], at: this.clock };
+    if (!m.parts.includes(part)) m.parts.push(part);
+    m.at = this.clock;
+    this.marks.set(key, m);
   }
 
   /** Forgets everyone not tracked since the last call to this (call once a frame after tracking). */
@@ -497,6 +554,7 @@ export class Ragdolls {
   dispose(): void {
     for (const key of [...this.people.keys()]) this.forget(key);
     this.cache.clear();
+    this.marks.clear();
     this.world.free();
   }
 
@@ -565,6 +623,7 @@ export class Ragdolls {
     p.limp = limp;
     this.makeRoom();
     limp.bodies = this.createBodies(rig, poses);
+    cutBodies(p);
     this.spawned++;
     this.copyStatics(poses[0]!.p.x, poses[0]!.p.z);
     if (launch) {
@@ -578,12 +637,15 @@ export class Ragdolls {
     applyImpact(limp.bodies, impact, p.key);
     // The car that hit them is overlapping them; it starts pushing once they're clear of it.
     setCarContact(limp.bodies, rig, impact.kind !== 'car');
-    limp.groupsOn = impact.kind !== 'car';
+    limp.groupsOn = impact.kind !== 'car';    // Killed by a blast: gore takes limbs off (after the bodies are thrown, so the copies fly with them).
+    if (impact.kind === 'blast' && !s.alive) this.onBlastDeath?.(p.key, impact, s.tick);
   }
 
-  private restore(p: Person, cached: { poses: Pose[]; scales: THREE.Vector3[]; rootY: number; rootYaw: number }): void {
+  private restore(p: Person, cached: { poses: Pose[]; scales: THREE.Vector3[]; rootY: number; rootYaw: number; torn: string[] }): void {
     p.limp = { bodies: null, scales: cached.scales.map((s) => s.clone()), poses: cached.poses.map(clonePose), age: 1e3, still: 1e3, asleep: 0, rootY: cached.rootY, rootYaw: cached.rootYaw, dirty: true, groupsOn: true, shove: null, follow: false };
     this.cache.delete(p.key);
+    // Whatever was cut off stays off when they come back into view.
+    for (const part of cached.torn) this.cut(p, part);
   }
 
   private startGetUp(p: Person, s: PersonState, getUp?: GetUp): void {
@@ -623,14 +685,95 @@ export class Ragdolls {
    * no rig, isn't dead or already lost that limb. The limb comes back when they do.
    */
   tear(key: string, part: string, out: THREE.Vector3): THREE.Vector3 | null {
+    const cut = this.sever(key, part);
+    return cut ? out.copy(cut.at) : null;
+  }
+
+  /**
+   * Cuts a part off someone (a killing shot, a sword, a blast, a shark): it and everything below it shrink away into
+   * the joint, a wound goes on the stump (`stumps`) and its bodies stop colliding. The dead only, unless `living` (the
+   * infected crawl on without their legs). Null if there's no rig, or the part (or one above it) is already gone.
+   */
+  sever(key: string, part: string, living = false): Severed | null {
     const p = this.people.get(key);
-    const rigPart = p?.rig?.parts.find((q) => q.def.name === part);
-    if (!p || p.alive || !rigPart || p.torn.some((t) => t.bone === rigPart.bone)) return null;
-    rigPart.bone.getWorldPosition(out);
-    p.torn.push({ bone: rigPart.bone, scale: rigPart.bone.scale.clone() });
-    rigPart.bone.scale.setScalar(0.001);
-    rigPart.bone.updateMatrixWorld(true);
-    return out;
+    if (!p || (p.alive && !living)) return null;
+    return this.cut(p, part);
+  }
+
+  private cut(p: Person, part: string): Severed | null {
+    const rig = p.rig;
+    const rigPart = rig?.parts.find((q) => q.def.name === part);
+    if (!rig || !rigPart || p.torn.some((t) => t.part === part || isBelow(rig, rigPart.index, t.part))) return null;
+    const bone = rigPart.bone;
+    const parent = bone.parent!;
+    parent.updateWorldMatrix(true, false);
+    bone.updateWorldMatrix(false, false);
+    const at = new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld);
+    // Out of the stump: on from the parent bone through this joint.
+    const out = bone.position.clone().normalize();
+    const axis = out.clone().applyQuaternion(parent.getWorldQuaternion(tmp.q)).normalize();
+    let cap: THREE.Object3D | null = null;
+    if (this.stumps) {
+      cap = this.stumps(stumpRadius(part, rigPart.def.radius), part);
+      // At the joint; the neck's a little lower down it, so the wound plugs the collar rather than floating above it.
+      cap.position.copy(bone.position).multiplyScalar(part === 'head' ? 0.65 : 1);
+      cap.quaternion.setFromUnitVectors(tmp.v.set(0, 1, 0), out);
+      cap.scale.multiplyScalar(1 / Math.max(1e-6, parent.getWorldScale(tmp.s).x));
+      parent.add(cap);
+    }
+    p.torn.push({ part, bone, scale: bone.scale.clone(), cap });
+    bone.scale.setScalar(0.001);
+    bone.updateMatrixWorld(true);
+    cutBodies(p);
+    return { at, axis, cap };
+  }
+
+  /** The parts cut off someone, by name. */
+  severed(key: string): string[] {
+    return this.people.get(key)?.torn.map((t) => t.part) ?? [];
+  }
+
+  /** The loaded rig of someone drawn (its model and parts), for gore to copy a limb from. */
+  rigOf(key: string): Rig | null {
+    return this.people.get(key)?.rig ?? null;
+  }
+
+  /** Whether someone drawn is dead and lying limp. */
+  isLimpDead(key: string): boolean {
+    const p = this.people.get(key);
+    return !!p && !p.alive && !!p.limp;
+  }
+
+  /**
+   * The first part of a dead body a round passed through on its way from `from` to `to` (a shot nobody was the
+   * target of: the server only traces the living), or null. Parts already cut off don't count.
+   */
+  traceDead(from: readonly number[], to: readonly number[]): { key: string; part: string; at: THREE.Vector3 } | null {
+    const a = new THREE.Vector3(from[0], from[1], from[2]);
+    const b = new THREE.Vector3(to[0], to[1], to[2]);
+    let best: { key: string; part: string; t: number } | null = null;
+    for (const p of this.people.values()) {
+      if (p.alive || !p.limp || !p.rig) continue;
+      const pelvis = p.limp.poses[0]!.p;
+      if (segmentPointDistance(a, b, pelvis) > 1.6) continue;
+      const k = p.rig.model.getWorldScale(tmp.s).x;
+      for (const part of p.rig.parts) {
+        if (p.torn.some((t) => t.part === part.def.name || isBelow(p.rig!, part.index, t.part))) continue;
+        const pose = p.limp.poses[part.index]!;
+        const c = part.capsule;
+        const centre = c.center.clone().multiplyScalar(k).applyQuaternion(pose.q).add(pose.p);
+        const dir = new THREE.Vector3(0, 1, 0).applyQuaternion(c.rotation).applyQuaternion(pose.q);
+        const e0 = centre.clone().addScaledVector(dir, -c.halfHeight * k);
+        const e1 = centre.clone().addScaledVector(dir, c.halfHeight * k);
+        const hit = segmentSegment(a, b, e0, e1);
+        const reach = c.radius * k + 0.04;
+        if (hit.distance > reach) continue;
+        // Where the round went in, not where it passed closest.
+        const entry = hit.s - Math.sqrt(reach * reach - hit.distance * hit.distance) / Math.max(1e-6, a.distanceTo(b));
+        if (!best || entry < best.t) best = { key: p.key, part: part.def.name, t: entry };
+      }
+    }
+    return best ? { key: best.key, part: best.part, at: a.clone().lerp(b, Math.max(0, best.t)) } : null;
   }
 
   /**
@@ -658,6 +801,7 @@ export class Ragdolls {
     if (limp.bodies) return true;
     this.makeRoom();
     limp.bodies = this.createBodies(p.rig, limp.poses);
+    cutBodies(p);
     limp.groupsOn = true;
     this.copyStatics(limp.poses[0]!.p.x, limp.poses[0]!.p.z);
     return true;
@@ -997,8 +1141,70 @@ export function applyImpact(bodies: RAPIER.RigidBody[], impact: Impact, key: str
 
 /** Puts back any torn-off limbs. */
 function mend(p: Person): void {
-  for (const t of p.torn) t.bone.scale.copy(t.scale);
+  for (const t of p.torn) {
+    t.bone.scale.copy(t.scale);
+    t.cap?.removeFromParent();
+  }
   p.torn.length = 0;
+}
+
+/** Whether part `index` hangs below the part named `above` (or is it). */
+function isBelow(rig: Rig, index: number, above: string): boolean {
+  for (let i = index; i >= 0; i = rig.parts[i]!.parent) if (rig.parts[i]!.def.name === above) return true;
+  return false;
+}
+
+/** Cut-off parts' bodies stop taking part: nothing drawn is there to collide. */
+function cutBodies(p: Person): void {
+  const bodies = p.limp?.bodies;
+  if (!bodies || !p.rig || !p.torn.length) return;
+  for (const part of p.rig.parts) {
+    if (p.torn.some((t) => isBelow(p.rig!, part.index, t.part)) && bodies[part.index]!.isEnabled()) bodies[part.index]!.setEnabled(false);
+  }
+}
+
+function segmentPointDistance(a: THREE.Vector3, b: THREE.Vector3, p: THREE.Vector3): number {
+  const ab = tmp.w.subVectors(b, a);
+  const t = Math.max(0, Math.min(1, tmp.v.subVectors(p, a).dot(ab) / Math.max(1e-9, ab.lengthSq())));
+  return tmp.v.copy(a).addScaledVector(ab, t).distanceTo(p);
+}
+
+/** Closest approach of segments a0-a1 and b0-b1: the distance, and how far along the first (0..1). */
+export function segmentSegment(a0: THREE.Vector3, a1: THREE.Vector3, b0: THREE.Vector3, b1: THREE.Vector3): { distance: number; s: number } {
+  const d1 = a1.clone().sub(a0);
+  const d2 = b1.clone().sub(b0);
+  const r = a0.clone().sub(b0);
+  const a = d1.dot(d1);
+  const e = d2.dot(d2);
+  const f = d2.dot(r);
+  let s: number;
+  let t: number;
+  if (a < 1e-9 && e < 1e-9) return { distance: r.length(), s: 0 };
+  if (a < 1e-9) {
+    s = 0;
+    t = Math.max(0, Math.min(1, f / e));
+  } else {
+    const c = d1.dot(r);
+    if (e < 1e-9) {
+      t = 0;
+      s = Math.max(0, Math.min(1, -c / a));
+    } else {
+      const b = d1.dot(d2);
+      const denom = a * e - b * b;
+      s = denom > 1e-9 ? Math.max(0, Math.min(1, (b * f - c * e) / denom)) : 0;
+      t = (b * s + f) / e;
+      if (t < 0) {
+        t = 0;
+        s = Math.max(0, Math.min(1, -c / a));
+      } else if (t > 1) {
+        t = 1;
+        s = Math.max(0, Math.min(1, (b - c) / a));
+      }
+    }
+  }
+  const pa = a0.clone().addScaledVector(d1, s);
+  const pb = b0.clone().addScaledVector(d2, t);
+  return { distance: pa.distanceTo(pb), s };
 }
 
 /** Writes body poses into the bones (parents first), with the root already placed. */

@@ -27,7 +27,7 @@ export default defineConfig({
     {
       command: 'pnpm --filter @game/server exec tsx src/main.ts',
       url: 'http://127.0.0.1:8787/healthz',
-      env: { PORT: '8787' },
+      env: { PORT: '8787', POLICE_ON: '1' },
       reuseExistingServer: !process.env.CI,
       stdout: 'pipe',
       timeout: 120_000,

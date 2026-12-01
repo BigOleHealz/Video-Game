@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BLAST_RADIUS, Buttons, initPhysics, isDead, isDown, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, MAINLAND, MAX_HEALTH, MAX_REWIND_TICKS, REGEN_DELAY_TICKS, RESPAWN_TICKS, WEAPONS, type InputCommand } from '@game/shared';
+import { HitZone, type ShotEvent } from '@game/shared';
 import { carSubmerged, CITY, createVehicle, HARBOR_BEACH, isBoat, seabedY } from '@game/shared';
 import { SUNK_TICKS } from './combat';
 import { Room } from './room';
@@ -44,6 +45,31 @@ describe('combat', () => {
     tick(aimAt(1.62));
     expect(room.state(b.id)!.health).toBeCloseTo(MAX_HEALTH - WEAPONS[0]!.damage * (1 + WEAPONS[0]!.headshot));
     expect(room.combat.takeShots().at(-1)).toMatchObject({ target: b.id, head: true });
+  });
+
+  it('says which part each round hit, and that the killing one took it off (gore)', () => {
+    const { room, b, aimAt, tick } = duel();
+    // B faces north, away from A: a hit at knee height is a calf, and a body shot is the torso, with nothing severed.
+    tick(aimAt(0.3));
+    let shot = room.combat.takeShots().at(-1)!;
+    expect(shot.target).toBe(b.id);
+    expect([HitZone.LCalf, HitZone.RCalf]).toContain(shot.zone);
+    expect(shot.sever).toBeUndefined();
+    tick(null, WEAPONS[0]!.interval);
+    tick(aimAt(1.3));
+    shot = room.combat.takeShots().at(-1)!;
+    expect(shot.zone).toBeUndefined();
+    // Headshots until one kills: only that one bursts the head.
+    let shots: ShotEvent[] = [];
+    for (let i = 0; i < 10 && !isDead(room.state(b.id)!); i++) {
+      tick(null, WEAPONS[0]!.interval);
+      tick(aimAt(1.62));
+      shots = shots.concat(room.combat.takeShots());
+    }
+    expect(isDead(room.state(b.id)!)).toBe(true);
+    const last = shots.at(-1)!;
+    expect(last).toMatchObject({ target: b.id, head: true, zone: HitZone.Head, sever: true });
+    expect(shots.slice(0, -1).every((s) => !s.sever)).toBe(true);
   });
 
   it('sends where each player aims, so everyone draws their gun pointing there', () => {

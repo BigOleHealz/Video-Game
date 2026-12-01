@@ -273,10 +273,23 @@ test('low: unloading every streaming cell returns GPU resources to baseline, eve
   };
   // Start from nothing: cells kept inside the unload slack would otherwise make the first count differ.
   expect(await settle(-1)).toBe(0);
+  // Late loads (street furniture, lamps, a pedestrian body first drawn) land on their own clock, not the cells': count
+  // only once the GPU's geometry count has stopped moving, or one that lands after the baseline reads as a leak.
+  const stable = async () => {
+    let last = -1;
+    let since = Date.now();
+    await expect.poll(async () => {
+      const n = (await memory()).geometries;
+      if (n !== last) { last = n; since = Date.now(); }
+      return Date.now() - since;
+    }, { timeout: 60_000, intervals: [500] }).toBeGreaterThan(3000);
+  };
   const full = await settle(180);
   expect(full, 'cells loaded around the spawn').toBeGreaterThan(3);
+  await stable();
   const loadedGeometries = (await memory()).geometries;
   expect(await settle(-1)).toBe(0);
+  await stable();
   const baseline = await memory();
   expect(baseline.geometries, 'unloading the cells frees their geometry').toBeLessThan(loadedGeometries);
   const cycles: number[] = [];
