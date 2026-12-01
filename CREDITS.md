@@ -124,6 +124,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 Used as the rocket launcher, and its warhead as the rocket in flight. Converted with `tools/assets/src/import-model.ts` (specular-glossiness materials to metal-roughness, turned warhead-forward, sized to 1.33 m with the rocket loaded, textures downscaled to 512 px). The warhead's nose fuse is cut from the part it shares at load time so the rocket can leave the tube. Nothing was remodelled or repainted.
 
+## flamethrower
+
+"Flame Thrower" by Pieter Ferreira (Badboy17Aiden)
+https://sketchfab.com/3d-models/flame-thrower-78ee33188c7040808d142725f05bb738
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Used as the flamethrower. Converted with `tools/assets/src/import-model.ts` (turned nozzle-forward, sized to 1 m, textures downscaled to 512 px). Nothing was remodelled or repainted. Its roar is the CC0 flamethrower loop by Nox_Sound already in `assets/audio/sfx`.
+
 ## coral-fish
 
 "coral fish" by polyplant3d

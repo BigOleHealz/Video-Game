@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, pelletRays, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_BUILDING_ID, BANK_DESK, BLACKJACK_DEALER, bankRoomAt, inBankRoom, TELLERS, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, onLedge, ledgeTicks, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, isAircraft, isHelicopter, isJet, aircraftSpec, aircraftGun, airborne, gearUp, hoverSet, nozzle, power, STALL_SPEED, airVelocity, aircraftLauncher, seekerFrame, lockTargets, type VehicleState } from '@game/shared';
+import { aimRay, pelletRays, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_BUILDING_ID, BANK_DESK, BLACKJACK_DEALER, bankRoomAt, inBankRoom, TELLERS, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, onLedge, ledgeTicks, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, isAircraft, isHelicopter, isJet, aircraftSpec, aircraftGun, airborne, gearUp, hoverSet, nozzle, power, STALL_SPEED, airVelocity, aircraftLauncher, seekerFrame, lockTargets, type VehicleState, AIM_HEIGHT, flameOrigin } from '@game/shared';
 import { LUCERO_DOOR, LUCERO_STAFF } from '@game/shared';
 import { poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
@@ -84,7 +84,7 @@ import { AircraftView, type AircraftPose } from './aircraft-view';
 import { LockHud } from './lock-hud';
 import { ArmorView, type ArmorPose } from './armor-view';
 import { PoliceLights } from './police-lights';
-import { ADS_TIME, CARBINE_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, Weapons } from './weapons';
+import { ADS_TIME, CARBINE_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, Weapons } from './weapons';
 import { RocketsView } from './rockets-view';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
@@ -115,6 +115,7 @@ import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
 import { GameAudio } from './audio/game-audio';
+import type { RocketSound } from './audio/rockets';
 import { Marine, waterlineFootprint } from './marine';
 import { Underwater, underwaterQuality } from './underwater';
 import { ReefView, reefQuality } from './reef/reef-view';
@@ -483,6 +484,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   if (haveAssets && assets.has(CARBINE_MODEL)) void assets.instantiate(CARBINE_MODEL).then((m) => weapons.setCarbine(m)).catch((e: unknown) => console.warn('carbine failed to load', e));
   if (haveAssets && assets.has(SHOTGUN_MODEL)) void assets.instantiate(SHOTGUN_MODEL).then((m) => weapons.setShotgun(m)).catch((e: unknown) => console.warn('shotgun failed to load', e));
   if (haveAssets && assets.has(LAUNCHER_MODEL)) void assets.instantiate(LAUNCHER_MODEL).then((m) => weapons.setLauncher(m)).catch((e: unknown) => console.warn('rocket launcher failed to load', e));
+  if (haveAssets && assets.has(FLAMETHROWER_MODEL)) void assets.instantiate(FLAMETHROWER_MODEL).then((m) => weapons.setFlamethrower(m)).catch((e: unknown) => console.warn('flamethrower failed to load', e));
   const muzzle = new THREE.Vector3();
   const pickupsView = new PickupsView(weapons);
   world.scene.add(pickupsView.group);
@@ -915,6 +917,74 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     (predictor?.state?.vehicle ?? 0) !== 0 && !(predictor?.vehicle && (isTank(predictor.vehicle) || isAircraft(predictor.vehicle))) && !!selfSnap && selfSnap.health > 0 && ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0 && (input.wantsScope || (input.touch.driveBy && input.touch.fire));
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
   let nextLocalShot = 0;
+  /** The last tick our own flamethrower sprayed (predicted: the fire shows the moment we press). */
+  let localFlamed = -Infinity;
+  /** Who the server says is spraying fire, and who is on fire, from the latest snapshot. */
+  let serverFlaming = new Set<number>();
+  let serverBurning = new Set<number>();
+  /** Where the fire's sounds are, from the last frame's flames. */
+  let flameSounds: RocketSound[] = [];
+  let burnSounds: RocketSound[] = [];
+  const flameNozzle = new THREE.Vector3();
+  const flameDir = new THREE.Vector3();
+  /** Where a person is drawn (their feet), if they're drawn at all: a player's avatar, or a pedestrian's, officer's or zombie's body. */
+  const drawnAt = (id: number): THREE.Vector3 | null => {
+    const avatar = avatars.get(id);
+    if (avatar) return avatar.visible ? avatar.position : null;
+    const body = pedView.drawnAs(id)?.root;
+    return body?.visible ? body.position : null;
+  };
+  /**
+   * Where a sprayer's fire goes: from their gun's nozzle at the hip into the crosshair's line (the server burns
+   * along that line, flameOrigin), to the first wall or the end of its range. Ours aims where we aim; anyone else's
+   * where their gun points. Null if they aren't drawn.
+   */
+  const flameRange = WEAPONS[Weapon.Flamethrower]!.range;
+  const stream = (id: number): { length: number; ground: number } | null => {
+    const at = drawnAt(id);
+    if (!at || !weapons.muzzle(id, flameNozzle) || !weapons.pointing(id, flameDir)) return null;
+    const mine = id === playerId ? predictor?.state : undefined;
+    const yaw = mine ? input.yaw : Math.atan2(-flameDir.x, -flameDir.z);
+    const pitch = mine ? input.pitch : Math.asin(Math.max(-1, Math.min(1, flameDir.y)));
+    const o = flameOrigin(at.x, at.y, at.z, yaw, pitch, mine ? aimHeight(mine) : AIM_HEIGHT);
+    const ray = aimRay(at.x, at.y, at.z, yaw, pitch);
+    const wall = sim.physics.raycast(o.x, o.y, o.z, ray.dx, ray.dy, ray.dz, flameRange);
+    const reach = wall?.t ?? flameRange;
+    flameDir.set(o.x + ray.dx * reach - flameNozzle.x, o.y + ray.dy * reach - flameNozzle.y, o.z + ray.dz * reach - flameNozzle.z);
+    const length = flameDir.length();
+    if (length < 0.1) return null;
+    flameDir.divideScalar(length);
+    return { length, ground: sim.physics.carGround(flameNozzle.x, flameNozzle.z).y };
+  };
+  /**
+   * This frame's fire: a stream from each flamethrower spraying (ours as predicted, everyone else's as the server
+   * says), stopped by the first wall, and flames on everyone burning. Noted for the sounds too.
+   */
+  const flames = (dt: number): void => {
+    const spraying = new Set(serverFlaming);
+    spraying.delete(playerId);
+    const mine = predictor?.state;
+    if (localTick - localFlamed <= 2 && mine && !mine.vehicle && selfSnap?.weapon === Weapon.Flamethrower) spraying.add(playerId);
+    flameSounds = [];
+    burnSounds = [];
+    for (const id of spraying) {
+      const s = stream(id);
+      if (!s || flameNozzle.distanceTo(camera.position) > 160) continue;
+      fx.flame(id, flameNozzle.x, flameNozzle.y, flameNozzle.z, flameDir.x, flameDir.y, flameDir.z, s.length, s.ground, dt, camera);
+      flameSounds.push({ id, x: flameNozzle.x, y: flameNozzle.y, z: flameNozzle.z, dx: 0, dy: 0, dz: 0 });
+    }
+    const burning = new Set<number>();
+    for (const id of serverBurning) {
+      const at = drawnAt(id);
+      if (!at || at.distanceTo(camera.position) > 120) continue;
+      burning.add(id);
+      fx.burnBody(id, at.x, at.y, at.z, dt);
+      burnSounds.push({ id, x: at.x, y: at.y + 1, z: at.z, dx: 0, dy: 0, dz: 0 });
+    }
+    fx.keepFlames(spraying, burning);
+    debug.flaming = [...spraying];
+    debug.burning = [...burning];
+  };
   /** In a tank: the local tick the main gun is loaded again (the server's clock, mirrored) and the coax's next round. */
   let cannonLoaded = 0;
   let nextCoax = 0;
@@ -1089,6 +1159,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         }
       }
       rocketsView.sync(snapshot.rockets ?? [], playerId);
+      serverFlaming = new Set(snapshot.flaming ?? []);
+      serverBurning = new Set(snapshot.burning ?? []);
       for (const b of snapshot.blasts) {
         fx.blast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
         ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
@@ -1418,6 +1490,26 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get rockets() { return rocketsView.count; },
     get rocketsServed() { return rocketsView.served; },
     get puffs() { return fx.puffs; },
+    /** Who is spraying fire and who is drawn burning this frame. */
+    flaming: [] as number[],
+    burning: [] as number[],
+    /**
+     * Sprays our flamethrower's fire locally for `seconds` (no damage), stepped in sixtieths, and sets anyone in
+     * `burning` alight for the look: for screenshots and tuning. Hold it there with fxSpeed 0.
+     */
+    flameFx: (seconds: number, burning: number[] = []) => {
+      const s = stream(playerId);
+      if (!s) return false;
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        fx.flame(playerId, flameNozzle.x, flameNozzle.y, flameNozzle.z, flameDir.x, flameDir.y, flameDir.z, s.length, s.ground, 1 / 60, camera);
+        for (const id of burning) {
+          const at = drawnAt(id);
+          if (at) fx.burnBody(id, at.x, at.y, at.z, 1 / 60);
+        }
+        fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
+      }
+      return true;
+    },
     /** Plays an explosion effect locally (no damage): for screenshots and tuning. */
     blastFx: (x: number, y: number, z: number) => fx.blast(x, y, z, camera, sim.physics.carGround(x, z).y),
     /** Slows effects down (e.g. 0.05) so a slow headless renderer can catch a fireball. */
@@ -1732,6 +1824,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         weapons.swing(playerId);
         if (selfSnap.weapon === Weapon.Fists) locomotion.get(playerId)?.punch((weapon.windup ?? 0) * TICK_DT);
         audio.swing(selfSnap.weapon, { x: me.x, y: me.y + 1.2, z: me.z }, true);
+      } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && weapon.kind === 'flame') {
+        // Fire comes out the moment we press, as the server's does, while there's fuel and we're dry.
+        if (!stanceBusy(me) && !onLedge(me) && !selfSnap.reloading && selfSnap.ammo > 0 && !inWater(me)) {
+          nextLocalShot = localTick + weapon.interval;
+          localFlamed = localTick;
+        }
       } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !stanceBusy(me) && !onLedge(me) && !selfSnap.reloading && selfSnap.ammo > 0) {
         nextLocalShot = localTick + weapon.interval;
         const aim = aimRay(me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0, aimHeight(me), (cmd.buttons & Buttons.Sights) !== 0 && sightsAtEye(selfSnap.weapon));
@@ -2421,6 +2519,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         return { id: a.id, x: a.x, y: a.y, z: a.z, vx: vel.x, vy: vel.y, vz: vel.z, throttle: power(a), nozzle: hoverSet(a) ? 1 : nozzle(a), running: !dead && (power(a) > 0 || !!v?.driver) };
       }),
       rockets: rocketsView.sounds(),
+      flames: flameSounds,
+      burning: burnSounds,
       lock: lockHud.state,
       incoming: lockHud.incoming,
       own: own && ownSnap ? { id: driving, x: own.x, y: own.y, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, wheelspin: own.wheelspin, driver: playerId, wrecked: false, health: ownSnap.health } : undefined,
@@ -2525,6 +2625,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const avatar = avatars.get(id);
       return avatar?.visible ? avatar : undefined;
     });
+    flames(frameDt * debug.fxSpeed);
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night), world.night);
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);

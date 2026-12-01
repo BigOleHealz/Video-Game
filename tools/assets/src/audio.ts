@@ -40,6 +40,8 @@ export const SOUNDS: Record<string, SoundSource> = {
   launch: { files: n('weapons', 'launch', 1), gain: 1.4 },
   /** A rocket motor in flight, a seamless loop (synthesized in-house, see assets/audio/sfx/CREDITS.md). */
   rocket: { files: n('weapons', 'rocket', 1), gain: 1.2 },
+  /** The flamethrower's roar while it sprays, a seamless loop (Nox_Sound, credited under ambience). */
+  flamethrower: { files: ['ambience/flamethrower'], gain: 1.6 },
   'bullet-flyby': { files: n('impacts', 'bullet-flyby', 6) },
   'bullet-metal': { files: n('impacts', 'bullet-metal', 4) },
   'bullet-glass': { files: n('impacts', 'bullet-glass', 3), gain: 1.2 },
