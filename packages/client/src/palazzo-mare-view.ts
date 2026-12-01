@@ -3,6 +3,7 @@ import { color, float, fract, mix, positionWorld, sin, smoothstep, uniform, floo
 import { houseAt, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PIECES, type Estate, type HouseDoor, type MareMat, type MarePiece, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, type Placement } from './interior-kit';
+import { addCourtyardStone, PalazzoCourtyardView } from './palazzo-courtyard';
 import { shadowProxy, type CasterPart } from './shadow-casters';
 
 /**
@@ -29,7 +30,9 @@ const MODELS: Record<string, { id: string; turn?: number; fit?: 'length' }> = {
     ['sofa-classic', 'armchair-classic', 'armchair-green', 'coffee-table-carved', 'console-carved', 'table-round-pedestal', 'dining-chair-tufted', 'chandelier-brass', 'bust-marble', 'vase-blue-white', 'sofa-chesterfield', 'coffee-table-modern', 'sideboard-modern', 'ottoman-leather', 'plant-potted'].map((k) => [k, { id: `props/estate/${k}` }]),
   ),
   'grand-piano': { id: 'props/casino/grand-piano', fit: 'length' },
-  'chandelier-deco': { id: 'props/casino/chandelier-deco' },
+  // The hall's huge crystal chandelier, and a small version for the rooms (the same model, thinned: see CREDITS.md).
+  'chandelier-grand': { id: 'props/estate/chandelier-grand' },
+  'chandelier-crystal': { id: 'props/estate/chandelier-crystal' },
   'planter-urn': { id: 'props/casino/planter-urn' },
   'statue-marble-amphora': { id: 'props/casino/statue-marble-amphora' },
   'lounge-sofa-green': { id: 'props/casino/lounge-sofa-green', fit: 'length' },
@@ -291,6 +294,7 @@ export class PalazzoMareView {
   private readonly leaves: DoorLeaf[] = [];
   private readonly frames: THREE.InstancedMesh;
   private readonly glass: THREE.InstancedMesh;
+  private readonly courtyard: PalazzoCourtyardView;
   private interior: Interior | null = null;
   private pending = false;
   private woken = false;
@@ -306,7 +310,7 @@ export class PalazzoMareView {
     private readonly estate: Estate,
     private readonly assets: AssetLibrary | null,
     shadowMaterial: THREE.Material | null,
-    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; balusters: boolean; textureSize: 512 | 1024 },
+    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; balusters: boolean; textureSize: 512 | 1024; lod: number; lean: boolean },
   ) {
     this.group.name = 'palazzo-mare';
     this.shell.name = 'palazzo-mare:shell';
@@ -320,6 +324,7 @@ export class PalazzoMareView {
     const balusters = new Map<MareMat, THREE.Matrix4[]>();
     const casters: CasterPart[] = [];
     for (const piece of MARE_PIECES) this.addPiece(merge, piece, balusters);
+    addCourtyardStone(merge, this.palette.of('travertine'));
     const built = merge.build(this.shell);
     this.owned.push(...built);
     for (const mesh of this.shell.children as THREE.Mesh[]) {
@@ -358,6 +363,10 @@ export class PalazzoMareView {
     } else {
       for (const c of this.shell.children) if ((c as THREE.Mesh).isMesh && !((c as THREE.Mesh).material as THREE.Material).transparent) (c as THREE.Mesh).castShadow = true;
     }
+
+    // The motor court's fountain water and statue, the topiary and the boxwood balls.
+    this.courtyard = new PalazzoCourtyardView({ shadows: opts.shadows, lod: opts.lod, lean: opts.lean, assets, night: this.palette.night });
+    this.group.add(this.courtyard.group);
 
     // Door leaves, two per doorway: bronze-and-glass outside, walnut panels inside.
     for (const door of estate.house.doors) {
@@ -773,6 +782,7 @@ export class PalazzoMareView {
         g.traverse((o) => {
           const mesh = o as THREE.Mesh;
           if (mesh.isMesh) {
+            if (g.name.includes('chandelier')) glowChandelier(mesh.material as THREE.MeshStandardMaterial);
             mesh.castShadow = this.opts.shadows;
             mesh.receiveShadow = true;
           }
@@ -807,11 +817,37 @@ export class PalazzoMareView {
 
   dispose(): void {
     this.disposed = true;
+    this.courtyard.dispose();
     if (this.interior) this.free(this.interior);
     this.interior = null;
     for (const o of this.owned) o.dispose();
     this.group.removeFromParent();
   }
+}
+
+/**
+ * Chandelier materials: the crystals read as clear, bright glass and the gilt arms catch a warm glow. The glow is
+ * emissive only (the interior's one point light does the lighting), so the chandeliers cost no lights or shadows.
+ */
+function glowChandelier(m: THREE.MeshStandardMaterial): void {
+  if (!m || m.userData['chandelierGlow']) return;
+  m.userData['chandelierGlow'] = true;
+  if (/glass/i.test(m.name)) {
+    m.color.set(0xffffff);
+    m.emissive.set(0xfff0d2);
+    m.emissiveIntensity = 1.2;
+    m.metalness = 0;
+    m.roughness = 0.08;
+    m.transparent = false;
+    m.opacity = 1;
+    (m as THREE.MeshPhysicalMaterial).transmission = 0;
+  } else {
+    m.emissive.set(0xa87020);
+    m.emissiveIntensity = 0.5;
+    m.metalness = 0.9;
+    m.roughness = 0.3;
+  }
+  m.needsUpdate = true;
 }
 
 /** Distance in the floor plane from (x, z) to a rect (0 inside). */

@@ -192,6 +192,8 @@ export interface CarState {
   speed?: number;
   lateral?: number;
   wheelspin?: number | undefined;
+  /** What the tyres are on: sand and grass throw dust, not smoke. */
+  surface?: 'hard' | 'sand' | 'grass' | undefined;
   /** Tyres shot out (shared tyres.ts Wheel bits). */
   flats?: number | undefined;
   /** A boat: no tyres to smoke and no wheels to throw spray (its wake and bow wave are marine.ts's). */
@@ -260,6 +262,8 @@ export class Effects {
   private map = puffAtlas();
   private fire: PuffLayer;
   private smoke: PuffLayer;
+  /** Flares' smoke trails: long-lived and many, so a layer of their own that never eats an explosion's smoke. */
+  private trails: PuffLayer;
   private sparks: SparkLayer;
   private debris: DebrisLayer;
   private shock: MarkLayer;
@@ -297,18 +301,19 @@ export class Effects {
   constructor(private detail: number, withLight: boolean, soft = false) {
     this.fire = new PuffLayer(this.geometry, this.map, Math.round(300 * detail), true, true, soft);
     this.smoke = new PuffLayer(this.geometry, this.map, Math.round(260 * detail), false, false, soft);
+    this.trails = new PuffLayer(this.geometry, this.map, Math.round(640 * detail), false, false, soft);
     this.sparks = new SparkLayer(Math.round(96 * detail));
     this.debris = new DebrisLayer(Math.round(40 * detail));
     this.shock = new MarkLayer('shock', 6);
     this.scorch = new MarkLayer('scorch', 16);
-    this.group.add(this.scorch.mesh, this.smoke.mesh, this.fire.mesh, this.shock.mesh, this.sparks.mesh, this.debris.mesh);
+    this.group.add(this.scorch.mesh, this.smoke.mesh, this.trails.mesh, this.fire.mesh, this.shock.mesh, this.sparks.mesh, this.debris.mesh);
     this.group.name = 'fx';
     this.light = withLight ? new THREE.PointLight(0xffa04a, 0.001, 60, 1.6) : null;
     if (this.light) this.group.add(this.light);
   }
 
   get puffs(): number {
-    return this.fire.active + this.smoke.active;
+    return this.fire.active + this.smoke.active + this.trails.active;
   }
 
   private r(): number {
@@ -489,6 +494,43 @@ export class Effects {
       s.c1.set(0xb4afa6);
       s.floor = -30;
     }
+  }
+
+  /**
+   * A burning flare at (x, y, z), `age` seconds alight (flares.ts burns them FLARE_BURN s): a flickering white-hot core
+   * inside a warm halo, one frame's worth (call it every frame). It flares up as it lights and shrinks as it burns out.
+   */
+  flareCore(x: number, y: number, z: number, age: number, burn: number): void {
+    const light = Math.min(1, age / 0.12) * Math.min(1, (burn - age) / 0.6);
+    if (light <= 0.02) return;
+    const flicker = 0.85 + 0.3 * this.r();
+    // Brighter than white (HDR): the tone mapping keeps it a blinding white where a plain white puff reads grey.
+    const core = this.fire.spawn();
+    Object.assign(core, { x, y, z, vx: 0, vy: 0, vz: 0, life: 0.05, s0: 1.8 * flicker * light, s1: 1.4 * light, alpha: 1, lift: 0, drag: 0, spin: 4 });
+    core.c0.setRGB(5, 5, 4.6);
+    core.c1.setRGB(4, 3.8, 3.2);
+    core.floor = -30;
+    const halo = this.fire.spawn();
+    Object.assign(halo, { x, y, z, vx: 0, vy: 0, vz: 0, life: 0.05, s0: 4.2 * flicker * light, s1: 3.4 * light, alpha: 0.4, lift: 0, drag: 0, spin: -2 });
+    halo.c0.setRGB(2.4, 1.9, 1.1);
+    halo.c1.setRGB(2.2, 1.5, 0.7);
+    halo.floor = -30;
+  }
+
+  /** One puff of a flare's thick white smoke trail at (x, y, z), left drifting with a little of the flare's velocity. */
+  flareSmoke(x: number, y: number, z: number, vx: number, vy: number, vz: number): void {
+    const s = this.trails.spawn();
+    Object.assign(s, { x: x + (this.r() - 0.5) * 0.3, y: y + (this.r() - 0.5) * 0.3, z: z + (this.r() - 0.5) * 0.3, vx: vx * 0.06 + (this.r() - 0.5) * 0.5, vy: vy * 0.06 + 0.25 + this.r() * 0.3, vz: vz * 0.06 + (this.r() - 0.5) * 0.5, life: 3.5 + this.r() * 2, s0: 2.1, s1: 5 + this.r() * 1.8, alpha: 0.85, lift: 0.1, drag: 0.9, spin: (this.r() - 0.5) * 0.5 });
+    // Brighter than the puffs' shaded texture alone: magnesium smoke is a dense, sunlit white.
+    s.c0.setRGB(1.55, 1.55, 1.5);
+    s.c1.setRGB(1.3, 1.29, 1.25);
+    s.e1 = 0.5;
+    s.floor = -30;
+  }
+
+  /** How far apart (m) a flare lays its smoke puffs: further on the low tier. */
+  get flareSmokeStep(): number {
+    return 2 / Math.min(1, this.detail);
   }
 
   /**
@@ -870,6 +912,66 @@ export class Effects {
     }
   }
 
+  /**
+   * A jet ski under way: the rooster tail thrown up and back from its jet and two fans of spray off the bow, all
+   * growing with speed. Airborne, the jet still throws it (a thinner stream) until she lands.
+   */
+  jetSpray(e: { id: number; x: number; y: number; z: number; yaw: number; speed: number; air: boolean }, dt: number): void {
+    const pace = Math.min(1, Math.abs(e.speed) / 36);
+    if (pace < 0.12) return;
+    const key = -1_000_000 - e.id;
+    let acc = (this.wet.get(key) ?? 0) + (70 * pace * pace + 10 * pace) * (e.air ? 0.5 : 1) * this.detail * dt;
+    const n = Math.floor(acc);
+    acc -= n;
+    this.wet.set(key, acc);
+    const [fx, fz] = [-Math.sin(e.yaw), -Math.cos(e.yaw)];
+    const [rx, rz] = [Math.cos(e.yaw), -Math.sin(e.yaw)];
+    for (let i = 0; i < n; i++) {
+      const tail = i % 3 !== 0;
+      const side = this.r() < 0.5 ? -1 : 1;
+      const s = this.smoke.spawn();
+      if (tail) {
+        // From the stern, up and back, with the hull's own speed carried along.
+        const back = 3 + this.r() * 4 * pace;
+        const spread = (this.r() - 0.5) * 1.6;
+        Object.assign(s, {
+          x: e.x - fx * 1.45 + rx * spread * 0.2, y: e.y + 0.3, z: e.z - fz * 1.45 + rz * spread * 0.2,
+          vx: fx * e.speed * 0.55 - fx * back + rx * spread, vy: 2.8 + this.r() * 3.6 * pace, vz: fz * e.speed * 0.55 - fz * back + rz * spread,
+          life: 0.5 + this.r() * 0.5, s0: 0.3, s1: 1 + this.r() * 0.8, alpha: 0.95, lift: -9.8, drag: 0.9, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
+        });
+      } else {
+        // The bow's fans: out to the side and back as she shoulders the water.
+        Object.assign(s, {
+          x: e.x + fx * 1.1 + rx * side * 0.35, y: e.y + 0.2, z: e.z + fz * 1.1 + rz * side * 0.35,
+          vx: fx * e.speed * 0.6 + rx * side * (2 + this.r() * 3 * pace), vy: 1.2 + this.r() * 2 * pace, vz: fz * e.speed * 0.6 + rz * side * (2 + this.r() * 3 * pace),
+          life: 0.4 + this.r() * 0.35, s0: 0.2, s1: 0.7 + this.r() * 0.5, alpha: 0.9, lift: -9.8, drag: 1.4, spin: 0, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
+        });
+      }
+      s.c0.set(0xf4f8fa);
+      s.c1.set(0xdce6ec);
+    }
+  }
+
+  /** A hull coming down hard (`impact` m/s closing speed): a wall of white water to both sides and ahead, a ring spreading out. */
+  hullLanding(e: { x: number; z: number; yaw: number; speed: number; impact: number }): void {
+    const power = Math.min(1, e.impact / 4);
+    const [fx, fz] = [-Math.sin(e.yaw), -Math.cos(e.yaw)];
+    const [rx, rz] = [Math.cos(e.yaw), -Math.sin(e.yaw)];
+    for (let i = 0, n = this.count(12 + 26 * power); i < n; i++) {
+      const side = i % 2 ? 1 : -1;
+      const out = 2 + this.r() * 4 * (0.5 + power);
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: e.x + rx * side * 0.4 + fx * (this.r() - 0.3) * 1.5, y: WATER_LEVEL + 0.1, z: e.z + rz * side * 0.4 + fz * (this.r() - 0.3) * 1.5,
+        vx: rx * side * out + fx * e.speed * 0.5, vy: 2 + this.r() * 4 * (0.6 + power), vz: rz * side * out + fz * e.speed * 0.5,
+        life: 0.7 + this.r() * 0.7, s0: 0.4, s1: 1.2 + this.r() * 1.2 * (0.5 + power), alpha: 0.95, lift: -9.8, drag: 0.8, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
+      });
+      s.c0.set(0xf4f8fa);
+      s.c1.set(0xdce6ec);
+    }
+    this.shock.spawn(e.x, WATER_LEVEL + 0.05, e.z, 1, 2 + 2.5 * power, 0.4, 0.4, true, 0);
+  }
+
   /** Air let go by a sinking hull at (x, y, z), spread across `width`: bubbles that rise to the surface. */
   bubbles(x: number, y: number, z: number, n: number, width: number): void {
     for (let i = 0, m = this.count(n); i < m; i++) {
@@ -917,8 +1019,9 @@ export class Effects {
         drag: 1.4,
         spin: (this.r() - 0.5) * 0.8,
       });
-      s.c0.set(0xd8d6d2);
-      s.c1.set(0xeceae6);
+      // Sand and grass throw dust (tan or earth), a little lower and quicker to settle than smoke.
+      if (c.surface === 'sand') { s.c0.set(0xd9c79a); s.c1.set(0xe8dbb8); } else if (c.surface === 'grass') { s.c0.set(0x7a6a4c); s.c1.set(0x9a8c6c); } else { s.c0.set(0xd8d6d2); s.c1.set(0xeceae6); }
+      if (c.surface === 'sand' || c.surface === 'grass') { s.life *= 0.6; s.alpha *= 0.8; }
     }
     this.tyreEmit.set(c.id, acc);
   }
@@ -999,6 +1102,7 @@ export class Effects {
     // The night exposure is about half again the day's (world.ts): flames would wash out pale, so they dim to match.
     this.fire.update(dt, camera, 1.7 / (1 + 0.47 * night));
     this.smoke.update(dt, camera, tint);
+    this.trails.update(dt, camera, tint);
     this.sparks.update(dt, camera);
     this.debris.update(dt);
     this.shock.update(dt, camera, tint);
@@ -1181,6 +1285,7 @@ export class Effects {
   dispose(): void {
     this.fire.dispose();
     this.smoke.dispose();
+    this.trails.dispose();
     this.sparks.dispose();
     this.debris.dispose();
     this.shock.dispose();

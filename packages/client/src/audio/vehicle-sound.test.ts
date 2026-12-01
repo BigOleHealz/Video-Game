@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boatEngine, engineState, hullWash, squealLevel, tankEngine, trafficEngine, tyreLevel } from './vehicle-sound';
+import { boatEngine, jetskiEngine, jetskiRev, engineState, hullWash, squealLevel, squealOn, tankEngine, trafficEngine, tyreLevel } from './vehicle-sound';
 
 describe('engineState', () => {
   it('idles when occupied and stopped, and is silent when empty', () => {
@@ -96,5 +96,44 @@ describe('tank engine', () => {
     expect(cruising.level).toBeGreaterThan(idle.level);
     expect(pivot.rate).toBeGreaterThan(idle.rate + 0.2);
     expect(tankEngine(0, 0, false).level).toBe(0);
+  });
+});
+
+describe('jet ski engine', () => {
+  it('idles at rest at the helm, and is silent empty', () => {
+    expect(jetskiRev(0, 0, true)).toBeGreaterThanOrEqual(0.1 - 1e-9);
+    expect(jetskiRev(0, 0, false)).toBe(0);
+    const e = jetskiEngine(jetskiRev(0, 0, true));
+    expect(e.idle).toBeGreaterThan(0.9);
+    expect(e.hard).toBe(0);
+  });
+  it('revs ahead of the speed in a launch, and drops straight back off the throttle', () => {
+    expect(jetskiRev(0.1, 8, true)).toBeGreaterThan(0.6);
+    expect(jetskiRev(0.8, -4, true)).toBeLessThan(0.25);
+  });
+  it('crossfades idle to run to hard, and climbs in pitch with the revs', () => {
+    const lo = jetskiEngine(0.1);
+    const mid = jetskiEngine(0.5);
+    const hi = jetskiEngine(1);
+    expect(lo.idle).toBeGreaterThan(mid.idle);
+    expect(mid.run).toBeGreaterThan(lo.run);
+    expect(hi.hard).toBeGreaterThan(0.95);
+    expect(hi.run).toBeLessThan(0.05);
+    expect(lo.rate).toBeLessThan(mid.rate);
+    expect(mid.rate).toBeLessThan(hi.rate);
+    expect(hi.level).toBeGreaterThan(lo.level);
+  });
+  it('screams in the air', () => {
+    expect(jetskiRev(0.6, 0, true, true)).toBeGreaterThan(0.9);
+  });
+});
+
+describe('squealOn', () => {
+  it('screeches in a slide on paving but is silent on sand and grass', () => {
+    expect(squealOn('hard', 6, 20)).toBeGreaterThan(0.5);
+    expect(squealOn(undefined, 6, 20)).toBeGreaterThan(0.5);
+    expect(squealOn('sand', 6, 20)).toBe(0);
+    expect(squealOn('grass', 6, 20, 1)).toBe(0);
+    expect(squealOn('hard', 0, 0, 1)).toBe(1);
   });
 });

@@ -144,6 +144,8 @@ export const Buttons = {
    * goes through the gun's sights, shots leave from the eye (combat.aimRay) and the walk slows to ADS_SPEED.
    */
   Sights: 1 << 13,
+  /** Edge event: X (or the touch FLARE button) went down. Flying, it dispenses a salvo of flares (flares.ts). */
+  Flare: 1 << 14,
 } as const;
 
 /** Top speed (m/s) aiming down the sights: a steady walk, so the sights don't bounce about. Sprinting is ignored. */

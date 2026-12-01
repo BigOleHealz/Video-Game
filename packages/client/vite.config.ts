@@ -1,7 +1,7 @@
 import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { brotliCompressSync, constants } from 'node:zlib';
-import { defineConfig, type Plugin } from 'vite';
+import { build, defineConfig, type Plugin } from 'vite';
 
 const root = import.meta.dirname;
 const basisDir = resolve(root, 'node_modules/three/examples/jsm/libs/basis');
@@ -57,8 +57,57 @@ function brotli(): Plugin {
   };
 }
 
+/** The opt-in asset cache's worker (src/offline/sw.ts), bundled on its own into one classic script. */
+async function bundleWorker(): Promise<string> {
+  const out = await build({
+    configFile: false,
+    logLevel: 'warn',
+    build: {
+      write: false,
+      target: 'es2022',
+      minify: true,
+      lib: { entry: resolve(root, 'src/offline/sw.ts'), formats: ['iife'], name: 'offlineWorker', fileName: () => 'offline-sw.js' },
+    },
+  });
+  const outputs = (Array.isArray(out) ? out : [out]) as { output: { type: string; code?: string }[] }[];
+  const chunk = outputs[0]?.output.find((o) => o.type === 'chunk');
+  if (!chunk?.code) throw new Error('offline worker did not build');
+  return chunk.code;
+}
+
+/**
+ * `/offline-sw.js` (the worker, unhashed so browsers find its updates) and `/offline-bundle.json` (every file this
+ * build wrote, so the worker can drop an older build's files). Both are revalidated on each load (server static.ts:
+ * not under an immutable prefix).
+ */
+function offlineWorker(): Plugin {
+  let code: Promise<string> | null = null;
+  return {
+    name: 'game-offline-worker',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.split('?')[0] !== '/offline-sw.js') return next();
+        bundleWorker().then((js) => {
+          res.setHeader('content-type', 'text/javascript');
+          res.setHeader('cache-control', 'no-cache');
+          res.end(js);
+        }, next);
+      });
+    },
+    buildStart() {
+      code = null;
+    },
+    async generateBundle(_options, bundle) {
+      code ??= bundleWorker();
+      const files = Object.keys(bundle).filter((f) => f.startsWith('assets/'));
+      this.emitFile({ type: 'asset', fileName: 'offline-sw.js', source: await code });
+      this.emitFile({ type: 'asset', fileName: 'offline-bundle.json', source: JSON.stringify(files) });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [staticDirs(), brotli()],
+  plugins: [staticDirs(), brotli(), offlineWorker()],
   server: {
     port: 5173,
     proxy: { '/ws': { target: 'ws://127.0.0.1:8787', ws: true }, '/api': { target: 'http://127.0.0.1:8787' } },
