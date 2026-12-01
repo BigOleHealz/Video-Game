@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes } from 'node:crypto';
-import { CITY_WITH_BASE, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type BirdStateMessage, type PropStateMessage } from '@game/shared';
+import { CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type BirdStateMessage, type PropStateMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { Room } from './room';
@@ -54,6 +54,10 @@ export interface GameServerOptions {
   pedAt?: { x: number; z: number; yaw: number } | undefined;
   /** Where guns come from (shared combat.ts). Testing, the default, starts everyone armed; street starts them with a bat. */
   armory?: Armory | undefined;
+  /** Real seconds per in-game day (DAY_MINUTES; default 48 minutes). 0 stops the clock. */
+  dayLength?: number | undefined;
+  /** Every room starts at this hour (DAY_START_HOUR). Default: the hour a wall-clock-driven day shows now, so every room and every instance after a deploy share one sky. */
+  dayStartHour?: number | undefined;
   /** Directory holding the built client. When set, the server also serves the page and assets. */
   staticDir?: string | undefined;
 }
@@ -94,9 +98,12 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   await initPhysics();
   const clock = options.clock ?? systemClock;
   const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.pedAt ? { pedAt: options.pedAt } : {}), ...(options.armory ? { armory: options.armory } : {}) };
+  const dayLength = options.dayLength ?? DAY_LENGTH_S;
+  // Server-side, at room creation only (never in the tick): a room made now picks up where the shared sky is.
+  const dayClockNow = (): DayClock => wireDayClock({ length: dayLength, start: options.dayStartHour ?? hourOfEpoch(Date.now(), dayLength) });
   const rooms = new RoomManager(
     // Zombie Survival is the same living city (pedestrians, traffic, police) with an outbreak on top.
-    (_index, mode) => new Room(mode === 'military' ? CITY_WITH_BASE : undefined, { ...roomOptions, mode, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),
+    (_index, mode) => new Room(mode === 'military' ? CITY_WITH_BASE : undefined, { ...roomOptions, mode, day: dayClockNow(), ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),
     {
       capacity: options.roomCapacity ?? DEFAULT_ROOM_OPTIONS.capacity,
       maxRooms: options.maxRooms ?? DEFAULT_ROOM_OPTIONS.maxRooms,
@@ -238,7 +245,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     }
     rooms.touch(slot);
     if (!loop.running) loop.start();
-    ws.send(encode({ type: MessageType.Hello, playerId: id, tick: room.tick, room: slot.id, roomName: slot.name, mode: slot.mode, capacity: rooms.options.capacity, resume: token, resumed }));
+    ws.send(encode({ type: MessageType.Hello, playerId: id, tick: room.tick, room: slot.id, roomName: slot.name, mode: slot.mode, capacity: rooms.options.capacity, resume: token, resumed, day: room.day }));
     const rides = room.skatePark?.takeRides(true);
     if (rides) ws.send(encode({ type: MessageType.Rides, rides }));
     // Send a baseline at once so the joiner doesn't wait for the next snapshot.
