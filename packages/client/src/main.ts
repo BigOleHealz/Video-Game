@@ -89,6 +89,7 @@ import { AircraftView, type AircraftPose } from './aircraft-view';
 import { LockHud } from './lock-hud';
 import { ArmorView, type ArmorPose } from './armor-view';
 import { TankRide } from './tank-ride';
+import { CrushView } from './crush-view';
 import { PoliceLights } from './police-lights';
 import { CarLights } from './car-lights';
 import { ADS_TIME, CARBINE_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, Weapons } from './weapons';
@@ -747,6 +748,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const armorPoses: ArmorPose[] = [];
   /** Tanks climb onto the cars they crush: their drawn hull rides up over the flattened shells. */
   const tankRide = new TankRide();
+  /** Cars a tank went over cave in where its tracks and belly pass (eased, and stamped at once under a drawn tank). */
+  const crushView = new CrushView();
   let helis: HeliSnapshot[] = [];
   /** The helicopters as the last snapshot had them, with its tick (for tests that compare two clients). */
   let heliSnap: { tick: number; helis: HeliSnapshot[] } = { tick: 0, helis: [] };
@@ -2050,7 +2053,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         armorPoses.push({ id: v.id, model: v.model ?? 0, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, speed: v.speed, spin: v.spin, wheel: wheelAngle(v), wrecked: v.wrecked, ...(v.turret !== undefined ? { turret: v.turret } : {}), ...(v.gun !== undefined ? { gun: v.gun } : {}) });
         continue;
       }
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, ...(v.crushed ? { crushed: true } : {}), driven: !!v.driver, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}), ...(v.glass ? { glass: v.glass } : {}), ...(v.slumped ? { slumped: true } : {}), ...debug.carPose[v.id] });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, ...(v.crushed ? { crushed: true, crush: v.crush ?? 0 } : {}), driven: !!v.driver, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}), ...(v.glass ? { glass: v.glass } : {}), ...(v.slumped ? { slumped: true } : {}), ...debug.carPose[v.id] });
     }
     for (const c of debug.extraCars) carPoses.push(c);
     for (const id of fxSeen) if (!seenCars.has(id)) {
@@ -2696,6 +2699,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       own: own && ownSnap ? { id: driving, x: own.x, y: own.y, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, wheelspin: own.wheelspin, driver: playerId, wrecked: false, health: ownSnap.health, spin: own.spin, ...(own.model !== undefined ? { model: own.model } : {}) } : undefined,
     });
     for (const list of fleetCars) list.length = 0;
+    crushView.update(carPoses, armorPoses, frameDt);
     // Low draws only the nearest few cars in view, so busy traffic can't push the frame over its triangle budget.
     carView.setCamera(camera);
     const seatedCars = new Set<CarPose>();

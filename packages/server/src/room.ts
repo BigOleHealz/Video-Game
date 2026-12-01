@@ -672,7 +672,7 @@ export class Room {
   /** A tank rolled onto car `v`: a cruiser's crew go with it (they're inside), then combat squashes it flat. */
   private crushCar(v: VehicleState, tank: VehicleState): void {
     if (v.police && !v.wrecked && this.pursuit.cruisers.has(v.id)) this.pursuit.takeCrew(v.id);
-    if (this.combat.crush(v, this.tick, tank.driver)) this.sim.syncFlat(v);
+    if (this.combat.crush(v, this.tick, tank.driver, tank)) this.sim.syncFlat(v);
   }
 
   /** Traffic drivers abandon a burning car and run. */
@@ -797,7 +797,7 @@ export class Room {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
-      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, ...(v.crushed ? { crushed: true } : {}), occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, ...(v.wheelspin ? { wheelspin: v.wheelspin } : {}), fuel: fuelOf(v),
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, ...(v.crushed ? { crushed: true, crush: v.crush ?? 0 } : {}), occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, ...(v.wheelspin ? { wheelspin: v.wheelspin } : {}), fuel: fuelOf(v),
       ...(v.model ? { model: v.model } : {}),
       ...(v.dents ? { dents: v.dents } : {}),
       ...(v.flats ? { flats: v.flats } : {}),

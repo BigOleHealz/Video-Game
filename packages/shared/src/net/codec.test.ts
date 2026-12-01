@@ -250,12 +250,14 @@ describe('codec', () => {
 
   it('round-trips a car crushed under a tank beside its fuel and flat tyres', () => {
     const car = { id: 1, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 0, wrecked: true, occupant: 0, police: false, siren: false, fuel: 100 };
-    const vehicles = [car, { ...car, id: 2, crushed: true, flats: 15, fuel: 0 }, { ...car, id: 3, crushed: true, fuel: 100 }];
+    const vehicles = [car, { ...car, id: 2, crushed: true, flats: 15, fuel: 0, crush: 2 ** 47 + 2 ** 30 + 9 }, { ...car, id: 3, crushed: true, fuel: 100 }];
     const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles, chunks: [], shots: [], blasts: [], peds: [] }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     expect(decoded.vehicles.map((v) => v.crushed)).toEqual([undefined, true, true]);
     expect(decoded.vehicles.map((v) => v.flats)).toEqual([undefined, 15, undefined]);
     expect(decoded.vehicles.map((v) => v.fuel)).toEqual([100, 0, 100]);
+    // Where the tank went over it: all 48 bits of the grid.
+    expect(decoded.vehicles.map((v) => v.crush)).toEqual([undefined, 2 ** 47 + 2 ** 30 + 9, undefined]);
   });
 
   it('round-trips a player\'s aim pitch to under a degree, and leaves level aim off', () => {
