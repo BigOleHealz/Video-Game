@@ -9,12 +9,6 @@ export type TiltGround = (x: number, z: number, yaw: number) => { pitch: number;
  * quick enough that a ramp's grade reads at once, soft enough that a landing settles instead of snapping flat.
  */
 const GROUND_RATE = 16;
-/**
- * In the air nothing turns the car but its own momentum: it leaves at the ramp's angle and rotates slowly (rad/s,
- * critically damped) toward the way it is travelling, nose up off the leaf, nose down as it falls. Slow enough that
- * the angle it took off with carries through most of a short jump.
- */
-const AIR_RATE = 3;
 /** Longer frames than this (s) are taken as this: a hitch shouldn't fling the body round. */
 const MAX_DT = 0.1;
 
@@ -23,6 +17,11 @@ interface Attitude {
   roll: number;
   pitchRate: number;
   rollRate: number;
+  /** Whether the body was free (in the air, or thrown off its wheels) last frame. */
+  free: boolean;
+  /** The body's own pitch and roll last frame (the simulation's: nose down and right side down positive). */
+  bodyPitch: number;
+  bodyRoll: number;
 }
 
 /** One step of a critically damped spring at `rate` toward `target`, exact for a constant target. */
@@ -34,10 +33,10 @@ function spring(value: number, velocity: number, target: number, rate: number, d
 }
 
 /**
- * Each drawn car's body tilt from the road and from the air. Drawn straight from the road under it, a car flying off
- * a raised drawbridge leaf took every surface it passed over: nose up off the leaf, level over the gap, nose down
- * over the far leaf while still climbing, then level again over the crest. Here it carries the angle it left with and
- * turns gently in flight, then settles onto the road when it lands. Client-only: the simulation's box never tilts.
+ * Each drawn car's body tilt from the road. On its wheels the simulation's pitch and roll are the suspension's, over
+ * the road's own slope, which this eases the body onto. In the air (off a raised drawbridge leaf) and when thrown,
+ * the simulation flies the car as a rigid body with its own attitude, so the road under it plays no part: drawn from
+ * the road, a car over the gap would take every surface it passed over.
  */
 export class AirTilt {
   private states = new Map<number, Attitude>();
@@ -58,29 +57,30 @@ export class AirTilt {
   }
 
   private step(car: CarPose, dt: number): { pitch: number; roll: number } {
-    // Thrown off its wheels, the body's own pitch and roll are the whole of its attitude.
-    if (offWheels({ pitch: car.pitch ?? 0, roll: car.roll ?? 0 })) {
-      this.states.set(car.id, { pitch: 0, roll: 0, pitchRate: 0, rollRate: 0 });
-      return { pitch: 0, roll: 0 };
-    }
     const road = this.ground(car.x, car.z, car.yaw);
+    const bodyPitch = car.pitch ?? 0;
+    const bodyRoll = car.roll ?? 0;
+    // In the air, or thrown off its wheels, the body's own pitch and roll (the simulation's rigid body) are the whole of
+    // its attitude; on its wheels they're the suspension's, over the road's tilt.
+    const free = car.vy !== undefined || offWheels({ pitch: bodyPitch, roll: bodyRoll });
     let s = this.states.get(car.id);
     if (!s) {
-      s = { pitch: road.pitch, roll: road.roll, pitchRate: 0, rollRate: 0 };
+      s = { pitch: free ? 0 : road.pitch, roll: free ? 0 : road.roll, pitchRate: 0, rollRate: 0, free, bodyPitch, bodyRoll };
       this.states.set(car.id, s);
       return { pitch: s.pitch, roll: s.roll };
     }
-    // In the air (the simulation says so: its vertical speed is set only then), the nose follows the flight path,
-    // slowly; backwards, the tail does.
-    if (car.vy !== undefined) {
-      const speed = car.speed ?? 0;
-      const path = Math.atan2(car.vy, Math.max(Math.abs(speed), 1)) * (speed < 0 ? -1 : 1);
-      [s.pitch, s.pitchRate] = spring(s.pitch, s.pitchRate, path, AIR_RATE, dt);
-      [s.roll, s.rollRate] = spring(s.roll, s.rollRate, 0, AIR_RATE, dt);
-    } else {
-      [s.pitch, s.pitchRate] = spring(s.pitch, s.pitchRate, road.pitch, GROUND_RATE, dt);
-      [s.roll, s.rollRate] = spring(s.roll, s.rollRate, road.roll, GROUND_RATE, dt);
+    if (s.free !== free) {
+      // Taking off or landing the simulation's pitch changes meaning, not the body's attitude: carry what was drawn
+      // over as this frame's tilt, and ease from there (to nothing in the air, to the road's tilt on it). Off a raised
+      // leaf the body leaves a little flatter than the leaf; this turns it there over a few frames, not in one.
+      s.pitch = s.pitch - s.bodyPitch + bodyPitch;
+      s.roll = s.roll - s.bodyRoll + bodyRoll;
+      s.free = free;
     }
+    s.bodyPitch = bodyPitch;
+    s.bodyRoll = bodyRoll;
+    [s.pitch, s.pitchRate] = spring(s.pitch, s.pitchRate, free ? 0 : road.pitch, GROUND_RATE, dt);
+    [s.roll, s.rollRate] = spring(s.roll, s.rollRate, free ? 0 : road.roll, GROUND_RATE, dt);
     return { pitch: s.pitch, roll: s.roll };
   }
 }

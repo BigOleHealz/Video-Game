@@ -81,6 +81,16 @@ export class SnapshotBuffer {
         else if (eb) v.yaw = eb.yaw;
         continue;
       }
+      // Taking off or landing, the pitch changes meaning (the road's tilt plus the springs', or the body's own in the
+      // air), not the drawn attitude: step across it rather than blend through a dip.
+      if ((ea.vy !== undefined) !== (v.vy !== undefined)) {
+        if (t < 0.5) {
+          Object.assign(v, { pitch: ea.pitch, roll: ea.roll });
+          if (ea.vy !== undefined) v.vy = ea.vy;
+          else delete v.vy;
+        }
+        continue;
+      }
       v.pitch = lerpAngle(ea.pitch, v.pitch, t);
       v.roll = lerpAngle(ea.roll, v.roll, t);
       // A tank's turret turns smoothly too (the short way round), and its gun elevates.

@@ -602,6 +602,18 @@ export class GameAudio {
     this.play('metal-hit', at, PROFILES.impact, { level: 0.25, rate: 1.3 });
   }
 
+  /**
+   * A car landing on its wheels: the bodywork's thump on the springs, and past about 9 m/s the floor striking the road.
+   * `impact` is how fast it came down (m/s).
+   */
+  carLanding(at: { x: number; y?: number; z: number }, impact: number): void {
+    if (!this.listener) return;
+    const hard = Math.max(0, Math.min(1, (impact - 5) / 10));
+    this.play('bat-hit', at, PROFILES.impact, { level: 0.5 + 0.6 * hard, rate: 0.4 });
+    this.play('metal-hit', at, PROFILES.impact, { level: 0.15 + 0.35 * hard, rate: 0.6 });
+    if (impact > 9) this.play('crash', at, PROFILES.impact, { level: 0.25 + 0.5 * hard, rate: 1.15 });
+  }
+
   /** A wheel rolling over a body: a dull, heavy thump, louder the faster the car (once per axle: thump-thump). */
   bodyBump(at: { x: number; y?: number; z: number }, speed: number): void {
     if (!this.listener) return;
