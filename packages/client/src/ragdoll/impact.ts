@@ -1,4 +1,4 @@
-import { BLAST_RADIUS, CHEETAH, RUNOVER_SPEED } from '@game/shared';
+import { BLAST_RADIUS, CHEETAH, PERSON_RADIUS, RUNOVER_SPEED, carFootprintExit } from '@game/shared';
 
 /** What threw someone down, worked out on the client from the events and cars around them. */
 export type Impact =
@@ -13,7 +13,64 @@ export type Impact =
 
 export interface ShotRecord { tick: number; target: number; from: readonly [number, number, number]; to: readonly [number, number, number]; head: boolean }
 export interface BlastRecord { tick: number; x: number; y: number; z: number }
-export interface CarPoseLite { x: number; z: number; yaw: number; speed: number }
+export interface CarPoseLite {
+  x: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  /** Where its wheels stand, when known: someone a deck above or below it isn't touching it. */
+  y?: number;
+  /** A wreck hurts nobody it rolls through. */
+  wrecked?: boolean;
+}
+
+/** Height apart (m) past which a person and a car are on different levels (a bridge over a road). */
+const LEVEL_APART = 1.5;
+/** Past this on either axis from a car's centre, nobody is near its footprint: the cheap test before the real one. */
+const NEAR = CHEETAH.halfLength + 1;
+
+/**
+ * A car moving fast enough to knock someone down (as the server's run-over test does) touching someone standing at
+ * (x, y, z), as the two are drawn this frame: the hit, or null. The server says so a few frames later; telling it from
+ * the drawn poses lets the body go down where the bumper meets it rather than after the car has driven into them.
+ */
+export function carContact(cars: readonly (CarPoseLite & { id?: number })[], x: number, y: number, z: number): Extract<Impact, { kind: 'car' }> | null {
+  for (const c of cars) {
+    if (c.wrecked || Math.abs(c.speed) < RUNOVER_SPEED || Math.abs(x - c.x) > NEAR || Math.abs(z - c.z) > NEAR) continue;
+    if (c.y !== undefined && Math.abs(y - c.y) > LEVEL_APART) continue;
+    if (!carFootprintExit(c, x, z, PERSON_RADIUS)) continue;
+    return { kind: 'car', vx: -Math.sin(c.yaw) * c.speed, vz: -Math.cos(c.yaw) * c.speed, car: c.id };
+  }
+  return null;
+}
+
+/**
+ * Where someone at (x, z) the car hit should start falling from: moved out of its body to its bumper (or the side
+ * they were nearer), so the fall starts at the contact point and the car's body carries them over the bonnet instead
+ * of passing through them. (x, z) unchanged when they're already clear of it.
+ */
+export function contactPoint(c: CarPoseLite, x: number, z: number): { x: number; z: number } {
+  const out = carFootprintExit(c, x, z, PERSON_RADIUS);
+  return out ? { x: x + out.x, z: z + out.z } : { x, z };
+}
+
+/**
+ * Someone standing drawn inside a car (the car drawn ahead of where the server has them, or stopped on them): how far
+ * to move them so they're drawn against its side instead. Only for drawing; the server eases them out itself.
+ */
+export function standClear(cars: readonly CarPoseLite[], x: number, y: number, z: number): { x: number; z: number } | null {
+  let ox = 0;
+  let oz = 0;
+  for (const c of cars) {
+    if (Math.abs(x - c.x) > NEAR || Math.abs(z - c.z) > NEAR) continue;
+    if (c.y !== undefined && Math.abs(y - c.y) > LEVEL_APART) continue;
+    const out = carFootprintExit(c, x + ox, z + oz, PERSON_RADIUS, Math.abs(c.speed) < 0.5);
+    if (!out) continue;
+    ox += out.x;
+    oz += out.z;
+  }
+  return ox || oz ? { x: ox, z: oz } : null;
+}
 
 /** Events this many ticks either side of the moment someone fell are taken as its cause (the drawn world is ~3 ticks behind). */
 export const CAUSE_WINDOW = 15;

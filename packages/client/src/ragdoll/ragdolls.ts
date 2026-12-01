@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import * as THREE from 'three/webgpu';
 import { Axle, axlesCrossed, beachSlabs, BLAST_RADIUS, BODY_BUMP_MIN_SPEED, CHEETAH, KNOCKDOWN_TICKS, TICK_DT, WATER_LEVEL, type PhysicsWorld } from '@game/shared';
 import { buildRig, GROUP, groups, type Rig } from './rig';
-import { carDistance, chooseImpact, shotPush, type BlastRecord, type CarPoseLite, type Impact, type ShotRecord } from './impact';
+import { carContact, carDistance, chooseImpact, contactPoint, shotPush, standClear, type BlastRecord, type CarPoseLite, type Impact, type ShotRecord } from './impact';
 
 /** The ragdoll world steps at a fixed 60 Hz, at most this many steps a frame (a long stall drops time instead of piling up work). */
 export const RAGDOLL_STEP = 1 / 60;
@@ -14,8 +14,17 @@ const GETUP_EARLY = 0.66;
 
 /** Starts a person's stand-up clip; returns its blend-in and total seconds, or null to blend straight into the clips. */
 export type GetUp = () => { blend: number; total: number } | null;
-/** Seconds a fresh ragdoll ignores cars: the server lets cars drive through people, so the one that hit them is usually overlapping. */
+/**
+ * Seconds a fresh ragdoll ignores cars, when the car that hit them wasn't found to start them at its bumper (it's
+ * usually overlapping them then). A body started at the bumper meets the car's body at once and rolls over it.
+ */
 const CAR_GRACE = 0.3;
+/**
+ * A car seen to hit someone here goes ahead and throws them down (the server's word takes a round trip and the
+ * interpolation delay, by which time the car is through them); if the server hasn't said they're down this long
+ * after, it missed them and they get up.
+ */
+const CONFIRM_SECONDS = 0.6;
 /** Static world copied in around each active ragdoll (half extents) and how often that is refreshed. */
 const STATIC_HALF = 8;
 const STATIC_REFRESH = 0.5;
@@ -25,6 +34,20 @@ const CAR_RANGE = 12;
 const CAR_FLOOR = 0.3;
 const CAR_FLOOR_HALF = 0.3;
 const WHEEL_RADIUS = 0.34;
+/** Paint and glass are slick: a body thrown onto a car that keeps going slides back over it and off, not riding along. */
+const CAR_FRICTION = 0.05;
+/**
+ * The windscreen in the car's frame (forward is -Z): from the bonnet's top at its base to the roof's front edge, a
+ * rake of about 30°. Its centre, half length and tilt about the car's cross axis.
+ */
+const WINDSCREEN = (() => {
+  const base = { y: CAR_FLOOR + 2 * CAR_FLOOR_HALF, z: -1.25 };
+  const top = { y: 1.2, z: 0.25 - CHEETAH.halfLength * 0.42 };
+  const rake = Math.atan2(top.y - base.y, top.z - base.z);
+  // Thick (a fast car moves a third of a metre a step), its top face on the glass: the centre sits below it.
+  const thick = 0.15;
+  return { thick, y: (base.y + top.y) / 2 - thick * Math.cos(rake), z: (base.z + top.z) / 2 + thick * Math.sin(rake), half: Math.hypot(top.y - base.y, top.z - base.z) / 2, q: { x: Math.sin(-rake / 2), y: 0, z: 0, w: Math.cos(-rake / 2) } };
+})();
 const WHEEL_HALF_WIDTH = 0.13;
 /** A cylinder's axis turned from up (Y) to across the car (X): a quarter turn about Z. */
 const AXLE_ACROSS = { x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 };
@@ -145,6 +168,8 @@ interface Person {
   tipped: boolean;
   /** Already getting (or got) up from this knockdown while the server still says down. */
   risen: boolean;
+  /** When (this.clock) a car was seen to hit them here, until the server says they're down: null otherwise. */
+  predicted: number | null;
   seenAt: number;
   /** Held by something (a shark): where it pulls the pelvis, from the last frame and to this one. */
   hold: { from: THREE.Vector3; to: THREE.Vector3 } | null;
@@ -373,7 +398,7 @@ export class Ragdolls {
     let p = this.people.get(key);
     const fresh = !p;
     if (!p) {
-      p = { key, root, rig: null, rigFor: null, alive: s.alive, down: s.down, lastX: s.x, lastZ: s.z, vx: 0, vz: 0, mode: 'anim', limp: null, blend: null, tipped: false, risen: false, seenAt: this.clock, hold: null, torn: [] };
+      p = { key, root, rig: null, rigFor: null, alive: s.alive, down: s.down, lastX: s.x, lastZ: s.z, vx: 0, vz: 0, mode: 'anim', limp: null, blend: null, tipped: false, risen: false, predicted: null, seenAt: this.clock, hold: null, torn: [] };
       this.people.set(key, p);
     }
     // Not drawn on foot for a while (in a car, or out of view): where they were last is stale, so it's no speed.
@@ -407,8 +432,23 @@ export class Ragdolls {
     }
     p.lastX = s.x;
     p.lastZ = s.z;
-    const falls = !s.alive || s.down;
+    let falls = !s.alive || s.down;
+    // A hit seen here first holds them down until the server's word arrives (or doesn't, in time).
+    if (falls) p.predicted = null;
+    else if (p.predicted !== null) {
+      if (this.clock - p.predicted < CONFIRM_SECONDS) falls = true;
+      else p.predicted = null;
+    }
     const wasUp = p.alive && !p.down;
+    // A fast car touching them as drawn: down now, at its bumper, not when the server's word catches up.
+    let predicted: Impact | null = null;
+    if (!falls && wasUp && !fresh && p.rig && !rigNew && s.alive && !s.launch) {
+      predicted = carContact(this.carList, s.x, s.y, s.z);
+      if (predicted) {
+        falls = true;
+        p.predicted = this.clock;
+      }
+    }
     const respawned = !p.alive && s.alive;
     // Back from the dead: whole again (the living keep cuts made while alive: the infected crawl legless).
     if (respawned && p.torn.length) mend(p);
@@ -419,12 +459,12 @@ export class Ragdolls {
       this.marks.delete(key);
     }
     p.alive = s.alive;
-    p.down = s.down;
+    p.down = s.down || p.predicted !== null;
     // Someone seen standing goes down under a car: tell the car (a thud, and a jolt if it's ours), rig or not.
     let struck: Impact | null = null;
     if (falls && wasUp && !fresh && s.launch) struck = { kind: 'none' };
     else if (falls && wasUp && !fresh) {
-      struck = chooseImpact({ id: s.id, x: s.x, z: s.z }, s.tick, this.shots, this.blasts, this.carList);
+      struck = predicted ?? chooseImpact({ id: s.id, x: s.x, z: s.z }, s.tick, this.shots, this.blasts, this.carList);
       if (struck.kind === 'car' && struck.car !== undefined) this.onCarHit?.(struck.car, s.x, s.z, Math.hypot(struck.vx, struck.vz));
     }
 
@@ -502,6 +542,15 @@ export class Ragdolls {
         p.mode = 'anim';
       }
     } else p.mode = 'anim';
+    if (p.mode !== 'limp' && s.alive && !s.down) {
+      // On their feet inside a car as drawn (ours is drawn ahead of the server, or it stopped on them): draw them
+      // against its side. The server eases them out too.
+      const out = standClear(this.carList, root.position.x, s.y, root.position.z);
+      if (out) {
+        root.position.x += out.x;
+        root.position.z += out.z;
+      }
+    }
     return p.mode;
   }
 
@@ -605,6 +654,16 @@ export class Ragdolls {
   private goLimp(p: Person, s: PersonState, impact: Impact, lying = false, launch: { vx: number; vz: number } | null = null): void {
     const rig = p.rig!;
     p.blend = null;
+    // Hit by a car we can see: start at its bumper (or side), out of its body, and let the body meet it at once.
+    let carNow = impact.kind !== 'car';
+    if (impact.kind === 'car' && impact.car !== undefined) {
+      const car = this.carList.find((c) => c.id === impact.car);
+      if (car) {
+        const at = contactPoint(car, s.x, s.z);
+        s = { ...s, x: at.x, z: at.z };
+        carNow = true;
+      }
+    }
     p.root.position.set(s.x, s.y, s.z);
     p.root.updateWorldMatrix(true, true);
     const poses: Pose[] = [];
@@ -641,9 +700,9 @@ export class Ragdolls {
     const lift = launch ? BAIL_LIFT : 0;
     for (const b of limp.bodies) b.setLinvel({ x: inherit.x, y: lift, z: inherit.z }, true);
     applyImpact(limp.bodies, impact, p.key);
-    // The car that hit them is overlapping them; it starts pushing once they're clear of it.
-    setCarContact(limp.bodies, rig, impact.kind !== 'car');
-    limp.groupsOn = impact.kind !== 'car';    // Killed by a blast: gore takes limbs off (after the bodies are thrown, so the copies fly with them).
+    // Started clear of the car that hit them, it meets them now; else it's overlapping them, and starts pushing once they're clear.
+    setCarContact(limp.bodies, rig, carNow);
+    limp.groupsOn = carNow;    // Killed by a blast: gore takes limbs off (after the bodies are thrown, so the copies fly with them).
     if (impact.kind === 'blast' && !s.alive) this.onBlastDeath?.(p.key, impact, s.tick);
   }
 
@@ -938,7 +997,7 @@ export class Ragdolls {
       const g = (GROUP.car << 16) | GROUP.torso | GROUP.arm | GROUP.leg;
       // Body below the beltline, its floor high enough for a body lying in the road to pass under between the wheels,
       // then the low cabin (a supercar is about 1.2 m tall).
-      this.world.createCollider(RAPIER.ColliderDesc.cuboid(CHEETAH.halfWidth, CAR_FLOOR_HALF, CHEETAH.halfLength).setTranslation(0, CAR_FLOOR + CAR_FLOOR_HALF, 0).setCollisionGroups(g).setFriction(0.6), body);
+      this.world.createCollider(slick(RAPIER.ColliderDesc.cuboid(CHEETAH.halfWidth, CAR_FLOOR_HALF, CHEETAH.halfLength).setTranslation(0, CAR_FLOOR + CAR_FLOOR_HALF, 0).setCollisionGroups(g)), body);
       // The four wheels: these ride up onto a body and shove and roll it as they go (axles along the car, across X).
       for (const along of CHEETAH.axles) {
         for (const side of [-1, 1]) {
@@ -948,7 +1007,10 @@ export class Ragdolls {
           );
         }
       }
-      this.world.createCollider(RAPIER.ColliderDesc.cuboid(CHEETAH.halfWidth * 0.75, 0.15, CHEETAH.halfLength * 0.42).setTranslation(0, 1.05, 0.25).setCollisionGroups(g).setFriction(0.6), body);
+      this.world.createCollider(slick(RAPIER.ColliderDesc.cuboid(CHEETAH.halfWidth * 0.75, 0.15, CHEETAH.halfLength * 0.42).setTranslation(0, 1.05, 0.25).setCollisionGroups(g)), body);
+      // The windscreen, raked back from the bonnet to the roof: a body carried up the bonnet rides up it and over the
+      // roof, rather than stopping against the cabin's front.
+      this.world.createCollider(slick(RAPIER.ColliderDesc.cuboid(CHEETAH.halfWidth * 0.75, WINDSCREEN.thick, WINDSCREEN.half).setTranslation(0, WINDSCREEN.y, WINDSCREEN.z).setRotation(WINDSCREEN.q).setCollisionGroups(g)), body);
       this.cars.set(c.id, { body, from: { ...c }, to: { ...c } });
     }
     for (const [id, c] of this.cars) {
@@ -1098,6 +1160,11 @@ function nearestBody(bodies: RAPIER.RigidBody[], x: number, y: number, z: number
     }
   }
   return best;
+}
+
+/** A car part bodies slide on: low friction, and the lower of the two in contact (a body's own grip doesn't hold it there). */
+function slick(desc: RAPIER.ColliderDesc): RAPIER.ColliderDesc {
+  return desc.setFriction(CAR_FRICTION).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
 }
 
 function setCarContact(bodies: RAPIER.RigidBody[], rig: Rig, on: boolean): void {
