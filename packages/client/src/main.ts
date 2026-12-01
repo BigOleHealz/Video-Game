@@ -806,6 +806,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     return hit ? y - 0.05 - hit.t : onLandOrWall(layout.lands, x, z) ? 0 : WATER_LEVEL;
   };
   aircraftView.ground = groundUnder;
+  /** Down in the bay (ditched, sinking): its floor at the surface or under, over open water. */
+  const inSea = (x: number, y: number, z: number): boolean => y <= WATER_LEVEL + 0.05 && !onLandOrWall(layout.lands, x, z);
   aircraftView.water = (x, z) => !onLandOrWall(layout.lands, x, z);
   /** The broken-off pieces of wrecks, gathered each frame for their fire. */
   const wreckPieces: WreckPiece[] = [];
@@ -1806,7 +1808,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         for (const piece of aircraftView.pieces(wreckPieces)) fx.burningPiece(piece, 1 / 60);
         for (const a of poses) {
           const spec = aircraftSpec(a);
-          fx.aircraft({ id: a.id, x: a.x, y: a.y + spec.centre, z: a.z, yaw: a.yaw, health: a.health, wrecked: a.wrecked, half: spec.halfLength, engine: isJet(a) ? spec.halfLength * 0.8 : 1, ground: groundUnder(a.x, a.y + 1, a.z, a.id), falling: !!a.wrecked && (a.vy ?? 0) < -1 }, 1 / 60);
+          fx.aircraft({ id: a.id, x: a.x, y: a.y + spec.centre, z: a.z, yaw: a.yaw, health: a.health, wrecked: a.wrecked, half: spec.halfLength, engine: isJet(a) ? spec.halfLength * 0.8 : 1, ground: groundUnder(a.x, a.y + 1, a.z, a.id), falling: !!a.wrecked && (a.vy ?? 0) < -1, afloat: inSea(a.x, a.y, a.z) }, 1 / 60);
+          fx.ditch(a.id, a.x, a.y, a.z, a.yaw, spec.halfLength, spec.halfWidth, !onLandOrWall(layout.lands, a.x, a.z), 1 / 60);
         }
         fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
       }
@@ -2296,7 +2299,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         const ax = predicted?.x ?? pose.x;
         const ay = predicted?.y ?? pose.y;
         const az = predicted?.z ?? pose.z;
-        fx.aircraft({ id: v.id, x: ax, y: ay + spec.centre, z: az, yaw: predicted?.yaw ?? pose.yaw, health: v.health, wrecked: pose.wrecked, half: spec.halfLength, engine: isJet(v) ? spec.halfLength * 0.8 : 1, ground: groundUnder(ax, ay + 1, az, v.id), falling: !!pose.wrecked && (pose.vy ?? 0) < -1 }, frameDt * debug.fxSpeed);
+        fx.aircraft({ id: v.id, x: ax, y: ay + spec.centre, z: az, yaw: predicted?.yaw ?? pose.yaw, health: v.health, wrecked: pose.wrecked, half: spec.halfLength, engine: isJet(v) ? spec.halfLength * 0.8 : 1, ground: groundUnder(ax, ay + 1, az, v.id), falling: !!pose.wrecked && (pose.vy ?? 0) < -1, afloat: inSea(ax, ay, az) }, frameDt * debug.fxSpeed);
+        // Into the bay: a splash as big and hard as it hit, white water while it wallows, bubbles as it sinks.
+        fx.ditch(v.id, ax, ay, az, predicted?.yaw ?? pose.yaw, spec.halfLength, spec.halfWidth, !onLandOrWall(layout.lands, ax, az), frameDt * debug.fxSpeed);
         // Going up is the aircraft view's to see (it breaks the airframe up and calls onBreakup for the blast).
         aircraftPoses.push(pose);
         continue;
@@ -3084,6 +3089,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const pose = car ? carPoses.find((c) => c.id === car) : undefined;
       return pose ? { x: pose.x, y: pose.y + 1, z: pose.z } : null;
     }, camera);
+    // A police helicopter shot down over the bay splashes in and sinks (the MH-6: about 7.5 m long).
+    for (const h of helis) fx.ditch(h.id, h.x, h.y, h.z, h.yaw, 3.8, 1.1, !onLandOrWall(layout.lands, h.x, h.z), frameDt * debug.fxSpeed);
     // Rotor wash (and the F-35's downwash in the hover): dust off the ground, spray off the bay.
     for (const a of aircraftPoses) {
       const ground = groundUnder(a.x, a.y, a.z, a.id);
