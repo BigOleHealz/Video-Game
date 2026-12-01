@@ -73,15 +73,16 @@ export interface JoinMessage {
 
 /**
  * What a room plays. Every room runs one mode for its whole life, chosen from the home screen: free roam is the open
- * city; zombie survival is waves of the infected with the police, pedestrians and traffic off; `military` is free roam
- * on the city with the military island (world/military.ts), reached only by `?military` while the island is being
- * built, never from the home screen. On the wire a mode is its index here, so new modes go at the end.
+ * city; zombie survival is waves of the infected with the police, pedestrians and traffic off. `military` is not a
+ * room mode any more (every room has the military island): a quick join in it lands in a free-roam room, starting at
+ * the base (world/military.ts BASE_SPAWN), which is what `?military` asks for. It keeps its index so the wire is
+ * unchanged. On the wire a mode is its index here, so new modes go at the end.
  */
 export const GAME_MODES = ['free', 'zombies', 'military'] as const;
 export type GameMode = (typeof GAME_MODES)[number];
 
-/** The room a named room id belongs to, from its stem ("base-1" is the military island's), for a client that must build its world before the server says. */
-export const modeOfRoomId = (id: string): GameMode => (/^base-\d+$/.test(id) ? 'military' : /^zombies-\d+$/.test(id) ? 'zombies' : 'free');
+/** The room a named room id belongs to, from its stem, for a client that must build its world before the server says. */
+export const modeOfRoomId = (id: string): GameMode => (/^zombies-\d+$/.test(id) ? 'zombies' : 'free');
 
 export const isGameMode = (value: unknown): value is GameMode => typeof value === 'string' && (GAME_MODES as readonly string[]).includes(value);
 

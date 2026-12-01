@@ -2,7 +2,7 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
@@ -26,7 +26,7 @@ import { bayLands } from './water/lands';
 import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/causeway';
 import { heightAt } from './water/waves';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
-import { BaseView } from './base-view';
+import { BASE_MODEL_RANGE, BaseView } from './base-view';
 import { GlassView } from './glass-view';
 import { CarGlassView } from './car-glass-view';
 import { SmallFeatureCull } from './small-cull';
@@ -307,8 +307,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
 
 async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSession> {
   loading.step('renderer');
-  // The room's world: the city, or (in a `military` room, ?military) the city with the military island.
-  const layout = join.mode === 'military' ? CITY_WITH_BASE : CITY;
+  // Every room's world: the city with the military island.
+  const layout = CITY_WITH_BASE;
   /** Its bridges, in the order the room's bridge states come in (bridge.ts bridgesOf). */
   const spans = layout.lands.filter((l) => l.kind === 'bridge').map(bridgeSpec);
   const params = new URLSearchParams(location.search);
@@ -441,11 +441,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.scene.add(resortTower.group);
     void props.addPalms(assets, layout).catch((e: unknown) => console.warn('palms failed to load', e));
     if (hasBase(layout)) {
-      // The military island, only in its own rooms (?military).
+      // The military island (every room has it).
       const view = new BaseView(kit, assets, profile.propShadows);
       baseView = view;
       world.scene.add(view.group);
-      void view.addModels().catch((e: unknown) => console.warn('base models failed to load', e));
+      // Its models download as the camera comes near (view.approach, each frame).
       disposers.push(() => view.dispose());
     }
     destructionView.useSkin(skin);
@@ -833,6 +833,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Down in the bay (ditched, sinking): its floor at the surface or under, over open water. */
   const inSea = (x: number, y: number, z: number): boolean => y <= WATER_LEVEL + 0.05 && !onLandOrWall(layout.lands, x, z);
   aircraftView.water = (x, z) => !onLandOrWall(layout.lands, x, z);
+  // The base's aircraft and vehicles download their models only once the camera comes near them (BASE_MODEL_RANGE).
+  const nearCamera = (x: number, z: number): boolean => Math.hypot(x - camera.position.x, z - camera.position.z) < BASE_MODEL_RANGE;
+  aircraftView.near = nearCamera;
   /** The broken-off pieces of wrecks, gathered each frame for their fire. */
   const wreckPieces: WreckPiece[] = [];
   /** An aircraft going up: an aircraft-sized fireball all along the airframe (the jet's bigger), on top of the server's blast. */
@@ -862,6 +865,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   /** The base's Humvees and tank (armor.ts): their own view, with the tank's turret, gun and tracks. */
   const armorView = new ArmorView(haveAssets ? assets : null, placeholderMaterial, profile.tier === 'high' ? 0 : 1, profile.tier !== 'low', carGroundTilt);
+  armorView.near = nearCamera;
   world.scene.add(armorView.group);
   const armorPoses: ArmorPose[] = [];
   /** Tanks climb onto the cars they crush: their drawn hull rides up over the flattened shells. */
@@ -1326,13 +1330,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         location.reload();
         return;
       }
-      // A room whose world isn't the one we built (the military island's, or not): start over, built for it.
-      if ((hello.mode === 'military') !== (layout === CITY_WITH_BASE)) {
-        console.warn(`room ${hello.room} plays ${hello.mode}: rebuilding the world for it`);
-        saveRejoin({ room: hello.room, resume: hello.resume });
-        location.reload();
-        return;
-      }
       // A new socket: the server forgot what the old one queued, so start prediction over (as the new player, if we
       // got one: the old one is gone from the room).
       if (playerId !== 0) {
@@ -1351,6 +1348,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Zombie notices belong to zombie rooms; a Free Roam room's (an idle game nobody plays) would sit on screen for good.
       zombieRoom = hello.mode === 'zombies';
       if (!zombieRoom) zombieUi.update(null);
+      // ?military starts a fresh character at the base: look the way it faces, across the motor pool to the helipads.
+      if (join.mode === 'military' && !hello.resumed) input.yaw = BASE_SPAWN.yaw;
       // Remembered for this tab only, so a reload (or iOS discarding the tab) comes back to the same player.
       saveRejoin({ room: hello.room, resume: hello.resume });
       try { sessionStorage.removeItem('reloadedForVersion'); } catch { /* storage off */ }
@@ -3381,6 +3380,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     skin?.setNight(world.night);
     skyline.setNight(world.night);
     bankView?.setNight(world.night);
+    baseView?.approach(camera.position.x, camera.position.z);
     bay?.update(camera);
     // Keep the bay out of the hulls afloat (a sinking one fills).
     bay?.setHulls(withBoatPose(boatPoses).filter((v) => !v.wrecked || marine.afloatWreck(v.id)).map(waterlineFootprint), camera.position);
@@ -3634,8 +3634,8 @@ function boot(): void {
     hideHome?.();
     hideHome = showHome({ onPlay: (room, mode) => enter(room, mode), ...(notice ? { notice } : {}) });
   };
-  // A named room (a rejoin, ?room=) has its own mode, read from its id so the world is built for it (the military
-  // island's rooms are base-N). `?military` quick-joins a room with the island, while it is being built.
+  // A named room (a rejoin, ?room=) has its own mode, read from its id. `?military` quick-joins free roam and starts
+  // at the military base.
   const playMode = params.get('play');
   const rejoin = rejoinFor(takeRejoin(), params);
   if (rejoin) enter(rejoin.room, modeOfRoomId(rejoin.room), rejoin.resume);

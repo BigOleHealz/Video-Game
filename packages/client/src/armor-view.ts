@@ -163,12 +163,16 @@ export class ArmorView {
     return this.drawn.size;
   }
 
+  /** Whether a vehicle at (x, z) is near enough to download its model (the motor pool is far from most players' first view). */
+  near: (x: number, z: number) => boolean = () => true;
+
   update(poses: readonly ArmorPose[], dt: number): void {
     const keep = new Set<number>();
     for (const p of poses) {
       keep.add(p.id);
       const tank = isTank(p);
-      this.load(tank);
+      const near = this.near(p.x, p.z);
+      if (near) this.load(tank);
       let d = this.drawn.get(p.id);
       if (!d) {
         d = { root: new THREE.Group(), roll: 0, materials: [], burnt: false, built: false, placeholder: null };
@@ -179,7 +183,7 @@ export class ArmorView {
       if (!d.built) {
         if (tank && this.tank) this.buildTank(d, this.tank);
         else if (!tank && this.humvee) this.buildHumvee(d, this.humvee);
-        else if (!d.placeholder) {
+        else if (!d.placeholder && near) {
           d.placeholder = new THREE.Mesh(tank ? this.placeholderGeo.tank : this.placeholderGeo.humvee, this.placeholderMaterial);
           d.root.add(d.placeholder);
         }

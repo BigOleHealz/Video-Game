@@ -10,15 +10,10 @@ describe('rejoinFor', () => {
     expect(rejoinFor(bay, q('?play'))).toBe(bay);
   });
 
-  it('drops a Bay rejoin when the link asks for the military base (the tab was edited to ?military)', () => {
-    expect(rejoinFor(bay, q('?military'))).toBeNull();
+  it('keeps a Bay rejoin on a reload of ?military: the base is in every room, so the character resumes where it is', () => {
+    expect(rejoinFor(bay, q('?military'))).toBe(bay);
     expect(rejoinFor({ room: '' }, q('?military'))).toBeNull();
-  });
-
-  it('keeps a base rejoin on a reload of ?military, so the character resumes', () => {
-    const base = { room: 'base-1', resume: bay.resume };
-    expect(rejoinFor(base, q('?military'))).toBe(base);
-    expect(rejoinFor(base, q('?play=zombies'))).toBeNull();
+    expect(rejoinFor({ room: 'zombies-1' }, q('?military'))).toBeNull();
   });
 
   it('follows ?room= over a different saved room', () => {

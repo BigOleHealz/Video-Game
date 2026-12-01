@@ -39,6 +39,9 @@ export interface RoomInfo {
   capacity: number;
 }
 
+/** The mode a room is made for: `military` is a free-roam quick join that starts at the base (session-codec GAME_MODES). */
+export const roomMode = (mode: GameMode): Exclude<GameMode, 'military'> => (mode === 'military' ? 'free' : mode);
+
 const slugOf = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'room';
 
 /**
@@ -89,7 +92,8 @@ export class RoomManager {
    * gather instead of spreading thin; else a new room; else whichever of its rooms still has a free slot; else null
    * (everything is full, or there's no room left to start one).
    */
-  quick(mode: GameMode = 'free'): RoomSlot | null {
+  quick(asked: GameMode = 'free'): RoomSlot | null {
+    const mode = roomMode(asked);
     const { capacity, reserve } = this.options;
     const soft = Math.max(1, capacity - reserve);
     const mine = this.ordered().filter((slot) => slot.mode === mode);
@@ -116,6 +120,8 @@ export class RoomManager {
     const running = this.slots.get(id);
     if (running) return this.count(running) < this.options.capacity ? running : CloseCode.Full;
     const ours = this.parse(id);
+    // A base room from before the island joined every room (a saved rejoin across the deploy): free roam has it now.
+    if (ours?.mode === 'military') return this.quick('free') ?? CloseCode.Full;
     if (ours === null || this.slots.size >= this.options.maxRooms) return CloseCode.NoRoom;
     return this.create(ours.index, ours.mode);
   }
