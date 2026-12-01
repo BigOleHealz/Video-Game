@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CROUCH_FADE, crouchStep, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, PULL_END, PULL_FADE, PULL_START, pullStep, PUNCH_CLIPS, PUNCH_FADE_IN, PUNCH_FADE_OUT, punchWeight, HIT_CLIPS, upperBody, upperWeight, SpeedEstimator, type CrouchState, type PullState, strafeBlend } from './locomotion';
+import { HOSTAGE_CLIPS, pingPong, CROUCH_FADE, crouchStep, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, PULL_END, PULL_FADE, PULL_START, pullStep, PUNCH_CLIPS, PUNCH_FADE_IN, PUNCH_FADE_OUT, punchWeight, HIT_CLIPS, upperBody, upperWeight, SpeedEstimator, type CrouchState, type PullState, strafeBlend } from './locomotion';
 import { CROUCH_WALKS, crouchWalkBlend, groundIdleClip } from './locomotion';
 
 // Values the asset build reports for the Quaternius clips on our rig.
@@ -345,5 +345,73 @@ describe('prone body height', () => {
     groundIdleClip(idle, crawl);
     expect(idle.tracks).toHaveLength(1);
     expect(Array.from(idle.tracks[0]!.values)).toEqual([0, expect.closeTo(0.2, 5), 0]);
+  });
+});
+
+describe('pingPong', () => {
+  it('runs a hold clip forwards then back, so it has no seam', () => {
+    expect(pingPong(0, 2)).toBe(0);
+    expect(pingPong(1.5, 2)).toBe(1.5);
+    expect(pingPong(2.5, 2)).toBeCloseTo(1.5);
+    expect(pingPong(4, 2)).toBeCloseTo(0);
+    expect(pingPong(-0.5, 2)).toBeCloseTo(0.5);
+    expect(pingPong(3, 0)).toBe(0);
+  });
+});
+
+describe('Locomotion at gunpoint', () => {
+  /** One bone whose height each clip sets: standing is 1, each hold-up clip a height of its own. */
+  function rig() {
+    const root = new THREE.Group();
+    const bone = new THREE.Bone();
+    bone.name = 'hips';
+    root.add(bone);
+    const hold = (name: string, y: number, d = 1) => new THREE.AnimationClip(name, d, [new THREE.VectorKeyframeTrack('hips.position', [0, d], [0, y, 0, 0, y, 0])]);
+    const set = new Map<string, THREE.AnimationClip>(['idle', ...GAITS].map((n) => [n, hold(n, 1)]));
+    const loco = new Locomotion(root, set, clips);
+    const heights: Record<string, number> = { handsUpIn: 3, handsUpHold: 3, handsUpOut: 3, cowerIn: 0.4, cowerHold: 0.4, cowerOut: 0.4, handOver: 7 };
+    loco.addHostageClips(new Map(HOSTAGE_CLIPS.map((n) => [n, hold(n, heights[n]!, n === 'handOver' ? 2 : 1)])));
+    return { root, bone, loco };
+  }
+  const run = (loco: Locomotion, root: THREE.Object3D, seconds: number) => {
+    for (let t = 0; t < seconds - 1e-9; t += 1 / 60) loco.update(1 / 60, root.position);
+  };
+
+  it('ignores a clip set that is missing clips', () => {
+    const { loco } = rig();
+    const bare = new Locomotion(new THREE.Group(), new Map(['idle', ...GAITS].map((n) => [n, new THREE.AnimationClip(n, 1, [])])), clips);
+    bare.addHostageClips(new Map([['cowerIn', new THREE.AnimationClip('cowerIn', 1, [])]]));
+    expect(bare.hasHostage).toBe(false);
+    expect(loco.hasHostage).toBe(true);
+  });
+
+  it('takes the pose it is asked for, holds it, then stands back up', () => {
+    const { root, bone, loco } = rig();
+    run(loco, root, 0.5);
+    expect(bone.position.y).toBeCloseTo(1, 2);
+    loco.surrender = 'cower';
+    run(loco, root, 2);
+    expect(bone.position.y).toBeCloseTo(0.4, 2);
+    expect(loco.hostageWeight).toBe(1);
+    loco.surrender = 'handsUp';
+    loco.surrender = null;
+    run(loco, root, 0.6);
+    run(loco, root, 2);
+    expect(bone.position.y).toBeCloseTo(1, 2);
+    expect(loco.hostageWeight).toBe(0);
+  });
+
+  it('puts the hands up when asked to, and plays the hand-over once over it', () => {
+    const { root, bone, loco } = rig();
+    loco.surrender = 'handsUp';
+    run(loco, root, 2);
+    expect(bone.position.y).toBeCloseTo(3, 2);
+    loco.startHandOver();
+    run(loco, root, 1);
+    expect(bone.position.y).toBeCloseTo(7, 2);
+    run(loco, root, 1.5);
+    expect(bone.position.y).toBeCloseTo(3, 2);
+    run(loco, root, 3);
+    expect(bone.position.y).toBeCloseTo(3, 2);
   });
 });

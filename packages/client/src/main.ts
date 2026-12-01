@@ -78,7 +78,7 @@ import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-flee
 import { ViewShadowTest } from './shadow-casters';
 import { orbitPosition } from './orbit-camera';
 import { driverFit, stylesFor, styleIndexFor } from './car-styles';
-import { PED_CAST, POLICE_CAST, PedestrianView } from './pedestrians-view';
+import { PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { AircraftView, type AircraftPose } from './aircraft-view';
@@ -192,6 +192,23 @@ const BANK_CUSTOMERS = [
   { x: -14.2, z: -175.0, yaw: Math.PI * 0.8, look: 9 },
 ];
 const isHostage = (id: number): boolean => id < BANK_CAST_ID && id >= BANK_CAST_ID - BANK_STAFF.length - BANK_CUSTOMERS.length + 1;
+
+let keycardSeen = 0;
+let managerHandsOverUntil = 0;
+const MANAGER_ID = BANK_CAST_ID - 2;
+/** Seconds after the keycard changes hands that the manager is held to the hand-over, which then plays once. */
+const HAND_OVER_HOLD = 2.5;
+
+/**
+ * Who does what while a hold-up's hostages are down: the staff stand with their hands up (the tellers behind the counter,
+ * the guard, the manager, who hands the keycard over when it is taken), and the customers cower with their hands over
+ * their heads. Everyone else stands normally.
+ */
+function bankAct(id: number, down: boolean, handingOver: boolean): PedAct | null {
+  if (!isHostage(id) || !down) return null;
+  if (id === MANAGER_ID && handingOver) return 'handOver';
+  return id > BANK_CAST_ID - BANK_STAFF.length ? 'handsUp' : 'cower';
+}
 
 function bankCast(hostages: Hostages): PedSnapshot[] {
   const people = hostages === 'fled' ? BANK_STAFF : [...BANK_STAFF, ...BANK_CUSTOMERS];
@@ -2695,12 +2712,17 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       fx.wash(a.id, a.x, ground, a.z, aircraftSpec(a).rotorRadius || 5, AircraftView.washStrength(a, ground), water, frameDt);
     }
     const hostagesDown = bank?.hostages === 'down';
+    if ((bank?.keycard ?? 0) !== keycardSeen) {
+      if (bank?.keycard && !keycardSeen) managerHandsOverUntil = performance.now() / 1000 + HAND_OVER_HOLD;
+      keycardSeen = bank?.keycard ?? 0;
+    }
+    const managerHanding = performance.now() / 1000 < managerHandsOverUntil;
     pedView.hoop = (id) => hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.lift = (id, at) => hoops.dunkOffset(id, at, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.seconds = (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT;
     const nearClub = selfSpace === '' && Math.hypot(camera.position.x - LUCERO_DOOR.x, camera.position.z - LUCERO_DOOR.z) < CLUB_CAST_RANGE;
     const extras = bankView?.near ? bankCast(bank?.hostages ?? 'calm') : nearClub ? clubCast(profile.tier !== 'low') : [];
-    pedView.update(holdPeople ? [] : extras.length ? [...peds, ...extras] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));
+    pedView.update(holdPeople ? [] : extras.length ? [...peds, ...extras] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id), (id) => bankAct(id, hostagesDown, managerHanding));
     // The basketball, once everyone is posed: in its holder's hands as the clips drew them (bouncing on the dribble),
     // or replaying the server's shot.
     const handBall = (id: number): HandBall | null => {

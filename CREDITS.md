@@ -1458,3 +1458,8 @@ https://sketchfab.com/3d-models/date-palm-11acf710e6c149daa8d6fb8cdc5d087f
 Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
 
 The street palm (all 195 of them, and the knockable ones). 5,318 triangles, 7 m tall with its feet on y = 0, 512 px colour-only textures (--color-only). Converted by tools/assets/src/import-model.ts. `marina-palm-far.glb` is the same palm with about 40% of its fronds (2,428 triangles, 256 px textures), made by tools/assets/src/make-palm-far.ts, drawn past the near range. It replaces an earlier palm whose source was not recorded.
+
+## animations/rocketbox/female-hostage and male-hostage (CMU Graphics Lab Motion Capture Database)
+
+The bank hold-up's clips, from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu: hands up, from subject 13, take 13_10 ("jump up to grab, reach for, tiptoe"); cowering with the hands over the head, from subject 77, take 77_09 ("duck to avoid flying object"); and the manager handing the vault keycard over, from subject 80, take 80_06 ("paying for something"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/013/13_10.bvh`, `data/077/77_09.bvh`, `data/080/80_06.bvh`).
