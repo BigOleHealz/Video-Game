@@ -42,7 +42,7 @@ export function controlsFor(kind: AircraftKind, hover = false): ControlsCard {
           ['W / S', 'Fly forward / back'],
           ['A / D', 'Slide left / right'],
           ['Mouse', 'Look around; the nose turns to follow'],
-          ['Space / C', 'Climb / descend'],
+          ['Space / Shift', 'Climb / descend (C descends too)'],
           ['Q', 'Wing flight (nozzle aft). Fly forward first: the nozzle swings back as the wings take the weight'],
           ...common,
         ],
@@ -57,7 +57,7 @@ export function controlsFor(kind: AircraftKind, hover = false): ControlsCard {
         ['A / D', 'Roll left / right (on the runway, steer)'],
         ['Mouse ↑↓', 'Stick: pull the nose up / push it down. Bank with A/D, then pull to turn'],
         ['Mouse ←→', 'Look around the jet and aim the missile; it does not steer'],
-        ['Space / C', 'Pull / push the stick from the keyboard'],
+        ['Space / Shift', 'Pull / push the stick from the keyboard (C pushes too)'],
         ['Q', `Hover (nozzle down), under ${Math.round(TRANSITION_SPEED * 3.6)} km/h`],
         ...common,
       ],
@@ -70,7 +70,7 @@ export function controlsFor(kind: AircraftKind, hover = false): ControlsCard {
     ['A / D', 'Slide left / right'],
     ['Mouse', 'Turn the nose'],
     ['Space', 'Climb'],
-    ['C', 'Descend'],
+    ['Shift', 'Descend'],
   ];
   if (kind === 'blackhawk') {
     return { title: 'BLACK HAWK', rows: [...base, FLARE_ROW, ['E', 'Leave']], weapons: [FLARES], note: 'This helicopter carries no weapons, only flares.' };

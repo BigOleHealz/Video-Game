@@ -49,7 +49,7 @@ export class InputSampler {
   private usePressed = false;
   /** Space went down: a jump on foot, sent once per press (held, Space is still the handbrake and RISE). */
   private jumpPressed = false;
-  /** C and Z went down: toggle a crouch, or prone (sent once per press; held, C is still Dive in the water). */
+  /** C and Z went down: toggle a crouch, or prone (sent once per press; held, C and Shift are Dive in the water and aircraft). */
   private crouchPressed = false;
   private pronePressed = false;
   private reloadPressed = false;
@@ -166,7 +166,8 @@ export class InputSampler {
       (this.wantsScope || this.wantsSights ? Buttons.Aim : 0) |
       (this.wantsSights ? Buttons.Sights : 0) |
       (k.has('Space') ? Buttons.Handbrake : 0) |
-      (k.has('KeyC') ? Buttons.Dive : 0) |
+      // Shift and C both go down: in the water and in aircraft (Dive is their descend); on foot Shift is still the sprint.
+      (k.has('KeyC') || k.has('ShiftLeft') ? Buttons.Dive : 0) |
       (this.reloadPressed || this.touch.reloadPressed ? Buttons.Reload : 0) |
       (this.switchPressed || this.touch.switchPressed ? Buttons.Switch : 0) |
       (this.flarePressed || this.touch.flarePressed ? Buttons.Flare : 0) |
