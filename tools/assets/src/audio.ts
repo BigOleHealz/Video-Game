@@ -62,8 +62,6 @@ export const SOUNDS: Record<string, SoundSource> = {
   'jetski-idle': { files: ['vehicles/jetski-idle'], gain: 1.9 },
   'jetski-run': { files: ['vehicles/jetski-run'], gain: 1.9 },
   'jetski-hard': { files: ['vehicles/jetski-hard'], gain: 1.9 },
-  /** The hull slapping a wave or landing in a splash (Water Splash 01 by aglinder, CC0). */
-  splash: { files: n('water', 'splash', 4), gain: 1.4 },
   /** The tank: a Leopard 2A4's diesel and its tracks rattling, a seamless loop (JoniHeinonen, CC BY 3.0; see CREDITS.md). */
   'engine-tank': { files: ['vehicles/tank-engine'], gain: 2.4 },
   /** A Chieftain tank crushing a car (nicStage, CC BY 4.0; see CREDITS.md). */

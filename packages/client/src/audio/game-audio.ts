@@ -1,4 +1,4 @@
-import { CLUB_DJ, CLUB_TEMPO, ROCKET_SPEED, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
+import { CLUB_DJ, CLUB_TEMPO, FLARE_RIPPLE_TICKS, FLARES_PER_SALVO, ROCKET_SPEED, TICK_DT, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
 import { Chain, type Bus } from './chain';
 import { ClubMusic } from './club-music';
 import { FireSounds } from './fires';
@@ -116,7 +116,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'turret', 'turret-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'splash', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush', 'tank-crush', 'engine-tank'];
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'turret', 'turret-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush', 'tank-crush', 'engine-tank'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -435,13 +435,6 @@ export class GameAudio {
     this.play('gurgle', at, PROFILES.voice, { level: 1.1, rate: 0.85, muffle: UNDERWATER_CUTOFF * 1.5 });
   }
 
-  /** A hull coming down on the water: the harder it lands (closing speed, m/s), the bigger and lower the splash. */
-  hullSplash(at: { x: number; z: number }, impact: number): void {
-    if (!this.listener) return;
-    const power = Math.min(1, impact / 4);
-    this.play('splash', { x: at.x, y: 0, z: at.z }, PROFILES.impact, { level: 0.5 + 0.9 * power, rate: 1.25 - 0.4 * power });
-  }
-
   gull(at: { x: number; y: number; z: number }, alarm: boolean): void {
     if (this.listener) this.play(alarm ? 'gull-alarm' : 'gull', at, PROFILES.bird, { level: alarm ? 1 : 0.8 });
   }
@@ -525,6 +518,18 @@ export class GameAudio {
   }
 
   private landings: (AudioBuffer | undefined)[] = [];
+  private flareSalvo: AudioBuffer | undefined;
+
+  /**
+   * A salvo of flares: the dispenser's cartridges going off one after another (a hard pyrotechnic pop each, in step
+   * with flares.ts's ripple) and the hiss of magnesium burning away behind. Rendered here; no recording yet.
+   */
+  flares(at: { x: number; y: number; z: number }): void {
+    const bus = this.bus;
+    if (!bus) return;
+    this.flareSalvo ??= flareSalvoBuffer(bus.ctx);
+    this.playBuffer(this.flareSalvo, at, PROFILES.gun, 0.9);
+  }
 
   /** One positional sound from a buffer rendered here (no bank entry). */
   private playBuffer(buffer: AudioBuffer, point: { x: number; y?: number; z: number }, profile: Profile, level: number): void {
@@ -775,6 +780,39 @@ export class GameAudio {
     this.health.clear();
     delete (window as unknown as { __audio?: unknown }).__audio;
   }
+}
+
+/**
+ * A flare salvo, rendered once: FLARES_PER_SALVO cartridge pops FLARE_RIPPLE_TICKS apart (a sharp crack over a low
+ * thump, a little different each) and a fizzing hiss that swells as they light and dies away over a second and a half.
+ */
+export function flareSalvoBuffer(ctx: BaseAudioContext): AudioBuffer {
+  const rate = ctx.sampleRate;
+  const gap = FLARE_RIPPLE_TICKS * TICK_DT;
+  const span = 1.9;
+  const buffer = ctx.createBuffer(1, Math.ceil(rate * span), rate);
+  const out = buffer.getChannelData(0);
+  let seed = 90211;
+  let low = 0;
+  let hiss = 0;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / rate;
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const noise = seed / 2147483648 - 1;
+    low += (noise - low) * 0.08;
+    hiss += (noise - hiss) * 0.55;
+    let pops = 0;
+    for (let k = 0; k < FLARES_PER_SALVO; k++) {
+      const u = t - k * gap;
+      if (u < 0 || u > 0.25) continue;
+      const tone = 95 + 18 * k;
+      pops += Math.exp(-u * 60) * (0.75 * (noise - low) + 0.2) + 0.85 * Math.exp(-u * 18) * Math.sin(2 * Math.PI * tone * u * (1 - u * 1.5));
+    }
+    // The burn: bright hiss (noise minus its slow part), up as the flares light and fading as they fall away.
+    const burn = Math.min(1, t / 0.25) * Math.exp(-Math.max(0, t - 0.3) * 1.9) * 0.22 * (noise - hiss * 0.6);
+    out[i] = Math.max(-1, Math.min(1, 0.7 * pops + burn)) * Math.min(1, t * 2000, (span - t) * 40);
+  }
+  return buffer;
 }
 
 /**
