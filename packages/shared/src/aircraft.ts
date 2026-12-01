@@ -7,6 +7,7 @@ import { WATER_LEVEL } from './water';
 import { quantYaw, yawFrom } from './net/codec';
 import type { Ray, WeaponDef } from './combat';
 import { RocketKind } from './rockets';
+import { flareLoad } from './flares';
 
 /**
  * Military aircraft flown by players (the military rooms' base): an AH-64 Apache attack helicopter, a UH-60 Black
@@ -65,6 +66,14 @@ export interface AircraftSpec {
   tiltRate: number;
   /** How fast the nose swings round to the camera (rad/s). */
   yawRate: number;
+  /**
+   * Helicopters' handling, after the original game's flight model: the stick asks for a velocity and the disc tilts
+   * towards the difference, lagging behind as a heavy rotor does. `disc` and `pedal` are how fast (1/s) the disc's tilt
+   * and the yaw rate close on what's asked (a first-order lag, so they ease in and out); `cyclic` is how hard (1/s) the
+   * disc chases the velocity the stick asks for, which with the stick let go is the hover; `hover` is the most speed
+   * (m/s) the stick asks for before translational lift builds, from which forward flight runs on up to the top speed.
+   */
+  handling?: { disc: number; pedal: number; cyclic: number; hover: number };
   /** Rounds and splinters do this share of their damage to it (armour); blasts and crashes do all of theirs. */
   toughness: number;
   /** Getting in: within this of the body (m), on the ground; getting out: this far off the left side. */
@@ -90,10 +99,11 @@ export const APACHE: AircraftSpec = {
   maxSpeed: 72,
   climb: 12,
   descend: 9,
-  maxPitch: 0.42,
-  maxRoll: 0.48,
+  maxPitch: 0.46,
+  maxRoll: 0.5,
   tiltRate: 1.9,
-  yawRate: 1.35,
+  yawRate: 1.2,
+  handling: { disc: 1.8, pedal: 2.6, cyclic: 0.5, hover: 18 },
   toughness: 0.35,
   boardRange: 2.4,
   exitSide: 1.2,
@@ -115,10 +125,11 @@ export const BLACK_HAWK: AircraftSpec = {
   maxSpeed: 64,
   climb: 10,
   descend: 8,
-  maxPitch: 0.38,
-  maxRoll: 0.42,
+  maxPitch: 0.42,
+  maxRoll: 0.44,
   tiltRate: 1.5,
-  yawRate: 1.05,
+  yawRate: 0.95,
+  handling: { disc: 1.4, pedal: 2.1, cyclic: 0.4, hover: 16 },
   toughness: 0.55,
   boardRange: 2.6,
   exitSide: 1.3,
@@ -195,10 +206,26 @@ const HOVER_FORWARD = 26;
 const HOVER_SIDE = 14;
 const HOVER_ACCEL = 6;
 /** Helicopters: horizontal push per radian of tilt's tangent (m/s²) and linear drag (1/s); the quadratic follows from the top speed. */
-const TILT_ACCEL = 2.4 * G;
+const TILT_ACCEL = 1.7 * G;
 const LINEAR_DRAG = 0.02;
-/** How fast the climb rate follows the collective (m/s²). */
+/** How hard the climb rate can change (m/s²), and how fast (1/s) it eases to what the collective asks. */
 const CLIMB_ACCEL = 10;
+const COLLECTIVE = 1.3;
+/** The climb rate closes on the collective's at least this fast (m/s²). */
+const COLLECTIVE_SETTLE = 2.5;
+/** Helicopters: the share of the most forward tilt that holds the top speed (the rest is to get there). */
+const TOP_TILT = 0.92;
+/** Translational lift builds from this speed (m/s) over the next TL_SPAN, opening forward flight up to the top speed. */
+const TL_START = 4;
+const TL_SPAN = 14;
+/** Backwards flies at this share of the hover speed; sideways gains this share more once translational lift builds. */
+const BACK_SHARE = 0.6;
+const SIDE_GAIN = 0.5;
+/** The pedals' yaw rate halves by this speed (m/s): fast, it turns by banking. */
+const PEDAL_FADE = 30;
+/** The heading error's gain is the pedals' rate over this: a damping ratio of about 0.75, so the nose settles on the camera's heading without swinging past it. */
+const PEDAL_DAMPING = 2.2;
+const DEFAULT_HANDLING = { disc: 2, pedal: 2.4, cyclic: 0.5, hover: 16 };
 /** The rotor spools up from rest in about 2 s, and winds down in about 4 s with nobody flying it (steps of the wire's 1/127 a tick). */
 const SPOOL_UP_STEP = 2 / 127;
 const SPOOL_DOWN_STEP = 1 / 127;
@@ -215,6 +242,27 @@ const GROUND_FRICTION = 9;
 /** Jet taxiing: rolling drag, and the brakes with S at idle (m/s²). */
 const ROLL_DRAG = 0.25;
 const BRAKES = 11;
+/**
+ * Jet on its wheels: the nose wheel turns it no tighter than this radius (m), no faster than NOSEWHEEL_RATE (rad/s), and
+ * never harder than the tyres' grip sideways (m/s²), so it swings round at a walking pace but holds the centre line at
+ * speed; the turn rate eases in at NOSEWHEEL_EASE (rad/s²).
+ */
+const NOSEWHEEL_RADIUS = 9;
+const NOSEWHEEL_RATE = 0.5;
+const NOSEWHEEL_GRIP = 3.5;
+const NOSEWHEEL_EASE = 1.6;
+/**
+ * Jet rotating on the runway: from this share of the rotate speed, pulling back (mouse up or Space) lifts the nose
+ * at ROTATE_RATE (rad/s) to ROTATE_PITCH (short of a tail strike); it leaves the ground at the rotate speed once the nose
+ * is up past LIFTOFF_PITCH. Let go and the nose comes down again at DEROTATE_RATE, which also lowers it after a landing.
+ */
+const ROTATE_FROM = 0.85;
+const ROTATE_RATE = 0.22;
+export const ROTATE_PITCH = 0.17;
+const LIFTOFF_PITCH = 0.09;
+const DEROTATE_RATE = 0.2;
+/** Jet wing-borne: Space and C lift or lower the flight path asked for by this much (rad), on top of the camera's. */
+const PATH_NUDGE = 0.22;
 /** Sinking after ditching (m/s), to this far below the surface before it's gone. */
 const SINK_RATE = 0.5;
 export const SINK_DEPTH = 6;
@@ -258,8 +306,13 @@ export interface FlyInput {
 
 export const NO_PILOT: FlyInput = { forward: 0, side: 0, lift: 0, heading: 0, aim: 0 };
 
-export function createAircraft(id: number, x: number, z: number, yaw: number, model: number, y = 0): VehicleState {
-  return { id, model, x, y, z, yaw, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: model === VehicleModel.F35B ? HOVER_FLAG + 1 : 0 };
+/**
+ * A parked aircraft. The F-35B starts set for hover (a vertical take-off), or with `runway` its nozzle aft, lined up for
+ * a rolling take-off. Every one starts with its full load of flares.
+ */
+export function createAircraft(id: number, x: number, z: number, yaw: number, model: number, y = 0, runway = false): VehicleState {
+  const shift = model === VehicleModel.F35B && !runway ? HOVER_FLAG + 1 : 0;
+  return { id, model, x, y, z, yaw, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift, flares: flareLoad({ model }) };
 }
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
@@ -401,33 +454,65 @@ function flyHeli(v: VehicleState, spec: AircraftSpec, input: FlyInput, dt: numbe
     setVelocity(v, vel.x * k, 0, vel.z * k, false);
     return;
   }
-  // The disc tilts where the cyclic asks; shot down, it lurches.
-  const wantPitch = dying ? 0.22 : input.forward * spec.maxPitch;
-  const wantRoll = dying ? 0.45 * Math.sign(Math.sin(v.yaw * 3) || 1) : input.side * spec.maxRoll;
-  v.pitch = toward(v.pitch, wantPitch, spec.tiltRate * dt);
-  v.roll = toward(v.roll, wantRoll, spec.tiltRate * dt);
-  // The nose follows the camera (a pilot), or spins with the tail rotor gone.
-  const wantSpin = dying ? DEATH_SPIN : piloted ? clamp(wrap(input.heading - v.yaw) * 2.5, -spec.yawRate, spec.yawRate) : 0;
-  v.spin = toward(v.spin, wantSpin, 3 * dt);
-  // Tilt pushes it along (with the rotor turning); drag holds it to its top speed at full tilt.
-  const push = TILT_ACCEL * rotorLift(rpm);
-  const top = spec.maxSpeed;
-  const quad = Math.max(0, TILT_ACCEL * Math.tan(spec.maxPitch) - LINEAR_DRAG * top) / (top * top);
+  const handling = spec.handling ?? DEFAULT_HANDLING;
+  const lag = (rate: number): number => -Math.expm1(-dt * rate);
   const fx = -Math.sin(v.yaw);
   const fz = -Math.cos(v.yaw);
   const rx = Math.cos(v.yaw);
   const rz = -Math.sin(v.yaw);
+  const h = Math.hypot(vel.x, vel.z);
+  // Tilt pushes it along (with the rotor turning); drag holds it to its top speed with the disc nearly all the way over.
+  const push = TILT_ACCEL * rotorLift(rpm);
+  const top = spec.maxSpeed;
+  const quad = Math.max(0, TILT_ACCEL * Math.tan(spec.maxPitch) * TOP_TILT - LINEAR_DRAG * top) / (top * top);
+  const drag = LINEAR_DRAG + quad * h;
+  let wantPitch: number;
+  let wantRoll: number;
+  if (dying) {
+    // Shot down, it lurches.
+    wantPitch = 0.22;
+    wantRoll = 0.45 * Math.sign(Math.sin(v.yaw * 3) || 1);
+  } else {
+    // The stick asks for a velocity in the nose's frame: a docking speed in the hover, and forward flight opens up to
+    // the top speed once translational lift builds; let go, it asks for the hover and the disc flares back to stop.
+    const f = input.forward;
+    const s = input.side;
+    const stick = Math.max(1, Math.hypot(f, s));
+    const lifting = clamp((h - TL_START) / TL_SPAN, 0, 1);
+    const ahead = handling.hover + lifting * (top - handling.hover);
+    const wantF = (f > 0 ? f * ahead : f * handling.hover * BACK_SHARE) / stick;
+    const wantS = (s * handling.hover * (1 + lifting * SIDE_GAIN)) / stick;
+    const nowF = vel.x * fx + vel.z * fz;
+    const nowS = vel.x * rx + vel.z * rz;
+    // The push the disc needs: chase the velocity asked, plus what holds the drag off there.
+    const needF = (wantF - nowF) * handling.cyclic + drag * wantF;
+    const needS = (wantS - nowS) * handling.cyclic + drag * wantS;
+    const p = push > 0.1 ? push : TILT_ACCEL;
+    wantPitch = piloted ? clamp(Math.atan(needF / p), -spec.maxPitch, spec.maxPitch) : 0;
+    wantRoll = piloted ? clamp(Math.atan(needS / p), -spec.maxRoll, spec.maxRoll) : 0;
+  }
+  v.pitch += (wantPitch - v.pitch) * lag(handling.disc);
+  v.roll += (wantRoll - v.roll) * lag(handling.disc);
+  // The nose follows the camera (a pilot), or spins with the tail rotor gone. At speed the tail fin holds it straight
+  // and the pedals turn it slower: it turns by banking instead, and carries its momentum round the corner.
+  const yawTop = spec.yawRate / (1 + h / PEDAL_FADE);
+  const wantSpin = dying ? DEATH_SPIN : piloted ? clamp((wrap(input.heading - v.yaw) * handling.pedal) / PEDAL_DAMPING, -yawTop, yawTop) : 0;
+  v.spin += (wantSpin - v.spin) * lag(dying ? 3 : handling.pedal);
   const tp = Math.tan(v.pitch);
   const tr = Math.tan(v.roll);
-  const h = Math.hypot(vel.x, vel.z);
-  const drag = LINEAR_DRAG + quad * h;
   vel.x += (push * (tp * fx + tr * rx) - drag * vel.x) * dt;
   vel.z += (push * (tp * fz + tr * rz) - drag * vel.z) * dt;
   // The collective: climb or sink at the rate asked, holding height with the stick let go. Less rotor, less lift.
   const asked = dying ? -14 : input.lift > 0 ? input.lift * spec.climb : Math.max(input.lift * spec.descend, -Math.max(FLARE_MIN, agl * FLARE));
   const lift = rotorLift(rpm);
-  const wantVy = asked * lift + FREE_FALL * (1 - lift);
-  vel.y = toward(vel.y, wantVy, CLIMB_ACCEL * dt);
+  // Climbing, the disc's tilt spends some of its thrust going along rather than up.
+  const upright = asked > 0 ? Math.cos(v.pitch) * Math.cos(v.roll) : 1;
+  const wantVy = asked * upright * lift + FREE_FALL * (1 - lift);
+  // It eases in rather than snapping to the new rate, but settles in the end (a held hover holds), and never
+  // changes faster than CLIMB_ACCEL.
+  const err = wantVy - vel.y;
+  const dvy = dying ? Math.abs(err) : Math.max(Math.abs(err) * lag(COLLECTIVE), COLLECTIVE_SETTLE * dt);
+  vel.y += Math.sign(err) * Math.min(Math.abs(err), dvy, CLIMB_ACCEL * dt);
   v.yaw = wrap(v.yaw + v.spin * dt);
   setVelocity(v, vel.x, vel.y, vel.z, true);
 }
@@ -454,25 +539,30 @@ function flyJet(v: VehicleState, spec: AircraftSpec, input: FlyInput, dt: number
   const fx = -Math.sin(v.yaw);
   const fz = -Math.cos(v.yaw);
   if (!aloft) {
-    // Taxiing on the gear: the nose wheel steers towards the camera, slower the faster it rolls.
-    v.pitch = toward(v.pitch, 0, 0.6 * dt);
-    v.roll = toward(v.roll, 0, 0.6 * dt);
     let ground = v.speed;
-    const steerRate = clamp(14 / Math.max(1, Math.abs(ground)), 0.08, 0.7);
-    v.spin = piloted && (Math.abs(ground) > 0.3 || n > 0.9) ? clamp(wrap(input.heading - v.yaw) * 2, -steerRate, steerRate) : 0;
+    const rolling = Math.abs(ground);
+    // Rolling down the runway: the nose comes up as the pilot pulls back (mouse up or Space) near the rotate speed.
+    const rotate = ROTATE_SPEED * (1 - 0.65 * n);
+    const pull = piloted && n <= 0.9 && (input.aim > 0.03 || input.lift > 0);
+    const rotating = pull && ground > rotate * ROTATE_FROM;
+    v.pitch = rotating ? toward(v.pitch, -ROTATE_PITCH, ROTATE_RATE * dt) : toward(v.pitch, 0, DEROTATE_RATE * dt);
+    v.roll = toward(v.roll, 0, 0.6 * dt);
+    // The nose wheel steers towards the camera: tight at a crawl, gently at speed, and not at all standing still
+    // (except in hover, where the lift fan and the reaction jets swing the nose round on the spot).
+    const pivot = n > 0.9 && rolling < 0.3;
+    const reach = pivot ? spec.yawRate * 0.5 : Math.min(rolling / NOSEWHEEL_RADIUS, NOSEWHEEL_RATE, NOSEWHEEL_GRIP / Math.max(1, rolling));
+    const wantSpin = piloted && (rolling > 0.05 || pivot) ? clamp(wrap(input.heading - v.yaw) * 2, -reach, reach) : 0;
+    v.spin = clamp(toward(v.spin, wantSpin, NOSEWHEEL_EASE * dt), -reach, reach);
     v.yaw = wrap(v.yaw + v.spin * dt);
     ground += (throttle * THRUST * (1 - n) - Math.sign(ground) * ROLL_DRAG - Math.sign(ground) * (piloted && input.forward < 0 && throttle === 0 ? BRAKES : 0)) * dt;
     if (Math.abs(ground) < 0.05 && throttle === 0) ground = 0;
     ground = Math.max(0, ground);
-    const rotate = ROTATE_SPEED * (1 - 0.65 * n);
-    // Off the runway: fast enough with the camera raised; or straight up in hover.
-    const off = piloted && ((ground > rotate && input.aim > 0.03) || (n > 0.9 && input.lift > 0));
+    // Off the runway: at the rotate speed with the nose up; or straight up in hover.
+    const off = piloted && ((rotating && ground >= rotate && v.pitch <= -LIFTOFF_PITCH) || (n > 0.9 && input.lift > 0));
     v.speed = ground;
     v.lateral = 0;
-    if (off) {
-      v.vy = n > 0.9 ? 1 : 1.5;
-      if (n <= 0.9) v.pitch = -0.12;
-    } else unset(v, 'vy');
+    if (off) v.vy = n > 0.9 ? 1 : 1.5;
+    else unset(v, 'vy');
     return;
   }
   // Wing-borne: bank into the turn towards the camera, and pull the nose round to its pitch.
@@ -481,7 +571,9 @@ function flyJet(v: VehicleState, spec: AircraftSpec, input: FlyInput, dt: number
   // A left turn (err positive, as yaw) banks left (roll negative).
   const wantRoll = dying ? 1.2 : piloted ? clamp(-err * 2.2 + input.side * 0.9, -1.25, 1.25) : 0;
   // The camera's pitch is the flight path asked for: the nose sits a little above it, at the angle the wings need.
-  const wantPitch = dying ? 0.6 : piloted ? clamp(-input.aim - (G * Math.cos(input.aim)) / (LIFT_GAIN * Math.max(30, airspeed)), -1.2, 1.2) : 0.15;
+  // Space and C lift or lower it on top of the camera (so a pilot can climb out without looking at the sky).
+  const path = clamp(input.aim + (hover ? 0 : input.lift * PATH_NUDGE), -1.4, 1.4);
+  const wantPitch = dying ? 0.6 : piloted ? clamp(-path - (G * Math.cos(path)) / (LIFT_GAIN * Math.max(30, airspeed)), -1.2, 1.2) : 0.15;
   const conv = { x: vel.x, y: vel.y, z: vel.z };
   {
     const rollTo = toward(v.roll, wantRoll, 2.4 * dt);
@@ -656,7 +748,8 @@ function touchdown(v: VehicleState, spec: AircraftSpec, vel: { x: number; y: num
     return;
   }
   // On the ground: skids and the jet's belly scrape to a stop; the jet on its gear rolls on.
-  v.pitch = jet ? 0 : v.pitch * 0.5;
+  // The jet lands on its main wheels nose up and lowers the nose onto the runway as it rolls (flyJet's derotation).
+  v.pitch = jet ? (gear ? clamp(v.pitch, -ROTATE_PITCH, 0) : 0) : v.pitch * 0.5;
   v.roll *= 0.5;
   if (jet && gear) {
     const s = Math.sin(v.yaw);

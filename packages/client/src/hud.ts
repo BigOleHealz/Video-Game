@@ -103,14 +103,17 @@ export interface FlightView {
   stall?: boolean;
   /** It carries a gun (the crosshair shows). */
   gun: boolean;
+  /** Countermeasure flares left (X dispenses a salvo). */
+  flares?: number;
 }
 
 /** The flight readout's two lines (and the key hints on a desktop). Pure, for tests. */
 export function flightLines(f: FlightView): { top: string; mode: string } {
   const top = `${Math.round(Math.max(0, f.altitude))} m · ${Math.round(f.speed * 3.6)} km/h`;
-  if (!f.jet) return { top, mode: `ROTOR ${Math.round(f.power * 100)}%` };
+  const flares = f.flares !== undefined ? ` · FLARES ${f.flares}` : '';
+  if (!f.jet) return { top, mode: `ROTOR ${Math.round(f.power * 100)}%${flares}` };
   const nozzle = f.hover ? 'HOVER' : (f.nozzle ?? 0) < 0.02 ? 'WINGBORNE' : `NOZZLE ${Math.round((f.nozzle ?? 0) * 90)}°`;
-  const mode = `${f.stall ? 'STALL · ' : ''}${nozzle} · THR ${Math.round(f.power * 100)}% · GEAR ${f.gearUp ? 'UP' : 'DOWN'}`;
+  const mode = `${f.stall ? 'STALL · ' : ''}${nozzle} · THR ${Math.round(f.power * 100)}% · GEAR ${f.gearUp ? 'UP' : 'DOWN'}${flares}`;
   return { top, mode };
 }
 

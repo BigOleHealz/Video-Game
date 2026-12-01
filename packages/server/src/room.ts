@@ -56,6 +56,7 @@ import {
   isAircraft,
   onLedge,
   isTank,
+  isClubKind,
   TANK_CRUSH_SPEED,
   DAY_LENGTH_S,
   DEFAULT_START_HOUR,
@@ -63,6 +64,7 @@ import {
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
+import { LanternCafe } from './lantern-cafe';
 import { Basketball } from './basketball';
 import { Volleyball } from './volleyball';
 import { SkatePark } from './skate-park';
@@ -114,6 +116,9 @@ export interface RoomPlayer {
  * One authoritative world: the shared Simulation plus per-player input queues.
  * No sockets or timers, so it is easy to test. Call `await initPhysics()` first.
  */
+/** How far (m) the crash of a smashed piece of club furniture frightens the people round it. */
+const CLUB_ALARM_RADIUS = 12;
+
 export class Room {
   readonly players = new Map<number, RoomPlayer>();
   readonly sim: Simulation;
@@ -172,6 +177,8 @@ export class Room {
   readonly bank: Bank;
   /** Harbor Key Market: counters, shopkeepers and inventories. */
   readonly market: Market;
+  /** Caffè Lanterna's barista, scooper and customer. */
+  readonly cafe: LanternCafe;
   /** Gear players own and wear (the scuba set). */
   readonly gear: Gear;
   /** Broken windows on the kit buildings. */
@@ -258,6 +265,8 @@ export class Room {
     // Knocking over a lamp post or the hoop dents the car a little (sunbeds and umbrellas don't).
     this.sim.onKnock = (id, _knock, v, incoming) => {
       const prop = this.sim.props.props[id]!;
+      // Smashing the club's furniture scares the party: partiers near it run for the exits.
+      if (isClubKind(prop.kind)) this.peds.alarm(prop.x, prop.z, CLUB_ALARM_RADIUS, this.tick);
       const damage = knockDamage(prop.kind, incoming);
       if (damage <= 0) return;
       this.combat.damageVehicle(v.id, damage, this.tick, 0, 'crash');
@@ -346,6 +355,7 @@ export class Room {
       isAlive: (id) => this.peds.isAlive(id),
       pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
     });
+    this.cafe = new LanternCafe(this.sim, { post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look), isAlive: (id) => this.peds.isAlive(id) });
     this.economy.onItems = (id, items) => this.market.give(id, items);
     this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) });
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
@@ -558,6 +568,7 @@ export class Room {
     this.skatePark?.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);
+    this.cafe.step(this.tick);
     this.estates.step(this.tick);
     this.sprint.step(this.tick);
     this.zombies.step(this.tick);
@@ -811,6 +822,7 @@ export class Room {
       ...(v.glass ? { glass: v.glass } : {}),
       ...(v.slumped ? { slumped: true } : {}),
       ...(isTank(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
+      ...(v.flares !== undefined ? { flares: v.flares } : {}),
     }));
   }
 }

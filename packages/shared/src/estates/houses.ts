@@ -116,6 +116,8 @@ export interface HouseRoom {
   ceiling: number;
   /** The room's floor (m), when it isn't on the ground floor. */
   floor?: number;
+  /** A stairwell: inside this footprint the camera's ceiling is `ceiling` (the upper level's) instead of the room's. */
+  well?: { west: number; east: number; north: number; south: number; ceiling: number };
 }
 
 /** Where the wall safe is: its face in a wall, facing into the room (`facing` is the yaw it looks along). */
@@ -168,6 +170,12 @@ export function houseAt(x: number, z: number, y = 0): { house: House; room: Hous
     }
   }
   return null;
+}
+
+/** The ceiling over (x, z) in a room: the room's own, or the upper level's inside its stairwell. */
+export function roomCeiling(room: { ceiling: number; well?: HouseRoom['well'] }, x: number, z: number): number {
+  const w = room.well;
+  return w && x >= w.west && x <= w.east && z >= w.north && z <= w.south ? w.ceiling : room.ceiling;
 }
 
 /** A piece's footprint in the world, given its quarter turn. */
