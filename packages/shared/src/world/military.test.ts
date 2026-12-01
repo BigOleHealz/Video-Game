@@ -89,9 +89,9 @@ describe('the military island layout', () => {
     }
   });
 
-  it('has a runway long enough for a jet, on the base, inside the bay and clear of everything', () => {
-    expect(RUNWAY.south - RUNWAY.north).toBeGreaterThanOrEqual(600);
-    expect(THRESHOLDS.south - THRESHOLDS.north).toBeGreaterThanOrEqual(550);
+  it('has a 300 m runway for jets, on the base, inside the bay and clear of everything', () => {
+    expect(RUNWAY.south - RUNWAY.north).toBeGreaterThanOrEqual(300);
+    expect(THRESHOLDS.south - THRESHOLDS.north).toBeGreaterThanOrEqual(275);
     expect(RUNWAY.east - RUNWAY.west).toBeGreaterThanOrEqual(30);
     expect(hasBase(CITY)).toBe(false);
     // Every metre of it (and its 2 m shoulders) is on the base's land.

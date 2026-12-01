@@ -17,13 +17,13 @@ import { ROAD_WIDTH } from './mainland';
  *
  * Island x -256..-151 (105 m, inside the bay's west edge at -260), z -328..-122. The airstrip runs past both ends of
  * the island on two narrow strips of made land along the bay's west edge (AIRFIELD_NORTH and AIRFIELD_SOUTH), which
- * gives it 622 m of runway: the whole length of the bay, room for a jet to take off and land.
+ * gives it 310 m of runway, enough for a jet with short take-off and landing.
  */
 export const MILITARY_ISLAND: Land = { name: 'Military island', kind: 'land', west: -256, east: -151, north: -328, south: -122 };
-/** The airfield's made land north of the island, carrying the runway's north end (the bay's north edge is z -520). */
-export const AIRFIELD_NORTH: Land = { name: 'Military airfield north', kind: 'land', west: -256, east: -208, north: -514, south: -328 };
-/** The airfield's made land south of the island, carrying the runway's south end (the bay's south edge is z 125). */
-export const AIRFIELD_SOUTH: Land = { name: 'Military airfield south', kind: 'land', west: -256, east: -208, north: -122, south: 116 };
+/** The airfield's made land north of the island, carrying the runway's north end . */
+export const AIRFIELD_NORTH: Land = { name: 'Military airfield north', kind: 'land', west: -256, east: -208, north: -387, south: -328 };
+/** The airfield's made land south of the island, carrying the runway's south end . */
+export const AIRFIELD_SOUTH: Land = { name: 'Military airfield south', kind: 'land', west: -256, east: -208, north: -122, south: -64 };
 /** Every land the base stands on. */
 export const BASE_LANDS: readonly Land[] = [MILITARY_ISLAND, AIRFIELD_NORTH, AIRFIELD_SOUTH];
 export const MILITARY_BRIDGE: Land = { name: 'Military Bridge', kind: 'bridge', west: -151, east: HARBOR_KEY.west, north: -226, south: -206 };
@@ -34,16 +34,16 @@ export const BASE_ROAD_Z = HARBOR_STREETS_Z[1]!;
 export const SPINE_X = -181;
 
 /**
- * The runway, 18/36: 30 m of asphalt (x -250..-220, centre line x -235) running north-south for 622 m, z -510..112.
- * Each end's first 30 m is a displaced threshold (painted arrows, approach lights), so the landing distance between
- * the thresholds is 562 m and the full length is there for take-off. Runway 36 is landed heading north (from the
+ * The runway, 18/36: 30 m of asphalt (x -250..-220, centre line x -235) running north-south for 310 m, z -382..-72.
+ * Each end's first 15 m is a displaced threshold (painted arrows, approach lights), so the landing distance between
+ * the thresholds is 280 m and the full length is there for take-off. Runway 36 is landed heading north (from the
  * south end), 18 heading south.
  */
-export const RUNWAY = { west: -250, east: -220, north: -510, south: 112 } as const;
+export const RUNWAY = { west: -250, east: -220, north: -382, south: -72 } as const;
 /** The runway's centre line (x). */
 export const RUNWAY_X = (RUNWAY.west + RUNWAY.east) / 2;
 /** How far each threshold sits in from its end of the runway (m). */
-export const RUNWAY_DISPLACED = 30;
+export const RUNWAY_DISPLACED = 15;
 /** The landing thresholds (z): where the wheels may first touch, at each end. */
 export const THRESHOLDS = { north: RUNWAY.north + RUNWAY_DISPLACED, south: RUNWAY.south - RUNWAY_DISPLACED } as const;
 /** The apron in front of the hangars, joined to the runway along its west edge. */
@@ -60,8 +60,8 @@ export const FENCE_INSET = 1.5;
 export const GATE_X = MILITARY_ISLAND.east - FENCE_INSET - 0.5;
 /** Watchtowers inside the fence's corners: the airfield's far ends (east of the runway) and the island's east corners. */
 export const WATCHTOWERS: readonly { x: number; z: number }[] = [
-  { x: -212.5, z: -509 },
-  { x: -212.5, z: 111 },
+  { x: -212.5, z: -381 },
+  { x: -212.5, z: -70 },
   { x: -155, z: -324 },
   { x: -155, z: -126 },
 ];

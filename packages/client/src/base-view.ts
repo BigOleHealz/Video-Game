@@ -602,7 +602,7 @@ export class BaseView {
     parts.asphalt.push(flat(r.west, r.east, r.north, r.south, y));
     const cx = RUNWAY_X;
     for (const x of [r.west + 0.8, r.east - 0.8]) parts.paint.push(flat(x - 0.45, x + 0.45, r.north + 1, r.south - 1, paintY, WHITE));
-    for (let z = THRESHOLDS.north + 80; z < THRESHOLDS.south - 80; z += 30) parts.paint.push(flat(cx - 0.45, cx + 0.45, z, z + 18, paintY, WHITE));
+    for (let z = THRESHOLDS.north + 110; z < THRESHOLDS.south - 110; z += 30) parts.paint.push(flat(cx - 0.45, cx + 0.45, z, z + 18, paintY, WHITE));
     for (const [end, dir] of [[r.north, 1], [r.south, -1]] as const) {
       const at = (d: number) => end + dir * d;
       const span = (d0: number, d1: number) => [Math.min(at(d0), at(d1)), Math.max(at(d0), at(d1))] as const;
@@ -618,23 +618,23 @@ export class BaseView {
       const [b0, b1] = span(RUNWAY_DISPLACED - 1.8, RUNWAY_DISPLACED);
       parts.paint.push(flat(r.west + 1.5, r.east - 1.5, b0, b1, paintY, WHITE));
       // Threshold stripes: four each side of the centre line, 1.8 m wide, 30 m long.
-      const [s0, s1] = span(RUNWAY_DISPLACED + 6, RUNWAY_DISPLACED + 36);
+      const [s0, s1] = span(RUNWAY_DISPLACED + 6, RUNWAY_DISPLACED + 28);
       for (let k = 0; k < 4; k++) for (const side of [-1, 1]) {
         const xin = cx + side * (1.8 + k * 3.4);
         parts.paint.push(flat(Math.min(xin, xin + side * 1.8), Math.max(xin, xin + side * 1.8), s0, s1, paintY, WHITE));
       }
       // Read by a pilot landing over this end: on the north end heading south (18), on the south heading north (36).
-      parts.paint.push(...groundDigits(dir > 0 ? '18' : '36', cx, at(RUNWAY_DISPLACED + 52), 1.5, dir > 0 ? -1 : 1, paintY, WHITE));
-      // Touchdown zone: three bars each side at 150 m... scaled to this runway: pairs at 75 and 180 m, the aiming
-      // point (two long blocks) at 120 m past the threshold.
-      for (const d of [75, 180]) {
+      parts.paint.push(...groundDigits(dir > 0 ? '18' : '36', cx, at(RUNWAY_DISPLACED + 40), 1.5, dir > 0 ? -1 : 1, paintY, WHITE));
+      // Touchdown zone, scaled to this short runway: a pair of bars each side at 55 m, the aiming point (two long
+      // blocks) from 75 to 105 m past the threshold.
+      for (const d of [55]) {
         const [t0, t1] = span(RUNWAY_DISPLACED + d, RUNWAY_DISPLACED + d + 18);
         for (const side of [-1, 1]) for (let k = 0; k < 2; k++) {
           const x0 = cx + side * (4 + k * 2.2);
           parts.paint.push(flat(Math.min(x0, x0 + side * 1.4), Math.max(x0, x0 + side * 1.4), t0, t1, paintY, WHITE));
         }
       }
-      const [a0, a1] = span(RUNWAY_DISPLACED + 120, RUNWAY_DISPLACED + 160);
+      const [a0, a1] = span(RUNWAY_DISPLACED + 75, RUNWAY_DISPLACED + 105);
       for (const side of [-1, 1]) parts.paint.push(flat(Math.min(cx + side * 4, cx + side * 9), Math.max(cx + side * 4, cx + side * 9), a0, a1, paintY, WHITE));
     }
     // Shoulders: a stripe of paler asphalt-grey concrete along each edge.
@@ -875,9 +875,9 @@ export class BaseView {
       for (let x = RUNWAY.west - 1; x <= RUNWAY.east + 1 + 1e-6; x += 2) edge(x, th, 0x38ff6a, 0.25);
       for (let x = RUNWAY.west + 1; x <= RUNWAY.east - 1 + 1e-6; x += 2) edge(x, end + dir * 0.4, 0xff2a1a, 0.25);
       for (let d = 3; d < RUNWAY_DISPLACED - 2; d += 4.5) for (let k = -2; k <= 2; k++) edge(RUNWAY_X + k * 0.9, end + dir * d, 0xffffff, 0.3);
-      for (let k = -7; k <= 7; k++) if (Math.abs(k) > 2) edge(RUNWAY_X + k * 0.9, end + dir * 16.5, 0xffffff, 0.3);
+      for (let k = -7; k <= 7; k++) if (Math.abs(k) > 2) edge(RUNWAY_X + k * 0.9, end + dir * 9, 0xffffff, 0.3);
       // PAPI beside the touchdown zone, east of the runway at both ends (the strip's west side is too narrow).
-      const pz = th + dir * 120;
+      const pz = th + dir * 90;
       for (let k = 0; k < 4; k++) {
         const px = RUNWAY.east + 3 + k * 1.4;
         parts.metal.push(box(px - 0.5, px + 0.5, 0, 0.35, pz - 0.35, pz + 0.35, 0x9a9c98));
