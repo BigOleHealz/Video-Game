@@ -35,6 +35,8 @@ export interface Seat {
   feet?: { x: number; y: number; z: number };
   /** A car's footwell: the floor's height and where the toe board meets it. The feet are put there, not left to the clip. */
   footwell?: { floor: number; pedals: number };
+  /** A cockpit's controls, one per hand (the stick and the throttle or collective), instead of a wheel's rim. */
+  hands?: { left: THREE.Vector3; right: THREE.Vector3 };
 }
 
 /** How far a car's steering wheel tilts back from upright toward the driver, rad (the column rises at about 30 degrees). */
@@ -73,6 +75,25 @@ const POLICE_SEAT: Seat = { kind: SeatKind.Stand, hip: v3(-0.29, 0.18, 1.85), gr
 export function boatSeat(model: number | undefined, police = false): Seat {
   if (police) return POLICE_SEAT;
   return BOAT_SEATS[model ?? VehicleModel.Paloma] ?? BOAT_SEATS[VehicleModel.Paloma]!;
+}
+
+/**
+ * The pilot's seat in each aircraft, in the frame aircraft-view.ts draws it in (the built model's metres: nose on -Z,
+ * wheels at y = 0). The F-35B's pilot sits under the canopy, right hand on the side-stick and left on the throttle;
+ * the Apache's sits in the raised rear seat, right hand on the cyclic between the knees and left on the collective.
+ * The Black Hawk's model has its two pilots built in, so it has no seat here and a player flying it stays hidden.
+ */
+const AIRCRAFT_SEATS: Record<number, Seat> = {
+  [VehicleModel.F35B]: { kind: SeatKind.Wheel, hip: v3(0, 2.14, -4.32), grip: v3(0, 2.25, -4.65), spread: 0, tilt: 0, hands: { left: v3(-0.27, 2.3, -4.5), right: v3(0.23, 2.22, -4.68) } },
+  [VehicleModel.Apache]: { kind: SeatKind.Wheel, hip: v3(0, 1.85, -3.1), grip: v3(0, 1.95, -3.5), spread: 0, tilt: 0, hands: { left: v3(-0.3, 1.88, -3.28), right: v3(0.04, 1.98, -3.52) } },
+};
+
+/** The roof over each aircraft seat (the canopy's inside), for scaling a tall body to fit. */
+export const AIRCRAFT_ROOF: Record<number, number> = { [VehicleModel.F35B]: 3.06, [VehicleModel.Apache]: 3.1 };
+
+/** The pilot's seat in an aircraft model, or null when the model has its own pilots (or none to show). */
+export function pilotSeat(model: number | undefined): Seat | null {
+  return AIRCRAFT_SEATS[model ?? -1] ?? null;
 }
 
 /**
@@ -202,7 +223,8 @@ export function seatAvatar(avatar: THREE.Object3D, seat: Seat, matrix: THREE.Mat
   for (const side of [-1, 1] as const) {
     const arm = rig.arms[side > 0 ? 'R' : 'L'];
     if (!arm) continue;
-    gripPoint(seat, side, turn, v.goal).applyMatrix4(matrix);
+    if (seat.hands) v.goal.copy(side > 0 ? seat.hands.right : seat.hands.left).applyMatrix4(matrix);
+    else gripPoint(seat, side, turn, v.goal).applyMatrix4(matrix);
     // Elbows down and out.
     v.pole.copy(right).multiplyScalar(side * 0.7);
     v.pole.y -= 1;

@@ -1,12 +1,21 @@
 import * as THREE from 'three/webgpu';
 import { color, instancedBufferAttribute, mix, uniform } from 'three/tsl';
 import { palmTrees, signalLight, signalPoses, type BlockLayout, type PropPose as FallPose } from '@game/shared';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
 import { assemble } from './kit/assemble';
 import type { Kit } from './kit/kit-view';
 import type { Placement } from './kit/plan';
 
 export const PALM_MODEL = 'marina-palm';
+/** The same palm with about 40% of its fronds, drawn past the tier's `palmNear`. */
+export const PALM_FAR_MODEL = 'marina-palm-far';
+
+interface PalmPart {
+  mesh: THREE.InstancedMesh;
+  /** The sub-mesh's own transform inside the palm model. */
+  src: THREE.Matrix4;
+}
 
 /** Indices of the palms (bounding spheres) within `range` (m, on the ground plane) of `eye` that `inView` accepts, in order. */
 export function visiblePalms(at: readonly THREE.Sphere[], eye: THREE.Vector3, range: number, inView: (palm: THREE.Sphere) => boolean): number[] {
@@ -30,7 +39,12 @@ export class StreetProps {
   private phase = [uniform(new THREE.Vector3()), uniform(new THREE.Vector3())];
 
   /** Palm trunks' positions and, per palm sub-mesh, every palm's matrix (for culling by {@link cullPalms}). */
-  private palms: { at: THREE.Sphere[]; scale: number[]; parts: { mesh: THREE.InstancedMesh; src: THREE.Matrix4; matrices: THREE.Matrix4[] }[] } = { at: [], scale: [], parts: [] };
+  private palms: { at: THREE.Sphere[]; scale: number[]; near: PalmPart[]; far: PalmPart[] } = { at: [], scale: [], near: [], far: [] };
+  /** Each palm's current pose (standing, or where a fall left it), before a sub-mesh's own transform. */
+  private palmBase: THREE.Matrix4[] = [];
+  private palmsDirty = true;
+  private readonly lastEye = new THREE.Vector3(1e9, 0, 0);
+  private readonly lastView = new THREE.Matrix4();
   /** The signals: one instanced mesh per kit material, and each signal's standing matrix. */
   private signals: { meshes: THREE.InstancedMesh[]; rest: THREE.Matrix4[]; lit: THREE.InstancedBufferAttribute | null } = { meshes: [], rest: [], lit: null };
   /** Knocked palms waiting for the palm model (placed as it loads). */
@@ -45,7 +59,7 @@ export class StreetProps {
   private readonly at = new THREE.Vector3();
   private readonly size = new THREE.Vector3();
 
-  constructor(kit: Kit, layout: BlockLayout, private quality: { propShadows: boolean; palmRange: number }) {
+  constructor(kit: Kit, layout: BlockLayout, private quality: { propShadows: boolean; palmRange: number; palmNear: number }) {
     this.group.name = 'street-props';
     const signals = signalPoses(layout);
     if (signals.length) {
@@ -117,85 +131,112 @@ export class StreetProps {
 
   /** Stands palm `i` (palmTrees order) back up (null) or lays it where the tank left it. */
   placePalm(i: number, pose: FallPose | null): void {
-    if (!this.palms.parts.length) {
+    if (!this.palms.near.length) {
       if (pose) this.pendingPalms.set(i, { ...pose });
       else this.pendingPalms.delete(i);
       return;
     }
     const s = this.palms.scale[i];
     if (s === undefined) return;
-    // The standing matrix is pose x the sub-mesh's own transform; rebuild the pose part from the fall.
-    const placed = pose ? this.scratch.compose(this.at.set(pose.x, pose.y, pose.z), this.turn.set(pose.qx, pose.qy, pose.qz, pose.qw), this.size.set(s, s, s)) : null;
-    for (const part of this.palms.parts) {
-      const m = part.matrices[i]!;
-      m.copy(placed ?? this.palmRest[i]!).multiply(part.src);
-      if (!Number.isFinite(this.quality.palmRange)) {
-        part.mesh.setMatrixAt(i, m);
-        part.mesh.instanceMatrix.needsUpdate = true;
-        part.mesh.boundingSphere = null;
-      }
-    }
+    // The pose before the sub-mesh's own transform: standing, or where the fall left it.
+    this.palmBase[i]!.copy(pose ? this.scratch.compose(this.at.set(pose.x, pose.y, pose.z), this.turn.set(pose.qx, pose.qy, pose.qz, pose.qw), this.size.set(s, s, s)) : this.palmRest[i]!);
+    this.palmsDirty = true;
   }
 
   /** Whether palm `i` is drawn standing (tests). */
   palmStanding(i: number): boolean {
-    const m = this.palms.parts[0]?.matrices[i];
-    if (!m) return false;
+    const base = this.palmBase[i];
+    const part = this.palms.near[0];
+    if (!base || !part) return false;
     // The trunk's up axis, after the sub-mesh transform: standing palms keep it near vertical.
-    const e = m.elements;
+    const e = this.scratch.copy(base).multiply(part.src).elements;
     return e[5]! / Math.hypot(e[4]!, e[5]!, e[6]!) > 0.9;
   }
 
-  /** Adds palms once the palm model has loaded. Every tier draws every palm: each one is solid. */
+  /**
+   * Adds palms once the palm model has loaded: the full model close up and, when the build has it, a lighter one
+   * (`marina-palm-far`, the same palm with fewer fronds) further out. Every palm is solid and drawn (see cullPalms).
+   */
   async addPalms(assets: AssetLibrary, layout: BlockLayout): Promise<void> {
     if (!assets.has(PALM_MODEL)) return;
     const poses = palmTrees(layout);
     if (!poses.length) return;
     const gltf = await assets.gltf(PALM_MODEL);
-    gltf.scene.updateMatrixWorld(true);
+    const far = assets.has(PALM_FAR_MODEL) ? await assets.gltf(PALM_FAR_MODEL) : null;
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     this.palmRest = poses.map((p) => new THREE.Matrix4().compose(new THREE.Vector3(p.x, 0, p.z), q.setFromAxisAngle(up, p.yaw), new THREE.Vector3(p.scale, p.scale, p.scale)));
+    this.palmBase = this.palmRest.map((m) => m.clone());
     this.palms.scale = poses.map((p) => p.scale);
-    gltf.scene.traverse((o) => {
-      const src = o as THREE.Mesh;
-      if (!src.isMesh) return;
-      const inst = new THREE.InstancedMesh(src.geometry, src.material, poses.length);
-      inst.name = 'palms';
-      const matrices = this.palmRest.map((rest, i) => {
-        const m = rest.clone().multiply(src.matrixWorld);
-        inst.setMatrixAt(i, m);
-        return m;
+    const parts = (model: GLTF, into: PalmPart[]): void => {
+      model.scene.updateMatrixWorld(true);
+      model.scene.traverse((o) => {
+        const src = o as THREE.Mesh;
+        if (!src.isMesh) return;
+        const inst = new THREE.InstancedMesh(src.geometry, src.material, poses.length);
+        inst.name = 'palms';
+        inst.count = 0;
+        into.push({ mesh: inst, src: src.matrixWorld.clone() });
+        inst.castShadow = this.quality.propShadows;
+        inst.receiveShadow = true;
+        // Instances move between the two sets as the camera does: bound the whole map, not a stale subset.
+        inst.frustumCulled = false;
+        this.group.add(inst);
+        // Geometry and material belong to the asset library's cache; only the instance buffer is ours.
+        this.disposables.push(inst);
       });
-      this.palms.parts.push({ mesh: inst, src: src.matrixWorld.clone(), matrices });
-      inst.castShadow = this.quality.propShadows;
-      inst.receiveShadow = true;
-      inst.computeBoundingSphere();
-      this.group.add(inst);
-      // Geometry and material belong to the asset library's cache; only the instance buffer is ours.
-      this.disposables.push(inst);
-    });
+    };
+    parts(gltf, this.palms.near);
+    if (far) parts(far, this.palms.far);
     // The palm's bounds, placed and scaled like each palm (yaw only turns it about its trunk, so the sphere holds).
     const bounds = new THREE.Box3().setFromObject(gltf.scene).getBoundingSphere(new THREE.Sphere());
     this.palms.at = poses.map((p) => new THREE.Sphere(new THREE.Vector3(p.x, bounds.center.y * p.scale, p.z), (bounds.radius + Math.hypot(bounds.center.x, bounds.center.z)) * p.scale));
     for (const [i, pose] of this.pendingPalms) this.placePalm(i, pose);
     this.pendingPalms.clear();
+    this.palmsDirty = true;
   }
 
   /**
-   * Draws only the palms within the tier's `palmRange` of `camera` and in its view (Low): every palm
-   * on the map is otherwise drawn every frame, most of them far behind the camera. Call once a frame.
+   * Chooses what each palm is drawn as, from the camera: the full model within the tier's `palmNear`, the lighter one
+   * beyond it, and (Low) nothing past `palmRange` or out of view. Redone when the camera has moved a few metres, a palm
+   * was knocked, or the view turned (Low only, where view matters). Call once a frame.
    */
   cullPalms(camera: THREE.Camera): void {
+    if (!this.palms.near.length) return;
     const range = this.quality.palmRange;
-    if (!Number.isFinite(range) || !this.palms.parts.length) return;
+    const eye = camera.getWorldPosition(this.eye);
+    const limited = Number.isFinite(range);
     camera.updateMatrixWorld();
-    this.frustum.setFromProjectionMatrix(this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
-    const shown = visiblePalms(this.palms.at, camera.getWorldPosition(this.eye), range, (palm) => this.frustum.intersectsSphere(palm));
-    for (const { mesh, matrices } of this.palms.parts) {
-      shown.forEach((index, i) => mesh.setMatrixAt(i, matrices[index]!));
-      mesh.count = shown.length;
-      mesh.instanceMatrix.needsUpdate = true;
+    const view = this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const turned = limited && !this.lastView.equals(view);
+    if (!this.palmsDirty && !turned && this.lastEye.distanceToSquared(eye) < 4) return;
+    this.palmsDirty = false;
+    this.lastEye.copy(eye);
+    this.lastView.copy(view);
+    if (limited) this.frustum.setFromProjectionMatrix(view, camera.coordinateSystem);
+    const near = this.quality.palmNear;
+    const lighter = this.palms.far.length > 0;
+    let nearCount = 0;
+    let farCount = 0;
+    for (let i = 0; i < this.palms.at.length; i++) {
+      const palm = this.palms.at[i]!;
+      const d = Math.hypot(palm.center.x - eye.x, palm.center.z - eye.z);
+      if (limited && (d > range || !this.frustum.intersectsSphere(palm))) continue;
+      if (!lighter || d <= near) {
+        for (const part of this.palms.near) part.mesh.setMatrixAt(nearCount, this.scratch.copy(this.palmBase[i]!).multiply(part.src));
+        nearCount++;
+      } else {
+        for (const part of this.palms.far) part.mesh.setMatrixAt(farCount, this.scratch.copy(this.palmBase[i]!).multiply(part.src));
+        farCount++;
+      }
+    }
+    for (const part of this.palms.near) {
+      part.mesh.count = nearCount;
+      part.mesh.instanceMatrix.needsUpdate = true;
+    }
+    for (const part of this.palms.far) {
+      part.mesh.count = farCount;
+      part.mesh.instanceMatrix.needsUpdate = true;
     }
   }
 

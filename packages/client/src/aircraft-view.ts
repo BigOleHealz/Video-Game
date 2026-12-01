@@ -1,14 +1,30 @@
 import * as THREE from 'three/webgpu';
 import { aircraftSpec, gearUp, hoverSet, isHelicopter, nozzle, power, VehicleModel, type VehicleSnapshot } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { labelTriangles, type BoxCut, type RotorCut } from './airframe-cut';
+import { gearPhase, labelTriangles, type BoxCut, type RotorCut } from './airframe-cut';
 import { toFloat } from './heli-view';
 
 /** How to cut and animate one airframe. Positions are the built model's metres: nose on -Z, wheels at y = 0. */
 interface Airframe {
   asset: string;
   rotors: { cut: RotorCut; rev: number }[];
-  gear: BoxCut[];
+  /** Each landing-gear leg: the boxes of triangles that fold away with it (wheel and strut, then its braces). It folds about the top of its first box. */
+  gear: { cuts: BoxCut[] }[];
+  /** Gear doors: hang open beside the bay on the ground, swing shut about their hinge (a line along z) once the legs are up. */
+  doors: Door[];
+}
+
+/**
+ * A gear door: its triangles, the hinge line's point (along z), the turn that closes it (rad about +z), how far it
+ * shortens as it closes (a pair meeting in the middle of a narrow bay), and how far it drops as it closes so it shuts
+ * under the bay's ceiling instead of through it.
+ */
+interface Door {
+  cut: BoxCut;
+  hinge: readonly [number, number, number];
+  close: number;
+  squash?: number;
+  drop?: number;
 }
 
 const AIRFRAMES: Record<number, Airframe> = {
@@ -19,6 +35,7 @@ const AIRFRAMES: Record<number, Airframe> = {
       { cut: { hub: [-0.737, 3.089, 7.372], axis: 'x', radius: 1.789, band: 0.179 }, rev: 11 },
     ],
     gear: [],
+    doors: [],
   },
   [VehicleModel.BlackHawk]: {
     asset: 'military/uh-60-black-hawk',
@@ -27,14 +44,25 @@ const AIRFRAMES: Record<number, Airframe> = {
       { cut: { hub: [0.294, 3.868, 8.704], axis: 'x', radius: 1.549, band: 0.23, exclude: { min: [0.04, 2.478, 7.465], max: [0.159, 3.471, 8.617] } }, rev: 11 },
     ],
     gear: [],
+    doors: [],
   },
   [VehicleModel.F35B]: {
     asset: 'military/f-35b',
     rotors: [],
     gear: [
-      { min: [-0.2, -0.01, -5.25], max: [0.2, 1.02, -3.98] },
-      { min: [-1.88, -0.01, 0.6], max: [-1.25, 0.92, 2.05] },
-      { min: [1.25, -0.01, 0.6], max: [1.88, 0.92, 2.05] },
+      // The nose leg, and its drag braces up into the bay.
+      { cuts: [{ min: [-0.2, -0.01, -5.25], max: [0.2, 1.02, -3.98] }, { min: [-0.06, 0.7, -5.1], max: [0.06, 1.2, -4.28] }] },
+      // The main legs, and the side braces and actuators that reach in under the belly.
+      { cuts: [{ min: [-1.88, -0.01, 0.6], max: [-1.25, 0.92, 2.05] }, { min: [-1.53, 0.6, 0.63], max: [-0.96, 0.965, 1.6] }, { min: [-1.58, 0.3, 1.37], max: [-1.27, 1.01, 1.73] }] },
+      { cuts: [{ min: [1.25, -0.01, 0.6], max: [1.88, 0.92, 2.05] }, { min: [0.96, 0.6, 0.63], max: [1.53, 0.965, 1.6] }, { min: [1.27, 0.3, 1.37], max: [1.58, 1.01, 1.73] }] },
+    ],
+    doors: [
+      // The nose bay's pair: hanging either side of the leg, they fold in under it and meet in the middle.
+      { cut: { min: [-0.21, 0.75, -5.26], max: [-0.14, 1.17, -4.09] }, hinge: [-0.175, 1.16, 0], close: Math.PI / 2, squash: 0.48, drop: 0.06 },
+      { cut: { min: [0.14, 0.75, -5.26], max: [0.21, 1.17, -4.09] }, hinge: [0.175, 1.16, 0], close: -Math.PI / 2, squash: 0.48, drop: 0.06 },
+      // The main bays' outer doors: hinged at the belly's edge, they swing in flat under the bay.
+      { cut: { min: [-1.47, 0.38, 0.61], max: [-1.37, 0.95, 2.08] }, hinge: [-1.42, 0.94, 0], close: Math.PI / 2 },
+      { cut: { min: [1.37, 0.38, 0.61], max: [1.47, 0.95, 2.08] }, hinge: [1.42, 0.94, 0], close: -Math.PI / 2 },
     ],
   },
 };
@@ -50,9 +78,9 @@ const WASH_HEIGHT = 22;
 export type AircraftPose = Pick<VehicleSnapshot, 'id' | 'model' | 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll' | 'steer' | 'shift' | 'siren' | 'wrecked' | 'health'> & { vy?: number | undefined };
 
 interface Built {
-  /** Per part (0 body, then rotors, then gear): merged geometry per material. */
+  /** Per part (0 body, then rotors, then each gear box, then each door): merged geometry per material. */
   parts: { geometry: THREE.BufferGeometry; material: THREE.Material }[][];
-  /** Pivot of each rotor and gear leg, in model metres. */
+  /** Pivot of each rotor, gear box (its leg's) and door hinge, in model metres. */
   pivots: THREE.Vector3[];
 }
 
@@ -61,6 +89,7 @@ interface Drawn {
   model: number;
   rotors: { group: THREE.Group; axis: 'x' | 'y' | 'z'; rev: number; disc: THREE.Mesh | null }[];
   gear: THREE.Group[];
+  doors: { group: THREE.Group; door: Door }[];
   flame: THREE.Mesh | null;
   body: THREE.Mesh[];
   spin: number[];
@@ -87,6 +116,7 @@ export class AircraftView {
   private flameMat = new THREE.MeshBasicMaterial({ color: 0xffa24d, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false });
   private charMat = new THREE.MeshStandardMaterial({ color: 0x1c1a18, roughness: 0.95, metalness: 0.1 });
   private e = new THREE.Euler(0, 0, 0, 'YXZ');
+  private glass = new Map<THREE.Material, THREE.Material>();
 
   constructor(
     private assets: AssetLibrary | null,
@@ -99,6 +129,17 @@ export class AircraftView {
   /** Aircraft drawn (for tests). */
   get count(): number {
     return this.drawn.size;
+  }
+
+  /**
+   * The matrix an aircraft's model is drawn with (the built model's metres: wheels at y = 0, nose on -Z), for seating
+   * its pilot; null if it isn't drawn.
+   */
+  matrixOf(id: number, out: THREE.Matrix4): THREE.Matrix4 | null {
+    const d = this.drawn.get(id);
+    if (!d) return null;
+    d.root.updateMatrixWorld();
+    return out.makeTranslation(0, -aircraftSpec({ model: d.model }).centre, 0).premultiply(d.root.matrixWorld);
   }
 
   /** An aircraft's body as drawn, or null. */
@@ -129,12 +170,18 @@ export class AircraftView {
         r.group.rotation[r.axis] = d!.spin[i]!;
         if (r.disc) r.disc.visible = rpm > 0.5;
       });
-      // Gear: folds up into the bays, then hides.
+      // Gear: the legs fold up into the bays and hide, then the doors swing shut under them (the reverse coming down).
       const stow = gearUp(p) ? 1 : 0;
       d.stow += Math.sign(stow - d.stow) * Math.min(Math.abs(stow - d.stow), dt / GEAR_TIME);
+      const phase = gearPhase(d.stow);
       for (const g of d.gear) {
-        g.visible = d.stow < 0.98;
-        g.scale.y = Math.max(0.05, 1 - d.stow);
+        g.visible = phase.legs < 0.98;
+        g.scale.y = Math.max(0.05, 1 - phase.legs);
+      }
+      for (const { group, door } of d.doors) {
+        group.rotation.z = door.close * phase.doors;
+        group.scale.y = 1 - (1 - (door.squash ?? 1)) * phase.doors;
+        group.position.y = door.hinge[1] - (door.drop ?? 0) * phase.doors;
       }
       if (d.flame) {
         const thrust = p.wrecked || p.health <= 0 ? 0 : power(p);
@@ -149,7 +196,7 @@ export class AircraftView {
       if (charred !== d.charred && d.built) {
         d.charred = charred;
         const parts = this.built.get(model)?.parts[0];
-        d.body.forEach((m, i) => (m.material = charred ? this.charMat : parts?.[i]?.material ?? m.material));
+        d.body.forEach((m, i) => (m.material = charred ? this.charMat : parts?.[i] ? this.see(parts[i]!.material) : m.material));
       }
     }
   }
@@ -166,7 +213,7 @@ export class AircraftView {
   private create(id: number, model: number): Drawn {
     const root = new THREE.Group();
     root.name = `aircraft-${id}`;
-    const d: Drawn = { root, model, rotors: [], gear: [], flame: null, body: [], spin: [], stow: 0, built: false, charred: false };
+    const d: Drawn = { root, model, rotors: [], gear: [], doors: [], flame: null, body: [], spin: [], stow: 0, built: false, charred: false };
     if (!this.assets?.has(AIRFRAMES[model]!.asset)) {
       const box = new THREE.Mesh(this.placeholderGeo, this.placeholderMaterial);
       box.position.y = -aircraftSpec({ model }).centre;
@@ -183,7 +230,7 @@ export class AircraftView {
     const fit = new THREE.Group();
     fit.position.y = -aircraftSpec({ model: d.model }).centre;
     for (const part of b.parts[0]!) {
-      const mesh = new THREE.Mesh(part.geometry, part.material);
+      const mesh = new THREE.Mesh(part.geometry, this.see(part.material));
       mesh.castShadow = true;
       d.body.push(mesh);
       fit.add(mesh);
@@ -203,14 +250,26 @@ export class AircraftView {
       d.rotors.push({ group, axis: r.cut.axis, rev: r.rev, disc });
       d.spin.push((d.root.id * 0.7) % (Math.PI * 2));
     });
-    frame.gear.forEach((_, j) => {
+    let box = frame.rotors.length;
+    for (const leg of frame.gear) {
       const group = new THREE.Group();
-      const pivot = b.pivots[frame.rotors.length + j]!;
-      group.position.copy(pivot);
-      for (const part of b.parts[1 + frame.rotors.length + j]!) group.add(new THREE.Mesh(part.geometry, part.material));
+      group.position.copy(b.pivots[box]!);
+      for (let k = 0; k < leg.cuts.length; k++, box++) for (const part of b.parts[1 + box]!) group.add(new THREE.Mesh(part.geometry, part.material));
       fit.add(group);
       d.gear.push(group);
-    });
+    }
+    for (const door of frame.doors) {
+      const group = new THREE.Group();
+      group.position.copy(b.pivots[box]!);
+      for (const part of b.parts[1 + box]!) {
+        const mesh = new THREE.Mesh(part.geometry, part.material);
+        mesh.castShadow = true;
+        group.add(mesh);
+      }
+      box++;
+      fit.add(group);
+      d.doors.push({ group, door });
+    }
     if (d.model === VehicleModel.F35B) {
       const flame = new THREE.Mesh(this.flameGeo, this.flameMat);
       flame.position.set(0, NOZZLE.y, NOZZLE.z);
@@ -223,6 +282,20 @@ export class AircraftView {
     d.built = true;
   }
 
+  /** Glass the pilot should show through: the Apache's canopy is painted opaque in its model, so it's drawn tinted see-through. */
+  private see(m: THREE.Material): THREE.Material {
+    if (!/glass/i.test(m.name) || m.transparent) return m;
+    let glass = this.glass.get(m);
+    if (!glass) {
+      glass = m.clone();
+      glass.transparent = true;
+      glass.opacity = 0.42;
+      glass.depthWrite = false;
+      this.glass.set(m, glass);
+    }
+    return glass;
+  }
+
   private async load(model: number): Promise<void> {
     const frame = AIRFRAMES[model];
     if (!frame || !this.assets?.has(frame.asset)) return;
@@ -230,11 +303,14 @@ export class AircraftView {
     try {
       const gltf = await this.assets.gltf(frame.asset, this.lod);
       gltf.scene.updateMatrixWorld(true);
-      const nParts = 1 + frame.rotors.length + frame.gear.length;
+      const boxes = [...frame.gear.flatMap((g) => g.cuts), ...frame.doors.map((door) => door.cut)];
+      const nParts = 1 + frame.rotors.length + boxes.length;
       const pivots: THREE.Vector3[] = [
         ...frame.rotors.map((r) => new THREE.Vector3(...r.cut.hub)),
-        // A leg folds about the top of its box (the bay).
-        ...frame.gear.map((g) => new THREE.Vector3((g.min[0] + g.max[0]) / 2, g.max[1], (g.min[2] + g.max[2]) / 2)),
+        // A leg (every box of it) folds about the top of its first box (the bay).
+        ...frame.gear.flatMap((g) => g.cuts.map(() => new THREE.Vector3((g.cuts[0]!.min[0] + g.cuts[0]!.max[0]) / 2, g.cuts[0]!.max[1], (g.cuts[0]!.min[2] + g.cuts[0]!.max[2]) / 2))),
+        // A door turns about its hinge: a line along z, so its z is the door's own middle.
+        ...frame.doors.map((door) => new THREE.Vector3(door.hinge[0], door.hinge[1], (door.cut.min[2] + door.cut.max[2]) / 2)),
       ];
       const parts: Built['parts'] = Array.from({ length: nParts }, () => []);
       gltf.scene.traverse((o) => {
@@ -244,7 +320,7 @@ export class AircraftView {
         const flat = whole.index ? whole.toNonIndexed() : whole;
         if (flat !== whole) whole.dispose();
         const pos = flat.getAttribute('position');
-        const labels = labelTriangles(pos.array, frame.rotors.map((r) => r.cut), frame.gear);
+        const labels = labelTriangles(pos.array, frame.rotors.map((r) => r.cut), boxes);
         for (let part = 0; part < nParts; part++) {
           const geo = pick(flat, labels, part);
           if (!geo) continue;
@@ -276,6 +352,8 @@ export class AircraftView {
     this.flameGeo.dispose();
     this.flameMat.dispose();
     this.charMat.dispose();
+    for (const g of this.glass.values()) g.dispose();
+    this.glass.clear();
   }
 }
 
