@@ -1,3 +1,4 @@
+import type { Ledge } from './ledge';
 import type { InputCommand } from './input';
 
 export interface PlayerState {
@@ -43,9 +44,11 @@ export interface PlayerState {
   stance?: number;
   /** Ticks left getting down onto the belly or back up off it (stance.ts). Missing when not. */
   stanceTicks?: number;
+  /** Climbing or vaulting a ledge (ledge.ts, MoveMode.Ledge): where the move ends. Missing otherwise. */
+  ledge?: Ledge;
 }
 
-export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5, Fall: 6 } as const;
+export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5, Fall: 6, Ledge: 7 } as const;
 
 export const WALK_SPEED = 1.6;
 export const RUN_SPEED = 3.4;
