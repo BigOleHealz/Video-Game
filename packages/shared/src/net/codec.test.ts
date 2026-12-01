@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
+import { entryLevel, glassEntry } from '../glass';
 import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -97,7 +98,7 @@ describe('codec', () => {
     const peds = [{ id: 1003, x: 6.5, y: 0, z: -2.25, yaw: 1.25, health: 39.5, running: true, down: true, look: 7 }, { id: 1004, x: -6.5, y: 0, z: 20, yaw: 0, health: 0, running: false, down: false, look: 0 }, { id: 1005, x: 1, y: 0, z: 1, yaw: 0, health: 40, running: false, down: false, look: 2, cower: true }, { id: 1006, x: 2, y: 0, z: 2, yaw: 0, health: 30, running: false, down: false, look: 230, crawl: true, bite: true }, { id: 1007, x: 3, y: 0, z: 3, yaw: 0, health: 40, running: false, down: false, look: 4, act: 6 }];
     const swings = [{ attacker: 3, kind: 'swing' as const, target: 0 }, { attacker: 3, kind: 'person' as const, target: 1003 }, { attacker: 4, kind: 'vehicle' as const, target: 2 }, { attacker: 5, kind: 'person' as const, target: 1004, sever: 1 as const }, { attacker: 5, kind: 'person' as const, target: 1005, sever: 9 as const }];
     const pickups = [{ id: 1, weapon: 3, x: 6.5, y: 0, z: 44 }, { id: 1001, weapon: 2, x: -12.25, y: 0.5, z: 7.75 }];
-    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds, drops: [{ id: 65535, x: -3.25, y: 0, z: 12.5 }], swings, pickups, helis: [{ id: 0xe901, x: -40.5, y: 36.25, z: 12.75, yaw: 2.5, pitch: 0.12, roll: -0.2, health: 377, light: 3, down: false }, { id: 0xe902, x: 1, y: 0, z: 2, yaw: -0.5, pitch: 0, roll: 0.3, health: 0, light: 0, down: true }], treasures: [{ id: 513, kind: 2, x: 140.5, y: -7.25, z: -310 }], glass: [0, 65537, 32 * 65536 + 4095] }));
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds, drops: [{ id: 65535, x: -3.25, y: 0, z: 12.5 }], swings, pickups, helis: [{ id: 0xe901, x: -40.5, y: 36.25, z: 12.75, yaw: 2.5, pitch: 0.12, roll: -0.2, health: 377, light: 3, down: false }, { id: 0xe902, x: 1, y: 0, z: 2, yaw: -0.5, pitch: 0, roll: 0.3, health: 0, light: 0, down: true }], treasures: [{ id: 513, kind: 2, x: 140.5, y: -7.25, z: -310 }], glass: [0, 65537, 32 * 65536 + 4095, glassEntry(32 * 65536 + 4095, 3), glassEntry(65537, 1)] }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     expect(decoded.chunks).toEqual([0, 7, 65535]);
     expect(decoded.tick).toBe(99);
@@ -123,7 +124,8 @@ describe('codec', () => {
     // Police helicopters: position exact, attitude to a ten-thousandth of a radian.
     // Treasure comes after the helicopters on the wire.
     expect(decoded.treasures).toEqual([{ id: 513, kind: 2, x: 140.5, y: -7.25, z: -310 }]);
-    expect(decoded.glass).toEqual([0, 65537, 32 * 65536 + 4095]);
+    expect(decoded.glass).toEqual([0, 65537, 32 * 65536 + 4095, glassEntry(32 * 65536 + 4095, 3), glassEntry(65537, 1)]);
+    expect(decoded.glass!.map(entryLevel)).toEqual([0, 0, 0, 3, 1]);
     const [h1, h2] = decoded.helis!;
     expect(h1).toMatchObject({ id: 0xe901, x: -40.5, y: 36.25, z: 12.75, health: 377, light: 3, down: false });
     expect(h1!.yaw).toBeCloseTo(2.5, 3);
@@ -279,6 +281,21 @@ describe('codec', () => {
     expect(decoded.players[1]!.aim).toBeUndefined();
     expect(decoded.players[2]!.aim).toBeCloseTo(-1.4, 1);
     expect(Math.abs(decoded.players[3]!.aim! - 0.3)).toBeLessThan(Math.PI / 180);
+  });
+
+  it("carries a wrecked boat's age in quarter seconds, and only a wrecked boat's", () => {
+    const base = { x: 45, y: -0.9, z: 30, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 0, occupant: 0, police: false, siren: false, fuel: 100 };
+    const vehicles = [
+      { ...base, id: 50, model: VehicleModel.Speedboat, wrecked: true, wreckAge: 12.6 },
+      { ...base, id: 51, model: VehicleModel.JetSki, wrecked: true, wreckAge: 400 },
+      { ...base, id: 52, model: VehicleModel.Paloma, wrecked: false, wreckAge: 3 },
+      { ...base, id: 7, wrecked: true, wreckAge: 3 },
+      { ...base, id: 53, model: VehicleModel.Rib, wrecked: true },
+    ];
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles, chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.vehicles.map((v) => v.wreckAge)).toEqual([12.5, WRECK_AGE_MAX, undefined, undefined, 0]);
+    expect(decoded.vehicles[4]!.id).toBe(53);
   });
 
   it('round-trips swim state exactly, and a boat\'s model', () => {
@@ -508,12 +525,14 @@ describe('codec', () => {
     const marine = [
       { id: 3, species: Species.Shark, phase: MarinePhase.Feed, x: 120.25, y: -2.4, z: -310.5, yaw: -2.1, pitch: -0.25, target: 7 },
       { id: 200, species: Species.Dolphin, phase: MarinePhase.Leap, x: -40, y: 0.62, z: 12, yaw: 0.5, pitch: 1.1, target: 0 },
+      { id: 17, species: Species.ManateeCalf, phase: MarinePhase.Graze, x: 4, y: -3.1, z: 9, yaw: 0, pitch: 0.12, target: 0 },
     ];
     const base = { type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] } satisfies SnapshotMessage;
     const decoded = decode(encode({ ...base, marine }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
-    expect(decoded.marine).toHaveLength(2);
-    const [shark, dolphin] = decoded.marine!;
+    expect(decoded.marine).toHaveLength(3);
+    const [shark, dolphin, calf] = decoded.marine!;
+    expect(calf).toMatchObject({ id: 17, species: Species.ManateeCalf, phase: MarinePhase.Graze });
     expect(shark).toMatchObject({ id: 3, species: Species.Shark, phase: MarinePhase.Feed, x: 120.25, y: -2.4, z: -310.5, pitch: -0.24, target: 7 });
     expect(shark!.yaw).toBeCloseTo(-2.1, 3);
     expect(dolphin).toMatchObject({ id: 200, species: Species.Dolphin, phase: MarinePhase.Leap, y: 0.62, pitch: 1.1, target: 0 });

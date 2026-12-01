@@ -184,6 +184,31 @@ describe('ragdolls', () => {
     r.dispose();
   });
 
+  it('a driver thrown out of a car and first drawn already down tumbles out with the shove, not folding where they appear', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root, bones } = avatar(23);
+    // A pooled view last drawn somewhere else: its matrices still say so when it's placed on the first frame.
+    root.position.set(spawn.x + 30, 0, spawn.z - 30);
+    root.updateMatrixWorld(true);
+    // Never seen standing: the server put them on the road mid-throw, sliding +X.
+    const launch = { vx: 3.9, vz: 0, thrown: true };
+    // Drawn standing for the first frame, so the body is built from an animated skeleton, not the model's unposed one.
+    expect(run(r, root, person({ down: true, launch }), 1 / 60, 'n40')).toBe('anim');
+    let x = spawn.x;
+    let v = 3.9;
+    for (let t = 0; t < 1; t += 1 / 60) {
+      run(r, root, person({ down: true, x, launch }), 1 / 60, 'n40');
+      x += v / 60;
+      v = Math.max(0, v - 7 / 60);
+    }
+    const pelvis = at(bones.get('Pelvis')!);
+    expect(pelvis.x).toBeGreaterThan(spawn.x + 0.6);
+    expect(Math.abs(pelvis.z - spawn.z)).toBeLessThan(1);
+    // Down on the road, not gliding along upright: the head is no higher than a body lying on it.
+    expect(at(bones.get('Head')!).y).toBeLessThan(0.6);
+    r.dispose();
+  });
+
   it('bailing out of a fast car tumbles along the server\'s slide, isn\'t hit by that car, and gets up where it ends', () => {
     const r = new Ragdolls(physics, 8);
     const hits: number[] = [];

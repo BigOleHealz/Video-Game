@@ -1,0 +1,306 @@
+import { REVISION as THREE_REVISION } from 'three/webgpu';
+import type * as THREE from 'three/webgpu';
+
+/** Shader builds started in the background since the page loaded, and the ones still waiting or running. */
+export interface DeferredBuilds {
+  /** Builds queued or running. */
+  readonly pending: number;
+  /** Builds finished, with their material and the main-thread milliseconds each took (the last 200, for `__game`). */
+  readonly log: readonly { material: string; object: string; ms: number; at: number }[];
+  /**
+   * Turns the deferral on for meshes drawn as part of `scene` (it starts off, so the world's first frames build as
+   * before, under the loading screen). Renders of other scenes (sky and interior light bakes, the map) build at once:
+   * they render once and must come out whole.
+   */
+  enable(scene: THREE.Object3D): void;
+  /** Puts the renderer's synchronous builds back. */
+  dispose(): void;
+}
+
+/** Main-thread milliseconds a frame may spend on background shader builds before the rest waits for the next frame. */
+export const BUILD_BUDGET_MS = 4;
+
+interface RenderObjectLike {
+  initialCacheKey: unknown;
+  material: { name?: string; type?: string; side: number };
+  object: { name?: string; parent?: { name?: string } | null };
+  _nodeBuilderState?: unknown;
+  /** Set once the render object's vertex attributes are worked out (its first draw). */
+  attributes?: unknown;
+}
+
+interface NodeManagerLike {
+  get(renderObject: RenderObjectLike): { nodeBuilderState?: unknown };
+  nodeBuilderCache: Map<unknown, unknown>;
+  getForRenderAsync(renderObject: RenderObjectLike, yieldFn?: () => Promise<void>): Promise<unknown>;
+  _createNodeBuilder(renderObject: RenderObjectLike, material: unknown): { renderer: unknown };
+}
+
+interface BindingsLike {
+  deleteForRender(renderObject: RenderObjectLike): void;
+  delete(renderObject: RenderObjectLike): void;
+  get(renderObject: RenderObjectLike): { initialized?: boolean };
+  getSharedBindGroup(bindGroup: unknown, renderContext?: unknown): unknown;
+}
+
+interface GeometriesLike {
+  deleteNodeAttributes(renderObject: RenderObjectLike): void;
+}
+
+/** The renderer state a node build reads, as it was in the pass that met the mesh. */
+interface PassState {
+  target: unknown;
+  face: number;
+  mip: number;
+  mrt: unknown;
+  context: unknown;
+}
+
+/** RenderObjectRefreshType in three r187. */
+const REFRESH_NONE = 0;
+const REFRESH_SHARED = 1;
+const REFRESH_FULL = 2;
+
+/** The renderer internals the copied draw body touches. */
+interface Internals {
+  _currentRenderContext: unknown;
+  _currentRenderBundle: unknown;
+  _renderTarget: unknown;
+  _activeCubeFace: number;
+  _activeMipmapLevel: number;
+  _mrt: unknown;
+  backend: { get(o: unknown): unknown; draw(ro: unknown, info: unknown): void };
+  info: unknown;
+  _nodes: { needsRefresh(ro: unknown): number; updateBefore(ro: unknown): void; updateForRender(ro: unknown): void; updateAfter(ro: unknown): void };
+  _geometries: { updateForRender(ro: unknown): void };
+  _bindings: { updateForRender(ro: unknown): void; updateSharedForRender(ro: unknown): void };
+  _pipelines: { updateForRender(ro: unknown): void; isReady(ro: unknown): boolean };
+}
+
+type DrawFn = (object: THREE.Object3D & { isQuadMesh?: boolean }, material: THREE.Material, ...rest: unknown[]) => void;
+
+/**
+ * Builds the shaders of meshes seen for the first time in the background, a few milliseconds a frame, instead of all
+ * in the frame that first draws them.
+ *
+ * three's WebGPU renderer turns a material's node graph into WGSL (NodeBuilder setup, analyze, generate) synchronously
+ * the first time it draws a mesh whose material, geometry layout, lights and pass make a new combination. That is plain
+ * JavaScript on the main thread, 5 to 15 ms per material on an M2 Pro, and walking over the causeway onto Harbor Key
+ * brought dozens at once into view: frames of 0.4 to 1.2 s. Here, a mesh in the world scene whose build isn't cached
+ * yet skips drawing while its build runs through the renderer's own async path (`getForRenderAsync`, the one
+ * `compileAsync` uses), which yields between its stages; this queue runs one build at a time and stops for the next frame
+ * once {@link BUILD_BUDGET_MS} is spent. The mesh appears a few frames later.
+ *
+ * A build reads the renderer's render target, MRT outputs and render context. A deferred build runs later, outside the
+ * pass, so its node builder gets a view of the renderer that answers with the state of the pass that met the mesh,
+ * instead of the renderer's live state being swapped (other async work, like compileAsync, interleaves with ours).
+ *
+ * Disposing a render object normally asks for its bindings and attributes so it can free them, and asking builds the
+ * shader if it never was: a mesh that unloads before its turn (or one replaced when the lights change) would build in
+ * full just to be torn down. Those frees are skipped for a render object that was never built, as nothing was made.
+ *
+ * Full-screen passes (QuadMesh) always build at once: skipping one would blank the frame.
+ *
+ * This replaces the renderer's private `_renderObjectDirect` with a copy of its three r187 body and wraps
+ * `_nodes._createNodeBuilder`, `_bindings.deleteForRender` and `_geometries.deleteNodeAttributes`. On any other three
+ * revision it logs once and does nothing, so drawing stays as it was: re-check the copy after an upgrade.
+ */
+export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuilds {
+  const r = renderer as unknown as {
+    _renderObjectDirect?: DrawFn;
+    _objects?: { get: (...args: unknown[]) => RenderObjectLike };
+    _nodes?: NodeManagerLike;
+    _bindings?: BindingsLike;
+    _geometries?: GeometriesLike;
+  };
+  const log: { material: string; object: string; ms: number; at: number }[] = [];
+  const state = { pending: 0, scene: null as unknown };
+  const original = r._renderObjectDirect;
+  const { _objects: objects, _nodes: nodes, _bindings: bindings, _geometries: geometries } = r;
+  const none: DeferredBuilds = { get pending() { return 0; }, log, enable: () => {}, dispose: () => {} };
+  if (
+    THREE_REVISION !== '187' || typeof original !== 'function' || !objects || typeof objects.get !== 'function' || !nodes || typeof nodes.getForRenderAsync !== 'function' ||
+    typeof nodes._createNodeBuilder !== 'function' || !(nodes.nodeBuilderCache instanceof Map) || !bindings || typeof bindings.deleteForRender !== 'function' ||
+    !geometries || typeof geometries.deleteNodeAttributes !== 'function'
+  ) {
+    console.warn('deferred shader builds: renderer internals changed, shaders build synchronously');
+    return none;
+  }
+  const rr = renderer as unknown as Internals;
+  const unbuilt = (ro: RenderObjectLike): boolean => !ro._nodeBuilderState && nodes.get(ro).nodeBuilderState === undefined;
+
+  /** When this frame's build work started; reset by the first build step after a frame boundary. */
+  let sliceStart = 0;
+  let frame = -1;
+  let frameNo = 0;
+  let raf = 0;
+  const tickFrames = (): void => {
+    frameNo++;
+    raf = requestAnimationFrame(tickFrames);
+  };
+  raf = requestAnimationFrame(tickFrames);
+  const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  /** Between a build's stages: carry on while the frame's budget lasts, else wait for the next frame. */
+  const yieldFn = async (): Promise<void> => {
+    if (frame !== frameNo) {
+      frame = frameNo;
+      sliceStart = performance.now();
+      return;
+    }
+    if (performance.now() - sliceStart < BUILD_BUDGET_MS) return;
+    await nextFrame();
+    frame = frameNo;
+    sliceStart = performance.now();
+  };
+
+  /** The pass each queued render object was met in; its node builder sees the renderer as it was then. */
+  const passes = new WeakMap<RenderObjectLike, PassState>();
+  /** Render objects disposed before their build: nothing to build any more. */
+  const dropped = new WeakSet<RenderObjectLike>();
+  /** Render objects already checked and built: the common case skips the cache lookups. */
+  const built = new WeakSet<RenderObjectLike>();
+  const queue: { ro: RenderObjectLike; side: number }[] = [];
+
+  /** A view of the renderer for one node builder: the pass's target, MRT and render context, everything else live. */
+  const viewFor = (pass: PassState): unknown => {
+    const view = Object.create(renderer) as Omit<Internals, '_bindings'> & { _bindings: BindingsLike };
+    view._renderTarget = pass.target;
+    view._activeCubeFace = pass.face;
+    view._activeMipmapLevel = pass.mip;
+    view._mrt = pass.mrt;
+    view._currentRenderContext = pass.context;
+    const shared = Object.create(bindings) as BindingsLike;
+    shared.getSharedBindGroup = (bindGroup, renderContext = null) => bindings.getSharedBindGroup(bindGroup, renderContext ?? pass.context);
+    view._bindings = shared;
+    return view;
+  };
+  const createNodeBuilder = nodes._createNodeBuilder;
+  nodes._createNodeBuilder = function (this: unknown, ro, material) {
+    const builder = createNodeBuilder.call(this, ro, material);
+    const pass = passes.get(ro);
+    if (pass) builder.renderer = viewFor(pass);
+    return builder;
+  };
+  const deleteForRender = bindings.deleteForRender;
+  // A deferred render object can be disposed before it was ever drawn: never built, or built in the background but
+  // replaced before its first draw. three's dispose asks it for its bindings, which builds an unbuilt one at once and,
+  // for a built one, makes fresh bind groups and destroys them, taking a use off shared groups (the camera, the sun)
+  // that it never added one to, so their buffers are destroyed while other meshes still draw with them. Only a render
+  // object whose bindings were created (on its first draw) has anything to destroy.
+  bindings.deleteForRender = function (this: BindingsLike, ro) {
+    if (this.get(ro).initialized === true) return deleteForRender.call(this, ro);
+    dropped.add(ro);
+    this.delete(ro);
+  };
+  const deleteNodeAttributes = geometries.deleteNodeAttributes;
+  geometries.deleteNodeAttributes = function (this: GeometriesLike, ro) {
+    if (ro.attributes != null) deleteNodeAttributes.call(this, ro);
+  };
+
+  let running = false;
+  const pump = async (): Promise<void> => {
+    if (running) return;
+    running = true;
+    while (queue.length) {
+      const { ro, side } = queue.shift()!;
+      await yieldFn();
+      if (dropped.has(ro) || !unbuilt(ro)) {
+        passes.delete(ro);
+        state.pending--;
+        continue;
+      }
+      let spent = 0;
+      let t = 0;
+      let realSide = side;
+      // The material's side is the one piece of state read from the material, not the renderer: a double-sided
+      // transparent mesh draws a back pass and a front pass with it changed. It's set only for each synchronous slice.
+      const begin = (): void => {
+        realSide = ro.material.side;
+        ro.material.side = side;
+        t = performance.now();
+      };
+      const end = (): void => {
+        spent += performance.now() - t;
+        ro.material.side = realSide;
+      };
+      const between = async (): Promise<void> => {
+        end();
+        await yieldFn();
+        begin();
+      };
+      begin();
+      try {
+        await nodes.getForRenderAsync(ro, between);
+      } catch (e) {
+        console.warn('deferred shader build failed', e);
+      }
+      end();
+      passes.delete(ro);
+      state.pending--;
+      log.push({ material: ro.material.name || ro.material.type || '?', object: ro.object.name || ro.object.parent?.name || '', ms: Math.round(spent * 10) / 10, at: Math.round(performance.now()) });
+      if (log.length > 200) log.shift();
+    }
+    running = false;
+  };
+
+  /**
+   * The body of three r187's `Renderer._renderObjectDirect`, with the check between getting the render object and
+   * refreshing it (which is where the synchronous build happens). Calling the original instead would look the render
+   * object up twice for every draw.
+   */
+  const wrapped: DrawFn = function (object, material, scene, camera, lightsNode, group, clippingContext, passId) {
+    const renderObject = objects.get(object, material, scene, camera, lightsNode, rr._currentRenderContext, clippingContext, passId) as RenderObjectLike & Record<string, unknown>;
+    if (scene === state.scene && !object.isQuadMesh && !built.has(renderObject)) {
+      if (unbuilt(renderObject) && !nodes.nodeBuilderCache.has(renderObject.initialCacheKey)) {
+        if (!passes.has(renderObject)) {
+          passes.set(renderObject, { target: rr._renderTarget, face: rr._activeCubeFace, mip: rr._activeMipmapLevel, mrt: rr._mrt, context: rr._currentRenderContext });
+          queue.push({ ro: renderObject, side: material.side });
+          state.pending++;
+          void pump();
+        }
+        return;
+      }
+      built.add(renderObject);
+    }
+    renderObject.drawRange = (object as unknown as THREE.Mesh).geometry.drawRange;
+    renderObject.group = group;
+    if (rr._currentRenderBundle !== null) {
+      const renderBundleData = rr.backend.get(rr._currentRenderBundle) as { renderObjects: unknown[] };
+      renderBundleData.renderObjects.push(renderObject);
+      renderObject.bundle = (rr._currentRenderBundle as { bundleGroup: unknown }).bundleGroup;
+    }
+    const refreshType = rr._nodes.needsRefresh(renderObject);
+    if (refreshType === REFRESH_FULL) {
+      rr._nodes.updateBefore(renderObject);
+      rr._geometries.updateForRender(renderObject);
+      rr._nodes.updateForRender(renderObject);
+      rr._bindings.updateForRender(renderObject);
+    } else if (refreshType === REFRESH_SHARED) {
+      rr._nodes.updateBefore(renderObject);
+      rr._nodes.updateForRender(renderObject);
+      rr._bindings.updateSharedForRender(renderObject);
+    }
+    rr._pipelines.updateForRender(renderObject);
+    if (rr._pipelines.isReady(renderObject)) {
+      rr.backend.draw(renderObject, rr.info);
+      if (refreshType !== REFRESH_NONE) rr._nodes.updateAfter(renderObject);
+    } else if (rr._currentRenderBundle !== null) {
+      (rr.backend.get(rr._currentRenderBundle) as { version: number }).version = -1;
+    }
+  };
+  r._renderObjectDirect = wrapped;
+
+  return {
+    get pending() { return state.pending; },
+    log,
+    enable: (scene) => { state.scene = scene; },
+    dispose: () => {
+      r._renderObjectDirect = original;
+      nodes._createNodeBuilder = createNodeBuilder;
+      bindings.deleteForRender = deleteForRender;
+      geometries.deleteNodeAttributes = deleteNodeAttributes;
+      cancelAnimationFrame(raf);
+      queue.length = 0;
+    },
+  };
+}

@@ -185,10 +185,10 @@ describe('police pursuit', () => {
     const before = room.police.heat(p.id);
     room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
     room.step();
-    // While the door is pulled the crew may send one out to deal with it; whoever is still aboard gets dragged out.
+    // While the door is pulled the crew may send one out to deal with it; whoever is still aboard at the haul gets dragged out.
     let aboard = 0;
     for (let i = 0; i < JACK_TICKS + JACK_APPROACH_TICKS && !room.state(p.id)!.vehicle; i++) {
-      aboard = room.pursuit.cruisers.get(c!.id)?.crew.length ?? 0;
+      if (room.sim.vehicles.get(c!.id)!.occupant) aboard = room.pursuit.cruisers.get(c!.id)?.crew.length ?? 0;
       room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }]);
       room.step();
     }

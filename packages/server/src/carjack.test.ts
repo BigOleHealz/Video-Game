@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, initPhysics, jackPull, JACK_APPROACH_TICKS, JACK_TICKS, MAX_HEALTH, PUNCH_WINDUP, signalLight, TICK_DT, VEHICLE_HEALTH, type Lane } from '@game/shared';
+import { Buttons, initPhysics, jackEject, jackPull, JACK_APPROACH_TICKS, JACK_EJECT_TICKS, JACK_TICKS, MAX_HEALTH, PUNCH_WINDUP, signalLight, TICK_DT, VEHICLE_HEALTH, type Lane } from '@game/shared';
 import { Room } from './room';
 import { EJECT_DOWN_TICKS, PUNCH_DAMAGE } from './pedestrians';
 
@@ -33,6 +33,12 @@ const use = (room: Room, player: number) => {
   // Getting a driver out takes the door pull; a press beside an empty car is instant.
   for (let i = 0; i < JACK_TICKS + JACK_APPROACH_TICKS && room.state(player)?.jack; i++) idle(room, player, 1);
 };
+/** Presses Use and steps until the haul throws the driver out (the thief is still outside, getting in). */
+const throwOut = (room: Room, player: number, car: number) => {
+  room.receiveInputs(player, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
+  room.step();
+  for (let i = 0; i < JACK_TICKS + JACK_APPROACH_TICKS && room.snapshotVehicles().find((o) => o.id === car)!.occupant; i++) idle(room, player, 1);
+};
 const idle = (room: Room, player: number, ticks: number) => {
   for (let i = 0; i < ticks; i++) {
     room.receiveInputs(player, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }]);
@@ -55,7 +61,7 @@ describe('carjacking', () => {
     expect(room.snapshotVehicles().find((v) => v.id === 1)!.occupant).toBe(0);
   });
 
-  it('getting a driver out is a door pull: the car holds even on green and the driver stays seated until it is done', () => {
+  it('getting a driver out is a door pull: the car holds even on green, the driver stays seated until the haul, then the thief gets in', () => {
     const room = new Room(undefined, { traffic: 0 });
     const { id, v, p } = stoppedCar(room);
     const lane: Lane = room.traffic.lanes.find((l) => l.dz === -1 && l.ax === 2.5 && l.turns.length && l.length > 20)!;
@@ -74,14 +80,67 @@ describe('carjacking', () => {
     expect(walk).toBeLessThan(10);
     expect(room.state(p.id)!.jackTicks).toBe(JACK_TICKS - 1);
     const z = v.z;
-    idle(room, p.id, JACK_TICKS - 2);
+    // Seated through the door and the grab, right up to the tick the haul ends.
+    idle(room, p.id, JACK_TICKS - 2 - JACK_EJECT_TICKS);
+    expect(room.state(p.id)!.jackTicks).toBe(JACK_EJECT_TICKS + 1);
+    expect(room.snapshotVehicles().find((o) => o.id === id)!.occupant).toBeGreaterThan(0);
+    // Out of the car and thrown on that tick, while the thief is still outside, getting in.
+    const peds = room.snapshotPeds().length;
+    idle(room, p.id, 1);
+    expect(room.state(p.id)!.jackTicks).toBe(JACK_EJECT_TICKS);
+    expect(room.snapshotVehicles().find((o) => o.id === id)!.occupant).toBe(0);
+    expect(room.snapshotPeds().length).toBe(peds + 1);
+    expect(room.state(p.id)!.vehicle).toBe(0);
+    idle(room, p.id, JACK_EJECT_TICKS - 1);
     expect(signalLight(lane.group, room.tick * TICK_DT)).not.toBe('red');
     expect(room.state(p.id)!.vehicle).toBe(0);
-    expect(room.snapshotVehicles().find((o) => o.id === id)!.occupant).toBeGreaterThan(0);
     expect(Math.abs(v.z - z)).toBeLessThan(0.3);
     idle(room, p.id, 1);
     expect(room.state(p.id)).toMatchObject({ vehicle: id, jack: 0 });
     expect(room.snapshotVehicles().find((o) => o.id === id)!.occupant).toBe(0);
+    // Exactly one driver came out: getting in doesn't throw out another.
+    expect(room.snapshotPeds().length).toBe(peds + 1);
+  });
+
+  it('throws the driver out where the haul ends: just out of the door, facing away from the car, shoved out and back', () => {
+    const room = new Room();
+    room.peds.fightChance = 0;
+    room.peds.begChance = 0;
+    const { v, p } = stoppedCar(room);
+    room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
+    room.step();
+    for (let i = 0; i < JACK_TICKS + JACK_APPROACH_TICKS && room.snapshotVehicles().find((o) => o.id === v.id)!.occupant; i++) idle(room, p.id, 1);
+    const at = jackEject(v);
+    const driver = pedsNear(room, at.x, at.z, 0.3)[0];
+    expect(driver).toBeDefined();
+    // The car faces north (-Z): out of its left door is west, and the throw carries them west and a little south (back).
+    expect(driver!.x).toBeLessThan(v.x - 1.2);
+    expect(at.vx).toBeLessThan(-2.5);
+    expect(at.vz).toBeGreaterThan(0.5);
+    run(room, 12);
+    const thrown = room.snapshotPeds().find((q) => q.id === driver!.id)!;
+    expect(thrown.down).toBe(true);
+    expect(thrown.x).toBeLessThan(driver!.x - 0.3);
+    // Clear of the thief, who is still getting in.
+    const me = room.state(p.id)!;
+    expect(Math.hypot(thrown.x - me.x, thrown.z - me.z)).toBeGreaterThan(0.6);
+  });
+
+  it('a carjack called off after the throw leaves the car stopped, driverless and out of traffic', () => {
+    const room = new Room(undefined, { traffic: 0 });
+    const { id, v, p } = stoppedCar(room);
+    room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
+    room.step();
+    for (let i = 0; i < JACK_TICKS + JACK_APPROACH_TICKS && room.snapshotVehicles().find((o) => o.id === id)!.occupant; i++) idle(room, p.id, 1);
+    expect(room.state(p.id)!.jack).toBe(id);
+    // Blown 20 m away mid-way in.
+    room.sim.setPlayer(p.id, { ...room.state(p.id)!, z: v.z + 20 });
+    idle(room, p.id, 3);
+    expect(room.state(p.id)).toMatchObject({ vehicle: 0, jack: 0 });
+    const z = v.z;
+    run(room, 30 * 5);
+    expect(room.traffic.drivers.has(id)).toBe(false);
+    expect(Math.abs(v.z - z)).toBeLessThan(0.5);
   });
 
   it('the carjack is off if they cannot get to the door in time', () => {
@@ -103,8 +162,7 @@ describe('carjacking', () => {
     room.peds.begChance = 0;
     const { id, v, p } = stoppedCar(room);
     const look = v.occupant! - 1;
-    use(room, p.id);
-    expect(room.state(p.id)!.vehicle).toBe(id);
+    throwOut(room, p.id, id);
     expect(room.snapshotVehicles().find((c) => c.id === id)!.occupant).toBe(0);
     const [driver] = pedsNear(room, v.x, v.z, 4);
     expect(driver).toBeDefined();
@@ -136,8 +194,8 @@ describe('carjacking', () => {
     const room = new Room();
     room.peds.fightChance = 0;
     room.peds.begChance = 1;
-    const { v, p } = stoppedCar(room);
-    use(room, p.id);
+    const { id, v, p } = stoppedCar(room);
+    throwOut(room, p.id, id);
     const [driver] = pedsNear(room, v.x, v.z, 4);
     run(room, 2 + EJECT_DOWN_TICKS + 6);
     const kneeling = room.snapshotPeds().find((q) => q.id === driver!.id)!;

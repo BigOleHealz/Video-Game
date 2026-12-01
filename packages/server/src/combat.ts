@@ -39,7 +39,9 @@ import {
   hitPerson,
   VEHICLE_HEALTH,
   WRECK_RESPAWN_TICKS,
+  BOAT_WRECK_TICKS,
   carSubmerged,
+  aircraftSubmerged,
   Buttons,
   CHUNK_HEALTH,
   MAX_HEALTH,
@@ -93,6 +95,7 @@ import {
   hullCover,
   seatPoint,
   hitPane,
+  HEAVY_ROUND,
   paneLevel,
   withPane,
   toCarFrame,
@@ -242,6 +245,9 @@ export interface Arms {
 export const COAX: WeaponDef = { name: 'coax', kind: 'gun', damage: 22, headshot: 2, interval: COAX_INTERVAL, magazine: 1, reloadTicks: 0, range: 220, vehicleDamage: 22 };
 /** A shell's direct hit on a vehicle (before armour), on top of its blast. */
 export const SHELL_HIT_DAMAGE = 200;
+/** A rocket that plunges into the sea goes off after this much flight under water (m), if nothing sets it off first. */
+const PLUNGE_RUN = 9;
+
 /** A shell's blast is this much stronger than a rocket's (people and vehicles alike). */
 export const SHELL_POWER = 1.5;
 
@@ -265,6 +271,10 @@ const RUNOVER_COOLDOWN_TICKS = 15;
 const PERSON_DENT_SHARE = 0.15;
 /** Centre of a vehicle blast above the ground: the fuel tank, not the roof. */
 const BLAST_HEIGHT = 0.7;
+/** A blow this hard (a bat, a sword) smashes a window outright; a punch only cracks it. */
+const SMASHING_BLOW = 30;
+/** How far past a gone window's frame a round is traced on from (m): through the thickness of the frame's collider. */
+const PAST_PANE = 0.15;
 /** A whole pane takes this much out of a round going through it (tempered and laminated glass turn and slow it). */
 export const GLASS_PASS = 0.85;
 /** A car hit harder than this (m/s into the obstacle) loses the window on the side it hit. */
@@ -604,7 +614,7 @@ export class Combat {
     if (wall?.vehicle !== undefined) {
       if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'vehicle', target: wall.vehicle });
       this.damageVehicle(wall.vehicle, weapon.vehicleDamage ?? 0, tick, id, 'melee');
-    } else if (wall) this.glass?.hitAt(p.x + fx * wall.t, y, p.z + fz * wall.t);
+    } else if (wall) this.glass?.hitAt(p.x + fx * wall.t, y, p.z + fz * wall.t, weapon.damage >= SMASHING_BLOW ? HEAVY_ROUND : 0);
   }
 
   /** A shot along `ray`: one round, or a shotgun's spread of pellets. `own` is the vehicle it's fired from, which it leaves through the window. */
@@ -650,7 +660,13 @@ export class Combat {
     // Cars are met below, as the shooter saw them (and by the shape they're drawn in): the walls are traced without them.
     this.ownCar = own;
     const from = own !== undefined ? this.sim.vehicles.get(own) : undefined;
-    const wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, this.skipCars, !!from && isAircraft(from));
+    let wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, this.skipCars, !!from && isAircraft(from));
+    // A window that's gone with a room behind it (the bank's): the round carries on in past its frame.
+    for (let k = 0; k < 2 && wall && wall.vehicle === undefined && this.glass?.openAt(ray.ox + ray.dx * wall.t, ray.oy + ray.dy * wall.t, ray.oz + ray.dz * wall.t); k++) {
+      const skip = wall.t + PAST_PANE;
+      const on = this.sim.physics.raycast(ray.ox + ray.dx * skip, ray.oy + ray.dy * skip, ray.oz + ray.dz * skip, ray.dx, ray.dy, ray.dz, weapon.range - skip, this.skipCars);
+      wall = on ? { ...on, t: on.t + skip } : null;
+    }
     const open = wall ? wall.t : weapon.range;
     // Others as this shooter saw them: rewound to the tick their client was drawing.
     const view = this.viewTick(input, tick);
@@ -726,7 +742,7 @@ export class Combat {
     } else if (wall?.vehicle !== undefined) {
       this.damageVehicle(wall.vehicle, damage * this.armour(wall.vehicle), tick, id);
       this.shootTyre(wall.vehicle, to);
-    } else if (wall && this.glass?.hitAt(...to)) {
+    } else if (wall && this.glass?.hitAt(...to, damage)) {
       // Through the glass: the pane takes the round.
     } else if (wall?.chunk !== undefined) {
       const total = (this.chunkDamage.get(wall.chunk) ?? 0) + damage;
@@ -1096,6 +1112,13 @@ export class Combat {
   /** An aircraft hit something: crash damage, and a burning one that hits anything hard goes up at once. */
   private crashAircraft(v: VehicleState, incoming: number): void {
     const tick = this.clock();
+    // Into the sea (aircraft.ts touchdown marks it sinking first): a splash, not a fireball. The water puts out any fire
+    // it came down with, and it settles and goes under (the crew swim clear as it floods). Only a missile or a fresh
+    // fire once it's afloat can still blow it up.
+    if (v.sinking) {
+      this.burning.delete(v.id);
+      return;
+    }
     if (v.health === 0 && !v.wrecked) {
       if (incoming > aircraftSpec(v).safeLanding) this.explode(v, tick);
       return;
@@ -1186,8 +1209,13 @@ export class Combat {
       const own = r.vehicle ?? (r.kind === RocketKind.Shell ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined);
       const wall = this.sim.physics.raycast(from.x, from.y, from.z, r.dx, r.dy, r.dz, reach, own, r.vehicle !== undefined);
       if (wall) reach = wall.t;
-      // The sea: it goes off at the surface.
-      if (r.dy < 0 && from.y + r.dy * reach < WATER_LEVEL) reach = Math.max(0, (WATER_LEVEL - from.y) / r.dy);
+      // The sea: it doesn't go off at the surface. It plunges in and runs on (the blast near the seabed, a swimmer, a
+      // hull or an animal sets it off first), going off underwater once it has run PLUNGE_RUN metres below the surface.
+      const wet = this.wetLength(from.y, r.dy, reach);
+      if (wet > 0 && from.y + r.dy * reach < WATER_LEVEL) {
+        const left = PLUNGE_RUN - (r.wet ?? 0);
+        if (wet > left) reach = Math.max(0, reach - (wet - left));
+      }
       // The ground (roads, sand, decks), taken as flat over one tick's flight.
       if (r.dy < 0) {
         const ground = this.sim.physics.carGround(from.x + r.dx * reach, from.z + r.dz * reach).y;
@@ -1197,6 +1225,9 @@ export class Combat {
       if (person) reach = person.t;
       let air = this.aircraft?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach, tick) ?? null;
       if (air) reach = air.t;
+      // A dolphin, shark or manatee in the way takes it: the blast goes off in its flesh.
+      const animal = this.marine?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach) ?? null;
+      if (animal) reach = animal.t;
       // The proximity fuse: passing close enough to its target sets a homing missile off beside it.
       const near = target ? closestApproach(from, { x: r.dx, y: r.dy, z: r.dz }, reach, target) : null;
       const fused = !!near && near.distance < MISSILE_FUSE;
@@ -1204,8 +1235,11 @@ export class Combat {
         reach = near!.t;
         if (target!.id >= HELI_TARGET && target!.id < FLARE_TARGET) air = { id: target!.id - HELI_TARGET, t: reach };
       }
-      const hit = air || person || wall || fused || reach < step - 1e-6;
-      if (!hit && tick - (r.born ?? r.tick) < rocketLife(r)) continue;
+      const hit = air || person || animal || wall || fused || reach < step - 1e-6;
+      if (!hit && tick - (r.born ?? r.tick) < rocketLife(r)) {
+        r.wet = (r.wet ?? 0) + wet;
+        continue;
+      }
       // Just short of what it hit, so the blast is on this side of a wall.
       const back = fused ? reach : Math.max(0, reach - 0.25);
       this.rockets.splice(i--, 1);
@@ -1220,6 +1254,15 @@ export class Combat {
       }
       this.burst(r, tick, { x: from.x + r.dx * back, y: from.y + r.dy * back, z: from.z + r.dz * back });
     }
+  }
+
+  /** How much of a `reach`-metre flight from height `y0` along vertical direction `dy` is below the surface. */
+  private wetLength(y0: number, dy: number, reach: number): number {
+    const y1 = y0 + dy * reach;
+    if (y0 >= WATER_LEVEL && y1 >= WATER_LEVEL) return 0;
+    if (y0 < WATER_LEVEL && y1 < WATER_LEVEL) return reach;
+    const f = (WATER_LEVEL - y0) / (y1 - y0);
+    return y0 < WATER_LEVEL ? reach * f : reach * (1 - f);
   }
 
   private burst(r: Rocket, tick: number, at: { x: number; y: number; z: number }): void {
@@ -1486,7 +1529,7 @@ export class Combat {
     if (amount <= 0) return;
     if (attacker && attacker !== v.driver) this.vehicleAttacker.set(id, attacker);
     v.health = Math.max(0, (v.health ?? VEHICLE_HEALTH) - amount);
-    if (v.health === 0 && !this.burning.has(id)) this.burning.set(id, tick + BURN_TICKS);
+    if (v.health === 0 && !this.burning.has(id) && !doused(v)) this.burning.set(id, tick + BURN_TICKS);
   }
 
   /**
@@ -1732,7 +1775,8 @@ export class Combat {
   /** Wrecks go back to their spawn once it's clear of people and cars. */
   private respawnWrecks(tick: number): void {
     for (const [id, at] of this.wrecks) {
-      if (tick - at < WRECK_RESPAWN_TICKS) continue;
+      const v = this.sim.vehicles.get(id);
+      if (tick - at < (v && isBoat(v) ? BOAT_WRECK_TICKS : WRECK_RESPAWN_TICKS)) continue;
       const pose = this.sim.spawns.get(id);
       if (!pose) continue;
       let clear = true;
@@ -1761,7 +1805,7 @@ export class Combat {
   private flippedFires(tick: number): void {
     if (tick % 5 !== 0) return;
     for (const v of this.sim.vehicles.values()) {
-      if (v.wrecked || isBoat(v) || (v.health ?? VEHICLE_HEALTH) <= 0 || !offWheels(v) || !tumbleResting(v)) {
+      if (v.wrecked || isBoat(v) || (v.health ?? VEHICLE_HEALTH) <= 0 || !offWheels(v) || !tumbleResting(v) || doused(v)) {
         this.flipped.delete(v.id);
         continue;
       }
@@ -1810,6 +1854,8 @@ export class Combat {
     for (const [id, at] of this.burning) {
       const v = this.sim.vehicles.get(id);
       if (!v) this.burning.delete(id);
+      // Gone under burning: the sea puts it out, and it sinks rather than goes up.
+      else if (doused(v)) this.burning.delete(id);
       else if (tick >= at) this.explode(v, tick);
     }
     this.flippedFires(tick);
@@ -1958,6 +2004,15 @@ function keep(slot: HistorySlot, id: number, x: number, y: number, z: number, st
   t.stance = stance;
   t.yaw = yaw;
   return t;
+}
+
+/**
+ * Under the water: a car or tank with its roof under, an aircraft gone under after ditching. Nothing there catches fire
+ * or goes up from a fire (a missile still blows it up). Boats burn and sink by their own rules.
+ */
+export function doused(v: VehicleState): boolean {
+  if (isBoat(v)) return false;
+  return isAircraft(v) ? aircraftSubmerged(v) : carSubmerged(v);
 }
 
 /**

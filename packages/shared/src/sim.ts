@@ -28,6 +28,7 @@ import { stepTank } from './tank';
 import type { SlamHandler } from './tumble';
 import { carSpec, carSubmerged, CHEETAH, createVehicle, exitPoint, landShape, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type WallHandler, type VehicleState, VEHICLE_FIELDS } from './vehicle';
 import { bailVelocity } from './bail';
+import { JACK_EJECT_TICKS, JACK_SPOTS, JACK_TICKS, jackSpot } from './carjack';
 import { WallField, wallBreak, type WallBreak } from './breakable-walls';
 import { houseWalls, housesIn } from './estates/houses';
 import { preferredSeat, seatCount, seatExit, seatWorld } from './seats';
@@ -113,8 +114,6 @@ export interface SimPlayer extends PlayerState {
 /** Every SimPlayer field, in one order: the simulation's players start from this so they share one shape (shape.ts). */
 export const PLAYER_FIELDS: Fields<SimPlayer> = { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, mode: undefined, air: undefined, surfacing: undefined, scuba: undefined, move: undefined, side: undefined, push: undefined, ride: undefined, speed: undefined, steer: undefined, airborne: undefined, vy: undefined, fakie: undefined, grind: undefined, trick: undefined, trickTicks: undefined, takeoff: undefined, stance: undefined, stanceTicks: undefined, ledge: undefined, vehicle: 0, seat: undefined, health: undefined, down: undefined, jack: undefined, jackTicks: undefined };
 
-/** Pulling a driver out of their seat takes this long (1.5 s) once at the door: the door, a grab, a yank. */
-export const JACK_TICKS = 45;
 /** Longest walk round to the driver's door (2 s) before the carjack is called off (blocked, or the car got away). */
 export const JACK_APPROACH_TICKS = 60;
 /** Walking pace round the car to its door, m/s (a brisk jog). */
@@ -147,7 +146,8 @@ export function jackWaypoint(v: VehicleState, x: number, z: number): { x: number
   const side = CHEETAH.halfWidth + CHEETAH.exitSide * 0.5;
   const end = CHEETAH.halfLength + JACK_CLEAR + 0.3;
   const toWorld = (ax: number, az: number) => ({ x: v.x + rx * ax + fx * az, z: v.z + rz * ax + fz * az });
-  if (lx <= -(CHEETAH.halfWidth + JACK_CLEAR)) return toWorld(-side, 0);
+  // Beside the driver's door: to where the thief stands to haul (clear of the door's swing).
+  if (lx <= -(CHEETAH.halfWidth + JACK_CLEAR)) return jackSpot(v, JACK_SPOTS.haul);
   const s = lz < 0 ? -1 : 1;
   if (Math.abs(lz) >= CHEETAH.halfLength + JACK_CLEAR) return toWorld(-side, s * end);
   return toWorld(side, s * end);
@@ -185,6 +185,8 @@ export class Simulation {
   onHardLanding?: (id: number, drop: number) => void;
   /** Server only: a driver bailed out of a car moving at `speed` m/s (they're down and sliding; the server hurts them and holds them down). */
   onBail?: (id: number, speed: number) => void;
+  /** A carjacker has hauled the driver of `v` out of their seat and thrown them (shared carjack.ts JACK_EJECT): the server lets go of them here. */
+  onJackEject?: (id: number, v: VehicleState) => void;
   /** Knockable props (sunbeds, umbrellas, lamp posts, the hoop and the net): which stand and which were knocked over. */
   readonly props: PropField;
   /** Breakable walls (the mansions' street walls): which panels stand and which a vehicle has smashed. */
@@ -917,7 +919,7 @@ export class Simulation {
   private stepJack(id: number, p: SimPlayer): void {
     const v = this.vehicles.get(p.jack!);
     const ticks = p.jackTicks ?? 0;
-    const door = v ? exitPoint(v) : null;
+    const door = v ? jackSpot(v, JACK_SPOTS.haul) : null;
     const away = door ? Math.hypot(door.x - p.x, door.z - p.z) : Infinity;
     const walking = ticks > JACK_TICKS && away > JACK_AT_DOOR;
     if (!v || !door || v.driver !== 0 || v.wrecked || (walking && ticks === JACK_TICKS + 1) || (!walking && away > JACK_SLIP)) {
@@ -952,6 +954,7 @@ export class Simulation {
     // Face the car's side: its left door looks out along the car's left, so face its right.
     p.yaw = v.yaw - Math.PI / 2;
     p.jackTicks = (p.jackTicks ?? 0) - 1;
+    if (p.jackTicks === JACK_EJECT_TICKS) this.onJackEject?.(id, v);
     if (p.jackTicks > 0) return;
     p.jack = 0;
     p.jackTicks = 0;

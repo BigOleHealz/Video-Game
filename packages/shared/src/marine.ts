@@ -8,7 +8,7 @@ import type { Land } from './world/block';
  * shark-swim.js, dolphin-swim.js and manatee-swim.js.
  */
 
-export const Species = { Shark: 0, Dolphin: 1, Manatee: 2 } as const;
+export const Species = { Shark: 0, Dolphin: 1, Manatee: 2, ManateeCalf: 3 } as const;
 export type Species = (typeof Species)[keyof typeof Species];
 
 /** What an animal is doing, for the client's animation. */
@@ -31,6 +31,12 @@ export const MarinePhase = {
   Breathe: 7,
   /** Killed: floats up belly first, then is gone until it respawns out of sight. */
   Dead: 8,
+  /** A manatee settled on the bottom, nose down in the seagrass, cropping it. */
+  Graze: 9,
+  /** Blown apart by gunfire or a blast: nothing left to draw. Clients throw the guts and the blood cloud as it starts. */
+  Burst: 10,
+  /** A shark in a feeding frenzy at blood in the water: circling tight with its fin out and lunging through the middle. */
+  Frenzy: 11,
 } as const;
 export type MarinePhase = (typeof MarinePhase)[keyof typeof MarinePhase];
 
@@ -56,6 +62,8 @@ export const SPECIES = {
   [Species.Shark]: { length: 4.2, speed: 1.3, minDepth: 3, health: 140 },
   [Species.Dolphin]: { length: 2.3, speed: 3.2, minDepth: 3.5, health: 90 },
   [Species.Manatee]: { length: 3.1, speed: 0.55, minDepth: 2, health: 160 },
+  // A calf of a few months: it keeps to its mother's side, behind her flipper.
+  [Species.ManateeCalf]: { length: 1.45, speed: 0.55, minDepth: 1.6, health: 60 },
 } as const satisfies Record<Species, { length: number; speed: number; minDepth: number; health: number }>;
 
 /** Each animal's size relative to its species' length, from its id, so the server and every client agree. */
@@ -63,6 +71,27 @@ export function marineScale(id: number): number {
   // A small hash of the id spread over 0.85..1.15.
   const h = Math.imul(id + 0x9e37, 0x85ebca6b) >>> 0;
   return 0.85 + ((h >>> 8) % 1000) / 1000 * 0.3;
+}
+
+/** A manatee or its calf. */
+export function isManatee(species: Species): boolean {
+  return species === Species.Manatee || species === Species.ManateeCalf;
+}
+
+/**
+ * How hard a manatee is stroking its tail at `seconds` (0 gliding .. 1 a full stroke), from its id: a few slow beats,
+ * then a long coast with the tail still, the way they travel. The server sets its speed from this and the client times
+ * the tail to it, so the two agree without sending it.
+ */
+export function manateeStroke(id: number, seconds: number): number {
+  // Each animal's cycle runs 9 to 13 s, about 40% of it stroking, offset by its id.
+  const period = 9 + ((id * 7) % 5);
+  const t = (seconds / period + id * 0.381) % 1;
+  // Ramp in over the first beat and out over the last.
+  const on = 0.4;
+  if (t >= on) return 0;
+  const edge = 0.08;
+  return Math.min(1, t / edge, (on - t) / edge);
 }
 
 /** Animals are sent to a player within this distance of them. */

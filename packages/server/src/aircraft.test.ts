@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AIRCRAFT_ID_BASE, Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, LOCK_TICKS, RESPAWN_TICKS, RocketKind, FLARE_TARGET, FLARES_PER_SALVO, SALVO_INTERVAL_TICKS, flareLoad, type InputCommand, VehicleModel, doorGun, doorGunRay, fromCarFrame, toCarFrame, BLACK_HAWK_COPILOT } from '@game/shared';
+import { AIRCRAFT_ID_BASE, Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, LOCK_TICKS, RESPAWN_TICKS, RocketKind, WATER_LEVEL, FLARE_TARGET, FLARES_PER_SALVO, SALVO_INTERVAL_TICKS, flareLoad, type InputCommand, VehicleModel, doorGun, doorGunRay, fromCarFrame, toCarFrame, BLACK_HAWK_COPILOT } from '@game/shared';
 import { Room } from './room';
 import { fallTicks } from './combat';
 
@@ -414,5 +414,80 @@ describe('aircraft in a room', () => {
     expect([still.dx, still.dy, still.dz]).toEqual(dir);
     hold(0, 60);
     expect(heli.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+  });
+});
+
+describe('aircraft into the sea', () => {
+  /** Puts aircraft `v` (with A aboard) `y` m over open water well off the island's west shore, moving as given. */
+  const overSea = (room: Room, v: ReturnType<typeof scene>['v'], pose: Partial<typeof v>) => {
+    const apache = room.sim.vehicles.get(APACHE)!;
+    Object.assign(v, { x: apache.x - 160, z: apache.z, yaw: Math.PI / 2, ...pose });
+  };
+  /** Steps until A is swimming or `max` ticks, gathering every blast. */
+  const until = (send: ReturnType<typeof scene>['send'], room: Room, ticks: number) => {
+    const blasts: unknown[] = [];
+    for (let i = 0; i < ticks; i++) {
+      send({});
+      blasts.push(...room.combat.takeBlasts());
+    }
+    return blasts;
+  };
+
+  it('a helicopter flown hard into the water splashes in and sinks: no fire, no blast, and the pilot swims clear', () => {
+    const { room, a, v, send, board } = scene();
+    board();
+    overSea(room, v, { y: 6, vy: -18, speed: 35, lateral: 0, steer: 1 });
+    send({});
+    room.combat.takeBlasts();
+    const blasts = until(send, room, 30 * 12);
+    expect(blasts).toEqual([]);
+    expect(v.sinking).toBe(true);
+    expect(v.wrecked).toBeFalsy();
+    expect(room.combat.burning.has(v.id)).toBe(false);
+    expect(v.y).toBeLessThan(WATER_LEVEL - 2);
+    // Leaning nose down as it goes.
+    expect(v.pitch).toBeGreaterThan(0.2);
+    const me = room.state(a.id)!;
+    expect(me.health).toBeGreaterThan(0);
+    expect(me.vehicle).toBe(0);
+    expect(room.sim.players.get(a.id)!.mode).toBeTruthy();
+  });
+
+  it('the F-35B flown into the sea at speed ditches without blowing up', () => {
+    const { room, a, v, send, board } = scene(JET);
+    board();
+    overSea(room, v, { y: 4, vy: -25, speed: 90, lateral: 0 });
+    send({});
+    room.combat.takeBlasts();
+    const blasts = until(send, room, 30 * 12);
+    expect(blasts).toEqual([]);
+    expect(v.sinking).toBe(true);
+    expect(v.wrecked).toBeFalsy();
+    expect(room.state(a.id)!.health).toBeGreaterThan(0);
+  });
+
+  it('shot to burning in the air, it hits the water and the sea puts the fire out: no blast', () => {
+    const { room, v, send } = scene();
+    overSea(room, v, { y: 5, vy: 0, speed: 0, lateral: 0, steer: 1 });
+    send({});
+    room.combat.damageVehicle(v.id, VEHICLE_HEALTH, room.tick);
+    expect(room.combat.burning.has(v.id)).toBe(true);
+    room.combat.takeBlasts();
+    const blasts = until(send, room, 30 * 10);
+    expect(blasts).toEqual([]);
+    expect(v.sinking).toBe(true);
+    expect(v.wrecked).toBeFalsy();
+    expect(room.combat.burning.has(v.id)).toBe(false);
+  });
+
+  it('a missile still blows up an aircraft afloat in the water', () => {
+    const { room, v, send } = scene();
+    overSea(room, v, { y: 2, vy: -5, speed: 0, lateral: 0 });
+    until(send, room, 30);
+    expect(v.sinking).toBe(true);
+    room.combat.takeBlasts();
+    expect(room.combat.destroyVehicle(v.id, room.tick)).toBe(true);
+    expect(v.wrecked).toBe(true);
+    expect(room.combat.takeBlasts().length).toBe(1);
   });
 });

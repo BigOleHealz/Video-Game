@@ -14,6 +14,8 @@ export const TRAIL_SECONDS = 8;
 export const TRAIL_EVERY = 0.3;
 /** How close (m) to where the spear stopped an animal must be to be the one it hit. */
 const HIT_REACH = 4;
+/** A bullet stopping this close (m) to a drawn animal's centre went into it (the trace stops at the body's surface, up to half a length out). */
+const BULLET_REACH = 2.4;
 
 /** The bay's slow current under water (m/s), which carries a cloud along as it spreads. */
 export const BAY_CURRENT = { x: 0.18, z: 0.08 } as const;
@@ -41,6 +43,19 @@ export class WaterBlood {
     if (this.scale === null || shot.hit === SpearHit.Miss) return;
     const length = Math.hypot(shot.to[0] - shot.from[0], shot.to[1] - shot.from[1], shot.to[2] - shot.from[2]);
     this.pending.push({ at: this.clock + length / SPEAR_SPEED, x: shot.to[0], y: shot.to[1], z: shot.to[2], hit: shot.hit });
+  }
+
+  /**
+   * A bullet that stopped at (x, y, z), which the server traced into no one: if it's in a drawn animal, a cloud where
+   * it went in and a trail behind it. Returns whether it hit one.
+   */
+  bullet(x: number, y: number, z: number, animals: readonly Animal[]): boolean {
+    const hit = nearest(animals, x, y, z, BULLET_REACH);
+    if (!hit) return false;
+    if (this.scale === null) return true;
+    this.puff(x, Math.min(y, hit.y + 0.6), z, 0.8 * this.scale);
+    this.trails.set(hit.id, { left: TRAIL_SECONDS, next: TRAIL_EVERY });
+    return true;
   }
 
   /** Each frame, with the sea life as drawn. */
@@ -79,9 +94,9 @@ export class WaterBlood {
   }
 }
 
-function nearest(animals: readonly Animal[], x: number, y: number, z: number): Animal | null {
+function nearest(animals: readonly Animal[], x: number, y: number, z: number, reach = HIT_REACH): Animal | null {
   let best: Animal | null = null;
-  let bestD = HIT_REACH;
+  let bestD = reach;
   for (const a of animals) {
     const d = Math.hypot(a.x - x, a.y - y, a.z - z);
     if (d < bestD) {

@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, exp2, float, floor, instancedDynamicBufferAttribute, max, min, mix, mod, positionGeometry, positionLocal, select, sin, smoothstep, step, vec3 } from 'three/tsl';
+import { attribute, cos, exp2, float, floor, instancedDynamicBufferAttribute, max, min, mix, mod, positionGeometry, positionLocal, select, sin, smoothstep, step, vec3 } from 'three/tsl';
 type TslNode = THREE.Node<'float'>;
-import { BODY_PIVOT, CHEETAH, CRUSH_CELLS, CRUSH_COLS, CRUSH_ROWS, Dent, DENT_FULL, offWheels, paneAt, shatteredMask, Wheel } from '@game/shared';
+import { BODY_PIVOT, CHEETAH, DOOR_SWING, CRUSH_CELLS, CRUSH_COLS, CRUSH_ROWS, Dent, DENT_FULL, offWheels, paneAt, shatteredMask, Wheel } from '@game/shared';
 import { sampleCrush } from './crush-view';
-import { cabinFor, CHEETAH_STYLE, type CarStyle } from './car-styles';
+import { cabinFor, CHEETAH_STYLE, type CarDoor, type CarStyle } from './car-styles';
 
 export interface CarPose {
   id: number;
@@ -44,6 +44,10 @@ export interface CarPose {
   glass?: number;
   /** The traffic driver is dead at the wheel. */
   slumped?: boolean;
+  /** The driver's door, 0 shut .. 1 open (a carjack's, shared jackDoor); missing while shut. */
+  door?: number;
+  /** A carjacker is at the driver's door: how far through it they are (shared jackPull, 0..1); missing otherwise. */
+  jack?: number;
 }
 
 /** A flat corner sits lower: the body leans toward it (rad per flat, along and across) and drops (m per flat). */
@@ -256,8 +260,35 @@ export function withPanes(g: THREE.BufferGeometry, cabin: Parameters<typeof pane
     }
     panes[t] = panes[t + 1] = panes[t + 2] = pane;
   }
-  flat.setAttribute('carPane', new THREE.BufferAttribute(panes, 1));
-  return flat;
+  return interleaved(flat, panes);
+}
+
+/**
+ * The glass's vertex attributes and its pane tags in one interleaved buffer. Instanced glass reads the instance
+ * matrix, colour and three dent attributes too, and a buffer per attribute came to 9 vertex buffers, one over
+ * WebGPU's limit of 8, so its pipeline failed and traffic cars drew with no windows.
+ */
+function interleaved(flat: THREE.BufferGeometry, panes: Float32Array): THREE.BufferGeometry {
+  const parts: [string, THREE.BufferAttribute | THREE.InterleavedBufferAttribute][] = [];
+  for (const name of ['position', 'normal', 'uv'] as const) {
+    const a = flat.getAttribute(name);
+    if (a) parts.push([name, a]);
+  }
+  parts.push(['carPane', new THREE.BufferAttribute(panes, 1)]);
+  const count = flat.getAttribute('position').count;
+  const stride = parts.reduce((n, [, a]) => n + a.itemSize, 0);
+  const data = new Float32Array(count * stride);
+  const buffer = new THREE.InterleavedBuffer(data, stride);
+  const out = new THREE.BufferGeometry();
+  let offset = 0;
+  for (const [name, a] of parts) {
+    for (let i = 0; i < count; i++) for (let c = 0; c < a.itemSize; c++) data[i * stride + offset + c] = a.getComponent(i, c);
+    out.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, a.itemSize, offset));
+    offset += a.itemSize;
+  }
+  for (const g of flat.groups) out.addGroup(g.start, g.count, g.materialIndex);
+  flat.dispose();
+  return out;
 }
 
 /** Club Lucero's valet cars (layout ids 2 and 3): gloss black and pearl white. The casino turntables' Cheetahs: champagne gold and liquid silver (shared SHOWROOM_CARS). */
@@ -297,6 +328,201 @@ export function toFloatGeometry(source: THREE.BufferGeometry): THREE.BufferGeome
     out.setAttribute(name, new THREE.Float32BufferAttribute(array, size));
   }
   return out;
+}
+
+/** How far in from the car's outer skin a triangle can sit and still be part of the door: its skin, frame, glass and trim. */
+export const DOOR_DEPTH = 0.16;
+/** The height bands the door's outer skin is measured in, m. */
+const DOOR_BIN = 0.04;
+
+/**
+ * The car's outer skin across its driver's door (left side, between the door's seams): the outermost (most negative)
+ * x of any vertex in each DOOR_BIN band of height from the sill up (an empty band takes its nearest neighbour's), or
+ * Infinity throughout when nothing is there.
+ */
+export function doorProfile(geometries: readonly THREE.BufferGeometry[], door: CarDoor): Float32Array {
+  const bins = Math.max(1, Math.ceil((door.top - door.sill) / DOOR_BIN));
+  const out = new Float32Array(bins).fill(Infinity);
+  for (const g of geometries) {
+    const pos = g.getAttribute('position');
+    // Every corner of each triangle whose middle is on the door (non-indexed geometry: three corners a triangle).
+    for (let t = 0; t + 2 < pos.count; t += 3) {
+      const cz = (pos.getZ(t) + pos.getZ(t + 1) + pos.getZ(t + 2)) / 3;
+      const cx = (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2)) / 3;
+      if (cx >= 0 || cz <= door.front || cz >= door.rear) continue;
+      for (let i = t; i < t + 3; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        if (y < door.sill || y > door.top) continue;
+        const b = Math.min(bins - 1, Math.floor((y - door.sill) / DOOR_BIN));
+        if (x < out[b]!) out[b] = x;
+      }
+    }
+  }
+  // A band with no vertex of its own (a tall flat panel spans several) takes the nearer of its neighbours'.
+  const filled = Float32Array.from(out);
+  for (let b = 0; b < bins; b++) {
+    if (Number.isFinite(out[b]!)) continue;
+    for (let d = 1; d < bins; d++) {
+      const lo = out[b - d];
+      const hi = out[b + d];
+      const near = Math.min(lo !== undefined && Number.isFinite(lo) ? lo : Infinity, hi !== undefined && Number.isFinite(hi) ? hi : Infinity);
+      if (Number.isFinite(near)) {
+        filled[b] = near;
+        break;
+      }
+    }
+  }
+  return filled;
+}
+
+/**
+ * Tags each triangle of a non-indexed geometry that belongs to the driver's door (its middle between the seams, sill
+ * and top, within DOOR_DEPTH of the outer skin at its height): 1 on all three corners, 0 elsewhere. A triangle is all
+ * door or none, so the door swings whole and the body around it stays put.
+ */
+export function doorTriangles(g: THREE.BufferGeometry, door: CarDoor, profile: Float32Array): Float32Array {
+  const pos = g.getAttribute('position');
+  const out = new Float32Array(pos.count);
+  for (let t = 0; t + 2 < pos.count; t += 3) {
+    const x = (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2)) / 3;
+    const y = (pos.getY(t) + pos.getY(t + 1) + pos.getY(t + 2)) / 3;
+    const z = (pos.getZ(t) + pos.getZ(t + 1) + pos.getZ(t + 2)) / 3;
+    if (x >= 0 || z <= door.front || z >= door.rear || y <= door.sill || y >= door.top) continue;
+    const outer = profile[Math.min(profile.length - 1, Math.floor((y - door.sill) / DOOR_BIN))]!;
+    if (Number.isFinite(outer) && x < outer + DOOR_DEPTH) out[t] = out[t + 1] = out[t + 2] = 1;
+  }
+  return out;
+}
+
+/**
+ * A non-indexed geometry with every left-side triangle that crosses one of the door's seams (front, rear, sill, top)
+ * cut along it, so each piece lies wholly on one side and the door's edge is clean. Without it a scanned body's long
+ * triangles, half on the door, swung out with it as shards. Every attribute is interpolated along the cut; returns the
+ * input when nothing crosses.
+ */
+export function splitAtDoor(g: THREE.BufferGeometry, door: CarDoor): THREE.BufferGeometry {
+  const pos = g.getAttribute('position');
+  const planes: Array<[number, number]> = [
+    [2, door.front],
+    [2, door.rear],
+    [1, door.sill],
+    [1, door.top],
+  ];
+  const coord = (i: number, axis: number): number => (axis === 1 ? pos.getY(i) : pos.getZ(i));
+  // First pass: which triangles cross a seam (only those are cut; everything else is copied as it is).
+  const tris = pos.count / 3;
+  const cuts: number[] = [];
+  for (let t = 0; t < tris; t++) {
+    const v = t * 3;
+    if (pos.getX(v) + pos.getX(v + 1) + pos.getX(v + 2) >= 0) continue;
+    for (const [axis, at] of planes) {
+      const a = coord(v, axis) - at;
+      const b = coord(v + 1, axis) - at;
+      const c = coord(v + 2, axis) - at;
+      if (Math.min(a, b, c) < -1e-5 && Math.max(a, b, c) > 1e-5) {
+        cuts.push(t);
+        break;
+      }
+    }
+  }
+  if (!cuts.length) return g;
+  const names = Object.keys(g.attributes);
+  const attrs = names.map((n) => g.getAttribute(n));
+  let posAt = 0;
+  for (const a of attrs) {
+    if (a === pos) break;
+    posAt += a.itemSize;
+  }
+  const vert = (i: number): number[] => {
+    const v: number[] = [];
+    for (const a of attrs) for (let c = 0; c < a.itemSize; c++) v.push(a.getComponent(i, c));
+    return v;
+  };
+  const lerp = (a: number[], b: number[], t: number): number[] => a.map((x, k) => x + (b[k]! - x) * t);
+  // The cut triangles' pieces, as flat vertices (every attribute's components in `names` order).
+  const pieces: number[][] = [];
+  for (const t of cuts) {
+    let polys: number[][][] = [[vert(t * 3), vert(t * 3 + 1), vert(t * 3 + 2)]];
+    for (const [axis, at] of planes) {
+      const next: number[][][] = [];
+      for (const poly of polys) {
+        const d = poly.map((v) => v[posAt + axis]! - at);
+        if (d.every((x) => x >= -1e-5) || d.every((x) => x <= 1e-5)) {
+          next.push(poly);
+          continue;
+        }
+        // Sutherland-Hodgman, keeping both sides.
+        const lo: number[][] = [];
+        const hi: number[][] = [];
+        for (let i = 0; i < poly.length; i++) {
+          const a = poly[i]!;
+          const b = poly[(i + 1) % poly.length]!;
+          const da = d[i]!;
+          const db = d[(i + 1) % poly.length]!;
+          if (da <= 0) lo.push(a);
+          if (da >= 0) hi.push(a);
+          if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
+            const m = lerp(a, b, da / (da - db));
+            lo.push(m);
+            hi.push(m);
+          }
+        }
+        if (lo.length >= 3) next.push(lo);
+        if (hi.length >= 3) next.push(hi);
+      }
+      polys = next;
+    }
+    for (const poly of polys) for (let i = 1; i + 1 < poly.length; i++) pieces.push(poly[0]!, poly[i]!, poly[i + 1]!);
+  }
+  // Second pass: the uncut triangles copied in runs, then the pieces.
+  const cut = new Uint8Array(tris);
+  for (const t of cuts) cut[t] = 1;
+  const kept = (tris - cuts.length) * 3;
+  const count = kept + pieces.length;
+  const res = new THREE.BufferGeometry();
+  let o = 0;
+  names.forEach((name, k) => {
+    const a = attrs[k]!;
+    const size = a.itemSize;
+    const array = new Float32Array(count * size);
+    const src = a instanceof THREE.BufferAttribute && a.array instanceof Float32Array && !a.normalized ? a.array : null;
+    let w = 0;
+    for (let t = 0; t < tris; t++) {
+      if (cut[t]) continue;
+      if (src) {
+        array.set(src.subarray(t * 3 * size, (t + 1) * 3 * size), w * size);
+        w += 3;
+      } else {
+        for (let i = t * 3; i < t * 3 + 3; i++, w++) for (let c = 0; c < size; c++) array[w * size + c] = a.getComponent(i, c);
+      }
+    }
+    for (const v of pieces) {
+      for (let c = 0; c < size; c++) array[w * size + c] = v[o + c]!;
+      w++;
+    }
+    o += size;
+    res.setAttribute(name, new THREE.Float32BufferAttribute(array, size));
+  });
+  // Normals came out of a straight blend: put the cut pieces' back to unit length.
+  const n = res.getAttribute('normal') as THREE.BufferAttribute | undefined;
+  if (n) {
+    const v = new THREE.Vector3();
+    for (let i = kept; i < n.count; i++) {
+      v.fromBufferAttribute(n, i);
+      if (v.lengthSq() > 0) v.normalize();
+      n.setXYZ(i, v.x, v.y, v.z);
+    }
+  }
+  return res;
+}
+
+/** The door's hinge line (vertical, car frame): at its front seam, just inside the outermost skin below the window. */
+export function doorHinge(profile: Float32Array, door: CarDoor): { x: number; z: number } {
+  let x = Infinity;
+  // The lower half: the body skin, not the glass, which leans in.
+  for (let b = 0; b < Math.ceil(profile.length / 2); b++) x = Math.min(x, profile[b]!);
+  return { x: Number.isFinite(x) ? x + 0.03 : -CHEETAH.halfWidth, z: door.front };
 }
 
 /** Where a part rides: the sprung body, or one corner's wheel (spinning) or brake caliper (steering only). */
@@ -385,6 +611,10 @@ export class CarFleet {
   private drop = new THREE.Matrix4().makeTranslation(0, -BODY_PIVOT, 0);
   /** Per car: its crush levels (packCrush), read by every body part's vertex stage. */
   private crushPack: THREE.InstancedBufferAttribute;
+  /** Per car: how far its driver's door has swung open, rad. Read by every body part's vertex stage. */
+  private doorOpen: THREE.InstancedBufferAttribute;
+  /** The driver's door hinge in the fitted car frame (set with the model). */
+  hinge = { x: -CHEETAH.halfWidth, z: -0.8 };
   private packed = [0, 0, 0, 0];
   private crushSquash = new THREE.Matrix4();
   private camberQ = new THREE.Quaternion();
@@ -438,6 +668,7 @@ export class CarFleet {
     this.dentSides = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.dentMore = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.crushPack = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.doorOpen = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage);
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
     this.placeholder.count = 0;
     this.placeholder.castShadow = true;
@@ -521,6 +752,10 @@ export class CarFleet {
     // The fitted body's extent, for where its crumple zones start.
     const fitted = carBounds(root, this.style.shadow);
     this.crumpleBox = { length: Math.max(fitted.max.z, -fitted.min.z), width: Math.max(fitted.max.x, -fitted.min.x), height: fitted.max.y };
+    // The driver's door: its outer skin measured off the whole body (paint, glass, trim), so every part of it swings together.
+    const bodyParts = [...groups.values()].filter((e) => e.mount.kind === 'body' && e.material.name !== this.style.shadow).flatMap((e) => e.geometries);
+    const profile = doorProfile(bodyParts, this.style.door);
+    this.hinge = doorHinge(profile, this.style.door);
     // One clone per material and per kind of mount: body clones crumple, wheel clones (on their hubs) don't.
     const clones = new Map<string, THREE.MeshStandardMaterial>();
     for (const { material, mount, geometries } of groups.values()) {
@@ -531,6 +766,12 @@ export class CarFleet {
       if (this.style.glass.includes(material.name) && mount.kind === 'body') merged = withPanes(merged, cabinFor(this.style));
       const body = this.style.body.includes(material.name);
       const crumples = mount.kind === 'body' && material.name !== this.style.shadow;
+      if (crumples) {
+        const cut = splitAtDoor(merged, this.style.door);
+        if (cut !== merged) merged.dispose();
+        merged = cut;
+        merged.setAttribute('carDoor', new THREE.BufferAttribute(doorTriangles(merged, this.style.door, profile), 1));
+      }
       const cloneKey = `${material.uuid}:${crumples}`;
       let mat = clones.get(cloneKey);
       if (!mat) {
@@ -607,9 +848,18 @@ export class CarFleet {
     const crush = front.add(rear).add(left).add(right).add(top);
     const ripple = sin(p.x.mul(11).add(p.z.mul(6))).mul(sin(p.y.mul(14).add(p.z.mul(9)))).mul(crush);
     const tank = this.tankCrush(box, more.w);
-    const ox = left.sub(right).mul(CRUMPLE.side).add(ripple.mul(0.025)).add(tank.x);
+    const ox0 = left.sub(right).mul(CRUMPLE.side).add(ripple.mul(0.025)).add(tank.x);
     const oy = top.mul(-CRUMPLE.roof).sub(front.mul(0.1)).sub(rear.mul(0.06)).add(ripple.mul(0.04)).add(tank.y);
-    const oz = front.mul(CRUMPLE.front).sub(rear.mul(CRUMPLE.rear)).add(ripple.mul(0.025)).add(tank.z);
+    // The driver's door swings about its hinge (a vertical line at its front seam), its back edge out from the car.
+    const swing = attribute('carDoor', 'float').mul(instancedDynamicBufferAttribute(this.doorOpen, 'float' as const));
+    const hx = p.x.sub(this.hinge.x);
+    const hz = p.z.sub(this.hinge.z);
+    const sc = cos(swing);
+    const ss = sin(swing);
+    const doorX = hx.mul(sc).sub(hz.mul(ss)).sub(hx);
+    const doorZ = hx.mul(ss).add(hz.mul(sc)).sub(hz);
+    const oz = front.mul(CRUMPLE.front).sub(rear.mul(CRUMPLE.rear)).add(ripple.mul(0.025)).add(tank.z).add(doorZ);
+    const ox = ox0.add(doorX);
     // A turn about +Y by the yaw: x' = x cos + z sin, z' = z cos - x sin.
     return positionLocal.add(vec3(ox.mul(more.y).add(oz.mul(more.z)), oy, oz.mul(more.y).sub(ox.mul(more.z))));
   }
@@ -728,6 +978,7 @@ export class CarFleet {
       this.dentSides.setXYZW(i, (d?.[Dent.Front] ?? 0) / DENT_FULL, (d?.[Dent.Rear] ?? 0) / DENT_FULL, (d?.[Dent.Left] ?? 0) / DENT_FULL, (d?.[Dent.Right] ?? 0) / DENT_FULL);
       // The glass mask takes the low 6 bits; above them a seed (by id) folds each crushed car its own way.
       this.dentMore.setXYZW(i, (d?.[Dent.Roof] ?? 0) / DENT_FULL, Math.cos(car.yaw), Math.sin(car.yaw), shatteredMask(car.glass) + 64 * (Math.imul(car.id, 0x9e3779b1) >>> 27));
+      this.doorOpen.setX(i, car.wrecked ? 0 : Math.max(0, car.door ?? 0) * DOOR_SWING);
       const pk = packCrush(car.crushed ? car.crushCells : undefined, this.packed);
       this.crushPack.setXYZW(i, pk[0]!, pk[1]!, pk[2]!, pk[3]!);
       for (const part of meshes) {
@@ -760,6 +1011,7 @@ export class CarFleet {
     this.dentSides.needsUpdate = true;
     this.dentMore.needsUpdate = true;
     this.crushPack.needsUpdate = true;
+    this.doorOpen.needsUpdate = true;
     for (const part of meshes) {
       part.mesh.count = shown;
       part.mesh.instanceMatrix.needsUpdate = true;

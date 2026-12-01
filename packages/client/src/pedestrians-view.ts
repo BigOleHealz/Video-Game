@@ -116,6 +116,8 @@ export class PedestrianView {
   lift?: (id: number, at: { x: number; z: number }) => { x: number; y: number; z: number } | null;
   private hoopsSets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
   ragdolls?: Ragdolls;
+  /** The shove of a driver just thrown out of a car near (x, z), if any: they go down tumbling out with it. */
+  launch?: (x: number, z: number) => { vx: number; vz: number; thrown?: boolean } | null;
   /** Full gore: a crawling zombie has really lost its legs below the knee (stumps and all). */
   legless = false;
   /** The world clock (s), which picks each partier's dance so every client sees the same. */
@@ -394,7 +396,7 @@ export class PedestrianView {
       else if (!this.offscreenShadows) setCasting(view.casters, this.shadowTest.inView(view.root.position, SHADOW_MARGIN));
       const key = `n${p.id}`;
       const mode = this.ragdolls
-        ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick }, dt, () => view.loco?.getUp() ?? null)
+        ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick, launch: p.down ? (this.launch?.(p.x, p.z) ?? null) : null }, dt, () => view.loco?.getUp() ?? null)
         : p.health <= 0 ? 'limp' : 'anim';
       if (this.legless && p.crawl) {
         this.ragdolls?.sever(key, 'Lcalf', true);

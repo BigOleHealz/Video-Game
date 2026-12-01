@@ -3,6 +3,7 @@ import * as THREE from 'three/webgpu';
 import { boatSpec, VehicleModel, WATER_LEVEL } from '@game/shared';
 import { hullCovers } from './water/hull-mask';
 import { HULL_WATERLINE, POLICE_HULL, waterlineFootprint, wreckPose } from './marine';
+import { sinkingHull } from './boat-wreck';
 
 describe('the water mask follows each hull drawing’s waterline', () => {
   it('is narrower than the collision box for every hull, so no hole shows the seabed beside it', () => {
@@ -36,7 +37,7 @@ describe('wreckPose', () => {
   it('never takes the keel below the seabed, at any moment of the sinking', () => {
     for (const [name, floor] of [['flat', flat], ['slope', (x: number) => slope(x)]] as const) {
       for (let i = 0; i <= 40; i++) {
-        const p = wreckPose(i / 40, spec, 0, 0, 0.7, floor);
+        const p = wreckPose(sinkingHull(i / 40), spec, 0, 0, 0.7, floor);
         const o = new THREE.Object3D();
         o.position.set(0, WATER_LEVEL - p.drop, 0);
         o.rotateY(0.7);
@@ -52,8 +53,8 @@ describe('wreckPose', () => {
   });
 
   it('comes to rest on the bottom, lying along the slope, and stays put', () => {
-    const a = wreckPose(1, spec, 0, 0, 0, (x) => slope(x));
-    const b = wreckPose(5, spec, 0, 0, 0, (x) => slope(x));
+    const a = wreckPose(sinkingHull(1), spec, 0, 0, 0, (x) => slope(x));
+    const b = wreckPose(sinkingHull(5), spec, 0, 0, 0, (x) => slope(x));
     expect(b).toEqual(a);
     expect(a.settled).toBeCloseTo(1, 5);
     // The bow (-Z) is on level ground across x, so it lies level front to back.
@@ -64,7 +65,7 @@ describe('wreckPose', () => {
   it('goes down monotonically and stops short of the old fixed depth in shallow water', () => {
     let last = 0;
     for (let i = 0; i <= 30; i++) {
-      const d = wreckPose(i / 30, spec, 0, 0, 0, () => -3).drop;
+      const d = wreckPose(sinkingHull(i / 30), spec, 0, 0, 0, () => -3).drop;
       expect(d).toBeGreaterThanOrEqual(last - 1e-9);
       last = d;
     }

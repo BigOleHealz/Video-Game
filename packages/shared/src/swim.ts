@@ -75,6 +75,8 @@ const CLIMB_LANDING = 0.6;
 /** Walkers this close to the edge (m) can vault; swimmers this close to it can climb out. */
 export const VAULT_REACH = 0.7;
 const CLIMB_REACH = 1.4;
+/** How squarely a swimmer must press into the wall to climb it (cosine of the angle off the wall's normal: ~60 degrees). */
+const CLIMB_AIM = 0.5;
 /** Height a vault clears, and the top of the haul out (just over the parapet). */
 const VAULT_HEIGHT = 1;
 const CLIMB_TOP = 0.6;
@@ -287,10 +289,15 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   }
 
   // Climbing out: at the surface, pressing toward a shore that has a promenade behind its wall.
-  if (atSurface && s.amount > 0.5) {
+  // Pressing into the wall from under water swims up the face to the surface first.
+  let wallRise = false;
+  if (s.amount > 0.5) {
     const shore = nearestShore(world.lands, p.x, p.z, CLIMB_REACH);
-    const toward = !!shore && shore.distance > 0 && shore.land.kind !== 'bridge' && -(s.dx * shore.nx + s.dz * shore.nz) > 0.7;
-    if (toward) {
+    const toward = !!shore && shore.distance > 0 && shore.land.kind !== 'bridge' && -(s.dx * shore.nx + s.dz * shore.nz) > CLIMB_AIM;
+    if (toward && !atSurface) {
+      wallRise = true;
+      unset(p, 'push');
+    } else if (toward) {
       const push = (p.push ?? 0) + 1;
       if (push >= PUSH_TICKS || input.buttons & Buttons.Rise) {
         unset(p, 'push');
@@ -310,7 +317,7 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   let air = p.air ?? BREATH;
   let surfacing = !!p.surfacing;
   if (atSurface && air >= BREATH_TO_DIVE) surfacing = false;
-  const rise = surfacing ? 1 : (input.buttons & Buttons.Rise ? 1 : 0) - (input.buttons & Buttons.Dive ? 1 : 0);
+  const rise = surfacing || wallRise ? 1 : (input.buttons & Buttons.Rise ? 1 : 0) - (input.buttons & Buttons.Dive ? 1 : 0);
 
   // Vertical: the swimmer holds whatever depth they leave it at, between the surface and the seabed.
   // In the Beach Club's pool, its own surface and floor.

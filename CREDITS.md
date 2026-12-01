@@ -219,6 +219,20 @@ https://creativecommons.org/licenses/by/4.0/
 
 The model was scaled and rotated for Goy Theft Auto. The game adds animated rotor and gameplay effects.
 
+## manatee
+
+"Carribean Manatee" by yoshi2024-2025
+https://sketchfab.com/3d-models/carribean-manatee-abb1313eccc749a0a9721fab559a3cda
+
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The author notes the source was generated with Meshy's AI toolkit. For Goy Theft Auto
+(assets/models/manatee.glb, built by tools/assets/src/make-manatee.ts) the body is levelled,
+turned nose forward and scaled; the tail paddle is widened and the barrel filled out a little;
+the mesh is reduced from 138,580 to 6,000 triangles; and the texture is removed. The skin
+(wrinkles, algae, boat scars) is shaded procedurally in game.
+
 ## marina-lifebuoy
 
 East Quay Marina lifebuoys
@@ -421,7 +435,7 @@ The sound effects listed below use edited mono recordings. Their source recordin
 | Jet ski engine (`vehicles/jetski-idle`, `jetski-run`, `jetski-hard`) | [jetski by sagetyrtle](https://freesound.org/people/sagetyrtle/sounds/36169/) (CC0 1.0), fetched through the LAION Freesound mirror | A real two-stroke personal watercraft on a lake. The steady stretch (13.5 to 29 s) high-passed at 30 Hz, levelled and crossfaded into a 14.5-second loop (`jetski-run`); the brighter, harder-revved stretch (77.4 to 89.6 s) as an 11.2-second loop (`jetski-hard`); and the run loop slowed to half speed and rolled off above 1.4 kHz as the idle (`jetski-idle`). The game crossfades the three by the throttle and pitches them with the revs. Built by `reference/tools/sfx-build/build_jetski.py`. Attribution is not required. |
 | Military helicopter rotor (`vehicles/military-rotor`) | [MH-60S Sea Hawk Test Flight Rotor Loop by qubodup](https://freesound.org/people/qubodup/sounds/162437/) (CC0 1.0), fetched through the LAION Freesound mirror | Took 8 s of steady flight (62 to 70 s), high-passed at 25 Hz, levelled to -17.5 dB RMS and crossfaded 0.5 s into the start to make a 7.5-second loop for the Apache and the Black Hawk. |
 | Military helicopter turbine (`vehicles/heli-turbine`) | [Helicopter interior, no rotor by schots](https://freesound.org/people/schots/sounds/265568/) (CC0 1.0), fetched through the LAION Freesound mirror | Took 8.5 s of the steady turbine whine (10 to 18.5 s), high-passed twice at 150 Hz, levelled to -20 dB RMS and crossfaded the last 0.5 s into the start to make an 8-second loop. Layered under the Apache's and the Black Hawk's rotor; its pitch rises as the rotor spools up. |
-| Apache and F-35B guns (`weapons/chain-*`, `weapons/cannon-*`) | [m230 chain gun burst 1 to 4 by qubodup](https://freesound.org/people/qubodup/sounds/67560/) (ids 67560 to 67563), [Mk 46 30mm gun - single shot](https://freesound.org/people/qubodup/sounds/162258/), [Firing 25mm from LAVS during training](https://freesound.org/people/qubodup/sounds/162262/) and [M61A2 Minigun by Seidhepriest](https://freesound.org/people/Seidhepriest/sounds/611449/) (all CC0 1.0), fetched through the LAION Freesound mirror | Near rounds are now from the owner-supplied "gau8_vs_m61.mp3" (source unknown, see assets/audio/sfx/CREDITS.md). Earlier: cut each recorded M230 round (about 100 ms at 600 rpm) into its own clip and kept eight; the far-field takes are the 30 mm and 25 mm shots with their outdoor tails, low-passed at 2.2 kHz; the cannon clips are 100 ms slices of the steady M61A2 burst. High-passed, faded and encoded as Opus and AAC. Replaces the pitched-down machine-gun take. Built by `reference/tools/sfx-build/build_aircraft_guns.py`. Attribution is not required. |
+| F-35B gun (`weapons/cannon-*`) and the Apache's earlier chain gun (`weapons/chain-*`, since replaced) | [m230 chain gun burst 1 to 4 by qubodup](https://freesound.org/people/qubodup/sounds/67560/) (ids 67560 to 67563), [Mk 46 30mm gun - single shot](https://freesound.org/people/qubodup/sounds/162258/), [Firing 25mm from LAVS during training](https://freesound.org/people/qubodup/sounds/162262/) and [M61A2 Minigun by Seidhepriest](https://freesound.org/people/Seidhepriest/sounds/611449/) (all CC0 1.0), fetched through the LAION Freesound mirror | The Apache's chain gun is now the owner-supplied "apache_m230.mp3", **supplied by owner, source unknown** (see assets/audio/sfx/CREDITS.md). Earlier: cut each recorded M230 round (about 100 ms at 600 rpm) into its own clip and kept eight; the far-field takes are the 30 mm and 25 mm shots with their outdoor tails, low-passed at 2.2 kHz; the cannon clips are 100 ms slices of the steady M61A2 burst. High-passed, faded and encoded as Opus and AAC. Replaces the pitched-down machine-gun take. Built by `reference/tools/sfx-build/build_aircraft_guns.py`. Attribution is not required. |
 | Crowd warnings | [Kenney’s Voiceover Pack](https://kenney.nl/assets/voiceover-pack), [My Voice Overs by pyro13djt](https://freesound.org/people/pyro13djt/packs/18677/), and [Screaming “Help” by Fabrizio84](https://freesound.org/people/Fabrizio84/sounds/457961/) | Selected male and female warnings and separate spoken takes of six street reactions. |
 | Crowd cries | [Screaming, Shouting, Yelling by tonsil5](https://freesound.org/people/tonsil5/packs/23509/), [Woman Screaming by DanJFilms](https://freesound.org/people/DanJFilms/sounds/845164/), [Female RPG Voice Starter Pack by cicifyre](https://opengameart.org/content/female-rpg-voice-starter-pack), and [Male Adventurer by Brandon Song](https://opengameart.org/content/voice-clip-pack-male-adventurer-rpg) | Trimmed individual performances, level-matched and faded them, then packed the cries and warnings into one mono Opus track. |
 
@@ -1404,6 +1418,8 @@ https://creativecommons.org/licenses/by/4.0/
 
 Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (specular-glossiness converted to metal-roughness first) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
 
+Also planted in Caffè Lanterna's terrace troughs, window boxes and indoor pots (packages/client/src/lantern-cafe.ts).
+
 ## props/park/sago
 
 "Sago Palm, Game ready, Low poly, baked textures." by Valykor on Sketchfab
@@ -1440,6 +1456,8 @@ https://creativecommons.org/licenses/by/4.0/
 
 Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (decimated from 13.6k triangles) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
 
+Also planted in Caffè Lanterna's terrace troughs, window boxes and indoor pots (packages/client/src/lantern-cafe.ts).
+
 ## props/park/ixora
 
 "Realistic HD Chinese jungle geranium (6/10)" by PlantCatalog on Sketchfab
@@ -1448,6 +1466,8 @@ Licensed under CC Attribution 4.0 (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (jungle geranium is Ixora; decimated from 6.6k triangles) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+Also planted in Caffè Lanterna's terrace troughs, window boxes and indoor pots (packages/client/src/lantern-cafe.ts).
 
 ## marina-palm
 
