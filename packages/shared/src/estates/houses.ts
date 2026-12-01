@@ -168,6 +168,7 @@ export const LOOSE_SEATS: Readonly<Record<string, { model: string; seat: 'chair'
   'dining-chair-tufted': { model: 'props/estate/dining-chair-tufted', seat: 'chair' },
   'casa/dining-chair': { model: 'props/casa/dining-chair', seat: 'chair' },
   'bar-stool-leather': { model: 'props/casino/bar-stool-leather', seat: 'stool' },
+  'counter-stool': { model: 'props/palazzo/counter-stool', seat: 'stool' },
   'estate/stool-metal': { model: 'props/estate/stool-metal', seat: 'stool' },
   'stool-metal': { model: 'props/estate/stool-metal', seat: 'stool' },
   'estate/armchair-modern': { model: 'props/estate/armchair-modern', seat: 'armchair' },

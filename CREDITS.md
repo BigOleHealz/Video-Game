@@ -1501,3 +1501,23 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The great hall's chandelier at Palazzo Mare (5 m tall) and a smaller copy for its rooms. The source is 400,000 triangles, mostly loose crystals and beads, so a share of the crystals was dropped (tools/assets/src/thin-components.ts) before converting with tools/assets/src/import-model.ts: the hall's keeps 70% of them (121,000 triangles), the rooms' 15% (30,000).
+
+## props/palazzo/counter-stool
+
+"Counter Stool 01" by Dominik Lebiedowicz (dominik_lebiedowicz)
+https://sketchfab.com/3d-models/counter-stool-01-72772460843d443bbe16f9ede0572c6b
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The Palazzo Mare kitchen's island stools (knockable seats, packages/client/src/seats-view.ts). Converted by
+tools/assets/src/import-model.ts: reduced from 6,844 to 4,000 triangles, 512 px textures, floor at y = 0, front facing +Z.
+
+## props/palazzo/lantern
+
+"Lantern Chandelier 01" from Poly Haven
+https://polyhaven.com/a/lantern_chandelier_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The two lanterns over the Palazzo Mare kitchen's island (packages/client/src/palazzo-mare-view.ts). 1k glTF converted by
+tools/assets/src/import-model.ts (5,000 triangles, 512 px textures, its foot at y = 0).

@@ -646,8 +646,10 @@ describe('loose chairs and stools', () => {
 
   it('are props, in the houses and the bank, and no longer part of their fixed furniture', () => {
     const palazzo = HOUSES.find((h) => h.id === 'palazzo')!;
-    expect(palazzo.loose.filter((f) => f.kind === 'dining-chair-tufted')).toHaveLength(10);
-    expect(palazzo.furniture.some((f) => f.kind === 'dining-chair-tufted' || f.kind === 'bar-stool-leather')).toBe(false);
+    // Ten round the dining table, two at the kitchen's breakfast table.
+    expect(palazzo.loose.filter((f) => f.kind === 'dining-chair-tufted')).toHaveLength(12);
+    expect(palazzo.loose.filter((f) => f.kind === 'counter-stool')).toHaveLength(3);
+    expect(palazzo.furniture.some((f) => f.kind === 'dining-chair-tufted' || f.kind === 'bar-stool-leather' || f.kind === 'counter-stool')).toBe(false);
     expect(BANK_LAYOUT.loose.length).toBeGreaterThan(0);
     const chairs = seats();
     expect(chairs).toHaveLength(looseSeats(CITY).length);
