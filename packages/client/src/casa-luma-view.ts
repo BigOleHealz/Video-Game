@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { color, uniform } from 'three/tsl';
+import { color, float, mix, sin, smoothstep, time, uniform, uv, vec3 } from 'three/tsl';
 import {
   CASA_COURT,
   CASA_CEILING,
@@ -22,6 +22,7 @@ import { InteriorMaterials, MergeBuilder, metreBox, metreCylinder } from './inte
 import { drawKitchen } from './casa-luma-kitchen';
 import type { Kit } from './kit/kit-view';
 import { shadowProxy, type CasterPart } from './shadow-casters';
+import { FoliageView } from './foliage';
 
 /**
  * Casa Luma (shared/estates/casa-luma.ts) as drawn: vein-cut travertine and floor-to-ceiling glass in slim bronze
@@ -47,8 +48,10 @@ export class CasaLumaView {
   readonly group = new THREE.Group();
   private readonly mats: InteriorMaterials;
   private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly extra: THREE.Material[] = [];
   private readonly night = uniform(0);
   private readonly onyx: THREE.MeshStandardNodeMaterial;
+  private readonly foliage: FoliageView;
 
   constructor(
     private readonly house: House,
@@ -58,6 +61,12 @@ export class CasaLumaView {
   ) {
     this.group.name = 'casa-luma';
     const low = opts.tier === 'low';
+    const foliage = (this.foliage = new FoliageView('casa-luma-foliage', { shadows: !low, lod: opts.tier === 'high' ? 0 : 1, assets }, 31));
+    let seed = 0x1ac5;
+    const rand = (): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
     const m = (this.mats = new InteriorMaterials(assets, low ? 512 : 1024, low ? 2 : 8, true));
     const night = this.night;
     const glowing = (base: number, glow: number, strength: number, roughness = 0.5): THREE.MeshStandardNodeMaterial => {
@@ -81,6 +90,10 @@ export class CasaLumaView {
       steel: m.plain(0xd9dcdf, { metalness: 1, roughness: 0.08 }),
       frame: m.plain(0x231c16, { metalness: 0.7, roughness: 0.4 }),
       fire: m.plain(0x1a1210, { emissive: 0xff6a1a, emissiveIntensity: 2.4 }),
+      rugEdge: m.plain(0x5e554a, { roughness: 1 }),
+      rug: m.plain(0x9b8f7e, { roughness: 1 }),
+      rugInset: m.plain(0x7d7263, { roughness: 1 }),
+      firebox: m.plain(0x090706, { metalness: 0.5, roughness: 0.3 }),
       cove: glowing(0xf4efe6, 0xffd7a8, 1.8, 0.9),
       lamp: glowing(0x2a2622, 0xffe0b0, 3.0, 0.4),
       brass: m.plain(0xc9a15a, { metalness: 1, roughness: 0.3 }),
@@ -88,6 +101,7 @@ export class CasaLumaView {
       bottle: m.plain(0x23402a, { roughness: 0.2, metalness: 0.2 }),
       fruit: m.plain(0xe0891f, { roughness: 0.5 }),
       warm: m.plain(0xd9a35c, { roughness: 0.6, emissive: 0xff9f40, emissiveIntensity: 1.1 }),
+      soil: m.plain(0x3d2c1f, { roughness: 0.95 }),
       lawn: kit?.materials.get('grass') ?? m.plain(0x6c8f4a, { roughness: 0.95 }),
     };
     this.onyx = m.surface('onyx', 0xe0b070, { color: 0xffe2b8, roughness: 0.15, emissive: 0xffa850, emissiveIntensity: 0.35, backlit: true });
@@ -159,8 +173,7 @@ export class CasaLumaView {
         case 'basin':
           break;
         case 'hedge':
-          partBox(M.hedge, p);
-          slabBox(M.hedge, p.x - p.w / 2 + 0.08, p.x + p.w / 2 - 0.08, p.z - p.d / 2 + 0.08, p.z + p.d / 2 - 0.08, p.top, p.top + 0.08);
+          this.plantHedge(foliage, b, M.soil, p, rand);
           break;
         default:
           partBox(M.travertine, p);
@@ -253,6 +266,22 @@ export class CasaLumaView {
     slabBox(M.linen, F.x - 3.7, F.x + 3.7, F.z - 4.25, F.z - 3.65, 0.42, 0.52);
     slabBox(M.linen, F.x - 3.75, F.x - 3.15, F.z - 3.6, F.z + 3.35, 0.42, 0.52);
     slabBox(M.linen, F.x + 3.15, F.x + 3.75, F.z - 3.6, F.z + 3.35, 0.42, 0.52);
+    // The great room's rug under the lounge, a border and an inset line.
+    slabBox(M.rugEdge, -47.2, -40.8, -410.2, -404.8, 0.002, 0.016);
+    slabBox(M.rug, -47.05, -40.95, -410.05, -404.95, 0.016, 0.022);
+    slabBox(M.rugInset, -46.85, -41.15, -409.85, -405.15, 0.022, 0.026);
+    slabBox(M.rug, -46.8, -41.2, -409.8, -405.2, 0.026, 0.03);
+    // The fireplace's black steel frame (the firebox recessed behind it, the flames and the TV are added below).
+    const WALL = G.north + 0.42;
+    for (const [x0, x1, y0, y1] of [
+      [-45.8, -42.2, 0.57, 0.63],
+      [-45.8, -42.2, 1.17, 1.23],
+      [-45.8, -45.74, 0.63, 1.17],
+      [-42.26, -42.2, 0.63, 1.17],
+    ] as const) slabBox(M.frame, x0, x1, WALL, WALL + 0.14, y0, y1);
+    slabBox(M.firebox, -45.74, -42.26, WALL, WALL + 0.02, 0.63, 1.17);
+    // The TV: a thin black panel with a narrow bezel, hung on the wall above the fire.
+    slabBox(M.frame, -45.2, -42.8, WALL, WALL + 0.035, 1.55, 2.87);
     // The gate: two bronze leaves slid back behind the wall either side, and bronze letters on the east pier.
     for (const s of [-1, 1]) slabBox(M.bronze, CASA_GATE.x + s * (CASA_GATE.half + 0.9) - 1.4, CASA_GATE.x + s * (CASA_GATE.half + 0.9) + 1.4, L.north + 0.55, L.north + 0.62, 0, 2.2);
     // Garden lights: low bronze bollards along the drive, the terrace and the dock path, glowing at night.
@@ -268,19 +297,22 @@ export class CasaLumaView {
     slabBox(M.travertine, CASA_GATE.x + CASA_GATE.half + 0.5, L.east + 0.05, L.north - 0.05, L.north + 0.55, 1.5, 1.58);
     slabBox(M.travertine, L.east - 0.55, L.east + 0.05, L.north + 0.5, -370.3, 1.5, 1.58);
 
+    foliage.build();
     const casters: CasterPart[] = [];
     this.geometries.push(...b.build(this.group));
     for (const child of this.group.children) {
       const mesh = child as THREE.Mesh;
       const mat = mesh.material as THREE.Material;
       const g = mesh.geometry;
-      const thin = mat === glass || mat === water || mat === M.lawn || mat === M.paving || mat === M.cove || mat === M.lamp || mat === M.warm || mat === M.fruit || mat === M.bottle || mat === M.brass;
+      const thin = mat === glass || mat === water || mat === M.lawn || mat === M.paving || mat === M.cove || mat === M.lamp || mat === M.rug || mat === M.rugEdge || mat === M.rugInset || mat === M.warm || mat === M.fruit || mat === M.bottle || mat === M.brass;
       mesh.name = 'casa-luma';
       mesh.receiveShadow = mat !== glass && mat !== water;
       mesh.castShadow = false;
       if (mat === glass || mat === water) mesh.renderOrder = 1;
       if (!thin) casters.push({ position: g.getAttribute('position').array as Float32Array, index: g.index ? (g.index.array as Uint32Array) : [...Array(g.getAttribute('position').count).keys()] });
     }
+    this.group.add(foliage.group);
+    this.addFire(WALL);
     if (kit) {
       const proxy = shadowProxy(casters, kit.shadowCasterMaterial);
       this.geometries.push(proxy.geometry);
@@ -288,6 +320,106 @@ export class CasaLumaView {
     } else {
       for (const c of this.group.children) (c as THREE.Mesh).castShadow = true;
     }
+  }
+
+  /**
+   * A boundary hedge (its box is the collider) as hand-clipped boxwood: lumps 2 to 3 m long at slightly different heights,
+   * with boxwood balls and roses at its foot on the garden side, in a strip of dark soil.
+   */
+  private plantHedge(foliage: FoliageView, b: MergeBuilder, soil: THREE.Material, p: HousePart, rand: () => number): void {
+    const alongX = p.w >= p.d;
+    const len = alongX ? p.w : p.d;
+    const hx = p.w / 2, hz = p.d / 2;
+    const n = Math.max(1, Math.round(len / 2.6));
+    const step = len / n;
+    for (let i = 0; i < n; i++) {
+      const c = -len / 2 + (i + 0.5) * step;
+      const half = step / 2 + 0.25;
+      const top = p.top + (rand() - 0.4) * 0.3;
+      if (alongX) foliage.hedge(p.x + c, p.z, Math.min(half, len / 2 - Math.abs(c)), hz, p.bottom, top);
+      else foliage.hedge(p.x, p.z + c, hx, Math.min(half, len / 2 - Math.abs(c)), p.bottom, top);
+      // A boxwood ball or two riding the crown here and there.
+      if (rand() < 0.4) {
+        const r = 0.34 + rand() * 0.14;
+        const off = (rand() - 0.5) * step * 0.5;
+        if (alongX) foliage.ball(p.x + c + off, top + r * 0.55, p.z, r * 1.1, r * 0.8, r);
+        else foliage.ball(p.x, top + r * 0.55, p.z + c + off, r, r * 0.8, r * 1.1);
+      }
+    }
+    // The garden side is toward the lot's middle: south of the north hedges, west of the east ones.
+    const side = 1;
+    const sx = alongX ? 0 : -side, sz = alongX ? side : 0;
+    const bed = 0.9;
+    if (alongX) b.slab(soil, p.w, 0, 0.05, bed, p.x, p.z + hz + bed / 2);
+    else b.slab(soil, bed, 0, 0.05, p.d, p.x - hx - bed / 2, p.z);
+    for (let u = -len / 2 + 0.5; u < len / 2 - 0.3; u += 0.8 + rand() * 0.9) {
+      const dist = 0.25 + rand() * 0.45;
+      const px = alongX ? p.x + u : p.x + sx * (hx + dist);
+      const pz = alongX ? p.z + sz * (hz + dist) : p.z + u;
+      if (rand() < 0.55) foliage.rose(px, 0.04, pz, 0.7 + rand() * 0.5);
+      else {
+        const r = 0.28 + rand() * 0.22;
+        foliage.ball(px, r * 0.7, pz, r * 1.2, r * 0.8, r * 1.2);
+      }
+    }
+  }
+
+  /** Animated flames behind a glass front, a faint warm glow on the wall and hearth, and the TV's screen. All cheap unlit shaders: no light, no shadow. */
+  private addFire(wall: number): void {
+    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, order = 0) => {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      mesh.name = 'casa-luma';
+      mesh.renderOrder = order;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      this.group.add(mesh);
+      this.geometries.push(geo);
+      this.extra.push(mat);
+    };
+    // Flames: tongues of varying height, orange at the tips to a white-yellow core, over a bed of embers.
+    const u = uv();
+    const x = u.x.mul(3.4);
+    const peak = (f: number, speed: number, phase: number, amp: number) => float(1).sub(sin(x.mul(f).add(time.mul(speed)).add(phase)).abs()).mul(amp);
+    const height = float(0.3).add(peak(7, 2.1, 0, 0.26)).add(peak(13, -3.3, 1.3, 0.12)).add(peak(23, 4.7, 2.1, 0.06));
+    const fy = u.y;
+    const body = float(1).sub(smoothstep(height.mul(0.55), height, fy));
+    const core = float(1).sub(smoothstep(0.0, height.mul(0.7), fy));
+    const flame = mix(vec3(0.85, 0.12, 0.01), vec3(1.0, 0.55, 0.08), core).add(vec3(0.5, 0.35, 0.1).mul(core.pow(3)));
+    const embers = float(1).sub(smoothstep(0.0, 0.1, fy)).mul(float(0.6).add(sin(x.mul(23).add(time.mul(1.7))).mul(0.4)));
+    const back = vec3(0.025, 0.012, 0.008).add(vec3(1.0, 0.25, 0.04).mul(embers.mul(0.9)));
+    const flames = new THREE.MeshBasicNodeMaterial();
+    flames.colorNode = mix(back, flame, body);
+    add(new THREE.PlaneGeometry(3.4, 0.54), flames, -44, 0.9, wall + 0.03);
+    // The glass front: faintly dark and reflective, with a thin polished edge.
+    const glass = new THREE.MeshStandardNodeMaterial({ color: 0x050403, roughness: 0.02, metalness: 0.6, transparent: true, opacity: 0.18, depthWrite: false });
+    add(new THREE.PlaneGeometry(3.48, 0.54), glass, -44, 0.9, wall + 0.12, 2);
+    // The warm glow on the wall above the fire and on the hearth's top: additive, soft, flickering a little.
+    const gl = uv();
+    const fall = float(1).sub(gl.y).pow(2.2).mul(float(1).sub(gl.x.sub(0.5).abs().mul(1.6).min(1)));
+    const wallGlow = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    wallGlow.colorNode = vec3(1.0, 0.42, 0.1).mul(fall.mul(float(0.2).add(sin(time.mul(3.1)).mul(0.03))));
+    add(new THREE.PlaneGeometry(4.6, 0.42), wallGlow, -44, 1.43, wall + 0.012, 3);
+    const hearthGlow = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    hearthGlow.colorNode = vec3(1.0, 0.45, 0.12).mul(float(1).sub(gl.y).pow(1.5).mul(float(1).sub(gl.x.sub(0.5).abs().mul(1.9).min(1))).mul(0.16));
+    const hg = new THREE.PlaneGeometry(4.4, 0.55);
+    hg.rotateX(-Math.PI / 2);
+    add(hg, hearthGlow, -44, 0.455, wall + 0.3, 3);
+    // The TV: a slow sunset over the sea, drawn in the shader (no video, no texture).
+    const t = time;
+    const sx = u.x;
+    const sy = u.y;
+    const horizon = float(0.38);
+    const sky = mix(vec3(1.0, 0.62, 0.28), vec3(0.2, 0.2, 0.46), smoothstep(horizon, 1.0, sy));
+    const sunD = sx.sub(0.64).mul(1.78).pow(2).add(sy.sub(0.46).pow(2)).sqrt();
+    const sun = float(1).sub(smoothstep(0.05, 0.075, sunD)).mul(vec3(1.0, 0.92, 0.7)).add(vec3(1.0, 0.5, 0.2).mul(float(1).sub(smoothstep(0.0, 0.5, sunD)).pow(2).mul(0.5)));
+    const ripple = sin(sy.mul(120).add(sin(sx.mul(9).add(t.mul(0.4))).mul(3)).sub(t.mul(0.8))).mul(0.5).add(0.5);
+    const glint = float(1).sub(sx.sub(0.64).abs().mul(1.8).min(1)).mul(float(1).sub(sy.div(horizon)).pow(0.6)).mul(ripple.pow(3));
+    const sea = mix(vec3(0.06, 0.16, 0.3), vec3(0.5, 0.2, 0.2), float(1).sub(sy.div(horizon)).pow(2).mul(0.5)).add(vec3(1.0, 0.65, 0.3).mul(glint.mul(0.9)));
+    const picture = mix(sea, sky.add(sun), smoothstep(horizon.sub(0.004), horizon, sy));
+    const screen = new THREE.MeshBasicNodeMaterial();
+    screen.colorNode = picture.mul(this.night.mul(0.25).add(0.8));
+    add(new THREE.PlaneGeometry(2.3, 1.29), screen, -44, 2.21, wall + 0.045);
   }
 
   /** Vertical bronze fins over a bronze wall run, 0.6 m apart, standing out from its face. */
@@ -337,7 +469,9 @@ export class CasaLumaView {
   }
 
   dispose(): void {
+    this.foliage.dispose();
     for (const g of this.geometries) g.dispose();
+    for (const m of this.extra) m.dispose();
     this.mats.dispose();
     this.group.removeFromParent();
   }
