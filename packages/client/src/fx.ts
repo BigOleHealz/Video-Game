@@ -37,6 +37,8 @@ interface Puff {
   rot: number;
   /** Coloured by the fireball ramp (white-hot to black smoke) instead of c0 to c1. */
   ramp: boolean;
+  /** How hot a ramp puff burns (scales its colour): a big fireball's outer lobes burn deeper and redder than its core. */
+  heat: number;
 }
 
 /** Over this depth (m) a soft puff fades in from where it meets the scene behind it. */
@@ -106,7 +108,7 @@ class PuffLayer {
     let puff = this.free.pop();
     if (!puff) {
       if (this.puffs.length >= this.capacity) puff = this.puffs.shift()!;
-      else puff = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0, life: 1, s0: 1, s1: 1, c0: new THREE.Color(), c1: new THREE.Color(), alpha: 1, lift: 0, drag: 0, spin: 0, floor: 0.1, wx: 0, wz: 0, e0: 0, e1: 0, cell: 0, rot: 0, ramp: false };
+      else puff = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0, life: 1, s0: 1, s1: 1, c0: new THREE.Color(), c1: new THREE.Color(), alpha: 1, lift: 0, drag: 0, spin: 0, floor: 0.1, wx: 0, wz: 0, e0: 0, e1: 0, cell: 0, rot: 0, ramp: false, heat: 1 };
     }
     puff.age = 0;
     puff.floor = 0.1;
@@ -115,6 +117,7 @@ class PuffLayer {
     puff.e0 = 0;
     puff.e1 = 0;
     puff.ramp = false;
+    puff.heat = 1;
     // Cycling cells and rolls by the golden angle keeps neighbours from looking alike.
     this.born++;
     puff.cell = this.born % 4;
@@ -161,7 +164,7 @@ class PuffLayer {
       this.q.copy(camera.quaternion).multiply(this.roll);
       this.m.compose(this.p.set(f.x, f.y, f.z), this.q, this.s.setScalar(size));
       this.mesh.setMatrixAt(n, this.m);
-      if (f.ramp) fireRamp(t, this.c).multiplyScalar(tint);
+      if (f.ramp) fireRamp(t, this.c).multiplyScalar(tint * f.heat);
       else this.c.copy(f.c0).lerp(f.c1, t).multiplyScalar(tint);
       this.mesh.setColorAt(n, this.c);
       n++;
@@ -236,6 +239,36 @@ export interface AirFire {
   falling?: boolean;
 }
 
+/** An aircraft going up (Effects.airBlast): where, which way it points and how long it is, the ground under it and its velocity. */
+export interface AirBlast {
+  x: number; y: number; z: number;
+  yaw: number;
+  /** Half the airframe's length (m): the fireball runs its whole length. */
+  half: number;
+  ground: number;
+  vx?: number; vy?: number; vz?: number;
+  /** Scale: 1 a helicopter, more for the jet. */
+  size?: number;
+}
+
+/** A broken-off piece of an aircraft, for its fire and smoke (Effects.burningPiece). */
+export interface BurningPiece {
+  key: number;
+  x: number; y: number; z: number;
+  ground: number;
+  /** Its length (m). */
+  size: number;
+  flying: boolean;
+  /** Seconds since it came to rest (0 while flying). */
+  age: number;
+}
+
+/** A piece of wreckage burns for this long (s) after it lands, then smokes until PIECE_SMOKE. */
+export const PIECE_FIRE = 16;
+const PIECE_SMOKE = 32;
+/** Pieces' emission keys sit below every vehicle id (which are positive) in the shared emit maps. */
+const PIECE_KEY = -1_000_000;
+
 /** A burning aircraft wreck has flames for this long (s), then smoulders until AIR_WRECK_SMOKE. */
 export const AIR_WRECK_FIRE = 20;
 const AIR_WRECK_SMOKE = 45;
@@ -308,12 +341,12 @@ export class Effects {
 
   /** `detail` scales puff counts (low tier fewer); `light` false skips the flash light on the low tier; `soft` softens puffs where they meet the scene. */
   constructor(private detail: number, withLight: boolean, soft = false) {
-    this.fire = new PuffLayer(this.geometry, this.map, Math.round(300 * detail), true, true, soft);
-    this.smoke = new PuffLayer(this.geometry, this.map, Math.round(260 * detail), false, false, soft);
+    this.fire = new PuffLayer(this.geometry, this.map, Math.round(360 * detail), true, true, soft);
+    this.smoke = new PuffLayer(this.geometry, this.map, Math.round(400 * detail), false, false, soft);
     this.trails = new PuffLayer(this.geometry, this.map, Math.round(640 * detail), false, false, soft);
-    this.sparks = new SparkLayer(Math.round(96 * detail));
-    this.debris = new DebrisLayer(Math.round(40 * detail));
-    this.shock = new MarkLayer('shock', 6);
+    this.sparks = new SparkLayer(Math.round(140 * detail));
+    this.debris = new DebrisLayer(Math.round(56 * detail));
+    this.shock = new MarkLayer('shock', 8);
     this.scorch = new MarkLayer('scorch', 16);
     this.group.add(this.scorch.mesh, this.smoke.mesh, this.trails.mesh, this.fire.mesh, this.shock.mesh, this.sparks.mesh, this.debris.mesh);
     this.group.name = 'fx';
@@ -454,33 +487,253 @@ export class Effects {
     if (this.light) this.light.position.set(x, Math.max(y + 2, ground + 2.5), z);
   }
 
-  /** A blast at the water: a column of white water thrown up and falling back, and spray across the surface. */
-  private waterColumn(x: number, z: number): void {
-    for (let i = 0, n = this.count(26); i < n; i++) {
+  /**
+   * An aircraft going up: the fuel and the ammunition all at once, on a scale a car's blast (`blast`) isn't. A white
+   * flash the size of the airframe, a fireball that boils out along the whole hull and keeps going off in a run of
+   * secondary bursts (fuel cells and rounds cooking off) for most of a second, part of it rolling up into a rising
+   * fireball that burns out into a tall black column, the shock front (a ring over the ground and a sphere in the air),
+   * a shower of sparks and burning chunks trailing smoke, the light pulse and a heavy shake. Thrown along with the
+   * aircraft's own way (`vx`, `vy`, `vz`): blown up at speed, the fireball streaks on as it slows. Client only: the
+   * server's blast did the damage.
+   */
+  airBlast(e: AirBlast, camera: THREE.Camera): void {
+    this.blasts++;
+    const s = e.size ?? 1;
+    const height = e.y - e.ground;
+    const low = height < 4;
+    const water = e.ground < WATER_LEVEL + 0.1 && e.y < WATER_LEVEL + 4;
+    const base = water ? WATER_LEVEL : e.ground;
+    const fx = -Math.sin(e.yaw);
+    const fz = -Math.cos(e.yaw);
+    const carry = { x: (e.vx ?? 0) * 0.55, y: (e.vy ?? 0) * 0.4, z: (e.vz ?? 0) * 0.55 };
+    /** A point along the hull, `k` -1 tail .. 1 nose, jittered across it. */
+    const along = (k: number, jitter: number): { x: number; y: number; z: number } => ({
+      x: e.x + fx * e.half * k + (this.r() - 0.5) * jitter,
+      y: e.y + (this.r() - 0.3) * jitter * 0.6,
+      z: e.z + fz * e.half * k + (this.r() - 0.5) * jitter,
+    });
+    // The flash: white-hot, as long as the airframe, gone in a fifth of a second.
+    for (const k of [-0.5, 0, 0.5]) {
+      const p = along(k, 0);
+      const core = this.fire.spawn();
+      Object.assign(core, { x: p.x, y: p.y + 0.6, z: p.z, vx: carry.x, vy: carry.y, vz: carry.z, life: 0.2, s0: 5 * s, s1: 15 * s, alpha: 1, lift: 0, drag: 1, spin: 0, floor: -30 });
+      core.c0.setRGB(1.5, 0.85, 0.25);
+      core.c1.setRGB(1.1, 0.35, 0.04);
+    }
+    // The fireball: lobes thrown out along the whole hull, slowed hard and rolling upward, white through orange to soot.
+    const lobe = (p: { x: number; y: number; z: number }, speed: number, size: number, delay: number): void => {
       const a = this.r() * Math.PI * 2;
-      const out = this.r() * 2.5;
+      const up = low ? 0.1 + this.r() * 0.9 : this.r() * 2 - 1;
+      const flat = Math.sqrt(1 - up * up);
+      const v = speed * (0.55 + this.r() * 0.45);
+      const f = this.fire.spawn();
+      Object.assign(f, {
+        x: p.x + Math.cos(a) * flat, y: p.y + 0.6 + up, z: p.z + Math.sin(a) * flat,
+        vx: Math.cos(a) * flat * v + carry.x, vy: up * v + carry.y, vz: Math.sin(a) * flat * v + carry.z,
+        life: 0.9 + this.r() * 0.9, s0: size * (0.45 + this.r() * 0.25), s1: size * (1.1 + this.r() * 0.6), alpha: 1, lift: 5, drag: 2.4, spin: (this.r() - 0.5) * 1.2,
+        floor: base + 0.8, e0: 0, e1: 0.6,
+      });
+      f.ramp = true;
+      // The fast ones out at the edge burn deep orange-red; the slow ones at the heart stay yellow-white. Bright all
+      // over, a fireball this size tone-maps to one flat peach blob.
+      f.heat = 0.35 + 0.65 * (1 - v / speed) ** 1.5;
+      f.age = -delay;
+    };
+    for (let i = 0, n = this.count(46); i < n; i++) lobe(along(this.r() * 2 - 1, 2.2 * s), 15 * s, 7.5 * s, this.r() * 0.15);
+    // Secondary bursts along the hull: fuel cells and rounds going off one after another.
+    for (let b = 0, nb = 4; b < nb; b++) {
+      const p = along(this.r() * 1.6 - 0.8, 2 * s);
+      const delay = 0.18 + b * 0.17 + this.r() * 0.12;
+      for (let i = 0, n = this.count(9); i < n; i++) lobe(p, 10 * s, 5.5 * s, delay + this.r() * 0.06);
+      for (let i = 0, n = this.count(8); i < n; i++) {
+        const a = this.r() * Math.PI * 2;
+        const up = this.r() * 1.6 - 0.4;
+        const v = 14 + this.r() * 18;
+        this.sparks.spawn(p.x, p.y + 0.6, p.z, Math.cos(a) * v + carry.x, up * v + carry.y, Math.sin(a) * v + carry.z, 0.6 + this.r() * 1.1, base + 0.03);
+      }
+    }
+    // The rising fireball: the heart of it lifts away, rolling, and burns out into the base of the smoke column.
+    for (let i = 0, n = this.count(16); i < n; i++) {
+      const p = along((this.r() - 0.5) * 0.8, 3 * s);
+      const f = this.fire.spawn();
+      Object.assign(f, {
+        x: p.x, y: p.y + 1.5, z: p.z, vx: (this.r() - 0.5) * 3 + carry.x * 0.6, vy: 4 + this.r() * 4, vz: (this.r() - 0.5) * 3 + carry.z * 0.6,
+        life: 1.8 + this.r() * 1.0, s0: 3.5 * s, s1: (7 + this.r() * 4) * s, alpha: 1, lift: 7, drag: 1.2, spin: (this.r() - 0.5) * 1.6,
+        floor: base + 1, e0: 0.05, e1: 0.7,
+      });
+      f.ramp = true;
+      f.heat = 0.5 + this.r() * 0.3;
+      f.age = -(0.25 + this.r() * 0.5);
+    }
+    // The smoke: thick and black, boiling out of the fireball as it burns out and climbing into a tall column that
+    // greys, spreads and frays as it rises, hanging over the wreck long after.
+    for (let i = 0, n = this.count(34); i < n; i++) {
+      const p = along(this.r() * 1.6 - 0.8, 3.5 * s);
+      const sm = this.smoke.spawn();
+      const high = i / n;
+      Object.assign(sm, {
+        x: p.x, y: p.y + 1.5 + this.r() * 2, z: p.z,
+        vx: (this.r() - 0.5) * 3 + carry.x * 0.5, vy: 2 + high * 4.5 + this.r() * 2, vz: (this.r() - 0.5) * 3 + carry.z * 0.5,
+        life: 10 + this.r() * 10, s0: 4 * s, s1: (12 + high * 10 + this.r() * 6) * s, alpha: 0.92, lift: 0.35, drag: 0.55, spin: (this.r() - 0.5) * 0.25,
+        floor: base + 0.6, e0: 0, e1: 0.55,
+      });
+      sm.rot = (this.r() - 0.5) * 0.8;
+      sm.c0.set(i % 3 ? 0x1c1916 : 0x2b2723);
+      sm.c1.set(0x7d786f);
+      sm.age = -(0.35 + this.r() * 1.2);
+    }
+    if (water) {
+      this.waterColumn(e.x, e.z, 1.6 * s);
+      this.waterColumn(e.x + fx * e.half * 0.5, e.z + fz * e.half * 0.5, 1.1 * s);
+    } else if (low) {
+      // The dust thrown out over the ground behind the shock front, and the scorch left where it burned.
+      for (let i = 0, n = this.count(26); i < n; i++) {
+        const a = ((i + this.r() * 0.6) / n) * Math.PI * 2;
+        const speed = (12 + this.r() * 8) * s;
+        const d = this.smoke.spawn();
+        Object.assign(d, {
+          x: e.x + Math.cos(a) * 2, y: e.ground + 0.4, z: e.z + Math.sin(a) * 2,
+          vx: Math.cos(a) * speed, vy: 0.5 + this.r() * 0.6, vz: Math.sin(a) * speed,
+          life: 2.4 + this.r() * 1.6, s0: 1.4 * s, s1: (5 + this.r() * 2.5) * s, alpha: 0.6, lift: 0.2, drag: 2.3, spin: 0,
+          floor: e.ground + 0.2, e0: 0, e1: 0.45,
+        });
+        d.rot = (this.r() - 0.5) * 0.6;
+        d.c0.set(0x857e74);
+        d.c1.set(0xb1aa9f);
+      }
+      this.shock.spawn(e.x, e.ground + 0.15, e.z, 2, 48 * s, 0.6, 0.85, true, 0);
+      this.scorch.spawn(e.x, e.ground + 0.02, e.z, 0, (e.half * 1.6 + 3) * (0.9 + this.r() * 0.2), 120, 0.95, true, e.yaw);
+    }
+    // In the air the shock front is a sphere racing out, seen as a ring, a second fainter one behind it.
+    if (!low || water) {
+      this.shock.spawn(e.x, e.y, e.z, 2, 34 * s, 0.4, 0.65, false, 0);
+      this.shock.spawn(e.x, e.y, e.z, 1, 22 * s, 0.6, 0.3, false, 0);
+    }
+    // Sparks thrown out in every direction.
+    for (let i = 0, n = this.count(60); i < n; i++) {
+      const p = along(this.r() * 2 - 1, 1.5);
+      const a = this.r() * Math.PI * 2;
+      const up = low ? 0.1 + this.r() * 0.9 : this.r() * 2 - 1;
+      const flat = Math.sqrt(1 - up * up);
+      const speed = 12 + this.r() * 22;
+      this.sparks.spawn(p.x, p.y + 0.5, p.z, Math.cos(a) * flat * speed + carry.x, up * speed + carry.y, Math.sin(a) * flat * speed + carry.z, 0.6 + this.r() * 1.2, base + 0.03);
+    }
+    // Burning chunks of airframe, bigger than a car's, trailing smoke as they fly.
+    for (let i = 0, n = this.count(22); i < n; i++) {
+      const p = along(this.r() * 2 - 1, 1.5);
+      const a = this.r() * Math.PI * 2;
+      const up = low ? 0.35 + this.r() * 0.65 : this.r() * 2 - 1;
+      const flat = Math.sqrt(1 - up * up);
+      const speed = 7 + this.r() * 13;
+      this.debrisSeed += 1.618;
+      this.debris.spawn(p.x, p.y + 0.6, p.z, Math.cos(a) * flat * speed + carry.x, up * speed + carry.y, Math.sin(a) * flat * speed + carry.z, 0.2 + this.r() * 0.45, 12 + this.r() * 8, base, this.debrisSeed);
+    }
+    this.flash = 1;
+    this.glow = 1.6;
+    const d = camera.position.distanceTo(this.v.set(e.x, e.y, e.z));
+    this.shake = Math.min(1, Math.max(this.shake, blastTrauma(d / (1.8 * s))));
+    if (this.light) this.light.position.set(e.x, Math.max(e.y + 3, e.ground + 4), e.z);
+  }
+
+  /**
+   * A broken-off piece of an aircraft (a wing, the tail, a rotor) burning: a thick black trail and flames streaming off
+   * it while it falls, then a fire where it lies that dies down to smoke over `PIECE_FIRE` s. `size` is its length (m).
+   * Call every frame for each piece; nothing once it's under the water.
+   */
+  burningPiece(p: BurningPiece, dt: number): void {
+    if (p.y < WATER_LEVEL - 0.3 || p.age > PIECE_SMOKE) return;
+    const fade = p.flying ? 1 : Math.max(0, 1 - p.age / PIECE_FIRE);
+    const key = PIECE_KEY - p.key;
+    let acc = (this.emit.get(key) ?? 0) + (p.flying ? 14 : 3 + 7 * fade) * this.detail * dt;
+    while (acc >= 1) {
+      acc -= 1;
+      const sm = this.smoke.spawn();
+      const j = p.size * 0.35;
+      Object.assign(sm, {
+        x: p.x + (this.r() - 0.5) * j, y: p.y + 0.3, z: p.z + (this.r() - 0.5) * j, vx: (this.r() - 0.5) * 0.6, vy: 1.2 + this.r() * 1.4, vz: (this.r() - 0.5) * 0.6,
+        life: (p.flying ? 2.5 : 4) + this.r() * 2, s0: 0.6 + p.size * 0.12, s1: (p.flying ? 3.5 : 2.5 + 2.5 * fade) + p.size * 0.25, alpha: 0.8, lift: 0.6, drag: 0.5, spin: (this.r() - 0.5) * 0.6,
+        floor: p.ground + 0.2, e0: 0, e1: 0.5,
+      });
+      sm.c0.set(fade > 0.2 ? 0x1d1a17 : 0x3a3631);
+      sm.c1.set(0x6f6a62);
+    }
+    this.emit.set(key, acc);
+    if (fade <= 0) return;
+    let lick = (this.airFlames.get(key) ?? 0) + (p.flying ? 20 : 12 * fade) * this.detail * dt;
+    while (lick >= 1) {
+      lick -= 1;
+      const f = this.fire.spawn();
+      const j = p.size * 0.4;
+      Object.assign(f, {
+        x: p.x + (this.r() - 0.5) * j, y: p.y + this.r() * 0.4, z: p.z + (this.r() - 0.5) * j, vx: (this.r() - 0.5) * 0.5, vy: 1.8 + this.r() * 2, vz: (this.r() - 0.5) * 0.5,
+        life: 0.45 + this.r() * 0.4, s0: (0.8 + this.r() * 0.6 + p.size * 0.08) * (0.4 + 0.6 * fade), s1: 0.3, alpha: 0.95, lift: 2, drag: 1, spin: (this.r() - 0.5) * 3,
+        floor: p.ground + 0.1,
+      });
+      f.c0.set(this.r() < 0.5 ? 0xffb347 : 0xff8a2a);
+      f.c1.set(0x6a1e05);
+    }
+    this.airFlames.set(key, lick);
+  }
+
+  /** A broken-off piece slamming into the ground: a burst of dust and sparks, scaled by its size (m). */
+  pieceImpact(x: number, y: number, z: number, size: number): void {
+    const k = Math.min(2, size / 4);
+    for (let i = 0, n = this.count(8 * k + 3); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const speed = (3 + this.r() * 4) * (0.6 + k * 0.4);
+      const d = this.smoke.spawn();
+      Object.assign(d, {
+        x: x + Math.cos(a) * size * 0.2, y: y + 0.3, z: z + Math.sin(a) * size * 0.2, vx: Math.cos(a) * speed, vy: 0.6 + this.r(), vz: Math.sin(a) * speed,
+        life: 1.4 + this.r(), s0: 0.6, s1: 1.6 + k * 1.6, alpha: 0.55, lift: 0.2, drag: 2.2, spin: 0, floor: y + 0.1, e0: 0, e1: 0.45,
+      });
+      d.c0.set(0x6f685f);
+      d.c1.set(0xa59e93);
+    }
+    for (let i = 0, n = this.count(10 * k + 4); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const v = 4 + this.r() * 8;
+      this.sparks.spawn(x, y + 0.3, z, Math.cos(a) * v, 2 + this.r() * 5, Math.sin(a) * v, 0.3 + this.r() * 0.5, y + 0.02);
+    }
+  }
+
+  /** Forgets a piece's emission (it's gone). */
+  forgetPiece(key: number): void {
+    this.emit.delete(PIECE_KEY - key);
+    this.airFlames.delete(PIECE_KEY - key);
+  }
+
+  /** A piece of wreckage hitting the water: a column of white water, `size` its scale. */
+  splash(x: number, z: number, size: number): void {
+    this.waterColumn(x, z, size);
+  }
+
+  /** A blast at the water: a column of white water thrown up and falling back, and spray across the surface (`size` scales it). */
+  private waterColumn(x: number, z: number, size = 1): void {
+    for (let i = 0, n = this.count(26 * size); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const out = this.r() * 2.5 * size;
       const s = this.smoke.spawn();
       Object.assign(s, {
-        x: x + Math.cos(a) * 0.5, y: WATER_LEVEL + 0.2, z: z + Math.sin(a) * 0.5,
-        vx: Math.cos(a) * out, vy: 8 + this.r() * 9, vz: Math.sin(a) * out,
-        life: 1.4 + this.r() * 0.9, s0: 0.8, s1: 2.6 + this.r() * 1.6, alpha: 0.9, lift: -9.8, drag: 0.5, spin: (this.r() - 0.5) * 1.5,
+        x: x + Math.cos(a) * 0.5 * size, y: WATER_LEVEL + 0.2, z: z + Math.sin(a) * 0.5 * size,
+        vx: Math.cos(a) * out, vy: (8 + this.r() * 9) * Math.sqrt(size), vz: Math.sin(a) * out,
+        life: 1.4 + this.r() * 0.9, s0: 0.8 * size, s1: (2.6 + this.r() * 1.6) * size, alpha: 0.9, lift: -9.8, drag: 0.5, spin: (this.r() - 0.5) * 1.5,
         floor: WATER_LEVEL - 0.2, e0: 0, e1: 0.55,
       });
       s.c0.set(0xf4f8fa);
       s.c1.set(0xdce6ec);
     }
-    for (let i = 0, n = this.count(14); i < n; i++) {
+    for (let i = 0, n = this.count(14 * size); i < n; i++) {
       const a = ((i + this.r()) / n) * Math.PI * 2;
-      const speed = 5 + this.r() * 4;
+      const speed = (5 + this.r() * 4) * size;
       const s = this.smoke.spawn();
       Object.assign(s, {
         x, y: WATER_LEVEL + 0.15, z, vx: Math.cos(a) * speed, vy: 1 + this.r(), vz: Math.sin(a) * speed,
-        life: 1 + this.r() * 0.6, s0: 0.6, s1: 2.4, alpha: 0.75, lift: -3, drag: 2.2, spin: 0, floor: WATER_LEVEL, e0: 0, e1: 0.5,
+        life: 1 + this.r() * 0.6, s0: 0.6 * size, s1: 2.4 * size, alpha: 0.75, lift: -3, drag: 2.2, spin: 0, floor: WATER_LEVEL, e0: 0, e1: 0.5,
       });
       s.c0.set(0xeef4f6);
       s.c1.set(0xd4e0e6);
     }
-    this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 20, 0.6, 0.6, true, 0);
+    this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 20 * size, 0.6, 0.6, true, 0);
   }
 
   /**
@@ -937,8 +1190,8 @@ export class Effects {
       const s = this.smoke.spawn();
       // Left behind where it was let go: in the air the smoke streams out into a trail as the aircraft flies on.
       Object.assign(s, {
-        x: at.x, y: a.y + (a.wrecked ? 0.4 : 0.6), z: at.z, vx: (this.r() - 0.5) * 0.8, vy: (a.wrecked ? 2.2 : 1) + this.r() * 1.2, vz: (this.r() - 0.5) * 0.8,
-        life: (a.wrecked ? 3.5 : 2.5) + this.r() * 2, s0: 1.6, s1: (flames ? 7.5 : 3.5) * (0.6 + 0.4 * fade) + hurt * 2.5, alpha: dark ? 0.8 : 0.5, lift: 0.5, drag: 0.45, spin: (this.r() - 0.5) * 0.6,
+        x: at.x, y: a.y + (a.wrecked ? 0.4 : 0.6), z: at.z, vx: (this.r() - 0.5) * 0.8, vy: (a.wrecked ? 2.8 : 1) + this.r() * 1.2, vz: (this.r() - 0.5) * 0.8,
+        life: (a.wrecked ? 6 : 2.5) + this.r() * 2.5, s0: 1.6, s1: (flames ? 7.5 : 3.5) * (0.6 + 0.4 * fade) + hurt * 2.5, alpha: dark ? 0.8 : 0.5, lift: 0.5, drag: 0.45, spin: (this.r() - 0.5) * 0.6,
         floor: a.ground + 0.3,
       });
       s.c0.set(dark ? 0x1f1c1a : 0x8a8781);

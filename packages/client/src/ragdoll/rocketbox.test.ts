@@ -78,6 +78,8 @@ it('the real Rocketbox rig: knocked down by a car, then back on their feet in th
     lowest = Math.min(lowest, at(head).y);
   }
   expect(lowest).toBeLessThan(0.5);
+  // The car has driven on by the time they get up (one still touching them at speed would knock them down again).
+  r.setCars([]);
   for (; i < 300; i++) frame(i, i < 80 + 78);
   expect(frame(i, false)).toBe('anim');
   expect(at(head).y).toBeGreaterThan(1.4);

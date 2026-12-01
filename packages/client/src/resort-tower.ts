@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { withSyncPipelines } from './async-pipelines';
 import { attribute, cameraPosition, cross, positionWorld, float, fract, mix, normalize, normalWorld, sin, smoothstep, transformNormalToView, uniform, vec3 } from 'three/tsl';
 import { RESORT_BUILDINGS, RESORT_TOWER, type Footprint } from '@game/shared';
 
@@ -273,7 +274,7 @@ export class ResortTower {
     this.face = -1;
     const first = !this.reflection;
     // The typings ask for a cube target; it is the PMREM output, reused so the glass keeps the same texture.
-    this.reflection = pmrem.fromCubemap(target.texture, this.reflection as THREE.CubeRenderTarget | null);
+    this.reflection = withSyncPipelines(renderer, () => pmrem.fromCubemap(target.texture, this.reflection as THREE.CubeRenderTarget | null));
     if (first) {
       // Rebuilds the material's shader once; later captures refill the same texture and leave it alone.
       this.material.envMap = this.reflection.texture;

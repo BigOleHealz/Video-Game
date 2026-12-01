@@ -65,7 +65,8 @@ export const HELIPADS: readonly { x: number; z: number }[] = [{ x: -214, z: -184
 export const BASE_AIRCRAFT: readonly { x: number; z: number; yaw: number; model: number; runway?: boolean }[] = [
   { x: HELIPADS[0]!.x, z: HELIPADS[0]!.z, yaw: Math.PI / 2, model: VehicleModel.Apache },
   { x: HELIPADS[1]!.x, z: HELIPADS[1]!.z, yaw: Math.PI / 2, model: VehicleModel.BlackHawk },
-  { x: -215, z: -268, yaw: Math.PI / 2, model: VehicleModel.F35B },
+  // Its tail stays clear of hangar 2's roof (the hangar's west eave is at -208.3; the jet's box runs 7.8 m either side of x).
+  { x: -217, z: -268, yaw: Math.PI / 2, model: VehicleModel.F35B },
   // A second F-35B at the south end of runway 36, nose north up the centre line with its nozzle aft: throttle up and go.
   { x: RUNWAY_X, z: RUNWAY_LINEUP_Z, yaw: 0, model: VehicleModel.F35B, runway: true },
 ];
@@ -100,8 +101,8 @@ export const BASE_BUILDINGS: Footprint[] = [
   { id: 'base-barracks-a', kind: 'base', name: 'Barracks A', x: -163, z: -287, w: 14, d: 30, h: 10.6, front: 'w', bespoke: true },
   { id: 'base-hq', kind: 'base', name: 'Headquarters', x: -163, z: -194, w: 14, d: 24, h: 7.6, front: 'w', bespoke: true },
   { id: 'base-barracks-b', kind: 'base', name: 'Barracks B', x: -163, z: -153, w: 14, d: 34, h: 10.6, front: 'w', bespoke: true },
-  // Air traffic control: its base block (the shaft and cab above are the model's own, on the box's footprint).
-  { id: 'base-tower', kind: 'base', name: 'Control Tower', x: -197, z: -200, w: 5, d: 5, h: 26, bespoke: true },
+  // Air traffic control: its operations block (the shaft and cab above are the model's own, collided by `towerBoxes`).
+  { id: 'base-tower', kind: 'base', name: 'Control Tower', x: -197, z: -200, w: 8.8, d: 8.8, h: 4.1, bespoke: true },
   // The radome and its equipment shelter, between Barracks A and the gate.
   { id: 'base-radome', kind: 'base', name: 'Radome', x: -164, z: -253, w: 9, d: 9, h: 11, bespoke: true },
 ];
@@ -240,6 +241,91 @@ export const BARRIER_SIZE = { length: 3.2, width: 0.6, height: 0.81 } as const;
 
 const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): StaticBox => ({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, hz: (z1 - z0) / 2 });
 
+/** The hangars' roof: eave height and the arch's height at `t` (-1..1 across the span) for a crown of `crown`. */
+export const HANGAR_EAVE = 8;
+export const archY = (eave: number, crown: number, t: number): number => eave + (crown - eave) * (1 - t * t);
+
+/** The control tower model's scale (it stands 90.17 units tall, set to the footprint's 26 m) and yaw. */
+export const CONTROL_TOWER_SCALE = 26 / 90.17;
+export const CONTROL_TOWER_YAW = Math.PI / 4;
+/** The model's parts, in its own units (x, z half-sizes before the yaw; y from, to): shaft, fins under the cab, the cab. */
+export const CONTROL_TOWER_MODEL = {
+  shaft: { hx: 6.52, hz: 5.0, y1: 61.6 },
+  fins: { h: 11.5, y0: 57.4, y1: 72.1 },
+  cab: { h: 9.33, y0: 72.1, y1: 79.8 },
+} as const;
+
+/** The control tower above its operations block: the shaft and the cab, turned with the model (the block is its footprint). */
+export function towerBoxes(): StaticBox[] {
+  const t = BASE_BUILDINGS.find((b) => b.id === 'base-tower')!;
+  const s = CONTROL_TOWER_SCALE;
+  const m = CONTROL_TOWER_MODEL;
+  const at = (hx: number, hz: number, y0: number, y1: number): StaticBox => ({ x: t.x, y: ((y0 + y1) / 2) * s, z: t.z, hx: hx * s, hy: ((y1 - y0) / 2) * s, hz: hz * s, ry: CONTROL_TOWER_YAW });
+  return [at(m.shaft.hx, m.shaft.hz, 0, m.shaft.y1), at(m.fins.h, m.fins.h, m.fins.y0, m.fins.y1), at(m.cab.h, m.cab.h, m.fins.y1, m.cab.y1)];
+}
+
+/** A hangar's solid: the walls up to the eave and the barrel roof's arch in slices, so the corners above the curve are open air. */
+export function hangarBoxes(b: Footprint): StaticBox[] {
+  const out: StaticBox[] = [box(b.x - b.w / 2 - 0.15, b.x + b.w / 2 + 0.15, 0, 0.5, b.z - b.d / 2 - 0.15, b.z + b.d / 2 + 0.15), box(b.x - b.w / 2, b.x + b.w / 2, 0, HANGAR_EAVE, b.z - b.d / 2, b.z + b.d / 2)];
+  const slices = 16;
+  for (let i = 0; i < slices; i++) {
+    const [ta, tb] = [-1 + (2 * i) / slices, -1 + (2 * (i + 1)) / slices];
+    // The slice's top is the arch's higher end (the one nearer the crown), so the roof is always covered.
+    const top = archY(HANGAR_EAVE, b.h, Math.abs(ta) < Math.abs(tb) ? ta : tb);
+    const [za, zb] = [b.z + (ta * b.d) / 2, b.z + (tb * b.d) / 2];
+    out.push(box(b.x - b.w / 2 - 0.3, b.x + b.w / 2 + 0.3, HANGAR_EAVE, top, za, zb));
+  }
+  return out;
+}
+
+/** The barracks' entrance canopy (west face): a slab on two posts. Matches `entrance` in base-view.ts. */
+export const BARRACKS_ENTRANCE = { width: 3.2, canopyY: 3.0, depth: 2.4 } as const;
+/** HQ's portico: a slab on four columns, on the west face. Matches the HQ block in base-view.ts. */
+export const HQ_PORTICO = { depth: 2.6, half: 4.6, floorY: 6.6, slabY: 7.1, columnX: 2.1, columnZ: [1.4, 4.1], columnR: 0.3 } as const;
+
+/** A building's own extras the footprint doesn't hold: canopies, columns and the like. */
+function buildingExtras(b: Footprint): StaticBox[] {
+  const x0 = b.x - b.w / 2;
+  if (b.id.startsWith('base-barracks')) {
+    const e = BARRACKS_ENTRANCE;
+    return [
+      box(x0 - e.depth, x0, e.canopyY, e.canopyY + 0.3, b.z - e.width / 2 - 1, b.z + e.width / 2 + 1),
+      ...[-1, 1].map((k) => box(x0 - e.depth + 0.25, x0 - e.depth + 0.45, 0, e.canopyY, b.z + k * (e.width / 2 + 0.6) - 0.1, b.z + k * (e.width / 2 + 0.6) + 0.1)),
+    ];
+  }
+  if (b.id === 'base-hq') {
+    const p = HQ_PORTICO;
+    return [
+      box(x0 - p.depth, x0, p.floorY, p.slabY, b.z - p.half, b.z + p.half),
+      ...p.columnZ.flatMap((z) => [-1, 1].map((k) => box(x0 - p.columnX - p.columnR, x0 - p.columnX + p.columnR, 0, p.floorY, b.z + k * z - p.columnR, b.z + k * z + p.columnR))),
+    ];
+  }
+  return [];
+}
+
+/** The radome: a drum under a geodesic ball (round colliders, added by physics). */
+export const RADOME_SHAPE = { drumR: 3.6, drumH: 3.2, ballR: 4.1, ballY: 3.2 + 3.6 } as const;
+
+/** The gate canopy over both lanes: four columns and a deep fascia slab. Matches the checkpoint in base-view.ts. */
+export const CHECKPOINT = {
+  west: GATE_X - 12,
+  east: GATE_X,
+  north: BASE_ROAD_Z - ROAD_WIDTH / 2 - 2.5,
+  south: BASE_ROAD_Z + ROAD_WIDTH / 2 + 2.5,
+  columnH: 5.6,
+  roofY: 7.2,
+} as const;
+
+/** The solids of the base's buildings (physics collides these, not the footprint boxes, which stay for the map). */
+export function buildingBoxes(): StaticBox[] {
+  return BASE_BUILDINGS.flatMap((b): StaticBox[] => {
+    if (b.id.startsWith('base-hangar')) return hangarBoxes(b);
+    if (b.id === 'base-radome') return []; // round: see RADOME_SHAPE
+    const solid = box(b.x - b.w / 2, b.x + b.w / 2, 0, b.h, b.z - b.d / 2, b.z + b.d / 2);
+    return [solid, ...(b.id === 'base-tower' ? towerBoxes() : buildingExtras(b))];
+  });
+}
+
 /** What the base stands that people and cars meet, besides the buildings' footprints. */
 export const BASE_STATICS: readonly StaticBox[] = [
   ...FENCE_RUNS.map(([x0, z0, x1, z1]) => box(Math.min(x0, x1) - 0.08, Math.max(x0, x1) + 0.08, 0, FENCE.height + 0.4, Math.min(z0, z1) - 0.08, Math.max(z0, z1) + 0.08)),
@@ -249,9 +335,13 @@ export const BASE_STATICS: readonly StaticBox[] = [
     return box(x - 0.2, x + 0.2, 0, WATCHTOWER_HEIGHT - 2.6, z - 0.2, z + 0.2);
   }))),
   ...WATCHTOWERS.map((t) => box(t.x - 1.9, t.x + 1.9, WATCHTOWER_HEIGHT - 2.6, WATCHTOWER_HEIGHT, t.z - 1.9, t.z + 1.9)),
-  // The tanks are round: physics adds them as cylinders (FUEL_TANKS).
+  ...buildingBoxes(),
+  ...[CHECKPOINT.west + 0.5, CHECKPOINT.east - 0.5].flatMap((x) => [CHECKPOINT.north + 0.4, CHECKPOINT.south - 0.4].map((z) => box(x - 0.18, x + 0.18, 0, CHECKPOINT.columnH, z - 0.18, z + 0.18))),
+  box(CHECKPOINT.west, CHECKPOINT.east, CHECKPOINT.columnH, CHECKPOINT.roofY, CHECKPOINT.north, CHECKPOINT.south),
+  // The tanks and the radome are round: physics adds them as cylinders (FUEL_TANKS, RADOME_SHAPE).
   ...bundBoxes(),
-  box(RADIO_MAST.x - RADIO_MAST.w / 2, RADIO_MAST.x + RADIO_MAST.w / 2, 0, RADIO_MAST.h, RADIO_MAST.z - RADIO_MAST.w / 2, RADIO_MAST.z + RADIO_MAST.w / 2),
+  // The mast tapers (legs 0.7 m from the axis at the foot, 0.28 m at the top): three steps.
+  ...[1, 0.72, 0.5].map((k, i) => box(RADIO_MAST.x - (RADIO_MAST.w / 2) * k, RADIO_MAST.x + (RADIO_MAST.w / 2) * k, (i * RADIO_MAST.h) / 3, ((i + 1) * RADIO_MAST.h) / 3, RADIO_MAST.z - (RADIO_MAST.w / 2) * k, RADIO_MAST.z + (RADIO_MAST.w / 2) * k)),
   box(FLAGPOLE.x - 0.1, FLAGPOLE.x + 0.1, 0, FLAGPOLE.h, FLAGPOLE.z - 0.1, FLAGPOLE.z + 0.1),
   box(WINDSOCK.x - 0.08, WINDSOCK.x + 0.08, 0, WINDSOCK.h, WINDSOCK.z - 0.08, WINDSOCK.z + 0.08),
   ...[MOTOR_CANOPY.west + 0.3, MOTOR_CANOPY.east - 0.3].flatMap((x) => Array.from({ length: MOTOR_CANOPY.columns }, (_, i) => {

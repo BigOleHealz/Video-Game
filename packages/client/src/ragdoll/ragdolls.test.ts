@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { Axle, beachGround, CITY, HARBOR_BEACH, initPhysics, KNOCKDOWN_TICKS, MAINLAND, PhysicsWorld, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { Axle, beachGround, CHEETAH, CITY, HARBOR_BEACH, initPhysics, KNOCKDOWN_TICKS, MAINLAND, PhysicsWorld, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { buildRig, PARTS } from './rig';
 import { GETUP_SECONDS, Ragdolls, type PersonState } from './ragdolls';
 import { chooseImpact, shotPush } from './impact';
@@ -336,6 +336,84 @@ describe('car hits', () => {
     run(r, root, person({ id: 8 }), 0.1, 'p8');
     run(r, root, person({ id: 8, down: true }), 0.5, 'p8');
     expect(hits).toHaveLength(1);
+  });
+});
+
+describe('hit by a car as drawn', () => {
+  let physics: PhysicsWorld;
+  beforeAll(async () => {
+    await initPhysics();
+    physics = new PhysicsWorld(MAINLAND);
+  });
+  /** How deep (m) any joint below the bonnet is inside a car's lower body (0 when clear of it). */
+  function inside(bones: Map<string, THREE.Bone>, car: { x: number; z: number; yaw: number }): number {
+    let worst = 0;
+    for (const b of bones.values()) {
+      const p = at(b);
+      if (p.y > 0.85 || p.y < 0.35) continue;
+      const fx = -Math.sin(car.yaw);
+      const fz = -Math.cos(car.yaw);
+      const along = (p.x - car.x) * fx + (p.z - car.z) * fz;
+      const side = (p.x - car.x) * -fz + (p.z - car.z) * fx;
+      worst = Math.max(worst, Math.min(CHEETAH.halfLength - Math.abs(along), CHEETAH.halfWidth - Math.abs(side)));
+    }
+    return worst;
+  }
+
+  for (const speed of [6, 15, 28]) {
+    it(`at ${speed} m/s the body goes down where the bumper meets it and never sinks into the car, before the server's word`, () => {
+      const r = new Ragdolls(physics, 8);
+      const hits: number[] = [];
+      r.onCarHit = (car) => hits.push(car);
+      const { root, bones } = avatar(31);
+      const s = person({ z: spawn.z + 20 });
+      run(r, root, s, 0.1, 'p7');
+      // A car down -Z (yaw 0) at `speed`, its nose 3 m short of them; the server's word comes 150 ms after it touches.
+      const car = { id: 5, x: s.x + 0.3, z: s.z + CHEETAH.halfLength + 3, yaw: 0, speed };
+      let touched = -1;
+      let limpAt = -1;
+      let worst = 0;
+      for (let f = 0; f < 120; f++) {
+        car.z -= speed / 60;
+        r.setCars([{ ...car }]);
+        if (touched < 0 && car.z - CHEETAH.halfLength < s.z + 0.3) touched = f;
+        const down = touched >= 0 && f >= touched + 9;
+        const mode = run(r, root, { ...s, down, tick: 100 + f }, 1 / 60, 'p7');
+        if (mode === 'limp' && limpAt < 0) limpAt = f;
+        worst = Math.max(worst, inside(bones, car));
+      }
+      expect(touched).toBeGreaterThan(0);
+      expect(limpAt).toBe(touched);
+      expect(worst).toBeLessThan(0.12);
+      // Thrown on the way the car was going, once.
+      expect(at(bones.get('Pelvis')!).z).toBeLessThan(s.z - 1);
+      expect(hits).toEqual([5]);
+      r.dispose();
+    });
+  }
+
+  it('a hit the server never confirms gets back up', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root } = avatar(32);
+    const s = person({ z: spawn.z + 20 });
+    run(r, root, s, 0.1, 'p7');
+    r.setCars([{ id: 5, x: s.x, z: s.z + CHEETAH.halfLength + 0.1, yaw: 0, speed: 10 }]);
+    expect(run(r, root, s, 1 / 60, 'p7')).toBe('limp');
+    r.setCars([]);
+    expect(run(r, root, s, 0.4, 'p7')).toBe('limp');
+    run(r, root, s, 0.3 + GETUP_SECONDS, 'p7');
+    expect(run(r, root, s, 1 / 60, 'p7')).toBe('anim');
+    r.dispose();
+  });
+
+  it('someone standing is drawn against a car they are inside, not in its body', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root } = avatar(33);
+    const s = person({ z: spawn.z + 20 });
+    // Stopped with its bonnet over where they stand.
+    r.setCars([{ id: 5, x: s.x, z: s.z + 1.5, yaw: 0, speed: 0 }]);
+    expect(run(r, root, s, 0.1, 'p7')).toBe('anim');
+    expect(root.position.z).toBeLessThan(s.z + 1.5 - CHEETAH.halfLength - 0.29);
   });
 });
 

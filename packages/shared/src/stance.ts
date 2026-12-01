@@ -23,10 +23,14 @@ export const PRONE_UP_TICKS = 15;
 /** Height of the aim (the camera's pivot and where shots leave from) above the feet, by stance. */
 export const AIM_HEIGHTS = [1.5, 0.9, 0.35] as const;
 
+/** How tall the body is (m, feet to the top), by stance: a crouch ducks under a jet's wing, prone under its belly. */
+export const BODY_HEIGHTS = [1.8, 1.2, 0.6] as const;
+
 export const stanceOf = (p: Pick<PlayerState, 'stance'>): number => p.stance ?? Stance.Stand;
 /** Still getting down onto the belly or back up off it: can't move or shoot. */
 export const stanceBusy = (p: Pick<PlayerState, 'stanceTicks'>): boolean => (p.stanceTicks ?? 0) > 0;
 export const aimHeight = (p: Pick<PlayerState, 'stance'>): number => AIM_HEIGHTS[stanceOf(p)] ?? AIM_HEIGHTS[0];
+export const bodyHeight = (p: Pick<PlayerState, 'stance'>): number => BODY_HEIGHTS[stanceOf(p)] ?? BODY_HEIGHTS[0];
 
 /** Back on their feet at once (got into a car, started swimming, knocked down...). */
 export function clearStance(p: PlayerState): void {

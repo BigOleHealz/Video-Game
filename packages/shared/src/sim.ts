@@ -31,7 +31,7 @@ import { bailVelocity } from './bail';
 import { WallField, wallBreak, type WallBreak } from './breakable-walls';
 import { houseWalls, housesIn } from './estates/houses';
 import { seatCount, seatExit, seatWorld } from './seats';
-import { clearStance, stanceBusy, stepStance } from './stance';
+import { bodyHeight, clearStance, stanceBusy, stepStance } from './stance';
 import { knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, PropKind } from './props';
 import type { BlockLayout, Pose } from './world/block';
 
@@ -368,6 +368,20 @@ export class Simulation {
     return keep;
   };
 
+  /**
+   * A blast at (x, y, z) of `power` (1 a rocket, more a tank shell) breaks the wall panels and piers within its reach
+   * (WallField.inBlast). Server only: clients see it in the next walls state. Returns the panels it broke.
+   */
+  blastWalls(x: number, y: number, z: number, power: number): number[] {
+    const broke: number[] = [];
+    for (const { id, ...hit } of this.walls.inBlast(x, y, z, power, this.clock())) {
+      if (!this.walls.break(id, hit)) continue;
+      this.physics.setWallStanding(id, false);
+      broke.push(id);
+    }
+    return broke;
+  }
+
   /** Stands a broken wall panel again (the server's rebuild). */
   restoreWall(id: number): boolean {
     if (!this.walls.restore(id)) return false;
@@ -503,7 +517,7 @@ export class Simulation {
       this.vehicles.set(v.id, shaped(VEHICLE_FIELDS, v));
       if (isAircraft(v)) {
         const spec = aircraftSpec(v);
-        this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
+        this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre, spec.hull);
       } else if (isBoat(v)) {
         const spec = boatSpec(v);
         this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
@@ -728,7 +742,7 @@ export class Simulation {
     const table = Math.abs(p.y - TURNTABLE.height) < 0.05 ? turntableAt(p.x, p.z) : undefined;
     const carried = table ? turnOnTable(table, p.x, p.z, dt) : undefined;
     this.footKnock(p, next.x - p.x, next.z - p.z, dt);
-    const resolved = this.physics.moveCharacter(id, next.x - p.x + (carried ? carried.x - p.x : 0), next.z - p.z + (carried ? carried.z - p.z : 0));
+    const resolved = this.physics.moveCharacter(id, next.x - p.x + (carried ? carried.x - p.x : 0), next.z - p.z + (carried ? carried.z - p.z : 0), bodyHeight(p));
     // Velocity follows what actually happened, so walking into a wall doesn't build speed. (Less the turntable's carry,
     // which isn't their own speed and would otherwise feed back into the next step.)
     p.vx = (resolved.x - p.x - (carried ? carried.x - p.x : 0)) / dt;

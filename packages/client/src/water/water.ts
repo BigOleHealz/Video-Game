@@ -32,6 +32,7 @@ import {
   viewportDepthTexture,
   viewportSharedTexture,
 } from 'three/tsl';
+import { isScreenOnly } from '../screen-only';
 import type { WaterQuality } from '../quality';
 import { clarity } from '../reef/water-light';
 import { bakeShoreField, type LandRect } from './shore';
@@ -419,6 +420,8 @@ const box = new THREE.Box3();
 /** Whether an object belongs in the reflection: every light, and meshes that rise above street clutter. */
 export function reflects(object: THREE.Object3D): boolean {
   if ((object as THREE.Light).isLight) return true;
+  // A mesh that reads the frame (heat shimmer) mustn't draw in the reflection pass: see screen-only.ts.
+  if (isScreenOnly(object)) return false;
   const mesh = object as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; boundingBox?: THREE.Box3 | null; computeBoundingBox?: () => void };
   if (!mesh.isMesh || mesh.isSkinnedMesh) return false;
   if (mesh.isInstancedMesh) {

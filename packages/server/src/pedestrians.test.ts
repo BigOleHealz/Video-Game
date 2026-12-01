@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BANK_PEOPLE, Buttons, initPhysics, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, BLAST_RADIUS, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH, PropKind } from '@game/shared';
+import { BANK_PEOPLE, Buttons, carFootprintExit, initPhysics, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, BLAST_RADIUS, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH, PropKind } from '@game/shared';
 import { Room } from './room';
 import { HONK_AFTER_TICKS } from './traffic';
 import { CALL_TICKS, COWER_CHANCE, LOITER_MIN_TICKS } from './pedestrians';
@@ -225,6 +225,32 @@ describe('pedestrians', () => {
     run(room, KNOCKDOWN_TICKS + 40);
     expect(room.snapshotPeds().find((p) => p.id === id)!.down).toBe(false);
     expect(ped.fleeUntil).toBeGreaterThan(room.tick);
+  });
+
+  it('nobody stands inside a car: someone walking, cowering or getting up in one is eased out of its body', () => {
+    const room = new Room();
+    clearPoles(room);
+    const ped = room.peds.peds.get(room.peds.spawn(room.peds.nodes[0]!.id, true))!;
+    // A car stopped with its bonnet over where they stand (the screenshot: a man cowering inside a Cheetah's nose).
+    const car = room.sim.vehicles.get(1)!;
+    room.sim.setVehicle({ ...car, x: ped.x, z: ped.z + 1.6, yaw: 0, speed: 0 });
+    ped.cowerUntil = room.tick + 90;
+    ped.speed = 0;
+    const was = { x: ped.x, z: ped.z };
+    const v = room.sim.vehicles.get(1)!;
+    run(room, 2);
+    // Eased out a step at a time, not snapped.
+    expect(Math.hypot(ped.x - was.x, ped.z - was.z)).toBeLessThan(0.35);
+    run(room, 20);
+    expect(carFootprintExit(v, ped.x, ped.z)).toBeNull();
+    expect(ped.downUntil).toBe(0);
+    // Knocked down under it, they're left lying (the cars roll over bodies); up again, they're eased out.
+    room.sim.setVehicle({ ...v, x: ped.x + 0.5, z: ped.z, speed: 0 });
+    room.peds.knockDown(ped.id, room.tick);
+    run(room, 10);
+    expect(carFootprintExit(room.sim.vehicles.get(1)!, ped.x, ped.z)).not.toBeNull();
+    run(room, KNOCKDOWN_TICKS + 20);
+    expect(carFootprintExit(room.sim.vehicles.get(1)!, ped.x, ped.z)).toBeNull();
   });
 
   it('a fatal hit is dead, not down; a blast knocks down only the near survivor', () => {

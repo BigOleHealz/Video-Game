@@ -76,6 +76,7 @@ const BUTTON_CSS = `
 .snd.off{color:#ffd27a;border-color:#ffd27a}
 .snd.radio{top:calc(env(safe-area-inset-top) + 134px)}
 .snd.radio[hidden]{display:none}
+@media (pointer:coarse) and (max-height:500px){.snd{top:calc(env(safe-area-inset-top) + 20px);right:calc(env(safe-area-inset-right) + 80px)}.snd.radio{top:calc(env(safe-area-inset-top) + 52px)}}
 .snd-debug{position:fixed;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 164px);z-index:12;max-width:300px;font:500 10px ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.6);padding:6px;border-radius:6px;white-space:pre-wrap;pointer-events:none}
 `;
 
@@ -122,7 +123,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-far', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'concrete-break', 'concrete-settle', 'rubble'];
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-far', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush-metal', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'concrete-break', 'concrete-settle', 'rubble'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -603,15 +604,15 @@ export class GameAudio {
   }
 
   /**
-   * A car crushed flat under a tank: a real tank crushing a car (the long crunch and groan), a close metal smash over
-   * its start (the roof and pillars folding), and the windows bursting.
+   * A car crushed flat under a tank: mostly metal. The Chieftain recording (the long crunch and groan) over a deep
+   * layer of folding and scraping steel, and the glass only a faint, late accent.
    */
   carCrush(at: { x: number; y?: number; z: number }): void {
     if (!this.listener) return;
     this.play('tank-crush', at, PROFILES.impact, { level: 1.3 });
-    this.play('car-crush', at, PROFILES.impact, { level: 1.0, rate: 0.82 });
-    this.play('metal-hit', at, PROFILES.impact, { level: 0.45, rate: 0.5, after: 0.12 });
-    this.play('plate-glass', at, PROFILES.impact, { level: 0.7, rate: 1.1, after: 0.06 });
+    this.play('car-crush-metal', at, PROFILES.impact, { level: 1.2, rate: 0.95 });
+    this.play('metal-hit', at, PROFILES.impact, { level: 0.55, rate: 0.5, after: 0.12 });
+    this.play('plate-glass', at, PROFILES.impact, { level: 0.14, rate: 0.8, after: 0.25 });
   }
 
   /**

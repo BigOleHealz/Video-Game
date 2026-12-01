@@ -87,6 +87,11 @@ export const CASA_WALLS: readonly WallRun[] = (() => {
     hedge(true, L.north + t + 0.5, CASA_GATE.x + CASA_GATE.half + 0.5, L.east - t),
     hedge(false, L.east - t - 0.5, L.north + t + 1, -404.5),
     hedge(false, L.east - t - 0.5, -397, -371),
+    // The gate piers, taller, in bronze-capped travertine: piers, which a ram or a blast topples like the wall.
+    ...[-1, 1].map((s): WallRun => {
+      const x = CASA_GATE.x + s * (CASA_GATE.half + 0.25);
+      return { owner: 'casa', alongX: true, line: L.north + 0.25, from: x - 0.45, to: x + 0.45, thick: 0.7, height: 2.6, surface: 'travertine', cap: { surface: 'bronze', height: 0.1, thick: 0.8, overhang: 0.05 }, pier: true, strength: WALL_STRENGTH.pier };
+    }),
   ];
 })();
 
@@ -311,17 +316,11 @@ export function casaLuma(): HouseDraft {
   add(boxPart('roof', U.west - 0.6, U.east + 0.6, U.north - 0.6, U.south + 0.6, u1, CASA_ROOF));
 
   // ---- The grounds -------------------------------------------------------------------------------------------------
-  const L = CASA_LOT;
   // The perimeter: a travertine wall along the street sides, the gate opening in it on the middle street. It breaks
   // (breakable-walls.ts), so it is drawn and collided as panels from CASA_WALLS rather than as parts.
   // Clipped hedges inside the street walls, a green mass over them seen from the street: breakable runs too
   // (CASA_WALLS), so a car through the wall carries on through the hedge.
-  // The gate piers, taller, in bronze-capped travertine.
-  for (const s of [-1, 1]) {
-    const x = CASA_GATE.x + s * (CASA_GATE.half + 0.25);
-    add(boxPart('travertine', x - 0.45, x + 0.45, L.north - 0.1, L.north + 0.6, 0, 2.6));
-    add(boxPart('bronze', x - 0.5, x + 0.5, L.north - 0.15, L.north + 0.65, 2.6, 2.7, false));
-  }
+  // The gate piers are breakable too (CASA_WALLS).
   // The motor court's reflecting basin: a low travertine rim (collider as a square round it) with the sculpture inside.
   const C = CASA_COURT;
   add(boxPart('basin', C.x - C.basin, C.x + C.basin, C.z - C.basin, C.z + C.basin, 0, 0.55));

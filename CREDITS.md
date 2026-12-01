@@ -393,7 +393,7 @@ Pinewatch fitted these assets to its pedestrian animation rig for real-time rend
 
 The tank's engine is [WAR-TANK-ENGINE AND CRAWLERS-Crawlers rattling and engine sounds-0004 by JoniHeinonen](https://freesound.org/people/JoniHeinonen/sounds/161894/) (a Leopard 2A4 recorded in Tampere, Finland), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Edit: an 8-second steady stretch (24.4 to 33.0 s), its ends crossfaded into a seamless loop, high-passed at 30 Hz and level-matched, as `assets/audio/sfx/vehicles/tank-engine.ogg` (Opus) and `.m4a` (AAC). The game changes its playback speed and volume as the tank idles, drives and turns.
 
-A car crushed under the tank plays [chieftanRunCrush1 by nicStage](https://freesound.org/people/nicStage/sounds/368667/) (a Chieftain Mk10 crushing a car), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Edit: the 2.5 seconds from 65.9 s (the loudest crunch), faded in and out and normalized, as `assets/audio/sfx/vehicles/tank-crush.ogg` and `.m4a`. Over it plays [QUICK_SMASH_003.wav by JoelAudio](https://freesound.org/people/JoelAudio/sounds/135463/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): Freesound's MP3 preview, unmodified, as `assets/audio/tank-car-crush.mp3` (see `tank-car-crush-credits.txt`). The Leopard and Chieftain recordings were fetched through the LAION Freesound mirror.
+A car crushed under the tank plays [chieftanRunCrush1 by nicStage](https://freesound.org/people/nicStage/sounds/368667/) (a Chieftain Mk10 crushing a car), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Edit: the 2.5 seconds from 65.9 s (the loudest crunch), faded in and out and normalized, as `assets/audio/sfx/vehicles/tank-crush.ogg` and `.m4a`. Over it plays steel folding and scraping, mixed in-house (slowed, low-passed and layered) as `assets/audio/sfx/vehicles/car-crush-metal.ogg` and `.m4a` from [big metal side impact 3 scraping by Halleck](https://freesound.org/people/Halleck/sounds/121623/) and [Metal Creaks Groans by Cell31_Sound_Productions](https://freesound.org/people/Cell31_Sound_Productions/sounds/380403/), both licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and [Long Metal Creak by LoafDV](https://freesound.org/people/LoafDV/sounds/238289/) (CC0). The Leopard and Chieftain recordings were fetched through the LAION Freesound mirror.
 
 Club Lucero and the Harbor Key beach DJ play these artist-supplied tracks on shuffle:
 
@@ -647,14 +647,6 @@ All four sources are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0
 | `voice/drown-scream-3` | [muffled angry screaming by Reitanna](https://freesound.org/people/Reitanna/sounds/343900/) | The whole take, with the same underwater filtering. |
 | `water/gurgle-1` | [Drowning by sarson](https://freesound.org/people/sarson/sounds/144201/) | The opening 2.6 s, high-passed at 80 Hz. |
 | `water/gurgle-2` | [Bubbles Short 1 by SilentStrikeZ](https://freesound.org/people/SilentStrikeZ/sounds/389626/) | 2.2 s of blown bubbles, high-passed at 80 Hz. |
-
-## tank-car-crush
-
-Metal smash recording: "QUICK_SMASH_003.wav"
-Creator: JoelAudio
-Source: https://freesound.org/people/JoelAudio/sounds/135463/
-License: Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
-Asset: Freesound's high-quality MP3 preview of the same recording, unmodified.
 
 ## tire-squeal
 
