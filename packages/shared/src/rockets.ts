@@ -1,5 +1,5 @@
 import { TICK_DT } from './constants';
-import { BODY_RADIUS, HEAD_Y, type Target } from './combat';
+import { aimRay, BODY_RADIUS, HEAD_Y, type Target } from './combat';
 
 /**
  * Rockets, shared so the server's flight and the client's drawing of it agree.
@@ -109,3 +109,56 @@ export function rocketMeetsPerson(r: Rocket, from: { x: number; y: number; z: nu
   return best;
 }
 
+
+/**
+ * The flamethrower's fire runs down the crosshair's line: its cone starts FLAME_FORWARD out along the aim ray (from
+ * over the shoulder, aimRay), so whatever the crosshair is on, close in or out at the end of the stream, is in it.
+ * The client draws the stream from the nozzle at the hip into that line.
+ */
+export const FLAME_FORWARD = 0.9;
+
+/** Where the flamethrower's cone starts for someone at (x, y, z) aiming along (yaw, pitch) with this aim height. */
+export function flameOrigin(x: number, y: number, z: number, yaw: number, pitch: number, aimHeight: number): { x: number; y: number; z: number } {
+  const r = aimRay(x, y, z, yaw, pitch, aimHeight);
+  return { x: r.ox + r.dx * FLAME_FORWARD, y: r.oy + r.dy * FLAME_FORWARD, z: r.oz + r.dz * FLAME_FORWARD };
+}
+
+/**
+ * Everyone inside a cone of fire from (x, y, z) along (yaw, pitch): within `range` of the apex (to the body's
+ * surface) and within `cone` radians of the axis (widened by the body's own angular size). Sorted nearest first.
+ * Walls are the caller's: it rays to each one it burns.
+ */
+export function flameTargets(x: number, y: number, z: number, yaw: number, pitch: number, range: number, cone: number, targets: Iterable<Target>, skip: number): { id: number; distance: number }[] {
+  const { dx, dy, dz } = rocketDirection(yaw, pitch);
+  const out: { id: number; distance: number }[] = [];
+  for (const p of targets) {
+    if (p.id === skip) continue;
+    const tx = p.x - x;
+    const tz = p.z - z;
+    const along = tx * dx + tz * dz;
+    if (along <= 0) continue;
+    // The body's nearest height to the cone's axis at that distance (a body is about a metre and a half tall).
+    const axisY = y + dy * along - p.y;
+    const ty = Math.max(0.2, Math.min(1.5, axisY)) + p.y - y;
+    const distance = Math.hypot(tx, ty, tz);
+    if (distance - BODY_RADIUS > range) continue;
+    const dot = (tx * dx + ty * dy + tz * dz) / (distance || 1);
+    const angle = Math.acos(Math.max(-1, Math.min(1, dot)));
+    if (distance > BODY_RADIUS && angle > cone + Math.atan(BODY_RADIUS / distance)) continue;
+    out.push({ id: p.id, distance });
+  }
+  return out.sort((a, b) => a.distance - b.distance);
+}
+
+/** Whether a point (a car's centre) is in the cone, allowing for its size `radius`. */
+export function inFlame(x: number, y: number, z: number, yaw: number, pitch: number, range: number, cone: number, px: number, py: number, pz: number, radius: number): boolean {
+  const { dx, dy, dz } = rocketDirection(yaw, pitch);
+  const tx = px - x;
+  const ty = py - y;
+  const tz = pz - z;
+  const distance = Math.hypot(tx, ty, tz);
+  if (distance - radius > range) return false;
+  if (distance <= radius) return true;
+  const angle = Math.acos(Math.max(-1, Math.min(1, (tx * dx + ty * dy + tz * dz) / distance)));
+  return angle <= cone + Math.atan(radius / distance);
+}

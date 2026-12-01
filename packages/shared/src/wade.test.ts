@@ -6,7 +6,8 @@ import { TICK_DT } from './constants';
 import { Buttons, MoveMode } from './movement';
 import type { InputCommand } from './input';
 import { SWIM_REST_Y } from './swim';
-import { BEACH_SLOPE, BEACH_WATERLINE, beachGround, beachProfile, beachSlabs, nearestShore, seabedY, WATER_LEVEL } from './water';
+import { BEACH_SLOPE, BEACH_WATERLINE, beachGround, beachProfile, beachSlabs, nearestShore, seabedY, WATER_LEVEL, type ShoreSide } from './water';
+import type { Land } from './world/block';
 import { CITY, HARBOR_BEACH, HARBOR_KEY } from './world/city';
 import { Predictor } from './prediction';
 import { carSubmerged, createVehicle, FLOOD_DEPTH, type VehicleState } from './vehicle';
@@ -309,5 +310,54 @@ describe('beach slabs (the ragdolls\' ground on the slope)', () => {
         expect(y).toBeCloseTo(beachGround(CITY.lands, x, z)!, 2);
       }
     }
+  });
+});
+
+describe('nearestShore', () => {
+  /** The scan over every land that nearestShore narrows to its grid cell's short list. */
+  function everyLand(lands: readonly Land[], x: number, z: number, reach: number): ShoreSide | null {
+    let best: ShoreSide | null = null;
+    for (const land of lands) {
+      if (land.kind === 'sand') continue;
+      if (x < land.west - reach || x > land.east + reach || z < land.north - reach || z > land.south + reach) continue;
+      const distances = [land.north - z, z - land.south, land.west - x, x - land.east];
+      for (let side = 0; side < 4; side++) {
+        const distance = distances[side]!;
+        if (Math.abs(distance) > reach) continue;
+        if (!(side < 2 ? x >= land.west && x <= land.east : z >= land.north && z <= land.south)) continue;
+        const ex = side === 2 ? land.west - 0.01 : side === 3 ? land.east + 0.01 : x;
+        const ez = side === 0 ? land.north - 0.01 : side === 1 ? land.south + 0.01 : z;
+        if (lands.some((o) => o !== land && ex >= o.west && ex <= o.east && ez >= o.north && ez <= o.south)) continue;
+        const n = [{ nx: 0, nz: -1 }, { nx: 0, nz: 1 }, { nx: -1, nz: 0 }, { nx: 1, nz: 0 }][side]!;
+        if (!best || Math.abs(distance) < Math.abs(best.distance)) best = { land, side, ...n, distance };
+      }
+    }
+    return best;
+  }
+
+  it('finds the same shore as a scan over every land, all along every seawall', () => {
+    let found = 0;
+    for (const land of CITY.lands) {
+      for (let i = 0; i <= 40; i++) {
+        const f = i / 40;
+        const along = [
+          [land.west + (land.east - land.west) * f, land.north],
+          [land.west + (land.east - land.west) * f, land.south],
+          [land.west, land.north + (land.south - land.north) * f],
+          [land.east, land.north + (land.south - land.north) * f],
+        ];
+        for (const [x, z] of along) {
+          for (const off of [-2.9, -0.4, 0, 0.7, 2.9]) {
+            for (const reach of [1.2, 3]) {
+              const got = nearestShore(CITY.lands, x! + off, z! - off, reach);
+              const want = everyLand(CITY.lands, x! + off, z! - off, reach);
+              expect(got && { land: got.land.name, side: got.side, distance: got.distance }).toEqual(want && { land: want.land.name, side: want.side, distance: want.distance });
+              if (got) found++;
+            }
+          }
+        }
+      }
+    }
+    expect(found).toBeGreaterThan(1000);
   });
 });

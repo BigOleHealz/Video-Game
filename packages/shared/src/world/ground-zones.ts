@@ -9,6 +9,7 @@ import { OVERLOOK, OVERLOOK_APPROACH } from './lantern-park';
 import { BASE_LANDS } from './military';
 import { PALMA_QUAY } from './resort';
 import type { Rect } from './estates';
+import { CASA_LOT } from '../estates/casa-luma';
 
 
 /** The paved band along every seawall, kept clear for the waterfront walk. */
@@ -20,7 +21,8 @@ const RESERVED: readonly Rect[] = [
   [-41, -476, -8, -445],
   // Palazzo Mare's whole lot: its lawns, terraces and pool are its own (estates/palazzo-mare.ts).
   [MARE_LOT.west, MARE_LOT.north, MARE_LOT.east, MARE_LOT.south],
-  [-41, -429, -8, -396],
+  // Casa Luma's lot lays its own lawns, paving, terrace and palms (casa-luma-view.ts).
+  [CASA_LOT.west, CASA_LOT.north, CASA_LOT.east, CASA_LOT.south],
   [MARKET_ALLEY.west - 3, MARKET_ALLEY.north - 3, MARKET_ALLEY.east + 3, MARKET_ALLEY.south + 3],
   [PELICAN_PUMPS.x - 18, PELICAN_PUMPS.z - 8, PELICAN_PUMPS.x + 8, PELICAN_PUMPS.z + 8],
   // The casino's formal garden lays its own paving, beds and palms.

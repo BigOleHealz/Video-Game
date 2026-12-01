@@ -62,6 +62,7 @@ export class Predictor {
       const mine = this.sim.vehicles.get(v.id)!;
       if (v.dents === undefined) delete mine.dents;
       if (v.flats === undefined) delete mine.flats;
+      if (!v.crushed) delete mine.crushed;
     }
     this.sim.setPlayer(this.localId, self);
     // seq wraps at 2^32; compare with a signed difference.

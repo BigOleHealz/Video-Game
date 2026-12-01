@@ -29,6 +29,7 @@ export * from './world/estates';
 export * from './world/lantern-park';
 export * from './world/cells';
 export * from './world/map';
+export * from './world/day-clock';
 export * from './world/route';
 export * from './combat';
 export * from './rockets';

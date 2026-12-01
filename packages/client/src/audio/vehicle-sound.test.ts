@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boatEngine, engineState, hullWash, squealLevel, trafficEngine, tyreLevel } from './vehicle-sound';
+import { boatEngine, engineState, hullWash, squealLevel, tankEngine, trafficEngine, tyreLevel } from './vehicle-sound';
 
 describe('engineState', () => {
   it('idles when occupied and stopped, and is silent when empty', () => {
@@ -83,5 +83,18 @@ describe('boat engines', () => {
     // The jet ski screams above the outboard at the same pace; the cruiser's diesel stays lowest.
     expect(boatEngine('jetski', 1, true).rate).toBeGreaterThan(boatEngine('outboard', 1, true).rate);
     expect(boatEngine('inboard', 1, true).rate).toBeLessThan(boatEngine('outboard', 1, true).rate);
+  });
+});
+
+describe('tank engine', () => {
+  it('idles deep with a crew, rises with speed and with a pivot turn, and is silent parked and empty', () => {
+    const idle = tankEngine(0, 0, true);
+    const cruising = tankEngine(9, 0, true);
+    const pivot = tankEngine(0, 1, true);
+    expect(idle.level).toBeGreaterThan(0.3);
+    expect(cruising.rate).toBeGreaterThan(idle.rate + 0.3);
+    expect(cruising.level).toBeGreaterThan(idle.level);
+    expect(pivot.rate).toBeGreaterThan(idle.rate + 0.2);
+    expect(tankEngine(0, 0, false).level).toBe(0);
   });
 });

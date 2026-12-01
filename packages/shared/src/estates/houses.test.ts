@@ -40,7 +40,7 @@ describe('walk-in houses', () => {
 
   it('keep the furniture inside the rooms and off the doorways', () => {
     for (const h of HOUSES) {
-      for (const f of h.furniture) expect(houseAt(f.x, f.z, f.y)?.house, `${f.kind} at ${f.x}, ${f.z}`).toBe(h);
+      for (const f of h.furniture) if (!f.outdoor) expect(houseAt(f.x, f.z, f.y)?.house, `${f.kind} at ${f.x}, ${f.z}`).toBe(h);
     }
   });
 });

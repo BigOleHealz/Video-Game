@@ -19,6 +19,8 @@ export interface CarPose {
   wrecked: boolean;
   /** Who sits at the wheel when no player does: 0 nobody, else 1 + an index into the street cast. */
   occupant?: number;
+  /** A player at the wheel (its headlights come on after dark, like a traffic driver's). */
+  driven?: boolean;
   /** A police cruiser, and whether its lights and siren are on. */
   police?: boolean;
   siren?: boolean;
@@ -26,6 +28,8 @@ export interface CarPose {
   dents?: readonly number[];
   /** Tyres shot out (shared tyres.ts Wheel bits); missing with none. */
   flats?: number;
+  /** Squashed flat under a tank (shared VehicleState.crushed). */
+  crushed?: boolean;
   /** The body's tilt this frame (nose-up pitch, right-side-up roll) from AirTilt; missing, the ground's tilt under it. */
   tilt?: { pitch: number; roll: number };
   /** Vertical speed (m/s) while the car is in the air (off a raised drawbridge leaf); missing on its wheels. */
@@ -112,6 +116,14 @@ export const CAR_CULL_RADIUS = 6;
 const WARM_FRAMES = 3;
 const WARM_DEPTH = -1000;
 const CULL_RADIUS = CAR_CULL_RADIUS;
+/**
+ * A car a tank rolled over, squashed toward the road: this share of its height left (the roof down at the door sills),
+ * splayed a little wider and longer as the panels burst outward. The wheels go with it, pressed into ovals.
+ */
+export const CRUSHED_SCALE = { width: 1.08, height: 0.36, length: 1.04 } as const;
+/** A crushed car keeps its paint (it never burned), dulled by the dust and the broken glass over it. */
+const CRUSHED_DULL = 0.62;
+
 /** Wrecks: every part darkened to burnt metal. */
 const BURNT = new THREE.Color(0x161412);
 /** The Cheetah model's fake contact shadow: a quad wider and longer than the car, so it must not set the fit. */
@@ -295,6 +307,8 @@ export class CarFleet {
   /** The fitted car's roof top (height above the road and place along the car, m): police light bars sit there. */
   roof = { y: 1.1, z: 0.12 };
   private drop = new THREE.Matrix4().makeTranslation(0, -BODY_PIVOT, 0);
+  /** Squashes a crushed car about the road under it (the body's frame has its origin there). */
+  private crushScale = new THREE.Matrix4().makeScale(CRUSHED_SCALE.width, CRUSHED_SCALE.height, CRUSHED_SCALE.length);
   private c = new THREE.Color();
   private hubs = new Map<Corner, Hub>();
   /** Each car's wheel rotation (rad) per corner, by car id: rolled on from its speed every frame. */
@@ -306,6 +320,10 @@ export class CarFleet {
   private hubAt = new THREE.Vector3();
   private push = { x: 0, z: 0 };
   private toeQ = new THREE.Quaternion();
+  /** The fitted body's extent (half length, half width, height; car frame): where its lamps go. */
+  get extent(): CrumpleBox {
+    return this.crumpleBox;
+  }
   /** The fitted body's crumple extent (set with the model). */
   private crumpleBox: CrumpleBox = { length: CHEETAH.halfLength, width: 1, height: 1.2 };
   private flatScale = new THREE.Matrix4();
@@ -532,7 +550,8 @@ export class CarFleet {
       drop = (front + rear) * FLAT_SAG_DROP;
     }
     this.e.set((tilt?.pitch ?? 0) - pitch, car.yaw, (tilt?.roll ?? 0) - roll, 'YXZ');
-    return out.compose(this.p.set(car.x, car.y + BODY_PIVOT - drop, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
+    out.compose(this.p.set(car.x, car.y + BODY_PIVOT - drop, car.z), this.q.setFromEuler(this.e), this.one).multiply(this.drop);
+    return car.crushed ? out.multiply(this.crushScale) : out;
   }
 
   /**
@@ -567,6 +586,8 @@ export class CarFleet {
       this.bodyMatrix(car, this.m);
       // Off its wheels (thrown over by a blast) the wheels go round with the body; on them they stay on the road.
       if (offWheels({ pitch: car.pitch ?? 0, roll: car.roll ?? 0 })) this.base.copy(this.m);
+      // Flattened, the wheels are pressed down and out with the body.
+      else if (car.crushed) this.base.multiply(this.crushScale);
       const turns = this.roll(car, dt);
       const paint = car.police ? POLICE_PAINT : this.style.repaint ? paintFor(car.id) : ORIGINAL;
       const d = car.dents;
@@ -575,10 +596,11 @@ export class CarFleet {
       for (const part of meshes) {
         if (part.mount.kind === 'body') part.mesh.setMatrixAt(i, this.m);
         else part.mesh.setMatrixAt(i, this.wheelMatrix(part.mount.kind, part.mount.corner, car, turns));
-        if (car.wrecked) this.c.copy(BURNT);
+        if (car.wrecked && !car.crushed) this.c.copy(BURNT);
         else if (part.body && this.parts.length) this.c.set(paint === ORIGINAL ? this.bodyBase : paint);
         else if (part.body) this.c.set(paint === ORIGINAL ? 0xffffff : paint);
         else this.c.setRGB(1, 1, 1);
+        if (car.crushed) this.c.multiplyScalar(CRUSHED_DULL);
         part.mesh.setColorAt(i, this.c);
       }
     }

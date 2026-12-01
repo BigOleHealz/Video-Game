@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { TANK, VehicleModel } from '@game/shared';
+import { CRUSHED_TOP, rideOver, TankRide } from './tank-ride';
+
+const flatCar = (x: number, z: number) => ({ x, z, c: 1, s: 0, hw: 1.05, hl: 2.4 });
+
+describe('tank riding over crushed cars', () => {
+  it('sits level on the road away from any car', () => {
+    expect(rideOver({ x: 0, z: 0, yaw: 0 }, [flatCar(20, 0)])).toEqual({ lift: 0, pitch: -0, roll: 0 });
+  });
+
+  it('noses up as its front tracks climb a car ahead, and sits level on top of it', () => {
+    // Facing -Z: the car lies across the road under the front of the hull (lengthwise, it would pass between the tracks).
+    const climbing = rideOver({ x: 0, z: 0, yaw: 0 }, [{ x: 0, z: -TANK.halfLength + 0.5, c: 0, s: 1, hw: 1.05, hl: 2.4 }]);
+    expect(climbing.lift).toBeCloseTo(CRUSHED_TOP / 2, 5);
+    expect(climbing.pitch).toBeLessThan(-0.05);
+    const across = rideOver({ x: 0, z: 0, yaw: Math.PI / 2 }, [{ x: 0, z: 0, c: 1, s: 0, hw: 1.05, hl: 4 }]);
+    expect(across.lift).toBeCloseTo(CRUSHED_TOP, 5);
+    expect(Math.abs(across.pitch)).toBeLessThan(1e-9);
+  });
+
+  it('leans away from the side whose track is on the car', () => {
+    const left = rideOver({ x: 0, z: 0, yaw: 0 }, [flatCar(-TANK.halfWidth * 0.78, 0)]);
+    expect(left.roll).toBeGreaterThan(0.05);
+  });
+
+  it('eases the drawn hull up instead of popping, and only moves tanks', () => {
+    const ride = new TankRide();
+    const tank = { id: 1, model: VehicleModel.Tank, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
+    const humvee = { ...tank, id: 2, model: VehicleModel.Humvee };
+    const cars = [{ x: 0, z: 0, yaw: Math.PI / 2, crushed: true }];
+    const a = [{ ...tank }, { ...humvee }];
+    ride.apply(a, cars, 1 / 60);
+    expect(a[0]!.y).toBeGreaterThan(0);
+    expect(a[0]!.y).toBeLessThan(CRUSHED_TOP / 2);
+    expect(a[1]!.y).toBe(0);
+    let b = a;
+    for (let i = 0; i < 60; i++) ride.apply((b = [{ ...tank }]), cars, 1 / 60);
+    expect(b[0]!.y).toBeGreaterThan(CRUSHED_TOP * 0.9);
+  });
+});

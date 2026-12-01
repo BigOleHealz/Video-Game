@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
-import { STARTING_WEAPONS } from '../combat';
+import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
@@ -16,13 +16,18 @@ describe('codec', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('round-trips a hello with its room, mode and resume token', () => {
-    const hello = { type: MessageType.Hello, playerId: 7, tick: 12345, room: 'bay-2', roomName: 'Bay 2', mode: 'free', capacity: 10, resume: '00ff10a0b1c2d3e4f5061728394a5b6c', resumed: true } as const;
+  it('round-trips a hello with its room, mode, resume token and day clock', () => {
+    const hello = { type: MessageType.Hello, playerId: 7, tick: 12345, room: 'bay-2', roomName: 'Bay 2', mode: 'free', capacity: 10, resume: '00ff10a0b1c2d3e4f5061728394a5b6c', resumed: true, day: { length: 2880, start: 19.25 } } as const;
     expect(decode(encode(hello))).toEqual(hello);
     const zombies = { ...hello, room: 'zombies-1', roomName: 'Zombies 1', mode: 'zombies' } as const;
     expect(decode(encode(zombies))).toEqual(zombies);
     const base = { ...hello, room: 'base-1', roomName: 'Base 1', mode: 'military' } as const;
     expect(decode(encode(base))).toEqual(base);
+    const stopped = { ...hello, day: { length: 0, start: 23.99 } } as const;
+    expect(decode(encode(stopped))).toEqual(stopped);
+    // Out-of-range clocks are clamped to what the wire carries, never refused.
+    const odd = decode(encode({ ...hello, day: { length: 1e9, start: -1.5 } }));
+    expect(odd.type === MessageType.Hello && odd.day).toEqual({ length: 65535, start: 22.5 });
   });
 
   it('round-trips a join: quick join as a guest, and a named room with a resume token and a ticket', () => {
@@ -208,6 +213,16 @@ describe('codec', () => {
     expect(decoded.vehicles.map((v) => v.fuel)).toEqual([100, 100, 0, 42.3]);
   });
 
+  it('round-trips a car crushed under a tank beside its fuel and flat tyres', () => {
+    const car = { id: 1, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 0, wrecked: true, occupant: 0, police: false, siren: false, fuel: 100 };
+    const vehicles = [car, { ...car, id: 2, crushed: true, flats: 15, fuel: 0 }, { ...car, id: 3, crushed: true, fuel: 100 }];
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles, chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.vehicles.map((v) => v.crushed)).toEqual([undefined, true, true]);
+    expect(decoded.vehicles.map((v) => v.flats)).toEqual([undefined, 15, undefined]);
+    expect(decoded.vehicles.map((v) => v.fuel)).toEqual([100, 0, 100]);
+  });
+
   it('round-trips a player\'s aim pitch to under a degree, and leaves level aim off', () => {
     const base = { x: 1, y: 0, z: 2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false };
     const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [{ ...base, id: 1, aim: 1.4 }, { ...base, id: 2 }, { ...base, id: 3, aim: -1.4, ride: 1, speed: 2, steer: 0 }, { ...base, id: 4, aim: 0.3 }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
@@ -249,7 +264,7 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.bridges).toEqual([]);
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], bridges: [{ phase: LeafPhase.Open, since: 0 }] }));
-    bad[bad.length - 6] = 9; // the glass count (2 bytes) and the rocket count trail the bridges
+    bad[bad.length - 8] = 9; // the glass count (2 bytes), and the rocket, burning and flaming counts trail the bridges
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
@@ -269,6 +284,16 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.rockets).toEqual([]);
     expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], rockets: Array.from({ length: MAX_ROCKETS + 1 }, (_, i) => ({ ...rocket, id: i })) })).toThrow(ProtocolError);
+  });
+
+  it('round-trips who is burning and who is spraying the flamethrower', () => {
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], burning: [3, 2001, 65000], flaming: [3] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.burning).toEqual([3, 2001, 65000]);
+    expect(decoded.flaming).toEqual([3]);
+    const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    expect(none.type === MessageType.Snapshot && [none.burning, none.flaming]).toEqual([[], []]);
+    expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], burning: Array.from({ length: MAX_BURNING + 1 }, (_, i) => i) })).toThrow(ProtocolError);
   });
 
   it('round-trips a tank shell\'s kind and a tank\'s turret and gun, for tanks only', () => {
