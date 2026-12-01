@@ -1025,6 +1025,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   seaLife.onBlood = (x, y, z, amount) => {
     if (goreSetting !== 'off') fx.blood(x, y, z, amount, BAY_CURRENT);
   };
+  seaLife.onBreath = (x, z, size) => fx.breath(x, z, size);
   /** The reef's fish schools and the speargun's overlay. */
   const reefFish = new ReefFish(haveAssets ? assets : null, Math.min(80, profile.marine.range));
   world.scene.add(reefFish.group);
@@ -1427,7 +1428,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           const craft = vid ? snapshot.vehicles.find((v) => v.id === vid) : undefined;
           if (!craft || !isAircraft(craft) || !aircraftGun(craft)) continue;
           const vel = airVelocity(craft);
-          (gunners ??= new Map()).set(shot.shooter, { gun: isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
+          (gunners ??= new Map()).set(shot.shooter, { id: shot.shooter, gun: isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
         }
       }
       // Tank crews firing the coax keep its own machine-gun sound, not the carbine's.
@@ -2644,7 +2645,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         if (!seaLife.isWarm(a.species) && Math.hypot(a.x - target.x, a.z - target.z) < profile.marine.range) void warmSea([a.species]);
       }
     }
-    seaLife.update(animals, camera, frameDt);
+    seaLife.update(animals, camera, frameDt, estimatedTick - INTERP_DELAY_TICKS);
     waterBlood.update(frameDt, animals);
     reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position);
     birds.frame(estimatedTick - INTERP_DELAY_TICKS, camera.position, frameDt);

@@ -386,6 +386,11 @@ export class Effects {
    */
   blast(x: number, y: number, z: number, camera: THREE.Camera, ground = 0): void {
     this.blasts++;
+    // Under the surface (a rocket that plunged in): no fireball, a heave of white water, a ring and a thump.
+    if (ground < WATER_LEVEL && y < WATER_LEVEL - 0.4) {
+      this.underwaterBlast(x, y, z, camera);
+      return;
+    }
     const height = y - ground;
     const low = height < 2.5;
     const water = ground < WATER_LEVEL && y < WATER_LEVEL + 2.5;
@@ -720,6 +725,18 @@ export class Effects {
     this.debris.onSplash = (x, z, size) => this.splash(x, z, size);
   }
 
+  /** A blast under the sea at (x, y, z): the water heaves up in a tall column and spray, a ring spreads, the camera feels it. */
+  private underwaterBlast(x: number, y: number, z: number, camera: THREE.Camera): void {
+    const depth = Math.max(0, WATER_LEVEL - y);
+    const size = 3 * Math.max(0.7, 1 - depth * 0.05);
+    this.waterColumn(x, z, size);
+    this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 34, 0.7, 0.55, true, 0);
+    this.flash = 0.35;
+    this.glow = 0.3;
+    const d = camera.position.distanceTo(this.v.set(x, y, z));
+    this.shake = Math.min(1, Math.max(this.shake, blastTrauma(d) * 0.8));
+  }
+
   /** A piece of wreckage hitting the water: a column of white water, `size` its scale. */
   splash(x: number, z: number, size: number): void {
     this.waterColumn(x, z, size);
@@ -848,6 +865,26 @@ export class Effects {
     }
   }
 
+  /**
+   * A surfacing animal's breath (a manatee's nostrils clearing the water): a soft puff of fine spray off the nose and a
+   * small ring spreading on the surface. `size` is about the puff's width (m).
+   */
+  breath(x: number, z: number, size: number): void {
+    for (let i = 0, n = this.count(7); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: x + Math.cos(a) * 0.05, y: WATER_LEVEL + 0.06, z: z + Math.sin(a) * 0.05,
+        vx: Math.cos(a) * 0.35, vy: 0.9 + this.r() * 1.1, vz: Math.sin(a) * 0.35,
+        life: 0.7 + this.r() * 0.5, s0: 0.12 * size, s1: (0.7 + this.r() * 0.4) * size, alpha: 0.35, lift: -1.5, drag: 1.6, spin: (this.r() - 0.5),
+        floor: WATER_LEVEL, e0: 0, e1: 0.5,
+      });
+      s.c0.set(0xf2f6f8);
+      s.c1.set(0xdde6ea);
+    }
+    this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.3 * size, 4 * size, 1.4, 0.3, true, this.r() * Math.PI * 2);
+  }
+
   /** A blast at the water: a column of white water thrown up and falling back, and spray across the surface (`size` scales it). */
   private waterColumn(x: number, z: number, size = 1): void {
     for (let i = 0, n = this.count(26 * size); i < n; i++) {
@@ -860,8 +897,9 @@ export class Effects {
         life: 1.4 + this.r() * 0.9, s0: 0.8 * size, s1: (2.6 + this.r() * 1.6) * size, alpha: 0.9, lift: -9.8, drag: 0.5, spin: (this.r() - 0.5) * 1.5,
         floor: WATER_LEVEL - 0.2, e0: 0, e1: 0.55,
       });
-      s.c0.set(0xf4f8fa);
-      s.c1.set(0xdce6ec);
+      // Brighter than 1: the puff texture is shaded grey, and white water has to read white.
+      s.c0.setRGB(1.9, 1.95, 2);
+      s.c1.setRGB(1.5, 1.6, 1.65);
     }
     for (let i = 0, n = this.count(14 * size); i < n; i++) {
       const a = ((i + this.r()) / n) * Math.PI * 2;
@@ -871,8 +909,8 @@ export class Effects {
         x, y: WATER_LEVEL + 0.15, z, vx: Math.cos(a) * speed, vy: 1 + this.r(), vz: Math.sin(a) * speed,
         life: 1 + this.r() * 0.6, s0: 0.6 * size, s1: 2.4 * size, alpha: 0.75, lift: -3, drag: 2.2, spin: 0, floor: WATER_LEVEL, e0: 0, e1: 0.5,
       });
-      s.c0.set(0xeef4f6);
-      s.c1.set(0xd4e0e6);
+      s.c0.setRGB(1.9, 1.95, 2);
+      s.c1.setRGB(1.5, 1.6, 1.65);
     }
     this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 20 * size, 0.6, 0.6, true, 0);
   }
@@ -1446,8 +1484,9 @@ export class Effects {
         vx: rx * side * out + fx * e.speed * 0.5, vy: 2 + this.r() * 4 * (0.6 + power), vz: rz * side * out + fz * e.speed * 0.5,
         life: 0.7 + this.r() * 0.7, s0: 0.4, s1: 1.2 + this.r() * 1.2 * (0.5 + power), alpha: 0.95, lift: -9.8, drag: 0.8, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
       });
-      s.c0.set(0xf4f8fa);
-      s.c1.set(0xdce6ec);
+      // Brighter than 1: the puff texture is shaded grey, and white water has to read white.
+      s.c0.setRGB(1.9, 1.95, 2);
+      s.c1.setRGB(1.5, 1.6, 1.65);
     }
     this.shock.spawn(e.x, WATER_LEVEL + 0.05, e.z, 1, 2 + 2.5 * power, 0.4, 0.4, true, 0);
   }

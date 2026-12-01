@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { MarinePhase, marineScale, Species, SPECIES, WATER_LEVEL, type MarineSnapshot } from '@game/shared';
 import { SeaLife } from './sea-life';
-import { createManatee, strokeManatee } from './manatee';
+import { Manatees, standInGeometry } from './manatee';
 
 const shark = (over: Partial<MarineSnapshot> = {}): MarineSnapshot => ({ id: 1, species: Species.Shark, phase: MarinePhase.Cruise, x: 0, y: WATER_LEVEL - 1, z: -10, yaw: 0, pitch: 0, target: 0, ...over });
 
@@ -21,11 +21,14 @@ describe('sea life view', () => {
     const animals = [shark({ id: 1, z: -40 }), shark({ id: 2, z: -10 }), shark({ id: 3, z: -20 }), shark({ id: 4, z: -80 })];
     life.update(animals, cam, 1 / 60);
     expect(life.drawn).toBe(2);
-    expect(life.group.children).toHaveLength(2);
+    // Stand-ins for the missing shark model, drawn in the herd's single instanced draw.
+    const herd = life.group.getObjectByName('manatees') as THREE.Mesh;
+    expect(life.group.children).toEqual([herd]);
+    expect((herd.geometry as THREE.InstancedBufferGeometry).instanceCount).toBe(2);
     expect(life.jaws(2, new THREE.Vector3())).not.toBeNull();
     expect(life.jaws(1, new THREE.Vector3())).toBeNull();
     life.update([shark({ id: 1, z: -5 })], cam, 1 / 60);
-    expect(life.group.children).toHaveLength(1);
+    expect((herd.geometry as THREE.InstancedBufferGeometry).instanceCount).toBe(1);
     expect(life.jaws(2, new THREE.Vector3())).toBeNull();
     life.dispose();
   });
@@ -56,28 +59,76 @@ describe('sea life view', () => {
     life.update([shark({ phase: MarinePhase.Feed })], cam, 1 / 60);
     expect(blood.at(-1)!.amount).toBeGreaterThan(1);
     for (let i = 0; i < 300; i++) life.update([shark({ phase: MarinePhase.Dead })], cam, 1 / 60);
-    const root = life.group.children[0]!;
-    expect(Math.abs(root.rotation.z)).toBeGreaterThan(2.8);
+    // Belly up: the body's up axis (the instance matrix's second column) points down.
+    const herd = life.group.getObjectByName('manatees') as THREE.Mesh;
+    const rows = [0, 1, 2].map((r) => herd.geometry.getAttribute(`mRow${r}`) as THREE.InstancedBufferAttribute);
+    expect(rows[1]!.getY(0)).toBeLessThan(0);
     life.dispose();
   });
 });
 
-describe('manatee', () => {
-  it('is a skinned body of the right length whose tail strokes', () => {
-    const m = createManatee(3.1);
-    m.root.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(m.root);
-    const size = box.getSize(new THREE.Vector3());
-    expect(size.z).toBeGreaterThan(3);
-    expect(size.z).toBeLessThan(3.3);
-    // About a third as wide as long, flippers out.
-    expect(size.x / size.z).toBeGreaterThan(0.3);
-    expect(size.x / size.z).toBeLessThan(0.45);
-    expect(m.mesh.skeleton.bones).toHaveLength(4);
-    expect(m.mesh.geometry.getIndex()!.count / 3).toBeLessThan(4000);
-    strokeManatee(m, Math.PI / 2, 1);
-    expect(m.bones[2]!.rotation.x).toBeGreaterThan(0.2);
-    strokeManatee(m, -Math.PI / 2, 1);
-    expect(m.bones[2]!.rotation.x).toBeLessThan(-0.2);
+const manatee = (over: Partial<MarineSnapshot> = {}): MarineSnapshot => ({ id: 20, species: Species.Manatee, phase: MarinePhase.Cruise, x: 0, y: WATER_LEVEL - 1.5, z: -10, yaw: 0, pitch: 0, target: 0, ...over });
+
+describe('manatees', () => {
+  it('draws manatees and calves in one instanced draw, each its own length, a calf chubbier', () => {
+    const life = new SeaLife(null, { count: 5, range: 100, lod: 0 });
+    life.update([manatee(), manatee({ id: 21, species: Species.ManateeCalf, x: 1 })], camera(), 1 / 60, 100);
+    const herd = life.group.getObjectByName('manatees') as THREE.Mesh;
+    expect(life.group.children).toEqual([herd]);
+    const g = herd.geometry as THREE.InstancedBufferGeometry;
+    expect(g.instanceCount).toBe(2);
+    const rows = [0, 1, 2].map((r) => g.getAttribute(`mRow${r}`) as THREE.InstancedBufferAttribute);
+    // Column lengths of the matrix: girth (x, y) and length (z).
+    const scale = (i: number, c: 'x' | 'y' | 'z') => Math.hypot(...rows.map((r) => (c === 'x' ? r.getX(i) : c === 'y' ? r.getY(i) : r.getZ(i))));
+    expect(scale(0, 'z')).toBeCloseTo(SPECIES[Species.Manatee].length * marineScale(20), 3);
+    expect(scale(1, 'z')).toBeCloseTo(SPECIES[Species.ManateeCalf].length * marineScale(21), 3);
+    expect(scale(1, 'x') / scale(1, 'z')).toBeGreaterThan(scale(0, 'x') / scale(0, 'z'));
+    // Translation is the body's centre.
+    expect(rows[0]!.getW(1)).toBeCloseTo(1, 5);
+    expect(rows[2]!.getW(0)).toBeCloseTo(-10, 5);
+    life.dispose();
+  });
+
+  it('dips its head to graze, and splashes once when its nostrils break the surface', () => {
+    const life = new SeaLife(null, { count: 5, range: 100, lod: 0 });
+    const herd = life.group.getObjectByName('manatees') as THREE.Mesh;
+    const pose = herd.geometry.getAttribute('mPose') as THREE.InstancedBufferAttribute;
+    for (let i = 0; i < 120; i++) life.update([manatee({ phase: MarinePhase.Graze })], camera(), 1 / 60, i);
+    expect(pose.getZ(0)).toBeGreaterThan(0.4);
+    const breaths: number[] = [];
+    life.onBreath = (_x, _z, size) => breaths.push(size);
+    const half = (SPECIES[Species.Manatee].length / 2) * marineScale(20);
+    const under = manatee({ phase: MarinePhase.Breathe, pitch: 0.34, y: WATER_LEVEL - 1.2 });
+    const up = { ...under, y: WATER_LEVEL - Math.sin(0.34) * half - 0.12 * half + 0.01 };
+    life.update([under], camera(), 1 / 60, 200);
+    expect(breaths).toHaveLength(0);
+    for (let i = 0; i < 10; i++) life.update([up], camera(), 1 / 60, 201 + i);
+    expect(breaths).toHaveLength(1);
+    life.dispose();
+  });
+
+  it('draws only what was added this frame, and nothing when none were', () => {
+    const m = new Manatees(4);
+    const matrix = new THREE.Matrix4();
+    m.begin();
+    m.add({ matrix, stroke: 1, effort: 0.5, nod: 0, seed: 0.3 });
+    m.add({ matrix, stroke: 2, effort: 0, nod: 1, seed: 0.6 });
+    m.end();
+    expect((m.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount).toBe(2);
+    expect(m.mesh.visible).toBe(true);
+    m.begin();
+    m.end();
+    expect(m.mesh.visible).toBe(false);
+    m.dispose();
+  });
+
+  it('has a stand-in of a manatee\'s proportions: about a third as wide as long, the paddle as wide as the body', () => {
+    const g = standInGeometry();
+    g.computeBoundingBox();
+    const size = g.boundingBox!.getSize(new THREE.Vector3());
+    expect(size.z).toBeCloseTo(1, 1);
+    expect(size.x / size.z).toBeGreaterThan(0.28);
+    expect(size.x / size.z).toBeLessThan(0.4);
+    g.dispose();
   });
 });

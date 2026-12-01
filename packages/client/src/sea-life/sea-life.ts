@@ -1,14 +1,15 @@
 import * as THREE from 'three/webgpu';
-import { MarinePhase, marineScale, Species, SPECIES, WATER_LEVEL, type MarineSnapshot } from '@game/shared';
+import { isManatee, manateeStroke, MarinePhase, marineScale, Species, SPECIES, TICK_DT, WATER_LEVEL, type MarineSnapshot } from '@game/shared';
 import type { AssetLibrary } from '../assets';
-import { createManatee, disposeManatees, strokeManatee, type ManateeRig } from './manatee';
+import { MANATEE_MODEL, Manatees, type ManateePose } from './manatee';
 import { releaseClone } from '../release';
 
 /**
  * Sea life as drawn: the great white shark and common dolphin models with their swim clips, and
- * the manatee built in code. The server sends where each animal is and what it's doing; this
- * picks the nearest few for the quality tier, poses them, times their strokes to their speed,
- * opens a shark's jaws for a bite, rolls the dead belly up, and puts blood in the water.
+ * the manatees and their calves in one instanced draw (manatee.ts). The server sends where each animal is and what
+ * it's doing; this picks the nearest few for the quality tier, poses them, times their strokes to their speed (a
+ * manatee's to the same stroke-and-glide rhythm the server swims it by), dips a grazing manatee's head, opens a
+ * shark's jaws for a bite, rolls the dead belly up, and puts blood in the water.
  */
 
 export const SHARK_MODEL = 'great-white-shark';
@@ -27,7 +28,7 @@ interface Look {
   pace: number;
 }
 
-const ALL_SPECIES: readonly Species[] = [Species.Shark, Species.Dolphin, Species.Manatee];
+const ALL_SPECIES: readonly Species[] = [Species.Shark, Species.Dolphin, Species.Manatee, Species.ManateeCalf];
 
 const LOOKS: Partial<Record<Species, Look>> = {
   // Nose at +Z in the file (the pectoral fins are ahead of the dorsal), so turned half round.
@@ -53,7 +54,8 @@ interface View {
   mixer: THREE.AnimationMixer | null;
   swim: THREE.AnimationAction | null;
   bite: THREE.AnimationAction | null;
-  manatee: ManateeRig | null;
+  /** Drawn by the instanced herd (manatees, and a stand-in for a missing model) rather than a model of its own. */
+  herd: boolean;
   loading: boolean;
   /** Smoothed speed from the drawn positions (m/s), and the last position. */
   speed: number;
@@ -63,9 +65,21 @@ interface View {
   roll: number;
   jaw: number;
   stroke: number;
+  /** A grazing manatee's head dip (0..1), eased. */
+  nod: number;
+  /** The nostrils were out of the water last frame. */
+  surfaced: boolean;
 }
 
 const FORWARD = new THREE.Vector3();
+const BODY = new THREE.Matrix4();
+const SIZE = new THREE.Matrix4();
+const POSE: ManateePose = { matrix: new THREE.Matrix4(), stroke: 0, effort: 0, nod: 0, seed: 0 };
+
+/** 0..1 from an animal's id, stable everywhere. */
+function seedOf(id: number): number {
+  return ((Math.imul(id + 0x51ed, 0x2c1b3c6d) >>> 8) % 1000) / 1000;
+}
 
 export class SeaLife {
   readonly group = new THREE.Group();
@@ -74,18 +88,46 @@ export class SeaLife {
   private camPos = new THREE.Vector3();
   private disposed = false;
   private readonly warmed = new Set<Species>();
+  /** Manatees (and stand-ins), in one instanced draw; and the body model's load. */
+  private readonly herd: Manatees;
+  private body: Promise<void> | null = null;
   drawn = 0;
   /** Bites seen (for tests), and where blood goes. */
   bites = 0;
   /** Seconds drawn, for the feeding shake. */
   private time = 0;
   onBlood?: (x: number, y: number, z: number, amount: number) => void;
+  /** A manatee's nostrils broke the surface for a breath (for a splash and a puff). */
+  onBreath?: (x: number, z: number, size: number) => void;
 
   constructor(
     private assets: AssetLibrary | null,
     private options: SeaLifeOptions,
   ) {
     this.group.name = 'sea-life';
+    this.herd = new Manatees(Math.max(1, options.count));
+    this.group.add(this.herd.mesh);
+  }
+
+  /** Loads the manatee body (once) into the herd; without the asset build the stand-in stays. */
+  private loadBody(): Promise<void> {
+    if (!this.body) {
+      const assets = this.assets;
+      this.body = assets?.has(MANATEE_MODEL)
+        ? assets
+            .gltf(MANATEE_MODEL, this.options.lod)
+            .then((g) => {
+              if (this.disposed) return;
+              let geometry: THREE.BufferGeometry | null = null;
+              g.scene.traverse((o) => {
+                if (!geometry && (o as THREE.Mesh).isMesh) geometry = (o as THREE.Mesh).geometry;
+              });
+              if (geometry) this.herd.setBody(geometry);
+            })
+            .catch((e: unknown) => console.warn('manatee failed to load', e))
+        : Promise.resolve();
+    }
+    return this.body;
   }
 
   /**
@@ -97,6 +139,8 @@ export class SeaLife {
     const todo = species.filter((s) => !this.warmed.has(s));
     if (todo.length === 0) return;
     for (const s of todo) this.warmed.add(s);
+    // A manatee and its calf share the herd: one warm-up covers both.
+    if (todo.some(isManatee)) for (const s of [Species.Manatee, Species.ManateeCalf]) this.warmed.add(s);
     const assets = this.assets;
     const holder = new THREE.Group();
     for (const s of todo) {
@@ -106,12 +150,28 @@ export class SeaLife {
       await this.animations(look.model, this.lod(look));
       if (model) holder.add(model);
     }
-    if (todo.includes(Species.Manatee)) holder.add(createManatee(3).root);
     holder.traverse((o) => { o.frustumCulled = false; });
     if (this.disposed) return;
     await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('sea life warm-up failed', e));
     releaseClone(holder);
     holder.clear();
+    if (todo.some(isManatee)) {
+      // The herd's pipeline, with the real body and one instance so it has something to compile; drawn for real from
+      // the next update.
+      await this.loadBody();
+      if (this.disposed) return;
+      const shown = this.herd.drawn;
+      if (!shown) {
+        this.herd.begin();
+        this.herd.add({ ...POSE, matrix: POSE.matrix.makeTranslation(0, -1000, 0) });
+        this.herd.end();
+      }
+      await renderer.compileAsync(this.herd.mesh, camera, scene).catch((e: unknown) => console.warn('manatee warm-up failed', e));
+      if (!shown && !this.herd.drawn) {
+        this.herd.begin();
+        this.herd.end();
+      }
+    }
   }
 
   /** `species` has been (or is being) warmed up. */
@@ -143,15 +203,16 @@ export class SeaLife {
     root.add(body);
     root.rotation.order = 'YXZ';
     this.group.add(root);
-    const view: View = { id: a.id, species: a.species, root, body, mixer: null, swim: null, bite: null, manatee: null, loading: true, speed: 0, last: null, phase: a.phase, roll: 0, jaw: 0, stroke: a.id };
+    const view: View = { id: a.id, species: a.species, root, body, mixer: null, swim: null, bite: null, herd: false, loading: true, speed: 0, last: null, phase: a.phase, roll: 0, jaw: 0, stroke: a.id, nod: 0, surfaced: false };
     this.views.set(a.id, view);
     const length = SPECIES[a.species].length * marineScale(a.id);
     const look = LOOKS[a.species];
-    if (a.species === Species.Manatee || !look || !this.assets?.has(look.model)) {
-      // The manatee (and a stand-in for a missing model): built in code.
-      view.manatee = createManatee(a.species === Species.Manatee ? length : length * 0.9);
-      body.add(view.manatee.root);
+    if (isManatee(a.species) || !look || !this.assets?.has(look.model)) {
+      // Manatees (and a stand-in for a missing model) are drawn by the herd: the root only carries the pose.
+      this.group.remove(root);
+      view.herd = true;
       view.loading = false;
+      void this.loadBody();
       return view;
     }
     const lod = this.lod(look);
@@ -201,9 +262,11 @@ export class SeaLife {
     this.views.delete(id);
   }
 
-  update(animals: readonly MarineSnapshot[], camera: THREE.Camera, dt: number): void {
+  /** `tick` is the (fractional) tick being drawn, which times the manatees' strokes as the server does. */
+  update(animals: readonly MarineSnapshot[], camera: THREE.Camera, dt: number, tick?: number): void {
     camera.getWorldPosition(this.camPos);
     this.time += dt;
+    const seconds = tick !== undefined ? tick * TICK_DT : this.time;
     const near = animals
       .map((a) => ({ a, d: Math.hypot(a.x - this.camPos.x, a.y - this.camPos.y, a.z - this.camPos.z) }))
       .filter((e) => e.d < this.options.range)
@@ -211,14 +274,16 @@ export class SeaLife {
       .slice(0, this.options.count);
     const keep = new Set(near.map((e) => e.a.id));
     for (const id of [...this.views.keys()]) if (!keep.has(id)) this.remove(id);
+    this.herd.begin();
     for (const { a } of near) {
       const view = this.views.get(a.id) ?? this.create(a);
-      this.pose(view, a, dt);
+      this.pose(view, a, dt, seconds);
     }
+    this.herd.end();
     this.drawn = near.length;
   }
 
-  private pose(v: View, a: MarineSnapshot, dt: number): void {
+  private pose(v: View, a: MarineSnapshot, dt: number, seconds: number): void {
     const p = v.root.position;
     p.set(a.x, a.y, a.z);
     if (v.last && dt > 0) {
@@ -259,9 +324,48 @@ export class SeaLife {
         v.bite.setEffectiveWeight(v.jaw);
       }
       v.mixer.update(dt);
-    } else if (v.manatee) {
-      v.stroke += dt * (dead ? 0 : 1.5 + 2.5 * effort);
-      strokeManatee(v.manatee, v.stroke, effort);
+    } else if (v.herd) this.drawHerd(v, a, dt, seconds, effort);
+  }
+
+  /** A manatee (or stand-in) into the herd: its tail stroke, head dip and body frame, and a splash when it breathes. */
+  private drawHerd(v: View, a: MarineSnapshot, dt: number, seconds: number, effort: number): void {
+    const dead = a.phase === MarinePhase.Dead;
+    const calf = a.species === Species.ManateeCalf;
+    let stroke = effort;
+    if (isManatee(a.species)) {
+      // The same stroke-and-glide rhythm the server swims it by; a calf beats harder and faster to keep up; a grazing
+      // one sculls gently; a breathing one gives the odd small beat to hold itself up.
+      const rhythm = manateeStroke(a.id, seconds);
+      stroke = dead ? 0 : a.phase === MarinePhase.Graze ? 0.12 : a.phase === MarinePhase.Breathe ? 0.25 * rhythm : calf ? Math.max(rhythm, Math.min(1, v.speed / 0.8)) : rhythm;
+    }
+    // A beat takes about two seconds for an adult, faster for a calf; the idle sway runs on slowly while gliding.
+    v.stroke += dt * (dead ? 0 : (calf ? 4.2 : 3) * (0.25 + 0.75 * stroke));
+    const grazing = a.phase === MarinePhase.Graze && !calf;
+    // Cropping seagrass: head down, working at it.
+    const nodTo = grazing ? 0.75 + 0.25 * Math.sin(this.time * 2.3 + a.id) : 0;
+    v.nod += (nodTo - v.nod) * Math.min(1, dt * 2);
+    const length = SPECIES[a.species].length * marineScale(a.id) * (isManatee(a.species) ? 1 : 0.9);
+    // Calves are chubbier for their length.
+    const girth = calf ? 1.1 : 0.96 + seedOf(a.id) * 0.08;
+    v.root.updateMatrix();
+    BODY.copy(v.root.matrix);
+    SIZE.makeScale(length * girth, length * girth, length);
+    POSE.matrix.multiplyMatrices(BODY, SIZE);
+    POSE.stroke = v.stroke;
+    POSE.effort = stroke;
+    POSE.nod = v.nod;
+    POSE.seed = seedOf(a.id);
+    this.herd.add(POSE);
+    // The nostrils at the tip of the nose break the surface: a little splash.
+    if (isManatee(a.species)) {
+      const half = length / 2;
+      const noseY = a.y + Math.sin(a.pitch) * half + 0.12 * half;
+      const up = a.phase === MarinePhase.Breathe && noseY > WATER_LEVEL - 0.06;
+      if (up && !v.surfaced) {
+        const reach = Math.cos(a.pitch) * half * 0.95;
+        this.onBreath?.(a.x - Math.sin(a.yaw) * reach, a.z - Math.cos(a.yaw) * reach, calf ? 0.25 : 0.45);
+      }
+      v.surfaced = up;
     }
   }
 
@@ -290,6 +394,6 @@ export class SeaLife {
   dispose(): void {
     this.disposed = true;
     for (const id of [...this.views.keys()]) this.remove(id);
-    disposeManatees();
+    this.herd.dispose();
   }
 }

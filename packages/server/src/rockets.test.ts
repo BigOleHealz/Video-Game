@@ -14,6 +14,8 @@ import {
   createVehicle,
   initPhysics,
   isDead,
+  openWater,
+  WATER_LEVEL,
   MAX_HEALTH,
   MAX_ROCKETS,
   ROCKET_LIFE_TICKS,
@@ -385,5 +387,31 @@ describe('a rocket into a car', () => {
       expect(first[face] ?? 0, summary).toBeGreaterThan(2);
       expect(final[face] ?? 0, summary).toBeGreaterThan(3);
     }
+  });
+});
+
+describe('rockets at the waterline', () => {
+  /** A point of open bay, found by search. */
+  function bay(): { x: number; z: number } {
+    for (let x = -2500; x <= 2500; x += 20) for (let z = -2500; z <= 2500; z += 20) if (openWater(CITY.lands, x, z, 6, 15)) return { x, z };
+    throw new Error('no open water');
+  }
+
+  it('plunges in and goes off under the surface, not at it', () => {
+    const room = new Room(CITY, { police: false, cruisers: false });
+    const a = room.addPlayer();
+    const { x, z } = bay();
+    room.step();
+    const d = Math.SQRT1_2;
+    // 8 m up, 45 degrees down: crosses the surface after 8 m of flight.
+    (room.combat as unknown as { addRocket(r: unknown, t: number): void }).addRocket({ id: 0, shooter: a.id, x, y: WATER_LEVEL + 8, z, dx: 0, dy: -d, dz: -d, tick: room.tick }, room.tick);
+    room.combat.takeBlasts();
+    const found: { y: number }[] = [];
+    for (let i = 0; i < 60 && !found.length; i++) {
+      room.step();
+      found.push(...room.combat.takeBlasts());
+    }
+    expect(found).toHaveLength(1);
+    expect(found[0]!.y).toBeLessThan(WATER_LEVEL - 3);
   });
 });
