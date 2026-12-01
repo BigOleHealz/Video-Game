@@ -1,6 +1,5 @@
 import * as THREE from 'three/webgpu';
 import { createRng, paneLevel, PANES, Pane, SHATTERED, toCarFrame, traceCar, type CarCabin, type Ray, type ShotEvent } from '@game/shared';
-import { color, dot, float, floor, hash, instanceIndex, normalView, positionViewDirection, pow, saturate, step, time } from 'three/tsl';
 import type { CarPose } from './car-fleet';
 import type { QualityTier } from './quality';
 
@@ -22,9 +21,9 @@ export interface CarGlassFx {
 }
 
 export const CAR_GLASS_FX: Record<QualityTier, CarGlassFx> = {
-  low: { marks: 48, shards: 36, maxShards: 260, life: 10 },
-  medium: { marks: 96, shards: 64, maxShards: 640, life: 16 },
-  high: { marks: 160, shards: 96, maxShards: 1200, life: 24 },
+  low: { marks: 48, shards: 14, maxShards: 84, life: 8 },
+  medium: { marks: 96, shards: 24, maxShards: 192, life: 12 },
+  high: { marks: 160, shards: 30, maxShards: 300, life: 16 },
 };
 
 /** A bullet hole's star, and a spider web's span (m across). */
@@ -34,6 +33,41 @@ const BLOOD_SIZE = 0.5;
 /** Marks sit this far off the glass (out for cracks, in for blood), so they don't fight it for depth. */
 const LIFT = 0.012;
 const GRAVITY = 9.8;
+const UP = new THREE.Vector3(0, 1, 0);
+/** Height of the road's surface over a car's ground point (asphalt is laid 2 cm proud of the ground). */
+const ROAD_TOP = 0.022;
+/** Tempered glass in the road reads as a pale green-grey fleck: lit by the sun or a street light, never by itself. */
+export const PEBBLE_COLOR = 0x8ea5a1;
+
+/**
+ * One tempered-glass nugget, 1 across: a flat, irregular six-sided chip about 0.4 thick with faceted (unsmoothed) faces,
+ * lying on its face at rest. Seeded, so every client draws the same chip.
+ */
+export function pebbleGeometry(): THREE.BufferGeometry {
+  const rng = createRng(4127);
+  const rim: [number, number][] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + (rng.next() - 0.5) * 0.6;
+    const r = 0.38 + rng.next() * 0.14;
+    rim.push([Math.cos(a) * r, Math.sin(a) * r * 0.85]);
+  }
+  const h = 0.2;
+  const pos: number[] = [];
+  const tri = (a: number[], b: number[], c: number[]) => pos.push(...a, ...b, ...c);
+  for (let i = 0; i < 6; i++) {
+    const [ax, az] = rim[i]!;
+    const [bx, bz] = rim[(i + 1) % 6]!;
+    // Top (slightly domed so it catches light at more angles), bottom, and the edge.
+    tri([0, h * 1.25, 0], [bx, h, bz], [ax, h, az]);
+    tri([0, -h, 0], [ax, -h, az], [bx, -h, bz]);
+    tri([ax, h, az], [bx, h, bz], [bx, -h, bz]);
+    tri([ax, h, az], [bx, -h, bz], [ax, -h, az]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
 
 /** A point on a pane in the car's frame (`u` across it, `v` up it, both 0..1), and the pane's outward normal. */
 export function panePoint(c: CarCabin, pane: number, u: number, v: number): { p: [number, number, number]; n: [number, number, number] } {
@@ -89,6 +123,8 @@ interface Pebble {
   spin: number;
   angle: number;
   s: number;
+  /** Which way it lies once it's down. */
+  yaw: number;
   age: number;
   resting: boolean;
 }
@@ -261,15 +297,10 @@ export class CarGlassView {
     this.holes = decal(crackTexture(11, false), 'car-glass:holes', true);
     this.webs = decal(crackTexture(23, true), 'car-glass:webs', true);
     this.bloodMesh = decal(bloodTexture(5), 'car-glass:blood', false);
-    // Tempered glass breaks into small cubes, not slivers.
-    // Tempered glass breaks into chunky cubes. Each one glints: a facet turned to the eye flashes, and the bed of them on
-    // the road twinkles as the view moves (a few at a time, from a hash of the pebble and the moment).
-    const pebble = new THREE.BoxGeometry(1, 0.55, 0.85);
-    // The body is dark and green-edged like the thickness of a pane; the light is in the glints.
-    const pebbleMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x5f7d7c, roughness: 0.05, metalness: 0.6 });
-    const facing = pow(saturate(dot(normalView, positionViewDirection)), float(24));
-    const twinkle = step(float(0.82), hash(float(instanceIndex).mul(7.31).add(floor(time.mul(5)))));
-    pebbleMaterial.emissiveNode = color(0xf2fbff).mul(facing.mul(1.4).add(twinkle.mul(1.3)));
+    // Tempered glass breaks into small, flat, irregular nuggets. Nothing on them is self-lit: the glints come from the
+    // sun and the street lights on a smooth, glassy surface, so at night they're dark specks with the odd sparkle.
+    const pebble = pebbleGeometry();
+    const pebbleMaterial = new THREE.MeshStandardNodeMaterial({ color: PEBBLE_COLOR, roughness: 0.12, metalness: 0.15 });
     pebbleMaterial.name = 'car-glass-pebble';
     this.owned.push(pebble, pebbleMaterial);
     this.pebbleMesh = new THREE.InstancedMesh(pebble, pebbleMaterial, this.fx.maxShards);
@@ -420,11 +451,13 @@ export class CarGlassView {
         vx: nx * out + (r() - 0.5) * 0.8,
         vy: r() * 1.2,
         vz: nz * out + (r() - 0.5) * 0.8,
-        floor: car.y + (out < 0 ? Math.min(c.belt - 0.35, at.p[1] - 0.2) : 0.012),
+        // Road asphalt sits 2 cm over the ground (block-view.ts): the chip lies on it, not in it.
+        floor: car.y + (out < 0 ? Math.min(c.belt - 0.35, at.p[1] - 0.2) : ROAD_TOP),
         spin: (r() - 0.5) * 30,
         angle: r() * Math.PI * 2,
-        // Most a centimetre or two, a few bigger clumps that hold together.
-        s: r() < 0.15 ? 0.05 + r() * 0.04 : 0.02 + r() * 0.025,
+        // Most a centimetre or two, a few clumps that hold together.
+        s: r() < 0.1 ? 0.03 + r() * 0.015 : 0.014 + r() * 0.01,
+        yaw: r() * Math.PI * 2,
         age: 0,
         resting: false,
       };
@@ -464,21 +497,31 @@ export class CarGlassView {
     if (!this.pebbles.length) return;
     const d = this.dummy;
     let n = 0;
+    let changed = false;
     for (const s of this.pebbles) {
       if (s.age < 0) continue;
       s.age += dt;
       if (s.age > this.fx.life) {
         s.age = -1;
+        changed = true;
         continue;
       }
+      // A pebble lying still and not yet fading needs no new matrix (unless the list shifted under it).
+      if (s.resting && s.age < this.fx.life - 1 && !changed) {
+        n++;
+        continue;
+      }
+      changed = true;
       if (!s.resting) {
         s.vy -= GRAVITY * dt;
         s.x += s.vx * dt;
         s.y += s.vy * dt;
         s.z += s.vz * dt;
         s.angle += s.spin * dt;
-        if (s.y <= s.floor) {
-          s.y = s.floor;
+        // The chip's underside on the floor (it's 0.4 of its width thick).
+        const rest = s.floor + s.s * 0.2;
+        if (s.y <= rest) {
+          s.y = rest;
           if (Math.abs(s.vy) > 1.5) {
             s.vy *= -0.25;
             s.vx *= 0.35;
@@ -488,13 +531,15 @@ export class CarGlassView {
         }
       }
       d.position.set(s.x, s.y, s.z);
-      d.quaternion.setFromAxisAngle(this.axis, s.angle);
+      // Tumbling in the air; flat on its face once it's down.
+      if (s.resting) d.quaternion.setFromAxisAngle(UP, s.yaw);
+      else d.quaternion.setFromAxisAngle(this.axis, s.angle);
       d.scale.setScalar(s.s * Math.min(1, this.fx.life - s.age));
       d.updateMatrix();
       this.pebbleMesh.setMatrixAt(n++, d.matrix);
     }
     this.pebbleMesh.count = n;
-    this.pebbleMesh.instanceMatrix.needsUpdate = true;
+    if (changed) this.pebbleMesh.instanceMatrix.needsUpdate = true;
     if (n === 0) {
       this.pebbles.length = 0;
       this.nextPebble = 0;
