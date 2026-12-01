@@ -827,6 +827,7 @@ export class Room {
       ...(v.glass ? { glass: v.glass } : {}),
       ...(v.slumped ? { slumped: true } : {}),
       ...(isTank(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
+      ...(v.flares !== undefined ? { flares: v.flares } : {}),
     }));
   }
 }
