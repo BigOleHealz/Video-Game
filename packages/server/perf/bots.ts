@@ -33,9 +33,6 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
   /** When the car last made way, and until when it is backing out of a jam. */
   let movingAt = performance.now() / 1000;
   let reverseUntil = 0;
-  /** Where the car was when it last made way: pinned against a car, its wheels can spin with the speed still high. */
-  let lastX = 0;
-  let lastZ = 0;
   ws.on('message', (data: ArrayBuffer) => {
     const m = decode(data);
     if (m.type === MessageType.Hello) id = m.playerId;
@@ -61,14 +58,9 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
       if (phase === 'drive') {
         // Positive steer turns right (yaw decreases). Ease off the throttle in tight turns.
         const err = Math.atan2(Math.sin(want - me.yaw), Math.cos(want - me.yaw));
-        // Nose to nose with traffic that is waiting on us, a driver backs off and tries again. Stuck is judged by where the
-        // car is, not its speed: pinned against a car, the wheels can spin with the speed still high (a soak run, PR #281).
-        const moved = Math.hypot(me.x - lastX, me.z - lastZ) > 1;
-        if (moved) {
-          lastX = me.x;
-          lastZ = me.z;
-        }
-        if (moved || t < reverseUntil) movingAt = t;
+        // Nose to nose with traffic that is waiting on us, a driver backs off and tries again.
+        const speed = Math.abs(last.vehicles.find((v) => v.id === me.vehicle)?.speed ?? 0);
+        if (speed > 2 || t < reverseUntil) movingAt = t;
         if (t - movingAt > 2) reverseUntil = t + 1.2;
         if (t < reverseUntil) input = { seq: ++seq, moveX: Math.max(-1, Math.min(1, err * 2)), moveZ: 1, yaw: 0, buttons: 0 };
         else input = { seq: ++seq, moveX: Math.max(-1, Math.min(1, -err * 2)), moveZ: Math.abs(err) > 0.4 ? -0.3 : -1, yaw: 0, buttons: 0 };
