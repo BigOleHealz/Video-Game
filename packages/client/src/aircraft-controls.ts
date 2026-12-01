@@ -1,3 +1,5 @@
+import { ROTATE_SPEED } from '@game/shared';
+
 /**
  * The military aircraft's controls on screen: a key card when the pilot boards (H shows it again) and a small weapon
  * readout that stays up while flying. DOM only; one dispose().
@@ -7,7 +9,7 @@ export type AircraftKind = 'apache' | 'blackhawk' | 'f35';
 
 export interface AircraftWeapon {
   /** The button that fires it. */
-  key: 'LMB' | 'RMB';
+  key: 'LMB' | 'RMB' | 'X';
   name: string;
 }
 
@@ -19,23 +21,28 @@ export interface ControlsCard {
   note: string;
 }
 
+/** Every aircraft carries flares (shared flares.ts): X drops a salvo, and the readout counts what's left. */
+const FLARE_ROW = ['X', 'Drop flares: they pull a locked missile off you. Refilled on the ground'] as const;
+const FLARES: AircraftWeapon = { key: 'X', name: 'FLARES' };
+
 /** What each aircraft's card lists. Pure, for tests. */
 export function controlsFor(kind: AircraftKind, hover = false): ControlsCard {
   if (kind === 'f35') {
     return {
       title: 'F-35B',
       rows: [
-        ['W / S', 'Throttle up / down'],
+        ['W / S', 'Throttle up / down (S at idle brakes on the runway)'],
         ['Mouse', 'Steer: moves left/right and up/down (climb and dive)'],
         ['Q', 'Switch hover (nozzle down) and wing flight'],
-        ['Space / C', 'Climb / descend while hovering'],
+        ['Space / C', 'Climb / descend (on the runway, Space lifts the nose)'],
         ['R', 'Landing gear up / down'],
         ['LMB', 'Fire cannon (hold)'],
         ['RMB', 'Fire missile. Keep the crosshair on a target about a second to lock it'],
+        FLARE_ROW,
         ['E', 'Leave'],
       ],
-      weapons: [{ key: 'LMB', name: 'CANNON' }, { key: 'RMB', name: 'MISSILE' }],
-      note: hover ? 'Hovering: press Q to fly on the wings' : 'Both weapons are always ready; there is no weapon switch.',
+      weapons: [{ key: 'LMB', name: 'CANNON' }, { key: 'RMB', name: 'MISSILE' }, FLARES],
+      note: hover ? 'Hovering: press Q to fly on the wings.' : `Runway take-off: full throttle, then pull the mouse back (or hold Space) at ${Math.round(ROTATE_SPEED * 3.6)} km/h.`,
     };
   }
   const base: [string, string][] = [
@@ -46,12 +53,12 @@ export function controlsFor(kind: AircraftKind, hover = false): ControlsCard {
     ['C', 'Descend'],
   ];
   if (kind === 'blackhawk') {
-    return { title: 'BLACK HAWK', rows: [...base, ['E', 'Leave']], weapons: [], note: 'This helicopter carries no weapons.' };
+    return { title: 'BLACK HAWK', rows: [...base, FLARE_ROW, ['E', 'Leave']], weapons: [FLARES], note: 'This helicopter carries no weapons, only flares.' };
   }
   return {
     title: 'AH-64 APACHE',
-    rows: [...base, ['LMB', 'Fire the chain gun (hold). It aims where you look'], ['RMB', 'Fire rockets (hold)'], ['E', 'Leave']],
-    weapons: [{ key: 'LMB', name: 'CHAIN GUN' }, { key: 'RMB', name: 'ROCKETS' }],
+    rows: [...base, ['LMB', 'Fire the chain gun (hold). It aims where you look'], ['RMB', 'Fire rockets (hold)'], FLARE_ROW, ['E', 'Leave']],
+    weapons: [{ key: 'LMB', name: 'CHAIN GUN' }, { key: 'RMB', name: 'ROCKETS' }, FLARES],
     note: 'Both weapons are always ready; there is no weapon switch.',
   };
 }
@@ -70,7 +77,7 @@ const CSS = `
 .ac-wpn div b{font-size:10px;padding:1px 5px;border-radius:3px;background:rgba(255,255,255,.85);color:#111;text-shadow:none}
 .ac-wpn div i{margin-left:auto;font-style:normal;opacity:.7}
 .ac-wpn div.fire{border-color:#ffb02a;background:rgba(80,50,0,.55)}.ac-wpn div.lock{border-color:#ff3b30;color:#ff7a70}
-.ac-hint{position:fixed;right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 96px);font-size:10px;letter-spacing:.1em;opacity:.65;display:none}
+.ac-hint{position:fixed;right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 128px);font-size:10px;letter-spacing:.1em;opacity:.65;display:none}
 @media (pointer:coarse){.ac-card,.ac-hint{display:none!important}.ac-wpn{right:50%;transform:translateX(50%);bottom:auto;top:calc(env(safe-area-inset-top) + 14px);flex-direction:row;min-width:0}}
 `;
 
@@ -82,6 +89,8 @@ export interface AircraftPanelState {
   rockets: boolean;
   /** The F-35's seeker: 0 none, 1 acquiring, 2 locked. */
   lock: number;
+  /** Flares left. */
+  flares: number;
 }
 
 const SHOW_MS = 14000;
@@ -134,8 +143,8 @@ export class AircraftPanel {
       this.pinned = false;
       this.hideAt = now + SHOW_MS;
       this.card.classList.remove('fade');
-      this.card.innerHTML = `<h4>${card.title} · CONTROLS</h4>${card.rows.map(([k, w]) => `<div class="r${k === 'LMB' || k === 'RMB' ? ' w' : ''}"><b>${k}</b><span>${w}</span></div>`).join('')}<p>${card.note} H hides this.</p>`;
-      this.wpn.innerHTML = card.weapons.length ? card.weapons.map((w) => `<div data-k="${w.key}"><b>${w.key}</b>${w.name}<i>∞</i></div>`).join('') : '<div><b>—</b>UNARMED</div>';
+      this.card.innerHTML = `<h4>${card.title} · CONTROLS</h4>${card.rows.map(([k, w]) => `<div class="r${k === 'LMB' || k === 'RMB' || k === 'X' ? ' w' : ''}"><b>${k}</b><span>${w}</span></div>`).join('')}<p>${card.note} H hides this.</p>`;
+      this.wpn.innerHTML = card.weapons.map((w) => `<div data-k="${w.key}"><b>${w.key}</b>${w.name}<i>∞</i></div>`).join('');
       this.card.classList.add('on');
       this.wpn.classList.add('on');
       this.hint.style.display = 'block';
@@ -148,15 +157,15 @@ export class AircraftPanel {
         this.card.classList.add('fade');
       }
     }
-    const key = `${s.gun}${s.rockets}${s.lock}`;
+    const key = `${s.gun}${s.rockets}${s.lock}${s.flares}`;
     if (key !== this.wpnKey) {
       this.wpnKey = key;
       for (const el of this.wpn.querySelectorAll<HTMLElement>('div[data-k]')) {
         const k = el.dataset.k;
-        el.classList.toggle('fire', k === 'LMB' ? s.gun : s.rockets);
-        el.classList.toggle('lock', k === 'RMB' && s.kind === 'f35' && s.lock === 2);
+        el.classList.toggle('fire', k === 'LMB' ? s.gun : k === 'RMB' ? s.rockets : false);
+        el.classList.toggle('lock', (k === 'RMB' && s.kind === 'f35' && s.lock === 2) || (k === 'X' && s.flares === 0));
         const tail = el.querySelector('i')!;
-        const t = k === 'RMB' && s.kind === 'f35' ? (s.lock === 2 ? 'LOCKED' : s.lock === 1 ? 'SEEKING' : '∞') : '∞';
+        const t = k === 'X' ? String(s.flares) : k === 'RMB' && s.kind === 'f35' ? (s.lock === 2 ? 'LOCKED' : s.lock === 1 ? 'SEEKING' : '∞') : '∞';
         if (tail.textContent !== t) tail.textContent = t;
       }
     }
