@@ -19,6 +19,7 @@ import {
   type Ray,
   type Rng,
   type Simulation,
+  type Land,
 } from '@game/shared';
 
 /**
@@ -202,10 +203,10 @@ export class Marine {
     return { x: (b.west + b.east) / 2, z: b.north + 10 };
   }
 
-  /** A point just off a seawall, in the shallow shelf where manatees graze. */
-  private shorePoint(): { x: number; z: number } {
+  /** A point just off a seawall, in the shallow shelf where manatees graze: off any land, or one of `from`. */
+  private shorePoint(from: readonly Land[] = this.lands): { x: number; z: number } {
     for (let i = 0; i < 400; i++) {
-      const land = this.lands[this.rng.int(0, this.lands.length)];
+      const land = from[this.rng.int(0, from.length)];
       if (!land || land.kind === 'bridge') continue;
       const side = this.rng.int(0, 4);
       const off = 6 + this.rng.next() * 6;
@@ -217,11 +218,16 @@ export class Marine {
     return this.deepPoint(4, 2);
   }
 
-  /** Of a dozen shore points, the one closest to `at`. */
+  /**
+   * Of two dozen shore points off the three lands nearest `at`, the one closest to it. Drawn from the nearest lands
+   * only, so adding a dock or an island elsewhere in the bay doesn't send this manatee away from the spawn.
+   */
   private shorePointNear(at: { x: number; z: number }): { x: number; z: number } {
-    let best = this.shorePoint();
-    for (let i = 0; i < 11; i++) {
-      const p = this.shorePoint();
+    const gap = (l: Land) => Math.hypot(Math.max(l.west - at.x, 0, at.x - l.east), Math.max(l.north - at.z, 0, at.z - l.south));
+    const near = this.lands.filter((l) => l.kind !== 'bridge').sort((a, b) => gap(a) - gap(b)).slice(0, 3);
+    let best = this.shorePoint(near);
+    for (let i = 0; i < 23; i++) {
+      const p = this.shorePoint(near);
       if (Math.hypot(p.x - at.x, p.z - at.z) < Math.hypot(best.x - at.x, best.z - at.z)) best = p;
     }
     return best;
