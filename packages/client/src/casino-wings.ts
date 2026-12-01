@@ -5,7 +5,6 @@ import {
   FAN_HALL_BAR,
   FAN_HALL_LOUNGES,
   SUPPER_BOOTHS,
-  SUPPER_CHAIR_REACH,
   SUPPER_PIANO,
   SUPPER_TABLES,
   WINGS_DIVIDER,
@@ -605,16 +604,7 @@ export class CasinoWings {
         })
         .catch((e: unknown) => console.warn(`${id} failed to load`, e));
     };
-    // Supper Club: four leather tub chairs round each free table, facing it.
-    const chairs: Placement[] = [];
-    for (const t of SUPPER_TABLES) {
-      for (let i = 0; i < 4; i++) {
-        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-        const d = t.r + SUPPER_CHAIR_REACH * 0.62;
-        chairs.push({ x: t.x + Math.cos(a) * d, z: t.z + Math.sin(a) * d, yaw: Math.atan2(-Math.cos(a), -Math.sin(a)) });
-      }
-    }
-    add('props/casino/supper-tub-chair', chairs, { height: 0.78, turn: CHAIR_TURN });
+    // (The Supper Club's tub chairs and the Fan Hall's bar stools are loose seats: client/src/seats-view.ts.)
     // A bottle and glass on every table.
     const wine: Placement[] = [...SUPPER_TABLES.map((t) => ({ x: t.x + 0.22, y: 0.765, z: t.z - 0.18, yaw: 0.6 })), ...SUPPER_BOOTHS.map((t) => ({ x: t.x - 0.25, y: 0.765, z: t.z + 0.05, yaw: 2.2 }))];
     add('props/casino/wine-bottle-glass', wine, { height: 0.31 });
@@ -626,10 +616,6 @@ export class CasinoWings {
     add('props/estate/plant-potted', [{ x: EAST - 0.6, z: SUP_S - 0.6 }, { x: WEST + 0.6, z: SUP_S - 0.6 }], { height: 1.5 });
 
     // Fan Hall: stools along the bar, two lounge groups, lamps and chandeliers.
-    const bar = FAN_HALL_BAR;
-    const stools: Placement[] = [];
-    for (let i = 0; i < 8; i++) stools.push({ x: bar.x - 5.25 + i * 1.5, z: bar.z + bar.hz + 0.62, yaw: Math.PI });
-    add('props/casino/bar-stool-leather', stools, { height: 1.0, turn: STOOL_TURN });
     const sofasGreen: Placement[] = [];
     const sofasRed: Placement[] = [];
     const armchairs: Placement[] = [];
@@ -690,8 +676,6 @@ export function glowTexture(): THREE.CanvasTexture {
 }
 
 /** Turns that bring each library model's front round to +Z (measured from the models). */
-const CHAIR_TURN = 0;
-const STOOL_TURN = 0;
 const SOFA_TURN = 0;
 const ARMCHAIR_TURN = -Math.PI / 2;
 const PIANO_YAW = 0;

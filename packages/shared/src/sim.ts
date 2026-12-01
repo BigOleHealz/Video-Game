@@ -503,7 +503,7 @@ export class Simulation {
       this.vehicles.set(v.id, shaped(VEHICLE_FIELDS, v));
       if (isAircraft(v)) {
         const spec = aircraftSpec(v);
-        this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
+        this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre, spec.walkHalfWidth);
       } else if (isBoat(v)) {
         const spec = boatSpec(v);
         this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
