@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { VehicleModel } from '@game/shared';
 import { reach, riderRig } from './ride-pose';
-import { aimBone, fitToRoof, turnBone } from './seated-pose';
+import { aimBone, fitToRoof, leanSpine } from './seated-pose';
 
 /**
  * Players at the controls of a vehicle: where their body sits in the vehicle's frame (forward -Z, y up), what their
@@ -148,7 +148,7 @@ export function seatAvatar(avatar: THREE.Object3D, seat: Seat, matrix: THREE.Mat
   // The vehicle's right and forward in the world, for the poles.
   const right = v.side.set(1, 0, 0).applyQuaternion(v.q);
   const forward = v.axis.set(0, 0, -1).applyQuaternion(v.q);
-  if (seat.lean) leanSpine(rig.spine, right, seat.lean);
+  if (seat.lean) leanSpine(rig.spine, right, -seat.lean);
   if (seat.kind === SeatKind.Straddle && seat.feet) {
     for (const side of [-1, 1] as const) {
       const leg = rig.legs[side > 0 ? 'R' : 'L'];
@@ -174,19 +174,6 @@ export function seatAvatar(avatar: THREE.Object3D, seat: Seat, matrix: THREE.Mat
       aimBone(arm[2], finger.getWorldPosition(v.head), v.pole);
     }
   }
-}
-
-/**
- * Leans the spine forward over the clip's pose. The mixer only writes a bone when the clip's value changes, so on a
- * held pose the spine still carries last frame's lean: start again from the clip's own rotation then, or the lean
- * would add up frame on frame until the rider lay on the bars.
- */
-function leanSpine(spine: THREE.Object3D, right: THREE.Vector3, lean: number): void {
-  const ud = spine.userData as { clipQ?: THREE.Quaternion; leanQ?: THREE.Quaternion };
-  if (ud.leanQ && ud.clipQ && spine.quaternion.equals(ud.leanQ)) spine.quaternion.copy(ud.clipQ);
-  ud.clipQ = (ud.clipQ ?? new THREE.Quaternion()).copy(spine.quaternion);
-  turnBone(spine, right, -lean);
-  ud.leanQ = (ud.leanQ ?? new THREE.Quaternion()).copy(spine.quaternion);
 }
 
 /** Puts an avatar back to standing after it leaves a vehicle: upright and full size (its position and yaw are set each frame anyway). */

@@ -1,34 +1,42 @@
 import { TICK_HZ } from '../constants';
+import { KNOCKDOWN_TICKS } from '../combat';
+import { POLICE_LOOK } from '../net/codec';
 
 /**
- * Zombie Survival: co-op waves on Harbor Key, solo-capable. Pure and deterministic (the clock is the server tick),
- * so the server owns one `ZombieWaves` per room and tests drive it with plain numbers.
+ * Zombie Survival: co-op waves in a living city. Pure and deterministic (the clock is the server tick), so the server
+ * owns one `ZombieWaves` per room and tests drive it with plain numbers.
  *
- * It is played in Zombie Survival rooms, where everyone takes part: the first player in starts a short countdown, then
- * waves of the infected come for everyone. A few police officers fight on the players' side (no wanted level in these
- * rooms); the infected go for them too, and one who falls is replaced after a while. A wave ends when the last one is down, there is a breather, and the next is bigger. The
- * game is over when every player who joined is down or gone. Zombies ride the pedestrian snapshot (their `look`
- * is ZOMBIE_LOOK or more), so there is no per-zombie wire format.
+ * It is played in Zombie Survival rooms, which are Free Roam with an outbreak: pedestrians, traffic and the police go
+ * about their business, and the wanted level works as usual, except that fighting the infected is never a crime. The
+ * first player in starts a short countdown, then waves of the infected come. They go for anyone near them (players,
+ * pedestrians, officers), and a pedestrian or officer they bite falls and rises as one of them; a player they kill
+ * rises as one where they fell. Police fight the infected: a few officers on outbreak duty patrol near the players,
+ * and any officer on the street shoots one that comes close. A wave ends when the last one is down, there is a
+ * breather, and the next is bigger. The game is over when every player who joined is down or gone. Zombies ride the
+ * pedestrian snapshot (their `look` is ZOMBIE_LOOK or more), so there is no per-zombie wire format.
  */
 
 /** Zombie ids: clear of players, traffic, patrol boats and helicopters (people share one id space on the wire). */
 export const ZOMBIE_ID_BASE = 0xea00;
 export const ZOMBIE_ID_END = 0xef00;
-/** Allied officers in a zombie game: the ids between the infected's and the police's. */
+/** Officers on outbreak duty in a zombie game: the ids between the infected's and the police's. */
 export const ZOMBIE_ALLY_ID_BASE = ZOMBIE_ID_END;
 export const ZOMBIE_ALLY_ID_END = 0xf000;
 /** A snapshot `look` at or above this is an infected body (officers start at POLICE_LOOK = 128). */
 export const ZOMBIE_LOOK = 192;
 
 /**
- * What a snapshot `look` of ZOMBIE_LOOK and up says about an infected body: the low two bits pick which street body it
- * wears, and two flags ride above them (the wire has no per-zombie format, so the look carries what the client draws).
+ * A snapshot `look` of ZOMBIE_LOOK and up is an infected body, and what's above ZOMBIE_LOOK says which body it wears,
+ * so every client draws the same person (the one who was bitten, clothes and all): a street body (an index into the
+ * client's street cast, like a pedestrian's look) below ZOMBIE_POLICE_BODY, an officer's from it up. Crawling and
+ * biting ride in the snapshot's own flags (PedSnapshot.crawl and .bite).
  */
-export const ZOMBIE_LOOK_CRAWLING = 4;
-export const ZOMBIE_LOOK_BITING = 8;
-export const zombieLook = (id: number, crawling: boolean, biting: boolean): number => ZOMBIE_LOOK + (id & 3) + (crawling ? ZOMBIE_LOOK_CRAWLING : 0) + (biting ? ZOMBIE_LOOK_BITING : 0);
-export const isCrawlingLook = (look: number): boolean => look >= ZOMBIE_LOOK && ((look - ZOMBIE_LOOK) & ZOMBIE_LOOK_CRAWLING) !== 0;
-export const isBitingLook = (look: number): boolean => look >= ZOMBIE_LOOK && ((look - ZOMBIE_LOOK) & ZOMBIE_LOOK_BITING) !== 0;
+export const ZOMBIE_POLICE_BODY = 32;
+export const zombieLook = (body: number): number => ZOMBIE_LOOK + Math.max(0, Math.min(255 - ZOMBIE_LOOK, body));
+/** The body of an infected look (see zombieLook). */
+export const zombieBody = (look: number): number => look - ZOMBIE_LOOK;
+/** The infected body for someone who wore `look` (a pedestrian's street body, or POLICE_LOOK and up for an officer). */
+export const bodyFromLook = (look: number): number => (look >= POLICE_LOOK ? ZOMBIE_POLICE_BODY + (look - POLICE_LOOK) : look);
 
 /** The start marker, on the plaza crossing of Harbor Key's east avenue and middle street. */
 export const ZOMBIE_ZONE = { x: 30, z: -216, radius: 4 } as const;
@@ -57,7 +65,7 @@ export const ZOMBIE_OVER_TICKS = 10 * TICK_HZ;
 /** One to a few zombies come in per spawn, this often. */
 export const ZOMBIE_SPAWN_EVERY = Math.round(0.6 * TICK_HZ);
 export const ZOMBIE_BOARD_SIZE = 5;
-/** Officers on the players' side at once, while a game is on. */
+/** Officers on outbreak duty at once, while a game is on: they patrol near the players and hunt the infected. */
 export const ZOMBIE_ALLIES = 3;
 export const ZOMBIE_ALLY_HEALTH = 100;
 /** An officer who falls is replaced this long after, running in from up the street. */
@@ -68,6 +76,25 @@ export const ZOMBIE_ALLY_SHOT_TICKS = Math.round(1.2 * TICK_HZ);
 export const ZOMBIE_ALLY_DAMAGE = 15;
 /** The share of their shots that land. */
 export const ZOMBIE_ALLY_ACCURACY = 0.5;
+/**
+ * Never more than this many of the infected alive at once, counting the bitten who rose (the waves alone stop at
+ * ZOMBIE_MAX_ALIVE). At the cap a bite mauls instead of turning, so the outbreak can't outgrow the server.
+ */
+export const ZOMBIE_CAP = 32;
+/** One of the infected this far from every player is let go quietly (nobody can see it, and it costs a tick). */
+export const ZOMBIE_DESPAWN_FAR = 150;
+/** A zombie goes for a pedestrian or officer within this many metres when they're nearer than any player. */
+export const ZOMBIE_PREY_SENSE = 12;
+/** Bitten, someone lies this long before they rise as one of the infected (the client's get-up timing). */
+export const ZOMBIE_TURN_TICKS = KNOCKDOWN_TICKS;
+/** A player killed by the infected rises as one where they fell, as their body goes (when they respawn). */
+export const ZOMBIE_PLAYER_RISE_TICKS = 4 * TICK_HZ;
+/** Pedestrians this close to one of the infected run from it. */
+export const ZOMBIE_SCARE_RANGE = 9;
+/** Any police officer turns their gun on one of the infected within this range that they can see, before their suspect. */
+export const ZOMBIE_THREAT_RANGE = 12;
+/** Gunfire that hits nobody, with one of the infected this close to the shooter, is someone fighting them off: nobody phones it in. */
+export const ZOMBIE_CALM_RANGE = 30;
 /** Cash to each player still up when a wave is cleared, times the wave number. */
 export const ZOMBIE_WAVE_BONUS = 40;
 

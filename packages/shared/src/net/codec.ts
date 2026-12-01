@@ -89,7 +89,7 @@ export interface PlayerSnapshot {
   /** Rounds in the magazine. */
   ammo: number;
   reloading: boolean;
-  /** Weapons they carry, a bit per WEAPONS index (weaponBit). Left out when sending means the starting pair. */
+  /** Weapons they carry, a bit per WEAPONS index (weaponBit), 16 bits on the wire. Left out when sending means the starting set. */
   owned?: number;
   /** Knocked down: alive but on the ground, can't move or fire. */
   down: boolean;
@@ -199,6 +199,10 @@ export interface PedSnapshot {
   down: boolean;
   /** Cowering from danger: crouched where they stand, hands over their head. */
   cower?: boolean;
+  /** One of the infected with its legs gone, dragging itself along. */
+  crawl?: boolean;
+  /** One of the infected lunging to bite (from the lunge's start until it lands). */
+  bite?: boolean;
   /** Which body: an index into the client's street cast, or POLICE_LOOK and up for officers. */
   look: number;
 }
@@ -272,7 +276,7 @@ const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 2 + 1;
 const JACK_BYTES = 2 + 1;
 /** Stance in bits 0-1, its ticks left in bits 2-7. */
 const STANCE_BYTES = 1;
-const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 1 + SWIM_BYTES + JACK_BYTES + 1 + STANCE_BYTES;
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 2 + SWIM_BYTES + JACK_BYTES + 1 + STANCE_BYTES;
 /** Aim pitch on the wire: a signed byte at this many steps per radian (±1.57 rad fits; 1/80 rad is under a degree). */
 const AIM_SCALE = 80;
 const SWING_KINDS: readonly SwingKind[] = ['swing', 'person', 'vehicle'];
@@ -494,7 +498,7 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint8(o++, (Math.max(0, Math.min(7, wanted.stars)) & 7) | (HEAT_PHASES.indexOf(wanted.phase) << 3));
       view.setUint8(o++, Math.max(0, Math.min(255, wanted.escape)));
       view.setUint32(o, Math.max(0, Math.min(0xffffffff, Math.floor(p.cash ?? 0)))); o += 4;
-      view.setUint8(o++, (p.owned ?? STARTING_WEAPONS) & 0xff);
+      view.setUint16(o, (p.owned ?? STARTING_WEAPONS) & 0xffff); o += 2;
       o = writeSwim(view, o, p);
       view.setUint16(o, p.jack ?? 0); o += 2;
       view.setUint8(o++, Math.max(0, Math.min(255, p.jackTicks ?? 0)));
@@ -567,7 +571,7 @@ export function encode(message: Message): ArrayBuffer {
       // Health in the low 7 bits (rounded up, so a sliver never reads as dead), running in the top bit.
       view.setUint8(o++, Math.max(0, Math.min(127, Math.ceil(p.health))) | (p.running ? 0x80 : 0));
       view.setUint8(o++, p.look & 0xff);
-      view.setUint8(o++, (p.down ? 1 : 0) | (p.cower ? 2 : 0));
+      view.setUint8(o++, (p.down ? 1 : 0) | (p.cower ? 2 : 0) | (p.crawl ? 4 : 0) | (p.bite ? 8 : 0));
     }
     const drops = message.drops ?? [];
     if (drops.length > MAX_DROPS_PER_SNAPSHOT) throw new ProtocolError('too many cash drops in one snapshot');
@@ -713,7 +717,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const escape = view.getUint8(o++);
       const wanted: WantedView = { stars: heat & 7, phase: HEAT_PHASES[(heat >> 3) & 3]!, escape };
       const cash = view.getUint32(o); o += 4;
-      const owned = view.getUint8(o++);
+      const owned = view.getUint16(o); o += 2;
       const player: PlayerSnapshot = { id, x, y, z, vx, vz, yaw, vehicle, health, weapon: flags & 0x1f, ammo, reloading: (flags & 0x80) !== 0, down: (flags & 0x40) !== 0, wanted, cash, owned };
       const [next, riding] = readSwim(view, o, player);
       o = next;
@@ -831,7 +835,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const look = view.getUint8(o++);
       const state = view.getUint8(o++);
       const down = (state & 1) !== 0;
-      peds.push({ id, x, y: 0, z, yaw, health: bits & 0x7f, running: (bits & 0x80) !== 0, down, look, cower: (state & 2) !== 0 });
+      peds.push({ id, x, y: 0, z, yaw, health: bits & 0x7f, running: (bits & 0x80) !== 0, down, look, cower: (state & 2) !== 0, crawl: (state & 4) !== 0, bite: (state & 8) !== 0 });
     }
     need(1);
     const dropCount = view.getUint8(o++);

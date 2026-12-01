@@ -88,7 +88,7 @@ export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear'
 
 /** Crosshair, health, ammo, hit markers, a damage flash and the death screen. DOM only; one dispose(). */
 export class Hud {
-  /** Whether this room has police at all (Zombie Survival has none): without them there's no switch to offer. */
+  /** Whether this room has police at all (every mode has them today): without them there's no switch to offer. */
   police = true;
   private root = document.createElement('div');
   private style = document.createElement('style');

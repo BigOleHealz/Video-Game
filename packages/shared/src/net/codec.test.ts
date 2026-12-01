@@ -77,7 +77,7 @@ describe('codec', () => {
       { id: 2, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 0, wrecked: true, occupant: 7, police: true, siren: true, horn: true, fuel: 0 },
     ];
     const blasts = [{ x: -12.5, y: 0.75, z: 44.125 }];
-    const peds = [{ id: 1003, x: 6.5, y: 0, z: -2.25, yaw: 1.25, health: 39.5, running: true, down: true, look: 7 }, { id: 1004, x: -6.5, y: 0, z: 20, yaw: 0, health: 0, running: false, down: false, look: 0 }, { id: 1005, x: 1, y: 0, z: 1, yaw: 0, health: 40, running: false, down: false, look: 2, cower: true }];
+    const peds = [{ id: 1003, x: 6.5, y: 0, z: -2.25, yaw: 1.25, health: 39.5, running: true, down: true, look: 7 }, { id: 1004, x: -6.5, y: 0, z: 20, yaw: 0, health: 0, running: false, down: false, look: 0 }, { id: 1005, x: 1, y: 0, z: 1, yaw: 0, health: 40, running: false, down: false, look: 2, cower: true }, { id: 1006, x: 2, y: 0, z: 2, yaw: 0, health: 30, running: false, down: false, look: 230, crawl: true, bite: true }];
     const swings = [{ attacker: 3, kind: 'swing' as const, target: 0 }, { attacker: 3, kind: 'person' as const, target: 1003 }, { attacker: 4, kind: 'vehicle' as const, target: 2 }];
     const pickups = [{ id: 1, weapon: 3, x: 6.5, y: 0, z: 44 }, { id: 1001, weapon: 2, x: -12.25, y: 0.5, z: 7.75 }];
     const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds, drops: [{ id: 65535, x: -3.25, y: 0, z: 12.5 }], swings, pickups, helis: [{ id: 0xe901, x: -40.5, y: 36.25, z: 12.75, yaw: 2.5, pitch: 0.12, roll: -0.2, health: 377, light: 3, down: false }, { id: 0xe902, x: 1, y: 0, z: 2, yaw: -0.5, pitch: 0, roll: 0.3, health: 0, light: 0, down: true }], treasures: [{ id: 513, kind: 2, x: 140.5, y: -7.25, z: -310 }], glass: [0, 65537, 32 * 65536 + 4095] }));
@@ -136,7 +136,8 @@ describe('codec', () => {
     expect(decoded.peds[0]).toMatchObject({ id: 1003, x: 6.5, z: -2.25, health: 40, running: true, down: true, look: 7 });
     expect(decoded.peds[0]!.yaw).toBeCloseTo(1.25, 3);
     expect(decoded.peds[1]).toMatchObject({ id: 1004, health: 0, running: false, down: false, cower: false });
-    expect(decoded.peds[2]).toMatchObject({ id: 1005, down: false, cower: true });
+    expect(decoded.peds[2]).toMatchObject({ id: 1005, down: false, cower: true, crawl: false, bite: false });
+    expect(decoded.peds[3]).toMatchObject({ id: 1006, look: 230, crawl: true, bite: true, cower: false });
   });
 
   it('round-trips a carjack in progress, and leaves it off otherwise', () => {
@@ -248,6 +249,12 @@ describe('codec', () => {
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], bridges: [{ phase: LeafPhase.Open, since: 0 }] }));
     bad[bad.length - 5] = 9; // the glass count (2 bytes) trails the bridges
     expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+
+  it('carries a 16-bit inventory, so weapons past the eighth reach the HUD', () => {
+    const player = { id: 3, x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 6, ammo: 5, reloading: false, down: false, owned: 0x81ff };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [player], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    expect(decoded.type === MessageType.Snapshot && decoded.players[0]?.owned).toBe(0x81ff);
   });
 
   it('carries the dive button (above the first byte of buttons)', () => {
