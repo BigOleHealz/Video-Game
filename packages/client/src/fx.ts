@@ -3,6 +3,7 @@ import { cameraFar, cameraNear, clamp, floor, instancedDynamicBufferAttribute, m
 import { CAR_ROOF, createRng, SMOKE_HEALTH, WATER_LEVEL } from '@game/shared';
 import { CHURN_TIME, DitchTracker } from './ditch-fx';
 import { tyreLevel } from './audio/vehicle-sound';
+import { LandingWatch } from './car-landing';
 import { DebrisLayer, fireRamp, MarkLayer, SparkLayer } from './explosion-fx';
 import { puffAtlas } from './fx-textures';
 
@@ -212,6 +213,8 @@ export interface CarState {
   crushed?: boolean;
   /** The player's own car: a hard landing shakes the camera. */
   own?: boolean;
+  /** Vertical speed (m/s) while it flies or settles on its springs (shared tumble.ts); missing on its tyres. */
+  vy?: number | undefined;
 }
 
 /** Whether a vehicle gets the wheels' effects: tyre smoke, and white water thrown up as it ploughs through the sea. Not a boat. */
@@ -221,9 +224,13 @@ export function wheelEffects(c: Pick<CarState, 'boat'>): boolean {
 
 /** Wheel contact points in the car's frame (x right, z back), m, in Wheel bit order: FL, FR, RL, RR. */
 const WHEELS = [[-0.86, -1.21], [0.86, -1.21], [-0.86, 1.31], [0.86, 1.31]] as const;
-/** Coming down faster than this (m/s) onto its wheels is a landing worth a thud and dust; faster than LAND_SPARKS the floor hits the road. */
+/**
+ * Coming down faster than this (m/s) onto its wheels is a landing worth a thud and dust. Faster than LAND_SPARKS the
+ * floor hits the road: the springs soak 7 m/s (shared tumble.ts WHEEL_SOAK), and past that plus a hard slam's 6 the
+ * sump and bumpers throw sparks (a jump off the drawbridge flat out, not every hop at city speed).
+ */
 const LAND_SPEED = 5;
-const LAND_SPARKS = 9;
+const LAND_SPARKS = 13;
 /** Above this road speed (m/s) a rim on the tarmac throws sparks. */
 const SPARK_SPEED = 7;
 
@@ -328,8 +335,8 @@ export class Effects {
   /** Flames owed to each burning aircraft (fractional, carried frame to frame). */
   private airFlames = new Map<number, number>();
   private lastY = new Map<number, number>();
-  /** Each car's height and vertical speed last frame, to catch it landing. */
-  private fall = new Map<number, { y: number; vy: number; t: number }>();
+  /** Catches each car touching down, from its simulated vertical speed. */
+  private landings = new LandingWatch(LAND_SPEED);
   private wet = new Map<number, number>();
   /** Aircraft going into the bay (Effects.ditch), and each one's emitter remainders for churn and bubbles. */
   private ditches = new DitchTracker();
@@ -1554,23 +1561,14 @@ export class Effects {
   }
 
   /**
-   * A car coming down hard on its wheels: falling fast one frame, all but stopped the next. A thud and a puff of dust
+   * A car coming down hard on its wheels (car-landing.ts, from its simulated fall, never the drawn height). A thud and a puff of dust
    * from under it; past what the springs soak, the sump and bumpers hit the road and throw sparks; the driver's camera
    * jolts with it.
    */
   private landing(c: CarState, dt: number): void {
+    const impact = this.landings.update(c.id, c.vy, dt);
+    if (impact === null) return;
     const y = c.y ?? 0;
-    const was = this.fall.get(c.id);
-    // The driven car moves at the simulation's tick, not every frame: its speed is read across the frames it held still.
-    if (was && y === was.y) {
-      was.t += dt;
-      return;
-    }
-    const vy = was ? (y - was.y) / Math.max(1e-3, was.t + dt) : 0;
-    // A jump in height (respawned, or the first frame) isn't a fall.
-    this.fall.set(c.id, { y, vy: Math.abs(vy) < 40 ? vy : 0, t: 0 });
-    if (!was || was.vy > -LAND_SPEED || vy < was.vy + LAND_SPEED * 0.6) return;
-    const impact = -was.vy;
     this.onLanding?.(c.x, y, c.z, impact);
     if (c.own) this.shake = Math.min(1, Math.max(this.shake, (impact - LAND_SPEED) / 14));
     const sin = Math.sin(c.yaw);
@@ -1661,7 +1659,7 @@ export class Effects {
     this.wreckAge.delete(id);
     this.airFlames.delete(id);
     this.lastY.delete(id);
-    this.fall.delete(id);
+    this.landings.forget(id);
     this.wet.delete(id);
     this.wet.delete(-id - 1);
   }
