@@ -51,7 +51,7 @@ export function streaks(): THREE.CanvasTexture {
 }
 
 /**
- * Palma de Sal's forecourt: the tiered centaur fountain in the middle of the valet loop, the valet stand and the
+ * Palma de Sal's forecourt: the centaur fountain in the middle of the valet loop, the valet stand and the
  * gold bollards round the loop. Collision matches FORECOURT_STATICS in shared. Built once with the world: five draws
  * and eight small jets. The centaur is the scanned museum statue once it loads; without assets (or while it loads) an
  * abstract gold figure made of primitives stands in.
@@ -105,18 +105,18 @@ export class CasinoForecourtView {
     }
     gold.push(flatRing(FOUNTAIN.loopOuter, FOUNTAIN.loopOuter + 0.12, 0.03), flatRing(FOUNTAIN.loopInner - 0.12, FOUNTAIN.loopInner, 0.03));
 
-    // The fountain itself (bowls, water, jets, mist) is its own view; the green-marble pool wall and coping round it are here.
-    // The green-marble pool round it: a low hollow kerb (outer face, top, inner face down to the pool's floor) with a cream
-    // coping and a gold lip on the water side. Open inside: the floor and the water are the fountain view's.
+    // The fountain itself (granite, water, geysers, arcs, mist) is its own view; the marble kerb and coping round it are here,
+    // in white marble like the garden pool's: a low ring (outer face and top) with a gold lip on the water side. The
+    // kerb's inner face, the floor and the water are the fountain view's.
     {
       const P = FOUNTAIN_POOL;
       const top = P.wallTop - 0.02;
       const corner = (r: number, y: number): THREE.Vector2[] => [new THREE.Vector2(r, y), new THREE.Vector2(r, y)];
-      // Bottom to top outside (normals out), across the top (up), top to bottom inside (normals in). Corners doubled so they stay sharp.
-      const profile = [new THREE.Vector2(P.outer - 0.2, 0), ...corner(P.outer - 0.3, top), ...corner(P.inner, top), new THREE.Vector2(P.inner, P.floor - 0.01)];
+      // Bottom to top outside (normals out), then across the top (up). Corners doubled so they stay sharp.
+      const profile = [new THREE.Vector2(P.outer - 0.2, 0), ...corner(P.outer - 0.3, top), new THREE.Vector2(P.inner, top)];
       const kerb = new THREE.LatheGeometry(profile, 96).translate(fx, 0, fz);
       kerb.computeVertexNormals();
-      green.push(kerb);
+      marble.push(kerb);
     }
     marble.push(flatRing(FOUNTAIN_POOL.inner + 0.1, FOUNTAIN_POOL.outer, FOUNTAIN_POOL.wallTop));
     gold.push(flatRing(FOUNTAIN_POOL.inner - 0.02, FOUNTAIN_POOL.inner + 0.1, FOUNTAIN_POOL.wallTop + 0.01));
@@ -244,7 +244,7 @@ export class CasinoForecourtView {
     this.group.add(new THREE.Mesh(mergeGeometries(pools, false)!, waterMat));
     for (const g of pools) g.dispose();
     this.materials.push(waterMat);
-    this.fountain = new CasinoFountainView(shadows);
+    this.fountain = new CasinoFountainView(shadows, !shadows, this.night);
     this.group.add(this.fountain.group);
     foliage.build();
     this.group.add(foliage.group);

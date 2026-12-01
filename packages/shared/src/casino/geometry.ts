@@ -28,16 +28,17 @@ export const CASINO_DOOR_WALK = { x: -113.0, halfWidth: 2.4 } as const;
 /** Where a player stands after leaving: at the door, facing the forecourt (east). */
 export const CASINO_DOOR_EXIT = { x: -111.6, z: 44, yaw: -Math.PI / 2 } as const;
 /**
- * The fountain's centre: a 2.4 m tiered basin with the centaur at its middle, standing in a green-marble pool 8 m in radius
- * (16 m across), with the valet drive looping round the pool between 9 and 13.6 m.
+ * The fountain's centre: a black-granite drum and pedestal with the centaur on top, standing in a round mirror pool 8 m
+ * in radius (16 m across), with the valet drive looping round the pool between 9 and 13.6 m.
  */
 export const FOUNTAIN = { x: -92, z: 44, basin: 2.4, pool: 8, loopInner: 9, loopOuter: 13.6 } as const;
 /**
- * The great pool is a real, shallow basin you can climb into: a green-marble kerb (inner face at `inner`, coping out to
- * `outer`, top at `wallTop`) round a floor just above the slab, with clear water to `water`, about shin deep. Too high
- * to step over: jump in. The bowls' column in the middle (out to `column`) is solid.
+ * The great pool is a real, shallow basin you can climb into: a marble kerb (inner face at `inner`, coping out to
+ * `outer`, top at `wallTop`) round a floor just above the slab, with water to `water`, about shin deep. Too high to step
+ * over: jump in. The drum in the middle (out to `column`) is solid to `drumTop`, a table brimming with a film of water
+ * you can climb onto; the pedestal on it (out to `pedestal`) is solid up to the upper bowl.
  */
-export const FOUNTAIN_POOL = { inner: 7.8, outer: 8.45, wallTop: 0.52, floor: 0.04, water: 0.36, column: 3.4 } as const;
+export const FOUNTAIN_POOL = { inner: 7.8, outer: 8.45, wallTop: 0.52, floor: 0.04, water: 0.36, column: 3.4, drumTop: 1.1, pedestal: 1.0, pedestalTop: 3.85 } as const;
 
 /** A ring of `n` tangent boxes from radius `r0` to `r1` and height `y0` to `y1`, round (cx, cz): a round wall in boxes. */
 export function ringBoxes(cx: number, cz: number, r0: number, r1: number, y0: number, y1: number, n: number): StaticBox[] {
@@ -112,10 +113,11 @@ export const GARDEN_STATICS: readonly StaticBox[] = [
   ...GARDEN_STATUES.map((p): StaticBox => ({ x: p.x, y: 1.1, z: p.z, hx: 0.7, hy: 1.1, hz: 0.7 })),
 ];
 
-/** Collision for the forecourt: the fountain pool's kerb and its central column, and the valet booth. */
+/** Collision for the forecourt: the fountain pool's kerb, its drum and pedestal, and the valet booth. */
 export const FORECOURT_STATICS: readonly StaticBox[] = [
   ...ringBoxes(FOUNTAIN.x, FOUNTAIN.z, FOUNTAIN_POOL.inner - 0.05, FOUNTAIN_POOL.outer, 0, FOUNTAIN_POOL.wallTop, 32),
-  ...ringBoxes(FOUNTAIN.x, FOUNTAIN.z, FOUNTAIN_POOL.column - 1, FOUNTAIN_POOL.column, 0, 1.7, 16),
+  ...ringBoxes(FOUNTAIN.x, FOUNTAIN.z, 0, FOUNTAIN_POOL.column, 0, FOUNTAIN_POOL.drumTop, 16),
+  ...ringBoxes(FOUNTAIN.x, FOUNTAIN.z, 0, FOUNTAIN_POOL.pedestal, FOUNTAIN_POOL.drumTop, FOUNTAIN_POOL.pedestalTop, 12),
   ...FORECOURT_STATUES.map((p): StaticBox => ({ x: p.x, y: 1.2, z: p.z, hx: 0.65, hy: 1.2, hz: 0.65 })),
   ...COURTYARD_HEDGES,
   ...COURTYARD_POOLS,
