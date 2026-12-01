@@ -368,6 +368,20 @@ export class Simulation {
     return keep;
   };
 
+  /**
+   * A blast at (x, y, z) of `power` (1 a rocket, more a tank shell) breaks the wall panels and piers within its reach
+   * (WallField.inBlast). Server only: clients see it in the next walls state. Returns the panels it broke.
+   */
+  blastWalls(x: number, y: number, z: number, power: number): number[] {
+    const broke: number[] = [];
+    for (const { id, ...hit } of this.walls.inBlast(x, y, z, power, this.clock())) {
+      if (!this.walls.break(id, hit)) continue;
+      this.physics.setWallStanding(id, false);
+      broke.push(id);
+    }
+    return broke;
+  }
+
   /** Stands a broken wall panel again (the server's rebuild). */
   restoreWall(id: number): boolean {
     if (!this.walls.restore(id)) return false;
