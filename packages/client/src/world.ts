@@ -4,6 +4,7 @@ import type { QualityProfile } from './quality';
 import { enableShadowProxies } from './shadow-casters';
 import { addNightSky, type NightSkyUniforms } from './night-sky';
 import { duskOf, goldenOf, nightOf, sunAngles } from './daylight';
+import { SkyLight } from './sky-light';
 
 /** Moonlight at full night (the directional light, cool). */
 const MOON_INTENSITY = 0.38;
@@ -29,9 +30,13 @@ export class World {
   private shadowCentre = new THREE.Vector3();
   private shadowLead: number;
   readonly pmrem: THREE.PMREMGenerator;
-  private envTarget: THREE.RenderTarget | null = null;
+  private skyLight: SkyLight;
+  /** The sun height the image lighting was last baked (or started baking) for. */
+  private envSunY = Number.NaN;
   /** The sky state the image lighting was last baked for (see setTimeOfDay). */
   private envHour = Number.NaN;
+  /** How many times the sky has been baked into image lighting (for tests). */
+  envBakes = 0;
   /** 0 by day, 1 at full dark. Street lamps and window lights follow it. */
   night = 0;
   /** 0 outside dusk and dawn, 1 at the height of the afterglow (sun just under the horizon). */
@@ -76,10 +81,14 @@ export class World {
     this.scene.add(this.ground);
 
     this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.skyLight = new SkyLight(renderer, this.sky);
   }
 
-  /** hour: 0..24. Moves the sun, sets light colour and strength, and refreshes image lighting when it has changed enough. */
-  setTimeOfDay(hour: number): void {
+  /**
+   * hour: 0..24. Moves the sun, sets light colour and strength, and refreshes image lighting when it has changed enough.
+   * `settle` bakes that light at once instead of over the next few frames (a jump in time, a screenshot).
+   */
+  setTimeOfDay(hour: number, settle = false): void {
     this.hour = hour;
     const { elevation, azimuth } = sunAngles(hour);
     this.sunDirection.setFromSphericalCoords(1, Math.PI / 2 - elevation, azimuth);
@@ -128,23 +137,36 @@ export class World {
     }
     // The sun's shadow map has nothing to light indoors: stop re-rendering it (the whole city's casters) until we're out.
     this.sun.shadow.autoUpdate = !this.indoors;
-    // Re-baking the sky into image lighting costs a few ms (a hitch on a phone, seconds in a software renderer), so it
-    // happens only when the sky has visibly changed: the sun's height in steps, finer round the horizon where the
-    // colours move fast, coarse in the full night where only the moon creeps along.
+    // The sky is re-baked into image lighting only when it has visibly changed: the sun's height in steps, finer round
+    // the horizon where the colours move fast, coarse in the full night where only the moon creeps along. A step of the
+    // day is spread over a few frames (SkyLight); a jump of more than a couple of steps is baked at once.
     const sunY = this.sky.sunPosition.value.y;
     const step = this.night >= 0.999 ? 0.15 : Math.abs(sunY) < 0.3 ? 0.04 : 0.1;
     const bucket = Math.round(sunY / step) * 1000 + Math.round(step * 100);
     if (bucket !== this.envHour) {
       this.envHour = bucket;
-      this.refreshEnvironment();
+      this.envBakes++;
+      const jump = !(Math.abs(sunY - this.envSunY) <= 2.5 * step);
+      this.envSunY = sunY;
+      if (settle || jump || !this.skyLight.texture) this.skyLight.bakeNow();
+      else this.skyLight.request();
+      const texture = this.skyLight.texture;
+      if (texture && !(this.indoors && this.interiorEnv)) this.scene.environment = texture;
+    } else if (settle && this.skyLight.baking) {
+      this.skyLight.bakeNow();
     }
+  }
+
+  /** Runs the next part of a spread sky bake. Call once a frame. */
+  stepEnvironment(): void {
+    this.skyLight.step();
   }
 
   /** Turns the outside light off (or back on) for a pocket interior that lights itself. */
   setIndoors(indoors: boolean): void {
     if (indoors === this.indoors) return;
     this.indoors = indoors;
-    if (!indoors && this.envTarget) this.scene.environment = this.envTarget.texture;
+    if (!indoors && this.skyLight.texture) this.scene.environment = this.skyLight.texture;
     this.setTimeOfDay(this.hour);
   }
 
@@ -163,7 +185,7 @@ export class World {
   setInteriorEnvironment(texture: THREE.Texture | null, intensity = 1): void {
     this.interiorEnv = texture;
     this.interiorIntensity = intensity;
-    if (!texture && this.envTarget) this.scene.environment = this.envTarget.texture;
+    if (!texture && this.skyLight.texture) this.scene.environment = this.skyLight.texture;
     this.setTimeOfDay(this.hour);
   }
 
@@ -205,18 +227,8 @@ export class World {
     this.sun.position.copy(c).addScaledVector(this.sunDirection, 120);
   }
 
-  private refreshEnvironment(): void {
-    const skyOnly = new THREE.Scene();
-    const clone = this.sky.clone();
-    skyOnly.add(clone);
-    const previous = this.envTarget;
-    this.envTarget = this.pmrem.fromScene(skyOnly);
-    if (!(this.indoors && this.interiorEnv)) this.scene.environment = this.envTarget.texture;
-    previous?.dispose();
-  }
-
   dispose(): void {
-    this.envTarget?.dispose();
+    this.skyLight.dispose();
     this.pmrem.dispose();
     this.ground.geometry.dispose();
     (this.ground.material as THREE.Material).dispose();

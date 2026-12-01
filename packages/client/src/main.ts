@@ -1724,8 +1724,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     /** Moves the kit/shell switch distance (metres), e.g. 0 to see every cell as shells. */
     setLodDistance: (d: number) => { lod.distance = d; },
     /** Pins the hour (0..24) for screenshots and tests; null goes back to the room's clock. */
-    setTime: (h: number | null) => { pinnedHour = h; if (h !== null) { hour = h; world.setTimeOfDay(h); } },
+    /** Pins the hour (null follows the room's clock). `settle` bakes the sky light at once, as a jump in time does. */
+    setTime: (h: number | null, settle = true) => { pinnedHour = h; if (h !== null) { hour = h; world.setTimeOfDay(h, settle); } },
     get hour() { return hour; },
+    /** Sky bakes into image lighting so far. */
+    get envBakes() { return world.envBakes; },
+    get renderer() { return renderer; },
     get dayClock() { return dayClock; },
     setYaw: (yaw: number) => { input.yaw = yaw; input.noteLook(); },
     /** The camera's heading (the orbit yaw), for tests of the free-look camera. */
@@ -2334,6 +2338,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       else if (pinnedHour !== null) hour = pinnedHour;
       else if (dayClock) hour = hourAt(dayClock, estimatedTick);
       if (hour !== was) world.setTimeOfDay(hour);
+      world.stepEnvironment();
     }
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
