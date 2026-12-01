@@ -48,6 +48,10 @@ export class TouchState {
   handbrake = false;
   /** True while the local player is in a car; set by the game each frame. */
   driving = false;
+  /** True while flying an aircraft (and whether it's the jet, and whether it has a gun); set by the game each frame. */
+  flying = false;
+  jet = false;
+  gun = false;
   /** True while driving with a sidearm to shoot out of the window: FIRE shows, and holding it aims and shoots. Set by the game each frame. */
   driveBy = false;
   /** True in a tank's driver seat: FIRE fires the main gun and MG (the scope button) toggles the coax machine gun. Set by the game each frame. */
@@ -88,7 +92,14 @@ export class TouchState {
     const a = stickToAxes(this.stickX, this.stickY, this.driving || this.riding);
     let { moveZ } = a;
     let buttons = a.buttons;
-    if (this.driving) {
+    if (this.flying) {
+      // The stick flies (pitch and bank, or the jet's throttle); CLIMB and DESCEND hold, SHOOT fires the gun.
+      if (this.rise) buttons |= Buttons.Rise;
+      if (this.dive) buttons |= Buttons.Dive;
+      if (this.gun && this.fire) buttons |= Buttons.Fire;
+      // SPRINT's place holds ROCKETS (or the jet's MISSILE): the right mouse button.
+      if (this.gun && this.sprint) buttons |= Buttons.Aim;
+    } else if (this.driving) {
       if (this.gas) moveZ = -1;
       if (this.brake) moveZ = 1;
       if (this.handbrake) buttons |= Buttons.Handbrake;

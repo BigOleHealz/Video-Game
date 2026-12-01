@@ -289,7 +289,7 @@ export const SUPERCAR_IDS = 3;
 
 /** Which of CAR_CLASSES a car is: stable for a car id, spread so neighbouring ids differ, weighted by TRAFFIC_SHARES. */
 export function carClassIndex(id: number): number {
-  // The layout's own cars and the casino's turntable cars are Cheetahs.
+  // The layout's own cars (the spawn's and Club Lucero's) and the casino's turntable cars are Cheetahs.
   if ((id >= 1 && id <= SUPERCAR_IDS) || isShowroomCar(id)) return 0;
   let total = 0;
   for (const share of TRAFFIC_SHARES) total += share;
