@@ -65,6 +65,14 @@ export interface AircraftSpec {
   tiltRate: number;
   /** How fast the nose swings round to the camera (rad/s). */
   yawRate: number;
+  /**
+   * Helicopters' handling, after the original game's flight model: the stick asks for a velocity and the disc tilts
+   * towards the difference, lagging behind as a heavy rotor does. `disc` and `pedal` are how fast (1/s) the disc's tilt
+   * and the yaw rate close on what's asked (a first-order lag, so they ease in and out); `cyclic` is how hard (1/s) the
+   * disc chases the velocity the stick asks for, which with the stick let go is the hover; `hover` is the most speed
+   * (m/s) the stick asks for before translational lift builds, from which forward flight runs on up to the top speed.
+   */
+  handling?: { disc: number; pedal: number; cyclic: number; hover: number };
   /** Rounds and splinters do this share of their damage to it (armour); blasts and crashes do all of theirs. */
   toughness: number;
   /** Getting in: within this of the body (m), on the ground; getting out: this far off the left side. */
@@ -90,10 +98,11 @@ export const APACHE: AircraftSpec = {
   maxSpeed: 72,
   climb: 12,
   descend: 9,
-  maxPitch: 0.42,
-  maxRoll: 0.48,
+  maxPitch: 0.46,
+  maxRoll: 0.5,
   tiltRate: 1.9,
-  yawRate: 1.35,
+  yawRate: 1.2,
+  handling: { disc: 1.8, pedal: 2.6, cyclic: 0.5, hover: 18 },
   toughness: 0.35,
   boardRange: 2.4,
   exitSide: 1.2,
@@ -115,10 +124,11 @@ export const BLACK_HAWK: AircraftSpec = {
   maxSpeed: 64,
   climb: 10,
   descend: 8,
-  maxPitch: 0.38,
-  maxRoll: 0.42,
+  maxPitch: 0.42,
+  maxRoll: 0.44,
   tiltRate: 1.5,
-  yawRate: 1.05,
+  yawRate: 0.95,
+  handling: { disc: 1.4, pedal: 2.1, cyclic: 0.4, hover: 16 },
   toughness: 0.55,
   boardRange: 2.6,
   exitSide: 1.3,
@@ -195,10 +205,26 @@ const HOVER_FORWARD = 26;
 const HOVER_SIDE = 14;
 const HOVER_ACCEL = 6;
 /** Helicopters: horizontal push per radian of tilt's tangent (m/s²) and linear drag (1/s); the quadratic follows from the top speed. */
-const TILT_ACCEL = 2.4 * G;
+const TILT_ACCEL = 1.7 * G;
 const LINEAR_DRAG = 0.02;
-/** How fast the climb rate follows the collective (m/s²). */
+/** How hard the climb rate can change (m/s²), and how fast (1/s) it eases to what the collective asks. */
 const CLIMB_ACCEL = 10;
+const COLLECTIVE = 1.3;
+/** The climb rate closes on the collective's at least this fast (m/s²). */
+const COLLECTIVE_SETTLE = 2.5;
+/** Helicopters: the share of the most forward tilt that holds the top speed (the rest is to get there). */
+const TOP_TILT = 0.92;
+/** Translational lift builds from this speed (m/s) over the next TL_SPAN, opening forward flight up to the top speed. */
+const TL_START = 4;
+const TL_SPAN = 14;
+/** Backwards flies at this share of the hover speed; sideways gains this share more once translational lift builds. */
+const BACK_SHARE = 0.6;
+const SIDE_GAIN = 0.5;
+/** The pedals' yaw rate halves by this speed (m/s): fast, it turns by banking. */
+const PEDAL_FADE = 30;
+/** The heading error's gain is the pedals' rate over this: a damping ratio of about 0.75, so the nose settles on the camera's heading without swinging past it. */
+const PEDAL_DAMPING = 2.2;
+const DEFAULT_HANDLING = { disc: 2, pedal: 2.4, cyclic: 0.5, hover: 16 };
 /** The rotor spools up from rest in about 2 s, and winds down in about 4 s with nobody flying it (steps of the wire's 1/127 a tick). */
 const SPOOL_UP_STEP = 2 / 127;
 const SPOOL_DOWN_STEP = 1 / 127;
@@ -401,33 +427,65 @@ function flyHeli(v: VehicleState, spec: AircraftSpec, input: FlyInput, dt: numbe
     setVelocity(v, vel.x * k, 0, vel.z * k, false);
     return;
   }
-  // The disc tilts where the cyclic asks; shot down, it lurches.
-  const wantPitch = dying ? 0.22 : input.forward * spec.maxPitch;
-  const wantRoll = dying ? 0.45 * Math.sign(Math.sin(v.yaw * 3) || 1) : input.side * spec.maxRoll;
-  v.pitch = toward(v.pitch, wantPitch, spec.tiltRate * dt);
-  v.roll = toward(v.roll, wantRoll, spec.tiltRate * dt);
-  // The nose follows the camera (a pilot), or spins with the tail rotor gone.
-  const wantSpin = dying ? DEATH_SPIN : piloted ? clamp(wrap(input.heading - v.yaw) * 2.5, -spec.yawRate, spec.yawRate) : 0;
-  v.spin = toward(v.spin, wantSpin, 3 * dt);
-  // Tilt pushes it along (with the rotor turning); drag holds it to its top speed at full tilt.
-  const push = TILT_ACCEL * rotorLift(rpm);
-  const top = spec.maxSpeed;
-  const quad = Math.max(0, TILT_ACCEL * Math.tan(spec.maxPitch) - LINEAR_DRAG * top) / (top * top);
+  const handling = spec.handling ?? DEFAULT_HANDLING;
+  const lag = (rate: number): number => -Math.expm1(-dt * rate);
   const fx = -Math.sin(v.yaw);
   const fz = -Math.cos(v.yaw);
   const rx = Math.cos(v.yaw);
   const rz = -Math.sin(v.yaw);
+  const h = Math.hypot(vel.x, vel.z);
+  // Tilt pushes it along (with the rotor turning); drag holds it to its top speed with the disc nearly all the way over.
+  const push = TILT_ACCEL * rotorLift(rpm);
+  const top = spec.maxSpeed;
+  const quad = Math.max(0, TILT_ACCEL * Math.tan(spec.maxPitch) * TOP_TILT - LINEAR_DRAG * top) / (top * top);
+  const drag = LINEAR_DRAG + quad * h;
+  let wantPitch: number;
+  let wantRoll: number;
+  if (dying) {
+    // Shot down, it lurches.
+    wantPitch = 0.22;
+    wantRoll = 0.45 * Math.sign(Math.sin(v.yaw * 3) || 1);
+  } else {
+    // The stick asks for a velocity in the nose's frame: a docking speed in the hover, and forward flight opens up to
+    // the top speed once translational lift builds; let go, it asks for the hover and the disc flares back to stop.
+    const f = input.forward;
+    const s = input.side;
+    const stick = Math.max(1, Math.hypot(f, s));
+    const lifting = clamp((h - TL_START) / TL_SPAN, 0, 1);
+    const ahead = handling.hover + lifting * (top - handling.hover);
+    const wantF = (f > 0 ? f * ahead : f * handling.hover * BACK_SHARE) / stick;
+    const wantS = (s * handling.hover * (1 + lifting * SIDE_GAIN)) / stick;
+    const nowF = vel.x * fx + vel.z * fz;
+    const nowS = vel.x * rx + vel.z * rz;
+    // The push the disc needs: chase the velocity asked, plus what holds the drag off there.
+    const needF = (wantF - nowF) * handling.cyclic + drag * wantF;
+    const needS = (wantS - nowS) * handling.cyclic + drag * wantS;
+    const p = push > 0.1 ? push : TILT_ACCEL;
+    wantPitch = piloted ? clamp(Math.atan(needF / p), -spec.maxPitch, spec.maxPitch) : 0;
+    wantRoll = piloted ? clamp(Math.atan(needS / p), -spec.maxRoll, spec.maxRoll) : 0;
+  }
+  v.pitch += (wantPitch - v.pitch) * lag(handling.disc);
+  v.roll += (wantRoll - v.roll) * lag(handling.disc);
+  // The nose follows the camera (a pilot), or spins with the tail rotor gone. At speed the tail fin holds it straight
+  // and the pedals turn it slower: it turns by banking instead, and carries its momentum round the corner.
+  const yawTop = spec.yawRate / (1 + h / PEDAL_FADE);
+  const wantSpin = dying ? DEATH_SPIN : piloted ? clamp((wrap(input.heading - v.yaw) * handling.pedal) / PEDAL_DAMPING, -yawTop, yawTop) : 0;
+  v.spin += (wantSpin - v.spin) * lag(dying ? 3 : handling.pedal);
   const tp = Math.tan(v.pitch);
   const tr = Math.tan(v.roll);
-  const h = Math.hypot(vel.x, vel.z);
-  const drag = LINEAR_DRAG + quad * h;
   vel.x += (push * (tp * fx + tr * rx) - drag * vel.x) * dt;
   vel.z += (push * (tp * fz + tr * rz) - drag * vel.z) * dt;
   // The collective: climb or sink at the rate asked, holding height with the stick let go. Less rotor, less lift.
   const asked = dying ? -14 : input.lift > 0 ? input.lift * spec.climb : Math.max(input.lift * spec.descend, -Math.max(FLARE_MIN, agl * FLARE));
   const lift = rotorLift(rpm);
-  const wantVy = asked * lift + FREE_FALL * (1 - lift);
-  vel.y = toward(vel.y, wantVy, CLIMB_ACCEL * dt);
+  // Climbing, the disc's tilt spends some of its thrust going along rather than up.
+  const upright = asked > 0 ? Math.cos(v.pitch) * Math.cos(v.roll) : 1;
+  const wantVy = asked * upright * lift + FREE_FALL * (1 - lift);
+  // It eases in rather than snapping to the new rate, but settles in the end (a held hover holds), and never
+  // changes faster than CLIMB_ACCEL.
+  const err = wantVy - vel.y;
+  const dvy = dying ? Math.abs(err) : Math.max(Math.abs(err) * lag(COLLECTIVE), COLLECTIVE_SETTLE * dt);
+  vel.y += Math.sign(err) * Math.min(Math.abs(err), dvy, CLIMB_ACCEL * dt);
   v.yaw = wrap(v.yaw + v.spin * dt);
   setVelocity(v, vel.x, vel.y, vel.z, true);
 }
