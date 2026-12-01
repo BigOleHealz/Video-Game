@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { labelTriangles } from './airframe-cut';
+import { gearPhase, labelTriangles } from './airframe-cut';
 
 /** One triangle per corner list, flattened. */
 const tris = (...t: number[][][]): Float32Array => new Float32Array(t.flat(2));
@@ -32,5 +32,17 @@ describe('cutting an airframe into its moving parts', () => {
     const pos = tris([[0.1, 0, 0], [0.1, 0.5, 0], [0.1, 0, 0.5]]);
     expect([...labelTriangles(pos, [{ hub: [0.1, 0, 0], axis: 'x', radius: 1, band: 0.1 }])]).toEqual([1]);
     expect([...labelTriangles(pos, [{ hub: [0.1, 0, 0], axis: 'x', radius: 1, band: 0.1, exclude: { min: [0, -1, -1], max: [0.2, 1, 1] } }])]).toEqual([0]);
+  });
+
+  it('folds the legs before the doors shut, and opens the doors before the legs come down', () => {
+    expect(gearPhase(0)).toEqual({ legs: 0, doors: 0 });
+    expect(gearPhase(1)).toEqual({ legs: 1, doors: 1 });
+    // Half way up: legs still folding, doors wide open.
+    expect(gearPhase(0.5).doors).toBe(0);
+    expect(gearPhase(0.5).legs).toBeGreaterThan(0.5);
+    // Legs away before the doors start to move.
+    expect(gearPhase(0.73).legs).toBe(1);
+    expect(gearPhase(0.73).doors).toBeGreaterThan(0);
+    expect(gearPhase(0.9).doors).toBeLessThan(1);
   });
 });

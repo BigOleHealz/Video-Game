@@ -40,6 +40,8 @@ export const SOUNDS: Record<string, SoundSource> = {
   launch: { files: n('weapons', 'launch', 1), gain: 1.4 },
   /** A rocket motor in flight, a seamless loop (synthesized in-house, see assets/audio/sfx/CREDITS.md). */
   rocket: { files: n('weapons', 'rocket', 1), gain: 1.2 },
+  /** The flamethrower's roar while it sprays, a seamless loop (Nox_Sound, credited under ambience). */
+  flamethrower: { files: ['ambience/flamethrower'], gain: 1.6 },
   'bullet-flyby': { files: n('impacts', 'bullet-flyby', 6) },
   'bullet-metal': { files: n('impacts', 'bullet-metal', 4) },
   'bullet-glass': { files: n('impacts', 'bullet-glass', 3), gain: 1.2 },
@@ -56,6 +58,12 @@ export const SOUNDS: Record<string, SoundSource> = {
   fire: { files: ['ambience/fire'], gain: 3 },
   /** The police helicopter's main rotor, a seamless loop. */
   rotor: { files: ['vehicles/rotor'], gain: 1.4 },
+  /** The Apache's and the Black Hawk's rotor: an MH-60S Sea Hawk (the Black Hawk's navy twin) in flight, a seamless loop. */
+  'rotor-military': { files: ['vehicles/military-rotor'], gain: 1.5 },
+  /** The F-35B's engine: its own roar in the hover (a seamless loop), a turbine's whine, and a fighter's pass for the afterburner. */
+  'jet-f35': { files: ['vehicles/jet-f35'], gain: 1.6 },
+  'jet-whine': { files: ['vehicles/jet-whine'], gain: 1 },
+  'jet-roar': { files: ['vehicles/jet-roar'], gain: 1.3 },
   /** Herring gulls: everyday calls, and the shriek a flock gives when gunfire scatters it. */
   gull: { files: n('birds', 'gull', 3) },
   'gull-alarm': { files: ['birds/gull-alarm'], gain: 1.2 },

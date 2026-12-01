@@ -35,6 +35,11 @@ export const SHOTGUN_MODEL = 'shotgun-870';
  * warhead can leave the tube on a launch and come back with the reload, and fly as the rocket.
  */
 export const LAUNCHER_MODEL = 'rpg-launcher';
+/**
+ * The flamethrower: "Flame Thrower" by Pieter Ferreira (CC BY, see CREDITS.md), 1 m long, nozzle along -Z, the barrel's
+ * axis at y 0.1 and the rear grip and fuel tank hanging under its back half.
+ */
+export const FLAMETHROWER_MODEL = 'flamethrower';
 /** The launcher model's warhead mesh, and the shared mesh its nose fuse is part of (vertices ahead of FUSE_Z). */
 const WARHEAD_MESH = 'Cylinder027_0';
 const FUSE_MESH = 'Cylinder001_0';
@@ -79,6 +84,12 @@ function MELEE_HOLD(tip: number): Hold {
  * middle (z 0.2) over the shoulder.
  */
 const LAUNCHER_AXIS = 0.07;
+/**
+ * The flamethrower's rear grip (the model's raked grip behind the fuel bottle, z 0.26 to 0.42) and the left hand's
+ * place under its barrel, in the hold (the model sits FLAMER_OFFSET in).
+ */
+const FLAME_RIGHT: Vec3 = [0, -0.11, -0.09];
+const FLAME_LEFT: Vec3 = [-0.01, -0.075, -0.52];
 
 export const HOLDS: readonly Hold[] = [
   // Carbine: stock in the right shoulder pocket, barrel level, left hand forward on the handguard.
@@ -107,6 +118,9 @@ export const HOLDS: readonly Hold[] = [
   // the trigger grip by the cheek and the left on the forward grip, both wrapped round from the side. The muzzle is
   // the front of the tube, where the rocket leaves.
   { pivot: [0.15, 1.42, 0.03], right: [0, 0.02, -0.13], left: [-0.045, -0.035, -0.29], muzzle: [0, LAUNCHER_AXIS, -0.49], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.7, -0.2, -0.65], [0, 1, 0]], curl: [0.95, 0.95], flash: 0.3 },
+  // Flamethrower: carried low at the hip, the butt under the right arm, the right hand on the rear grip and the left
+  // forward on the barrel. The muzzle is the nozzle, where the fire comes out (no flash: the flame is fx.flame's).
+  { pivot: [0.16, 1.22, 0.02], right: FLAME_RIGHT, left: FLAME_LEFT, muzzle: [0, 0, -0.9], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.85], flash: 0 },
 ];
 
 /** Where the pistol sits in the standing two-handed hold: in the right palm (left of the wrist, ahead of it, its top above it). */
@@ -169,6 +183,8 @@ export const DRIVE_BY_TWIST = 0.35;
 export const DRIVE_BY_TWIST_MAX = 0.6;
 
 const LAUNCHER_OFFSET = new THREE.Matrix4().makeTranslation(0, LAUNCHER_AXIS - 0.026, -0.2);
+/** The flamethrower model's barrel axis on the root's -Z, its butt 0.1 m behind the pivot. */
+const FLAMER_OFFSET = new THREE.Matrix4().makeTranslation(0, -0.1, -0.4);
 
 /** Offset that puts the carbine model (barrel along +X, muzzle at x = 0) into the hold: muzzle forward, stock at the pivot. */
 const CARBINE_OFFSET = new THREE.Matrix4().compose(new THREE.Vector3(0, 0.0, -0.86), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), new THREE.Vector3(1, 1, 1));
@@ -494,6 +510,7 @@ export class Weapons {
   private carbine: THREE.Object3D | null = null;
   private shotgun: THREE.Object3D | null = null;
   private launcher: THREE.Object3D | null = null;
+  private flamer: THREE.Object3D | null = null;
   /** The launcher's rocket (warhead and fuse), in the launcher model's frame: shown in the tube when loaded, and flown. */
   rocket: THREE.Group | null = null;
   private pistol = sidearmGeometry();
@@ -553,6 +570,11 @@ export class Weapons {
     this.launcher = model;
   }
 
+  /** The flamethrower model, once loaded. */
+  setFlamethrower(model: THREE.Object3D): void {
+    this.flamer = model;
+  }
+
   /** A fresh mesh group for one weapon, sharing geometry and materials (no carbine until it has loaded). */
   model(weapon: number): THREE.Group {
     const g = new THREE.Group();
@@ -576,6 +598,11 @@ export class Weapons {
       const m = this.launcher.clone();
       if (this.rocket) m.add(this.rocket.clone());
       m.applyMatrix4(LAUNCHER_OFFSET);
+      m.traverse((o) => { o.castShadow = true; });
+      g.add(m);
+    } else if (weapon === Weapon.Flamethrower && this.flamer) {
+      const m = this.flamer.clone();
+      m.applyMatrix4(FLAMER_OFFSET);
       m.traverse((o) => { o.castShadow = true; });
       g.add(m);
     } else if (weapon === Weapon.Sidearm) {
@@ -611,7 +638,7 @@ export class Weapons {
     const sword = this.model(Weapon.Sword);
     bat.position.z = sword.position.z = MELEE_GRIP;
     // Indexed by weapon: fists hold nothing, and the shotgun fills in once its model has loaded (like the carbine).
-    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher)];
+    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower)];
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
@@ -676,6 +703,7 @@ export class Weapons {
     if (this.carbine && v.guns[0]!.children.length === 0) v.guns[0]!.add(...this.model(Weapon.Carbine).children);
     if (this.shotgun && v.guns[Weapon.Shotgun]!.children.length === 0) v.guns[Weapon.Shotgun]!.add(...this.model(Weapon.Shotgun).children);
     if (this.launcher && v.guns[Weapon.Launcher]!.children.length === 0) v.guns[Weapon.Launcher]!.add(...this.model(Weapon.Launcher).children);
+    if (this.flamer && v.guns[Weapon.Flamethrower]!.children.length === 0) v.guns[Weapon.Flamethrower]!.add(...this.model(Weapon.Flamethrower).children);
     v.root.position.set(...hold.pivot);
     v.swingAge += dt * this.timeScale;
     const swing = melee ? swingPose(def, v.swingAge) : READY;
@@ -1015,6 +1043,14 @@ export class Weapons {
     v.root.updateMatrixWorld(true);
     const hold = v.weapon === DRIVE_BY_SLOT ? (v.driveBySide === -1 ? DRIVE_BY_LEFT : DRIVE_BY_HOLD) : v.aimed ?? HOLDS[v.weapon] ?? HOLDS[0]!;
     return v.root.localToWorld(out.set(...hold.muzzle));
+  }
+
+  /** Which way a player's gun points in the world (unit, along its root's -Z), or null before the avatar has one. */
+  pointing(id: number, out = new THREE.Vector3()): THREE.Vector3 | null {
+    const v = this.views.get(id);
+    if (!v) return null;
+    v.root.updateMatrixWorld(true);
+    return out.set(0, 0, -1).transformDirection(v.root.matrixWorld);
   }
 
   /** A melee swing starting: the wind-up, the whip through and the follow-through play from now. */

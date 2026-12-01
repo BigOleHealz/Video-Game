@@ -254,6 +254,11 @@ export class Effects {
   private tyreEmit = new Map<number, number>();
   private flatsSeen = new Map<number, number>();
   private sparkEmit = new Map<number, number>();
+  /** Puffs owed to each flamethrower and each burning body (fractions carried frame to frame). */
+  private flameEmit = new Map<number, number>();
+  private burnEmit = new Map<number, number>();
+  /** The flamethrower nearest the camera this frame, for the light (null when nobody sprays). */
+  private flameLight: { x: number; y: number; z: number; d: number } | null = null;
   /** Told when a car's tyre goes (world position of the wheel), for the bang. */
   onTyrePop?: (x: number, y: number, z: number) => void;
   private time = 0;
@@ -263,7 +268,7 @@ export class Effects {
 
   /** `detail` scales puff counts (low tier fewer); `light` false skips the flash light on the low tier; `soft` softens puffs where they meet the scene. */
   constructor(private detail: number, withLight: boolean, soft = false) {
-    this.fire = new PuffLayer(this.geometry, this.map, Math.round(160 * detail), true, true, soft);
+    this.fire = new PuffLayer(this.geometry, this.map, Math.round(300 * detail), true, true, soft);
     this.smoke = new PuffLayer(this.geometry, this.map, Math.round(260 * detail), false, false, soft);
     this.sparks = new SparkLayer(Math.round(96 * detail));
     this.debris = new DebrisLayer(Math.round(40 * detail));
@@ -917,9 +922,124 @@ export class Effects {
       const flicker = 0.8 + 0.2 * Math.sin(this.time * 37) * Math.sin(this.time * 23 + 1);
       const glow = this.glow * this.glow * flicker;
       // Never exactly zero: a light dropping out of the lighting setup recompiles every lit material.
-      this.light.intensity = Math.max(0.001, 900 * this.flash * this.flash + 220 * glow);
+      let intensity = 900 * this.flash * this.flash + 220 * glow;
+      const fl = this.flameLight;
+      // No blast going: the light follows the nearest flamethrower's fire, flickering.
+      if (fl && intensity < 40) {
+        this.light.position.set(fl.x, fl.y, fl.z);
+        intensity = 70 * (0.75 + 0.25 * Math.sin(this.time * 41) * Math.sin(this.time * 17 + 2));
+      }
+      this.light.intensity = Math.max(0.001, intensity);
       this.light.color.setRGB(1, 0.55 + 0.4 * this.flash, 0.22 + 0.6 * this.flash);
     }
+    this.flameLight = null;
+  }
+
+  /**
+   * A flamethrower spraying from its nozzle at (x, y, z) along the unit (dx, dy, dz): a white-hot jet that slows and
+   * billows out into rolling orange flame and dark smoke, stopping `length` m out (its range, or a wall). Puffs never
+   * sink below `ground`. Call every frame while it sprays; `key` keeps each sprayer's emission steady.
+   */
+  flame(key: number, x: number, y: number, z: number, dx: number, dy: number, dz: number, length: number, ground: number, dt: number, camera: THREE.Camera): void {
+    // Fewer on the low tier, but never so few the jet breaks up into separate balls.
+    let acc = (this.flameEmit.get(key) ?? 0) + 150 * Math.max(0.6, this.detail) * dt;
+    const reach = Math.max(0.5, length);
+    while (acc >= 1) {
+      acc -= 1;
+      const speed = 17 + this.r() * 4;
+      // A drag that stops the jet at its reach: the distance flown tends to speed / drag.
+      const drag = speed / reach;
+      const j = 0.6 + reach * 0.06;
+      const f = this.fire.spawn();
+      Object.assign(f, {
+        x, y, z,
+        vx: dx * speed + (this.r() - 0.5) * j, vy: dy * speed + (this.r() - 0.5) * j, vz: dz * speed + (this.r() - 0.5) * j,
+        life: 0.32 + this.r() * 0.22, s0: 0.24, s1: 0.8 + this.r() * 0.6, alpha: 1, lift: 3 + this.r() * 2, drag, spin: (this.r() - 0.5) * 5,
+        floor: ground + 0.12, e0: 0, e1: 0.35,
+      });
+      // Yellow-orange at the nozzle, deep orange as it billows, dark red at the frayed ends. AgX tone mapping pulls
+      // fire toward peach, so the inputs are far redder than the colours they come out as.
+      f.c0.setRGB(1.2, 0.27, 0);
+      f.c1.setRGB(0.35, 0.035, 0);
+      // Born at a random moment within this frame, not all at its end: at a low frame rate a frame's puffs would leave
+      // the nozzle together and fly as one clump. Advanced along their slowing flight by how long they've been out.
+      const pre = this.r() * dt;
+      const k = Math.exp(-drag * pre);
+      const go = (1 - k) / drag;
+      f.x += f.vx * go;
+      f.y += f.vy * go;
+      f.z += f.vz * go;
+      f.vx *= k;
+      f.vy *= k;
+      f.vz *= k;
+      f.age = pre;
+      // Where the jet spends itself it rolls up in big tongues of flame, and some of it as black smoke.
+      if (this.r() < 0.2) {
+        const at = reach * (0.55 + this.r() * 0.45);
+        const b = this.fire.spawn();
+        Object.assign(b, {
+          x: x + dx * at + (this.r() - 0.5) * 0.6, y: y + dy * at + this.r() * 0.3, z: z + dz * at + (this.r() - 0.5) * 0.6,
+          vx: dx * 2 + (this.r() - 0.5), vy: 1.5 + this.r() * 1.5, vz: dz * 2 + (this.r() - 0.5),
+          life: 0.45 + this.r() * 0.3, s0: 0.9, s1: 1.8 + this.r() * 0.8, alpha: 0.85, lift: 3, drag: 1.2, spin: (this.r() - 0.5) * 3,
+          floor: ground + 0.12, e0: 0.15, e1: 0.75,
+        });
+        b.age = -0.05 - this.r() * 0.1;
+        b.c0.setRGB(0.8, 0.09, 0);
+        b.c1.setRGB(0.25, 0.015, 0);
+      }
+      if (this.r() < 0.07) {
+        const s = this.smoke.spawn();
+        const at = reach * (0.6 + this.r() * 0.4);
+        Object.assign(s, {
+          x: x + dx * at, y: y + dy * at + 0.8, z: z + dz * at,
+          vx: dx * 1.5, vy: 1.6 + this.r(), vz: dz * 1.5,
+          life: 1.8 + this.r() * 1.2, s0: 0.7, s1: 2.8, alpha: 0.5, lift: 0.6, drag: 0.8, spin: (this.r() - 0.5) * 0.8,
+          floor: ground + 0.2, e0: 0.1, e1: 0.6,
+        });
+        s.age = -0.25;
+        s.c0.set(0x1e1b18);
+        s.c1.set(0x55504a);
+      }
+    }
+    // The pilot at the nozzle: a small steady white-hot tongue every frame.
+    const core = this.fire.spawn();
+    Object.assign(core, { x: x + dx * 0.15, y: y + dy * 0.15, z: z + dz * 0.15, vx: dx * 3, vy: dy * 3, vz: dz * 3, life: 0.06, s0: 0.22, s1: 0.32, alpha: 1, lift: 0, drag: 0, spin: 0, floor: -30 });
+    core.c0.setRGB(1.3, 0.85, 0.35);
+    core.c1.setRGB(1.2, 0.55, 0.1);
+    this.flameEmit.set(key, acc);
+    const d = camera.position.distanceTo(this.v.set(x, y, z));
+    if (!this.flameLight || d < this.flameLight.d) this.flameLight = { x: x + dx * reach * 0.5, y: y + dy * reach * 0.5 + 0.3, z: z + dz * reach * 0.5, d };
+  }
+
+  /** Someone on fire, standing at (x, y, z) (their feet): flames licking up the body, and smoke. Call every frame. */
+  burnBody(key: number, x: number, y: number, z: number, dt: number): void {
+    let acc = (this.burnEmit.get(key) ?? 0) + 34 * this.detail * dt;
+    while (acc >= 1) {
+      acc -= 1;
+      const h = 0.15 + this.r() * 1.4;
+      const f = this.fire.spawn();
+      Object.assign(f, {
+        x: x + (this.r() - 0.5) * 0.45, y: y + h, z: z + (this.r() - 0.5) * 0.45,
+        vx: (this.r() - 0.5) * 0.4, vy: 1.4 + this.r() * 1.4, vz: (this.r() - 0.5) * 0.4,
+        life: 0.35 + this.r() * 0.3, s0: 0.55 - h * 0.12, s1: 0.18, alpha: 0.95, lift: 2, drag: 1, spin: (this.r() - 0.5) * 3, floor: y,
+        e0: 0, e1: 0.4,
+      });
+      f.c0.setRGB(1, this.r() < 0.5 ? 0.22 : 0.14, 0);
+      f.c1.setRGB(0.3, 0.03, 0);
+      if (this.r() < 0.2) {
+        const s = this.smoke.spawn();
+        Object.assign(s, { x: x + (this.r() - 0.5) * 0.3, y: y + 1.6, z: z + (this.r() - 0.5) * 0.3, vx: 0, vy: 1.2 + this.r() * 0.6, vz: 0, life: 1.4 + this.r(), s0: 0.35, s1: 1.6, alpha: 0.45, lift: 0.4, drag: 0.6, spin: (this.r() - 0.5) * 0.8, floor: y, e0: 0.1, e1: 0.6 });
+        s.c0.set(0x24211e);
+        s.c1.set(0x5d5852);
+      }
+    }
+    this.burnEmit.set(key, acc);
+  }
+
+  /** Forgets sprayers and burning bodies that stopped this frame (their leftover fractions). */
+  keepFlames(spraying: ReadonlySet<number>, burning: ReadonlySet<number>): void {
+    for (const k of this.flameEmit.keys()) if (!spraying.has(k)) this.flameEmit.delete(k);
+    for (const k of this.burnEmit.keys()) if (!burning.has(k)) this.burnEmit.delete(k);
   }
 
   /** A short camera jolt (0..1) for a knock the player feels, like their car hitting someone. */

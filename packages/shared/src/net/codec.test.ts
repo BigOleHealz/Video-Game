@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
-import { STARTING_WEAPONS } from '../combat';
+import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
@@ -254,7 +254,7 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.bridges).toEqual([]);
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], bridges: [{ phase: LeafPhase.Open, since: 0 }] }));
-    bad[bad.length - 6] = 9; // the glass count (2 bytes) and the rocket count trail the bridges
+    bad[bad.length - 8] = 9; // the glass count (2 bytes), and the rocket, burning and flaming counts trail the bridges
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
@@ -274,6 +274,16 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.rockets).toEqual([]);
     expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], rockets: Array.from({ length: MAX_ROCKETS + 1 }, (_, i) => ({ ...rocket, id: i })) })).toThrow(ProtocolError);
+  });
+
+  it('round-trips who is burning and who is spraying the flamethrower', () => {
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], burning: [3, 2001, 65000], flaming: [3] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.burning).toEqual([3, 2001, 65000]);
+    expect(decoded.flaming).toEqual([3]);
+    const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    expect(none.type === MessageType.Snapshot && [none.burning, none.flaming]).toEqual([[], []]);
+    expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], burning: Array.from({ length: MAX_BURNING + 1 }, (_, i) => i) })).toThrow(ProtocolError);
   });
 
   it('round-trips a tank shell\'s kind and a tank\'s turret and gun, for tanks only', () => {

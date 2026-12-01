@@ -124,7 +124,25 @@ import {
   rocketMeetsPerson,
   ROCKET_START,
   WATER_LEVEL,
+  closestApproach,
+  HELI_TARGET,
+  homeDirection,
+  isLocked,
+  lockTargets,
+  MISSILE_FUSE,
+  seekerFrame,
+  updateLock,
+  type Lock,
+  type LockTarget,
   type Rocket,
+  BLAST_IGNITE_FRACTION,
+  MAX_BURNING,
+  PERSON_BURN_DAMAGE,
+  PERSON_BURN_PERIOD,
+  PERSON_BURN_TICKS,
+  flameOrigin,
+  flameTargets,
+  inFlame,
 } from '@game/shared';
 
 export interface Arms {
@@ -150,9 +168,13 @@ export interface Arms {
   reloadSlot?: number;
   /** At the wheel, aiming the sidearm out of the window (drive-by.ts). Sent, so others draw it. */
   driveBy?: boolean;
+  /** The last tick the flamethrower put out a pulse of fire: sent as spraying while it's this tick or the one before. */
+  flamed?: number;
   /** Flying: the tick the next rocket or missile may go, and how many have gone (they take the stations in turn). */
   nextRocket?: number;
   rocketsFired?: number;
+  /** Flying the F-35: what the missiles' seeker is on, and since when (homing.ts). */
+  lock?: Lock | null;
   /** In a tank: the tick the main gun is loaded again, and the coax machine gun's next round. */
   cannonReady?: number;
   coaxNext?: number;
@@ -189,6 +211,15 @@ const PERSON_DENT_SHARE = 0.15;
 const BLAST_HEIGHT = 0.7;
 /** A standing prop at a blast's centre is thrown this fast (m/s), less further out. */
 const PROP_BLAST_SPEED = 10;
+/** How far a person on fire sends pedestrians running (m), checked every half second. */
+const BURN_SCARE = 10;
+
+/** Someone on fire: until when, who set them alight (credited with what the fire does), and when it caught. */
+interface Burn {
+  until: number;
+  attacker: number;
+  from: number;
+}
 
 /**
  * Server-only combat: weapons, hitscan shots with lag compensation, health, regeneration and
@@ -204,6 +235,8 @@ export class Combat {
   private blasts: BlastEvent[] = [];
   /** Burning vehicles: the tick each one explodes. */
   readonly burning = new Map<number, number>();
+  /** People on fire, by id. */
+  readonly burningPeople = new Map<number, Burn>();
   /** Wrecks: the tick each one blew up. */
   readonly wrecks = new Map<number, number>();
   /** Cars lying on their side or roof, and the tick they came to rest there. */
@@ -223,7 +256,7 @@ export class Combat {
   /** The infected of Zombie Survival: shot, blasted and run over like anyone on foot, but killing one is no crime. */
   zombies?: Zombies;
   /** Aircraft (the police helicopter): shootable, traced after people and before walls. */
-  aircraft?: { trace(ray: Ray, reach: number, view: number): { id: number; t: number } | null; damage(id: number, amount: number, tick: number, attacker: number): void };
+  aircraft?: { trace(ray: Ray, reach: number, view: number): { id: number; t: number } | null; damage(id: number, amount: number, tick: number, attacker: number): void; snapshot?(): readonly { id: number; x: number; y: number; z: number; down?: boolean }[] };
   private swings: SwingEvent[] = [];
   /** Someone died holding a weapon they had picked up: it falls where they stood. */
   onDrop?: (weapon: number, x: number, y: number, z: number, tick: number) => void;
@@ -243,6 +276,7 @@ export class Combat {
   armory: Armory = 'testing';
   /** Rockets in the air, oldest first (rockets.ts). */
   private rockets: Rocket[] = [];
+  private lockCache: { tick: number; targets: LockTarget[] } | null = null;
   private nextRocket = 1;
 
   constructor(
@@ -294,10 +328,12 @@ export class Combat {
     const flying = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
     if (flying && isAircraft(flying) && flying.driver === id) {
       arms.driveBy = false;
+      this.seek(flying, input, tick, arms);
       this.aircraftGun(id, flying, input, tick, arms);
       this.aircraftRockets(id, flying, input, tick, arms);
       return;
     }
+    arms.lock = null;
     if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     // At the wheel the only gun is the sidearm, out of the window while aiming (drive-by.ts).
@@ -322,8 +358,8 @@ export class Combat {
     }
     if (input.buttons & Buttons.Reload && !arms.reloadUntil && arms.ammo[slot]! < weapon.magazine) this.reload(arms, slot, tick);
     if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || onLedge(p) || arms.reloadUntil || tick < arms.nextShot) return;
-    if (weapon.kind === 'launcher') {
-      // Not from a car or in the water.
+    if (weapon.kind === 'launcher' || weapon.kind === 'flame') {
+      // Neither works from a car or in the water.
       if (seat || inWater(p)) return;
       if (arms.ammo[slot]! <= 0) {
         this.reload(arms, slot, tick);
@@ -331,6 +367,11 @@ export class Combat {
       }
       arms.ammo[slot]!--;
       arms.nextShot = tick + weapon.interval;
+      if (weapon.kind === 'flame') {
+        arms.flamed = tick;
+        this.flame(id, input, tick, weapon);
+        return;
+      }
       this.launch(id, input, tick);
       // One rocket to a tube: the reload starts straight away.
       if (arms.ammo[slot]! <= 0) this.reload(arms, slot, tick);
@@ -516,6 +557,100 @@ export class Combat {
     return { shot, t, killed: false };
   }
 
+  /**
+   * One pulse of the flamethrower: everyone in the cone that no wall shields is burnt and set alight, and cars in it
+   * take heat until they catch. Uses where people stand now: fire this close needs no rewinding.
+   */
+  private flame(id: number, input: InputCommand, tick: number, weapon: WeaponDef): void {
+    const p = this.sim.players.get(id)!;
+    const yaw = input.yaw;
+    const pitch = input.pitch ?? 0;
+    const o = flameOrigin(p.x, p.y, p.z, yaw, pitch, aimHeight(p));
+    const range = weapon.range;
+    const cone = weapon.cone ?? 0.2;
+    const ex = o.x - Math.sin(yaw) * range;
+    const ez = o.z - Math.cos(yaw) * range;
+    // Twice a second is plenty to send people running and draw witnesses.
+    if (tick % 15 === 0) {
+      if (this.peds) {
+        this.peds.alarm(o.x, o.z, GUNFIRE_SCARE, tick);
+        this.peds.alarm(ex, ez, GUNFIRE_SCARE * 0.5, tick);
+        if (!this.zombies?.near(p.x, p.z, ZOMBIE_CALM_RANGE)) this.peds.witness(id, p.x, p.z, tick);
+      }
+      this.birds?.alarm(o.x, o.z, tick);
+    }
+    const near = (this.history[this.history.length - 1]?.players ?? []).filter((t) => t.id !== id && Math.abs(t.x - o.x) < range + 1 && Math.abs(t.z - o.z) < range + 1 && this.alive(t.id));
+    for (const t of flameTargets(o.x, o.y, o.z, yaw, pitch, range, cone, near, id)) {
+      const body = near.find((b) => b.id === t.id)!;
+      if (this.shielded(o, body.x, body.y + 1, body.z, 0.4)) continue;
+      this.hurt(t.id, weapon.damage, tick, id);
+      if (this.alive(t.id)) this.ignite(t.id, tick, id);
+    }
+    for (const v of this.sim.vehicles.values()) {
+      if (v.wrecked || Math.abs(v.x - o.x) > range + 4 || Math.abs(v.z - o.z) > range + 4) continue;
+      const radius = isBoat(v) ? 1.5 : CHEETAH.halfWidth + 0.4;
+      if (!inFlame(o.x, o.y, o.z, yaw, pitch, range, cone, v.x, v.y + BLAST_HEIGHT, v.z, radius)) continue;
+      if (this.shielded(o, v.x, v.y + BLAST_HEIGHT, v.z, radius, v.id)) continue;
+      this.damageVehicle(v.id, weapon.vehicleBurn ?? 0, tick, id);
+    }
+  }
+
+  /** Whether a wall (not vehicle `own`) stands between `o` and the point, more than `slack` short of it. */
+  private shielded(o: { x: number; y: number; z: number }, x: number, y: number, z: number, slack: number, own?: number): boolean {
+    const tx = x - o.x;
+    const ty = y - o.y;
+    const tz = z - o.z;
+    const d = Math.hypot(tx, ty, tz) || 1;
+    const wall = this.sim.physics.raycast(o.x, o.y, o.z, tx / d, ty / d, tz / d, d);
+    return !!wall && (own === undefined || wall.vehicle !== own) && wall.t < d - slack;
+  }
+
+  /** Sets someone alight (or keeps them burning). Swimmers don't catch, and no more than MAX_BURNING burn at once. */
+  ignite(id: number, tick: number, attacker: number): void {
+    const p = this.sim.players.get(id);
+    if (p && inWater(p)) return;
+    const burn = this.burningPeople.get(id);
+    if (burn) {
+      burn.until = tick + PERSON_BURN_TICKS;
+      if (attacker) burn.attacker = attacker;
+      return;
+    }
+    if (this.burningPeople.size >= MAX_BURNING) return;
+    this.burningPeople.set(id, { until: tick + PERSON_BURN_TICKS, attacker, from: tick });
+  }
+
+  /** The fire on everyone burning: damage every PERSON_BURN_PERIOD; out in the water, at death, or when it burns out. */
+  private burn(tick: number): void {
+    if (!this.burningPeople.size) return;
+    const people = this.history[this.history.length - 1]?.players ?? [];
+    for (const [id, b] of this.burningPeople) {
+      const p = this.sim.players.get(id);
+      if (tick >= b.until || !this.alive(id) || (p && inWater(p))) {
+        this.burningPeople.delete(id);
+        continue;
+      }
+      const age = tick - b.from;
+      if (age > 0 && age % PERSON_BURN_PERIOD === 0) this.hurt(id, PERSON_BURN_DAMAGE, tick, this.sim.players.has(b.attacker) ? b.attacker : 0);
+      // Someone running about on fire clears the street round them.
+      if (age % 15 === 0 && this.peds) {
+        const at = p ?? people.find((t) => t.id === id);
+        if (at) this.peds.alarm(at.x, at.z, BURN_SCARE, tick);
+      }
+    }
+  }
+
+  /** Everyone burning, for the snapshot. */
+  burningList(): number[] {
+    return [...this.burningPeople.keys()];
+  }
+
+  /** Players whose flamethrower is spraying (a pulse this tick or the last), for the snapshot. */
+  flamingList(tick: number): number[] {
+    const out: number[] = [];
+    for (const [id, a] of this.arms) if (a.flamed !== undefined && tick - a.flamed <= 2 && a.weapon === Weapon.Flamethrower) out.push(id);
+    return out;
+  }
+
   /** The share of a round's damage a vehicle takes: armoured aircraft shrug off most of it. */
   private armour(id: number): number {
     const v = this.sim.vehicles.get(id);
@@ -542,7 +677,25 @@ export class Combat {
     const shot = arms.rocketsFired ?? 0;
     arms.rocketsFired = shot + 1;
     const ray = aircraftLaunch(v, launcher, input.yaw, input.pitch ?? 0, shot);
-    this.putRocket({ id: 0, shooter: id, x: ray.ox, y: ray.oy, z: ray.oz, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick, kind: launcher.kind, vehicle: v.id }, ray.ox, ray.oz, tick);
+    // Locked on: the missile goes after its target.
+    const homing = launcher.kind === RocketKind.Missile && isLocked(arms.lock ?? null, tick) ? { target: arms.lock!.target, born: tick } : {};
+    this.putRocket({ id: 0, shooter: id, x: ray.ox, y: ray.oy, z: ray.oz, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick, kind: launcher.kind, vehicle: v.id, ...homing }, ray.ox, ray.oz, tick);
+  }
+
+  /** The F-35's seeker, each input: holds a lock while the aim stays on it, or picks up what the aim is on. */
+  private seek(v: VehicleState, input: InputCommand, tick: number, arms: Arms): void {
+    if (aircraftLauncher(v)?.kind !== RocketKind.Missile || v.health === 0) {
+      arms.lock = null;
+      return;
+    }
+    const frame = seekerFrame(v, input.yaw, input.pitch ?? 0);
+    arms.lock = updateLock(arms.lock ?? null, frame.origin, frame.aim, frame.nose, this.lockables(tick), v.id, tick);
+  }
+
+  /** Everything a missile can lock this tick (worked out once a tick, and only when someone needs it). */
+  private lockables(tick: number): readonly LockTarget[] {
+    if (this.lockCache?.tick !== tick) this.lockCache = { tick, targets: lockTargets(this.sim.vehicles.values(), this.aircraft?.snapshot?.() ?? []) };
+    return this.lockCache.targets;
   }
 
   /** An aircraft hit something: crash damage, and a burning one that hits anything hard goes up at once. */
@@ -611,6 +764,19 @@ export class Combat {
       const step = rocketSpeed(r) * TICK_DT;
       // Launched this tick: it starts at the tube.
       const from = tick - 1 < r.tick ? { x: r.x, y: r.y, z: r.z } : rocketAt(r, tick - 1);
+      // A homing missile turns after its target, and its launch moves up to here so the wire still places it.
+      const target = r.target !== undefined ? this.lockables(tick).find((t) => t.id === r.target) : undefined;
+      if (target) {
+        const d = homeDirection({ x: r.dx, y: r.dy, z: r.dz }, from, target, rocketSpeed(r), TICK_DT);
+        r.born ??= r.tick;
+        r.x = from.x;
+        r.y = from.y;
+        r.z = from.z;
+        r.dx = d.x;
+        r.dy = d.y;
+        r.dz = d.z;
+        r.tick = tick - 1;
+      }
       let reach = step;
       // An aircraft's own rockets leave from inside its box, and a shell its own tank's hull (the barrel can reach back
       // over the deck): they pass through. Aircraft rockets also fly over the bay's invisible edge walls.
@@ -626,12 +792,19 @@ export class Combat {
       }
       const person = rocketMeetsPerson(r, from, reach, people.filter((t) => this.alive(t.id)), r.shooter);
       if (person) reach = person.t;
-      const air = this.aircraft?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach, tick) ?? null;
+      let air = this.aircraft?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach, tick) ?? null;
       if (air) reach = air.t;
-      const hit = air || person || wall || reach < step - 1e-6;
-      if (!hit && tick - r.tick < rocketLife(r)) continue;
+      // The proximity fuse: passing close enough to its target sets a homing missile off beside it.
+      const near = target ? closestApproach(from, { x: r.dx, y: r.dy, z: r.dz }, reach, target) : null;
+      const fused = !!near && near.distance < MISSILE_FUSE;
+      if (fused) {
+        reach = near!.t;
+        if (target!.id >= HELI_TARGET) air = { id: target!.id - HELI_TARGET, t: reach };
+      }
+      const hit = air || person || wall || fused || reach < step - 1e-6;
+      if (!hit && tick - (r.born ?? r.tick) < rocketLife(r)) continue;
       // Just short of what it hit, so the blast is on this side of a wall.
-      const back = Math.max(0, reach - 0.25);
+      const back = fused ? reach : Math.max(0, reach - 0.25);
       this.rockets.splice(i--, 1);
       if (air) this.aircraft!.damage(air.id, BLAST_VEHICLE_DAMAGE, tick, r.shooter);
       // A shell slams into what it hits before it bursts.
@@ -880,6 +1053,7 @@ export class Combat {
       const amount = power * BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS);
       if (d < BLAST_RADIUS * KNOCKDOWN_BLAST_FRACTION) this.hurtKnock(id, amount, tick, attacker, ...this.away(kx, kz, d));
       else this.hurt(id, amount, tick, attacker);
+      if (d < BLAST_RADIUS * BLAST_IGNITE_FRACTION && this.alive(id)) this.ignite(id, tick, attacker);
     }
     // Copied first: a death changes the live lists.
     const people = [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? []), ...(this.zombies?.targets() ?? [])];
@@ -891,6 +1065,7 @@ export class Combat {
       const amount = power * BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS);
       if (d < BLAST_RADIUS * KNOCKDOWN_BLAST_FRACTION) this.hurtKnock(t.id, amount, tick, attacker, ...this.away(kx, kz, d));
       else this.hurt(t.id, amount, tick, attacker);
+      if (d < BLAST_RADIUS * BLAST_IGNITE_FRACTION && this.alive(t.id)) this.ignite(t.id, tick, attacker);
     }
     for (const a of this.marine?.animals ?? []) {
       const d = Math.hypot(a.x - x, a.y - y, a.z - z);
@@ -1086,6 +1261,7 @@ export class Combat {
   /** Once per tick, after movement: reloads, regeneration, respawns, vehicles, and the rewind history. */
   step(tick: number): void {
     this.flyRockets(tick);
+    this.burn(tick);
     this.runOver(tick);
     // Run-over cooldowns for people who have long gone (pedestrian ids keep coming).
     if (tick % 300 === 0) for (const [id, at] of this.runover) if (tick - at > RUNOVER_COOLDOWN_TICKS) this.runover.delete(id);

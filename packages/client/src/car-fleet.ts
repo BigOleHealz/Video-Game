@@ -174,13 +174,13 @@ export function roofTop(model: THREE.Object3D, zMin = -1.2, zMax = 1, halfX = 0.
   return top;
 }
 
-/** The casino turntables' Cheetahs: champagne gold and liquid silver (shared SHOWROOM_CARS). */
-const SHOWROOM_PAINTS: Record<number, number> = { 40: 0xf2efe8, 41: 0xc9a24a };
+/** Club Lucero's valet cars (layout ids 2 and 3): gloss black and pearl white. The casino turntables' Cheetahs: champagne gold and liquid silver (shared SHOWROOM_CARS). */
+const LAYOUT_PAINTS: Record<number, number> = { 2: 0x101012, 3: 0xf4f3ef, 40: 0xf2efe8, 41: 0xc9a24a };
 
 export function paintFor(id: number): number {
   if (id === 1) return ORIGINAL;
-  const showroom = SHOWROOM_PAINTS[id];
-  if (showroom !== undefined) return showroom;
+  const set = LAYOUT_PAINTS[id];
+  if (set !== undefined) return set;
   // Integer hash so neighbouring ids don't get neighbouring paints.
   let h = Math.imul(id ^ 0x9e3779b9, 0x85ebca6b);
   h ^= h >>> 13;
