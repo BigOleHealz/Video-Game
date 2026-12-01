@@ -41,7 +41,7 @@ const GRAVITY = 9.8;
 /** Breaks within this far of each other are one sound. */
 const SPOT_MERGE = 6;
 /** A bullet hole's star and a web's largest span, m. */
-const HOLE_SIZE = 0.5;
+const HOLE_SIZE = 0.6;
 const WEB_SIZE = 1.5;
 /** Marks sit this far out from the glass's face so they don't fight it for depth. */
 const LIFT = 0.012;
@@ -318,7 +318,7 @@ export class GlassView {
       return mesh;
     };
     this.rims = decal(rimTexture(), 'glass:rims', RIM_COLOR, 0.35, map.count);
-    this.holes = decal(crackTexture(31, false, 2.6), 'glass:holes', 0xffffff, 0.3, this.fx.marks);
+    this.holes = decal(crackTexture(31, false, 3.4), 'glass:holes', 0xffffff, 0.3, this.fx.marks);
     this.webs = decal(crackTexture(47, true, 1.7), 'glass:webs', 0xffffff, 0.3, Math.max(8, Math.round(this.fx.marks / 3)));
     // A shard: a thin sliver of a triangle, both sides lit, matte enough not to flash.
     const shard = new THREE.BufferGeometry();

@@ -176,7 +176,7 @@ export function crackTexture(seed: number, web: boolean, weight = 1): THREE.Text
     };
     // Heavier marks (window glass, seen from further off) get a dark edge under the white so they read on pale glass too.
     if (weight > 1) {
-      g.strokeStyle = `rgba(28,36,40,${alpha * 0.45})`;
+      g.strokeStyle = `rgba(28,36,40,${alpha * 0.6})`;
       g.lineWidth = width * 1.9;
       line();
     }
