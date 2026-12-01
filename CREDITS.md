@@ -381,7 +381,9 @@ Pinewatch fitted these assets to its pedestrian animation rig for real-time rend
 
 # Recorded sound credits
 
-The tank engine uses [Engine-loop heavy vehicle/tank by Nayckron, with qubodup](https://opengameart.org/content/engine-loop-heavy-vehicletank), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The game uses the supplied `engine_heavy_loop.ogg` recording, renamed `tank-engine-heavy.ogg`, and changes its playback speed and volume as the tank moves. No audio samples were edited. The synthesized engine remains as a fallback if the recording fails to load.
+The tank engine uses [Engine-loop heavy vehicle/tank by Nayckron, with qubodup](https://opengameart.org/content/engine-loop-heavy-vehicletank), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The supplied `engine_heavy_loop.ogg` (a seamless 4-second loop) is mixed to mono and re-encoded as `assets/audio/sfx/vehicles/tank-engine.ogg` (Opus) and `tank-engine.m4a` (AAC, for older Safari); nothing else is edited. The game changes its playback speed and volume as the tank idles, drives and turns.
+
+A car crushed under the tank plays [QUICK_SMASH_003.wav by JoelAudio](https://freesound.org/people/JoelAudio/sounds/135463/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): Freesound's high-quality MP3 preview of the recording, unmodified, as `assets/audio/tank-car-crush.mp3` (see `tank-car-crush-credits.txt`). The game layers it with the crash and glass recordings below.
 
 Club Lucero and the Harbor Key beach DJ play these artist-supplied tracks on shuffle:
 

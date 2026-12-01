@@ -167,6 +167,8 @@ export interface VehicleSnapshot {
   /** 0..VEHICLE_HEALTH (250). */
   health: number;
   wrecked: boolean;
+  /** Flattened under a tank (shared VehicleState.crushed); left out otherwise. */
+  crushed?: boolean;
   /** VehicleModel; left out for the Cheetah. */
   model?: number;
   /** Who sits at the wheel when no player does (a traffic driver): 0 nobody, else 1 + a street-cast look. */
@@ -314,7 +316,9 @@ const MODEL_MASK = 0x3f;
 /** A tank's turret yaw and gun elevation, after its other fields. */
 const TURRET_BYTES = 4;
 const FLATS_SHIFT = 12;
-const FUEL_MASK = 0x0fff;
+/** Fuel takes 10 bits (0..1000 tenths); bit 11 says the car was crushed flat under a tank. */
+const FUEL_MASK = 0x03ff;
+const CRUSHED_BIT = 0x0800;
 const dented = (v: { dents?: number[] }): boolean => !!v.dents?.some((d) => d > 0);
 const BLAST_BYTES = 4 * 3;
 /** A bridge's leaf phase and the ticks since it began. */
@@ -549,8 +553,8 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint8(o++, (v.wrecked ? 1 : 0) | (v.police ? 2 : 0) | (v.siren ? 4 : 0) | (v.horn ? 8 : 0) | (Math.round(clamp01(v.wheelspin ?? 0) * 15) << 4));
       view.setUint8(o++, ((v.model ?? 0) & MODEL_MASK) | (dent ? DENTED_BIT : 0) | (v.vy !== undefined ? AIRBORNE_BIT : 0));
       view.setUint8(o++, Math.max(0, Math.min(255, v.occupant)));
-      // Fuel needs 10 bits (0..1000 tenths); the top 4 carry the flat tyres.
-      view.setUint16(o, fuelTenths(v) | (((v.flats ?? 0) & ALL_WHEELS) << FLATS_SHIFT)); o += 2;
+      // Fuel needs 10 bits (0..1000 tenths); bit 11 is a crushed car, and the top 4 carry the flat tyres.
+      view.setUint16(o, fuelTenths(v) | (v.crushed ? CRUSHED_BIT : 0) | (((v.flats ?? 0) & ALL_WHEELS) << FLATS_SHIFT)); o += 2;
       if (dent) for (let z = 0; z < DENT_BYTES; z++) view.setUint8(o++, Math.max(0, Math.min(255, Math.round(v.dents![z] ?? 0))));
       if (v.vy !== undefined) {
         view.setFloat32(o, v.vy); o += 4;
@@ -813,6 +817,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const fuelWord = view.getUint16(o); o += 2;
       const fuel = Math.min(1000, fuelWord & FUEL_MASK) / 10;
       const flats = fuelWord >> FLATS_SHIFT;
+      const crushed = (fuelWord & CRUSHED_BIT) !== 0;
       let dents: number[] | undefined;
       if (modelByte & DENTED_BIT) {
         need(DENT_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
@@ -830,7 +835,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         const turret = yawFrom(view.getUint16(o)); o += 2;
         aim = { turret, gun: view.getInt16(o) / 10000 }; o += 2;
       }
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}), ...(aim ?? {}) });
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}), ...(crushed ? { crushed } : {}), ...(aim ?? {}) });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;

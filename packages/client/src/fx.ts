@@ -196,6 +196,8 @@ export interface CarState {
   flats?: number | undefined;
   /** A boat: no tyres to smoke and no wheels to throw spray (its wake and bow wave are marine.ts's). */
   boat?: boolean;
+  /** Squashed flat under a tank: a wreck that never burned, so no fire or smoke. */
+  crushed?: boolean;
 }
 
 /** Whether a vehicle gets the wheels' effects: tyre smoke, and white water thrown up as it ploughs through the sea. Not a boat. */
@@ -646,6 +648,8 @@ export class Effects {
       this.tyres(c, dt);
       this.rims(c, dt);
     }
+    // Crushed flat, it never caught fire.
+    if (c.crushed) return;
     const burning = c.health <= 0 && !c.wrecked;
     let age = 0;
     if (c.wrecked) {

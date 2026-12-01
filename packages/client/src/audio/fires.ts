@@ -6,9 +6,10 @@ import { placement, PROFILES, type Listener } from './spatial';
 const MAX_FIRES = 3;
 const RANGE = 55;
 
-/** Level of a car's fire crackle: full while it burns before it explodes, quieter as a smouldering wreck, none otherwise. */
-export function fireLevel(car: Pick<CarSound, 'health' | 'wrecked'>): number {
-  if (car.health === undefined) return 0;
+/** Level of a car's fire crackle: full while it burns before it explodes, quieter as a smouldering wreck, none otherwise (or crushed). */
+export function fireLevel(car: Pick<CarSound, 'health' | 'wrecked' | 'crushed'>): number {
+  // Squashed flat under a tank: it never caught.
+  if (car.health === undefined || car.crushed) return 0;
   if (car.wrecked) return 0.4;
   return car.health <= 0 ? 1 : 0;
 }

@@ -1,6 +1,8 @@
 # Recorded sound credits
 
-The tank engine uses [Engine-loop heavy vehicle/tank by Nayckron, with qubodup](https://opengameart.org/content/engine-loop-heavy-vehicletank), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The game uses the supplied `engine_heavy_loop.ogg` recording, renamed `tank-engine-heavy.ogg`, and changes its playback speed and volume as the tank moves. No audio samples were edited. The synthesized engine remains as a fallback if the recording fails to load.
+The tank engine uses [Engine-loop heavy vehicle/tank by Nayckron, with qubodup](https://opengameart.org/content/engine-loop-heavy-vehicletank), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The supplied `engine_heavy_loop.ogg` is mixed to mono and re-encoded as `sfx/vehicles/tank-engine.ogg` and `.m4a`; no samples are edited. The game changes its playback speed and volume as the tank moves.
+
+A car crushed under the tank plays [QUICK_SMASH_003.wav by JoelAudio](https://freesound.org/people/JoelAudio/sounds/135463/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), as `tank-car-crush.mp3` (Freesound's MP3 preview, unmodified).
 
 The car radio, and the Harbor Key Beach Club's speakers (streamed from the world clock so everyone in a room hears the same song at the same second), play these artist-supplied tracks on shuffle:
 

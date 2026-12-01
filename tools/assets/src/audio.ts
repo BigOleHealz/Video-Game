@@ -50,6 +50,8 @@ export const SOUNDS: Record<string, SoundSource> = {
   /** Boats: an outboard (speedboat and RIB, and the jet ski pitched up), the cruiser's diesel inboard (a truck's diesel idle), and the hull's wash. */
   'engine-outboard': { files: ['vehicles/outboard'], gain: 1.8 },
   'engine-inboard': { files: ['vehicles/civilian-truck'], gain: 1.8 },
+  /** The tank: a heavy tracked vehicle's diesel, a seamless loop (Nayckron and qubodup, CC BY 3.0; see CREDITS.md). */
+  'engine-tank': { files: ['vehicles/tank-engine'], gain: 1.6 },
   'boat-wash': { files: ['vehicles/wake'], gain: 1.4 },
   'step/concrete': { files: n('footsteps', 'concrete', 8) },
   'amb/neighborhood': { files: ['ambience/neighborhood'] },
@@ -73,6 +75,8 @@ export const SINGLE_FORMAT: Record<string, { file: string; gain?: number }> = {
   'ball-net': { file: 'outdoor-net.mp3', gain: 1.2 },
   /** A window coming out and its shards landing (an MP3 copy of plate-glass.ogg, for Safari). */
   'plate-glass': { file: 'plate-glass.mp3', gain: 1.3 },
+  /** A car crushed flat under the tank: a metal smash (JoelAudio, CC BY 4.0; see CREDITS.md). */
+  'car-crush': { file: 'tank-car-crush.mp3', gain: 1.4 },
 };
 
 /** The artist-supplied songs, streamed one at a time (never decoded whole). */

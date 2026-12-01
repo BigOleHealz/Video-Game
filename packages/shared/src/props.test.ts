@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_DT } from './constants';
 import { initPhysics } from './physics';
-import { Simulation } from './sim';
+import { Simulation, tankPush } from './sim';
 import { VehicleModel } from './boat';
 import { TANK } from './armor';
 import { CHEETAH, createVehicle } from './vehicle';
@@ -169,6 +169,43 @@ describe('heavy props', () => {
     expect(closest).toBeLessThan(2.6);
     expect(closest).toBeGreaterThan(1.5);
     expect(Math.abs(v.speed)).toBeLessThan(0.5);
+  });
+
+  it('the tank knocks a lamp post right over at a crawl, without slowing', () => {
+    const sim = new Simulation(CITY);
+    const lamp = lampOf(sim);
+    const v = carAtLamp(sim, lamp, 6, 0);
+    sim.setVehicle({ ...v, model: VehicleModel.Tank, turret: 0, gun: 0 });
+    const tank = sim.vehicles.get(1)!;
+    let before = 0;
+    let after = 0;
+    for (let i = 0; i < 150 && sim.props.isStanding(lamp.id); i++) {
+      before = Math.abs(tank.speed);
+      sim.driveAI(tank, { throttle: 0.12, steer: 0 }, TICK_DT);
+      after = Math.abs(tank.speed);
+    }
+    expect(sim.props.isStanding(lamp.id)).toBe(false);
+    // A walking pace, and next to nothing lost to the pole.
+    expect(before).toBeLessThan(2);
+    expect(after / before).toBeGreaterThan(0.9);
+    // Driven all the way over (short of snapping off and flying), not left leaning.
+    const rest = tumblePose(simulateKnock(lamp, sim.props.knocked.get(lamp.id)!, ground), 99, pose());
+    expect(Math.acos(upY(rest))).toBeGreaterThan(1.2);
+    expect(Math.hypot(rest.x - lamp.x, rest.z - lamp.z)).toBeLessThan(1e-3);
+  });
+
+  it('the tank pushes every kind of street prop over at walking pace, however heavy', () => {
+    for (const kind of [PropKind.LampPost, PropKind.Signal, PropKind.Palm, PropKind.Hydrant, PropKind.Meter, PropKind.Bench, PropKind.Bin]) {
+      const push = tankPush(kind, 0, -1, 0, 1, 1);
+      const spec = PROP_KINDS[kind];
+      if (spec.hinge) {
+        // At least enough to lean it to its full lean, or as far as it goes short of snapping off.
+        expect(Math.hypot(push.vx, push.vz)).toBeGreaterThanOrEqual(Math.min((spec.hinge.maxLean - spec.hinge.minLean) / 0.1, spec.hinge.snap - 0.05) - 0.01);
+        expect(Math.hypot(push.vx, push.vz)).toBeLessThan(spec.hinge.snap);
+      } else expect(Math.hypot(push.vx, push.vz)).toBeGreaterThanOrEqual(3);
+      // Away from the tank, along its travel.
+      expect(push.vz).toBeLessThan(0);
+    }
   });
 
   it('a gentle knock bends a lamp over at its foot; a hard one snaps it off and it tumbles away', () => {
