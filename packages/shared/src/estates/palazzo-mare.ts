@@ -842,6 +842,9 @@ function piece(kind: string, x: number, z: number, yaw: number, w: number, d: nu
   return { kind, x, z, yaw, w, d, h, y, solid };
 }
 
+/** The salon's grand piano (centre; its keys face south) and the bench in front of them. */
+export const PIANO = { x: 18.1, z: -470.7 } as const;
+
 function furnish(): HouseFurniture[] {
   const U = G.upper;
   return [
@@ -854,16 +857,17 @@ function furnish(): HouseFurniture[] {
     piece('console-carved', 34.0, -460.0, Math.PI, 1.54, 0.59, 0.95),
     piece('vase-blue-white', 26.0, -460.0, 0, 0.26, 0.26, 0.44, 0.95, false),
     piece('vase-blue-white', 34.0, -460.0, 0, 0.26, 0.26, 0.44, 0.95, false),
-    // The salon: two green sofas facing over a carved table before the fireplace (west wall), armchairs, the piano
-    // by the bay doors, lamps and palms.
+    // The salon: two green sofas facing over a carved table before the fireplace (west wall), armchairs, lamps and
+    // palms, and the grand piano in the north-west corner (its tail toward the bay, keys to the south, bench set
+    // square in front), clear of the French doors, the west door and the walk between them.
     piece('lounge-sofa-green', 21.0, -464.6, 0, 2.2, 0.95, 0.95),
     piece('lounge-sofa-green', 21.0, -460.6, Math.PI, 2.2, 0.95, 0.95),
     piece('coffee-table-carved', 21.0, -462.6, 0, 1.54, 0.97, 0.52),
     piece('armchair-classic', 23.1, -462.6, -QUARTER, 0.85, 0.77, 1.07),
-    piece('grand-piano', 21.2, -470.4, Math.PI, 1.55, 2.2, 1.0),
+    piece('grand-piano', PIANO.x, PIANO.z, QUARTER, 1.96, 1.51, 1.04),
     piece('floor-lamp-brass', 23.9, -465.6, 0, 0.45, 0.45, 1.7),
     piece('floor-lamp-brass', 23.9, -459.9, 0, 0.45, 0.45, 1.7),
-    piece('plant-potted', 17.9, -472.0, 0, 0.6, 0.6, 1.2),
+    piece('plant-potted', 17.9, -459.9, 0, 0.6, 0.6, 1.2),
     piece('plant-potted', 24.2, -472.0, 0, 0.6, 0.6, 1.2),
     piece('chandelier-crystal', 21.0, -462.6, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.groundCeiling - ROOM_CHANDELIER_H + 0.05, false),
     piece('chandelier-crystal', 21.0, -469.6, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.groundCeiling - ROOM_CHANDELIER_H + 0.05, false),
@@ -886,9 +890,9 @@ function furnish(): HouseFurniture[] {
     piece('plant-potted', 35.9, -459.9, 0, 0.6, 0.6, 1.2),
     piece('plant-potted', 44.2, -459.9, 0, 0.6, 0.6, 1.2),
     // The kitchen: stools at the island.
-    ...[38.2, 39.4, 40.6].map((x) => piece('bar-stool-leather', x, -468.6, 0, 0.45, 0.45, 0.78)),
+    ...[38.2, 39.4, 40.6].map((x) => piece('bar-stool-leather', x, -468.6, 0, 0.58, 0.46, 1.0)),
     // The pool pavilion: stools at the bar, a lounge on the garden side.
-    ...[48.2, 49.8, 51.4].map((x) => piece('bar-stool-leather', x, MARE_PAVILION.south - 1.55, Math.PI, 0.45, 0.45, 0.78)),
+    ...[48.2, 49.8, 51.4].map((x) => piece('bar-stool-leather', x, MARE_PAVILION.south - 1.55, Math.PI, 0.58, 0.46, 1.0)),
     piece('lounge-sofa-red', 50.0, -470.6, 0, 2.2, 0.95, 0.95),
     piece('coffee-table-modern', 50.0, -469.0, QUARTER, 0.6, 1.2, 0.39),
     piece('urn-garden', 46.0, -472.2, 0, 0.6, 0.6, 1.0),
@@ -959,6 +963,13 @@ function buildFittings(b: Builder): void {
   };
   bed(MARE_HALL.west - PARTITION / 2, -466.6, -1, 2.1, 2.3);
   bed(M.east - WALL / 2, -463.6, -1, 1.9, 2.2);
+
+  // The piano bench: a padded seat on four legs, tucked up to the keys (the piano itself is a model, see furnish()).
+  const bz = PIANO.z + 0.98 + 0.22;
+  b.box('none', PIANO.x - 0.55, PIANO.x + 0.55, bz - 0.2, bz + 0.2, 0, 0.5, true);
+  b.box('velvet', PIANO.x - 0.55, PIANO.x + 0.55, bz - 0.2, bz + 0.2, 0.42, 0.5, false);
+  b.box('walnut', PIANO.x - 0.55, PIANO.x + 0.55, bz - 0.2, bz + 0.2, 0.38, 0.42, false);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('walnut', PIANO.x + sx * 0.49 - 0.03, PIANO.x + sx * 0.49 + 0.03, bz + sz * 0.14 - 0.03, bz + sz * 0.14 + 0.03, 0, 0.38, false);
 
   // Rugs: under the salon's sofas, the library's chairs, the dining table and the primary bed.
   const rug = (w: number, e: number, n: number, so: number, y = 0): void => {
