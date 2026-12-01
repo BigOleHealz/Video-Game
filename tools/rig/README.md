@@ -70,3 +70,10 @@ for t in 055/55_02 142/142_18 137/137_37; do curl -LO https://raw.githubusercont
 .venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-club.glb pole=55_02.bvh@3.50-10.43 sway=142_18.bvh@13.67-18.77 pose=137_37.bvh@7.77-11.93
 .venv/bin/python -I tools/rig/rocketbox.py clips Male_Adult_09.fbx $R/male-club.glb sit=$Q/sitting-idle.glb
 ```
+
+The Beach Club party set (`female-party.glb` and `male-party.glb`, fetched the first time a partier is drawn) is CMU mocap too, each span picked to loop:
+
+```
+for t in 141/141_12 061/61_01 093/93_03 079/79_69 079/79_39 018/18_08; do curl -LO https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/$t.bvh; done
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-party.glb twist=141_12.bvh@0.80-3.43 salsa=61_01.bvh@4.37-8.77 charleston=93_03.bvh@1.00-2.33 cheer=79_69.bvh@0.07-6.77 drink=79_39.bvh@0.07-6.70 chat=18_08.bvh@8.43-16.23 sit=$Q/sitting-idle.glb
+```

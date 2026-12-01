@@ -779,6 +779,12 @@ Club Lucero's dancers, from the CMU Graphics Lab Motion Capture Database, http:/
 Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/055/55_02.bvh`, `data/142/142_18.bvh`, `data/137/137_37.bvh`). Loop spans were picked where the first and last poses match.
 `male-club` holds the seated patrons' `sit`: Quaternius `sitting-idle` (CC0, see animations/quaternius) retargeted onto the male Bip01 rig. Both sets are built by `tools/rig/rocketbox.py clips` and loaded only when the club's interior is built.
 
+## animations/rocketbox/female-party and male-party (CMU Graphics Lab Motion Capture Database, Quaternius)
+
+The Beach Club crowd's clips, from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu: the twist from subject 141, take 141_12 ("Dance, Twist"), salsa steps from subject 61, take 61_01 ("salsa dance"), the charleston from subject 93, take 93_03 ("charleston_01"), cheering from subject 79, take 79_69 ("very happy"), sipping a drink from 79_39 ("sipping martinee") and talking with the hands from subject 18, take 18_08 ("conversation - explain with hand gestures"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/141/141_12.bvh`, `data/061/61_01.bvh`, `data/093/93_03.bvh`, `data/079/79_69.bvh`, `data/079/79_39.bvh`, `data/018/18_08.bvh`).
+`tools/rig/rocketbox.py clips` retargets these spans onto the Rocketbox Bip01 rigs, in place, each chosen to loop (its first and last poses match): `twist` (141_12, 0.80 to 3.43 s), `salsa` (61_01, 4.37 to 8.77 s), `charleston` (93_03, 1.00 to 2.33 s), `cheer` (79_69, 0.07 to 6.77 s), `drink` (79_39, 0.07 to 6.70 s) and `chat` (18_08, 8.43 to 16.23 s). The set's `sit` is the Quaternius Universal Animation Library's `sitting-idle` (CC0), as in the seat set.
+
 ## models/characters (Microsoft Rocketbox, MIT)
 
 The Rocketbox pedestrians (formerly `models/civilians`, fitted to a 14-bone rig), rebuilt with their original 80-bone Bip01 rig and skin weights.

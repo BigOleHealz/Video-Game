@@ -65,6 +65,10 @@ export const BANK_DESK = { x: -20.1, z: TELLER.z, reach: 1.05 } as const;
 
 /** The alarm panel in the security room, on the vault's east wall. */
 export const ALARM_PANEL = { x: VAULT_EAST_X + VAULT_WALL / 2 + 0.05, z: -183.2, reach: 1 } as const;
+/** The manager's glass office (north-east), where a robber holding the bank up demands the vault keycard. */
+export function inManagerOffice(x: number, z: number): boolean {
+  return x > SECURITY_EAST_X + PARTITION / 2 && x < BANK.east - BANK_WALL && z > BANK.north + BANK_WALL && z < BACK_WALL_Z - PARTITION / 2;
+}
 /** Where the drill or charge goes: in the teller line, in front of the vault door. */
 export const VAULT_DOOR_SPOT = { x: VAULT_DOOR.x, z: BACK_WALL_Z + VAULT_WALL / 2 + 0.85, reach: 1.25 } as const;
 
