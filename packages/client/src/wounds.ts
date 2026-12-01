@@ -54,6 +54,8 @@ export interface WoundBodies {
 interface Wound {
   key: string;
   mesh: THREE.Mesh;
+  /** A torn chest's other pieces (wrapped round the body) and its pellet holes. */
+  extra: THREE.Mesh[];
   part: string;
   /** Seconds since the hit; seconds since its owner was seen dead (-1 while alive). */
   age: number;
@@ -135,7 +137,18 @@ const UP = new THREE.Vector3(0, 1, 0);
  * normal there, all in world space. The ray is run on past `to` a little (the server's hit point is on its own,
  * fatter capsule); if it misses every part, the part nearest `to` takes it on the side facing the shooter.
  */
-export function placeHit(rig: Rig, skip: readonly string[], from: readonly number[], to: readonly number[]): { part: string; bone: THREE.Bone; at: THREE.Vector3; normal: THREE.Vector3 } | null {
+export interface HitPlace {
+  part: string;
+  bone: THREE.Bone;
+  at: THREE.Vector3;
+  normal: THREE.Vector3;
+  /** The part's capsule now (world): its axis ends and radius, to wrap a big wound round it. */
+  e0: THREE.Vector3;
+  e1: THREE.Vector3;
+  radius: number;
+}
+
+export function placeHit(rig: Rig, skip: readonly string[], from: readonly number[], to: readonly number[]): HitPlace | null {
   const a = new THREE.Vector3(from[0], from[1], from[2]);
   const target = new THREE.Vector3(to[0], to[1], to[2]);
   const dir = target.clone().sub(a);
@@ -144,7 +157,7 @@ export function placeHit(rig: Rig, skip: readonly string[], from: readonly numbe
   dir.divideScalar(len);
   const b = target.clone().addScaledVector(dir, 0.6);
   const k = rig.model.getWorldScale(tmp.p).x;
-  let best: { part: string; bone: THREE.Bone; at: THREE.Vector3; normal: THREE.Vector3; t: number } | null = null;
+  let best: (HitPlace & { t: number }) | null = null;
   let nearest: { i: number; d: number } | null = null;
   for (let i = 0; i < rig.parts.length; i++) {
     const part = rig.parts[i]!;
@@ -181,7 +194,7 @@ export function placeHit(rig: Rig, skip: readonly string[], from: readonly numbe
     normal.normalize();
     // On the skin, a little inside the collision capsule (bodies are slimmer than their capsules).
     at.copy(tmp.b).addScaledVector(normal, radius * 0.85);
-    best = { part: part.def.name, bone: part.bone, at, normal, t: bestT };
+    best = { part: part.def.name, bone: part.bone, at, normal, t: bestT, e0: tmp.e0.clone(), e1: tmp.e1.clone(), radius };
   }
   if (best) return best;
   if (!nearest) return null;
@@ -197,7 +210,7 @@ export function placeHit(rig: Rig, skip: readonly string[], from: readonly numbe
   pointSegment(target, tmp.e0, tmp.e1, tmp.b);
   const normal = dir.clone().negate();
   normal.addScaledVector(axis, -normal.dot(axis)).normalize();
-  return { part: part.def.name, bone: part.bone, at: tmp.b.clone().addScaledVector(normal, c.radius * k * 0.85), normal };
+  return { part: part.def.name, bone: part.bone, at: tmp.b.clone().addScaledVector(normal, c.radius * k * 0.85), normal, e0: tmp.e0.clone(), e1: tmp.e1.clone(), radius: c.radius * k };
 }
 
 /** Distance from `p` to the segment e0..e1, with the closest point written to `out`. */
@@ -251,32 +264,61 @@ export class Wounds {
     const place = placeHit(rig, bodies.severed(key), from, to);
     if (!place) return false;
     while (this.wounds.length >= this.profile.max) this.remove(0);
-    const material = big ? this.messMaterial : this.holeMaterials[Math.floor(this.rng.next() * this.holeMaterials.length)]!;
+    // Never wider than the part it's on (a flat quad wider than an arm sticks out past it).
+    const fit = 2.2 * place.radius;
+    if (!big) {
+      const mesh = this.stick(place, place.at, place.normal, this.holeMaterials[Math.floor(this.rng.next() * this.holeMaterials.length)]!, Math.min(fit, HOLE_SIZE * (0.85 + this.rng.next() * 0.3)));
+      this.wounds.push({ key, mesh, extra: [], part: place.part, age: 0, dead: -1, big, next: this.rng.next() * 0.3 });
+      return true;
+    }
+    // A torn chest: pieces of the mess wrapped round the body about the hit, and the pellets' holes scattered past them.
+    const piece = Math.min(fit, MESS_SIZE * 0.5);
+    const mesh = this.stick(place, place.at, place.normal, this.messMaterial, piece * (0.9 + this.rng.next() * 0.2));
+    const extra: THREE.Mesh[] = [];
+    const axis = tmp.a.subVectors(place.e1, place.e0).normalize();
+    const side = tmp.b.crossVectors(axis, place.normal).normalize();
+    const spots: [number, number, THREE.Material, number][] = [];
+    for (let i = 0; i < 5; i++) spots.push([(this.rng.next() - 0.5) * MESS_SIZE * 0.6, (this.rng.next() - 0.5) * MESS_SIZE * 0.6, this.messMaterial, piece * (0.7 + this.rng.next() * 0.4)]);
+    for (let i = 0; i < 6; i++) spots.push([(this.rng.next() - 0.5) * MESS_SIZE, (this.rng.next() - 0.5) * MESS_SIZE, this.holeMaterials[i % this.holeMaterials.length]!, Math.min(fit, HOLE_SIZE * (0.7 + this.rng.next() * 0.3))]);
+    for (const [u, v, material, size] of spots) {
+      // On round the capsule: the nearest point on its axis to the spot, then out to the skin.
+      const p = tmp.c.copy(place.at).addScaledVector(side, u).addScaledVector(axis, v);
+      const c = tmp.d;
+      pointSegment(p, place.e0, place.e1, c);
+      const n = new THREE.Vector3().subVectors(p, c);
+      if (n.lengthSq() < 1e-8) continue;
+      n.normalize();
+      // Only round the side that was hit.
+      if (n.dot(place.normal) < 0.2) continue;
+      const at = c.clone().addScaledVector(n, place.radius * 0.85);
+      extra.push(this.stick(place, at, n, material as THREE.MeshStandardNodeMaterial, size));
+    }
+    this.wounds.push({ key, mesh, extra, part: place.part, age: 0, dead: -1, big, next: this.rng.next() * 0.3 });
+    // The shell's worth of blood at once.
+    for (let i = 0; i < 3; i++) this.sinks.drip(place.at.x, place.at.y, place.at.z, place.normal.x, place.normal.y + 0.3, place.normal.z, 2.2);
+    return true;
+  }
+
+  /** A wound quad on the skin at `at` facing `normal`, its blood run turned down the world, stuck to the part's bone. */
+  private stick(place: HitPlace, at: THREE.Vector3, normal: THREE.Vector3, material: THREE.MeshStandardNodeMaterial, size: number): THREE.Mesh {
     const mesh = new THREE.Mesh(this.geometry, material);
     mesh.name = 'wound';
     mesh.userData.gore = true;
     mesh.castShadow = false;
     mesh.receiveShadow = false;
-    const size = (big ? MESS_SIZE : HOLE_SIZE) * (0.85 + this.rng.next() * 0.3);
-    // Facing out of the skin, with the texture's "down" (its run of blood) pointing down the world as best it can.
-    mesh.position.copy(place.at).addScaledVector(place.normal, 0.004);
-    mesh.quaternion.setFromUnitVectors(Z, place.normal);
+    mesh.position.copy(at).addScaledVector(normal, 0.004);
+    mesh.quaternion.setFromUnitVectors(Z, normal);
     const upInPlane = tmp.n.copy(UP).applyQuaternion(mesh.quaternion);
-    const want = UP.clone().addScaledVector(place.normal, -UP.dot(place.normal));
+    const want = UP.clone().addScaledVector(normal, -UP.dot(normal));
     if (want.lengthSq() > 1e-4) {
       want.normalize();
-      const angle = Math.atan2(upInPlane.clone().cross(want).dot(place.normal), upInPlane.dot(want));
-      mesh.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(place.normal, angle));
+      const angle = Math.atan2(upInPlane.clone().cross(want).dot(normal), upInPlane.dot(want));
+      mesh.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(normal, angle));
     }
-    mesh.scale.setScalar(size);
+    mesh.scale.setScalar(Math.min(size, 2.2 * place.radius));
     mesh.updateMatrixWorld();
     place.bone.attach(mesh);
-    this.wounds.push({ key, mesh, part: place.part, age: 0, dead: -1, big, next: this.rng.next() * 0.3 });
-    if (big) {
-      // The shell's worth of blood at once.
-      for (let i = 0; i < 3; i++) this.sinks.drip(place.at.x, place.at.y, place.at.z, place.normal.x, place.normal.y + 0.3, place.normal.z, 2.2);
-    }
-    return true;
+    return mesh;
   }
 
   /**
@@ -332,6 +374,7 @@ export class Wounds {
   private remove(i: number): void {
     const w = this.wounds[i]!;
     w.mesh.removeFromParent();
+    for (const m of w.extra) m.removeFromParent();
     this.wounds.splice(i, 1);
   }
 

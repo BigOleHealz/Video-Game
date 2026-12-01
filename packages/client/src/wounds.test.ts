@@ -132,6 +132,27 @@ describe('bullet wounds', () => {
     r.dispose();
   });
 
+  it('a torn chest wraps round the body in pieces, none wider than the part it is on (no flap sticking out of an arm)', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root } = avatar(9);
+    run(r, root, person(), 0.05);
+    const wounds = new Wounds(WOUNDS.medium, { drip: () => {} });
+    const chest = partAt(r, 'chest');
+    wounds.hit(r, 'p7', [chest.x, chest.y, chest.z - 3], [chest.x, chest.y, chest.z], true);
+    const rig = r.rigOf('p7')!;
+    const on = (part: string) => rig.parts.find((p) => p.def.name === part)!.bone.children.filter((c) => c.name === 'wound');
+    expect(on('chest').length).toBeGreaterThan(4);
+    const arm = partAt(r, 'Lupperarm');
+    wounds.hit(r, 'p7', [arm.x - 3, arm.y, arm.z], [arm.x, arm.y, arm.z], true);
+    const k = rig.model.getWorldScale(new THREE.Vector3()).x;
+    const radius = rig.parts.find((p) => p.def.name === 'Lupperarm')!.capsule.radius * k;
+    const sizes = on('Lupperarm').map((m) => m.getWorldScale(new THREE.Vector3()).x);
+    expect(sizes.length).toBeGreaterThan(0);
+    for (const size of sizes) expect(size).toBeLessThanOrEqual(2.2 * radius + 1e-6);
+    wounds.dispose();
+    r.dispose();
+  });
+
   it('goes when the body is reset (respawned, or no longer drawn)', () => {
     const r = new Ragdolls(physics, 8);
     const { root } = avatar(8);
