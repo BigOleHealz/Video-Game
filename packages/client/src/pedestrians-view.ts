@@ -72,6 +72,10 @@ interface View {
   hoops?: boolean;
   /** The party clips have been asked for. */
   party?: boolean;
+  /** The bank hold-up clips have been asked for. */
+  hostage?: boolean;
+  /** The last hold-up act asked of this body, to start the one-shot hand-over only when it begins. */
+  heldAct?: PedAct | null;
   /** The pelvis bone, found the first time this body sits (null: the rig has none). */
   pelvis?: THREE.Object3D | null;
   /** An infected body's state: its crawl clips (once loaded), how far into a lunge it is, and a per-body offset for its sway. */
@@ -92,6 +96,9 @@ interface View {
  * and compiles that whole cast up front, so a new person walking into view never stalls a frame on a
  * download or a shader, and GPU memory stays flat while people come and go.
  */
+/** What a person in a bank hold-up is doing (see `PedestrianView.update`). */
+export type PedAct = 'handsUp' | 'cower' | 'handOver';
+
 export class PedestrianView {
   readonly group = new THREE.Group();
   private views = new Map<number, View>();
@@ -114,6 +121,7 @@ export class PedestrianView {
   /** The world clock (s), which picks each partier's dance so every client sees the same. */
   seconds = 0;
   private partySets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
+  private hostageSets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
   /** Everyone seen at the Beach Club's party: they're drawn from the crowd's own allowance, even while running off. */
   private partiers = new Set<number>();
   private seen = new Set<number>();
@@ -286,6 +294,21 @@ export class PedestrianView {
     });
   }
 
+  /** Fetches the bank hold-up clips for this body's skeleton (once per set) and gives them to its locomotion. */
+  private addHostage(view: View): void {
+    if (view.hostage) return;
+    view.hostage = true;
+    const id = `${view.clips}-hostage`;
+    let p = this.hostageSets.get(id);
+    if (!p) {
+      p = (this.assets?.clipSet(id) ?? Promise.resolve(null)).then((set) => set?.clips ?? null).catch(() => null);
+      this.hostageSets.set(id, p);
+    }
+    void p.then((clips) => {
+      if (clips && view.loco && !this.disposed) view.loco.addHostageClips(clips);
+    });
+  }
+
   /** Sits a partier's body with the pelvis on their seat: (x, z) is where the pelvis goes, `top` the seat's height. */
   private seat(view: View, x: number, z: number, top: number, weight: number): void {
     if (view.pelvis === undefined) {
@@ -334,9 +357,11 @@ export class PedestrianView {
 
   /**
    * `tick` is the server tick the people are drawn at, to match deaths with the shots and blasts that caused them.
-   * `crouched` picks the people who crouch (bank hostages); they crouch down and stand back up with the clips.
+   * `crouched` picks the people who crouch (bank hostages); they crouch down and stand back up with the clips. `act`
+   * gives a bank hold-up's people their pose, which takes over from the crouch once its clips are in: hands up, cowering
+   * with the hands over the head, or the manager's keycard hand-over (played once as it is asked for).
    */
-  update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number, tick = 0, crouched?: (id: number) => boolean): void {
+  update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number, tick = 0, crouched?: (id: number) => boolean, act?: (id: number) => PedAct | null): void {
     camera.getWorldPosition(this.camPos);
     if (!this.offscreenShadows) this.shadowTest.setCamera(camera);
     // Partiers are remembered while they're in the snapshot, so running off (no act) doesn't take them out of the crowd's allowance.
@@ -387,7 +412,13 @@ export class PedestrianView {
         continue;
       }
       if (view.loco) {
-        view.loco.crouch = (crouched?.(p.id) ?? false) || !!p.cower;
+        const held = act?.(p.id) ?? null;
+        if (held && !view.loco.hasHostage) this.addHostage(view);
+        const posed = !!held && view.loco.hasHostage;
+        view.loco.surrender = held === 'handsUp' || held === 'cower' ? held : held === 'handOver' ? 'handsUp' : null;
+        if (held === 'handOver' && view.heldAct !== 'handOver') view.loco.startHandOver();
+        view.heldAct = held;
+        view.loco.crouch = !posed && ((crouched?.(p.id) ?? false) || !!p.cower);
         view.loco.hoop = this.hoop?.(p.id) ?? null;
         if (view.loco.hoop && !view.loco.hasHoops) this.addHoops(view);
         const lift = view.loco.hoop?.dunk != null ? this.lift?.(p.id, view.root.position) : null;

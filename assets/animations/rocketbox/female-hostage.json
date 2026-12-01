@@ -1,0 +1,30 @@
+{
+  "handsUpIn": {
+    "duration": 1.0,
+    "groundSpeed": 0.223
+  },
+  "handsUpHold": {
+    "duration": 1.6,
+    "groundSpeed": 0.031
+  },
+  "handsUpOut": {
+    "duration": 1.2,
+    "groundSpeed": 0.123
+  },
+  "cowerIn": {
+    "duration": 1.2,
+    "groundSpeed": 0.046
+  },
+  "cowerHold": {
+    "duration": 1.2,
+    "groundSpeed": 0.086
+  },
+  "cowerOut": {
+    "duration": 1.1,
+    "groundSpeed": 0.345
+  },
+  "handOver": {
+    "duration": 2.0,
+    "groundSpeed": 0.004
+  }
+}
