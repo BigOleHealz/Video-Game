@@ -1,5 +1,6 @@
 import type { StaticBox } from '../casino/geometry';
 import type { Pit } from '../leisure/beach-club';
+import { casaUpstairs } from './casa-luma-upstairs';
 import type { House, HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSurface } from './houses';
 
 /**
@@ -61,6 +62,9 @@ export const CASA_PALMS: readonly { x: number; z: number }[] = [
 ];
 /** The perimeter wall along the street sides. */
 export const CASA_WALL_HEIGHT = 1.5;
+
+/** The island's bar stools, along x, 0.4 m south of its overhang. */
+export const KITCHEN_STOOLS: readonly number[] = [-58.2, -56.95, -55.7, -54.45];
 
 const QUARTER = Math.PI / 2;
 const DOOR = 2.7;
@@ -156,7 +160,8 @@ export function casaLuma(): House {
   // North: travertine, with a ribbon window over the kitchen counters.
   addRun(true, G.north, G.west, G.east, 0, 1.1, -1, 'travertine');
   addRun(true, G.north, G.west, G.east, 2.25, CASA_CEILING, -1, 'travertine');
-  wall(true, G.north, G.west, G.east, 1.1, 2.25, -1, [[G.west, -61.2, 'travertine'], [-51, G.east, 'travertine']]);
+  // A solid travertine panel in the ribbon, over the range, for the hood to stand against.
+  wall(true, G.north, G.west, G.east, 1.1, 2.25, -1, [[G.west, -61.2, 'travertine'], [-57.7, -55.3, 'travertine'], [-51, G.east, 'travertine']]);
   // South: glass the whole length, sliding onto the terrace from the dining room and the great room.
   wall(true, G.south, G.west, G.east, 0, CASA_CEILING, 1, [
     [-58.2, -55.2, 'door'],
@@ -204,12 +209,21 @@ export function casaLuma(): House {
   add(boxPart('travertine', G.west + 0.18, G.east - 0.18, G.north + 0.18, -405, 0, 0.02, false));
   add(boxPart('travertine', G.west + 0.18, -31, -405, G.south - 0.06, 0, 0.02, false));
   add(boxPart('walnut', -31, G.east - 0.18, -405, G.south - 0.06, 0, 0.02, false));
-  // The kitchen: a counter run under the ribbon window, a marble island, a walnut wall of tall units round the corner.
+  // The kitchen (drawn with its range, sink, appliances and styling by client/src/casa-luma-kitchen.ts): a handle-less
+  // walnut counter run under the ribbon window with a marble top and upstand, a tall bank of integrated fridge and wine
+  // fridge round the corner, and a waterfall island whose marble top runs down both ends to the floor.
   add(boxPart('walnut', -61.6, -51.4, G.north + 0.18, G.north + 0.85, 0, 0.88));
   add(boxPart('marble', -61.65, -51.35, G.north + 0.18, G.north + 0.9, 0.88, 0.94));
+  add(boxPart('marble', -61.65, -51.35, G.north + 0.18, G.north + 0.25, 0.94, 1.1, false));
   add(boxPart('walnut', -51.4, -50.6, G.north + 0.18, -409.6, 0, 2.6));
-  add(boxPart('walnut', -58.6, -54.2, -409.9, -408.7, 0, 0.9));
-  add(boxPart('marble', -58.7, -54.1, -410.0, -408.6, 0.9, 0.96));
+  add(boxPart('walnut', -58.6, -54.2, -410.2, -408.7, 0, 0.9));
+  add(boxPart('marble', -59.0, -53.8, -410.4, -408.4, 0.9, 0.98));
+  add(boxPart('marble', -59.0, -58.6, -410.4, -408.4, 0, 0.9));
+  add(boxPart('marble', -54.2, -53.8, -410.4, -408.4, 0, 0.9));
+  // The kitchen's floor: warm walnut under the island, the travertine carrying on round the dining table.
+  add(boxPart('walnut', G.west + 0.18, -50.6, G.north + 0.18, -406.2, 0, 0.025, false));
+  // A teak ceiling panel over the kitchen, with its cove light.
+  add(boxPart('teak', G.west + 0.18, -50.6, G.north + 0.18, -406.2, CASA_CEILING - 0.07, CASA_CEILING, false));
   // The dining table: a marble slab on two walnut plinths.
   add(boxPart('walnut', -58.4, -57.6, -402.9, -401.9, 0, 0.72));
   add(boxPart('walnut', -55.4, -54.6, -402.9, -401.9, 0, 0.72));
@@ -313,9 +327,9 @@ export function casaLuma(): House {
     piece('casa/dining-chair', -53.2, -402.4, -QUARTER, 0.58, 0.6, 1.03),
     piece('estate/pendant-globe', -57.5, -402.4, 0, 0.43, 0.43, 0.95, ceil - 0.95, false),
     piece('estate/pendant-globe', -55.5, -402.4, 0, 0.43, 0.43, 0.95, ceil - 0.95, false),
-    // The kitchen island's stools.
-    ...[-57.8, -56.4, -55].map((x) => piece('estate/stool-metal', x, -408.15, 0, 0.45, 0.47, 0.75)),
-    piece('casa/vase', -53, G.north + 0.5, 0, 0.12, 0.12, 0.41, 0.94, false),
+    // The kitchen island's stools (drawn by casa-luma-kitchen.ts: no model of their own) and a tall plant at the glass.
+    ...KITCHEN_STOOLS.map((x) => piece('casa/stool', x, -407.95, 0, 0.45, 0.45, 0.72)),
+    piece('estate/plant-potted', -61.2, -409.4, 0, 0.6, 0.6, 1.7),
     // The great room: the lounge round the fire (parts above); a plant in each corner.
     piece('estate/plant-potted', -49.4, -411.4, 0, 0.6, 0.6, 1.4),
     piece('estate/plant-potted', -39.2, -399.4, 0, 0.6, 0.6, 1.4),
@@ -329,22 +343,6 @@ export function casaLuma(): House {
     // The study: lounge chairs by the glass, a leather ottoman; the desk is part of the room (parts above).
     piece('estate/armchair-modern', -29.8, -398.8, Math.PI, 0.82, 0.99, 1.02),
     piece('estate/ottoman-leather', -28.2, -398.8, 0, 0.88, 0.62, 0.45),
-    // Upstairs: the lounge over the court, the master suite at the cantilever's end.
-    piece('casa/sofa', -32, -417.6, 0, 2.74, 0.92, 1.0, u0),
-    piece('casa/coffee-table', -32, -415.4, 0, 1.2, 1.2, 0.37, u0),
-    piece('estate/armchair-modern', -35.6, -415.4, QUARTER, 0.82, 0.99, 1.02, u0),
-    // The bed's nightstands, each with a vase, and a sofa and plant facing the view at the glass end.
-    piece('casa/side-table', -34.65, -399.3, 0, 0.38, 0.38, 0.55, u0),
-    piece('casa/side-table', -29.35, -399.3, 0, 0.38, 0.38, 0.55, u0),
-    piece('casa/vase', -34.65, -399.3, 0, 0.12, 0.12, 0.38, u0 + 0.55, false),
-    piece('casa/sofa', -32, -389.6, 0, 2.74, 0.92, 1.0, u0),
-    piece('estate/plant-potted', -27.2, -385.4, 0, 0.6, 0.6, 1.4, u0),
-    piece('estate/plant-potted', -36.8, -385.4, 0, 0.6, 0.6, 1.4, u0),
-    piece('estate/lounge-chair-mid-century', -35, -386.4, Math.PI, 1.01, 1.19, 1.0, u0),
-    piece('estate/lounge-chair-mid-century', -29, -386.4, Math.PI, 1.01, 1.19, 1.0, u0),
-    piece('estate/plant-potted', -37.2, -419.2, 0, 0.6, 0.6, 1.4, u0),
-    // The roof terrace: planters along the balustrade.
-    ...[-60, -52, -44].map((x) => outdoors(piece('casa/planter', x, G.north + 0.55, 0, 1.26, 0.46, 0.45, u0))),
     // Outside: the fire pit in the lounge, planters by the entrance.
     outdoors(piece('casa/fire-pit', F.x, F.z, 0, 1.44, 1.44, 0.39)),
     outdoors(piece('estate/plant-potted', -23.9, -412.6, 0, 0.6, 0.6, 1.5)),
@@ -357,20 +355,16 @@ export function casaLuma(): House {
   add(boxPart('walnut', -30.8, -25.4, -404.92, -404.5, 0, 2.6));
   furniture.push(piece('estate/armchair-modern', -28.6, -404.0, 0, 0.82, 0.99, 1.02));
 
-  // The master bed (a low upholstered platform and a tall headboard on the walnut partition), drawn and collided as parts.
-  add(boxPart('walnut', -33.2, -30.8, -399.8, -397.4, u0, u0 + 0.32));
-  add(boxPart('linen', -33.1, -30.9, -399.75, -397.5, u0 + 0.32, u0 + 0.58));
-  add(boxPart('leather', -34.2, -29.8, -399.92, -399.75, u0, u0 + 1.4));
-  // Pillows against the headboard, a throw across the foot, and a leather bench at the end of the bed.
-  add(boxPart('linen', -32.95, -32.1, -399.7, -399.25, u0 + 0.58, u0 + 0.74, false));
-  add(boxPart('linen', -31.9, -31.05, -399.7, -399.25, u0 + 0.58, u0 + 0.74, false));
-  add(boxPart('leather', -33.12, -30.88, -398.3, -397.7, u0 + 0.58, u0 + 0.6, false));
-  add(boxPart('leather', -33, -31, -397, -396.5, u0, u0 + 0.45));
   // Built-in loungers on the terrace by the pool: teak frames with linen cushions.
   for (const x of [-60, -56.5, -53, -49.5]) {
     add(boxPart('teak', x - 0.38, x + 0.38, -396.2, -394.2, 0, 0.3));
     add(boxPart('linen', x - 0.36, x + 0.36, -396.15, -394.25, 0.3, 0.38, false));
   }
+
+  // The upper level and the roof terrace, furnished (casa-luma-upstairs.ts).
+  const upstairs = casaUpstairs(G, U, CASA_UPPER_FLOOR, CASA_UPPER_CEILING);
+  parts.push(...upstairs.parts);
+  furniture.push(...upstairs.furniture);
 
   const safe = { x: G.east - 0.18, z: -401.5, facing: -QUARTER, pad: { x: G.east - 1.15, z: -401.5 } };
   const rooms: HouseRoom[] = [
@@ -389,11 +383,12 @@ export function casaLuma(): House {
     parts,
     doors,
     furniture,
+    decor: upstairs.decor,
     rooms,
     safe,
     lights: [
       { x: -44, y: 3.4, z: -405.5 },
-      { x: -56, y: 3.4, z: -404 },
+      { x: -56.4, y: 2.7, z: -409.2 },
       { x: -28, y: 3.4, z: -401.5 },
       { x: -32, y: 6.9, z: -392 },
       { x: -32, y: 6.9, z: -414 },
