@@ -2,6 +2,7 @@ import { CLUB_DJ, CLUB_TEMPO, ROCKET_SPEED, WEAPONS, type BlastEvent, type Playe
 import { Chain, type Bus } from './chain';
 import { ClubMusic } from './club-music';
 import { FireSounds } from './fires';
+import { gunVoices, type AircraftGunner, type GunKind } from './aircraft-guns';
 import { RocketSounds, ROCKET_LOOP, type RocketSound } from './rockets';
 import { RotorSounds, type RotorSound } from './rotors';
 import { JetSounds, type JetSound } from './jets';
@@ -110,10 +111,12 @@ export interface AudioFrame {
 export interface SnapshotAudio {
   players: readonly PlayerSnapshot[];
   shots: readonly ShotEvent[];
+  /** Pilots firing an aircraft's gun this snapshot, by player id: their rounds sound like it, not like the carbine in their hands. */
+  gunners?: ReadonlyMap<number, AircraftGunner>;
   blasts: readonly BlastEvent[];
 }
 
-export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'splash', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush', 'tank-crush', 'engine-tank'];
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'turret', 'turret-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'splash', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush', 'tank-crush', 'engine-tank'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -136,6 +139,8 @@ export class GameAudio {
   private master: GainNode | null = null;
   private engines: EngineSounds | null = null;
   private fires: FireSounds | null = null;
+  private gunRounds = 0;
+  private roundHits = 0;
   private rotors: RotorSounds | null = null;
   private jets: JetSounds | null = null;
   private lockTone: LockTone | null = null;
@@ -451,6 +456,34 @@ export class GameAudio {
     if (this.listener) this.play('explosion', at, PROFILES.blast, { own, level: 1.2, rate: 0.8 });
   }
 
+  /**
+   * One round of an aircraft's gun: a heavy thump at the gun's real rate (the server fires one every few ticks), heard
+   * by whoever flies it at once, and by everyone else from the muzzle with distance falloff, travel delay and the
+   * aircraft's doppler shift.
+   */
+  aircraftRound(from: { x: number; y: number; z: number }, gunner: AircraftGunner, own: boolean): void {
+    const listener = this.listener;
+    if (!listener || !this.running) return;
+    const d = own ? 0 : Math.hypot(from.x - listener.x, from.y - listener.y, from.z - listener.z);
+    const closing = own || d < 0.5 ? 0 : (gunner.vx * (listener.x - from.x) + gunner.vy * (listener.y - from.y) + gunner.vz * (listener.z - from.z)) / d;
+    this.gunRounds++;
+    for (const v of gunVoices(gunner.gun, d, closing, this.gunRounds)) this.play(v.name, from, PROFILES.gun, { own, level: v.level * (0.9 + 0.2 * unit(this.gunRounds * 5 + 1)), rate: v.rate });
+  }
+
+  /** The pilot's own gun, the moment they fire it (the server's echo of the round arrives a round trip later and is not heard twice). */
+  localAircraftShot(gun: GunKind): void {
+    const l = this.listener;
+    if (l) this.aircraftRound({ x: l.x, y: l.y, z: l.z }, { gun, vx: 0, vy: 0, vz: 0 }, true);
+  }
+
+  /** Where a round of an aircraft's gun lands: a thud in a body, a clang in a car, a crack in dirt or concrete. Every other round, so a burst isn't a roar of clicks. */
+  private roundLands(shot: ShotEvent, own: boolean): void {
+    if (!this.listener || ++this.roundHits % 2 !== 0) return;
+    const at = { x: shot.to[0], y: shot.to[1], z: shot.to[2] };
+    const name = shot.target || shot.seated ? 'bullet-body' : shot.car !== undefined ? 'bullet-metal' : 'bullet-ground';
+    this.play(name, at, PROFILES.impact, { level: own ? 1.1 : 1, rate: 0.95 });
+  }
+
   /** Our own shot, the moment we fire it (the server's echo of it arrives a round trip later). */
   localShot(weapon: number): void {
     const l = this.listener;
@@ -594,6 +627,18 @@ export class GameAudio {
     if (!listener || !this.running) return;
     let lastShooter = -1;
     for (const shot of snap.shots) {
+      const gunner = snap.gunners?.get(shot.shooter);
+      if (gunner) {
+        this.roundLands(shot, shot.shooter === selfId);
+        if (shot.shooter !== selfId) {
+          this.aircraftRound({ x: shot.from[0], y: shot.from[1], z: shot.from[2] }, gunner, false);
+          const near = nearestApproach(listener, shot.from, shot.to);
+          if (near.distance < 6 && Math.hypot(shot.from[0] - listener.x, shot.from[2] - listener.z) > 12) {
+            this.play('bullet-flyby', { x: shot.from[0] + (shot.to[0] - shot.from[0]) * near.t, y: shot.from[1] + (shot.to[1] - shot.from[1]) * near.t, z: shot.from[2] + (shot.to[2] - shot.from[2]) * near.t }, PROFILES.flyby, { level: 1 - near.distance / 7 });
+          }
+        }
+        continue;
+      }
       if (shot.shooter === selfId) continue;
       const weapon = snap.players.find((p) => p.id === shot.shooter)?.weapon ?? 0;
       const from = { x: shot.from[0], y: shot.from[1], z: shot.from[2] };
