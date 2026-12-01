@@ -27,9 +27,10 @@ export function loadShare(step: LoadStep, part: number): number {
   return (before + LOAD_STEPS[step].weight * Math.min(1, Math.max(0, part))) / total;
 }
 
+/** Clicks go through to the game underneath, so a click while loading still takes the mouse for it. */
 const CSS = `
-.load{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0b0d10;color:#f2f4f0;font:500 15px/1.4 system-ui,-apple-system,sans-serif;transition:opacity .4s}
-.load.done{opacity:0;pointer-events:none}
+.load{position:fixed;inset:0;z-index:30;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0b0d10;color:#f2f4f0;font:500 15px/1.4 system-ui,-apple-system,sans-serif;transition:opacity .4s}
+.load.done{opacity:0}
 .load-title{font-size:13px;letter-spacing:.18em;text-transform:uppercase;opacity:.6}
 .load-step{font-size:18px;font-weight:600;min-height:25px;text-align:center;padding:0 16px}
 .load-bar{width:min(320px,80vw);height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}
