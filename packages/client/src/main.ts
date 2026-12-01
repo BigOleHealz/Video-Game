@@ -26,7 +26,7 @@ import { bayLands } from './water/lands';
 import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/causeway';
 import { heightAt } from './water/waves';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
-import { BASE_MODEL_RANGE, BaseView } from './base-view';
+import { BASE_MODEL_RANGE, BaseView, nearBase } from './base-view';
 import { GlassView } from './glass-view';
 import { CarGlassView } from './car-glass-view';
 import { SmallFeatureCull } from './small-cull';
@@ -611,8 +611,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   if (haveAssets && assets.has(SHOTGUN_MODEL)) void assets.instantiate(SHOTGUN_MODEL).then((m) => weapons.setShotgun(m)).catch((e: unknown) => console.warn('shotgun failed to load', e));
   if (haveAssets && assets.has(LAUNCHER_MODEL)) void assets.instantiate(LAUNCHER_MODEL).then((m) => weapons.setLauncher(m)).catch((e: unknown) => console.warn('rocket launcher failed to load', e));
   if (haveAssets && assets.has(FLAMETHROWER_MODEL)) void assets.instantiate(FLAMETHROWER_MODEL).then((m) => weapons.setFlamethrower(m)).catch((e: unknown) => console.warn('flamethrower failed to load', e));
-  // The Stinger is only found on the military base, so only rooms with the base load it.
-  if (haveAssets && hasBase(layout) && assets.has(STINGER_MODEL)) void assets.instantiate(STINGER_MODEL).then((m) => weapons.setStinger(m)).catch((e: unknown) => console.warn('stinger failed to load', e));
+  // The Stinger is only found on the military base, so it downloads once the camera comes near the base (nearBase).
+  let stingerAsked = !(haveAssets && hasBase(layout) && assets.has(STINGER_MODEL));
+  const approachStinger = (x: number, z: number): void => {
+    if (stingerAsked || !nearBase(x, z)) return;
+    stingerAsked = true;
+    void assets.instantiate(STINGER_MODEL).then((m) => weapons.setStinger(m)).catch((e: unknown) => console.warn('stinger failed to load', e));
+  };
   const muzzle = new THREE.Vector3();
   const pickupsView = new PickupsView(weapons);
   world.scene.add(pickupsView.group);
@@ -3422,6 +3427,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     skyline.setNight(world.night);
     bankView?.setNight(world.night);
     baseView?.approach(camera.position.x, camera.position.z);
+    approachStinger(camera.position.x, camera.position.z);
     bay?.update(camera);
     // Keep the bay out of the hulls afloat (a sinking one fills).
     bay?.setHulls(withBoatPose(boatPoses).filter((v) => !v.wrecked || marine.afloatWreck(v.id)).map(waterlineFootprint), camera.position);

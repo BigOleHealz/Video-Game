@@ -5,6 +5,7 @@ import {
   aircraftSpec,
   BASE_PICKUP_SPOTS,
   Buttons,
+  CITY,
   CITY_WITH_BASE,
   FLARE_TARGET,
   initPhysics,
@@ -36,7 +37,7 @@ const APACHE = AIRCRAFT_ID_BASE;
  * aiming them at a vehicle's middle (re-aimed each tick) while `pin` keeps it where the test wants it.
  */
 function range(at = { x: RUNWAY_X, z: -150 }) {
-  const room = new Room(CITY_WITH_BASE, { mode: 'military', traffic: 0, peds: 0 });
+  const room = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0 });
   const a = room.addPlayer();
   room.sim.setPlayer(a.id, { x: at.x, y: 0, z: at.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
   room.combat.give(a.id, Weapon.Stinger, room.tick);
@@ -87,10 +88,10 @@ describe('the Stinger', () => {
   it('nobody starts with it; two lie on the military base, and walking over one picks it up', () => {
     expect(LOADOUTS.testing.owned & weaponBit(Weapon.Stinger)).toBe(0);
     expect(LOADOUTS.street.owned & weaponBit(Weapon.Stinger)).toBe(0);
-    const room = new Room(CITY_WITH_BASE, { mode: 'military', traffic: 0, peds: 0 });
+    const room = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0 });
     const base = room.pickups.list().filter((k) => k.weapon === Weapon.Stinger);
     expect(base).toHaveLength(BASE_PICKUP_SPOTS.length);
-    expect(new Room().pickups.list().some((k) => k.weapon === Weapon.Stinger)).toBe(false);
+    expect(new Room(CITY).pickups.list().some((k) => k.weapon === Weapon.Stinger)).toBe(false);
     const a = room.addPlayer();
     room.sim.setPlayer(a.id, { x: base[0]!.x, y: 0, z: base[0]!.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     room.step();
