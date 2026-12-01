@@ -121,7 +121,9 @@ const HARBOR_BUILDINGS: Footprint[] = [
   { id: 'house-3', kind: 'house', x: -38, z: -197, w: 12, d: 12, h: 7 },
   { id: 'house-4', kind: 'house', x: -38, z: -178, w: 12, d: 12, h: 7 },
   { id: 'deco-w1', kind: 'storefront', name: 'Ocean Deco', x: -17, z: -198, w: 16, d: 18, h: 12 },
-  { id: 'deco-w2', kind: 'storefront', x: -17, z: -177, w: 16, d: 16, h: 14 },
+  // Biscayne Mutual's Harbor Key branch on the corner off the causeway: walk-in (`open`), bank/building.ts has its walls,
+  // rooms and furniture, and the bank heist happens inside it.
+  { id: 'bank', kind: 'bank', name: 'Biscayne Mutual Bank', x: -18.5, z: -177.5, w: 19, d: 17, h: 12.2, open: true },
   // East of the avenue: Deco shops to the north, the market halls to the south.
   { id: 'deco-e1', kind: 'storefront', x: 15, z: -253, w: 14, d: 18, h: 12 },
   { id: 'deco-e2', kind: 'storefront', x: 15, z: -233, w: 14, d: 14, h: 10 },
