@@ -17,6 +17,7 @@ import { stepFuel } from './fuel';
 import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
+import type { SlamHandler } from './tumble';
 import { carSpec, carSubmerged, CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
 import { bailVelocity } from './bail';
 import { clearStance, stanceBusy, stepStance } from './stance';
@@ -105,6 +106,8 @@ export class Simulation {
   onCrash?: CrashHandler;
   /** Server only: one car hitting another (traffic lets go of a car that's knocked hard). */
   onBump?: BumpHandler;
+  /** Server only: a thrown car slamming into the ground on a corner (tumble.ts), for damage and dents. */
+  onSlam?: SlamHandler;
   /** Skateboards and bicycles, by id. The server owns them; the client mirrors them to predict getting on. */
   readonly rides = new Map<number, Ride>();
   /** Server only: a rider's landings, grinds and bails, for the skate park's scoring and knockdowns. */
@@ -126,6 +129,7 @@ export class Simulation {
     crash: (v, incoming, nx, nz, contact) => this.onCrash?.(v, incoming, nx, nz, contact),
     vehicle: (id) => this.vehicles.get(id),
     bump: (v, other, closing, nx, nz, contact) => this.onBump?.(v, other, closing, nx, nz, contact),
+    slam: (v, speed, corner) => this.onSlam?.(v, speed, corner),
     propWall: (id) => PROP_KINDS[this.props.props[id]?.kind ?? PropKind.Lounger].wallHit ?? 1,
   };
 

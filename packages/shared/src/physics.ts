@@ -118,7 +118,7 @@ export class PhysicsWorld {
    * `centre` is the box's height: a car's sits on the ground (`road`: it rides up a bridge's deck or down a beach's slope), a boat's
    * straddles the waterline.
    */
-  private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid; centre: number; road: boolean }>();
+  private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid; centre: number; road: boolean; lift: number }>();
   private boxByHandle = new Map<number, number>();
   private chunks = new Map<number, RAPIER.Collider>();
   private chunkData = new Map<number, Chunk>();
@@ -538,14 +538,23 @@ export class PhysicsWorld {
   addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre?: number): void {
     const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
     const collider = this.world.createCollider(desc);
-    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined });
+    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0 });
     this.boxByHandle.set(collider.handle, id);
     this.placeBox(id, x, z, yaw);
   }
 
   /** A box's centre height at (x, z): a car's rides on the ground there. */
-  private boxY(box: { centre: number; road: boolean }, x: number, z: number): number {
-    return box.road ? box.centre + this.carGround(x, z).y : box.centre;
+  private boxY(box: { centre: number; road: boolean; lift: number }, x: number, z: number): number {
+    return box.road ? box.centre + box.lift + this.carGround(x, z).y : box.centre;
+  }
+
+  /**
+   * Raises a car's box over the ground under it (m): a car thrown into the air meets what is at its height (a first
+   * floor's windows, another car's roof) and passes over what is below it. 0 puts it back on the road.
+   */
+  setBoxLift(id: number, lift: number): void {
+    const box = this.boxes.get(id);
+    if (box) box.lift = lift;
   }
 
   /** What a car's wheels stand on at (x, z): a bridge's deck, else water.ts carGround (a beach, or the street). */
