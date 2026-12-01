@@ -64,6 +64,7 @@ export class Predictor {
       if (v.dents === undefined) unset(mine, 'dents');
       if (v.flats === undefined) unset(mine, 'flats');
       if (!v.crushed) unset(mine, 'crushed');
+      if (!v.crush) unset(mine, 'crush');
     }
     this.sim.setPlayer(this.localId, self);
     // seq wraps at 2^32; compare with a signed difference.

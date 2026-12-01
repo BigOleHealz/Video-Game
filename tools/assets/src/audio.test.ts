@@ -15,7 +15,7 @@ describe('audio build', () => {
     const out = mkdtempSync(join(tmpdir(), 'audio-'));
     const manifest = buildAudio(repo, out);
     expect(Object.keys(manifest.sounds).sort()).toEqual(expect.arrayContaining([...Object.keys(SOUNDS), 'tire-squeal']));
-    expect(manifest.sounds.carbine!.files).toHaveLength(5);
+    expect(manifest.sounds.carbine!.files).toHaveLength(8);
     for (const s of Object.values(manifest.sounds)) for (const f of s.files) for (const file of Object.values(f)) expect(existsSync(join(out, file))).toBe(true);
     // Opus plus an AAC copy for Safari on every SFX-library sound.
     expect(manifest.sounds['step/concrete']!.files.every((f) => f.ogg && f.m4a)).toBe(true);

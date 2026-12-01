@@ -16,13 +16,18 @@ import {
   casaPoolBands,
   type House,
   type HousePart,
+  wallPanels,
+  type WallRun,
 } from '@game/shared';
+
+/** A breakable hedge panel's key: its run (by where it stands) and its place along it. */
+const hedgeKey = (run: WallRun, index: number): string => `${run.alongX ? 'x' : 'z'}:${run.line}:${run.from}:${index}`;
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder } from './interior-kit';
 import { drawKitchen } from './casa-luma-kitchen';
 import type { Kit } from './kit/kit-view';
 import { shadowProxy, type CasterPart } from './shadow-casters';
-import { FoliageView } from './foliage';
+import { FoliageView, type FoliagePiece } from './foliage';
 
 /**
  * Casa Luma (shared/estates/casa-luma.ts) as drawn: vein-cut travertine and floor-to-ceiling glass in slim bronze
@@ -57,10 +62,14 @@ export class CasaLumaView {
   private readonly extra: THREE.Material[] = [];
   private readonly night = uniform(0);
   private readonly onyx: THREE.MeshStandardNodeMaterial;
+  /** The materials the breakable street walls and hedges are drawn in (breakable-walls-view.ts), by surface. */
+  private wallMats: Record<string, THREE.Material> = {};
   private readonly instances: THREE.Group[] = [];
   private dressed = false;
   private disposed = false;
   private readonly foliage: FoliageView;
+  /** The boxwood of each breakable hedge panel (hedgeKey), hidden while the panel is down. */
+  private readonly hedgePieces = new Map<string, FoliagePiece>();
 
   constructor(
     private readonly house: House,
@@ -113,6 +122,7 @@ export class CasaLumaView {
       soil: m.plain(0x3d2c1f, { roughness: 0.95 }),
       lawn: kit?.materials.get('grass') ?? m.plain(0x6c8f4a, { roughness: 0.95 }),
     };
+    this.wallMats = { travertine: M.travertine, hedge: M.hedge };
     this.onyx = m.surface('onyx', 0xe0b070, { color: 0xffe2b8, roughness: 0.15, emissive: 0xffa850, emissiveIntensity: 0.35, backlit: true });
     const glass = m.plain(0x7d9396, { roughness: 0.02, metalness: 0.55 });
     Object.assign(glass, { transparent: true, opacity: 0.36, depthWrite: false });
@@ -180,9 +190,6 @@ export class CasaLumaView {
           partBox(water, p);
           break;
         case 'basin':
-          break;
-        case 'hedge':
-          this.plantHedge(foliage, b, M.soil, p, rand);
           break;
         default:
           partBox(M.travertine, p);
@@ -300,10 +307,9 @@ export class CasaLumaView {
     for (let z = L.north + 2; z < U.north - 1; z += 3) for (const s of [-1, 1]) bollard(CASA_GATE.x + s * (CASA_GATE.half + 0.4), z);
     for (let x = L.west + 5; x < G.west - 0.5; x += 3) for (const z of [-404.6, -399.9]) bollard(x, z);
     for (let x = T.west + 1; x < T.east; x += 4) bollard(x, T.south - 0.4);
-    // The street walls' coping and their wall lights.
-    slabBox(M.travertine, L.west, CASA_GATE.x - CASA_GATE.half - 0.5, L.north - 0.05, L.north + 0.55, 1.5, 1.58);
-    slabBox(M.travertine, CASA_GATE.x + CASA_GATE.half + 0.5, L.east + 0.05, L.north - 0.05, L.north + 0.55, 1.5, 1.58);
-    slabBox(M.travertine, L.east - 0.55, L.east + 0.05, L.north + 0.5, -370.3, 1.5, 1.58);
+    // The street walls and their coping are breakable (shared CASA_WALLS), drawn by breakable-walls-view.ts. The hedges
+    // behind them are breakable too, but drawn here as boxwood, a piece per panel so a breach can take one out.
+    for (const run of house.walls) if (run.surface === 'hedge') this.plantHedgeRun(foliage, b, M.soil, run, rand);
 
     foliage.build();
     const casters: CasterPart[] = [];
@@ -421,45 +427,58 @@ export class CasaLumaView {
   }
 
   /**
-   * A boundary hedge (its box is the collider) as hand-clipped boxwood: lumps 2 to 3 m long at slightly different heights,
-   * with boxwood balls and roses at its foot on the garden side, in a strip of dark soil.
+   * A boundary hedge (a breakable run: shared CASA_WALLS) as hand-clipped boxwood: a lump per panel at slightly different
+   * heights, each a foliage piece that goes when its panel is smashed, with boxwood balls riding the crown here and there,
+   * and balls and roses at its foot on the garden side, in a strip of dark soil.
    */
-  private plantHedge(foliage: FoliageView, b: MergeBuilder, soil: THREE.Material, p: HousePart, rand: () => number): void {
-    const alongX = p.w >= p.d;
-    const len = alongX ? p.w : p.d;
-    const hx = p.w / 2, hz = p.d / 2;
-    const n = Math.max(1, Math.round(len / 2.6));
-    const step = len / n;
-    for (let i = 0; i < n; i++) {
-      const c = -len / 2 + (i + 0.5) * step;
-      const half = step / 2 + 0.25;
-      const top = p.top + (rand() - 0.4) * 0.3;
-      if (alongX) foliage.hedge(p.x + c, p.z, Math.min(half, len / 2 - Math.abs(c)), hz, p.bottom, top);
-      else foliage.hedge(p.x, p.z + c, hx, Math.min(half, len / 2 - Math.abs(c)), p.bottom, top);
-      // A boxwood ball or two riding the crown here and there.
+  private plantHedgeRun(foliage: FoliageView, b: MergeBuilder, soil: THREE.Material, run: WallRun, rand: () => number): void {
+    const panels = wallPanels([run]);
+    panels.forEach((p, i) => {
+      foliage.beginPiece();
+      const top = run.height + (rand() - 0.4) * 0.3;
+      // A little past the panel's ends, so neighbouring lumps knit into one hedge.
+      const grow = 0.2;
+      const [hx, hz] = run.alongX ? [p.hx + grow, p.hz] : [p.hx, p.hz + grow];
+      foliage.hedge(p.x, p.z, hx, hz, 0, top);
       if (rand() < 0.4) {
         const r = 0.34 + rand() * 0.14;
-        const off = (rand() - 0.5) * step * 0.5;
-        if (alongX) foliage.ball(p.x + c + off, top + r * 0.55, p.z, r * 1.1, r * 0.8, r);
-        else foliage.ball(p.x, top + r * 0.55, p.z + c + off, r, r * 0.8, r * 1.1);
+        const off = (rand() - 0.5) * (p.to - p.from) * 0.5;
+        if (run.alongX) foliage.ball(p.x + off, top + r * 0.55, p.z, r * 1.1, r * 0.8, r);
+        else foliage.ball(p.x, top + r * 0.55, p.z + off, r, r * 0.8, r * 1.1);
       }
-    }
+      this.hedgePieces.set(hedgeKey(run, i), foliage.endPiece());
+    });
     // The garden side is toward the lot's middle: south of the north hedges, west of the east ones.
     const side = 1;
-    const sx = alongX ? 0 : -side, sz = alongX ? side : 0;
+    const half = run.thick / 2;
+    const len = run.to - run.from;
+    const mid = (run.from + run.to) / 2;
+    const [x, z] = run.alongX ? [mid, run.line] : [run.line, mid];
+    const sx = run.alongX ? 0 : -side, sz = run.alongX ? side : 0;
     const bed = 0.9;
-    if (alongX) b.slab(soil, p.w, 0, 0.05, bed, p.x, p.z + hz + bed / 2);
-    else b.slab(soil, bed, 0, 0.05, p.d, p.x - hx - bed / 2, p.z);
+    if (run.alongX) b.slab(soil, len, 0, 0.05, bed, x, z + half + bed / 2);
+    else b.slab(soil, bed, 0, 0.05, len, x - half - bed / 2, z);
     for (let u = -len / 2 + 0.5; u < len / 2 - 0.3; u += 0.8 + rand() * 0.9) {
       const dist = 0.25 + rand() * 0.45;
-      const px = alongX ? p.x + u : p.x + sx * (hx + dist);
-      const pz = alongX ? p.z + sz * (hz + dist) : p.z + u;
+      const px = run.alongX ? x + u : x + sx * (half + dist);
+      const pz = run.alongX ? z + sz * (half + dist) : z + u;
       if (rand() < 0.55) foliage.rose(px, 0.04, pz, 0.7 + rand() * 0.5);
       else {
         const r = 0.28 + rand() * 0.22;
         foliage.ball(px, r * 0.7, pz, r * 1.2, r * 0.8, r * 1.2);
       }
     }
+  }
+
+  /** Whether this view draws a breakable run itself (the boxwood hedges) rather than breakable-walls-view.ts. */
+  drawsWall(run: WallRun): boolean {
+    return run.surface === 'hedge' && this.hedgePieces.has(hedgeKey(run, 0));
+  }
+
+  /** A hedge panel (the `index`th of its run) smashed or grown back: its boxwood goes or comes back. */
+  setWallStanding(run: WallRun, index: number, standing: boolean): void {
+    const piece = this.hedgePieces.get(hedgeKey(run, index));
+    if (piece) this.foliage.setHidden(piece, !standing);
   }
 
   /** Animated flames behind a glass front, a faint warm glow on the wall and hearth, and the TV's screen. All cheap unlit shaders: no light, no shadow. */
@@ -554,6 +573,11 @@ export class CasaLumaView {
   }
 
   /** Each frame: starts the texture downloads once the camera comes near. */
+  /** A breakable wall's material by surface (shared CASA_WALLS): the same travertine and hedge as the rest of the grounds. */
+  wallMaterial(surface: string): THREE.Material | undefined {
+    return this.wallMats[surface];
+  }
+
   update(camera: { x: number; z: number }): void {
     const b = this.house.bounds;
     const d = Math.hypot(Math.max(b.west - camera.x, 0, camera.x - b.east), Math.max(b.north - camera.z, 0, camera.z - b.south));

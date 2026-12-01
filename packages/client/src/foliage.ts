@@ -127,8 +127,20 @@ function clumpTexture(): THREE.CanvasTexture {
   return t;
 }
 
+/** A stretch of foliage that can be hidden after it's built (a hedge panel a car smashes): its bodies and its leaf cards. */
+export interface FoliagePiece {
+  bodies: readonly [number, number];
+  cards: readonly [number, number];
+}
+
 export class FoliageView {
   readonly group = new THREE.Group();
+  private mark: { bodies: number; cards: number } | null = null;
+  /** After build: where each body's vertices start in the merged body, the meshes, and what hidden pieces covered. */
+  private bodyStarts: number[] = [];
+  private bodyMesh: THREE.Mesh | null = null;
+  private cardMesh: THREE.InstancedMesh | null = null;
+  private readonly hidden = new Map<FoliagePiece, { positions: Float32Array; cards: Float32Array }>();
   private readonly bodies: THREE.BufferGeometry[] = [];
   private readonly spots: Spot[] = [];
   private readonly roses: RosePlan[] = [];
@@ -262,11 +274,60 @@ export class FoliageView {
     this.spots.push({ x, y, z, nx: nx / l, ny: ny / l, nz: nz / l, size: 0.15 + this.rng() * 0.1, shade });
   }
 
+  /** Starts a piece: everything added until `endPiece` can be hidden and shown again after the build (setHidden). */
+  beginPiece(): void {
+    this.mark = { bodies: this.bodies.length, cards: this.spots.length };
+  }
+
+  endPiece(): FoliagePiece {
+    const mark = this.mark ?? { bodies: this.bodies.length, cards: this.spots.length };
+    this.mark = null;
+    return { bodies: [mark.bodies, this.bodies.length], cards: [mark.cards, this.spots.length] };
+  }
+
+  /**
+   * Hides a built piece (its body collapses to a point, its leaf cards to nothing) or shows it again as it was. Cheap
+   * enough for an event (a wall breaking or standing again), not for every frame: it re-uploads the body's positions.
+   */
+  setHidden(piece: FoliagePiece, hide: boolean): void {
+    const body = this.bodyMesh?.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+    const cards = this.cardMesh;
+    if (hide === this.hidden.has(piece)) return;
+    const v0 = this.bodyStarts[piece.bodies[0]] ?? 0;
+    const v1 = this.bodyStarts[piece.bodies[1]] ?? v0;
+    const [c0, c1] = piece.cards;
+    if (hide) {
+      const positions = body ? (body.array as Float32Array).slice(v0 * 3, v1 * 3) : new Float32Array();
+      const saved = new Float32Array((c1 - c0) * 16);
+      if (cards) for (let i = c0; i < c1; i++) saved.set(cards.instanceMatrix.array.subarray(i * 16, i * 16 + 16), (i - c0) * 16);
+      this.hidden.set(piece, { positions, cards: saved });
+      if (body && v1 > v0) {
+        const [x, y, z] = [body.getX(v0), body.getY(v0), body.getZ(v0)];
+        for (let i = v0; i < v1; i++) body.setXYZ(i, x, y, z);
+      }
+      if (cards) for (let i = c0; i < c1; i++) cards.instanceMatrix.array.fill(0, i * 16, i * 16 + 16);
+    } else {
+      const saved = this.hidden.get(piece)!;
+      this.hidden.delete(piece);
+      if (body) (body.array as Float32Array).set(saved.positions, v0 * 3);
+      if (cards) cards.instanceMatrix.array.set(saved.cards, c0 * 16);
+    }
+    if (body) body.needsUpdate = true;
+    if (cards) cards.instanceMatrix.needsUpdate = true;
+  }
+
   /** Makes the meshes from everything added. Call once. */
   build(): void {
     const { shadows, assets } = this.o;
     // Body.
     if (this.bodies.length) {
+      let start = 0;
+      this.bodyStarts = this.bodies.map((g) => {
+        const at = start;
+        start += g.getAttribute('position').count;
+        return at;
+      });
+      this.bodyStarts.push(start);
       const merged = mergeGeometries(this.bodies, false)!;
       for (const g of this.bodies) g.dispose();
       this.bodies.length = 0;
@@ -274,6 +335,7 @@ export class FoliageView {
       this.owned.push(body);
       void this.leafMaps(body);
       const mesh = new THREE.Mesh(merged, body);
+      this.bodyMesh = mesh;
       mesh.castShadow = shadows;
       mesh.receiveShadow = true;
       this.owned.push(merged);
@@ -322,6 +384,7 @@ export class FoliageView {
     const quad = new THREE.PlaneGeometry(1, 1);
     this.owned.push(quad);
     const mesh = new THREE.InstancedMesh(quad, mat, this.spots.length);
+    this.cardMesh = mesh;
     const m = new THREE.Matrix4(), basis = new THREE.Matrix4();
     const up = new THREE.Vector3(0, 1, 0);
     const n = new THREE.Vector3(), x = new THREE.Vector3(), y = new THREE.Vector3(), roll = new THREE.Quaternion();

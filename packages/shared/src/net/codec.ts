@@ -1,6 +1,7 @@
 import { PROTOCOL_VERSION } from '../constants';
 import { fuelTenths } from '../fuel';
 import { ALL_WHEELS } from '../tyres';
+import { CRUSH_BYTES, crushBytes, crushFromBytes } from '../crush';
 import { LeafPhase, type BridgeState } from '../bridge';
 import type { InputCommand } from '../input';
 import type { Ledge } from '../ledge';
@@ -17,6 +18,7 @@ import { VOLLEY_STATE_TYPE, VolleyCodecError, readVolley, volleySize, writeVolle
 import { readSpear, SPEAR_STATE_TYPE, SpearCodecError, spearSize, writeSpear, type SpearStateMessage } from './spear-codec';
 import { BIRD_STATE_TYPE, BirdCodecError, birdSize, readBirds, writeBirds, type BirdStateMessage } from './bird-codec';
 import { PROP_STATE_TYPE, PropCodecError, propSize, readProps, writeProps, type PropStateMessage } from './prop-codec';
+import { WALL_STATE_TYPE, WallCodecError, wallSize, readWalls, writeWalls, type WallStateMessage } from './wall-codec';
 import { GEAR_ACTION_TYPE, GEAR_STATE_TYPE, GearCodecError, gearSize, readGear, writeGear, type GearActionMessage, type GearStateMessage } from './gear-codec';
 import { HELLO_TYPE, helloSize, JOIN_TYPE, joinSize, readHello, readJoin, SessionCodecError, writeHello, writeJoin, type HelloMessage, type JoinMessage } from './session-codec';
 import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, readMarket, writeMarket, type MarketActionMessage, type MarketStateMessage } from './market-codec';
@@ -33,6 +35,7 @@ export * from './skate-codec';
 export * from './spear-codec';
 export * from './bird-codec';
 export * from './prop-codec';
+export * from './wall-codec';
 export * from './gear-codec';
 export * from './session-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
@@ -61,6 +64,7 @@ export const MessageType = {
   SprintState: SPRINT_STATE_TYPE,
   BirdState: BIRD_STATE_TYPE,
   PropState: PROP_STATE_TYPE,
+  WallState: WALL_STATE_TYPE,
   ZombieState: ZOMBIE_STATE_TYPE,
   SpearState: SPEAR_STATE_TYPE,
   Rides: RIDES_TYPE,
@@ -179,6 +183,8 @@ export interface VehicleSnapshot {
   wrecked: boolean;
   /** Flattened under a tank (shared VehicleState.crushed); left out otherwise. */
   crushed?: boolean;
+  /** Where the tank went over it (crush.ts), sent with `crushed`. */
+  crush?: number;
   /** VehicleModel; left out for the Cheetah. */
   model?: number;
   /** Who sits at the wheel when no player does (a traffic driver): 0 nobody, else 1 + a street-cast look. */
@@ -298,7 +304,7 @@ export interface SnapshotMessage {
   flares?: readonly FlareSalvo[];
 }
 
-export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage;
+export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage | WallStateMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -489,8 +495,9 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.SpearState) size += spearSize(message);
   else if (message.type === MessageType.BirdState) size += birdSize(message);
   else if (message.type === MessageType.PropState) size += propSize(message);
+  else if (message.type === MessageType.WallState) size += wallSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(glazed).length * 2 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -535,6 +542,8 @@ export function encode(message: Message): ArrayBuffer {
     writeBirds(message, view, o);
   } else if (message.type === MessageType.PropState) {
     writeProps(message, view, o);
+  } else if (message.type === MessageType.WallState) {
+    writeWalls(message, view, o);
   } else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) {
     writeGear(message, view, o);
   } else if (message.type === MessageType.Rides) {
@@ -611,6 +620,7 @@ export function encode(message: Message): ArrayBuffer {
       if (glazed(v)) {
         view.setUint16(o, ((v.glass ?? 0) & 0xfff) | (v.slumped ? SLUMPED_BIT : 0)); o += 2;
       }
+      if (v.crushed) for (const b of crushBytes(v.crush)) view.setUint8(o++, b);
       if (v.model === VehicleModel.Tank) {
         view.setUint16(o, quantYaw(v.turret ?? 0)); o += 2;
         view.setInt16(o, quantPitch(v.gun ?? 0)); o += 2;
@@ -927,6 +937,13 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         glass = word & 0xfff;
         slumped = (word & SLUMPED_BIT) !== 0;
       }
+      let crush = 0;
+      if (crushed) {
+        need(CRUSH_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
+        const bytes: number[] = [];
+        for (let b = 0; b < CRUSH_BYTES; b++) bytes.push(view.getUint8(o++));
+        crush = crushFromBytes(bytes);
+      }
       let aim: { turret: number; gun: number } | undefined;
       if (model === VehicleModel.Tank) {
         need(TURRET_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
@@ -938,7 +955,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         need(FLARE_COUNT_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
         flares = view.getUint8(o++);
       }
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}), ...(crushed ? { crushed } : {}), ...(aim ?? {}), ...(glass ? { glass } : {}), ...(slumped ? { slumped } : {}), ...(flares !== undefined ? { flares } : {}) });
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}), ...(crushed ? { crushed } : {}), ...(crush ? { crush } : {}), ...(aim ?? {}), ...(glass ? { glass } : {}), ...(slumped ? { slumped } : {}), ...(flares !== undefined ? { flares } : {}) });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;
@@ -1244,6 +1261,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readProps(view, o, need);
     } catch (error) {
       if (error instanceof PropCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.WallState) {
+    try {
+      return readWalls(view, o, need);
+    } catch (error) {
+      if (error instanceof WallCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }

@@ -77,6 +77,7 @@ import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
 import { Birds } from './birds';
 import { Props } from './props';
+import { Walls } from './walls';
 import { Gear } from './gear';
 import { Combat } from './combat';
 import { FALL_GLASS_MARGIN, Glass } from './glass';
@@ -165,6 +166,8 @@ export class Room {
   readonly birds = new Birds();
   /** Knockable props (the beach's sunbeds): the simulation knocks them; this stands them up again and syncs them. */
   readonly props: Props;
+  /** Breakable walls (the mansions' street walls): the simulation breaks them; this rebuilds them and syncs them. */
+  readonly walls: Walls;
   /** What the casino charges and pays through: the economy, unless a test passes its own. */
   readonly wallet: Wallet;
   readonly police: Police;
@@ -196,6 +199,7 @@ export class Room {
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
     this.props = new Props(this.sim);
+    this.walls = new Walls(this.sim);
     this.sim.spawnVehicles();
     if (options.carAt) {
       const v = this.sim.vehicles.get(this.sim.parkVehicle(options.carAt))!;
@@ -424,6 +428,7 @@ export class Room {
     this.spearfish.join(id);
     this.birds.join(id);
     this.props.join(id);
+    this.walls.join(id);
     this.gear.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
@@ -444,6 +449,7 @@ export class Room {
     this.spearfish.remove(id);
     this.birds.remove(id);
     this.props.remove(id);
+    this.walls.remove(id);
     this.gear.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
@@ -465,6 +471,7 @@ export class Room {
     player.chunksSent = 0;
     this.glass.forget(id);
     this.props.join(id);
+    this.walls.join(id);
   }
 
   /** Frees the room's physics world. The room is unusable afterwards; the room manager drops it. */
@@ -575,6 +582,7 @@ export class Room {
     this.spearfish.step(this.tick);
     this.birds.step(this.tick);
     this.props.step(this.tick);
+    this.walls.step(this.tick);
     this.gear.step();
     this.marina.step(this.tick);
     this.showroom.step(this.tick);
@@ -689,7 +697,7 @@ export class Room {
   /** A tank rolled onto car `v`: a cruiser's crew go with it (they're inside), then combat squashes it flat. */
   private crushCar(v: VehicleState, tank: VehicleState): void {
     if (v.police && !v.wrecked && this.pursuit.cruisers.has(v.id)) this.pursuit.takeCrew(v.id);
-    if (this.combat.crush(v, this.tick, tank.driver)) this.sim.syncFlat(v);
+    if (this.combat.crush(v, this.tick, tank.driver, tank)) this.sim.syncFlat(v);
   }
 
   /** Traffic drivers abandon a burning car and run. */
@@ -814,7 +822,7 @@ export class Room {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
-      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, ...(v.crushed ? { crushed: true } : {}), occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, ...(v.wheelspin ? { wheelspin: v.wheelspin } : {}), fuel: fuelOf(v),
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, ...(v.crushed ? { crushed: true, crush: v.crush ?? 0 } : {}), occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, ...(v.wheelspin ? { wheelspin: v.wheelspin } : {}), fuel: fuelOf(v),
       ...(v.model ? { model: v.model } : {}),
       ...(v.dents ? { dents: v.dents } : {}),
       ...(v.flats ? { flats: v.flats } : {}),
