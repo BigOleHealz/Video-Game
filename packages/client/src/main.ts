@@ -1646,7 +1646,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     palmStanding: (i: number) => props?.palmStanding(i) ?? false,
     propIds: () => ({ signal: firstSignal, palm: firstPalm }),
     propAt: (id: number) => sim.props.props[id],
-    get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
+    get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, seatsReady: seatsView.ready, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
     get reef() { return { drawn: reefFish.drawn, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },

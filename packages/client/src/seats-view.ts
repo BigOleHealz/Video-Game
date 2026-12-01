@@ -19,6 +19,8 @@ interface Cluster {
   z: number;
   group: THREE.Group | null;
   loading: boolean;
+  /** Its group is in the scene (pipelines built). */
+  shown: boolean;
   /** Per model: its instanced meshes (with the mesh's own matrix) once built. */
   meshes: Map<string, { mesh: THREE.InstancedMesh; local: THREE.Matrix4 }[]>;
 }
@@ -39,6 +41,8 @@ export class SeatsView {
   private readonly at = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();
   private disposed = false;
+  /** True once `update` has run and every cluster in range of the camera is built and in the scene (the perf check waits for it). */
+  ready = false;
 
   constructor(props: readonly KnockableProp[]) {
     this.group.name = 'seats';
@@ -46,7 +50,7 @@ export class SeatsView {
       if (!isSeatKind(p.kind) || !p.seat) continue;
       const key = `${Math.floor(p.x / CELL)},${Math.floor(p.z / CELL)}`;
       let c = this.clusters.get(key);
-      if (!c) this.clusters.set(key, (c = { byModel: new Map(), x: 0, z: 0, group: null, loading: false, meshes: new Map() }));
+      if (!c) this.clusters.set(key, (c = { byModel: new Map(), x: 0, z: 0, group: null, loading: false, shown: false, meshes: new Map() }));
       const list = c.byModel.get(p.seat.model) ?? [];
       this.slot.set(p.id, { cluster: c, model: p.seat.model, index: list.length });
       list.push(p);
@@ -69,11 +73,18 @@ export class SeatsView {
    * the frame and puts it in the scene (so the first frame with it drawn doesn't stall).
    */
   update(assets: AssetLibrary, camX: number, camZ: number, show: (group: THREE.Group) => Promise<void>): void {
+    let waiting = false;
     for (const c of this.clusters.values()) {
       const d = Math.hypot(c.x - camX, c.z - camZ);
-      if (!c.group && !c.loading && d < BUILD_RANGE) void this.build(assets, c, show).catch((e: unknown) => console.warn('seats failed to load', e));
+      if (d < BUILD_RANGE && (!c.group || !c.shown)) waiting = true;
+      if (!c.group && !c.loading && d < BUILD_RANGE) void this.build(assets, c, show).catch((e: unknown) => {
+          c.loading = false;
+          c.shown = true;
+          console.warn('seats failed to load', e);
+        });
       else if (c.group && d > FREE_RANGE) this.free(c);
     }
+    this.ready = !waiting;
   }
 
   private async build(assets: AssetLibrary, c: Cluster, show: (group: THREE.Group) => Promise<void>): Promise<void> {
@@ -114,6 +125,7 @@ export class SeatsView {
     c.meshes = meshes;
     c.group = group;
     await show(group);
+    c.shown = true;
     if (this.disposed || c.group !== group) group.removeFromParent();
   }
 
@@ -121,6 +133,7 @@ export class SeatsView {
     for (const list of c.meshes.values()) for (const { mesh } of list) mesh.dispose();
     c.group?.removeFromParent();
     c.group = null;
+    c.shown = false;
     c.meshes = new Map();
   }
 
