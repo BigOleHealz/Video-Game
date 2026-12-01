@@ -65,17 +65,29 @@ export const FORECOURT_STATUES: readonly { x: number; z: number }[] = [
 ];
 /**
  * The courtyard's landscaping. Clipped boxwood hedges run along the slab's north and south edges (solid, but clear of the
- * z 62 walk in from the street); two small reflecting pools flank the marble walk to the door; rose beds are low enough to
+ * z 62 walk in from the street); two cascade basins flank the marble walk to the door; rose beds are low enough to
  * step through. The valet loop around the great pool is untouched.
  */
 export const COURTYARD_HEDGES: readonly StaticBox[] = [
   { x: -95, y: 0.55, z: 23.8, hx: 17.5, hy: 0.55, hz: 0.6 },
   { x: -95, y: 0.55, z: 64.2, hx: 17.5, hy: 0.55, hz: 0.6 },
 ];
-export const COURTYARD_POOLS: readonly StaticBox[] = [
-  { x: -108.5, y: 0.15, z: 33, hx: 2, hy: 0.15, hz: 3 },
-  { x: -108.5, y: 0.15, z: 55, hx: 2, hy: 0.15, hz: 3 },
-];
+/**
+ * The cascade basins either side of the walk to the door, mirror images of each other across it: black-granite basins
+ * of dark water (half sizes `hx`, `hz` round x and each of `zs`) inside a coping `cope` wide topped at `copeTop`. On the
+ * tower side a spill wall `wall` thick and `wallTop` high stands in the water, and a gold lip near its top pours a sheet
+ * of water into the basin.
+ */
+export const COURTYARD_BASIN = { x: -108.5, zs: [33, 55], hx: 2, hz: 3, cope: 0.35, copeTop: 0.45, wall: 0.5, wallTop: 1.25 } as const;
+/** The basins' collision: the coping (solid to its top, water and all, like the garden pool) and the spill wall. */
+export const COURTYARD_POOLS: readonly StaticBox[] = COURTYARD_BASIN.zs.flatMap((z): StaticBox[] => {
+  const b = COURTYARD_BASIN;
+  const ox = b.hx + b.cope, oz = b.hz + b.cope;
+  return [
+    { x: b.x, y: b.copeTop / 2, z, hx: ox, hy: b.copeTop / 2, hz: oz },
+    { x: b.x - ox + b.wall / 2, y: b.wallTop / 2, z, hx: b.wall / 2, hy: b.wallTop / 2, hz: oz },
+  ];
+});
 /** Rose beds (walkable): centre and half sizes. */
 export const COURTYARD_BEDS: readonly { x: number; z: number; hx: number; hz: number }[] = [-106, -96, -86].flatMap((x) => [
   { x, z: 26, hx: 4, hz: 0.8 },
