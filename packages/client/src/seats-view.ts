@@ -23,6 +23,8 @@ interface Cluster {
   shown: boolean;
   /** Per model and height: its instanced meshes (with the mesh's own matrix) once built. */
   meshes: Map<string, { mesh: THREE.InstancedMesh; local: THREE.Matrix4 }[]>;
+  /** Its seats are in the casino's pocket room, out over the bay: drawn only while the player is in there. */
+  pocket: boolean;
 }
 
 /**
@@ -43,14 +45,20 @@ export class SeatsView {
   private disposed = false;
   /** True once `update` has run and every cluster in range of the camera is built and in the scene (the perf check waits for it). */
   ready = false;
+  /**
+   * The player is inside the casino's pocket room. Its wings' chairs and stools stand where that room is, over open
+   * water south of the map, so outside it they would float on the bay with no room round them: they draw only from in it.
+   */
+  inPocket = false;
 
   constructor(props: readonly KnockableProp[]) {
     this.group.name = 'seats';
     for (const p of props) {
       if (!isSeatKind(p.kind) || !p.seat) continue;
-      const cell = `${Math.floor(p.x / CELL)},${Math.floor(p.z / CELL)}`;
+      const pocket = !!p.seat.pocket;
+      const cell = `${Math.floor(p.x / CELL)},${Math.floor(p.z / CELL)}${pocket ? ':pocket' : ''}`;
       let c = this.clusters.get(cell);
-      if (!c) this.clusters.set(cell, (c = { byModel: new Map(), x: 0, z: 0, group: null, loading: false, shown: false, meshes: new Map() }));
+      if (!c) this.clusters.set(cell, (c = { byModel: new Map(), x: 0, z: 0, group: null, loading: false, shown: false, meshes: new Map(), pocket }));
       // One instanced draw per model and fitted height (the casino's bar stools stand at three heights).
       const key = `${p.seat.model}@${p.seat.h}`;
       const list = c.byModel.get(key) ?? [];
@@ -77,7 +85,7 @@ export class SeatsView {
   update(assets: AssetLibrary, camX: number, camZ: number, show: (group: THREE.Group) => Promise<void>): void {
     let waiting = false;
     for (const c of this.clusters.values()) {
-      const d = Math.hypot(c.x - camX, c.z - camZ);
+      const d = c.pocket && !this.inPocket ? Infinity : Math.hypot(c.x - camX, c.z - camZ);
       if (d < BUILD_RANGE && (!c.group || !c.shown)) waiting = true;
       if (!c.group && !c.loading && d < BUILD_RANGE) void this.build(assets, c, show).catch((e: unknown) => {
           c.loading = false;
@@ -130,6 +138,13 @@ export class SeatsView {
     await show(group);
     c.shown = true;
     if (this.disposed || c.group !== group) group.removeFromParent();
+    else if (c.pocket && !this.inPocket) this.free(c);
+  }
+
+  /** How many seat clusters are built (for tests and `__game`), and how many of those are the pocket room's. */
+  get built(): { clusters: number; pocket: number } {
+    const on = [...this.clusters.values()].filter((c) => c.group);
+    return { clusters: on.length, pocket: on.filter((c) => c.pocket).length };
   }
 
   private free(c: Cluster): void {

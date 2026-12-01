@@ -8,7 +8,9 @@ import { CHEETAH, createVehicle } from './vehicle';
 import { CITY } from './world/city';
 import { HOUSES, houseStatics } from './estates/houses';
 import { BANK_LAYOUT, bankStatics } from './bank/building';
-import { CASINO_STATICS } from './casino/geometry';
+import { CASINO_BOUNDS, CASINO_STATICS } from './casino/geometry';
+import { CITY_WITH_BASE } from './world/military';
+import { onLand } from './world/block';
 import { LUCERO_INTERIOR, LUCERO_LOOSE } from './world/club-interior';
 import { Buttons } from './movement';
 import { MAINLAND } from './world/mainland';
@@ -709,6 +711,18 @@ describe('loose chairs and stools', () => {
     // The Supper Club's tables are fixed; their chairs are no longer part of the block.
     expect(CASINO_STATICS.some((b) => Math.abs(b.x + 86) < 0.01 && Math.abs(b.z - 163.5) < 0.01 && b.hx > 0.7 && b.hx < 1)).toBe(true);
     expect(CASINO_STATICS.some((b) => Math.abs(b.x + 86) < 0.01 && Math.abs(b.z - 163.5) < 0.01 && b.hx > 1.4)).toBe(false);
+  });
+
+  it('stand on land, but for the casino wings\' seats, which are marked as the pocket room\'s (it stands over the bay)', () => {
+    // The wings' chairs and stools used to draw out on the water south of the casino with no room round them.
+    const props = knockableProps(CITY_WITH_BASE).filter((p) => isSeatKind(p.kind));
+    const pocket = props.filter((p) => p.seat?.pocket);
+    expect(pocket).toHaveLength(12 + 8);
+    for (const p of pocket) {
+      expect(onLand(CITY_WITH_BASE, p.x, p.z)).toBe(false);
+      expect(p.x > CASINO_BOUNDS.west && p.x < CASINO_BOUNDS.east && p.z > CASINO_BOUNDS.north && p.z < CASINO_BOUNDS.south).toBe(true);
+    }
+    expect(props.filter((p) => !p.seat?.pocket && !onLand(CITY_WITH_BASE, p.x, p.z))).toEqual([]);
   });
 
   it('a person walking into a Supper Club chair knocks it over', () => {
