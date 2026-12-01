@@ -3,7 +3,7 @@ import * as THREE from 'three/webgpu';
 import { Axle, beachGround, CITY, HARBOR_BEACH, initPhysics, KNOCKDOWN_TICKS, MAINLAND, PhysicsWorld, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { buildRig, PARTS } from './rig';
 import { GETUP_SECONDS, Ragdolls, type PersonState } from './ragdolls';
-import { chooseImpact } from './impact';
+import { chooseImpact, shotPush } from './impact';
 import { avatar } from './test-avatar';
 
 const at = (bone: THREE.Bone): THREE.Vector3 => bone.getWorldPosition(new THREE.Vector3());
@@ -128,6 +128,30 @@ describe('ragdolls', () => {
     run(r, b.root, { ...s, alive: false, tick: 140 }, 0.3, 'p8');
     expect(at(b.bones.get('Pelvis')!).z).toBeLessThan(s.z - 2);
     r.dispose();
+  });
+
+  it('a close shotgun kill throws the body back a metre or two; a pistol round only tips it the way the round went', () => {
+    // Shot from 3 m east (+x) heading west: a shell's 9 pellets on one tick, or one pistol round.
+    const thrown = (id: number, pellets: number, range: number): number => {
+      const r = new Ragdolls(physics, 8);
+      const a = avatar(id);
+      const s = person({ id, z: spawn.z + id * 4 });
+      run(r, a.root, s, 0.05, `p${id}`);
+      for (let i = 0; i < pellets; i++) r.shot({ tick: 100, target: id, from: [s.x + range, 1.3, s.z], to: [s.x, 1.1 + i * 0.02, s.z + (i % 3 - 1) * 0.06], head: false });
+      const from = at(a.bones.get('Pelvis')!).x;
+      run(r, a.root, { ...s, alive: false }, 1.5, `p${id}`);
+      const moved = from - at(a.bones.get('Pelvis')!).x;
+      r.dispose();
+      return moved;
+    };
+    const blast = thrown(21, 9, 3);
+    const far = thrown(22, 9, 13);
+    const pistol = thrown(23, 1, 3);
+    expect(blast).toBeGreaterThan(1.5);
+    expect(blast).toBeLessThan(3.5);
+    expect(far).toBeLessThan(blast);
+    expect(pistol).toBeGreaterThan(0.05);
+    expect(pistol).toBeLessThan(blast / 2);
   });
 
   it('a knocked-down body gets up and goes back to its animation', () => {
@@ -354,7 +378,27 @@ describe('chooseImpact', () => {
     expect(chooseImpact(me, 10, [shot], [{ tick: 9, x: 2, y: 0.7, z: 0 }], [car]).kind).toBe('blast');
     expect(chooseImpact(me, 10, [shot], [{ tick: 9, x: 20, y: 0.7, z: 0 }], [car]).kind).toBe('car');
     expect(chooseImpact(me, 10, [shot], [], [{ ...car, speed: 1 }])).toMatchObject({ kind: 'shot', dz: -1 });
-    expect(chooseImpact(me, 60, [shot], [], []).kind).toBe('none');
+    // Regression: on a slow frame the death is drawn a second or two after the round that caused it arrived; the
+    // body still takes that round's push. Long after, it doesn't.
+    expect(chooseImpact(me, 70, [shot], [], [])).toMatchObject({ kind: 'shot' });
+    expect(chooseImpact(me, 120, [shot], [], []).kind).toBe('none');
     expect(chooseImpact({ ...me, id: 6 }, 10, [shot], [], []).kind).toBe('none');
+  });
+
+  it('counts a shell\'s pellets on one tick as one shot, and any pellet to the head makes it a head shot', () => {
+    const pellet = (i: number, head = false) => ({ tick: 10, target: 5, from: [0, 1.4, 4] as const, to: [i * 0.05, 1.2, 0] as const, head });
+    const blast = chooseImpact(me, 10, [pellet(0), pellet(1), pellet(2, true), pellet(3)], [], []);
+    expect(blast).toMatchObject({ kind: 'shot', pellets: 4, head: true });
+    expect(blast.kind === 'shot' && blast.range).toBeCloseTo(4, 1);
+    // Another shooter's round that tick isn't one of them.
+    expect(chooseImpact(me, 10, [pellet(0), { ...pellet(1), from: [9, 1.4, 0] as const }], [], [])).toMatchObject({ pellets: 1 });
+  });
+});
+
+describe('shotPush', () => {
+  it('throws harder up close with a shotgun, less with range, and gives a head shot its snap', () => {
+    expect(shotPush(9, 2, false).whole).toBeGreaterThan(shotPush(9, 12, false).whole);
+    expect(shotPush(9, 2, false).whole).toBeGreaterThan(shotPush(1, 2, false).whole * 3);
+    expect(shotPush(1, 5, true).local).toBeGreaterThan(shotPush(1, 5, false).local);
   });
 });

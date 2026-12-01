@@ -54,10 +54,10 @@ test('a second player\'s gunfire is heard after the first tap', async ({ browser
   // N mutes and unmutes, and so does the sound button.
   await b.keyboard.press('KeyN');
   await expect.poll(async () => (await audio(b))?.muted, { timeout: 30_000 }).toBe(true);
-  await expect(b.locator('.snd')).toHaveText(/SOUND OFF/);
-  await b.locator('.snd').click();
+  await expect(b.locator('.snd:not(.radio)')).toHaveText(/SOUND OFF/);
+  await b.locator('.snd:not(.radio)').click();
   await expect.poll(async () => (await audio(b))?.muted, { timeout: 30_000 }).toBe(false);
-  await expect(b.locator('.snd')).toHaveText(/SOUND ON/);
+  await expect(b.locator('.snd:not(.radio)')).toHaveText(/SOUND ON/);
 
   // Leaving the page frees the audio context.
   await b.evaluate(() => dispatchEvent(new Event('pagehide')));

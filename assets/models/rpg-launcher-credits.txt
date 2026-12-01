@@ -1,0 +1,7 @@
+"Low-Poly RPG-7" by TastyTony
+https://sketchfab.com/3d-models/low-poly-rpg-7-5243ac034391491f9a47f797ea212afe
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Used as the rocket launcher. Converted with tools/assets/src/import-model.ts (specular-glossiness to metal-roughness,
+turned warhead-forward, sized to 1.33 m, textures downscaled to 512 px). Nothing was remodelled or repainted.

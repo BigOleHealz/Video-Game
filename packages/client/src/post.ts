@@ -5,6 +5,20 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
 import type { QualityProfile } from './quality';
 
+/**
+ * The scene pass's outputs when ambient occlusion is on: the colour, and view-space normals for GTAO.
+ *
+ * Only opaque surfaces may write the normal. An MRT target that isn't the colour defaults to no blending, so every
+ * transparent quad (mist puffs, water sheets, smoke, glass) used to overwrite the normals across its whole rectangle,
+ * even where it is fully clear, while the depth under it stayed the ground's. GTAO then read the ground as a slope
+ * facing the camera and stamped a dark square of occlusion wherever such a quad stood: the growing squares on the
+ * casino fountain's pool were its mist puffs. So the normal is written with alpha 0 and the material's own blending:
+ * opaque materials don't blend and write it as before, transparent ones blend it away to nothing.
+ */
+export function aoTargets(): ReturnType<typeof mrt> {
+  return mrt({ output, normal: vec4(normalView, 0) }).setBlendMode('normal', new THREE.BlendMode(THREE.MaterialBlending));
+}
+
 /** How much of the ambient occlusion term reaches the image. Full strength also darkens direct sun. */
 const AO_STRENGTH = 0.75;
 const DAY_BLOOM_THRESHOLD = 20;
@@ -37,7 +51,7 @@ export function createFrame(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
   let image: THREE.Node<'vec4'> = color;
   const aoStrength = uniform(AO_STRENGTH);
   if (profile.ssao) {
-    scenePass.setMRT(mrt({ output, normal: normalView }));
+    scenePass.setMRT(aoTargets());
     color = scenePass.getTextureNode('output');
     const aoPass = ao(scenePass.getTextureNode('depth'), scenePass.getTextureNode('normal'), camera);
     aoPass.resolutionScale = 0.5;

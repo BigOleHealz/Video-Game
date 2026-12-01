@@ -152,7 +152,7 @@ describe('melee', () => {
   });
 
   it('fists are never dropped: dying keeps them, and the guns stay the starting loadout', () => {
-    expect(STARTING_WEAPONS).toBe(weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Fists));
+    expect(STARTING_WEAPONS).toBe(weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Fists));
     const { room, a } = scuffle(1.4, Weapon.Fists);
     room.combat.hurt(a.id, MAX_HEALTH * 2, room.tick);
     for (let i = 0; i < RESPAWN_TICKS + 2; i++) room.step();
@@ -195,6 +195,8 @@ describe('weapon inventory', () => {
     send(a.id, Buttons.Switch);
     expect(arms.weapon).toBe(Weapon.Shotgun);
     send(a.id, Buttons.Switch);
+    expect(arms.weapon).toBe(Weapon.Launcher);
+    send(a.id, Buttons.Switch);
     expect(arms.weapon).toBe(Weapon.Carbine);
     send(a.id, Buttons.Switch);
     send(a.id, Buttons.Switch);
@@ -228,6 +230,18 @@ describe('weapon inventory', () => {
     expect(shots.filter((s) => s.target === b.id).length).toBeGreaterThanOrEqual(7);
     expect(isDead(room.state(b.id)!)).toBe(true);
     expect(room.combat.arms.get(a.id)!.ammo[Weapon.Shotgun]).toBe(shotgun.magazine - 1);
+  });
+
+  it('every pellet of a point-blank shell hits someone the first pellets already dropped (a pedestrian, a hurt player)', () => {
+    // Regression: the server traced only the living, so once two pellets killed a pedestrian the other seven flew
+    // through the body: the client saw two hits and gave the kill no shotgun knockback and no torn chest.
+    const { room, a, b, send } = scuffle(3, Weapon.Shotgun);
+    room.state(b.id)!.health = 20;
+    room.combat.takeShots();
+    send(a.id, Buttons.Fire, { yaw: Math.atan2(0.55, 3), pitch: Math.atan2(1.0 - 1.5, 3) });
+    const shots = room.combat.takeShots();
+    expect(isDead(room.state(b.id)!)).toBe(true);
+    expect(shots.filter((s) => s.target === b.id).length).toBeGreaterThanOrEqual(8);
   });
 
   it('a point-blank shotgun kill tears the body apart: something always comes off, more when pellets hit limbs', () => {
