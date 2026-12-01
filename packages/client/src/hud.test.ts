@@ -34,4 +34,10 @@ describe('flight readout', () => {
     expect(flightLines({ jet: true, altitude: 5, speed: 2, power: 0.55, gun: true, nozzle: 1, hover: true, gearUp: false }).mode).toBe('HOVER · THR 55% · GEAR DOWN');
     expect(flightLines({ jet: true, altitude: 60, speed: 40, power: 0.3, gun: true, nozzle: 0.5, hover: false, gearUp: false, stall: true }).mode).toBe('STALL · NOZZLE 45° · THR 30% · GEAR DOWN');
   });
+
+  it('counts the flares left', () => {
+    const jet = flightLines({ jet: true, altitude: 120, speed: 80, power: 0.75, gun: true, nozzle: 0, hover: false, gearUp: true, flares: 28 });
+    expect(jet.mode).toBe('WINGBORNE · THR 75% · GEAR UP · FLARES 28');
+    expect(flightLines({ jet: false, altitude: 30, speed: 10, power: 1, gun: true, flares: 0 }).mode).toBe('ROTOR 100% · FLARES 0');
+  });
 });

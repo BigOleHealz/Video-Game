@@ -262,6 +262,8 @@ export class Effects {
   private map = puffAtlas();
   private fire: PuffLayer;
   private smoke: PuffLayer;
+  /** Flares' smoke trails: long-lived and many, so a layer of their own that never eats an explosion's smoke. */
+  private trails: PuffLayer;
   private sparks: SparkLayer;
   private debris: DebrisLayer;
   private shock: MarkLayer;
@@ -299,18 +301,19 @@ export class Effects {
   constructor(private detail: number, withLight: boolean, soft = false) {
     this.fire = new PuffLayer(this.geometry, this.map, Math.round(300 * detail), true, true, soft);
     this.smoke = new PuffLayer(this.geometry, this.map, Math.round(260 * detail), false, false, soft);
+    this.trails = new PuffLayer(this.geometry, this.map, Math.round(640 * detail), false, false, soft);
     this.sparks = new SparkLayer(Math.round(96 * detail));
     this.debris = new DebrisLayer(Math.round(40 * detail));
     this.shock = new MarkLayer('shock', 6);
     this.scorch = new MarkLayer('scorch', 16);
-    this.group.add(this.scorch.mesh, this.smoke.mesh, this.fire.mesh, this.shock.mesh, this.sparks.mesh, this.debris.mesh);
+    this.group.add(this.scorch.mesh, this.smoke.mesh, this.trails.mesh, this.fire.mesh, this.shock.mesh, this.sparks.mesh, this.debris.mesh);
     this.group.name = 'fx';
     this.light = withLight ? new THREE.PointLight(0xffa04a, 0.001, 60, 1.6) : null;
     if (this.light) this.group.add(this.light);
   }
 
   get puffs(): number {
-    return this.fire.active + this.smoke.active;
+    return this.fire.active + this.smoke.active + this.trails.active;
   }
 
   private r(): number {
@@ -491,6 +494,43 @@ export class Effects {
       s.c1.set(0xb4afa6);
       s.floor = -30;
     }
+  }
+
+  /**
+   * A burning flare at (x, y, z), `age` seconds alight (flares.ts burns them FLARE_BURN s): a flickering white-hot core
+   * inside a warm halo, one frame's worth (call it every frame). It flares up as it lights and shrinks as it burns out.
+   */
+  flareCore(x: number, y: number, z: number, age: number, burn: number): void {
+    const light = Math.min(1, age / 0.12) * Math.min(1, (burn - age) / 0.6);
+    if (light <= 0.02) return;
+    const flicker = 0.85 + 0.3 * this.r();
+    // Brighter than white (HDR): the tone mapping keeps it a blinding white where a plain white puff reads grey.
+    const core = this.fire.spawn();
+    Object.assign(core, { x, y, z, vx: 0, vy: 0, vz: 0, life: 0.05, s0: 1.8 * flicker * light, s1: 1.4 * light, alpha: 1, lift: 0, drag: 0, spin: 4 });
+    core.c0.setRGB(5, 5, 4.6);
+    core.c1.setRGB(4, 3.8, 3.2);
+    core.floor = -30;
+    const halo = this.fire.spawn();
+    Object.assign(halo, { x, y, z, vx: 0, vy: 0, vz: 0, life: 0.05, s0: 4.2 * flicker * light, s1: 3.4 * light, alpha: 0.4, lift: 0, drag: 0, spin: -2 });
+    halo.c0.setRGB(2.4, 1.9, 1.1);
+    halo.c1.setRGB(2.2, 1.5, 0.7);
+    halo.floor = -30;
+  }
+
+  /** One puff of a flare's thick white smoke trail at (x, y, z), left drifting with a little of the flare's velocity. */
+  flareSmoke(x: number, y: number, z: number, vx: number, vy: number, vz: number): void {
+    const s = this.trails.spawn();
+    Object.assign(s, { x: x + (this.r() - 0.5) * 0.3, y: y + (this.r() - 0.5) * 0.3, z: z + (this.r() - 0.5) * 0.3, vx: vx * 0.06 + (this.r() - 0.5) * 0.5, vy: vy * 0.06 + 0.25 + this.r() * 0.3, vz: vz * 0.06 + (this.r() - 0.5) * 0.5, life: 3.5 + this.r() * 2, s0: 2.1, s1: 5 + this.r() * 1.8, alpha: 0.85, lift: 0.1, drag: 0.9, spin: (this.r() - 0.5) * 0.5 });
+    // Brighter than the puffs' shaded texture alone: magnesium smoke is a dense, sunlit white.
+    s.c0.setRGB(1.55, 1.55, 1.5);
+    s.c1.setRGB(1.3, 1.29, 1.25);
+    s.e1 = 0.5;
+    s.floor = -30;
+  }
+
+  /** How far apart (m) a flare lays its smoke puffs: further on the low tier. */
+  get flareSmokeStep(): number {
+    return 2 / Math.min(1, this.detail);
   }
 
   /**
@@ -1062,6 +1102,7 @@ export class Effects {
     // The night exposure is about half again the day's (world.ts): flames would wash out pale, so they dim to match.
     this.fire.update(dt, camera, 1.7 / (1 + 0.47 * night));
     this.smoke.update(dt, camera, tint);
+    this.trails.update(dt, camera, tint);
     this.sparks.update(dt, camera);
     this.debris.update(dt);
     this.shock.update(dt, camera, tint);
@@ -1244,6 +1285,7 @@ export class Effects {
   dispose(): void {
     this.fire.dispose();
     this.smoke.dispose();
+    this.trails.dispose();
     this.sparks.dispose();
     this.debris.dispose();
     this.shock.dispose();
