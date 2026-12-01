@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { cameraFar, cameraNear, clamp, floor, instancedDynamicBufferAttribute, max, mod, perspectiveDepthToViewZ, positionView, screenUV, texture, uv, vec2, vec3, viewportDepthTexture } from 'three/tsl';
 import { CAR_ROOF, createRng, SMOKE_HEALTH, WATER_LEVEL } from '@game/shared';
 import { tyreLevel } from './audio/vehicle-sound';
-import { aoSafe, DebrisLayer, fireRamp, MarkLayer, SparkLayer } from './explosion-fx';
+import { DebrisLayer, fireRamp, MarkLayer, SparkLayer } from './explosion-fx';
 import { puffAtlas } from './fx-textures';
 
 /**
@@ -68,7 +68,7 @@ class PuffLayer {
    * `soft` fades each puff out where it meets the scene behind it, so a puff never shows a hard line where it cuts
    * through the street or a wall (it reads the depth buffer the water already copies on the tiers with refraction).
    */
-  constructor(geometry: THREE.PlaneGeometry, map: THREE.Texture, readonly capacity: number, front: boolean, hot: boolean, soft: boolean, ao: boolean) {
+  constructor(geometry: THREE.PlaneGeometry, map: THREE.Texture, readonly capacity: number, front: boolean, hot: boolean, soft: boolean) {
     this.fade = new Float32Array(capacity * 3);
     this.fadeAttr = new THREE.InstancedBufferAttribute(this.fade, 3);
     this.fadeAttr.setUsage(THREE.DynamicDrawUsage);
@@ -89,7 +89,6 @@ class PuffLayer {
       opacity = opacity.mul(clamp(positionView.z.sub(behind).div(SOFT_DEPTH), 0, 1));
     }
     this.material.opacityNode = opacity.mul(inst.x);
-    aoSafe(this.material, ao);
     this.mesh = new THREE.InstancedMesh(geometry, this.material, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
@@ -247,14 +246,14 @@ export class Effects {
   /** Explosions seen, for tests. */
   blasts = 0;
 
-  /** `detail` scales puff counts (low tier fewer); `light` false skips the flash light on the low tier; `soft` softens puffs where they meet the scene; `ao` when the AO pass runs (see aoSafe). */
-  constructor(private detail: number, withLight: boolean, soft = false, ao = false) {
-    this.fire = new PuffLayer(this.geometry, this.map, Math.round(160 * detail), true, true, soft, ao);
-    this.smoke = new PuffLayer(this.geometry, this.map, Math.round(260 * detail), false, false, soft, ao);
-    this.sparks = new SparkLayer(Math.round(96 * detail), ao);
+  /** `detail` scales puff counts (low tier fewer); `light` false skips the flash light on the low tier; `soft` softens puffs where they meet the scene. */
+  constructor(private detail: number, withLight: boolean, soft = false) {
+    this.fire = new PuffLayer(this.geometry, this.map, Math.round(160 * detail), true, true, soft);
+    this.smoke = new PuffLayer(this.geometry, this.map, Math.round(260 * detail), false, false, soft);
+    this.sparks = new SparkLayer(Math.round(96 * detail));
     this.debris = new DebrisLayer(Math.round(40 * detail));
-    this.shock = new MarkLayer('shock', 6, ao);
-    this.scorch = new MarkLayer('scorch', 16, ao);
+    this.shock = new MarkLayer('shock', 6);
+    this.scorch = new MarkLayer('scorch', 16);
     this.group.add(this.scorch.mesh, this.smoke.mesh, this.fire.mesh, this.shock.mesh, this.sparks.mesh, this.debris.mesh);
     this.group.name = 'fx';
     this.light = withLight ? new THREE.PointLight(0xffa04a, 0.001, 60, 1.6) : null;

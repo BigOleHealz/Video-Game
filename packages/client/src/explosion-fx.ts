@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { cameraProjectionMatrixInverse, cross, dot, getViewPosition, instancedDynamicBufferAttribute, mrt, normalize, screenSize, screenUV, sign, texture, vec2, viewportDepthTexture } from 'three/tsl';
+import { instancedDynamicBufferAttribute, texture } from 'three/tsl';
 import { ringTexture, scorchTexture, streakTexture } from './fx-textures';
 
 /**
@@ -42,23 +42,6 @@ function sparkColour(t: number, out: THREE.Color): THREE.Color {
 
 const GRAVITY = 9.8;
 
-/**
- * For the ambient-occlusion pass (post.ts writes `normal` from the scene pass). That target isn't blended, so a
- * blended effect writes its normal over its whole quad, edges and all, and a camera-facing quad's normal makes the AO
- * pass darken a hard-edged square of whatever is behind it. Instead the effect writes the normal of the surface behind
- * it, rebuilt from the depth buffer (which it doesn't write), so the AO sees the scene it expects. Only where the AO
- * pass runs: without it there's no such target.
- */
-export function aoSafe(material: THREE.Material, ao: boolean): void {
-  if (!ao) return;
-  const at = (uv: THREE.Node<'vec2'>) => getViewPosition(uv, viewportDepthTexture(uv).r, cameraProjectionMatrixInverse);
-  const texel = vec2(1).div(screenSize);
-  const p = at(screenUV);
-  const n = normalize(cross(at(screenUV.add(vec2(texel.x, 0))).sub(p), at(screenUV.add(vec2(0, texel.y))).sub(p)));
-  // Facing the camera, whichever way the screen's axes run.
-  const facing = n.mul(sign(dot(n, p.negate())));
-  (material as THREE.NodeMaterial).mrtNode = mrt({ normal: facing });
-}
 
 interface Spark {
   x: number; y: number; z: number;
@@ -140,14 +123,13 @@ export class SparkLayer extends Layer<Spark> {
   private right = new THREE.Vector3();
   private normal = new THREE.Vector3();
 
-  constructor(capacity: number, ao: boolean) {
+  constructor(capacity: number) {
     const map = streakTexture();
     const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: true, side: THREE.DoubleSide });
     super(new THREE.PlaneGeometry(1, 1), material, capacity);
     this.map = map;
     material.colorNode = texture(map).rgb;
     material.opacityNode = texture(map).a.mul(instancedDynamicBufferAttribute(this.fadeAttr));
-    aoSafe(material, ao);
     this.mesh.renderOrder = 4;
   }
 
@@ -303,7 +285,7 @@ export class MarkLayer extends Layer<Mark> {
   private p = new THREE.Vector3();
   private s = new THREE.Vector3();
 
-  constructor(readonly kind: MarkKind, capacity: number, ao: boolean) {
+  constructor(readonly kind: MarkKind, capacity: number) {
     const map = kind === 'shock' ? ringTexture() : scorchTexture();
     // No mips: lying flat, a glancing view picks the smallest ones, whose averaged alpha shows the whole square.
     map.generateMipmaps = false;
@@ -317,7 +299,6 @@ export class MarkLayer extends Layer<Mark> {
     this.map = map;
     material.colorNode = texture(map).rgb;
     material.opacityNode = texture(map).a.mul(instancedDynamicBufferAttribute(this.fadeAttr));
-    aoSafe(material, ao);
     // Soot draws under the smoke and fire; the shock front over the smoke.
     this.mesh.renderOrder = kind === 'scorch' ? 1 : 3;
   }
