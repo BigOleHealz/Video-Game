@@ -18,7 +18,7 @@ export default defineConfig({
   webServer: {
     command: 'pnpm --filter @game/server exec tsx src/main.ts',
     url: `http://127.0.0.1:${PERF_PORT}/healthz`,
-    env: { PORT: String(PERF_PORT), STATIC_DIR: resolve(import.meta.dirname, 'packages/client/dist') },
+    env: { PORT: String(PERF_PORT), DAY_START_HOUR: '21.5', STATIC_DIR: resolve(import.meta.dirname, 'packages/client/dist') },
     reuseExistingServer: false,
     stdout: 'pipe',
     timeout: 120_000,

@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// Every e2e server (the shared one and each spec's own, which spread process.env) starts its rooms at 17:30, as the
+// game always was before the shared day clock: a run's hour, and so its lights and frame cost, don't depend on when it ran.
+process.env.DAY_START_HOUR ??= '17.5';
+
 const HEAVY = /(casino|bank|market|towers|marine|water-police|basketball|estates|helicopter|volleyball|spearfish|skatepark|birds|zombies|knockable-props)\.spec/;
 
 // CI splits the heavy specs across runners (each spec has a server of its own, so they don't interfere). E2E_HEAVY_GROUP=1
@@ -27,7 +31,7 @@ export default defineConfig({
     {
       command: 'pnpm --filter @game/server exec tsx src/main.ts',
       url: 'http://127.0.0.1:8787/healthz',
-      env: { PORT: '8787', POLICE_ON: '1' },
+      env: { PORT: '8787', POLICE_ON: '1', DAY_START_HOUR: process.env.DAY_START_HOUR },
       reuseExistingServer: !process.env.CI,
       stdout: 'pipe',
       timeout: 120_000,
