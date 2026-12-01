@@ -123,6 +123,8 @@ export class BankBuildingView {
   private readonly roomLights = lights();
   /** Copies of library furniture materials made to take {@link roomLights}; freed with the room. */
   private furnitureMats: THREE.Material[] = [];
+  /** The shell's materials (built before the room's lamps exist), rebuilt when the room's lights change. */
+  private litShell = new Set<THREE.Material>();
 
   constructor(
     private readonly assets: AssetLibrary | null,
@@ -243,11 +245,21 @@ export class BankBuildingView {
       }
     }
     this.roomLights.setLights([...(this.opts.outdoor ?? [])]);
-    this.lightWith(this.group);
+    this.lightWith(this.group, false, this.litShell);
+  }
+
+  /**
+   * Swaps the lights the bank's materials see. A shader built with the old set keeps it (a material's own lights node
+   * isn't part of the render object's light key), so the shell's materials are marked for a rebuild; the room's own
+   * materials are made after the swap.
+   */
+  private setRoomLights(list: THREE.Light[]): void {
+    this.roomLights.setLights(list);
+    for (const m of this.litShell) m.needsUpdate = true;
   }
 
   /** Points every node material under `root` at the bank's own lights (library materials get a copy first). */
-  private lightWith(root: THREE.Object3D, shared = false): void {
+  private lightWith(root: THREE.Object3D, shared = false, track?: Set<THREE.Material>): void {
     if (!this.opts.outdoor) return;
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -263,6 +275,7 @@ export class BankBuildingView {
           return copy;
         }
         node.lightsNode = this.roomLights;
+        track?.add(m);
         return m;
       });
       mesh.material = Array.isArray(mesh.material) ? lit : lit[0]!;
@@ -332,7 +345,7 @@ export class BankBuildingView {
         o.layers.set(ROOM_LIGHT_LAYER);
         lamps.push(o as THREE.Light);
       });
-      this.roomLights.setLights([...this.opts.outdoor, ...lamps]);
+      this.setRoomLights([...this.opts.outdoor, ...lamps]);
       this.lightWith(interior.group);
       for (const m of Object.values(interior.panelMats)) (m as THREE.NodeMaterial).lightsNode = this.roomLights;
     }
@@ -375,7 +388,7 @@ export class BankBuildingView {
     i.group.removeFromParent();
     for (const m of this.furnitureMats) m.dispose();
     this.furnitureMats = [];
-    if (this.opts.outdoor) this.roomLights.setLights([...this.opts.outdoor]);
+    if (this.opts.outdoor) this.setRoomLights([...this.opts.outdoor]);
   }
 
   dispose(): void {
