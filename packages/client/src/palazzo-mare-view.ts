@@ -3,6 +3,7 @@ import { color, float, fract, mix, positionWorld, sin, smoothstep, uniform, floo
 import { houseAt, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PIECES, type Estate, type HouseDoor, type MareMat, type MarePiece, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, type Placement } from './interior-kit';
+import { addCourtyardStone, PalazzoCourtyardView } from './palazzo-courtyard';
 import { shadowProxy, type CasterPart } from './shadow-casters';
 
 /**
@@ -293,6 +294,7 @@ export class PalazzoMareView {
   private readonly leaves: DoorLeaf[] = [];
   private readonly frames: THREE.InstancedMesh;
   private readonly glass: THREE.InstancedMesh;
+  private readonly courtyard: PalazzoCourtyardView;
   private interior: Interior | null = null;
   private pending = false;
   private woken = false;
@@ -308,7 +310,7 @@ export class PalazzoMareView {
     private readonly estate: Estate,
     private readonly assets: AssetLibrary | null,
     shadowMaterial: THREE.Material | null,
-    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; balusters: boolean; textureSize: 512 | 1024 },
+    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; balusters: boolean; textureSize: 512 | 1024; lod: number; lean: boolean },
   ) {
     this.group.name = 'palazzo-mare';
     this.shell.name = 'palazzo-mare:shell';
@@ -322,6 +324,7 @@ export class PalazzoMareView {
     const balusters = new Map<MareMat, THREE.Matrix4[]>();
     const casters: CasterPart[] = [];
     for (const piece of MARE_PIECES) this.addPiece(merge, piece, balusters);
+    addCourtyardStone(merge, this.palette.of('travertine'));
     const built = merge.build(this.shell);
     this.owned.push(...built);
     for (const mesh of this.shell.children as THREE.Mesh[]) {
@@ -360,6 +363,10 @@ export class PalazzoMareView {
     } else {
       for (const c of this.shell.children) if ((c as THREE.Mesh).isMesh && !((c as THREE.Mesh).material as THREE.Material).transparent) (c as THREE.Mesh).castShadow = true;
     }
+
+    // The motor court's fountain water and statue, the topiary and the boxwood balls.
+    this.courtyard = new PalazzoCourtyardView({ shadows: opts.shadows, lod: opts.lod, lean: opts.lean, assets, night: this.palette.night });
+    this.group.add(this.courtyard.group);
 
     // Door leaves, two per doorway: bronze-and-glass outside, walnut panels inside.
     for (const door of estate.house.doors) {
@@ -810,6 +817,7 @@ export class PalazzoMareView {
 
   dispose(): void {
     this.disposed = true;
+    this.courtyard.dispose();
     if (this.interior) this.free(this.interior);
     this.interior = null;
     for (const o of this.owned) o.dispose();
