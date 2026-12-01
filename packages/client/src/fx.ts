@@ -215,6 +215,20 @@ const REAR_WHEELS = [[-0.86, 1.3], [0.86, 1.3]] as const;
 const WRECK_FIRE = 12;
 const WRECK_SMOKE = 40;
 
+/** At full trauma the camera slides this far (m) and turns this much (rad, about 3 degrees) at the peaks of its shake. */
+const SHAKE_MOVE = 0.22;
+const SHAKE_TURN = 0.055;
+/** Trauma lost per second: a blast beside you shakes for about a second, felt mostly in the first half. */
+const SHAKE_DECAY = 1.1;
+
+/**
+ * Trauma (0..1) from a blast `d` metres from the camera: full within about 4 m, still a jolt at 20 m (felt as 0.2),
+ * a tremble at 40 m, nothing much past 80.
+ */
+export function blastTrauma(d: number): number {
+  return Math.min(1, 1.45 / (1 + Math.max(0, d) / 9));
+}
+
 export class Effects {
   readonly group = new THREE.Group();
   private geometry = new THREE.PlaneGeometry(1, 1);
@@ -230,6 +244,7 @@ export class Effects {
   private flash = 0;
   private glow = 0;
   private debrisSeed = 0;
+  /** Camera trauma, 0..1: explosions and knocks add to it, it wears off (shakeCamera). */
   private shake = 0;
   private rng = createRng(1234);
   private emit = new Map<number, number>();
@@ -389,7 +404,7 @@ export class Effects {
     this.flash = 1;
     this.glow = 1;
     const d = camera.position.distanceTo(this.v.set(x, y, z));
-    this.shake = Math.min(1, Math.max(this.shake, 12 / (d * d * 0.06 + d + 4)));
+    this.shake = Math.min(1, Math.max(this.shake, blastTrauma(d)));
     if (this.light) this.light.position.set(x, Math.max(y + 2, ground + 2.5), z);
   }
 
@@ -881,17 +896,36 @@ export class Effects {
 
   /** A short camera jolt (0..1) for a knock the player feels, like their car hitting someone. */
   jolt(amount: number): void {
-    this.shake = Math.min(1, Math.max(this.shake, amount));
+    this.shake = Math.min(1, Math.max(this.shake, Math.sqrt(Math.max(0, amount))));
   }
 
-  /** Nudges the camera for an explosion's shake. Call after the camera is placed, before rendering. */
+  /** How shaken the camera is now, 0..1 (for tests and the debug readout). */
+  get trauma(): number {
+    return this.shake;
+  }
+
+  /**
+   * Shakes the camera for an explosion or a knock: it jolts and twists about its own axes (a few degrees right beside a
+   * blast), not only sliding, since a turn is what the eye reads as a shock. Felt as the square of the trauma, so a
+   * blast close by slams and one down the street only trembles, and both die away within a second or so. Call after
+   * the camera is placed and aimed, before rendering: the next frame places it afresh.
+   */
   shakeCamera(camera: THREE.Camera, dt: number): void {
-    if (this.shake <= 0.001) return;
-    const a = this.shake * 0.35;
-    camera.position.x += Math.sin(this.time * 61) * a;
-    camera.position.y += Math.sin(this.time * 47 + 1) * a * 0.7;
-    camera.position.z += Math.sin(this.time * 53 + 2) * a;
-    this.shake = Math.max(0, this.shake - dt * 1.8);
+    if (this.shake <= 0.001) {
+      this.shake = 0;
+      return;
+    }
+    const k = this.shake * this.shake;
+    const t = this.time;
+    // Two incommensurate sines per axis: an irregular shudder rather than a hum.
+    const n = (a: number, b: number, phase: number) => Math.sin(t * a + phase) + 0.5 * Math.sin(t * b + phase * 1.7);
+    camera.position.x += n(61, 127, 0) * k * SHAKE_MOVE;
+    camera.position.y += n(47, 113, 1) * k * SHAKE_MOVE * 0.7;
+    camera.position.z += n(53, 131, 2) * k * SHAKE_MOVE;
+    camera.rotateX(n(37, 89, 3) * k * SHAKE_TURN);
+    camera.rotateY(n(41, 97, 4) * k * SHAKE_TURN);
+    camera.rotateZ(n(29, 71, 5) * k * SHAKE_TURN * 0.6);
+    this.shake = Math.max(0, this.shake - dt * SHAKE_DECAY);
   }
 
   dispose(): void {

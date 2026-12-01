@@ -51,6 +51,22 @@ describe('SnapshotBuffer', () => {
     expect(v!.gun).toBeCloseTo(0.1);
   });
 
+  it('rolls a tumbling car over the short way, through upside down, and does not blend a re-said pose', () => {
+    const car = (yaw: number, pitch: number, roll: number) => ({ id: 5, x: 0, y: 0, z: 0, yaw, speed: 0, lateral: 0, spin: 0, steer: 0, pitch, pitchRate: 0, roll, rollRate: 0, driver: 0, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100 });
+    const buffer = new SnapshotBuffer();
+    buffer.push(10, [], [car(0, 0, 2.9)]);
+    buffer.push(12, [], [car(0, 0, -2.9)]);
+    // Halfway between 2.9 and -2.9 the short way is upside down (±π), not back on its wheels.
+    expect(Math.abs(buffer.sampleVehicles(11, 1 / 30)[0]!.roll)).toBeCloseTo(Math.PI, 3);
+    // Came to rest end over end, put back on its wheels the usual way round: the same pose, so it steps.
+    buffer.push(14, [], [car(0.5, Math.PI, Math.PI)]);
+    buffer.push(16, [], [car(0.5 - Math.PI, 0, 0)]);
+    const early = buffer.sampleVehicles(14.5, 1 / 30)[0]!;
+    expect([early.yaw, early.pitch, early.roll]).toEqual([0.5, Math.PI, Math.PI]);
+    const late = buffer.sampleVehicles(15.5, 1 / 30)[0]!;
+    expect([late.yaw, late.pitch, late.roll]).toEqual([0.5 - Math.PI, 0, 0]);
+  });
+
   it('turns the short way round', () => {
     const buffer = new SnapshotBuffer();
     buffer.push(0, [p(0, 3)]);

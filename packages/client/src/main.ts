@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, pelletRays, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye } from '@game/shared';
-import { poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER } from '@game/shared';
+import { poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { BirdsView } from './birds-view';
@@ -18,7 +18,7 @@ import { BaseView } from './base-view';
 import { GlassView } from './glass-view';
 import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
-import { Skyline } from './skyline';
+import { Skyline, skylineAnchor } from './skyline';
 import { Signs, signPoses } from './signs';
 import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
@@ -34,6 +34,7 @@ import { CasinoForecourtView } from './casino-forecourt';
 import { CasinoGardenView } from './casino-garden';
 import { CasinoTerraceView } from './casino-terrace';
 import { EstateGroundsView } from './estate-grounds';
+import { LanternParkView } from './lantern-park';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
@@ -369,6 +370,21 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const estateGrounds = new EstateGroundsView(profile.tier !== 'low');
   world.scene.add(estateGrounds.group);
   disposers.push(() => estateGrounds.dispose());
+  // Lantern Park and the Sunset Overlook, where the layout has Lantern Point.
+  const lanternPark = layout.lands.some((l) => l.name === LANTERN_POINT.name)
+    ? new LanternParkView(
+        kit ? { grass: kit.material('grass'), paving: kit.material('sidewalk'), stucco: kit.material('stucco'), deck: kit.material('deck') } : null,
+        profile.tier !== 'low',
+        haveAssets ? assets : null,
+        profile.tier === 'high' ? 0 : 1,
+        kit ? () => kit.wake('deck') : null,
+        profile.tier === 'low',
+      )
+    : null;
+  if (lanternPark) {
+    world.scene.add(lanternPark.group);
+    disposers.push(() => lanternPark.dispose());
+  }
   // Lantern Point's walk-in mansions: the architecture where they stand, interiors built as you come near.
   const housesHere = housesIn(layout.buildings);
   const estateHouses = new EstateHousesView(
@@ -1315,6 +1331,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get corrections() { return corrections; },
     get lastOwnShot() { return lastOwnShot; },
     get blasts() { return fx.blasts; },
+    /** Camera shake, 0..1 (fx.ts shakeCamera). */
+    get trauma() { return fx.trauma; },
     get rockets() { return rocketsView.count; },
     get rocketsServed() { return rocketsView.served; },
     get puffs() { return fx.puffs; },
@@ -1496,6 +1514,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     hits: [] as { shooter: number; target: number; head: boolean; zone: number; sever: boolean }[],
     /** For screenshots: seat a street-cast driver (1 + look) in a car by id. */
     occupants: {} as Record<number, number>,
+    /** For screenshots: draws these cars at these poses instead of where the server has them (replaying a recorded tumble frame by frame). */
+    carPose: {} as Record<number, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; wrecked?: boolean; vy?: number }>,
     get roof() { return fleet.roof; },
     /** Each fleet's roof top in its car's frame (road at y = 0), for checking that seated heads clear it. */
     get carRoofs() { return fleets.map((f) => ({ id: f.style.id, y: f.roof.y, loaded: f.loaded, onGpu: f.loaded && !f.warming })); },
@@ -1710,7 +1730,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         armorPoses.push({ id: v.id, model: v.model ?? 0, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, speed: v.speed, spin: v.spin, wheel: wheelAngle(v), wrecked: v.wrecked, ...(v.turret !== undefined ? { turret: v.turret } : {}), ...(v.gun !== undefined ? { gun: v.gun } : {}) });
         continue;
       }
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}) });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}), ...debug.carPose[v.id] });
     }
     for (const c of debug.extraCars) carPoses.push(c);
     for (const id of fxSeen) if (!seenCars.has(id)) fx.forget(id);
@@ -1758,8 +1778,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         const car = predictor.vehicle;
         if (car) {
           const t = Math.min(1, accumulator / TICK_DT);
-          own.pitch = previousBody.pitch + (car.pitch - previousBody.pitch) * t;
-          own.roll = previousBody.roll + (car.roll - previousBody.roll) * t;
+          // The short way round: a car rolling over goes through ±π.
+          own.pitch = previousBody.pitch + Math.atan2(Math.sin(car.pitch - previousBody.pitch), Math.cos(car.pitch - previousBody.pitch)) * t;
+          own.roll = previousBody.roll + Math.atan2(Math.sin(car.roll - previousBody.roll), Math.cos(car.roll - previousBody.roll)) * t;
           own.wheel = wheelAngle(car);
           own.speed = car.speed;
           if (car.vy !== undefined) own.vy = car.vy;
@@ -1953,7 +1974,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       dockWake = null;
     }
     // The distant city is a backdrop: it travels with the player, so no island ever walks into it.
-    skyline.mesh.position.set(target.x, 0, target.z);
+    // The screenshot camera takes it along too, or a shot far from the player lands inside the ring.
+    const skyAt = skylineAnchor(target, debug.view);
+    skyline.mesh.position.set(skyAt.x, 0, skyAt.z);
     // The screenshot camera streams in the cells round what it looks at.
     if (debug.view) streamer?.update(debug.view[3]!, debug.view[5]!);
     else streamer?.update(target.x, target.z);
@@ -1965,6 +1988,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
     forecourt.update(frameDt);
     garden.update(frameDt);
+    lanternPark?.update(camera.position);
     terrace.update(frameDt, camera.position);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
     const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
@@ -2350,6 +2374,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
     kit?.setNight(world.night);
+    lanternPark?.setNight(world.night);
     skin?.setNight(world.night);
     skyline.setNight(world.night);
     bay?.update(camera);

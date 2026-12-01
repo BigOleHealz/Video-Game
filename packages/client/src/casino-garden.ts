@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CASINO_GARDEN, GARDEN_BEDS, GARDEN_POOL, GARDEN_STATUES } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { streaks } from './casino-forecourt';
+import { FoliageView } from './foliage';
 
 const std = (color: number, roughness: number, metalness = 0, emissive = 0x000000, emissiveIntensity = 1): THREE.MeshStandardNodeMaterial =>
   new THREE.MeshStandardNodeMaterial({ color, roughness, metalness, emissive, emissiveIntensity });
@@ -29,6 +30,7 @@ export class CasinoGardenView {
   private readonly materials: THREE.Material[] = [];
   private readonly water = streaks();
   private props: THREE.Object3D[] = [];
+  private readonly foliage: FoliageView;
   private disposed = false;
 
   constructor(shadows: boolean, assets: AssetLibrary | null = null, lod = 0) {
@@ -40,8 +42,9 @@ export class CasinoGardenView {
     const marble: THREE.BufferGeometry[] = [];
     const gold: THREE.BufferGeometry[] = [];
     const lamps: THREE.BufferGeometry[] = [];
-    const hedge: THREE.BufferGeometry[] = [];
-    const roses: THREE.BufferGeometry[] = [];
+    const soil: THREE.BufferGeometry[] = [];
+    const foliage = new FoliageView('palma-garden-foliage', { shadows, lod, assets }, 23);
+    this.foliage = foliage;
     const pools: THREE.BufferGeometry[] = [];
     const basin: THREE.BufferGeometry[] = [];
 
@@ -80,15 +83,19 @@ export class CasinoGardenView {
     // Parterre beds: a marble kerb, a boxwood hedge with a scalloped top, and roses along it.
     for (const b of GARDEN_BEDS) {
       marble.push(box(b.hx * 2 + 0.3, 0.3, b.hz * 2 + 0.3, b.x, 0.15, b.z));
-      hedge.push(box(b.hx * 2, 0.9, b.hz * 2, b.x, 0.6, b.z));
-      for (let k = -b.hx + 0.9; k < b.hx; k += 1.8) hedge.push(new THREE.SphereGeometry(0.65, 12, 8).scale(1, 0.7, 1.4).translate(b.x + k, 1.05, b.z));
+      // The bed is a solid, hand-clipped boxwood hedge as high as its collision box, with a boxwood ball on its crown every
+      // few metres and a row of roses at the foot of its outer side, in a strip of dark soil.
+      foliage.hedge(b.x, b.z, b.hx, b.hz, 0.3, b.hy * 2);
+      const balls = Math.round((b.hx * 2) / 4);
+      for (let i = 0; i < balls; i++) foliage.ball(b.x - b.hx + ((i + 0.5) * b.hx * 2) / balls, b.hy * 2 + 0.34, b.z, 0.56, 0.5, 0.56);
       const side = b.z < cz ? 1 : -1;
-      for (let k = -b.hx + 0.6; k < b.hx; k += 0.9) roses.push(new THREE.SphereGeometry(0.2, 8, 6).translate(b.x + k, 0.45, b.z + side * (b.hz + 0.05)));
+      soil.push(box(b.hx * 2 + 0.3, 0.06, 0.9, b.x, 0.33, b.z + side * (b.hz + 0.45)));
+      for (let k = -b.hx + 0.7; k < b.hx; k += 1.1) foliage.rose(b.x + k, 0.34, b.z + side * (b.hz + 0.42), 0.85 + ((Math.round(k * 7) % 3) + 3) % 3 * 0.1);
     }
     // Topiary: three clipped spheres stacked on a short stem, standing on the hedge.
     for (const t of TOPIARY) {
-      hedge.push(new THREE.CylinderGeometry(0.06, 0.08, 0.5, 6).translate(t.x, 1.2, t.z));
-      for (const [r, y] of [[0.62, 1.7], [0.46, 2.3], [0.3, 2.78]] as const) hedge.push(new THREE.SphereGeometry(r, 14, 10).translate(t.x, y, t.z));
+      gold.push(new THREE.CylinderGeometry(0.05, 0.07, 0.6, 8).translate(t.x, 1.3, t.z));
+      for (const [r, y] of [[0.6, 1.75], [0.44, 2.4], [0.3, 2.85]] as const) foliage.ball(t.x, y, t.z, r, r * 0.9, r);
     }
     // Marble benches along both walks, facing the pool.
     for (const dz of [-1, 1]) {
@@ -112,8 +119,7 @@ export class CasinoGardenView {
       [marble, std(0xf3ecd9, 0.22)],
       [gold, std(0xd6b256, 0.3, 0.85)],
       [lamps, std(0xffd58a, 0.4, 0, 0xffb84a, 2.4)],
-      [hedge, std(0x2f6b34, 0.9)],
-      [roses, std(0xd24a73, 0.6, 0, 0x6a1030, 0.25)],
+      [soil, std(0x4f3624, 0.95)],
       [basin, std(0x147f8c, 0.25, 0.1)],
     ];
     for (const [geos, mat] of parts) {
@@ -142,6 +148,9 @@ export class CasinoGardenView {
     this.group.add(new THREE.Mesh(mergeGeometries(jets, false)!, waterMat));
     for (const j of jets) j.dispose();
     this.materials.push(waterMat);
+
+    foliage.build();
+    this.group.add(foliage.group);
 
     if (assets) this.dress(assets, shadows, lod);
   }
@@ -182,6 +191,7 @@ export class CasinoGardenView {
 
   dispose(): void {
     this.disposed = true;
+    this.foliage.dispose();
     // The library's models share their geometry and textures with it: leave those to the library.
     for (const p of this.props) this.group.remove(p);
     this.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());

@@ -4,6 +4,7 @@ import { dentPull, dentSpeedScale } from './dents';
 import { axleGrip, FLAT_DRAG, FLAT_PULL, FLAT_DRAG_PACE, FLAT_TOP_SPEED, flatCount, sideFlats } from './tyres';
 import { carTilt, WATER_LEVEL } from './water';
 import { HUMVEE, HUMVEE_SPEC, isHumvee, isTank, TANK, TANK_SPEC, type LandShape } from './armor';
+import { offWheels, stepTumble, tumbleResting, tumbling, type SlamHandler, type TumbleBody } from './tumble';
 
 /**
  * Called when the car hits a destructible chunk. Returns true when the obstacle broke, so the
@@ -56,6 +57,8 @@ export interface VehicleHooks {
   /** Looks up the car a sweep ran into, so the two trade momentum. Without it other cars are walls. */
   vehicle?: (id: number) => VehicleState | undefined;
   bump?: BumpHandler;
+  /** A tumbling car slammed into the ground on a corner (tumble.ts). */
+  slam?: SlamHandler;
   /** How much harder than a flat wall a knockable prop that holds lands (a pole or a trunk: PropKindSpec.wallHit). */
   propWall?: (prop: number) => number;
 }
@@ -405,6 +408,8 @@ export function steerWheels(v: VehicleState, input: number, dt: number): void {
  * `hooks` reports impacts and lets cars push each other.
  */
 export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, physics?: PhysicsWorld, hooks?: VehicleHooks): VehicleState {
+  // Thrown off its wheels: it flies, rolls and slides as a box until it settles, and nobody drives it meanwhile.
+  if (tumbling(v)) return tumbleVehicle(v, dt, physics, hooks);
   const throttle = clamp(input.throttle, -1, 1);
   const handbrake = !!input.handbrake;
   // A bent car pulls while it rolls (not at rest, so a parked wreck still settles).
@@ -472,6 +477,40 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
   }
   settleBody(v, wx0, wz0, yaw0, dt);
   if (physics) settle(v, physics, dt, x0, z0, hooks);
+  return v;
+}
+
+/** The tumble's view of a car's body (every car shares the Cheetah's box). */
+export function tumbleBody(v: VehicleState): TumbleBody {
+  const spec = carSpec(v);
+  return { mass: spec.mass, halfWidth: CHEETAH.halfWidth, halfLength: CHEETAH.halfLength, yawInertia: spec.inertia };
+}
+
+/** One step of a car off its wheels (tumble.ts), sweeping against the world at its own height. */
+function tumbleVehicle(v: VehicleState, dt: number, physics?: PhysicsWorld, hooks?: VehicleHooks): VehicleState {
+  if (tumbleResting(v)) return v;
+  const ground = (x: number, z: number) => (physics ? physics.carGround(x, z).y : 0);
+  stepTumble(
+    v,
+    tumbleBody(v),
+    dt,
+    ground,
+    (yaw0, dx, dz) => {
+      if (!physics) {
+        v.x += dx;
+        v.z += dz;
+        return;
+      }
+      physics.setBoxLift(v.id, Math.max(0, v.y - ground(v.x, v.z)));
+      if (v.yaw !== yaw0 || dx * dx + dz * dz > 1e-12) collide(v, yaw0, dx, dz, dt, physics, hooks);
+    },
+    hooks?.slam,
+  );
+  if (physics) {
+    // Back on its wheels, the box rides on the road again.
+    physics.setBoxLift(v.id, offWheels(v) || v.vy !== undefined ? Math.max(0, v.y - ground(v.x, v.z)) : 0);
+    physics.placeBox(v.id, v.x, v.z, v.yaw);
+  }
   return v;
 }
 
@@ -997,6 +1036,8 @@ export function settleBody(v: VehicleState, wx0: number, wz0: number, yaw0: numb
 
 /** True while the car is moving or its body is still settling, so an empty car needs stepping. */
 export function vehicleActive(v: VehicleState): boolean {
+  // On its side or roof and still: it stays where it lies.
+  if (offWheels(v)) return !tumbleResting(v);
   return !!v.sinking || v.vy !== undefined || v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.pitch !== 0 || v.roll !== 0 || v.pitchRate !== 0 || v.rollRate !== 0;
 }
 
