@@ -132,7 +132,7 @@ const CULL_RADIUS = CAR_CULL_RADIUS;
  * pan is mashed down to FLOOR_TOP and the panels burst outward. Below KEEP_BELOW (the beltline) nothing moves unless
  * the ceiling comes lower than it. Heights in m above the road.
  */
-export const CRUSH_SHAPE = { BELLY_TOP: 0.78, FLOOR_TOP: 0.36, KEEP_BELOW: 0.7, FLOOR_GAP: 0.13, DISH: 0.1, SPLAY: 0.13, CREASE: 0.05, SHEAR: 0.5 } as const;
+export const CRUSH_SHAPE = { BELLY_TOP: 0.78, FLOOR_TOP: 0.36, KEEP_BELOW: 0.7, FLOOR_GAP: 0.13, DISH: 0.1, SPLAY: 0.07, CREASE: 0.07, SHEAR: 0.5 } as const;
 /** A wheel under a track: crushed to this share of its height, tipped in at the top (rad) and shoved out (m). */
 export const CRUSHED_WHEEL = { squash: 0.5, camber: 0.32, out: 0.09 } as const;
 
