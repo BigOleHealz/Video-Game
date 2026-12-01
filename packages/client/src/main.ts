@@ -18,7 +18,7 @@ import { BaseView } from './base-view';
 import { GlassView } from './glass-view';
 import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
-import { Skyline } from './skyline';
+import { Skyline, skylineAnchor } from './skyline';
 import { Signs, signPoses } from './signs';
 import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
@@ -1920,7 +1920,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       dockWake = null;
     }
     // The distant city is a backdrop: it travels with the player, so no island ever walks into it.
-    skyline.mesh.position.set(target.x, 0, target.z);
+    // The screenshot camera takes it along too, or a shot far from the player lands inside the ring.
+    const skyAt = skylineAnchor(target, debug.view);
+    skyline.mesh.position.set(skyAt.x, 0, skyAt.z);
     // The screenshot camera streams in the cells round what it looks at.
     if (debug.view) streamer?.update(debug.view[3]!, debug.view[5]!);
     else streamer?.update(target.x, target.z);
