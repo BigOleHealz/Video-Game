@@ -62,7 +62,6 @@ export class CasinoForecourtView {
     const gold: THREE.BufferGeometry[] = [];
     const dark: THREE.BufferGeometry[] = [];
     const awning: THREE.BufferGeometry[] = [];
-    const green: THREE.BufferGeometry[] = [];
     const bronze: THREE.BufferGeometry[] = [];
     const lamps: THREE.BufferGeometry[] = [];
 
@@ -201,7 +200,6 @@ export class CasinoForecourtView {
       [lamps, std(0xffd58a, 0.4, 0, 0xffb84a, 2.2)],
       [dark, std(0x1b1b20, 0.45, 0.3)],
       [awning, std(0x1d5c57, 0.7)],
-      [green, std(0x1f6b4c, 0.2, 0.1)],
       [soil, std(0x4f3624, 0.95)],
       [bronze, Object.assign(std(0xa8742f, 0.3, 0.9), { side: THREE.DoubleSide })],
     ];
