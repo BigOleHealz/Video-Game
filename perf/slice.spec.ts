@@ -249,25 +249,47 @@ for (const tier of ['low', 'medium'] as const) {
 test('low: unloading every streaming cell returns GPU resources to baseline, every cycle', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // Each step loads or unloads at once and draws one frame itself (below), so the check's length is a fixed number of
+  // frames, not the runner's frame rate: waiting on the page's own frames at SwiftShader's 0.5 fps ran into the
+  // 3-minute timeout. The timeout only guards against a hang.
+  test.setTimeout(600_000);
   await open(page, 'low');
-  // Sea life isn't owned by a cell: each species' geometry goes on the GPU once, when its models warm up (the first
-  // time an animal comes within drawing range). Warm it up first, or a warm-up mid-cycle reads as a leak.
+  // What isn't owned by a cell goes on the GPU once, on first use, and must be there before the baseline or a first use
+  // mid-cycle reads as a leak: sea life (warmed when an animal first comes in range), the pedestrian and driver cast,
+  // every car style (the police cruiser's used to arrive with the first patrol), and the street furniture.
   await game<void>(page, 'return g.warmSea()');
+  await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 180_000 }).toBe(true);
+  await game(page, 'g.loadCarStyles()');
+  await expect.poll(() => game<boolean>(page, 'return g.carRoofs.every((f) => f.onGpu)'), { timeout: 120_000 }).toBe(true);
+  await expect.poll(() => game<boolean>(page, 'return g.props.furnitureReady'), { timeout: 120_000 }).toBe(true);
   const memory = () => game<RenderInfo>(page, 'return g.renderInfo()');
   const cells = () => game<string[]>(page, 'return g.cells');
   const settle = async (radius: number) => {
-    // Loads or unloads at once, so the check doesn't depend on CI's frame rate.
     await game(page, `g.setStreamRadius(${radius})`);
-    // Two rendered frames, so new geometry is uploaded and counted.
-    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    // One frame with frustum culling off, so everything loaded is uploaded and counted whichever way the camera faces
+    // (the renderer counts only what it has drawn: a mesh at the edge of the view made reloads differ by 2).
+    await game(page, 'return g.drawAll()');
     return (await cells()).length;
   };
   // Start from nothing: cells kept inside the unload slack would otherwise make the first count differ.
   expect(await settle(-1)).toBe(0);
+  // Late loads (street furniture, lamps, a pedestrian body first drawn) land on their own clock, not the cells': count
+  // only once the GPU's geometry count has stopped moving, or one that lands after the baseline reads as a leak.
+  const stable = async () => {
+    let last = -1;
+    let since = Date.now();
+    await expect.poll(async () => {
+      const n = (await memory()).geometries;
+      if (n !== last) { last = n; since = Date.now(); }
+      return Date.now() - since;
+    }, { timeout: 60_000, intervals: [500] }).toBeGreaterThan(3000);
+  };
   const full = await settle(180);
   expect(full, 'cells loaded around the spawn').toBeGreaterThan(3);
+  await stable();
   const loadedGeometries = (await memory()).geometries;
   expect(await settle(-1)).toBe(0);
+  await stable();
   const baseline = await memory();
   expect(baseline.geometries, 'unloading the cells frees their geometry').toBeLessThan(loadedGeometries);
   const cycles: number[] = [];
@@ -304,7 +326,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // Car styles load on first sight, and the police cruiser's (10 geometries, 6 textures) arrives with the first patrol, which
   // the crash can bring in any lap. Load them all before counting so a late patrol isn't read as a leak.
   await game(page, 'g.loadCarStyles()');
-  await expect.poll(() => game<boolean>(page, 'return g.carRoofs.every((f) => f.loaded)'), { timeout: 120_000 }).toBe(true);
+  await expect.poll(() => game<boolean>(page, 'return g.carRoofs.every((f) => f.onGpu)'), { timeout: 120_000 }).toBe(true);
   // The street furniture loads once the first download is well over (eight seconds of play, which under SwiftShader
   // is many more on the clock); its geometry and textures land on the GPU with its first drawn frame. Count after that.
   await expect.poll(() => game<boolean>(page, 'return g.props.furnitureReady'), { timeout: 120_000 }).toBe(true);

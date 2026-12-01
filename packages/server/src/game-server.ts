@@ -36,6 +36,8 @@ export interface GameServerOptions {
   casinoSeed?: number | undefined;
   /** Players start with police heat on (default off, like traffic; main.ts turns it on). */
   police?: boolean;
+  /** Whether players start with the police against them (each can switch it; default: follows `police`). */
+  policeOn?: boolean;
   /** Sharks, dolphins and manatees in the bay (default none, like traffic). */
   marine?: boolean;
   /** False holds the drawbridges down (BRIDGES=0). */
@@ -89,7 +91,7 @@ type StateMessage = CasinoStateMessage | BankStateMessage | MarketStateMessage |
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
   const clock = options.clock ?? systemClock;
-  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.armory ? { armory: options.armory } : {}) };
+  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.armory ? { armory: options.armory } : {}) };
   const rooms = new RoomManager(
     // Zombie Survival is the same living city (pedestrians, traffic, police) with an outbreak on top.
     (_index, mode) => new Room(mode === 'military' ? CITY_WITH_BASE : undefined, { ...roomOptions, mode, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),

@@ -244,6 +244,12 @@ export class Hud {
     this.flash(this.hit, 'on', 90);
   }
 
+  /** A short note in the middle of the screen ("POLICE ON"). */
+  say(text: string): void {
+    this.toast.textContent = text;
+    this.flash(this.toast, 'on', 1400);
+  }
+
   private flash(node: HTMLElement, cls: string, ms: number): void {
     node.classList.add(cls);
     this.timers.push(window.setTimeout(() => node.classList.remove(cls), ms));

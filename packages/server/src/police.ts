@@ -1,4 +1,7 @@
 import {
+  aimedZone,
+  HitZone,
+  zonePoint,
   addHeat,
   coolHeat,
   DISPATCH_TICKS,
@@ -363,8 +366,13 @@ export class Police {
     if (o.visible && dist <= OFFICER_FIRE_RANGE && tick >= o.nextShot && !isDead(p)) {
       o.nextShot = tick + officerShotCooldown(stars);
       const from: [number, number, number] = [o.x, o.y + EYE, o.z];
-      const to: [number, number, number] = [p.x, p.y + CHEST, p.z];
-      this.shoot?.(o.id, o.target, { shooter: o.id, from, to, target: p.vehicle ? 0 : o.target, head: false }, officerShotDamage(stars), tick);
+      if (p.vehicle) this.shoot?.(o.id, o.target, { shooter: o.id, from, to: [p.x, p.y + CHEST, p.z], target: 0, head: false }, officerShotDamage(stars), tick);
+      else {
+        // On foot the round lands somewhere on the body (a limb, now and then the head), for gore to read.
+        const zone = aimedZone(o.id, o.target, tick);
+        const body: Target = p.stance ? { id: o.target, x: p.x, y: p.y, z: p.z, yaw: p.yaw, stance: p.stance } : { id: o.target, x: p.x, y: p.y, z: p.z, yaw: p.yaw };
+        this.shoot?.(o.id, o.target, { shooter: o.id, from, to: zonePoint(body, zone), target: o.target, head: zone === HitZone.Head, zone }, officerShotDamage(stars), tick);
+      }
     }
   }
 
@@ -387,8 +395,15 @@ export class Police {
       const hit = this.rng.next() < ZOMBIE_ALLY_ACCURACY;
       const miss = hit ? 0 : 0.6 + this.rng.next() * 0.6;
       const side = this.rng.next() < 0.5 ? -1 : 1;
-      const to: [number, number, number] = [t.x + (dz / (d || 1)) * miss * side, t.y + CHEST, t.z - (dx / (d || 1)) * miss * side];
-      this.shootThreat?.(o.id, t.id, { shooter: o.id, from: [o.x, o.y + EYE, o.z], to, target: hit ? t.id : 0, head: false }, hit, tick);
+      const from: [number, number, number] = [o.x, o.y + EYE, o.z];
+      if (hit) {
+        // A hit lands somewhere on the body, for gore to read (the room sets `sever` if it kills).
+        const zone = aimedZone(o.id, t.id, tick);
+        this.shootThreat?.(o.id, t.id, { shooter: o.id, from, to: zonePoint(t, zone), target: t.id, head: zone === HitZone.Head, zone }, hit, tick);
+      } else {
+        const to: [number, number, number] = [t.x + (dz / (d || 1)) * miss * side, t.y + CHEST, t.z - (dx / (d || 1)) * miss * side];
+        this.shootThreat?.(o.id, t.id, { shooter: o.id, from, to, target: 0, head: false }, hit, tick);
+      }
     }
     return true;
   }

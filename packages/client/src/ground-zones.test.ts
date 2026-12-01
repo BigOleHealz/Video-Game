@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CITY } from '@game/shared';
+import { CASINO_GARDEN, CITY } from '@game/shared';
 import { groundPalmPoses, lawnRects, PROMENADE } from './ground-zones';
 
 const solid = (x: number, z: number) => CITY.lands.some((l) => l.kind === 'land' && x > l.west && x < l.east && z > l.north && z < l.south);
@@ -8,6 +8,12 @@ const inBuilding = (x: number, z: number) => CITY.buildings.some((b) => Math.abs
 
 describe('open ground', () => {
   const lawns = lawnRects(CITY);
+
+  it('leaves the casino garden to its own beds: no lawn or lawn palm in it (a palm grew in its reflecting pool)', () => {
+    const g = CASINO_GARDEN;
+    for (const [w, n, e, s] of lawns) expect(e <= g.west || w >= g.east || s <= g.north || n >= g.south, `${w},${n},${e},${s}`).toBe(true);
+    for (const p of groundPalmPoses(CITY)) expect(p.x > g.west - 1 && p.x < g.east + 1 && p.z > g.north - 1 && p.z < g.south + 1, `${p.x},${p.z}`).toBe(false);
+  });
 
   it('turns the bare paved lots into lawns, clear of roads, sidewalks, buildings and the water', () => {
     const area = lawns.reduce((a, [w, n, e, s]) => a + (e - w) * (s - n), 0);

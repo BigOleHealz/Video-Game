@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { aimRay, pelletRays, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye } from '@game/shared';
-import { poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState } from '@game/shared';
+import { poolFloor, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { BirdsView } from './birds-view';
@@ -31,6 +31,7 @@ import { TreasureView } from './treasure-view';
 import { DockUi, rentalBerths } from './dock-ui';
 import { jumpInPrompt } from './jump-prompt';
 import { CasinoForecourtView } from './casino-forecourt';
+import { CasinoGardenView } from './casino-garden';
 import { EstateGroundsView } from './estate-grounds';
 import { Hud } from './hud';
 import { CasinoUi } from './casino-ui';
@@ -62,6 +63,7 @@ import { CashBags } from './cash-bags';
 import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
+import { blastParts, Dismember, DISMEMBER, zonePart } from './dismember';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { Gibs, KillDirector } from './shark-kill';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
@@ -76,12 +78,15 @@ import { ADS_TIME, CARBINE_MODEL, SHOTGUN_MODEL, Weapons } from './weapons';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
+import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
 import { CloseCode, PropKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
+import { SettingsMenu } from './settings-menu';
+import { loadPolicePreference, policeSyncPress, savePolicePreference } from './settings';
 import { clearRejoin, saveRejoin, takeRejoin } from './rejoin';
 import { InputSampler } from './input';
 import { detectTouch } from './touch-controls';
@@ -104,6 +109,8 @@ import { Underwater } from './underwater';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
+/** Ragdoll parts that are the trunk: a round through a corpse there bleeds, but takes nothing off. */
+const TORSO_PARTS = new Set(['pelvis', 'abdomen', 'chest']);
 
 /** A fall shows the jump clips from here on: past the take-off, into the air loop. */
 const FALL_AIR = 2 * JUMP_TAKEOFF;
@@ -250,11 +257,16 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const disposers: (() => void)[] = [];
   const fade = new ScreenFade();
   disposers.push(() => fade.dispose());
+  const interiorLight = new InteriorLight(world.pmrem, haveAssets ? assets : null);
+  disposers.push(() => interiorLight.dispose());
   let skin: ChunkSkin | null = null;
   let props: StreetProps | null = null;
   let signs: Signs | null = null;
   let resortLights: ResortLights | null = null;
   let resortTower: ResortTower | null = null;
+  let towerNearSince = 0;
+  let towerOutSince = 0;
+  let towerRecaptured = false;
   // Distant tower silhouettes ring the map, inside the Low tier's far plane.
   const skyline = new Skyline({ inner: profile.drawDistance * 2.2, outer: profile.drawDistance * 3.4, count: 110 });
   world.scene.add(skyline.mesh);
@@ -344,6 +356,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const forecourt = new CasinoForecourtView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(forecourt.group);
   disposers.push(() => forecourt.dispose());
+  const garden = new CasinoGardenView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
+  world.scene.add(garden.group);
+  disposers.push(() => garden.dispose());
   const estateGrounds = new EstateGroundsView(profile.tier !== 'low');
   world.scene.add(estateGrounds.group);
   disposers.push(() => estateGrounds.dispose());
@@ -399,6 +414,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   world.scene.add(treasureView.group);
   disposers.push(() => treasureView.dispose());
   /** Where a melee sound plays: someone's drawn position, else their snapshot one. */
+  /** A person's ragdoll key: pedestrians, officers and the infected are drawn as 'n<id>', players as 'p<id>'. */
+  const bodyKey = (id: number, snap: { peds: readonly PedSnapshot[] }): string => (snap.peds.some((p) => p.id === id) ? `n${id}` : `p${id}`);
   const whereIs = (id: number, snap: { players: readonly PlayerSnapshot[]; peds: readonly PedSnapshot[]; vehicles: readonly VehicleSnapshot[] }, vehicle = false): { x: number; y: number; z: number } | null => {
     if (vehicle) return snap.vehicles.find((v) => v.id === id) ?? null;
     const avatar = avatars.get(id);
@@ -533,7 +550,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
   /** True once the pedestrian and officer cast is loaded and compiled (or there is nothing to warm). */
   let pedsWarm = !haveAssets;
-  if (haveAssets) void pedView.warm(renderer, world.scene, camera).finally(() => { pedsWarm = true; });
+  if (haveAssets) void pedView.warm(renderer, world.scene, camera).then(() => weapons.warm(renderer, world.scene, camera)).finally(() => { pedsWarm = true; });
   /** Traffic drivers seated in their cars: posed once, no mixer, so cheaper than walkers. */
   const driverLimit = profile.tier === 'low' ? 4 : profile.tier === 'high' ? 10 : 8;
   const driverRange = profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60;
@@ -714,6 +731,27 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const goreSettings = goreProfile(profile.tier, goreSetting);
   const gore = goreSettings ? new Gore(goreSettings, (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max)?.t ?? null) : null;
   if (gore) world.scene.add(gore.group);
+  // Dismemberment (full gore only): the server says which part a killing round or sword cut took; the limb flies, a
+  // head bursts into bone and brain, and the stump pumps blood. Shooting the dead, and blasts, take parts off too.
+  const dismember = gore && goreSetting === 'full'
+    ? new Dismember(DISMEMBER[profile.tier], (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max)?.t ?? null, {
+        gush: (x, y, z, dx, dy, dz, amount, floor) => fx.gush(x, y, z, dx, dy, dz, amount * gore.profile.spray, floor),
+        burst: (x, y, z, dx, dz, amount, floor) => fx.burst(x, y, z, dx, dz, amount * gore.profile.spray, floor),
+        splat: (x, y, z, nx, ny, nz, size) => gore.mark(x, y, z, nx, ny, nz, size),
+      })
+    : null;
+  if (dismember) {
+    world.scene.add(dismember.group);
+    ragdolls.stumps = (radius, part) => dismember.stump(radius, part);
+    pedView.legless = true;
+    dismember.onCut = (key) => gore?.bleedOut(key);
+    ragdolls.onBlastDeath = (key, b, tick) => {
+      const at = ragdolls.pelvis(key, new THREE.Vector3());
+      if (!at) return;
+      const dir = new THREE.Vector3(at.x - b.x, 0.6, at.z - b.z).normalize();
+      for (const part of blastParts(key, tick, b.strength)) dismember.cut(ragdolls, key, part, [dir.x, dir.y, dir.z], 1.2 + b.strength);
+    };
+  }
   // Shark kills: blood pulses, limbs torn off and gibs drifting down (full gore), the same on every client.
   const kills = new KillDirector(goreSetting === 'off' ? null : goreSetting === 'reduced' ? 'reduced' : 'full');
   const gibs = goreSetting === 'full' ? new Gibs(profile.tier === 'low' ? 10 : 28, (x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT)) : null;
@@ -754,7 +792,39 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Tests: how long the next reconnect waits at least (ms), standing in for a page frozen that long. */
   let holdReconnect = 0;
   let ended = false;
-  const badge = new RoomBadge(() => end());
+  // The menu button opens the settings card (Resume, Leave room); the police switch there is the same one P flips.
+  const settings = new SettingsMenu(() => end());
+  const badge = new RoomBadge(() => settings.toggle());
+  const policeSwitch = settings.addToggle({
+    id: 'police',
+    title: 'Police',
+    detail: 'Off: officers and patrol cars carry on as bystanders. On: crimes give you a wanted level and they come after you.',
+    key: 'P',
+    onChange: (on) => {
+      if (on === policeOn) return;
+      savePolicePreference(on);
+      input.pressPolice();
+    },
+  });
+  /** Whether the server has the police against us, as the last snapshot showed (they start off). */
+  let policeOn = false;
+  /** Whether this player's saved choice has been carried to the server yet (once per join). */
+  let policeSynced = false;
+  // P is the same switch: remember what it makes of it.
+  input.onPolice = () => savePolicePreference(!policeOn);
+  const syncPolice = (wanted: { phase: string } | undefined): void => {
+    if (!wanted) return;
+    const server = wanted.phase !== 'off';
+    if (!policeSynced) {
+      policeSynced = true;
+      // A new player starts with the police off: switch them on again if that is what the player chose last time.
+      if (policeSyncPress(loadPolicePreference(), server)) input.pressPolice();
+    } else if (server !== policeOn) {
+      hud.say(server ? 'POLICE ON' : 'POLICE OFF');
+    }
+    policeOn = server;
+    policeSwitch.set(server);
+  };
   const events: ConnectionEvents = {
     onHello(id, _tick, hello) {
       // A fresh player in a world we were already drawing. If the server restarted (its clock went back), the room's
@@ -783,6 +853,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       resume = hello.resume;
       reconnectTries = 0;
       badge.joined(hello.roomName, hello.capacity);
+      settings.setRoom(hello.roomName);
+      // A new player starts with the police off again: the saved choice is carried over once more.
+      policeSynced = false;
+      policeOn = false;
       // Zombie notices belong to zombie rooms; a Free Roam room's (an idle game nobody plays) would sit on screen for good.
       zombieRoom = hello.mode === 'zombies';
       if (!zombieRoom) zombieUi.update(null);
@@ -808,17 +882,32 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       if (snapshot.glass?.length) audio.glass(glassView.apply(snapshot.glass, snapshotCount > 5));
       for (const shot of snapshot.shots) {
         shotsSeen++;
+        if (shot.target) {
+          debug.hits.push({ shooter: shot.shooter, target: shot.target, head: shot.head, zone: shot.zone ?? 0, sever: !!shot.sever });
+          if (debug.hits.length > 30) debug.hits.shift();
+        }
         ragdolls.shot({ tick: snapshot.tick, target: shot.target, from: shot.from, to: shot.to, head: shot.head });
+        const sdx = shot.to[0] - shot.from[0];
+        const sdy = shot.to[1] - shot.from[1];
+        const sdz = shot.to[2] - shot.from[2];
+        const slen = Math.hypot(sdx, sdy, sdz) || 1;
+        const dir = [sdx / slen, sdy / slen, sdz / slen] as const;
+        const flat = Math.hypot(dir[0], dir[2]) || 1;
         if (gore && shot.target) {
           const body = whereIs(shot.target, snapshot);
-          const dx = shot.to[0] - shot.from[0];
-          const dy = shot.to[1] - shot.from[1];
-          const dz = shot.to[2] - shot.from[2];
-          const len = Math.hypot(dx, dy, dz) || 1;
-          const dir = [dx / len, dy / len, dz / len] as const;
-          const flat = Math.hypot(dir[0], dir[2]) || 1;
           fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
           gore.hit(shot.to, dir, body ? body.y - 1.1 : shot.to[1] - 1.1, shot.head);
+          // A killing round to a head or a limb: it comes off once the body goes down here.
+          const part = shot.sever && shot.zone ? zonePart(shot.zone) : null;
+          if (dismember && part) dismember.call(bodyKey(shot.target, snapshot), part, dir, part === 'head' ? 1 : 1.2);
+        } else if (gore && !shot.target) {
+          // The server traces only the living: a round through a body lying in the street is ours to find.
+          const dead = ragdolls.traceDead(shot.from, shot.to);
+          if (dead) {
+            fx.spray(dead.at.x, dead.at.y, dead.at.z, dir[0] / flat, dir[2] / flat, gore.profile.spray);
+            gore.hit([dead.at.x, dead.at.y, dead.at.z], dir, dead.at.y - 0.3, dead.part === 'head');
+            if (dismember && !TORSO_PARTS.has(dead.part)) dismember.cut(ragdolls, dead.key, dead.part, dir);
+          }
         }
         // Our own tracers were drawn when we fired; the server's word only adds the hit marker.
         if (shot.shooter === playerId) {
@@ -862,6 +951,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         }
         if (s.attacker === playerId && s.kind === 'person') hud.marker(false);
         const at = whereIs(s.target, snapshot, s.kind === 'vehicle');
+        // A killing sword cut: off with a head or a limb, swung across from the attacker.
+        const cutPart = s.sever !== undefined ? zonePart(s.sever) : null;
+        const from = cutPart ? whereIs(s.attacker, snapshot) : null;
+        if (dismember && cutPart && at && from) {
+          const h = Math.hypot(at.x - from.x, at.z - from.z) || 1;
+          dismember.call(bodyKey(s.target, snapshot), cutPart, [(at.x - from.x) / h, 0.2, (at.z - from.z) / h], 0.8);
+        }
         if (at) audio.meleeHit(weapon, at, s.kind === 'vehicle');
         if (s.kind === 'person') flinch(s.target);
       }
@@ -886,13 +982,24 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       casinoUi.update(state);
       if (state.inside) {
         if (!casinoRoom) {
-          casinoRoom = new CasinoRoom(profile.tier !== 'low', haveAssets ? assets : null);
+          casinoRoom = new CasinoRoom(profile.tier !== 'low', haveAssets ? assets : null, profile.kitTextureSize);
           world.scene.add(casinoRoom.group);
+          world.setIndoors(true);
+          // Nothing outside the room can be seen from in it: pull the far plane in so the city isn't drawn behind the walls.
+          camera.far = 80;
+          camera.updateProjectionMatrix();
+          void interiorLight.load('music-hall').then((env) => {
+            if (casinoRoom && env) world.setInteriorEnvironment(env, 0.55);
+          });
         }
         casinoRoom.showTable(state);
       } else if (casinoRoom) {
         casinoRoom.dispose();
         casinoRoom = null;
+        world.setIndoors(false);
+        world.setInteriorEnvironment(null);
+        camera.far = profile.drawDistance * 4;
+        camera.updateProjectionMatrix();
       }
     },
     onBank(state) {
@@ -1183,11 +1290,21 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       fx.spray(x, y, z, dx, dz, (head ? 1.8 : 1) * gore.profile.spray);
       gore.hit([x, y, z], [dx, 0, dz], y - 1.3, head);
     },
+    /** For screenshots: a splat of `size` m at a point on a surface facing (nx, ny, nz). */
+    goreMark: (x: number, y: number, z: number, nx: number, ny: number, nz: number, size = 1) => gore?.mark(x, y, z, nx, ny, nz, size),
     goreBody: (x: number, y: number, z: number, on = true) => {
       debugBodies.length = 0;
       if (on) debugBodies.push({ key: 'debug', x, y, z });
     },
     get gore() { return gore ? { ...gore.marks, hits: gore.hits } : null; },
+    /** Dismemberment counts (limbs lying about, chunks, bleeding stumps, heads burst, limbs cut); null below full gore. */
+    get dismember() { return dismember?.counts ?? null; },
+    /** Parts cut off a body by ragdoll key ('p1003'), for tests. */
+    severed: (key: string) => ragdolls.severed(key),
+    /** The part of a dead body a round from `from` to `to` would pass through, for tests. */
+    traceDead: (from: number[], to: number[]) => { const hit = ragdolls.traceDead(from, to); return hit && { key: hit.key, part: hit.part }; },
+    /** For screenshots: cut a part off a dead body now (a 'head' bursts), hit along (dx, dz). */
+    goreCut: (key: string, part: string, dx = 0, dz = -1) => dismember?.cut(ragdolls, key, part, [dx, 0, dz]) ?? false,
     get gaitSpeed() { return locomotion.get(playerId)?.speed ?? null; },
     get strafeWeights() { return locomotion.get(playerId)?.strafeWeights ?? null; },
     /** The local body's drawn heading, and its head's facing in the world (yaw, rad), for tests of turning. */
@@ -1209,6 +1326,24 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     /** Loaded streaming cells, and a way to change the radius that loads or unloads at once (a negative radius unloads them all). */
     get cells() { return streamer?.loaded ?? []; },
     setStreamRadius: (r: number) => { if (!streamer) return; streamer.radius = r; streamer.settle(); },
+    /**
+     * Debug: draws the scene once with frustum culling off, so everything loaded is on the GPU whichever way the camera
+     * faces. The renderer counts only what it has drawn, so without this a mesh at the edge of the view made counts differ.
+     */
+    async drawAll(): Promise<void> {
+      const culled: THREE.Object3D[] = [];
+      world.scene.traverse((o) => {
+        if (o.frustumCulled) {
+          o.frustumCulled = false;
+          culled.push(o);
+        }
+      });
+      try {
+        await renderer.renderAsync(world.scene, camera);
+      } finally {
+        for (const o of culled) o.frustumCulled = true;
+      }
+    },
     /** Moves the kit/shell switch distance (metres), e.g. 0 to see every cell as shells. */
     setLodDistance: (d: number) => { lod.distance = d; },
     setTime: (h: number) => { hour = h; world.setTimeOfDay(h); },
@@ -1262,11 +1397,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     },
     /** Screenshot camera: [x, y, z, targetX, targetY, targetZ], or null to follow the player again. */
     view: null as number[] | null,
+    /** The last hits on people the server reported (who, which part, whether it came off), for tests. */
+    hits: [] as { shooter: number; target: number; head: boolean; zone: number; sever: boolean }[],
     /** For screenshots: seat a street-cast driver (1 + look) in a car by id. */
     occupants: {} as Record<number, number>,
     get roof() { return fleet.roof; },
     /** Each fleet's roof top in its car's frame (road at y = 0), for checking that seated heads clear it. */
-    get carRoofs() { return fleets.map((f) => ({ id: f.style.id, y: f.roof.y, loaded: f.loaded })); },
+    get carRoofs() { return fleets.map((f) => ({ id: f.style.id, y: f.roof.y, loaded: f.loaded, onGpu: f.loaded && !f.warming })); },
     get carsDrawn() { return fleets.reduce((n, f) => n + f.drawn, 0); },
     /** Loads every car style this tier draws now instead of on first sight (perf soak: a police cruiser that turned up mid-soak read as growth). */
     loadCarStyles() { fleets.forEach((_, i) => loadFleet(i)); },
@@ -1694,6 +1831,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
     forecourt.update(frameDt);
+    garden.update(frameDt);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
     const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.marine = animals;
@@ -1902,6 +2040,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     spears.update(frameDt);
     bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
+    if (selfSnap) syncPolice(selfSnap.wanted);
     if (selfSnap) hud.update({ health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0 && !drivingBy(), car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, sights: atEye && !scoped && adsK > 0.85, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state) });
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
@@ -2031,6 +2170,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       courtView.ball.position.set(ballAt.x, ballAt.y, ballAt.z);
       courtView.ball.rotation.x = -ballAt.spin;
     }
+    dismember?.settle(ragdolls, frameDt);
+    dismember?.update(frameDt);
     ragdolls.sweep();
     bankRoom?.update(frameDt);
     heistBags.sync(bank?.carriers ?? [], (id) => {
@@ -2053,6 +2194,27 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
     resortTower?.setNight(world.night);
+    // The tower's glass mirrors the scene round it, captured from the tower: a few seconds into the session, on each new
+    // in-game hour (so a noon capture never lights the glass at night), and again once the player has been near for a
+    // while, when the cells round it have streamed in. Not inside, where it can't be seen, and only on High: six
+    // extra scene renders are a hitch Low and Medium devices feel (they made the Medium soak a tenth slower), and there the
+    // glass mirrors the sky's environment like the cars' paint does.
+    if (resortTower && profile.tier === 'high' && !(predictor?.state && inCasinoRoom(predictor.state.x, predictor.state.z))) {
+      const at = predictor?.state;
+      const near = !!at && Math.hypot(at.x - RESORT_TOWER.x, at.z - RESORT_TOWER.z) < 450;
+      if (!towerOutSince) towerOutSince = now;
+      if (!near) {
+        towerNearSince = 0;
+        towerRecaptured = false;
+      } else if (!towerNearSince) towerNearSince = now;
+      if (near && !towerRecaptured && now - towerNearSince > 12000) {
+        towerRecaptured = true;
+        resortTower.invalidateReflection();
+      }
+      if (now - towerOutSince > 3000) {
+        world.withoutShadowUpdate(() => resortTower!.stepReflection(renderer, world.pmrem, world.scene, hour, 256, now));
+      }
+    } else towerOutSince = 0;
     resortLights?.update(now / 1000);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);
@@ -2109,6 +2271,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // Closing the tab or leaving for the menu frees our slot at once; a page being discarded can still resume.
     connection.dispose(leave);
     badge.dispose();
+    settings.dispose();
     renderer.domElement.remove();
     delete (window as unknown as { __game?: unknown }).__game;
     input.dispose();
@@ -2143,6 +2306,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     bags.dispose();
     fx.dispose();
     gore?.dispose();
+    dismember?.dispose();
     gibs?.dispose();
     for (const f of fleets) f.dispose();
     marine.dispose();

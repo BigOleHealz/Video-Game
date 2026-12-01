@@ -44,6 +44,8 @@ export class InputSampler {
   private switchPressed = false;
   /** P: switch police heat on or off for yourself. */
   private policePressed = false;
+  /** Called when the player presses P (not for the menu's own press). */
+  onPolice: (() => void) | null = null;
   /** 1-5: straight to that weapon (sent once). */
   private select: number | undefined;
   /** Right mouse held. At the wheel it holds the sidearm out of the window (drive-by); on foot the body faces the aim. */
@@ -149,6 +151,11 @@ export class InputSampler {
     return cmd;
   }
 
+  /** Presses the police switch once (the settings menu's toggle; the P key does the same). */
+  pressPolice(): void {
+    this.policePressed = true;
+  }
+
   /** Counts as the player moving the view (debug and tests aiming the camera). */
   noteLook(): void {
     this.looked = true;
@@ -170,7 +177,10 @@ export class InputSampler {
       if (code === 'KeyZ') this.pronePressed = true;
       if (code === 'KeyR') this.reloadPressed = true;
       if (code === 'KeyQ') this.switchPressed = true;
-      if (code === 'KeyP') this.policePressed = true;
+      if (code === 'KeyP') {
+        this.policePressed = true;
+        this.onPolice?.();
+      }
       const digit = /^Digit([1-9])$/.exec(code);
       if (digit) this.select = Number(digit[1]) - 1;
     }

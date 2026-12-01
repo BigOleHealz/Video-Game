@@ -35,6 +35,27 @@ describe('car fleet', () => {
     expect(g.boundingBox!.max.x).toBeCloseTo(1, 3); // 2 m half-length over a node scale of 2
   });
 
+  it('draws one copy out of sight for a few frames after loading, so the style is on the GPU before its first car', () => {
+    const model = new THREE.Group();
+    model.add(quantizedBox('Cheetah_Body', 4.4, 1.1, 1.9, new THREE.Vector3(0, 0.75, 0)));
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    fleet.setModel(model);
+    const parts = fleet.group.children.filter((c) => !((c as THREE.InstancedMesh).material instanceof THREE.MeshBasicMaterial)) as THREE.InstancedMesh[];
+    expect(fleet.warming).toBe(true);
+    // No car of this style in view, yet it draws: one instance, far under the world.
+    fleet.update([]);
+    expect(fleet.group.visible).toBe(true);
+    expect(parts.every((m) => m.count === 1)).toBe(true);
+    const at = new THREE.Matrix4();
+    parts[0]!.getMatrixAt(0, at);
+    expect(new THREE.Vector3().setFromMatrixPosition(at).y).toBeLessThan(-100);
+    for (let i = 0; i < 5; i++) fleet.update([]);
+    // Then, with no car, it costs nothing again.
+    expect(fleet.warming).toBe(false);
+    expect(fleet.group.visible).toBe(false);
+    expect(parts.every((m) => m.count === 0)).toBe(true);
+  });
+
   it('keeps a quantized car whole when baking it into instanced parts', () => {
     // Body and wheels at different node scales, as in the built Cheetah.
     const model = new THREE.Group();
