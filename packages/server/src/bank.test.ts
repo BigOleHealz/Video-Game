@@ -3,6 +3,10 @@ import {
   ALARM_PANEL,
   BAG_CAPACITY,
   BANK_DESK,
+  BANK_MANAGER_INDEX,
+  BANK_PED_ID_BASE,
+  BANK_PEOPLE,
+  BANK_TELLER_INDEX,
   BANK_DOOR,
   BankActionCode as Action,
   Buttons,
@@ -26,6 +30,7 @@ import {
   type BankStateMessage,
   type InputCommand,
 } from '@game/shared';
+import { BANK_RESPAWN_SECONDS } from './bank';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -490,6 +495,130 @@ describe('Bank', () => {
       expect(h.room.bank.holdup).toBe(false);
       expect(h.room.bank.keycard).toBe(0);
       expect(h.room.bank.hostages).toBe('calm');
+    });
+  });
+
+  describe('its people can be killed', () => {
+    const OFFICE = { x: -12.3, z: -182.6 };
+    const LOBBY = { x: -15, z: -174.5 };
+    const personId = (i: number) => BANK_PED_ID_BASE + i;
+    const kill = (h: ReturnType<typeof setup>, i: number) => h.room.peds.damage(personId(i), Infinity, h.room.tick);
+    const CUSTOMER = BANK_PEOPLE.findIndex((p) => p.role === 'customer');
+
+    it('stands tellers, the manager, a guard and customers at their posts as pedestrians anyone can shoot', () => {
+      const { room } = setup();
+      BANK_PEOPLE.forEach((p, i) => {
+        const ped = room.peds.peds.get(personId(i))!;
+        expect(ped).toMatchObject({ x: p.x, z: p.z, health: expect.any(Number) });
+        expect(room.peds.isAlive(personId(i))).toBe(true);
+      });
+      expect(room.peds.snapshot().filter((s) => s.id >= BANK_PED_ID_BASE && s.id < BANK_PED_ID_BASE + BANK_PEOPLE.length)).toHaveLength(BANK_PEOPLE.length);
+    });
+
+    it("a killing inside sets everyone else down, even with no gun drawn, and the dead stay dead for a while", () => {
+      const h = setup();
+      const id = h.join();
+      h.inside(id, LOBBY);
+      expect(kill(h, CUSTOMER)).toBe(true);
+      h.run(2);
+      expect(h.room.bank.holdup).toBe(true);
+      expect(h.room.bank.hostages).toBe('down');
+      expect(h.room.peds.isAlive(personId(CUSTOMER))).toBe(false);
+      // The silent alarm is on its way, but nobody has the bank held up: no crime on anyone's record yet.
+      expect(h.room.police.heat(id)).toBe(0);
+      // Drawing a gun now takes the blame.
+      h.room.combat.arms.get(id)!.weapon = Weapon.Sidearm;
+      h.input(id, 0, 0, Buttons.Aim);
+      h.run(1);
+      h.run(HOLDUP_ALARM_SECONDS * S);
+      expect(h.room.bank.alarm).toBe(true);
+      expect(h.room.police.heat(id)).toBe(HEAT_POINTS.bank);
+    });
+
+    it('real gunfire kills a customer: the hold-up starts, the murder goes on the record, the others stay down', () => {
+      const h = setup();
+      const id = h.join();
+      const victim = BANK_PEOPLE[CUSTOMER]!;
+      h.room.police.toggle(id);
+      h.inside(id, { x: victim.x + 3.5, z: victim.z });
+      // The aim ray starts over the right shoulder (0.55 m), so the yaw is worked out from there.
+      const me = h.room.sim.players.get(id)!;
+      let yaw = Math.PI / 2;
+      for (let k = 0; k < 4; k++) yaw = Math.atan2(-(victim.x - (me.x + Math.cos(yaw) * 0.55)), -(victim.z - (me.z - Math.sin(yaw) * 0.55)));
+      let seq = 1000;
+      for (let i = 0; i < 20 && h.room.peds.isAlive(personId(CUSTOMER)); i++) {
+        h.room.receiveInputs(id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw, pitch: Math.atan2(1 - 1.5, 3.5), view: h.room.tick, buttons: Buttons.Fire }]);
+        h.run(8);
+      }
+      expect(h.room.peds.isAlive(personId(CUSTOMER))).toBe(false);
+      expect(h.room.bank.holdup).toBe(true);
+      expect(h.room.bank.hostages).toBe('down');
+      expect(h.room.peds.isAlive(personId(BANK_TELLER_INDEX))).toBe(true);
+    });
+
+    it('a dead manager is no softlock: the keycard is taken from the office, and the dial opens the vault', () => {
+      const h = setup();
+      const id = h.join();
+      h.inside(id, OFFICE);
+      kill(h, BANK_MANAGER_INDEX);
+      h.run(2);
+      expect(h.room.bank.holdup).toBe(true);
+      h.act(id, Action.Keycard);
+      expect(h.room.bank.keycard).toBe(id);
+      h.inside(id, VAULT_DOOR_SPOT);
+      h.act(id, Action.Dial, DIAL_START);
+      for (let i = 0; i < DIAL_STEPS; i++) h.act(id, Action.Dial, h.room.bank.stateFor(id).you.dialTarget);
+      expect(h.room.bank.vault).toBe('open');
+    });
+
+    it('nobody to rob while the teller is dead: the window shuts, and an interrupted job is called off', () => {
+      const h = setup();
+      const id = h.join();
+      h.inside(id, BANK_DESK);
+      h.act(id, Action.Rob);
+      expect(h.room.bank.teller).toBe('alarm');
+      kill(h, BANK_TELLER_INDEX);
+      h.run(2);
+      expect(h.room.bank.teller).toBe('cooldown');
+      expect(h.room.bank.outcome).toBe('aborted');
+      // It stays shut however long the cooldown, until the teller is replaced.
+      h.run(60 * S);
+      h.act(id, Action.Rob);
+      expect(h.room.bank.teller).not.toBe('alarm');
+      expect(h.room.bank.claimant).toBe(0);
+    });
+
+    it('replacements turn up once the bank is calm and empty, and not before', () => {
+      const h = setup();
+      const id = h.join();
+      h.inside(id, LOBBY);
+      kill(h, BANK_TELLER_INDEX);
+      kill(h, CUSTOMER);
+      // Still inside: nobody new appears, however long it takes.
+      h.run((BANK_RESPAWN_SECONDS + 30) * S);
+      expect(h.room.peds.isAlive(personId(BANK_TELLER_INDEX))).toBe(false);
+      // Out in the street, and the hold-up over, they are back.
+      h.put(id, -3, -174.5);
+      h.run(30 * S);
+      expect(h.room.bank.holdup).toBe(false);
+      h.run(S);
+      expect(h.room.peds.isAlive(personId(BANK_TELLER_INDEX))).toBe(true);
+      expect(h.room.peds.isAlive(personId(CUSTOMER))).toBe(true);
+      expect(h.room.bank.teller).toBe('ready');
+    });
+
+    it('customers who fled return once everything has calmed down, and the dead ones keep their place on the floor', () => {
+      const h = setup();
+      const id = h.join();
+      h.inside(id, VAULT_DOOR_SPOT);
+      h.act(id, Action.Charge);
+      h.run(5 * S);
+      h.inside(id, { x: -24, z: -184 });
+      h.run(21 * S);
+      expect(h.room.bank.hostages).toBe('fled');
+      expect(h.room.peds.peds.has(personId(CUSTOMER))).toBe(false);
+      // The staff stay.
+      expect(h.room.peds.isAlive(personId(BANK_TELLER_INDEX))).toBe(true);
     });
   });
 });
