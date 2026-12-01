@@ -1509,6 +1509,8 @@ export class Combat {
     }
     for (const v of blownUp) if (!v.wrecked) this.explode(v, tick);
     this.sim.blastProps(x, z, BLAST_RADIUS * BLAST_PROP_FRACTION, PROP_BLAST_SPEED);
+    // The mansions' walls and piers: explosives break them (guns don't), a shell more than a rocket.
+    this.sim.blastWalls(x, y, z, power);
     const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS);
     if (chunks.length) this.sim.breakChunks(chunks);
   }

@@ -33,8 +33,15 @@ export interface WallRun {
   height: number;
   /** What the renderer draws it in (a material name of the owner's palette). */
   surface: string;
-  /** A coping laid along the top, drawn but not collided (it sits within reach of the wall's own collider). */
-  cap?: { surface: string; height: number; thick: number };
+  /**
+   * A coping laid along the top, drawn but not collided (it sits within reach of the wall's own collider). It runs past
+   * the run's ends by `overhang` (default 0.05 m).
+   */
+  cap?: { surface: string; height: number; thick: number; overhang?: number };
+  /** A cast finial on the cap's middle (a gate pier's bronze urn): a tapered cylinder, `r` at its foot and `r2` at its top. */
+  finial?: { surface: string; height: number; r: number; r2: number };
+  /** A pier (a pillar): one short, square panel that breaks into stacked blocks rather than a wall's slabs. */
+  pier?: boolean;
   /** Momentum into the wall (kg·m/s: mass × closing speed) that breaks a panel. */
   strength: number;
 }
@@ -64,7 +71,23 @@ export const PANEL_LENGTH = 2;
  * coral-stone wall of a palazzo holds a sedan to about 67 km/h. A clipped hedge gives way to
  * any car pushing through it faster than about 10 km/h.
  */
-export const WALL_STRENGTH = { garden: 18000, estate: 28000, hedge: 4000 } as const;
+export const WALL_STRENGTH = { garden: 18000, estate: 28000, pier: 36000, hedge: 4000 } as const;
+
+/**
+ * A blast (a rocket, a tank shell, a car going up) breaks every standing panel within this reach (m, from the blast to
+ * the panel's box) of it, scaled by the blast's power and by how strong the wall is against a garden wall:
+ * sqrt(garden / strength). An RPG on a garden wall opens about three panels (6 m); a shell (power 1.5) the same three
+ * of the stronger palazzo wall and the pier between them. Hedges tear further, up to WALL_BLAST_MAX.
+ */
+export const WALL_BLAST_REACH = 1.6;
+export const WALL_BLAST_MAX = 4.5;
+/** How fast a blast throws a panel's blocks (m/s) at its centre, less towards the edge of its reach. */
+export const WALL_BLAST_THROW = 9;
+
+/** How far (m) a blast of `power` reaches to break a panel of `strength`. */
+export function wallBlastReach(strength: number, power: number): number {
+  return Math.min(WALL_BLAST_MAX, WALL_BLAST_REACH * power * Math.sqrt(WALL_STRENGTH.garden / strength));
+}
 
 /** The tank (TANK_SPEC.mass 60 t) goes through any of them faster than this (m/s): driving into it at a crawl. */
 export const TANK_WALL_SPEED = 0.3;
@@ -161,6 +184,32 @@ export class WallField {
     for (const q of this.panels) {
       if (q.run !== p.run || q.id === id || this.broken.has(q.id)) continue;
       if (q.to > along - reach && q.from < along + reach) out.push(q.id);
+    }
+    return out;
+  }
+
+  /**
+   * The standing panels a blast at (x, y, z) of `power` breaks (wallBlastReach), each with the push its blocks take:
+   * away from the blast, flat, faster the closer it was, on the wire's centimetre grid. Pure: the caller breaks them.
+   */
+  inBlast(x: number, y: number, z: number, power: number, at: number): ({ id: number } & WallBreak)[] {
+    const out: ({ id: number } & WallBreak)[] = [];
+    for (const p of this.panels) {
+      if (this.broken.has(p.id)) continue;
+      const reach = wallBlastReach(this.runs[p.run]!.strength, power);
+      const dx = Math.max(0, Math.abs(x - p.x) - p.hx);
+      const dy = Math.max(0, Math.abs(y - p.y) - p.hy);
+      const dz = Math.max(0, Math.abs(z - p.z) - p.hz);
+      const d = Math.hypot(dx, dy, dz);
+      if (d > reach) continue;
+      // Away from the blast through the panel's middle; straight through the wall when the blast is on its face.
+      let ax = p.x - x;
+      let az = p.z - z;
+      const flat = Math.hypot(ax, az);
+      if (flat < 1e-3) [ax, az] = [1, 0];
+      else [ax, az] = [ax / flat, az / flat];
+      const speed = WALL_BLAST_THROW * Math.min(1.5, power) * (1 - (0.6 * d) / reach);
+      out.push({ id: p.id, at, vx: Math.round(ax * speed * 100) / 100, vz: Math.round(az * speed * 100) / 100 });
     }
     return out;
   }
