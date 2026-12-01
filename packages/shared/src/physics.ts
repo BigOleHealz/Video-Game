@@ -20,7 +20,7 @@ import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
 import { PARK_STATICS } from './world/lantern-park';
-import { BASE_STATICS, FUEL_TANKS, hasBase } from './world/military';
+import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, shoreEdges, type BlockLayout, type Land } from './world/block';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { BAY_BOUNDS, BEACH_SLOPE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
@@ -253,7 +253,7 @@ export class PhysicsWorld {
       }
     }
     for (const b of layout.buildings) {
-      if (b.destructible || b.open) continue; // built from chunks by addChunk, or walk-in (below)
+      if (b.destructible || b.open || b.kind === 'base') continue; // built from chunks by addChunk, walk-in (below), or the base's own solids (BASE_STATICS)
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z));
     }
     // The casino's pocket room, south of the map: floor, walls and the blackjack table.
@@ -302,7 +302,17 @@ export class PhysicsWorld {
     }
     // The military base's fence, watchtowers, booth, tanks, masts and barriers, where the layout has the island.
     if (hasBase(layout)) {
-      for (const b of BASE_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      for (const b of BASE_STATICS) {
+        const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z);
+        if (b.ry) desc.setRotation({ x: 0, y: Math.sin(b.ry / 2), z: 0, w: Math.cos(b.ry / 2) });
+        this.world.createCollider(desc);
+      }
+      // The radome: its drum and the ball above it.
+      const radome = layout.buildings.find((b) => b.id === 'base-radome');
+      if (radome) {
+        this.world.createCollider(RAPIER.ColliderDesc.cylinder(RADOME_SHAPE.drumH / 2, RADOME_SHAPE.drumR).setTranslation(radome.x, RADOME_SHAPE.drumH / 2, radome.z));
+        this.world.createCollider(RAPIER.ColliderDesc.ball(RADOME_SHAPE.ballR).setTranslation(radome.x, RADOME_SHAPE.ballY, radome.z));
+      }
       // Round tanks get round colliders, so no invisible box corner stands out past the steel.
       for (const t of FUEL_TANKS) this.world.createCollider(RAPIER.ColliderDesc.cylinder(t.h / 2, t.r).setTranslation(t.x, t.h / 2, t.z));
     }
