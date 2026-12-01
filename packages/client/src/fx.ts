@@ -730,6 +730,26 @@ export class Effects {
     this.waterColumn(x, z, size);
   }
 
+  /**
+   * A surfacing animal's breath (a manatee's nostrils clearing the water): a soft puff of fine spray off the nose and a
+   * small ring spreading on the surface. `size` is about the puff's width (m).
+   */
+  breath(x: number, z: number, size: number): void {
+    for (let i = 0, n = this.count(7); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: x + Math.cos(a) * 0.05, y: WATER_LEVEL + 0.06, z: z + Math.sin(a) * 0.05,
+        vx: Math.cos(a) * 0.35, vy: 0.9 + this.r() * 1.1, vz: Math.sin(a) * 0.35,
+        life: 0.7 + this.r() * 0.5, s0: 0.12 * size, s1: (0.7 + this.r() * 0.4) * size, alpha: 0.35, lift: -1.5, drag: 1.6, spin: (this.r() - 0.5),
+        floor: WATER_LEVEL, e0: 0, e1: 0.5,
+      });
+      s.c0.set(0xf2f6f8);
+      s.c1.set(0xdde6ea);
+    }
+    this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.3 * size, 4 * size, 1.4, 0.3, true, this.r() * Math.PI * 2);
+  }
+
   /** A blast at the water: a column of white water thrown up and falling back, and spray across the surface (`size` scales it). */
   private waterColumn(x: number, z: number, size = 1): void {
     for (let i = 0, n = this.count(26 * size); i < n; i++) {
