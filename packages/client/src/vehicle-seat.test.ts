@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { VehicleModel } from '@game/shared';
 import { boatSeat, carSeat, gripPoint, seatAvatar, seatedScale, SeatKind, unseatAvatar } from './vehicle-seat';
-import { STYLES } from './car-styles';
+import { driverFit, STYLES } from './car-styles';
 
 /** A Rocketbox-shaped body standing with its feet at y = 0, facing -Z: pelvis, spine to the head, arms and legs. */
 function body(): THREE.Group {
@@ -123,7 +123,7 @@ describe('players at the controls of a vehicle', () => {
 
   it('puts the pelvis on the seat of a turned and tipped car, and the hands on the wheel', () => {
     const avatar = body();
-    const seat = carSeat(STYLES[0]!.seat);
+    const seat = carSeat(driverFit(STYLES[0]!));
     const m = placed();
     seatAvatar(avatar, seat, m, 0);
     expect(world(avatar, 'Bip01_Pelvis').distanceTo(seat.hip.clone().applyMatrix4(m))).toBeLessThan(1e-4);
@@ -136,7 +136,7 @@ describe('players at the controls of a vehicle', () => {
   });
 
   it('turns the hands with the helm: a right turn drops the right hand and raises the left', () => {
-    const seat = carSeat(STYLES[0]!.seat);
+    const seat = carSeat(driverFit(STYLES[0]!));
     const r0 = gripPoint(seat, 1, 0, new THREE.Vector3());
     const l0 = gripPoint(seat, -1, 0, new THREE.Vector3());
     expect(r0.y).toBeCloseTo(l0.y, 6);
@@ -180,16 +180,16 @@ describe('players at the controls of a vehicle', () => {
   });
 
   it('shrinks a seated body under a low roof no further than 80%, and never on an open boat', () => {
-    const seat = carSeat(new THREE.Vector3(-0.37, 0.23, -0.22));
+    const seat = carSeat(driverFit(STYLES[0]!));
     expect(seatedScale(seat, 0.6, 2)).toBe(1);
-    expect(seatedScale(seat, 0.85, 1.075)).toBeCloseTo((1.075 - 0.04 - 0.23) / 0.85, 4);
+    expect(seatedScale(seat, 0.9, 1.075)).toBeCloseTo((1.075 - 0.04 - seat.hip.y) / 0.9, 4);
     expect(seatedScale(seat, 2, 1)).toBe(0.8);
     expect(seatedScale(boatSeat(VehicleModel.Speedboat), 2, Infinity)).toBe(1);
   });
 
   it('stands the body back up, full size and level, when it gets out', () => {
     const avatar = body();
-    seatAvatar(avatar, carSeat(STYLES[0]!.seat), placed(), 0.4, 1.0);
+    seatAvatar(avatar, carSeat(driverFit(STYLES[0]!)), placed(), 0.4, 1.0);
     unseatAvatar(avatar);
     expect(avatar.rotation.x).toBe(0);
     expect(avatar.rotation.z).toBe(0);

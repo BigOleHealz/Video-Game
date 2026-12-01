@@ -5,6 +5,7 @@ import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS, terracePoolFloor, TU
 import { PALMA_QUAY } from './world/resort';
 import { TOWER_STATICS } from './towers/geometry';
 import { housesIn, houseStatics } from './estates/houses';
+import { MARE_PIT, MARE_POOL_FLOORS } from './estates/palazzo-mare';
 import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { DIVE_STATICS, hasDiveTower } from './dive';
@@ -171,6 +172,9 @@ export class PhysicsWorld {
     // drive through. Swimmers climb out over it and walkers vault it (swim.ts).
     // Where the layout has Harbor Key's beach, the Beach Club's pool is sunk into it: a pit cut out of the sand's slab.
     if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) this.pits.push(CLUB_PIT);
+    // Palazzo Mare's pool is sunk into Lantern Point's ground the same way, where the layout has the estate.
+    const palazzo = housesIn(layout.buildings).some((h) => h.id === 'palazzo');
+    if (palazzo) this.pits.push(MARE_PIT);
     // And the casino terrace's pool in the resort quay.
     const quay = layout.lands.some((l) => l.name === PALMA_QUAY.name);
     if (quay) this.pits.push(TERRACE_PIT);
@@ -245,6 +249,8 @@ export class PhysicsWorld {
     for (const b of BANK_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Harbor Key Market's counters, where the layout has the market halls.
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // Palazzo Mare's pool floor and steps: swimmers float over them.
+    if (palazzo) for (const b of MARE_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots) and Lantern Park (the fountain, seat
     // walls, benches, pergola, masts, cart and the overlook's furniture), where the layout has Lantern Point.
     if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of [...GROUNDS_STATICS, ...PARK_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
