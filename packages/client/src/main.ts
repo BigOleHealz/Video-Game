@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, aimHeight, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, type Hostages, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TELLERS, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
-import { LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
+import { BARS, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -9,6 +9,10 @@ import { poseLedgeHands, unposeLedgeHands } from './ledge-pose';
 import { BirdsView } from './birds-view';
 import { holdsSpeargun, Spears } from './speargun';
 import { GearUi } from './gear-ui';
+import { DrunkUi } from './drunk-ui';
+import { DrinkView } from './drink-view';
+import { bodySway, cameraWobble, DrunkInput, easeStrength } from './drunk-fx';
+import { personal } from './party-pose';
 import { ScubaView } from './scuba-view';
 import { buildDocks } from './dock-view';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
@@ -161,6 +165,8 @@ const LEDGE_CLIPS = 'rocketbox/female-ledge';
 const JUMP_CLIPS_AFTER = 8;
 /** Dribbling and the jump shot for the same skeleton (CMU mocap), fetched the first time anyone plays basketball. */
 const HOOPS_CLIPS = 'rocketbox/female-hoops';
+/** The party set (dances, a drink, talking): the drink clip is the player's sip at the bar. */
+const PARTY_CLIPS_SET = 'rocketbox/female-party';
 /** Sitting at the controls of a vehicle (Quaternius's seated drive, retargeted), fetched with the jump clips or on the first drive seen. */
 const SEAT_CLIPS = 'rocketbox/female-seat';
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
@@ -576,6 +582,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           if (diveAnims) loco.addDiveClips(diveAnims);
           if (jumpAnims) loco.addJumpClips(jumpAnims);
           if (hoopsAnims) loco.addHoopsClips(hoopsAnims);
+          if (partyAnims) loco.addPartyClips(partyAnims);
           if (strafeAnims) loco.addStrafeClips(strafeAnims.clips, strafeAnims.info);
           if (stanceAnims) loco.addStanceClips(stanceAnims.clips, stanceAnims.info);
           if (ledgeAnims) loco.addLedgeClips(ledgeAnims);
@@ -828,6 +835,14 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Gear: the dive desk's scuba set, its on/off switch, and the tank and mask on whoever wears one. */
   const gearUi = new GearUi((action, item) => connection.sendGear(action, item), detectTouch(location.search));
   const scubaView = new ScubaView();
+  /** Bars: the order prompt and reply, the vignette and blur and the dark of passing out, the glass in hand, and the drinker's own drifting controls. */
+  const drunkUi = new DrunkUi((bar) => connection.sendDrink(bar), detectTouch(location.search), renderer.domElement, profile.tier !== 'low');
+  const drinkView = new DrinkView(world.scene);
+  const drunkInput = new DrunkInput();
+  /** How drunk the screen shows (0..1), eased toward the server's level. */
+  let drunkShown = 0;
+  let partyAnimsRequested = false;
+  let partyAnims: Map<string, THREE.AnimationClip> | null = null;
   const marketView = new MarketView(profile.tier !== 'low');
   world.scene.add(marketView.group);
   /** Harbor Key basketball: the court and its ball, and the scoreboard, meter and prompts. */
@@ -1345,6 +1360,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     onGear(state) {
       gearUi.update(state);
     },
+    onDrink(state) {
+      drunkUi.update(state);
+    },
     onMarket(state) {
       marketUi.update(state);
     },
@@ -1520,6 +1538,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get market() { return marketUi.latest; },
     get marketPanel() { return marketUi.prompting; },
     get marketNotice() { return marketUi.notice; },
+    get drink() { return { shown: drunkShown, level: selfSnap?.drunk ?? 0, drinking: !!selfSnap?.drinking, prompt: drunkUi.prompting, notice: drunkUi.notice, glasses: drinkView.holders }; },
     get gear() { return { state: gearUi.latest, desk: gearUi.prompting, notice: gearUi.notice, wearers: scubaView.wearers }; },
     marketAction: (action: number, stall: number, item: number) => connection.sendMarket(action, stall, item),
     /** Basketball: the court as the server last sent it, our predicted charge, the prompt and toast on screen, and where the ball is drawn. */
@@ -1882,7 +1901,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     while (accumulator >= TICK_DT) {
       accumulator -= TICK_DT;
       if (!predictor || !connection.open) continue;
-      const raw = input.sample();
+      const raw = drunkInput.bend(input.sample(), drunkShown, localTick, predictor.state?.vehicle !== 0 && !!predictor.state?.vehicle);
       // On the gaming floor nobody fires; at the table you stay put (the server holds the seat too).
       const seated = casinoUi.seat >= 0;
       // In the water guns stay quiet; with the head under, Fire is the speargun's (the server decides what it hits).
@@ -1979,6 +1998,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const avatar = avatarFor(p.id);
       avatar.position.set(p.x, p.y + swimLift(p), p.z);
       avatar.rotation.y = bodyTurn.yaw(p.id, p.yaw, frameDt, p.vehicle !== 0);
+      // A drunk on foot sways and lurches a little; sober or down (a ragdoll owns the body then) they stand true.
+      const sway = p.drunk && !p.down && !p.vehicle ? bodySway(p.drunk / 100, personal(p.id), estimatedTick * TICK_DT) : null;
+      avatar.rotation.z = sway ? sway.lean : 0;
+      if (sway) avatar.rotation.y += sway.turn;
     }
     for (const id of [...avatars.keys()]) if (id !== playerId && id !== DEALER_ID && !seen.has(id)) removeAvatar(id);
     // The dealer stands behind the table while the gaming room is loaded.
@@ -2075,6 +2098,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       avatar.visible = !inside || (canSit(playerId) && !flown.has(inside));
       avatar.position.set(visual.x, self.y + swimLift(self), visual.z);
       avatar.rotation.y = bodyTurn.yaw(playerId, visual.yaw, frameDt, !!inside);
+      drunkShown = easeStrength(drunkShown, selfSnap?.health ? (selfSnap.drunk ?? 0) : 0, frameDt);
+      const mySway = drunkShown > 0 && !self.down && !inside ? bodySway(drunkShown, 0.37, estimatedTick * TICK_DT) : null;
+      avatar.rotation.z = mySway ? mySway.lean : 0;
+      if (mySway) avatar.rotation.y += mySway.turn * 0.5;
       // Down the sights the body (and the gun in its hands) turns exactly with the view, so the sights never drift off it.
       if (adsCam > 0 && !inside) avatar.rotation.y = input.yaw;
       // Our own boat: where prediction puts it, its trim and heel from the predicted hull.
@@ -2295,6 +2322,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       camera.position.fromArray(debug.view);
       camera.lookAt(debug.view[3]!, debug.view[4]!, debug.view[5]!);
     }
+    // Drunk: the view drifts and nods (applied last, so it never feeds back into the aim the input carries).
+    if (drunkShown > 0.001 && !atEye) {
+      const w = cameraWobble(drunkShown, estimatedTick * TICK_DT);
+      camera.rotateZ(w.roll);
+      camera.rotateY(w.yaw);
+      camera.rotateX(w.pitch);
+    }
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
     bankView?.update(frameDt, camera.position, estatePeople(self, remotes));
     clubInterior?.update(frameDt, camera.position, estatePeople(self, remotes));
@@ -2484,6 +2518,15 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         for (const loco of locomotion.values()) loco.addStanceClips(set.clips, set.info);
       }).catch((e: unknown) => console.warn('stance clips failed to load', e));
     }
+    // The drinking clips come down once someone is at a bar (within 14 m) or drinking.
+    if (haveAssets && !partyAnimsRequested && (selfSnap?.drinking || remotes.some((p) => p.drinking) || (predictor?.state && BARS.some((b) => Math.hypot(b.counter.x - predictor!.state!.x, b.counter.z - predictor!.state!.z) < 14)))) {
+      partyAnimsRequested = true;
+      void assets.clipSet(PARTY_CLIPS_SET).then((set) => {
+        if (!set) return;
+        partyAnims = set.clips;
+        for (const loco of locomotion.values()) loco.addPartyClips(set.clips);
+      }).catch((e: unknown) => console.warn('drink clips failed to load', e));
+    }
     // Who is at the controls of what, this frame: their seat in the vehicle as it's drawn, the helm, and the roof to clear.
     const seatings = new Map<number, { boat: boolean; armor?: boolean; car?: CarPose; air?: boolean; vid: number; seat: Seat; steer: number; roof: number; dead?: boolean }>();
     const seatIn = (id: number, vid: number, dead = false, seatNo = 0): void => {
@@ -2542,6 +2585,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           for (const l of locomotion.values()) l.addHoopsClips(set.clips);
         }).catch((e: unknown) => console.warn('basketball clips failed to load', e));
       }
+      // Drinking: the CMU drink clip (its set is fetched on the way to a bar) and the glass in hand.
+      const sipping = id === playerId ? !!selfSnap?.drinking : !!remotes.find((p) => p.id === id)?.drinking;
+      loco.party = sipping ? 'drink' : null;
+      if (avatar) drinkView.update(id, avatar, sipping, frameDt);
       loco.doorPull = pulls.get(id) ?? null;
       const diver = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       loco.dive = diver ? divePose(diver) : null;
@@ -2570,6 +2617,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // A basketball player holds the ball, not a gun: two hands on it while it's theirs, guns away while they play.
     const court = hoops.latest;
     const holding = (id: number): number | null => {
+      // Sipping a drink: nothing in the hands but the glass.
+      if (id === playerId ? selfSnap?.drinking : remotes.find((r) => r.id === id)?.drinking) return -1;
       if (!court?.players.includes(id)) return volley.poseFor(id, viewTick);
       // With the basketball clips the arms dribble and shoot by themselves; without them, the hands hold the ball up.
       if (locomotion.get(id)?.hasHoops) return -1;
@@ -2862,6 +2911,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       bankUi.frame(playerId, car?.x ?? predictor.state.x, car?.z ?? predictor.state.z, !car, estimatedTick);
       marketUi.frame(predictor.state.x, predictor.state.z, !car);
       gearUi.frame(predictor.state.x, predictor.state.z, !car, selfSnap?.cash ?? 0);
+      drunkUi.frame(predictor.state.x, predictor.state.z, !car && !predictor.state.down, !!selfSnap?.drinking, drunkShown, !!predictor.state.down && (selfSnap?.drunk ?? 0) >= 90);
       // One scoreboard at a time: the nearer court's.
       const me = predictor.state;
       const toVolley = Math.hypot(me.x - VOLLEY_COURT.x, me.z - VOLLEY_COURT.z);
@@ -2975,6 +3025,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     weapons.dispose();
     scubaView.dispose();
     gearUi.dispose();
+    drunkUi.dispose();
+    drinkView.dispose();
     audio.dispose();
     for (const id of [...avatars.keys()]) removeAvatar(id);
     placeholder.dispose();

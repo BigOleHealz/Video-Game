@@ -17,6 +17,7 @@ import { VOLLEY_STATE_TYPE, VolleyCodecError, readVolley, volleySize, writeVolle
 import { readSpear, SPEAR_STATE_TYPE, SpearCodecError, spearSize, writeSpear, type SpearStateMessage } from './spear-codec';
 import { BIRD_STATE_TYPE, BirdCodecError, birdSize, readBirds, writeBirds, type BirdStateMessage } from './bird-codec';
 import { PROP_STATE_TYPE, PropCodecError, propSize, readProps, writeProps, type PropStateMessage } from './prop-codec';
+import { DRINK_ACTION_TYPE, DRINK_STATE_TYPE, DrinkCodecError, drinkSize, readDrink, writeDrink, type DrinkActionMessage, type DrinkStateMessage } from './drink-codec';
 import { GEAR_ACTION_TYPE, GEAR_STATE_TYPE, GearCodecError, gearSize, readGear, writeGear, type GearActionMessage, type GearStateMessage } from './gear-codec';
 import { HELLO_TYPE, helloSize, JOIN_TYPE, joinSize, readHello, readJoin, SessionCodecError, writeHello, writeJoin, type HelloMessage, type JoinMessage } from './session-codec';
 import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, readMarket, writeMarket, type MarketActionMessage, type MarketStateMessage } from './market-codec';
@@ -33,6 +34,7 @@ export * from './skate-codec';
 export * from './spear-codec';
 export * from './bird-codec';
 export * from './prop-codec';
+export * from './drink-codec';
 export * from './gear-codec';
 export * from './session-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
@@ -66,6 +68,8 @@ export const MessageType = {
   SkateRun: SKATE_RUN_TYPE,
   GearAction: GEAR_ACTION_TYPE,
   GearState: GEAR_STATE_TYPE,
+  DrinkAction: DRINK_ACTION_TYPE,
+  DrinkState: DRINK_STATE_TYPE,
   Join: JOIN_TYPE,
 } as const;
 
@@ -136,6 +140,10 @@ export interface PlayerSnapshot {
   driveBy?: number;
   /** Aiming down their gun's sights (Buttons.Sights): everyone draws the gun up at the eye. Left out when not. */
   sights?: boolean;
+  /** Drunkenness 0..100 (drink.ts): everyone sees the sway, the drinker's own controls drift by it. Left out when sober. */
+  drunk?: number;
+  /** A drink in hand, just served (drink.ts): everyone draws the glass and the drinking pose. Left out when not. */
+  drinking?: boolean;
 }
 
 /** A shot fired since the last snapshot, for tracers and hit effects. `target` is the player hit, 0 for none. */
@@ -293,7 +301,7 @@ export interface SnapshotMessage {
   flaming?: readonly number[];
 }
 
-export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage;
+export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -313,7 +321,9 @@ const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 2 + 1;
 const JACK_BYTES = 2 + 1;
 /** Stance in bits 0-1, its ticks left in bits 2-7. */
 const STANCE_BYTES = 1;
-const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 2 + SWIM_BYTES + JACK_BYTES + 1 + STANCE_BYTES;
+/** Drunkenness in the low 7 bits (0..100), a drink in hand in the top one. */
+const DRUNK_BYTES = 1;
+const PLAYER_BYTES = 2 + 4 * 3 + 2 * 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 4 + 2 + SWIM_BYTES + JACK_BYTES + 1 + STANCE_BYTES + DRUNK_BYTES;
 /** Aim pitch on the wire: a signed byte at this many steps per radian (±1.57 rad fits; 1/80 rad is under a degree). */
 const AIM_SCALE = 80;
 const SWING_KINDS: readonly SwingKind[] = ['swing', 'person', 'vehicle'];
@@ -480,6 +490,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.BirdState) size += birdSize(message);
   else if (message.type === MessageType.PropState) size += propSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
+  else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) size += drinkSize(message);
   else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + message.vehicles.filter(glazed).length * 2 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
@@ -527,6 +538,8 @@ export function encode(message: Message): ArrayBuffer {
     writeProps(message, view, o);
   } else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) {
     writeGear(message, view, o);
+  } else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) {
+    writeDrink(message, view, o);
   } else if (message.type === MessageType.Rides) {
     writeRides(message, view, o);
   } else if (message.type === MessageType.SkateRun) {
@@ -559,6 +572,7 @@ export function encode(message: Message): ArrayBuffer {
       // Stance in the low 2 bits, ticks getting down or up (at most 18) in the next 5, aiming down the sights in the top one.
       // In a vehicle nobody crouches: the low 7 bits carry the passenger seat there instead.
       view.setUint8(o++, (p.vehicle ? Math.max(0, Math.min(0x7f, p.seat ?? 0)) : ((p.stance ?? 0) & 3) | (Math.max(0, Math.min(31, p.stanceTicks ?? 0)) << 2)) | (p.sights ? 0x80 : 0));
+      view.setUint8(o++, (Math.max(0, Math.min(127, Math.round(p.drunk ?? 0)))) | (p.drinking ? 0x80 : 0));
       if (p.driveBy !== undefined) {
         view.setUint16(o, quantYaw(p.driveBy)); o += 2;
       }
@@ -815,7 +829,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       o = next;
       if (riding) {
         // The ride block sits between the swim block and the carjack bytes.
-        need(RIDE_BYTES + JACK_BYTES + 1 + STANCE_BYTES + (count - 1 - i) * PLAYER_BYTES);
+        need(RIDE_BYTES + JACK_BYTES + 1 + STANCE_BYTES + DRUNK_BYTES + (count - 1 - i) * PLAYER_BYTES);
         o = readRide(view, o, player);
       }
       const jack = view.getUint16(o); o += 2;
@@ -834,6 +848,9 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         if ((stance >> 2) & 31) player.stanceTicks = (stance >> 2) & 31;
       }
       if (stance & 0x80) player.sights = true;
+      const drunk = view.getUint8(o++);
+      if (drunk & 0x7f) player.drunk = drunk & 0x7f;
+      if (drunk & 0x80) player.drinking = true;
       if (flags & 0x20) {
         need(DRIVE_BY_BYTES + (count - 1 - i) * PLAYER_BYTES);
         player.driveBy = yawFrom(view.getUint16(o)); o += 2;
@@ -1202,6 +1219,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readGear(type, view, o, need);
     } catch (error) {
       if (error instanceof GearCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.DrinkAction || type === MessageType.DrinkState) {
+    try {
+      return readDrink(type, view, o, need);
+    } catch (error) {
+      if (error instanceof DrinkCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }
