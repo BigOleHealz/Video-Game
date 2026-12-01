@@ -14,7 +14,7 @@ import { bankStatics } from './bank/building';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
-import { beachClubFloor, CLUB_DECK_SLABS, CLUB_PIT, CLUB_POOL_FLOORS, CLUB_STAGE, CLUB_STATICS, type Pit } from './leisure/beach-club';
+import { beachClubFloor, CLUB_DECK_SLABS, CLUB_PIT, CLUB_POOL_FLOORS, CLUB_STATICS, type Pit } from './leisure/beach-club';
 import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
@@ -603,9 +603,9 @@ export class PhysicsWorld {
 
   /** What a car's wheels stand on at (x, z): a bridge's deck, else water.ts carGround (a beach, or the street). */
   carGround(x: number, z: number): CarGround {
-    // The Beach Club's deck (or down into its pool); the stage is a wall.
+    // The Beach Club's deck, its stage's step, or down into its pool.
     const club = this.club ? beachClubFloor(x, z) : undefined;
-    if (club !== undefined && !(Math.abs(x - CLUB_STAGE.x) <= CLUB_STAGE.w / 2 && Math.abs(z - CLUB_STAGE.z) <= CLUB_STAGE.d / 2)) return { y: club, sand: false };
+    if (club !== undefined) return { y: club, sand: false };
     // The casino terrace: a turntable's top, or down in the pool.
     if (this.quay) {
       if (turntableAt(x, z)) return { y: TURNTABLE.height, sand: false };

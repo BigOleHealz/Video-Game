@@ -83,7 +83,9 @@ describe('aircraft in a room', () => {
     expect(airborne(v)).toBe(true);
     const east = -Math.PI / 2;
     send({ yaw: east }, 60);
-    // Barracks B, east of the pads, at full tilt.
+    // Back off west for a run-up (it takes a while to build speed now), settle, then Barracks B, east of the pads, at full tilt.
+    send({ yaw: east, moveZ: 1 }, 30 * 4);
+    send({ yaw: east }, 30 * 3);
     let t = 0;
     while (!v.wrecked && t++ < 30 * 10) send({ yaw: east, moveZ: -1 });
     expect(v.wrecked).toBe(true);

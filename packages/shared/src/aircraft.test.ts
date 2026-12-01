@@ -80,8 +80,8 @@ describe('aircraft', () => {
     run(fly(v.yaw, { buttons: Buttons.Rise }), 90);
     expect(airborne(v)).toBe(true);
     expect(v.y).toBeGreaterThan(8);
-    // Let go: it holds its height.
-    run(fly(v.yaw), 45);
+    // Let go: it eases out of the climb and holds its height.
+    run(fly(v.yaw), 75);
     const held = v.y;
     const p = run(fly(v.yaw), 60);
     expect(Math.abs(v.y - held)).toBeLessThan(0.6);
@@ -93,17 +93,43 @@ describe('aircraft', () => {
     use();
     run(fly(v.yaw, { buttons: Buttons.Rise }), 160);
     // The camera turned to face north (-Z, yaw 0): the nose swings round to it.
-    run(fly(0), 60);
+    run(fly(0), 90);
     const y0 = v.y;
     expect(Math.abs(v.yaw)).toBeLessThan(0.05);
     const z0 = v.z;
-    run(fly(0, { moveZ: -1 }), 30 * 8);
-    expect(v.z).toBeLessThan(z0 - 150);
+    // It's heavy: the disc tilts over gradually and the speed builds over about ten seconds.
+    run(fly(0, { moveZ: -1 }), 30 * 2);
+    expect(v.speed).toBeLessThan(aircraftSpec(v).maxSpeed * 0.3);
+    run(fly(0, { moveZ: -1 }), 30 * 10);
+    expect(v.z).toBeLessThan(z0 - 300);
     expect(v.speed).toBeGreaterThan(aircraftSpec(v).maxSpeed * 0.8);
     expect(v.speed).toBeLessThanOrEqual(aircraftSpec(v).maxSpeed + 0.5);
     // Nose down to go forward.
     expect(v.pitch).toBeGreaterThan(0.3);
     expect(Math.abs(v.y - y0)).toBeLessThan(3);
+    // Let go: it carries its momentum, flaring nose-up to a hover over several seconds rather than stopping dead.
+    run(fly(0), 30 * 2);
+    expect(v.speed).toBeGreaterThan(aircraftSpec(v).maxSpeed * 0.5);
+    expect(v.pitch).toBeLessThan(0);
+    run(fly(0), 30 * 12);
+    expect(Math.abs(v.speed)).toBeLessThan(1.5);
+  });
+
+  it('eases into a turn: the nose swings round to the camera over a second or two, never snapping', () => {
+    const { v, run, use } = base();
+    use();
+    run(fly(v.yaw, { buttons: Buttons.Rise }), 160);
+    run(fly(0), 90);
+    const before = v.yaw;
+    run(fly(Math.PI / 2), 6);
+    // A fifth of a second in, the pedals have barely started it turning.
+    expect(Math.abs(v.yaw - before)).toBeLessThan(0.08);
+    run(fly(Math.PI / 2), 84);
+    expect(Math.abs(v.yaw - Math.PI / 2)).toBeLessThan(0.1);
+    // And it settles there without swinging past.
+    let most = 0;
+    for (let i = 0; i < 60; i++) most = Math.max(most, run(fly(Math.PI / 2), 1) && v.yaw - Math.PI / 2);
+    expect(most).toBeLessThan(0.06);
   });
 
   it('lands gently on the ground with C, and the landing does no damage', () => {

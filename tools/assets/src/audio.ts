@@ -70,6 +70,8 @@ export const SOUNDS: Record<string, SoundSource> = {
   rotor: { files: ['vehicles/rotor'], gain: 1.4 },
   /** The Apache's and the Black Hawk's rotor: an MH-60S Sea Hawk (the Black Hawk's navy twin) in flight, a seamless loop. */
   'rotor-military': { files: ['vehicles/military-rotor'], gain: 1.5 },
+  /** Their turbines: a helicopter's cabin with the rotor out of earshot, all turbine whine, a seamless loop. */
+  'heli-turbine': { files: ['vehicles/heli-turbine'], gain: 1 },
   /** The F-35B's engine: its own roar in the hover (a seamless loop), a turbine's whine, and a fighter's pass for the afterburner. */
   'jet-f35': { files: ['vehicles/jet-f35'], gain: 1.6 },
   'jet-whine': { files: ['vehicles/jet-whine'], gain: 1 },
