@@ -291,9 +291,18 @@ const CEILING_EASE = 120;
 const CEILING_GAIN = 1;
 /** The yaw rate kept on record (rad/s); over the top of a loop the heading flips by π in one step. */
 const SPIN_LIMIT = 3;
-/** Sinking after ditching (m/s), to this far below the surface before it's gone. */
-const SINK_RATE = 0.5;
-export const SINK_DEPTH = 6;
+/**
+ * Sinking after ditching: it wallows at the surface at SETTLE_RATE (m/s) while it fills, down to SETTLE_DEPTH (m) under
+ * its floor, then goes under at SINK_RATE, nose and one side heavy, to the seabed or SINK_DEPTH (m) below the surface.
+ */
+const SETTLE_RATE = 0.18;
+const SETTLE_DEPTH = 0.7;
+const SINK_RATE = 0.65;
+export const SINK_DEPTH = 12;
+/** Where a sinking aircraft ends up leaning: nose down (pitch) and over on one side (roll), and how fast (rad/s). */
+const SINK_PITCH = 0.32;
+const SINK_ROLL = 0.38;
+const SINK_LEAN_RATE = 0.16;
 /** A rotor in a wall does this much crash speed (m/s) a tick, and bounces the helicopter back this fast (m/s). */
 const ROTOR_STRIKE = 22;
 const ROTOR_BOUNCE = 3;
@@ -883,10 +892,12 @@ function touchdown(v: VehicleState, spec: AircraftSpec, vel: { x: number; y: num
   if (!jet || !gear || water) incoming = Math.max(incoming, across * (water ? 0.7 : jet ? 0.45 : 0.55));
   if (tilt) incoming += 8;
   if (dying) incoming = Math.max(incoming, 30);
+  // Into the sea it is marked sinking before the impact is reported, so the server takes it as a ditching (a splash,
+  // no fire and no blast) rather than a crash.
+  if (water) v.sinking = true;
   if (incoming > spec.safeLanding || water) hooks?.crash?.(v, Math.max(incoming, water ? spec.safeLanding + 6 : 0), 0, 0, { x: v.x, z: v.z, impulse: incoming * spec.mass });
   if (water) {
     // Ditched: the engine drowns and it settles into the bay.
-    v.sinking = true;
     v.steer = 0;
     setVelocity(v, vel.x * 0.3, 0, vel.z * 0.3, true);
     return;
@@ -932,17 +943,21 @@ function sink(v: VehicleState, dt: number, physics: PhysicsWorld | undefined): v
   const k = Math.max(0, 1 - 1.5 * dt);
   v.x += vel.x * dt;
   v.z += vel.z * dt;
-  v.y = Math.fround(Math.max(WATER_LEVEL - SINK_DEPTH, v.y - SINK_RATE * dt));
+  const floor = Math.max(WATER_LEVEL - SINK_DEPTH, physics ? physics.carGround(v.x, v.z).y : -Infinity);
+  // Afloat while it fills, then going down.
+  const rate = v.y > WATER_LEVEL - SETTLE_DEPTH ? SETTLE_RATE : SINK_RATE;
+  v.y = Math.fround(Math.max(floor, Math.min(v.y, v.y - rate * dt)));
   v.steer = 0;
-  v.roll = toward(v.roll, 0.25, 0.1 * dt);
-  v.pitch = toward(v.pitch, 0.15, 0.1 * dt);
-  setVelocity(v, vel.x * k, -SINK_RATE, vel.z * k, true);
+  // Leaning over the way it was already rolled (to the right if level).
+  v.roll = toward(v.roll, v.roll < 0 ? -SINK_ROLL : SINK_ROLL, SINK_LEAN_RATE * dt);
+  v.pitch = toward(v.pitch, SINK_PITCH, SINK_LEAN_RATE * dt);
+  setVelocity(v, vel.x * k, v.y > floor ? -rate : 0, vel.z * k, true);
   snapAircraft(v);
   if (physics) physics.placeBoxAt(v.id, v.x, v.y + aircraftSpec(v).centre, v.z, attitudeQuat(v.yaw, v.pitch, v.roll));
 }
 
-/** Gone under: the pilot swims for it. */
-export const aircraftSubmerged = (v: VehicleState): boolean => !!v.sinking && v.y + aircraftSpec(v).centre + aircraftSpec(v).halfHeight < WATER_LEVEL;
+/** Flooded to the middle of the cabin: the crew get out and swim for it. */
+export const aircraftSubmerged = (v: VehicleState): boolean => !!v.sinking && v.y + aircraftSpec(v).centre < WATER_LEVEL;
 
 /** Distance (m) from (x, z) to the body's footprint. */
 export function aircraftDistance(v: VehicleState, x: number, z: number): number {

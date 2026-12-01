@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, HELI_CRUISE_ALT, HELI_HEALTH, HELI_ID_BASE, HELI_ORBIT_RADIUS, HELI_STARS, HELI_WRECK_TICKS, HEAT_POINTS, HEAT_THRESHOLDS, initPhysics, MAINLAND_LAND, MAX_HEALTH, starsFor, WEAPONS, type InputCommand } from '@game/shared';
+import { Buttons, CITY, HELI_CRUISE_ALT, HELI_HEALTH, HELI_ID_BASE, HELI_ORBIT_RADIUS, HELI_STARS, HELI_WRECK_TICKS, HEAT_POINTS, HEAT_THRESHOLDS, initPhysics, MAINLAND_LAND, MAX_HEALTH, starsFor, WATER_LEVEL, WEAPONS, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 /** The east promenade: open to the bay on one side, so a helicopter has a clear view down. */
@@ -121,7 +121,8 @@ describe('police helicopter', () => {
     // 500 hit points at 22 a round: at least 23 hits.
     expect(HELI_HEALTH / WEAPONS[0]!.damage).toBeLessThan(rounds);
     expect(s.heat).toBeGreaterThanOrEqual(Math.min(15, heat + HEAT_POINTS.officer));
-    // It comes down and blows up where it lands.
+    // It comes down and blows up where it lands (on land: back over the avenue, out of the bay).
+    Object.assign(h.state, { x: SX - 40, vx: 0, vz: 0 });
     let blasts = 0;
     room.combat.takeBlasts();
     run(room, 30 * 15, () => {
@@ -133,6 +134,37 @@ describe('police helicopter', () => {
     // No light while down, and the wreck is cleared in time (a new one may come for the suspect).
     expect(h.state.light).toBe(0);
     run(room, HELI_WRECK_TICKS + 10, hold);
+    expect(room.helis.helis.get(h.state.id)).toBeUndefined();
+  });
+
+  it('shot down over the bay, it splashes in and sinks without a blast', () => {
+    const { room, p, hold } = suspect(HELI_STARS);
+    run(room, 30 * 30, hold);
+    const h = room.helis.helis.values().next().value!;
+    // Out over open water, 60 m off the promenade, then brought down.
+    Object.assign(h.state, { x: SX + 60, z: SZ, y: 30 });
+    room.helis.damage(h.state.id, HELI_HEALTH, room.tick, p.id);
+    expect(h.state.down).toBe(true);
+    let blasts = 0;
+    let crashed = 0;
+    const was = room.helis.onCrash;
+    room.helis.onCrash = (...args) => {
+      crashed++;
+      was?.(...args);
+    };
+    room.combat.takeBlasts();
+    let lowest = Infinity;
+    run(room, 30 * 15, () => {
+      hold();
+      blasts += room.combat.takeBlasts().length;
+      lowest = Math.min(lowest, h.state.y);
+    });
+    expect(crashed).toBe(0);
+    expect(blasts).toBe(0);
+    // Down past the surface, leaning over as it goes.
+    expect(lowest).toBeLessThan(WATER_LEVEL - 3);
+    expect(h.state.pitch).toBeGreaterThan(0.2);
+    run(room, HELI_WRECK_TICKS, hold);
     expect(room.helis.helis.get(h.state.id)).toBeUndefined();
   });
 });
