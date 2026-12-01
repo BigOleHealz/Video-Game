@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { rubbleBox, rubbleHull, type Chunk } from './destruction';
 import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
+import { TERRACE_STATICS } from './casino/terrace';
 import { TOWER_STATICS } from './towers/geometry';
 import { housesIn, houseStatics } from './estates/houses';
 import { MARE_PIT, MARE_POOL_FLOORS } from './estates/palazzo-mare';
@@ -12,6 +13,7 @@ import { beachClubFloor, CLUB_DECK_SLABS, CLUB_PIT, CLUB_POOL_FLOORS, CLUB_STAGE
 import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
+import { PARK_STATICS } from './world/lantern-park';
 import { BASE_STATICS, FUEL_TANKS, hasBase } from './world/military';
 import { edgeOf, shoreEdges, type BlockLayout, type Land } from './world/block';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
@@ -149,6 +151,11 @@ export class PhysicsWorld {
   private swimController: RAPIER.KinematicCharacterController;
   /** The skate park's rails, by handle: walkers meet them, riders grind them (ride.ts) and pass by them. */
   private skateRails = new Set<number>();
+  /**
+   * The bay's invisible edge walls, by collider handle (16 m tall, for swimmers and boats). Aircraft should filter
+   * these out: the military runway's ends are only 9 m from the north and south walls.
+   */
+  readonly bayWalls = new Set<number>();
   private dirty = true;
   private vaultDoor: RAPIER.Collider;
   /** Knockable props (props.ts), by prop id, and back by handle. A knocked prop's collider is disabled until it stands again. */
@@ -211,7 +218,7 @@ export class PhysicsWorld {
       const { west, east, north, south } = BAY_BOUNDS;
       const [cx, cz, hx, hz] = [(west + east) / 2, (north + south) / 2, (east - west) / 2, (south - north) / 2];
       for (const [x, z, wx, wz] of [[east + 1, cz, 1, hz + 2], [west - 1, cz, 1, hz + 2], [cx, south + 1, hx + 2, 1], [cx, north - 1, hx + 2, 1]] as const) {
-        this.world.createCollider(RAPIER.ColliderDesc.cuboid(wx, 16, wz).setTranslation(x, 0, z));
+        this.bayWalls.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(wx, 16, wz).setTranslation(x, 0, z)).handle);
       }
     }
     for (const b of layout.buildings) {
@@ -220,7 +227,11 @@ export class PhysicsWorld {
     }
     // The casino's pocket room, south of the map: floor, walls and the blackjack table.
     // The hero towers' pocket rooms beside it: a lobby and floors each.
-    for (const b of [...CASINO_STATICS, ...FORECOURT_STATICS, ...GARDEN_STATICS, ...TOWER_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    for (const b of [...CASINO_STATICS, ...FORECOURT_STATICS, ...GARDEN_STATICS, ...TERRACE_STATICS, ...TOWER_STATICS]) {
+      const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z);
+      if (b.ry) desc.setRotation({ x: 0, y: Math.sin(b.ry / 2), z: 0, w: Math.cos(b.ry / 2) });
+      this.world.createCollider(desc);
+    }
     // Lantern Point's walk-in mansions (where the layout has them): walls, glass, slabs, columns and furniture.
     for (const house of housesIn(layout.buildings)) for (const b of houseStatics(house)) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The bank's pocket room beside it, and its vault door (shut until the vault opens).
@@ -229,8 +240,9 @@ export class PhysicsWorld {
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Palazzo Mare's pool floor and steps: swimmers float over them.
     if (palazzo) for (const b of MARE_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
-    // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots), where the layout has Lantern Point.
-    if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of GROUNDS_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots) and Lantern Park (the fountain, seat
+    // walls, benches, pergola, masts, cart and the overlook's furniture), where the layout has Lantern Point.
+    if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of [...GROUNDS_STATICS, ...PARK_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The Beach Club's deck, stairs and furniture, where the layout has Harbor Key's beach. (The sunbeds, the
     // basketball hoop and the volleyball net are knockable props: addProp.)
     if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) {
@@ -707,6 +719,19 @@ export class PhysicsWorld {
     if (chunk !== undefined) return { t: hit.timeOfImpact, chunk };
     const vehicle = this.boxByHandle.get(hit.collider.handle);
     return vehicle === undefined ? { t: hit.timeOfImpact } : { t: hit.timeOfImpact, vehicle };
+  }
+
+  /**
+   * The first fixed surface along a unit ray, with its outward normal: ground, buildings, walls, props and rubble, but
+   * never characters, cars or railings (they move or are open, so nothing should be painted on them). Null if the ray
+   * misses; t 0 if it starts inside something. Blood uses it so a mark always lies on the real world.
+   */
+  surfaceRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): { t: number; nx: number; ny: number; nz: number } | null {
+    this.flush();
+    const hit = this.world.castRayAndGetNormal(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle));
+    if (!hit) return null;
+    if (hit.timeOfImpact < 1e-4) return { t: 0, nx: 0, ny: 0, nz: 0 };
+    return { t: hit.timeOfImpact, nx: hit.normal.x, ny: hit.normal.y, nz: hit.normal.z };
   }
 
   /**

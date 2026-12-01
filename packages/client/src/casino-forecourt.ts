@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { COURTYARD_BEDS, COURTYARD_HEDGES, COURTYARD_POOLS, COURTYARD_TOPIARY, CASINO_DOOR, FORECOURT_SLAB, FORECOURT_STATUES, FOUNTAIN, VALET_STAND } from '@game/shared';
+import { COURTYARD_BEDS, COURTYARD_HEDGES, COURTYARD_POOLS, COURTYARD_TOPIARY, CASINO_DOOR, FORECOURT_SLAB, FORECOURT_STATUES, FOUNTAIN, FOUNTAIN_POOL, VALET_STAND } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { CasinoFountainView, FOUNTAIN_TOP } from './casino-fountain';
+import { FoliageView } from './foliage';
 
 /** The museum scan of the Young Centaur (CC0, Wawel Royal Castle): a bronze-toned figure on the fountain's top. */
 export const CENTAUR_MODEL = 'young-centaur';
@@ -64,6 +65,7 @@ export class CasinoForecourtView {
   private props: THREE.Object3D[] = [];
   private disposed = false;
   private readonly fountain: CasinoFountainView;
+  private readonly foliage: FoliageView;
 
   constructor(shadows: boolean, assets: AssetLibrary | null = null, lod = 0) {
     this.group.name = 'palma-forecourt';
@@ -101,12 +103,22 @@ export class CasinoForecourtView {
     gold.push(flatRing(FOUNTAIN.loopOuter, FOUNTAIN.loopOuter + 0.12, 0.03), flatRing(FOUNTAIN.loopInner - 0.12, FOUNTAIN.loopInner, 0.03));
 
     // The fountain itself (bowls, water, jets, mist) is its own view; the green-marble pool wall and coping round it are here.
-    // The green-marble pool round it: a wide low wall with a cream coping, and a gold lip on the water side.
-    green.push(cylinder(FOUNTAIN.pool, FOUNTAIN.pool + 0.15, 0.5, fx, 0, fz, 48));
-    marble.push(flatRing(FOUNTAIN.pool - 0.1, FOUNTAIN.pool + 0.45, 0.52));
-    gold.push(flatRing(FOUNTAIN.pool - 0.22, FOUNTAIN.pool - 0.1, 0.53));
+    // The green-marble pool round it: a low hollow kerb (outer face, top, inner face down to the pool's floor) with a cream
+    // coping and a gold lip on the water side. Open inside: the floor and the water are the fountain view's.
+    {
+      const P = FOUNTAIN_POOL;
+      const top = P.wallTop - 0.02;
+      const corner = (r: number, y: number): THREE.Vector2[] => [new THREE.Vector2(r, y), new THREE.Vector2(r, y)];
+      // Bottom to top outside (normals out), across the top (up), top to bottom inside (normals in). Corners doubled so they stay sharp.
+      const profile = [new THREE.Vector2(P.outer - 0.2, 0), ...corner(P.outer - 0.3, top), ...corner(P.inner, top), new THREE.Vector2(P.inner, P.floor - 0.01)];
+      const kerb = new THREE.LatheGeometry(profile, 96).translate(fx, 0, fz);
+      kerb.computeVertexNormals();
+      green.push(kerb);
+    }
+    marble.push(flatRing(FOUNTAIN_POOL.inner + 0.1, FOUNTAIN_POOL.outer, FOUNTAIN_POOL.wallTop));
+    gold.push(flatRing(FOUNTAIN_POOL.inner - 0.02, FOUNTAIN_POOL.inner + 0.1, FOUNTAIN_POOL.wallTop + 0.01));
     // Light under the coping and round the paving's gold edge, so the courtyard glows after dark.
-    lamps.push(flatRing(FOUNTAIN.pool + 0.46, FOUNTAIN.pool + 0.62, 0.05), flatRing(FOUNTAIN.loopInner - 0.5, FOUNTAIN.loopInner - 0.3, 0.05));
+    lamps.push(flatRing(FOUNTAIN_POOL.outer + 0.01, FOUNTAIN_POOL.outer + 0.17, 0.05), flatRing(FOUNTAIN.loopInner - 0.5, FOUNTAIN.loopInner - 0.3, 0.05));
     // The porte-cochere: a bronze fan shell cantilevered from the tower's wall over the door, ribbed like a scallop, gold-rimmed
     // and lit from below. Nothing stands under it: the door's walk and the loop stay clear.
     {
@@ -143,18 +155,21 @@ export class CasinoForecourtView {
     dark.push(box(v.hx * 2, v.height - 0.5, v.hz * 2, v.x, (v.height - 0.5) / 2, v.z));
     gold.push(box(v.hx * 2 + 0.08, 0.1, v.hz * 2 + 0.08, v.x, 1.05, v.z), box(v.hx * 2 + 0.3, 0.12, v.hz * 2 + 0.3, v.x, v.height - 0.5, v.z));
     for (let i = 0; i < 4; i++) awning.push(box(0.5, 0.06, v.hz * 2 + 0.7, v.x - 0.75 + i * 0.5, v.height - 0.4, v.z + 0.05));
-    dark.push(box(v.hx * 2 + 0.02, 0.5, 0.04, v.x, v.height - 0.05, v.z + v.hz + 0.02));
+    // The sign faces east, to the street the forecourt opens onto.
+    dark.push(box(0.04, 0.5, v.hz * 2 + 0.02, v.x + v.hx + 0.02, v.height - 0.05, v.z));
 
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.4), new THREE.MeshBasicNodeMaterial({ map: this.label('VALET'), transparent: true }));
-    sign.position.set(v.x, v.height - 0.05, v.z + v.hz + 0.05);
+    sign.position.set(v.x + v.hx + 0.05, v.height - 0.05, v.z);
+    sign.rotation.y = Math.PI / 2;
     this.group.add(sign);
 
 
     // The courtyard's landscaping. Travertine panels are cut by thin gold lines (broken where the valet loop's apron lies),
     // a white marble walk runs from the loop to the door, boxwood hedges edge the slab, rose beds and topiary soften it, and
     // two small reflecting pools flank the walk.
-    const hedge: THREE.BufferGeometry[] = [];
-    const roses: THREE.BufferGeometry[] = [];
+    const soil: THREE.BufferGeometry[] = [];
+    const foliage = new FoliageView('palma-forecourt-foliage', { shadows, lod, assets }, 11);
+    this.foliage = foliage;
     const pools: THREE.BufferGeometry[] = [];
     {
       const sl = FORECOURT_SLAB;
@@ -174,18 +189,21 @@ export class CasinoForecourtView {
     marble.push(box(9.4, 0.02, 5.6, -110, 0.05, CASINO_DOOR.z));
     gold.push(box(9.4, 0.012, 0.1, -110, 0.065, CASINO_DOOR.z - 2.8), box(9.4, 0.012, 0.1, -110, 0.065, CASINO_DOOR.z + 2.8));
     for (const h of COURTYARD_HEDGES) {
-      hedge.push(box(h.hx * 2, h.hy * 2, h.hz * 2, h.x, h.hy, h.z));
-      for (let k = -h.hx + 1.2; k < h.hx; k += 4.8) hedge.push(new THREE.SphereGeometry(0.85, 14, 10).translate(h.x + k, h.hy * 2 + 0.3, h.z));
+      foliage.hedge(h.x, h.z, h.hx, h.hz, 0, h.hy * 2);
+      // Clipped boxwood balls on the crown, evenly spaced.
+      const balls = Math.round((h.hx * 2) / 5.8);
+      for (let i = 0; i < balls; i++) foliage.ball(h.x - h.hx + ((i + 0.5) * h.hx * 2) / balls, h.hy * 2 + 0.38, h.z, 0.62, 0.55, 0.62);
       gold.push(box(h.hx * 2 + 0.2, 0.06, h.hz * 2 + 0.2, h.x, 0.03, h.z));
     }
     for (const b of COURTYARD_BEDS) {
       marble.push(box(b.hx * 2 + 0.25, 0.28, b.hz * 2 + 0.25, b.x, 0.14, b.z));
-      hedge.push(box(b.hx * 2, 0.34, b.hz * 2, b.x, 0.17, b.z));
-      for (let i = 0; i < 9; i++) roses.push(new THREE.SphereGeometry(0.2, 8, 6).translate(b.x - b.hx + 0.5 + (i / 8) * (b.hx * 2 - 1), 0.4, b.z + (i % 2 ? 0.3 : -0.3)));
+      soil.push(box(b.hx * 2, 0.34, b.hz * 2, b.x, 0.17, b.z));
+      for (let i = 0; i < 7; i++) foliage.rose(b.x - b.hx + 0.6 + (i / 6) * (b.hx * 2 - 1.2), 0.3, b.z + (i % 2 ? 0.25 : -0.25), 0.9 + (i % 3) * 0.1);
     }
     for (const t of COURTYARD_TOPIARY) {
       gold.push(cylinder(0.32, 0.38, 0.5, t.x, 0, t.z, 12));
-      hedge.push(new THREE.SphereGeometry(0.75, 16, 12).translate(t.x, 1.3, t.z));
+      foliage.ball(t.x, 1.3, t.z, 0.8, 0.85, 0.8);
+      foliage.ball(t.x, 2.3, t.z, 0.48, 0.5, 0.48);
     }
     for (const p of COURTYARD_POOLS) {
       marble.push(box(p.hx * 2 + 0.5, 0.3, 0.25, p.x, 0.15, p.z - p.hz - 0.12), box(p.hx * 2 + 0.5, 0.3, 0.25, p.x, 0.15, p.z + p.hz + 0.12));
@@ -206,8 +224,7 @@ export class CasinoForecourtView {
       [dark, std(0x1b1b20, 0.45, 0.3)],
       [awning, std(0x1d5c57, 0.7)],
       [green, std(0x1f6b4c, 0.2, 0.1)],
-      [hedge, std(0x2f6b34, 0.9)],
-      [roses, std(0xd24a73, 0.6, 0, 0x6a1030, 0.25)],
+      [soil, std(0x4f3624, 0.95)],
       [bronze, Object.assign(std(0xa8742f, 0.3, 0.9), { side: THREE.DoubleSide })],
     ];
     for (const [geos, mat] of parts) {
@@ -226,6 +243,8 @@ export class CasinoForecourtView {
     this.materials.push(waterMat);
     this.fountain = new CasinoFountainView(shadows);
     this.group.add(this.fountain.group);
+    foliage.build();
+    this.group.add(foliage.group);
 
     if (assets) this.dress(assets, shadows, lod);
     if (scanned) {
@@ -345,6 +364,7 @@ export class CasinoForecourtView {
 
   dispose(): void {
     this.disposed = true;
+    this.foliage.dispose();
     // The statue shares the asset library's geometry and textures: leave those to it.
     if (this.statue) this.group.remove(this.statue);
     for (const p of this.props) this.group.remove(p);

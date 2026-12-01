@@ -16,7 +16,7 @@ const root = join(repo, 'assets/materials');
 const SIZE = 1024;
 
 interface Entry {
-  source: 'ambientCG';
+  source: 'ambientCG' | 'Sketchfab';
   asset: string;
   tile: number;
 }

@@ -441,6 +441,8 @@ Every recording in this folder comes from [Freesound](https://freesound.org) and
 | [BGM 71 TOW Missile Launch 1 (less echo)](https://freesound.org/people/qubodup/sounds/67542/) | qubodup |
 | [Launching/Shooting Propelled Grenade](https://freesound.org/people/qubodup/sounds/162361/) | qubodup |
 
+The rocket motor's flight loop (`weapons/rocket-1`) is not a recording: it is synthesized by `tools/audio/rocket-loop.py` (filtered noise, motor crackle and flutter) and released under CC0 like the rest.
+
 ## Bullet impacts, ricochets and metal hits (`impacts/`, explosions in `weapons/`)
 
 | Recording | Recordist |
@@ -1248,3 +1250,74 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's checkpoint booth, at its real size (2.7 m). Textures resized to 512 px with gltf-transform.
+
+## props/garden/rose-cards
+
+"Rose bush" (Sketchfab model 3f97dc47b0fd4b1382f169d2f1d3b309)
+https://sketchfab.com/3d-models/rose-bush-3f97dc47b0fd4b1382f169d2f1d3b309
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Only this model's textures are used: the photographed rose blossom and the four-sprig rose leaf atlas, on two unit quads so the asset pipeline compresses them (tools/assets/src/make-garden-cards.ts). The casino garden draws them as instanced blossom and leaf cards on its rose shrubs (packages/client/src/foliage.ts). 512 px textures.
+
+## materials/boxwood
+
+"Low poly Bush (Buxus)" by arekusandoru.kurobe
+https://sketchfab.com/3d-models/low-poly-bush-buxus-d3383bb111bc49d6a9d6cfe810e3058b
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+A 512 px seamless crop of the model's baked leaf maps (colour, normal, roughness), drawn dark under the leaf cards of the casino hedges and topiary (packages/client/src/foliage.ts).
+
+
+## props/park/monstera
+
+"Tropical Plant" by alint on Sketchfab
+https://sketchfab.com/3d-models/tropical-plant-3ee280726f1f496e9b2377d43b4cbb2d
+Licensed under CC Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (specular-glossiness converted to metal-roughness first) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+## props/park/sago
+
+"Sago Palm, Game ready, Low poly, baked textures." by Valykor on Sketchfab
+https://sketchfab.com/3d-models/sago-palm-game-ready-low-poly-baked-textures-85c86658224a4fe493f0f35091635555
+Licensed under CC Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (specular-glossiness converted to metal-roughness first) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+## props/park/bromeliad
+
+"BROMELIADS PLANTS" by wasis007 on Sketchfab
+https://sketchfab.com/3d-models/bromeliads-plants-0930b42ec567469b8cdeaa93d37c9f06
+Licensed under CC Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (decimated from 22k triangles) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+## props/park/elephant-ear
+
+"Elephant Ear Plant" by BANDANNA (BAND_ANNA) on Sketchfab
+https://sketchfab.com/3d-models/elephant-ear-plant-9cd6cf1553844d4999530f8916991cef
+Licensed under CC Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+## props/park/hibiscus
+
+"Realistic HD Chinese hibiscus (6/20)" by PlantCatalog on Sketchfab
+https://sketchfab.com/3d-models/realistic-hd-chinese-hibiscus-620-805e6e8c0dad4860970a1588827a8c5a
+Licensed under CC Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (decimated from 13.6k triangles) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+## props/park/ixora
+
+"Realistic HD Chinese jungle geranium (6/10)" by PlantCatalog on Sketchfab
+https://sketchfab.com/3d-models/realistic-hd-chinese-jungle-geranium-610-38916dda0334496c98b3aa19772fb3c7
+Licensed under CC Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (jungle geranium is Ixora; decimated from 6.6k triangles) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).

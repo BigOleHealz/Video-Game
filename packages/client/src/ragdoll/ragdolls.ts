@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import * as THREE from 'three/webgpu';
 import { Axle, axlesCrossed, beachSlabs, BLAST_RADIUS, BODY_BUMP_MIN_SPEED, CHEETAH, KNOCKDOWN_TICKS, TICK_DT, WATER_LEVEL, type PhysicsWorld } from '@game/shared';
 import { buildRig, GROUP, groups, type Rig } from './rig';
-import { carDistance, chooseImpact, type BlastRecord, type CarPoseLite, type Impact, type ShotRecord } from './impact';
+import { carDistance, chooseImpact, shotPush, type BlastRecord, type CarPoseLite, type Impact, type ShotRecord } from './impact';
 
 /** The ragdoll world steps at a fixed 60 Hz, at most this many steps a frame (a long stall drops time instead of piling up work). */
 export const RAGDOLL_STEP = 1 / 60;
@@ -192,6 +192,8 @@ export class Ragdolls {
   onBlastDeath?: (key: string, blast: { x: number; y: number; z: number; strength: number }, tick: number) => void;
   /** Draws the wound on each stump (gore); unset, a cut part just shrinks away. */
   stumps?: StumpFactory;
+  /** Someone's model was made whole again or handed to someone else (respawned, reused, no longer drawn): what was stuck on it goes. */
+  onReset?: (key: string) => void;
   private statics = new Map<number, RAPIER.Collider>();
   private cars = new Map<number, { body: RAPIER.RigidBody; from: CarPoseLite; to: CarPoseLite }>();
   private carList: (CarPoseLite & { id: number })[] = [];
@@ -382,6 +384,7 @@ export class Ragdolls {
     p.seenAt = this.clock;
     if (s.alive) p.hold = null;
     if (p.root !== root) {
+      this.onReset?.(key);
       mend(p);
       this.dropBodies(p);
       p.root = root;
@@ -408,6 +411,7 @@ export class Ragdolls {
     const respawned = !p.alive && s.alive;
     // Back from the dead: whole again (the living keep cuts made while alive: the infected crawl legless).
     if (respawned && p.torn.length) mend(p);
+    if (respawned) this.onReset?.(key);
     // Seen alive: nothing remembered from an earlier death applies to the next one.
     if (s.alive) {
       this.cache.delete(key);
@@ -524,6 +528,7 @@ export class Ragdolls {
     if (!p) return;
     if (p.limp && !p.alive) this.cache.set(key, { poses: p.limp.poses.map(clonePose), scales: p.limp.scales.map((s) => s.clone()), rootY: p.limp.rootY, rootYaw: p.limp.rootYaw, at: this.clock, torn: p.torn.map((t) => t.part) });
     // The model may be drawn again for someone else: give it its limbs back.
+    this.onReset?.(key);
     mend(p);
     this.dropBodies(p);
     this.people.delete(key);
@@ -726,6 +731,19 @@ export class Ragdolls {
     bone.updateMatrixWorld(true);
     cutBodies(p);
     return { at, axis, cap };
+  }
+
+  /** Whether someone drawn is alive (null if they aren't drawn). */
+  aliveOf(key: string): boolean | null {
+    const p = this.people.get(key);
+    return p ? p.alive : null;
+  }
+
+  /** Where the wounds on someone's stumps are now (world), one per part cut off. */
+  stumpsOf(key: string): { part: string; at: THREE.Vector3 }[] {
+    const p = this.people.get(key);
+    if (!p) return [];
+    return p.torn.filter((t) => t.cap).map((t) => ({ part: t.part, at: t.cap!.getWorldPosition(new THREE.Vector3()) }));
   }
 
   /** The parts cut off someone, by name. */
@@ -1131,12 +1149,21 @@ export function applyImpact(bodies: RAPIER.RigidBody[], impact: Impact, key: str
     });
     return;
   }
-  // Shot: the hit part takes the push, the rest follows a little.
+  // Shot: the whole body goes the way the round (or the shell's pellets) went, the top more than the feet so it goes
+  // over backwards, and the part hit (the head, on a head shot) snaps back on its own.
+  const force = shotPush(impact.pellets ?? 1, impact.range ?? 10, impact.head);
   const hit = impact.head ? bodies[7]! : nearestBody(bodies, impact.x, impact.y, impact.z);
-  for (const b of bodies) {
-    const k = b === hit ? SHOT_PUSH : 0.5;
-    push(b, impact.dx * k, impact.dy * k * 0.5, impact.dz * k);
-  }
+  const h = Math.hypot(impact.dx, impact.dz) || 1;
+  const fx = impact.dx / h;
+  const fz = impact.dz / h;
+  bodies.forEach((b, i) => {
+    const leg = i >= 2 && i < 6;
+    const k = force.whole * (leg ? 0.75 : i >= 6 ? 1.15 : 1);
+    const extra = b === hit ? force.local : 0;
+    push(b, fx * (k + extra), force.up + impact.dy * extra * 0.5, fz * (k + extra));
+    const w = b.angvel();
+    b.setAngvel({ x: w.x + fz * force.spin, y: w.y + (r - 0.5) * 0.6, z: w.z - fx * force.spin }, true);
+  });
 }
 
 /** Puts back any torn-off limbs. */

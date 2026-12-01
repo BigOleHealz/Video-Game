@@ -96,23 +96,26 @@ export class InteriorMaterials {
    */
   surface(name: string, fallback: number, o: SurfaceOptions = {}): THREE.MeshStandardNodeMaterial {
     const m = this.plain(fallback, o);
-    this.when(() => {
-      void this.textures(name).then((set) => {
-        if (!set || this.disposed) return;
-        m.normalMap = set.normal;
-        m.normalScale.setScalar(o.normalScale ?? 1);
-        m.roughnessMap = set.orm;
-        if ((o.metalness ?? 0) > 0) m.metalnessMap = set.orm;
-        if (!o.reliefOnly) {
-          m.map = set.map;
-          m.aoMap = set.orm;
-          m.color.set(o.color ?? 0xffffff);
-        }
-        if (o.backlit) m.emissiveMap = set.map;
-        m.needsUpdate = true;
-      });
-    });
+    this.when(() => this.dress(m, name, o));
     return m;
+  }
+
+  /** Gives a material made by `plain` a texture set's maps (as `surface` does), for materials whose download waits until they're near. */
+  dress(m: THREE.MeshStandardNodeMaterial, name: string, o: SurfaceOptions = {}): void {
+    void this.textures(name).then((set) => {
+      if (!set || this.disposed) return;
+      m.normalMap = set.normal;
+      m.normalScale.setScalar(o.normalScale ?? 1);
+      m.roughnessMap = set.orm;
+      if ((o.metalness ?? 0) > 0) m.metalnessMap = set.orm;
+      if (!o.reliefOnly) {
+        m.map = set.map;
+        m.aoMap = set.orm;
+        m.color.set(o.color ?? 0xffffff);
+      }
+      if (o.backlit) m.emissiveMap = set.map;
+      m.needsUpdate = true;
+    });
   }
 
   /** A surface with only another set's relief: its normal and roughness under a map of our own (a patterned carpet). */

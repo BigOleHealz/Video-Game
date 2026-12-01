@@ -15,9 +15,9 @@ export const PALMA_QUAY: Land = { name: 'Palma de Sal quay', kind: 'land', west:
  * valet forecourt lies between it and the quay's edge.
  */
 export const RESORT_BUILDINGS: Footprint[] = [
-  { id: 'casino', kind: 'casino', name: 'Palma de Sal', x: -130, z: 44, w: 32, d: 30, h: 96, front: 'e', bespoke: true },
-  { id: 'casino-fan-hall', kind: 'casino', name: 'Fan Hall', x: -134, z: 17.5, w: 24, d: 23, h: 24, front: 'e', bespoke: true },
-  { id: 'casino-supper', kind: 'casino', name: 'Supper Club', x: -134, z: 70, w: 24, d: 22, h: 14, front: 'e', bespoke: true },
+  { id: 'casino', kind: 'casino', name: 'Palma de Sal', x: -130, z: 44, w: 32, d: 30, h: 96, front: 'e', bespoke: true, unbreakableGlass: true },
+  { id: 'casino-fan-hall', kind: 'casino', name: 'Fan Hall', x: -134, z: 17.5, w: 24, d: 23, h: 24, front: 'e', bespoke: true, unbreakableGlass: true },
+  { id: 'casino-supper', kind: 'casino', name: 'Supper Club', x: -134, z: 70, w: 24, d: 22, h: 14, front: 'e', bespoke: true, unbreakableGlass: true },
 ];
 
 /**

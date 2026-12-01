@@ -21,5 +21,6 @@
   "travertine": { "source": "ambientCG", "asset": "Travertine009", "tile": 1.6, "note": "Honed cream travertine: Palazzo Mare's columns, cornices, balustrades, window surrounds and pool coping." },
   "travertine-pavers": { "source": "ambientCG", "asset": "Tiles143", "tile": 2.4, "note": "Tumbled travertine pavers for Palazzo Mare's pool deck, loggia and terraces." },
   "court-pavers": { "source": "ambientCG", "asset": "PavingStones146", "tile": 2.0, "note": "Warm clay-and-stone pavers for Palazzo Mare's drive and motor court." },
-  "barrel-tile": { "source": "ambientCG", "asset": "RoofingTiles008", "tile": 1.2, "note": "Spanish barrel tiles: only the relief is used, under a terracotta colour of our own, on Palazzo Mare's roofs." }
+  "barrel-tile": { "source": "ambientCG", "asset": "RoofingTiles008", "tile": 1.2, "note": "Spanish barrel tiles: only the relief is used, under a terracotta colour of our own, on Palazzo Mare's roofs." },
+  "boxwood": { "source": "Sketchfab", "asset": "Low poly Bush (Buxus) by arekusandoru.kurobe, CC BY 4.0", "tile": 0.6, "note": "Boxwood leaves: a 512 px seamless crop of that model's baked leaf maps, used dark under the casino hedges' leaf cards. Not downloadable by import-materials; the maps are checked in." }
 }
