@@ -71,6 +71,11 @@ const AIRFRAMES: Record<number, Airframe> = {
   },
 };
 
+/** The F-35's main wheels' contact patch, behind the body's middle (built-model metres, z back): it rotates about it. */
+const MAIN_GEAR_Z = 1.33;
+/** Nose-up attitudes past this (rad) don't lift it further (well past a take-off's, so only on the runway and the flare). */
+const MAIN_GEAR_PIVOT_PITCH = 0.25;
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
 /** Seconds the F-35's gear takes to fold away (or come down). */
 const GEAR_TIME = 1.6;
 /** The F-35's exhaust: where the nozzle is (built-model metres) and the flame's length at full power. */
@@ -124,6 +129,9 @@ export class AircraftView {
   /** Burnt copies of the models' materials, shared by every wreck of that model. */
   private charred = new Map<THREE.Material, THREE.Material>();
   private e = new THREE.Euler(0, 0, 0, 'YXZ');
+  private e2 = new THREE.Euler(0, 0, 0, 'YXZ');
+  private pivot = new THREE.Vector3();
+  private lift = new THREE.Vector3();
   private glass = new Map<THREE.Material, THREE.Material>();
 
   constructor(
@@ -172,6 +180,14 @@ export class AircraftView {
       // Turned about the body box's centre, as the physics turns it.
       d.root.position.set(p.x, p.y + spec.centre, p.z);
       d.root.quaternion.setFromEuler(this.e.set(-p.pitch, p.yaw, -p.roll, 'YXZ'));
+      // The jet rotates for take-off (and lands nose up) on its main wheels, not about its middle: lifted by as much as
+      // the nose-up attitude would sink the wheels, so the main gear stays on the runway and the tail clears it.
+      if (model === VehicleModel.F35B && p.pitch < 0) {
+        const a = Math.max(-MAIN_GEAR_PIVOT_PITCH, p.pitch);
+        this.pivot.set(0, -spec.centre, MAIN_GEAR_Z).applyEuler(this.e2.set(-a, 0, 0, 'YXZ'));
+        this.lift.set(0, -spec.centre, MAIN_GEAR_Z).sub(this.pivot).applyAxisAngle(Y_AXIS, p.yaw);
+        d.root.position.add(this.lift);
+      }
       const rpm = p.wrecked ? 0 : power(p);
       d.rotors.forEach((r, i) => {
         d!.spin[i] = (d!.spin[i]! + dt * r.rev * Math.PI * 2 * rpm) % (Math.PI * 2);

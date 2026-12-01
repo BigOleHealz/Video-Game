@@ -215,7 +215,7 @@ export class Simulation {
   private leavesMoving = false;
 
   /** Where each spawned vehicle belongs (wrecks go back there), and what it is. */
-  readonly spawns = new Map<number, Pose & { model?: number }>();
+  readonly spawns = new Map<number, Pose & { model?: number; runway?: boolean }>();
   /** What a swimmer meets: the seawalls (through physics) and the hulls of boats afloat. */
   private water: SwimWorld = {
     physics: undefined as unknown as PhysicsWorld,
@@ -402,7 +402,7 @@ export class Simulation {
     (this.layout.aircraft ?? []).forEach((pose, i) => {
       const id = AIRCRAFT_ID_BASE + i;
       this.spawns.set(id, { ...pose, model: pose.model ?? 0 });
-      this.setVehicle(createAircraft(id, pose.x, pose.z, pose.yaw, pose.model ?? 0, this.physics.carGround(pose.x, pose.z).y));
+      this.setVehicle(createAircraft(id, pose.x, pose.z, pose.yaw, pose.model ?? 0, this.physics.carGround(pose.x, pose.z).y, pose.runway));
     });
     // The casino terrace's turntable supercars, where the layout has the resort quay.
     if (this.layout.lands.some((l) => l.name === PALMA_QUAY.name)) {
@@ -427,7 +427,7 @@ export class Simulation {
   respawnVehicle(id: number): VehicleState | undefined {
     const at = this.spawns.get(id);
     if (!at) return undefined;
-    if (at.model && isAircraft(at)) return createAircraft(id, at.x, at.z, at.yaw, at.model, this.physics.carGround(at.x, at.z).y);
+    if (at.model && isAircraft(at)) return createAircraft(id, at.x, at.z, at.yaw, at.model, this.physics.carGround(at.x, at.z).y, at.runway);
     return at.model && !isArmor(at) ? createBoat(id, at.x, at.z, at.yaw, at.model) : createLand(id, at);
   }
 
