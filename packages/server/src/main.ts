@@ -19,9 +19,10 @@ const startingHeat = Number(process.env.STARTING_HEAT ?? 0) || 0;
 const policeOn = process.env.POLICE_ON ? process.env.POLICE_ON === '1' : startingHeat > 0;
 // SPAWN=x,z[,yaw] starts players somewhere else (an e2e server that begins on the basketball court).
 const [sx, sz, syaw] = (process.env.SPAWN ?? '').split(',').map(Number);
-// CAR_AT=x,z,yaw parks one more car there (an e2e server that needs a car somewhere the layout has none).
-const [cx, cz, cyaw] = (process.env.CAR_AT ?? '').split(',').map(Number);
-const carAt = Number.isFinite(cx) && Number.isFinite(cz) && process.env.CAR_AT ? { x: cx!, z: cz!, yaw: Number.isFinite(cyaw) ? cyaw! : 0 } : undefined;
+// CAR_AT=x,z,yaw[,model] parks one more car there (an e2e server that needs a car somewhere the layout has none; a
+// VehicleModel, such as 6 for the tank, parks that instead).
+const [cx, cz, cyaw, cmodel] = (process.env.CAR_AT ?? '').split(',').map(Number);
+const carAt = Number.isFinite(cx) && Number.isFinite(cz) && process.env.CAR_AT ? { x: cx!, z: cz!, yaw: Number.isFinite(cyaw) ? cyaw! : 0, ...(Number.isFinite(cmodel) ? { model: cmodel! } : {}) } : undefined;
 // PED_AT=x,z[,yaw] stands one civilian at a fixed post there (the e2e ped-kill test shoots someone who stays put).
 const [px, pz, pyaw] = (process.env.PED_AT ?? '').split(',').map(Number);
 const pedAt = Number.isFinite(px) && Number.isFinite(pz) && process.env.PED_AT ? { x: px!, z: pz!, yaw: Number.isFinite(pyaw) ? pyaw! : 0 } : undefined;

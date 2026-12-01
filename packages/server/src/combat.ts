@@ -20,6 +20,7 @@ import {
   axlesCrossed,
   BODY_BUMP_MIN_SPEED,
   bumpOverBody,
+  DENT_FULL,
   dentRoof,
   dentVehicle,
   DENT_BLAST,
@@ -896,16 +897,37 @@ export class Combat {
   }
 
   /**
-   * A tank rolled onto a car: its roof is crushed flat and it's done for (on fire, it goes up as cars do). Whoever was
-   * at the wheel is killed. Credited to the tank's driver.
+   * A tank rolled onto a car: it's squashed flat (roof down to the sills, every panel caved in) and done for, but it
+   * doesn't burn or go up: there's nothing left to explode. Whoever was inside dies (a player at the wheel, or a
+   * traffic driver or police crew, who are never seen again). Already a wreck, it's only flattened. Credited to the
+   * tank's driver. Returns false if there was nothing to crush (armour, a boat, or flat already).
    */
-  crush(v: VehicleState, tick: number, attacker = 0): void {
-    if (v.wrecked || isArmor(v)) return;
-    dentRoof(v, 255);
+  crush(v: VehicleState, tick: number, attacker = 0): boolean {
+    if (v.crushed || isArmor(v) || isBoat(v) || isAircraft(v)) return false;
+    const whole = !v.wrecked;
+    v.crushed = true;
+    dentRoof(v, DENT_FULL);
     for (let z = 0; z < 4; z++) dentVehicle(v, Math.cos(z * Math.PI / 2), Math.sin(z * Math.PI / 2), 120);
-    if (v.driver) this.hurt(v.driver, MAX_HEALTH * 10, tick, attacker);
-    this.damageVehicle(v.id, VEHICLE_HEALTH, tick, attacker, 'crash');
-    v.speed = v.lateral = v.spin = 0;
+    // Squashed flat, not set alight: a burning car that's crushed never goes up.
+    this.burning.delete(v.id);
+    if (whole) {
+      const by = attacker || this.vehicleAttacker.get(v.id) || 0;
+      if (by && this.sim.players.has(by)) {
+        this.onCrime?.(by, 'wreck', tick);
+        if (v.occupant) this.onCrime?.(by, v.police ? 'officer' : 'defeat', tick);
+      }
+      if (v.driver) this.hurt(v.driver, MAX_HEALTH * 10, tick, attacker);
+      this.wrecks.set(v.id, tick);
+    }
+    this.vehicleAttacker.delete(v.id);
+    v.occupant = 0;
+    v.siren = false;
+    v.horn = false;
+    v.wrecked = true;
+    v.health = 0;
+    stopVehicle(v);
+    v.driver = 0;
+    return true;
   }
 
   /** A round that struck a car low by a wheel pops that tyre (boats and wrecks have none to pop). */
@@ -1262,6 +1284,7 @@ export class Combat {
       if (fresh) {
         delete fresh.dents;
         delete fresh.flats;
+        delete fresh.crushed;
       }
     }
   }

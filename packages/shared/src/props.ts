@@ -67,8 +67,6 @@ export interface PropKindSpec {
    * trunk takes the whole impact on a hand's width of bumper. Scales the crash's damage and dent (1 when missing).
    */
   wallHit?: number;
-  /** A vehicle that snaps trees (Simulation.snapsTrees, the tank) flattens it at this speed or more, whatever `minSpeed` says. */
-  crushSpeed?: number;
 }
 
 
@@ -271,7 +269,6 @@ export const PROP_KINDS: Readonly<Record<PropKind, PropKindSpec>> = {
     tip: 1,
     hinge: { minLean: 1.45, maxLean: 1.52, snap: Infinity },
     wallHit: 1.5,
-    crushSpeed: 1,
   },
 };
 

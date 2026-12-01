@@ -125,6 +125,10 @@ export class PhysicsWorld {
    */
   private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid; centre: number; road: boolean; lift: number }>();
   private boxByHandle = new Map<number, number>();
+  /** Cars crushed flat under a tank, by collider handle: a tank's box rolls over them; everything else still meets them. */
+  private flat = new Set<number>();
+  /** Vehicle boxes that roll over flattened cars (the tank), by vehicle id. */
+  private rollers = new Set<number>();
   private chunks = new Map<number, RAPIER.Collider>();
   private chunkData = new Map<number, Chunk>();
   private chunkByHandle = new Map<number, number>();
@@ -615,9 +619,25 @@ export class PhysicsWorld {
     const box = this.boxes.get(id);
     if (!box) return;
     this.boxByHandle.delete(box.collider.handle);
+    this.flat.delete(box.collider.handle);
+    this.rollers.delete(id);
     this.world.removeCollider(box.collider, false);
     this.boxes.delete(id);
     this.dirty = true;
+  }
+
+  /** Marks a car crushed flat (a tank's box passes over it) or whole again. */
+  setBoxFlat(id: number, flat: boolean): void {
+    const box = this.boxes.get(id);
+    if (!box || this.flat.has(box.collider.handle) === flat) return;
+    if (flat) this.flat.add(box.collider.handle);
+    else this.flat.delete(box.collider.handle);
+  }
+
+  /** Lets a vehicle's box roll over crushed cars (the tank: it climbs onto a car and flattens it). */
+  setBoxRoller(id: number, rolls: boolean): void {
+    if (rolls) this.rollers.add(id);
+    else this.rollers.delete(id);
   }
 
   /** Takes a box out of collision (a sinking wreck) or puts it back. */
@@ -712,7 +732,7 @@ export class PhysicsWorld {
         undefined,
         own,
         undefined,
-        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)),
+        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)) && !(this.flat.has(other.handle) && this.rollers.has(id)),
       );
       if (!hit) return null;
       // World.castShape gives normal1 on the hit collider, in world space: it faces back at us.
@@ -758,7 +778,7 @@ export class PhysicsWorld {
       const lz = b * e.z;
       const px = x + lx * c + lz * s;
       const pz = z - lx * s + lz * c;
-      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)));
+      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)) && !(this.flat.has(other.handle) && this.rollers.has(id)));
       if (!hit || !hit.isInside) continue;
       const dx = hit.point.x - px;
       const dz = hit.point.z - pz;
@@ -792,7 +812,7 @@ export class PhysicsWorld {
       undefined,
       own,
       undefined,
-      (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)),
+      (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)) && !(this.flat.has(other.handle) && this.rollers.has(id)),
     );
     return found !== null;
   }

@@ -41,6 +41,36 @@ const FLY_BUTTONS = { rise: Buttons.Rise, dive: Buttons.Dive, nozzle: Buttons.Sw
 export const BREAK_SPEED = 6;
 /** A tank breaks walls from this speed (m/s): it pushes through them at a crawl. */
 export const TANK_BREAK_SPEED = 1.2;
+/**
+ * A vehicle that snaps trees (the tank) knocks over any knockable prop it presses into at this speed (m/s) or more:
+ * any push at all, even its first tick of throttle from a standstill nose to the pole (about 0.1 m/s), puts a lamp
+ * post, a signal or a palm over in front of 60 t of steel.
+ */
+export const TANK_KNOCK_SPEED = 0.01;
+/** Share of its speed the tank keeps through a prop: next to its mass a pole or a palm is nothing. */
+export const TANK_KNOCK_KEEP = 0.97;
+
+/**
+ * The push the tank gives a prop: a car's knock, but never too soft to put it down. A pole on a hinge (a lamp, a
+ * signal, a meter, a palm) is driven over to its full lean at any speed, short of snapping off and flying (the tank
+ * leans on it, it doesn't hit it); anything loose is shoved off at least at a jog.
+ */
+export function tankPush(kind: PropKind, cvx: number, cvz: number, nx: number, nz: number, into: number): { vx: number; vz: number } {
+  const push = knockPush(kind, cvx, cvz, nx, nz, into);
+  const hinge = PROP_KINDS[kind].hinge;
+  // simulateBend leans a pole to min(maxLean, minLean + 0.1 per m/s of push).
+  const floor = hinge ? Math.min((hinge.maxLean - hinge.minLean) / 0.1, hinge.snap - 0.05) : TANK_SHOVE;
+  const s = Math.hypot(push.vx, push.vz);
+  if (s >= floor) return push;
+  // Along the push if it has one, else straight ahead of the tank.
+  let [dx, dz] = s > 1e-6 ? [push.vx / s, push.vz / s] : [-nx, -nz];
+  const n = Math.hypot(dx, dz) || 1;
+  dx /= n;
+  dz /= n;
+  return { vx: Math.round(dx * floor * 100) / 100, vz: Math.round(dz * floor * 100) / 100 };
+}
+/** The least push (m/s) the tank gives a loose prop (a bin, a bench, a chair). */
+const TANK_SHOVE = 3;
 
 /** A land vehicle parked at a pose: a car, or the Humvee or tank its pose names. */
 function createLand(id: number, pose: Pose & { model?: number }): VehicleState {
@@ -157,7 +187,7 @@ export class Simulation {
   };
 
   /**
-   * Whether a vehicle drives over trees, snapping them flat (PropKindSpec.crushSpeed) instead of stopping at them.
+   * Whether a vehicle drives through every knockable prop (palms, lamps, signals) at any speed (TANK_KNOCK_SPEED), knocking them flat instead of stopping at them.
    * The tank's CarSpec sets `snapsTrees`; a vehicle whose spec doesn't come from carSpec can be told here instead.
    */
   snapsTrees: (v: VehicleState) => boolean = (v) => carSpec(v).snapsTrees === true;
@@ -218,15 +248,15 @@ export class Simulation {
     const prop = this.props.props[hit.prop];
     if (!prop) return null;
     const spec = PROP_KINDS[prop.kind];
-    const min = spec.crushSpeed !== undefined && this.snapsTrees(v) ? spec.crushSpeed : spec.minSpeed;
-    if (incoming < min) return null;
-    const push = knockPush(prop.kind, vx, vz, hit.nx, hit.nz, incoming);
+    const tank = this.snapsTrees(v);
+    if (incoming < (tank ? Math.min(TANK_KNOCK_SPEED, spec.minSpeed) : spec.minSpeed)) return null;
+    const push = tank ? tankPush(prop.kind, vx, vz, hit.nx, hit.nz, incoming) : knockPush(prop.kind, vx, vz, hit.nx, hit.nz, incoming);
     const knock = { at: this.clock(), vx: push.vx, vz: push.vz };
     if (this.props.knock(prop.id, knock)) {
       this.physics.setPropStanding(prop.id, false);
       this.onKnock?.(prop.id, knock, v, incoming);
     }
-    return PROP_KINDS[prop.kind].keep;
+    return tank ? Math.max(spec.keep, TANK_KNOCK_KEEP) : spec.keep;
   };
 
   /**
@@ -320,12 +350,12 @@ export class Simulation {
   }
 
   /** One more car parked at `pose`, after the layout's (it respawns there like theirs). Returns its id. */
-  parkVehicle(pose: Pose): number {
+  parkVehicle(pose: Pose & { model?: number }): number {
     let id = 1;
     while (this.spawns.has(id)) id++;
     if (id >= BOAT_ID_BASE) throw new Error('no car ids left');
     this.spawns.set(id, pose);
-    this.setVehicle(createVehicle(id, pose.x, pose.z, pose.yaw));
+    this.setVehicle(createLand(id, pose));
     return id;
   }
 
@@ -363,6 +393,13 @@ export class Simulation {
     else this.physics.placeBox(v.id, v.x, v.z, v.yaw);
     // A wrecked boat is sinking: nothing bumps into it.
     if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked);
+    this.syncFlat(this.vehicles.get(v.id)!);
+  }
+
+  /** A tank rolls over cars crushed flat (its box passes over theirs); call after `crushed` changes. */
+  syncFlat(v: VehicleState): void {
+    this.physics.setBoxRoller(v.id, isTank(v));
+    this.physics.setBoxFlat(v.id, !!v.crushed);
   }
 
   /** Removes a vehicle (traffic leaving the map, a cleared wreck). Its driver, if any, is put out first. */
@@ -603,6 +640,7 @@ export class Simulation {
   stepUnoccupied(dt: number): void {
     for (const v of this.vehicles.values()) {
       if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked);
+      this.syncFlat(v);
       if (isAircraft(v)) {
         if (v.driver === 0 && aircraftActive(v)) stepAircraft(v, NO_PILOT, dt, false, this.physics, this.hooks, this.layout.bounds);
         continue;

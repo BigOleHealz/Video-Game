@@ -3,6 +3,7 @@ import {
   BOAT_ID_BASE,
   Buttons,
   CANNON_RELOAD_TICKS,
+  CHEETAH,
   CITY,
   CITY_WITH_BASE,
   createVehicle,
@@ -11,6 +12,7 @@ import {
   isHumvee,
   isTank,
   RocketKind,
+  TANK,
   VEHICLE_HEALTH,
   VehicleModel,
   type InputCommand,
@@ -118,6 +120,86 @@ describe('tank', () => {
     send({ moveZ: -1 }, 120);
     expect(room.sim.vehicles.get(901)!.health).toBe(0);
     expect(isDead(room.sim.players.get(victim.id)!)).toBe(true);
+  });
+
+  it('squashes a car flat without setting it alight, and drives on over it', () => {
+    const { room, tank, send } = inTank();
+    onRoad(room, tank, 30);
+    room.sim.setVehicle({ ...createVehicle(901, 2.5, 12, 0), y: room.sim.physics.carGround(2.5, 12).y, occupant: 3 });
+    const car = room.sim.vehicles.get(901)!;
+    const ejected: number[] = [];
+    const eject = room.peds.eject.bind(room.peds);
+    room.peds.eject = (...args) => {
+      ejected.push(args[3]);
+      return eject(...args);
+    };
+    let blasts = 0;
+    for (let i = 0; i < 150; i++) {
+      send({ moveZ: -1 });
+      blasts += room.combat.takeBlasts().length;
+    }
+    expect(car.crushed).toBe(true);
+    expect(car.wrecked).toBe(true);
+    // The traffic driver died inside: nobody climbed out.
+    expect(car.occupant).toBe(0);
+    expect(ejected).toEqual([]);
+    // It stayed where it was crushed (the tank didn't shove it up the road), and the tank is over it and past.
+    expect(Math.abs(car.z - 12)).toBeLessThan(1.5);
+    expect(tank.z).toBeLessThan(car.z - 2);
+    // On the wire for every client to draw flat.
+    expect(room.snapshotVehicles().find((v) => v.id === 901)!.crushed).toBe(true);
+    // It never burns and never goes up, however long it lies there.
+    for (let i = 0; i < 400; i++) {
+      send();
+      blasts += room.combat.takeBlasts().length;
+    }
+    expect(room.combat.burning.has(901)).toBe(false);
+    expect(blasts).toBe(0);
+  });
+
+  it('crushes a car at a crawl, and a burning car without it ever exploding', () => {
+    const { room, tank, send } = inTank();
+    onRoad(room, tank, 30);
+    room.sim.setVehicle({ ...createVehicle(901, 2.5, 21, 0), y: room.sim.physics.carGround(2.5, 21).y });
+    const car = room.sim.vehicles.get(901)!;
+    // Set alight first: it would go up in a few seconds.
+    room.combat.damageVehicle(901, VEHICLE_HEALTH, room.tick);
+    expect(room.combat.burning.has(901)).toBe(true);
+    let fastest = 0;
+    for (let i = 0; i < 150 && !car.crushed; i++) {
+      send({ moveZ: -0.15 });
+      fastest = Math.max(fastest, Math.abs(tank.speed));
+    }
+    expect(car.crushed).toBe(true);
+    expect(fastest).toBeLessThan(2);
+    expect(room.combat.burning.has(901)).toBe(false);
+    send({}, 300);
+    expect(car.wrecked).toBe(true);
+  });
+
+  // Regression (as with lamp posts): stopped against a car, the tank's first tick of throttle closed at under 0.1 m/s,
+  // below the crush speed, so the car held it off for good.
+  it('crushes a car it has stopped against, from a standstill', () => {
+    const { room, tank, send } = inTank();
+    onRoad(room, tank, 30);
+    // Nose to the car's boot: the tank's half length plus the car's, and a hair.
+    const z = 30 - TANK.halfLength - CHEETAH.halfLength - 0.02;
+    room.sim.setVehicle({ ...createVehicle(901, 2.5, z, 0), y: room.sim.physics.carGround(2.5, z).y });
+    const car = room.sim.vehicles.get(901)!;
+    send({}, 5);
+    expect(car.crushed).toBeFalsy();
+    send({ moveZ: -1 }, 20);
+    expect(car.crushed).toBe(true);
+  });
+
+  it('flattens a burnt-out wreck it rolls onto', () => {
+    const { room, tank, send } = inTank();
+    onRoad(room, tank, 30);
+    room.sim.setVehicle({ ...createVehicle(901, 2.5, 12, 0), y: room.sim.physics.carGround(2.5, 12).y, wrecked: true, health: 0 });
+    const car = room.sim.vehicles.get(901)!;
+    send({ moveZ: -1 }, 150);
+    expect(car.crushed).toBe(true);
+    expect(tank.z).toBeLessThan(car.z - 2);
   });
 });
 

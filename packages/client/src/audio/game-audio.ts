@@ -113,7 +113,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower'];
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush', 'tank-crush', 'engine-tank'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -163,7 +163,7 @@ export class GameAudio {
   private active = 0;
   private counter = 0;
   private disposed = false;
-  private health = new Map<number, { health: number; speed: number; acc: number; cool: number }>();
+  private health = new Map<number, { health: number; speed: number; acc: number; cool: number; crushed: boolean }>();
   private played: Record<string, number> = {};
   private unlockEvents = ['pointerup', 'touchend', 'click', 'keydown'] as const;
   private onGesture = (): void => this.unlock();
@@ -523,6 +523,18 @@ export class GameAudio {
     this.play('metal-hit', at, PROFILES.impact, { level: 0.2 + 0.3 * hard, rate: 0.8 });
   }
 
+  /**
+   * A car crushed flat under a tank: a real tank crushing a car (the long crunch and groan), a close metal smash over
+   * its start (the roof and pillars folding), and the windows bursting.
+   */
+  carCrush(at: { x: number; y?: number; z: number }): void {
+    if (!this.listener) return;
+    this.play('tank-crush', at, PROFILES.impact, { level: 1.3 });
+    this.play('car-crush', at, PROFILES.impact, { level: 1.0, rate: 0.82 });
+    this.play('metal-hit', at, PROFILES.impact, { level: 0.45, rate: 0.5, after: 0.12 });
+    this.play('plate-glass', at, PROFILES.impact, { level: 0.7, rate: 1.1, after: 0.06 });
+  }
+
   /** A tyre shot out: a sharp bang and the rim's clank. No dedicated recording yet; a sped-up blast is the stand-in. */
   tyrePop(at: { x: number; y?: number; z: number }): void {
     if (!this.listener) return;
@@ -613,7 +625,7 @@ export class GameAudio {
       if (v.health === undefined) continue;
       seen.add(c.id);
       const prev = this.health.get(c.id);
-      const state = prev ?? { health: v.health, speed: Math.abs(c.speed), acc: 0, cool: 0 };
+      const state = prev ?? { health: v.health, speed: Math.abs(c.speed), acc: 0, cool: 0, crushed: !!c.crushed };
       state.cool = Math.max(0, state.cool - frame.dt);
       const drop = state.health - v.health;
       if (drop > 0 && !c.wrecked) state.acc += drop;
@@ -623,6 +635,9 @@ export class GameAudio {
         state.acc = 0;
         state.cool = 0.3;
       }
+      // Seen whole and now flat: a tank just rolled onto it.
+      if (c.crushed && !state.crushed) this.carCrush(c);
+      state.crushed = !!c.crushed;
       state.health = v.health;
       state.speed = Math.abs(c.speed);
       this.health.set(c.id, state);
