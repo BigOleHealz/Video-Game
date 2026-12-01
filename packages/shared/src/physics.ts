@@ -221,7 +221,11 @@ export class PhysicsWorld {
     }
     // The casino's pocket room, south of the map: floor, walls and the blackjack table.
     // The hero towers' pocket rooms beside it: a lobby and floors each.
-    for (const b of [...CASINO_STATICS, ...FORECOURT_STATICS, ...GARDEN_STATICS, ...TOWER_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    for (const b of [...CASINO_STATICS, ...FORECOURT_STATICS, ...GARDEN_STATICS, ...TOWER_STATICS]) {
+      const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z);
+      if (b.ry) desc.setRotation({ x: 0, y: Math.sin(b.ry / 2), z: 0, w: Math.cos(b.ry / 2) });
+      this.world.createCollider(desc);
+    }
     // Lantern Point's walk-in mansions (where the layout has them): walls, glass, slabs, columns and furniture.
     for (const house of housesIn(layout.buildings)) for (const b of houseStatics(house)) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The bank's pocket room beside it, and its vault door (shut until the vault opens).
