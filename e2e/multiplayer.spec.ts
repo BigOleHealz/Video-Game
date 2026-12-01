@@ -9,6 +9,8 @@ interface GameDebug {
   backend: string;
   self: { x: number; z: number } | null;
   remotes: { id: number; x: number; z: number }[];
+  hour: number;
+  dayClock: { length: number; start: number } | null;
   press(code: string, down: boolean): void;
 }
 
@@ -20,6 +22,23 @@ async function join(page: Page, server?: string): Promise<number> {
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
   return game(page, (g) => g.playerId);
 }
+
+test('two players in a room share one time of day from the room clock', async ({ browser }) => {
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  await join(a);
+  await b.waitForTimeout(1500);
+  await join(b);
+  const [clockA, clockB] = [await game(a, (g) => g.dayClock), await game(b, (g) => g.dayClock)];
+  expect(clockA).not.toBeNull();
+  expect(clockB).toEqual(clockA);
+  // Read the hours back to back: they follow the same server tick, so they differ only by the gap between the reads.
+  const hourA = await game(a, (g) => g.hour);
+  const hourB = await game(b, (g) => g.hour);
+  const gap = Math.abs(hourA - hourB);
+  const perSecond = 24 / clockA!.length;
+  expect(Math.min(gap, 24 - gap)).toBeLessThan(perSecond * 2);
+});
 
 test('two players see each other move, with no snapback for the mover', async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();

@@ -33,8 +33,13 @@ const positive = (value: string | undefined): number | undefined => (value && Nu
 const roomCapacity = positive(process.env.ROOM_CAPACITY);
 const maxRooms = positive(process.env.MAX_ROOMS);
 const roomName = process.env.ROOM_NAME || undefined;
+// Time of day: DAY_MINUTES real minutes per in-game day (0 stops it), DAY_START_HOUR pins where every room starts.
+const dayMinutes = process.env.DAY_MINUTES === undefined ? undefined : Number(process.env.DAY_MINUTES);
+const dayLength = dayMinutes !== undefined && Number.isFinite(dayMinutes) && dayMinutes >= 0 ? dayMinutes * 60 : undefined;
+const dayStart = process.env.DAY_START_HOUR === undefined ? undefined : Number(process.env.DAY_START_HOUR);
+const dayStartHour = dayStart !== undefined && Number.isFinite(dayStart) ? dayStart : undefined;
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

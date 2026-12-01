@@ -2,6 +2,18 @@ import * as THREE from 'three/webgpu';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import type { QualityProfile } from './quality';
 import { enableShadowProxies } from './shadow-casters';
+import { addNightSky, type NightSkyUniforms } from './night-sky';
+import { duskOf, goldenOf, nightOf, sunAngles } from './daylight';
+
+/** Moonlight at full night (the directional light, cool). */
+const MOON_INTENSITY = 0.38;
+/** Extra image light from the night dome, and the hemisphere fill, at full night. */
+const NIGHT_ENV = 0.7;
+const NIGHT_HEMI = 0.15;
+/** How far the exposure opens at full night (on top of the day's 0.75). */
+const NIGHT_EXPOSURE = 0.4;
+/** How much of the sky's image light is cut at the height of the golden hour. */
+const GOLDEN_ENV_CUT = 0.45;
 
 /**
  * M0 test world: a sky driven by the time of day, a sun with soft shadows,
@@ -21,6 +33,12 @@ export class World {
   private envHour = -1;
   /** 0 by day, 1 at full dark. Street lamps and window lights follow it. */
   night = 0;
+  /** 0 outside dusk and dawn, 1 at the height of the afterglow (sun just under the horizon). */
+  dusk = 0;
+  /** 0 by day and night, 1 in the golden hour (low sun, still up). */
+  golden = 0;
+  private nightSky: NightSkyUniforms;
+  private moonDirection = new THREE.Vector3(0, 1, 0);
   /** In a pocket interior (the casino): the room lights itself, so no sun, sky light or night exposure gets in. */
   private indoors = false;
   private hour = 12;
@@ -32,6 +50,7 @@ export class World {
     this.sky.scale.setScalar(4500);
     this.sky.turbidity.value = 6;
     this.sky.rayleigh.value = 1.6;
+    this.nightSky = addNightSky(this.sky);
     this.scene.add(this.sky);
 
     this.sun.castShadow = true;
@@ -61,30 +80,44 @@ export class World {
   /** hour: 0..24. Moves the sun, sets light colour and strength, and refreshes image lighting when it has changed enough. */
   setTimeOfDay(hour: number): void {
     this.hour = hour;
-    // Sun rises at 6, peaks at 13, sets at 20 (Miami-ish).
-    const dayAngle = ((hour - 6) / 14) * Math.PI;
-    const elevation = Math.sin(dayAngle) * 1.25;
-    const azimuth = Math.PI * 0.75 - ((hour - 6) / 14) * Math.PI;
+    const { elevation, azimuth } = sunAngles(hour);
     this.sunDirection.setFromSphericalCoords(1, Math.PI / 2 - elevation, azimuth);
     this.sky.sunPosition.value.copy(this.sunDirection);
+    // A full moon, opposite the sun: it rises as the sun sets and stands about 55 degrees up at midnight.
+    this.moonDirection.copy(this.sunDirection).negate();
+    this.nightSky.sunDir.value.copy(this.sunDirection);
+    this.nightSky.moonDir.value.copy(this.moonDirection);
     const up = Math.max(0, this.sunDirection.y);
-    const t = Math.min(1, Math.max(0, (this.sunDirection.y + 0.05) / 0.2));
-    this.night = 1 - t * t * (3 - 2 * t);
+    this.night = nightOf(this.sunDirection.y);
+    this.dusk = duskOf(this.sunDirection.y);
+    this.nightSky.night.value = this.night;
+    this.nightSky.dusk.value = this.dusk;
+    // Golden hour: the low sun warms to amber, and the hazy glow round it (Mie scattering) is thinned, or the sky it
+    // bakes into the image light flooded every shaded wall facing the sun near-white.
+    const golden = goldenOf(this.sunDirection.y);
+    this.golden = golden;
+    this.sky.mieCoefficient.value = 0.005 - 0.0025 * golden;
     if (this.sunDirection.y > -0.02) {
       this.sun.intensity = 3.2 * Math.min(1, up * 3);
-      this.sun.color.setHSL(0.09 + 0.04 * Math.min(1, up * 2), 0.8, 0.5 + 0.45 * Math.min(1, up * 2));
+      this.sun.color.setHSL(0.09 + 0.04 * Math.min(1, up * 2) - 0.03 * golden, 0.8 + 0.1 * golden, 0.5 + 0.45 * Math.min(1, up * 2) - 0.16 * golden);
     } else {
-      // Moonlight: the same shadowed light, cool and dim, from high in the opposite sky.
-      this.sunDirection.set(-this.sunDirection.x, 0.8, -this.sunDirection.z).normalize();
-      this.sun.intensity = 0.25 * this.night;
-      this.sun.color.setHSL(0.6, 0.35, 0.75);
+      // Moonlight: the same shadowed light, cool and dim, from the moon (never lower than about 20 degrees, so its
+      // shadows don't run the length of the street while it rises).
+      this.sunDirection.copy(this.moonDirection);
+      this.sunDirection.y = Math.max(this.sunDirection.y, 0.36);
+      this.sunDirection.normalize();
+      this.sun.intensity = MOON_INTENSITY * this.night;
+      this.sun.color.setHSL(0.6, 0.45, 0.78);
     }
-    // The physical sky is very bright as an environment; scale it so the sun stays the key light.
-    this.scene.environmentIntensity = 0.04 + 0.22 * Math.min(1, up * 2.5);
-    this.hemi.intensity = 0.04 + 0.06 * this.night;
-    this.hemi.color.setHSL(0.6, 0.5, 0.7);
+    // The physical sky is very bright as an environment; scale it so the sun stays the key light. At night the baked
+    // sky is the dim blue dome (night-sky.ts), so it's opened up to give the shade a cool fill instead of black.
+    this.scene.environmentIntensity = 0.04 + 0.22 * Math.min(1, up * 2.5) * (1 - GOLDEN_ENV_CUT * golden) + NIGHT_ENV * this.night;
+    // Sky fill: pale blue by day; by night a moonlit blue that keeps faces and streets readable away from the lamps.
+    this.hemi.intensity = 0.04 + NIGHT_HEMI * this.night;
+    this.hemi.color.setHSL(0.6, 0.5 + 0.1 * this.night, 0.7 - 0.08 * this.night);
+    this.hemi.groundColor.setHSL(0.08 - 0.02 * this.night, 0.25, 0.32 - 0.12 * this.night);
     // Open the exposure at night, as an eye or a camera would.
-    this.renderer.toneMappingExposure = 0.75 + 0.35 * this.night;
+    this.renderer.toneMappingExposure = 0.75 + NIGHT_EXPOSURE * this.night;
     if (this.indoors) {
       this.sun.intensity = 0;
       this.scene.environmentIntensity = this.interiorEnv ? this.interiorIntensity : 0.03;
@@ -127,6 +160,11 @@ export class World {
     this.interiorIntensity = intensity;
     if (!texture && this.envTarget) this.scene.environment = this.envTarget.texture;
     this.setTimeOfDay(this.hour);
+  }
+
+  /** The direction toward the moon, unit length. */
+  get moonDir(): THREE.Vector3 {
+    return this.moonDirection;
   }
 
   /** The direction toward the sun (or where it would be), unit length. */
