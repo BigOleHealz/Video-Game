@@ -7,6 +7,12 @@ import {
   CITY,
   CITY_WITH_BASE,
   createVehicle,
+  Crush,
+  CRUSH_CELLS,
+  crushLevel,
+  Dent,
+  DENT_FULL,
+  shatteredMask,
   initPhysics,
   isDead,
   isHumvee,
@@ -154,6 +160,31 @@ describe('tank', () => {
       blasts += room.combat.takeBlasts().length;
     }
     expect(room.combat.burning.has(901)).toBe(false);
+    expect(blasts).toBe(0);
+  });
+
+  it('crushes a car it crosses side on in two track strips with the roof caved between, bursting tyres and glass', () => {
+    const { room, tank, send } = inTank();
+    onRoad(room, tank, 30);
+    // Parked across the tank's path (facing +X), its middle on the tank's centreline.
+    room.sim.setVehicle({ ...createVehicle(902, 2.5, 18, Math.PI / 2), y: room.sim.physics.carGround(2.5, 18).y });
+    const car = room.sim.vehicles.get(902)!;
+    let blasts = 0;
+    for (let i = 0; i < 150; i++) {
+      send({ moveZ: -1 });
+      blasts += room.combat.takeBlasts().length;
+    }
+    expect(car.crushed).toBe(true);
+    expect(tank.z).toBeLessThan(car.z - 2);
+    const levels = Array.from({ length: CRUSH_CELLS }, (_, i) => crushLevel(car.crush, i));
+    expect(levels).toContain(Crush.Track);
+    expect(levels).toContain(Crush.Belly);
+    // The tyres under the tracks burst; the glass over the cabin is gone.
+    expect(car.flats).toBeTruthy();
+    expect(shatteredMask(car.glass)).not.toBe(0);
+    // No more old-style uniform crumple: the dents are where it was hit, not every side caved in.
+    expect(car.dents?.[Dent.Roof] ?? 0).toBeLessThan(DENT_FULL);
+    expect(room.snapshotVehicles().find((v) => v.id === 902)!.crush).toBe(car.crush);
     expect(blasts).toBe(0);
   });
 
