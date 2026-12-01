@@ -34,7 +34,7 @@ export function controlsFor(kind: AircraftKind, hover = false): ControlsCard {
         ['W / S', 'Throttle up / down (S at idle brakes on the runway)'],
         ['Mouse', 'Steer: moves left/right and up/down (climb and dive)'],
         ['Q', 'Switch hover (nozzle down) and wing flight'],
-        ['Space / C', 'Climb / descend (on the runway, Space lifts the nose)'],
+        ['Space / Shift', 'Climb / descend (on the runway, Space lifts the nose)'],
         ['R', 'Landing gear up / down'],
         ['LMB', 'Fire cannon (hold)'],
         ['RMB', 'Fire missile. Keep the crosshair on a target about a second to lock it'],
@@ -50,7 +50,7 @@ export function controlsFor(kind: AircraftKind, hover = false): ControlsCard {
     ['A / D', 'Slide left / right'],
     ['Mouse', 'Turn the nose'],
     ['Space', 'Climb'],
-    ['C', 'Descend'],
+    ['Shift', 'Descend'],
   ];
   if (kind === 'blackhawk') {
     return { title: 'BLACK HAWK', rows: [...base, FLARE_ROW, ['E', 'Leave']], weapons: [FLARES], note: 'This helicopter carries no weapons, only flares.' };

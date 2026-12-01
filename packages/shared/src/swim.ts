@@ -331,7 +331,8 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   if (air === 0) surfacing = true;
 
   // Horizontal: like walking, but slower to respond.
-  const speed = input.buttons & Buttons.Sprint ? SWIM_SPRINT : SWIM_SPEED;
+  // Shift is also the dive key (Dive and Sprint arrive together), so a sprint stroke needs Sprint without Dive.
+  const speed = input.buttons & Buttons.Sprint && !(input.buttons & Buttons.Dive) ? SWIM_SPRINT : SWIM_SPEED;
   const blend = 1 - Math.exp(-SWIM_ACCELERATION * dt);
   const vx = p.vx + (s.dx * s.amount * speed - p.vx) * blend;
   const vz = p.vz + (s.dz * s.amount * speed - p.vz) * blend;

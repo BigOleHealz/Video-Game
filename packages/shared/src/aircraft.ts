@@ -50,6 +50,8 @@ export interface AircraftSpec {
   halfHeight: number;
   halfLength: number;
   centre: number;
+  /** Half width (m) of the part of the body people can't walk through, when it is narrower than the box (the jet's wings). */
+  walkHalfWidth?: number;
   /** Mass (kg), for cars that run into it on the ground. */
   mass: number;
   /** Main rotor radius and its height over the origin (helicopters). */
@@ -147,6 +149,8 @@ export const F35B: AircraftSpec = {
   halfHeight: 1.15,
   halfLength: 7.8,
   centre: 2.25,
+  // The fuselage and the gear's track: people walk up to it and under the wings.
+  walkHalfWidth: 1.7,
   mass: 14700,
   rotorRadius: 0,
   rotorY: 0,
