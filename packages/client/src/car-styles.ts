@@ -29,6 +29,20 @@ export interface CarStyle {
   cabin: { wheel: THREE.Vector3; spread: number; floor: number; pedals: number; recline: number; roof: number };
   /** Relative share of traffic. */
   share: number;
+  /**
+   * The driver's (left front) door, in the fitted car frame: its front seam (the hinge line) and rear edge along the car,
+   * and its sill and top (the window frame) heights. Measured off side views of each fitted model; the door swings open
+   * about its front seam for a carjack.
+   */
+  door: CarDoor;
+}
+
+/** A door's outline on the car's side (see CarStyle.door). */
+export interface CarDoor {
+  front: number;
+  rear: number;
+  sill: number;
+  top: number;
 }
 
 /** The scanned supercar: the layout's own car, police cruisers, and now and then a car in traffic. */
@@ -43,6 +57,8 @@ export const CHEETAH_STYLE: CarStyle = {
   seat: new THREE.Vector3(-0.37, 0.29, -0.22),
   cabin: { wheel: new THREE.Vector3(-0.37, 0.6, -0.54), spread: 0.15, floor: 0.18, pedals: -1.2, recline: 0.58, roof: 1.04 },
   share: 1,
+  // The scan's door seam slants back under the mirror; the cut is square, just behind the front wheel's arch.
+  door: { front: -0.8, rear: 0.4, sill: 0.36, top: 1.03 },
 };
 
 const GLASS = 'UCB_GLASS_CLEAN';
@@ -56,11 +72,11 @@ const GLASS = 'UCB_GLASS_CLEAN';
  */
 export const STYLES: readonly CarStyle[] = [
   CHEETAH_STYLE,
-  { id: 'sedan', model: 'traffic-sedan', body: ['Negotiator80_Bodymat'], glass: ['UCB_Lights_and_Glass_Transperent'], repaint: true, seat: new THREE.Vector3(-0.33, 0.51, -0.07), cabin: { wheel: new THREE.Vector3(-0.33, 0.775, -0.365), spread: 0.12, floor: 0.3, pedals: -0.84, recline: 0.4, roof: 1.25 }, share: 4 },
-  { id: 'wagon', model: 'traffic-wagon', body: ['Body'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.31, 0.51, -0.07), cabin: { wheel: new THREE.Vector3(-0.31, 0.775, -0.35), spread: 0.12, floor: 0.31, pedals: -0.86, recline: 0.4, roof: 1.21 }, share: 3 },
-  { id: 'compact', model: 'traffic-compact', body: ['Bodycolor'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.35, 0.55, -0.13), cabin: { wheel: new THREE.Vector3(-0.35, 0.8, -0.42), spread: 0.12, floor: 0.33, pedals: -0.87, recline: 0.38, roof: 1.35 }, share: 3 },
-  { id: 'pickup', model: 'traffic-pickup', body: ['krmlghtbdy85_body'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.34, 0.71, -0.29), cabin: { wheel: new THREE.Vector3(-0.36, 1.03, -0.58), spread: 0.12, floor: 0.5, pedals: -0.96, recline: 0.35, roof: 1.527 }, share: 2 },
-  { id: 'taxi', model: 'traffic-taxi', body: ['Taxi_old_bodycolour'], glass: [GLASS], repaint: false, seat: new THREE.Vector3(-0.31, 0.67, -0.35), cabin: { wheel: new THREE.Vector3(-0.31, 0.92, -0.57), spread: 0.12, floor: 0.31, pedals: -1.0, recline: 0.38, roof: 1.434 }, share: 1 },
+  { id: 'sedan', model: 'traffic-sedan', body: ['Negotiator80_Bodymat'], glass: ['UCB_Lights_and_Glass_Transperent'], repaint: true, seat: new THREE.Vector3(-0.33, 0.51, -0.07), cabin: { wheel: new THREE.Vector3(-0.33, 0.775, -0.365), spread: 0.12, floor: 0.3, pedals: -0.84, recline: 0.4, roof: 1.25 }, share: 4, door: { front: -0.74, rear: 0.02, sill: 0.27, top: 1.18 } },
+  { id: 'wagon', model: 'traffic-wagon', body: ['Body'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.31, 0.51, -0.07), cabin: { wheel: new THREE.Vector3(-0.31, 0.775, -0.35), spread: 0.12, floor: 0.31, pedals: -0.86, recline: 0.4, roof: 1.21 }, share: 3, door: { front: -0.72, rear: 0.03, sill: 0.3, top: 1.16 } },
+  { id: 'compact', model: 'traffic-compact', body: ['Bodycolor'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.35, 0.55, -0.13), cabin: { wheel: new THREE.Vector3(-0.35, 0.8, -0.42), spread: 0.12, floor: 0.33, pedals: -0.87, recline: 0.38, roof: 1.35 }, share: 3, door: { front: -0.84, rear: 0.21, sill: 0.3, top: 1.33 } },
+  { id: 'pickup', model: 'traffic-pickup', body: ['krmlghtbdy85_body'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.34, 0.71, -0.29), cabin: { wheel: new THREE.Vector3(-0.36, 1.03, -0.58), spread: 0.12, floor: 0.5, pedals: -0.96, recline: 0.35, roof: 1.527 }, share: 2, door: { front: -0.92, rear: 0.03, sill: 0.45, top: 1.48 } },
+  { id: 'taxi', model: 'traffic-taxi', body: ['Taxi_old_bodycolour'], glass: [GLASS], repaint: false, seat: new THREE.Vector3(-0.31, 0.67, -0.35), cabin: { wheel: new THREE.Vector3(-0.31, 0.92, -0.57), spread: 0.12, floor: 0.31, pedals: -1.0, recline: 0.38, roof: 1.434 }, share: 1, door: { front: -0.83, rear: -0.01, sill: 0.3, top: 1.31 } },
 ];
 
 /**
@@ -78,6 +94,7 @@ export const POLICE_STYLE: CarStyle = {
   seat: new THREE.Vector3(0.33, 0.51, -0.09),
   cabin: { wheel: new THREE.Vector3(0.33, 0.77, -0.4), spread: 0.12, floor: 0.31, pedals: -0.86, recline: 0.4, roof: 1.188 },
   share: 0,
+  door: { front: -0.74, rear: 0.04, sill: 0.32, top: 1.2 },
 };
 
 const fits = new WeakMap<CarStyle, DriverFit>();

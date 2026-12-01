@@ -16,6 +16,7 @@ export * from './drive-by';
 export * from './tyres';
 export * from './runover';
 export * from './sim';
+export * from './carjack';
 export * from './destruction';
 export * from './glass';
 export * from './car-glass';
