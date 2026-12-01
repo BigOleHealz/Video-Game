@@ -14,7 +14,7 @@ import {
   Pane,
   POLICE_LOOK,
   paneLevel,
-  SEATED_HEAD,
+  driverHead,
   SEATED_TORSO,
   SHATTERED,
   VEHICLE_HEALTH,
@@ -69,7 +69,7 @@ function scene(side = -7) {
   const cabin = carCabin(v);
   const head = () => {
     const c = carCabin(room.sim.vehicles.get(1)!);
-    return inCar(c.seat[0] + SEATED_HEAD[0], c.seat[1] + SEATED_HEAD[1], c.seat[2] + SEATED_HEAD[2]);
+    return inCar(...driverHead(c));
   };
   const chest = () => inCar(cabin.seat[0] + SEATED_TORSO[1]![0], cabin.seat[1] + SEATED_TORSO[1]![1], cabin.seat[2] + SEATED_TORSO[1]![2]);
   /** One round from A at a world point, with the sidearm. */
@@ -273,7 +273,7 @@ describe('shooting people on boats', () => {
     const rider = boatRider(v);
     const head = () => {
       const u = room.sim.vehicles.get(v.id)!;
-      const h = rider.kind === 'stand' ? [0, 1.62, 0] : rider.kind === 'straddle' ? [0, 0.66, -0.14] : SEATED_HEAD;
+      const h = rider.kind === 'stand' ? [0, 1.62, 0] : rider.kind === 'straddle' ? [0, 0.66, -0.14] : [0, 0.64, 0.2];
       return fromCarFrame(u, rider.at[0] + h[0]!, rider.at[1] + h[1]!, rider.at[2] + h[2]!);
     };
     /** The rider's upper chest. */

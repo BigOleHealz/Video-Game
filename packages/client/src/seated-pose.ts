@@ -9,13 +9,52 @@ import { solveElbow } from './weapons';
  * Every measurement is in the body's own frame: it faces -Z with its feet at y = 0, as the avatars do.
  */
 
-/** Seat recline from upright, rad. Sports seats lie well back; it keeps heads under a low roof. */
+/** Seat recline from upright for a low sports seat, rad (the default fit's). It keeps heads under a low roof. */
 const RECLINE = 0.58;
-/** Wheel centre from the hip joint, m: forward (-Z) and up. */
+/** Wheel centre from the hip joint in the default fit, m: forward (-Z) and up. */
 const WHEEL_FORWARD = 0.42;
 const WHEEL_UP = 0.33;
-/** Half the spread of the hands on the rim (ten and two). */
+/** Half the spread of the hands on the rim (ten and two) in the default fit. */
 const HAND_SPREAD = 0.19;
+/** An ankle joint's height over the sole, m. */
+const ANKLE = 0.09;
+/** How far an ankle stays behind the toe board: the foot ahead of it, on the pedal, m. */
+const FOOT = 0.12;
+/** How straight a seated leg reaches for the pedals: the hip-to-ankle distance as a share of the whole leg. */
+const LEG_REACH = 0.9;
+
+/**
+ * Where a driver sits and what they reach for, in the vehicle's frame (forward -Z, y up): measured from each car's
+ * seat, steering wheel and footwell (car-styles.ts).
+ */
+export interface DriverFit {
+  /** The hip joint (pelvis bone): 6 to 8 cm over the cushion (sitting into it) and 12 cm ahead of the seatback. */
+  hip: THREE.Vector3;
+  /** The middle of the steering wheel. */
+  wheel: THREE.Vector3;
+  /** Half the spread of the hands on the rim. */
+  spread: number;
+  /** The footwell floor's height, where the heels rest. */
+  floor: number;
+  /** Where the toe board meets the floor, along the car: the feet reach no further forward. */
+  pedals: number;
+  /** The trunk's recline from upright, rad: about the seatback's. */
+  recline: number;
+  /** The headliner's height over the seat (the roof's underside), if measured: the head stays under it. */
+  roof?: number;
+}
+
+/** The fit of a seat measured only by its hip point: the wheel, floor and pedals at a low sports car's distances from it. */
+export function defaultFit(hip: THREE.Vector3): DriverFit {
+  return {
+    hip,
+    wheel: new THREE.Vector3(hip.x, hip.y + WHEEL_UP, hip.z - WHEEL_FORWARD),
+    spread: HAND_SPREAD,
+    floor: hip.y - 0.31,
+    pedals: hip.z - 1.0,
+    recline: RECLINE,
+  };
+}
 
 const tmp = {
   s: new THREE.Vector3(),
@@ -64,21 +103,50 @@ export function leanSpine(bone: THREE.Object3D, axis: THREE.Vector3, angle: numb
 const pos = (o: THREE.Object3D): THREE.Vector3 => o.getWorldPosition(new THREE.Vector3());
 
 /**
- * Poses `model` (at the origin, unrotated) seated at the wheel. Returns the hip joint's position
- * in the model's frame: the point to put on the car's seat. Null when the rig lacks the bones.
+ * Where a seated driver's ankle goes, in the vehicle's frame: the heel on the footwell floor, the leg reaching
+ * comfortably forward from the hip (on side -1 left or 1 right) but never past the toe board, where the knee must rise
+ * instead. `length` is the whole leg's, hip joint to ankle.
  */
-export function seatBody(model: THREE.Object3D): THREE.Vector3 | null {
+export function seatedAnkle(hip: THREE.Vector3, side: number, length: number, floor: number, pedals: number, out = new THREE.Vector3()): THREE.Vector3 {
+  const drop = Math.max(0, hip.y - (floor + ANKLE));
+  const reach = Math.sqrt(Math.max(0.0025, (LEG_REACH * length) ** 2 - drop * drop));
+  return out.set(hip.x + side * 0.12, floor + ANKLE, Math.max(hip.z - reach, pedals + FOOT));
+}
+
+/** The bones every seated pose turns, by name, with the bind rotation each starts from. */
+function restPose(model: THREE.Object3D): void {
+  let bind = model.userData.bindPose as [THREE.Object3D, THREE.Quaternion][] | undefined;
+  if (!bind) {
+    bind = [];
+    model.traverse((o) => { if (o.name.startsWith('Bip01')) bind!.push([o, o.quaternion.clone()]); });
+    model.userData.bindPose = bind;
+  }
+  for (const [bone, q] of bind) bone.quaternion.copy(q);
+  model.userData.lean = 0;
+  model.updateMatrixWorld(true);
+}
+
+/**
+ * Poses `model` (at the origin, unrotated, unscaled) at the controls of the seat `fit` describes: the trunk reclined
+ * against the seatback, the feet on the footwell floor short of the toe board (the knees rising if the pedals are
+ * near), hands at ten and two on the wheel. The body will be drawn at `scale`, so the reach is measured at that size.
+ * Starts from the bind pose each time, so a body can be posed again for another car. Returns the hip joint's position
+ * in the model's frame: the point to put on the seat. Null when the rig lacks the bones.
+ */
+export function seatBody(model: THREE.Object3D, fit: DriverFit = defaultFit(new THREE.Vector3()), scale = 1): THREE.Vector3 | null {
   const get = (name: string): THREE.Object3D | undefined => model.getObjectByName(name) ?? model.getObjectByName(name.replace(/_/g, ' '));
   const pelvis = get('Bip01_Pelvis');
   const spine = get('Bip01_Spine');
   const head = get('Bip01_Head');
   if (!pelvis || !spine || !head) return null;
-  model.updateMatrixWorld(true);
-  const X = new THREE.Vector3(1, 0, 0);
-  // Recline the whole body from the spine up, then look back up the road.
-  turnBone(spine, X, RECLINE);
-  turnBone(head, X, -RECLINE * 0.75);
+  restPose(model);
+  // Recline the whole body from the spine up, then look back up the road. The legs are aimed afresh below.
+  const X = sideAxis(model);
+  turnBone(spine, X, fit.recline);
+  turnBone(head, X, -fit.recline * 0.75);
   const hip = pos(pelvis);
+  // A point in the car's frame, in the model's (the model's hip on the seat's).
+  const inModel = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z).sub(fit.hip).divideScalar(scale).add(hip);
   for (const side of ['L', 'R'] as const) {
     const sign = side === 'L' ? -1 : 1;
     const thigh = get(`Bip01_${side}_Thigh`);
@@ -88,11 +156,17 @@ export function seatBody(model: THREE.Object3D): THREE.Vector3 | null {
       const t = pos(thigh);
       const thighLen = t.distanceTo(pos(calf));
       const calfLen = pos(calf).distanceTo(pos(foot));
-      // Thighs forward and a touch up, knees a little apart; shins down and forward to the pedals.
-      const knee = t.clone().add(new THREE.Vector3(sign * 0.06, 0.1, -1).normalize().multiplyScalar(thighLen));
+      // Heels on the floor, the leg reaching comfortably forward but never past the pedals: then the knee rises.
+      const floor = inModel(0, fit.floor + ANKLE, fit.pedals + FOOT);
+      const drop = Math.max(0, t.y - floor.y);
+      const reach = Math.sqrt(Math.max(0.0025, (LEG_REACH * (thighLen + calfLen)) ** 2 - drop * drop));
+      const ankle = new THREE.Vector3(t.x + sign * 0.03, floor.y, Math.max(t.z - reach, floor.z));
+      const { elbow: knee } = solveElbow(t, ankle, thighLen, calfLen, new THREE.Vector3(sign * 0.05, 1, -0.4));
       aimBone(thigh, pos(calf), knee);
-      const ankle = knee.clone().add(new THREE.Vector3(sign * 0.02, -0.72, -0.7).normalize().multiplyScalar(calfLen));
       aimBone(calf, pos(foot), ankle);
+      // The sole along the floor and up the pedal: toes forward and a little down.
+      const toe = get(`Bip01_${side}_Toe0`);
+      if (toe) aimBone(foot, pos(toe), ankle.clone().add(new THREE.Vector3(0, -0.05, -0.15)));
     }
     const upper = get(`Bip01_${side}_UpperArm`);
     const fore = get(`Bip01_${side}_Forearm`);
@@ -101,7 +175,8 @@ export function seatBody(model: THREE.Object3D): THREE.Vector3 | null {
       const shoulder = pos(upper);
       const upperLen = shoulder.distanceTo(pos(fore));
       const foreLen = pos(fore).distanceTo(pos(hand));
-      const grip = new THREE.Vector3(hip.x + sign * HAND_SPREAD, hip.y + WHEEL_UP, hip.z - WHEEL_FORWARD);
+      // Ten and two on the rim.
+      const grip = inModel(fit.wheel.x + sign * fit.spread * 0.94, fit.wheel.y + fit.spread * 0.34, fit.wheel.z);
       // Elbows drop down and out, as on a wheel.
       const { elbow } = solveElbow(shoulder, grip, upperLen, foreLen, new THREE.Vector3(sign * 0.7, -1, 0.2));
       aimBone(upper, pos(fore), elbow);
@@ -117,22 +192,55 @@ const HEAD_TOP = 0.2;
 /** Headroom kept between the top of a head and the roof, m. */
 export const HEADROOM = 0.04;
 
-/** The furthest a body leans back beyond `RECLINE` to keep its head under a low roof, rad. */
-export const MAX_LEAN = 0.5;
+/**
+ * The furthest a body leans back beyond its seat's recline to keep its head under a low roof, rad. Not far: further
+ * back would lie the body through the seatback, so past this it is drawn smaller instead (the cars are scaled down
+ * to the Cheetah's length; their drivers are scaled to fit them).
+ */
+export const MAX_LEAN = 0.15;
+
+/** The body's own left-to-right axis in the world (the axis a seated body reclines about), wherever its car has turned it. */
+function sideAxis(model: THREE.Object3D): THREE.Vector3 {
+  model.updateWorldMatrix(true, false);
+  return new THREE.Vector3(1, 0, 0).applyQuaternion(model.getWorldQuaternion(tmp.pq)).normalize();
+}
+
+/**
+ * Leans the trunk of a seated body by `angle` rad about its own left-to-right axis (positive back), with the head
+ * turned back by `headBack` of it to keep looking up the road. The thighs hang off the spine bone in the Rocketbox
+ * rig (Bip01 Spine, not the pelvis), so they are turned back by the same angle: the legs stay in the footwell rather
+ * than swinging up through the dashboard and windscreen with the chest.
+ */
+export function leanTrunk(model: THREE.Object3D, angle: number, headBack = 0.75): void {
+  const get = (name: string): THREE.Object3D | undefined => model.getObjectByName(name) ?? model.getObjectByName(name.replace(/_/g, ' '));
+  const spine = get('Bip01_Spine');
+  const head = get('Bip01_Head');
+  if (!spine || !head || angle === 0) return;
+  const X = sideAxis(model);
+  turnBone(spine, X, angle);
+  turnBone(head, X, -angle * headBack);
+  for (const side of ['L', 'R'] as const) {
+    const thigh = get(`Bip01_${side}_Thigh`);
+    if (thigh && thigh.parent !== model && isBelow(spine, thigh)) turnBone(thigh, X, -angle);
+  }
+}
+
+/** Whether `bone` hangs (at any depth) under `ancestor`. */
+function isBelow(ancestor: THREE.Object3D, bone: THREE.Object3D): boolean {
+  for (let o = bone.parent; o; o = o.parent) if (o === ancestor) return true;
+  return false;
+}
 
 /**
  * Leans a body posed by `seatBody` further back (or forward again) so that its total extra lean is `lean` rad: a tall
- * driver in a low car slouches into the seat. The hip stays put. Remembers the lean on the model, so it can be redone.
+ * driver in a low car slouches into the seat. The hip and the legs stay put. Remembers the lean on the model, so it
+ * can be redone, in whatever car the body has been moved to since.
  */
 export function leanBody(model: THREE.Object3D, lean: number): void {
-  const spine = model.getObjectByName('Bip01_Spine') ?? model.getObjectByName('Bip01 Spine');
-  const head = model.getObjectByName('Bip01_Head') ?? model.getObjectByName('Bip01 Head');
   const now = (model.userData.lean as number | undefined) ?? 0;
   const delta = lean - now;
-  if (!spine || !head || Math.abs(delta) < 1e-6) return;
-  const X = new THREE.Vector3(1, 0, 0);
-  turnBone(spine, X, delta);
-  turnBone(head, X, -delta * 0.75);
+  if (Math.abs(delta) < 1e-6) return;
+  leanTrunk(model, delta);
   model.userData.lean = lean;
 }
 
@@ -170,7 +278,9 @@ export function slumpBody(model: THREE.Object3D, side = 1): void {
   const X = new THREE.Vector3(1, 0, 0);
   const Z = new THREE.Vector3(0, 0, 1);
   model.updateMatrixWorld(true);
-  turnBone(spine, X, -SLUMP_FORWARD);
+  // The trunk folds over the wheel; the thighs hang off the spine bone, so leanTrunk keeps the legs in the footwell.
+  leanTrunk(model, -SLUMP_FORWARD, 0);
+  model.updateMatrixWorld(true);
   turnBone(spine, Z, side * 0.12);
   if (neck) turnBone(neck, X, -0.35);
   turnBone(head, X, -0.55);

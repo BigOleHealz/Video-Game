@@ -10,7 +10,7 @@ import {
   paneAt,
   paneLevel,
   POLICE_CABIN,
-  SEATED_HEAD,
+  driverHead,
   SEATED_HEAD_RADIUS,
   SHATTERED,
   shatteredMask,
@@ -31,7 +31,7 @@ describe('car glass', () => {
   for (const [i, c] of [...CABINS.entries(), [CABINS.length, POLICE_CABIN] as const]) {
     const name = CAR_CLASSES[i]?.id ?? 'police';
     const pose = { x: 10, y: 0.2, z: -5, yaw: 0.7 };
-    const head = fromCarFrame(pose, c.seat[0] + SEATED_HEAD[0], c.seat[1] + SEATED_HEAD[1], c.seat[2] + SEATED_HEAD[2]);
+    const head = fromCarFrame(pose, ...driverHead(c));
     describe(name, () => {
       it('the driver\'s head sits inside the glasshouse, under the roof, behind the windscreen', () => {
         const [x, y, z] = toCarFrame(pose, ...head);

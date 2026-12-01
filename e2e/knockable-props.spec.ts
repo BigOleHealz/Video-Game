@@ -83,11 +83,12 @@ test('a lamp post past the first bridge falls where it was hit, with nothing lef
   test.setTimeout(180_000);
   // The sunbed test's two pages would still be rendering: close them, so this page's load doesn't queue behind them on a CI runner.
   await Promise.all(contexts.splice(0).map((c) => c.close().catch(() => undefined)));
-  // Its own world: a car parked on the curb lane 13 m short of street lamp 38 (-5.6, -239), facing it. Lamps over the
-  // bridges come earlier in the layout's list, so this one's prop id and its drawn instance used to disagree.
+  // Its own world: a car parked on the curb lane 13 m short of street lamp 38 (-5.6, -239), facing it, 0.6 m off the lamp's line:
+  // a palm now stands solid at (-6.6, -229) and the car's left side must clear it while its right-hand side still meets the lamp.
+  // Lamps over the bridges come earlier in the layout's list, so this one's prop id and its drawn instance used to disagree.
   const port = 8811;
   const lampServer = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], {
-    env: { ...process.env, PORT: String(port), TRAFFIC: '0', PEDS: '0', POLICE: '0', MARINE: '0', SPAWN: '-4.1,-226,0', CAR_AT: '-5.6,-226,0' },
+    env: { ...process.env, PORT: String(port), TRAFFIC: '0', PEDS: '0', POLICE: '0', MARINE: '0', SPAWN: '-3.5,-226,0', CAR_AT: '-5,-226,0' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   // The server's output and the page's console, printed if joining fails.
