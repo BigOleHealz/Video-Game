@@ -16,7 +16,8 @@ import type { Land } from './world/block';
  * `roll` the heel (positive to starboard).
  */
 
-export const VehicleModel = { Cheetah: 0, Paloma: 1, JetSki: 2, Speedboat: 3, Rib: 4 } as const;
+/** 7 to 9 are aircraft (aircraft.ts): the attack and utility helicopters and the F-35B. */
+export const VehicleModel = { Cheetah: 0, Paloma: 1, JetSki: 2, Speedboat: 3, Rib: 4, Apache: 7, BlackHawk: 8, F35B: 9 } as const;
 
 export interface BoatSpec {
   halfWidth: number;

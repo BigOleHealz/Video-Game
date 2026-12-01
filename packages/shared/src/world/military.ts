@@ -2,6 +2,7 @@ import type { StaticBox } from '../casino/geometry';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Road } from './block';
 import { CITY, HARBOR_KEY, HARBOR_STREETS_Z } from './city';
 import { ROAD_WIDTH } from './mainland';
+import { VehicleModel } from '../boat';
 
 /**
  * The military island (M5), west of Harbor Key, as in reference/map/world-map.json: a base with a north-south airstrip
@@ -35,6 +36,16 @@ export const HELI_APRON = { west: -224, east: -204, north: -210, south: -138 } a
 export const MOTOR_POOL = { west: -205, east: -189, north: -176, south: -136 } as const;
 /** The helipads' centres: 16 m concrete squares with the painted H and touchdown circle. */
 export const HELIPADS: readonly { x: number; z: number }[] = [{ x: -214, z: -184 }, { x: -214, z: -156 }];
+/**
+ * The base's aircraft (aircraft.ts): the Apache and the Black Hawk on the two helipads, noses to the runway (west), and
+ * the F-35B on the apron facing the runway, clear of the hangar doors.
+ */
+export const BASE_AIRCRAFT: readonly { x: number; z: number; yaw: number; model: number }[] = [
+  { x: HELIPADS[0]!.x, z: HELIPADS[0]!.z, yaw: Math.PI / 2, model: VehicleModel.Apache },
+  { x: HELIPADS[1]!.x, z: HELIPADS[1]!.z, yaw: Math.PI / 2, model: VehicleModel.BlackHawk },
+  { x: -215, z: -268, yaw: Math.PI / 2, model: VehicleModel.F35B },
+];
+
 /** The perimeter fence stands this far in from the shore. */
 export const FENCE_INSET = 1.5;
 /** The gate across the base road (x), just inside the fence, with the guard post beside it. */
@@ -226,6 +237,7 @@ export const CITY_WITH_BASE: BlockLayout = {
   lands: LANDS,
   roads: ROADS,
   buildings: BUILDINGS,
+  aircraft: [...BASE_AIRCRAFT],
   // The city's lamps, and the street lamps along the base road's new length and the spine road (curbLamps keeps
   // them off the bridges and building fronts).
   lamps: [...CITY.lamps, ...curbLamps(ROADS, BUILDINGS).filter((l) => l.x < HARBOR_KEY.west - 2 && !CITY.lamps.some((c) => Math.hypot(c.x - l.x, c.z - l.z) < 1))],

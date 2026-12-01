@@ -83,6 +83,12 @@ import {
   stanceBusy,
   pelletRays,
   roundDamage,
+  isAircraft,
+  aircraftSpec,
+  aircraftGun,
+  aircraftGunRay,
+  aircraftCrashDamage,
+  airborne,
 } from '@game/shared';
 
 export interface Arms {
@@ -188,6 +194,7 @@ export class Combat {
     private peds?: Pedestrians,
   ) {
     sim.onCrash = (v, incoming, nx, nz) => {
+      if (isAircraft(v)) return this.crashAircraft(v, incoming);
       // The hit came from against the contact normal.
       if (incoming > DENT_SPEED && !isBoat(v)) dentVehicle(v, -nx, -nz, (incoming - DENT_SPEED) * DENT_PER_MS);
       if (incoming > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, (incoming - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.clock());
@@ -215,6 +222,13 @@ export class Combat {
     if (!arms || !p || isDead(p)) return;
     arms.aim = input.yaw;
     arms.pitch = input.pitch ?? 0;
+    // Flying: the trigger is the aircraft's gun, and Q and R work the jet's nozzle and gear (aircraft.ts), not the hands.
+    const flying = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
+    if (flying && isAircraft(flying) && flying.driver === id) {
+      arms.driveBy = false;
+      this.aircraftGun(id, flying, input, tick, arms);
+      return;
+    }
     if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     // At the wheel the only gun is the sidearm, out of the window while aiming (drive-by.ts).
@@ -387,7 +401,7 @@ export class Combat {
       if (killed && severs(zone)) shot.sever = true;
       return { shot, t, killed };
     } else if (wall?.vehicle !== undefined) {
-      this.damageVehicle(wall.vehicle, damage, tick, id);
+      this.damageVehicle(wall.vehicle, damage * this.armour(wall.vehicle), tick, id);
       this.shootTyre(wall.vehicle, to);
     } else if (wall && this.glass?.hitAt(...to)) {
       // Through the glass: the pane takes the round.
@@ -401,10 +415,39 @@ export class Combat {
     return { shot, t, killed: false };
   }
 
+  /** The share of a round's damage a vehicle takes: armoured aircraft shrug off most of it. */
+  private armour(id: number): number {
+    const v = this.sim.vehicles.get(id);
+    return v && isAircraft(v) ? aircraftSpec(v).toughness : 1;
+  }
+
+  /** The pilot's trigger: the aircraft's gun, if it has one, one round every `interval` ticks while held. */
+  private aircraftGun(id: number, v: VehicleState, input: InputCommand, tick: number, arms: Arms): void {
+    const gun = aircraftGun(v);
+    if (!gun || !(input.buttons & Buttons.Fire) || tick < arms.nextShot || v.health === 0) return;
+    arms.nextShot = tick + gun.weapon.interval;
+    // A seeded scatter, the same for a given shooter and tick.
+    const a = Math.sin(tick * 12.9898 + id * 78.233) * 43758.5453;
+    const b = Math.sin(tick * 39.346 + id * 11.135) * 24634.6345;
+    const ray = aircraftGunRay(v, gun, input.yaw, input.pitch ?? 0, [(a - Math.floor(a)) * 2 - 1, (b - Math.floor(b)) * 2 - 1]);
+    this.round(id, input, tick, gun.weapon, ray, v.id, true);
+  }
+
+  /** An aircraft hit something: crash damage, and a burning one that hits anything hard goes up at once. */
+  private crashAircraft(v: VehicleState, incoming: number): void {
+    const tick = this.clock();
+    if (v.health === 0 && !v.wrecked) {
+      if (incoming > aircraftSpec(v).safeLanding) this.explode(v, tick);
+      return;
+    }
+    this.damageVehicle(v.id, aircraftCrashDamage(v, incoming), tick);
+    if (v.health === 0 && !airborne(v)) this.explode(v, tick);
+  }
+
   /** A round that struck a car low by a wheel pops that tyre (boats and wrecks have none to pop). */
   shootTyre(id: number, at: readonly [number, number, number]): number {
     const v = this.sim.vehicles.get(id);
-    if (!v || v.wrecked || isBoat(v)) return 0;
+    if (!v || v.wrecked || isBoat(v) || isAircraft(v)) return 0;
     const dx = at[0] - v.x;
     const dz = at[2] - v.z;
     const along = dx * -Math.sin(v.yaw) + dz * -Math.cos(v.yaw);
@@ -569,10 +612,11 @@ export class Combat {
     this.peds?.alarm(x, z, BLAST_RADIUS * 5, tick);
     for (const v of this.sim.vehicles.values()) {
       if (v.id === source || v.wrecked) continue;
-      const d = Math.hypot(v.x - x, BLAST_HEIGHT - y, v.z - z);
+      // From the middle of the body: a car's fuel tank, an aircraft's fuselage wherever it is in the sky.
+      const d = Math.hypot(v.x - x, v.y + (isAircraft(v) ? aircraftSpec(v).centre : BLAST_HEIGHT) - y, v.z - z);
       if (d >= BLAST_RADIUS) continue;
       this.damageVehicle(v.id, BLAST_VEHICLE_DAMAGE * (1 - d / BLAST_RADIUS), tick, attacker);
-      if (!isBoat(v)) {
+      if (!isBoat(v) && !isAircraft(v)) {
         const dent = DENT_BLAST * (1 - d / BLAST_RADIUS);
         dentVehicle(v, x - v.x, z - v.z, dent);
         dentRoof(v, dent * DENT_BLAST_ROOF);
@@ -595,9 +639,12 @@ export class Combat {
     if (v.driver) this.hurt(v.driver, MAX_HEALTH * 10, tick, attacker);
     v.wrecked = true;
     v.health = 0;
-    stopVehicle(v);
+    // A wreck in the sky keeps its way on as it falls (aircraft.ts); everything else stops where it blew.
+    if (isAircraft(v) && airborne(v)) v.steer = v.spin = 0;
+    else stopVehicle(v);
     v.driver = 0;
-    this.blast(v.x, BLAST_HEIGHT, v.z, tick, v.id, attacker);
+    // An aircraft in the sky goes up where it is, and its wreck falls (aircraft.ts).
+    this.blast(v.x, v.y + (isAircraft(v) ? aircraftSpec(v).centre : BLAST_HEIGHT), v.z, tick, v.id, attacker);
   }
 
   /** Fast cars hurt the people they drive through (collision ignores characters, so they pass on). */
@@ -605,8 +652,9 @@ export class Combat {
     this.bumpOverBodies();
     for (const v of this.sim.vehicles.values()) {
       const pace = Math.abs(v.speed);
-      if (v.wrecked || pace < RUNOVER_SPEED) continue;
-      const shape = isBoat(v) ? boatSpec(v) : CHEETAH;
+      // Aircraft only run people down rolling on the ground (a jet taxiing); in the air they pass over.
+      if (v.wrecked || pace < RUNOVER_SPEED || (isAircraft(v) && airborne(v))) continue;
+      const shape = isBoat(v) ? boatSpec(v) : isAircraft(v) ? aircraftSpec(v) : CHEETAH;
       const fx = -Math.sin(v.yaw);
       const fz = -Math.cos(v.yaw);
       const hit = (id: number, x: number, z: number): void => {
@@ -619,7 +667,7 @@ export class Combat {
         this.runover.set(id, tick);
         this.hurtKnock(id, pace * RUNOVER_DAMAGE_PER_MS, tick, v.driver, fx * v.speed * KNOCKBACK_CAR_FRACTION, fz * v.speed * KNOCKBACK_CAR_FRACTION);
         // The hit takes some of the car's speed and dents it a little. (Boats shoulder swimmers aside.)
-        if (!isBoat(v)) {
+        if (!isBoat(v) && !isAircraft(v)) {
           hitPerson(v, Math.abs(v.speed));
           this.damageVehicle(v.id, (pace - RUNOVER_SPEED) * PERSON_HIT_DAMAGE_PER_MS, tick);
           // A person is soft next to a wall: a small dent where they were hit (about 7% of the panel at 15 m/s).
@@ -647,7 +695,7 @@ export class Combat {
     for (const v of this.sim.vehicles.values()) {
       const was = this.lastPose.get(v.id);
       if (was) {
-        if (lying.length && !v.wrecked && !isBoat(v) && Math.abs(v.speed) >= BODY_BUMP_MIN_SPEED) {
+        if (lying.length && !v.wrecked && !isBoat(v) && !isAircraft(v) && Math.abs(v.speed) >= BODY_BUMP_MIN_SPEED) {
           for (const b of lying) {
             if (Math.abs(b.x - v.x) > CHEETAH.halfLength + 2 || Math.abs(b.z - v.z) > CHEETAH.halfLength + 2) continue;
             const hit = axlesCrossed(was.x, was.z, was.yaw, v.x, v.z, v.yaw, b.x, b.z);

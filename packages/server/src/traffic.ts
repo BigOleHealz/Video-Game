@@ -773,7 +773,8 @@ export class Traffic {
       }
     };
     for (const o of this.sim.vehicles.values()) {
-      if (o.id === self || o.id === skip || (ignoreTraffic && this.drivers.has(o.id))) continue;
+      // Aircraft in the sky are no obstacle on the road.
+      if (o.id === self || o.id === skip || (ignoreTraffic && this.drivers.has(o.id)) || o.vy !== undefined) continue;
       consider(o.x, o.z, CHEETAH.halfLength, CHEETAH.halfWidth, o.id);
     }
     for (const p of this.sim.players.values()) {

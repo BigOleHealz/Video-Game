@@ -1,0 +1,812 @@
+import type { PhysicsWorld } from './physics';
+import type { VehicleHooks, VehicleState } from './vehicle';
+import type { Bounds } from './world/block';
+import { VehicleModel } from './boat';
+import { WATER_LEVEL } from './water';
+import { quantYaw, yawFrom } from './net/codec';
+import type { Ray, WeaponDef } from './combat';
+
+/**
+ * Military aircraft flown by players (the military rooms' base): an AH-64 Apache attack helicopter, a UH-60 Black
+ * Hawk utility helicopter and an F-35B, which hovers like a helicopter on its lift fan and swivelling nozzle and flies
+ * like a fighter once the nozzle is aft.
+ *
+ * Arcade but believable, GTA-like: the nose follows the camera, so you look where you want to go.
+ *
+ * Helicopters: W/S tilt the disc forward and back (and so accelerate), A/D bank to slide sideways, Space climbs and C
+ * descends; let go and it holds its height. The rotor spools up after getting in before it can lift, and winds down
+ * with nobody at the controls, so an abandoned helicopter sinks and crashes.
+ *
+ * F-35B: Q swings the nozzle between hover and wing-borne flight (only below TRANSITION_SPEED), R raises or lowers the
+ * gear. In hover it handles like a helicopter. Wing-borne, W/S set the throttle and the jet turns, banks and climbs to
+ * follow the camera; the wings lift in proportion to the square of the airspeed, so below the stall it sinks. On the
+ * ground with the gear down it taxis and takes off along the runway (rotating once fast enough with the camera
+ * raised), or lifts straight off in hover. A part-swung nozzle blends the two (a short take-off).
+ *
+ * An aircraft is a VehicleState with `model` set (VehicleModel 7..9), so seats, damage, wrecks, snapshots and
+ * prediction come with it, with no new wire fields:
+ * - `speed`, `lateral` and `vy` are the world velocity in the heading's frame (forward, right, up). `vy` is missing on
+ *   the ground, as for cars.
+ * - `spin` is the yaw rate (rad/s, positive turning toward -X as yaw), `pitch` nose down positive, `roll` roof to the
+ *   right positive; `pitchRate` and `rollRate` are their rates of change (for drawing between snapshots).
+ * - `steer` is the rotor's speed (0..1) on a helicopter, the throttle (0..1) on the jet.
+ * - `shift` is the jet's nozzle: 0 aft (wing-borne) to 1 down (hover), plus HOVER_FLAG once it's been told to swing
+ *   down (so a toggle survives the trip across the wire).
+ * - `siren` is the jet's gear: true while it's raised.
+ * The state is kept on the wire's grid after every step (snapAircraft), so the pilot's prediction replays exactly.
+ */
+
+const G = 9.8;
+
+export interface AircraftSpec {
+  kind: 'heli' | 'jet';
+  /** Shown on the HUD. */
+  name: string;
+  /** The body as a box (no rotor): half extents (m) and its centre's height over the origin (the skids or wheels). */
+  halfWidth: number;
+  halfHeight: number;
+  halfLength: number;
+  centre: number;
+  /** Mass (kg), for cars that run into it on the ground. */
+  mass: number;
+  /** Main rotor radius and its height over the origin (helicopters). */
+  rotorRadius: number;
+  rotorY: number;
+  /** Top level speed (m/s): the helicopter flat out, or the jet at full throttle. */
+  maxSpeed: number;
+  /** Climb and descent rates (m/s) with Space and C held. */
+  climb: number;
+  descend: number;
+  /** Most nose-down and bank angles of the disc (rad), and how fast it tilts there (rad/s). */
+  maxPitch: number;
+  maxRoll: number;
+  tiltRate: number;
+  /** How fast the nose swings round to the camera (rad/s). */
+  yawRate: number;
+  /** Rounds and splinters do this share of their damage to it (armour); blasts and crashes do all of theirs. */
+  toughness: number;
+  /** Getting in: within this of the body (m), on the ground; getting out: this far off the left side. */
+  boardRange: number;
+  exitSide: number;
+  /** Where the camera looks from, over the origin (m). */
+  eye: number;
+  /** Landing faster than this (m/s down) breaks something. */
+  safeLanding: number;
+}
+
+/** The AH-64D Apache: tandem two-seat gunship, 14.6 m rotor, about 293 km/h; here quick and agile, armoured. */
+export const APACHE: AircraftSpec = {
+  kind: 'heli',
+  name: 'AH-64 Apache',
+  halfWidth: 1.5,
+  halfHeight: 1.45,
+  halfLength: 7.4,
+  centre: 1.95,
+  mass: 6800,
+  rotorRadius: 7.3,
+  rotorY: 4.4,
+  maxSpeed: 72,
+  climb: 12,
+  descend: 9,
+  maxPitch: 0.42,
+  maxRoll: 0.48,
+  tiltRate: 1.9,
+  yawRate: 1.35,
+  toughness: 0.35,
+  boardRange: 2.4,
+  exitSide: 1.2,
+  eye: 3.2,
+  safeLanding: 5,
+};
+
+/** The UH-60 Black Hawk: utility helicopter, 16.4 m rotor, a cabin for a squad; steadier and a little slower. */
+export const BLACK_HAWK: AircraftSpec = {
+  kind: 'heli',
+  name: 'UH-60 Black Hawk',
+  halfWidth: 1.6,
+  halfHeight: 1.5,
+  halfLength: 7.9,
+  centre: 2.0,
+  mass: 7700,
+  rotorRadius: 8.2,
+  rotorY: 4.6,
+  maxSpeed: 64,
+  climb: 10,
+  descend: 8,
+  maxPitch: 0.38,
+  maxRoll: 0.42,
+  tiltRate: 1.5,
+  yawRate: 1.05,
+  toughness: 0.55,
+  boardRange: 2.6,
+  exitSide: 1.3,
+  eye: 3.4,
+  safeLanding: 5.5,
+};
+
+/** The F-35B Lightning II: 15.6 m long, 10.7 m span. Top speed kept to the bay's size (125 m/s, 450 km/h). */
+export const F35B: AircraftSpec = {
+  kind: 'jet',
+  name: 'F-35B Lightning II',
+  // The fuselage and the inner wings (the span is 10.7 m): one box can't follow a delta, and a full-span one would
+  // keep people a wing's length from the cockpit.
+  halfWidth: 3,
+  halfHeight: 1.15,
+  halfLength: 7.8,
+  centre: 2.25,
+  mass: 14700,
+  rotorRadius: 0,
+  rotorY: 0,
+  maxSpeed: 125,
+  climb: 8,
+  descend: 6,
+  maxPitch: 0.12,
+  maxRoll: 0.16,
+  tiltRate: 0.8,
+  yawRate: 0.9,
+  toughness: 0.6,
+  boardRange: 2.2,
+  exitSide: 1.2,
+  eye: 3.6,
+  safeLanding: 4.5,
+};
+
+const AIRCRAFT: Record<number, AircraftSpec> = {
+  [VehicleModel.Apache]: APACHE,
+  [VehicleModel.BlackHawk]: BLACK_HAWK,
+  [VehicleModel.F35B]: F35B,
+};
+
+export const isAircraft = (v: Pick<VehicleState, 'model'>): boolean => !!v.model && v.model in AIRCRAFT;
+export const aircraftSpec = (v: Pick<VehicleState, 'model'>): AircraftSpec => AIRCRAFT[v.model ?? -1] ?? APACHE;
+export const isHelicopter = (v: Pick<VehicleState, 'model'>): boolean => isAircraft(v) && aircraftSpec(v).kind === 'heli';
+export const isJet = (v: Pick<VehicleState, 'model'>): boolean => isAircraft(v) && aircraftSpec(v).kind === 'jet';
+/** Off the ground (or the water). */
+export const airborne = (v: Pick<VehicleState, 'vy'>): boolean => v.vy !== undefined;
+
+/** Added to `shift` once the jet's nozzle has been told to swing down to hover. */
+export const HOVER_FLAG = 1.2;
+/** The jet's nozzle position, 0 aft (wing-borne) to 1 down (hover). */
+export const nozzle = (v: Pick<VehicleState, 'shift'>): number => grid(v.shift >= HOVER_FLAG - 0.05 ? v.shift - HOVER_FLAG : v.shift, 100);
+/** Whether the jet's nozzle is set for hover (swinging down, or there). */
+export const hoverSet = (v: Pick<VehicleState, 'shift'>): boolean => v.shift >= HOVER_FLAG - 0.05;
+export const gearUp = (v: Pick<VehicleState, 'siren'>): boolean => !!v.siren;
+/** A helicopter's rotor speed or the jet's throttle, 0..1. */
+export const power = (v: Pick<VehicleState, 'steer'>): number => Math.max(0, v.steer);
+
+/** Jet: the wings carry 1 g at this airspeed (m/s), with the nozzle aft. Below it the jet sinks. */
+export const STALL_SPEED = 52;
+/** Jet: rotates off the runway at this airspeed with the nozzle aft (less with it part-way down: a short take-off). */
+export const ROTATE_SPEED = 62;
+/** Jet: the nozzle only swings (either way) below this airspeed (m/s). */
+export const TRANSITION_SPEED = 95;
+/** Jet: the most g the wings pull. */
+const MAX_G = 8;
+/** Jet: how hard the wings turn the flight path towards the nose (per radian of angle of attack, per m/s of airspeed). */
+const LIFT_GAIN = 6;
+/** Jet: full-throttle thrust (m/s²); the quadratic drag sets the top speed from it. */
+const THRUST = 17;
+/** Jet: the nozzle swings from one end to the other in this long (s). */
+const NOZZLE_TIME = 3.2;
+/** Jet in hover: top speeds forward, sideways and back (m/s), and how fast it gets there (m/s²). */
+const HOVER_FORWARD = 26;
+const HOVER_SIDE = 14;
+const HOVER_ACCEL = 6;
+/** Helicopters: horizontal push per radian of tilt's tangent (m/s²) and linear drag (1/s); the quadratic follows from the top speed. */
+const TILT_ACCEL = 2.4 * G;
+const LINEAR_DRAG = 0.02;
+/** How fast the climb rate follows the collective (m/s²). */
+const CLIMB_ACCEL = 10;
+/** The rotor spools up from rest in about 2 s, and winds down in about 4 s with nobody flying it (steps of the wire's 1/127 a tick). */
+const SPOOL_UP_STEP = 2 / 127;
+const SPOOL_DOWN_STEP = 1 / 127;
+/** A helicopter lifts off once its rotor is at this share of its speed. */
+const LIFT_RPM = 0.95;
+/** The rotor's lift (0..1) at a rotor speed: none below half speed, all of it near full speed. */
+const rotorLift = (rpm: number): number => clamp((rpm - 0.5) / 0.45, 0, 1) ** 2;
+/** Falling with no lift at all (m/s): where a dead rotor or an empty cockpit ends up. */
+const FREE_FALL = -26;
+/** Shot down: the tail rotor's gone, it spins up to this yaw rate (rad/s) and falls. */
+const DEATH_SPIN = 2.8;
+/** On the ground: the skids or the brakes stop it this hard (m/s²). */
+const GROUND_FRICTION = 9;
+/** Jet taxiing: rolling drag, and the brakes with S at idle (m/s²). */
+const ROLL_DRAG = 0.25;
+const BRAKES = 6;
+/** Sinking after ditching (m/s), to this far below the surface before it's gone. */
+const SINK_RATE = 0.5;
+export const SINK_DEPTH = 6;
+/** A rotor in a wall does this much crash speed (m/s) a tick, and bounces the helicopter back this fast (m/s). */
+const ROTOR_STRIKE = 22;
+const ROTOR_BOUNCE = 3;
+/** Scrapes slower than this (m/s into the wall) do no damage. */
+export const AIR_SCRAPE = 4;
+/** Crash damage per m/s over the safe speed (helicopters and jet alike). */
+export const AIR_CRASH_DAMAGE_PER_MS = 11;
+
+/**
+ * Aircraft fly freely up to this far outside the world's lands (m); beyond it the air thickens (the outward speed
+ * bleeds off at AIRSPACE_PUSH m/s²) until AIRSPACE_HARD further on, where it stops. No higher than the ceiling (m).
+ */
+export const AIRSPACE_MARGIN = 600;
+const AIRSPACE_PUSH = 22;
+const AIRSPACE_HARD = 250;
+export const AIR_CEILING = 450;
+/** Coming down with C near the floor, the descent eases to this per metre of height (1/s), and no slower than the minimum (m/s). */
+const FLARE = 0.8;
+const FLARE_MIN = 2.2;
+
+/** What the pilot's controls ask for this step. */
+export interface FlyInput {
+  /** W +1, S -1. */
+  forward: number;
+  /** D +1, A -1. */
+  side: number;
+  /** Space +1, C -1. */
+  lift: number;
+  /** The camera's yaw: the nose follows it. */
+  heading: number;
+  /** The camera's pitch (up positive): the jet's flight path follows it. */
+  aim: number;
+  /** Edge: swing the jet's nozzle (Q). */
+  nozzle?: boolean;
+  /** Edge: raise or lower the jet's gear (R). */
+  gear?: boolean;
+}
+
+export const NO_PILOT: FlyInput = { forward: 0, side: 0, lift: 0, heading: 0, aim: 0 };
+
+export function createAircraft(id: number, x: number, z: number, yaw: number, model: number, y = 0): VehicleState {
+  return { id, model, x, y, z, yaw, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: model === VehicleModel.F35B ? HOVER_FLAG + 1 : 0 };
+}
+
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+const grid = (v: number, steps: number): number => Math.round(v * steps) / steps || 0;
+const toward = (v: number, target: number, step: number): number => v + clamp(target - v, -step, step);
+
+/** A rotation (x, y, z, w) for yaw, then pitch (nose down positive) and roll (roof right positive) in the body frame. */
+export function attitudeQuat(yaw: number, pitch: number, roll: number): { x: number; y: number; z: number; w: number } {
+  // q = qy(yaw) * qx(-pitch) * qz(-roll), the same order as THREE's 'YXZ' Euler (-pitch, yaw, -roll).
+  const [cy, sy] = [Math.cos(yaw / 2), Math.sin(yaw / 2)];
+  const [cx, sx] = [Math.cos(-pitch / 2), Math.sin(-pitch / 2)];
+  const [cz, sz] = [Math.cos(-roll / 2), Math.sin(-roll / 2)];
+  // qy * qx
+  const a = { w: cy * cx, x: cy * sx, y: sy * cx, z: -sy * sx };
+  // (qy qx) * qz
+  return { w: a.w * cz - a.z * sz, x: a.x * cz + a.y * sz, y: a.y * cz - a.x * sz, z: a.w * sz + a.z * cz };
+}
+
+/** The nose's direction for a yaw and pitch (nose down positive). */
+export function noseVector(yaw: number, pitch: number): { x: number; y: number; z: number } {
+  const cp = Math.cos(pitch);
+  return { x: -Math.sin(yaw) * cp, y: -Math.sin(pitch), z: -Math.cos(yaw) * cp };
+}
+
+/** World velocity from the heading-frame fields. */
+export function airVelocity(v: Pick<VehicleState, 'yaw' | 'speed' | 'lateral' | 'vy'>): { x: number; y: number; z: number } {
+  const s = Math.sin(v.yaw);
+  const c = Math.cos(v.yaw);
+  return { x: -s * v.speed + c * v.lateral, y: v.vy ?? 0, z: -c * v.speed - s * v.lateral };
+}
+
+function setVelocity(v: VehicleState, x: number, y: number, z: number, aloft: boolean): void {
+  const s = Math.sin(v.yaw);
+  const c = Math.cos(v.yaw);
+  v.speed = -s * x - c * z;
+  v.lateral = c * x - s * z;
+  if (aloft) v.vy = y;
+  else delete v.vy;
+}
+
+/** Puts the state on the snapshot's grid (see the file comment). */
+export function snapAircraft(v: VehicleState): void {
+  v.x = Math.fround(v.x);
+  v.y = Math.fround(v.y);
+  v.z = Math.fround(v.z);
+  v.yaw = yawFrom(quantYaw(v.yaw));
+  v.speed = grid(v.speed, 100);
+  v.lateral = grid(v.lateral, 100);
+  v.spin = grid(v.spin, 1000);
+  v.steer = grid(clamp(v.steer, -1, 1), 127);
+  v.pitch = grid(v.pitch, 10000);
+  v.roll = grid(v.roll, 10000);
+  v.pitchRate = grid(v.pitchRate, 1000);
+  v.rollRate = grid(v.rollRate, 1000);
+  v.shift = grid(clamp(v.shift, 0, 2.55), 100);
+  if (v.vy !== undefined) v.vy = Math.fround(v.vy);
+}
+
+/** What's under an aircraft: the height of the first solid thing (a roof, a deck, the ground) or the sea. */
+function floorUnder(v: VehicleState, physics: PhysicsWorld | undefined, reach: number): { y: number; water: boolean } {
+  if (!physics) return { y: 0, water: false };
+  const from = v.y + 1;
+  const hit = physics.raycast(v.x, from, v.z, 0, -1, 0, reach + 1, v.id);
+  // To the millimetre, so a helicopter on its pad sits at 0 rather than a float's hair above it.
+  if (hit && from - hit.t >= WATER_LEVEL - 0.05) return { y: Math.fround(Math.round((from - hit.t) * 1000) / 1000) || 0, water: false };
+  return { y: WATER_LEVEL, water: true };
+}
+
+/**
+ * The crash damage an impact at `incoming` m/s does to an aircraft (into a wall, or down onto the ground faster than
+ * it lands safely; the server's handler gets the speed). A heavy landing dents it; flying into a wall at speed is the
+ * end of it.
+ */
+export function aircraftCrashDamage(v: Pick<VehicleState, 'model'>, incoming: number): number {
+  const safe = Math.max(AIR_SCRAPE, aircraftSpec(v).safeLanding);
+  return Math.max(0, incoming - safe) * AIR_CRASH_DAMAGE_PER_MS;
+}
+
+/**
+ * One step of flight. Mutates and returns `v`. With `physics` it meets the world (walls, roofs, the ground, the sea)
+ * and reports impacts through `hooks.crash`. `input` is the pilot's, or NO_PILOT for an empty cockpit; a burning
+ * aircraft (health 0) ignores it and goes down.
+ */
+export function stepAircraft(v: VehicleState, input: FlyInput, dt: number, piloted: boolean, physics?: PhysicsWorld, hooks?: VehicleHooks, airspace?: Bounds): VehicleState {
+  const spec = aircraftSpec(v);
+  const dying = v.health === 0 && !v.wrecked;
+  if (v.wrecked) {
+    // Blown up in the air: the wreck falls where it was going.
+    if (airborne(v) && !v.sinking) fallWreck(v, dt, physics);
+    else if (v.sinking) sink(v, dt, physics);
+    return v;
+  }
+  const pitch0 = v.pitch;
+  const roll0 = v.roll;
+  if (v.sinking) {
+    sink(v, dt, physics);
+    return v;
+  }
+  // Height over the floor, for the flare: C brings it down to a gentle touchdown rather than into the ground.
+  const agl = airborne(v) && input.lift < 0 ? v.y - floorUnder(v, physics, 40).y : Infinity;
+  const pilot = piloted && !dying ? input : NO_PILOT;
+  if (spec.kind === 'heli') flyHeli(v, spec, pilot, dt, piloted && !dying, dying, agl);
+  else flyJet(v, spec, pilot, dt, piloted && !dying, dying, agl);
+  if (airspace) keepInAirspace(v, airspace, dt);
+  v.pitchRate = (v.pitch - pitch0) / dt;
+  v.rollRate = (v.roll - roll0) / dt;
+  move(v, spec, dt, physics, hooks, dying);
+  snapAircraft(v);
+  if (physics) physics.placeBoxAt(v.id, v.x, v.y + spec.centre, v.z, attitudeQuat(v.yaw, v.pitch, v.roll));
+  return v;
+}
+
+/** Whether an aircraft needs stepping with nobody in it (in the air, rolling, or its rotor still turning). */
+export function aircraftActive(v: VehicleState): boolean {
+  if (v.wrecked) return airborne(v);
+  return airborne(v) || !!v.sinking || v.health === 0 || Math.abs(v.speed) > 0.01 || Math.abs(v.lateral) > 0.01 || v.steer > 0 || Math.abs(v.pitch) > 1e-4 || Math.abs(v.roll) > 1e-4 || Math.abs(v.spin) > 1e-4;
+}
+
+function flyHeli(v: VehicleState, spec: AircraftSpec, input: FlyInput, dt: number, piloted: boolean, dying: boolean, agl: number): void {
+  // The rotor: up to speed with a pilot, winding down without (or with the engine on fire, slower: it still turns).
+  v.steer = piloted ? Math.min(1, v.steer + SPOOL_UP_STEP) : Math.max(0, v.steer - SPOOL_DOWN_STEP);
+  const rpm = v.steer;
+  const aloft = airborne(v);
+  const vel = airVelocity(v);
+  if (!aloft) {
+    // On the skids: no tilting; it can swing its nose round once the rotor's up, and lifts off with Space.
+    v.pitch = toward(v.pitch, 0, spec.tiltRate * dt);
+    v.roll = toward(v.roll, 0, spec.tiltRate * dt);
+    const turn = rpm >= LIFT_RPM ? clamp(wrap(input.heading - v.yaw) * 2, -spec.yawRate * 0.5, spec.yawRate * 0.5) : 0;
+    v.spin = turn;
+    v.yaw = wrap(v.yaw + turn * dt);
+    const h = Math.hypot(vel.x, vel.z);
+    const k = h > 0 ? Math.max(0, h - GROUND_FRICTION * dt) / h : 0;
+    if (piloted && input.lift > 0 && rpm >= LIFT_RPM) {
+      setVelocity(v, vel.x * k, 1, vel.z * k, true);
+      return;
+    }
+    setVelocity(v, vel.x * k, 0, vel.z * k, false);
+    return;
+  }
+  // The disc tilts where the cyclic asks; shot down, it lurches.
+  const wantPitch = dying ? 0.22 : input.forward * spec.maxPitch;
+  const wantRoll = dying ? 0.45 * Math.sign(Math.sin(v.yaw * 3) || 1) : input.side * spec.maxRoll;
+  v.pitch = toward(v.pitch, wantPitch, spec.tiltRate * dt);
+  v.roll = toward(v.roll, wantRoll, spec.tiltRate * dt);
+  // The nose follows the camera (a pilot), or spins with the tail rotor gone.
+  const wantSpin = dying ? DEATH_SPIN : piloted ? clamp(wrap(input.heading - v.yaw) * 2.5, -spec.yawRate, spec.yawRate) : 0;
+  v.spin = toward(v.spin, wantSpin, 3 * dt);
+  // Tilt pushes it along (with the rotor turning); drag holds it to its top speed at full tilt.
+  const push = TILT_ACCEL * rotorLift(rpm);
+  const top = spec.maxSpeed;
+  const quad = Math.max(0, TILT_ACCEL * Math.tan(spec.maxPitch) - LINEAR_DRAG * top) / (top * top);
+  const fx = -Math.sin(v.yaw);
+  const fz = -Math.cos(v.yaw);
+  const rx = Math.cos(v.yaw);
+  const rz = -Math.sin(v.yaw);
+  const tp = Math.tan(v.pitch);
+  const tr = Math.tan(v.roll);
+  const h = Math.hypot(vel.x, vel.z);
+  const drag = LINEAR_DRAG + quad * h;
+  vel.x += (push * (tp * fx + tr * rx) - drag * vel.x) * dt;
+  vel.z += (push * (tp * fz + tr * rz) - drag * vel.z) * dt;
+  // The collective: climb or sink at the rate asked, holding height with the stick let go. Less rotor, less lift.
+  const asked = dying ? -14 : input.lift > 0 ? input.lift * spec.climb : Math.max(input.lift * spec.descend, -Math.max(FLARE_MIN, agl * FLARE));
+  const lift = rotorLift(rpm);
+  const wantVy = asked * lift + FREE_FALL * (1 - lift);
+  vel.y = toward(vel.y, wantVy, CLIMB_ACCEL * dt);
+  v.yaw = wrap(v.yaw + v.spin * dt);
+  setVelocity(v, vel.x, vel.y, vel.z, true);
+}
+
+function flyJet(v: VehicleState, spec: AircraftSpec, input: FlyInput, dt: number, piloted: boolean, dying: boolean, agl: number): void {
+  const vel = airVelocity(v);
+  const airspeed = Math.hypot(vel.x, vel.y, vel.z);
+  const aloft = airborne(v);
+  // Switches: the nozzle swings only slow enough; the gear only goes up off the ground.
+  let hover = hoverSet(v);
+  let n = nozzle(v);
+  if (input.nozzle && airspeed < TRANSITION_SPEED) hover = !hover;
+  if (input.gear && aloft) v.siren = !v.siren;
+  // Swinging aft, the nozzle only goes as fast as the wings take the weight (they carry it all from the stall speed).
+  const wings = clamp((airspeed / STALL_SPEED) ** 2, 0, 1);
+  n = grid(toward(n, hover ? 1 : aloft ? Math.min(n, 1 - wings) : 0, dt / NOZZLE_TIME), 100);
+  v.shift = n + (hover ? HOVER_FLAG : 0);
+  // The throttle: W/S wing-borne (in hover the engine follows the stick on its own).
+  const idle = piloted ? 0 : -1;
+  v.steer = clamp(piloted ? (hover ? v.steer + (0.55 - v.steer) * dt : v.steer + input.forward * 0.6 * dt) : v.steer + idle * dt * 0.5, 0, 1);
+  const throttle = v.steer;
+  const fx = -Math.sin(v.yaw);
+  const fz = -Math.cos(v.yaw);
+  if (!aloft) {
+    // Taxiing on the gear: the nose wheel steers towards the camera, slower the faster it rolls.
+    v.pitch = toward(v.pitch, 0, 0.6 * dt);
+    v.roll = toward(v.roll, 0, 0.6 * dt);
+    let ground = v.speed;
+    const steerRate = clamp(14 / Math.max(1, Math.abs(ground)), 0.08, 0.7);
+    v.spin = piloted && (Math.abs(ground) > 0.3 || n > 0.9) ? clamp(wrap(input.heading - v.yaw) * 2, -steerRate, steerRate) : 0;
+    v.yaw = wrap(v.yaw + v.spin * dt);
+    ground += (throttle * THRUST * (1 - n) - Math.sign(ground) * ROLL_DRAG - Math.sign(ground) * (piloted && input.forward < 0 && throttle === 0 ? BRAKES : 0)) * dt;
+    if (Math.abs(ground) < 0.05 && throttle === 0) ground = 0;
+    ground = Math.max(0, ground);
+    const rotate = ROTATE_SPEED * (1 - 0.65 * n);
+    // Off the runway: fast enough with the camera raised; or straight up in hover.
+    const off = piloted && ((ground > rotate && input.aim > 0.03) || (n > 0.9 && input.lift > 0));
+    v.speed = ground;
+    v.lateral = 0;
+    if (off) {
+      v.vy = n > 0.9 ? 1 : 1.5;
+      if (n <= 0.9) v.pitch = -0.12;
+    } else delete v.vy;
+    return;
+  }
+  // Wing-borne: bank into the turn towards the camera, and pull the nose round to its pitch.
+  const authority = clamp((airspeed - 15) / 50, 0.15, 1);
+  const err = wrap(input.heading - v.yaw);
+  // A left turn (err positive, as yaw) banks left (roll negative).
+  const wantRoll = dying ? 1.2 : piloted ? clamp(-err * 2.2 + input.side * 0.9, -1.25, 1.25) : 0;
+  // The camera's pitch is the flight path asked for: the nose sits a little above it, at the angle the wings need.
+  const wantPitch = dying ? 0.6 : piloted ? clamp(-input.aim - (G * Math.cos(input.aim)) / (LIFT_GAIN * Math.max(30, airspeed)), -1.2, 1.2) : 0.15;
+  const conv = { x: vel.x, y: vel.y, z: vel.z };
+  {
+    const rollTo = toward(v.roll, wantRoll, 2.4 * dt);
+    const pitchTo = toward(v.pitch, wantPitch, 0.9 * authority * dt);
+    // A coordinated turn: the bank turns the flight path (g tan(bank) / v), plus a touch of rudder near the target.
+    const turn = (-G * Math.tan(rollTo)) / Math.max(30, airspeed) * authority + clamp(err * 0.6, -0.12, 0.12) * (piloted ? 1 : 0);
+    const maxTurn = (MAX_G * G) / Math.max(30, airspeed);
+    const spinConv = dying ? DEATH_SPIN * 0.5 : clamp(turn, -maxTurn, maxTurn);
+    const nose = noseVector(v.yaw, pitchTo);
+    // Thrust along the nose, drag against the motion, gravity down.
+    const drag = (THRUST / (spec.maxSpeed * spec.maxSpeed)) * airspeed;
+    conv.x += (nose.x * throttle * THRUST - drag * conv.x) * dt;
+    conv.y += (nose.y * throttle * THRUST - drag * conv.y - G) * dt;
+    conv.z += (nose.z * throttle * THRUST - drag * conv.z) * dt;
+    // Lift turns the path towards the nose, up to what the wings carry at this airspeed.
+    const sp = Math.hypot(conv.x, conv.y, conv.z);
+    if (sp > 1) {
+      const along = (conv.x * nose.x + conv.y * nose.y + conv.z * nose.z) / sp;
+      const px = nose.x - (conv.x / sp) * along;
+      const py = nose.y - (conv.y / sp) * along;
+      const pz = nose.z - (conv.z / sp) * along;
+      const pl = Math.hypot(px, py, pz);
+      const angle = Math.acos(clamp(along, -1, 1));
+      const reach = G * Math.min(MAX_G, (sp / STALL_SPEED) ** 2);
+      const a = Math.min(angle * sp * LIFT_GAIN, reach);
+      if (pl > 1e-6) {
+        conv.x += (px / pl) * a * dt;
+        conv.y += (py / pl) * a * dt;
+        conv.z += (pz / pl) * a * dt;
+      }
+    }
+    // The hover controller: the lift fan and nozzle hold height and take it where the stick says.
+    const hov = { x: vel.x, y: vel.y, z: vel.z };
+    const rx = Math.cos(v.yaw);
+    const rz = -Math.sin(v.yaw);
+    // Set for hover the stick moves it about; swinging aft, the fan and nozzle only hold it up while the wings speed up.
+    const fwd = piloted && hover ? input.forward * (input.forward > 0 ? HOVER_FORWARD : HOVER_SIDE) : 0;
+    const side = piloted && hover ? input.side * HOVER_SIDE : 0;
+    const wx = hover ? fx * fwd + rx * side : conv.x;
+    const wz = hover ? fz * fwd + rz * side : conv.z;
+    const step = HOVER_ACCEL * dt;
+    const dx = wx - hov.x;
+    const dz = wz - hov.z;
+    const d = Math.hypot(dx, dz);
+    if (d > step) {
+      hov.x += (dx / d) * step;
+      hov.z += (dz / d) * step;
+    } else {
+      hov.x = wx;
+      hov.z = wz;
+    }
+    const wy = dying ? -14 : piloted ? (input.lift > 0 ? input.lift * spec.climb : Math.max(input.lift * spec.descend, -Math.max(FLARE_MIN, agl * FLARE))) : -4;
+    hov.y = toward(hov.y, wy, CLIMB_ACCEL * dt);
+    // The attitude and turn rate blend too: level and nose to the camera in hover.
+    const hoverPitch = !hover ? pitchTo : piloted ? input.forward * spec.maxPitch : 0;
+    const hoverRoll = !hover ? rollTo : piloted ? input.side * spec.maxRoll : 0;
+    const spinHover = !hover ? spinConv : piloted ? clamp(err * 2.5, -spec.yawRate, spec.yawRate) : 0;
+    v.roll = rollTo * (1 - n) + toward(v.roll, hoverRoll, spec.tiltRate * dt) * n;
+    v.pitch = pitchTo * (1 - n) + toward(v.pitch, hoverPitch, spec.tiltRate * dt) * n;
+    v.spin = toward(v.spin, spinConv * (1 - n) + spinHover * n, 4 * dt);
+    vel.x = conv.x * (1 - n) + hov.x * n;
+    vel.y = conv.y * (1 - n) + hov.y * n;
+    vel.z = conv.z * (1 - n) + hov.z * n;
+  }
+  v.yaw = wrap(v.yaw + v.spin * dt);
+  setVelocity(v, vel.x, vel.y, vel.z, true);
+}
+
+/** Out at the edge of the airspace or the ceiling: the move outward stops there, and it slides along. */
+function keepInAirspace(v: VehicleState, b: Bounds, dt: number): void {
+  const vel = airVelocity(v);
+  let out = false;
+  const m = AIRSPACE_MARGIN;
+  // How far past the soft edge on each side (positive outward), and the outward speed there.
+  const past = [b.west - m - v.x, v.x - b.east - m, b.north - m - v.z, v.z - b.south - m];
+  const outward = [-vel.x, vel.x, -vel.z, vel.z];
+  for (let i = 0; i < 4; i++) {
+    if (past[i]! <= 0 || outward[i]! <= 0) continue;
+    const keep = past[i]! >= AIRSPACE_HARD ? 0 : Math.max(0, outward[i]! - AIRSPACE_PUSH * dt);
+    const cut = outward[i]! - keep;
+    if (i === 0) vel.x += cut;
+    else if (i === 1) vel.x -= cut;
+    else if (i === 2) vel.z += cut;
+    else vel.z -= cut;
+    out = true;
+  }
+  if (v.y > AIR_CEILING && vel.y > 0) (vel.y = 0), (out = true);
+  if (out) setVelocity(v, vel.x, vel.y, vel.z, airborne(v));
+}
+
+/** Moves an aircraft by its velocity: walls, rotor strikes, landings, crashes and ditching. */
+function move(v: VehicleState, spec: AircraftSpec, dt: number, physics: PhysicsWorld | undefined, hooks: VehicleHooks | undefined, dying: boolean): void {
+  const vel = airVelocity(v);
+  let dx = vel.x * dt;
+  let dy = vel.y * dt;
+  let dz = vel.z * dt;
+  if (!airborne(v) && dx * dx + dz * dz < 1e-10) {
+    // Parked: it stays on whatever it stands on.
+    return;
+  }
+  const q = attitudeQuat(v.yaw, v.pitch, v.roll);
+  if (physics && dx * dx + dy * dy + dz * dz > 1e-10) {
+    const half = { x: spec.halfWidth, y: spec.halfHeight, z: spec.halfLength };
+    // Into a wall, a roof's edge or another vehicle: stop against it, a little bounce, and the impact for damage.
+    const hit = physics.sweepAir(v.id, half, v.x, v.y + spec.centre, v.z, q, dx, dy, dz);
+    if (hit) {
+      const into = -(vel.x * hit.nx + vel.y * hit.ny + vel.z * hit.nz);
+      const f = Math.max(0, hit.fraction - 0.02);
+      dx *= f;
+      dy *= f;
+      dz *= f;
+      if (into > 0) {
+        vel.x += hit.nx * into * 1.25;
+        vel.y += hit.ny * into * 1.25;
+        vel.z += hit.nz * into * 1.25;
+        // Landing on a car or a roof's lip from above is a landing (the floor check below takes it); otherwise a crash.
+        if (!(hit.ny > 0.7 && into < spec.safeLanding) && into > AIR_SCRAPE) hooks?.crash?.(v, dying ? Math.max(into, 30) : into, hit.nx, hit.nz, { x: v.x - hit.nx * spec.halfWidth, z: v.z - hit.nz * spec.halfWidth, impulse: into * spec.mass });
+      }
+      setVelocity(v, vel.x, vel.y, vel.z, airborne(v));
+    }
+  }
+  v.x += dx;
+  v.z += dz;
+  const next = v.y + dy;
+  // The ground (or a roof, a deck, the sea) under it.
+  const floor = floorUnder(v, physics, Math.max(4, -dy + 3));
+  if (next <= floor.y + 1e-3) {
+    v.y = floor.y;
+    if (airborne(v) || floor.water) touchdown(v, spec, vel, floor.water, hooks, dying);
+  } else {
+    v.y = next;
+    // Rolled off the end of something: it's in the air.
+    if (!airborne(v)) v.vy = 0;
+  }
+  // The rotor disc in a wall or a tree of lamp posts: a rotor strike, the end of most helicopters.
+  if (physics && spec.kind === 'heli' && v.steer > 0.3 && airborne(v)) {
+    const r = spec.rotorRadius * 0.92;
+    const up = { x: 0, y: spec.rotorY - spec.centre, z: 0 };
+    // The disc's centre: up the mast from the box centre, tilted with the body (small angles).
+    const cx = v.x + Math.sin(v.roll) * Math.cos(v.yaw) * up.y - Math.sin(v.pitch) * Math.sin(v.yaw) * up.y;
+    const cz = v.z - Math.sin(v.roll) * Math.sin(v.yaw) * up.y - Math.sin(v.pitch) * Math.cos(v.yaw) * up.y;
+    if (physics.airBlocked(v.id, { x: r * 0.72, y: 0.12, z: r * 0.72 }, cx, v.y + spec.rotorY, cz, q)) {
+      const h = Math.hypot(vel.x, vel.z) || 1;
+      setVelocity(v, (-vel.x / h) * ROTOR_BOUNCE, Math.min(vel.y, 0), (-vel.z / h) * ROTOR_BOUNCE, true);
+      hooks?.crash?.(v, ROTOR_STRIKE + spec.safeLanding, vel.x / h, vel.z / h, { x: cx, z: cz, impulse: ROTOR_STRIKE * spec.mass });
+    }
+  }
+}
+
+/** Coming down onto the floor: a landing, a heavy landing, a crash, or a ditching in the sea. */
+function touchdown(v: VehicleState, spec: AircraftSpec, vel: { x: number; y: number; z: number }, water: boolean, hooks: VehicleHooks | undefined, dying: boolean): void {
+  const down = Math.max(0, -vel.y);
+  const across = Math.hypot(vel.x, vel.z);
+  const jet = spec.kind === 'jet';
+  const gear = !jet || !gearUp(v);
+  // How hard it hit: the sink rate, plus the ground speed when it can't roll (skids, the sea, a jet's belly), plus a
+  // wing or the disc in the ground when banked over.
+  const tilt = Math.abs(v.roll) > 0.4 || v.pitch > 0.3 || v.pitch < -0.5;
+  let incoming = down;
+  if (!jet || !gear || water) incoming = Math.max(incoming, across * (water ? 0.7 : jet ? 0.45 : 0.55));
+  if (tilt) incoming += 8;
+  if (dying) incoming = Math.max(incoming, 30);
+  if (incoming > spec.safeLanding || water) hooks?.crash?.(v, Math.max(incoming, water ? spec.safeLanding + 6 : 0), 0, 0, { x: v.x, z: v.z, impulse: incoming * spec.mass });
+  if (water) {
+    // Ditched: the engine drowns and it settles into the bay.
+    v.sinking = true;
+    v.steer = 0;
+    setVelocity(v, vel.x * 0.3, 0, vel.z * 0.3, true);
+    return;
+  }
+  // On the ground: skids and the jet's belly scrape to a stop; the jet on its gear rolls on.
+  v.pitch = jet ? 0 : v.pitch * 0.5;
+  v.roll *= 0.5;
+  if (jet && gear) {
+    const s = Math.sin(v.yaw);
+    const c = Math.cos(v.yaw);
+    const forward = Math.max(0, -s * vel.x - c * vel.z);
+    setVelocity(v, -s * forward, 0, -c * forward, false);
+  } else setVelocity(v, vel.x * 0.4, 0, vel.z * 0.4, false);
+}
+
+/** A wreck falling out of the sky: ballistic, down onto whatever is under it, or into the sea. */
+function fallWreck(v: VehicleState, dt: number, physics: PhysicsWorld | undefined): void {
+  const vel = airVelocity(v);
+  vel.y -= G * dt;
+  v.x += vel.x * dt;
+  v.z += vel.z * dt;
+  const next = v.y + vel.y * dt;
+  const floor = floorUnder(v, physics, Math.max(4, -vel.y * dt + 3));
+  v.roll = toward(v.roll, 0.5, 0.8 * dt);
+  if (next <= floor.y) {
+    v.y = floor.y;
+    if (floor.water) {
+      v.sinking = true;
+      setVelocity(v, vel.x * 0.2, 0, vel.z * 0.2, true);
+    } else setVelocity(v, 0, 0, 0, false);
+  } else {
+    v.y = next;
+    setVelocity(v, vel.x, vel.y, vel.z, true);
+  }
+  snapAircraft(v);
+  if (physics) physics.placeBoxAt(v.id, v.x, v.y + aircraftSpec(v).centre, v.z, attitudeQuat(v.yaw, v.pitch, v.roll));
+}
+
+/** Ditched: drifting to a stop as it goes down. The server clears it once it's gone. */
+function sink(v: VehicleState, dt: number, physics: PhysicsWorld | undefined): void {
+  const vel = airVelocity(v);
+  const k = Math.max(0, 1 - 1.5 * dt);
+  v.x += vel.x * dt;
+  v.z += vel.z * dt;
+  v.y = Math.fround(Math.max(WATER_LEVEL - SINK_DEPTH, v.y - SINK_RATE * dt));
+  v.steer = 0;
+  v.roll = toward(v.roll, 0.25, 0.1 * dt);
+  v.pitch = toward(v.pitch, 0.15, 0.1 * dt);
+  setVelocity(v, vel.x * k, -SINK_RATE, vel.z * k, true);
+  snapAircraft(v);
+  if (physics) physics.placeBoxAt(v.id, v.x, v.y + aircraftSpec(v).centre, v.z, attitudeQuat(v.yaw, v.pitch, v.roll));
+}
+
+/** Gone under: the pilot swims for it. */
+export const aircraftSubmerged = (v: VehicleState): boolean => !!v.sinking && v.y + aircraftSpec(v).centre + aircraftSpec(v).halfHeight < WATER_LEVEL;
+
+/** Distance (m) from (x, z) to the body's footprint. */
+export function aircraftDistance(v: VehicleState, x: number, z: number): number {
+  const spec = aircraftSpec(v);
+  const dx = x - v.x;
+  const dz = z - v.z;
+  const c = Math.cos(v.yaw);
+  const s = Math.sin(v.yaw);
+  const right = Math.abs(dx * c - dz * s) - spec.halfWidth;
+  const back = Math.abs(dx * s + dz * c) - spec.halfLength;
+  return Math.hypot(Math.max(0, right), Math.max(0, back));
+}
+
+/** Where the pilot steps out: off the left side (ahead of the jet's wing, by the cockpit ladder). */
+export function aircraftExit(v: VehicleState): { x: number; y: number; z: number } {
+  const spec = aircraftSpec(v);
+  const rx = Math.cos(v.yaw);
+  const rz = -Math.sin(v.yaw);
+  const fx = -Math.sin(v.yaw);
+  const fz = -Math.cos(v.yaw);
+  const side = spec.halfWidth + spec.exitSide;
+  const ahead = spec.kind === 'jet' ? spec.halfLength * 0.55 : spec.halfLength * 0.2;
+  return { x: v.x - rx * side + fx * ahead, y: v.y, z: v.z - rz * side + fz * ahead };
+}
+
+/** The pilot's controls from an input sample (see the file comment for the keys). */
+export function flyInput(input: { moveX: number; moveZ: number; yaw: number; pitch?: number; buttons: number }, buttons: { rise: number; dive: number; nozzle: number; gear: number }): FlyInput {
+  return {
+    forward: clamp(-input.moveZ, -1, 1),
+    side: clamp(input.moveX, -1, 1),
+    lift: (input.buttons & buttons.rise ? 1 : 0) - (input.buttons & buttons.dive ? 1 : 0),
+    heading: input.yaw,
+    aim: input.pitch ?? 0,
+    nozzle: (input.buttons & buttons.nozzle) !== 0,
+    gear: (input.buttons & buttons.gear) !== 0,
+  };
+}
+
+/**
+ * An aircraft's gun (the pilot's trigger): hitscan rounds like a carbine's, from a muzzle on the airframe. The Apache's
+ * 30 mm chin turret swings to the camera's aim within its arc; the F-35B's 25 mm cannon fires along the nose (the HUD
+ * draws its pipper there). The Black Hawk's pilot has none.
+ */
+export interface AircraftGun {
+  weapon: WeaponDef;
+  /** Muzzle offset in the body frame (m): right, up over the origin, forward. */
+  muzzle: { right: number; up: number; forward: number };
+  /** Aims with the camera within `arc` (rad) of the nose, and between `low` and `high` (rad, up positive) of level. */
+  turret: boolean;
+  arc: number;
+  low: number;
+  high: number;
+  /** Half-angle of the rounds' scatter (rad). */
+  spread: number;
+}
+
+const APACHE_GUN: AircraftGun = {
+  weapon: { name: 'chain gun', kind: 'gun', damage: 34, headshot: 1, interval: 3, magazine: 0, reloadTicks: 0, range: 420 },
+  muzzle: { right: 0, up: 0.95, forward: 4.7 },
+  turret: true,
+  arc: 1.9,
+  low: -1.05,
+  high: 0.19,
+  spread: 0.006,
+};
+
+const F35_GUN: AircraftGun = {
+  weapon: { name: 'cannon', kind: 'gun', damage: 30, headshot: 1, interval: 2, magazine: 0, reloadTicks: 0, range: 520 },
+  muzzle: { right: -0.9, up: 2.7, forward: 3.6 },
+  turret: false,
+  arc: 0,
+  low: 0,
+  high: 0,
+  spread: 0.004,
+};
+
+export const aircraftGun = (v: Pick<VehicleState, 'model'>): AircraftGun | null => (v.model === VehicleModel.Apache ? APACHE_GUN : v.model === VehicleModel.F35B ? F35_GUN : null);
+
+/**
+ * The ray a round leaves an aircraft's gun along, for a camera aim of `yaw`, `pitch`. `jitter` is two numbers in
+ * -1..1 (a seeded scatter). Pure, so the client draws the same pipper the server shoots along.
+ */
+export function aircraftGunRay(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll' | 'model'>, gun: AircraftGun, yaw: number, pitch: number, jitter: readonly [number, number] = [0, 0]): Ray {
+  const q = attitudeQuat(v.yaw, v.pitch, v.roll);
+  const m = rotate(q, gun.muzzle.right, gun.muzzle.up, -gun.muzzle.forward);
+  let dirYaw: number;
+  let dirPitch: number;
+  if (gun.turret) {
+    // The turret swings within its arc of the nose and its limits up and down (from level; the body's pitch is small).
+    const off = clamp(wrap(yaw - v.yaw), -gun.arc, gun.arc);
+    dirYaw = v.yaw + off;
+    dirPitch = clamp(pitch, gun.low, gun.high);
+  } else {
+    dirYaw = v.yaw;
+    dirPitch = -v.pitch;
+  }
+  dirYaw += jitter[0] * gun.spread;
+  dirPitch += jitter[1] * gun.spread;
+  const d = noseVector(dirYaw, -dirPitch);
+  return { ox: v.x + m.x, oy: v.y + m.y, oz: v.z + m.z, dx: d.x, dy: d.y, dz: d.z };
+}
+
+/** Rotates the body-frame vector (x right, y up, z back) by `q`. */
+function rotate(q: { x: number; y: number; z: number; w: number }, x: number, y: number, z: number): { x: number; y: number; z: number } {
+  // v' = q v q*, expanded.
+  const ix = q.w * x + q.y * z - q.z * y;
+  const iy = q.w * y + q.z * x - q.x * z;
+  const iz = q.w * z + q.x * y - q.y * x;
+  const iw = -q.x * x - q.y * y - q.z * z;
+  return { x: ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y, y: iy * q.w + iw * -q.y + iz * -q.x - ix * -q.z, z: iz * q.w + iw * -q.z + ix * -q.y - iy * -q.x };
+}

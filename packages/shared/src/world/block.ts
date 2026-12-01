@@ -88,6 +88,8 @@ export interface BlockLayout {
   vehicles: Pose[];
   /** Boats moored in the bay (water.ts). */
   boats?: Mooring[];
+  /** Aircraft parked at the military base (aircraft.ts; `model` is the VehicleModel, from 7). */
+  aircraft?: Mooring[];
   /** Street lamps on the curbs; yaw points the arm over the road. Visual only until props get collision. */
   lamps: Pose[];
 }
