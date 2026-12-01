@@ -57,25 +57,21 @@ function fakeRenderer() {
         return d;
       },
       _createNodeBuilder: (...args: [RO, unknown]) => { void args; return { renderer: r as unknown }; },
-      /** The sync path: builds at once (what a dispose of an unbuilt render object used to trigger). */
+      /** Mirrors the renderer's synchronous build and renderer-keyed cache access. */
       getForRender: (ro: RO) => {
         const d = r._nodes.get(ro);
-        if (!d.nodeBuilderState) {
-          syncBuilds.push(ro);
-          d.nodeBuilderState = { sync: true };
-        }
-        return d.nodeBuilderState;
-      },
-      getForRenderAsync: async (ro: RO, yieldFn: () => Promise<void>) => {
+        if (d.nodeBuilderState) return d.nodeBuilderState;
+        const cached = cache.get(ro.initialCacheKey);
+        if (cached) return (d.nodeBuilderState = cached);
+        syncBuilds.push(ro);
         const builder = r._nodes._createNodeBuilder(ro, ro.material);
         const view = builder.renderer as View;
-        for (let stage = 0; stage < 3; stage++) {
-          seen.push({ target: view._renderTarget, mrt: view._mrt, context: view._currentRenderContext, shared: view._bindings.getSharedBindGroup({}), side: ro.material.side });
-          await yieldFn();
-        }
+        // Backend helpers and resource caches must agree with the node builder's renderer.
+        expect(view).toBe(r);
+        seen.push({ target: view._renderTarget, mrt: view._mrt, context: view._currentRenderContext, shared: view._bindings.getSharedBindGroup({}), side: ro.material.side });
         const state = { ok: true };
         cache.set(ro.initialCacheKey, state);
-        r._nodes.get(ro).nodeBuilderState = state;
+        d.nodeBuilderState = state;
         return state;
       },
       /** Full on a render object's first draw, as in three. */
@@ -148,7 +144,7 @@ describe('deferShaderBuilds', () => {
     builds.dispose();
   });
 
-  it("gives the node builder the pass's render target, MRT and context without touching the renderer's live state", async () => {
+  it("builds with the real renderer's originating pass and restores live state before yielding", async () => {
     const { r, seen, renderer } = fakeRenderer();
     const builds = deferShaderBuilds(renderer);
     builds.enable(SCENE as never);
@@ -163,7 +159,7 @@ describe('deferShaderBuilds', () => {
     r._currentRenderContext = 'frame-context';
     mat.side = 2;
     await frames(20);
-    expect(seen).toHaveLength(3);
+    expect(seen).toHaveLength(1);
     for (const s of seen) expect(s).toEqual({ target: 'scene-pass-target', mrt: 'scene-pass-mrt', context: 'scene-pass-context', shared: 'scene-pass-context', side: 1 });
     expect(r._renderTarget).toBeNull();
     expect(r._mrt).toBeNull();
@@ -203,7 +199,7 @@ describe('deferShaderBuilds', () => {
     r._bindings.deleteForRender(ro);
     r._geometries.deleteNodeAttributes(ro);
     expect(destroyed).toHaveLength(0);
-    expect(syncBuilds).toHaveLength(0);
+    expect(syncBuilds).toHaveLength(1);
     expect(r._bindings.delete).toHaveBeenCalledWith(ro);
     builds.dispose();
   });
@@ -231,6 +227,41 @@ describe('deferShaderBuilds', () => {
     expect(r.backend.draw).toHaveBeenCalledTimes(1);
     expect(builds.pending).toBe(0);
     builds.dispose();
+  });
+
+
+  it('restores the real renderer and material even when a queued shader fails', async () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    r._nodes.getForRender = () => { throw new Error('bad shader'); };
+    r._renderTarget = 'scene-target';
+    r._currentRenderContext = 'scene-context';
+    const mat = { name: 'bad', side: 1 };
+    draw(r, mesh('a'), mat);
+    r._renderTarget = 'live-target';
+    r._currentRenderContext = 'live-context';
+    mat.side = 2;
+    await frames(20);
+    expect(r._renderTarget).toBe('live-target');
+    expect(r._currentRenderContext).toBe('live-context');
+    expect(mat.side).toBe(2);
+    expect(builds.pending).toBe(0);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+    builds.dispose();
+  });
+
+  it('does not finish queued work after the renderer has been disposed', async () => {
+    const { r, syncBuilds, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    draw(r, mesh('a'), { name: 'pending', side: 0 });
+    builds.dispose();
+    await frames(20);
+    expect(syncBuilds).toHaveLength(0);
+    expect(builds.pending).toBe(0);
   });
 
   it('never defers a full-screen pass', () => {
