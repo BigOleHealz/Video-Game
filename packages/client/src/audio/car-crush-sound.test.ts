@@ -25,14 +25,15 @@ describe('tank crush sound', () => {
     expect(played.some((p) => p.name === 'crush-scream')).toBe(false);
   });
 
-  it('screams when someone was inside, though the server empties the car as it crushes it', () => {
+  it('stays silent of screams even when someone was inside', () => {
     const { audio, played } = rig();
     step(audio, car({ occupied: true }));
     step(audio, car({ crushed: true }));
-    expect(played.filter((p) => p.name === 'crush-scream')).toHaveLength(1);
+    expect(played.some((p) => p.name.includes('scream'))).toBe(false);
+    expect(played.some((p) => p.name === 'car-crush-metal')).toBe(true);
   });
 
-  it('does not scream for a car first seen already crushed', () => {
+  it('is silent for a car first seen already crushed', () => {
     const { audio, played } = rig();
     step(audio, car({ crushed: true }));
     expect(played).toHaveLength(0);

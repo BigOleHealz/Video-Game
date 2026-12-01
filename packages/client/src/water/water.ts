@@ -32,6 +32,7 @@ import {
   viewportDepthTexture,
   viewportSharedTexture,
 } from 'three/tsl';
+import { isScreenOnly } from '../screen-only';
 import type { WaterQuality } from '../quality';
 import { clarity } from '../reef/water-light';
 import { bakeShoreField, type LandRect } from './shore';
@@ -421,6 +422,8 @@ export function reflects(object: THREE.Object3D): boolean {
   // Lights on layer 0 light the city; a light kept off it (the bank's lamps, which light only the bank's own
   // materials) would join the reflection camera's light set and rebuild every reflected shader.
   if ((object as THREE.Light).isLight) return object.layers.isEnabled(0);
+  // A mesh that reads the frame (heat shimmer) mustn't draw in the reflection pass: see screen-only.ts.
+  if (isScreenOnly(object)) return false;
   const mesh = object as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; boundingBox?: THREE.Box3 | null; computeBoundingBox?: () => void };
   if (!mesh.isMesh || mesh.isSkinnedMesh) return false;
   if (mesh.isInstancedMesh) {

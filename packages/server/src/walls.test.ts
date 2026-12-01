@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { carSpec, CITY, createVehicle, initPhysics, MAX_HEALTH, TICK_HZ, VEHICLE_HEALTH, WALL_REBUILD_CLEAR, WALL_REBUILD_TICKS, WALL_STATE_TYPE, WALL_STRENGTH, type WallStateMessage } from '@game/shared';
+import { Buttons, carSpec, CITY, createVehicle, initPhysics, RocketKind, VehicleModel, type InputCommand, MAX_HEALTH, TICK_HZ, VEHICLE_HEALTH, WALL_REBUILD_CLEAR, WALL_REBUILD_TICKS, WALL_STATE_TYPE, WALL_STRENGTH, type WallStateMessage } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -79,5 +79,40 @@ describe('breakable walls in a room', () => {
     room.walls.step(checkAt(hit + WALL_REBUILD_TICKS));
     const wallPanels = [...room.sim.walls.broken.keys()].filter((p) => room.sim.walls.runs[room.sim.walls.panels[p]!.run]!.surface === 'travertine');
     expect(wallPanels.length).toBeGreaterThan(0);
+  });
+
+  // Regression: walls fell to the tank's hull but not to its gun, and piers couldn't be broken at all.
+  it('a tank shell fired at a palazzo pier breaks it and the wall beside it for everyone', () => {
+    const room = new Room(CITY, { traffic: 0, peds: 0, police: false, cruisers: false, drawbridges: false });
+    const a = room.addPlayer();
+    room.step();
+    const sent: WallStateMessage[] = [];
+    const flush = () => room.walls.flush(room.players.keys(), (_id, m) => sent.push(m));
+    flush();
+    // A tank on the middle street, 12 m short of the palazzo's pier at x 14.5 (its wall is at z -445.6), facing it (-Z).
+    const tank = { ...createVehicle(950, 14.5, -433, 0), model: VehicleModel.Tank, turret: 0, gun: 0 };
+    room.sim.setVehicle(tank);
+    room.sim.setPlayer(a.id, { x: 14.5 + 2.6, y: 0, z: -433, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    let seq = 0;
+    const send = (input: Partial<InputCommand> = {}, ticks = 1) => {
+      for (let i = 0; i < ticks; i++) {
+        room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: 0, view: room.tick, buttons: 0, ...input }]);
+        room.step();
+      }
+    };
+    send({ buttons: Buttons.Use });
+    send({}, 3);
+    expect(room.sim.players.get(a.id)!.vehicle).toBe(950);
+    // Aim a little down onto the pier, let the turret come round, then fire.
+    send({ pitch: -0.08 }, 30);
+    send({ pitch: -0.08, buttons: Buttons.Fire });
+    expect(room.combat.rocketList().some((r) => r.kind === RocketKind.Shell)).toBe(true);
+    for (let i = 0; i < 30 && room.combat.rocketList().length; i++) send({ pitch: -0.08 });
+    const pier = room.sim.walls.panels.find((p) => room.sim.walls.runs[p.run]!.pier && Math.abs(p.x - 14.5) < 0.1)!;
+    expect(room.sim.walls.isStanding(pier.id)).toBe(false);
+    flush();
+    expect(sent.at(-1)!.broken.map((b) => b.id)).toContain(pier.id);
+    // A gun doesn't break walls: only the blast did, so nothing beyond the hole is down.
+    for (const b of sent.at(-1)!.broken) expect(Math.abs(room.sim.walls.panels[b.id]!.x - 14.5)).toBeLessThan(5);
   });
 });

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { createRng, HitZone } from '@game/shared';
+import { createRng, HitZone, WATER_LEVEL } from '@game/shared';
 import type { QualityTier } from './quality';
 import type { Rig } from './ragdoll/rig';
 import { releaseClone } from './release';
@@ -218,7 +218,16 @@ export interface GoreSinks {
   gush(x: number, y: number, z: number, dx: number, dy: number, dz: number, amount: number, floor: number): void;
   burst(x: number, y: number, z: number, dx: number, dz: number, amount: number, floor: number): void;
   splat(x: number, y: number, z: number, nx: number, ny: number, nz: number, size: number): void;
+  /** A piece hitting open water: white water at (x, z), `size` its scale. */
+  splash?(x: number, z: number, size: number): void;
 }
+
+/** True where (x, z) is open bay with nothing to land on: gore that falls there splashes and sinks instead of resting on air. */
+export type IsWater = (x: number, z: number) => boolean;
+
+/** How fast a limb in the bay sinks (m/s) once the water has slowed it, and how deep it goes before it is dropped. */
+export const LIMB_SINK_SPEED = 0.45;
+export const LIMB_SINK_DEPTH = 2.2;
 
 interface Limb {
   holder: THREE.Group;
@@ -240,6 +249,8 @@ interface Limb {
   rest_t: number;
   settled: boolean;
   landed: boolean;
+  /** Gone into the bay: sinking, with no ground to land on. */
+  sunk: boolean;
   bleed: number;
 }
 
@@ -254,7 +265,7 @@ class Limbs {
   private tw = new THREE.Vector3();
   private tm = new THREE.Matrix4();
 
-  constructor(private scene: THREE.Object3D, private stumps: Stumps, private profile: DismemberProfile, private cast: CastRay, private sinks: GoreSinks) {}
+  constructor(private scene: THREE.Object3D, private stumps: Stumps, private profile: DismemberProfile, private cast: CastRay, private sinks: GoreSinks, private isWater: IsWater) {}
 
   get active(): number {
     return this.list.length;
@@ -324,7 +335,7 @@ class Limbs {
     limbBone.add(cap);
     const spin = new THREE.Vector3(this.rng.next() - 0.5, this.rng.next() - 0.5, this.rng.next() - 0.5).multiplyScalar(14);
     this.scene.add(holder);
-    const limb: Limb = { holder, clone, bone: limbBone, rest, scale, com, v: v.clone(), q, w: spin, joint: jointLocal, end: endLocal, radius: c.radius * k, age: 0, rest_t: 0, settled: false, landed: false, bleed: 0 };
+    const limb: Limb = { holder, clone, bone: limbBone, rest, scale, com, v: v.clone(), q, w: spin, joint: jointLocal, end: endLocal, radius: c.radius * k, age: 0, rest_t: 0, settled: false, landed: false, sunk: false, bleed: 0 };
     this.list.push(limb);
     this.pose(limb);
   }
@@ -339,6 +350,11 @@ class Limbs {
         continue;
       }
       if (!l.settled) this.step(l, Math.min(dt, 1 / 30));
+      if (l.sunk && l.com.y < WATER_LEVEL - LIMB_SINK_DEPTH) {
+        this.remove(l);
+        this.list.splice(i--, 1);
+        continue;
+      }
       // Sinks out of sight at the very end.
       if (l.age > this.profile.life - 1.5) l.com.y -= dt * 0.12;
       this.pose(l);
@@ -366,12 +382,29 @@ class Limbs {
     // Spin.
     const angle = l.w.length() * dt;
     if (angle > 1e-6) l.q.premultiply(this.tq.setFromAxisAngle(this.tv.copy(l.w).normalize(), angle)).normalize();
-    // The ground under it, and its lowest end.
-    const ground = this.groundY(l.com);
+    // The ground under it, and its lowest end. Open bay has none: the water takes it.
+    const open = l.sunk || this.cast(l.com.x, l.com.y + 0.5, l.com.z, 0, -1, 0, 60) === null;
+    const water = open && this.isWater(l.com.x, l.com.z);
+    const ground = water ? WATER_LEVEL : this.groundY(l.com);
     const jy = this.tv.copy(l.joint).applyQuaternion(l.q).y;
     const ey = this.tv.copy(l.end).applyQuaternion(l.q).y;
     const low = l.com.y + Math.min(jy, ey, 0) - l.radius;
-    if (low < ground) {
+    if (water) {
+      if (low < WATER_LEVEL && !l.sunk) {
+        l.sunk = true;
+        l.landed = true;
+        this.sinks.splash?.(l.com.x, l.com.z, 0.3 + Math.min(0.5, Math.max(0, -l.v.y) * 0.04));
+      }
+      if (l.sunk) {
+        // Water drags it to a slow, turning sink.
+        const slow = Math.exp(-3 * dt);
+        l.v.x *= slow;
+        l.v.z *= slow;
+        l.v.y += (-LIMB_SINK_SPEED - l.v.y) * Math.min(1, dt * 4);
+        l.w.multiplyScalar(Math.exp(-2 * dt));
+        l.com.y += l.v.y * dt;
+      }
+    } else if (low < ground) {
       l.com.y += ground - low;
       const impact = -l.v.y;
       if (!l.landed && impact > 1.2) {
@@ -403,7 +436,7 @@ class Limbs {
       l.bleed = l.landed ? 0.3 : 0.07;
       const at = this.tv.copy(l.joint).applyQuaternion(l.q).add(l.com);
       const out = this.tw.copy(l.joint).applyQuaternion(l.q).normalize();
-      this.sinks.gush(at.x, at.y, at.z, out.x, out.y, out.z, l.landed ? 0.35 : 0.25, ground);
+      if (!l.sunk) this.sinks.gush(at.x, at.y, at.z, out.x, out.y, out.z, l.landed ? 0.35 : 0.25, ground);
     }
   }
 
@@ -465,7 +498,7 @@ class Chunks {
   private s = new THREE.Vector3();
   private c = new THREE.Color();
 
-  constructor(private profile: DismemberProfile, private cast: CastRay, private sinks: GoreSinks) {
+  constructor(private profile: DismemberProfile, private cast: CastRay, private sinks: GoreSinks, private isWater: IsWater) {
     // A lumpy, irregular blob rather than a clean polyhedron.
     const base = mergeVertices(new THREE.IcosahedronGeometry(1, 1).deleteAttribute('normal').deleteAttribute('uv'));
     const pos = base.getAttribute('position') as THREE.BufferAttribute;
@@ -561,6 +594,13 @@ class Chunks {
         g.rot.z += g.spin.z * dt;
         const floor = g.ground + g.sy * 0.5;
         if (g.y <= floor) {
+          // Thrown off a dock or a shore: over open bay there is nothing to lie on. It splashes in and is gone.
+          if (this.isWater(g.x, g.z) && this.cast(g.x, g.y + 0.3, g.z, 0, -1, 0, 60) === null) {
+            this.sinks.splash?.(g.x, g.z, 0.15);
+            g.age = this.profile.life;
+            g.y = WATER_LEVEL - 1;
+            continue;
+          }
           g.y = floor;
           const impact = -g.vy;
           if (impact > 2.2 && g.sy < g.sx * 0.5) {
@@ -652,10 +692,10 @@ export class Dismember {
   /** Told when a body loses a part, by key (its pool spreads wider). */
   onCut?: (key: string) => void;
 
-  constructor(readonly profile: DismemberProfile, private cast: CastRay, private sinks: GoreSinks) {
+  constructor(readonly profile: DismemberProfile, private cast: CastRay, private sinks: GoreSinks, private isWater: IsWater = () => false) {
     this.group.name = 'dismember';
-    this.limbs = new Limbs(this.group, this.stumps, profile, cast, sinks);
-    this.chunks = new Chunks(profile, cast, sinks);
+    this.limbs = new Limbs(this.group, this.stumps, profile, cast, sinks, isWater);
+    this.chunks = new Chunks(profile, cast, sinks, isWater);
     this.group.add(this.chunks.mesh);
   }
 
@@ -743,7 +783,7 @@ export class Dismember {
 
   private groundUnder(p: THREE.Vector3): number {
     const t = this.cast(p.x, p.y + 0.3, p.z, 0, -1, 0, 4);
-    return t === null ? p.y - 1.6 : p.y + 0.3 - t;
+    return t === null ? (this.isWater(p.x, p.z) ? WATER_LEVEL : p.y - 1.6) : p.y + 0.3 - t;
   }
 
   update(dt: number): void {

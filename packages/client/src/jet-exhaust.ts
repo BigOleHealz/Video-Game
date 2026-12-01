@@ -1,5 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { abs, clamp, dot, fract, modelViewMatrix, exp, float, max, mix, mx_noise_float, normalize, normalView, positionView, pow, screenUV, smoothstep, sqrt, time, uniform, uv, vec2, vec3, vec4, viewportSharedTexture } from 'three/tsl';
+import { abs, clamp, dot, fract, modelViewMatrix, exp, float, max, mix, normalize, normalView, positionView, pow, screenUV, smoothstep, sqrt, texture, time, uniform, uv, vec2, vec3, vec4, viewportSharedTexture } from 'three/tsl';
+import { createRng } from '@game/shared';
+import { screenOnly } from './screen-only';
 
 /**
  * How a jet's exhaust looks at a throttle and nozzle setting, 0..1 each. Pure, for tests.
@@ -71,6 +73,8 @@ export class JetExhaust {
   private plumeMat: THREE.MeshBasicNodeMaterial;
   private glowMat: THREE.MeshBasicNodeMaterial;
   private hazeMat: THREE.MeshBasicNodeMaterial | null = null;
+  /** Turbulence for the plume and the shimmer: two channels of tiling smooth noise. */
+  private noise = exhaustNoise();
 
   constructor(
     /** The nozzle's exit radius (m). */
@@ -95,7 +99,9 @@ export class JetExhaust {
     const metres = s.mul(length);
 
     // The plume. Turbulence: noise streaming aft, faster at full burner.
-    const flow = mx_noise_float(vec3(metres.mul(1.4).sub(time.mul(mix(9, 22, burner))), d.mul(2.5), air.z)).mul(0.5).add(0.5);
+    // One lookup in a small tiling noise texture: MaterialX's 3D noise here cost seconds to build into a shader the first
+    // time the plume showed (the freeze at takeoff), and three of them per pixel over a screenful of exhaust.
+    const flow = texture(this.noise, vec2(metres.mul(1.4).sub(time.mul(mix(9, 22, burner))).mul(1 / 8), d.mul(2.5 / 8).add(air.z.mul(0.37)))).r;
     const start = smoothstep(0, 0.03, s);
     // The core: as wide as the nozzle at its exit, narrowing to a point two-thirds of the way down.
     const coreWidth = mix(0.55, 0.06, pow(s, 0.7));
@@ -132,8 +138,9 @@ export class JetExhaust {
       // Heat shimmer: the frame behind, wobbled by noise streaming aft, strongest near the nozzle and on the axis,
       // and less the further off it is (so it reads the same size on screen as the plume).
       const hazeMetres = s.mul(air.y);
-      const n1 = mx_noise_float(vec3(hazeMetres.mul(2.2).sub(time.mul(7)), d.mul(3), air.z));
-      const n2 = mx_noise_float(vec3(hazeMetres.mul(2.2).sub(time.mul(7)), d.mul(3), air.z.add(17)));
+      const wobble = texture(this.noise, vec2(hazeMetres.mul(2.2).sub(time.mul(7)).mul(1 / 8), d.mul(3 / 8).add(air.z.mul(0.37))));
+      const n1 = wobble.r.mul(2).sub(1);
+      const n2 = wobble.g.mul(2).sub(1);
       const mask = exp(d.mul(d).mul(-3)).mul(pow(float(1).sub(s), 1.2)).mul(smoothstep(0, 0.06, s)).mul(air.x);
       const offset = vec2(n1, n2).mul(mask).mul(float(0.06).div(max(positionView.z.negate(), 2)));
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
@@ -163,6 +170,7 @@ export class JetExhaust {
     if (this.hazeMat) {
       haze = new THREE.Mesh(this.tube, this.hazeMat);
       haze.renderOrder = 5;
+      screenOnly(haze);
       group.add(haze);
     }
     for (const m of [plume, glow, haze]) {
@@ -201,6 +209,7 @@ export class JetExhaust {
     this.plumeMat.dispose();
     this.glowMat.dispose();
     this.hazeMat?.dispose();
+    this.noise.dispose();
   }
 }
 
@@ -218,4 +227,43 @@ function premultiplied(rgba: ReturnType<typeof vec4>): THREE.MeshBasicNodeMateri
   m.fog = false;
   m.name = 'jet-exhaust';
   return m;
+}
+
+/** Lattice cells across the noise texture, and its size (px). It tiles: the lattice wraps at its edges. */
+const NOISE_CELLS = 8;
+const NOISE_SIZE = 64;
+
+/** Two channels of smooth value noise (0..1), tiling, for the exhaust's turbulence. Pure apart from the texture. */
+export function exhaustNoiseData(seed = 95): Uint8Array {
+  const data = new Uint8Array(NOISE_SIZE * NOISE_SIZE * 4);
+  for (let c = 0; c < 2; c++) {
+    const rng = createRng(seed + c * 31);
+    const grid = Float32Array.from({ length: NOISE_CELLS * NOISE_CELLS }, () => rng.next());
+    const at = (i: number, j: number): number => grid[(j % NOISE_CELLS) * NOISE_CELLS + (i % NOISE_CELLS)]!;
+    for (let y = 0; y < NOISE_SIZE; y++) {
+      for (let x = 0; x < NOISE_SIZE; x++) {
+        const gx = (x / NOISE_SIZE) * NOISE_CELLS;
+        const gy = (y / NOISE_SIZE) * NOISE_CELLS;
+        const i = Math.floor(gx);
+        const j = Math.floor(gy);
+        const u = (gx - i) * (gx - i) * (3 - 2 * (gx - i));
+        const v = (gy - j) * (gy - j) * (3 - 2 * (gy - j));
+        const a = at(i, j) + (at(i + 1, j) - at(i, j)) * u;
+        const b = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * u;
+        data[(y * NOISE_SIZE + x) * 4 + c] = Math.round((a + (b - a) * v) * 255);
+      }
+    }
+  }
+  for (let k = 3; k < data.length; k += 4) data[k] = 255;
+  return data;
+}
+
+function exhaustNoise(): THREE.DataTexture {
+  const tex = new THREE.DataTexture(exhaustNoiseData(), NOISE_SIZE, NOISE_SIZE);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
 }

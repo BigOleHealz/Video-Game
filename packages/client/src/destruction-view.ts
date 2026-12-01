@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { createRng, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type RubbleBox } from '@game/shared';
+import { createRng, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type RubbleBox } from '@game/shared';
 
 const GRAVITY = 9.81;
 /** Debris that has moved less than this for SETTLE seconds stops simulating. */
@@ -55,6 +55,9 @@ export class DestructionView {
   private skin: Skin | null = null;
 
   /** Set by the owner: told, once per batch, where chunks just fell (never the rubble already there when the view first updates). */
+  /** Set by the owner: is (x, y, z) over open bay with nothing under it? Debris thrown there splashes in instead of hovering at street level. */
+  overWater: ((x: number, y: number, z: number) => boolean) | null = null;
+  onSplash: ((x: number, z: number) => void) | null = null;
   onFall: ((at: { x: number; y: number; z: number }, chunks: number) => void) | null = null;
   private seenFirst = false;
 
@@ -183,6 +186,15 @@ export class DestructionView {
     const e = new THREE.Matrix4().makeRotationFromQuaternion(p.quat).elements;
     const reach = Math.abs(e[1]!) * p.half.x + Math.abs(e[5]!) * p.half.y + Math.abs(e[9]!) * p.half.z;
     const floor = reach + this.rubbleHeight(p.pos.x, p.pos.z);
+    if (p.pos.y < floor && p.vel.y < 0 && this.overWater?.(p.pos.x, p.pos.y, p.pos.z)) {
+      // Into the bay: it keeps falling, and goes under with a splash.
+      if (p.pos.y < WATER_LEVEL) {
+        this.onSplash?.(p.pos.x, p.pos.z);
+        p.half.set(0, 0, 0);
+        p.asleep = true;
+      }
+      return;
+    }
     if (p.pos.y < floor) {
       p.pos.y = floor;
       if (p.vel.y < 0) p.vel.y *= -0.2;

@@ -214,4 +214,19 @@ describe('what the reflection draws', () => {
     expect(reflects(skinned)).toBe(false);
     expect(reflects(new THREE.Group())).toBe(false);
   });
+
+  it('never draws a mesh that reads the frame (heat shimmer), however tall: the shared frame copy froze the picture', async () => {
+    const { reflects } = await import('./water');
+    const { screenOnly, SCREEN_ONLY_LAYER } = await import('../screen-only');
+    const shimmer = new THREE.Mesh(new THREE.BoxGeometry(2, 20, 2));
+    shimmer.updateMatrixWorld();
+    expect(reflects(shimmer)).toBe(true);
+    screenOnly(shimmer);
+    expect(reflects(shimmer)).toBe(false);
+    // Only a camera that enables its layer (the main one) draws it: not a tower window's view camera.
+    expect(new THREE.PerspectiveCamera().layers.test(shimmer.layers)).toBe(false);
+    const main = new THREE.PerspectiveCamera();
+    main.layers.enable(SCREEN_ONLY_LAYER);
+    expect(main.layers.test(shimmer.layers)).toBe(true);
+  });
 });

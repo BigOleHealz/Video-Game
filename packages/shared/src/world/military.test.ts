@@ -11,7 +11,8 @@ import { BAY_BOUNDS, WATER_LEVEL } from '../water';
 import { buildLanes, routableLanes } from './lanes';
 import { onLand } from './block';
 import { CITY, HARBOR_KEY } from './city';
-import { BASE_BUILDINGS, BASE_LANDS, BASE_ROAD_Z, BASE_STATICS, BUND_STAIRS, RUNWAY, RUNWAY_X, THRESHOLDS, CITY_WITH_BASE, FUEL_BUND, FUEL_TANKS, hasBase, MILITARY_BRIDGE, MILITARY_ISLAND, SPINE_X } from './military';
+import { PhysicsWorld } from '../physics';
+import { archY, BASE_BUILDINGS, CHECKPOINT, CONTROL_TOWER_SCALE, HANGAR_EAVE, RADOME_SHAPE, BASE_LANDS, BASE_ROAD_Z, BASE_STATICS, BUND_STAIRS, RUNWAY, RUNWAY_X, THRESHOLDS, CITY_WITH_BASE, FUEL_BUND, FUEL_TANKS, hasBase, MILITARY_BRIDGE, MILITARY_ISLAND, SPINE_X } from './military';
 
 const bridges = bridgesOf(CITY_WITH_BASE.lands);
 const span = bridges.find((b) => b.name === MILITARY_BRIDGE.name)!;
@@ -80,7 +81,8 @@ describe('the military island layout', () => {
   it('keeps every fence post, barrier and tower off the base roads and the gate lane', () => {
     const roads = CITY_WITH_BASE.roads.filter((r) => (r.axis === 'ns' ? r.at : r.from) < HARBOR_KEY.west);
     expect(roads.length).toBeGreaterThan(2);
-    for (const s of BASE_STATICS) {
+    // (The gate canopy's fascia spans the lanes overhead, 5.6 m up: only what stands at road height counts.)
+    for (const s of BASE_STATICS.filter((o) => o.y - o.hy < 4)) {
       for (const r of roads) {
         const [across, along] = r.axis === 'ns' ? [[s.x - s.hx, s.x + s.hx], [s.z - s.hz, s.z + s.hz]] : [[s.z - s.hz, s.z + s.hz], [s.x - s.hx, s.x + s.hx]];
         const hit = across[1]! > r.at - r.width / 2 && across[0]! < r.at + r.width / 2 && along[1]! > r.from && along[0]! < r.to;
@@ -280,5 +282,96 @@ describe('crossing the military bridge', () => {
     for (let i = 1; i < 30 * 12; i++) sim.applyInput(1, { seq: i, moveX: 0, moveZ: -0.5, yaw: 0, buttons: 0 }, TICK_DT);
     expect(sim.vehicles.get(900)!.z).toBeGreaterThan(BASE_ROAD_Z + 20);
     sim.dispose();
+  });
+});
+
+describe('the base\'s colliders match what is drawn', () => {
+  let physics: PhysicsWorld;
+  beforeAll(async () => {
+    await initPhysics();
+    physics = new PhysicsWorld(CITY_WITH_BASE);
+  });
+  const b = (id: string) => BASE_BUILDINGS.find((o) => o.id === id)!;
+  /** How far a ray from `from` metres west of the building's centre, at height y and offset dz, goes before it hits (null: nothing). */
+  const shoot = (o: { x: number; z: number }, from: number, y: number, dz = 0) => {
+    const hit = physics.raycast(o.x - from, y, o.z + dz, 1, 0, 0, from);
+    return hit ? from - hit.t : null; // the hit's distance in from the building's centre line
+  };
+
+  it('stops a car at the control tower\'s operations block, not inside it (the clip that started this)', () => {
+    const t = b('base-tower');
+    // The block's wall is at 4.4 m from the centre (its drawn size), at every height up to its roof.
+    for (const y of [0.4, 1.2, 2.5, 3.8]) expect(shoot(t, 20, y)).toBeCloseTo(4.4, 1);
+    for (const dz of [-3.5, 0, 3.5]) expect(shoot(t, 20, 1, dz)).toBeCloseTo(4.4, 1);
+    // The footprint is the block, not the 26 m tower: the map and the collider agree.
+    expect(t.w).toBeCloseTo(8.8);
+    expect(t.h).toBeCloseTo(4.1);
+  });
+
+  it('collides the tower\'s shaft and cab where the model is, and leaves the air above and beside it', () => {
+    const t = b('base-tower');
+    // The shaft: a 3.8 x 2.9 m section turned 45 degrees, so a ray along x meets it between 1.4 and 2.4 m from the axis.
+    for (const y of [6, 11, 16]) {
+      const d = shoot(t, 20, y)!;
+      expect(d, `shaft at ${y}`).toBeLessThan(2.4);
+      expect(d, `shaft at ${y}`).toBeGreaterThan(1.4);
+    }
+    // The cab flares to 6.6 m across (turned 45 degrees: 2.6 to 4.7 m along x), then it ends at 23 m.
+    const cab = shoot(t, 20, 19)!;
+    expect(cab).toBeGreaterThan(2.6);
+    expect(cab).toBeLessThan(4.8);
+    expect(shoot(t, 20, 22)!).toBeGreaterThan(1.8);
+    expect(shoot(t, 20, 24)).toBeNull();
+    // Beside the shaft, over the block's roof, nothing.
+    expect(shoot(t, 20, 8, 4)).toBeNull();
+    expect(CONTROL_TOWER_SCALE * 90.17).toBeCloseTo(26);
+  });
+
+  it('follows each hangar\'s barrel roof: solid under the arch, open air above its shoulders', () => {
+    for (const id of ['base-hangar-1', 'base-hangar-2']) {
+      const h = b(id);
+      const half = h.w / 2;
+      // Walls up to the eave, along the whole length.
+      for (const dz of [-15, -8, 0, 8, 15]) expect(shoot(h, 30, 4, dz), `${id} wall ${dz}`).toBeCloseTo(half, 0);
+      // Along the crown the roof reaches the full height; at the shoulder just over the eave it is open above it.
+      expect(shoot(h, 30, h.h - 0.3, 0)).not.toBeNull();
+      expect(shoot(h, 30, h.h + 0.3, 0)).toBeNull();
+      const shoulder = 15.5;
+      const top = archY(HANGAR_EAVE, h.h, shoulder / (h.d / 2));
+      expect(shoot(h, 30, top - 0.3, shoulder), `${id} under the shoulder`).not.toBeNull();
+      expect(shoot(h, 30, top + 0.8, shoulder), `${id} over the shoulder`).toBeNull();
+    }
+  });
+
+  it('collides the radome as its drum and ball, with no box corner standing out past them', () => {
+    const r = b('base-radome');
+    expect(shoot(r, 20, 1.5)).toBeCloseTo(RADOME_SHAPE.drumR, 1);
+    expect(shoot(r, 20, RADOME_SHAPE.ballY)).toBeCloseTo(RADOME_SHAPE.ballR, 1);
+    expect(shoot(r, 20, 0.5, 4.2)).toBeNull(); // where the old 9 m box's corner was
+    expect(shoot(r, 20, RADOME_SHAPE.ballY + RADOME_SHAPE.ballR + 0.5)).toBeNull();
+  });
+
+  it('collides the barracks and HQ at their drawn walls, with canopy and portico over the doors', () => {
+    for (const id of ['base-barracks-a', 'base-barracks-b', 'base-hq']) {
+      const o = b(id);
+      // From the west, at a height clear of the canopy, in line with the wall away from the door.
+      const away = o.d / 2 - 2;
+      expect(shoot(o, 14, 1, away), id).toBeCloseTo(o.w / 2, 1);
+      expect(shoot(o, 14, o.h - 0.5, away), id).toBeCloseTo(o.w / 2, 1);
+      expect(shoot(o, 14, o.h + 0.5, away), `${id} above its roof`).toBeNull();
+    }
+    // The barracks' canopy (3.0-3.3 m) and HQ's portico slab (6.6-7.1 m) reach out past the wall over the doorway.
+    expect(shoot(b('base-barracks-a'), 14, 3.15)).toBeCloseTo(7 + 2.4, 1);
+    expect(shoot(b('base-hq'), 14, 6.85)).toBeCloseTo(7 + 2.6, 1);
+    expect(shoot(b('base-barracks-a'), 14, 1.5)).toBeCloseTo(7, 1);
+  });
+
+  it('collides the gate canopy\'s columns and roof, and the road under it stays open', () => {
+    const mid = (CHECKPOINT.north + CHECKPOINT.south) / 2;
+    // Between the columns, in the lane, at car height: nothing in the way for 12 m. Up at the fascia: solid.
+    expect(physics.raycast(CHECKPOINT.east + 1, 1, BASE_ROAD_Z, -1, 0, 0, 10)).toBeNull();
+    expect(physics.raycast(CHECKPOINT.east + 1, 6.4, BASE_ROAD_Z, -1, 0, 0, 10)).not.toBeNull();
+    expect(physics.raycast(CHECKPOINT.east + 1, 1, CHECKPOINT.north + 0.4, -1, 0, 0, 10)).not.toBeNull();
+    expect(mid).toBeCloseTo(BASE_ROAD_Z);
   });
 });

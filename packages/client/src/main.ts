@@ -2,7 +2,7 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
@@ -98,7 +98,7 @@ import { PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrian
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { AircraftPanel, type AircraftKind } from './aircraft-controls';
-import { AircraftView, type AircraftPose } from './aircraft-view';
+import { AircraftView, type AircraftBlast, type AircraftPose, type WreckPiece } from './aircraft-view';
 import { LockHud } from './lock-hud';
 import { ArmorView, type ArmorPose } from './armor-view';
 import { TankRide } from './tank-ride';
@@ -122,6 +122,8 @@ import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
 import { loadPolicePreference, policeSyncPress, savePolicePreference } from './settings';
 import { clearRejoin, rejoinFor, saveRejoin, takeRejoin } from './rejoin';
+import { FrameGuard, type FrameError } from './frame-guard';
+import { SCREEN_ONLY_LAYER } from './screen-only';
 import { InputSampler } from './input';
 import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
@@ -331,6 +333,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   document.body.appendChild(renderer.domElement);
 
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, profile.drawDistance * 4);
+  // Heat shimmer and anything else that reads the frame draws for this camera alone (screen-only.ts).
+  camera.layers.enable(SCREEN_ONLY_LAYER);
   const world = new World(renderer, profile);
   // Not over a bridge: its own lamp posts stand on its parapets (water/causeway.ts). The same list the knockable
   // lamp props come from, so lamp prop ids index these instances.
@@ -801,6 +805,20 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const hit = sim.physics.raycast(x, y - 0.05, z, 0, -1, 0, 500, skip);
     return hit ? y - 0.05 - hit.t : onLandOrWall(layout.lands, x, z) ? 0 : WATER_LEVEL;
   };
+  aircraftView.ground = groundUnder;
+  aircraftView.water = (x, z) => !onLandOrWall(layout.lands, x, z);
+  /** The broken-off pieces of wrecks, gathered each frame for their fire. */
+  const wreckPieces: WreckPiece[] = [];
+  /** An aircraft going up: an aircraft-sized fireball all along the airframe (the jet's bigger), on top of the server's blast. */
+  const airBlastOf = (e: AircraftBlast, ground: number, size: number): void => fx.airBlast({ x: e.x, y: e.y, z: e.z, yaw: e.yaw, half: e.half, ground, vx: e.vx, vy: e.vy, vz: e.vz, size }, camera);
+  aircraftView.onBreakup = (e) => airBlastOf(e, groundUnder(e.x, e.y + 1, e.z, e.id), e.model === VehicleModel.F35B ? 1.25 : 1);
+  // A wreck that fell out of the sky hitting the ground: what was left of the fuel, smaller than the first.
+  aircraftView.onCrash = (e) => airBlastOf({ ...e, vx: 0, vy: 0, vz: 0 }, e.ground, 0.75);
+  // A piece slamming down throws up dust and sparks; one going into the bay throws up white water.
+  aircraftView.onPiece = (event, x, y, z, size) => {
+    if (event === 'splash') fx.splash(x, z, Math.min(1.4, 0.4 + size * 0.1));
+    else if (event === 'bounce' || event === 'land') fx.pieceImpact(x, y, z, size);
+  };
   /** The base's Humvees and tank (armor.ts): their own view, with the tank's turret, gun and tracks. */
   const armorView = new ArmorView(haveAssets ? assets : null, placeholderMaterial, profile.tier === 'high' ? 0 : 1, profile.tier !== 'low', carGroundTilt);
   world.scene.add(armorView.group);
@@ -813,8 +831,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** The helicopters as the last snapshot had them, with its tick (for tests that compare two clients). */
   let heliSnap: { tick: number; helis: HeliSnapshot[] } = { tick: 0, helis: [] };
   const fxSeen = new Set<number>();
-  /** Whether each aircraft was whole last frame, so the frame it's wrecked sets off its own explosion. */
-  const aircraftAlive = new Map<number, boolean>();
   /** Bodies go limp on death and knockdowns. Only so many simulate at once (older ones freeze where they lie). */
   const ragdolls = new Ragdolls(sim.physics, profile.tier === 'low' ? 3 : profile.tier === 'high' ? 10 : 6);
   /** Each player's last seat: the slide they'd bail out with (shared bailVelocity, as the server gives it) and when. */
@@ -1010,6 +1026,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   seaLife.onBlood = (x, y, z, amount) => {
     if (goreSetting !== 'off') fx.blood(x, y, z, amount, BAY_CURRENT);
   };
+  seaLife.onBreath = (x, z, size) => fx.breath(x, z, size);
   /** The reef's fish schools and the speargun's overlay. */
   const reefFish = new ReefFish(haveAssets ? assets : null, Math.min(80, profile.marine.range));
   world.scene.add(reefFish.group);
@@ -1052,6 +1069,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.scene.add(wounds.group);
     ragdolls.onReset = (key) => wounds.forget(key);
   }
+  // Anything thrown off a dock or shore by a blast comes down on the water, not on air at street level.
+  const overOpenWater = (x: number, y: number, z: number): boolean => !onLandOrWall(layout.lands, x, z) && sim.physics.raycast(x, y + 0.3, z, 0, -1, 0, 60) === null;
+  fx.setOverWater(overOpenWater);
+  destructionView.overWater = overOpenWater;
+  destructionView.onSplash = (x, z) => fx.splash(x, z, 0.3);
   // Dismemberment (full gore only): the server says which part a killing round or sword cut took; the limb flies, a
   // head bursts into bone and brain, and the stump pumps blood. Shooting the dead, and blasts, take parts off too.
   const dismember = gore && goreSetting === 'full'
@@ -1059,7 +1081,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         gush: (x, y, z, dx, dy, dz, amount, floor) => fx.gush(x, y, z, dx, dy, dz, amount * gore.profile.spray, floor),
         burst: (x, y, z, dx, dz, amount, floor) => fx.burst(x, y, z, dx, dz, amount * gore.profile.spray, floor),
         splat: (x, y, z, nx, ny, nz, size) => gore.mark(x, y, z, nx, ny, nz, size),
-      })
+        splash: (x, z, size) => fx.splash(x, z, size),
+      }, (x, z) => !onLandOrWall(layout.lands, x, z))
     : null;
   if (dismember) {
     world.scene.add(dismember.group);
@@ -1406,7 +1429,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           const craft = vid ? snapshot.vehicles.find((v) => v.id === vid) : undefined;
           if (!craft || !isAircraft(craft) || !aircraftGun(craft)) continue;
           const vel = airVelocity(craft);
-          (gunners ??= new Map()).set(shot.shooter, { gun: isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
+          (gunners ??= new Map()).set(shot.shooter, { id: shot.shooter, gun: isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
         }
       }
       // Tank crews firing the coax keep its own machine-gun sound, not the carbine's.
@@ -1771,6 +1794,23 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     fxAdvance: (seconds: number) => {
       for (let t = 0; t < seconds; t += 1 / 60) fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
     },
+    /**
+     * Steps the aircraft (wrecks breaking up, their pieces flying and burning) and the effects on by `seconds` in
+     * sixtieths, with fxSpeed 0 to hold them there between: frame-exact screenshots of an aircraft going up.
+     */
+    airView: aircraftView,
+    airAdvance: (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        const poses = aircraftPoses.map((a) => ({ ...a, ...debug.aircraftPose[a.id] }));
+        aircraftView.update(poses, 1 / 60);
+        for (const piece of aircraftView.pieces(wreckPieces)) fx.burningPiece(piece, 1 / 60);
+        for (const a of poses) {
+          const spec = aircraftSpec(a);
+          fx.aircraft({ id: a.id, x: a.x, y: a.y + spec.centre, z: a.z, yaw: a.yaw, health: a.health, wrecked: a.wrecked, half: spec.halfLength, engine: isJet(a) ? spec.halfLength * 0.8 : 1, ground: groundUnder(a.x, a.y + 1, a.z, a.id), falling: !!a.wrecked && (a.vy ?? 0) < -1 }, 1 / 60);
+        }
+        fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
+      }
+    },
     vehicles: [] as VehicleSnapshot[],
     peds: [] as PedSnapshot[],
     get pedsDrawn() { return pedView.drawn; },
@@ -1986,6 +2026,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get shaderBuilds() { return { pending: shaderBuilds.pending, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
     fixedDt: null as number | null,
+    /** Frames the renderer has drawn (moves only while the loop reaches its draw). */
+    get framesDrawn() { return renderer.info.frame; },
+    /** Errors the frame loop caught and skipped (frame-guard.ts), and a message to throw from every frame (tests). */
+    frameErrors: [] as FrameError[],
+    throwInFrame: null as string | null,
+    /** Set when the GPU device was lost (the page then reloads into the same room). */
+    deviceLost: null as string | null,
+    /** The WebGPU device, for perf scripts that listen for its errors (null on WebGL2). */
+    gpuDevice: () => (renderer.backend as { device?: GPUDevice }).device ?? null,
     /** The map: open state, waypoint and route (e2e and screenshots). */
     map: mapUi,
   };
@@ -2032,9 +2081,32 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Frames drawn since the first snapshot, and when it came: the loading screen waits for the view's shaders. */
   let framesSinceSnapshot = 0;
   let firstSnapshotAt = 0;
-  renderer.setAnimationLoop(() => {
+  // A subsystem that throws is logged and skipped for that frame; the frame is still drawn (frame-guard.ts).
+  const frameGuard = new FrameGuard();
+  debug.frameErrors = frameGuard.errors;
+  renderer.setAnimationLoop(() => frameGuard.run(gameFrame, () => frame.render()));
+  // The GPU process can drop the WebGPU device (a driver reset, the GPU out of memory). Nothing draws after that and
+  // three only logs it, so the picture froze with the sound still playing. Reload into the same room instead: the
+  // character waits 30 s for us. Once only per few minutes, so a device that keeps failing lands on the home screen.
+  renderer.onDeviceLost = (info: { api: string; message: string; reason: string | null }) => {
+    console.error(`GPU device lost (${info.api}, ${info.reason ?? 'unknown'}): ${info.message}`);
+    debug.deviceLost = info.message || 'lost';
+    if (ended) return;
+    let last = 0;
+    try { last = Number(sessionStorage.getItem('reloadedForDeviceLoss') ?? 0); } catch { /* storage off */ }
+    if (Date.now() - last < 5 * 60_000) {
+      badge.status('Graphics stopped: reload the page');
+      return;
+    }
+    try { sessionStorage.setItem('reloadedForDeviceLoss', String(Date.now())); } catch { /* storage off */ }
+    saveRejoin({ room: roomId, resume });
+    badge.status('Graphics reset, reloading…');
+    window.setTimeout(() => location.reload(), 500);
+  };
+  function gameFrame(render: () => void): void {
     const now = performance.now();
     frameStats.push(now, now - last);
+    if (debug.throwInFrame) throw new Error(debug.throwInFrame);
     // Under the loading screen every shader in view builds at once, as fast as possible; once it's gone, a shader met
     // mid-game builds in the background a few ms a frame (deferred-builds.ts). `?builds=sync` keeps every build in its
     // frame (to compare); `?builds=now` defers from the first frame (to debug).
@@ -2225,16 +2297,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         const ay = predicted?.y ?? pose.y;
         const az = predicted?.z ?? pose.z;
         fx.aircraft({ id: v.id, x: ax, y: ay + spec.centre, z: az, yaw: predicted?.yaw ?? pose.yaw, health: v.health, wrecked: pose.wrecked, half: spec.halfLength, engine: isJet(v) ? spec.halfLength * 0.8 : 1, ground: groundUnder(ax, ay + 1, az, v.id), falling: !!pose.wrecked && (pose.vy ?? 0) < -1 }, frameDt * debug.fxSpeed);
-        // Going up: the fuel and the ammunition go with it, a blast at each end of the airframe on top of the server's
-        // one at its middle (client-only; the damage was the server's).
-        if (pose.wrecked && aircraftAlive.get(v.id)) {
-          for (const end of [-0.55, 0.5]) {
-            const ex = ax - Math.sin(pose.yaw) * spec.halfLength * end;
-            const ez = az - Math.cos(pose.yaw) * spec.halfLength * end;
-            fx.blast(ex, ay + spec.centre, ez, camera, groundUnder(ex, ay + spec.centre, ez, v.id));
-          }
-        }
-        aircraftAlive.set(v.id, !pose.wrecked);
+        // Going up is the aircraft view's to see (it breaks the airframe up and calls onBreakup for the blast).
         aircraftPoses.push(pose);
         continue;
       }
@@ -2252,7 +2315,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     for (const c of debug.extraCars) carPoses.push(c);
     for (const id of fxSeen) if (!seenCars.has(id)) {
       fx.forget(id);
-      aircraftAlive.delete(id);
     }
     fxSeen.clear();
     for (const id of seenCars) fxSeen.add(id);
@@ -2592,7 +2654,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         if (!seaLife.isWarm(a.species) && Math.hypot(a.x - target.x, a.z - target.z) < profile.marine.range) void warmSea([a.species]);
       }
     }
-    seaLife.update(animals, camera, frameDt);
+    seaLife.update(animals, camera, frameDt, estimatedTick - INTERP_DELAY_TICKS);
     waterBlood.update(frameDt, animals);
     reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position);
     birds.frame(estimatedTick - INTERP_DELAY_TICKS, camera.position, frameDt);
@@ -2987,8 +3049,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       carGlass.group.visible = false;
     }
     pedView.group.visible = !hideTraffic;
-    // The aircraft first: their pilots are carried with them.
-    aircraftView.update(aircraftPoses, frameDt);
+    // The aircraft first: their pilots are carried with them. Wrecks' broken-off pieces burn where they fly and lie.
+    aircraftView.update(aircraftPoses, frameDt * debug.fxSpeed);
+    for (const piece of aircraftView.pieces(wreckPieces)) fx.burningPiece(piece, frameDt * debug.fxSpeed);
     // Players at the controls: carried with the car body or the hull as drawn this frame, hands on the wheel or bars.
     for (const [id, st] of seatings) {
       const avatar = avatars.get(id);
@@ -3144,7 +3207,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     lamps.update(target);
     diveView.update(camera.position);
     smallCull.update(camera);
-    frame.render();
+    render();
     if (!connection.started) {
       loading.step('join');
       connection.connect();
@@ -3161,7 +3224,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       loading.progress(started > 0 ? 1 - backgroundPipelines.pending / started : 1);
       if ((framesSinceSnapshot > 3 && backgroundPipelines.pending === 0) || now - firstSnapshotAt > 30_000) loading.done();
     }
-  });
+  }
 
   const onOrientation = (): void => void setTimeout(() => dispatchEvent(new Event('resize')), 200);
   const onResize = (): void => {

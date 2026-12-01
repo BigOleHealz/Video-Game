@@ -13,6 +13,9 @@ import {
   CASA_UPPER,
   CASA_UPPER_CEILING,
   CASA_UPPER_FLOOR,
+  LANTERN_AVENUES_X,
+  ROAD_WIDTH,
+  SIDEWALK,
   casaPoolBands,
   type House,
   type HousePart,
@@ -140,7 +143,7 @@ export class CasaLumaView {
       farHedge: m.plain(0x5f7a4a, { roughness: 0.9 }),
       lawn: kit?.materials.get('grass') ?? m.plain(0x6c8f4a, { roughness: 0.95 }),
     };
-    this.wallMats = { travertine: M.travertine, hedge: M.hedge };
+    this.wallMats = { travertine: M.travertine, hedge: M.hedge, bronze: M.bronze };
     this.onyx = m.surface('onyx', 0xe0b070, { color: 0xffe2b8, roughness: 0.15, emissive: 0xffa850, emissiveIntensity: 0.35, backlit: true });
     const glass = m.plain(0x7d9396, { roughness: 0.02, metalness: 0.55 });
     Object.assign(glass, { transparent: true, opacity: 0.36, depthWrite: false });
@@ -271,6 +274,13 @@ export class CasaLumaView {
     slabBox(M.paving, CASA_GATE.x - CASA_GATE.half, CASA_GATE.x + CASA_GATE.half, L.north + 0.5, U.north - 0.5, PAVE - 0.01, PAVE);
     slabBox(M.paving, G.east, L.east - 0.5, U.north - 0.5, -404, PAVE - 0.01, PAVE);
     slabBox(M.paving, U.west, G.east, U.north - 0.5, G.north, PAVE - 0.01, PAVE);
+    // The public pavement along the lot (the middle street's south side, avenue 0's west side) in the same travertine as
+    // the drive, so the sidewalk reads as part of the estate. Between the street paving (0.01) and the asphalt (0.02),
+    // so it adds no draw call (the paving batch) and no kerb or corner fill is covered.
+    const WALK_TOP = 0.0155;
+    const roadEdge = ROAD_WIDTH / 2;
+    slabBox(M.paving, LANTERN_AVENUES_X[0]! - roadEdge, -roadEdge, L.north - SIDEWALK, L.north, WALK_TOP - 0.01, WALK_TOP);
+    slabBox(M.paving, L.east, -roadEdge, L.north, L.south, WALK_TOP - 0.01, WALK_TOP);
     // A path from the west doors to the dock.
     slabBox(M.paving, L.west, G.west, -404.2, -400.3, PAVE - 0.01, PAVE);
     // The terrace round the pool (four strips, leaving the pool's opening).
@@ -556,20 +566,10 @@ export class CasaLumaView {
     const hg = new THREE.PlaneGeometry(4.4, 0.55);
     hg.rotateX(-Math.PI / 2);
     add(hg, hearthGlow, -44, 0.455, wall + 0.3, 3);
-    // The TV: a slow sunset over the sea, drawn in the shader (no video, no texture).
-    const t = time;
-    const sx = u.x;
-    const sy = u.y;
-    const horizon = float(0.38);
-    const sky = mix(vec3(1.0, 0.62, 0.28), vec3(0.2, 0.2, 0.46), smoothstep(horizon, 1.0, sy));
-    const sunD = sx.sub(0.64).mul(1.78).pow(2).add(sy.sub(0.46).pow(2)).sqrt();
-    const sun = float(1).sub(smoothstep(0.05, 0.075, sunD)).mul(vec3(1.0, 0.92, 0.7)).add(vec3(1.0, 0.5, 0.2).mul(float(1).sub(smoothstep(0.0, 0.5, sunD)).pow(2).mul(0.5)));
-    const ripple = sin(sy.mul(120).add(sin(sx.mul(9).add(t.mul(0.4))).mul(3)).sub(t.mul(0.8))).mul(0.5).add(0.5);
-    const glint = float(1).sub(sx.sub(0.64).abs().mul(1.8).min(1)).mul(float(1).sub(sy.div(horizon)).pow(0.6)).mul(ripple.pow(3));
-    const sea = mix(vec3(0.06, 0.16, 0.3), vec3(0.5, 0.2, 0.2), float(1).sub(sy.div(horizon)).pow(2).mul(0.5)).add(vec3(1.0, 0.65, 0.3).mul(glint.mul(0.9)));
-    const picture = mix(sea, sky.add(sun), smoothstep(horizon.sub(0.004), horizon, sy));
+    // The TV: switched off. Unlit near-black glass with a faint diagonal sheen, so it stays black in any light and costs no shading.
+    const sheen = float(1).sub(u.x.add(u.y.mul(0.6)).sub(0.55).abs().mul(5).min(1)).pow(2).mul(0.025);
     const screen = new THREE.MeshBasicNodeMaterial();
-    screen.colorNode = picture.mul(this.night.mul(0.25).add(0.8));
+    screen.colorNode = vec3(0.008, 0.008, 0.011).add(vec3(0.6, 0.65, 0.8).mul(sheen));
     add(new THREE.PlaneGeometry(2.3, 1.29), screen, -44, 2.21, wall + 0.045);
   }
 

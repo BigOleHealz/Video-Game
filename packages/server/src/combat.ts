@@ -238,6 +238,9 @@ export interface Arms {
 export const COAX: WeaponDef = { name: 'coax', kind: 'gun', damage: 22, headshot: 2, interval: COAX_INTERVAL, magazine: 1, reloadTicks: 0, range: 220, vehicleDamage: 22 };
 /** A shell's direct hit on a vehicle (before armour), on top of its blast. */
 export const SHELL_HIT_DAMAGE = 200;
+/** A rocket that plunges into the sea goes off after this much flight under water (m), if nothing sets it off first. */
+const PLUNGE_RUN = 9;
+
 /** A shell's blast is this much stronger than a rocket's (people and vehicles alike). */
 export const SHELL_POWER = 1.5;
 
@@ -1161,8 +1164,13 @@ export class Combat {
       const own = r.vehicle ?? (r.kind === RocketKind.Shell ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined);
       const wall = this.sim.physics.raycast(from.x, from.y, from.z, r.dx, r.dy, r.dz, reach, own, r.vehicle !== undefined);
       if (wall) reach = wall.t;
-      // The sea: it goes off at the surface.
-      if (r.dy < 0 && from.y + r.dy * reach < WATER_LEVEL) reach = Math.max(0, (WATER_LEVEL - from.y) / r.dy);
+      // The sea: it doesn't go off at the surface. It plunges in and runs on (the blast near the seabed, a swimmer, a
+      // hull or an animal sets it off first), going off underwater once it has run PLUNGE_RUN metres below the surface.
+      const wet = this.wetLength(from.y, r.dy, reach);
+      if (wet > 0 && from.y + r.dy * reach < WATER_LEVEL) {
+        const left = PLUNGE_RUN - (r.wet ?? 0);
+        if (wet > left) reach = Math.max(0, reach - (wet - left));
+      }
       // The ground (roads, sand, decks), taken as flat over one tick's flight.
       if (r.dy < 0) {
         const ground = this.sim.physics.carGround(from.x + r.dx * reach, from.z + r.dz * reach).y;
@@ -1172,6 +1180,9 @@ export class Combat {
       if (person) reach = person.t;
       let air = this.aircraft?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach, tick) ?? null;
       if (air) reach = air.t;
+      // A dolphin, shark or manatee in the way takes it: the blast goes off in its flesh.
+      const animal = this.marine?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach) ?? null;
+      if (animal) reach = animal.t;
       // The proximity fuse: passing close enough to its target sets a homing missile off beside it.
       const near = target ? closestApproach(from, { x: r.dx, y: r.dy, z: r.dz }, reach, target) : null;
       const fused = !!near && near.distance < MISSILE_FUSE;
@@ -1179,8 +1190,11 @@ export class Combat {
         reach = near!.t;
         if (target!.id >= HELI_TARGET && target!.id < FLARE_TARGET) air = { id: target!.id - HELI_TARGET, t: reach };
       }
-      const hit = air || person || wall || fused || reach < step - 1e-6;
-      if (!hit && tick - (r.born ?? r.tick) < rocketLife(r)) continue;
+      const hit = air || person || animal || wall || fused || reach < step - 1e-6;
+      if (!hit && tick - (r.born ?? r.tick) < rocketLife(r)) {
+        r.wet = (r.wet ?? 0) + wet;
+        continue;
+      }
       // Just short of what it hit, so the blast is on this side of a wall.
       const back = fused ? reach : Math.max(0, reach - 0.25);
       this.rockets.splice(i--, 1);
@@ -1195,6 +1209,15 @@ export class Combat {
       }
       this.burst(r, tick, { x: from.x + r.dx * back, y: from.y + r.dy * back, z: from.z + r.dz * back });
     }
+  }
+
+  /** How much of a `reach`-metre flight from height `y0` along vertical direction `dy` is below the surface. */
+  private wetLength(y0: number, dy: number, reach: number): number {
+    const y1 = y0 + dy * reach;
+    if (y0 >= WATER_LEVEL && y1 >= WATER_LEVEL) return 0;
+    if (y0 < WATER_LEVEL && y1 < WATER_LEVEL) return reach;
+    const f = (WATER_LEVEL - y0) / (y1 - y0);
+    return y0 < WATER_LEVEL ? reach * f : reach * (1 - f);
   }
 
   private burst(r: Rocket, tick: number, at: { x: number; y: number; z: number }): void {
@@ -1437,6 +1460,21 @@ export class Combat {
     return true;
   }
 
+  /**
+   * Destroys a vehicle outright, now: the hook for anything that kills it in one go (a missile's hit on an aircraft, a
+   * scripted kill). It goes up where it is, credited to `attacker`, exactly as if its burn had run out: whoever is
+   * aboard dies, an aircraft in the air falls as a wreck and goes off again where it lands (crashWrecks), and the blast
+   * goes out to every client, which breaks the airframe up and draws the fireball (client aircraft-view.ts, fx.airBlast).
+   * Returns false if there was nothing to destroy (no such vehicle, or a wreck already).
+   */
+  destroyVehicle(id: number, tick: number, attacker = 0): boolean {
+    const v = this.sim.vehicles.get(id);
+    if (!v || v.wrecked) return false;
+    if (attacker && attacker !== v.driver) this.vehicleAttacker.set(id, attacker);
+    this.explode(v, tick);
+    return true;
+  }
+
   /** Vehicle damage from any source. At zero the car catches fire, then explodes BURN_TICKS later. */
   damageVehicle(id: number, amount: number, tick: number, attacker = 0, kind: DamageKind = 'bullet'): void {
     const v = this.sim.vehicles.get(id);
@@ -1520,6 +1558,8 @@ export class Combat {
     }
     for (const v of blownUp) if (!v.wrecked) this.explode(v, tick);
     this.sim.blastProps(x, z, BLAST_RADIUS * BLAST_PROP_FRACTION, PROP_BLAST_SPEED);
+    // The mansions' walls and piers: explosives break them (guns don't), a shell more than a rocket.
+    this.sim.blastWalls(x, y, z, power);
     const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS);
     if (chunks.length) this.sim.breakChunks(chunks);
   }
