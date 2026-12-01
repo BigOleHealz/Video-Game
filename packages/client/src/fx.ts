@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { cameraFar, cameraNear, clamp, floor, instancedDynamicBufferAttribute, max, mod, perspectiveDepthToViewZ, positionView, screenUV, texture, uv, vec2, vec3, viewportDepthTexture } from 'three/tsl';
 import { CAR_ROOF, createRng, SMOKE_HEALTH, WATER_LEVEL } from '@game/shared';
 import { tyreLevel } from './audio/vehicle-sound';
+import { LandingWatch } from './car-landing';
 import { DebrisLayer, fireRamp, MarkLayer, SparkLayer } from './explosion-fx';
 import { puffAtlas } from './fx-textures';
 
@@ -205,6 +206,8 @@ export interface CarState {
   crushed?: boolean;
   /** The player's own car: a hard landing shakes the camera. */
   own?: boolean;
+  /** Vertical speed (m/s) while it flies or settles on its springs (shared tumble.ts); missing on its tyres. */
+  vy?: number | undefined;
 }
 
 /** Whether a vehicle gets the wheels' effects: tyre smoke, and white water thrown up as it ploughs through the sea. Not a boat. */
@@ -214,9 +217,13 @@ export function wheelEffects(c: Pick<CarState, 'boat'>): boolean {
 
 /** Wheel contact points in the car's frame (x right, z back), m, in Wheel bit order: FL, FR, RL, RR. */
 const WHEELS = [[-0.86, -1.21], [0.86, -1.21], [-0.86, 1.31], [0.86, 1.31]] as const;
-/** Coming down faster than this (m/s) onto its wheels is a landing worth a thud and dust; faster than LAND_SPARKS the floor hits the road. */
+/**
+ * Coming down faster than this (m/s) onto its wheels is a landing worth a thud and dust. Faster than LAND_SPARKS the
+ * floor hits the road: the springs soak 7 m/s (shared tumble.ts WHEEL_SOAK), and past that plus a hard slam's 6 the
+ * sump and bumpers throw sparks (a jump off the drawbridge flat out, not every hop at city speed).
+ */
 const LAND_SPEED = 5;
-const LAND_SPARKS = 9;
+const LAND_SPARKS = 13;
 /** Above this road speed (m/s) a rim on the tarmac throws sparks. */
 const SPARK_SPEED = 7;
 
@@ -319,8 +326,8 @@ export class Effects {
   /** Flames owed to each burning aircraft (fractional, carried frame to frame). */
   private airFlames = new Map<number, number>();
   private lastY = new Map<number, number>();
-  /** Each car's height and vertical speed last frame, to catch it landing. */
-  private fall = new Map<number, { y: number; vy: number; t: number }>();
+  /** Catches each car touching down, from its simulated vertical speed. */
+  private landings = new LandingWatch(LAND_SPEED);
   private wet = new Map<number, number>();
   private tyreEmit = new Map<number, number>();
   private flatsSeen = new Map<number, number>();
@@ -374,6 +381,11 @@ export class Effects {
    */
   blast(x: number, y: number, z: number, camera: THREE.Camera, ground = 0): void {
     this.blasts++;
+    // Under the surface (a rocket that plunged in): no fireball, a heave of white water, a ring and a thump.
+    if (ground < WATER_LEVEL && y < WATER_LEVEL - 0.4) {
+      this.underwaterBlast(x, y, z, camera);
+      return;
+    }
     const height = y - ground;
     const low = height < 2.5;
     const water = ground < WATER_LEVEL && y < WATER_LEVEL + 2.5;
@@ -702,9 +714,47 @@ export class Effects {
     this.airFlames.delete(PIECE_KEY - key);
   }
 
+  /** Chunks thrown by blasts that come down over open bay (per `overWater`) splash in and go, instead of lying on air. */
+  setOverWater(overWater: (x: number, y: number, z: number) => boolean): void {
+    this.debris.overWater = overWater;
+    this.debris.onSplash = (x, z, size) => this.splash(x, z, size);
+  }
+
+  /** A blast under the sea at (x, y, z): the water heaves up in a tall column and spray, a ring spreads, the camera feels it. */
+  private underwaterBlast(x: number, y: number, z: number, camera: THREE.Camera): void {
+    const depth = Math.max(0, WATER_LEVEL - y);
+    const size = 3 * Math.max(0.7, 1 - depth * 0.05);
+    this.waterColumn(x, z, size);
+    this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 34, 0.7, 0.55, true, 0);
+    this.flash = 0.35;
+    this.glow = 0.3;
+    const d = camera.position.distanceTo(this.v.set(x, y, z));
+    this.shake = Math.min(1, Math.max(this.shake, blastTrauma(d) * 0.8));
+  }
+
   /** A piece of wreckage hitting the water: a column of white water, `size` its scale. */
   splash(x: number, z: number, size: number): void {
     this.waterColumn(x, z, size);
+  }
+
+  /**
+   * A surfacing animal's breath (a manatee's nostrils clearing the water): a soft puff of fine spray off the nose and a
+   * small ring spreading on the surface. `size` is about the puff's width (m).
+   */
+  breath(x: number, z: number, size: number): void {
+    for (let i = 0, n = this.count(7); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: x + Math.cos(a) * 0.05, y: WATER_LEVEL + 0.06, z: z + Math.sin(a) * 0.05,
+        vx: Math.cos(a) * 0.35, vy: 0.9 + this.r() * 1.1, vz: Math.sin(a) * 0.35,
+        life: 0.7 + this.r() * 0.5, s0: 0.12 * size, s1: (0.7 + this.r() * 0.4) * size, alpha: 0.35, lift: -1.5, drag: 1.6, spin: (this.r() - 0.5),
+        floor: WATER_LEVEL, e0: 0, e1: 0.5,
+      });
+      s.c0.set(0xf2f6f8);
+      s.c1.set(0xdde6ea);
+    }
+    this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.3 * size, 4 * size, 1.4, 0.3, true, this.r() * Math.PI * 2);
   }
 
   /** A blast at the water: a column of white water thrown up and falling back, and spray across the surface (`size` scales it). */
@@ -719,8 +769,9 @@ export class Effects {
         life: 1.4 + this.r() * 0.9, s0: 0.8 * size, s1: (2.6 + this.r() * 1.6) * size, alpha: 0.9, lift: -9.8, drag: 0.5, spin: (this.r() - 0.5) * 1.5,
         floor: WATER_LEVEL - 0.2, e0: 0, e1: 0.55,
       });
-      s.c0.set(0xf4f8fa);
-      s.c1.set(0xdce6ec);
+      // Brighter than 1: the puff texture is shaded grey, and white water has to read white.
+      s.c0.setRGB(1.9, 1.95, 2);
+      s.c1.setRGB(1.5, 1.6, 1.65);
     }
     for (let i = 0, n = this.count(14 * size); i < n; i++) {
       const a = ((i + this.r()) / n) * Math.PI * 2;
@@ -730,8 +781,8 @@ export class Effects {
         x, y: WATER_LEVEL + 0.15, z, vx: Math.cos(a) * speed, vy: 1 + this.r(), vz: Math.sin(a) * speed,
         life: 1 + this.r() * 0.6, s0: 0.6 * size, s1: 2.4 * size, alpha: 0.75, lift: -3, drag: 2.2, spin: 0, floor: WATER_LEVEL, e0: 0, e1: 0.5,
       });
-      s.c0.set(0xeef4f6);
-      s.c1.set(0xd4e0e6);
+      s.c0.setRGB(1.9, 1.95, 2);
+      s.c1.setRGB(1.5, 1.6, 1.65);
     }
     this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 20 * size, 0.6, 0.6, true, 0);
   }
@@ -1305,8 +1356,9 @@ export class Effects {
         vx: rx * side * out + fx * e.speed * 0.5, vy: 2 + this.r() * 4 * (0.6 + power), vz: rz * side * out + fz * e.speed * 0.5,
         life: 0.7 + this.r() * 0.7, s0: 0.4, s1: 1.2 + this.r() * 1.2 * (0.5 + power), alpha: 0.95, lift: -9.8, drag: 0.8, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
       });
-      s.c0.set(0xf4f8fa);
-      s.c1.set(0xdce6ec);
+      // Brighter than 1: the puff texture is shaded grey, and white water has to read white.
+      s.c0.setRGB(1.9, 1.95, 2);
+      s.c1.setRGB(1.5, 1.6, 1.65);
     }
     this.shock.spawn(e.x, WATER_LEVEL + 0.05, e.z, 1, 2 + 2.5 * power, 0.4, 0.4, true, 0);
   }
@@ -1374,23 +1426,14 @@ export class Effects {
   }
 
   /**
-   * A car coming down hard on its wheels: falling fast one frame, all but stopped the next. A thud and a puff of dust
+   * A car coming down hard on its wheels (car-landing.ts, from its simulated fall, never the drawn height). A thud and a puff of dust
    * from under it; past what the springs soak, the sump and bumpers hit the road and throw sparks; the driver's camera
    * jolts with it.
    */
   private landing(c: CarState, dt: number): void {
+    const impact = this.landings.update(c.id, c.vy, dt);
+    if (impact === null) return;
     const y = c.y ?? 0;
-    const was = this.fall.get(c.id);
-    // The driven car moves at the simulation's tick, not every frame: its speed is read across the frames it held still.
-    if (was && y === was.y) {
-      was.t += dt;
-      return;
-    }
-    const vy = was ? (y - was.y) / Math.max(1e-3, was.t + dt) : 0;
-    // A jump in height (respawned, or the first frame) isn't a fall.
-    this.fall.set(c.id, { y, vy: Math.abs(vy) < 40 ? vy : 0, t: 0 });
-    if (!was || was.vy > -LAND_SPEED || vy < was.vy + LAND_SPEED * 0.6) return;
-    const impact = -was.vy;
     this.onLanding?.(c.x, y, c.z, impact);
     if (c.own) this.shake = Math.min(1, Math.max(this.shake, (impact - LAND_SPEED) / 14));
     const sin = Math.sin(c.yaw);
@@ -1481,7 +1524,7 @@ export class Effects {
     this.wreckAge.delete(id);
     this.airFlames.delete(id);
     this.lastY.delete(id);
-    this.fall.delete(id);
+    this.landings.forget(id);
     this.wet.delete(id);
     this.wet.delete(-id - 1);
   }

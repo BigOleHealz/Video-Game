@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { NodeIO } from '@gltf-transform/core';
 import { meshopt, resample } from '@gltf-transform/functions';
 import { MeshoptEncoder } from 'meshoptimizer';
+import { GROUNDED_SETS, groundClips } from './ground-clips';
 
 export interface ClipInfo {
   duration: number;
@@ -44,6 +45,8 @@ export function clipSetKey(set: ClipSetSource, version: number): string {
 /** Drops redundant keyframes and meshopt-compresses the animation data. */
 export async function buildClipSet(io: NodeIO, set: ClipSetSource): Promise<Uint8Array> {
   const doc = await io.read(set.glb);
+  const grounded = GROUNDED_SETS[set.id];
+  if (grounded) groundClips(doc, grounded);
   await doc.transform(resample({ tolerance: 1e-3 }), meshopt({ encoder: MeshoptEncoder, level: 'high' }));
   return io.writeBinary(doc);
 }

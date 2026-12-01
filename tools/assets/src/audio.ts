@@ -49,9 +49,9 @@ export const SOUNDS: Record<string, SoundSource> = {
   /** The flamethrower's roar while it sprays, a seamless loop (Nox_Sound, credited under ambience). */
   flamethrower: { files: ['ambience/flamethrower'], gain: 1.6 },
   /** One round of an aircraft's gun (the Apache's 30 mm chain gun, the F-35's cannon): a heavy machine gun's report, played pitched down, once per round at the gun's real rate. `-far` is its long distant take. */
-  /** The Apache's M230 30 mm chain gun and the F-35B's cannon: real recordings (CC0), one clip per round, plus a far-field take with its outdoor tail. */
-  chain: { files: n('weapons', 'chain', 8), gain: 1.6 },
-  'chain-far': { files: n('weapons', 'chain-far', 2), gain: 1.3 },
+  /** The Apache's M230 30 mm chain gun: one real recording of a burst (supplied by the owner, see CREDITS.md), the start plus a steady stretch that loops while it fires (loop points in client/src/audio/gun-bursts.ts), and its tail. The F-35B's cannon: real recordings (CC0), one clip per round, plus a far-field take with its outdoor tail. */
+  chain: { files: n('weapons', 'chain', 1), gain: 1.4 },
+  'chain-tail': { files: n('weapons', 'chain-tail', 1), gain: 1.4 },
   cannon: { files: n('weapons', 'cannon', 8), gain: 1.6 },
   'cannon-far': { files: n('weapons', 'cannon-far', 1), gain: 1.3 },
   /** Where a round lands: in dirt or concrete, and in a body. */
