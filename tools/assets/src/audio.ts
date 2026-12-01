@@ -16,12 +16,19 @@ export interface SoundSource {
 const n = (dir: string, name: string, count: number): string[] => Array.from({ length: count }, (_, i) => `${dir}/${name}-${i + 1}`);
 
 export const SOUNDS: Record<string, SoundSource> = {
-  carbine: { files: n('weapons', 'carbine', 6), gain: 1.6 },
-  'carbine-far': { files: n('weapons', 'carbine-far', 2) },
-  sidearm: { files: n('weapons', 'sidearm', 6), gain: 1.6 },
-  'sidearm-far': { files: n('weapons', 'sidearm-far', 2) },
-  rifle: { files: n('weapons', 'rifle', 4), gain: 1.7 },
-  'rifle-far': { files: n('weapons', 'rifle-far', 1) },
+  /** Real firearm recordings (Free Firearms SFX Library, CC0): AR-15 carbine, 1911 sidearm, Tikka T3 rifle. `-far` is the recorded far-field take, `-own` the one recorded behind the shooter (what you hear from your own gun). */
+  carbine: { files: n('weapons', 'carbine', 5), gain: 1.4 },
+  'carbine-far': { files: n('weapons', 'carbine-far', 4), gain: 1.2 },
+  'carbine-own': { files: n('weapons', 'carbine-own', 5), gain: 1.4 },
+  sidearm: { files: n('weapons', 'sidearm', 5), gain: 1.4 },
+  'sidearm-far': { files: n('weapons', 'sidearm-far', 4), gain: 1.2 },
+  'sidearm-own': { files: n('weapons', 'sidearm-own', 4), gain: 1.4 },
+  rifle: { files: n('weapons', 'rifle', 4), gain: 1.5 },
+  'rifle-far': { files: n('weapons', 'rifle-far', 4), gain: 1.3 },
+  'rifle-own': { files: n('weapons', 'rifle-own', 4), gain: 1.5 },
+  /** The shotgun's report: the old heavy-rifle recording, played pitched down (see GameAudio.gunshot). Unchanged. */
+  'shotgun-boom': { files: n('weapons', 'shotgun-boom', 4), gain: 1.7 },
+  'shotgun-boom-far': { files: n('weapons', 'shotgun-boom-far', 1) },
   'bat-swing': { files: n('melee', 'bat-swing', 4) },
   'bat-hit': { files: n('melee', 'bat-hit', 4), gain: 1.3 },
   'sword-swing': { files: n('melee', 'sword-swing', 4) },

@@ -64,6 +64,7 @@ import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { blastParts, Dismember, DISMEMBER, zonePart } from './dismember';
+import { MESS_PELLETS, MESS_RANGE, Wounds, WOUNDS } from './wounds';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { Gibs, KillDirector } from './shark-kill';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
@@ -735,8 +736,23 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // Blood: splats where shots hit people and pools under bodies, client-only, per tier (?gore=reduced|off).
   const goreSetting = loadGoreSetting(location.search);
   const goreSettings = goreProfile(profile.tier, goreSetting);
-  const gore = goreSettings ? new Gore(goreSettings, (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max)?.t ?? null) : null;
+  // Blood lands only on the fixed world (never a car: it drives off and leaves the mark hanging in the air).
+  const gore = goreSettings ? new Gore(goreSettings, (ox, oy, oz, dx, dy, dz, max) => sim.physics.surfaceRay(ox, oy, oz, dx, dy, dz, max)) : null;
   if (gore) world.scene.add(gore.group);
+  // Bullet holes where each round went in (full gore), bleeding drops that fall and mark the ground, a torn chest from
+  // a close shotgun blast; pools spread from the worst wounds and from stumps once the body lies still.
+  const wounds = gore && goreSetting === 'full'
+    ? new Wounds(WOUNDS[profile.tier], {
+        drip: (x, y, z, dx, dy, dz, amount) => {
+          const floor = gore.drop(x, y, z, 0.05 + amount * 0.1);
+          fx.gush(x, y, z, dx, dy, dz, amount * gore.profile.spray, floor ?? y - 1.3);
+        },
+      })
+    : null;
+  if (wounds) {
+    world.scene.add(wounds.group);
+    ragdolls.onReset = (key) => wounds.forget(key);
+  }
   // Dismemberment (full gore only): the server says which part a killing round or sword cut took; the limb flies, a
   // head bursts into bone and brain, and the stump pumps blood. Shooting the dead, and blasts, take parts off too.
   const dismember = gore && goreSetting === 'full'
@@ -886,6 +902,25 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       sim.applyDestroyed(snapshot.chunks);
       // The first few snapshots catch a joiner up on windows broken before they came: no shards or sound for those.
       if (snapshot.glass?.length) audio.glass(glassView.apply(snapshot.glass, snapshotCount > 5));
+      // A shotgun's pellets in someone's torso from close by tear one bloody mess instead of a pattern of holes.
+      const messes = new Map<string, { from: readonly number[]; to: number[]; n: number }>();
+      if (wounds) {
+        for (const shot of snapshot.shots) {
+          if (!shot.target || shot.head || (shot.zone ?? 0) !== 0) continue;
+          const id = `${shot.shooter}:${shot.target}`;
+          const m = messes.get(id) ?? { from: shot.from, to: [0, 0, 0], n: 0 };
+          m.to = [m.to[0]! + shot.to[0], m.to[1]! + shot.to[1], m.to[2]! + shot.to[2]];
+          m.n++;
+          messes.set(id, m);
+        }
+        for (const [id, m] of messes) {
+          if (m.n < MESS_PELLETS || Math.hypot(m.to[0]! / m.n - m.from[0]!, m.to[2]! / m.n - m.from[2]!) > MESS_RANGE) messes.delete(id);
+        }
+        for (const [id, m] of messes) {
+          const target = Number(id.split(':')[1]);
+          wounds.hit(ragdolls, bodyKey(target, snapshot), m.from, [m.to[0]! / m.n, m.to[1]! / m.n, m.to[2]! / m.n], true);
+        }
+      }
       for (const shot of snapshot.shots) {
         shotsSeen++;
         if (shot.target) {
@@ -900,9 +935,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         const dir = [sdx / slen, sdy / slen, sdz / slen] as const;
         const flat = Math.hypot(dir[0], dir[2]) || 1;
         if (gore && shot.target) {
-          const body = whereIs(shot.target, snapshot);
           fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
-          gore.hit(shot.to, dir, body ? body.y - 1.1 : shot.to[1] - 1.1, shot.head);
+          gore.hit(shot.to, dir, shot.head);
+          if (wounds && !messes.has(`${shot.shooter}:${shot.target}`)) wounds.hit(ragdolls, bodyKey(shot.target, snapshot), shot.from, shot.to);
           // A killing round to a head or a limb: it comes off once the body goes down here.
           const part = shot.sever && shot.zone ? zonePart(shot.zone) : null;
           if (dismember && part) dismember.call(bodyKey(shot.target, snapshot), part, dir, part === 'head' ? 1 : 1.2);
@@ -911,7 +946,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           const dead = ragdolls.traceDead(shot.from, shot.to);
           if (dead) {
             fx.spray(dead.at.x, dead.at.y, dead.at.z, dir[0] / flat, dir[2] / flat, gore.profile.spray);
-            gore.hit([dead.at.x, dead.at.y, dead.at.z], dir, dead.at.y - 0.3, dead.part === 'head');
+            gore.hit([dead.at.x, dead.at.y, dead.at.z], dir, dead.part === 'head');
+            wounds?.hit(ragdolls, dead.key, shot.from, shot.to);
             if (dismember && !TORSO_PARTS.has(dead.part)) dismember.cut(ragdolls, dead.key, dead.part, dir);
           }
         }
@@ -1297,10 +1333,15 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     goreHit: (x: number, y: number, z: number, dx: number, dz: number, head = false) => {
       if (!gore) return;
       fx.spray(x, y, z, dx, dz, (head ? 1.8 : 1) * gore.profile.spray);
-      gore.hit([x, y, z], [dx, 0, dz], y - 1.3, head);
+      gore.hit([x, y, z], [dx, 0, dz], head);
     },
     /** For screenshots: a splat of `size` m at a point on a surface facing (nx, ny, nz). */
     goreMark: (x: number, y: number, z: number, nx: number, ny: number, nz: number, size = 1) => gore?.mark(x, y, z, nx, ny, nz, size),
+    /** Bullet wounds drawn (null below full gore), and the wounds on one body by part. */
+    get wounds() { return wounds?.count ?? null; },
+    woundsOn: (key: string) => wounds?.on(key) ?? [],
+    /** Shoot a wound onto a drawn body from `from` to `to` (big: a shotgun mess), as a server hit would. */
+    goreWound: (key: string, from: number[], to: number[], big = false) => wounds?.hit(ragdolls, key, from, to, big) ?? false,
     goreBody: (x: number, y: number, z: number, on = true) => {
       debugBodies.length = 0;
       if (on) debugBodies.push({ key: 'debug', x, y, z });
@@ -1856,7 +1897,18 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     jawHeld.clear();
     for (const key of jawHolding) jawHeld.add(key);
     ragdolls.step(frameDt);
-    gore?.update(frameDt, [...ragdolls.bodies().filter((b) => !b.simulating), ...debugBodies]);
+    if (gore) {
+      const still = ragdolls.bodies().filter((b) => !b.simulating);
+      const bleeding: { key: string; x: number; y: number; z: number }[] = [...still, ...debugBodies];
+      if (wounds) {
+        wounds.update(frameDt, (key) => ragdolls.aliveOf(key));
+        const lying = new Set(still.map((b) => b.key));
+        bleeding.push(...wounds.pools((key) => lying.has(key)));
+        // Stumps bleed out onto the ground too.
+        for (const b of still) for (const s of ragdolls.stumpsOf(b.key)) bleeding.push({ key: `${b.key}^${s.part}`, x: s.at.x, y: s.at.y, z: s.at.z });
+      }
+      gore.update(frameDt, bleeding);
+    }
     const modes = new Map<number, Mode>();
     const viewTick = Math.round(estimatedTick - INTERP_DELAY_TICKS);
     const swimmers = new Set<number>(remotes.filter(swimmingPose).map((p) => p.id));
@@ -2292,6 +2344,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     bags.dispose();
     fx.dispose();
     gore?.dispose();
+    wounds?.dispose();
     dismember?.dispose();
     gibs?.dispose();
     for (const f of fleets) f.dispose();

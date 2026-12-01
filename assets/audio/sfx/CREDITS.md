@@ -8,19 +8,7 @@ Every recording in this folder comes from [Freesound](https://freesound.org) and
 
 | Recording | Recordist |
 | --- | --- |
-| [ZM 014A S01](https://freesound.org/people/_Linus_Sebastian/sounds/493628/) | _Linus_Sebastian |
-| [ZM 014A S02](https://freesound.org/people/_Linus_Sebastian/sounds/493627/) | _Linus_Sebastian |
-| [ZM 014A S03](https://freesound.org/people/_Linus_Sebastian/sounds/493626/) | _Linus_Sebastian |
-| [ZM 014A S04](https://freesound.org/people/_Linus_Sebastian/sounds/493625/) | _Linus_Sebastian |
-| [ZM 014A S05](https://freesound.org/people/_Linus_Sebastian/sounds/493632/) | _Linus_Sebastian |
-| [ZM 014A S06](https://freesound.org/people/_Linus_Sebastian/sounds/493631/) | _Linus_Sebastian |
-| [ZM 017A S01](https://freesound.org/people/_Linus_Sebastian/sounds/492312/) | _Linus_Sebastian |
-| [ZM 017A S02](https://freesound.org/people/_Linus_Sebastian/sounds/492311/) | _Linus_Sebastian |
-| [ZM 017A S03](https://freesound.org/people/_Linus_Sebastian/sounds/492310/) | _Linus_Sebastian |
-| [ZM 017A S04](https://freesound.org/people/_Linus_Sebastian/sounds/492309/) | _Linus_Sebastian |
-| [ZM 017A S05](https://freesound.org/people/_Linus_Sebastian/sounds/492316/) | _Linus_Sebastian |
-| [ZM 017A S06](https://freesound.org/people/_Linus_Sebastian/sounds/492315/) | _Linus_Sebastian |
-| [Sniper Rifle Firing Shot (1)](https://freesound.org/people/FilmmakersManual/sounds/522429/) | FilmmakersManual |
+| (now `shotgun-boom-*`) [Sniper Rifle Firing Shot (1)](https://freesound.org/people/FilmmakersManual/sounds/522429/) | FilmmakersManual |
 | [Sniper Rifle Firing (3)](https://freesound.org/people/FilmmakersManual/sounds/522259/) | FilmmakersManual |
 | [Sniper Rifle Firing (2)](https://freesound.org/people/FilmmakersManual/sounds/522260/) | FilmmakersManual |
 | [Sniper Rifle Firing Shot (4)](https://freesound.org/people/FilmmakersManual/sounds/522359/) | FilmmakersManual |
@@ -205,3 +193,15 @@ The molotov takes layer a bottle smash with a slice of the flamethrower loop cre
 | [Clank Car Crash Collision](https://freesound.org/people/qubodup/sounds/151624/) | qubodup |
 | [Fast Collision Reverb](https://freesound.org/people/qubodup/sounds/332057/) | qubodup |
 | [Collision](https://freesound.org/people/qubodup/sounds/332058/) | qubodup |
+
+## Rifle, carbine and sidearm gunshots (`weapons/carbine-*`, `sidearm-*`, `rifle-*`)
+
+Real firearm recordings from the [Free Firearms SFX Library](https://www.kickstarter.com/projects/bjjaszcz/the-firearm-sound-library/description) by Ben Jaszczak (2014), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); read from the [GitHub mirror](https://github.com/buddingmonkey/FreeFirearmsSFXLibrary). Attribution is not required. The library labels every master track by microphone position, which gives three takes per gun:
+
+| Game sound | Gun and master tracks | Take |
+| --- | --- | --- |
+| `carbine`, `carbine-far`, `carbine-own` | AR-15 (5.56x45): `D_31`, `D_32`; `D_25`, `D_26`; `D_27`, `D_29` | near; far; behind the shooter |
+| `sidearm`, `sidearm-far`, `sidearm-own` | Colt 1911 (.45): `A_41`, `A_42`; `A_39`, `A_40`; `A_35`, `A_36` | near; far; behind the shooter |
+| `rifle`, `rifle-far`, `rifle-own` | Tikka T3 (.30-06): `W_27`, `W_29`; `W_23`, `W_25`; `W_26`, `W_28` | near; far; behind the shooter |
+
+Edit: each single shot was cut from its track, mixed to mono, high-passed at 25 Hz, given a low shelf and a slowed, low-passed copy of itself underneath (the weight the shotgun gets from its pitched-down report), then soft saturation to bring the body up to a matched level, faded out, peak-normalised and encoded as Opus and AAC. `*-own` takes play for your own gun; `*-far` takes crossfade in with distance. The shotgun keeps its old sound: the earlier heavy-rifle recording now lives under `shotgun-boom-*` and plays pitched down, exactly as before.
