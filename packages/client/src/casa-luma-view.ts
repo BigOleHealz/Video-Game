@@ -19,6 +19,7 @@ import {
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder } from './interior-kit';
+import { drawKitchen } from './casa-luma-kitchen';
 import type { Kit } from './kit/kit-view';
 import { shadowProxy, type CasterPart } from './shadow-casters';
 import { FoliageView } from './foliage';
@@ -88,9 +89,9 @@ export class CasaLumaView {
       paving: m.surface('travertine', 0xb9ab92, { roughness: 0.8, color: 0xc8b9a0 }),
       bronze: m.surface('metal', BRONZE, { reliefOnly: true, color: BRONZE, metalness: 0.6, roughness: 0.42 }),
       hedge: m.surface('grass', 0x335c2c, { color: 0x5d8a4c, roughness: 0.95 }),
-      teak: m.surface('teak', 0x8a5c3a, { roughness: 0.55 }),
-      walnut: m.surface('walnut', 0x4a3020, { roughness: 0.4, color: 0xd8c0a8 }),
-      marble: m.surface('marble-white', 0xece6dc, { roughness: 0.1 }),
+      teak: m.surface('teak', 0x8a5c3a, { roughness: 0.55, color: 0xe9bc86 }),
+      walnut: m.surface('walnut', 0x4a3020, { roughness: 0.4, color: 0xe8c49c }),
+      marble: m.surface('marble-white', 0xf1e8d9, { roughness: 0.2, color: 0xfff4e4 }),
       slab: m.surface('plaster', SLAB, { roughness: 0.8, color: SLAB }),
       poolTile: m.surface('pool-tile', 0x2d7f98, { roughness: 0.25, color: 0x7fb4c2 }),
       linen: m.plain(0xe9e1d2, { roughness: 0.95 }),
@@ -104,6 +105,11 @@ export class CasaLumaView {
       firebox: m.plain(0x090706, { metalness: 0.5, roughness: 0.3 }),
       cove: glowing(0xf4efe6, 0xffd7a8, 1.8, 0.9),
       lamp: glowing(0x2a2622, 0xffe0b0, 3.0, 0.4),
+      brass: m.plain(0xc9a15a, { metalness: 1, roughness: 0.3 }),
+      brushed: m.plain(0xa9a196, { metalness: 0.8, roughness: 0.45 }),
+      bottle: m.plain(0x23402a, { roughness: 0.2, metalness: 0.2 }),
+      fruit: m.plain(0xe0891f, { roughness: 0.5 }),
+      warm: m.plain(0xd9a35c, { roughness: 0.6, emissive: 0xff9f40, emissiveIntensity: 1.1 }),
       soil: m.plain(0x3d2c1f, { roughness: 0.95 }),
       lawn: kit?.materials.get('grass') ?? m.plain(0x6c8f4a, { roughness: 0.95 }),
     };
@@ -182,6 +188,9 @@ export class CasaLumaView {
           partBox(M.travertine, p);
       }
     }
+
+    // ---- The kitchen's counters, appliances, shelves, pendants and stools -------------------------------------------------
+    drawKitchen(b, { walnut: M.walnut, marble: M.marble, frame: M.frame, linen: M.linen, leather: M.leather, hedge: M.hedge, glass, brass: M.brass, steel: M.brushed, bottle: M.bottle, fruit: M.fruit, warm: M.warm }, CASA_CEILING);
 
     // ---- Lights in the ceilings: cove strips that glow at night, seen through the glass ---------------------------
     const G = CASA_GROUND;
@@ -303,7 +312,7 @@ export class CasaLumaView {
       const mesh = child as THREE.Mesh;
       const mat = mesh.material as THREE.Material;
       const g = mesh.geometry;
-      const thin = mat === glass || mat === water || mat === M.lawn || mat === M.paving || mat === M.cove || mat === M.lamp || mat === M.rug || mat === M.rugEdge || mat === M.rugInset || this.flat.has(mat);
+      const thin = mat === glass || mat === water || mat === M.lawn || mat === M.paving || mat === M.cove || mat === M.lamp || mat === M.rug || mat === M.rugEdge || mat === M.rugInset || mat === M.warm || mat === M.fruit || mat === M.bottle || mat === M.brass || this.flat.has(mat);
       mesh.name = 'casa-luma';
       mesh.receiveShadow = mat !== glass && mat !== water;
       mesh.castShadow = false;
