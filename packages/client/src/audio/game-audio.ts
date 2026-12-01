@@ -2,7 +2,7 @@ import { CLUB_DJ, CLUB_TEMPO, ROCKET_SPEED, WEAPONS, type BlastEvent, type Playe
 import { Chain, type Bus } from './chain';
 import { ClubMusic } from './club-music';
 import { FireSounds } from './fires';
-import { RocketSounds, type RocketSound } from './rockets';
+import { RocketSounds, ROCKET_LOOP, type RocketSound } from './rockets';
 import { RotorSounds, type RotorSound } from './rotors';
 import { EngineSounds, type CarSound } from './engines';
 import { StepTracker, type Walker } from './footsteps';
@@ -92,6 +92,9 @@ export interface AudioFrame {
   helis?: readonly RotorSound[];
   /** Rockets in flight, for the motor's roar. */
   rockets?: readonly RocketSound[];
+  /** Flamethrowers spraying, at the nozzle (no direction needed), and people on fire. */
+  flames?: readonly RocketSound[];
+  burning?: readonly RocketSound[];
 }
 
 /** What the audio reads from a snapshot. */
@@ -101,7 +104,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'rocket'];
+const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'rocket', 'flamethrower'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -126,6 +129,8 @@ export class GameAudio {
   private fires: FireSounds | null = null;
   private rotors: RotorSounds | null = null;
   private rockets: RocketSounds | null = null;
+  private flames: RocketSounds | null = null;
+  private burning: RocketSounds | null = null;
   private sirens: SirenSounds | null = null;
   private horns: HornSounds | null = null;
   private radio: Radio | null = null;
@@ -207,7 +212,9 @@ export class GameAudio {
     this.engines = new EngineSounds(this.bus, this.bank);
     this.fires = new FireSounds(this.bus, this.bank);
     this.rotors = new RotorSounds(this.bus, this.bank);
-    this.rockets = new RocketSounds(this.bus, this.bank, ROCKET_SPEED);
+    this.rockets = new RocketSounds(this.bus, this.bank, ROCKET_LOOP(ROCKET_SPEED));
+    this.flames = new RocketSounds(this.bus, this.bank, { name: 'flamethrower', max: 2, range: 90, profile: PROFILES.flame, speed: 0 });
+    this.burning = new RocketSounds(this.bus, this.bank, { name: 'fire', max: 3, range: 40, profile: PROFILES.fire, speed: 0 });
     this.sirens = new SirenSounds(this.bus);
     // The club streams the same songs as the car radio, scheduled from the world clock; no durations means the house loop.
     const playlist = manifest.music.every((m) => m.duration && m.duration > 0) ? manifest.music.map((m) => ({ url: AUDIO_BASE + m.file, duration: m.duration! })) : [];
@@ -366,6 +373,8 @@ export class GameAudio {
       this.launch(from, own);
       return;
     }
+    // The flamethrower's roar is a loop on whoever sprays (flames in the frame), not a report per pulse.
+    if (name === 'flamethrower') return;
     if (name === 'shotgun') {
       // No 12-gauge recording yet: the heavy rifle's report pitched down reads as a shotgun's deeper boom, and the
       // pump's clack-clack (a light metal knock, twice) follows it. A stand-in until a CC0 take is added.
@@ -567,6 +576,8 @@ export class GameAudio {
     this.fires?.update(frame.cars, frame.listener);
     this.rotors?.update(frame.helis ?? [], frame.listener);
     this.rockets?.update(frame.rockets ?? [], frame.listener);
+    this.flames?.update(frame.flames ?? [], frame.listener);
+    this.burning?.update(frame.burning ?? [], frame.listener);
     this.sirens?.update(frame.cars, frame.listener);
     this.horns?.update(frame.cars, frame.listener, this.ctx?.currentTime ?? 0);
     this.radio?.setOn(driving && this.station !== RADIO_OFF);
@@ -599,7 +610,7 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; rockets: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; rockets: number; flames: number; burning: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
@@ -608,6 +619,8 @@ export class GameAudio {
       fires: this.fires?.active ?? 0,
       rotors: this.rotors?.active ?? 0,
       rockets: this.rockets?.active ?? 0,
+      flames: this.flames?.active ?? 0,
+      burning: this.burning?.active ?? 0,
       sirens: this.sirens?.active ?? 0,
       horns: this.horns?.active ?? 0,
       played: this.played,
@@ -634,6 +647,8 @@ export class GameAudio {
     this.fires?.dispose();
     this.rotors?.dispose();
     this.rockets?.dispose();
+    this.flames?.dispose();
+    this.burning?.dispose();
     this.sirens?.dispose();
     this.horns?.dispose();
     this.radio?.dispose();

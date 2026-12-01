@@ -9,6 +9,7 @@ import {
   MAX_HEALTH,
   MoveMode,
   PERSON_BURN_TICKS,
+  SHOULDER_OFFSET,
   VEHICLE_HEALTH,
   Weapon,
   WEAPONS,
@@ -128,6 +129,25 @@ describe('flamethrower', () => {
     send(a.id, Buttons.Fire, {}, 4);
     expect(health(b.id)).toBe(MAX_HEALTH);
     expect(room.combat.flamingList(room.tick)).toEqual([]);
+  });
+});
+
+describe('the flamethrower on pedestrians', () => {
+  it('sets a pedestrian in the stream alight', () => {
+    const room = new Room(CITY, { police: false, cruisers: false, peds: 6 });
+    const a = room.addPlayer();
+    room.step();
+    const ped = room.peds.targets()[0]!;
+    // Two and a half metres behind them, the crosshair (over the right shoulder) on them.
+    const yaw = 0;
+    room.sim.setPlayer(a.id, { x: ped.x - SHOULDER_OFFSET, y: ped.y, z: ped.z + 2.5, vx: 0, vz: 0, yaw, vehicle: 0, health: MAX_HEALTH });
+    let seq = 0;
+    room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw, view: room.tick, buttons: 0, select: Weapon.Flamethrower }]);
+    // Out once the switch is done.
+    for (let i = 0; i < 12; i++) room.step();
+    room.receiveInputs(a.id, [{ seq: seq + 1, moveX: 0, moveZ: 0, yaw, pitch: -0.1, view: room.tick, buttons: Buttons.Fire }]);
+    room.step();
+    expect(room.combat.burningList()).toContain(ped.id);
   });
 });
 

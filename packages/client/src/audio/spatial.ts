@@ -38,6 +38,7 @@ export const PROFILES = {
   rotor: { ref: 40, echo: 0.4, delay: false },
   /** A rocket motor's roar: loud, heard a long way down the street. */
   rocket: { ref: 25, echo: 0.5, delay: false },
+  flame: { ref: 16, echo: 0.4, delay: false },
 } as const satisfies Record<string, Profile>;
 
 export interface Placement {

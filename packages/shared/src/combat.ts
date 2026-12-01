@@ -88,11 +88,11 @@ export const WEAPONS: readonly WeaponDef[] = [
   { name: 'shotgun', kind: 'gun', damage: 16, headshot: 1.5, interval: 27, magazine: 5, reloadTicks: Math.round(2.8 * TICK_HZ), range: 45, pellets: 9, spread: 0.06, falloff: 12, ads: { fov: 48, view: 'sights' } },
   // Shoulder-fired rocket launcher (an RPG-7): one rocket, then a long reload. The rocket does its damage as an
   // explosion (BLAST_*); `range` is how far it flies before it bursts in the air.
-  { name: 'rpg', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(2.6 * TICK_HZ), range: 300 },
+  { name: 'rpg', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(2.6 * TICK_HZ), range: 300, ads: { fov: 46, view: 'shoulder' } },
   // Flamethrower: a pulse of fire every other tick (15 a second) out to 9 m in a narrow cone. A pulse burns whoever
   // it touches for `damage` and sets them alight (PERSON_BURN_*); cars in it take `vehicleBurn` until they catch fire.
   // The magazine is its fuel: 8 seconds of fire, then a refill.
-  { name: 'flamethrower', kind: 'flame', damage: 5, headshot: 1, interval: 2, magazine: 120, reloadTicks: Math.round(2.4 * TICK_HZ), range: 9, cone: 0.2, vehicleBurn: 5 },
+  { name: 'flamethrower', kind: 'flame', damage: 5, headshot: 1, interval: 2, magazine: 120, reloadTicks: Math.round(2.4 * TICK_HZ), range: 9, cone: 0.2, vehicleBurn: 5, ads: { fov: 52, view: 'shoulder' } },
 ];
 
 /** Bit per weapon in a player's inventory. */

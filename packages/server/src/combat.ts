@@ -470,7 +470,7 @@ export class Combat {
     const p = this.sim.players.get(id)!;
     const yaw = input.yaw;
     const pitch = input.pitch ?? 0;
-    const o = flameOrigin(p.x, p.y, p.z, yaw, aimHeight(p));
+    const o = flameOrigin(p.x, p.y, p.z, yaw, pitch, aimHeight(p));
     const range = weapon.range;
     const cone = weapon.cone ?? 0.2;
     const ex = o.x - Math.sin(yaw) * range;

@@ -1,5 +1,5 @@
 import { TICK_DT } from './constants';
-import { BODY_RADIUS, HEAD_Y, type Target } from './combat';
+import { aimRay, BODY_RADIUS, HEAD_Y, type Target } from './combat';
 
 /**
  * Rockets, shared so the server's flight and the client's drawing of it agree.
@@ -78,13 +78,17 @@ export function rocketMeetsPerson(r: Rocket, from: { x: number; y: number; z: nu
 }
 
 
-/** Where the flamethrower's fire comes from: the nozzle, this far below the stance's aim height and ahead of the body. */
-export const FLAME_DROP = 0.2;
+/**
+ * The flamethrower's fire runs down the crosshair's line: its cone starts FLAME_FORWARD out along the aim ray (from
+ * over the shoulder, aimRay), so whatever the crosshair is on, close in or out at the end of the stream, is in it.
+ * The client draws the stream from the nozzle at the hip into that line.
+ */
 export const FLAME_FORWARD = 0.9;
 
-/** The flamethrower's nozzle in the world for someone at (x, y, z) facing `yaw` with this aim height. */
-export function flameOrigin(x: number, y: number, z: number, yaw: number, aimHeight: number): { x: number; y: number; z: number } {
-  return { x: x - Math.sin(yaw) * FLAME_FORWARD, y: y + aimHeight - FLAME_DROP, z: z - Math.cos(yaw) * FLAME_FORWARD };
+/** Where the flamethrower's cone starts for someone at (x, y, z) aiming along (yaw, pitch) with this aim height. */
+export function flameOrigin(x: number, y: number, z: number, yaw: number, pitch: number, aimHeight: number): { x: number; y: number; z: number } {
+  const r = aimRay(x, y, z, yaw, pitch, aimHeight);
+  return { x: r.ox + r.dx * FLAME_FORWARD, y: r.oy + r.dy * FLAME_FORWARD, z: r.oz + r.dz * FLAME_FORWARD };
 }
 
 /**
