@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, initPhysics, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, BLAST_RADIUS, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH, PropKind } from '@game/shared';
+import { BANK_PEOPLE, Buttons, initPhysics, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, BLAST_RADIUS, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH, PropKind } from '@game/shared';
 import { Room } from './room';
 import { HONK_AFTER_TICKS } from './traffic';
 import { CALL_TICKS, COWER_CHANCE, LOITER_MIN_TICKS } from './pedestrians';
@@ -8,6 +8,9 @@ import { CALL_TICKS, COWER_CHANCE, LOITER_MIN_TICKS } from './pedestrians';
 const LONG_SIM = 20_000;
 
 beforeAll(() => initPhysics());
+
+/** The mainland's bank is staffed by posted people (server/bank.ts), who are in every count of the room's pedestrians. */
+const STAFFED = BANK_PEOPLE.length;
 
 /** Takes the street's palms and signal poles (shared props.ts) out of a scene that isn't about them. */
 function clearPoles(room: Room): void {
@@ -36,7 +39,7 @@ describe('pedestrians', () => {
   it('keep posted people (shopkeepers) where they stand, unafraid, and out of the walker count', () => {
     const room = new Room(MAINLAND, { peds: 4 });
     const id = room.peds.post(20, 20, 1, 3);
-    expect(room.peds.peds.size).toBe(5);
+    expect(room.peds.peds.size).toBe(5 + STAFFED);
     room.peds.alarm(20, 20, 30, room.tick);
     run(room, 5 * 30);
     expect(room.peds.peds.get(id)).toMatchObject({ x: 20, z: 20, yaw: 1, health: PED_HEALTH });
@@ -50,7 +53,7 @@ describe('pedestrians', () => {
     room.peds.damage(id, 1000, room.tick);
     run(room, 25 * 30);
     expect(room.peds.peds.has(id)).toBe(false);
-    expect(room.peds.peds.size).toBe(4);
+    expect(room.peds.peds.size).toBe(4 + STAFFED);
   });
 
   it('calm walkers stop at corners to idle for a few seconds, and gunfire sends them running', () => {
@@ -75,16 +78,17 @@ describe('pedestrians', () => {
 
   it('walk the sidewalks at walking pace and stay off the buildings', () => {
     const room = new Room(MAINLAND, { peds: 16 });
-    expect(room.peds.peds.size).toBe(16);
+    expect(room.peds.peds.size).toBe(16 + STAFFED);
     const start = new Map([...room.peds.peds.values()].map((p) => [p.id, { x: p.x, z: p.z }]));
     run(room, 30 * 60, () => {
       for (const p of room.peds.peds.values()) {
+        if (p.posted) continue;
         for (const b of MAINLAND.buildings) expect(Math.abs(p.x - b.x) < b.w / 2 - 0.2 && Math.abs(p.z - b.z) < b.d / 2 - 0.2).toBe(false);
       }
     });
     const moved = [...room.peds.peds.values()].filter((p) => {
       const s = start.get(p.id);
-      return s && Math.hypot(p.x - s.x, p.z - s.z) > 5;
+      return !p.posted && s && Math.hypot(p.x - s.x, p.z - s.z) > 5;
     });
     expect(moved.length).toBeGreaterThan(10);
     for (const p of room.peds.peds.values()) expect(p.speed).toBeLessThan(PED_WALK_SPEED * 1.2);
