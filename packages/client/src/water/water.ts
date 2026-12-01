@@ -33,6 +33,7 @@ import {
   viewportSharedTexture,
 } from 'three/tsl';
 import type { WaterQuality } from '../quality';
+import { clarity } from '../reef/water-light';
 import { bakeShoreField, type LandRect } from './shore';
 import { bakeWaveFrames } from './spectrum';
 import { SWELLS, swellTerms } from './waves';
@@ -67,6 +68,8 @@ const BODY_SHORE = new THREE.Color().setRGB(0.032, 0.07, 0.058);
 const BODY_DEEP = new THREE.Color().setRGB(0.008, 0.036, 0.046);
 /** Absorption per metre: Biscayne-like murk, a metre or two of visibility; red goes first, then blue. */
 const ABSORPTION = new THREE.Vector3(0.75, 0.34, 0.4);
+/** Over the clear northern reefs (shared waterClarity 1): the reds still go, but the bottom shows through 8 m of water. */
+const CLEAR_ABSORPTION = new THREE.Vector3(0.42, 0.075, 0.07);
 /** Shore distance field: how far its gradient reaches, and texels per side. */
 const SHORE_RANGE = 40;
 const SHORE_RES = 512;
@@ -300,7 +303,8 @@ export class BayWater {
       const thickness = max(waterZ.sub(zAt(uv)), 0).mul(distance.div(max(waterZ.negate(), 0.01)));
       // Light crosses the water twice: down from the surface to what we see (its depth, about the
       // path's vertical drop), then back up along the view. Submerged walls go dark and green too.
-      const transmit = exp(vec3(ABSORPTION.x, ABSORPTION.y, ABSORPTION.z).mul(thickness.add(thickness.mul(view.y))).negate());
+      const absorb = mix(vec3(ABSORPTION.x, ABSORPTION.y, ABSORPTION.z), vec3(CLEAR_ABSORPTION.x, CLEAR_ABSORPTION.y, CLEAR_ABSORPTION.z), clarity());
+      const transmit = exp(absorb.mul(thickness.add(thickness.mul(view.y))).negate());
       const seen = viewportSharedTexture(uv).rgb;
       material.emissiveNode = seen.mul(transmit).mul(float(1).sub(fresnel)).mul(float(1).sub(foam));
       material.colorNode = mix(body.mul(vec3(1).sub(transmit)), vec3(0.75, 0.76, 0.74), foam);

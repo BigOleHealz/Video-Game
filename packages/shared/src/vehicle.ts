@@ -4,6 +4,7 @@ import { dentPull, dentSpeedScale } from './dents';
 import { axleGrip, FLAT_DRAG, FLAT_PULL, FLAT_DRAG_PACE, FLAT_TOP_SPEED, flatCount, sideFlats } from './tyres';
 import { carTilt, WATER_LEVEL } from './water';
 import { isShowroomCar } from './casino/terrace';
+import { HUMVEE, HUMVEE_SPEC, isHumvee, isTank, TANK, TANK_SPEC, type LandShape } from './armor';
 import { offWheels, stepTumble, tumbleResting, tumbling, type SlamHandler, type TumbleBody } from './tumble';
 
 /**
@@ -135,6 +136,9 @@ export interface VehicleState {
   siren?: boolean;
   /** The horn is sounding (a traffic driver held up or startled). Sent. */
   horn?: boolean;
+  /** A tank's turret, rad from the hull's heading (positive turns toward the hull's left, as yaw), and its gun's elevation (rad, up positive). Sent for tanks. */
+  turret?: number;
+  gun?: number;
 }
 
 export const VEHICLE_HEALTH = 250;
@@ -299,8 +303,17 @@ export function carClassIndex(id: number): number {
 }
 
 /** A land vehicle's spec. */
-export function carSpec(v: Pick<VehicleState, 'id' | 'police'>): CarSpec {
+export function carSpec(v: Pick<VehicleState, 'id' | 'police'> & { model?: number }): CarSpec {
+  if (v.model !== undefined) {
+    if (isHumvee(v)) return HUMVEE_SPEC;
+    if (isTank(v)) return TANK_SPEC;
+  }
   return v.police ? POLICE_CAR : CAR_CLASSES[carClassIndex(v.id)]!;
+}
+
+/** A land vehicle's box and doors: the Humvee's or the tank's, otherwise the Cheetah footprint every car shares. */
+export function landShape(v: { model?: number }): LandShape {
+  return isTank(v) ? TANK : isHumvee(v) ? HUMVEE : CHEETAH;
 }
 
 const G = 9.81;
@@ -549,7 +562,7 @@ function climbRate(physics: PhysicsWorld, y: number, x0: number, z0: number, dx:
  * deck's climb, falls under AIR_G, and lands on the other leaf, the road beyond, or in the water. Meeting a leaf's end
  * (or the deck, from the water under it) stops it dead where it was. On the wire's float32 grid.
  */
-function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, z0: number, hooks?: VehicleHooks): void {
+export function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, z0: number, hooks?: VehicleHooks): void {
   let g = physics.carGround(v.x, v.z).y;
   const air = v.vy !== undefined;
   // Climbing as the deck does where the car was (bridges); elsewhere it simply follows the ground.
@@ -574,7 +587,7 @@ function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, 
     v.speed = v.lateral = v.spin = 0;
     physics.placeBox(v.id, v.x, v.z, v.yaw);
     // Taken on the end of the car that met the leaf's edge.
-    if (incoming > 0) hooks?.crash?.(v, incoming, nx, nz, { x: v.x - nx * CHEETAH.halfLength, z: v.z - nz * CHEETAH.halfLength, impulse: 0 });
+    if (incoming > 0) hooks?.crash?.(v, incoming, nx, nz, { x: v.x - nx * landShape(v).halfLength, z: v.z - nz * landShape(v).halfLength, impulse: 0 });
     g = physics.carGround(v.x, v.z).y;
     // Back where it was, it follows the ground there (in the water under a deck: sinks to the seabed).
     vy0 = rise(g);
@@ -588,7 +601,7 @@ function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, 
   }
   delete v.vy;
   // A hard landing is a crash (the server's damage), as hard as the drop was fast, taken on the nose.
-  if (air && next <= g && vy0 < -LANDING_SPEED) hooks?.crash?.(v, -vy0, Math.sin(v.yaw), Math.cos(v.yaw), { x: v.x - Math.sin(v.yaw) * CHEETAH.halfLength, z: v.z - Math.cos(v.yaw) * CHEETAH.halfLength, impulse: 0 });
+  if (air && next <= g && vy0 < -LANDING_SPEED) hooks?.crash?.(v, -vy0, Math.sin(v.yaw), Math.cos(v.yaw), { x: v.x - Math.sin(v.yaw) * landShape(v).halfLength, z: v.z - Math.cos(v.yaw) * landShape(v).halfLength, impulse: 0 });
   // Down from the air: on the ground, or into the water short of it (and sinking from there).
   const from = air ? Math.max(next, g) : v.y;
   v.y = Math.fround(g < from && g < WATER_LEVEL - FLOAT_DEPTH ? Math.max(g, from - (air ? 0 : SINK_RATE * dt)) : g);
@@ -733,7 +746,7 @@ function integrate(
 }
 
 /** Sweeps the step's motion against the world, resolving hits as impulses at the touching corner. */
-function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: number, physics: PhysicsWorld, hooks?: VehicleHooks): void {
+export function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: number, physics: PhysicsWorld, hooks?: VehicleHooks): void {
   // Turning in place into a wall would leave the box inside it: keep the old heading instead. If
   // the car is already a little inside (it was turned there by a hit), push it back out.
   const blocked = v.yaw !== yaw0 && physics.boxBlocked(v.id, v.x, v.z, v.yaw);
@@ -796,7 +809,8 @@ function collide(v: VehicleState, yaw0: number, dx: number, dz: number, dt: numb
     }
     setWorldVelocity(v, vx, vz);
     const other = hit.vehicle !== undefined ? hooks?.vehicle?.(hit.vehicle) : undefined;
-    const car = other && !other.wrecked ? other : undefined;
+    // A wreck is a wall, except to a tank, which shoves it aside by its mass.
+    const car = other && (!other.wrecked || isTank(v)) ? other : undefined;
     const contact = contactImpulse(v, hit, car);
     const closing = contact ? contact.closing : 0;
     const severity = car ? carHitSeverity(closing, carSpec(v).mass, carSpec(car).mass) : hit.prop !== undefined ? closing * (hooks?.propWall?.(hit.prop) ?? 1) : closing;
@@ -881,7 +895,8 @@ function groundUnder(v: VehicleState, physics: PhysicsWorld): { traction: number
   if (v.sinking) return { traction: 0.02, roll: WATER.roll, drag: WATER.drag, pull: 0, flooded: true };
   const depth = Math.max(0, WATER_LEVEL - g.y);
   const wet = Math.min(1, depth / FLOOD_DEPTH);
-  const tilt = carTilt(physics.lands, v.x, v.z, v.yaw, CHEETAH.halfLength, CHEETAH.halfWidth);
+  const shape = landShape(v);
+  const tilt = carTilt(physics.lands, v.x, v.z, v.yaw, shape.halfLength, shape.halfWidth);
   return {
     traction: WET.traction,
     roll: WET.roll + WATER.roll * wet,
@@ -910,15 +925,16 @@ function contactPoint(v: VehicleState, nx: number, nz: number, px: number, pz: n
   const rz = -Math.sin(v.yaw);
   const nf = fx * nx + fz * nz;
   const nr = rx * nx + rz * nz;
-  const pf = -Math.sign(nf) * CHEETAH.halfLength * clamp(Math.abs(nf) / 0.3, 0, 1);
-  const pr = -Math.sign(nr) * CHEETAH.halfWidth * clamp(Math.abs(nr) / 0.3, 0, 1);
+  const shape = landShape(v);
+  const pf = -Math.sign(nf) * shape.halfLength * clamp(Math.abs(nf) / 0.3, 0, 1);
+  const pr = -Math.sign(nr) * shape.halfWidth * clamp(Math.abs(nr) / 0.3, 0, 1);
   const x = v.x + fx * pf + rx * pr;
   const z = v.z + fz * pf + rz * pr;
   // Along the touching face, slide the point to the sweep's contact (kept on the car's own face).
   const face = 1 - clamp(Math.min(Math.abs(nf), Math.abs(nr)) / 0.3, 0, 1);
   const tx = -nz;
   const tz = nx;
-  const extent = CHEETAH.halfWidth * Math.abs(rx * tx + rz * tz) + CHEETAH.halfLength * Math.abs(fx * tx + fz * tz);
+  const extent = shape.halfWidth * Math.abs(rx * tx + rz * tz) + shape.halfLength * Math.abs(fx * tx + fz * tz);
   const along = clamp((px - v.x) * tx + (pz - v.z) * tz, -extent, extent) - ((x - v.x) * tx + (z - v.z) * tz);
   return { x: x + tx * along * face, z: z + tz * along * face };
 }
@@ -1035,5 +1051,6 @@ function wrap(a: number): number {
 export function exitPoint(v: VehicleState): { x: number; z: number } {
   const rx = Math.cos(v.yaw);
   const rz = -Math.sin(v.yaw);
-  return { x: v.x - rx * (CHEETAH.halfWidth + CHEETAH.exitSide * 0.5), z: v.z - rz * (CHEETAH.halfWidth + CHEETAH.exitSide * 0.5) };
+  const shape = landShape(v);
+  return { x: v.x - rx * (shape.halfWidth + shape.exitSide * 0.5), z: v.z - rz * (shape.halfWidth + shape.exitSide * 0.5) };
 }

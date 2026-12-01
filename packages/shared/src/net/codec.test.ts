@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
 import { STARTING_WEAPONS } from '../combat';
-import { MAX_ROCKETS, rocketDirection } from '../rockets';
+import { VehicleModel } from '../boat';
+import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
 import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
@@ -264,6 +265,22 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.rockets).toEqual([]);
     expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], rockets: Array.from({ length: MAX_ROCKETS + 1 }, (_, i) => ({ ...rocket, id: i })) })).toThrow(ProtocolError);
+  });
+
+  it('round-trips a tank shell\'s kind and a tank\'s turret and gun, for tanks only', () => {
+    const dir = rocketDirection(-0.4, 0.05);
+    const shell = { id: 7, shooter: 2, x: 1, y: 3.5, z: 2, ...dir, tick: 99, kind: RocketKind.Shell };
+    const base = { id: 3, x: 5, y: 0, z: 6, yaw: 1, speed: 4, lateral: 0, spin: 0.2, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 2, shift: 0, health: 200, wrecked: false, occupant: 0, police: false, siren: false, fuel: 50 };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 100, ack: 1, players: [], vehicles: [{ ...base, model: VehicleModel.Tank, turret: -2.1, gun: 0.3 }, { ...base, id: 4, model: VehicleModel.Humvee }], chunks: [], shots: [], blasts: [], peds: [], rockets: [shell, { ...shell, id: 8, kind: RocketKind.Rpg }] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.rockets![0]!.kind).toBe(RocketKind.Shell);
+    expect(decoded.rockets![1]!.kind).toBeUndefined();
+    const [t, h] = decoded.vehicles;
+    expect(t!.model).toBe(VehicleModel.Tank);
+    expect(t!.turret).toBeCloseTo(-2.1, 3);
+    expect(t!.gun).toBeCloseTo(0.3, 3);
+    expect(h!.model).toBe(VehicleModel.Humvee);
+    expect(h!.turret).toBeUndefined();
   });
 
   it('carries a 16-bit inventory, so weapons past the eighth reach the HUD', () => {
