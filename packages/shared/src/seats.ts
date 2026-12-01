@@ -1,4 +1,5 @@
 import { aircraftSpec, isAircraft } from './aircraft';
+import { doorGun } from './door-guns';
 import { isHumvee, isTank } from './armor';
 import { boatSpec, isBoat, VehicleModel } from './boat';
 import { carCabin, carSeatHip, fromCarFrame, type HullCover } from './car-glass';
@@ -60,24 +61,32 @@ const HUMVEE_DRIVER: readonly [number, number, number] = [-0.77, 1.28, -0.15];
 export const HUMVEE_REAR_ROW = 0.92;
 
 /**
- * The Black Hawk's seats (the built model's frame: wheels at y = 0, nose -Z). The model has its two pilots built in and
- * its cabin doors shut, so nobody aboard is drawn: seat 1 is the co-pilot's chair (on the left, beside the pilot's on
- * the right), and seats 2 to 5 face forward in the cabin, two by two behind the cockpit's bulkhead (its floor is 0.73 m
- * up between z -4.4 and 0.4, the walls 1.3 m out). The Apache's front seat is its gunner's, which nobody takes yet, and
- * the F-35B seats its pilot alone.
+ * The Black Hawk's seats (the built model's frame: wheels at y = 0, nose -Z). Seat 0 is the pilot's (on the right; the
+ * model has its two pilots built in, so the pilot and co-pilot aren't drawn). Seats 1 and 2 are the door gunners', on
+ * the cabin's front bench in the left and right doorways, behind the miniguns (door-guns.ts): boarding takes a free
+ * gunner's seat first. Seat 3 is the co-pilot's chair, and 4 to 7 the rear bench, four abreast against the back
+ * bulkhead facing forward (the cabin floor is 0.86 m up, the bench cushions 1.27 m, the walls 1.17 m out).
  */
 const BLACK_HAWK_SEATS: readonly SeatPoint[] = [
   { kind: 'seat', at: [0.55, 1.25, -5.0] },
+  { kind: 'seat', at: [-0.62, 1.33, -2.5] },
+  { kind: 'seat', at: [0.62, 1.33, -2.5] },
   { kind: 'seat', at: [-0.55, 1.25, -5.0] },
-  { kind: 'seat', at: [-0.55, 1.15, -3.1] },
-  { kind: 'seat', at: [0.55, 1.15, -3.1] },
-  { kind: 'seat', at: [-0.55, 1.15, -1.8] },
-  { kind: 'seat', at: [0.55, 1.15, -1.8] },
+  { kind: 'seat', at: [-0.75, 1.33, -0.95] },
+  { kind: 'seat', at: [-0.25, 1.33, -0.95] },
+  { kind: 'seat', at: [0.25, 1.33, -0.95] },
+  { kind: 'seat', at: [0.75, 1.33, -0.95] },
 ];
+
+/** The Black Hawk's co-pilot's seat: the model's own co-pilot sits there, so whoever takes it isn't drawn. */
+export const BLACK_HAWK_COPILOT = 3;
 
 function boatSeats(v: Pick<VehicleState, 'model'>): readonly SeatPoint[] {
   return BOAT_SEATS[v.model ?? VehicleModel.Paloma] ?? BOAT_SEATS[VehicleModel.Paloma]!;
 }
+
+/** Seats boarding fills first, nearest first among them: the Black Hawk's door gunners'. */
+export const preferredSeat = (v: Pick<VehicleState, 'model'>, seat: number): boolean => doorGun(v, seat) !== null;
 
 /** How many seats a vehicle has, the driver's included. A police boat carries its crew only: just the helm. */
 export function seatCount(v: Pick<VehicleState, 'id' | 'model' | 'police'>): number {

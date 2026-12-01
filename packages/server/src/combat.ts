@@ -170,6 +170,24 @@ import {
   MISSILE_FUSE,
   seekerFrame,
   updateLock,
+  addThreat,
+  shoulderFrame,
+  shoulderTargets,
+  SHOULDER_LOCK_RANGE,
+  SHOULDER_LOCK_TICKS,
+  STINGER_TURN,
+  ThreatLevel,
+  type Threat,
+  MAX_SMOKE,
+  SMOKE_INTERVAL_TICKS,
+  SMOKE_RELOAD_TICKS,
+  smokeBlocker,
+  smokeBlocks,
+  smokeDone,
+  smokeSources,
+  SMOKE_TARGET,
+  smokeLoad,
+  type SmokeSalvo,
   type Lock,
   type LockTarget,
   type Rocket,
@@ -184,6 +202,10 @@ import {
   shaped,
   unset,
   type Fields,
+  doorGun,
+  doorGunRay,
+  type DoorGun,
+  MINIGUN,
 } from '@game/shared';
 
 export interface Arms {
@@ -226,8 +248,12 @@ export interface Arms {
   rocketsFired?: number;
   /** Flying: the tick the next flare salvo may go. */
   nextFlare?: number;
-  /** Flying the F-35: what the missiles' seeker is on, and since when (homing.ts). */
+  /** Flying the F-35, or aiming down a Stinger: what the seeker is on, and since when (homing.ts). */
   lock?: Lock | null;
+  /** The ticks that seeker takes to lock (the jet's or the shoulder launcher's). */
+  lockTicks?: number;
+  /** In a tank: the tick the smoke dischargers may fire again. */
+  nextSmoke?: number;
   /** In a tank: the tick the main gun is loaded again, and the coax machine gun's next round. */
   cannonReady?: number;
   cannonClock?: number;
@@ -417,6 +443,13 @@ export class Combat {
   /** Flare salvos still burning (flares.ts), oldest first, and the id the next one takes. */
   private salvos: FlareSalvo[] = [];
   private nextSalvo = 1;
+  /** Tank smoke screens still standing (smoke.ts), oldest first, and the id the next one takes. */
+  private smoke: SmokeSalvo[] = [];
+  private nextSmoke = 1;
+  /** Each tank's next smoke salvo back in its dischargers (tick), while it carries fewer than a full load. */
+  private smokeReload = new Map<number, number>();
+  /** The threats this tick (snapshot `threats`), worked out once a tick. */
+  private threatCache: { tick: number; list: Threat[] } | null = null;
   /** The burning flares as heat sources, worked out once a tick when a missile needs them. */
   private heatCache: { tick: number; sources: LockTarget[] } | null = null;
   private nextRocket = 1;
@@ -480,7 +513,17 @@ export class Combat {
       this.dispenseFlares(flying, input, tick, arms);
       return;
     }
-    arms.lock = null;
+    // A Black Hawk's door gunner: the trigger is the minigun in their doorway. Q moves seats there (sim.ts), so it
+    // doesn't switch weapons.
+    const gun = flying && isAircraft(flying) ? doorGun(flying, p.seat) : null;
+    if (flying && gun) {
+      arms.driveBy = false;
+      arms.sights = false;
+      arms.lock = null;
+      if (!p.down) this.doorGunFire(id, flying, gun, input, tick, arms);
+      return;
+    }
+    if (flying && isAircraft(flying) && p.seat && input.buttons & Buttons.Switch && input.select === undefined) return;
     if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     // At the wheel the only gun is the sidearm, out of the window while aiming (drive-by.ts).
@@ -488,11 +531,15 @@ export class Combat {
     // A tank's driver works its guns: the main gun on the trigger, the coax machine gun on aim.
     if (seat && isTank(seat) && seat.driver === id) {
       arms.driveBy = false;
+      arms.lock = null;
       if (!p.down && !seat.wrecked) this.tankGuns(id, arms, seat, input, tick);
       return;
     }
     arms.driveBy = !!seat && !p.down && (input.buttons & Buttons.Aim) !== 0 && (arms.owned & weaponBit(DRIVE_BY_WEAPON)) !== 0;
     arms.sights = !p.vehicle && !p.down && (input.buttons & Buttons.Sights) !== 0 && !!WEAPONS[arms.weapon]?.ads;
+    // Aiming down a Stinger: its seeker looks for an aircraft or a tank along the aim.
+    if (arms.sights && WEAPONS[arms.weapon]!.seeker && !inWater(p) && !arms.reloadUntil) this.shoulderSeek(p, input, tick, arms);
+    else arms.lock = null;
     if (p.vehicle && !arms.driveBy) return;
     const slot = arms.driveBy ? DRIVE_BY_WEAPON : arms.weapon;
     const weapon = WEAPONS[slot]!;
@@ -519,7 +566,7 @@ export class Combat {
         this.flame(id, input, tick, weapon);
         return;
       }
-      this.launch(id, input, tick);
+      this.launch(id, input, tick, weapon, arms);
       // One rocket to a tube: the reload starts straight away.
       if (arms.ammo[slot]! <= 0) this.reload(arms, slot, tick);
       return;
@@ -1016,6 +1063,17 @@ export class Combat {
     this.round(id, input, tick, gun.weapon, ray, v.id, true);
   }
 
+  /** A door gunner's trigger: the minigun's rounds out of their doorway toward their aim, within the gun's arc. */
+  private doorGunFire(id: number, v: VehicleState, gun: DoorGun, input: InputCommand, tick: number, arms: Arms): void {
+    if (!(input.buttons & Buttons.Fire) || !ready(arms, arms.nextShot, arms.nextShotClock, tick) || v.health === 0 || v.wrecked) return;
+    cool(arms, MINIGUN.interval, tick);
+    // A seeded scatter, the same for a given shooter and tick.
+    const a = Math.sin(tick * 12.9898 + id * 78.233) * 43758.5453;
+    const b = Math.sin(tick * 39.346 + id * 11.135) * 24634.6345;
+    const ray = doorGunRay(v, gun, input.yaw, input.pitch ?? 0, [(a - Math.floor(a)) * 2 - 1, (b - Math.floor(b)) * 2 - 1]);
+    this.round(id, input, tick, MINIGUN, ray, v.id, true);
+  }
+
   /** The pilot's right mouse button: the aircraft's rockets or missiles, one every `interval` ticks while held. */
   private aircraftRockets(id: number, v: VehicleState, input: InputCommand, tick: number, arms: Arms): void {
     const launcher = aircraftLauncher(v);
@@ -1046,6 +1104,37 @@ export class Combat {
     return true;
   }
 
+  /** A salvo of smoke grenades out of a tank's dischargers, along the turret's heading, if it has one left. Whether it went. */
+  fireSmoke(tank: VehicleState, tick: number): boolean {
+    if (tank.wrecked || tank.health === 0 || (tank.flares ?? smokeLoad(tank)) < 1) return false;
+    tank.flares = (tank.flares ?? smokeLoad(tank)) - 1;
+    if (this.smoke.length >= MAX_SMOKE) this.smoke.shift();
+    this.smoke.push({ id: this.nextSmoke, vehicle: tank.id, x: tank.x, y: tank.y, z: tank.z, yaw: tank.yaw + (tank.turret ?? 0), tick });
+    this.nextSmoke = this.nextSmoke >= 0xffff ? 1 : this.nextSmoke + 1;
+    return true;
+  }
+
+  /** Smoke screens still standing, for the snapshot. */
+  smokeList(): readonly SmokeSalvo[] {
+    return this.smoke;
+  }
+
+  /**
+   * Who is being looked at by a seeker, locked, or chased by a homing missile this tick, worst first per vehicle (for
+   * the warnings inside it). Police helicopters and flares aren't vehicles anyone rides in, so they're left out.
+   */
+  threatList(tick: number): readonly Threat[] {
+    if (this.threatCache?.tick === tick) return this.threatCache.list;
+    const list: Threat[] = [];
+    for (const [id, a] of this.arms) {
+      if (!a.lock || a.lock.target >= HELI_TARGET || !this.alive(id)) continue;
+      addThreat(list, a.lock.target, isLocked(a.lock, tick, a.lockTicks) ? ThreatLevel.Lock : ThreatLevel.Seek);
+    }
+    for (const r of this.rockets) if (r.target !== undefined && r.target < HELI_TARGET) addThreat(list, r.target, ThreatLevel.Missile, r.id);
+    this.threatCache = { tick, list };
+    return list;
+  }
+
   /** Flare salvos still burning, for the snapshot. */
   flareList(): readonly FlareSalvo[] {
     return this.salvos;
@@ -1057,14 +1146,37 @@ export class Combat {
     return this.heatCache.sources;
   }
 
-  /** Burnt-out salvos go, and aircraft back on the ground get a fresh load of flares. */
+  /**
+   * Burnt-out salvos and blown-away smoke go, aircraft back on the ground get a fresh load of flares, and tanks'
+   * dischargers reload a smoke salvo every SMOKE_RELOAD_TICKS.
+   */
   private stepFlares(tick: number): void {
     while (this.salvos.length && salvoDone(this.salvos[0]!, tick)) this.salvos.shift();
+    while (this.smoke.length && smokeDone(this.smoke[0]!, tick)) this.smoke.shift();
     if (tick % 15 !== 0) return;
     for (const v of this.sim.vehicles.values()) {
+      if (isTank(v)) {
+        this.reloadSmoke(v, tick);
+        continue;
+      }
       if (v.flares === undefined || v.wrecked || v.health === 0 || airborne(v)) continue;
       const load = flareLoad(v);
       if (v.flares < load) v.flares = load;
+    }
+  }
+
+  private reloadSmoke(v: VehicleState, tick: number): void {
+    const load = smokeLoad(v);
+    if (v.flares === undefined || v.flares > load) v.flares = load;
+    if (v.wrecked || v.flares >= load) {
+      this.smokeReload.delete(v.id);
+      return;
+    }
+    const at = this.smokeReload.get(v.id);
+    if (at === undefined) this.smokeReload.set(v.id, tick + SMOKE_RELOAD_TICKS);
+    else if (tick >= at) {
+      v.flares++;
+      this.smokeReload.delete(v.id);
     }
   }
 
@@ -1076,6 +1188,32 @@ export class Combat {
     }
     const frame = seekerFrame(v, input.yaw, input.pitch ?? 0);
     arms.lock = updateLock(arms.lock ?? null, frame.origin, frame.aim, frame.nose, this.lockables(tick), v.id, tick);
+    unset(arms, 'lockTicks');
+  }
+
+  /**
+   * The Stinger's seeker, each input while aiming down it: holds a lock on an aircraft or a tank while the aim stays on
+   * it, or picks up what the aim is on. Nothing solid and no smoke screen may stand between (clearView).
+   */
+  private shoulderSeek(p: SimPlayer, input: InputCommand, tick: number, arms: Arms): void {
+    const frame = shoulderFrame(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
+    if (this.shoulderCache?.tick !== tick) this.shoulderCache = { tick, targets: shoulderTargets(this.sim.vehicles.values(), this.aircraft?.snapshot?.() ?? []) };
+    arms.lock = updateLock(arms.lock ?? null, frame.origin, frame.aim, frame.nose, this.shoulderCache.targets, p.vehicle || -1, tick, { range: SHOULDER_LOCK_RANGE, clear: (t) => this.clearView(frame.origin, t, tick) });
+    arms.lockTicks = SHOULDER_LOCK_TICKS;
+  }
+
+  private shoulderCache: { tick: number; targets: LockTarget[] } | null = null;
+
+  /** Whether a seeker at `from` sees `to`: no wall, building or ground in the way (vehicles don't hide it), and no smoke. */
+  clearView(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, tick: number): boolean {
+    if (this.smoke.length && smokeBlocks(this.smoke, from, to, tick)) return false;
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 1) return true;
+    // Stops a couple of metres short: the target's middle can sit inside a hangar door or on a pad's lip.
+    return !this.sim.physics.raycast(from.x, from.y, from.z, dx / d, dy / d, dz / d, d - 2, () => true, true);
   }
 
   /** Everything a missile can lock this tick (worked out once a tick, and only when someone needs it). */
@@ -1104,6 +1242,8 @@ export class Combat {
 
   /** A tank's trigger (the main gun) and aim (the coax machine gun). */
   private tankGuns(id: number, arms: Arms, tank: VehicleState, input: InputCommand, tick: number): void {
+    // X: the smoke dischargers, while they hold a salvo.
+    if (input.buttons & Buttons.Flare && tick >= (arms.nextSmoke ?? 0) && this.fireSmoke(tank, tick)) arms.nextSmoke = tick + SMOKE_INTERVAL_TICKS;
     if (input.buttons & Buttons.Fire && ready(arms, arms.cannonReady, arms.cannonClock, tick)) {
       arms.cannonReady = tick + CANNON_RELOAD_TICKS;
       arms.cannonClock = arms.clock + CANNON_RELOAD_TICKS;
@@ -1132,11 +1272,16 @@ export class Combat {
     this.rockets.push(rocket);
   }
 
-  /** A rocket out of the tube along the aim. It flies in step(). */
-  private launch(id: number, input: InputCommand, tick: number): void {
+  /**
+   * A rocket out of the tube along the aim. It flies in step(). A Stinger fired with its seeker locked sends a homing
+   * missile after the target; fired without a lock, its missile flies straight.
+   */
+  private launch(id: number, input: InputCommand, tick: number, weapon: WeaponDef, arms: Arms): void {
     const p = this.sim.players.get(id)!;
     const ray = aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
-    this.putRocket({ id: 0, shooter: id, x: ray.ox + ray.dx * ROCKET_START, y: ray.oy + ray.dy * ROCKET_START, z: ray.oz + ray.dz * ROCKET_START, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick }, p.x, p.z, tick);
+    const seeker = weapon.seeker ? { kind: RocketKind.Stinger, ...(isLocked(arms.lock ?? null, tick, SHOULDER_LOCK_TICKS) ? { target: arms.lock!.target, born: tick } : {}) } : {};
+    if (weapon.seeker) arms.lock = null;
+    this.putRocket({ id: 0, shooter: id, x: ray.ox + ray.dx * ROCKET_START, y: ray.oy + ray.dy * ROCKET_START, z: ray.oz + ray.dz * ROCKET_START, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick, ...seeker }, p.x, p.z, tick);
   }
 
   /** Puts a rocket in the air (it takes the next id), scaring people and birds near the shooter at (x, z). */
@@ -1166,9 +1311,15 @@ export class Combat {
         if (flare !== null) r.target = flare;
       }
       // A homing missile turns after its target, and its launch moves up to here so the wire still places it.
-      const target = r.target === undefined ? undefined : (r.target >= FLARE_TARGET ? this.heat(tick) : this.lockables(tick)).find((t) => t.id === r.target);
+      // A smoke screen between the seeker and its target blinds it: it loses the target and steers into the cloud.
+      if (r.target !== undefined && r.target < FLARE_TARGET && this.smoke.length) {
+        const t = this.lockables(tick).find((c) => c.id === r.target);
+        const cloud = t ? smokeBlocker(this.smoke, from, t, tick) : null;
+        if (cloud !== null) r.target = cloud;
+      }
+      const target = r.target === undefined ? undefined : (r.target >= SMOKE_TARGET ? smokeSources(this.smoke, tick) : r.target >= FLARE_TARGET ? this.heat(tick) : this.lockables(tick)).find((t) => t.id === r.target);
       if (target) {
-        const d = homeDirection({ x: r.dx, y: r.dy, z: r.dz }, from, target, rocketSpeed(r), TICK_DT);
+        const d = homeDirection({ x: r.dx, y: r.dy, z: r.dz }, from, target, rocketSpeed(r), TICK_DT, r.kind === RocketKind.Stinger ? STINGER_TURN : undefined);
         r.born ??= r.tick;
         r.x = from.x;
         r.y = from.y;

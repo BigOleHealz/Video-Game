@@ -45,12 +45,12 @@ describe('rotor spool', () => {
 
 describe('cockpit tones', () => {
   it('beeps while acquiring, holds a steady high tone when locked, and warbles for an incoming missile', () => {
-    const beeps = [0, 0.05, 0.1, 0.15, 0.2].map((t) => lockToneAt(1, false, t).on);
+    const beeps = [0, 0.05, 0.1, 0.15, 0.2].map((t) => lockToneAt(1, 0, t).on);
     expect(beeps).toContain(true);
     expect(beeps).toContain(false);
-    expect([0, 0.13, 0.3].every((t) => lockToneAt(2, false, t).on)).toBe(true);
-    expect(lockToneAt(2, false, 0).freq).toBeGreaterThan(lockToneAt(1, false, 0).freq);
-    expect(new Set([0, 0.13, 0.26].map((t) => lockToneAt(0, true, t).freq)).size).toBe(2);
-    expect(lockToneAt(0, false, 0).on).toBe(false);
+    expect([0, 0.13, 0.3].every((t) => lockToneAt(2, 0, t).on)).toBe(true);
+    expect(lockToneAt(2, 0, 0).freq).toBeGreaterThan(lockToneAt(1, 0, 0).freq);
+    expect(new Set([0, 0.13, 0.26].map((t) => lockToneAt(0, 3, t).freq)).size).toBe(2);
+    expect(lockToneAt(0, 0, 0).on).toBe(false);
   });
 });

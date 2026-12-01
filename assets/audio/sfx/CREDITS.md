@@ -231,3 +231,5 @@ All CC0 1.0, read from the LAION Freesound mirror. Built by `reference/tools/sfx
 ## Tank coax machine gun (`weapons/coax-*`)
 
 The tank's coax keeps the AR-15 takes the carbine used before its real-recording rework: the same Free Firearms SFX Library recordings (CC0 1.0, Ben Jaszczak) and edit described under "Rifle, carbine and sidearm gunshots" in the earlier revision of this file (`D_31`, `D_32` near; `D_25`, `D_26` far; `D_27`, `D_29` behind the shooter). `coax`, `coax-far` and `coax-own` are copies of those files.
+
+The flamethrower's ignition and tail (`weapons/flame-ignite-1`, `weapons/flame-tail-1`) are built by `tools/audio/flame-edges.py` from a slice of the CC0 flamethrower loop credited above plus synthesized thump, swell and pops, and are released under CC0 like the rest.

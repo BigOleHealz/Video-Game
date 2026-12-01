@@ -473,6 +473,8 @@ Every recording in this folder comes from [Freesound](https://freesound.org) and
 
 The rocket motor's flight loop (`weapons/rocket-1`) is not a recording: it is synthesized by `tools/audio/rocket-loop.py` (filtered noise, motor crackle and flutter) and released under CC0 like the rest.
 
+The missile seeker's growl and lock tone and the warning tones inside a locked-on vehicle (search chirp, lock beeps, missile warble) are not recordings either: `packages/client/src/audio/lock-tone.ts` synthesizes them at run time. The Stinger's launch reuses the rocket launcher's recording above (played a little higher), and the tank's smoke dischargers reuse the rendered flare-salvo pops.
+
 ## Bullet impacts, ricochets and metal hits (`impacts/`, explosions in `weapons/`)
 
 | Recording | Recordist |
@@ -1286,6 +1288,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's drivable Humvees, 4.93 m long, with the wheels cut out into their own nodes so they turn and steer.
 
+## military/fim-92-stinger
+
+"FIM-92 Stinger (Low-Poly)" by GoldbergR
+https://sketchfab.com/3d-models/fim-92-stinger-low-poly-c97e321bae1249a78ac4eed43a932ed7
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The lock-on launcher found on the military base (1.52 m), and its missile in flight. The client lifts the missile's meshes out of the tube; nothing was remodelled or repainted.
+
 ## military/guard-booth
 
 "Guard Booth with interior" by castleonsandYT
@@ -1490,3 +1501,23 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The great hall's chandelier at Palazzo Mare (5 m tall) and a smaller copy for its rooms. The source is 400,000 triangles, mostly loose crystals and beads, so a share of the crystals was dropped (tools/assets/src/thin-components.ts) before converting with tools/assets/src/import-model.ts: the hall's keeps 70% of them (121,000 triangles), the rooms' 15% (30,000).
+
+## props/palazzo/counter-stool
+
+"Counter Stool 01" by Dominik Lebiedowicz (dominik_lebiedowicz)
+https://sketchfab.com/3d-models/counter-stool-01-72772460843d443bbe16f9ede0572c6b
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The Palazzo Mare kitchen's island stools (knockable seats, packages/client/src/seats-view.ts). Converted by
+tools/assets/src/import-model.ts: reduced from 6,844 to 4,000 triangles, 512 px textures, floor at y = 0, front facing +Z.
+
+## props/palazzo/lantern
+
+"Lantern Chandelier 01" from Poly Haven
+https://polyhaven.com/a/lantern_chandelier_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The two lanterns over the Palazzo Mare kitchen's island (packages/client/src/palazzo-mare-view.ts). 1k glTF converted by
+tools/assets/src/import-model.ts (5,000 triangles, 512 px textures, its foot at y = 0).

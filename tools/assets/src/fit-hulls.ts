@@ -25,6 +25,8 @@ interface Region {
   box: Box;
   /** Also fit the mirror image (x flipped): the other wing, the other main gear. */
   mirror?: boolean;
+  /** The box itself is the hull: for something the game draws on the model that isn't in its mesh (the Black Hawk's Hellfire racks). */
+  solid?: boolean;
 }
 interface Model {
   name: string;
@@ -100,8 +102,11 @@ const MODELS: Model[] = [
       ...slices('cabin', [-1.4, 1.4], [0.55, 3.45], [-4.6, -3.0, -1.4, -0.3]),
       ...slices('aft', [-1.65, 1.65], [0.55, 3.45], [-0.3, 0.5, 1.3]),
       { name: 'hub', box: [-0.9, 0.9, 3.0, 4.45, -2.9, -1.0] },
-      // The stub wings with their fuel tanks, and the main wheels.
-      { name: 'esss', box: [1.45, 3.65, 1.0, 2.9, -4.8, -1.6], mirror: true },
+      // The stub wings and their pylons, the struts under them (inboard of where the model's fuel tanks hang: the game
+      // leaves the tanks off, door-gun-view.ts), the Hellfire racks it hangs from the outboard pylons, and the main wheels.
+      { name: 'esss', box: [1.45, 3.65, 1.9, 2.9, -4.8, -1.6], mirror: true },
+      { name: 'strut', box: [1.45, 2.6, 1.0, 1.9, -4.8, -1.6], mirror: true },
+      { name: 'rack', box: [2.74, 3.44, 1.38, 1.95, -3.6, -1.95], mirror: true, solid: true },
       { name: 'mainGear', box: [0.9, 1.9, -0.05, 0.8, -3.8, -2.4], mirror: true },
       // The tail boom, the fin in two slices along its sweep, the stabilator, the tail rotor and the tail wheel.
       ...slices('boom', [-0.8, 0.8], [0.6, 2.8], [1.3, 3.3, 5.3, 6.6]),
@@ -367,7 +372,7 @@ async function main(): Promise<void> {
     for (const r of model.regions) {
       for (const flip of r.mirror ? [1, -1] : [1]) {
         const b: Box = flip === 1 ? r.box : [-r.box[1], -r.box[0], r.box[2], r.box[3], r.box[4], r.box[5]];
-        const pts = regionPoints(mesh, b);
+        const pts = r.solid ? [0, 1, 2, 3, 4, 5, 6, 7].map((c): P => [b[c & 1 ? 1 : 0], b[c & 2 ? 3 : 2], b[c & 4 ? 5 : 4]]) : regionPoints(mesh, b);
         if (pts.length < 4) {
           console.warn(`${model.name} ${r.name}${flip < 0 ? ' (mirror)' : ''}: empty region`);
           continue;

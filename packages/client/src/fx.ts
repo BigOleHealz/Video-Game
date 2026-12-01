@@ -1260,6 +1260,32 @@ export class Effects {
     s.floor = -30;
   }
 
+  /**
+   * One billow of a tank's smoke screen inside a cloud centred at (x, y, z) of radius `r`: a big, slow, dense white puff
+   * placed somewhere in the cloud that swells and drifts as it lives, `density` (0..1) thinning it as the wall clears.
+   * Shares the flares' trail layer, so it costs no draw of its own.
+   */
+  screenSmoke(x: number, y: number, z: number, r: number, density: number, ground: number): void {
+    const s = this.trails.spawn();
+    const a = this.r() * Math.PI * 2;
+    const d = Math.sqrt(this.r()) * r * 0.55;
+    const size = r * (1.1 + this.r() * 0.4);
+    Object.assign(s, { x: x + Math.cos(a) * d, y: Math.max(ground + size * 0.3, y + (this.r() - 0.4) * r * 0.5), z: z + Math.sin(a) * d, vx: (this.r() - 0.5) * 0.4, vy: 0.05 + this.r() * 0.15, vz: (this.r() - 0.5) * 0.4, life: 5 + this.r() * 2, s0: size * 0.85, s1: size * 1.3, alpha: density, lift: 0.04, drag: 0.6, spin: (this.r() - 0.5) * 0.15 });
+    s.c0.setRGB(1.25, 1.25, 1.22);
+    s.c1.setRGB(1.1, 1.1, 1.07);
+    s.e1 = 0.35;
+    s.floor = ground;
+  }
+
+  /** A smoke grenade in flight: a small grey puff behind it, every frame. */
+  grenadeTrail(x: number, y: number, z: number): void {
+    const s = this.trails.spawn();
+    Object.assign(s, { x, y, z, vx: 0, vy: 0.3, vz: 0, life: 1 + this.r() * 0.5, s0: 0.3, s1: 1.4, alpha: 0.7, lift: 0.1, drag: 1, spin: 0 });
+    s.c0.setRGB(1.1, 1.1, 1.08);
+    s.c1.setRGB(0.95, 0.95, 0.93);
+    s.floor = -30;
+  }
+
   /** How far apart (m) a flare lays its smoke puffs: further on the low tier. */
   get flareSmokeStep(): number {
     return 2 / Math.min(1, this.detail);

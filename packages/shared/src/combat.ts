@@ -37,6 +37,11 @@ export interface WeaponDef {
   cone?: number;
   /** Flamethrower only: damage to a car in the fire, per pulse. */
   vehicleBurn?: number;
+  /**
+   * Launchers with a seeker (the Stinger): aiming down it (right-click) on an aircraft or a tank locks it after a
+   * short hold, and a missile fired with a lock homes (homing.ts). Fired with no lock it flies straight.
+   */
+  seeker?: boolean;
 }
 
 /**
@@ -61,6 +66,7 @@ export const Weapon = {
   Shotgun: 6,
   Launcher: 7,
   Flamethrower: 8,
+  Stinger: 9,
 } as const;
 
 /**
@@ -93,6 +99,10 @@ export const WEAPONS: readonly WeaponDef[] = [
   // it touches for `damage` and sets them alight (PERSON_BURN_*); cars in it take `vehicleBurn` until they catch fire.
   // The magazine is its fuel: 8 seconds of fire, then a refill.
   { name: 'flamethrower', kind: 'flame', damage: 5, headshot: 1, interval: 2, magazine: 120, reloadTicks: Math.round(2.4 * TICK_HZ), range: 9, cone: 0.2, vehicleBurn: 5, ads: { fov: 52, view: 'shoulder' } },
+  // Shoulder-fired lock-on launcher (an FIM-92 Stinger): aim down it at an aircraft or a tank and hold until the
+  // seeker's tone goes steady, then fire a homing missile (homing.ts SHOULDER_*). One missile, then a long reload.
+  // Found on the military base, not carried from the start (pickups.ts BASE_PICKUP_SPOTS).
+  { name: 'stinger', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(3.5 * TICK_HZ), range: 1600, ads: { fov: 34, view: 'shoulder' }, seeker: true },
 ];
 
 /** Bit per weapon in a player's inventory. */

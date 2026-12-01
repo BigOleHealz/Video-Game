@@ -87,3 +87,21 @@ export function gearPhase(stow: number): { legs: number; doors: number } {
   const s = Math.max(0, Math.min(1, stow));
   return { legs: Math.min(1, s / LEGS_SHARE), doors: Math.max(0, (s - LEGS_SHARE) / (1 - LEGS_SHARE)) };
 }
+
+/** Moves every triangle wholly inside a slide's box by its offset (a flat, non-indexed position array). */
+export function slideTriangles(pos: Float32Array, slides: readonly { cut: BoxCut; by: readonly [number, number, number] }[]): void {
+  const n = Math.floor(pos.length / 9);
+  for (let t = 0; t < n; t++) {
+    for (const { cut, by } of slides) {
+      let inside = true;
+      for (let k = 0; k < 9 && inside; k++) {
+        const v = pos[t * 9 + k]!;
+        const c = k % 3;
+        if (v < cut.min[c]! || v > cut.max[c]!) inside = false;
+      }
+      if (!inside) continue;
+      for (let k = 0; k < 9; k++) pos[t * 9 + k] = pos[t * 9 + k]! + by[k % 3]!;
+      break;
+    }
+  }
+}

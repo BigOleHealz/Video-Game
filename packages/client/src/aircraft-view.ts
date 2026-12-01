@@ -1,10 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { aircraftSpec, gearUp, hoverSet, isHelicopter, nozzle, power, VehicleModel, type VehicleSnapshot } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { gearPhase, labelTriangles, STRIPPED, type BoxCut, type RotorCut } from './airframe-cut';
+import { gearPhase, labelTriangles, slideTriangles, STRIPPED, type BoxCut, type RotorCut } from './airframe-cut';
 import { toFloat } from './heli-view';
 import { JetExhaust, type Exhaust } from './jet-exhaust';
 import { launchPiece, newFlight, stepPiece, sunk, flatAttitude, type PieceFlight, type StepEvent } from './aircraft-breakup';
+import { DoorGunKit, type DoorGunAim, type DoorGunParts } from './door-gun-view';
 
 /** How to cut and animate one airframe. Positions are the built model's metres: nose on -Z, wheels at y = 0. */
 interface Airframe {
@@ -16,6 +17,10 @@ interface Airframe {
   doors: Door[];
   /** Boxes of triangles left out of the model altogether. */
   strip?: BoxCut[];
+  /** Boxes of triangles moved by `by` (m) before anything is cut: the Black Hawk's cabin doors slid back open. */
+  slides?: { cut: BoxCut; by: readonly [number, number, number] }[];
+  /** The Black Hawk's door guns and Hellfire racks (door-gun-view.ts). */
+  arms?: boolean;
   /**
    * What breaks off when it goes up, each piece the triangles wholly inside its box (if it has one) and the rotors it
    * carries (by index): a helicopter's main rotor and tail boom, the jet's wings and tail.
@@ -70,6 +75,16 @@ const AIRFRAMES: Record<number, Airframe> = {
     ],
     gear: [],
     doors: [],
+    // The cabin's sliding doors (skin, trim and windows, between the gunner's window and the aft cabin) run back along
+    // their rails, open, just proud of the skin behind: the doorways for the door gunners.
+    slides: [
+      { cut: { min: [-1.8, 0.85, -2.95], max: [-1.1, 2.5, -0.95] }, by: [-0.1, 0, 1.85] },
+      { cut: { min: [1.1, 0.85, -2.95], max: [1.8, 2.5, -0.95] }, by: [0.1, 0, 1.85] },
+    ],
+    // The external fuel tanks off the stub wings: an armed Black Hawk carries Hellfire racks there instead (drawn by
+    // door-gun-view.ts), and the tanks hid the doorways and blocked the gunners' view.
+    strip: [{ min: [2.6, 0.8, -5], max: [3.7, 2.0, 0.5] }, { min: [-3.7, 0.8, -5], max: [-2.6, 2.0, 0.5] }],
+    arms: true,
     breakup: [
       { rotors: [0] },
       { cut: { min: [-2.6, -0.1, 1.9], max: [2.6, 5.4, 10.1] }, rotors: [1] },
@@ -102,6 +117,9 @@ const AIRFRAMES: Record<number, Airframe> = {
   },
 };
 
+const MODEL_EULER = new THREE.Euler(0, 0, 0, 'YXZ');
+const MODEL_TURN = new THREE.Quaternion();
+const MODEL_AT = new THREE.Vector3();
 /** The F-35's main wheels' contact patch, behind the body's middle (built-model metres, z back): it rotates about it. */
 const MAIN_GEAR_Z = 1.33;
 /** Nose-up attitudes past this (rad) don't lift it further (well past a take-off's, so only on the runway and the flare). */
@@ -121,7 +139,12 @@ const CHAR_SHADE = 0.16;
 const ROTOR_STUB = 0.24;
 
 /** One aircraft as drawn this frame: the snapshot's pose (or the predicted one for our own). */
-export type AircraftPose = Pick<VehicleSnapshot, 'id' | 'model' | 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll' | 'steer' | 'shift' | 'siren' | 'wrecked' | 'health'> & { vy?: number | undefined; driver?: number | undefined };
+export type AircraftPose = Pick<VehicleSnapshot, 'id' | 'model' | 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll' | 'steer' | 'shift' | 'siren' | 'wrecked' | 'health'> & {
+  vy?: number | undefined;
+  driver?: number | undefined;
+  /** The door guns' aims by seat (a Black Hawk's gunners), left out for an unmanned gun. */
+  guns?: ReadonlyMap<number, DoorGunAim>;
+};
 
 interface Built {
   /**
@@ -180,6 +203,8 @@ interface Drawn {
   rotors: { group: THREE.Group; axis: 'x' | 'y' | 'z'; rev: number; disc: THREE.Mesh | null }[];
   gear: THREE.Group[];
   doors: { group: THREE.Group; door: Door }[];
+  /** The Black Hawk's door guns. */
+  guns: DoorGunParts[];
   exhaust: Exhaust | null;
   body: THREE.Mesh[];
   spin: number[];
@@ -217,6 +242,7 @@ export class AircraftView {
   private discGeo = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
   private discMat = new THREE.MeshBasicMaterial({ color: 0x15171a, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
   private exhaust: JetExhaust;
+  private arms = new DoorGunKit();
   /** Burnt copies of the models' materials, shared by every wreck of that model. */
   private charred = new Map<THREE.Material, THREE.Material>();
   private e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -264,6 +290,41 @@ export class AircraftView {
     if (!d) return null;
     d.root.updateMatrixWorld();
     return out.makeTranslation(0, -aircraftSpec({ model: d.model }).centre, 0).premultiply(d.root.matrixWorld);
+  }
+
+  /** A point given in the built model's metres (wheels at y = 0, nose -Z) on an aircraft drawn at `p`, in the world. Pure. */
+  static modelPoint(p: Pick<AircraftPose, 'model' | 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll'>, x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3 {
+    const centre = aircraftSpec({ model: p.model ?? VehicleModel.Apache }).centre;
+    return out.set(x, y - centre, z).applyEuler(MODEL_EULER.set(-p.pitch, p.yaw, -p.roll, 'YXZ')).add(MODEL_AT.set(p.x, p.y + centre, p.z));
+  }
+
+  /** A world direction turned into the drawn aircraft's own frame (the inverse of modelPoint's turn). */
+  static modelDirection(p: Pick<AircraftPose, 'yaw' | 'pitch' | 'roll'>, v: THREE.Vector3): THREE.Vector3 {
+    return v.applyQuaternion(MODEL_TURN.setFromEuler(MODEL_EULER.set(-p.pitch, p.yaw, -p.roll, 'YXZ')).invert());
+  }
+
+  /** Where the muzzle of the door gun worked from `seat` is drawn now, or null. */
+  doorMuzzle(id: number, seat: number, out: THREE.Vector3): THREE.Vector3 | null {
+    const d = this.drawn.get(id);
+    const gun = d?.guns.find((g) => g.seat === seat);
+    if (!d || !gun) return null;
+    d.root.updateMatrixWorld();
+    return DoorGunKit.muzzle(gun, out);
+  }
+
+  /**
+   * A door gunner's seat this frame, in the model's frame (as matrixOf): the gun's local yaw (they turn with it on
+   * their seat) and where its grips are, for their hands. Null if there's no such gun drawn.
+   */
+  doorGunner(id: number, seat: number): { yaw: number; left: THREE.Vector3; right: THREE.Vector3 } | null {
+    const d = this.drawn.get(id);
+    const gun = d?.guns.find((g) => g.seat === seat);
+    const fit = gun?.yaw.parent;
+    if (!d || !gun || !fit) return null;
+    const left = new THREE.Vector3();
+    const right = new THREE.Vector3();
+    DoorGunKit.grips(gun, fit, left, right);
+    return { yaw: gun.yaw.rotation.y, left, right };
   }
 
   /** An aircraft's body as drawn, or null. */
@@ -321,6 +382,7 @@ export class AircraftView {
         group.scale.y = 1 - (1 - (door.squash ?? 1)) * phase.doors;
         group.position.y = door.hinge[1] - (door.drop ?? 0) * phase.doors;
       }
+      for (const gun of d.guns) DoorGunKit.aim(gun, p.wrecked ? null : (p.guns?.get(gun.seat) ?? null), dt);
       if (d.exhaust) {
         // Running with a pilot aboard (idle shows only shimmer) or with the throttle open; a wreck's is out.
         const running = !p.wrecked && p.health > 0 && (power(p) > 0 || !!p.driver);
@@ -466,7 +528,7 @@ export class AircraftView {
     const root = new THREE.Group();
     root.name = `aircraft-${id}`;
     const d: Drawn = {
-      root, model, rotors: [], gear: [], doors: [], exhaust: null, body: [], spin: [], stow: 0, built: false, charred: false,
+      root, model, rotors: [], gear: [], doors: [], guns: [], exhaust: null, body: [], spin: [], stow: 0, built: false, charred: false,
       whole: [], pieces: [], broken: false, seenWhole: false, vel: new THREE.Vector3(), last: null, falling: false, warm: [], warmFrames: 0,
     };
     if (!this.assets?.has(AIRFRAMES[model]!.asset)) {
@@ -560,6 +622,7 @@ export class AircraftView {
       fit.add(group);
       d.doors.push({ group, door });
     }
+    if (frame.arms) d.guns = this.arms.attach(fit);
     if (d.model === VehicleModel.F35B) {
       const exhaust = this.exhaust.create(d.root.id);
       exhaust.group.position.set(0, NOZZLE.y, NOZZLE.z);
@@ -679,6 +742,7 @@ export class AircraftView {
         const flat = whole.index ? whole.toNonIndexed() : whole;
         if (flat !== whole) whole.dispose();
         const pos = flat.getAttribute('position');
+        if (frame.slides) slideTriangles(pos.array as Float32Array, frame.slides);
         const labels = labelTriangles(pos.array, frame.rotors.map((r) => r.cut), boxes, frame.strip ?? []);
         // Breakup labels move up to one per piece (by its index in breakup, not among the cut ones).
         for (let t = 0; t < labels.length; t++) {
@@ -739,6 +803,7 @@ export class AircraftView {
     this.discGeo.dispose();
     this.discMat.dispose();
     this.exhaust.dispose();
+    this.arms.dispose();
     for (const m of this.charred.values()) m.dispose();
     this.charred.clear();
     for (const g of this.glass.values()) g.dispose();

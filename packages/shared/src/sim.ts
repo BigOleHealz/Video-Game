@@ -32,7 +32,8 @@ import { bailVelocity } from './bail';
 import { JACK_EJECT_TICKS, JACK_SPOTS, JACK_TICKS, jackSpot } from './carjack';
 import { WallField, wallBreak, type WallBreak } from './breakable-walls';
 import { houseWalls, housesIn } from './estates/houses';
-import { seatCount, seatExit, seatWorld } from './seats';
+import { preferredSeat, seatCount, seatExit, seatWorld } from './seats';
+import { doorGun } from './door-guns';
 import { bodyHeight, clearStance, stanceBusy, stepStance } from './stance';
 import { knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, PropKind } from './props';
 import type { BlockLayout, Pose } from './world/block';
@@ -673,9 +674,14 @@ export class Simulation {
       return;
     }
     const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
-    // Riding along: carried in the seat (Use, above, gets them out).
+    // Riding along: carried in the seat (Use, above, gets them out). In an aircraft, Q moves along to the next free
+    // seat; a door gunner faces where they aim.
     if (p.seat) {
-      if (v) this.seatPassenger(p, v);
+      if (v && isAircraft(v) && input.buttons & Buttons.Switch) {
+        const next = this.nextSeat(v, p.seat);
+        if (next) p.seat = next;
+      }
+      if (v) this.seatPassenger(p, v, doorGun(v, p.seat) ? input.yaw : undefined);
       else this.unseat(p);
       return;
     }
@@ -984,34 +990,51 @@ export class Simulation {
     for (const [id, p] of this.players) if (p.seat && p.vehicle === vid) yield id;
   }
 
-  /** The free passenger seat nearest (x, z), or 0 when every one is taken (the dead keep theirs until they respawn). */
+  /**
+   * The free passenger seat nearest (x, z), or 0 when every one is taken (the dead keep theirs until they respawn). A
+   * free door gunner's seat goes before any other (seats.ts preferredSeat).
+   */
   freeSeat(v: VehicleState, x: number, z: number): number {
     let best = 0;
-    let bestDistance = Infinity;
+    let bestScore = Infinity;
     const count = seatCount(v);
     for (let seat = 1; seat < count; seat++) {
-      let taken = false;
-      for (const p of this.players.values()) if (p.vehicle === v.id && p.seat === seat) taken = true;
-      if (taken) continue;
+      if (this.seatTaken(v, seat)) continue;
       const at = seatWorld(v, seat);
-      const d = Math.hypot(at.x - x, at.z - z);
-      if (d < bestDistance) {
+      const score = Math.hypot(at.x - x, at.z - z) + (preferredSeat(v, seat) ? 0 : 1000);
+      if (score < bestScore) {
         best = seat;
-        bestDistance = d;
+        bestScore = score;
       }
     }
     return best;
   }
 
+  private seatTaken(v: VehicleState, seat: number): boolean {
+    for (const p of this.players.values()) if (p.vehicle === v.id && p.seat === seat) return true;
+    return false;
+  }
+
+  /** The next free passenger seat after `from`, round the cabin (0 when there's none): Q moves an aircraft's passenger along. */
+  nextSeat(v: VehicleState, from: number): number {
+    const count = seatCount(v);
+    for (let k = 1; k < count - 1; k++) {
+      const seat = 1 + ((from - 1 + k) % (count - 1));
+      if (!this.seatTaken(v, seat)) return seat;
+    }
+    return 0;
+  }
+
   /** A passenger's place this tick: on their seat, moving and facing with the vehicle. */
-  private seatPassenger(p: SimPlayer, v: VehicleState): void {
+  private seatPassenger(p: SimPlayer, v: VehicleState, aim?: number): void {
     const at = seatWorld(v, p.seat!);
     p.x = Math.fround(at.x);
     p.y = v.y;
     p.z = Math.fround(at.z);
     p.vx = -Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.lateral;
     p.vz = -Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.lateral;
-    p.yaw = v.yaw;
+    // A door gunner faces their aim (set from their input; carried along between inputs), everyone else the nose.
+    p.yaw = aim ?? (doorGun(v, p.seat) ? p.yaw : v.yaw);
   }
 
   /**

@@ -1,0 +1,8 @@
+"FIM-92 Stinger (Low-Poly)" by GoldbergR
+https://sketchfab.com/3d-models/fim-92-stinger-low-poly-c97e321bae1249a78ac4eed43a932ed7
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The lock-on launcher found on the military base, and its missile in
+flight. Prepared with tools/assets/src/import-model.ts --length 1.52: 1.52 m long, the tube's mouth on -Z, primitives
+merged by material. Nothing was remodelled or repainted; the client lifts the missile's meshes out so it can leave the tube.

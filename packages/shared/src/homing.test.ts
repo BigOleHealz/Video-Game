@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closestApproach, HELI_TARGET, homeDirection, isLocked, LOCK_RANGE, LOCK_TICKS, lockCandidate, lockProgress, lockTargets, MISSILE_TURN, updateLock, type LockTarget } from './homing';
+import { addThreat, closestApproach, HELI_TARGET, homeDirection, isLocked, LOCK_RANGE, LOCK_TICKS, lockCandidate, lockProgress, lockTargets, MISSILE_TURN, shoulderFrame, shoulderTargets, SHOULDER_LOCK_RANGE, SHOULDER_LOCK_TICKS, ThreatLevel, updateLock, type LockTarget, type Threat } from './homing';
 import { createAircraft } from './aircraft';
 import { createVehicle } from './vehicle';
 import { VehicleModel } from './boat';
@@ -87,5 +87,36 @@ describe('homing', () => {
     const d = homeDirection(NORTH, O, at(1, 0, 400), 260, TICK_DT);
     expect(Math.acos(-d.z)).toBeCloseTo(MISSILE_TURN * TICK_DT, 5);
     expect(d.y).toBeCloseTo(0, 6);
+  });
+});
+
+describe('the Stinger seeker and the threat list', () => {
+  it('only aircraft and tanks are its targets, and its frame aims along the view', () => {
+    const v = (id: number, model?: number) => ({ id, x: 0, y: 0, z: -100, yaw: 0, speed: 0, lateral: 0, ...(model !== undefined ? { model } : {}), wrecked: false });
+    expect(shoulderTargets([v(1), v(2, VehicleModel.Tank), v(3, VehicleModel.Apache), v(4, VehicleModel.Humvee)]).map((t) => t.id)).toEqual([2, 3]);
+    const f = shoulderFrame(0, 0, 0, 0, 0.3, 1.5);
+    expect(f.aim).toEqual(f.nose);
+    expect(f.aim.y).toBeCloseTo(Math.sin(0.3), 5);
+  });
+
+  it('locks only through a clear view, within its range, after its own hold', () => {
+    const t = [at(5, 0, -SHOULDER_LOCK_RANGE + 50)];
+    expect(updateLock(null, O, NORTH, NORTH, t, 0, 10, { range: SHOULDER_LOCK_RANGE, clear: () => false })).toBeNull();
+    const lock = updateLock(null, O, NORTH, NORTH, t, 0, 10, { range: SHOULDER_LOCK_RANGE, clear: () => true })!;
+    expect(lock.target).toBe(5);
+    expect(updateLock(null, O, NORTH, NORTH, [at(5, 0, -SHOULDER_LOCK_RANGE - 100)], 0, 10, { range: SHOULDER_LOCK_RANGE })).toBeNull();
+    expect(isLocked(lock, 10 + SHOULDER_LOCK_TICKS - 1, SHOULDER_LOCK_TICKS)).toBe(false);
+    expect(isLocked(lock, 10 + SHOULDER_LOCK_TICKS, SHOULDER_LOCK_TICKS)).toBe(true);
+    // Smoke drifting in front of a lock already made breaks it.
+    expect(updateLock(lock, O, NORTH, NORTH, t, 0, 20, { range: SHOULDER_LOCK_RANGE, clear: () => false })).toBeNull();
+  });
+
+  it('keeps the worst threat per vehicle', () => {
+    const out: Threat[] = [];
+    addThreat(out, 7, ThreatLevel.Seek);
+    addThreat(out, 7, ThreatLevel.Missile, 12);
+    addThreat(out, 7, ThreatLevel.Lock);
+    addThreat(out, 9, ThreatLevel.Lock);
+    expect(out).toEqual([{ vehicle: 7, level: ThreatLevel.Missile, rocket: 12 }, { vehicle: 9, level: ThreatLevel.Lock, rocket: 0 }]);
   });
 });
