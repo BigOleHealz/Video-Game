@@ -65,6 +65,8 @@ const DROPS_PER_JET = 8;
 const GRAVITY = 9.8;
 /** Hide the whole park past this distance (it is a pocket park: from across the bay its palms are what you see). */
 const PARK_RANGE = 280;
+/** Start the plants' download this far outside PARK_RANGE, so they are in before the park shows (about 4 s at highway speed). */
+const PLANT_LEAD = 150;
 
 /** Flat polygon (in x, z) as a horizontal surface at height `y`, UVs in metres. */
 function flat(points: readonly [number, number][], y: number, holes: readonly (readonly [number, number][])[] = []): THREE.BufferGeometry {
@@ -212,6 +214,7 @@ export class LanternParkView {
   /** The teak (benches, the overlook's deck): plain until the kit's timber textures are woken, the first time the camera comes near. */
   private readonly teak: THREE.MeshStandardNodeMaterial;
   private wakeDeck: (() => Promise<void>) | null;
+  private pendingPlants: (() => void) | null = null;
 
   constructor(
     private readonly surfaces: ParkSurfaces | null,
@@ -500,7 +503,9 @@ export class LanternParkView {
 
     this.addWater();
     this.addLightPools();
-    if (assets) void this.addPlants(assets, lod, thin);
+    // The plants are the park's only downloads, and the park is hidden until the camera is within PARK_RANGE (it is
+    // 460 m from the spawn), so they load on the first approach instead of with the first download.
+    if (assets) this.pendingPlants = () => void this.addPlants(assets, lod, thin);
   }
 
   /** The fountain's water: a rippling surface, sixteen arcing jets with racing streaks, and beads flying their arcs. */
@@ -631,6 +636,11 @@ export class LanternParkView {
   update(camera: THREE.Vector3): void {
     const d = Math.hypot(camera.x - C.x, camera.z - C.z);
     this.group.visible = d < PARK_RANGE;
+    if (this.pendingPlants && d < PARK_RANGE + PLANT_LEAD) {
+      const load = this.pendingPlants;
+      this.pendingPlants = null;
+      load();
+    }
     if (this.wakeDeck && d < PARK_RANGE * 0.6) {
       const wake = this.wakeDeck;
       this.wakeDeck = null;

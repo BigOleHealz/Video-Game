@@ -215,6 +215,20 @@ const REAR_WHEELS = [[-0.86, 1.3], [0.86, 1.3]] as const;
 const WRECK_FIRE = 12;
 const WRECK_SMOKE = 40;
 
+/** At full trauma the camera slides this far (m) and turns this much (rad, about 3 degrees) at the peaks of its shake. */
+const SHAKE_MOVE = 0.22;
+const SHAKE_TURN = 0.055;
+/** Trauma lost per second: a blast beside you shakes for about a second, felt mostly in the first half. */
+const SHAKE_DECAY = 1.1;
+
+/**
+ * Trauma (0..1) from a blast `d` metres from the camera: full within about 4 m, still a jolt at 20 m (felt as 0.2),
+ * a tremble at 40 m, nothing much past 80.
+ */
+export function blastTrauma(d: number): number {
+  return Math.min(1, 1.45 / (1 + Math.max(0, d) / 9));
+}
+
 export class Effects {
   readonly group = new THREE.Group();
   private geometry = new THREE.PlaneGeometry(1, 1);
@@ -230,6 +244,7 @@ export class Effects {
   private flash = 0;
   private glow = 0;
   private debrisSeed = 0;
+  /** Camera trauma, 0..1: explosions and knocks add to it, it wears off (shakeCamera). */
   private shake = 0;
   private rng = createRng(1234);
   private emit = new Map<number, number>();
@@ -389,7 +404,7 @@ export class Effects {
     this.flash = 1;
     this.glow = 1;
     const d = camera.position.distanceTo(this.v.set(x, y, z));
-    this.shake = Math.min(1, Math.max(this.shake, 12 / (d * d * 0.06 + d + 4)));
+    this.shake = Math.min(1, Math.max(this.shake, blastTrauma(d)));
     if (this.light) this.light.position.set(x, Math.max(y + 2, ground + 2.5), z);
   }
 
@@ -479,6 +494,56 @@ export class Effects {
       s.c0.set(0xc4bfb6);
       s.c1.set(0xd2cdc4);
       s.floor = -30;
+    }
+  }
+
+  /**
+   * The tank's main gun at the muzzle (x, y, z) firing along (dx, dy, dz): a big flash with fire lobes out of the
+   * muzzle brake, a ring of smoke blown forward and sideways off it, and a shake for anyone close.
+   */
+  cannon(x: number, y: number, z: number, dx: number, dy: number, dz: number, camera?: THREE.Camera): void {
+    const core = this.fire.spawn();
+    Object.assign(core, { x, y, z, vx: dx * 8, vy: dy * 8, vz: dz * 8, life: 0.09, s0: 1.6, s1: 3, alpha: 1, lift: 0, drag: 0, spin: 0 });
+    core.c0.set(0xfff4d0);
+    core.c1.set(0xffa040);
+    core.floor = -30;
+    for (let i = 0, n = this.count(8); i < n; i++) {
+      const speed = 10 + this.r() * 10;
+      const f = this.fire.spawn();
+      Object.assign(f, { x, y, z, vx: dx * speed + (this.r() - 0.5) * 4, vy: dy * speed + (this.r() - 0.5) * 3, vz: dz * speed + (this.r() - 0.5) * 4, life: 0.1 + this.r() * 0.1, s0: 0.8, s1: 1.8, alpha: 1, lift: 0, drag: 6, spin: (this.r() - 0.5) * 4 });
+      f.c0.set(0xffe2a0);
+      f.c1.set(0xff6a1a);
+      f.floor = -30;
+    }
+    // The muzzle brake throws the gas out sideways as much as ahead.
+    const sx = -dz;
+    const sz = dx;
+    for (let i = 0, n = this.count(18); i < n; i++) {
+      const side = i % 3 === 0 ? 0 : i % 3 === 1 ? 1 : -1;
+      const speed = 4 + this.r() * 8;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y, z, vx: dx * speed * (side ? 0.4 : 1) + sx * side * speed + (this.r() - 0.5) * 2, vy: dy * speed + this.r() * 1.5, vz: dz * speed * (side ? 0.4 : 1) + sz * side * speed + (this.r() - 0.5) * 2, life: 2.5 + this.r() * 2.5, s0: 0.8, s1: 3.6 + this.r() * 2.4, alpha: 0.6, lift: 0.35, drag: 2, spin: (this.r() - 0.5) * 0.6 });
+      s.c0.set(i % 2 ? 0x9d978e : 0x857f77);
+      s.c1.set(0xc6c1b8);
+      s.floor = -30;
+    }
+    this.flash = Math.max(this.flash, 0.6);
+    if (camera) {
+      const d = camera.position.distanceTo(new THREE.Vector3(x, y, z));
+      this.shake = Math.min(1, Math.max(this.shake, 6 / (d * d * 0.08 + d + 4)));
+    }
+    if (this.light) this.light.position.set(x, y, z);
+  }
+
+  /** A tank shell's tracer between where it was drawn last frame and now: a short white-hot streak, no smoke. */
+  shellTrail(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
+    for (let k = 0; k < 3; k++) {
+      const t = k / 3;
+      const f = this.fire.spawn();
+      Object.assign(f, { x: x1 + (x0 - x1) * t, y: y1 + (y0 - y1) * t, z: z1 + (z0 - z1) * t, vx: 0, vy: 0, vz: 0, life: 0.05, s0: 0.35 - t * 0.15, s1: 0.1, alpha: 1 - t * 0.4, lift: 0, drag: 0, spin: 0 });
+      f.c0.set(0xfff6dc);
+      f.c1.set(0xffb050);
+      f.floor = -30;
     }
   }
 
@@ -831,17 +896,36 @@ export class Effects {
 
   /** A short camera jolt (0..1) for a knock the player feels, like their car hitting someone. */
   jolt(amount: number): void {
-    this.shake = Math.min(1, Math.max(this.shake, amount));
+    this.shake = Math.min(1, Math.max(this.shake, Math.sqrt(Math.max(0, amount))));
   }
 
-  /** Nudges the camera for an explosion's shake. Call after the camera is placed, before rendering. */
+  /** How shaken the camera is now, 0..1 (for tests and the debug readout). */
+  get trauma(): number {
+    return this.shake;
+  }
+
+  /**
+   * Shakes the camera for an explosion or a knock: it jolts and twists about its own axes (a few degrees right beside a
+   * blast), not only sliding, since a turn is what the eye reads as a shock. Felt as the square of the trauma, so a
+   * blast close by slams and one down the street only trembles, and both die away within a second or so. Call after
+   * the camera is placed and aimed, before rendering: the next frame places it afresh.
+   */
   shakeCamera(camera: THREE.Camera, dt: number): void {
-    if (this.shake <= 0.001) return;
-    const a = this.shake * 0.35;
-    camera.position.x += Math.sin(this.time * 61) * a;
-    camera.position.y += Math.sin(this.time * 47 + 1) * a * 0.7;
-    camera.position.z += Math.sin(this.time * 53 + 2) * a;
-    this.shake = Math.max(0, this.shake - dt * 1.8);
+    if (this.shake <= 0.001) {
+      this.shake = 0;
+      return;
+    }
+    const k = this.shake * this.shake;
+    const t = this.time;
+    // Two incommensurate sines per axis: an irregular shudder rather than a hum.
+    const n = (a: number, b: number, phase: number) => Math.sin(t * a + phase) + 0.5 * Math.sin(t * b + phase * 1.7);
+    camera.position.x += n(61, 127, 0) * k * SHAKE_MOVE;
+    camera.position.y += n(47, 113, 1) * k * SHAKE_MOVE * 0.7;
+    camera.position.z += n(53, 131, 2) * k * SHAKE_MOVE;
+    camera.rotateX(n(37, 89, 3) * k * SHAKE_TURN);
+    camera.rotateY(n(41, 97, 4) * k * SHAKE_TURN);
+    camera.rotateZ(n(29, 71, 5) * k * SHAKE_TURN * 0.6);
+    this.shake = Math.max(0, this.shake - dt * SHAKE_DECAY);
   }
 
   dispose(): void {

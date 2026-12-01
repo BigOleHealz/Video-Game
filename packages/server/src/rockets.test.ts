@@ -1,7 +1,13 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   BLAST_RADIUS,
+  BODY_PIVOT,
   Buttons,
+  FLIPPED_FIRE_TICKS,
+  lowestPoint,
+  offWheels,
+  tumbleBody,
+  vehicleActive,
   CITY,
   createVehicle,
   initPhysics,
@@ -152,7 +158,32 @@ describe('blasts push the world about', () => {
     expect(room.sim.vehicles.get(900)!.x).toBeGreaterThan(x0 + 0.5);
   });
 
-  it('a car that blows up hops off its wheels and comes down a wreck', () => {
+  it('a blast beside a car rolls it over away from the blast and throws it on', () => {
+    const room = new Room(CITY, { police: false, cruisers: false });
+    room.addPlayer();
+    // Facing north (-Z): its right is +X. The rocket goes off three metres off its left side, low (near enough to
+    // throw it, not quite enough to set it alight).
+    room.sim.setVehicle(createVehicle(900, 20, -14, 0));
+    room.step();
+    room.combat.blast(17, 0.5, -14, room.tick);
+    const v = room.sim.vehicles.get(900)!;
+    let top = v.y;
+    for (let i = 0; i < 300 && vehicleActive(v); i++) {
+      room.step();
+      top = Math.max(top, v.y);
+    }
+    expect(top).toBeGreaterThan(1);
+    expect(v.health).toBeGreaterThan(0);
+    expect(v.x).toBeGreaterThan(22);
+    // Over on its side or roof, rolled toward its right (away from the blast), lying on the ground.
+    expect(offWheels(v)).toBe(true);
+    expect(v.roll).not.toBeCloseTo(0, 1);
+    expect(v.y + BODY_PIVOT + lowestPoint(tumbleBody(v), v.pitch, v.roll)).toBeCloseTo(room.sim.physics.carGround(v.x, v.z).y, 2);
+    // Dented where it came down, and hurt by the blast and the landing.
+    expect(Math.max(...(v.dents ?? [0]))).toBeGreaterThan(0);
+  });
+
+  it('a car that blows up is thrown up and to one side, and comes down a wreck', () => {
     const room = new Room(CITY, { police: false, cruisers: false });
     room.addPlayer();
     room.sim.setVehicle(createVehicle(900, 20, -14, 0));
@@ -161,14 +192,34 @@ describe('blasts push the world about', () => {
     // Shot up until it burns, then left to go up.
     room.combat.damageVehicle(900, VEHICLE_HEALTH, room.tick);
     for (let i = 0; i < 400 && !room.sim.vehicles.get(900)!.wrecked; i++) room.step();
-    expect(room.sim.vehicles.get(900)!.wrecked).toBe(true);
+    const v = room.sim.vehicles.get(900)!;
+    expect(v.wrecked).toBe(true);
     let top = ground;
-    for (let i = 0; i < 60; i++) {
+    let turned = 0;
+    for (let i = 0; i < 300 && vehicleActive(v); i++) {
       room.step();
-      top = Math.max(top, room.sim.vehicles.get(900)!.y);
+      top = Math.max(top, v.y);
+      turned = Math.max(turned, Math.abs(v.roll), Math.abs(v.pitch));
     }
-    expect(top).toBeGreaterThan(ground + 0.5);
-    expect(room.sim.vehicles.get(900)!.y).toBeCloseTo(ground, 1);
+    expect(top).toBeGreaterThan(ground + 1);
+    // Not straight up: it tips well over, and lands away from where it stood.
+    expect(turned).toBeGreaterThan(1);
+    expect(Math.hypot(v.x - 20, v.z + 14)).toBeGreaterThan(1);
+    expect(vehicleActive(v)).toBe(false);
+  });
+
+  it('a car left on its roof catches fire', () => {
+    const room = new Room(CITY, { police: false, cruisers: false });
+    room.addPlayer();
+    const car = createVehicle(900, 20, -14, 0);
+    // On its roof, at rest.
+    Object.assign(car, { roll: Math.PI });
+    room.sim.setVehicle(car);
+    const v = room.sim.vehicles.get(900)!;
+    v.y = room.sim.physics.carGround(20, -14).y - BODY_PIVOT - lowestPoint(tumbleBody(v), 0, Math.PI);
+    for (let i = 0; i < FLIPPED_FIRE_TICKS + 10; i++) room.step();
+    expect(room.combat.burning.has(900)).toBe(true);
+    expect(v.health).toBe(0);
   });
 
   it('throws over the props around it, and not those out of reach', () => {
