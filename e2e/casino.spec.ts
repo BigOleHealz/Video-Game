@@ -201,16 +201,20 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   await walkTo(a, -64.2, 143.45, 0.7);
   await a.waitForTimeout(600);
   const before = (await game(a, (g) => g.casino!.you))!;
-  await game(a, (g) => g.casinoAction(7, 10));
+  // The second spin goes out in the same page call as the first: a slow runner takes seconds between page calls,
+  // longer than the 1.5 s cooldown, which made a spin sent "at once" a legal second spin.
+  await game(a, (g) => {
+    g.casinoAction(7, 10);
+    g.casinoAction(7, 10);
+  });
   await expect.poll(() => game(a, (g) => g.casino?.you.slot.seq), { timeout: 15_000 }).toBe(before.slot.seq + 1);
   const spun = (await game(a, (g) => g.casino!.you))!;
   expect(spun.slot.stake).toBe(10);
   expect(spun.slot.reels).toHaveLength(3);
   expect(spun.cash).toBe(before.cash - 10 + spun.slot.payout);
-  // Spinning again at once is refused: the cooldown holds until the reels stop.
-  await game(a, (g) => g.casinoAction(7, 10));
+  // The second spin was refused: the cooldown holds until the reels stop.
   await a.waitForTimeout(400);
-  expect((await game(a, (g) => g.casino!.you.slot.seq))!).toBe(spun.slot.seq);
+  expect((await game(a, (g) => g.casino!.you.slot.seq))!).toBe(before.slot.seq + 1);
 
   // Roulette: A walks east along the bank side, round to the south of the roulette table, and puts two chips down.
   // The wheel's number is the server's roll, so the test checks the books: what was staked, what came back, the history.
