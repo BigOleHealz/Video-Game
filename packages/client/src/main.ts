@@ -469,7 +469,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(clubLucero.group);
   disposers.push(() => clubLucero.dispose());
   // Caffè Lanterna on Lantern Point (shared world/lantern-cafe.ts), where the layout has it.
-  const lanternCafe = layout.buildings.some((b) => b.id === CAFE.id && b.open) ? new LanternCafeView(profile.tier !== 'low') : null;
+  const lanternCafe = layout.buildings.some((b) => b.id === CAFE.id && b.open) ? new LanternCafeView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1) : null;
   if (lanternCafe) {
     world.scene.add(lanternCafe.group);
     disposers.push(() => lanternCafe.dispose());
@@ -2678,6 +2678,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, y: c.y, z: c.z, yaw: c.yaw, wrecked: c.wrecked, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (c.speed ?? 0) })));
     lanternPark?.update(camera.position);
+    lanternCafe?.update(camera.position);
     terrace.update(frameDt, camera.position);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
     const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
