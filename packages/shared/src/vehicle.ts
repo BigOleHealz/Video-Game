@@ -112,6 +112,8 @@ export interface VehicleState {
   health?: number;
   /** Blown up: nobody can get in, and it doesn't move until the server respawns it. */
   wrecked?: boolean;
+  /** Flattened under a tank (always also `wrecked`): squashed flat, not burnt, and a tank rolls over it. The server owns it. */
+  crushed?: boolean;
   /** Crumple zones, 0..255 each, indexed by Dent (dents.ts). Missing means untouched. The server owns them. */
   dents?: number[];
   /** How hard the driven wheels are spinning on the road, 0..1 (a burnout or power oversteer). Sent, for smoke and squeal. */

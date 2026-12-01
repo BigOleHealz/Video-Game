@@ -152,7 +152,13 @@ export const TURNTABLE = { height: 0.22, spin: 0.22 } as const;
 
 /** The turntable under (x, z), if any. */
 export function turntableAt(x: number, z: number): { x: number; z: number; radius: number } | undefined {
-  for (const t of TURNTABLES) if (Math.hypot(x - t.x, z - t.z) <= t.radius) return t;
+  for (const t of TURNTABLES) {
+    const dx = x - t.x;
+    const dz = z - t.z;
+    // Beyond the radius on either axis can't be on it: most calls are nowhere near the casino.
+    if (dx > t.radius || dx < -t.radius || dz > t.radius || dz < -t.radius) continue;
+    if (Math.hypot(dx, dz) <= t.radius) return t;
+  }
   return undefined;
 }
 

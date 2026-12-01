@@ -90,6 +90,32 @@ describe('refreshing the query structures', () => {
   });
 });
 
+describe('placeBox', () => {
+  // placeBox skips a box put back exactly where it already is (traffic waiting at a light): the queries must still see
+  // it there after anything else has moved it, a flight (placeBoxAt) or a lift off the road.
+  it('puts a box back after placeBoxAt or a lift moved it, even to the pose it had before', () => {
+    const sim = new Simulation(CITY);
+    sim.spawnVehicles();
+    const physics = sim.physics;
+    const v = [...sim.vehicles.values()][0]!;
+    const down = () => physics.raycast(30, 0.6, -204, 0, 0, -1, 24)?.vehicle;
+    physics.placeBox(v.id, 30, -216, 0);
+    physics.placeBox(v.id, 30, -216, 0);
+    expect(down()).toBe(v.id);
+    physics.placeBoxAt(v.id, 30, 40, -216, { x: 0, y: 0, z: 0, w: 1 });
+    expect(down()).toBeUndefined();
+    physics.placeBox(v.id, 30, -216, 0);
+    expect(down()).toBe(v.id);
+    physics.setBoxLift(v.id, 30);
+    physics.placeBox(v.id, 30, -216, 0);
+    expect(down()).toBeUndefined();
+    physics.setBoxLift(v.id, 0);
+    physics.placeBox(v.id, 30, -216, 0);
+    expect(down()).toBe(v.id);
+    sim.dispose();
+  });
+});
+
 describe('surfaceRay', () => {
   // Regression: blood cast down onto whatever was there landed on a car's roof (or started inside its box and stuck at
   // the ray's start), then hung in the air once the car moved. Blood only ever lands on the fixed world.

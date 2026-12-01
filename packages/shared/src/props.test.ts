@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_DT } from './constants';
 import { initPhysics } from './physics';
-import { Simulation } from './sim';
+import { Simulation, tankPush } from './sim';
 import { VehicleModel } from './boat';
 import { TANK } from './armor';
 import { CHEETAH, createVehicle } from './vehicle';
@@ -169,6 +169,67 @@ describe('heavy props', () => {
     expect(closest).toBeLessThan(2.6);
     expect(closest).toBeGreaterThan(1.5);
     expect(Math.abs(v.speed)).toBeLessThan(0.5);
+  });
+
+  it('the tank knocks a lamp post right over at a crawl, without slowing', () => {
+    const sim = new Simulation(CITY);
+    const lamp = lampOf(sim);
+    const [ax, az] = [-Math.sin(lamp.yaw), -Math.cos(lamp.yaw)];
+    sim.setVehicle({ ...createVehicle(1, lamp.x + ax * 6, lamp.z + az * 6, lamp.yaw + Math.PI), model: VehicleModel.Tank, turret: 0, gun: 0 });
+    const tank = sim.vehicles.get(1)!;
+    let before = 0;
+    let after = 0;
+    for (let i = 0; i < 150 && sim.props.isStanding(lamp.id); i++) {
+      before = Math.abs(tank.speed);
+      sim.driveAI(tank, { throttle: 0.12, steer: 0 }, TICK_DT);
+      after = Math.abs(tank.speed);
+    }
+    expect(sim.props.isStanding(lamp.id)).toBe(false);
+    // A walking pace, and next to nothing lost to the pole.
+    expect(before).toBeLessThan(2);
+    expect(after / before).toBeGreaterThan(0.9);
+    // Driven all the way over (short of snapping off and flying), not left leaning.
+    const rest = tumblePose(simulateKnock(lamp, sim.props.knocked.get(lamp.id)!, ground), 99, pose());
+    expect(Math.acos(upY(rest))).toBeGreaterThan(1.2);
+    expect(Math.hypot(rest.x - lamp.x, rest.z - lamp.z)).toBeLessThan(1e-3);
+  });
+
+  // Regression: from a standstill nose to the pole, the tank's first tick of throttle met it at under 0.1 m/s, below
+  // the knock speed, and the pole stopped it dead every tick: it could never get going and sat against it for good.
+  it('the tank pushes over a lamp post it has stopped against', () => {
+    const sim = new Simulation(CITY);
+    const lamp = lampOf(sim);
+    const [ax, az] = [-Math.sin(lamp.yaw), -Math.cos(lamp.yaw)];
+    // Creeping up to the pole on a whisker of throttle until it's nose to it and stopped (the knock speed set out of
+    // reach, so it can't go over on the way in).
+    const at = (gap: number) => ({ ...createVehicle(1, lamp.x + ax * gap, lamp.z + az * gap, lamp.yaw + Math.PI), model: VehicleModel.Tank, turret: 0, gun: 0 });
+    sim.setVehicle(at(TANK.halfLength + 1));
+    const tank = sim.vehicles.get(1)!;
+    sim.snapsTrees = () => false;
+    for (let i = 0; i < 90; i++) sim.driveAI(tank, { throttle: 0.05, steer: 0 }, TICK_DT);
+    for (let i = 0; i < 30; i++) sim.driveAI(tank, { throttle: 0, steer: 0 }, TICK_DT);
+    expect(sim.props.isStanding(lamp.id)).toBe(true);
+    expect(Math.abs(tank.speed)).toBeLessThan(0.05);
+    expect(Math.hypot(tank.x - lamp.x, tank.z - lamp.z)).toBeLessThan(TANK.halfLength + 0.3);
+    // Now the tank again, from a standstill: full throttle.
+    sim.snapsTrees = () => true;
+    for (let i = 0; i < 30; i++) sim.driveAI(tank, { throttle: 1, steer: 0 }, TICK_DT);
+    expect(sim.props.isStanding(lamp.id)).toBe(false);
+    expect(Math.abs(tank.speed)).toBeGreaterThan(1);
+  });
+
+  it('the tank pushes every kind of street prop over at walking pace, however heavy', () => {
+    for (const kind of [PropKind.LampPost, PropKind.Signal, PropKind.Palm, PropKind.Hydrant, PropKind.Meter, PropKind.Bench, PropKind.Bin]) {
+      const push = tankPush(kind, 0, -1, 0, 1, 1);
+      const spec = PROP_KINDS[kind];
+      if (spec.hinge) {
+        // At least enough to lean it to its full lean, or as far as it goes short of snapping off.
+        expect(Math.hypot(push.vx, push.vz)).toBeGreaterThanOrEqual(Math.min((spec.hinge.maxLean - spec.hinge.minLean) / 0.1, spec.hinge.snap - 0.05) - 0.01);
+        expect(Math.hypot(push.vx, push.vz)).toBeLessThan(spec.hinge.snap);
+      } else expect(Math.hypot(push.vx, push.vz)).toBeGreaterThanOrEqual(3);
+      // Away from the tank, along its travel.
+      expect(push.vz).toBeLessThan(0);
+    }
   });
 
   it('a gentle knock bends a lamp over at its foot; a hard one snaps it off and it tumbles away', () => {

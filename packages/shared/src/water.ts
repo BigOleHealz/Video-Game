@@ -158,7 +158,9 @@ export const sideNormal = (side: number): { nx: number; nz: number } => SIDES[si
  */
 export function nearestShore(lands: readonly Land[], x: number, z: number, reach: number): ShoreSide | null {
   let best: ShoreSide | null = null;
-  for (const land of lands) {
+  // A land in reach of the point is in reach of its grid cell, so the cell's short list (in the same order) will do.
+  const candidates = reach <= LAND_REACH ? nearLands(lands, x, z) : lands;
+  for (const land of candidates) {
     if (land.kind === 'sand') continue;
     // Only lands whose seawall band (plus reach) contains the point along the edge.
     if (x < land.west - reach || x > land.east + reach || z < land.north - reach || z > land.south + reach) continue;
