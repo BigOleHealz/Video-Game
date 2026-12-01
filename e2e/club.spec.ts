@@ -44,6 +44,7 @@ test.afterAll(() => {
 interface GameDebug {
   playerId: number;
   snapshots: number;
+  assets: boolean;
   status: string;
   self: { x: number; y: number; z: number } | null;
   remotes: { id: number; x: number; z: number }[];
@@ -119,9 +120,14 @@ test('two players walk into Club Lucero through the front door and see each othe
   await join(a);
   await join(b);
 
-  // The room builds round the carpet (it's within 40 m): let its people load and its lights go in before walking, so the
-  // one-time shader rebuild doesn't land mid-walk on a software renderer.
-  for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.clubInterior?.people ?? 0), { timeout: 150_000 }).toBeGreaterThanOrEqual(4);
+  // The room builds round the carpet (it's within 40 m): let its people load before walking, so their first draws (and
+  // Medium's one-time light rebuild) don't land mid-walk on a software renderer.
+  // CI's e2e jobs run without built assets (players are capsules), and then the room has no people: only check them
+  // where the models are there.
+  for (const page of [a, b]) {
+    await expect.poll(() => game(page, (g) => g.clubInterior?.built ?? false), { timeout: 60_000 }).toBe(true);
+    if (await game(page, (g) => g.assets)) await expect.poll(() => game(page, (g) => g.clubInterior?.people ?? 0), { timeout: 150_000 }).toBeGreaterThanOrEqual(4);
+  }
 
   // Straight in through the doors (x -67, z 2) and the arch (z 5) to either side of the walk in from the arch. One after the
   // other: both start on the same spot, and two walkers in the doorway at once shove each other.
