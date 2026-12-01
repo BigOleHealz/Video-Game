@@ -79,6 +79,8 @@ export class Casino {
   private readonly pending = new Set<number>();
   /** Players who just left: they get one last message saying so. */
   private readonly left = new Set<number>();
+  /** Players inside who have walked into the lobby, past CASINO_EXIT_WALK.armed: only they walk out through the doorway. */
+  private readonly armed = new Set<number>();
   /** Each player's last slot spin, and the tick they may spin again. */
   private readonly spins = new Map<number, SlotSpinWire>();
   private readonly spinAfter = new Map<number, number>();
@@ -238,8 +240,9 @@ export class Casino {
       if (p.vehicle !== 0 || (p.health ?? 1) <= 0) continue;
       if (!this.inside.has(id)) {
         if (p.x <= CASINO_DOOR_WALK.x && p.x > CASINO_DOOR_WALK.x - 2 && Math.abs(p.z - CASINO_DOOR.z) <= CASINO_DOOR_WALK.halfWidth) this.enter(id);
-      } else if (this.table.seatOf(id) < 0 && p.z >= CASINO_EXIT_WALK.z && Math.abs(p.x - CASINO_EXIT_PAD.x) <= CASINO_EXIT_WALK.halfWidth) {
-        this.exit(id, tick, true);
+      } else {
+        if (p.z <= CASINO_EXIT_WALK.armed) this.armed.add(id);
+        if (this.armed.has(id) && this.table.seatOf(id) < 0 && p.z >= CASINO_EXIT_WALK.z && Math.abs(p.x - CASINO_EXIT_PAD.x) <= CASINO_EXIT_WALK.halfWidth) this.exit(id, tick, true);
       }
     }
   }
@@ -266,6 +269,7 @@ export class Casino {
     this.inside.delete(id);
     this.pending.delete(id);
     this.left.delete(id);
+    this.armed.delete(id);
     this.notices.delete(id);
     this.records.delete(id);
     this.spins.delete(id);
@@ -290,6 +294,7 @@ export class Casino {
     this.settleMoney();
     if (teleport) this.place(id, CASINO_DOOR_EXIT.x, CASINO_DOOR_EXIT.z, CASINO_DOOR_EXIT.yaw);
     this.inside.delete(id);
+    this.armed.delete(id);
     this.pending.delete(id);
     this.left.add(id);
   }
