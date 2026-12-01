@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, aimHeight, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, type Hostages, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TELLERS, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, aimHeight, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
@@ -165,8 +165,6 @@ const HOOPS_CLIPS = 'rocketbox/female-hoops';
 const SEAT_CLIPS = 'rocketbox/female-seat';
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
-/** The bank's teller and customers are drawn by the pedestrian view under these ids (client-only, never on the wire). */
-const BANK_CAST_ID = -10;
 
 /** People on foot, who open the estates' doors as they come to them: the local player and everyone else in view. */
 const estatePeople = (self: { x: number; y?: number; z: number; vehicle: number } | null | undefined, remotes: readonly { x: number; y?: number; z: number; vehicle: number }[]): { x: number; y?: number; z: number }[] => {
@@ -177,46 +175,22 @@ const estatePeople = (self: { x: number; y?: number; z: number; vehicle: number 
 /** Which side of the pocket-room walls a point is: '' outdoors (the walk-in bank too), 'casino', or a tower room's key. */
 const spaceOf = (x: number, z: number): string => (inCasinoRoom(x, z) ? 'casino' : towerRoomAt(x, z)?.key ?? '');
 
-/**
- * The bank's staff and customers: the tellers behind the counter, the manager in the glass office, a guard by the doors
- * and three customers in the hall. They are scenery, not people the server knows about, drawn while the bank's
- * interior is built. Everyone but the teller being robbed crouches as a hostage while the alarm sounds; the customers
- * are gone once they have fled.
- */
-const BANK_STAFF = [
-  { x: TELLERS[0]!.x, z: TELLERS[0]!.z, yaw: TELLERS[0]!.yaw, look: 4 },
-  { x: TELLERS[1]!.x, z: TELLERS[1]!.z, yaw: TELLERS[1]!.yaw, look: 2 },
-  // The manager behind the desk, facing the hall; the guard inside the doors, facing the counter.
-  { x: -13.4, z: -184.75, yaw: Math.PI, look: 7 },
-  { x: -10.4, z: -177.9, yaw: Math.PI / 2, look: 5 },
-];
-const BANK_CUSTOMERS = [
-  { x: -19.2, z: -175.6, yaw: Math.PI / 2, look: 1 },
-  { x: -18.0, z: -178.8, yaw: Math.PI / 2, look: 6 },
-  { x: -14.2, z: -175.0, yaw: Math.PI * 0.8, look: 9 },
-];
-const isHostage = (id: number): boolean => id < BANK_CAST_ID && id >= BANK_CAST_ID - BANK_STAFF.length - BANK_CUSTOMERS.length + 1;
-
 let keycardSeen = 0;
 let managerHandsOverUntil = 0;
-const MANAGER_ID = BANK_CAST_ID - 2;
 /** Seconds after the keycard changes hands that the manager is held to the hand-over, which then plays once. */
 const HAND_OVER_HOLD = 2.5;
 
 /**
- * Who does what while a hold-up's hostages are down: the staff stand with their hands up (the tellers behind the counter,
- * the guard, the manager, who hands the keycard over when it is taken), and the customers cower with their hands over
- * their heads. Everyone else stands normally.
+ * Who does what while a hold-up's hostages are down. The bank's people are server pedestrians (ids from BANK_PED_ID_BASE,
+ * see shared/bank/geometry.ts), so they can be shot like anyone; the staff stand with their hands up (the tellers behind
+ * the counter, the guard, the manager, who hands the keycard over when it is taken), and the customers cower with their
+ * hands over their heads. Everyone else stands normally.
  */
 function bankAct(id: number, down: boolean, handingOver: boolean): PedAct | null {
-  if (!isHostage(id) || !down) return null;
-  if (id === MANAGER_ID && handingOver) return 'handOver';
-  return id > BANK_CAST_ID - BANK_STAFF.length ? 'handsUp' : 'cower';
-}
-
-function bankCast(hostages: Hostages): PedSnapshot[] {
-  const people = hostages === 'fled' ? BANK_STAFF : [...BANK_STAFF, ...BANK_CUSTOMERS];
-  return people.map((p, i) => ({ id: BANK_CAST_ID - i, x: p.x, y: 0, z: p.z, yaw: p.yaw, health: 100, running: false, down: false, look: p.look }));
+  const i = bankPersonIndex(id);
+  if (i < 0 || !down) return null;
+  if (i === BANK_MANAGER_INDEX && handingOver) return 'handOver';
+  return BANK_PEOPLE[i]!.role === 'customer' ? 'cower' : 'handsUp';
 }
 
 /** Club Lucero's bouncer, valet and queue are drawn by the pedestrian view under these ids (client-only, never on the wire). */
@@ -2784,8 +2758,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     pedView.lift = (id, at) => hoops.dunkOffset(id, at, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.seconds = (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT;
     const nearClub = selfSpace === '' && Math.hypot(camera.position.x - LUCERO_DOOR.x, camera.position.z - LUCERO_DOOR.z) < CLUB_CAST_RANGE;
-    const extras = bankView?.near ? bankCast(bank?.hostages ?? 'calm') : nearClub ? clubCast(profile.tier !== 'low') : [];
-    pedView.update(holdPeople ? [] : extras.length ? [...peds, ...extras] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id), (id) => bankAct(id, hostagesDown, managerHanding));
+    const extras = nearClub ? clubCast(profile.tier !== 'low') : [];
+    // The bank's people are server pedestrians, drawn only while its interior is built (the walls hide them from the street).
+    const shown = bankView?.near ? peds : peds.filter((p) => bankPersonIndex(p.id) < 0);
+    pedView.update(holdPeople ? [] : extras.length ? [...shown, ...extras] : shown, camera, frameDt, viewTick, (id) => hostagesDown && bankPersonIndex(id) >= 0, (id) => bankAct(id, hostagesDown, managerHanding));
     // The basketball, once everyone is posed: in its holder's hands as the clips drew them (bouncing on the dribble),
     // or replaying the server's shot.
     const handBall = (id: number): HandBall | null => {

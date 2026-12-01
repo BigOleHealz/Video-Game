@@ -70,6 +70,32 @@ export const TELLER_WINDOWS: readonly number[] = [-177.5, TELLERS[0]!.z, -173.7,
 /** Where a robber stands to talk to the teller: at their window, on the hall side. */
 export const BANK_DESK = { x: -20.1, z: TELLER.z, reach: 1.05 } as const;
 
+/**
+ * The bank's people: two tellers behind the counter, the manager in the glass office, a guard inside the doors and three
+ * customers in the hall. They are real server pedestrians posted at these spots (ids BANK_PED_ID_BASE + index), so they
+ * can be shot, run over and killed like anyone on the street. `look` is an index into the street cast.
+ */
+export type BankRole = 'teller' | 'manager' | 'guard' | 'customer';
+export const BANK_PEOPLE: readonly { role: BankRole; x: number; z: number; yaw: number; look: number }[] = [
+  { role: 'teller', x: TELLERS[0]!.x, z: TELLERS[0]!.z, yaw: TELLERS[0]!.yaw, look: 4 },
+  { role: 'teller', x: TELLERS[1]!.x, z: TELLERS[1]!.z, yaw: TELLERS[1]!.yaw, look: 2 },
+  // The manager behind the desk, facing the hall; the guard inside the doors, facing the counter.
+  { role: 'manager', x: -13.4, z: -184.75, yaw: Math.PI, look: 7 },
+  { role: 'guard', x: -10.4, z: -177.9, yaw: Math.PI / 2, look: 5 },
+  { role: 'customer', x: -19.2, z: -175.6, yaw: Math.PI / 2, look: 1 },
+  { role: 'customer', x: -18.0, z: -178.8, yaw: Math.PI / 2, look: 6 },
+  { role: 'customer', x: -14.2, z: -175.0, yaw: Math.PI * 0.8, look: 9 },
+];
+/** Index of the teller you rob, and of the manager, in BANK_PEOPLE. */
+export const BANK_TELLER_INDEX = 0;
+export const BANK_MANAGER_INDEX = 2;
+/**
+ * Wire ids of the bank's people: just under the officers' range (0xf000), above the street pedestrians, so a client can
+ * tell who is who from the id alone.
+ */
+export const BANK_PED_ID_BASE = 0xf000 - 16;
+export const bankPersonIndex = (id: number): number => (id >= BANK_PED_ID_BASE && id < BANK_PED_ID_BASE + BANK_PEOPLE.length ? id - BANK_PED_ID_BASE : -1);
+
 /** The alarm panel in the security room, on the vault's east wall. */
 export const ALARM_PANEL = { x: VAULT_EAST_X + VAULT_WALL / 2 + 0.05, z: -183.2, reach: 1 } as const;
 /** The manager's glass office (north-east), where a robber holding the bank up demands the vault keycard. */
