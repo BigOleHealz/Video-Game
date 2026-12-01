@@ -12,6 +12,8 @@ export interface AssetManifest {
   clips?: Record<string, { file: string; clips: Record<string, { duration: number; groundSpeed: number }> }>;
   /** PBR texture sets by name; `tile` is the metres one repeat covers. */
   materials?: Record<string, MaterialEntry>;
+  /** Equirectangular HDR environments for interiors, as built file names. */
+  environments?: Record<string, string>;
 }
 
 export interface MaterialEntry {
@@ -64,6 +66,11 @@ export class AssetLibrary {
 
   material(name: string): MaterialEntry | null {
     return this.manifest?.materials?.[name] ?? null;
+  }
+
+  /** The built file of an interior lighting environment, or null without the asset build. */
+  environment(name: string): string | null {
+    return this.manifest?.environments?.[name] ?? null;
   }
 
   /** URL of a built file named in the manifest. */
