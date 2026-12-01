@@ -3,6 +3,7 @@ import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, 
 import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
 import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
 import { endLedge, onLedge, stepLedge, tryLedge } from './ledge';
+import { canDeploy, deployChute } from './chute';
 import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
@@ -571,7 +572,7 @@ export class Simulation {
     if (!p.vehicle && tryDive(p, input, this.layout.lands)) return stepDive(id, p, input, this.layout.lands, this.physics);
     // In the air: no getting into cars, no new jumps, until the landing.
     if (isJumping(p)) return stepJump(id, p, this.layout.lands, this.physics, dt);
-    if (isFalling(p)) return this.fall(id, p, dt);
+    if (isFalling(p)) return this.fall(id, p, dt, input);
     // Climbing or vaulting a ledge: scripted to the end (ledge.ts).
     if (onLedge(p)) return stepLedge(id, p, this.physics, dt);
     if (input.buttons & Buttons.Use) {
@@ -750,8 +751,10 @@ export class Simulation {
    * One tick of a fall. A hard landing on the ground knocks them down (here, so prediction agrees) and tells the
    * server, which hurts them by the drop; coming down in the bay is soft.
    */
-  private fall(id: number, p: SimPlayer, dt: number): void {
-    const landing = stepFall(id, p, this.physics, dt);
+  private fall(id: number, p: SimPlayer, dt: number, input?: InputCommand): void {
+    // Jump in a fall opens the parachute (chute.ts).
+    if (input && canDeploy(p, input)) deployChute(p);
+    const landing = stepFall(id, p, this.physics, dt, input);
     if (!landing || landing.drop < HARD_LANDING) return;
     if (landing.floor && !onLand(this.layout, p.x, p.z)) return;
     p.vx *= 0.5;
@@ -957,7 +960,7 @@ export class Simulation {
 
   /**
    * Out of an aircraft: beside the cockpit (a passenger beside their cabin door) on the ground; in the air, out of the
-   * door and falling (no parachute); over the sea, into it.
+   * door and falling (Jump opens a parachute); over the sea, into it.
    */
   private leaveAircraft(id: number, p: SimPlayer, v: VehicleState, seat = 0): void {
     // A passenger jumps from the cabin door on their own side.

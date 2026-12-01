@@ -1114,7 +1114,9 @@ Converted by tools/assets/src/import-model.ts. Reduced to 3,000 triangles.
 "Grand Piano" by Raphael Baget (Raphael.Baget)
 https://sketchfab.com/3d-models/grand-piano-77ef2018382f4165a65372e594ed538e
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
-Converted by tools/assets/src/import-model.ts.
+Converted by tools/assets/src/import-model.ts. Then edited: the model's 2.3 m ground plane is removed (it made the fit
+size the piano by the floor tile, so it came out 0.8 m long) and the piano is scaled to real size, 1.96 m long, 1.51 m
+wide, 1.04 m tall with the lid prop up (keys at the -X end).
 
 ## props/casino/wine-bottle-glass
 

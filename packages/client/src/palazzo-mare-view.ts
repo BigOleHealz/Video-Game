@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { color, float, fract, mix, positionWorld, sin, smoothstep, uniform, floor as tslFloor } from 'three/tsl';
-import { houseAt, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PIECES, type Estate, type HouseDoor, type MareMat, type MarePiece, type SafeView } from '@game/shared';
+import { houseAt, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, type Placement } from './interior-kit';
+import { addCourtyardStone, PalazzoCourtyardView } from './palazzo-courtyard';
 import { shadowProxy, type CasterPart } from './shadow-casters';
 
 /**
@@ -59,6 +60,8 @@ interface Interior {
   open: number;
   target: number;
   lights: THREE.PointLight[];
+  /** Which of the house's lights each point light stands in for, and how far it has faded up (0..1). */
+  slots: { at: number; fade: number }[];
   owned: { dispose(): void }[];
   instances: THREE.Group[];
 }
@@ -85,10 +88,11 @@ class Palette {
     roof.side = THREE.DoubleSide;
     m.set('roof', roof);
     m.set('marble', lib.surface('marble-white', 0xf2eee6, { roughness: 0.12 }));
+    m.set('marbleCream', lib.surface('marble-white', 0xe8dcc4, { color: 0xeadcc0, roughness: 0.32 }));
     m.set('marbleBlack', lib.surface('marble-black', 0x272625, { roughness: 0.15 }));
     m.set('walnut', lib.surface('walnut', 0x5a3a26, { roughness: 0.5 }));
     m.set('teak', lib.surface('walnut', 0x9a6a42, { color: 0xe0ad7a, roughness: 0.6 }));
-    m.set('plaster', lib.surface('plaster', 0xf3ece0, { color: 0xfbf4e8, roughness: 0.85 }));
+    m.set('plaster', lib.surface('plaster', 0xf3ece0, { color: 0xf8e9cd, roughness: 0.85 }));
     m.set('velvet', lib.surface('velvet', 0x6d5d4b, { reliefOnly: true, color: 0x7b6650, roughness: 0.9 }));
     m.set('gold', lib.plain(0xd9b45e, { roughness: 0.25, metalness: 1 }));
     m.set('bronze', lib.plain(0x6a4c2c, { roughness: 0.32, metalness: 0.95 }));
@@ -117,6 +121,8 @@ class Palette {
     const lantern = lib.plain(0xf4e6c8, { roughness: 0.2 });
     lantern.emissiveNode = color(0xffc070).mul(this.night.mul(5).add(0.05));
     m.set('lantern', lantern);
+    m.set('silkChampagne', lib.plain(0xd9c08f, { roughness: 0.55, metalness: 0.08 }));
+    m.set('silkGreen', lib.plain(0x2c5a45, { roughness: 0.55, metalness: 0.08 }));
     m.set('rug', lib.surface('carpet', 0x6e1f24, { reliefOnly: true, color: 0x7a2228, roughness: 0.95 }));
     m.set('rugBorder', lib.surface('carpet', 0xd9c79a, { reliefOnly: true, color: 0xd8c08a, roughness: 0.95 }));
     // Pool and fountain water: clear turquoise over a pale floor, lit from underneath at night.
@@ -293,6 +299,7 @@ export class PalazzoMareView {
   private readonly leaves: DoorLeaf[] = [];
   private readonly frames: THREE.InstancedMesh;
   private readonly glass: THREE.InstancedMesh;
+  private readonly courtyard: PalazzoCourtyardView;
   private interior: Interior | null = null;
   private pending = false;
   private woken = false;
@@ -308,7 +315,7 @@ export class PalazzoMareView {
     private readonly estate: Estate,
     private readonly assets: AssetLibrary | null,
     shadowMaterial: THREE.Material | null,
-    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; balusters: boolean; textureSize: 512 | 1024 },
+    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; balusters: boolean; textureSize: 512 | 1024; lod: number; lean: boolean },
   ) {
     this.group.name = 'palazzo-mare';
     this.shell.name = 'palazzo-mare:shell';
@@ -322,6 +329,7 @@ export class PalazzoMareView {
     const balusters = new Map<MareMat, THREE.Matrix4[]>();
     const casters: CasterPart[] = [];
     for (const piece of MARE_PIECES) this.addPiece(merge, piece, balusters);
+    addCourtyardStone(merge, this.palette.of('travertine'));
     const built = merge.build(this.shell);
     this.owned.push(...built);
     for (const mesh of this.shell.children as THREE.Mesh[]) {
@@ -332,7 +340,7 @@ export class PalazzoMareView {
       mesh.receiveShadow = !clear;
       mesh.castShadow = false;
       if (clear) mesh.renderOrder = 1;
-      if (mare && !['glass', 'upperGlass', 'water', 'poolWater', 'poolTile', 'rug', 'rugBorder', 'lawn', 'pavers', 'court', 'marble', 'marbleBlack', 'linen', 'velvet'].includes(mare)) {
+      if (mare && !['glass', 'upperGlass', 'water', 'poolWater', 'poolTile', 'rug', 'rugBorder', 'lawn', 'pavers', 'court', 'marble', 'marbleBlack', 'marbleCream', 'silkChampagne', 'silkGreen', 'gold', 'linen', 'velvet'].includes(mare)) {
         const g = mesh.geometry;
         casters.push({ position: g.getAttribute('position').array as Float32Array, index: g.index ? g.index.array as Uint32Array : [...Array(g.getAttribute('position').count).keys()] });
       }
@@ -360,6 +368,10 @@ export class PalazzoMareView {
     } else {
       for (const c of this.shell.children) if ((c as THREE.Mesh).isMesh && !((c as THREE.Mesh).material as THREE.Material).transparent) (c as THREE.Mesh).castShadow = true;
     }
+
+    // The motor court's fountain water and statue, the topiary and the boxwood balls.
+    this.courtyard = new PalazzoCourtyardView({ shadows: opts.shadows, lod: opts.lod, lean: opts.lean, assets, night: this.palette.night });
+    this.group.add(this.courtyard.group);
 
     // Door leaves, two per doorway: bronze-and-glass outside, walnut panels inside.
     for (const door of estate.house.doors) {
@@ -658,8 +670,22 @@ export class PalazzoMareView {
 
   setNight(night: number): void {
     this.palette.night.value = night;
-    if (this.interior) for (const l of this.interior.lights) l.intensity = 10 + 22 * night;
+    if (this.interior) this.shineLights(this.interior);
   }
+
+  private shineLights(it: Interior): void {
+    const level = 14 + 26 * this.palette.night.value;
+    it.lights.forEach((l, i) => (l.intensity = level * (it.slots[i]?.fade ?? 1)));
+  }
+
+  /** The indices of the house's lamp positions, nearest to (x, z) first. */
+  private nearestLights(x: number, z: number): number[] {
+    return this.estate.house.lights
+      .map((l, i) => ({ i, d: Math.hypot(l.x - x, l.z - z) }))
+      .sort((a, b) => a.d - b.d)
+      .map((e) => e.i);
+  }
+
 
   /** Each frame: draw within range, wake the textures, build or free the interior, open doors for people at them. */
   update(dt: number, camera: { x: number; z: number }, people: readonly { x: number; y?: number; z: number }[]): void {
@@ -690,6 +716,25 @@ export class PalazzoMareView {
     }
     if (moved) this.placeLeaves();
     const it = this.interior;
+    if (it) {
+      const wanted = this.nearestLights(camera.x, camera.z).slice(0, it.slots.length);
+      const taken = new Set(it.slots.map((sl) => sl.at));
+      for (const [i, slot] of it.slots.entries()) {
+        if (wanted.includes(slot.at)) slot.fade = Math.min(1, slot.fade + dt * 1.5);
+        else {
+          slot.fade = Math.max(0, slot.fade - dt * 1.5);
+          const next = slot.fade === 0 ? wanted.find((w) => !taken.has(w)) : undefined;
+          if (next !== undefined) {
+            taken.delete(slot.at);
+            slot.at = next;
+            taken.add(next);
+            const l = this.estate.house.lights[next]!;
+            it.lights[i]!.position.set(l.x, l.y, l.z);
+          }
+        }
+      }
+      this.shineLights(it);
+    }
     if (it && it.open !== it.target) {
       it.open += Math.sign(it.target - it.open) * Math.min(Math.abs(it.target - it.open), dt * 1.2);
       it.safeDoor.rotation.y = -it.open * 1.7;
@@ -743,14 +788,21 @@ export class PalazzoMareView {
     const safe = buildSafe(this.estate, owned);
     group.add(safe.group);
     const lights: THREE.PointLight[] = [];
-    for (const l of this.estate.house.lights.slice(0, this.opts.lights)) {
-      const light = new THREE.PointLight(0xffd6a0, 10 + 22 * this.palette.night.value, 14, 2);
+    // A few real lights serve the whole house's lamp positions: each frame they hop to the lamps nearest the camera
+    // (fading out where they leave and in where they arrive), so every room you stand in is warmly lit.
+    const slots: { at: number; fade: number }[] = [];
+    const wanted = this.nearestLights(this.lastCamera.x, this.lastCamera.z);
+    for (let i = 0; i < Math.min(this.opts.lights, this.estate.house.lights.length); i++) {
+      const l = this.estate.house.lights[wanted[i] ?? i]!;
+      const light = new THREE.PointLight(0xffc98a, 0, 14, 2);
       light.position.set(l.x, l.y, l.z);
       group.add(light);
       lights.push(light);
+      slots.push({ at: wanted[i] ?? i, fade: 1 });
     }
-    const it: Interior = { group, safeDoor: safe.door, painting: safe.painting, cash: safe.cash, open: 0, target: 0, lights, owned, instances: [] };
+    const it: Interior = { group, safeDoor: safe.door, painting: safe.painting, cash: safe.cash, open: 0, target: 0, lights, slots, owned, instances: [] };
     this.showSafe(it);
+    group.add(buildPaintings(MARE_PAINTINGS, owned));
     if (this.assets) {
       const byKind = new Map<string, Placement[]>();
       const heights = new Map<string, number>();
@@ -810,6 +862,7 @@ export class PalazzoMareView {
 
   dispose(): void {
     this.disposed = true;
+    this.courtyard.dispose();
     if (this.interior) this.free(this.interior);
     this.interior = null;
     for (const o of this.owned) o.dispose();
@@ -845,6 +898,128 @@ function glowChandelier(m: THREE.MeshStandardMaterial): void {
 /** Distance in the floor plane from (x, z) to a rect (0 inside). */
 function boxDistance(west: number, east: number, north: number, south: number, x: number, z: number): number {
   return Math.hypot(Math.max(west - x, 0, x - east), Math.max(north - z, 0, z - south));
+}
+
+/** A small painted canvas for one of the paintings: soft brushed gradients, in the manner of an old master's study. */
+function paintArt(kind: MarePainting['art'], owned: { dispose(): void }[]): THREE.CanvasTexture {
+  const w = 256;
+  const h = 200;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const c = canvas.getContext('2d')!;
+  const grad = (y0: number, y1: number, a: string, b: string): void => {
+    const g = c.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, a);
+    g.addColorStop(1, b);
+    c.fillStyle = g;
+    c.fillRect(0, y0, w, y1 - y0);
+  };
+  const blob = (x: number, y: number, rx: number, ry: number, fill: string): void => {
+    c.fillStyle = fill;
+    c.beginPath();
+    c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    c.fill();
+  };
+  if (kind === 'sea') {
+    grad(0, 120, '#c9b690', '#ecdfc2');
+    grad(110, h, '#4f7480', '#26434c');
+    blob(70, 60, 50, 16, '#f4ead4');
+    blob(180, 80, 60, 12, '#e3cfa6');
+    c.fillStyle = '#f3ead8';
+    c.beginPath();
+    c.moveTo(150, 112);
+    c.lineTo(164, 54);
+    c.lineTo(180, 112);
+    c.fill();
+    c.fillStyle = '#4a3a2a';
+    c.fillRect(138, 112, 48, 6);
+  } else if (kind === 'dusk') {
+    grad(0, 130, '#7a5a7c', '#f1a65b');
+    blob(128, 118, 46, 46, '#ffd88a');
+    grad(120, h, '#3e4a3a', '#1a2a20');
+    for (const x of [30, 62, 205, 232]) {
+      c.fillStyle = '#16251a';
+      c.beginPath();
+      c.moveTo(x, 40);
+      c.lineTo(x + 11, 150);
+      c.lineTo(x - 11, 150);
+      c.fill();
+    }
+  } else if (kind === 'villa') {
+    grad(0, 110, '#9cc0d6', '#e8e2cf');
+    grad(110, h, '#7da05a', '#3f6b33');
+    c.fillStyle = '#efdcb8';
+    c.fillRect(70, 70, 120, 56);
+    c.fillStyle = '#b4633b';
+    c.beginPath();
+    c.moveTo(60, 72);
+    c.lineTo(130, 40);
+    c.lineTo(200, 72);
+    c.fill();
+    c.fillStyle = '#3b4d3f';
+    for (const x of [84, 116, 148, 172]) c.fillRect(x, 88, 12, 28);
+    for (const x of [40, 215]) blob(x, 120, 14, 36, '#2f5a2a');
+  } else {
+    // A harbour at dusk: a rose sky, a dark mole with a lantern, boats on gold water.
+    grad(0, 110, '#6d6a8f', '#f3b98a');
+    grad(110, h, '#d9a066', '#3c4d63');
+    c.fillStyle = '#26303f';
+    c.fillRect(0, 108, 90, 14);
+    blob(26, 102, 4, 4, '#ffe2a0');
+    for (const x of [130, 175, 215]) {
+      c.fillStyle = '#1d2633';
+      c.beginPath();
+      c.moveTo(x - 14, 134);
+      c.lineTo(x + 14, 134);
+      c.lineTo(x + 8, 142);
+      c.lineTo(x - 8, 142);
+      c.fill();
+      c.fillRect(x - 1, 100, 2, 34);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  owned.push(tex);
+  return tex;
+}
+
+/** Gilt-framed paintings: one instanced mesh for all the frames, one per kind of canvas. */
+function buildPaintings(list: readonly MarePainting[], owned: { dispose(): void }[]): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'palazzo-mare:paintings';
+  const gilt = new THREE.MeshStandardNodeMaterial({ color: 0xcfa95a, roughness: 0.3, metalness: 1 });
+  const frameGeo = new THREE.BoxGeometry(1, 1, 1);
+  const artGeo = new THREE.PlaneGeometry(1, 1);
+  owned.push(gilt, frameGeo, artGeo);
+  const frames = new THREE.InstancedMesh(frameGeo, gilt, list.length);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  list.forEach((p, i) => {
+    q.setFromAxisAngle(up, p.yaw);
+    m.compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(p.w + 0.24, p.h + 0.24, 0.07));
+    frames.setMatrixAt(i, m);
+  });
+  frames.instanceMatrix.needsUpdate = true;
+  group.add(frames);
+  const kinds = [...new Set(list.map((p) => p.art))];
+  for (const kind of kinds) {
+    const tex = paintArt(kind, owned);
+    const mat = new THREE.MeshStandardNodeMaterial({ map: tex, roughness: 0.8 });
+    owned.push(mat);
+    const mine = list.filter((p) => p.art === kind);
+    const mesh = new THREE.InstancedMesh(artGeo, mat, mine.length);
+    mine.forEach((p, i) => {
+      q.setFromAxisAngle(up, p.yaw);
+      const out = new THREE.Vector3(0, 0, 0.04).applyQuaternion(q);
+      m.compose(new THREE.Vector3(p.x + out.x, p.y + out.y, p.z + out.z), q, new THREE.Vector3(p.w, p.h, 1));
+      mesh.setMatrixAt(i, m);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    group.add(mesh);
+  }
+  return group;
 }
 
 /**

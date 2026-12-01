@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from './physics';
 import { AIRCRAFT_ID_BASE, Simulation } from './sim';
 import { TICK_DT } from './constants';
-import { Buttons } from './movement';
+import { Buttons, MoveMode } from './movement';
+import { isChute } from './chute';
 import type { InputCommand } from './input';
 import { VehicleModel } from './boat';
 import { aircraftCrashDamage, aircraftSpec, createAircraft, stepAircraft, airborne, attitudeQuat, F35B, gearUp, hoverSet, isAircraft, isHelicopter, isJet, nozzle, ROTATE_PITCH, ROTATE_SPEED, STALL_SPEED } from './aircraft';
@@ -155,6 +156,25 @@ describe('aircraft', () => {
     for (let i = 0; i < 30 * 12; i++) sim.stepUnoccupied(TICK_DT);
     expect(airborne(v)).toBe(false);
     expect(Math.max(...crashes)).toBeGreaterThan(aircraftSpec(v).safeLanding);
+  });
+
+  it('bailing out at height leaves the pilot in a fall that Jump turns into a parachute, landing without a scratch', () => {
+    const { v, run, use, sim } = base();
+    use();
+    run(fly(v.yaw, { buttons: Buttons.Rise }), 400);
+    expect(v.y).toBeGreaterThan(30);
+    const hard: number[] = [];
+    sim.onHardLanding = (_id, d) => hard.push(d);
+    use();
+    const out = sim.players.get(1)!;
+    expect(out.mode).toBe(MoveMode.Fall);
+    run(fly(v.yaw), 20);
+    run(fly(v.yaw, { buttons: Buttons.Jump }), 1);
+    expect(isChute(out)).toBe(true);
+    for (let i = 0; i < 900 && out.mode === MoveMode.Fall; i++) run(fly(v.yaw), 1);
+    expect(out.mode).toBeUndefined();
+    expect(out.down).toBeFalsy();
+    expect(hard).toEqual([]);
   });
 
   it('crashes into a building it flies into, and stops against it', () => {
