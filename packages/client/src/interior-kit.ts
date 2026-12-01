@@ -36,11 +36,30 @@ export class InteriorMaterials {
   private readonly loader = new THREE.TextureLoader();
   private disposed = false;
 
+  /** Texture loads held back until `wake` (a view drawn from afar that wants its textures only once it's near). */
+  private held: (() => void)[] | null;
+
   constructor(
     private readonly assets: AssetLibrary | null,
     private readonly size: 512 | 1024,
     private readonly anisotropy: number,
-  ) {}
+    deferred = false,
+  ) {
+    this.held = deferred ? [] : null;
+  }
+
+  /** Starts the texture loads held back by a deferred palette (once; later surfaces load at once). */
+  wake(): void {
+    const held = this.held;
+    this.held = null;
+    for (const load of held ?? []) load();
+  }
+
+  /** Runs `load` now, or at `wake` when deferred. */
+  private when(load: () => void): void {
+    if (this.held) this.held.push(load);
+    else load();
+  }
 
   private textures(name: string): Promise<TextureSet | null> {
     let set = this.sets.get(name);
@@ -77,7 +96,7 @@ export class InteriorMaterials {
    */
   surface(name: string, fallback: number, o: SurfaceOptions = {}): THREE.MeshStandardNodeMaterial {
     const m = this.plain(fallback, o);
-    this.dress(m, name, o);
+    this.when(() => this.dress(m, name, o));
     return m;
   }
 
