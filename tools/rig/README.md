@@ -40,7 +40,7 @@ The seat set (fetched with the jump set, or the first time anyone drives) is wha
 script measures their ground speed from how fast each planted foot slides back (`stance_speed`).
 
 The male set is the same with `m_` files on `Male_Adult_09.fbx`. Rocketbox has no kneel, hands-up or
-get-up clips; the crouch clips are the closest (hostages, getting up after a ragdoll), and `doorPull` stands in for opening a car door.
+get-up clips; the crouch clips are the closest for getting up after a ragdoll (the bank's people use the CMU hold-up set below), and `doorPull` stands in for opening a car door.
 It has no swimming, fighting, climbing or jumping either: `swim`, `tread`, the punches, the `hit*` flinches, the high-dive's `climb`, `jumpStart` and `jump` (a separate `female-dive` set, fetched only near the tower), and the player jump's `jumpStart`, `jump` and `land` (a separate `female-jump` set, fetched on the first jump or 8 s into play), both kept out of the first download to stay in budget, are Quaternius's (CC0) clips, retargeted from their
 T-posed UE rig onto the A-posed Bip01 rig. Their root sits at the waterline, so the client lifts a swimmer by `SWIM_DRAFT`.
 
@@ -67,3 +67,13 @@ The Beach Club party set (`female-party.glb` and `male-party.glb`, fetched the f
 for t in 141/141_12 061/61_01 093/93_03 079/79_69 079/79_39 018/18_08; do curl -LO https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/$t.bvh; done
 .venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-party.glb twist=141_12.bvh@0.80-3.43 salsa=61_01.bvh@4.37-8.77 charleston=93_03.bvh@1.00-2.33 cheer=79_69.bvh@0.07-6.77 drink=79_39.bvh@0.07-6.70 chat=18_08.bvh@8.43-16.23 sit=$Q/sitting-idle.glb
 ```
+
+The bank hold-up set (`female-hostage.glb` and `male-hostage.glb`, fetched the first time a bank's people are drawn) is CMU mocap too: hands up standing (a way in, a hold and a way out), cowering with the hands over the head (the same three), and the manager handing the vault keycard over (see `Locomotion.addHostageClips`). The hold clips are played forwards then back, so they need no seam.
+
+```
+for t in 013/13_10 077/77_09 080/80_06; do curl -LO https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/$t.bvh; done
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-hostage.glb handsUpIn=13_10.bvh@0.3-1.3 handsUpHold=13_10.bvh@1.3-2.9 handsUpOut=13_10.bvh@3.0-4.2 \
+  cowerIn=77_09.bvh@1.4-2.6 cowerHold=77_09.bvh@5.7-6.9 cowerOut=77_09.bvh@6.9-8.0 handOver=80_06.bvh@4.0-6.0
+```
+
+The male set is the same on `Male_Adult_09.fbx`.
