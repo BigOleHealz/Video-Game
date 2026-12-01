@@ -7,10 +7,11 @@ import { Predictor } from '../prediction';
 import { Simulation } from '../sim';
 import { createVehicle } from '../vehicle';
 import { createBoat, VehicleModel } from '../boat';
-import { WATER_LEVEL } from '../water';
+import { BAY_BOUNDS, WATER_LEVEL } from '../water';
 import { buildLanes, routableLanes } from './lanes';
+import { onLand } from './block';
 import { CITY, HARBOR_KEY } from './city';
-import { BASE_BUILDINGS, BASE_ROAD_Z, BASE_STATICS, BUND_STAIRS, CITY_WITH_BASE, FUEL_BUND, FUEL_TANKS, hasBase, MILITARY_BRIDGE, MILITARY_ISLAND, SPINE_X } from './military';
+import { BASE_BUILDINGS, BASE_LANDS, BASE_ROAD_Z, BASE_STATICS, BUND_STAIRS, RUNWAY, RUNWAY_X, THRESHOLDS, CITY_WITH_BASE, FUEL_BUND, FUEL_TANKS, hasBase, MILITARY_BRIDGE, MILITARY_ISLAND, SPINE_X } from './military';
 
 const bridges = bridgesOf(CITY_WITH_BASE.lands);
 const span = bridges.find((b) => b.name === MILITARY_BRIDGE.name)!;
@@ -86,6 +87,26 @@ describe('the military island layout', () => {
         expect(hit, `static at ${s.x.toFixed(1)}, ${s.z.toFixed(1)} on a road`).toBe(false);
       }
     }
+  });
+
+  it('has a runway long enough for a jet, on the base, inside the bay and clear of everything', () => {
+    expect(RUNWAY.south - RUNWAY.north).toBeGreaterThanOrEqual(600);
+    expect(THRESHOLDS.south - THRESHOLDS.north).toBeGreaterThanOrEqual(550);
+    expect(RUNWAY.east - RUNWAY.west).toBeGreaterThanOrEqual(30);
+    expect(hasBase(CITY)).toBe(false);
+    // Every metre of it (and its 2 m shoulders) is on the base's land.
+    for (let z = RUNWAY.north; z <= RUNWAY.south; z += 2) for (const x of [RUNWAY.west - 2, RUNWAY_X, RUNWAY.east + 2]) expect(onLand({ lands: [...BASE_LANDS] }, x, z), `${x}, ${z}`).toBe(true);
+    for (const l of BASE_LANDS) {
+      expect(l.west).toBeGreaterThan(BAY_BOUNDS.west);
+      expect(l.north).toBeGreaterThan(BAY_BOUNDS.north);
+      expect(l.south).toBeLessThan(BAY_BOUNDS.south);
+    }
+    // Nothing stands on it or within 2 m of its edges: no building, fence, tower, light mast or tank.
+    const clear = { west: RUNWAY.west - 2, east: RUNWAY.east + 2, north: RUNWAY.north, south: RUNWAY.south };
+    for (const b of CITY_WITH_BASE.buildings) expect(b.x + b.w / 2 <= clear.west || b.x - b.w / 2 >= clear.east || b.z + b.d / 2 <= clear.north || b.z - b.d / 2 >= clear.south, b.id).toBe(true);
+    for (const s of BASE_STATICS) expect(s.x + s.hx <= clear.west || s.x - s.hx >= clear.east || s.z + s.hz <= clear.north || s.z - s.hz >= clear.south, `static at ${s.x}, ${s.z}`).toBe(true);
+    // And the land it runs on doesn't reach any other land of the city.
+    for (const l of CITY.lands) for (const b of BASE_LANDS.slice(1)) expect(l.east < b.west || l.west > b.east || l.south < b.north || l.north > b.south, l.name).toBe(true);
   });
 
   it('keeps traffic out: no turn from the city leads onto the island or its bridge', () => {
@@ -196,6 +217,27 @@ describe('crossing the military bridge', () => {
     expect(v.x).toBeLessThan(xAt(span.openSouth));
     expect(v.vy).toBeUndefined();
     s.dispose();
+  });
+
+  it('drives a car the whole length of the runway, across the joins between the island and the strips, without a bump', () => {
+    const sim = new Simulation(CITY_WITH_BASE);
+    const z0 = RUNWAY.south - 5;
+    sim.setVehicle({ ...createVehicle(900, RUNWAY_X, z0, 0), driver: 1 });
+    sim.setPlayer(1, { x: RUNWAY_X, y: 0, z: z0, vx: 0, vz: 0, yaw: 0, vehicle: 900 });
+    let maxY = 0;
+    let slowest = Infinity;
+    for (let i = 0; i < 30 * 40 && sim.vehicles.get(900)!.z > RUNWAY.north + 20; i++) {
+      sim.applyInput(1, { seq: i + 1, moveX: 0, moveZ: -0.8, yaw: 0, buttons: 0 }, TICK_DT);
+      const v = sim.vehicles.get(900)!;
+      maxY = Math.max(maxY, v.y);
+      if (i > 30 * 4) slowest = Math.min(slowest, Math.abs(v.speed));
+    }
+    const v = sim.vehicles.get(900)!;
+    expect(v.z).toBeLessThanOrEqual(RUNWAY.north + 20);
+    expect(Math.abs(v.x - RUNWAY_X)).toBeLessThan(2);
+    expect(maxY).toBeLessThan(0.2);
+    expect(slowest).toBeGreaterThan(10);
+    sim.dispose();
   });
 
   it('lets a walker out of the fuel farm over every step-over in the bund wall', () => {

@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { uniform, vec3, vertexColor } from 'three/tsl';
 import {
   APRON,
   BARRIER_SIZE,
@@ -24,6 +25,11 @@ import {
   RADIO_MAST,
   ROAD_WIDTH,
   RUNWAY,
+  RUNWAY_DISPLACED,
+  RUNWAY_X,
+  THRESHOLDS,
+  AIRFIELD_NORTH,
+  AIRFIELD_SOUTH,
   SPINE_X,
   WATCHTOWER_HEIGHT,
   WATCHTOWERS,
@@ -48,7 +54,7 @@ import { metreUvs } from './block-view';
  * and freed by dispose().
  */
 
-type Part = 'stucco' | 'concrete' | 'roof' | 'metal' | 'cladding' | 'glass' | 'asphalt' | 'grass' | 'paint' | 'lamps' | 'fence' | 'dark';
+type Part = 'stucco' | 'concrete' | 'roof' | 'metal' | 'cladding' | 'glass' | 'asphalt' | 'grass' | 'paint' | 'lamps' | 'fence' | 'mesh' | 'dark';
 
 /** Colours (vertex tints on the kit's tinted materials). */
 const SAND = 0xcdb994;
@@ -174,6 +180,28 @@ function corrugation(): THREE.DataTexture {
   t.anisotropy = 8;
   t.repeat.set(1 / 0.5, 1);
   t.needsUpdate = true;
+  return t;
+}
+
+/** Chain-link fencing: a diamond lattice of wire on a clear ground, one 5 cm diamond per 16 px, tiled in metres. */
+function chainLink(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2.2;
+  for (let k = -64; k <= 128; k += 16) {
+    ctx.beginPath();
+    ctx.moveTo(k, 0);
+    ctx.lineTo(k + 64, 64);
+    ctx.moveTo(k, 64);
+    ctx.lineTo(k + 64, 0);
+    ctx.stroke();
+  }
+  const t = new THREE.CanvasTexture(canvas);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1 / 0.2, 1 / 0.2);
+  t.anisotropy = 4;
   return t;
 }
 
@@ -404,13 +432,14 @@ export class BaseView {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly owned: { dispose(): void }[] = [];
   private readonly lampMaterial: THREE.MeshStandardNodeMaterial;
+  private readonly lampGlow = uniform(0);
   private readonly poolMaterial: THREE.MeshBasicNodeMaterial;
   private readonly signMaterial: THREE.MeshStandardNodeMaterial;
   private disposed = false;
 
   constructor(kit: Kit, private readonly assets: AssetLibrary, shadows: boolean) {
     this.group.name = 'military-base';
-    const parts = Object.fromEntries((['stucco', 'concrete', 'roof', 'metal', 'cladding', 'glass', 'asphalt', 'grass', 'paint', 'lamps', 'fence', 'dark'] as Part[]).map((k) => [k, [] as THREE.BufferGeometry[]])) as Record<Part, THREE.BufferGeometry[]>;
+    const parts = Object.fromEntries((['stucco', 'concrete', 'roof', 'metal', 'cladding', 'glass', 'asphalt', 'grass', 'paint', 'lamps', 'fence', 'mesh', 'dark'] as Part[]).map((k) => [k, [] as THREE.BufferGeometry[]])) as Record<Part, THREE.BufferGeometry[]>;
     this.ground(parts);
     this.buildings(parts);
     this.fixtures(parts);
@@ -419,10 +448,14 @@ export class BaseView {
     const cladding = new THREE.MeshStandardNodeMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.42, normalMap: corr, normalScale: new THREE.Vector2(0.55, 0.55) });
     const paint = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
     const dark = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.8 });
-    this.lampMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x2a2a2a, roughness: 0.4, emissive: 0xfff1d6, emissiveIntensity: 0 });
+    // Lamps glow in their vertex colour (warm white, or a runway light's green, red or amber) once it gets dark.
+    this.lampMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x2a2a2a, roughness: 0.4 });
+    this.lampMaterial.emissiveNode = vertexColor().mul(vec3(1, 0.945, 0.84)).mul(this.lampGlow);
     const fence = new THREE.MeshStandardNodeMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.5 });
+    const links = chainLink();
+    const linkMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.5, map: links, alphaTest: 0.5, side: THREE.DoubleSide });
     const asphalt = kit.material('asphalt');
-    this.owned.push(corr, cladding, paint, dark, this.lampMaterial, fence);
+    this.owned.push(corr, cladding, paint, dark, this.lampMaterial, fence, links, linkMat);
     const materials: Record<Part, THREE.Material> = {
       stucco: kit.material('stucco'),
       concrete: kit.material('concrete'),
@@ -435,6 +468,7 @@ export class BaseView {
       paint,
       lamps: this.lampMaterial,
       fence,
+      mesh: linkMat,
       dark,
     };
     for (const [name, list] of Object.entries(parts) as [Part, THREE.BufferGeometry[]][]) {
@@ -445,7 +479,7 @@ export class BaseView {
       const mesh = new THREE.Mesh(merged, materials[name]);
       mesh.name = `base-${name}`;
       mesh.receiveShadow = name !== 'lamps';
-      mesh.castShadow = shadows && !['grass', 'asphalt', 'paint', 'lamps', 'glass'].includes(name);
+      mesh.castShadow = shadows && !['grass', 'asphalt', 'paint', 'lamps', 'glass', 'mesh'].includes(name);
       this.group.add(mesh);
     }
 
@@ -557,23 +591,54 @@ export class BaseView {
     // Turf west of the spine road's corridor and either side of the base road east of it.
     parts.grass.push(flat(isl.west, corridor.west, isl.north, isl.south, g));
     parts.grass.push(flat(corridor.east, isl.east, isl.north, gate.north, g), flat(corridor.east, isl.east, gate.south, isl.south, g));
-    // The runway: asphalt with white edge lines, centreline dashes, threshold bars, aiming-point blocks and designators.
+    // The airfield's strips of made land, north and south of the island: turf either side of the runway.
+    for (const l of [AIRFIELD_NORTH, AIRFIELD_SOUTH]) parts.grass.push(flat(l.west, l.east, l.north, l.south, g));
+    // The runway (ICAO-style for 30 m): asphalt, white edge lines and centreline dashes; at each end a displaced
+    // threshold (arrows down the centre, a transverse bar), threshold stripes, the designator, touchdown-zone bars and
+    // the aiming-point blocks.
     const r = RUNWAY;
     const y = 0.07;
     const paintY = 0.08;
     parts.asphalt.push(flat(r.west, r.east, r.north, r.south, y));
-    const cx = (r.west + r.east) / 2;
-    for (const x of [r.west + 0.6, r.east - 0.6]) parts.paint.push(flat(x - 0.25, x + 0.25, r.north + 1, r.south - 1, paintY, WHITE));
-    for (let z = r.north + 32; z < r.south - 32; z += 12) parts.paint.push(flat(cx - 0.25, cx + 0.25, z, z + 6, paintY, WHITE));
+    const cx = RUNWAY_X;
+    for (const x of [r.west + 0.8, r.east - 0.8]) parts.paint.push(flat(x - 0.45, x + 0.45, r.north + 1, r.south - 1, paintY, WHITE));
+    for (let z = THRESHOLDS.north + 80; z < THRESHOLDS.south - 80; z += 30) parts.paint.push(flat(cx - 0.45, cx + 0.45, z, z + 18, paintY, WHITE));
     for (const [end, dir] of [[r.north, 1], [r.south, -1]] as const) {
-      for (let k = 0; k < 8; k++) {
-        const x = r.west + 2 + k * 2.1 + (k >= 4 ? 1.9 : 0);
-        parts.paint.push(flat(x, x + 1.2, Math.min(end + dir * 2, end + dir * 12), Math.max(end + dir * 2, end + dir * 12), paintY, WHITE));
+      const at = (d: number) => end + dir * d;
+      const span = (d0: number, d1: number) => [Math.min(at(d0), at(d1)), Math.max(at(d0), at(d1))] as const;
+      // Displaced area: arrows pointing at the threshold down the centre line, and a white bar across at it.
+      for (let d = 4; d < RUNWAY_DISPLACED - 4; d += 9) {
+        const [z0, z1] = span(d, d + 6);
+        parts.paint.push(flat(cx - 0.45, cx + 0.45, z0, z1, paintY, WHITE));
+        for (const side of [-1, 1]) for (let k = 0; k < 4; k++) {
+          const [h0, h1] = span(d + 6 - k * 0.7, d + 6 - k * 0.7 - 0.7);
+          parts.paint.push(flat(cx + side * (0.45 + k * 0.6) - 0.3, cx + side * (0.45 + k * 0.6) + 0.3, h0, h1, paintY, WHITE));
+        }
       }
-      for (const x of [cx - 4.5, cx + 3]) parts.paint.push(flat(x, x + 1.5, Math.min(end + dir * 42, end + dir * 54), Math.max(end + dir * 42, end + dir * 54), paintY, WHITE));
-      // Read by a pilot landing from this end: on the north threshold, heading south (18); on the south, heading north (36).
-      parts.paint.push(...groundDigits(dir > 0 ? '18' : '36', cx, end + dir * 22, 1.0, dir > 0 ? -1 : 1, paintY, WHITE));
+      const [b0, b1] = span(RUNWAY_DISPLACED - 1.8, RUNWAY_DISPLACED);
+      parts.paint.push(flat(r.west + 1.5, r.east - 1.5, b0, b1, paintY, WHITE));
+      // Threshold stripes: four each side of the centre line, 1.8 m wide, 30 m long.
+      const [s0, s1] = span(RUNWAY_DISPLACED + 6, RUNWAY_DISPLACED + 36);
+      for (let k = 0; k < 4; k++) for (const side of [-1, 1]) {
+        const xin = cx + side * (1.8 + k * 3.4);
+        parts.paint.push(flat(Math.min(xin, xin + side * 1.8), Math.max(xin, xin + side * 1.8), s0, s1, paintY, WHITE));
+      }
+      // Read by a pilot landing over this end: on the north end heading south (18), on the south heading north (36).
+      parts.paint.push(...groundDigits(dir > 0 ? '18' : '36', cx, at(RUNWAY_DISPLACED + 52), 1.5, dir > 0 ? -1 : 1, paintY, WHITE));
+      // Touchdown zone: three bars each side at 150 m... scaled to this runway: pairs at 75 and 180 m, the aiming
+      // point (two long blocks) at 120 m past the threshold.
+      for (const d of [75, 180]) {
+        const [t0, t1] = span(RUNWAY_DISPLACED + d, RUNWAY_DISPLACED + d + 18);
+        for (const side of [-1, 1]) for (let k = 0; k < 2; k++) {
+          const x0 = cx + side * (4 + k * 2.2);
+          parts.paint.push(flat(Math.min(x0, x0 + side * 1.4), Math.max(x0, x0 + side * 1.4), t0, t1, paintY, WHITE));
+        }
+      }
+      const [a0, a1] = span(RUNWAY_DISPLACED + 120, RUNWAY_DISPLACED + 160);
+      for (const side of [-1, 1]) parts.paint.push(flat(Math.min(cx + side * 4, cx + side * 9), Math.max(cx + side * 4, cx + side * 9), a0, a1, paintY, WHITE));
     }
+    // Shoulders: a stripe of paler asphalt-grey concrete along each edge.
+    for (const [x0, x1] of [[r.west - 2, r.west], [r.east, r.east + 2]] as const) parts.concrete.push(flat(x0, x1, r.north, r.south, 0.06, 0xb9b6ae));
     // The apron and the helicopter apron, a shade lighter than the runway, with yellow taxi lines.
     parts.concrete.push(flat(APRON.west, APRON.east, APRON.north, APRON.south, 0.06, 0xd0cec8));
     parts.concrete.push(flat(HELI_APRON.west, HELI_APRON.east, HELI_APRON.north, HELI_APRON.south, 0.06, 0xd0cec8));
@@ -674,9 +739,8 @@ export class BaseView {
       const len = Math.hypot(x1 - x0, z1 - z0);
       const [dx, dz] = [(x1 - x0) / len, (z1 - z0) / len];
       const n = Math.max(1, Math.round(len / 3));
-      // Outriggers lean out over the water: away from the island's middle.
-      const [mx, mz] = [(MILITARY_ISLAND.west + MILITARY_ISLAND.east) / 2, (MILITARY_ISLAND.north + MILITARY_ISLAND.south) / 2];
-      const [ox, oz] = Math.abs(dx) > 0.5 ? [0, Math.sign(z0 - mz)] : [Math.sign(x0 - mx), 0];
+      // Outriggers lean out over the water: the runs go clockwise, so outward is (dz, -dx).
+      const [ox, oz] = [Math.round(dz), Math.round(-dx)];
       for (let i = 0; i <= n; i++) {
         const [x, z] = [x0 + (dx * len * i) / n, z0 + (dz * len * i) / n];
         parts.fence.push(cylinder(x, z, 0.04, 0.04, 0, FENCE.height, 0x9aa0a2, 6));
@@ -689,21 +753,19 @@ export class BaseView {
       };
       parts.fence.push(along(FENCE.height - 0.05, FENCE.height, 0, 0x9aa0a2, 0.025));
       for (const [h, out] of [[0.12, 0.15], [0.26, 0.3], [0.4, 0.44]] as const) parts.fence.push(along(FENCE.height + h, FENCE.height + h + 0.012, out, 0x7c8285, 0.008));
-      // The chain-link mesh, as a dense lattice of thin wires (vertical and horizontal) between the posts.
-      for (let k = 0; k <= Math.round(len / 0.12); k += 1) {
-        if (k % 2) continue;
-        const t = (k * 0.12) / len;
-        if (t > 1) break;
-        const [x, z] = [x0 + dx * len * t, z0 + dz * len * t];
-        parts.fence.push(box(x - 0.006, x + 0.006, 0.05, FENCE.height - 0.05, z - 0.006, z + 0.006, 0x8b9093));
-      }
-      for (let h = 0.3; h < FENCE.height; h += 0.3) parts.fence.push(along(h, h + 0.012, 0, 0x8b9093, 0.006));
+      // The chain-link mesh: one alpha-tested panel per run (UVs in metres), cheap however long the fence.
+      const panel = new THREE.BufferGeometry();
+      const [yl, yh] = [0.05, FENCE.height - 0.05];
+      panel.setAttribute('position', new THREE.Float32BufferAttribute([x0, yl, z0, x1, yl, z1, x1, yh, z1, x0, yl, z0, x1, yh, z1, x0, yh, z0], 3));
+      panel.setAttribute('uv', new THREE.Float32BufferAttribute([0, yl, len, yl, len, yh, 0, yl, len, yh, 0, yh], 2));
+      panel.computeVertexNormals();
+      parts.mesh.push(tint(panel, 0x9aa0a3));
       // Razor wire: a coil of loops along the top, every 0.5 m.
       const coils = Math.round(len / 0.5);
       for (let k = 0; k < coils; k++) {
         const t = (k + 0.5) / coils;
         const [x, z] = [x0 + dx * len * t + ox * 0.2, z0 + dz * len * t + oz * 0.2];
-        const loop = new THREE.TorusGeometry(0.28, 0.01, 3, 10).rotateY(Math.atan2(dx, dz)).rotateZ(0).translate(x, FENCE.height + 0.62, z);
+        const loop = new THREE.TorusGeometry(0.28, 0.01, 3, 7).rotateY(Math.atan2(dx, dz)).rotateZ(0).translate(x, FENCE.height + 0.62, z);
         parts.fence.push(tint(metreUvs(loop), 0xb2b6b8));
       }
     }
@@ -803,9 +865,26 @@ export class BaseView {
       }
     }
 
-    // Runway edge lights every 15 m, and green threshold lights across each end; amber lights round the helipads.
-    for (let z = RUNWAY.north + 2; z <= RUNWAY.south - 2; z += 15) for (const x of [RUNWAY.west - 0.6, RUNWAY.east + 0.6]) parts.lamps.push(cylinder(x, z, 0.09, 0.07, 0, 0.32, 0xffffff, 6));
-    for (const end of [RUNWAY.north - 0.6, RUNWAY.south + 0.6]) for (let x = RUNWAY.west + 1; x <= RUNWAY.east - 1; x += 2) parts.lamps.push(cylinder(x, end, 0.09, 0.07, 0, 0.25, 0xffffff, 6));
+    // Runway lights: white edge lights every 30 m; at each threshold a row of green lights across, with red end lights
+    // at the runway's ends; approach lights (white bars of five on the centre line, a crossbar) in each displaced area;
+    // and PAPI boxes beside each touchdown zone.
+    const edge = (x: number, z: number, hex: number, h = 0.32) => parts.lamps.push(cylinder(x, z, 0.1, 0.07, 0, h, hex, 6));
+    for (let z = RUNWAY.north + 3; z <= RUNWAY.south - 3; z += 30) for (const x of [RUNWAY.west - 0.7, RUNWAY.east + 0.7]) edge(x, z, 0xffffff);
+    for (const [end, dir] of [[RUNWAY.north, 1], [RUNWAY.south, -1]] as const) {
+      const th = end + dir * RUNWAY_DISPLACED;
+      for (let x = RUNWAY.west - 1; x <= RUNWAY.east + 1 + 1e-6; x += 2) edge(x, th, 0x38ff6a, 0.25);
+      for (let x = RUNWAY.west + 1; x <= RUNWAY.east - 1 + 1e-6; x += 2) edge(x, end + dir * 0.4, 0xff2a1a, 0.25);
+      for (let d = 3; d < RUNWAY_DISPLACED - 2; d += 4.5) for (let k = -2; k <= 2; k++) edge(RUNWAY_X + k * 0.9, end + dir * d, 0xffffff, 0.3);
+      for (let k = -7; k <= 7; k++) if (Math.abs(k) > 2) edge(RUNWAY_X + k * 0.9, end + dir * 16.5, 0xffffff, 0.3);
+      // PAPI beside the touchdown zone, east of the runway at both ends (the strip's west side is too narrow).
+      const pz = th + dir * 120;
+      for (let k = 0; k < 4; k++) {
+        const px = RUNWAY.east + 3 + k * 1.4;
+        parts.metal.push(box(px - 0.5, px + 0.5, 0, 0.35, pz - 0.35, pz + 0.35, 0x9a9c98));
+        // Their lamps face the approach: two white, two red, as a pilot on the glide path sees them.
+        parts.lamps.push(box(px - 0.35, px + 0.35, 0.35, 0.65, pz - 0.36 * dir - 0.01, pz - 0.36 * dir + 0.01, k < 2 ? 0xffffff : 0xff2a1a));
+      }
+    }
     for (const p of HELIPADS) for (let k = 0; k < 8; k++) {
       const a = (k * Math.PI) / 4;
       parts.lamps.push(cylinder(p.x + Math.cos(a) * 7.3, p.z + Math.sin(a) * 7.3, 0.08, 0.06, 0.07, 0.3, 0xffffff, 6));
@@ -814,7 +893,7 @@ export class BaseView {
 
   /** 0 by day, 1 at full dark: lamps, signs and the floodlit pools come on. */
   setNight(night: number): void {
-    this.lampMaterial.emissiveIntensity = night * 7;
+    this.lampGlow.value = night * 7;
     this.signMaterial.emissiveIntensity = night * 0.9;
     this.poolMaterial.opacity = night * 0.55;
     const pools = this.group.getObjectByName('base-light-pools');
