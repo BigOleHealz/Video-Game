@@ -124,6 +124,39 @@ export const MARE_PAVILION = { west: 45, east: 55, north: -473, south: -462 } as
 export const MARE_LOGGIA = { north: -476.6, south: -473 } as const;
 /** The belvedere tower at the main block's north-east corner. */
 export const MARE_TOWER = { west: 40, east: 45, north: -473, south: -468, shaftTop: 12.2, arcadeTop: 14.6, cornice: 14.95 } as const;
+/**
+ * The kitchen, in the main block's north-east room (client/src/palazzo-kitchen.ts draws it; the shared parts here are
+ * only its colliders). A Riviera kitchen in the house's own language: painted cabinetry in the shutters' green along
+ * the hall wall, a cream French range under a plaster hood between glass-fronted uppers, a tall fridge and pantry at
+ * either end, a cream island with a marble top and stools on its south side, a plate dresser on the east wall and a
+ * breakfast table in the window.
+ */
+export const MARE_KITCHEN = {
+  /** The room's inner faces. */
+  west: 35.15,
+  east: 44.8,
+  north: -472.8,
+  south: -466.65,
+  /** The west run's cabinet face and its counter top. */
+  face: 35.81,
+  top: 0.94,
+  /** The range in the run, and the tall fridge (north) and pantry (south) at its ends; tall units stand 3 m high. */
+  range: { north: -470.475, south: -468.975 },
+  fridge: { north: -472.8, south: -471.9 },
+  pantry: { north: -467.55, south: -466.65 },
+  tall: 3.0,
+  /** The island's painted body (its marble top overhangs 0.3 m on the stool side) and the stools along its south side. */
+  island: { west: 37.5, east: 41.5, north: -470.4, south: -469.1 },
+  stools: [38.3, 39.5, 40.7],
+  stoolZ: -468.45,
+  /** The plate dresser against the east wall, south of the pavilion door: its counter's face and its rack's face. */
+  dresser: { north: -469.15, south: -466.95, face: 44.3, rackFace: 44.48 },
+  /** The breakfast table in the north window, and the two lanterns over the island. */
+  nook: { x: 42.9, z: -471.6 },
+  lanterns: [38.6, 40.4],
+  lanternZ: -469.75,
+} as const;
+
 /** The portico: four colossal columns before the front door, under a pediment. */
 export const MARE_PORTICO = { west: 25, east: 35, north: -459, south: -455.4, columnZ: -455.95, columns: [25.65, 28.6, 31.4, 34.35], radius: 0.42 } as const;
 /** The four carved urns round the motor court: each on a 0.75 m plinth, holding a boxwood topiary (the client draws both). */
@@ -854,6 +887,9 @@ function buildGrounds(b: Builder): void {
 /** The hall's crystal chandelier (metres tall, chain to crystal drop) and the smaller ones in the rooms. */
 export const HALL_CHANDELIER_H = 5;
 const ROOM_CHANDELIER_H = 1.7;
+/** The kitchen's lanterns: how tall, and how high their foot hangs (their chains run on up to the ceiling). */
+export const KITCHEN_LANTERN_H = 0.85;
+export const KITCHEN_LANTERN_Y = 2.05;
 
 function piece(kind: string, x: number, z: number, yaw: number, w: number, d: number, h: number, y = 0, solid = true): HouseFurniture {
   return { kind, x, z, yaw, w, d, h, y, solid };
@@ -906,8 +942,14 @@ function furnish(): HouseFurniture[] {
     piece('sideboard-modern', 35.56, -464.6, QUARTER, 2.44, 0.52, 0.68),
     piece('plant-potted', 35.9, -459.9, 0, 0.6, 0.6, 1.2),
     piece('plant-potted', 44.2, -459.9, 0, 0.6, 0.6, 1.2),
-    // The kitchen: stools at the island.
-    ...[38.2, 39.4, 40.6].map((x) => piece('bar-stool-leather', x, -468.6, 0, 0.58, 0.46, 1.0)),
+    // The kitchen: leather counter stools at the island (facing it), two lanterns over it, the breakfast table in the
+    // window with a chair either side, a potted olive in the corner.
+    ...MARE_KITCHEN.stools.map((x) => piece('counter-stool', x, MARE_KITCHEN.stoolZ, Math.PI, 0.5, 0.42, 1.0)),
+    ...MARE_KITCHEN.lanterns.map((x) => piece('kitchen-lantern', x, MARE_KITCHEN.lanternZ, 0, 0.6, 0.6, KITCHEN_LANTERN_H, KITCHEN_LANTERN_Y, false)),
+    piece('table-round-pedestal', MARE_KITCHEN.nook.x, MARE_KITCHEN.nook.z, 0, 0.8, 0.8, 0.74),
+    piece('dining-chair-tufted', MARE_KITCHEN.nook.x - 0.8, MARE_KITCHEN.nook.z, QUARTER, 0.43, 0.58, 0.97),
+    piece('dining-chair-tufted', MARE_KITCHEN.nook.x + 0.8, MARE_KITCHEN.nook.z, -QUARTER, 0.43, 0.58, 0.97),
+    piece('plant-potted', 44.3, -472.35, 0, 0.6, 0.6, 1.5),
     // The pool pavilion: stools at the bar, a lounge on the garden side.
     ...[48.2, 49.8, 51.4].map((x) => piece('bar-stool-leather', x, MARE_PAVILION.south - 1.55, Math.PI, 0.58, 0.46, 1.0)),
     piece('lounge-sofa-red', 50.0, -470.6, 0, 2.2, 0.95, 0.95),
@@ -1025,13 +1067,14 @@ export const MARE_PAINTINGS: readonly MarePainting[] = [
   // The study: over its console and on the east wall.
   { x: 41.4, y: U_ + 2.25, z: -466.65 - 0.06, yaw: Math.PI, w: 1.5, h: 1.2, art: 'villa' },
   { x: 44.8 - 0.05, y: U_ + 2.25, z: -467.85, yaw: -QUARTER, w: 1.3, h: 1.0, art: 'sea' },
+  // The kitchen: a harbour over the stools, on the wall it shares with the dining room.
+  { x: 42.4, y: 2.15, z: -466.65 - 0.06, yaw: Math.PI, w: 1.6, h: 1.1, art: 'harbor' },
 ];
 
 /** Built-in fittings: the dining table, the kitchen's cabinets and island, the fireplace, the library's shelves, beds. */
 function buildFittings(b: Builder): void {
   const U = G.upper;
   const M = MARE_MAIN;
-  const inN = M.north + WALL / 2;
   // The dining table: a walnut top for ten on two carved pedestals.
   b.box('none', 37.1, 43.7, -463.45, -462.35, 0, 0.79, true);
   b.box('walnut', 37.1, 43.7, -463.45, -462.35, 0.74, 0.79, false);
@@ -1039,13 +1082,15 @@ function buildFittings(b: Builder): void {
     b.box('walnut', x - 0.28, x + 0.28, -463.18, -462.62, 0, 0.1, false);
     b.add({ mat: 'walnut', shape: 'cyl', x, z: -462.9, w: 0.3, d: 0.3, bottom: 0.1, top: 0.74, solid: false, r: 0.11, r2: 0.16 });
   }
-  // The kitchen: walnut cabinets with a marble top along the hall wall, wall cabinets over them, a marble island.
-  const kx = MARE_HALL.east + PARTITION / 2;
-  b.box('walnut', kx, kx + 0.65, inN, -466.75, 0, 0.88, true);
-  b.box('marble', kx, kx + 0.7, inN, -466.75, 0.88, 0.93, false);
-  b.box('walnut', kx, kx + 0.38, inN, -466.75, 1.55, 2.55, true);
-  b.box('walnut', 37.7, 41.3, -470.15, -469.05, 0, 0.9, true);
-  b.box('marble', 37.62, 41.38, -470.23, -468.97, 0.9, 0.96, false);
+  // The kitchen (drawn by client/src/palazzo-kitchen.ts): only its colliders here. The counter run with the range in
+  // it, the tall fridge and pantry, the island, the dresser's counter and its plate rack.
+  const K = MARE_KITCHEN;
+  b.box('none', K.west, K.face + 0.06, K.fridge.south, K.pantry.north, 0, K.top, true);
+  b.box('none', K.west, K.face, K.fridge.north, K.fridge.south, 0, K.tall, true);
+  b.box('none', K.west, K.face, K.pantry.north, K.pantry.south, 0, K.tall, true);
+  b.box('none', K.island.west, K.island.east, K.island.north, K.island.south, 0, K.top + 0.02, true);
+  b.box('none', K.dresser.face, K.east, K.dresser.north, K.dresser.south, 0, 0.92, true);
+  b.box('none', K.dresser.rackFace, K.east, K.dresser.north, K.dresser.south, 0.92, 2.65, true);
   // The salon's fireplace on its west wall: a travertine surround and mantel, a gilt overmantel mirror.
   const fx = M.west + WALL / 2;
   b.box('travertine', fx, fx + 0.32, -463.75, -461.45, 0, 1.45, true);
@@ -1216,6 +1261,8 @@ export function palazzoMare(): HouseDraft {
       { x: 21, y: 7.3, z: -466 },
       { x: 40, y: 7.7, z: -463 },
       { x: 40.4, y: 7.7, z: -469.5 },
+      // The kitchen, over the island.
+      { x: 39.5, y: 3.2, z: -469.6 },
     ],
     walls: MARE_WALLS,
     bounds: { west: Lt.west, east: Lt.east, north: MARE_DOCK.headNorth, south: Lt.south, top: MARE_TOWER.cornice + 3 },
