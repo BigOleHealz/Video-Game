@@ -18,7 +18,7 @@ export const BUILD_BUDGET_MS = 4;
 
 interface RenderObjectLike {
   initialCacheKey: unknown;
-  material: { name?: string; type?: string };
+  material: { name?: string; type?: string; side: number };
   object: { name?: string; parent?: { name?: string } | null };
 }
 
@@ -26,6 +26,20 @@ interface NodeManagerLike {
   get(renderObject: RenderObjectLike): { nodeBuilderState?: unknown };
   nodeBuilderCache: Map<unknown, unknown>;
   getForRenderAsync(renderObject: RenderObjectLike, yieldFn?: () => Promise<void>): Promise<unknown>;
+}
+
+interface PassState {
+  target: THREE.RenderTarget | null;
+  face: number;
+  mip: number;
+  mrt: THREE.MRTNode | null;
+  context: unknown;
+}
+
+interface Queued {
+  ro: RenderObjectLike;
+  pass: PassState;
+  side: number;
 }
 
 /** RenderObjectRefreshType in three r187. */
@@ -81,6 +95,8 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     return none;
   }
 
+  const rr = renderer as unknown as Internals;
+  const rs = renderer;
   /** When this frame's build work started; reset by the first build step after a frame boundary. */
   let sliceStart = 0;
   let frame = -1;
@@ -109,13 +125,33 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   const queued = new WeakSet<RenderObjectLike>();
   /** Render objects already checked and built: the common case skips the cache lookups. */
   const built = new WeakSet<RenderObjectLike>();
-  const queue: RenderObjectLike[] = [];
+  const queue: Queued[] = [];
+  /**
+   * The renderer state a node build reads (render target and its MRT outputs, the render context's shared bind groups
+   * and depth texture, the side of a double-sided pass), as it was when the mesh was met. A build that runs later, between
+   * frames, applies it for each of its slices and puts the real state back after, as three's compileAsync does.
+   */
+  const capture = (): PassState => ({
+    target: rs.getRenderTarget(),
+    face: rs.getActiveCubeFace(),
+    mip: rs.getActiveMipmapLevel(),
+    mrt: rs.getMRT(),
+    context: rr._currentRenderContext,
+  });
+  const apply = (pass: PassState, side: number, ro: RenderObjectLike): PassState & { side: number } => {
+    const was = { ...capture(), side: ro.material.side };
+    rs.setRenderTarget(pass.target, pass.face, pass.mip);
+    rs.setMRT(pass.mrt);
+    rr._currentRenderContext = pass.context;
+    ro.material.side = side;
+    return was;
+  };
   let running = false;
   const pump = async (): Promise<void> => {
     if (running) return;
     running = true;
     while (queue.length) {
-      const ro = queue.shift()!;
+      const { ro, pass, side } = queue.shift()!;
       if (!ro.object.parent) {
         // Removed from the scene before its turn (a cell unloaded): nothing to build.
         queued.delete(ro);
@@ -123,20 +159,31 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
         continue;
       }
       let spent = 0;
-      // Time only the slices that ran on this task, so the log shows main-thread cost, not waiting.
-      const timed = async (): Promise<void> => {
-        spent += performance.now() - t;
-        await yieldFn();
+      let t = 0;
+      let real: (PassState & { side: number }) | null = null;
+      const begin = (): void => {
+        real = apply(pass, side, ro);
         t = performance.now();
       };
+      const end = (): void => {
+        spent += performance.now() - t;
+        if (real) apply(real, real.side, ro);
+        real = null;
+      };
+      // Between slices the real frame runs with the real state; only the main-thread time of the slices is logged.
+      const between = async (): Promise<void> => {
+        end();
+        await yieldFn();
+        begin();
+      };
       await yieldFn();
-      let t = performance.now();
+      begin();
       try {
-        await nodes.getForRenderAsync(ro, timed);
+        await nodes.getForRenderAsync(ro, between);
       } catch (e) {
         console.warn('deferred shader build failed', e);
       }
-      spent += performance.now() - t;
+      end();
       queued.delete(ro);
       state.pending--;
       log.push({ material: ro.material.name || ro.material.type || '?', object: ro.object.name || ro.object.parent?.name || '', ms: Math.round(spent * 10) / 10, at: Math.round(performance.now()) });
@@ -150,14 +197,13 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
    * refreshing it (which is where the synchronous build happens). Calling the original instead would look the render
    * object up twice for every draw.
    */
-  const rr = renderer as unknown as Internals;
   const wrapped: DrawFn = function (object, material, scene, camera, lightsNode, group, clippingContext, passId) {
     const renderObject = objects.get(object, material, scene, camera, lightsNode, rr._currentRenderContext, clippingContext, passId) as RenderObjectLike & Record<string, unknown>;
     if (state.enabled && !object.isQuadMesh && !built.has(renderObject)) {
       if (nodes.get(renderObject).nodeBuilderState === undefined && !nodes.nodeBuilderCache.has(renderObject.initialCacheKey)) {
         if (!queued.has(renderObject)) {
           queued.add(renderObject);
-          queue.push(renderObject);
+          queue.push({ ro: renderObject, pass: capture(), side: material.side });
           state.pending++;
           void pump();
         }

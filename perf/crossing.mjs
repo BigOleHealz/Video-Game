@@ -45,21 +45,33 @@ const [, , url, label = 'run', gpu] = process.argv;
   let lastZ = 36;
   let stuckSince = Date.now();
   let side = 0;
+  /** Lateral key held to keep to the road's centre line (x 0), clear of the kerbside lamps, benches and stops. */
+  let steer = null;
+  const hold = async (key) => {
+    if (steer === key) return;
+    if (steer) await page.keyboard.up(steer);
+    steer = key;
+    if (key) await page.keyboard.down(key);
+  };
   while (Date.now() < deadline) {
-    await page.waitForTimeout(500);
-    z = await page.evaluate(() => window.__game?.self?.z ?? 0);
+    await page.waitForTimeout(250);
+    const at = await page.evaluate(() => { const s = window.__game?.self; return s ? { x: s.x, z: s.z } : { x: 0, z: 0 }; });
+    z = at.z;
     if (z < -275) break;
+    await hold(at.x > 1.5 ? 'KeyA' : at.x < -1.5 ? 'KeyD' : null);
     // Something in the way (a stopped car, a person): step sideways round it, alternating sides, then carry on.
     if (z < lastZ - 1) { lastZ = z; stuckSince = Date.now(); }
     else if (Date.now() - stuckSince > 1500) {
+      await hold(null);
       const key = side++ % 2 ? 'KeyA' : 'KeyD';
       await page.keyboard.down(key);
       await page.keyboard.press('Space');
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(900);
       await page.keyboard.up(key);
       stuckSince = Date.now();
     }
   }
+  await hold(null);
   await page.keyboard.up('KeyW');
   await page.keyboard.up('Shift');
   await page.waitForTimeout(2000);
