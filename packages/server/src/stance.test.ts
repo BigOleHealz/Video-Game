@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AIM_HEIGHTS, Buttons, initPhysics, MAX_HEALTH, PRONE_DOWN_TICKS, Stance, WEAPONS, type InputCommand } from '@game/shared';
+import { AIM_HEIGHTS, Buttons, initPhysics, LEDGE_TICKS, MAX_HEALTH, MoveMode, PRONE_DOWN_TICKS, Stance, WEAPONS, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -58,5 +58,15 @@ describe('crouch and prone in a fight', () => {
     const shot = room.combat.takeShots().at(-1);
     expect(shot).toBeDefined();
     expect(shot!.from[1]).toBeCloseTo(room.state(a.id)!.y + AIM_HEIGHTS[2], 3);
+  });
+
+  it('can\'t fire with both hands on a ledge', () => {
+    const { room, a, aimAt, send } = duel();
+    const sa = room.state(a.id)!;
+    // Partway up a 1.2 m wall just behind them (south), as a jump at it would start.
+    Object.assign(sa, { mode: MoveMode.Ledge, move: 0, side: 0, yaw: Math.PI, ledge: { x: sa.x, z: sa.z + 0.8, top: 1.2, reach: 0.45 } });
+    room.combat.takeShots();
+    send(a.id, aimAt(1), LEDGE_TICKS[0] - 2);
+    expect(room.combat.takeShots()).toHaveLength(0);
   });
 });

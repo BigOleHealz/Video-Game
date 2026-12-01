@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOAT_RIDERS, carCabin, fromCarFrame, SEATED_HEAD, SEATED_TORSO, toCarFrame, traceCar, traceRider } from './car-glass';
+import { BOAT_RIDERS, cabinHead, carCabin, fromCarFrame, SEATED_HEAD, SEATED_TORSO, toCarFrame, traceCar, traceRider } from './car-glass';
 import { boatSpec, VehicleModel } from './boat';
 import { hullCover, seatCount, seatExit, seatPoint, seatWorld } from './seats';
 import { CAR_CLASSES, CHEETAH, createVehicle, type VehicleState } from './vehicle';
@@ -75,9 +75,9 @@ describe('passengers behind glass and hulls', () => {
   it('a round through a rear side window meets the rear passenger only when that seat is taken', () => {
     const v = carsByClass().find((u) => seatCount(u) === 4)!;
     const c = carCabin(v);
-    const [hx, hy, hz] = seatPoint(v, 2).at;
-    const head = fromCarFrame(v, hx + SEATED_HEAD[0], hy + SEATED_HEAD[1], hz + SEATED_HEAD[2]);
-    const from = fromCarFrame(v, -8, hy + SEATED_HEAD[1], hz + SEATED_HEAD[2]);
+    const [hx, hy, hz] = cabinHead(c, 2);
+    const head = fromCarFrame(v, hx, hy, hz);
+    const from = fromCarFrame(v, -8, hy, hz);
     const r = ray(from, head);
     expect(traceCar(r, v, c, 100, true)!.occupant).toBeUndefined();
     const hit = traceCar(r, v, c, 100, [0, 2])!;

@@ -15,6 +15,7 @@ import {
   POLICE_LOOK,
   paneLevel,
   SEATED_HEAD,
+  cabinHead,
   SEATED_TORSO,
   SHATTERED,
   VEHICLE_HEALTH,
@@ -69,7 +70,7 @@ function scene(side = -7) {
   const cabin = carCabin(v);
   const head = () => {
     const c = carCabin(room.sim.vehicles.get(1)!);
-    return inCar(c.seat[0] + SEATED_HEAD[0], c.seat[1] + SEATED_HEAD[1], c.seat[2] + SEATED_HEAD[2]);
+    return inCar(...cabinHead(c));
   };
   const chest = () => inCar(cabin.seat[0] + SEATED_TORSO[1]![0], cabin.seat[1] + SEATED_TORSO[1]![1], cabin.seat[2] + SEATED_TORSO[1]![2]);
   /** One round from A at a world point, with the sidearm. */

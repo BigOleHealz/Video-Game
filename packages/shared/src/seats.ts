@@ -65,7 +65,7 @@ export function seatPoint(v: Pick<VehicleState, 'id' | 'model' | 'police'>, seat
     const seats = boatSeats(v);
     return seats[Math.min(seat, seats.length - 1)]!;
   }
-  return { kind: 'seat', at: carSeatHip(carCabin(v).seat, seat) };
+  return { kind: 'seat', at: carSeatHip(carCabin(v).seat, seat, carCabin(v).rearRow) };
 }
 
 /** Where on the ground a seat is: a passenger's position follows it (the driver's is the vehicle's own). */

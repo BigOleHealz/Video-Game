@@ -34,14 +34,16 @@ export interface CarCabin {
   halfWidth: number;
   /** Along the car: front side windows ahead of this, rear side windows behind it (the B pillar). */
   split: number;
-  /** The driver's hip point: the left seat, as car-styles.ts sits drivers. */
+  /** The driver's hip point, as car-styles.ts sits drivers (the left seat, or the right in the right-hand-drive police car). */
   seat: readonly [number, number, number];
+  /** How far behind the front seats the rear row's hips are, m (0 for a two-seater). */
+  rearRow: number;
   /** Half the body's width, and the sill height (below it a round passes under the car). */
   bodyHalfWidth: number;
   sill: number;
 }
 
-const cabin = (belt: number, roof: number, front: [number, number], rear: [number, number], halfWidth: number, bodyHalfWidth: number, seat: [number, number, number]): CarCabin => ({
+const cabin = (belt: number, roof: number, front: [number, number], rear: [number, number], halfWidth: number, bodyHalfWidth: number, seat: [number, number, number], split: number, rearRow = 0): CarCabin => ({
   belt,
   roof,
   frontLow: front[0],
@@ -49,23 +51,27 @@ const cabin = (belt: number, roof: number, front: [number, number], rear: [numbe
   rearLow: rear[0],
   rearHigh: rear[1],
   halfWidth,
-  // The B pillar sits a little behind the driver's hip.
-  split: seat[2] + 0.45,
+  split,
   seat,
+  rearRow,
   bodyHalfWidth,
   sill: 0.18,
 });
 
-/** Cabins in CAR_CLASSES order (cheetah, sedan, wagon, compact, pickup, taxi), then the police cruiser. */
+/**
+ * Cabins in CAR_CLASSES order (cheetah, sedan, wagon, compact, pickup, taxi), then the police cruiser. The seats are
+ * car-styles.ts's driver hips (the police car is right-hand drive); the rear rows were measured off cross-sections of
+ * the fitted models through the driver's line (the rear cushion and seatback, the hip as far ahead of it as up front).
+ */
 export const CABINS: readonly CarCabin[] = [
-  cabin(0.8, 1.06, [-0.9, -0.3], [0.65, 0.62], 0.8, CHEETAH.halfWidth, [-0.37, 0.23, -0.22]),
-  cabin(0.8, 1.24, [-0.78, -0.32], [1.28, 0.98], 0.72, 0.86, [-0.33, 0.42, 0.2]),
-  cabin(0.82, 1.2, [-0.84, -0.41], [1.89, 1.64], 0.68, 0.85, [-0.31, 0.44, 0.2]),
-  cabin(0.91, 1.39, [-0.98, -0.4], [1.69, 1.13], 0.74, 0.93, [-0.35, 0.49, 0.15]),
-  cabin(1.11, 1.49, [-1.04, -0.83], [0.4, 0.37], 0.7, 0.99, [-0.3, 0.74, -0.42]),
-  cabin(0.99, 1.39, [-1.0, -0.79], [1.44, 1.21], 0.7, 0.92, [-0.31, 0.58, -0.02]),
+  cabin(0.8, 1.06, [-0.9, -0.3], [0.65, 0.62], 0.8, CHEETAH.halfWidth, [-0.37, 0.29, -0.22], 0.23),
+  cabin(0.8, 1.24, [-0.78, -0.32], [1.28, 0.98], 0.72, 0.86, [-0.33, 0.51, -0.07], 0.65, 0.65),
+  cabin(0.82, 1.2, [-0.84, -0.41], [1.89, 1.64], 0.68, 0.85, [-0.31, 0.51, -0.07], 0.65, 0.65),
+  cabin(0.91, 1.39, [-0.98, -0.4], [1.69, 1.13], 0.74, 0.93, [-0.35, 0.55, -0.13], 0.6, 0.7),
+  cabin(1.11, 1.49, [-1.04, -0.83], [0.4, 0.37], 0.7, 0.99, [-0.34, 0.71, -0.29], 0.03),
+  cabin(0.99, 1.39, [-1.0, -0.79], [1.44, 1.21], 0.7, 0.92, [-0.31, 0.67, -0.35], 0.43, 0.9),
 ];
-export const POLICE_CABIN: CarCabin = cabin(0.8, 1.19, [-0.85, -0.42], [1.32, 1.21], 0.68, 0.84, [-0.33, 0.42, 0.2]);
+export const POLICE_CABIN: CarCabin = cabin(0.8, 1.19, [-0.85, -0.42], [1.32, 1.21], 0.68, 0.84, [0.33, 0.51, -0.09], 0.65, 0.68);
 
 if (CABINS.length !== CAR_CLASSES.length) throw new Error('a cabin per car class');
 
@@ -259,25 +265,43 @@ function sphereT(o: readonly number[], d: readonly number[], cx: number, cy: num
   return t >= 0 ? t : cc <= 0 ? 0 : null;
 }
 
-/** A car's rear row sits this far behind its front seats, m. */
-export const REAR_ROW = 0.72;
+/**
+ * A car seat's hip point from the driver's (seat 0): 1 is the front passenger (mirrored across the car), 2 the rear
+ * seat behind the driver and 3 the one behind the passenger, `rearRow` back (the cabin's, seats.ts).
+ */
+export function carSeatHip(driver: readonly [number, number, number], seat: number, rearRow: number): [number, number, number] {
+  const right = seat % 2 === 1;
+  return [right ? -driver[0] : driver[0], driver[1], seat >= 2 ? driver[2] + rearRow : driver[2]];
+}
 
 /**
- * A car seat's hip point from the driver's (seat 0, front left): 1 is the front passenger (mirrored across the car),
- * 2 and 3 the rear row's left and right (seats.ts).
+ * How much smaller than full size whoever sits in a seat of `c` is drawn: the client shrinks a body until the top of
+ * its head is a few centimetres under the headliner (seated-pose.ts `fitToRoof`), so the head and torso the server
+ * aims at are where they are drawn. 1 when the head clears.
  */
-export function carSeatHip(driver: readonly [number, number, number], seat: number): [number, number, number] {
-  const right = seat % 2 === 1;
-  return [right ? -driver[0] : driver[0], driver[1], seat >= 2 ? driver[2] + REAR_ROW : driver[2]];
+function seatedScale(c: CarCabin): number {
+  return Math.min(1, Math.max(0, (c.roof - HEAD_CLEARANCE - c.seat[1]) / SEATED_HEAD[1]));
+}
+
+/** The head's centre under the roof, at the lowest: its top (0.2 m over the centre) 4 cm under the headliner. */
+const HEAD_CLEARANCE = 0.24;
+
+/** Where the head of whoever sits in seat `seat` is, car frame: `SEATED_HEAD` over the hip, at the size it is drawn. */
+export function cabinHead(c: CarCabin, seat = 0): [number, number, number] {
+  const [sx, sy, sz] = seat ? carSeatHip(c.seat, seat, c.rearRow) : c.seat;
+  const k = seatedScale(c);
+  return [sx + SEATED_HEAD[0] * k, sy + SEATED_HEAD[1] * k, sz + SEATED_HEAD[2] * k];
 }
 
 /** The first point a ray (car frame) meets whoever sits in seat `seat` within [from, to]: head or torso. */
 export function occupantT(c: CarCabin, o: readonly number[], d: readonly number[], from: number, to: number, seat = 0): { t: number; head: boolean } | null {
-  const [sx, sy, sz] = seat ? carSeatHip(c.seat, seat) : c.seat;
-  const head = sphereT(o, d, sx + SEATED_HEAD[0], sy + SEATED_HEAD[1], sz + SEATED_HEAD[2], SEATED_HEAD_RADIUS);
+  const [sx, sy, sz] = seat ? carSeatHip(c.seat, seat, c.rearRow) : c.seat;
+  const k = seatedScale(c);
+  const [hx, hy, hz] = cabinHead(c, seat);
+  const head = sphereT(o, d, hx, hy, hz, SEATED_HEAD_RADIUS * k);
   let body: number | null = null;
   for (const [x, y, z] of SEATED_TORSO) {
-    const t = sphereT(o, d, sx + x, sy + y, sz + z, SEATED_TORSO_RADIUS);
+    const t = sphereT(o, d, sx + x * k, sy + y * k, sz + z * k, SEATED_TORSO_RADIUS * k);
     if (t !== null && (body === null || t < body)) body = t;
   }
   const best = head !== null && (body === null || head <= body) ? { t: head, head: true } : body !== null ? { t: body, head: false } : null;

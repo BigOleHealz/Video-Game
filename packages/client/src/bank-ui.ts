@@ -1,6 +1,4 @@
 import {
-  BANK_DOOR,
-  BANK_EXIT_PAD,
   BankActionCode,
   bankPrompt,
   inBankRoom,
@@ -32,13 +30,6 @@ const CODES: Record<BankPromptAction, number> = {
   grab: BankActionCode.Grab,
 };
 
-/** What the Use button does at the bank's doors, as a line for the player; null when it does nothing there. Pure, so it is unit-tested. */
-export function bankDoorPrompt(x: number, z: number, touch: boolean): string | null {
-  const key = touch ? 'Tap ENTER' : 'Press E';
-  if (inBankRoom(x, z)) return Math.hypot(x - BANK_EXIT_PAD.x, z - BANK_EXIT_PAD.z) <= BANK_EXIT_PAD.radius ? `${key} to leave the bank` : null;
-  return Math.hypot(x - BANK_DOOR.x, z - BANK_DOOR.z) <= BANK_DOOR.radius ? `${key} to enter Biscayne Mutual Bank` : null;
-}
-
 /** The line across the top while you are inside: what the jobs are doing. Pure, for tests. */
 export function bankStatus(s: BankStateMessage, tick: number): string {
   const bits: string[] = [];
@@ -55,7 +46,7 @@ export function bankStatus(s: BankStateMessage, tick: number): string {
 }
 
 /**
- * The bank's overlay: the door hint, the prompt where you stand with its buttons (E and G on a keyboard), the
+ * The bank's overlay: the prompt where you stand with its buttons (E and G on a keyboard), the
  * branch's status while inside, and your heist bag with the way to the nearest drop-off. Plain DOM; it only catches
  * taps on its own buttons. Everything goes out through `send` as a BankAction.
  */
@@ -101,10 +92,9 @@ export class BankUi {
   /** Each frame, with the local player's position (feet, or their car) and the estimated server tick. */
   frame(self: number, x: number, z: number, onFoot: boolean, tick: number): void {
     const s = this.state;
-    const door = onFoot ? bankDoorPrompt(x, z, this.touch) : null;
     this.current = s && onFoot ? bankPrompt(s, s.you, self, x, z, tick) : null;
     const p = this.current;
-    const text = p ? `${p.detail}` : (door ?? '');
+    const text = p ? p.detail : '';
     const key = `${text}|${p?.action ?? ''}|${p?.alt ?? ''}|${p?.item ?? ''}`;
     if (key !== this.shownKey) {
       this.shownKey = key;

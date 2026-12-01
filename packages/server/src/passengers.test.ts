@@ -4,7 +4,7 @@ import {
   aimRay,
   Buttons,
   carCabin,
-  carSeatHip,
+  cabinHead,
   fromCarFrame,
   toCarFrame,
   initPhysics,
@@ -94,8 +94,7 @@ function scene() {
   /** The head of whoever sits in `seat` of the car, in the world. */
   const headIn = (seat: number) => {
     const v = room.sim.vehicles.get(car.id)!;
-    const [x, y, z] = carSeatHip(carCabin(v).seat, seat);
-    return fromCarFrame(v, x + SEATED_HEAD[0], y + SEATED_HEAD[1], z + SEATED_HEAD[2]);
+    return fromCarFrame(v, ...cabinHead(carCabin(v), seat));
   };
   return { room, car, a, b, c, send, idle, getIn, stand, shoot, headIn };
 }
@@ -198,7 +197,8 @@ describe('shooting passengers', () => {
     const { room, b, c, getIn, stand, shoot, headIn } = scene();
     getIn(b.id, -1.6);
     getIn(c.id, 1.6);
-    stand(4.5, 0);
+    // A little aft, so the round from the shooter's shoulder runs through both heads.
+    stand(4.5, 0.6);
     // At the driver's head, from the passenger's side: the passenger's head is in the way.
     const [shot] = shoot(headIn(0));
     expect(shot!.target).toBe(c.id);

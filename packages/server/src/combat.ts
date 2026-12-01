@@ -82,6 +82,7 @@ import {
   type Target,
   aimHeight,
   stanceBusy,
+  onLedge,
   pelletRays,
   roundDamage,
   carCabin,
@@ -112,6 +113,7 @@ import {
   EXPLODE_TWIST,
   FLIPPED_FIRE_TICKS,
   offWheels,
+  tumbling,
   throwVehicle,
   tumbleBody,
   tumbleResting,
@@ -355,14 +357,14 @@ export class Combat {
     const slot = arms.driveBy ? DRIVE_BY_WEAPON : arms.weapon;
     const weapon = WEAPONS[slot]!;
     if (weapon.kind === 'melee') {
-      if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || stanceBusy(p) || arms.swing || tick < arms.nextShot) return;
+      if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || stanceBusy(p) || onLedge(p) || arms.swing || tick < arms.nextShot) return;
       arms.nextShot = tick + weapon.interval;
       arms.swing = { at: tick + (weapon.windup ?? 0), lag: tick - this.viewTick(input, tick) };
       if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'swing', target: 0 });
       return;
     }
     if (input.buttons & Buttons.Reload && !arms.reloadUntil && arms.ammo[slot]! < weapon.magazine) this.reload(arms, slot, tick);
-    if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || arms.reloadUntil || tick < arms.nextShot) return;
+    if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || onLedge(p) || arms.reloadUntil || tick < arms.nextShot) return;
     if (weapon.kind === 'launcher') {
       // Not from a car or in the water.
       if (seat || inWater(p)) return;
@@ -829,6 +831,12 @@ export class Combat {
       if (air) this.aircraft!.damage(air.id, BLAST_VEHICLE_DAMAGE, tick, r.shooter);
       // A shell slams into what it hits before it bursts.
       if (r.kind === RocketKind.Shell && !air && !person && wall?.vehicle !== undefined) this.damageVehicle(wall.vehicle, SHELL_HIT_DAMAGE, tick, this.sim.players.has(r.shooter) ? r.shooter : 0, 'shell');
+      // A rocket straight into an ordinary car: it takes the full blast whatever part it struck, so it goes up with the
+      // rocket. (Armour keeps its own count of rockets: armor.ts.)
+      else if (r.kind !== RocketKind.Shell && !air && wall?.vehicle !== undefined && reach >= wall.t - 1e-6) {
+        const v = this.sim.vehicles.get(wall.vehicle);
+        if (v && armorFactor(v, 'blast') === 1) this.damageVehicle(v.id, BLAST_VEHICLE_DAMAGE, tick, this.sim.players.has(r.shooter) ? r.shooter : 0, 'blast');
+      }
       this.burst(r, tick, { x: from.x + r.dx * back, y: from.y + r.dy * back, z: from.z + r.dz * back });
     }
   }
@@ -1092,6 +1100,7 @@ export class Combat {
     }
     this.birds?.alarm(x, z, tick);
     this.peds?.alarm(x, z, BLAST_RADIUS * 5, tick);
+    const blownUp: VehicleState[] = [];
     for (const v of this.sim.vehicles.values()) {
       if (v.id === source) continue;
       const d = Math.hypot(v.x - x, v.y + BLAST_HEIGHT - y, v.z - z);
@@ -1108,11 +1117,16 @@ export class Combat {
         dentVehicle(v, x - v.x, z - v.z, dent);
         dentRoof(v, dent * DENT_BLAST_ROOF);
       }
-      // A car already burning goes up straight after: chain reactions.
-      const at = this.burning.get(v.id);
-      if (at !== undefined) this.burning.set(v.id, Math.min(at, tick + CHAIN_DELAY_TICKS));
       this.shove(v, x, y, z, d);
+      const at = this.burning.get(v.id);
+      if (at === undefined) continue;
+      // Set alight (or caught burning) by a rocket, a grenade or a falling aircraft: it goes up now, in the throw this
+      // blast gave it, not a moment later in the air. A car's own blast sets the next one off a little later, so a row
+      // of cars ripples (chain reactions).
+      if (source) this.burning.set(v.id, Math.min(at, tick + CHAIN_DELAY_TICKS));
+      else blownUp.push(v);
     }
+    for (const v of blownUp) if (!v.wrecked) this.explode(v, tick);
     this.sim.blastProps(x, z, BLAST_RADIUS * BLAST_PROP_FRACTION, PROP_BLAST_SPEED);
     const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS);
     if (chunks.length) this.sim.breakChunks(chunks);
@@ -1134,10 +1148,16 @@ export class Combat {
     if (corpse) this.dropCorpse(v.corpse!, corpse, true);
     v.health = 0;
     if (hasGlass(v)) v.glass = ALL_SHATTERED;
-    stopVehicle(v);
     v.driver = 0;
-    // The tank throws it off its wheels as it goes up, and it comes down a wreck.
-    this.tankThrow(v, tick);
+    if (tumbling(v) || v.vy !== undefined) {
+      // Already flying (thrown by the blast that set it off, or by an earlier one): it carries on along its throw. A
+      // second kick here, from level, turned every thrown car's tail up so it came down on its grille.
+      v.steer = 0;
+    } else {
+      // The tank throws it off its wheels as it goes up, and it comes down a wreck.
+      stopVehicle(v);
+      this.tankThrow(v, tick);
+    }
     this.blast(v.x, v.y + BLAST_HEIGHT, v.z, tick, v.id, attacker);
   }
 
