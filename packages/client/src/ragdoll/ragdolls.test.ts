@@ -378,7 +378,10 @@ describe('chooseImpact', () => {
     expect(chooseImpact(me, 10, [shot], [{ tick: 9, x: 2, y: 0.7, z: 0 }], [car]).kind).toBe('blast');
     expect(chooseImpact(me, 10, [shot], [{ tick: 9, x: 20, y: 0.7, z: 0 }], [car]).kind).toBe('car');
     expect(chooseImpact(me, 10, [shot], [], [{ ...car, speed: 1 }])).toMatchObject({ kind: 'shot', dz: -1 });
-    expect(chooseImpact(me, 60, [shot], [], []).kind).toBe('none');
+    // Regression: on a slow frame the death is drawn a second or two after the round that caused it arrived; the
+    // body still takes that round's push. Long after, it doesn't.
+    expect(chooseImpact(me, 70, [shot], [], [])).toMatchObject({ kind: 'shot' });
+    expect(chooseImpact(me, 120, [shot], [], []).kind).toBe('none');
     expect(chooseImpact({ ...me, id: 6 }, 10, [shot], [], []).kind).toBe('none');
   });
 

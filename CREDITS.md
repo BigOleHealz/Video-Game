@@ -438,8 +438,6 @@ Every recording in this folder comes from [Freesound](https://freesound.org) and
 | [Heavy Machine Gun (](https://freesound.org/people/FilmmakersManual/sounds/522441/) | FilmmakersManual |
 | [MiniGun Shooting (Awesome Sound)](https://freesound.org/people/Steelskull/sounds/153492/) | Steelskull |
 | [rpg launcher  three shots](https://freesound.org/people/klangfabrik/sounds/249298/) | klangfabrik |
-| [BGM 71 TOW Missile Launch 1 (less echo)](https://freesound.org/people/qubodup/sounds/67542/) | qubodup |
-| [Launching/Shooting Propelled Grenade](https://freesound.org/people/qubodup/sounds/162361/) | qubodup |
 
 The rocket motor's flight loop (`weapons/rocket-1`) is not a recording: it is synthesized by `tools/audio/rocket-loop.py` (filtered noise, motor crackle and flutter) and released under CC0 like the rest.
 
@@ -1238,6 +1236,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's perimeter watchtowers, scaled in the client to 9 m. Textures resized to 1024 px with gltf-transform.
 
+## military/humvee-m998
+
+"HMMWV M998A1 (soft top)" by 42manako
+https://sketchfab.com/3d-models/hmmwv-m998a1-soft-top-ffbc4b053628413fb84acf5b89595d96
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The military base's drivable Humvees, 4.93 m long, with the wheels cut out into their own nodes so they turn and steer.
+
 ## military/guard-booth
 
 "Guard Booth with interior" by castleonsandYT
@@ -1246,6 +1253,78 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's checkpoint booth, at its real size (2.7 m). Textures resized to 512 px with gltf-transform.
+
+## Reef scans (assets/models/reef)
+
+### reef/barrel-sponge
+
+"Giant Barrel Sponge" by Patric
+https://sketchfab.com/3d-models/giant-barrel-sponge-14302a1d886d415c926476185dc64c85
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A giant barrel sponge on its patch of reef rock. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).
+
+### reef/boulder-star
+
+"Boulder Star Coral / Orbicella franksi" by Patric
+https://sketchfab.com/3d-models/boulder-star-coral-orbicella-franksi-2487c41810fa418595d1331c13aeda85
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A boulder star coral head. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).
+
+### reef/brain-coral
+
+"Photorealistic Brain Coral" by Patric
+https://sketchfab.com/3d-models/photorealistic-brain-coral-b474815522af41cdb609899d6e520fac
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A brain coral on its rock. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).
+
+### reef/elkhorn
+
+"Elkhorn Coral / Acropora palmata" by Patric
+https://sketchfab.com/3d-models/elkhorn-coral-acropora-palmata-ce0fdf05ab8c4a0e94015cf3798cbc45
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+An elkhorn coral stand. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).
+
+### reef/lobed-star
+
+"Lobed Star Coral / Orbicella annularis" by Patric
+https://sketchfab.com/3d-models/lobed-star-coral-orbicella-annularis-c0cd7232d2d94ffe994fdc2850625fc2
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A lobed star coral head. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).
+
+### reef/wooden-wreck
+
+"Shipwreck" by alban
+https://sketchfab.com/3d-models/shipwreck-92b6b5db46fb4c2e91803594423cd18b
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The wooden wreck east of the reefs. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).
+## props/garden/rose-cards
+
+"Rose bush" (Sketchfab model 3f97dc47b0fd4b1382f169d2f1d3b309)
+https://sketchfab.com/3d-models/rose-bush-3f97dc47b0fd4b1382f169d2f1d3b309
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Only this model's textures are used: the photographed rose blossom and the four-sprig rose leaf atlas, on two unit quads so the asset pipeline compresses them (tools/assets/src/make-garden-cards.ts). The casino garden draws them as instanced blossom and leaf cards on its rose shrubs (packages/client/src/foliage.ts). 512 px textures.
+
+## materials/boxwood
+
+"Low poly Bush (Buxus)" by arekusandoru.kurobe
+https://sketchfab.com/3d-models/low-poly-bush-buxus-d3383bb111bc49d6a9d6cfe810e3058b
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+A 512 px seamless crop of the model's baked leaf maps (colour, normal, roughness), drawn dark under the leaf cards of the casino hedges and topiary (packages/client/src/foliage.ts).
+
 
 ## props/park/monstera
 
