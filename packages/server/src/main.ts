@@ -14,6 +14,9 @@ const marine = process.env.MARINE !== '0';
 const drawbridges = process.env.BRIDGES !== '0';
 const startingCash = Number(process.env.STARTING_CASH ?? 0) || 0;
 const startingHeat = Number(process.env.STARTING_HEAT ?? 0) || 0;
+// Police are in the world unless POLICE=0 (patrol cars, officers on the beat), but each player starts with them off and switches them on
+// with P or the settings menu. POLICE_ON=1 starts everyone with them on (STARTING_HEAT implies it: the e2e specs that hold a star).
+const policeOn = process.env.POLICE_ON ? process.env.POLICE_ON === '1' : startingHeat > 0;
 // SPAWN=x,z[,yaw] starts players somewhere else (an e2e server that begins on the basketball court).
 const [sx, sz, syaw] = (process.env.SPAWN ?? '').split(',').map(Number);
 // CAR_AT=x,z,yaw parks one more car there (an e2e server that needs a car somewhere the layout has none).
@@ -31,7 +34,7 @@ const roomCapacity = positive(process.env.ROOM_CAPACITY);
 const maxRooms = positive(process.env.MAX_ROOMS);
 const roomName = process.env.ROOM_NAME || undefined;
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, startingCash, startingHeat, casinoSeed, spawn, carAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

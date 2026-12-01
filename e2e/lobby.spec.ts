@@ -39,9 +39,11 @@ test('the home screen lists rooms, Play joins one, and the menu leaves for home 
   // Leave: the world is torn down (no canvas, no debug hook) and the home screen is back, on the same page.
   await page.evaluate(() => { (window as unknown as { marker: number }).marker = 7; });
   await page.locator('.rb button').click();
+  await page.locator('.sm-leave').click();
   await expect(page.locator('.home-play')).toBeVisible();
   expect(await page.locator('canvas').count()).toBe(0);
   expect(await page.locator('.rb').count()).toBe(0);
+  expect(await page.locator('.sm').count()).toBe(0);
   expect(await debug(page)).toBeNull();
   expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(7);
 
@@ -123,6 +125,7 @@ test('picking Zombie Survival on the home screen joins a zombie room, where the 
   await expect(page.locator('.zb')).toContainText(/Zombies in \d+|Wave \d+/, { timeout: 15_000 });
   // Back home, the pick is remembered.
   await page.locator('.rb button').click();
+  await page.locator('.sm-leave').click();
   await expect(page.locator('.home-play')).toHaveText('Play Zombie Survival');
   expect(errors).toEqual([]);
 });

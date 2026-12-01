@@ -231,3 +231,52 @@ describe('police', () => {
     expect(KNOCKDOWN_TICKS).toBeGreaterThan(0);
   });
 });
+
+describe('police off (a player starts with the police against them off)', () => {
+  const quiet = () => {
+    const room = new Room(MAINLAND, { police: true, policeOn: false, cruisers: false, peds: 22 });
+    const a = room.addPlayer();
+    const ped = room.peds.spawn(room.peds.nodes[0]!.id, true);
+    return { room, a, ped };
+  };
+
+  it('crimes bring no star and no officer, however loud', () => {
+    const { room, a, ped } = quiet();
+    expect(room.police.view(a.id, room.tick).phase).toBe('off');
+    room.combat.hurt(ped, 999, room.tick, a.id);
+    room.police.record(a.id, 'officer', room.tick);
+    room.police.report(a.id, 0, 0, room.tick);
+    run(room, 30 * 20);
+    expect(room.police.view(a.id, room.tick)).toEqual({ stars: 0, phase: 'off', escape: 0 });
+    expect(room.police.officers.size).toBe(0);
+  });
+
+  it('P turns them on for that player, and off again', () => {
+    const { room, a } = quiet();
+    room.receiveInputs(a.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Police }]);
+    room.step();
+    expect(room.police.view(a.id, room.tick).phase).toBe('clear');
+    room.receiveInputs(a.id, [{ seq: 2, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Police }]);
+    room.step();
+    expect(room.police.view(a.id, room.tick).phase).toBe('off');
+  });
+
+  it("one player's switch leaves the other's alone", () => {
+    const { room, a } = quiet();
+    const b = room.addPlayer();
+    room.receiveInputs(a.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Police }]);
+    room.step();
+    room.police.record(a.id, 'defeat', room.tick);
+    room.police.record(b.id, 'defeat', room.tick);
+    expect(room.police.view(a.id, room.tick).stars).toBeGreaterThan(0);
+    expect(room.police.view(b.id, room.tick).stars).toBe(0);
+  });
+
+  it('officers still walk the sidewalks as people, and a room without police has none', () => {
+    const { room } = quiet();
+    const beat = (r: Room) => r.peds.snapshot().filter((p) => p.look >= POLICE_LOOK);
+    expect(beat(room).length).toBeGreaterThan(0);
+    for (const o of beat(room)) expect(o.id).toBeLessThan(0xf000);
+    expect(beat(new Room(MAINLAND, { police: false, peds: 22 })).length).toBe(0);
+  });
+});
