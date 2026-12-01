@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { releaseClone } from './release';
 import { AIM_HEIGHT, aimHeight, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, type Hostages, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TELLERS, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
@@ -525,6 +526,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
 
   /** Avatars by player id. Built from the scanned model when the asset build exists, otherwise a dev-only capsule. */
   const avatars = new Map<number, THREE.Object3D>();
+  /** Player bodies dropped and released so far (tests). */
+  let avatarsReleased = 0;
   /** Drawn headings, eased so a body turning to the aim (or back) never snaps round in one frame. */
   const bodyTurn = new BodyTurn();
   // Guns in hand. The muzzle-flash light costs a light in every lit shader, so Low goes without it.
@@ -597,6 +600,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     weapons.remove(id);
     scubaView.remove(id);
     wetness.remove(id);
+    // The rig is a clone of the shared player model: without this the renderer kept every player who ever left (and
+    // our own old body after a frozen page came back as a new player), skeleton and all.
+    releaseClone(avatar);
+    avatarsReleased++;
   };
 
   /**
@@ -1432,6 +1439,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
 
   const debug = {
     get playerId() { return playerId; },
+    /** Player bodies dropped and handed back to the renderer so far: a player who left, or our own old body after the grace ran out. */
+    get avatarsReleased() { return avatarsReleased; },
     /** Hides cars, drivers and people (see {@link trafficWorst}). */
     set hideTraffic(on: boolean) { hideTraffic = on; },
     /** Drops every drawn person and the drivers' spare bodies while on (see holdPeople above). */
