@@ -1489,6 +1489,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get bankPrompt() { return bankUi.prompting; },
     get bankDial() { return bankUi.dialing; },
     bankAction: (action: number, item = 0) => connection.sendBank(action, item),
+    /** For screenshots: draws the bank as if the server sent this (the vault open, say), until the next real update. */
+    showBank: (patch: Partial<BankStateMessage>) => { if (bank) bankView?.show({ ...bank, ...patch }); },
     get heistBags() { return heistBags.count; },
     /** The market as the server last sent it (counters, your goods), the counter panel where we stand, the reply on screen, and its buttons. */
     get market() { return marketUi.latest; },

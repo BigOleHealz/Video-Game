@@ -13,6 +13,7 @@ import {
   BULLION_TABLE,
   CART,
   DEPOSIT_DEPTH,
+  VAULT_BORE,
   VAULT_CARTS,
   GROUND_TOP,
   HALL_CEILING,
@@ -58,6 +59,8 @@ const DOOR_RATE = 2.2;
 /** The vault door swings this fast (radians a second) and this far. */
 const VAULT_SWING_SPEED = 0.7;
 const VAULT_SWING = Math.PI * 0.62;
+/** The steel collar round the vault bore, on the hall face: half its width and its top. */
+const COLLAR = { half: VAULT_DOOR_RADIUS + 0.35, top: VAULT_DOOR.y + VAULT_DOOR_RADIUS + 0.45 } as const;
 
 const { west: W, east: E, north: N, south: S } = BANK;
 const T = BANK_WALL;
@@ -521,11 +524,15 @@ function buildInterior(assets: AssetLibrary | null, opts: { lights: number; text
   const velvet = mats.surface('velvet', 0x5a1420, { color: 0x9a2030, roughness: 0.6, normalScale: 0.6 });
   const steel = mats.plain(0x8e959c, { roughness: 0.3, metalness: 1 });
   const steelDark = mats.plain(0x4a5056, { roughness: 0.35, metalness: 0.9 });
-  const steelFace = mats.plain(0x3e4348, { roughness: 0.42, metalness: 1 });
+  // Machined steel for the bore and the door: half metal, so the room's lights read on it rather than only the sky.
+  const machined = mats.plain(0x737a81, { roughness: 0.34, metalness: 0.7 });
+  const collarSteel = mats.plain(0x575d63, { roughness: 0.4, metalness: 0.7 });
+  const chrome = mats.plain(0xaab1b8, { roughness: 0.16, metalness: 0.9 });
   const carpet = mats.surface('carpet', 0x24303a, { color: 0x3a4c5c, roughness: 0.95, reliefOnly: true });
   const cash = mats.plain(0x5f7f52, { roughness: 0.85 });
   const band = mats.plain(0xe8e0c8, { roughness: 0.7 });
-  const bullion = mats.plain(0xffc23a, { roughness: 0.16, metalness: 1, emissive: 0x6a4200, emissiveIntensity: 0.5 });
+  // Deep yellow gold: the indoor sky reflection washes a full metal out to cream, so it's partly lit by its own glow.
+  const bullion = mats.plain(0xd99a12, { roughness: 0.22, metalness: 0.75, emissive: 0x8a5200, emissiveIntensity: 0.55 });
   const screen = mats.plain(0x0c1418, { roughness: 0.2, emissive: 0x2c5868, emissiveIntensity: 0.7 });
   const panelLight = mats.plain(0xeef4ff, { roughness: 0.5, emissive: 0xe4eeff, emissiveIntensity: 1.6 });
   const b = new MergeBuilder();
@@ -616,7 +623,7 @@ function buildInterior(assets: AssetLibrary | null, opts: { lights: number; text
     wainscot(false, mx, 1, z0, z1);
     wainscot(true, N + T, 1, mx, E - T);
   }
-  wainscot(true, vaultFace, 1, W + T, VAULT_EAST_X - VAULT_WALL / 2, [[VAULT_DOOR.x - VAULT_DOOR_RADIUS - 0.2, VAULT_DOOR.x + VAULT_DOOR_RADIUS + 0.2]]);
+  wainscot(true, vaultFace, 1, W + T, VAULT_EAST_X - VAULT_WALL / 2, [[VAULT_DOOR.x - COLLAR.half - 0.05, VAULT_DOOR.x + COLLAR.half + 0.05]]);
   // The bulkhead over the back rooms' front facing the hall: walnut with a gold frame, the bank's name and a clock.
   const bz = backFace + 0.03;
   b.slab(walnut, E - T - VAULT_EAST_X - 0.25, ROOM_CEILING, HALL_CEILING, 0.05, (VAULT_EAST_X + 0.25 + E - T) / 2, bz);
@@ -746,15 +753,33 @@ function buildInterior(assets: AssetLibrary | null, opts: { lights: number; text
     void z;
   }
 
-  // The vault face: brushed steel round the doorway, a heavy steel ring frame, the hinge block.
+  // The vault face: a machined steel collar round the round bore (the doorway you see into the vault through), a
+  // brass cap rail over it. The collar runs right through the wall, so its bore reads as half a metre of steel.
   const vz = vaultFace;
-  b.slab(steelFace, VAULT_DOOR_RADIUS * 2 + 0.7, 0, VAULT_DOOR.y + VAULT_DOOR_RADIUS + 0.45, 0.04, VAULT_DOOR.x, vz + 0.02);
-  b.slab(brass, VAULT_DOOR_RADIUS * 2 + 0.8, VAULT_DOOR.y + VAULT_DOOR_RADIUS + 0.45, VAULT_DOOR.y + VAULT_DOOR_RADIUS + 0.55, 0.08, VAULT_DOOR.x, vz + 0.04);
-  // Inside, the vault is lined with steel: the door wall either side of the doorway and over it.
   const vin = VAULT.south - 0.02;
-  b.slab(steelDark, VAULT_DOOR.x - VAULT_DOOR.halfWidth - VAULT.west, 0, VAULT_CEILING, 0.04, (VAULT.west + VAULT_DOOR.x - VAULT_DOOR.halfWidth) / 2, vin);
-  b.slab(steelDark, VAULT.east - VAULT_DOOR.x - VAULT_DOOR.halfWidth, 0, VAULT_CEILING, 0.04, (VAULT.east + VAULT_DOOR.x + VAULT_DOOR.halfWidth) / 2, vin);
-  b.slab(steelDark, VAULT_DOOR.halfWidth * 2, VAULT_DOOR.height, VAULT_CEILING, 0.04, VAULT_DOOR.x, vin);
+  {
+    const r = VAULT_BORE.radius;
+    const foot = Math.sqrt(r * r - VAULT_DOOR.y * VAULT_DOOR.y);
+    const a0 = Math.atan2(-VAULT_DOOR.y, foot);
+    const shape = new THREE.Shape();
+    shape.moveTo(-COLLAR.half, 0);
+    shape.lineTo(-COLLAR.half, COLLAR.top);
+    shape.lineTo(COLLAR.half, COLLAR.top);
+    shape.lineTo(COLLAR.half, 0);
+    shape.lineTo(foot, 0);
+    shape.absarc(0, VAULT_DOOR.y, r, a0, Math.PI - a0, false);
+    shape.lineTo(-COLLAR.half, 0);
+    const back = vin - 0.03;
+    const collar = new THREE.ExtrudeGeometry(shape, { depth: vz + 0.04 - back, bevelEnabled: false, curveSegments: 40 });
+    b.add(collarSteel, collar, VAULT_DOOR.x, 0, back);
+    // The sill: a steel threshold plate through the bore, flush with both floors.
+    b.slab(steelDark, foot * 2, 0, 0.036, vz + 0.06 - back, VAULT_DOOR.x, (vz + 0.06 + back) / 2);
+  }
+  b.slab(brass, COLLAR.half * 2 + 0.1, COLLAR.top, COLLAR.top + 0.1, 0.08, VAULT_DOOR.x, vz + 0.04);
+  // Inside, the vault is lined with steel: the door wall either side of the collar and over it, and the side walls.
+  b.slab(steelDark, VAULT_DOOR.x - COLLAR.half - VAULT.west, 0, VAULT_CEILING, 0.04, (VAULT.west + VAULT_DOOR.x - COLLAR.half) / 2, vin);
+  b.slab(steelDark, VAULT.east - VAULT_DOOR.x - COLLAR.half, 0, VAULT_CEILING, 0.04, (VAULT.east + VAULT_DOOR.x + COLLAR.half) / 2, vin);
+  b.slab(steelDark, COLLAR.half * 2, COLLAR.top, VAULT_CEILING, 0.04, VAULT_DOOR.x, vin);
   b.slab(steelDark, 0.04, 0, VAULT_CEILING, VAULT.south - VAULT.north, VAULT.west + 0.02, (VAULT.north + VAULT.south) / 2);
   b.slab(steelDark, 0.04, 0, VAULT_CEILING, VAULT.south - VAULT.north, VAULT.east - 0.02, (VAULT.north + VAULT.south) / 2);
   // The cash carts: stainless frames on castors, two shelves; the bullion table: walnut on brass legs, velvet top.
@@ -783,7 +808,8 @@ function buildInterior(assets: AssetLibrary | null, opts: { lights: number; text
     if (y < 0.03) continue;
     b.add(steel, g, VAULT_DOOR.x - Math.sin(a) * (VAULT_DOOR_RADIUS + 0.1), y, vz + 0.1);
   }
-  b.slab(steel, 0.3, 0.1, 2.3, 0.3, VAULT_DOOR.x + VAULT_DOOR_RADIUS + 0.25, vz + 0.17);
+  // The hinge block the door's barrel turns against.
+  b.slab(steel, 0.2, 0.1, 2.3, 0.3, VAULT_DOOR.x + VAULT_DOOR_RADIUS + 0.34, vz + 0.17);
 
   // The vault: deposit-box walls of brass doors in a dark steel grid (instanced below), the bullion table's velvet top.
   b.slab(velvet, BULLION_TABLE.hx * 2 - 0.04, BULLION_TABLE.height, BULLION_TABLE.height + 0.01, BULLION_TABLE.hz * 2 - 0.04, BULLION_TABLE.x, BULLION_TABLE.z);
@@ -861,54 +887,64 @@ function buildInterior(assets: AssetLibrary | null, opts: { lights: number; text
     group.add(knobs);
   }
 
-  // The round vault door, hinged on its east edge: a stainless disc with a stepped face, a ring of locking bolts round
-  // its rim, a three-spoke wheel and a dial. It swings out into the teller line.
+  // The round vault door, hinged on its east edge. A real one is a stepped steel plug: the rear plug fits the bore,
+  // ringed with chrome locking bolts; the body is a thick disc with a chamfered, machined face, a five-spoke wheel and
+  // a combination dial; the vault side shows the boltwork (linkage bars from a centre cam to each bolt) and a time-lock
+  // box. A barrel hinge on two arms carries it. It merges per material and swings out into the teller line.
   const vaultDoor = new THREE.Group();
   vaultDoor.name = 'bank:vault-door';
   const hingeX = VAULT_DOOR.x + VAULT_DOOR_RADIUS + 0.12;
   vaultDoor.position.set(hingeX, 0, vz + 0.12);
   group.add(vaultDoor);
-  const disc = (r: number, depth: number, z: number, mat: THREE.Material) => {
-    const g = metreCylinder(r, r, depth, 64).rotateX(Math.PI / 2);
-    geometries.push(g);
-    const mesh = new THREE.Mesh(g, mat);
-    mesh.position.set(-(VAULT_DOOR_RADIUS + 0.12), VAULT_DOOR.y, z);
-    vaultDoor.add(mesh);
-    return mesh;
-  };
-  disc(VAULT_DOOR_RADIUS, 0.5, 0.05, steel);
-  disc(VAULT_DOOR_RADIUS * 0.82, 0.08, 0.34, steel);
-  disc(VAULT_DOOR_RADIUS * 0.62, 0.06, 0.4, steelDark);
   {
-    const boltGeo = metreCylinder(0.06, 0.06, 0.16, 10).rotateX(Math.PI / 2);
-    geometries.push(boltGeo);
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      const bolt = new THREE.Mesh(boltGeo, gold);
-      bolt.position.set(-(VAULT_DOOR_RADIUS + 0.12) + Math.cos(a) * VAULT_DOOR_RADIUS * 0.92, VAULT_DOOR.y + Math.sin(a) * VAULT_DOOR_RADIUS * 0.92, 0.32);
-      vaultDoor.add(bolt);
+    const d = new MergeBuilder();
+    const cx: number = -(VAULT_DOOR_RADIUS + 0.12);
+    const cy: number = VAULT_DOOR.y;
+    /** A disc facing +Z from z0 to z1; r1 is its radius at z1 (a cone for chamfers). */
+    const disc = (mat: THREE.Material, r0: number, z0: number, z1: number, r1 = r0, x = cx, y = cy, segments = 64) =>
+      d.add(mat, metreCylinder(r1, r0, z1 - z0, segments).rotateX(Math.PI / 2), x, y, (z0 + z1) / 2);
+    const ring = (mat: THREE.Material, r: number, tube: number, z: number, x = cx, y = cy) => d.add(mat, new THREE.TorusGeometry(r, tube, 6, 64), x, y, z);
+    // Rear plug, turned with shallow grooves, and the step where it meets the body.
+    disc(machined, 1.15, -0.62, -0.06);
+    for (const z of [-0.52, -0.42, -0.32, -0.22, -0.12]) disc(steelDark, 1.156, z - 0.006, z + 0.006);
+    disc(machined, 1.2, -0.08, -0.04);
+    // Body and machined front face.
+    disc(machined, 1.24, -0.06, 0.26);
+    disc(machined, 1.24, 0.26, 0.34, 1.08);
+    disc(chrome, 1.08, 0.34, 0.355);
+    for (const r of [1.0, 0.86, 0.72]) ring(steelDark, r, 0.008, 0.358);
+    disc(machined, 0.52, 0.355, 0.41, 0.46);
+    disc(steelDark, 0.46, 0.41, 0.42);
+    // The wheel: a hub and five chrome spokes with ball grips.
+    disc(chrome, 0.11, 0.42, 0.62, 0.11, cx, cy, 24);
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * Math.PI * 2 + Math.PI / 2;
+      const spoke = metreCylinder(0.022, 0.022, 0.5, 10).rotateZ(a - Math.PI / 2);
+      d.add(chrome, spoke, cx + Math.cos(a) * 0.3, cy + Math.sin(a) * 0.3, 0.56);
+      d.add(chrome, new THREE.SphereGeometry(0.045, 12, 8), cx + Math.cos(a) * 0.56, cy + Math.sin(a) * 0.56, 0.56);
     }
-    const wheelGeo = new THREE.TorusGeometry(0.42, 0.035, 10, 40);
-    geometries.push(wheelGeo);
-    const wheel = new THREE.Mesh(wheelGeo, gold);
-    wheel.position.set(-(VAULT_DOOR_RADIUS + 0.12), VAULT_DOOR.y, 0.6);
-    vaultDoor.add(wheel);
-    const spokeGeo = metreBox(0.035, 0.84, 0.035);
-    geometries.push(spokeGeo);
-    for (let i = 0; i < 3; i++) {
-      const spoke = new THREE.Mesh(spokeGeo, gold);
-      spoke.position.copy(wheel.position);
-      spoke.rotation.z = (i * Math.PI) / 3;
-      vaultDoor.add(spoke);
+    // The combination dial and its brass nameplate.
+    disc(chrome, 0.17, 0.36, 0.38, 0.17, cx + 0.7, cy + 0.48, 32);
+    disc(blackMarble, 0.14, 0.38, 0.43, 0.13, cx + 0.7, cy + 0.48, 32);
+    d.slab(brass, 0.56, cy - 0.82, cy - 0.7, 0.02, cx, 0.35);
+    // Locking bolts round the plug, and the boltwork on the vault side.
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      const bolt = metreCylinder(0.05, 0.05, 0.22, 14).rotateZ(a - Math.PI / 2);
+      d.add(chrome, bolt, cx + Math.cos(a) * 1.21, cy + Math.sin(a) * 1.21, -0.36);
+      d.add(steelDark, metreBox(0.1, 0.16, 0.08).rotateZ(a - Math.PI / 2), cx + Math.cos(a) * 1.0, cy + Math.sin(a) * 1.0, -0.66);
+      if (k % 2 === 0) d.add(steel, metreBox(0.05, 0.82, 0.03).rotateZ(a - Math.PI / 2), cx + Math.cos(a) * 0.55, cy + Math.sin(a) * 0.55, -0.645);
     }
-    const hubGeo = metreCylinder(0.09, 0.09, 0.18, 20).rotateX(Math.PI / 2);
-    geometries.push(hubGeo);
-    const hub = new THREE.Mesh(hubGeo, steel);
-    hub.position.copy(wheel.position);
-    vaultDoor.add(hub);
-    const dial = new THREE.Mesh(hubGeo, blackMarble);
-    dial.position.set(-(VAULT_DOOR_RADIUS + 0.12) + 0.55, VAULT_DOOR.y + 0.5, 0.45);
-    vaultDoor.add(dial);
+    disc(steel, 0.22, -0.7, -0.62);
+    disc(chrome, 0.08, -0.74, -0.7, 0.08, cx, cy, 20);
+    // The time lock: a brass-framed box with three clock movements.
+    d.slab(brass, 0.62, cy + 0.36, cy + 0.72, 0.1, cx, -0.67);
+    d.slab(steelDark, 0.56, cy + 0.39, cy + 0.69, 0.1, cx, -0.68);
+    for (const dx of [-0.18, 0, 0.18]) disc(chrome, 0.07, -0.745, -0.73, 0.07, cx + dx, cy + 0.54, 20);
+    // The barrel hinge on two arms.
+    d.add(steel, metreCylinder(0.11, 0.11, 2.1, 20), 0, cy + 0.05, 0.12);
+    for (const y of [cy - 0.65, cy + 0.75]) d.slab(machined, 0.3, y - 0.14, y + 0.14, 0.2, -0.13, 0.12);
+    geometries.push(...d.build(vaultDoor));
   }
 
   // The drill rig on its stand against the door, and the charge: a block with a blinking light.
@@ -970,7 +1006,10 @@ function buildInterior(assets: AssetLibrary | null, opts: { lights: number; text
   }
 
   // Lights: warm in the hall and teller line, cool in the vault, and the alarm's red strobe (on any tier).
-  for (const l of BANK_LAYOUT.lights.slice(0, Math.max(1, opts.lights + 1))) {
+  // The vault's own light is always lit (on every tier) so the open door shows the room behind it.
+  const vaultLight = BANK_LAYOUT.lights.find((l) => l.z < BACK_WALL_Z && l.x < VAULT_EAST_X)!;
+  const others = BANK_LAYOUT.lights.filter((l) => l !== vaultLight).slice(0, Math.max(1, opts.lights));
+  for (const l of [...others, vaultLight]) {
     const light = new THREE.PointLight(l.z < BACK_WALL_Z ? 0xe8f0ff : 0xffe2b8, 22, 14, 2);
     light.position.set(l.x, l.y, l.z);
     group.add(light);

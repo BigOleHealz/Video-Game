@@ -43,6 +43,13 @@ export const VAULT = { west: BANK.west + BANK_WALL, east: VAULT_EAST_X - VAULT_W
  */
 export const VAULT_DOOR = { x: -24, y: 1.0, z: BACK_WALL_Z, halfWidth: 0.65, height: 2.0 } as const;
 export const VAULT_DOOR_RADIUS = 1.25;
+/**
+ * The round bore through the vault wall that the door closes into: a machined steel collar (drawn by the client) with
+ * a circular opening of `radius` about the door's centre, its bottom cut off by the floor. The stone wall leaves the
+ * bore's bounding square open (`half` either side, up to `top`); colliders fill the square's corners round the
+ * walkable doorway, so the way in is still the VAULT_DOOR rectangle (which fits inside the circle).
+ */
+export const VAULT_BORE = { radius: 1.2, half: VAULT_DOOR_RADIUS, top: VAULT_DOOR.y + VAULT_DOOR_RADIUS } as const;
 
 /** The main doors on the avenue (east) face, and the staff door onto the alley (west face). */
 export const MAIN_DOOR = { z: -174.5, width: 2.4, height: 3.4 } as const;
