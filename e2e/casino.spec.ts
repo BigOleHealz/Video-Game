@@ -56,10 +56,12 @@ async function walkTo(page: Page, x: number, z: number, reach = 1, sprint = fals
   if (sprint) await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
   let tick = 0;
+  let last: unknown = null;
   await expect
     .poll(
       async () => {
         const s = (await game(page, (g) => g.self))!;
+        last = s;
         const d = Math.hypot(s.x - x, s.z - z);
         // Each poll waits on a frame, which takes a few hundred ms on a slow runner: at running pace (3.4 m/s) one poll
         // steps past a small reach and the player circles the point. Close in, walk (Alt) and step in taps.
@@ -77,7 +79,11 @@ async function walkTo(page: Page, x: number, z: number, reach = 1, sprint = fals
       },
       { timeout: 90_000, intervals: [100] },
     )
-    .toBeLessThan(reach);
+    .toBeLessThan(reach)
+    .catch(async (e: Error) => {
+      const c = await game(page, (g) => ({ inside: g.casino?.inside, room: g.casinoRoom })).catch(() => null);
+      throw new Error(`walkTo(${x}, ${z}) stuck at ${JSON.stringify(last)} casino ${JSON.stringify(c)}\n${e.message}`);
+    });
   await game(page, (g) => g.press('KeyW', false));
   await game(page, (g) => g.press('AltLeft', false));
   if (sprint) await game(page, (g) => g.press('ShiftLeft', false));
