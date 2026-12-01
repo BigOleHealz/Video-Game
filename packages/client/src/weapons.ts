@@ -4,6 +4,7 @@ import { Weapon, WEAPONS } from '@game/shared';
 import { batGeometry, rifleGeometry, SPEARGUN, speargunGeometry, swordGeometry } from './weapon-models';
 import { speargunPose } from './speargun';
 import { READY, swingPose } from './swing';
+import { releaseClone } from './release';
 
 /**
  * Guns in the avatars' hands. Each avatar gets a gun root in its own frame (forward -Z, right +X,
@@ -823,6 +824,7 @@ export class Weapons {
     const v = this.views.get(id);
     if (!v) return;
     v.avatar.remove(v.root);
+    releaseClone(v.root);
     this.views.delete(id);
   }
 

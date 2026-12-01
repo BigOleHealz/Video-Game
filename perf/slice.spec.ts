@@ -174,6 +174,21 @@ function gained(before: Record<string, string[]>, after: Record<string, string[]
   return out;
 }
 
+/**
+ * The JS heap with no people in memory. Each walker, driver or boat crew member is a full skinned rig (about a
+ * megabyte), and how many are near the camera at a given moment depends on where the server's crowd and traffic
+ * happen to be, so readings taken with people in view swung by several megabytes on the same commit (1.4 to 6.5 MB
+ * of "growth" across CI runs). Every person comes and goes many times during the laps, so a leak in creating or
+ * freeing them still shows here; only the live crowd at the moment of reading is left out.
+ */
+async function heapWithoutPeople(page: Page, cdp: CDPSession): Promise<number> {
+  await game(page, 'g.holdPeople = true');
+  await expect.poll(() => game<number>(page, 'return g.peopleHeld'), { timeout: 60_000 }).toBe(0);
+  const mb = await heapMb(cdp);
+  await game(page, 'g.holdPeople = false');
+  return mb;
+}
+
 async function heapMb(cdp: CDPSession): Promise<number> {
   await cdp.send('HeapProfiler.collectGarbage');
   const { usedSize } = (await cdp.send('Runtime.getHeapUsage')) as { usedSize: number };
@@ -317,7 +332,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // The street furniture loads once the first download is well over (eight seconds of play, which under SwiftShader
   // is many more on the clock); its geometry and textures land on the GPU with its first drawn frame. Count after that.
   await expect.poll(() => game<boolean>(page, 'return g.props.furnitureReady'), { timeout: 120_000 }).toBe(true);
-  const heapStart = await heapMb(cdp);
+  const heapStart = await heapWithoutPeople(page, cdp);
 
   // A bot on its own socket drives the Cheetah into the café while this page watches and walks.
   const crash = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'perf/crash.ts', ORIGIN.replace('http', 'ws') + '/ws', '60'], { stdio: 'pipe' });
@@ -346,12 +361,12 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   expect(await crashed, 'the crash bot hit the café').toBe(0);
   const before = await worstFrame(page, 300);
   const sceneBefore = await sceneResources(page);
-  const heapBefore = await heapMb(cdp);
+  const heapBefore = await heapWithoutPeople(page, cdp);
   await lap();
   await lap();
   const destroyed = await game<number>(page, 'return g.destroyed');
   const after = await worstFrame(page, 300);
-  const heapAfter = await heapMb(cdp);
+  const heapAfter = await heapWithoutPeople(page, cdp);
   const sceneGained = gained(sceneBefore, await sceneResources(page));
 
   // GPU resources are created on first use, so compare the end of lap 1 with the end of lap 3.
