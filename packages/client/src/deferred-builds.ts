@@ -18,10 +18,13 @@ export interface DeferredBuilds {
    * budget. For tests and perf checks that count what is on the GPU: a deferred mesh isn't drawn (or counted) until its
    * build is done, so a count taken while builds wait read a late first draw as growth (the memory checks after #424).
    */
-  hurry<T>(draw: () => Promise<T>): Promise<T>;
+  hurry: Hurry;
   /** Puts the renderer's synchronous builds back. */
   dispose(): void;
 }
+
+/** {@link DeferredBuilds.hurry}, for code that draws something once and needs it really drawn. */
+export type Hurry = <T>(draw: () => Promise<T>) => Promise<T>;
 
 /** Main-thread milliseconds a frame may spend on background shader builds before the rest waits for the next frame. */
 export const BUILD_BUDGET_MS = 4;
