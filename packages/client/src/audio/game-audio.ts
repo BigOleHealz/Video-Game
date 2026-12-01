@@ -84,6 +84,8 @@ export interface AudioFrame {
   listener: Listener;
   walkers: readonly Walker[];
   cars: readonly CarSound[];
+  /** Other things that burn like a car (aircraft): only their fire crackle is heard. */
+  aircraftFires?: readonly CarSound[];
   /** Id of the car the local player drives, 0 on foot. */
   driving: number;
   /** That car's predicted state, which is drawn instead of the snapshot's. */
@@ -601,7 +603,7 @@ export class GameAudio {
       this.play('step/concrete', s, PROFILES.step, { level: s.gain * 0.8, own });
     }
     this.engines?.update(frame.cars, frame.driving, frame.own, frame.listener, frame.dt);
-    this.fires?.update(frame.cars, frame.listener);
+    this.fires?.update(frame.aircraftFires?.length ? [...frame.cars, ...frame.aircraftFires] : frame.cars, frame.listener);
     this.rotors?.update(frame.helis ?? [], frame.listener);
     this.jets?.update(frame.jets ?? [], frame.listener);
     this.lockTone?.update(frame.lock ?? 0, !!frame.incoming, frame.dt);

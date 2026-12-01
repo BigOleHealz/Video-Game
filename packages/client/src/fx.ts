@@ -210,6 +210,29 @@ const WHEELS = [[-0.86, -1.21], [0.86, -1.21], [-0.86, 1.31], [0.86, 1.31]] as c
 /** Above this road speed (m/s) a rim on the tarmac throws sparks. */
 const SPARK_SPEED = 7;
 
+/** One aircraft for its fire and smoke: the body box's centre, which way it points, and the ground under it. */
+export interface AirFire {
+  id: number;
+  x: number;
+  /** The body box's centre height. */
+  y: number;
+  z: number;
+  yaw: number;
+  health: number;
+  wrecked: boolean;
+  /** Half its length (m), and how far aft of the centre its engines are (m). */
+  half: number;
+  engine: number;
+  /** The ground (or the sea) under it: no smoke below. */
+  ground: number;
+  /** A wreck still falling out of the sky: it streams a thick trail from its middle. */
+  falling?: boolean;
+}
+
+/** A burning aircraft wreck has flames for this long (s), then smoulders until AIR_WRECK_SMOKE. */
+export const AIR_WRECK_FIRE = 20;
+const AIR_WRECK_SMOKE = 45;
+
 /** The rear wheels' contact patches in the car's frame (x right, z back), m: where a burnout smokes. */
 const REAR_WHEELS = [[-0.86, 1.3], [0.86, 1.3]] as const;
 
@@ -251,6 +274,8 @@ export class Effects {
   private rng = createRng(1234);
   private emit = new Map<number, number>();
   private wreckAge = new Map<number, number>();
+  /** Flames owed to each burning aircraft (fractional, carried frame to frame). */
+  private airFlames = new Map<number, number>();
   private lastY = new Map<number, number>();
   private wet = new Map<number, number>();
   private tyreEmit = new Map<number, number>();
@@ -717,6 +742,78 @@ export class Effects {
   }
 
   /**
+   * Per frame for every military aircraft: grey smoke from its engines when hurt; on fire (shot down, burning before it
+   * goes up) a thick black trail with flames streaming off the engines; a wreck burns along its whole length, big and
+   * long (fuel and ammunition), then smoulders. Aircraft-sized versions of the car's fire: puffs several times larger
+   * and from more than one place, since a burning airframe is 15 m long. Nothing under the water.
+   */
+  aircraft(a: AirFire, dt: number): void {
+    if (a.y + 1 < WATER_LEVEL) {
+      this.wreckAge.delete(a.id);
+      return;
+    }
+    const burning = a.health <= 0 && !a.wrecked;
+    let age = 0;
+    if (a.wrecked) {
+      age = (this.wreckAge.get(a.id) ?? 0) + dt;
+      this.wreckAge.set(a.id, age);
+      if (age > AIR_WRECK_SMOKE) return;
+    } else this.wreckAge.delete(a.id);
+    if (!a.wrecked && a.health >= SMOKE_HEALTH) return;
+    const fx = -Math.sin(a.yaw);
+    const fz = -Math.cos(a.yaw);
+    const hurt = a.health <= 0 ? 1 : 1 - a.health / SMOKE_HEALTH;
+    const flames = burning || (a.wrecked && age < AIR_WRECK_FIRE);
+    // A wreck dies down as it burns out: full for the first part, then fewer, smaller flames.
+    const fade = a.wrecked ? Math.max(0.25, 1 - Math.max(0, age - AIR_WRECK_FIRE * 0.4) / (AIR_WRECK_FIRE * 0.6)) : 1;
+    // About as many puffs alive as a burning car's, each bigger (the pools are shared with every other fire).
+    const rate = (flames ? (a.falling ? 40 : a.wrecked ? 26 * fade : 36) : 4 + hurt * 10) * this.detail;
+    // Where: the engines while it flies; anywhere along the hull once it's a wreck (the middle while it falls).
+    const spot = (out: { x: number; z: number }): { x: number; z: number } => {
+      const along = a.wrecked ? (this.r() * 2 - 1) * a.half * (a.falling ? 0.35 : 0.75) : -a.engine;
+      out.x = a.x + fx * along + (this.r() - 0.5) * 1.4;
+      out.z = a.z + fz * along + (this.r() - 0.5) * 1.4;
+      return out;
+    };
+    const at = { x: 0, z: 0 };
+    let acc = (this.emit.get(a.id) ?? 0) + rate * dt;
+    while (acc >= 1) {
+      acc -= 1;
+      spot(at);
+      const dark = flames || hurt > 0.5;
+      const s = this.smoke.spawn();
+      // Left behind where it was let go: in the air the smoke streams out into a trail as the aircraft flies on.
+      Object.assign(s, {
+        x: at.x, y: a.y + (a.wrecked ? 0.4 : 0.6), z: at.z, vx: (this.r() - 0.5) * 0.8, vy: (a.wrecked ? 2.2 : 1) + this.r() * 1.2, vz: (this.r() - 0.5) * 0.8,
+        life: (a.wrecked ? 3.5 : 2.5) + this.r() * 2, s0: 1.6, s1: (flames ? 7.5 : 3.5) * (0.6 + 0.4 * fade) + hurt * 2.5, alpha: dark ? 0.8 : 0.5, lift: 0.5, drag: 0.45, spin: (this.r() - 0.5) * 0.6,
+        floor: a.ground + 0.3,
+      });
+      s.c0.set(dark ? 0x1f1c1a : 0x8a8781);
+      s.c1.set(dark ? 0x4f4b46 : 0xb4b0a8);
+    }
+    this.emit.set(a.id, acc);
+    if (!flames) {
+      this.airFlames.delete(a.id);
+      return;
+    }
+    // The flames: their own stream (not one per smoke puff), licking up off the engines or out of the whole hull.
+    let lick = (this.airFlames.get(a.id) ?? 0) + (a.falling ? 30 : a.wrecked ? 26 * fade : 26) * this.detail * dt;
+    while (lick >= 1) {
+      lick -= 1;
+      spot(at);
+      const f = this.fire.spawn();
+      Object.assign(f, {
+        x: at.x, y: a.y - (a.wrecked && !a.falling ? 0.6 : 0) + this.r() * 0.8, z: at.z, vx: (this.r() - 0.5) * 0.6, vy: 2.5 + this.r() * 2.5, vz: (this.r() - 0.5) * 0.6,
+        life: 0.6 + this.r() * 0.5, s0: (2 + this.r() * 1.2) * (0.5 + 0.5 * fade), s1: 0.6, alpha: 0.95, lift: 2, drag: 1, spin: (this.r() - 0.5) * 3,
+        floor: a.ground + 0.2,
+      });
+      f.c0.set(this.r() < 0.5 ? 0xffb347 : 0xff8a2a);
+      f.c1.set(0x6a1e05);
+    }
+    this.airFlames.set(a.id, lick);
+  }
+
+  /**
    * A car in the sea: white water thrown up as it ploughs through the shallows (more the faster it goes), a burst
    * as it goes in deep, and bubbles streaming up from it while it sinks.
    */
@@ -889,6 +986,7 @@ export class Effects {
     this.emit.delete(id);
     this.tyreEmit.delete(id);
     this.wreckAge.delete(id);
+    this.airFlames.delete(id);
     this.lastY.delete(id);
     this.wet.delete(id);
     this.wet.delete(-id - 1);
