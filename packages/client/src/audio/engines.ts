@@ -1,7 +1,7 @@
 import { Chain, type Bus } from './chain';
 import type { SoundBank } from './sound-bank';
 import { closingSpeed, dopplerFactor, PROFILES, placement, type Listener } from './spatial';
-import { boatSpec, isBoat, VehicleModel } from '@game/shared';
+import { boatSpec, isAircraft, isBoat, VehicleModel } from '@game/shared';
 import { boatEngine, engineState, jetskiEngine, jetskiRev, hullWash, tankEngine, trafficEngine, tyreLevel, type BoatEngine } from './vehicle-sound';
 
 export interface CarSound {
@@ -39,6 +39,14 @@ export function boatKind(model: number | undefined): BoatEngine {
   return 'outboard';
 }
 const BOAT_RECORDING: Record<BoatEngine, string> = { inboard: 'engine-inboard', jetski: 'jetski-run', outboard: 'engine-outboard' };
+
+/**
+ * Whether a vehicle gets an engine voice here (a car's or a boat's engine, and tyres): aircraft never do, they have
+ * their own rotor and turbine sounds (rotors.ts, jets.ts). Pure, for tests.
+ */
+export function hasEngineVoice(c: Pick<CarSound, 'model'>): boolean {
+  return !isAircraft(c);
+}
 
 /** Engine loops, and tyre squeal, for the nearest cars. */
 const MAX_VOICES = 5;
@@ -192,9 +200,10 @@ export class EngineSounds {
     }
     this.lastListener = { x: listener.x, z: listener.z };
 
+    // The pilot's own helicopter or jet comes in as `own` too: it must not get a car's engine and tyres.
     const all = own ? [...cars.filter((c) => c.id !== own.id), own] : cars;
     const candidates = all
-      .filter((c) => !c.wrecked && (boatsReady || !isBoat(c)) && (tankReady || c.model !== VehicleModel.Tank) && (c.id === driving || ((Math.abs(c.speed) > 0.5 || c.driver !== 0) && Math.hypot(c.x - listener.x, c.z - listener.z) < RANGE)))
+      .filter((c) => hasEngineVoice(c) && !c.wrecked && (boatsReady || !isBoat(c)) && (tankReady || c.model !== VehicleModel.Tank) && (c.id === driving || ((Math.abs(c.speed) > 0.5 || c.driver !== 0) && Math.hypot(c.x - listener.x, c.z - listener.z) < RANGE)))
       .map((c) => ({ c, d: c.id === driving ? -1 : Math.hypot(c.x - listener.x, c.z - listener.z) }))
       .sort((a, b) => a.d - b.d)
       .slice(0, MAX_VOICES);
