@@ -6,6 +6,8 @@ import {
   MARKET_ALLEY,
   PALMA_QUAY,
   MILITARY_ISLAND,
+  OVERLOOK,
+  OVERLOOK_APPROACH,
   PELICAN_PUMPS,
   shoreEdges,
   type BlockLayout,
@@ -28,6 +30,9 @@ const RESERVED: readonly Rect[] = [
   [PELICAN_PUMPS.x - 18, PELICAN_PUMPS.z - 8, PELICAN_PUMPS.x + 8, PELICAN_PUMPS.z + 8],
   // The casino's formal garden lays its own paving, beds and palms.
   [CASINO_GARDEN.west, CASINO_GARDEN.north, CASINO_GARDEN.east, CASINO_GARDEN.south],
+  // Lantern Park's Sunset Overlook and its paved approach (lantern-park.ts).
+  [OVERLOOK.west, OVERLOOK.north, OVERLOOK.east, OVERLOOK.south],
+  OVERLOOK_APPROACH,
 ];
 /** Buildings that keep a wider paved plaza round them. */
 const PLAZA_APRON: Record<string, number> = { cafe: 7, bank: 4 };

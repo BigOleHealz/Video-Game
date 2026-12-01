@@ -21,6 +21,7 @@ export * from './world/city';
 export * from './world/military';
 export * from './world/resort';
 export * from './world/estates';
+export * from './world/lantern-park';
 export * from './world/cells';
 export * from './world/map';
 export * from './world/route';

@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { color, mix, uniform, vertexColor } from 'three/tsl';
-import { bridgesOf, CASINO_GARDEN, createRng, HARBOR_BEACH, onBase, onLand, overBridge, signalLight, type BlockLayout } from '@game/shared';
+import { bridgesOf, CASINO_GARDEN, createRng, HARBOR_BEACH, LANTERN_POINT, onBase, onLand, overBridge, signalLight, type BlockLayout } from '@game/shared';
 import { groundPalmPoses } from './ground-zones';
+import { parkPalmPoses } from './lantern-park';
 import type { AssetLibrary } from './assets';
 import { assemble } from './kit/assemble';
 import type { Kit } from './kit/kit-view';
@@ -172,7 +173,13 @@ export class StreetProps {
   /** Adds palms once the palm model has loaded. */
   async addPalms(assets: AssetLibrary, layout: BlockLayout): Promise<void> {
     if (!assets.has(PALM_MODEL)) return;
-    const poses = [...palmPoses(layout, this.quality.palmSpacing), ...beachPalmPoses(layout), ...groundPalmPoses(layout, (14 * this.quality.palmSpacing) / 20)];
+    const poses = [
+      ...palmPoses(layout, this.quality.palmSpacing),
+      ...beachPalmPoses(layout),
+      ...groundPalmPoses(layout, (14 * this.quality.palmSpacing) / 20),
+      // Lantern Park's palms (lantern-park.ts), where the layout has Lantern Point.
+      ...(layout.lands.some((l) => l.name === LANTERN_POINT.name) ? parkPalmPoses() : []),
+    ];
     if (!poses.length) return;
     const gltf = await assets.gltf(PALM_MODEL);
     gltf.scene.updateMatrixWorld(true);
