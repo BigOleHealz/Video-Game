@@ -33,6 +33,10 @@ const RESTITUTION = 0.22;
 const BOUNCE_SPEED = 1.5;
 /** Steel on asphalt, sliding. */
 const FRICTION = 0.6;
+/** Tilted less than about 45° from its wheels, its low corners are its tyres. */
+const WHEELS_DOWN = Math.SQRT1_2;
+/** Tyres rolling along (a wreck's brakes are off): the drag they put up against what presses them. */
+const TYRE_ROLL = 0.05;
 /** A spinning car on its roof or side slows its spin this fast (rad/s²): the friction's turning drag. */
 const SPIN_DRAG = 4;
 /** Scrape and crumple take a little off the rolling each second in contact. */
@@ -285,10 +289,18 @@ export function stepTumble(
         let jl = -vl / kl;
         let jb = -vb / kb;
         const most = FRICTION * total[k]!;
-        const want = Math.hypot(jl, jb);
-        if (want > most) {
-          jl *= most / want;
-          jb *= most / want;
+        if (!top && cp * cr > WHEELS_DOWN) {
+          // Still the right way up, the low corners are its tyres: they grip sideways but roll on along the car, so a
+          // car kicked up by its tail runs on over its front wheels rather than digging its nose in and stopping.
+          const roll = TYRE_ROLL * total[k]!;
+          jb = clamp(jb, -roll, roll);
+          jl = clamp(jl, -most, most);
+        } else {
+          const want = Math.hypot(jl, jb);
+          if (want > most) {
+            jl *= most / want;
+            jb *= most / want;
+          }
         }
         lat += jl / m;
         rr += (jl * q.y1) / I.roll;
