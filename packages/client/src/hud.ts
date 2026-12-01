@@ -79,6 +79,8 @@ export interface HudState {
   scoped?: boolean | undefined;
   /** In a tank: how loaded the main gun is (0 just fired, 1 ready). */
   tank?: number | undefined;
+  /** In a tank: smoke salvos left in the dischargers. */
+  smoke?: number | undefined;
   /** Where the tank's gun points on screen (px), or null off screen. */
   gunAt?: { x: number; y: number } | null;
   /** Manning a Black Hawk's door gun: `gunAt` is where its rounds go (it stops at its arc while the view looks on). */
@@ -187,7 +189,7 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML =
       '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN</small></div><div class="hud-flight"></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
@@ -273,7 +275,7 @@ export class Hud {
     this.tank.style.display = tank ? 'block' : 'none';
     if (tank) {
       const ready = s.tank! >= 1;
-      const text = ready ? 'CANNON READY' : 'LOADING';
+      const text = `${ready ? 'CANNON READY' : 'LOADING'}${s.smoke !== undefined ? ` · SMOKE ${s.smoke}` : ''}`;
       if (this.tankText.textContent !== text) this.tankText.textContent = text;
       this.tankBar.style.width = `${(Math.min(1, s.tank!) * 100).toFixed(0)}%`;
     }

@@ -37,8 +37,9 @@ export class WeaponPickups {
     private sim: Simulation,
     private combat: Combat,
     armory: Armory = 'testing',
+    base = false,
   ) {
-    this.placed = pickupSpots(armory).map((s, i) => ({ ...s, id: i + 1, back: 0 }));
+    this.placed = pickupSpots(armory, base).map((s, i) => ({ ...s, id: i + 1, back: 0 }));
     this.maxDropped = MAX_PICKUPS_PER_SNAPSHOT - this.placed.length;
     combat.onDrop = (weapon, x, y, z, tick) => this.drop(weapon, x, y, z, tick);
   }

@@ -2,13 +2,15 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { poseLedgeHands, unposeLedgeHands } from './ledge-pose';
+import { poseDockLadder, poseLadder, unposeLadder } from './ladder-pose';
 import { BirdsView } from './birds-view';
 import { holdsSpeargun, Spears } from './speargun';
 import { GearUi } from './gear-ui';
@@ -26,7 +28,7 @@ import { bayLands } from './water/lands';
 import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/causeway';
 import { heightAt } from './water/waves';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
-import { BaseView } from './base-view';
+import { BASE_MODEL_RANGE, BaseView, nearBase } from './base-view';
 import { GlassView } from './glass-view';
 import { CarGlassView } from './car-glass-view';
 import { SmallFeatureCull } from './small-cull';
@@ -103,15 +105,17 @@ import { AircraftPanel, type AircraftKind } from './aircraft-controls';
 import { AircraftView, type AircraftBlast, type AircraftPose, type WreckPiece } from './aircraft-view';
 import type { DoorGunAim } from './door-gun-view';
 import type { BoatWreckPiece, DeckFire, Slick } from './marine';
-import { LockHud } from './lock-hud';
+import { LockHud, type HudSeeker, type WarnLevel } from './lock-hud';
 import { ArmorView, type ArmorPose } from './armor-view';
 import { TankRide } from './tank-ride';
 import { CrushView } from './crush-view';
 import { PoliceLights } from './police-lights';
 import { CarLights } from './car-lights';
-import { ADS_TIME, CARBINE_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, Weapons } from './weapons';
+import { ADS_TIME, CARBINE_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, STINGER_MODEL, Weapons } from './weapons';
 import { RocketsView } from './rockets-view';
 import { FlaresView } from './flares-view';
+import { SmokeView } from './smoke-view';
+import { shoulderFrame, shoulderTargets, SHOULDER_LOCK_RANGE, SHOULDER_LOCK_TICKS, smokeBlocks, ThreatLevel, type LockTarget, type SmokeSalvo, type Threat } from '@game/shared';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
@@ -307,8 +311,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
 
 async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSession> {
   loading.step('renderer');
-  // The room's world: the city, or (in a `military` room, ?military) the city with the military island.
-  const layout = join.mode === 'military' ? CITY_WITH_BASE : CITY;
+  // Every room's world: the city with the military island.
+  const layout = CITY_WITH_BASE;
   /** Its bridges, in the order the room's bridge states come in (bridge.ts bridgesOf). */
   const spans = layout.lands.filter((l) => l.kind === 'bridge').map(bridgeSpec);
   const params = new URLSearchParams(location.search);
@@ -441,11 +445,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.scene.add(resortTower.group);
     void props.addPalms(assets, layout).catch((e: unknown) => console.warn('palms failed to load', e));
     if (hasBase(layout)) {
-      // The military island, only in its own rooms (?military).
+      // The military island (every room has it).
       const view = new BaseView(kit, assets, profile.propShadows);
       baseView = view;
       world.scene.add(view.group);
-      void view.addModels().catch((e: unknown) => console.warn('base models failed to load', e));
+      // Its models download as the camera comes near (view.approach, each frame).
       disposers.push(() => view.dispose());
     }
     destructionView.useSkin(skin);
@@ -609,6 +613,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   if (haveAssets && assets.has(SHOTGUN_MODEL)) void assets.instantiate(SHOTGUN_MODEL).then((m) => weapons.setShotgun(m)).catch((e: unknown) => console.warn('shotgun failed to load', e));
   if (haveAssets && assets.has(LAUNCHER_MODEL)) void assets.instantiate(LAUNCHER_MODEL).then((m) => weapons.setLauncher(m)).catch((e: unknown) => console.warn('rocket launcher failed to load', e));
   if (haveAssets && assets.has(FLAMETHROWER_MODEL)) void assets.instantiate(FLAMETHROWER_MODEL).then((m) => weapons.setFlamethrower(m)).catch((e: unknown) => console.warn('flamethrower failed to load', e));
+  // The Stinger is only found on the military base, so it downloads once the camera comes near the base (nearBase).
+  let stingerAsked = !(haveAssets && hasBase(layout) && assets.has(STINGER_MODEL));
+  const approachStinger = (x: number, z: number): void => {
+    if (stingerAsked || !nearBase(x, z)) return;
+    stingerAsked = true;
+    void assets.instantiate(STINGER_MODEL).then((m) => weapons.setStinger(m)).catch((e: unknown) => console.warn('stinger failed to load', e));
+  };
   const muzzle = new THREE.Vector3();
   const pickupsView = new PickupsView(weapons);
   world.scene.add(pickupsView.group);
@@ -739,14 +750,20 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const withBoatPose = (poses: VehicleSnapshot[]): VehicleSnapshot[] => (Object.keys(debug.boatPose).length ? poses.map((b) => (debug.boatPose[b.id] ? { ...b, ...debug.boatPose[b.id] } : b)) : poses);
   /** The military aircraft drawn this frame (ours where prediction puts it). */
   const aircraftPoses: AircraftPose[] = [];
+  /** The docks' boarding ladders, and the one a person climbing out of the water is going up (they're drawn climbing it, not swimming). */
+  const ladders = dockLadders(layout.lands);
+  const onDockLadder = (p: { x: number; z: number; mode?: number }): DockLadder | null => (p.mode === MoveMode.Climb ? climbingLadder(p, ladders) : null);
+  /** On a ladder (the high-dive's, or a dock's out of the water): both hands on it, so no gun. */
+  const onLadder = (p: { x: number; z: number; mode?: number; side?: number }): boolean => (p.mode === MoveMode.Dive && (p.side ?? 0) === DivePhase.Climb) || !!onDockLadder(p);
   /** How far above its feet a person in the water is drawn: the swim clips put the waterline at the root. */
-  const swimLift = (p: { y: number; mode?: number }): number => {
+  const swimLift = (p: { x: number; z: number; y: number; mode?: number }): number => {
     if (!p.mode) return 0;
     if (p.mode === MoveMode.Swim) return SWIM_DRAFT;
+    if (onDockLadder(p)) return 0;
     // Over the seawall: from the water's height at the bottom of the move to none on the promenade.
     return SWIM_DRAFT * Math.max(0, Math.min(1, p.y / SWIM_REST_Y));
   };
-  const swimmingPose = (p: { y: number; mode?: number }): boolean => p.mode === MoveMode.Swim || (!!p.mode && p.y < SWIM_REST_Y * 0.5);
+  const swimmingPose = (p: { x: number; z: number; y: number; mode?: number }): boolean => p.mode === MoveMode.Swim || (!!p.mode && p.y < SWIM_REST_Y * 0.5 && !onDockLadder(p));
   // Light bars on police cruisers; the nearest also throws real light, except on Low.
   const policeLights = new PoliceLights(16, (car, out) => fleet.bodyMatrix(car, out), profile.tier !== 'low', () => policeFleet.roof);
   world.scene.add(policeLights.group);
@@ -833,6 +850,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Down in the bay (ditched, sinking): its floor at the surface or under, over open water. */
   const inSea = (x: number, y: number, z: number): boolean => y <= WATER_LEVEL + 0.05 && !onLandOrWall(layout.lands, x, z);
   aircraftView.water = (x, z) => !onLandOrWall(layout.lands, x, z);
+  // The base's aircraft and vehicles download their models only once the camera comes near them (BASE_MODEL_RANGE).
+  const nearCamera = (x: number, z: number): boolean => Math.hypot(x - camera.position.x, z - camera.position.z) < BASE_MODEL_RANGE;
+  aircraftView.near = nearCamera;
   /** The broken-off pieces of wrecks, gathered each frame for their fire. */
   const wreckPieces: WreckPiece[] = [];
   /** An aircraft going up: an aircraft-sized fireball all along the airframe (the jet's bigger), on top of the server's blast. */
@@ -862,6 +882,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   /** The base's Humvees and tank (armor.ts): their own view, with the tank's turret, gun and tracks. */
   const armorView = new ArmorView(haveAssets ? assets : null, placeholderMaterial, profile.tier === 'high' ? 0 : 1, profile.tier !== 'low', carGroundTilt);
+  armorView.near = nearCamera;
   world.scene.add(armorView.group);
   const armorPoses: ArmorPose[] = [];
   /** Tanks climb onto the cars they crush: their drawn hull rides up over the flattened shells. */
@@ -1075,6 +1096,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(rocketsView.group);
   // Countermeasure flares: salvos the server sends, each with the dispensers' pops where it left the aircraft.
   const flaresView = new FlaresView(fx, (s) => audio.flares({ x: s.x, y: s.y, z: s.z }));
+  rocketsView.missileModel = () => weapons.missile;
+  // Tank smoke screens: the grenades' arcs and the wall they make, with the dischargers' pops at the turret.
+  const smokeView = new SmokeView(fx, profile.tier === 'low' ? 0.5 : 1, (x, z) => sim.physics.carGround(x, z).y, (s) => audio.smokeLaunch({ x: s.x, y: s.y + 2.4, z: s.z }));
+  /** The server's latest word on who's being locked or chased (homing.ts Threat), and the smoke standing. */
+  let threats: readonly Threat[] = [];
+  let smokeScreens: readonly SmokeSalvo[] = [];
   // Sharks, dolphins and manatees, and the blood a bite leaves in the water.
   const seaLife = new SeaLife(haveAssets ? assets : null, profile.marine);
   world.scene.add(seaLife.group);
@@ -1326,13 +1353,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         location.reload();
         return;
       }
-      // A room whose world isn't the one we built (the military island's, or not): start over, built for it.
-      if ((hello.mode === 'military') !== (layout === CITY_WITH_BASE)) {
-        console.warn(`room ${hello.room} plays ${hello.mode}: rebuilding the world for it`);
-        saveRejoin({ room: hello.room, resume: hello.resume });
-        location.reload();
-        return;
-      }
       // A new socket: the server forgot what the old one queued, so start prediction over (as the new player, if we
       // got one: the old one is gone from the room).
       if (playerId !== 0) {
@@ -1351,6 +1371,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Zombie notices belong to zombie rooms; a Free Roam room's (an idle game nobody plays) would sit on screen for good.
       zombieRoom = hello.mode === 'zombies';
       if (!zombieRoom) zombieUi.update(null);
+      // ?military starts a fresh character at the base: look the way it faces, across the motor pool to the helipads.
+      if (join.mode === 'military' && !hello.resumed) input.yaw = BASE_SPAWN.yaw;
       // Remembered for this tab only, so a reload (or iOS discarding the tab) comes back to the same player.
       saveRejoin({ room: hello.room, resume: hello.resume });
       try { sessionStorage.removeItem('reloadedForVersion'); } catch { /* storage off */ }
@@ -1458,6 +1480,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }
       rocketsView.sync(snapshot.rockets ?? [], playerId);
       flaresView.sync(snapshot.flares ?? [], snapshot.tick);
+      smokeView.sync(snapshot.smoke ?? [], snapshot.tick);
+      threats = snapshot.threats ?? [];
+      smokeScreens = snapshot.smoke ?? [];
       serverFlaming = new Set(snapshot.flaming ?? []);
       serverBurning = new Set(snapshot.burning ?? []);
       for (const b of snapshot.blasts) {
@@ -2117,8 +2142,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get seated() { return [...seatedLast].map((id) => { const a = avatars.get(id); return { id, visible: !!a?.visible, at: a ? [a.position.x, a.position.y, a.position.z] : null, scale: a?.scale.x }; }); },
     /** The military aircraft as drawn this frame, ours where prediction puts it (screenshots and tests). */
     get aircraft() { return aircraftPoses; },
-    /** The F-35 pilot's missile seeker: what it's on, and 0 searching, 1 acquiring, 2 locked. */
-    get seeker() { return { target: lockHud.target, state: lockHud.state, incoming: lockHud.incoming }; },
+    /** Our missile seeker (the F-35's, or a Stinger aimed down): what it's on, 0 searching, 1 acquiring, 2 locked; and the warning we're under (lock-hud.ts WarnLevel). */
+    get seeker() { return { target: lockHud.target, state: lockHud.state, incoming: lockHud.incoming, warning: lockHud.warning }; },
+    /** Tank smoke screens standing, as drawn. */
+    get smokeScreens() { return smokeView.count; },
     /** Screenshots: draw us carjacking car `car` (an extra car, say) at progress `u` (0..1), or null. */
     jack: null as { car: number; u: number } | null,
     /** Cars whose driver is being hauled out this frame (tests). */
@@ -2332,7 +2359,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         weapons.fire(playerId);
         audio.localShot(selfSnap.weapon);
         // A rocket: ours flies at once, and the server's takes it over when it arrives. No tracers.
-        if (weapon.kind === 'launcher') rocketsView.predict(playerId, me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0, localTick, me);
+        if (weapon.kind === 'launcher') rocketsView.predict(playerId, me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0, localTick, me, weapon.seeker ? RocketKind.Stinger : RocketKind.Rpg);
         else {
           const from = tracerFrom(playerId, [me.x + Math.cos(cmd.yaw) * 0.25, me.y + aimHeight(me) - 0.15, me.z - Math.sin(cmd.yaw) * 0.25]);
           // A shotgun's pellets each get a tracer, in the server's pattern (its seed differs, so the spread does too).
@@ -2906,7 +2933,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Carjack door pull: progress through the pull from the ticks left (ours from prediction, so it starts on time).
     // The walk round to the door is ordinary locomotion; the pull layer covers only the time at the door.
     // The high-dive's clips: fetched the first time we're near the tower or see anyone on it.
-    if (haveAssets && !diveAnimsRequested && self && (Math.hypot(self.x - DIVE_TOWER.x, self.z - DIVE_TOWER.z) < DIVE_CLIPS_RANGE || remotes.some((p) => p.mode === MoveMode.Dive))) {
+    // The climb in it is also how anyone goes up a dock's ladder out of the water, so it comes when we're in the water too.
+    if (haveAssets && !diveAnimsRequested && self && (Math.hypot(self.x - DIVE_TOWER.x, self.z - DIVE_TOWER.z) < DIVE_CLIPS_RANGE || inWater(self) || remotes.some((p) => p.mode === MoveMode.Dive || p.mode === MoveMode.Climb))) {
       diveAnimsRequested = true;
       void assets.clipSet(DIVE_CLIPS).then((set) => {
         if (!set) return;
@@ -3047,7 +3075,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Standing at the sill: held, to blend from once they sit.
       if (avatar && jackers.has(id) && jackers.get(id) === null) entryBlend.hold(avatar);
       const diver = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
-      loco.dive = diver ? divePose(diver) : null;
+      // The rendered height, so the climb clip and the hands on the rungs line up with the body as drawn.
+      loco.dive = diver ? divePose(diver, avatar?.position.y ?? diver.y) : null;
+      // Up a dock's ladder: the same climb clip, until the step in over the deck's edge.
+      const dockLadder = diver ? onDockLadder(diver) : null;
+      const ladderT = diver && dockLadder ? climbProgress(diver.move ?? 1, true) : 0;
+      if (diver && dockLadder && ladderT < LADDER_STEP_IN) loco.dive = { phase: DivePhase.Climb, seconds: 0, spring: 0, wet: false, height: avatar?.position.y ?? diver.y };
       loco.pullSeconds = JACK_EJECT * JACK_TICKS * TICK_DT;
       const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       // A fall shows the jump's air loop (past its take-off), and its landing.
@@ -3059,11 +3092,17 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const seating = seatings.get(id);
       // At a wheel or the bars the driving take; riding along, sat with the hands free.
       loco.seated = seating && seating.seat.kind !== SeatKind.Stand ? (seating.seat.free ? 'sit' : 'drive') : null;
-      if (avatar) unposeLedgeHands(avatar);
+      if (avatar) {
+        unposeLedgeHands(avatar);
+        unposeLadder(avatar);
+      }
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
       else loco.update(frameDt, avatar.position, swimmers.has(id) && !seating, riderFrames.has(id) || !!seating);
       // Climbing a ledge: the hands go onto its top while it takes the weight.
       if (avatar?.visible && jumper?.ledge && loco.ledge && (modes.get(id) ?? 'anim') === 'anim') poseLedgeHands(avatar, jumper.ledge, loco.ledge.kind, jumper.yaw, loco.ledge.t);
+      // On the high-dive's ladder: hands and feet on the rungs.
+      if (avatar?.visible && !dockLadder && loco.ladderWeight > 0 && (modes.get(id) ?? 'anim') === 'anim') poseLadder(avatar, avatar.position.y, loco.ladderWeight);
+      if (avatar?.visible && dockLadder && (modes.get(id) ?? 'anim') === 'anim') poseDockLadder(avatar, dockLadder, ladderT);
       if (avatar) wetness.update(id, avatar, swimmers.has(id), frameDt);
       if (modes.has(id)) ragdolls.afterAnimation(`p${id}`);
       const rider = riderFrames.get(id);
@@ -3085,8 +3124,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const ball = holding(p.id);
       // Swimmers holster: no gun, and no arm IK fighting the stroke. A diver with their head under holds the speargun instead.
       if (avatar && locomotion.has(p.id) && swimmers.has(p.id) && holdsSpeargun(p) && (modes.get(p.id) ?? 'anim') === 'anim') weapons.speargun(p.id, avatar, null, frameDt);
-      // Climbing a ledge holsters too: both hands are on the wall.
-      else if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && !riderFrames.has(p.id) && !seatings.has(p.id) && !onLedge(p) && (modes.get(p.id) ?? 'anim') === 'anim') {
+      // Climbing a ledge or a ladder holsters too: both hands are on the wall or the rungs.
+      else if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && !riderFrames.has(p.id) && !seatings.has(p.id) && !onLedge(p) && !onLadder(p) && (modes.get(p.id) ?? 'anim') === 'anim') {
         if (ball === null) weapons.pose(p.id, avatar, p.weapon, p.aim ?? 0, p.reloading, frameDt, !!p.stance || (locomotion.get(p.id)?.low ?? 0) > 0.01, { on: !!p.sights, aimHeight: aimHeight(p), firstPerson: false });
         else if (ball >= 0) weapons.ball(p.id, avatar, ball);
         else weapons.remove(p.id);
@@ -3095,7 +3134,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     const myBall = holding(playerId);
     if (mine && locomotion.has(playerId) && swimmers.has(playerId) && predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state) && (modes.get(playerId) ?? 'anim') === 'anim') weapons.speargun(playerId, mine, input.pitch, frameDt);
-    else if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && !riderFrames.has(playerId) && !seatings.has(playerId) && !onLedge(predictor?.state ?? {}) && (modes.get(playerId) ?? 'anim') === 'anim') {
+    else if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && !riderFrames.has(playerId) && !seatings.has(playerId) && !onLedge(predictor?.state ?? {}) && !(predictor?.state && onLadder(predictor.state)) && (modes.get(playerId) ?? 'anim') === 'anim') {
       if (myBall === null) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt, !!predictor?.state?.stance || (locomotion.get(playerId)?.low ?? 0) > 0.01, { on: input.wantsSights, aimHeight: eyeHeight, firstPerson: true });
       else if (myBall >= 0) weapons.ball(playerId, mine, myBall);
       else weapons.remove(playerId);
@@ -3122,13 +3161,38 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     rocketsView.timeScale = debug.fxSpeed;
     rocketsView.update(estimatedTick, frameDt);
     flaresView.update(estimatedTick);
-    // The F-35's missile seeker (the server runs the same lock), and a warning for anyone a missile is coming at.
+    smokeView.update(estimatedTick, frameDt);
+    // The missile seekers (the server runs the same lock): the F-35's, or a Stinger aimed down on foot. A Stinger's
+    // seeker needs a clear view: no wall and no smoke screen between.
     const seekerJet = own && aircraftLauncher(own)?.kind === RocketKind.Missile && (selfSnap?.health ?? 0) > 0 ? own : null;
-    const seeker = seekerJet ? { ...seekerFrame(seekerJet, input.yaw, input.pitch), skip: seekerJet.id } : null;
+    const shoulder = !seekerJet && self && !self.vehicle && selfSnap && selfSnap.health > 0 && !selfSnap.reloading && WEAPONS[selfSnap.weapon]?.seeker && input.wantsSights && !inWater(self) ? self : null;
+    let seeker: HudSeeker | null = null;
+    let seekTargets: LockTarget[] = [];
+    if (seekerJet) {
+      seeker = { ...seekerFrame(seekerJet, input.yaw, input.pitch), skip: seekerJet.id };
+      seekTargets = lockTargets(vehicles.filter((v) => v.id !== seekerJet.id), helis);
+    } else if (shoulder) {
+      const frame = shoulderFrame(shoulder.x, shoulder.y, shoulder.z, input.yaw, input.pitch, aimHeight(shoulder));
+      const clear = (t: LockTarget): boolean => {
+        if (smokeScreens.length && smokeBlocks(smokeScreens, frame.origin, t, estimatedTick)) return false;
+        const d = Math.hypot(t.x - frame.origin.x, t.y - frame.origin.y, t.z - frame.origin.z);
+        return d < 1 || !sim.physics.raycast(frame.origin.x, frame.origin.y, frame.origin.z, (t.x - frame.origin.x) / d, (t.y - frame.origin.y) / d, (t.z - frame.origin.z) / d, d - 2, () => true, true);
+      };
+      seeker = { ...frame, skip: -1, spec: { range: SHOULDER_LOCK_RANGE, ticks: SHOULDER_LOCK_TICKS, clear } };
+      seekTargets = shoulderTargets(vehicles, helis);
+    }
     // Manning a Black Hawk's door gun (its pipper, its controls card).
     let gunnerIn: AircraftPose | undefined;
     let gunnerGun: ReturnType<typeof doorGun>;
     const threatened = own ? { x: own.x, y: own.y + (isAircraft(own) ? aircraftSpec(own).centre : 1), z: own.z } : self ? { x: self.x, y: self.y + 1, z: self.z } : null;
+    // The warning: the server's threat list for the vehicle we're in, or (on foot) a missile drawn coming at us.
+    const aboard = driving || self?.vehicle || 0;
+    const threat = aboard ? threats.find((t) => t.vehicle === aboard) : undefined;
+    const alive = (selfSnap?.health ?? 0) > 0;
+    let warnLevel: WarnLevel = alive && threat ? (Math.min(3, threat.level) as WarnLevel) : 0;
+    if (alive && !warnLevel && threatened && rocketsView.incoming(threatened, playerId)) warnLevel = ThreatLevel.Missile;
+    const missileAt = threat?.rocket ? rocketsView.position(threat.rocket) : null;
+    const counter = own && driving ? (isTank(own) ? ((own.flares ?? 0) > 0 ? 'SMOKE' : null) : isAircraft(own) && (own.flares ?? 0) > 0 ? 'FLARES' : null) : null;
     {
       const aboard = riding ? sim.vehicles.get(riding) : undefined;
       gunnerIn = riding && predictor?.state?.seat ? aircraftPoses.find((a) => a.id === riding) : undefined;
@@ -3136,7 +3200,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const kind: AircraftKind | null = own && isAircraft(own) ? (isJet(own) ? 'f35' : aircraftGun(own) ? 'apache' : 'blackhawk') : aboard && aboard.model === VehicleModel.BlackHawk ? (gunnerGun ? 'gunner' : 'cabin') : null;
       aircraftPanel.update(kind && (selfSnap?.health ?? 0) > 0 ? { kind, hover: !!own && isJet(own) && hoverSet(own), gun: input.firing, rockets: input.wantsScope, lock: lockHud.state, flares: own?.flares ?? 0 } : null);
     }
-    lockHud.update(seeker, seekerJet ? lockTargets(vehicles.filter((v) => v.id !== seekerJet.id), helis) : [], estimatedTick, camera, !!threatened && (selfSnap?.health ?? 0) > 0 && rocketsView.incoming(threatened, playerId));
+    lockHud.update(seeker, seekTargets, estimatedTick, camera, { level: warnLevel, missile: missileAt, me: threatened, counter });
     spears.update(frameDt);
     bags.update(frameDt);
     const ownSnap = driving ? vehicles.find((v) => v.id === driving) : undefined;
@@ -3158,7 +3222,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
     }
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
-    if (selfSnap) hud.update({ tank: tankLoad, gunAt, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, sights: atEye && !scoped && adsK > 0.85, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
+    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, sights: atEye && !scoped && adsK > 0.85, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
         const v = id === driving ? own : vehicles.find((q) => q.id === id);
@@ -3232,6 +3296,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       burning: burnSounds,
       lock: lockHud.state,
       incoming: lockHud.incoming,
+      warning: lockHud.warning,
       own: own && ownSnap ? { id: driving, x: own.x, y: own.y, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, wheelspin: own.wheelspin, surface: tyreSurface(layout, own.x, own.z), driver: playerId, wrecked: false, health: ownSnap.health, spin: own.spin, ...(own.model !== undefined ? { model: own.model } : {}), ...(marine.airborne(driving) ? { air: true } : {}) } : undefined,
     });
     for (const list of fleetCars) list.length = 0;
@@ -3381,6 +3446,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     skin?.setNight(world.night);
     skyline.setNight(world.night);
     bankView?.setNight(world.night);
+    baseView?.approach(camera.position.x, camera.position.z);
+    approachStinger(camera.position.x, camera.position.z);
     bay?.update(camera);
     // Keep the bay out of the hulls afloat (a sinking one fills).
     bay?.setHulls(withBoatPose(boatPoses).filter((v) => !v.wrecked || marine.afloatWreck(v.id)).map(waterlineFootprint), camera.position);
@@ -3528,6 +3595,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     spears.dispose();
     rocketsView.dispose();
     flaresView.dispose();
+    smokeView.dispose();
     bags.dispose();
     fx.dispose();
     gore?.dispose();
@@ -3634,8 +3702,8 @@ function boot(): void {
     hideHome?.();
     hideHome = showHome({ onPlay: (room, mode) => enter(room, mode), ...(notice ? { notice } : {}) });
   };
-  // A named room (a rejoin, ?room=) has its own mode, read from its id so the world is built for it (the military
-  // island's rooms are base-N). `?military` quick-joins a room with the island, while it is being built.
+  // A named room (a rejoin, ?room=) has its own mode, read from its id. `?military` quick-joins free roam and starts
+  // at the military base.
   const playMode = params.get('play');
   const rejoin = rejoinFor(takeRejoin(), params);
   if (rejoin) enter(rejoin.room, modeOfRoomId(rejoin.room), rejoin.resume);

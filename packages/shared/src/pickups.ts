@@ -1,6 +1,7 @@
 import { TICK_HZ } from './constants';
 import { Weapon, type Armory } from './combat';
 import { AVENUES_X, ROAD_WIDTH, SIDEWALK } from './world/mainland';
+import { HELIPADS, MOTOR_POOL } from './world/military';
 
 /** A weapon lying on the ground, picked up by walking over it. */
 export interface WeaponPickup {
@@ -52,7 +53,20 @@ export const STREET_GUN_SPOTS: readonly Omit<WeaponPickup, 'id'>[] = [
   { weapon: Weapon.Flamethrower, x: sidewalk(0, 1), y: 0, z: -26 },
 ];
 
-/** Every placed pickup under an armory, in id order (id = index + 1): the melee and rifle spots, then street guns. */
-export function pickupSpots(armory: Armory): readonly Omit<WeaponPickup, 'id'>[] {
-  return armory === 'street' ? [...PICKUP_SPOTS, ...STREET_GUN_SPOTS] : PICKUP_SPOTS;
+/**
+ * The military base's weapons (rooms with the island only, under either armory: nobody starts with them). Two Stinger
+ * lock-on launchers: one at the motor pool's south-east corner by the tank, one on the helipad apron between the pads.
+ */
+export const BASE_PICKUP_SPOTS: readonly Omit<WeaponPickup, 'id'>[] = [
+  { weapon: Weapon.Stinger, x: MOTOR_POOL.east - 2, y: 0, z: MOTOR_POOL.south - 2 },
+  { weapon: Weapon.Stinger, x: HELIPADS[0]!.x + 9, y: 0, z: (HELIPADS[0]!.z + HELIPADS[1]!.z) / 2 },
+];
+
+/**
+ * Every placed pickup under an armory, in id order (id = index + 1): the melee and rifle spots, then street guns, then
+ * (with the military base) the base's launchers.
+ */
+export function pickupSpots(armory: Armory, base = false): readonly Omit<WeaponPickup, 'id'>[] {
+  const spots = armory === 'street' ? [...PICKUP_SPOTS, ...STREET_GUN_SPOTS] : PICKUP_SPOTS;
+  return base ? [...spots, ...BASE_PICKUP_SPOTS] : spots;
 }

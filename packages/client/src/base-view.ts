@@ -430,6 +430,18 @@ function entrance(b: Footprint, parts: Record<Part, THREE.BufferGeometry[]>, wid
   parts.lamps.push(box(x0 - depth * 0.6, x0 - depth * 0.4, canopyY - 0.06, canopyY, b.z - 0.4, b.z + 0.4));
 }
 
+/**
+ * Every room has the base, but most players never go near it: its models (control tower, watchtowers, guard booth,
+ * and the aircraft and motor pool vehicles) download only once the camera comes within this of them (m). From the
+ * mainland spawn the base is ~300 m off, past the range, so a fresh player's first download doesn't carry it (the
+ * Medium first-download budget, perf/slice.spec.ts); from Harbor Key it is in range.
+ */
+export const BASE_MODEL_RANGE = 250;
+/** Where the base's own models count their range from: the middle of the island, a little east of the helipads. */
+const BASE_MIDDLE = { x: -195, z: -205 } as const;
+/** Whether the camera at (x, z) is near enough to the base to load its models. */
+export const nearBase = (x: number, z: number): boolean => Math.hypot(x - BASE_MIDDLE.x, z - BASE_MIDDLE.z) < BASE_MODEL_RANGE;
+
 export class BaseView {
   readonly group = new THREE.Group();
   private readonly geometries: THREE.BufferGeometry[] = [];
@@ -547,6 +559,15 @@ export class BaseView {
     this.group.add(poolMesh);
     this.geometries.push(poolGeom);
     this.owned.push(pools, this.poolMaterial);
+  }
+
+  private modelsAsked = false;
+
+  /** Starts the base's models downloading the first time the camera at (x, z) comes near the base (nearBase). */
+  approach(x: number, z: number): void {
+    if (this.modelsAsked || !nearBase(x, z)) return;
+    this.modelsAsked = true;
+    void this.addModels().catch((e: unknown) => console.warn('base models failed to load', e));
   }
 
   /** Loads the control tower, watchtowers and guard booth (CC BY models), instanced where they stand. */

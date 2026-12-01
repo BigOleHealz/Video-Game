@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AIRCRAFT_ID_BASE, Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, LOCK_TICKS, RESPAWN_TICKS, RocketKind, WATER_LEVEL, FLARE_TARGET, FLARES_PER_SALVO, SALVO_INTERVAL_TICKS, flareLoad, type InputCommand, VehicleModel, doorGun, doorGunRay, fromCarFrame, toCarFrame, BLACK_HAWK_COPILOT } from '@game/shared';
+import { AIRCRAFT_ID_BASE, Buttons, CITY, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, LOCK_TICKS, RESPAWN_TICKS, RocketKind, WATER_LEVEL, FLARE_TARGET, FLARES_PER_SALVO, SALVO_INTERVAL_TICKS, flareLoad, type InputCommand, VehicleModel, doorGun, doorGunRay, fromCarFrame, toCarFrame, BLACK_HAWK_COPILOT } from '@game/shared';
 import { Room } from './room';
 import { fallTicks } from './combat';
 
@@ -9,9 +9,9 @@ const APACHE = AIRCRAFT_ID_BASE;
 const HAWK = AIRCRAFT_ID_BASE + 1;
 const JET = AIRCRAFT_ID_BASE + 2;
 
-/** A military room with player A beside aircraft `id` (aboard once `board()` runs), and B standing off at `target`. */
+/** A room with player A beside aircraft `id` (aboard once `board()` runs), and B standing off at `target`. */
 function scene(id = APACHE) {
-  const room = new Room(CITY_WITH_BASE, { mode: 'military' });
+  const room = new Room(CITY_WITH_BASE);
   const a = room.addPlayer();
   const v = room.sim.vehicles.get(id)!;
   room.sim.setPlayer(a.id, { x: v.x, y: 0, z: v.z + aircraftSpec(v).halfWidth + 1, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
@@ -32,7 +32,7 @@ function scene(id = APACHE) {
 
 /** The Black Hawk with a pilot at its controls and two more players boarding it from beside its cabin doors. */
 function hawkScene() {
-  const room = new Room(CITY_WITH_BASE, { mode: 'military' });
+  const room = new Room(CITY_WITH_BASE);
   const ids = [room.addPlayer().id, room.addPlayer().id, room.addPlayer().id, room.addPlayer().id];
   const v = room.sim.vehicles.get(HAWK)!;
   expect(v.model).toBe(VehicleModel.BlackHawk);
@@ -150,11 +150,12 @@ describe('the armed Black Hawk', () => {
 });
 
 describe('aircraft in a room', () => {
-  it('spawns in military rooms and goes out in the snapshot with its model', () => {
+  it('spawns in every room (the default world has the base) and goes out in the snapshot with its model', () => {
     const { room } = scene();
     const snap = room.snapshotVehicles().filter((s) => s.id >= AIRCRAFT_ID_BASE && s.id < AIRCRAFT_ID_BASE + 3);
     expect(snap.map((s) => s.model)).toEqual([7, 8, 9]);
-    expect(new Room().sim.vehicles.has(APACHE)).toBe(false);
+    expect(new Room().sim.vehicles.has(APACHE)).toBe(true);
+    expect(new Room(CITY).sim.vehicles.has(APACHE)).toBe(false);
   });
 
   it("the Apache's chain gun wrecks a car it's aimed at, and its armour shrugs off a carbine", () => {

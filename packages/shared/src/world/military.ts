@@ -7,8 +7,8 @@ import { ROAD_WIDTH } from './mainland';
 /**
  * The military island (M5), west of Harbor Key, as in reference/map/world-map.json: a base with a north-south airstrip
  * on its west half, hangars on an apron, barracks, HQ, a control tower, helipads, a motor pool, a fuel farm and a
- * radome, ringed by a fence with watchtowers. Only rooms that ask for it have it (the `military` mode, `?military`):
- * the default rooms play on CITY unchanged.
+ * radome, ringed by a fence with watchtowers. Every room plays on CITY_WITH_BASE (the game server's rooms and the
+ * client's world); `?military` only starts the player at the base (BASE_SPAWN). CITY alone is for tests.
  *
  * Harbor Key's middle cross street (z -216) carries on west over the Military Bridge, the same elevated bascule
  * bridge as the causeway (bridge.ts), turned to run east-west: 90 m, the shortest length that keeps its ramps within
@@ -352,6 +352,12 @@ export const BASE_STATICS: readonly StaticBox[] = [
   ...FLOODLIGHTS.map((f) => box(f.x - 0.2, f.x + 0.2, 0, FLOODLIGHT_HEIGHT, f.z - 0.2, f.z + 0.2)),
   ...BARRIERS.map((b) => box(b.x - BARRIER_SIZE.length / 2, b.x + BARRIER_SIZE.length / 2, 0, BARRIER_SIZE.height, b.z - BARRIER_SIZE.width / 2, b.z + BARRIER_SIZE.width / 2)),
 ];
+
+/**
+ * Where `?military` starts a player (the `military` quick join): on the spine road beside the motor pool, facing west
+ * across it to the Humvees, the helipads and the runway beyond.
+ */
+export const BASE_SPAWN = { x: SPINE_X + 2, z: -166, yaw: Math.PI / 2 } as const;
 
 /** Whether (x, z) is on the military island (within `pad` of its shore). */
 export const onBase = (x: number, z: number, pad = 0): boolean =>

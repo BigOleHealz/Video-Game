@@ -22,10 +22,12 @@ export const ROCKET_START = 0.7;
 export const ROCKET_HIT_RADIUS = BODY_RADIUS + 0.1;
 
 /**
- * What flew: an RPG rocket, a tank's main-gun shell (tank.ts), the Apache's Hydra rockets or the F-35's missiles
- * (aircraft.ts; unguided, fired along the nose). One byte on the wire.
+ * What flew: an RPG rocket, a tank's main-gun shell (tank.ts), the Apache's Hydra rockets, the F-35's missiles
+ * (aircraft.ts; homing when locked) or the shoulder-fired Stinger's missile (homing.ts). One byte on the wire.
  */
-export const RocketKind = { Rpg: 0, Shell: 1, Hydra: 2, Missile: 3 } as const;
+export const RocketKind = { Rpg: 0, Shell: 1, Hydra: 2, Missile: 3, Stinger: 4 } as const;
+/** The Stinger's missile (m/s): well over the F-35's top speed (125), so a jet can't simply outrun one. */
+export const STINGER_SPEED = 190;
 /** A tank shell's speed (m/s): far quicker than a rocket (a real one does 1,700), slow enough to see the tracer go. */
 export const SHELL_SPEED = 160;
 /** A shell that meets nothing bursts in the air after this long (600 m). */
@@ -65,6 +67,8 @@ const KINDS: readonly { speed: number; life: number }[] = [
   { speed: SHELL_SPEED, life: SHELL_LIFE_TICKS },
   { speed: 160, life: Math.round(700 / 160 / TICK_DT) },
   { speed: 260, life: Math.round(1000 / 260 / TICK_DT) },
+  // The Stinger's missile: about 8 s of motor, 1,500 m.
+  { speed: STINGER_SPEED, life: Math.round(1500 / STINGER_SPEED / TICK_DT) },
 ];
 const kindOf = (r: Pick<Rocket, 'kind'>) => KINDS[r.kind ?? 0] ?? KINDS[0]!;
 export const rocketSpeed = (r: Pick<Rocket, 'kind'>): number => kindOf(r).speed;

@@ -102,6 +102,8 @@ export interface AudioFrame {
   /** The F-35 pilot's seeker (0 searching, 1 acquiring, 2 locked), and whether a missile is coming at us: the cockpit's tones. */
   lock?: 0 | 1 | 2;
   incoming?: boolean;
+  /** Someone's seeker on the vehicle we're in (lock-hud.ts WarnLevel): 1 looking, 2 locked, 3 a missile tracking us. */
+  warning?: 0 | 1 | 2 | 3;
   /** The F-35Bs about, for the engine's roar. */
   jets?: readonly JetSound[];
   /** Rockets in flight, for the motor's roar. */
@@ -122,7 +124,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-tail', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush-metal', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'concrete-break', 'concrete-settle', 'rubble'];
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-tail', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'concrete-break', 'concrete-settle', 'rubble'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -152,6 +154,8 @@ export class GameAudio {
   private lockTone: LockTone | null = null;
   private rockets: RocketSounds | null = null;
   private flames: RocketSounds | null = null;
+  /** Our own player id, from the latest snapshot (our flames are heard without travel time). */
+  private selfId = -1;
   private gunBursts: GunBursts | null = null;
   private burning: RocketSounds | null = null;
   private sirens: SirenSounds | null = null;
@@ -239,7 +243,12 @@ export class GameAudio {
     this.jets = new JetSounds(this.bus, this.bank);
     this.lockTone = new LockTone(this.bus);
     this.rockets = new RocketSounds(this.bus, this.bank, ROCKET_LOOP(ROCKET_SPEED));
-    this.flames = new RocketSounds(this.bus, this.bank, { name: 'flamethrower', max: 2, range: 90, profile: PROFILES.flame, speed: 0 });
+    this.flames = new RocketSounds(this.bus, this.bank, {
+      name: 'flamethrower', max: 2, range: 90, profile: PROFILES.flame, speed: 0, attack: 0.45,
+      // The pilot catching as the trigger goes down, and the fuel sputtering out as it comes up: both at the nozzle.
+      onStart: (r) => this.play('flame-ignite', r, PROFILES.flame, { level: 1.1, own: r.id === this.selfId }),
+      onStop: (r) => this.play('flame-tail', r, PROFILES.flame, { level: 1, own: r.id === this.selfId }),
+    });
     this.burning = new RocketSounds(this.bus, this.bank, { name: 'fire', max: 3, range: 40, profile: PROFILES.fire, speed: 0 });
     this.gunBursts = new GunBursts(this.bus, this.bank);
     this.sirens = new SirenSounds(this.bus);
@@ -396,8 +405,8 @@ export class GameAudio {
     const d = own ? 0 : Math.hypot(from.x - listener.x, from.y - listener.y, from.z - listener.z);
     // The close recording fades into the far one with range.
     const far = distantBlend(d);
-    if (name === 'rpg') {
-      this.launch(from, own);
+    if (name === 'rpg' || name === 'stinger') {
+      this.launch(from, own, name === 'stinger');
       return;
     }
     // The flamethrower's roar is a loop on whoever sprays (flames in the frame), not a report per pulse.
@@ -450,9 +459,18 @@ export class GameAudio {
     if (this.listener) this.play(alarm ? 'gull-alarm' : 'gull', at, PROFILES.bird, { level: alarm ? 1 : 0.8 });
   }
 
-  /** A rocket leaving the tube: the launch's whoosh and bang (ours at once, others' as their rocket appears). */
-  launch(at: { x: number; y: number; z: number }, own = false): void {
-    if (this.listener) this.play('launch', at, PROFILES.gun, { own, level: 1.1 });
+  /**
+   * A rocket leaving the tube: the launch's whoosh and bang (ours at once, others' as their rocket appears). The
+   * Stinger's is the same recording a little higher and sharper: its small eject motor kicks the missile out before the
+   * flight motor lights.
+   */
+  launch(at: { x: number; y: number; z: number }, own = false, stinger = false): void {
+    if (this.listener) this.play('launch', at, PROFILES.gun, { own, level: stinger ? 1 : 1.1, ...(stinger ? { rate: 1.18 } : {}) });
+  }
+
+  /** A tank's smoke dischargers going off: the grenades' pops (the flares' rendered salvo), from the turret. */
+  smokeLaunch(at: { x: number; y: number; z: number }): void {
+    this.flares(at);
   }
 
   /** A tank's main gun: the explosion recording pitched down, a deep crack and boom heard across the base. */
@@ -683,6 +701,7 @@ export class GameAudio {
 
   /** Other players' shots and every explosion in a snapshot. */
   snapshot(snap: SnapshotAudio, selfId: number): void {
+    this.selfId = selfId;
     const listener = this.listener;
     if (!listener || !this.running) return;
     let lastShooter = -1;
@@ -739,7 +758,7 @@ export class GameAudio {
     this.fires?.update(frame.aircraftFires?.length ? [...frame.cars, ...frame.aircraftFires] : frame.cars, frame.listener);
     this.rotors?.update(frame.helis ?? [], frame.listener);
     this.jets?.update(frame.jets ?? [], frame.listener);
-    this.lockTone?.update(frame.lock ?? 0, !!frame.incoming, frame.dt);
+    this.lockTone?.update(frame.lock ?? 0, frame.warning ?? (frame.incoming ? 3 : 0), frame.dt);
     this.rockets?.update(frame.rockets ?? [], frame.listener);
     this.flames?.update(frame.flames ?? [], frame.listener);
     this.gunBursts?.update(frame.listener);
