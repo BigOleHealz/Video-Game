@@ -4,8 +4,12 @@ import { Buttons, decode, encode, MessageType, MAINLAND, type InputCommand, type
 
 const cafe = MAINLAND.buildings.find((b) => b.id === 'cafe')!;
 const car = MAINLAND.vehicles[0]!;
-/** Drive up the avenue to the cross street first, then turn in at the café's south face. */
-const SWING = { x: car.x, z: cafe.z + cafe.d / 2 + 11 };
+/**
+ * Drive up the avenue towards the cross street, then turn in at the café's south face. The turn starts 19 m short of
+ * the face: from 11 m the car swung wide at 16 m/s into the traffic signal on the corner, which since signals became
+ * solid (#292) folds over and leaves the car 40% of its speed, too slow to break the café (the soak's crash bot failed).
+ */
+const SWING = { x: car.x, z: cafe.z + cafe.d / 2 + 19 };
 
 export interface Bot {
   stop(): void;
