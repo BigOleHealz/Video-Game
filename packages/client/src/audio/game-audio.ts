@@ -318,7 +318,7 @@ export class GameAudio {
   }
 
   /** One positional sound. Returns false when it was skipped (not loaded, too many voices, out of earshot). */
-  private play(name: string, point: { x: number; y?: number; z: number }, profile: Profile, opts: { level?: number; rate?: number; own?: boolean; muffle?: number } = {}): boolean {
+  private play(name: string, point: { x: number; y?: number; z: number }, profile: Profile, opts: { level?: number; rate?: number; own?: boolean; muffle?: number; after?: number } = {}): boolean {
     const bank = this.bank;
     const bus = this.bus;
     const listener = this.listener;
@@ -345,7 +345,7 @@ export class GameAudio {
       src.disconnect();
       chain.dispose();
     };
-    src.start(bus.ctx.currentTime + (opts.own ? 0 : p.delay));
+    src.start(bus.ctx.currentTime + (opts.own ? 0 : p.delay) + (opts.after ?? 0));
     this.played[name] = (this.played[name] ?? 0) + 1;
     return true;
   }
@@ -357,6 +357,17 @@ export class GameAudio {
     const d = own ? 0 : Math.hypot(from.x - listener.x, from.y - listener.y, from.z - listener.z);
     // The close recording fades into the far one with range.
     const far = distantBlend(d);
+    if (name === 'shotgun') {
+      // No 12-gauge recording yet: the heavy rifle's report pitched down reads as a shotgun's deeper boom, and the
+      // pump's clack-clack (a light metal knock, twice) follows it. A stand-in until a CC0 take is added.
+      if (far < 1) this.play('rifle', from, PROFILES.gun, { own, level: (1 - far) * 1.1, rate: 0.74 });
+      if (far > 0) this.play('rifle-far', from, PROFILES.gun, { own, level: far, rate: 0.8 });
+      if (far < 0.7) {
+        this.play('metal-hit', from, PROFILES.melee, { own, level: 0.18 * (1 - far), rate: 2.2, after: 0.42 });
+        this.play('metal-hit', from, PROFILES.melee, { own, level: 0.2 * (1 - far), rate: 1.9, after: 0.6 });
+      }
+      return;
+    }
     if (far < 1) this.play(name, from, PROFILES.gun, { own, level: 1 - far });
     if (far > 0) this.play(`${name}-far`, from, PROFILES.gun, { own, level: far });
   }
@@ -497,11 +508,15 @@ export class GameAudio {
   snapshot(snap: SnapshotAudio, selfId: number): void {
     const listener = this.listener;
     if (!listener || !this.running) return;
+    let lastShooter = -1;
     for (const shot of snap.shots) {
       if (shot.shooter === selfId) continue;
       const weapon = snap.players.find((p) => p.id === shot.shooter)?.weapon ?? 0;
       const from = { x: shot.from[0], y: shot.from[1], z: shot.from[2] };
-      this.gunshot(weapon, from, false);
+      // A shotgun's pellets arrive as a run of shots from one shooter: one bang for them all.
+      const pellet = !!WEAPONS[weapon]?.pellets && shot.shooter === lastShooter;
+      lastShooter = shot.shooter;
+      if (!pellet) this.gunshot(weapon, from, false);
       // A bullet passing close by cracks over you before the report arrives.
       const near = nearestApproach(listener, shot.from, shot.to);
       if (near.distance < 5 && Math.hypot(from.x - listener.x, from.z - listener.z) > 12) {

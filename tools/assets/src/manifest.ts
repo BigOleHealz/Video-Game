@@ -29,6 +29,8 @@ export interface Manifest {
   materials?: Record<string, MaterialEntry>;
   /** Recorded sounds by name and the songs, under content-hashed names in audio/. */
   audio?: AudioManifest;
+  /** Equirectangular HDR environments for interior lighting by name (assets/environments), as built file names. */
+  environments?: Record<string, string>;
 }
 
 export const MATERIAL_SIZES = [1024, 512] as const;

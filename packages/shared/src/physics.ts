@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { rubbleBox, rubbleHull, type Chunk } from './destruction';
-import { CASINO_STATICS, FORECOURT_STATICS } from './casino/geometry';
+import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
 import { TOWER_STATICS } from './towers/geometry';
 import { housesIn, houseStatics } from './estates/houses';
 import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
@@ -11,7 +11,7 @@ import { beachClubFloor, CLUB_DECK_SLABS, CLUB_PIT, CLUB_POOL_FLOORS, CLUB_STAGE
 import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
-import { BASE_STATICS, hasBase } from './world/military';
+import { BASE_STATICS, FUEL_TANKS, hasBase } from './world/military';
 import { edgeOf, shoreEdges, type BlockLayout, type Land } from './world/block';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { BAY_BOUNDS, BEACH_SLOPE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
@@ -216,7 +216,7 @@ export class PhysicsWorld {
     }
     // The casino's pocket room, south of the map: floor, walls and the blackjack table.
     // The hero towers' pocket rooms beside it: a lobby and floors each.
-    for (const b of [...CASINO_STATICS, ...FORECOURT_STATICS, ...TOWER_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    for (const b of [...CASINO_STATICS, ...FORECOURT_STATICS, ...GARDEN_STATICS, ...TOWER_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Lantern Point's walk-in mansions (where the layout has them): walls, glass, slabs, columns and furniture.
     for (const house of housesIn(layout.buildings)) for (const b of houseStatics(house)) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The bank's pocket room beside it, and its vault door (shut until the vault opens).
@@ -238,7 +238,11 @@ export class PhysicsWorld {
       for (const b of SKATE_STATICS) this.skateRails.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     }
     // The military base's fence, watchtowers, booth, tanks, masts and barriers, where the layout has the island.
-    if (hasBase(layout)) for (const b of BASE_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    if (hasBase(layout)) {
+      for (const b of BASE_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      // Round tanks get round colliders, so no invisible box corner stands out past the steel.
+      for (const t of FUEL_TANKS) this.world.createCollider(RAPIER.ColliderDesc.cylinder(t.h / 2, t.r).setTranslation(t.x, t.h / 2, t.z));
+    }
     const d = VAULT_DOOR_BOX;
     this.vaultDoor = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz).setTranslation(d.x, d.y, d.z));
     // Pelican Fuel's pump islands, where the layout has the station.

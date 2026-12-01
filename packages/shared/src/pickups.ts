@@ -38,12 +38,14 @@ export const PICKUP_SPOTS: readonly Omit<WeaponPickup, 'id'>[] = [
 
 /**
  * Guns on the map, placed only under the street armory (combat.ts), where nobody starts with one: a sidearm a short
- * walk from the spawn, a carbine further up avenue 0, and a second sidearm on avenue 2's far sidewalk.
+ * walk from the spawn, a carbine further up avenue 0, a second sidearm on avenue 2's far sidewalk, and a shotgun on
+ * avenue 1's east sidewalk.
  */
 export const STREET_GUN_SPOTS: readonly Omit<WeaponPickup, 'id'>[] = [
   { weapon: Weapon.Sidearm, x: sidewalk(0, -1), y: 0, z: 18 },
   { weapon: Weapon.Carbine, x: sidewalk(1, -1), y: 0, z: -30 },
   { weapon: Weapon.Sidearm, x: sidewalk(2, 1), y: 0, z: 10 },
+  { weapon: Weapon.Shotgun, x: sidewalk(1, 1), y: 0, z: -12 },
 ];
 
 /** Every placed pickup under an armory, in id order (id = index + 1): the melee and rifle spots, then street guns. */

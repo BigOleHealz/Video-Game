@@ -17,57 +17,78 @@ export interface StaticBox {
  * The resort faces east, toward the mainland: the forecourt runs from the tower out to the quay's edge (x -76), with the
  * centaur fountain in the middle of a drive loop.
  */
-export const CASINO_DOOR = { x: -112.4, z: 52, radius: 2.8 } as const;
+export const CASINO_DOOR = { x: -112.4, z: 44, radius: 2.8 } as const;
 /**
  * Walking in works without pressing anything: on foot at the tower's face (x at or west of this), within half a door's width
  * of the door's centre line. The spot you step out onto (CASINO_DOOR_EXIT) is outside it, so leaving never re-enters.
  */
 export const CASINO_DOOR_WALK = { x: -113.0, halfWidth: 2.4 } as const;
 /** Where a player stands after leaving: at the door, facing the forecourt (east). */
-export const CASINO_DOOR_EXIT = { x: -111.6, z: 52, yaw: -Math.PI / 2 } as const;
+export const CASINO_DOOR_EXIT = { x: -111.6, z: 44, yaw: -Math.PI / 2 } as const;
 /**
  * The fountain's centre: a 2.4 m tiered basin with the centaur at its middle, standing in a green-marble pool 8 m in radius
  * (16 m across), with the valet drive looping round the pool between 9 and 13.6 m.
  */
-export const FOUNTAIN = { x: -92, z: 52, basin: 2.4, pool: 8, loopInner: 9, loopOuter: 13.6 } as const;
+export const FOUNTAIN = { x: -92, z: 44, basin: 2.4, pool: 8, loopInner: 9, loopOuter: 13.6 } as const;
 /** The forecourt slab: from the tower face (x -114) 38 m out to the quay's edge, and 44 m along it. */
-export const FORECOURT_SLAB = { x: -95, z: 52, hx: 19, hz: 22 } as const;
+export const FORECOURT_SLAB = { x: -95, z: 44, hx: 19, hz: 22 } as const;
 /** The valet stand: a small booth at the loop's south edge, with an awning. */
-export const VALET_STAND = { x: -84, z: 64.5, hx: 0.6, hz: 0.6, height: 2.3 } as const;
-/** The porte-cochere's trumpet column: a bronze stem that flares into the fan-ribbed canopy over the door. */
-export const CANOPY_COLUMN = { x: -109.5, z: 46, radius: 0.9, height: 5.2, spread: 9.5 } as const;
+export const VALET_STAND = { x: -84, z: 56.5, hx: 0.6, hz: 0.6, height: 2.3 } as const;
 /** The bronze statues that flank the approach: where each plinth stands. */
 export const FORECOURT_STATUES: readonly { x: number; z: number }[] = [
-  { x: -104, z: 37 },
-  { x: -104, z: 67 },
+  { x: -104, z: 29 },
+  { x: -104, z: 59 },
 ];
 /**
  * The courtyard's landscaping. Clipped boxwood hedges run along the slab's north and south edges (solid, but clear of the
- * z 70 walk in from the street); two small reflecting pools flank the marble walk to the door; rose beds are low enough to
+ * z 62 walk in from the street); two small reflecting pools flank the marble walk to the door; rose beds are low enough to
  * step through. The valet loop around the great pool is untouched.
  */
 export const COURTYARD_HEDGES: readonly StaticBox[] = [
-  { x: -95, y: 0.55, z: 31.8, hx: 17.5, hy: 0.55, hz: 0.6 },
-  { x: -95, y: 0.55, z: 72.2, hx: 17.5, hy: 0.55, hz: 0.6 },
+  { x: -95, y: 0.55, z: 23.8, hx: 17.5, hy: 0.55, hz: 0.6 },
+  { x: -95, y: 0.55, z: 64.2, hx: 17.5, hy: 0.55, hz: 0.6 },
 ];
 export const COURTYARD_POOLS: readonly StaticBox[] = [
-  { x: -108.5, y: 0.15, z: 41, hx: 2, hy: 0.15, hz: 3 },
-  { x: -108.5, y: 0.15, z: 63, hx: 2, hy: 0.15, hz: 3 },
+  { x: -108.5, y: 0.15, z: 33, hx: 2, hy: 0.15, hz: 3 },
+  { x: -108.5, y: 0.15, z: 55, hx: 2, hy: 0.15, hz: 3 },
 ];
 /** Rose beds (walkable): centre and half sizes. */
 export const COURTYARD_BEDS: readonly { x: number; z: number; hx: number; hz: number }[] = [-106, -96, -86].flatMap((x) => [
-  { x, z: 34, hx: 4, hz: 0.8 },
-  { x, z: 70.2, hx: 4, hz: 0.8 },
+  { x, z: 26, hx: 4, hz: 0.8 },
+  { x, z: 62.2, hx: 4, hz: 0.8 },
 ]);
 /** Topiary spheres either side of the marble walk and at the pool's corners. */
 export const COURTYARD_TOPIARY: readonly { x: number; z: number }[] = [
-  { x: -113, z: 48 }, { x: -113, z: 56 }, { x: -106.6, z: 48 }, { x: -106.6, z: 56 },
+  { x: -113, z: 40 }, { x: -113, z: 48 }, { x: -106.6, z: 40 }, { x: -106.6, z: 48 },
 ];
 
-/** Collision for the forecourt: the fountain's pool (a box inside the circle), the canopy's column and the valet booth. */
+/**
+ * The casino gardens: the mainland block east of the forecourt (x -76..-46, z 35..53, where the old arcade stood) taken
+ * over as a formal garden. A long reflecting pool lies down its middle with a marble statue at each end, boxwood parterres
+ * with rose borders run along both sides behind a walk, rose arches span the cross walks and palms line the edges.
+ */
+export const CASINO_GARDEN = { west: -76, east: -46, north: 35, south: 53 } as const;
+export const GARDEN_POOL = { x: -61, z: 44, hx: 10, hz: 2.4 } as const;
+/** Statue plinths at the pool's two ends (the statues face the water). */
+export const GARDEN_STATUES: readonly { x: number; z: number; yaw: number }[] = [
+  { x: -73.6, z: 44, yaw: -Math.PI / 2 },
+  { x: -48.4, z: 44, yaw: Math.PI / 2 },
+];
+/** The two parterre beds (clipped boxwood with a rose border), north and south of the walks. Solid. */
+export const GARDEN_BEDS: readonly StaticBox[] = [
+  { x: -61, y: 0.5, z: 37.3, hx: 12, hy: 0.5, hz: 1.3 },
+  { x: -61, y: 0.5, z: 50.7, hx: 12, hy: 0.5, hz: 1.3 },
+];
+/** Collision for the gardens: the pool's coping, the two beds and the statue plinths. */
+export const GARDEN_STATICS: readonly StaticBox[] = [
+  { x: GARDEN_POOL.x, y: 0.2, z: GARDEN_POOL.z, hx: GARDEN_POOL.hx + 0.4, hy: 0.2, hz: GARDEN_POOL.hz + 0.4 },
+  ...GARDEN_BEDS,
+  ...GARDEN_STATUES.map((p): StaticBox => ({ x: p.x, y: 1.1, z: p.z, hx: 0.7, hy: 1.1, hz: 0.7 })),
+];
+
+/** Collision for the forecourt: the fountain's pool (a box inside the circle), and the valet booth. */
 export const FORECOURT_STATICS: readonly StaticBox[] = [
   { x: FOUNTAIN.x, y: 0.25, z: FOUNTAIN.z, hx: 5.6, hy: 0.25, hz: 5.6 },
-  { x: CANOPY_COLUMN.x, y: CANOPY_COLUMN.height / 2, z: CANOPY_COLUMN.z, hx: CANOPY_COLUMN.radius * 0.8, hy: CANOPY_COLUMN.height / 2, hz: CANOPY_COLUMN.radius * 0.8 },
   ...FORECOURT_STATUES.map((p): StaticBox => ({ x: p.x, y: 1.2, z: p.z, hx: 0.65, hy: 1.2, hz: 0.65 })),
   ...COURTYARD_HEDGES,
   ...COURTYARD_POOLS,
@@ -90,16 +111,31 @@ export const CASINO_WINGS = {
 } as const;
 /** The wall between the two wings. */
 export const WINGS_DIVIDER = { z: 157.5, hz: 0.25 } as const;
-/** The Fan Hall's bar along its north wall and the Supper Club's tables, for collision and for the view. */
+/** The Fan Hall's bar along its north wall, for collision and for the view. */
 export const FAN_HALL_BAR = { x: -86, z: 143.4, hx: 6, hz: 0.6, height: 1.1 } as const;
+/**
+ * The Fan Hall's two lounge groups in its south half (a sofa facing a sofa across a low table, an armchair at each
+ * end): the footprint each takes, clear of the walk across the room at z 152.
+ */
+export const FAN_HALL_LOUNGES: readonly { x: number; z: number; hx: number; hz: number }[] = [
+  { x: -92, z: 155, hx: 2.4, hz: 1.7 },
+  { x: -80, z: 155, hx: 2.4, hz: 1.7 },
+];
+/** The Supper Club's free-standing tables (each with four tub chairs round it), in a row across the room. */
 export const SUPPER_TABLES: readonly { x: number; z: number; r: number }[] = [
   { x: -93, z: 163.5, r: 0.8 },
   { x: -86, z: 163.5, r: 0.8 },
   { x: -79, z: 163.5, r: 0.8 },
-  { x: -93, z: 168.5, r: 0.8 },
-  { x: -86, z: 168.5, r: 0.8 },
-  { x: -79, z: 168.5, r: 0.8 },
 ];
+/** How far a table's chairs reach past its edge: tables and chairs are one solid block. */
+export const SUPPER_CHAIR_REACH = 0.75;
+/**
+ * Horseshoe booths along the Supper Club's south wall, open to the north: `r` is the table's radius, and the booth's
+ * curved seat wraps it at `seat` metres from the centre, its back reaching out to `back`.
+ */
+export const SUPPER_BOOTHS: readonly { x: number; z: number; r: number; seat: number; back: number }[] = [-93, -86, -79].map((x) => ({ x, z: 169.6, r: 0.75, seat: 1.3, back: 1.62 }));
+/** The grand piano on its round dais in the Supper Club's north-west corner. */
+export const SUPPER_PIANO = { x: -95.6, z: 160.1, r: 1.7, height: 0.2 } as const;
 /** The bounds of everything casino: the gaming room, the lobby and the two wings. */
 export const CASINO_BOUNDS = { west: -98, east: -50, north: 142, south: 172 } as const;
 
@@ -112,7 +148,8 @@ export const CASINO_EXIT_WALK = { z: 170.9, halfWidth: 2.4 } as const;
 /** Walking onto this pad and using it leads back to the street. */
 export const CASINO_EXIT_PAD = { x: -62, z: 171.2, radius: 2.5 } as const;
 
-export const BLACKJACK_TABLE = { x: -62, z: 148.4, hx: 2.1, hz: 0.8, height: 0.92 } as const;
+/** The table is the library model (2.65 m across its curved front); its collision is the box round it. */
+export const BLACKJACK_TABLE = { x: -62, z: 148.4, hx: 1.35, hz: 0.8, height: 0.92 } as const;
 /** The dealer stands behind the table, facing the players (+Z, yaw π). */
 export const BLACKJACK_DEALER = { x: -62, z: 146.9, yaw: Math.PI } as const;
 export const SEAT_COUNT = 4;
@@ -166,10 +203,11 @@ function wingShell(): StaticBox[] {
   const wall = 0.5;
   const west = f.x - f.hx;
   const out: StaticBox[] = [];
-  for (const w of [f, s]) {
-    out.push({ x: w.x, y: -0.5, z: w.z, hx: w.hx, hy: 0.5, hz: w.hz });
-    out.push({ x: west - wall / 2, y: height / 2, z: w.z, hx: wall / 2, hy: height / 2, hz: w.hz });
-  }
+  // One floor under both wings and the divider, out under their walls, so there is no seam to fall through.
+  const north = f.z - f.hz - wall;
+  const south = s.z + s.hz + wall;
+  out.push({ x: f.x - wall / 2, y: -0.5, z: (north + south) / 2, hx: f.hx + wall / 2, hy: 0.5, hz: (south - north) / 2 });
+  for (const w of [f, s]) out.push({ x: west - wall / 2, y: height / 2, z: w.z, hx: wall / 2, hy: height / 2, hz: w.hz + wall });
   // North wall of the Fan Hall, south wall of the Supper Club, the divider between them.
   out.push({ x: f.x, y: height / 2, z: f.z - f.hz - wall / 2, hx: f.hx + wall, hy: height / 2, hz: wall / 2 });
   out.push({ x: s.x, y: height / 2, z: s.z + s.hz + wall / 2, hx: s.hx + wall, hy: height / 2, hz: wall / 2 });
@@ -177,11 +215,19 @@ function wingShell(): StaticBox[] {
   return out;
 }
 
-/** The Fan Hall's bar and the Supper Club's tables. */
+/** The Fan Hall's bar and lounges, the Supper Club's tables with their chairs, its booths and the piano's dais. */
 function wingFurniture(): StaticBox[] {
   return [
     { x: FAN_HALL_BAR.x, y: FAN_HALL_BAR.height / 2, z: FAN_HALL_BAR.z, hx: FAN_HALL_BAR.hx, hy: FAN_HALL_BAR.height / 2, hz: FAN_HALL_BAR.hz },
-    ...SUPPER_TABLES.map((t): StaticBox => ({ x: t.x, y: 0.4, z: t.z, hx: t.r, hy: 0.4, hz: t.r })),
+    ...FAN_HALL_LOUNGES.map((l): StaticBox => ({ x: l.x, y: 0.45, z: l.z, hx: l.hx, hy: 0.45, hz: l.hz })),
+    ...SUPPER_TABLES.map((t): StaticBox => ({ x: t.x, y: 0.4, z: t.z, hx: t.r + SUPPER_CHAIR_REACH, hy: 0.4, hz: t.r + SUPPER_CHAIR_REACH })),
+    // A booth and its table are one block, from the seat's front edge to the wall behind.
+    ...SUPPER_BOOTHS.map((b): StaticBox => {
+      const north = b.z - b.r - 0.15;
+      const south = CASINO_WINGS.supperClub.z + CASINO_WINGS.supperClub.hz;
+      return { x: b.x, y: 0.6, z: (north + south) / 2, hx: b.back, hy: 0.6, hz: (south - north) / 2 };
+    }),
+    { x: SUPPER_PIANO.x, y: 0.55, z: SUPPER_PIANO.z, hx: SUPPER_PIANO.r * 0.8, hy: 0.55, hz: SUPPER_PIANO.r * 0.8 },
   ];
 }
 
