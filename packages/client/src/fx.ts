@@ -29,6 +29,9 @@ interface Puff {
   wz: number;
 }
 
+/** A rocket lays a smoke puff every this many metres of its flight (further apart on the low tier). */
+const TRAIL_STEP = 0.6;
+
 class PuffLayer {
   readonly mesh: THREE.InstancedMesh;
   private puffs: Puff[] = [];
@@ -261,7 +264,8 @@ export class Effects {
       s.c0.set(i % 2 ? 0x2f2c2a : 0x4a4642);
       s.c1.set(0x8b867e);
     }
-    for (let i = 0, n = this.count(14); i < n; i++) {
+    // The ground skirt of dust, unless it went off in the air.
+    for (let i = 0, n = y < 2.5 ? this.count(14) : 0; i < n; i++) {
       const a = ((i + this.r() * 0.6) / n) * Math.PI * 2;
       const speed = 7 + this.r() * 4;
       const s = this.smoke.spawn();
@@ -273,6 +277,66 @@ export class Effects {
     const d = camera.position.distanceTo(new THREE.Vector3(x, y, z));
     this.shake = Math.min(1, Math.max(this.shake, 12 / (d * d * 0.06 + d + 4)));
     if (this.light) this.light.position.set(x, y + 3, z);
+  }
+
+  /**
+   * A rocket's exhaust along its flight from (x0, y0, z0) to (x1, y1, z1) this frame: a white-hot flame at the motor and
+   * a trail of grey smoke puffs laid every TRAIL_STEP metres, which swell, drift up and thin out behind it.
+   */
+  rocketTrail(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, dx: number, dy: number, dz: number): void {
+    const flame = this.fire.spawn();
+    Object.assign(flame, { x: x1 - dx * 0.35, y: y1 - dy * 0.35, z: z1 - dz * 0.35, vx: -dx * 4, vy: -dy * 4, vz: -dz * 4, life: 0.07, s0: 0.5, s1: 0.25, alpha: 1, lift: 0, drag: 0, spin: 3 });
+    flame.c0.set(0xfff4d0);
+    flame.c1.set(0xff9a30);
+    flame.floor = -30;
+    const length = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+    const step = TRAIL_STEP / Math.min(1, this.detail);
+    for (let d = length; d > 0; d -= step) {
+      const k = d / (length || 1);
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: x0 + (x1 - x0) * k - dx * 0.5 + (this.r() - 0.5) * 0.08, y: y0 + (y1 - y0) * k - dy * 0.5 + (this.r() - 0.5) * 0.08, z: z0 + (z1 - z0) * k - dz * 0.5 + (this.r() - 0.5) * 0.08, vx: (this.r() - 0.5) * 0.5, vy: 0.15 + this.r() * 0.3, vz: (this.r() - 0.5) * 0.5, life: 1.6 + this.r() * 1.4, s0: 0.25, s1: 1.3 + this.r() * 0.8, alpha: 0.55, lift: 0.2, drag: 1.2, spin: (this.r() - 0.5) * 0.8 });
+      s.c0.set(0xd8d4cc);
+      s.c1.set(0xb4afa6);
+      s.floor = -30;
+    }
+  }
+
+  /**
+   * A rocket leaving the tube at (x, y, z) along (dx, dy, dz): a flash and a puff at the muzzle, and the backblast out
+   * of the back of the tube `tube` metres behind, a cone of flame and a cloud of grey smoke and dust.
+   */
+  launch(x: number, y: number, z: number, dx: number, dy: number, dz: number, tube: number): void {
+    const bx = x - dx * tube;
+    const by = y - dy * tube;
+    const bz = z - dz * tube;
+    for (let i = 0, n = this.count(6); i < n; i++) {
+      const f = this.fire.spawn();
+      const speed = 6 + this.r() * 6;
+      Object.assign(f, { x: bx, y: by, z: bz, vx: -dx * speed + (this.r() - 0.5) * 2, vy: -dy * speed + (this.r() - 0.5) * 2, vz: -dz * speed + (this.r() - 0.5) * 2, life: 0.12 + this.r() * 0.1, s0: 0.5, s1: 1.4, alpha: 1, lift: 0, drag: 4, spin: (this.r() - 0.5) * 4 });
+      f.c0.set(0xffe0a0);
+      f.c1.set(0xff7020);
+      f.floor = -30;
+    }
+    for (let i = 0, n = this.count(14); i < n; i++) {
+      const s = this.smoke.spawn();
+      const speed = 3 + this.r() * 7;
+      Object.assign(s, { x: bx, y: by, z: bz, vx: -dx * speed + (this.r() - 0.5) * 3, vy: -dy * speed + this.r() * 1.2, vz: -dz * speed + (this.r() - 0.5) * 3, life: 1.8 + this.r() * 1.6, s0: 0.5, s1: 2.2 + this.r() * 1.6, alpha: 0.6, lift: 0.3, drag: 2.2, spin: (this.r() - 0.5) * 0.8 });
+      s.c0.set(i % 2 ? 0xa9a39a : 0x8f8a82);
+      s.c1.set(0xc9c4bb);
+      s.floor = -30;
+    }
+    const m = this.fire.spawn();
+    Object.assign(m, { x, y, z, vx: dx * 3, vy: dy * 3, vz: dz * 3, life: 0.08, s0: 0.6, s1: 1.1, alpha: 1, lift: 0, drag: 0, spin: 0 });
+    m.c0.set(0xfff0c0);
+    m.c1.set(0xffa040);
+    m.floor = -30;
+    for (let i = 0, n = this.count(4); i < n; i++) {
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y, z, vx: dx * 2 + (this.r() - 0.5), vy: dy * 2 + this.r() * 0.5, vz: dz * 2 + (this.r() - 0.5), life: 1.2 + this.r(), s0: 0.3, s1: 1.2, alpha: 0.5, lift: 0.3, drag: 2, spin: 0 });
+      s.c0.set(0xc4bfb6);
+      s.c1.set(0xd2cdc4);
+      s.floor = -30;
+    }
   }
 
   /**

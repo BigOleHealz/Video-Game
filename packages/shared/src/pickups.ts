@@ -46,6 +46,8 @@ export const STREET_GUN_SPOTS: readonly Omit<WeaponPickup, 'id'>[] = [
   { weapon: Weapon.Carbine, x: sidewalk(1, -1), y: 0, z: -30 },
   { weapon: Weapon.Sidearm, x: sidewalk(2, 1), y: 0, z: 10 },
   { weapon: Weapon.Shotgun, x: sidewalk(1, 1), y: 0, z: -12 },
+  // One rocket launcher, at the far end of the third street: worth the walk.
+  { weapon: Weapon.Launcher, x: sidewalk(2, -1), y: 0, z: -34 },
 ];
 
 /** Every placed pickup under an armory, in id order (id = index + 1): the melee and rifle spots, then street guns. */

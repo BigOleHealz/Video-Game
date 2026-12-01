@@ -29,6 +29,8 @@ export const SOUNDS: Record<string, SoundSource> = {
   'metal-hit': { files: n('impacts', 'metal', 5) },
   explosion: { files: n('weapons', 'explosion', 5), gain: 1.5 },
   'explosion-far': { files: n('weapons', 'explosion-far', 3) },
+  /** The rocket launcher's report: a propelled grenade and a TOW launch (credited under weapons). */
+  launch: { files: n('weapons', 'launch', 3), gain: 1.4 },
   'bullet-flyby': { files: n('impacts', 'bullet-flyby', 6) },
   'bullet-metal': { files: n('impacts', 'bullet-metal', 4) },
   'bullet-glass': { files: n('impacts', 'bullet-glass', 3), gain: 1.2 },

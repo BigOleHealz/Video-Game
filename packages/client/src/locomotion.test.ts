@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { CROUCH_FADE, crouchStep, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, PULL_END, PULL_FADE, PULL_START, pullStep, PUNCH_CLIPS, PUNCH_FADE_IN, PUNCH_FADE_OUT, punchWeight, HIT_CLIPS, upperBody, upperWeight, SpeedEstimator, type CrouchState, type PullState, strafeBlend } from './locomotion';
-import { CROUCH_WALKS, crouchWalkBlend } from './locomotion';
+import { CROUCH_WALKS, crouchWalkBlend, groundIdleClip } from './locomotion';
 
 // Values the asset build reports for the Quaternius clips on our rig.
 const clips = {
@@ -304,5 +304,46 @@ describe('crouchWalkBlend', () => {
     const fwd = new Set(['crouchWalk']);
     expect(crouchWalkBlend(Math.PI / 2, fwd)).toMatchObject({ crouchWalk: 1, crouchLeft: 0 });
     for (const a of [0.3, 1.9, -2.4]) expect(Object.values(crouchWalkBlend(a, all)).reduce((x, y) => x + y, 0)).toBeCloseTo(1);
+  });
+});
+
+describe('prone body height', () => {
+  /** The idle and gaits stand the hips at 1; the crawl drags them along at about 0.2; the crawl idle, like the real one, has no hip position track. */
+  function rig() {
+    const root = new THREE.Group();
+    const bone = new THREE.Bone();
+    bone.name = 'hips';
+    bone.position.y = 1; // the bind pose stands
+    root.add(bone);
+    const hold = (name: string, y: number) => new THREE.AnimationClip(name, 1, [new THREE.VectorKeyframeTrack('hips.position', [0, 1], [0, y, 0, 0, y, 0])]);
+    const loco = new Locomotion(root, new Map(['idle', ...GAITS].map((n) => [n, hold(n, 1)])), clips);
+    const crawl = new THREE.AnimationClip('crawl', 1, [new THREE.VectorKeyframeTrack('hips.position', [0, 0.5, 1], [0, 0.15, 0, 0, 0.25, 0, 0, 0.2, 0])]);
+    const crawlIdle = new THREE.AnimationClip('crawlIdle', 1, [new THREE.QuaternionKeyframeTrack('hips.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, 1])]);
+    loco.addStanceClips(new Map([['crawl', crawl], ['crawlIdle', crawlIdle]]), { crawl: { duration: 1, groundSpeed: 0.25 } } as never);
+    loco.stance = 2;
+    return { root, bone, loco };
+  }
+
+  it('lies on the ground both lying still and crawling, with the body itself never pushed below it', () => {
+    const { root, bone, loco } = rig();
+    for (let t = 0; t < 2; t += 1 / 60) loco.update(1 / 60, root.position);
+    expect(bone.position.y).toBeCloseTo(0.2, 1);
+    expect(root.position.y).toBe(0);
+    for (let t = 0; t < 2; t += 1 / 60) {
+      root.position.x += 0.5 / 60;
+      loco.update(1 / 60, root.position);
+      expect(bone.position.y).toBeGreaterThan(0.1);
+    }
+    expect(bone.position.y).toBeLessThan(0.3);
+    expect(root.position.y).toBe(0);
+  });
+
+  it('gives a crawl idle the crawl\'s average hip position once, however many bodies share it', () => {
+    const crawl = new THREE.AnimationClip('crawl', 1, [new THREE.VectorKeyframeTrack('hips.position', [0, 1], [0, 0.1, 0, 0, 0.3, 0])]);
+    const idle = new THREE.AnimationClip('crawlIdle', 1, []);
+    groundIdleClip(idle, crawl);
+    groundIdleClip(idle, crawl);
+    expect(idle.tracks).toHaveLength(1);
+    expect(Array.from(idle.tracks[0]!.values)).toEqual([0, expect.closeTo(0.2, 5), 0]);
   });
 });
