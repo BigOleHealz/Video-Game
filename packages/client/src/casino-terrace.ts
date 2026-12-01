@@ -1,7 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, float, mix, screenUV, sin, smoothstep, uniform, uv, vec2, vec3, viewportSharedTexture } from 'three/tsl';
 import {
-  BAR_STOOLS,
   CABANA,
   CABANAS,
   COMPASS,
@@ -794,7 +793,7 @@ export class CasinoTerraceView {
     };
     add('props/casino/statue-bronze-poseidon', [{ x: COMPASS.x, y: COMPASS.plinthHeight + 0.06, z: COMPASS.z, yaw: Math.PI / 2 }], { height: 2.7 });
     if (!this.options.models) return;
-    add('props/casino/bar-stool-leather', BAR_STOOLS.map((s) => ({ ...s })), { height: 0.95 });
+    // (The bar's stools are loose seats: seats-view.ts.)
   }
 
   /** Downloads the marble and timber textures once the camera is near; turns the cars and flickers the flames. */

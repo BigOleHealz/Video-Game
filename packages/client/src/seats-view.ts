@@ -21,7 +21,7 @@ interface Cluster {
   loading: boolean;
   /** Its group is in the scene (pipelines built). */
   shown: boolean;
-  /** Per model: its instanced meshes (with the mesh's own matrix) once built. */
+  /** Per model and height: its instanced meshes (with the mesh's own matrix) once built. */
   meshes: Map<string, { mesh: THREE.InstancedMesh; local: THREE.Matrix4 }[]>;
 }
 
@@ -48,13 +48,15 @@ export class SeatsView {
     this.group.name = 'seats';
     for (const p of props) {
       if (!isSeatKind(p.kind) || !p.seat) continue;
-      const key = `${Math.floor(p.x / CELL)},${Math.floor(p.z / CELL)}`;
-      let c = this.clusters.get(key);
-      if (!c) this.clusters.set(key, (c = { byModel: new Map(), x: 0, z: 0, group: null, loading: false, shown: false, meshes: new Map() }));
-      const list = c.byModel.get(p.seat.model) ?? [];
-      this.slot.set(p.id, { cluster: c, model: p.seat.model, index: list.length });
+      const cell = `${Math.floor(p.x / CELL)},${Math.floor(p.z / CELL)}`;
+      let c = this.clusters.get(cell);
+      if (!c) this.clusters.set(cell, (c = { byModel: new Map(), x: 0, z: 0, group: null, loading: false, shown: false, meshes: new Map() }));
+      // One instanced draw per model and fitted height (the casino's bar stools stand at three heights).
+      const key = `${p.seat.model}@${p.seat.h}`;
+      const list = c.byModel.get(key) ?? [];
+      this.slot.set(p.id, { cluster: c, model: key, index: list.length });
       list.push(p);
-      c.byModel.set(p.seat.model, list);
+      c.byModel.set(key, list);
     }
     for (const c of this.clusters.values()) {
       let [sx, sz, n] = [0, 0, 0];
@@ -92,7 +94,8 @@ export class SeatsView {
     const group = new THREE.Group();
     const meshes = new Map<string, { mesh: THREE.InstancedMesh; local: THREE.Matrix4 }[]>();
     await Promise.all(
-      [...c.byModel].map(async ([model, list]) => {
+      [...c.byModel].map(async ([key, list]) => {
+        const model = list[0]!.seat!.model;
         if (!assets.has(model)) return;
         const gltf = await assets.gltf(model);
         const root = gltf.scene;
@@ -117,7 +120,7 @@ export class SeatsView {
           group.add(mesh);
           out.push(entry);
         });
-        meshes.set(model, out);
+        meshes.set(key, out);
       }),
     );
     c.loading = false;
