@@ -132,6 +132,7 @@ import { AmbientFish } from './reef/ambient-fish';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
+import { downloadWorld, setupOfflineCache } from './offline/register';
 /** Ragdoll parts that are the trunk: a round through a corpse there bleeds, but takes nothing off. */
 const TORSO_PARTS = new Set(['pelvis', 'abdomen', 'chest']);
 
@@ -3000,6 +3001,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
  */
 function boot(): void {
   const params = new URLSearchParams(location.search);
+  // `?offline` only: keep game files on disk and fetch the rest of the world in the background. Every other
+  // page removes the worker, so the default game never runs with one.
+  const offline = setupOfflineCache();
   let session: WorldSession | null = null;
   let starting = false;
   const enter = (room: string, mode: GameMode, resume?: string): void => {
@@ -3020,6 +3024,7 @@ function boot(): void {
     }).then((s) => {
       session = s;
       starting = false;
+      if (offline) void downloadWorld(offline).catch((error: unknown) => (offline.status = `failed: ${String(error)}`));
     }, (error: unknown) => {
       starting = false;
       console.error('world failed to start', error);
