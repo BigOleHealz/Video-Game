@@ -245,6 +245,8 @@ export class Simulation {
         this.footBoxes.set(p.id, box);
         const key = footCell(p.x, p.z);
         this.footGrid.set(key, [...(this.footGrid.get(key) ?? []), p.id]);
+        // Every cell a step from a seat, so most steps (anyone outside a room with chairs) stop at one lookup.
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) this.footNear.add(footCell(p.x + i * FOOT_CELL, p.z + j * FOOT_CELL));
       }
     }
     this.walls = new WallField(houseWalls(housesIn(layout.buildings)));
@@ -255,6 +257,7 @@ export class Simulation {
   /** The props people knock over on foot (PropKindSpec.foot): their collider boxes, and their ids by 8 m cell. */
   private readonly footBoxes = new Map<number, ReturnType<typeof propColliders>[number]>();
   private readonly footGrid = new Map<number, number[]>();
+  private readonly footNear = new Set<number>();
 
   /**
    * Someone on foot walking into a loose chair or stool knocks it over: moving at least its `foot.minSpeed` towards it
@@ -263,7 +266,7 @@ export class Simulation {
    */
   private footKnock(p: PlayerState, dx: number, dz: number, dt: number): void {
     const speed = Math.hypot(dx, dz) / dt;
-    if (speed < 0.5 || this.footGrid.size === 0) return;
+    if (speed < 0.5 || !this.footNear.has(footCell(p.x, p.z))) return;
     const [ux, uz] = [dx / (speed * dt), dz / (speed * dt)];
     const [ex, ez] = [p.x + dx, p.z + dz];
     const [cx, cz] = [Math.floor(p.x / FOOT_CELL), Math.floor(p.z / FOOT_CELL)];
