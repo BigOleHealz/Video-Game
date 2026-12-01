@@ -784,6 +784,10 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 | sand | Ground093C | https://ambientcg.com/view?id=Ground093C |
 | deck (East Quay marina deck boards) | Wood059 | https://ambientcg.com/view?id=Wood059 |
 | piling (marina pilings, stringers, fascia) | Wood062 | https://ambientcg.com/view?id=Wood062 |
+| travertine (Palazzo Mare trim, columns, balustrades; the Harbor Key bank's facades) | Travertine009 | https://ambientcg.com/view?id=Travertine009 |
+| travertine-pavers (Palazzo Mare terraces and pool deck) | Tiles143 | https://ambientcg.com/view?id=Tiles143 |
+| court-pavers (Palazzo Mare drive and motor court) | PavingStones146 | https://ambientcg.com/view?id=PavingStones146 |
+| barrel-tile (Palazzo Mare roofs, relief only) | RoofingTiles008 | https://ambientcg.com/view?id=RoofingTiles008 |
 
 Downloaded as the 1K-JPG sets by `tools/assets/src/import-materials.ts`, which resizes them to 1024 px and packs ambient occlusion, roughness and metalness into one `orm.jpg` per material (`assets/materials/<name>/`). The asset build re-encodes them as WebP at 1024 and 512 px.
 
@@ -1235,6 +1239,15 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's perimeter watchtowers, scaled in the client to 9 m. Textures resized to 1024 px with gltf-transform.
+
+## military/humvee-m998
+
+"HMMWV M998A1 (soft top)" by 42manako
+https://sketchfab.com/3d-models/hmmwv-m998a1-soft-top-ffbc4b053628413fb84acf5b89595d96
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The military base's drivable Humvees, 4.93 m long, with the wheels cut out into their own nodes so they turn and steer.
 
 ## military/guard-booth
 

@@ -50,8 +50,14 @@ export function signPoses(layout: BlockLayout): SignPose[] {
   const out: SignPose[] = [];
   for (const b of layout.buildings) {
     // The resort (bespoke casino buildings) carries its own lettering; a generic blade on its gold glass looks cheap. The
+<<<<<<< HEAD
     // military base's buildings carry their own plates (base-view.ts), not shop signs. Club Lucero has its own neon (club-lucero.ts).
     if (!b.name || b.destructible || b.bespoke || b.kind === 'base' || b.kind === 'club') continue;
+=======
+    // military base's buildings carry their own plates (base-view.ts), not shop signs.
+    // The walk-in bank carries its own bronze lettering (bank-building.ts).
+    if (!b.name || b.destructible || b.bespoke || b.kind === 'base' || (b.kind === 'bank' && b.open)) continue;
+>>>>>>> origin/main
     const style = styleFor(b);
     const look = LOOK[style] ?? { paint: 0xf2f2ee, glow: 2 };
     const street = sides(b, layout).filter((s) => s.street);

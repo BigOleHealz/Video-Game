@@ -3,10 +3,6 @@ import {
   atBankDesk,
   atVaultDoor,
   BAG_CAPACITY,
-  BANK_ARRIVE,
-  BANK_DOOR,
-  BANK_DOOR_EXIT,
-  BANK_EXIT_PAD,
   BankActionCode,
   CHARGE_DAMAGE,
   CHARGE_RADIUS,
@@ -20,6 +16,8 @@ import {
   inBankLobby,
   inBankRoom,
   inVault,
+  inVaultDoorway,
+  VAULT_DOOR,
   isDead,
   lootInReach,
   MessageType,
@@ -29,11 +27,9 @@ import {
   TELLER_COOLDOWN_SECONDS,
   TELLER_HANDOFF_SECONDS,
   TELLER_PAYOUT,
-  VAULT_DOOR,
   VAULT_LOCK_SECONDS,
   VAULT_LOOT,
   VAULT_OPEN_SECONDS,
-  VAULT_WALL_X,
   type BankStateMessage,
   type BankView,
   type Crime,
@@ -69,8 +65,9 @@ type Send = (player: number, message: BankStateMessage) => void;
 
 /**
  * Biscayne Mutual Bank, ported from the old game's bank-claim.js: the teller job and the vault heist, between the
- * world and the wallet. One per room. The rules and places live in shared/bank; this owns every transition, moves
- * players through the door, and tells every client when the branch changes. Costs a few comparisons per tick while
+ * world and the wallet. One per room. The branch is a walk-in building on Harbor Key, so nobody is moved through a
+ * door. The rules and places live in shared/bank; this owns every transition and tells every client when the branch
+ * changes. Costs a few comparisons per tick while
  * the bank is quiet.
  */
 export class Bank {
@@ -133,17 +130,6 @@ export class Bank {
   /** A newly connected player gets the branch as it stands. */
   join(id: number): void {
     this.dirty.add(id);
-  }
-
-  /** The Use button: through the street door, or back out from the pad inside. */
-  use(id: number): void {
-    const p = this.sim.players.get(id);
-    if (!p || p.vehicle !== 0 || isDead(p)) return;
-    if (inBankRoom(p.x, p.z)) {
-      if (Math.hypot(p.x - BANK_EXIT_PAD.x, p.z - BANK_EXIT_PAD.z) <= BANK_EXIT_PAD.radius) this.place(p, id, BANK_DOOR_EXIT.x, BANK_DOOR_EXIT.z, BANK_DOOR_EXIT.yaw);
-      return;
-    }
-    if (Math.hypot(p.x - BANK_DOOR.x, p.z - BANK_DOOR.z) <= BANK_DOOR.radius) this.place(p, id, BANK_ARRIVE.x, BANK_ARRIVE.z, BANK_ARRIVE.yaw);
   }
 
   /** A prompt button. Each action checks where the player stands and what phase the job is in; anything else is ignored. */
@@ -372,7 +358,7 @@ export class Bank {
     for (const p of this.sim.players.values()) {
       if (isDead(p) || p.vehicle) continue;
       // The doorway too: the door can't shut on someone standing in it.
-      if (inVault(p.x, p.z) || (Math.abs(p.x - VAULT_WALL_X) < 0.7 && Math.abs(p.z - VAULT_DOOR.z) < VAULT_DOOR.halfWidth + 0.4)) return true;
+      if (inVault(p.x, p.z) || inVaultDoorway(p.x, p.z)) return true;
     }
     return false;
   }
@@ -489,10 +475,5 @@ export class Bank {
   private setHostages(state: Hostages): void {
     this.hostages = state;
     this.revision++;
-  }
-
-  private place(p: SimPlayer, id: number, x: number, z: number, yaw: number): void {
-    Object.assign(p, { x, y: 0, z, vx: 0, vz: 0, yaw });
-    this.sim.physics.placeCharacter(id, x, 0, z);
   }
 }

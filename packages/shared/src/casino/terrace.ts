@@ -144,6 +144,36 @@ export const TURNTABLES: readonly { x: number; z: number; radius: number }[] = [
   { x: -113, z: 13, radius: 3.2 },
   { x: -85, z: 13, radius: 3.2 },
 ];
+/**
+ * The turntables' marble tops: low enough to step up onto (the walker's autostep is 0.3 m) and drive off, turning at
+ * `spin` rad/s. Anyone standing on one rides round with it, and so does a parked car.
+ */
+export const TURNTABLE = { height: 0.22, spin: 0.22 } as const;
+
+/** The turntable under (x, z), if any. */
+export function turntableAt(x: number, z: number): { x: number; z: number; radius: number } | undefined {
+  for (const t of TURNTABLES) if (Math.hypot(x - t.x, z - t.z) <= t.radius) return t;
+  return undefined;
+}
+
+/**
+ * Where a point on a turntable is `dt` seconds later: turned about its centre by spin·dt. Yaw grows anticlockwise
+ * seen from above (0 faces north, -Z), and so does the turn, so a car's yaw just adds spin·dt.
+ */
+export function turnOnTable(t: { x: number; z: number }, x: number, z: number, dt: number): { x: number; z: number } {
+  const a = TURNTABLE.spin * dt;
+  const c = Math.cos(a), s = Math.sin(a);
+  const dx = x - t.x, dz = z - t.z;
+  // Anticlockwise from above with +X east and +Z south: (dx, dz) → (dx·c + dz·s, -dx·s + dz·c).
+  return { x: t.x + dx * c + dz * s, z: t.z - dx * s + dz * c };
+}
+
+/**
+ * The two supercars on the turntables: real Cheetahs anyone can steal (ids below the boats', after the layout's parked
+ * cars). The server puts one back on its table once it has been left alone elsewhere for a while.
+ */
+export const SHOWROOM_CARS: readonly { id: number; x: number; z: number; yaw: number }[] = TURNTABLES.map((t, i) => ({ id: 40 + i, x: t.x, z: t.z, yaw: 1.3 * i + 0.6 }));
+export const isShowroomCar = (id: number): boolean => id === 40 || id === 41;
 
 const box = (x: number, y: number, z: number, hx: number, hy: number, hz: number): StaticBox => ({ x, y, z, hx, hy, hz });
 
@@ -180,6 +210,5 @@ export const TERRACE_STATICS: readonly StaticBox[] = [
   // Planters, and the lanterns' posts.
   ...TERRACE_PALMS.map((p) => box(p.x, PLANTER.height / 2, p.z, PLANTER.half, PLANTER.height / 2, PLANTER.half)),
   ...LANTERNS.map((p) => box(p.x, 1.4, p.z, 0.09, 1.4, 0.09)),
-  // The turntables' low drums (the cars on them stand inside).
-  ...TURNTABLES.map((t) => box(t.x, 0.6, t.z, t.radius * 0.8, 0.6, t.radius * 0.8)),
+  // (The turntables are ground, not walls: physics.ts adds them as low cylinders people step onto and cars drive over.)
 ];

@@ -65,6 +65,19 @@ describe('tumble', () => {
     expect(Math.abs(Math.abs(v.pitch) - Math.PI / 2) < 0.01 || Math.cos(v.pitch) < 0 || Math.cos(v.roll) < 0.1, trace.join('\n')).toBe(true);
   });
 
+  it('kicked up by its tail, it runs on over its front tyres instead of digging its nose in', () => {
+    const v = car(0);
+    const body = tumbleBody(v);
+    // Behind the rear bumper (+Z), low: push forward (-Z) and up, struck at the tail.
+    throwVehicle(v, body, 0, body.mass * 6, -body.mass * 7, 0, 0.1, body.halfLength, 0.32);
+    const trace: string[] = [];
+    settle(v, 600, trace);
+    // Up on its nose for a moment, then back on its wheels, well up the road (the old corner friction stopped it dead
+    // about a metre and a half on).
+    expect(v.z - 60, trace.join('\n')).toBeLessThan(-6);
+    expect(offWheels(v)).toBe(false);
+  });
+
   it('a gentle lift comes back down on its wheels and drives again', () => {
     const v = car(0);
     const body = tumbleBody(v);

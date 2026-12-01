@@ -2,11 +2,13 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { rubbleBox, rubbleHull, type Chunk } from './destruction';
 import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
 import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
-import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS } from './casino/terrace';
+import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turntableAt, TURNTABLES } from './casino/terrace';
 import { PALMA_QUAY } from './world/resort';
 import { TOWER_STATICS } from './towers/geometry';
 import { housesIn, houseStatics } from './estates/houses';
-import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
+import { MARE_PIT, MARE_POOL_FLOORS } from './estates/palazzo-mare';
+import { BANK_BUILDING_ID, VAULT_DOOR_BOX } from './bank/geometry';
+import { bankStatics } from './bank/building';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
@@ -134,6 +136,8 @@ export class PhysicsWorld {
   private readonly pits: Pit[] = [];
   /** The Beach Club pool's floor and steps, by handle: swimmers pass over them. */
   private poolFloors = new Set<number>();
+  /** Whether the layout has Palma de Sal's quay (the casino terrace's pool and turntables). */
+  private quay = false;
   private feeler = new RAPIER.Capsule(PLAYER_HALF_HEIGHT, FEELER_RADIUS);
   /** The invisible walls over the seawalls' parapets, by handle: shots and sight lines pass through them. */
   private rails = new Set<number>();
@@ -159,6 +163,8 @@ export class PhysicsWorld {
   readonly bayWalls = new Set<number>();
   private dirty = true;
   private vaultDoor: RAPIER.Collider;
+  /** The layout has the walk-in bank (and so a vault door). */
+  private hasBank = false;
   /** Knockable props (props.ts), by prop id, and back by handle. A knocked prop's collider is disabled until it stands again. */
   private props = new Map<number, RAPIER.Collider[]>();
   private propByHandle = new Map<number, number>();
@@ -170,6 +176,9 @@ export class PhysicsWorld {
     // drive through. Swimmers climb out over it and walkers vault it (swim.ts).
     // Where the layout has Harbor Key's beach, the Beach Club's pool is sunk into it: a pit cut out of the sand's slab.
     if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) this.pits.push(CLUB_PIT);
+    // Palazzo Mare's pool is sunk into Lantern Point's ground the same way, where the layout has the estate.
+    const palazzo = housesIn(layout.buildings).some((h) => h.id === 'palazzo');
+    if (palazzo) this.pits.push(MARE_PIT);
     // And the casino terrace's pool in the resort quay.
     const quay = layout.lands.some((l) => l.name === PALMA_QUAY.name);
     if (quay) this.pits.push(TERRACE_PIT);
@@ -236,13 +245,20 @@ export class PhysicsWorld {
     // Club Lucero's velvet rope and valet stand, where the layout has the club.
     if (layout.buildings.some((b) => b.id === LUCERO.id)) for (const b of LUCERO_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The terrace pool's floor and steps: walkers stand on them, swimmers float over them (stepSwim keeps them off the floor).
+    // The supercar turntables: low marble drums that are ground (people step up onto them, cars drive over: carGround).
+    if (quay) for (const t of TURNTABLES) this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cylinder(TURNTABLE.height / 2, t.radius).setTranslation(t.x, TURNTABLE.height / 2, t.z)).handle);
+    this.quay = quay;
     if (quay) for (const b of TERRACE_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     // Lantern Point's walk-in mansions (where the layout has them): walls, glass, slabs, columns and furniture.
     for (const house of housesIn(layout.buildings)) for (const b of houseStatics(house)) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
-    // The bank's pocket room beside it, and its vault door (shut until the vault opens).
-    for (const b of BANK_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // The walk-in bank on Harbor Key (where the layout has it): walls, glass, counter, vault and furniture. Its vault
+    // door (below) is shut until the vault opens.
+    this.hasBank = layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open);
+    if (this.hasBank) for (const b of bankStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Harbor Key Market's counters, where the layout has the market halls.
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // Palazzo Mare's pool floor and steps: swimmers float over them.
+    if (palazzo) for (const b of MARE_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots) and Lantern Park (the fountain, seat
     // walls, benches, pergola, masts, cart and the overlook's furniture), where the layout has Lantern Point.
     if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of [...GROUNDS_STATICS, ...PARK_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
@@ -266,6 +282,8 @@ export class PhysicsWorld {
     }
     const d = VAULT_DOOR_BOX;
     this.vaultDoor = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz).setTranslation(d.x, d.y, d.z));
+    // A layout without the bank (a test block) has no vault door standing on its own somewhere.
+    if (!this.hasBank) this.vaultDoor.setEnabled(false);
     // Pelican Fuel's pump islands, where the layout has the station.
     if (layout.buildings.some((b) => b.kind === 'fuel')) {
       for (const b of FUEL_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
@@ -333,7 +351,7 @@ export class PhysicsWorld {
 
   /** Opens or shuts the bank vault door. The server and every client switch it as the vault phase changes. */
   setVaultOpen(open: boolean): void {
-    if (this.vaultDoor.isEnabled() === !open) return;
+    if (!this.hasBank || this.vaultDoor.isEnabled() === !open) return;
     this.vaultDoor.setEnabled(!open);
     this.dirty = true;
   }
@@ -571,6 +589,12 @@ export class PhysicsWorld {
     // The Beach Club's deck (or down into its pool); the stage is a wall.
     const club = this.club ? beachClubFloor(x, z) : undefined;
     if (club !== undefined && !(Math.abs(x - CLUB_STAGE.x) <= CLUB_STAGE.w / 2 && Math.abs(z - CLUB_STAGE.z) <= CLUB_STAGE.d / 2)) return { y: club, sand: false };
+    // The casino terrace: a turntable's top, or down in the pool.
+    if (this.quay) {
+      if (turntableAt(x, z)) return { y: TURNTABLE.height, sand: false };
+      const P = TERRACE_PIT;
+      if (x > P.west && x < P.east && z > P.north && z < P.south) return { y: terracePoolFloor(x), sand: false };
+    }
     const deck = deckHeight(this.bridges, x, z, this.bridgeAngles);
     // Over the gap between raised leaves: the water, or the seabed under it.
     if (deck === null) return { y: seabedY(this.lands, x, z), sand: true };

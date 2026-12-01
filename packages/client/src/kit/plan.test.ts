@@ -92,9 +92,9 @@ describe('planBuilding', () => {
     expect(pieces('garage').has('ground-garage-door')).toBe(true);
     // The resort tower's porte-cochere is the forecourt's bronze canopy, not the kit's.
     expect(pieces('casino').has('canopy')).toBe(false);
-    expect(pieces('bank').has('pilaster')).toBe(true);
+    expect(pieces('biscayne-tower').has('pilaster')).toBe(true);
     expect(pieces('club').has('ground-storefront')).toBe(false);
-    const tints = new Set(['bank', 'club', 'casino', 'garage', 'hero-maravela'].map((id) => planBuilding(find(id), CITY)[0]!.tint));
+    const tints = new Set(['biscayne-tower', 'club', 'casino', 'garage', 'hero-maravela'].map((id) => planBuilding(find(id), CITY)[0]!.tint));
     expect(tints.size).toBe(5);
   });
 

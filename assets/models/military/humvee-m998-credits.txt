@@ -1,0 +1,9 @@
+"HMMWV M998A1 (soft top)" by 42manako
+https://sketchfab.com/3d-models/hmmwv-m998a1-soft-top-ffbc4b053628413fb84acf5b89595d96
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The military base's drivable Humvees. The four wheels were cut out
+into their own nodes (tools/assets/src/split-wheels.ts, hubs at x +-0.004919, y -0.002612, z 0.009381 / -0.007759,
+radius 0.002485, inner 0.00355), then prepared with tools/assets/src/import-model.ts --tris 22000 --tex 1024
+--length 4.93 --ry 180 --ground --car: nose on -Z, 4.93 m long, textures at 1024 px.
