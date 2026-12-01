@@ -128,12 +128,16 @@ export class CarLights {
   /** 0 by day, 1 at full dark. */
   setNight(night: number): void {
     this.night.value = night;
-    this.group.visible = night > 0.01;
+    // Only the lamp meshes hide by day: the spot light stays in the scene (at intensity 0), as a light leaving or joining
+    // the scene changes every lit shader's key and blacks the world out while they rebuild.
+    const lit = night > 0.01;
+    this.heads.visible = this.tails.visible = this.beams.visible = lit;
   }
 
   update(cars: readonly CarPose[], camera: THREE.Camera): void {
-    if (!this.group.visible) {
+    if (!this.heads.visible) {
       this.drawn = 0;
+      if (this.spot) this.spot.intensity = 0;
       return;
     }
     camera.getWorldPosition(this.camPos);

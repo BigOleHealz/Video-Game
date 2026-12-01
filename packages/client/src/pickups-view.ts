@@ -56,7 +56,11 @@ export class PickupsView {
         item = { root, weapon: k.weapon, model };
         this.items.set(k.id, item);
       }
-      if (item.model.children.length === 0) item.model.add(...this.models.model(k.weapon).children);
+      if (item.model.children.length === 0) {
+        // The gun model may not have loaded yet (no children): add() with nothing logs an error every snapshot.
+        const parts = this.models.model(k.weapon).children;
+        if (parts.length) item.model.add(...parts);
+      }
       item.root.position.set(k.x, k.y, k.z);
     }
     for (const id of [...this.items.keys()]) if (!live.has(id)) this.drop(id);
