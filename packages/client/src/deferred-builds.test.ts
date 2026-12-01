@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as THREE from 'three/webgpu';
 import { deferShaderBuilds } from './deferred-builds';
 
-type RO = { initialCacheKey: unknown; material: { name: string; side: number }; object: { name: string; parent: object | null }; _nodeBuilderState?: unknown };
+type RO = { initialCacheKey: unknown; material: { name: string; side: number }; object: { name: string; parent: object | null }; _nodeBuilderState?: unknown; attributes?: unknown };
 type View = { _renderTarget: unknown; _mrt: unknown; _currentRenderContext: unknown; _bindings: { getSharedBindGroup(g: unknown): unknown } };
 
 /** A stand-in for the parts of three r187's WebGPURenderer the deferral touches. */
@@ -13,12 +13,21 @@ function fakeRenderer() {
   /** What each node builder saw of the renderer, and of the material's side, at each stage. */
   const seen: { target: unknown; mrt: unknown; context: unknown; shared: unknown; side: number }[] = [];
   const syncBuilds: RO[] = [];
+  const bindingData = new Map<unknown, { initialized?: boolean }>();
+  /** Bind groups each render object destroyed on dispose (the shared ones lose a use each time). */
+  const destroyed: RO[] = [];
   const bindings = {
-    deleteForRender: vi.fn(function (this: typeof bindings, ro: RO) { r._nodes.getForRender(ro); this.delete(ro); }),
-    delete: vi.fn(),
+    deleteForRender: vi.fn(function (this: typeof bindings, ro: RO) { r._nodes.getForRender(ro); destroyed.push(ro); this.delete(ro); }),
+    delete: vi.fn((ro: RO) => { bindingData.delete(ro); }),
+    get: (ro: RO) => {
+      let d = bindingData.get(ro);
+      if (!d) bindingData.set(ro, (d = {}));
+      return d;
+    },
     getSharedBindGroup: (_g: unknown, ctx: unknown = null) => ctx ?? r._currentRenderContext,
-    updateForRender: () => {},
-    updateSharedForRender: () => {},
+    /** A draw creates the render object's bindings and works out its attributes. */
+    updateForRender: (ro: RO) => { bindings.get(ro).initialized = true; ro.attributes = []; },
+    updateSharedForRender: (ro: RO) => { bindings.get(ro).initialized = true; ro.attributes = []; },
   };
   const r = {
     _currentRenderContext: 'frame-context' as unknown,
@@ -69,7 +78,8 @@ function fakeRenderer() {
         r._nodes.get(ro).nodeBuilderState = state;
         return state;
       },
-      needsRefresh: () => 0,
+      /** Full on a render object's first draw, as in three. */
+      needsRefresh: (ro: RO) => (bindings.get(ro).initialized ? 0 : 2),
       updateBefore: () => {},
       updateForRender: () => {},
       updateAfter: () => {},
@@ -78,7 +88,7 @@ function fakeRenderer() {
     _bindings: bindings,
     _pipelines: { updateForRender: () => {}, isReady: () => true },
   };
-  return { r, seen, syncBuilds, renderer: r as unknown as THREE.WebGPURenderer };
+  return { r, seen, syncBuilds, destroyed, renderer: r as unknown as THREE.WebGPURenderer };
 }
 
 const SCENE = { isScene: true };
@@ -176,6 +186,40 @@ describe('deferShaderBuilds', () => {
     await frames(20);
     expect(builds.pending).toBe(0);
     expect(builds.log).toHaveLength(0);
+    builds.dispose();
+  });
+
+  it('disposing a render object built in the background but never drawn leaves the shared bind groups alone', async () => {
+    const { r, destroyed, syncBuilds, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    const m = mesh('a');
+    const mat = { name: 'stucco', side: 0 };
+    draw(r, m, mat);
+    await frames(20);
+    expect(builds.log).toHaveLength(1);
+    // The lights change before its first draw, so three replaces the render object and disposes the old one.
+    const ro = r._objects.get(m, mat);
+    r._bindings.deleteForRender(ro);
+    r._geometries.deleteNodeAttributes(ro);
+    expect(destroyed).toHaveLength(0);
+    expect(syncBuilds).toHaveLength(0);
+    expect(r._bindings.delete).toHaveBeenCalledWith(ro);
+    builds.dispose();
+  });
+
+  it('disposing a render object that has drawn destroys its bindings as three does', async () => {
+    const { r, destroyed, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    const m = mesh('a');
+    const mat = { name: 'stucco', side: 0 };
+    draw(r, m, mat);
+    await frames(20);
+    draw(r, m, mat);
+    const ro = r._objects.get(m, mat);
+    r._bindings.deleteForRender(ro);
+    expect(destroyed).toEqual([ro]);
     builds.dispose();
   });
 

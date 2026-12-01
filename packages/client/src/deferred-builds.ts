@@ -25,6 +25,8 @@ interface RenderObjectLike {
   material: { name?: string; type?: string; side: number };
   object: { name?: string; parent?: { name?: string } | null };
   _nodeBuilderState?: unknown;
+  /** Set once the render object's vertex attributes are worked out (its first draw). */
+  attributes?: unknown;
 }
 
 interface NodeManagerLike {
@@ -37,6 +39,7 @@ interface NodeManagerLike {
 interface BindingsLike {
   deleteForRender(renderObject: RenderObjectLike): void;
   delete(renderObject: RenderObjectLike): void;
+  get(renderObject: RenderObjectLike): { initialized?: boolean };
   getSharedBindGroup(bindGroup: unknown, renderContext?: unknown): unknown;
 }
 
@@ -179,14 +182,19 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     return builder;
   };
   const deleteForRender = bindings.deleteForRender;
+  // A deferred render object can be disposed before it was ever drawn: never built, or built in the background but
+  // replaced before its first draw. three's dispose asks it for its bindings, which builds an unbuilt one at once and,
+  // for a built one, makes fresh bind groups and destroys them, taking a use off shared groups (the camera, the sun)
+  // that it never added one to, so their buffers are destroyed while other meshes still draw with them. Only a render
+  // object whose bindings were created (on its first draw) has anything to destroy.
   bindings.deleteForRender = function (this: BindingsLike, ro) {
-    if (!unbuilt(ro)) return deleteForRender.call(this, ro);
+    if (this.get(ro).initialized === true) return deleteForRender.call(this, ro);
     dropped.add(ro);
     this.delete(ro);
   };
   const deleteNodeAttributes = geometries.deleteNodeAttributes;
   geometries.deleteNodeAttributes = function (this: GeometriesLike, ro) {
-    if (!unbuilt(ro)) deleteNodeAttributes.call(this, ro);
+    if (ro.attributes != null) deleteNodeAttributes.call(this, ro);
   };
 
   let running = false;
