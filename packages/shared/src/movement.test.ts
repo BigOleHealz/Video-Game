@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TICK_DT } from './constants';
-import { Buttons, createPlayerState, RUN_SPEED, SPRINT_SPEED, stepPlayer, turnRate, TURN_RATE_SPRINT } from './movement';
+import { ADS_SPEED, Buttons, createPlayerState, RUN_SPEED, SPRINT_SPEED, stepPlayer, turnRate, TURN_RATE_SPRINT } from './movement';
 
 const forward = (seq: number, buttons = 0) => ({ seq, moveX: 0, moveZ: -1, yaw: 0, buttons });
 
@@ -20,6 +20,14 @@ describe('stepPlayer', () => {
     expect(Math.hypot(s.vx, s.vz)).toBeCloseTo(RUN_SPEED, 1);
     expect(s.z).toBeLessThan(0);
     expect(s.yaw).toBeCloseTo(0, 5);
+  });
+
+  it('walks no faster than ADS_SPEED down the sights, sprinting or not', () => {
+    for (const extra of [0, Buttons.Sprint]) {
+      const s = run(60, Buttons.Aim | Buttons.Sights | extra);
+      expect(Math.hypot(s.vx, s.vz)).toBeCloseTo(ADS_SPEED, 2);
+      expect(s.yaw).toBeCloseTo(0, 5);
+    }
   });
 
   it('sprints faster than it runs', () => {

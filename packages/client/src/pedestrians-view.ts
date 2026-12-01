@@ -5,6 +5,7 @@ import { GAITS, groundIdleClip, Locomotion, type HoopPose } from './locomotion';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
 import { setCasting, ViewShadowTest } from './shadow-casters';
+import { releaseClone } from './release';
 
 type ClipSet = NonNullable<Awaited<ReturnType<AssetLibrary['clipSet']>>>;
 type GaitInfo = Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>;
@@ -130,7 +131,7 @@ export class PedestrianView {
       await framesDrawn(renderer, 2);
       scene.remove(holder);
     }
-    holder.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
+    releaseClone(holder);
     holder.clear();
   }
 
@@ -265,7 +266,7 @@ export class PedestrianView {
     view.infected?.crawl?.mixer.stopAllAction();
     view.loco?.dispose();
     this.ragdolls?.forget(`n${id}`);
-    view.root.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
+    releaseClone(view.root);
     this.views.delete(id);
   }
 

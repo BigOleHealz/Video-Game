@@ -70,7 +70,8 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   const map = button('tc-map', 'MAP');
   const swap = button('tc-switch', 'WEAPON');
   const reload = button('tc-reload', 'RELOAD');
-  const scope = button('tc-scope', 'SCOPE');
+  // AIM toggles aiming down the sights of the gun in hand (any gun that has them).
+  const scope = button('tc-scope', 'AIM');
   if (onMap) layer.append(map);
   layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, dive, rise, jump, crouch, prone);
   const rotate = el('div', 'tc-rotate');
@@ -197,7 +198,7 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     if (dive.textContent !== under) dive.textContent = under;
     use.textContent = state.useLabel || (state.driving ? 'EXIT' : 'ENTER');
     const w = state.weapon;
-    // The scope switches off with a weapon that has none.
+    // Aiming switches off with a weapon you can't aim down (a melee weapon).
     if (!w.scope) state.scope = false;
     layer.classList.toggle('tc-gun', !w.melee);
     layer.classList.toggle('tc-scoped', w.scope);

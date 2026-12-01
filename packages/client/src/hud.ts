@@ -68,6 +68,8 @@ export interface HudState {
   owned?: number | undefined;
   /** Looking through a scope. */
   scoped?: boolean | undefined;
+  /** Looking down a gun's own sights: they are the aim, so the crosshair goes. */
+  sights?: boolean | undefined;
   /** Tank of the car being driven, 0..100. */
   fuel?: number | undefined;
   /** Stopped at a pump: the name of the station. */
@@ -110,9 +112,9 @@ export function fuelLabel(fuel: number, pump?: string): string {
   return pct <= 0 ? 'OUT OF FUEL' : `FUEL ${Math.max(1, Math.floor(pct))}%`;
 }
 
-/** Whether the crosshair shows: on foot, or under water with the speargun up; never driving or dead. */
-export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear'> & { driving?: boolean }): boolean {
-  return s.health > 0 && !s.driving && (!s.swimming || !!s.spear);
+/** Whether the crosshair shows: on foot, or under water with the speargun up; never driving, dead or looking down the sights. */
+export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear' | 'sights'> & { driving?: boolean }): boolean {
+  return s.health > 0 && !s.driving && !s.sights && (!s.swimming || !!s.spear);
 }
 
 /** Crosshair, health, ammo, hit markers, a damage flash and the death screen. DOM only; one dispose(). */
