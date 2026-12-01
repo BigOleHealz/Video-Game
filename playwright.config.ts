@@ -6,7 +6,7 @@ import { defineConfig, devices } from '@playwright/test';
 process.env.DAY_START_HOUR ??= '17.5';
 process.env.DAY_MINUTES ??= '0';
 
-const HEAVY = /(casino|bank|market|towers|marine|water-police|basketball|estates|helicopter|volleyball|spearfish|skatepark|birds|zombies|knockable-props)\.spec/;
+const HEAVY = /(casino|bank|market|towers|marine|water-police|basketball|estates|helicopter|volleyball|spearfish|skatepark|birds|zombies|knockable-props|club)\.spec/;
 
 // CI splits the heavy specs across runners (each spec has a server of its own, so they don't interfere). E2E_HEAVY_GROUP=1
 // and 2 pick the longest specs, paired to about four minutes a runner; 3 takes every other heavy spec, so a new one always

@@ -1,0 +1,14 @@
+{
+  "pole": {
+    "duration": 6.9333,
+    "groundSpeed": 0.143
+  },
+  "sway": {
+    "duration": 5.1,
+    "groundSpeed": 0.577
+  },
+  "pose": {
+    "duration": 4.1667,
+    "groundSpeed": 0.009
+  }
+}

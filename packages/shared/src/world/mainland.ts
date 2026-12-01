@@ -40,7 +40,7 @@ export const MAINLAND_BUILDINGS: Footprint[] = [
   // West column.
   { id: 'tower-w1', kind: 'tower', x: -67, z: -27, w: 14, d: 18, h: 22 },
   { id: 'tower-w2', kind: 'tower', x: -52, z: -27, w: 12, d: 18, h: 28 },
-  { id: 'club', kind: 'club', name: 'Club Lucero', x: -67, z: 10, w: 14, d: 16, h: 10 },
+  { id: 'club', kind: 'club', name: 'Club Lucero', x: -67, z: 10, w: 14, d: 16, h: 10, open: true, unbreakableGlass: true },
   { id: 'apartments-w', kind: 'apartments', x: -52, z: 9, w: 12, d: 18, h: 18 },
   // Between avenues -38 and 0.
   { id: 'hero-maravela', kind: 'hero', name: 'Hotel Maravela', x: -19, z: -27, w: 20, d: 18, h: 42 },

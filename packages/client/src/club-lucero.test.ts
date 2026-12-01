@@ -1,11 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { LUCERO } from '@game/shared';
+import { LUCERO, LUCERO_DOOR, LUCERO_DOOR_HEIGHT } from '@game/shared';
 import { clubPlan } from './club-lucero';
 
 describe('clubPlan', () => {
   const plan = clubPlan();
   const near = (x: number, z: number, pad: number) =>
     x > LUCERO.x - LUCERO.w / 2 - pad && x < LUCERO.x + LUCERO.w / 2 + pad && z > LUCERO.z - LUCERO.d / 2 - pad && z < LUCERO.z + LUCERO.d / 2 + pad;
+
+  it('leaves the walk-in club\'s doorway open (nothing solid across it below the door head)', () => {
+    expect(LUCERO.open).toBe(true);
+    const across = plan.trim.filter((p) => {
+      if (p.shape !== 'box' || p.glow) return false;
+      const [w, h, d] = p.size;
+      const [x, y, z] = p.at;
+      const inFront = Math.abs(z - LUCERO_DOOR.z) < d / 2 + 0.3 && z <= LUCERO_DOOR.z + 0.01;
+      return inFront && Math.abs(x - LUCERO_DOOR.x) < w / 2 + LUCERO_DOOR.halfWidth - 0.2 && y - h / 2 < LUCERO_DOOR_HEIGHT - 0.05 && y + h / 2 > 0.1;
+    });
+    expect(across.map((p) => p.at.join())).toEqual([]);
+    // A closed club (the old block) still gets its door slab.
+    const closed = clubPlan({ ...LUCERO, open: false });
+    expect(closed.trim.length).toBeGreaterThan(plan.trim.length);
+  });
 
   it('keeps everything at the club', () => {
     for (const p of plan.trim) expect(near(p.at[0], p.at[2], 4), p.at.join()).toBe(true);

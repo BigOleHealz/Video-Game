@@ -283,7 +283,6 @@ export const CAR_CLASSES: readonly CarSpec[] = [
 export const TRAFFIC_SHARES: readonly number[] = [1, 4, 3, 3, 2, 1];
 /** Police interceptors: strong enough to keep up, with traction control that never lets go. */
 export const POLICE_CAR: CarSpec = car('police', 1700, 17000, 220000, 42);
-/** The layout's own car is always the Cheetah. */
 /**
  * The layout's own cars are supercars (the Cheetah class): id 1 at the spawn and ids 2 and 3 at Club Lucero's valet stand
  * (CITY.vehicles). Every other car's class comes from a hash of its id.
