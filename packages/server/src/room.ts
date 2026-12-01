@@ -52,6 +52,7 @@ import {
   DENT_PER_MS,
   DENT_SPEED,
   isBoat,
+  onLedge,
   isTank,
   TANK_CRUSH_SPEED,
 } from '@game/shared';
@@ -682,6 +683,7 @@ export class Room {
       }
       if (s.stance) snap.stance = s.stance;
       if (s.stanceTicks) snap.stanceTicks = s.stanceTicks;
+      if (s.ledge && onLedge(s)) snap.ledge = s.ledge;
       if (s.jack) {
         snap.jack = s.jack;
         snap.jackTicks = s.jackTicks ?? 0;

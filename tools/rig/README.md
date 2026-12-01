@@ -30,9 +30,11 @@ Q=assets/animations/quaternius
 .venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-stance.glb \
   crouchWalk=$Q/crouch-fwd.glb crouchBack=$Q/crouch-bwd.glb crouchLeft=$Q/crouch-left.glb crouchRight=$Q/crouch-right.glb \
   crawl=$Q/crawl-fwd.glb crawlIdle=$Q/crawl-idle.glb
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-ledge.glb \
+  climbEnter=$Q/climb-enter.glb climbExit=$Q/climb-exit.glb
 ```
 
-The stance set (players crouching and prone, `stance.ts`) is fetched with the jump set. The retargeted crawl keeps a standing pelvis height, so the client lowers a prone body by `PRONE_DROP` (locomotion.ts).
+The stance set (players crouching and prone, `stance.ts`) is fetched with the jump set. Its crawl idle comes out with no track for the root's position, so the client gives it the crawl's average (`groundIdleClip`, locomotion.ts). The ledge set (grabbing a ledge and pulling up over it, `ledge.ts`) is fetched with the jump set too: Quaternius's wall-climb start and top-out, played to the move's ticks, with the hands drawn onto the ledge's top by IK (`ledge-pose.ts`).
 
 The seat set (fetched with the jump set, or the first time anyone drives) is what players play at the controls of a vehicle; `vehicle-seat.ts` puts the hands on the wheel or bars over it. The strafe set (fetched with the jump set) is what a player aiming on the move runs with. Quaternius clips are in place, so the
 script measures their ground speed from how fast each planted foot slides back (`stance_speed`).

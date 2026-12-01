@@ -1,0 +1,10 @@
+{
+  "climbEnter": {
+    "duration": 1.4667,
+    "groundSpeed": 0.058
+  },
+  "climbExit": {
+    "duration": 1.4667,
+    "groundSpeed": 0.0
+  }
+}
