@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { float, instancedDynamicBufferAttribute, positionGeometry, positionLocal, sin, smoothstep, vec3 } from 'three/tsl';
-import { BODY_PIVOT, CHEETAH, Dent, DENT_FULL, offWheels, Wheel } from '@game/shared';
-import { CHEETAH_STYLE, type CarStyle } from './car-styles';
+import { attribute, exp2, float, floor, instancedDynamicBufferAttribute, mod, positionGeometry, positionLocal, sin, smoothstep, step, vec3 } from 'three/tsl';
+import { BODY_PIVOT, CHEETAH, Dent, DENT_FULL, offWheels, paneAt, shatteredMask, Wheel } from '@game/shared';
+import { cabinFor, CHEETAH_STYLE, type CarStyle } from './car-styles';
 
 export interface CarPose {
   id: number;
@@ -34,6 +34,10 @@ export interface CarPose {
   tilt?: { pitch: number; roll: number };
   /** Vertical speed (m/s) while the car is in the air (off a raised drawbridge leaf); missing on its wheels. */
   vy?: number;
+  /** Cracked and broken windows, two bits a pane (shared car-glass.ts); missing while whole. */
+  glass?: number;
+  /** The traffic driver is dead at the wheel. */
+  slumped?: boolean;
 }
 
 /** A flat corner sits lower: the body leans toward it (rad per flat, along and across) and drops (m per flat). */
@@ -182,6 +186,44 @@ export function roofTop(model: THREE.Object3D, zMin = -1.2, zMax = 1, halfX = 0.
     }
   });
   return top;
+}
+
+/**
+ * Car glass split into its panes: unindexed, each triangle's corners tagged (`carPane`) with the pane its middle is on,
+ * -1 for glass that isn't a window (headlight covers share some models' glass material). The geometry is in the fitted
+ * car frame.
+ */
+export function withPanes(g: THREE.BufferGeometry, cabin: Parameters<typeof paneAt>[0]): THREE.BufferGeometry {
+  const flat = g.index ? g.toNonIndexed() : g;
+  if (flat !== g) g.dispose();
+  const pos = flat.getAttribute('position');
+  const panes = new Float32Array(pos.count);
+  for (let t = 0; t + 2 < pos.count; t += 3) {
+    const x = (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2)) / 3;
+    const y = (pos.getY(t) + pos.getY(t + 1) + pos.getY(t + 2)) / 3;
+    const z = (pos.getZ(t) + pos.getZ(t + 1) + pos.getZ(t + 2)) / 3;
+    // Which way the triangle faces settles side glass from screen glass better than position alone (a quarter
+    // window sits as near the sloped rear window as the side): sideways-facing glass is a side window.
+    const ax = pos.getX(t + 1) - pos.getX(t);
+    const ay = pos.getY(t + 1) - pos.getY(t);
+    const az = pos.getZ(t + 1) - pos.getZ(t);
+    const bx = pos.getX(t + 2) - pos.getX(t);
+    const by = pos.getY(t + 2) - pos.getY(t);
+    const bz = pos.getZ(t + 2) - pos.getZ(t);
+    const nx = ay * bz - az * by;
+    const ny = az * bx - ax * bz;
+    const nz = ax * by - ay * bx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    let pane = paneAt(cabin, x, y, z) ?? -1;
+    if (pane >= 0) {
+      const front = z < cabin.split;
+      if (Math.abs(nx) / l >= 0.6) pane = x < 0 ? (front ? 2 : 3) : front ? 4 : 5;
+      else if (Math.abs(nx) / l < 0.35) pane = z < (cabin.frontLow + cabin.rearLow) / 2 ? 0 : 1;
+    }
+    panes[t] = panes[t + 1] = panes[t + 2] = pane;
+  }
+  flat.setAttribute('carPane', new THREE.BufferAttribute(panes, 1));
+  return flat;
 }
 
 /** Club Lucero's valet cars (layout ids 2 and 3): gloss black and pearl white. The casino turntables' Cheetahs: champagne gold and liquid silver (shared SHOWROOM_CARS). */
@@ -334,7 +376,7 @@ export class CarFleet {
   private axle = new THREE.Vector3(1, 0, 0);
   /** Per car: how dented its front, rear, left and right are (0..1), and its roof. Read by every body part's vertex stage. */
   private dentSides: THREE.InstancedBufferAttribute;
-  /** Per car: roof dent (0..1), then the cosine and sine of its yaw (to turn the push into the instanced frame). */
+  /** Per car: roof dent (0..1), the cosine and sine of its yaw (to turn the push into the instanced frame), and its shattered panes (a bit each). */
   private dentMore: THREE.InstancedBufferAttribute;
   private frustum = new THREE.Frustum();
   private viewProj = new THREE.Matrix4();
@@ -443,9 +485,11 @@ export class CarFleet {
     // One clone per material and per kind of mount: body clones crumple, wheel clones (on their hubs) don't.
     const clones = new Map<string, THREE.MeshStandardMaterial>();
     for (const { material, mount, geometries } of groups.values()) {
-      const merged = mergeGeometries(geometries);
+      let merged = mergeGeometries(geometries);
       for (const g of geometries) g.dispose();
       if (!merged) continue;
+      // Glass knows which pane each triangle is (shared car-glass.ts), so a pane the server says is gone stops drawing.
+      if (this.style.glass.includes(material.name) && mount.kind === 'body') merged = withPanes(merged, cabinFor(this.style));
       const body = this.style.body.includes(material.name);
       const crumples = mount.kind === 'body' && material.name !== this.style.shadow;
       const cloneKey = `${material.uuid}:${crumples}`;
@@ -464,6 +508,13 @@ export class CarFleet {
           mat.metalness = 0;
           mat.roughness = 0.05;
           (mat as THREE.MeshPhysicalMaterial).clearcoat = 0;
+          // A shattered pane (its bit in the instance's dent attribute) draws nothing.
+          if (crumples) {
+            const pane = attribute('carPane', 'float');
+            const mask = instancedDynamicBufferAttribute(this.dentMore, 'vec4' as const).w;
+            const gone = step(0, pane).mul(mod(floor(mask.div(exp2(pane.max(0)))), 2));
+            mat.opacityNode = float(mat.opacity).mul(float(1).sub(gone));
+          }
         }
         if (body && mat.color) {
           this.bodyBase.copy(mat.color);
@@ -592,7 +643,7 @@ export class CarFleet {
       const paint = car.police ? POLICE_PAINT : this.style.repaint ? paintFor(car.id) : ORIGINAL;
       const d = car.dents;
       this.dentSides.setXYZW(i, (d?.[Dent.Front] ?? 0) / DENT_FULL, (d?.[Dent.Rear] ?? 0) / DENT_FULL, (d?.[Dent.Left] ?? 0) / DENT_FULL, (d?.[Dent.Right] ?? 0) / DENT_FULL);
-      this.dentMore.setXYZW(i, (d?.[Dent.Roof] ?? 0) / DENT_FULL, Math.cos(car.yaw), Math.sin(car.yaw), 0);
+      this.dentMore.setXYZW(i, (d?.[Dent.Roof] ?? 0) / DENT_FULL, Math.cos(car.yaw), Math.sin(car.yaw), shatteredMask(car.glass));
       for (const part of meshes) {
         if (part.mount.kind === 'body') part.mesh.setMatrixAt(i, this.m);
         else part.mesh.setMatrixAt(i, this.wheelMatrix(part.mount.kind, part.mount.corner, car, turns));

@@ -1,0 +1,129 @@
+import { aircraftSpec, isAircraft } from './aircraft';
+import { isHumvee, isTank } from './armor';
+import { boatSpec, isBoat, VehicleModel } from './boat';
+import { carCabin, carSeatHip, fromCarFrame, type HullCover } from './car-glass';
+import { WATER_LEVEL } from './water';
+import { CAR_CLASSES, carClassIndex, landShape, type VehicleState } from './vehicle';
+
+/**
+ * Seats in a vehicle. Seat 0 is the driver's (the helm of a boat); passengers ride in the rest. A player's seat is
+ * `SimPlayer.seat` (left out at the wheel) beside `vehicle`. Points are in the vehicle's frame: a car's fitted frame
+ * (forward -Z, road at y = 0, +X to the right, as car-glass.ts measures cabins), a hull's frame (the waterline
+ * amidships, bow along -Z). Clients seat bodies at the same points, and the server traces rounds at them.
+ */
+export interface SeatPoint {
+  /** Sitting (the point is the hip), astride a saddle (the hip), or standing (the feet). */
+  kind: 'seat' | 'straddle' | 'stand';
+  at: readonly [number, number, number];
+}
+
+/** Seats per car class (CAR_CLASSES order: cheetah, sedan, wagon, compact, pickup, taxi): the coupe and the single-cab pickup seat two. */
+const CAR_SEATS: readonly number[] = [2, 4, 4, 4, 2, 4];
+if (CAR_SEATS.length !== CAR_CLASSES.length) throw new Error('a seat count per car class');
+
+/**
+ * Every hull's seats, helm first (the same points car-glass.ts BOAT_RIDERS traces helmsmen at). Passengers: the
+ * cruiser's flybridge chairs either side of the helm and two standing at the stern rail; a pillion astride the jet
+ * ski; the speedboat's port seat and her rear bench; two standing behind the RIB's console.
+ */
+const BOAT_SEATS: Readonly<Record<number, readonly SeatPoint[]>> = {
+  [VehicleModel.Paloma]: [
+    { kind: 'seat', at: [-0.05, 2.5, 1.3] },
+    { kind: 'seat', at: [0.6, 2.5, 1.3] },
+    { kind: 'seat', at: [-0.7, 2.5, 1.3] },
+    { kind: 'stand', at: [-0.75, 0.62, 4.4] },
+    { kind: 'stand', at: [0.75, 0.62, 4.4] },
+  ],
+  [VehicleModel.JetSki]: [
+    { kind: 'straddle', at: [0, 0.62, 0.3] },
+    { kind: 'straddle', at: [0, 0.66, 0.82] },
+  ],
+  [VehicleModel.Speedboat]: [
+    { kind: 'seat', at: [0.5, 0.55, 0.6] },
+    { kind: 'seat', at: [-0.5, 0.55, 0.6] },
+    { kind: 'seat', at: [-0.5, 0.5, 2.3] },
+    { kind: 'seat', at: [0.5, 0.5, 2.3] },
+  ],
+  [VehicleModel.Rib]: [
+    { kind: 'stand', at: [0, -0.1, 1.45] },
+    { kind: 'stand', at: [-0.42, -0.1, 2.35] },
+    { kind: 'stand', at: [0.42, -0.1, 2.35] },
+  ],
+};
+
+/**
+ * The Humvee's four bucket seats (its body frame: ground at the wheels, nose -Z). The driver's hip is the client's
+ * measured fit (vehicle-seat.ts HUMVEE_FIT); the front passenger's seat is its mirror image, and the rear pair stand
+ * 0.92 m behind (the model's rear cushions and seatbacks repeat the front ones that far back).
+ */
+const HUMVEE_DRIVER: readonly [number, number, number] = [-0.77, 1.28, -0.15];
+export const HUMVEE_REAR_ROW = 0.92;
+
+/**
+ * The Black Hawk's seats (the built model's frame: wheels at y = 0, nose -Z). The model has its two pilots built in and
+ * its cabin doors shut, so nobody aboard is drawn: seat 1 is the co-pilot's chair (on the left, beside the pilot's on
+ * the right), and seats 2 to 5 face forward in the cabin, two by two behind the cockpit's bulkhead (its floor is 0.73 m
+ * up between z -4.4 and 0.4, the walls 1.3 m out). The Apache's front seat is its gunner's, which nobody takes yet, and
+ * the F-35B seats its pilot alone.
+ */
+const BLACK_HAWK_SEATS: readonly SeatPoint[] = [
+  { kind: 'seat', at: [0.55, 1.25, -5.0] },
+  { kind: 'seat', at: [-0.55, 1.25, -5.0] },
+  { kind: 'seat', at: [-0.55, 1.15, -3.1] },
+  { kind: 'seat', at: [0.55, 1.15, -3.1] },
+  { kind: 'seat', at: [-0.55, 1.15, -1.8] },
+  { kind: 'seat', at: [0.55, 1.15, -1.8] },
+];
+
+function boatSeats(v: Pick<VehicleState, 'model'>): readonly SeatPoint[] {
+  return BOAT_SEATS[v.model ?? VehicleModel.Paloma] ?? BOAT_SEATS[VehicleModel.Paloma]!;
+}
+
+/** How many seats a vehicle has, the driver's included. A police boat carries its crew only: just the helm. */
+export function seatCount(v: Pick<VehicleState, 'id' | 'model' | 'police'>): number {
+  if (isBoat(v)) return v.police ? 1 : boatSeats(v).length;
+  if (isAircraft(v)) return v.model === VehicleModel.BlackHawk ? BLACK_HAWK_SEATS.length : 1;
+  // The tank's crew is its commander in the hatch; the Humvee seats four.
+  if (isTank(v)) return 1;
+  if (isHumvee(v)) return 4;
+  return CAR_SEATS[carClassIndex(v.id)] ?? 2;
+}
+
+/** Where seat `seat` is in the vehicle's frame, and how its occupant sits there. */
+export function seatPoint(v: Pick<VehicleState, 'id' | 'model' | 'police'>, seat: number): SeatPoint {
+  if (isBoat(v)) {
+    const seats = boatSeats(v);
+    return seats[Math.min(seat, seats.length - 1)]!;
+  }
+  if (isAircraft(v)) return BLACK_HAWK_SEATS[Math.min(seat, BLACK_HAWK_SEATS.length - 1)]!;
+  if (isHumvee(v)) return { kind: 'seat', at: carSeatHip(HUMVEE_DRIVER, seat, HUMVEE_REAR_ROW) };
+  return { kind: 'seat', at: carSeatHip(carCabin(v).seat, seat, carCabin(v).rearRow) };
+}
+
+/** Where on the ground a seat is: a passenger's position follows it (the driver's is the vehicle's own). */
+export function seatWorld(v: VehicleState, seat: number): { x: number; z: number } {
+  const [lx, , lz] = seatPoint(v, seat).at;
+  const [x, , z] = fromCarFrame(v, lx, 0, lz);
+  return { x, z };
+}
+
+/**
+ * Where a passenger steps out: beside their own door (port for a seat on the middle line), level with their seat.
+ * The driver's is exitPoint / boatExitPoint.
+ */
+export function seatExit(v: VehicleState, seat: number): { x: number; z: number } {
+  const [lx, , lz] = seatPoint(v, seat).at;
+  const side = lx > 0 ? 1 : -1;
+  // Out of an aircraft by the cabin door on their side, clear of the fuselage.
+  const air = isAircraft(v) ? aircraftSpec(v) : null;
+  const shape = isBoat(v) || air ? null : landShape(v);
+  const out = air ? air.halfWidth + air.exitSide : shape ? shape.halfWidth + shape.exitSide * 0.5 : boatSpec(v).halfWidth + boatSpec(v).exitSide;
+  const [x, , z] = fromCarFrame(v, side * out, 0, lz);
+  return { x, z };
+}
+
+/** A hull as cover for whoever is aboard (car-glass.ts traceRider): its collision box, keel to deck, in its own frame. */
+export function hullCover(v: Pick<VehicleState, 'model'>): HullCover {
+  const spec = boatSpec(v);
+  return { halfWidth: spec.halfWidth, halfLength: spec.halfLength, keel: spec.keel - WATER_LEVEL, top: spec.centre + spec.halfHeight - WATER_LEVEL };
+}

@@ -834,12 +834,17 @@ export class PhysicsWorld {
    * ignoring characters. Bullets use it to stop at walls; players are traced separately.
    */
   /**
-   * `skip`: a vehicle the ray passes through (the shooter's own, fired from inside it). `air`: a ray from an aircraft,
-   * which the bay's invisible edge walls don't stop (they are there for boats and swimmers).
+   * `skip` leaves out one vehicle (a shot fired from it, from inside), or every vehicle it returns true for. `air`: a ray
+   * from an aircraft, which the bay's invisible edge walls don't stop (they are there for boats and swimmers).
    */
-  raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, skip?: number, air = false): RayHit | null {
+  raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, skip?: number | ((vehicle: number) => boolean), air = false): RayHit | null {
     this.flush();
-    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !(air && this.bayWalls.has(c.handle)) && (skip === undefined || this.boxByHandle.get(c.handle) !== skip));
+    const skips = (c: RAPIER.Collider): boolean => {
+      if (skip === undefined) return false;
+      const box = this.boxByHandle.get(c.handle);
+      return box !== undefined && (typeof skip === 'number' ? box === skip : skip(box));
+    };
+    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !(air && this.bayWalls.has(c.handle)) && !skips(c));
     if (!hit) return null;
     const chunk = this.chunkByHandle.get(hit.collider.handle);
     if (chunk !== undefined) return { t: hit.timeOfImpact, chunk };

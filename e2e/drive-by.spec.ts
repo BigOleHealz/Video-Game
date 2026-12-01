@@ -47,8 +47,7 @@ test('a driver aims the sidearm out of the window and shoots another player, and
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
   const cheetah = () => game(a, (g) => g.vehicles.find((v) => v.id === 1)!);
   await expect.poll(async () => (await cheetah())?.wrecked, { timeout: 45_000 }).toBe(false);
 

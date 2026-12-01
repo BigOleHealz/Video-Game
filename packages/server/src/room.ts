@@ -184,13 +184,18 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; model?: number }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
     this.props = new Props(this.sim);
     this.sim.spawnVehicles();
-    if (options.carAt) this.sim.parkVehicle(options.carAt);
+    if (options.carAt) {
+      const v = this.sim.vehicles.get(this.sim.parkVehicle(options.carAt))!;
+      // Someone sat at its wheel (for screenshots and e2e of shooting through the glass): 1 + a street-cast look.
+      if (options.carAt.driver) v.occupant = options.carAt.driver;
+      if (options.carAt.police) v.police = true;
+    }
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0, options.police ? BEAT_SHARE : 0);
     this.peds.populate();
     // A civilian at a fixed post (end-to-end tests that need someone who stays put to shoot).
@@ -224,6 +229,7 @@ export class Room {
     this.helis.onCrime = (id, tick) => this.police.record(id, 'officer', tick);
     this.helis.onCrash = (x, y, z, tick, attacker) => this.combat.blast(x, y, z, tick, 0, attacker);
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
+    this.combat.onDriverKilled = (v, attacker) => this.driverKilled(v, attacker);
     this.peds.onCall = (id, x, z, tick) => this.police.report(id, x, z, tick);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
     this.combat.onDeath = (id, tick) => {
@@ -511,7 +517,8 @@ export class Room {
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
-        if (now && now !== was) {
+        // Riding along in someone else's car or boat takes it from nobody.
+        if (now && now !== was && !this.sim.players.get(player.id)?.seat) {
           this.pullOutDriver(now, player.id);
           // A yacht-club boat taken in the dockmaster's sight is theft too.
           this.marina.boarded(player.id, now, this.tick);
@@ -522,6 +529,8 @@ export class Room {
       }
     }
     this.sim.stepUnoccupied(TICK_DT);
+    // Everyone riding along goes where their vehicle went.
+    this.sim.carryPassengers();
     this.traffic.step(this.tick);
     this.bailOut();
     this.peds.step(this.tick);
@@ -593,6 +602,7 @@ export class Room {
     const v = this.sim.vehicles.get(id);
     if (!v) return;
     if (v.occupant || (v.police && (this.pursuit.cruisers.has(id) || this.patrol.boats.has(id)))) this.police.record(thief, 'theft', this.tick);
+    if (v.slumped) return this.dragOutBody(v, thief);
     if (v.police && this.patrol.isPatrol(id)) {
       // A patrol boat's crew go over the side and swim for the shore: out of the game.
       this.patrol.takeCrew(id);
@@ -624,6 +634,41 @@ export class Room {
     this.peds.eject(door.x, door.z, v.yaw, look, this.tick, { x: door.lx * EJECT_SHOVE + carVx * 0.5, z: door.lz * EJECT_SHOVE + carVz * 0.5 }, thief);
   }
 
+  /**
+   * The person at a car's wheel was shot dead through the glass. A cruiser's partner gets out after the shooter (the
+   * pursuit stops driving it); a patrol car's too. The car rolls on with nobody at the controls.
+   */
+  private driverKilled(v: VehicleState, attacker: number): void {
+    const look = (v.occupant ?? 0) - 1;
+    if (!v.police || look < POLICE_LOOK) return;
+    const crew = this.pursuit.isCruiser(v.id) ? this.pursuit.abandon(v.id).slice(1) : [(look - POLICE_LOOK + 1) % POLICE_LOOKS];
+    const target = attacker && this.sim.players.has(attacker) ? attacker : 0;
+    if (!target) return;
+    // Out of the passenger door, the car's right.
+    const fx = -Math.sin(v.yaw);
+    const fz = -Math.cos(v.yaw);
+    const out = CHEETAH.halfWidth + 0.45;
+    crew.forEach((l, i) => this.police.deploy(target, v.x - fz * out + fx * (DRIVER_SEAT_FORWARD + i * 0.8), v.z + fx * out + fz * (DRIVER_SEAT_FORWARD + i * 0.8), v.yaw, this.tick, l));
+  }
+
+  /** A dead driver pulled out of their seat: a body on the road by the door. */
+  private dragOutBody(v: VehicleState, thief: number): void {
+    const door = this.driverDoor(v);
+    const look = (v.occupant ?? 0) - 1;
+    v.occupant = 0;
+    v.slumped = false;
+    v.horn = false;
+    v.siren = false;
+    if (look < 0) return;
+    if (look >= POLICE_LOOK) {
+      const officer = this.police.deploy(thief, door.x, door.z, v.yaw, this.tick, look - POLICE_LOOK);
+      this.police.damage(officer, Infinity, this.tick);
+      return;
+    }
+    const ped = this.peds.eject(door.x, door.z, v.yaw, look, this.tick, { x: door.lx * 1.5, z: door.lz * 1.5 });
+    this.peds.damage(ped, Infinity, this.tick);
+  }
+
   /** A tank rolled onto car `v`: a cruiser's crew go with it (they're inside), then combat squashes it flat. */
   private crushCar(v: VehicleState, tank: VehicleState): void {
     if (v.police && !v.wrecked && this.pursuit.cruisers.has(v.id)) this.pursuit.takeCrew(v.id);
@@ -641,7 +686,8 @@ export class Room {
 
   private bailOut(): void {
     for (const v of this.sim.vehicles.values()) {
-      if (!v.occupant || ((v.health ?? VEHICLE_HEALTH) > 0 && !v.wrecked)) continue;
+      // A dead driver stays where they slumped.
+      if (!v.occupant || v.slumped || ((v.health ?? VEHICLE_HEALTH) > 0 && !v.wrecked)) continue;
       const door = this.driverDoor(v);
       const look = v.occupant - 1;
       v.occupant = 0;
@@ -684,6 +730,7 @@ export class Room {
       const weapon = driveBy ? DRIVE_BY_WEAPON : arms?.weapon ?? 0;
       const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? LOADOUTS[this.combat.armory].owned, ...(arms?.pitch ? { aim: arms.pitch } : {}) };
       if (driveBy) snap.driveBy = arms!.aim;
+      if (s.seat) snap.seat = s.seat;
       if (arms?.sights && !s.vehicle && !snap.down && snap.health > 0) snap.sights = true;
       if (s.mode) snap.mode = s.mode;
       if (s.air !== undefined) snap.air = s.air;
@@ -755,6 +802,8 @@ export class Room {
       ...(v.dents ? { dents: v.dents } : {}),
       ...(v.flats ? { flats: v.flats } : {}),
       ...(v.vy !== undefined ? { vy: v.vy } : {}),
+      ...(v.glass ? { glass: v.glass } : {}),
+      ...(v.slumped ? { slumped: true } : {}),
       ...(isTank(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
     }));
   }
