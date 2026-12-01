@@ -85,6 +85,8 @@ import {
   roundDamage,
   carCabin,
   traceCar,
+  traceRider,
+  boatRider,
   hitPane,
   paneLevel,
   withPane,
@@ -96,6 +98,8 @@ import {
   PED_HEALTH,
   POLICE_LOOK,
   type CarTrace,
+  type SimPlayer,
+  exitPoint,
 } from '@game/shared';
 
 export interface Arms {
@@ -152,6 +156,8 @@ const BLAST_CAR_GLASS = 0.7;
 /** A traffic driver shot dead slumps onto the horn for this long (30 Hz ticks). */
 export const SLUMP_HORN_TICKS = 120;
 /** At most this many cars a round passes through before it's spent. */
+/** How far past where a round meets a rider's own hull it can still find them (the collider wraps the helm). */
+const RIDER_REACH = 4;
 const MAX_CARS_THROUGH = 3;
 
 /** A car's pose at a tick, for rewinding shots at it. */
@@ -256,6 +262,7 @@ export class Combat {
   }
 
   remove(id: number): void {
+    for (const v of this.sim.vehicles.values()) if (v.corpse === id) delete v.corpse;
     this.arms.delete(id);
     this.runover.delete(id);
   }
@@ -408,7 +415,11 @@ export class Combat {
     // 100 ms a client draws behind, so tracing where they are now misses what the shooter aimed at.
     // Anyone who has died since that tick is left out.
     const targets = this.rewound(view).filter((t) => t.id !== id && this.alive(t.id));
-    const person = traceTargets(ray, targets, reach);
+    const walker = traceTargets(ray, targets, reach);
+    // Someone at a boat's helm (or astride a jet ski) is out in the open, so they're traced by their seat. The hull's
+    // own collider meets a round first, so a ray stopped by their own boat still reaches them.
+    const rider = this.traceRiders(ray, view, walker ? walker.t : reach, wall?.vehicle, weapon.range, id);
+    const person = rider ?? walker;
     // An animal or a helicopter in front of whoever (or whatever) the shot would hit takes it instead.
     const animal = this.marine?.trace(ray, person ? person.t : reach) ?? null;
     const air = this.aircraft?.trace(ray, animal ? animal.t : person ? person.t : reach, view) ?? null;
@@ -428,8 +439,9 @@ export class Combat {
     }
     const atCar = !bird && !air && !animal && !hit && stop && Math.abs(stop.t - t) < 1e-6 ? stop : null;
     // Which part it hit, for gore (a killing round takes it off below).
-    const struck = hit ? targets.find((o) => o.id === hit.id) : undefined;
-    const zone = struck ? hitZone(struck, to[0], to[1], to[2], hit!.head, ray) : HitZone.Torso;
+    const struck = hit && hit !== rider ? targets.find((o) => o.id === hit.id) : undefined;
+    const zone = struck ? hitZone(struck, to[0], to[1], to[2], hit!.head, ray) : hit?.head ? HitZone.Head : HitZone.Torso;
+    if (hit && hit === rider) shot.seated = true;
     if (zone !== HitZone.Torso) shot.zone = zone;
     if (this.shots.length < MAX_SHOTS_PER_SNAPSHOT) this.shots.push(shot);
     if (this.peds && loud) {
@@ -533,6 +545,22 @@ export class Combat {
     return out;
   }
 
+  /** The nearest boat helmsman a round meets within `max`, at their boat's pose as the shooter saw it. */
+  private traceRiders(ray: Ray, view: number, max: number, wallBoat: number | undefined, range: number, shooter: number): { id: number; t: number; head: boolean } | null {
+    const poses = this.carsAt(view);
+    let best: { id: number; t: number; head: boolean } | null = null;
+    for (const [pid, p] of this.sim.players) {
+      if (pid === shooter || !p.vehicle || isDead(p)) continue;
+      const v = this.sim.vehicles.get(p.vehicle);
+      if (!v || !isBoat(v) || v.driver !== pid) continue;
+      const pose = poses?.get(v.id) ?? v;
+      const limit = wallBoat === v.id ? Math.min(range, max + RIDER_REACH) : max;
+      const t = traceRider(ray, pose, boatRider(v), best ? Math.min(best.t, limit) : limit);
+      if (t) best = { id: pid, t: t.t, head: t.head };
+    }
+    return best;
+  }
+
   /** A round through the glass into whoever is at the wheel: a player, or a traffic driver (who has no id of their own). */
   private shootOccupant(shot: ShotEvent, e: CarEvent, weapon: WeaponDef, damage: number, tick: number, attacker: number, t: number): Round {
     const v = e.v;
@@ -568,6 +596,39 @@ export class Combat {
     this.slumpHorn.set(v.id, tick + SLUMP_HORN_TICKS);
     this.onDriverKilled?.(v, attacker, tick);
     if (attacker && this.sim.players.has(attacker)) this.onCrime?.(attacker, v.occupant - 1 >= POLICE_LOOK ? 'officer' : 'defeat', tick);
+  }
+
+  /**
+   * A player dead at the wheel rides on with the car (their position follows it, for the camera and for whoever is
+   * near). Someone else getting in pulls the body out by the door; the car gone, they're on the road where it was.
+   */
+  private keepCorpse(id: number, p: SimPlayer): void {
+    if (!p.vehicle) return;
+    const v = this.sim.vehicles.get(p.vehicle);
+    if (!v || v.corpse !== id) {
+      if (!v || isBoat(v) || v.driver !== id) p.vehicle = 0;
+      return;
+    }
+    if (v.driver) return this.dropCorpse(id, p, true);
+    p.x = v.x;
+    p.y = v.y;
+    p.z = v.z;
+    p.yaw = v.yaw;
+  }
+
+  /** Takes a dead player out of the car they died in: onto the road by the driver's door, or nowhere (a respawn). */
+  private dropCorpse(id: number, p: SimPlayer, toDoor: boolean): void {
+    const v = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
+    if (v?.corpse === id) {
+      delete v.corpse;
+      if (toDoor) {
+        const out = exitPoint(v);
+        p.x = out.x;
+        p.z = out.z;
+        p.y = Math.fround(this.sim.physics.carGround(out.x, out.z).y);
+      }
+    }
+    if (v?.driver !== id) p.vehicle = 0;
   }
 
   /** A round that struck a car low by a wheel pops that tyre (boats and wrecks have none to pop). */
@@ -682,7 +743,14 @@ export class Combat {
     if (!(arms.owned & weaponBit(arms.weapon))) arms.weapon = start.weapon;
     arms.downUntil = 0;
     p.down = false;
-    this.sim.exitVehicle(id);
+    // Killed at the wheel of a car: they stay slumped in the seat, the car theirs no longer and left to roll (and
+    // their weight on the horn). Out of a boat they go into the water.
+    const v = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
+    if (v && v.driver === id && !isBoat(v) && !v.wrecked) {
+      v.driver = 0;
+      v.corpse = id;
+      this.slumpHorn.set(v.id, tick + SLUMP_HORN_TICKS);
+    } else this.sim.exitVehicle(id);
     p.vx = p.vz = 0;
     return true;
   }
@@ -761,9 +829,11 @@ export class Combat {
     const attacker = this.vehicleAttacker.get(v.id) ?? 0;
     this.vehicleAttacker.delete(v.id);
     if (attacker && this.sim.players.has(attacker)) this.onCrime?.(attacker, 'wreck', tick);
-    // Whoever is still inside dies with it.
-    if (v.driver) this.hurt(v.driver, MAX_HEALTH * 10, tick, attacker);
+    // Whoever is still inside dies with it, and is thrown clear (as is anyone already dead in it).
     v.wrecked = true;
+    if (v.driver) this.hurt(v.driver, MAX_HEALTH * 10, tick, attacker);
+    const corpse = v.corpse ? this.sim.players.get(v.corpse) : undefined;
+    if (corpse) this.dropCorpse(v.corpse!, corpse, true);
     v.health = 0;
     if (!isBoat(v)) v.glass = ALL_SHATTERED;
     stopVehicle(v);
@@ -894,7 +964,9 @@ export class Combat {
       if (!p) continue;
       if (isDead(p)) {
         p.down = false;
+        this.keepCorpse(id, p);
         if (tick - arms.diedAt >= RESPAWN_TICKS) {
+          this.dropCorpse(id, p, false);
           const at = this.respawn(id);
           this.sim.setPlayer(id, { x: at.x, y: 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0, health: MAX_HEALTH, down: false });
           arms.ammo = WEAPONS.map((w) => w.magazine);
@@ -925,13 +997,13 @@ export class Combat {
     this.history.push({ tick, players });
     if (this.history.length > HISTORY) this.history.shift();
     const cars = new Map<number, CarPose>();
-    for (const v of this.sim.vehicles.values()) if (!isBoat(v)) cars.set(v.id, { id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw });
+    for (const v of this.sim.vehicles.values()) cars.set(v.id, { id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw });
     this.carHistory.push({ tick, cars });
     if (this.carHistory.length > HISTORY) this.carHistory.shift();
     // A dead driver's weight on the horn, for a while; their health is forgotten with the car.
     for (const [vid, until] of this.slumpHorn) {
       const v = this.sim.vehicles.get(vid);
-      if (!v || !v.slumped || tick >= until) {
+      if (!v || (!v.slumped && !v.corpse) || tick >= until) {
         if (v) v.horn = false;
         this.slumpHorn.delete(vid);
       } else v.horn = true;

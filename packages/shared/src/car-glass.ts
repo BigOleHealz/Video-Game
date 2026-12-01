@@ -323,3 +323,62 @@ export function traceCar(ray: Ray, pose: { x: number; y: number; z: number; yaw:
   }
   return hit;
 }
+
+/**
+ * Where a boat's helmsman is, in the hull's frame (the waterline amidships, bow along -Z, as marine.ts draws it): a
+ * seated hip (`seat`), a straddling hip leaning over the bars (`straddle`), or the feet of someone standing at a
+ * console (`stand`). The same points client vehicle-seat.ts seats them at.
+ */
+export interface BoatRider {
+  kind: 'seat' | 'straddle' | 'stand';
+  at: readonly [number, number, number];
+}
+
+export const BOAT_RIDERS: Readonly<Record<number, BoatRider>> = {
+  // VehicleModel: Paloma 1 (flybridge chair), JetSki 2, Speedboat 3 (helm seat to starboard), Rib 4 (console).
+  1: { kind: 'seat', at: [-0.05, 2.5, 1.3] },
+  2: { kind: 'straddle', at: [0, 0.62, 0.3] },
+  3: { kind: 'seat', at: [0.5, 0.55, 0.6] },
+  4: { kind: 'stand', at: [0, -0.1, 1.45] },
+};
+/** A patrol boat is drawn as the police RHIB: its helmsman stands to port of the console. */
+export const POLICE_BOAT_RIDER: BoatRider = { kind: 'stand', at: [-0.29, 0.18, 1.85] };
+
+export function boatRider(v: Pick<VehicleState, 'model' | 'police'>): BoatRider {
+  if (v.police) return POLICE_BOAT_RIDER;
+  return BOAT_RIDERS[v.model ?? 1] ?? BOAT_RIDERS[1]!;
+}
+
+/** Head and torso about a straddling hip: upright and leaning a little over the bars (forward is -Z). */
+const STRADDLE_HEAD: readonly [number, number, number] = [0, 0.66, -0.14];
+const STRADDLE_TORSO: readonly (readonly [number, number, number])[] = [
+  [0, 0.14, 0],
+  [0, 0.31, -0.04],
+  [0, 0.47, -0.09],
+];
+/** Standing at a console, from the feet. */
+const STAND_HEAD: readonly [number, number, number] = [0, 1.62, 0];
+const STAND_TORSO: readonly (readonly [number, number, number])[] = [
+  [0, 0.55, 0],
+  [0, 0.9, 0],
+  [0, 1.22, 0],
+];
+
+/** Where a ray first meets the helmsman of a boat at `pose`, within `max`: head or body. */
+export function traceRider(ray: Ray, pose: { x: number; y: number; z: number; yaw: number }, rider: BoatRider, max: number): { t: number; head: boolean } | null {
+  const o = toCarFrame(pose, ray.ox, ray.oy, ray.oz);
+  const cs = Math.cos(pose.yaw);
+  const sn = Math.sin(pose.yaw);
+  const d = [ray.dx * cs - ray.dz * sn, ray.dy, ray.dx * sn + ray.dz * cs];
+  const [ax, ay, az] = rider.at;
+  const headAt = rider.kind === 'seat' ? SEATED_HEAD : rider.kind === 'straddle' ? STRADDLE_HEAD : STAND_HEAD;
+  const torso = rider.kind === 'seat' ? SEATED_TORSO : rider.kind === 'straddle' ? STRADDLE_TORSO : STAND_TORSO;
+  const head = sphereT(o, d, ax + headAt[0], ay + headAt[1], az + headAt[2], SEATED_HEAD_RADIUS);
+  let body: number | null = null;
+  for (const [x, y, z] of torso) {
+    const t = sphereT(o, d, ax + x, ay + y, az + z, SEATED_TORSO_RADIUS);
+    if (t !== null && (body === null || t < body)) body = t;
+  }
+  const best = head !== null && (body === null || head <= body) ? { t: head, head: true } : body !== null ? { t: body, head: false } : null;
+  return best && best.t <= max ? best : null;
+}

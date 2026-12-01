@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { createRng, paneLevel, PANES, Pane, SHATTERED, toCarFrame, traceCar, type CarCabin, type Ray, type ShotEvent } from '@game/shared';
+import { color, dot, float, floor, hash, instanceIndex, normalView, positionViewDirection, pow, saturate, step, time } from 'three/tsl';
 import type { CarPose } from './car-fleet';
 import type { QualityTier } from './quality';
 
@@ -21,9 +22,9 @@ export interface CarGlassFx {
 }
 
 export const CAR_GLASS_FX: Record<QualityTier, CarGlassFx> = {
-  low: { marks: 48, shards: 10, maxShards: 120, life: 4 },
-  medium: { marks: 96, shards: 22, maxShards: 320, life: 8 },
-  high: { marks: 160, shards: 34, maxShards: 640, life: 12 },
+  low: { marks: 48, shards: 36, maxShards: 260, life: 10 },
+  medium: { marks: 96, shards: 64, maxShards: 640, life: 16 },
+  high: { marks: 160, shards: 96, maxShards: 1200, life: 24 },
 };
 
 /** A bullet hole's star, and a spider web's span (m across). */
@@ -261,8 +262,14 @@ export class CarGlassView {
     this.webs = decal(crackTexture(23, true), 'car-glass:webs', true);
     this.bloodMesh = decal(bloodTexture(5), 'car-glass:blood', false);
     // Tempered glass breaks into small cubes, not slivers.
-    const pebble = new THREE.BoxGeometry(1, 0.6, 0.8);
-    const pebbleMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xb8d0d6, roughness: 0.1, metalness: 0.4 });
+    // Tempered glass breaks into chunky cubes. Each one glints: a facet turned to the eye flashes, and the bed of them on
+    // the road twinkles as the view moves (a few at a time, from a hash of the pebble and the moment).
+    const pebble = new THREE.BoxGeometry(1, 0.55, 0.85);
+    // The body is dark and green-edged like the thickness of a pane; the light is in the glints.
+    const pebbleMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x5f7d7c, roughness: 0.05, metalness: 0.6 });
+    const facing = pow(saturate(dot(normalView, positionViewDirection)), float(24));
+    const twinkle = step(float(0.82), hash(float(instanceIndex).mul(7.31).add(floor(time.mul(5)))));
+    pebbleMaterial.emissiveNode = color(0xf2fbff).mul(facing.mul(1.4).add(twinkle.mul(1.3)));
     pebbleMaterial.name = 'car-glass-pebble';
     this.owned.push(pebble, pebbleMaterial);
     this.pebbleMesh = new THREE.InstancedMesh(pebble, pebbleMaterial, this.fx.maxShards);
@@ -416,7 +423,8 @@ export class CarGlassView {
         floor: car.y + (out < 0 ? Math.min(c.belt - 0.35, at.p[1] - 0.2) : 0.012),
         spin: (r() - 0.5) * 30,
         angle: r() * Math.PI * 2,
-        s: 0.022 + r() * 0.025,
+        // Most a centimetre or two, a few bigger clumps that hold together.
+        s: r() < 0.15 ? 0.05 + r() * 0.04 : 0.02 + r() * 0.025,
         age: 0,
         resting: false,
       };

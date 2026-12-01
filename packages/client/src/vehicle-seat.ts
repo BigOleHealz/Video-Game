@@ -119,7 +119,12 @@ export function seatedScale(seat: Seat, headAboveHip: number, roof: number): num
  * seat (standing, its feet on the deck), turned and tipped with the vehicle, scaled to clear `roof`; then hands on
  * the controls turned by `steer` (-1..1, positive right) and a straddler's feet in the footwells.
  */
-export function seatAvatar(avatar: THREE.Object3D, seat: Seat, matrix: THREE.Matrix4, steer: number, roof = Infinity): void {
+/** How far a body dead at the wheel folds forward over it (radians, on top of the seat's lean), and its head drops. */
+const SLUMP_SPINE = 0.75;
+const SLUMP_HEAD = 0.6;
+
+/** Seats `avatar` at the controls; `slumped` (dead at the wheel) folds it over the wheel with its hands in its lap. */
+export function seatAvatar(avatar: THREE.Object3D, seat: Seat, matrix: THREE.Matrix4, steer: number, roof = Infinity, slumped = false): void {
   const rig = riderRig(avatar);
   matrix.decompose(v.local, v.q, v.s);
   avatar.quaternion.copy(v.q);
@@ -148,7 +153,9 @@ export function seatAvatar(avatar: THREE.Object3D, seat: Seat, matrix: THREE.Mat
   // The vehicle's right and forward in the world, for the poles.
   const right = v.side.set(1, 0, 0).applyQuaternion(v.q);
   const forward = v.axis.set(0, 0, -1).applyQuaternion(v.q);
-  if (seat.lean) leanSpine(rig.spine, right, -seat.lean);
+  const lean = (seat.lean ?? 0) + (slumped ? SLUMP_SPINE : 0);
+  if (lean) leanSpine(rig.spine, right, -lean);
+  if (slumped && rig.head) leanSpine(rig.head, right, -SLUMP_HEAD);
   if (seat.kind === SeatKind.Straddle && seat.feet) {
     for (const side of [-1, 1] as const) {
       const leg = rig.legs[side > 0 ? 'R' : 'L'];
@@ -162,6 +169,14 @@ export function seatAvatar(avatar: THREE.Object3D, seat: Seat, matrix: THREE.Mat
   for (const side of [-1, 1] as const) {
     const arm = rig.arms[side > 0 ? 'R' : 'L'];
     if (!arm) continue;
+    if (slumped) {
+      // Off the wheel and into the lap.
+      v.goal.copy(seat.hip).add(v.pole.set(side * 0.17, 0.08, -0.28)).applyMatrix4(matrix);
+      v.pole.copy(right).multiplyScalar(side * 0.7);
+      v.pole.y -= 1;
+      reach(arm, v.goal, v.pole);
+      continue;
+    }
     gripPoint(seat, side, turn, v.goal).applyMatrix4(matrix);
     // Elbows down and out.
     v.pole.copy(right).multiplyScalar(side * 0.7);

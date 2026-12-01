@@ -3,7 +3,10 @@ import {
   aimHeight,
   aimRay,
   Buttons,
+  boatRider,
   carCabin,
+  isBoat,
+  VehicleModel,
   fromCarFrame,
   initPhysics,
   MAINLAND,
@@ -102,6 +105,44 @@ describe('shooting through car glass', () => {
     expect(shot).toMatchObject({ target: b.id, seated: true, head: true, car: 1 });
     expect(room.state(b.id)!.health).toBeLessThan(MAX_HEALTH - WEAPONS[Weapon.Sidearm]!.damage);
     expect(paneLevel(room.sim.vehicles.get(1)!.glass, Pane.FrontLeft)).toBe(1);
+  });
+
+  it('a player killed at the wheel stays slumped in the seat while the car rolls on, until someone takes it or they respawn', () => {
+    const { room, b, send, shoot, head } = scene();
+    seat(room, b.id, send);
+    const v = room.sim.vehicles.get(1)!;
+    room.state(b.id)!.health = 1;
+    shoot(head(), Weapon.Carbine);
+    const dead = room.state(b.id)!;
+    expect(dead.health).toBe(0);
+    expect(dead.vehicle).toBe(1);
+    expect(v.driver).toBe(0);
+    expect(v.corpse).toBe(b.id);
+    expect(v.horn).toBe(true);
+    expect(room.snapshotPlayers().find((p) => p.id === b.id)!.vehicle).toBe(1);
+    // The car rolls (pushed here): the body goes with it.
+    v.x += 1;
+    send(b.id, { moveX: 0, moveZ: 0, yaw: 0, buttons: 0 });
+    expect(room.state(b.id)!.x).toBeCloseTo(v.x, 3);
+    // Someone else gets in: the body comes out by the door.
+    const c = room.addPlayer();
+    seat(room, c.id, send);
+    send(c.id, { moveX: 0, moveZ: 0, yaw: 0, buttons: 0 });
+    expect(room.state(b.id)!.vehicle).toBe(0);
+    expect(v.corpse).toBeUndefined();
+    expect(Math.hypot(room.state(b.id)!.x - v.x, room.state(b.id)!.z - v.z)).toBeGreaterThan(1);
+  });
+
+  it('a player killed at the wheel respawns on foot, and the car forgets them', () => {
+    const { room, b, send, shoot, head } = scene();
+    seat(room, b.id, send);
+    room.state(b.id)!.health = 1;
+    shoot(head(), Weapon.Carbine);
+    expect(room.sim.vehicles.get(1)!.corpse).toBe(b.id);
+    for (let i = 0; i < 400 && (room.state(b.id)!.health ?? 0) <= 0; i++) send(b.id, { moveX: 0, moveZ: 0, yaw: 0, buttons: 0 });
+    expect(room.state(b.id)!.health).toBeGreaterThan(0);
+    expect(room.state(b.id)!.vehicle).toBe(0);
+    expect(room.sim.vehicles.get(1)!.corpse).toBeUndefined();
   });
 
   it('the door stops it: the car takes the round, not the driver', () => {
@@ -211,5 +252,57 @@ describe('shooting through car glass', () => {
     expect(crashPane(0, -1, 0)).toBe(Pane.FrontLeft);
     // Turned to face +X (yaw -pi/2): its nose is +X.
     expect(crashPane(-Math.PI / 2, 1, 0)).toBe(Pane.Windscreen);
+  });
+});
+
+describe('shooting people on boats', () => {
+  /**
+   * B at the helm of the first boat of `model`, brought round to sit 8 m up the road from A (on the street: nothing
+   * between them but the hull, which is what's being tested).
+   */
+  function onBoat(model: number) {
+    const { room, a, b, send, shoot } = scene();
+    const v = [...room.sim.vehicles.values()].find((u) => isBoat(u) && u.model === model && !u.police)!;
+    const at = fromCarFrame(room.sim.vehicles.get(1)!, -7, 0, -8);
+    v.x = at[0];
+    v.z = at[2];
+    v.yaw = room.sim.vehicles.get(1)!.yaw;
+    room.sim.setPlayer(b.id, { x: v.x, y: v.y, z: v.z, vx: 0, vz: 0, yaw: v.yaw, vehicle: v.id, health: MAX_HEALTH });
+    v.driver = b.id;
+    room.step();
+    const rider = boatRider(v);
+    const head = () => {
+      const u = room.sim.vehicles.get(v.id)!;
+      const h = rider.kind === 'stand' ? [0, 1.62, 0] : rider.kind === 'straddle' ? [0, 0.66, -0.14] : SEATED_HEAD;
+      return fromCarFrame(u, rider.at[0] + h[0]!, rider.at[1] + h[1]!, rider.at[2] + h[2]!);
+    };
+    /** The rider's upper chest. */
+    const chest = () => {
+      const u = room.sim.vehicles.get(v.id)!;
+      return fromCarFrame(u, rider.at[0], rider.at[1] + (rider.kind === 'stand' ? 1.22 : 0.47), rider.at[2]);
+    };
+    return { room, a, b, v, send, shoot, head, chest };
+  }
+
+  it('a round hits the rider of a jet ski, head and all', () => {
+    const { room, b, shoot, head } = onBoat(VehicleModel.JetSki);
+    const [shot] = shoot(head());
+    expect(shot).toMatchObject({ target: b.id, seated: true, head: true });
+    expect(room.state(b.id)!.health).toBeLessThan(MAX_HEALTH);
+  });
+
+  it('a round hits the helmsman standing at a RIB console, in the head or low behind the tubes', () => {
+    const { room, b, shoot, head, chest } = onBoat(VehicleModel.Rib);
+    expect(shoot(head())[0]).toMatchObject({ target: b.id, seated: true, head: true });
+    const [shot] = shoot(chest());
+    expect(shot).toMatchObject({ target: b.id, seated: true, head: false });
+    expect(room.state(b.id)!.health).toBeLessThan(MAX_HEALTH);
+  });
+
+  it('a rider killed at the helm goes into the water', () => {
+    const { room, b, shoot, head } = onBoat(VehicleModel.JetSki);
+    for (let i = 0; i < 8 && room.state(b.id)!.health! > 0; i++) shoot(head());
+    expect(room.state(b.id)!.health).toBe(0);
+    expect(room.state(b.id)!.vehicle).toBe(0);
   });
 });

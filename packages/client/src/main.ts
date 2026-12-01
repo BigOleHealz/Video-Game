@@ -1919,22 +1919,23 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       }).catch((e: unknown) => console.warn('stance clips failed to load', e));
     }
     // Who is at the controls of what, this frame: their seat in the vehicle as it's drawn, the helm, and the roof to clear.
-    const seatings = new Map<number, { boat: boolean; car?: CarPose; vid: number; seat: Seat; steer: number; roof: number }>();
-    const seatIn = (id: number, vid: number): void => {
+    const seatings = new Map<number, { boat: boolean; car?: CarPose; vid: number; seat: Seat; steer: number; roof: number; dead?: boolean }>();
+    const seatIn = (id: number, vid: number, dead = false): void => {
       const car = carPoses.find((c) => c.id === vid);
       const steer = (vid === driving ? sim.vehicles.get(vid)?.steer : undefined) ?? vehicles.find((v) => v.id === vid)?.steer ?? 0;
       if (car) {
         // The seat of the fleet the car is drawn in (the first style's until its own model is in).
         const f = styleIndexFor(car.id, car.police, profile.carStyles);
         const drawn = fleets[f]!.loaded ? f : 0;
-        seatings.set(id, { boat: false, car, vid, seat: carSeat(stylesFor(profile.carStyles)[drawn]!.seat), steer, roof: fleets[drawn]!.roof.y });
+        seatings.set(id, { boat: false, car, vid, seat: carSeat(stylesFor(profile.carStyles)[drawn]!.seat), steer: dead ? 0 : steer, roof: fleets[drawn]!.roof.y, dead });
         return;
       }
       const boat = boatPoses.find((b) => b.id === vid);
       if (boat) seatings.set(id, { boat: true, vid, seat: boatSeat(boat.model, boat.police), steer, roof: Infinity });
     };
-    for (const p of remotes) if (p.vehicle && avatars.get(p.id)?.visible) seatIn(p.id, p.vehicle);
-    if (driving && avatars.get(playerId)?.visible) seatIn(playerId, driving);
+    // Someone killed at the wheel of a car stays in the seat, slumped over it, until the body is taken out.
+    for (const p of remotes) if (p.vehicle && avatars.get(p.id)?.visible) seatIn(p.id, p.vehicle, p.health <= 0);
+    if (driving && avatars.get(playerId)?.visible) seatIn(playerId, driving, !!selfSnap && selfSnap.health <= 0);
     // The seated clips: with the jump clips, or as soon as anyone takes the controls of a vehicle.
     if (haveAssets && !seatAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || !!predictor?.state?.vehicle || remotes.some((p) => p.vehicle !== 0))) {
       seatAnimsRequested = true;
@@ -2111,7 +2112,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const avatar = avatars.get(id);
       if (!avatar) continue;
       const m = st.car ? fleet.bodyMatrix(st.car, seatMatrix) : marine.matrixOf(st.vid, seatMatrix);
-      seatAvatar(avatar, st.seat, m, st.steer, st.roof);
+      seatAvatar(avatar, st.seat, m, st.steer, st.roof, st.dead);
       // The sidearm out of the window, over the hands on the wheel.
       if (id === playerId) {
         if (drivingBy()) weapons.driveBy(id, avatar, input.yaw, input.pitch, frameDt);

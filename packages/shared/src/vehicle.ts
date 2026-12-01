@@ -133,6 +133,8 @@ export interface VehicleState {
   glass?: number;
   /** Its traffic driver (`occupant`) was shot dead at the wheel and sits slumped over it. Sent. */
   slumped?: boolean;
+  /** Server only: a player killed at the wheel, still slumped in the seat (they're the car's no longer; it rolls on). */
+  corpse?: number;
 }
 
 export const VEHICLE_HEALTH = 250;
