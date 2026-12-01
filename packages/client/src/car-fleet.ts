@@ -525,6 +525,20 @@ export function doorHinge(profile: Float32Array, door: CarDoor): { x: number; z:
   return { x: Number.isFinite(x) ? x + 0.03 : -CHEETAH.halfWidth, z: door.front };
 }
 
+/** Floats per car in CarFleet's per-car buffer: four vec4s (the door takes one float of the last). */
+export const PER_CAR = 16;
+/** Where each per-car value starts in that buffer. */
+export const PerCar = {
+  /** Front, rear, left and right dents, 0..1. */
+  Sides: 0,
+  /** Roof dent (0..1), the cosine and sine of the car's yaw, and its shattered panes plus a fold seed. */
+  More: 4,
+  /** The tank crush levels (packCrush). */
+  Crush: 8,
+  /** How far the driver's door has swung open, rad. */
+  Door: 12,
+} as const;
+
 /** Where a part rides: the sprung body, or one corner's wheel (spinning) or brake caliper (steering only). */
 type Corner = 'FL' | 'FR' | 'RL' | 'RR';
 type Mount = { kind: 'body' } | { kind: 'wheel' | 'caliper'; corner: Corner };
@@ -609,10 +623,6 @@ export class CarFleet {
   /** The fitted car's roof top (height above the road and place along the car, m): police light bars sit there. */
   roof = { y: 1.1, z: 0.12 };
   private drop = new THREE.Matrix4().makeTranslation(0, -BODY_PIVOT, 0);
-  /** Per car: its crush levels (packCrush), read by every body part's vertex stage. */
-  private crushPack: THREE.InstancedBufferAttribute;
-  /** Per car: how far its driver's door has swung open, rad. Read by every body part's vertex stage. */
-  private doorOpen: THREE.InstancedBufferAttribute;
   /** The driver's door hinge in the fitted car frame (set with the model). */
   hinge = { x: -CHEETAH.halfWidth, z: -0.8 };
   private packed = [0, 0, 0, 0];
@@ -642,16 +652,21 @@ export class CarFleet {
   private spinQ = new THREE.Quaternion();
   private up = new THREE.Vector3(0, 1, 0);
   private axle = new THREE.Vector3(1, 0, 0);
-  /** Per car: how dented its front, rear, left and right are (0..1), and its roof. Read by every body part's vertex stage. */
-  private dentSides: THREE.InstancedBufferAttribute;
-  /** Per car: roof dent (0..1), the cosine and sine of its yaw (to turn the push into the instanced frame), and its shattered panes (a bit each). */
-  private dentMore: THREE.InstancedBufferAttribute;
+  /**
+   * Everything the body's vertex stage reads per car, in one interleaved buffer of PER_CAR floats (see PerCar): its
+   * dents, yaw and shattered panes, its tank crush and its driver's door. WebGPU takes at most 8 vertex buffers a
+   * pipeline; with one buffer each (plus position, normal, uv, door tags and instance colour) the body came to 9, its
+   * pipeline failed and traffic drew as bare wheels and drivers.
+   */
+  private perCar: THREE.InstancedInterleavedBuffer;
   private frustum = new THREE.Frustum();
   private viewProj = new THREE.Matrix4();
   private sphere = new THREE.Sphere();
   /** A car's dents as last written (front, rear, left, right, roof; 0..1), for tests. */
   dentsAt(i: number): number[] {
-    return [this.dentSides.getX(i), this.dentSides.getY(i), this.dentSides.getZ(i), this.dentSides.getW(i), this.dentMore.getX(i)];
+    const a = this.perCar.array as Float32Array;
+    const o = i * PER_CAR;
+    return [a[o + PerCar.Sides]!, a[o + PerCar.Sides + 1]!, a[o + PerCar.Sides + 2]!, a[o + PerCar.Sides + 3]!, a[o + PerCar.More]!];
   }
 
   /** Cars drawn last frame (for tests and the perf readout). */
@@ -665,10 +680,7 @@ export class CarFleet {
     /** False keeps the wheels out of the shadow pass (Low): four small draws per style, and a wheel's shadow is lost in the car's. */
     private readonly wheelShadows = true,
   ) {
-    this.dentSides = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    this.dentMore = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    this.crushPack = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    this.doorOpen = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage);
+    this.perCar = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * PER_CAR), PER_CAR).setUsage(THREE.DynamicDrawUsage);
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
     this.placeholder.count = 0;
     this.placeholder.castShadow = true;
@@ -791,7 +803,7 @@ export class CarFleet {
           // A shattered pane (its bit in the instance's dent attribute) draws nothing.
           if (crumples) {
             const pane = attribute('carPane', 'float');
-            const mask = instancedDynamicBufferAttribute(this.dentMore, 'vec4' as const).w;
+            const mask = this.perCarVec4(PerCar.More).w;
             const gone = step(0, pane).mul(mod(floor(mask.div(exp2(pane.max(0)))), 2));
             mat.opacityNode = float(mat.opacity).mul(float(1).sub(gone));
           }
@@ -833,12 +845,17 @@ export class CarFleet {
    * the raw geometry (the car frame) and the push is turned by the car's yaw into the instanced
    * position. (Its pitch and roll, a few degrees, are left out of the push.)
    */
+  /** One vec4 of the per-car buffer, read per instance. */
+  private perCarVec4(at: number) {
+    return instancedDynamicBufferAttribute(this.perCar, 'vec4' as const, PER_CAR, at);
+  }
+
   private crumple(box: CrumpleBox): THREE.Node {
     const p = positionGeometry;
     const { length, width, height } = box;
-    const sides = instancedDynamicBufferAttribute(this.dentSides, 'vec4' as const);
+    const sides = this.perCarVec4(PerCar.Sides);
     // Roof dent, then the cosine and sine of the car's yaw.
-    const more = instancedDynamicBufferAttribute(this.dentMore, 'vec4' as const);
+    const more = this.perCarVec4(PerCar.More);
     const doors = float(1).sub(p.z.div(length).mul(p.z.div(length))).clamp(0, 1);
     const front = sides.x.mul(smoothstep(length * 0.3, length, p.z.negate()));
     const rear = sides.y.mul(smoothstep(length * 0.3, length, p.z));
@@ -851,7 +868,7 @@ export class CarFleet {
     const ox0 = left.sub(right).mul(CRUMPLE.side).add(ripple.mul(0.025)).add(tank.x);
     const oy = top.mul(-CRUMPLE.roof).sub(front.mul(0.1)).sub(rear.mul(0.06)).add(ripple.mul(0.04)).add(tank.y);
     // The driver's door swings about its hinge (a vertical line at its front seam), its back edge out from the car.
-    const swing = attribute('carDoor', 'float').mul(instancedDynamicBufferAttribute(this.doorOpen, 'float' as const));
+    const swing = attribute('carDoor', 'float').mul(instancedDynamicBufferAttribute(this.perCar, 'float' as const, PER_CAR, PerCar.Door));
     const hx = p.x.sub(this.hinge.x);
     const hz = p.z.sub(this.hinge.z);
     const sc = cos(swing);
@@ -872,7 +889,7 @@ export class CarFleet {
   private tankCrush(box: CrumpleBox, glassAndSeed: TslNode): { x: TslNode; y: TslNode; z: TslNode } {
     const S = CRUSH_SHAPE;
     const p = positionGeometry;
-    const packed = instancedDynamicBufferAttribute(this.crushPack, 'vec4' as const);
+    const packed = this.perCarVec4(PerCar.Crush);
     const nx = p.x.div(box.width).clamp(-1, 1);
     const nz = p.z.div(box.length).clamp(-1, 1);
     const u = nx.add(1).mul(CRUSH_COLS / 2).sub(0.5).clamp(0, CRUSH_COLS - 1);
@@ -948,6 +965,7 @@ export class CarFleet {
    */
   update(cars: readonly CarPose[], dt = 0, camera?: THREE.Camera, range = Infinity): void {
     const meshes: readonly Part[] = this.parts.length ? this.parts : [{ mesh: this.placeholder, body: true, mount: { kind: 'body' } }];
+    const per = this.perCar.array as Float32Array;
     camera?.updateMatrixWorld();
     if (camera) this.frustum.setFromProjectionMatrix(this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const eye = camera ? camera.getWorldPosition(this.p) : null;
@@ -975,12 +993,19 @@ export class CarFleet {
       const turns = this.roll(car, dt);
       const paint = car.police ? POLICE_PAINT : this.style.repaint ? paintFor(car.id) : ORIGINAL;
       const d = car.dents;
-      this.dentSides.setXYZW(i, (d?.[Dent.Front] ?? 0) / DENT_FULL, (d?.[Dent.Rear] ?? 0) / DENT_FULL, (d?.[Dent.Left] ?? 0) / DENT_FULL, (d?.[Dent.Right] ?? 0) / DENT_FULL);
+      const o = i * PER_CAR;
+      per[o + PerCar.Sides] = (d?.[Dent.Front] ?? 0) / DENT_FULL;
+      per[o + PerCar.Sides + 1] = (d?.[Dent.Rear] ?? 0) / DENT_FULL;
+      per[o + PerCar.Sides + 2] = (d?.[Dent.Left] ?? 0) / DENT_FULL;
+      per[o + PerCar.Sides + 3] = (d?.[Dent.Right] ?? 0) / DENT_FULL;
       // The glass mask takes the low 6 bits; above them a seed (by id) folds each crushed car its own way.
-      this.dentMore.setXYZW(i, (d?.[Dent.Roof] ?? 0) / DENT_FULL, Math.cos(car.yaw), Math.sin(car.yaw), shatteredMask(car.glass) + 64 * (Math.imul(car.id, 0x9e3779b1) >>> 27));
-      this.doorOpen.setX(i, car.wrecked ? 0 : Math.max(0, car.door ?? 0) * DOOR_SWING);
+      per[o + PerCar.More] = (d?.[Dent.Roof] ?? 0) / DENT_FULL;
+      per[o + PerCar.More + 1] = Math.cos(car.yaw);
+      per[o + PerCar.More + 2] = Math.sin(car.yaw);
+      per[o + PerCar.More + 3] = shatteredMask(car.glass) + 64 * (Math.imul(car.id, 0x9e3779b1) >>> 27);
+      per[o + PerCar.Door] = car.wrecked ? 0 : Math.max(0, car.door ?? 0) * DOOR_SWING;
       const pk = packCrush(car.crushed ? car.crushCells : undefined, this.packed);
-      this.crushPack.setXYZW(i, pk[0]!, pk[1]!, pk[2]!, pk[3]!);
+      per.set(pk, o + PerCar.Crush);
       for (const part of meshes) {
         if (part.mount.kind === 'body') part.mesh.setMatrixAt(i, this.m);
         else part.mesh.setMatrixAt(i, this.wheelMatrix(part.mount.kind, part.mount.corner, car, turns));
@@ -1008,10 +1033,7 @@ export class CarFleet {
     // A style with no car in view costs nothing.
     this.group.visible = shown > 0;
     for (const id of this.rolled.keys()) if (!this.seen.has(id)) this.rolled.delete(id);
-    this.dentSides.needsUpdate = true;
-    this.dentMore.needsUpdate = true;
-    this.crushPack.needsUpdate = true;
-    this.doorOpen.needsUpdate = true;
+    this.perCar.needsUpdate = true;
     for (const part of meshes) {
       part.mesh.count = shown;
       part.mesh.instanceMatrix.needsUpdate = true;
