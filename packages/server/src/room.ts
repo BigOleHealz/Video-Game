@@ -79,6 +79,7 @@ import { Police, POLICE_LOOKS } from './police';
 import { Marine } from './marine';
 import { Economy } from './economy';
 import { Marina } from './marina';
+import { Showroom } from './showroom';
 import { ReefTreasure } from './treasure';
 import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
@@ -121,6 +122,8 @@ export class Room {
   readonly helis: PoliceHelis;
   /** The East Quay marina's dockmaster and the boats' moorings. */
   readonly marina: Marina;
+  /** The casino terrace's turntable supercars, put back once stolen and left. */
+  readonly showroom: Showroom;
   /** Treasure on the East Quay reef. */
   readonly treasure: ReefTreasure;
   readonly peds: Pedestrians;
@@ -310,6 +313,7 @@ export class Room {
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
       spill: (x, y, z, cash, tick) => this.economy.drop(x, y, z, cash, tick),
     });
+    this.showroom = new Showroom(this.sim);
     this.marina = new Marina(this.sim, {
       post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
       isAlive: (id) => this.peds.isAlive(id),
@@ -534,6 +538,7 @@ export class Room {
     this.props.step(this.tick);
     this.gear.step();
     this.marina.step(this.tick);
+    this.showroom.step(this.tick);
     this.treasure.step(this.tick);
     this.breakFallenGlass();
   }

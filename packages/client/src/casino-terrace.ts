@@ -23,6 +23,7 @@ import {
   FIRE_WALL,
   terracePoolBands,
   TERRACE_SOUTH,
+  TURNTABLE,
   TURNTABLES,
   WATER_LEVEL,
   type Land,
@@ -32,11 +33,7 @@ import type { AssetLibrary } from './assets';
 import { metreUvs } from './block-view';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, type SurfaceOptions } from './interior-kit';
 import { shadowProxy, type CasterPart } from './shadow-casters';
-import { carBounds } from './car-fleet';
-import { CHEETAH_STYLE } from './car-styles';
 
-/** How long the display cars on the turntables are drawn (m). */
-const CAR_LENGTH = 4.5;
 
 /** How near the camera comes (m, from the terrace's middle) before its marble and timber textures download. */
 const WAKE_RANGE = 220;
@@ -621,7 +618,7 @@ export class CasinoTerraceView {
     }
   }
 
-  /** The north side: a helipad with a brass ring and edge lights, and two marble turntables (their cars are library models). */
+  /** The north side: a helipad with a brass ring and edge lights, and two marble turntables (the cars on them are real, stealable cars). */
   private north(f: MergeBuilder, b: MergeBuilder, M: Record<string, THREE.Material>): void {
     const H = HELIPAD;
     f.add(M.pad!, disc(H.radius, H.x, Y.promenade, H.z));
@@ -634,12 +631,27 @@ export class CasinoTerraceView {
       const a = (i / 16) * Math.PI * 2;
       b.add(M.led!, metreUvs(new THREE.SphereGeometry(0.11, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(H.x + Math.cos(a) * (H.radius - 0.35), Y.promenade, H.z + Math.sin(a) * (H.radius - 0.35))));
     }
+    // The drums stand TURNTABLE.height tall, the height people and cars stand at on them (physics.ts).
+    const h = TURNTABLE.height;
     for (const t of TURNTABLES) {
-      b.add(M.black!, cyl(t.radius, t.radius + 0.05, 0.2, t.x, 0, t.z, 48));
-      b.add(M.gold!, cyl(t.radius + 0.02, t.radius + 0.02, 0.03, t.x, 0.2, t.z, 48));
+      b.add(M.black!, cyl(t.radius, t.radius + 0.05, h - 0.03, t.x, 0, t.z, 48));
+      b.add(M.gold!, cyl(t.radius + 0.02, t.radius + 0.02, 0.03, t.x, h - 0.03, t.z, 48));
       b.add(M.led!, cyl(t.radius + 0.07, t.radius + 0.07, 0.03, t.x, 0.02, t.z, 48));
-      b.add(M.white!, cyl(t.radius - 0.15, t.radius - 0.15, 0.03, t.x, 0.21, t.z, 48));
+      b.add(M.white!, cyl(t.radius - 0.15, t.radius - 0.15, 0.03, t.x, h - 0.025, t.z, 48));
     }
+    if (this.options.lean) return;
+    // Brass spokes inlaid in each top, turning with it so the table reads as moving (Medium and High: two draws).
+    TURNTABLES.forEach((t, i) => {
+      const spokes = new MergeBuilder();
+      for (let k = 0; k < 4; k++) spokes.add(M.gold!, metreUvs(new THREE.BoxGeometry(0.06, 0.012, (t.radius - 0.3) * 2).rotateY((k * Math.PI) / 4).translate(0, 0.006, 0)));
+      spokes.add(M.gold!, ring(t.radius - 0.45, t.radius - 0.35, 0, 0.007, 0));
+      const pivot = new THREE.Group();
+      pivot.position.set(t.x, h + 0.005, t.z);
+      pivot.rotation.y = i * 1.3;
+      this.geometries.push(...spokes.build(pivot));
+      this.group.add(pivot);
+      this.turntables.push(pivot);
+    });
   }
 
   /** The pool's water, seen from above and from under it. */
@@ -760,7 +772,7 @@ export class CasinoTerraceView {
     this.group.add(mesh);
   }
 
-  /** The library models, instanced once they load: the bronze statue, the bar's stools and the two supercars. */
+  /** The library models, instanced once they load: the bronze statue and the bar's stools. (The turntables' supercars are real cars: sim.ts SHOWROOM_CARS.) */
   private dress(assets: AssetLibrary, lod: number): void {
     const add = (id: string, places: { x: number; y?: number; z: number; yaw?: number }[], fit: Parameters<typeof instanceModel>[3], parent: THREE.Object3D = this.group, then?: (g: THREE.Group) => void) => {
       void instanceModel(assets, id, places, fit, lod)
@@ -783,51 +795,12 @@ export class CasinoTerraceView {
     add('props/casino/statue-bronze-poseidon', [{ x: COMPASS.x, y: COMPASS.plinthHeight + 0.06, z: COMPASS.z, yaw: Math.PI / 2 }], { height: 2.7 });
     if (!this.options.models) return;
     add('props/casino/bar-stool-leather', BAR_STOOLS.map((s) => ({ ...s })), { height: 0.95 });
-    if (!assets.has('cheetah-supercar')) return;
-    void assets.gltf('cheetah-supercar', lod).then((gltf) => {
-      if (this.disposed) return;
-      // The model's own baked shadow plane is wider than the car: fit the car's body, then drop the plane.
-      const all = new THREE.Box3().setFromObject(gltf.scene).getSize(new THREE.Vector3());
-      const body = carBounds(gltf.scene, CHEETAH_STYLE.shadow).getSize(new THREE.Vector3());
-      const length = (CAR_LENGTH * Math.max(all.x, all.z)) / Math.max(body.x, body.z);
-      this.cars(add, length);
-    }).catch((e: unknown) => console.warn('turntable cars failed to load', e));
-  }
-
-  private cars(add: (id: string, places: { x: number; z: number }[], fit: Parameters<typeof instanceModel>[3], parent: THREE.Object3D, then: (g: THREE.Group) => void) => void, length: number): void {
-    TURNTABLES.forEach((t, i) => {
-      const pivot = new THREE.Object3D();
-      pivot.position.set(t.x, 0.235, t.z);
-      pivot.rotation.y = i * 1.3;
-      this.group.add(pivot);
-      this.turntables.push(pivot);
-      add('cheetah-supercar', [{ x: 0, z: 0 }], { length }, pivot, (g) => {
-        for (const o of [...g.children]) {
-          const mesh = o as THREE.Mesh;
-          if (!Array.isArray(mesh.material) && mesh.material?.name === CHEETAH_STYLE.shadow) {
-            g.remove(mesh);
-            (mesh as unknown as THREE.InstancedMesh).dispose();
-          }
-        }
-        // A paint of its own (pearl white, then gold), without touching the shared traffic material.
-        g.traverse((o) => {
-          const mesh = o as THREE.Mesh;
-          if (!mesh.isMesh || Array.isArray(mesh.material)) return;
-          if (mesh.material.name !== 'Cheetah_Body') return;
-          const paint = this.own((mesh.material as THREE.MeshStandardMaterial).clone());
-          paint.color.set(i ? 0xc9a24a : 0xf2efe8);
-          paint.metalness = i ? 0.9 : 0.35;
-          paint.roughness = i ? 0.22 : 0.18;
-          mesh.material = paint;
-        });
-      });
-    });
   }
 
   /** Downloads the marble and timber textures once the camera is near; turns the cars and flickers the flames. */
   update(dt: number, camera: THREE.Vector3): void {
     this.clock.value += dt;
-    for (const p of this.turntables) p.rotation.y += dt * 0.22;
+    for (const p of this.turntables) p.rotation.y += dt * TURNTABLE.spin;
     if (!this.woken && Math.hypot(camera.x - MIDDLE.x, camera.z - MIDDLE.z) < WAKE_RANGE) {
       this.woken = true;
       for (const l of this.lazy) this.mats.dress(l.material, l.name, l.o);
