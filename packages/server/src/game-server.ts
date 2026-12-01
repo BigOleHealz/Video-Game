@@ -309,8 +309,9 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const target = message.room ? rooms.named(message.room) : rooms.quick(message.mode);
     if (target === null || target === CloseCode.Full) return ws.close(CloseCode.Full, 'room full');
     if (target === CloseCode.NoRoom) return ws.close(CloseCode.NoRoom, 'no such room');
-    // `?military` (a quick join in that mode) starts at the base, in a free-roam room like everyone else's.
-    const start = !message.room && message.mode === 'military' ? BASE_SPAWN : undefined;
+    // `?military` (a quick join in that mode) starts at the base, in a free-roam room like everyone else's, unless the
+    // server was given a spawn of its own (SPAWN, for tests).
+    const start = !message.room && message.mode === 'military' && !options.spawn ? BASE_SPAWN : undefined;
     attach(target, target.room.addPlayer(start).id, ws, false);
   };
 
