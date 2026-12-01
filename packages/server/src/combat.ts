@@ -822,6 +822,8 @@ export class Combat {
       }
     }
     if (v?.driver !== id) p.vehicle = 0;
+  }
+
   /**
    * One pulse of the flamethrower: everyone in the cone that no wall shields is burnt and set alight, and cars in it
    * take heat until they catch. Uses where people stand now: fire this close needs no rewinding.

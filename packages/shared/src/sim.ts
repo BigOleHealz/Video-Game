@@ -884,7 +884,7 @@ export class Simulation {
         this.physics.placeCharacter(id, p.x, p.y, p.z);
         continue;
       }
-      if (!isBoat(v) && carSubmerged(v) && !isDead(p)) {
+      if (!isBoat(v) && (isAircraft(v) ? aircraftSubmerged(v) : carSubmerged(v)) && !isDead(p)) {
         this.toggleVehicle(id, p);
         continue;
       }
@@ -894,11 +894,12 @@ export class Simulation {
   }
 
   /**
-   * Out of an aircraft: beside the cockpit on the ground; in the air, out of the door and falling (no parachute); over
-   * the sea, into it.
+   * Out of an aircraft: beside the cockpit (a passenger beside their cabin door) on the ground; in the air, out of the
+   * door and falling (no parachute); over the sea, into it.
    */
-  private leaveAircraft(id: number, p: SimPlayer, v: VehicleState): void {
-    const out = aircraftExit(v);
+  private leaveAircraft(id: number, p: SimPlayer, v: VehicleState, seat = 0): void {
+    // A passenger jumps from the cabin door on their own side.
+    const out = seat ? seatExit(v, seat) : aircraftExit(v);
     p.x = out.x;
     p.z = out.z;
     if (airborne(v) || v.sinking) {

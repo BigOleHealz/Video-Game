@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { aircraftSpec, isAircraft } from './aircraft';
 import { BOAT_RIDERS, cabinHead, carCabin, fromCarFrame, SEATED_HEAD, SEATED_TORSO, toCarFrame, traceCar, traceRider } from './car-glass';
 import { boatSpec, isBoat, VehicleModel } from './boat';
 import { hullCover, seatCount, seatExit, seatPoint, seatWorld } from './seats';
@@ -37,11 +38,12 @@ describe('seats', () => {
   });
 
   it('every passenger seat is inside its vehicle, apart from the others, and its exit is outside on its own side', () => {
-    const all = [...carsByClass(), armor(VehicleModel.Humvee), ...[VehicleModel.Paloma, VehicleModel.JetSki, VehicleModel.Speedboat, VehicleModel.Rib].map(boat)];
+    const all = [...carsByClass(), armor(VehicleModel.Humvee), armor(VehicleModel.BlackHawk), ...[VehicleModel.Paloma, VehicleModel.JetSki, VehicleModel.Speedboat, VehicleModel.Rib].map(boat)];
     for (const v of all) {
       const n = seatCount(v);
       expect(n).toBeGreaterThanOrEqual(2);
-      const half = isBoat(v) ? { w: boatSpec(v).halfWidth, l: boatSpec(v).halfLength } : { w: landShape(v).halfWidth, l: landShape(v).halfLength };
+      const box = isBoat(v) ? boatSpec(v) : isAircraft(v) ? aircraftSpec(v) : landShape(v);
+      const half = { w: box.halfWidth, l: box.halfLength };
       for (let s = 0; s < n; s++) {
         const [x, , z] = seatPoint(v, s).at;
         expect(Math.abs(x)).toBeLessThan(half.w);
@@ -78,6 +80,19 @@ describe('seats', () => {
     expect(seatPoint(h, 1).at).toEqual([0.77, 1.28, -0.15]);
     expect(seatPoint(h, 2).at[2]).toBeCloseTo(0.77, 6);
     expect(seatCount(armor(VehicleModel.Tank))).toBe(1);
+  });
+
+  it('a Black Hawk carries a co-pilot and four in its cabin; the Apache and the F-35B only their pilot', () => {
+    const hawk = armor(VehicleModel.BlackHawk);
+    expect(seatCount(hawk)).toBe(6);
+    // The co-pilot beside the pilot; the cabin's seats behind the cockpit, inside the fuselage's walls.
+    expect(seatPoint(hawk, 1).at[2]).toBe(seatPoint(hawk, 0).at[2]);
+    for (let s = 2; s < 6; s++) {
+      expect(seatPoint(hawk, s).at[2]).toBeGreaterThan(seatPoint(hawk, 0).at[2] + 1);
+      expect(Math.abs(seatPoint(hawk, s).at[0])).toBeLessThan(1.1);
+    }
+    expect(seatCount(armor(VehicleModel.Apache))).toBe(1);
+    expect(seatCount(armor(VehicleModel.F35B))).toBe(1);
   });
 });
 

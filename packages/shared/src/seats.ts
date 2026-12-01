@@ -1,3 +1,4 @@
+import { aircraftSpec, isAircraft } from './aircraft';
 import { isHumvee, isTank } from './armor';
 import { boatSpec, isBoat, VehicleModel } from './boat';
 import { carCabin, carSeatHip, fromCarFrame, type HullCover } from './car-glass';
@@ -58,6 +59,22 @@ const BOAT_SEATS: Readonly<Record<number, readonly SeatPoint[]>> = {
 const HUMVEE_DRIVER: readonly [number, number, number] = [-0.77, 1.28, -0.15];
 export const HUMVEE_REAR_ROW = 0.92;
 
+/**
+ * The Black Hawk's seats (the built model's frame: wheels at y = 0, nose -Z). The model has its two pilots built in and
+ * its cabin doors shut, so nobody aboard is drawn: seat 1 is the co-pilot's chair (on the left, beside the pilot's on
+ * the right), and seats 2 to 5 face forward in the cabin, two by two behind the cockpit's bulkhead (its floor is 0.73 m
+ * up between z -4.4 and 0.4, the walls 1.3 m out). The Apache's front seat is its gunner's, which nobody takes yet, and
+ * the F-35B seats its pilot alone.
+ */
+const BLACK_HAWK_SEATS: readonly SeatPoint[] = [
+  { kind: 'seat', at: [0.55, 1.25, -5.0] },
+  { kind: 'seat', at: [-0.55, 1.25, -5.0] },
+  { kind: 'seat', at: [-0.55, 1.15, -3.1] },
+  { kind: 'seat', at: [0.55, 1.15, -3.1] },
+  { kind: 'seat', at: [-0.55, 1.15, -1.8] },
+  { kind: 'seat', at: [0.55, 1.15, -1.8] },
+];
+
 function boatSeats(v: Pick<VehicleState, 'model'>): readonly SeatPoint[] {
   return BOAT_SEATS[v.model ?? VehicleModel.Paloma] ?? BOAT_SEATS[VehicleModel.Paloma]!;
 }
@@ -65,6 +82,7 @@ function boatSeats(v: Pick<VehicleState, 'model'>): readonly SeatPoint[] {
 /** How many seats a vehicle has, the driver's included. A police boat carries its crew only: just the helm. */
 export function seatCount(v: Pick<VehicleState, 'id' | 'model' | 'police'>): number {
   if (isBoat(v)) return v.police ? 1 : boatSeats(v).length;
+  if (isAircraft(v)) return v.model === VehicleModel.BlackHawk ? BLACK_HAWK_SEATS.length : 1;
   // The tank's crew is its commander in the hatch; the Humvee seats four.
   if (isTank(v)) return 1;
   if (isHumvee(v)) return 4;
@@ -77,6 +95,7 @@ export function seatPoint(v: Pick<VehicleState, 'id' | 'model' | 'police'>, seat
     const seats = boatSeats(v);
     return seats[Math.min(seat, seats.length - 1)]!;
   }
+  if (isAircraft(v)) return BLACK_HAWK_SEATS[Math.min(seat, BLACK_HAWK_SEATS.length - 1)]!;
   if (isHumvee(v)) return { kind: 'seat', at: carSeatHip(HUMVEE_DRIVER, seat, HUMVEE_REAR_ROW) };
   return { kind: 'seat', at: carSeatHip(carCabin(v).seat, seat, carCabin(v).rearRow) };
 }
@@ -95,8 +114,10 @@ export function seatWorld(v: VehicleState, seat: number): { x: number; z: number
 export function seatExit(v: VehicleState, seat: number): { x: number; z: number } {
   const [lx, , lz] = seatPoint(v, seat).at;
   const side = lx > 0 ? 1 : -1;
-  const shape = isBoat(v) ? null : landShape(v);
-  const out = shape ? shape.halfWidth + shape.exitSide * 0.5 : boatSpec(v).halfWidth + boatSpec(v).exitSide;
+  // Out of an aircraft by the cabin door on their side, clear of the fuselage.
+  const air = isAircraft(v) ? aircraftSpec(v) : null;
+  const shape = isBoat(v) || air ? null : landShape(v);
+  const out = air ? air.halfWidth + air.exitSide : shape ? shape.halfWidth + shape.exitSide * 0.5 : boatSpec(v).halfWidth + boatSpec(v).exitSide;
   const [x, , z] = fromCarFrame(v, side * out, 0, lz);
   return { x, z };
 }

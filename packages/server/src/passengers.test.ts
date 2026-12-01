@@ -171,8 +171,8 @@ describe('passenger seats', () => {
   });
 });
 
-describe('Humvee and tank passengers', () => {
-  /** The base's motor-pool vehicle of `model`, B at its wheel and C walked up to car-frame (lx, lz) pressing E. */
+describe('Humvee, tank and aircraft passengers', () => {
+  /** The base's vehicle of `model` (motor pool or flight line), B at its wheel and C walked up to car-frame (lx, lz) pressing E. */
   function armorScene(model: number, lx: number, lz: number) {
     const room = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0, police: false, cruisers: false, drawbridges: false });
     const b = room.addPlayer();
@@ -219,6 +219,34 @@ describe('Humvee and tank passengers', () => {
 
   it('nobody rides in a tank but its commander', () => {
     const { room, v, c } = armorScene(VehicleModel.Tank, 2.8, 0);
+    expect(room.state(c.id)!.vehicle).not.toBe(v.id);
+  });
+
+  it('a Black Hawk passenger rides up with the pilot and, jumping out in the air, falls from beside the cabin door', () => {
+    const { room, v, b, c, send } = armorScene(VehicleModel.BlackHawk, -2.8, -3.1);
+    expect(room.state(c.id)).toMatchObject({ vehicle: v.id, seat: 2 });
+    const ground = v.y;
+    // Spool up and climb.
+    send(b.id, { moveX: 0, moveZ: 0, yaw: v.yaw, buttons: Buttons.Rise }, 150);
+    expect(v.y).toBeGreaterThan(ground + 8);
+    const seat = seatWorld(v, 2);
+    expect(room.state(c.id)).toMatchObject({ vehicle: v.id, seat: 2 });
+    expect(room.state(c.id)!.y).toBeCloseTo(v.y, 3);
+    expect(room.state(c.id)!.x).toBeCloseTo(seat.x, 2);
+    expect(room.state(c.id)!.z).toBeCloseTo(seat.z, 2);
+    room.receiveInputs(c.id, [{ seq: 100, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use, view: room.tick }]);
+    room.step();
+    const out = room.state(c.id)!;
+    expect(out.vehicle).toBe(0);
+    expect(v.driver).toBe(b.id);
+    // Out of the left cabin door, clear of the fuselage, and falling from the height she was at.
+    const [lx] = toCarFrame(v, out.x, 0, out.z);
+    expect(lx).toBeLessThan(-1.6);
+    expect(out.y).toBeGreaterThan(ground + 6);
+  });
+
+  it('nobody rides in an Apache but its pilot', () => {
+    const { room, v, c } = armorScene(VehicleModel.Apache, -2.8, -2);
     expect(room.state(c.id)!.vehicle).not.toBe(v.id);
   });
 });
