@@ -4,7 +4,7 @@ Reproduces `public/audio/sfx/` from CC0 Freesound recordings. Run the scripts fr
 
 1. `scan.py` reads the title, tags, licence and id columns of the LAION Freesound mirror on Hugging Face (range requests, no audio) into `meta.jsonl`.
 2. `fetch.py <freesound ids…>` downloads just those recordings into `raw/`.
-3. `build_weapons.py`, `build_impacts.py`, `build_steps.py` and `build_loops.py` trim, split, loop, level and encode each take into `out/<category>/`.
+3. `build_weapons.py`, `build_military_small_arms.py` (carbine and sidearm), `build_tank.py`, `build_impacts.py`, `build_steps.py` and `build_loops.py` trim, split, loop, level and encode each take into `out/<category>/`.
 4. Copy `out/*` to `public/audio/sfx/`, then run `manifest.py` from the repository root to rewrite `public/sound-manifest.js`.
 
 Only CC0 recordings are used. List any new source in `public/audio/sfx/CREDITS.md`.

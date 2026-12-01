@@ -11,6 +11,7 @@ export * from './armor';
 export * from './tank';
 export * from './tumble';
 export * from './dents';
+export * from './crush';
 export * from './drive-by';
 export * from './tyres';
 export * from './runover';

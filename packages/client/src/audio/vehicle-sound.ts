@@ -38,13 +38,36 @@ export function trafficEngine(speed: number): { rate: number; level: number } {
 }
 
 /**
- * The tank's diesel (its own recording, engine-tank): a deep idle with someone in the hatch, rising in pitch and
+ * The tank's engine room (its own recording, engine-tank): a deep idle with someone in the hatch, rising in pitch and
  * weight with the hull's speed (m/s, out of TANK_AHEAD 9) or a pivot turn on the spot (spin, rad/s, out of 1).
  */
 export function tankEngine(speed: number, spin: number, manned: boolean): { rate: number; level: number } {
   const load = Math.min(1, Math.max(Math.abs(speed) / 9, Math.abs(spin) * 0.75));
   if (!manned && load < 0.02) return { rate: 0.8, level: 0 };
   return { rate: 0.8 + 0.42 * load, level: 0.5 + 0.45 * load };
+}
+
+/**
+ * The tank's other layers, over the engine: an M1A1's gas turbine whine (pitch and weight follow the load), the
+ * clatter of the tracks (its rate follows how fast the tracks run, a pivot turn runs them against each other, and it
+ * stops dead when the hull does) and the squeal of the tracks and idlers under a hard turn.
+ */
+export function tankLayers(speed: number, spin: number, manned: boolean): { turbine: { rate: number; level: number }; tracks: { rate: number; level: number }; squeal: { rate: number; level: number } } {
+  const v = Math.min(1, Math.abs(speed) / 9);
+  const w = Math.min(1, Math.abs(spin));
+  const load = Math.min(1, Math.max(v, w * 0.75));
+  const track = Math.min(1, Math.max(v, w * 0.8));
+  const turbine = !manned && load < 0.02 ? 0 : 0.35 + 0.55 * load;
+  // The clatter is the sound of motion: silent standing still, whoever is in the hatch.
+  const tracks = track < 0.03 ? 0 : Math.min(1, 0.3 + 0.8 * track);
+  // Squeal needs a real turn: a pivot, or a turn under way; it builds smoothly and does not sing on a straight line.
+  const t = Math.min(1, Math.max(0, (w - 0.22) / 0.55));
+  const squeal = t * t * (3 - 2 * t) * (0.55 + 0.45 * Math.min(1, v * 3 + w));
+  return {
+    turbine: { rate: 0.8 + 0.5 * load, level: turbine },
+    tracks: { rate: 0.55 + 0.85 * track, level: tracks },
+    squeal: { rate: 0.9 + 0.25 * w, level: squeal * 0.8 },
+  };
 }
 
 /** Tyre squeal level (0..1) from sideways slip (m/s) and speed: it takes a real slide, not a gentle turn. */
