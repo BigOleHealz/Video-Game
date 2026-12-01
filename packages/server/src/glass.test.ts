@@ -123,6 +123,31 @@ describe('breakable glass', () => {
     expect(room.glass.count).toBeGreaterThan(0);
   });
 
+  it('a car thrown into a shopfront breaks the glass at the height it hits, not only at the street', () => {
+    const room = new Room();
+    const map = room.glass.map;
+    const car = room.sim.vehicles.get(1)!;
+    // An upper-floor pane with open street in front of it.
+    for (const id of map.ids()) {
+      const r = map.rect(id)!;
+      if (r.y < 3 || r.y > 6) continue;
+      const [cx, , cz] = middle(r);
+      const x = cx + r.nx * 7;
+      const z = cz + r.nz * 7;
+      if (room.sim.physics.carGround(x, z).y !== 0 || room.sim.physics.raycast(x, r.y + 1, z, -r.nx, 0, -r.nz, 8)?.t === undefined) continue;
+      if (room.sim.physics.raycast(x, r.y + 1, z, -r.nx, 0, -r.nz, 8)!.t < 6) continue;
+      // Flying at the pane's height, heading for the facade and tumbling.
+      room.sim.setVehicle({ ...car, x, z, y: r.y, vy: 2, yaw: Math.atan2(r.nx, r.nz), speed: 14, lateral: 0, spin: 0, roll: 0.3, rollRate: 4 });
+      for (let i = 0; i < 30 && !room.glass.count; i++) room.step();
+      expect(room.glass.count).toBeGreaterThan(0);
+      // What broke is up there, not the street-level glass.
+      const broken = map.ids().filter((p) => room.glass.isBroken(p));
+      expect(broken.some((p) => map.rect(p)!.y >= 2)).toBe(true);
+      return;
+    }
+    throw new Error('no clear upper pane');
+  });
+
   it('a player who reconnects is sent the whole log again (their page may have reloaded)', () => {
     const room = new Room();
     const p = room.addPlayer();
