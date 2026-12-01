@@ -357,6 +357,10 @@ export class GameAudio {
     const d = own ? 0 : Math.hypot(from.x - listener.x, from.y - listener.y, from.z - listener.z);
     // The close recording fades into the far one with range.
     const far = distantBlend(d);
+    if (name === 'rpg') {
+      this.launch(from, own);
+      return;
+    }
     if (name === 'shotgun') {
       // No 12-gauge recording yet: the heavy rifle's report pitched down reads as a shotgun's deeper boom, and the
       // pump's clack-clack (a light metal knock, twice) follows it. A stand-in until a CC0 take is added.
@@ -387,6 +391,11 @@ export class GameAudio {
 
   gull(at: { x: number; y: number; z: number }, alarm: boolean): void {
     if (this.listener) this.play(alarm ? 'gull-alarm' : 'gull', at, PROFILES.bird, { level: alarm ? 1 : 0.8 });
+  }
+
+  /** A rocket leaving the tube: the launch's whoosh and bang (ours at once, others' as their rocket appears). */
+  launch(at: { x: number; y: number; z: number }, own = false): void {
+    if (this.listener) this.play('launch', at, PROFILES.gun, { own, level: 1.1 });
   }
 
   /** Our own shot, the moment we fire it (the server's echo of it arrives a round trip later). */
