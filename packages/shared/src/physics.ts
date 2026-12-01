@@ -704,6 +704,17 @@ export class PhysicsWorld {
   }
 
   /**
+   * The first static thing along a unit ray that someone could climb (ledge.ts): buildings, walls, parapets, props and
+   * the ground, but not vehicles or people (they sit differently on the server and in prediction), nor the invisible
+   * walls over seawalls and parapets, nor walls only boats meet.
+   */
+  ledgeRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): RayHit | null {
+    this.flush();
+    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.boxByHandle.has(c.handle));
+    return hit ? { t: hit.timeOfImpact } : null;
+  }
+
+  /**
    * Sets each bridge's leaf angle (rad, 0 closed), turning the leaves' slabs about their hinges so shots meet the
    * road where it's drawn. People and cars stand on the profile itself (slopeAt, carGround), which reads these angles.
    */

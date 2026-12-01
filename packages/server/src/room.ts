@@ -52,6 +52,7 @@ import {
   DENT_PER_MS,
   DENT_SPEED,
   isBoat,
+  onLedge,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -671,6 +672,7 @@ export class Room {
       }
       if (s.stance) snap.stance = s.stance;
       if (s.stanceTicks) snap.stanceTicks = s.stanceTicks;
+      if (s.ledge && onLedge(s)) snap.ledge = s.ledge;
       if (s.jack) {
         snap.jack = s.jack;
         snap.jackTicks = s.jackTicks ?? 0;
