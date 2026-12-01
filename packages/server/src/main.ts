@@ -22,6 +22,9 @@ const [sx, sz, syaw] = (process.env.SPAWN ?? '').split(',').map(Number);
 // CAR_AT=x,z[,yaw[,driver[,police]]] parks a car there, with a traffic driver (1 + look) at the wheel if given, in police paint if police is 1.
 const [cx, cz, cyaw, cdriver, cpolice] = (process.env.CAR_AT ?? '').split(',').map(Number);
 const carAt = Number.isFinite(cx) && Number.isFinite(cz) && process.env.CAR_AT ? { x: cx!, z: cz!, yaw: Number.isFinite(cyaw) ? cyaw! : 0, ...(cdriver ? { driver: cdriver } : {}), ...(cpolice === 1 ? { police: true } : {}) } : undefined;
+// PED_AT=x,z[,yaw] stands one civilian at a fixed post there (the e2e ped-kill test shoots someone who stays put).
+const [px, pz, pyaw] = (process.env.PED_AT ?? '').split(',').map(Number);
+const pedAt = Number.isFinite(px) && Number.isFinite(pz) && process.env.PED_AT ? { x: px!, z: pz!, yaw: Number.isFinite(pyaw) ? pyaw! : 0 } : undefined;
 const spawn = Number.isFinite(sx) && Number.isFinite(sz) && process.env.SPAWN ? { x: sx!, z: sz!, yaw: Number.isFinite(syaw) ? syaw! : 0 } : undefined;
 
 // ARMORY=street: everyone starts with a bat, guns are map pickups and police drops (the planned launch rule; off for now).
@@ -34,7 +37,7 @@ const roomCapacity = positive(process.env.ROOM_CAPACITY);
 const maxRooms = positive(process.env.MAX_ROOMS);
 const roomName = process.env.ROOM_NAME || undefined;
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, pedAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

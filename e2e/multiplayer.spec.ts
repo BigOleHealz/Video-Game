@@ -1,3 +1,4 @@
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createConnection, createServer, type Server } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -15,9 +16,9 @@ interface GameDebug {
 const game = <T>(page: Page, fn: (g: GameDebug) => T) =>
   page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
 
-async function join(page: Page, server?: string): Promise<number> {
+async function join(page: Page, server?: string, timeout = 30_000): Promise<number> {
   await page.goto(`http://127.0.0.1:5173/?play&quality=low${server ? `&server=${server}` : ''}`);
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout }).toBeGreaterThan(2);
   return game(page, (g) => g.playerId);
 }
 
@@ -346,9 +347,37 @@ test('pedestrians walk the sidewalks and both players see the same people', asyn
   await b.context().close();
 });
 
+// The ped-kill test's own server: police on, no traffic, and a civilian at a fixed post (PED_AT) 6 m up the sidewalk
+// from the spawn, so the shot is the same every run whatever earlier tests did to the shared server's streets.
+let pedServer: ChildProcess | undefined;
+/** Starts the server on a free port (a fresh one each run, so a server left from an earlier run can't answer) and returns its URL. */
+async function startPedServer(): Promise<string> {
+  const port = await new Promise<number>((resolve) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      probe.close(() => resolve(typeof address === 'object' && address ? address.port : 0));
+    });
+  });
+  const url = `http://127.0.0.1:${port}`;
+  // Its own process group, so stopping it takes pnpm, tsx and the server under them together.
+  pedServer = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(port), POLICE_ON: '1', TRAFFIC: '0', PEDS: '12', MARINE: '0', PED_AT: '6.5,30,3.14' }, stdio: 'ignore', detached: true });
+  await expect.poll(async () => (await fetch(`${url}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
+  return url;
+}
+test.afterEach(() => {
+  if (pedServer?.pid) {
+    try {
+      process.kill(-pedServer.pid, 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
+  }
+  pedServer = undefined;
+});
+
 test('killing a pedestrian brings a wanted star, an officer and a bag of cash both players see', async ({ browser }) => {
   // Two joins, a kill, an officer and a walk: each wait has its own timeout, and together they can run past the default 60 s.
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   type Ped = { id: number; x: number; z: number; health: number; look: number };
   type Debug = GameDebug & { peds: Ped[]; wanted: { stars: number; phase: string } | null; aim(x: number, y: number, z: number): boolean; setYaw(v: number): void };
   const a = await (await browser.newContext()).newPage();
@@ -360,8 +389,10 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   // Both join, and B has finished loading, before A goes hunting. B used to join once the officers were on A, but a
   // software-rendered join can take 20 s or more, and the officers shoot a suspect who stands still: A was shot dead
   // while B loaded (dying clears the stars and stands the police down), leaving A 'clear' with no officers for B to see.
-  await join(a);
-  await join(b);
+  const server = await startPedServer();
+  // A server of its own: a page's first join to it can take longer than to the warm shared one.
+  await join(a, server, 90_000);
+  await join(b, server, 90_000);
   await expect.poll(() => game(b, (g) => (g as unknown as { pedsDrawn: number }).pedsDrawn), { timeout: 30_000 }).toBeGreaterThan(0);
   // Then B's page is frozen (no scripts, no frames; its socket stays open) while A hunts: even a small second client
   // rendering took enough of the runner that A's rounds missed for the whole 45 s (#260's first runs). B thaws once
@@ -369,102 +400,46 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   const cdpB = await b.context().newCDPSession(b);
   await cdpB.send('Page.setWebLifecycleState', { state: 'frozen' });
   await expect.poll(() => game(a, (g) => (g as unknown as Debug).wanted?.phase ?? ''), { timeout: 10_000 }).toBe('clear');
-  // Hunt the nearest pedestrian in plain sight (no wall, car or the other player in the way): walk at them until
-  // they're 3 to 12 m away, then shoot until the police take notice. Close enough that two carbine hits land before they
-  // run, and the bag drops a short walk away (a client is only sent bags within 60 m). From a standing start the
-  // nearest clear shot could be 67 m out (bag never sent), 46 m across the road (walk timed out), or nobody at all
-  // for 45 s once gunfire had scattered everyone (#70: one hit in all that time). Closer than 3 m and A could pick
-  // the bag up the moment it dropped.
+  // Shoot the civilian standing at their post a few metres up the sidewalk (PED_AT on this test's server) until they
+  // fall and A is wanted. A posted civilian neither walks nor runs, so the shot is the same every run. It used to hunt
+  // whoever walked nearest, and since officers walk the beat (#267) that was often someone 10 m or more off who ran
+  // after the first hit, and A's rounds missed them on a slow runner about half the time.
+  let target = 0;
+  await expect.poll(async () => (target = await game(a, (g) => (g as unknown as Debug).peds.find((q) => q.look < 128 && q.health > 0 && Math.hypot(q.x - 6.5, q.z - 30) < 0.5)?.id ?? 0)), { timeout: 10_000, message: 'no civilian at the post' }).not.toBe(0);
   const lastLook: string[] = [];
-  // Who was already down when the hunt began (run over by traffic earlier in the shard: the body stays 20 s), and
-  // whom A has shot at since. A body from before the hunt is nobody's crime and brings no star.
-  await a.evaluate(() => {
-    const g = window as unknown as { __game: Debug; __hunt: { before: number[]; aimed: number[]; last: number[]; stuck: number; detour: number; detourYaw: number } };
-    g.__hunt = { before: g.__game.peds.filter((q) => q.health <= 0).map((q) => q.id), aimed: [], last: [0, 0], stuck: 0, detour: 0, detourYaw: 0 };
-  });
   await expect.poll(async () => {
-    lastLook[0] = await a.evaluate(() => {
+    lastLook[0] = await a.evaluate((id) => {
       const g = (window as unknown as { __game: Debug }).__game;
       const me = g.self!;
-      // Back to the carbine (1) if walking over a pickup put something else in A's hands: a bat or fists
-      // (#84: A hunted with a bat picked up on the way, swinging at people 5 m off, for the full 45 s).
+      // The carbine (1), in case anything else is in A's hands.
       if ((g as unknown as { weapon: number }).weapon !== 0) {
         g.press('Digit1', true);
         g.press('Digit1', false);
       }
-      const away = (q: Ped) => Math.hypot(q.x - me.x, q.z - me.z);
-      const living = g.peds.filter((q) => q.health > 0 && q.look < 128).sort((m, n) => away(m) - away(n));
-      // aim() turns A to face whoever it checks, so check the close ones first and leave A facing the prey.
-      const shot = living.find((q) => away(q) > 3 && away(q) < 12 && g.aim(q.x, 1.2, q.z));
-      g.press('Mouse0', !!shot);
-      const hunt = (window as unknown as { __hunt: { before: number[]; aimed: number[]; last: number[]; stuck: number; detour: number; detourYaw: number } }).__hunt;
-      if (shot && !hunt.aimed.includes(shot.id)) hunt.aimed.push(shot.id);
-      // Walk only at someone in plain sight: a straight line at anyone else runs into the building between.
-      const prey = shot ? undefined : living.find((q) => away(q) < 50 && g.aim(q.x, 1.2, q.z));
-      // Someone right on top of A (#74: walked into the prey and stood 0 m from them for the full 45 s): step back out.
-      const crowd = shot ? undefined : living.find((q) => away(q) <= 3);
-      if (crowd) {
-        g.setYaw(Math.atan2(crowd.x - me.x, crowd.z - me.z));
-        g.press('ShiftLeft', false);
-        g.press('KeyW', true);
-      } else if (shot) {
-        g.press('KeyW', false);
-        g.press('ShiftLeft', false);
-      } else if (!prey) {
-        // Nobody in plain sight (the nearest people are round a corner, #147: stood still at the spawn for the full 45 s):
-        // head for the nearest person anyway, and when a wall stops that, turn a quarter and walk on for a few seconds.
-        hunt.stuck = Math.hypot(me.x - hunt.last[0]!, me.z - hunt.last[1]!) < 0.15 ? hunt.stuck + 1 : 0;
-        hunt.last = [me.x, me.z];
-        if (hunt.stuck >= 3 && !hunt.detour) {
-          hunt.detour = 12;
-          hunt.detourYaw = (Math.floor(Math.random() * 4) * Math.PI) / 2 + Math.PI / 2;
-        }
-        const nearest = living.find((q) => away(q) < 80);
-        if (hunt.detour > 0) {
-          hunt.detour--;
-          g.setYaw(hunt.detourYaw);
-        } else if (nearest) g.setYaw(Math.atan2(-(nearest.x - me.x), -(nearest.z - me.z)));
-        g.press('ShiftLeft', false);
-        g.press('KeyW', !!nearest || hunt.detour > 0);
-      } else {
-        g.setYaw(Math.atan2(-(prey.x - me.x), -(prey.z - me.z)));
-        g.press('ShiftLeft', away(prey) > 20);
-        g.press('KeyW', true);
-      }
+      const prey = g.peds.find((q) => q.id === id);
+      // Fire only with a clear line: someone walking past in between waits until they've gone.
+      const clear = !!prey && prey.health > 0 && g.aim(prey.x, 1.2, prey.z);
+      g.press('Mouse0', clear);
       const fired = g as unknown as { shots: number; lastOwnShot: unknown };
-      return JSON.stringify({ hunt, stars: g.wanted?.stars, me: [me.x, me.z], snapshots: (g as unknown as { snapshots: number }).snapshots, pending: g.pending, arms: (g as unknown as { arms: unknown }).arms, shots: fired.shots, lastOwnShot: fired.lastOwnShot, shot: shot && [shot.id, shot.x, shot.z], crowd: crowd?.id, prey: prey && [prey.id, Math.round(away(prey))], peds: g.peds.map((q) => [q.id, Math.round(away(q)), q.health, q.look]) });
-    });
-    // Until A is wanted and someone has fallen since the hunt began. Not the first star alone: a witness phoning in
-    // the gunfire brings one with nobody hurt (#74: a star after 4 rounds, then no body and no bag). Not any body
-    // alone: one run over by traffic before the hunt, or a pedestrian fleeing the gunfire into the road, is down with
-    // no crime of A's (#89, #68: "a pedestrian fell but A has no star").
-    return a.evaluate(() => {
+      return JSON.stringify({ clear, prey, stars: g.wanted?.stars, me: [me.x, me.z], snapshots: (g as unknown as { snapshots: number }).snapshots, pending: g.pending, arms: (g as unknown as { arms: unknown }).arms, shots: fired.shots, lastOwnShot: fired.lastOwnShot });
+    }, target);
+    // Until A is wanted and the civilian is down. Not the first star alone: a witness phoning in the gunfire brings
+    // one with nobody hurt (#74).
+    return a.evaluate((id) => {
       const g = (window as unknown as { __game: Debug }).__game;
-      const { before } = (window as unknown as { __hunt: { before: number[] } }).__hunt;
-      const hunt = (window as unknown as { __hunt: { before: number[]; aimed: number[]; corpse?: { x: number; z: number; away: number } } }).__hunt;
-      const fresh = g.peds.filter((q) => q.health <= 0 && q.look < 128 && !before.includes(q.id));
-      // Note where the body fell now, in the same look: a round that flew on can kill someone near the edge of the
-      // 60 m A is sent people from, and A, still running, can carry them out of it before the next call.
-      const me = g.self;
-      if (fresh.length && me) {
-        const rank = (q: Ped) => (hunt.aimed.includes(q.id) ? 0 : 1e6) + Math.hypot(q.x - me.x, q.z - me.z);
-        const body = [...fresh].sort((m, n) => rank(m) - rank(n))[0]!;
-        hunt.corpse = { x: body.x, z: body.z, away: Math.round(Math.hypot(body.x - me.x, body.z - me.z)) };
-      }
-      return (g.wanted?.stars ?? 0) > 0 && fresh.length > 0;
-    });
+      return (g.wanted?.stars ?? 0) > 0 && (g.peds.find((q) => q.id === id)?.health ?? 1) <= 0;
+    }, target);
   }, { timeout: 45_000, intervals: [250] }).toBe(true).catch((e: Error) => {
     throw new Error(`${e.message}\nlast look: ${lastLook[0]}`);
   });
   expect(await game(a, (g) => (g as unknown as Debug).wanted?.stars ?? 0)).toBeGreaterThan(0);
   await cdpB.send('Page.setWebLifecycleState', { state: 'active' });
-  await game(a, (g) => g.press('KeyW', false));
-  await game(a, (g) => g.press('ShiftLeft', false));
   await game(a, (g) => g.press('Mouse0', false));
-  // Where the pedestrian fell (the body stays 20 s). A round that misses the one A aimed at flies on and could kill
-  // someone beyond the 60 m a client is sent bags from: then A walks back towards the body below.
-  // Someone A aimed at first, then the nearest, as seen when the kill was confirmed.
-  const corpse = await game(a, () => (window as unknown as { __hunt: { corpse?: { x: number; z: number; away: number } } }).__hunt.corpse ?? null);
+  // Where the civilian fell (the body stays 20 s), for the walk to the bag below.
+  const corpse = await a.evaluate((id) => {
+    const body = (window as unknown as { __game: Debug }).__game.peds.find((q) => q.id === id);
+    return body ? { x: body.x, z: body.z } : { x: 6.5, z: 30 };
+  }, target);
   // An officer turns up, and the other player sees the same one.
   const officers = (page: Page) => game(page, (g) => (g as unknown as Debug).peds.filter((q) => q.look >= 128 && q.id >= 0xf000 && q.health > 0).map((q) => q.id));
   await expect.poll(async () => (await officers(a)).length, { timeout: 10_000 }).toBeGreaterThan(0).catch(async (e: Error) => {
