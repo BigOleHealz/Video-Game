@@ -184,8 +184,13 @@ export const CASINO_BOUNDS = { west: -98, east: -50, north: 142, south: 172 } as
 export const CASINO_PARTITION = { z: 158, halfGap: 3 } as const;
 /** Arrival point inside, in the lobby facing north, through the archway at the table. */
 export const CASINO_ARRIVE = { x: -62, z: 169.6, yaw: 0 } as const;
-/** Walking out works the same way: at the lobby's south wall (z at or past this), within the doorway's width. The arrival point is short of it. */
-export const CASINO_EXIT_WALK = { z: 170.9, halfWidth: 2.4 } as const;
+/**
+ * Walking out works the same way: at the lobby's south wall (z at or past this), within the doorway's width. The arrival
+ * point is short of it, but only 1.3 m: so the doorway only lets someone out once they have walked into the lobby, to
+ * `armed` or further north. A step back on arrival (a key still held, the view still turned the way they came) used to
+ * put them straight back on the street.
+ */
+export const CASINO_EXIT_WALK = { z: 170.9, halfWidth: 2.4, armed: 168.9 } as const;
 /** Walking onto this pad and using it leads back to the street. */
 export const CASINO_EXIT_PAD = { x: -62, z: 171.2, radius: 2.5 } as const;
 

@@ -93,12 +93,42 @@ describe('Casino', () => {
     // Arriving puts you short of the exit doorway, so you stay in.
     room.step();
     expect(room.casino.isInside(id)).toBe(true);
-    // Walk into the lobby doorway: out, onto the spot short of the door's walk-in line.
+    // Into the lobby, then back out through its doorway: out, onto the spot short of the door's walk-in line.
+    put(CASINO_ARRIVE.x, CASINO_EXIT_WALK.armed - 0.1);
+    expect(room.casino.isInside(id)).toBe(true);
     put(CASINO_EXIT_PAD.x, CASINO_EXIT_WALK.z + 0.2);
     expect(room.casino.isInside(id)).toBe(false);
     expect(p.x).toBeCloseTo(CASINO_DOOR_EXIT.x, 1);
     room.step();
     expect(room.casino.isInside(id)).toBe(false);
+  });
+
+  it('keeps a player in who steps back into the doorway the moment they arrive (the e2e table walk that ended in the bay)', () => {
+    const { room, join, press } = setup();
+    const id = join();
+    press(id, 1);
+    const p = room.sim.players.get(id)!;
+    expect(p.z).toBeCloseTo(CASINO_ARRIVE.z, 1);
+    // Running back the way they came (south, yaw π) from the arrival point, for a second: into the doorway, but they stay in.
+    for (let seq = 2; seq < 32; seq++) {
+      room.receiveInputs(id, [{ seq, moveX: 0, moveZ: -1, yaw: Math.PI, buttons: 0 }]);
+      room.step();
+    }
+    expect(p.z).toBeGreaterThan(CASINO_EXIT_WALK.z);
+    expect(room.casino.isInside(id)).toBe(true);
+    expect(inCasinoRoom(p.x, p.z)).toBe(true);
+    // Once they have walked into the lobby, the same doorway lets them out.
+    for (let seq = 32; seq < 92 && p.z > CASINO_EXIT_WALK.armed - 0.2; seq++) {
+      room.receiveInputs(id, [{ seq, moveX: 0, moveZ: -1, yaw: 0, buttons: 0 }]);
+      room.step();
+    }
+    expect(room.casino.isInside(id)).toBe(true);
+    for (let seq = 92; seq < 152 && room.casino.isInside(id); seq++) {
+      room.receiveInputs(id, [{ seq, moveX: 0, moveZ: -1, yaw: Math.PI, buttons: 0 }]);
+      room.step();
+    }
+    expect(room.casino.isInside(id)).toBe(false);
+    expect(p.x).toBeCloseTo(CASINO_DOOR_EXIT.x, 1);
   });
 
   it('does nothing from far away, or from inside a car', () => {

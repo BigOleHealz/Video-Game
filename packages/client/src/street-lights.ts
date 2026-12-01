@@ -43,7 +43,11 @@ export class StreetLights {
   /** Which lamps the real-light pool covered last frame. */
   private spotted = new Set<number>();
 
-  constructor(lamps: Pose[], poolSize: number, castShadows: boolean) {
+  /**
+   * `extra` are lights that have no lamp post of their own but share the pool: the Beach Club's party lighting over its
+   * dance floor and pool, so the crowd isn't a row of silhouettes at night.
+   */
+  constructor(lamps: Pose[], poolSize: number, castShadows: boolean, extra: readonly { x: number; y: number; z: number }[] = []) {
     this.lamps = lamps;
     const pole = new THREE.CylinderGeometry(0.07, 0.1, POLE_HEIGHT, 8).translate(0, POLE_HEIGHT / 2, 0);
     const arm = new THREE.BoxGeometry(0.08, 0.08, ARM).translate(0, POLE_HEIGHT - 0.1, -ARM / 2);
@@ -68,6 +72,7 @@ export class StreetLights {
       this.rest.push(m.clone());
       return new THREE.Vector3(0, POLE_HEIGHT - 0.3, -ARM + 0.1).applyQuaternion(q).add(new THREE.Vector3(lamp.x, 0, lamp.z));
     });
+    for (const e of extra) this.bulbs.push(new THREE.Vector3(e.x, e.y, e.z));
     this.group.add(this.posts, this.heads);
 
     // Painted light pools: a disc under each bulb, brightest under it and fading out, warm like the lamps.
@@ -84,11 +89,12 @@ export class StreetLights {
     this.pools = new THREE.InstancedMesh(poolGeometry, this.poolMaterial, lamps.length);
     this.pools.name = 'lamp-pools';
     this.pools.renderOrder = 1;
-    this.bulbs.forEach((b, i) => this.pools.setMatrixAt(i, m.makeTranslation(b.x, POOL_Y, b.z)));
+    // A pool under each lamp post's bulb only (the extra lights hang over the club's deck, not a street).
+    for (let i = 0; i < lamps.length; i++) this.pools.setMatrixAt(i, m.makeTranslation(this.bulbs[i]!.x, POOL_Y, this.bulbs[i]!.z));
     this.pools.visible = false;
     this.group.add(this.pools);
 
-    for (let i = 0; i < Math.min(poolSize, lamps.length); i++) {
+    for (let i = 0; i < Math.min(poolSize, this.bulbs.length); i++) {
       const light = new THREE.SpotLight(0xffc48a, 0, 30, 1.1, 1, 2);
       light.castShadow = false;
       light.visible = false;
@@ -176,7 +182,8 @@ export class StreetLights {
 
   /** Dims the painted pools of the lamps a real spot light now covers, and restores the rest. */
   private markSpotted(lit: number[]): void {
-    const now = new Set(lit);
+    // Only lamp posts have painted pools (the club's extra bulbs come after them).
+    const now = new Set(lit.filter((i) => i < this.poolStrength.count));
     let changed = false;
     for (const i of this.spotted) {
       if (now.has(i)) continue;
