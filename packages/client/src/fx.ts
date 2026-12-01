@@ -702,6 +702,12 @@ export class Effects {
     this.airFlames.delete(PIECE_KEY - key);
   }
 
+  /** Chunks thrown by blasts that come down over open bay (per `overWater`) splash in and go, instead of lying on air. */
+  setOverWater(overWater: (x: number, y: number, z: number) => boolean): void {
+    this.debris.overWater = overWater;
+    this.debris.onSplash = (x, z, size) => this.splash(x, z, size);
+  }
+
   /** A piece of wreckage hitting the water: a column of white water, `size` its scale. */
   splash(x: number, z: number, size: number): void {
     this.waterColumn(x, z, size);
