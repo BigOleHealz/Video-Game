@@ -2030,7 +2030,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     }
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
-    forecourt.update(frameDt);
     lanternPark?.update(camera.position);
     terrace.update(frameDt, camera.position);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.

@@ -1,10 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { uniform } from 'three/tsl';
-import { COURTYARD_BEDS, COURTYARD_HEDGES, COURTYARD_POOLS, COURTYARD_TOPIARY, CASINO_DOOR, FORECOURT_SLAB, FORECOURT_STATUES, FOUNTAIN, FOUNTAIN_POOL, VALET_STAND } from '@game/shared';
+import { COURTYARD_BEDS, COURTYARD_HEDGES, COURTYARD_TOPIARY, CASINO_DOOR, FORECOURT_SLAB, FORECOURT_STATUES, FOUNTAIN, FOUNTAIN_POOL, VALET_STAND } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { CasinoFountainView, FOUNTAIN_TOP } from './casino-fountain';
 import { FoliageView } from './foliage';
+import { basinStone, CasinoBasinsView } from './casino-basins';
 
 /** The museum scan of the Young Centaur (CC0, Wawel Royal Castle): a bronze-toned figure on the fountain's top. */
 export const CENTAUR_MODEL = 'young-centaur';
@@ -32,24 +33,6 @@ const PLANTER_SPOTS: readonly { x: number; z: number }[] = [
   { x: -79, z: 61 },
 ];
 
-/** Soft vertical streaks, scrolled along the jets to read as moving water. */
-export function streaks(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 32;
-  canvas.height = 128;
-  const g = canvas.getContext('2d')!;
-  g.fillStyle = 'rgba(150,205,240,0.7)';
-  g.fillRect(0, 0, 32, 128);
-  for (let i = 0; i < 6; i++) {
-    g.fillStyle = `rgba(255,255,255,${0.35 + (i % 3) * 0.2})`;
-    g.fillRect(i * 5.3, 0, 2, 128);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  return tex;
-}
-
 /**
  * Palma de Sal's forecourt: the tiered centaur fountain in the middle of the valet loop, the valet stand and the
  * gold bollards round the loop. Collision matches FORECOURT_STATICS in shared. Built once with the world: five draws
@@ -61,7 +44,6 @@ export class CasinoForecourtView {
   /** 0 by day to 1 at night, for the forecourt's lit water (shared by its fountain and basins' shaders). */
   readonly night = uniform(0);
   private readonly materials: THREE.Material[] = [];
-  private readonly water = streaks();
 
   /** The statue, once loaded: its geometry and textures belong to the asset library, not to this view. */
   private statue: THREE.Object3D | null = null;
@@ -69,6 +51,7 @@ export class CasinoForecourtView {
   private disposed = false;
   private readonly fountain: CasinoFountainView;
   private readonly foliage: FoliageView;
+  private readonly basins: CasinoBasinsView;
 
   constructor(shadows: boolean, assets: AssetLibrary | null = null, lod = 0) {
     this.group.name = 'palma-forecourt';
@@ -169,11 +152,10 @@ export class CasinoForecourtView {
 
     // The courtyard's landscaping. Travertine panels are cut by thin gold lines (broken where the valet loop's apron lies),
     // a white marble walk runs from the loop to the door, boxwood hedges edge the slab, rose beds and topiary soften it, and
-    // two small reflecting pools flank the walk.
+    // two cascade basins (casino-basins.ts) flank the walk.
     const soil: THREE.BufferGeometry[] = [];
     const foliage = new FoliageView('palma-forecourt-foliage', { shadows, lod, assets }, 11);
     this.foliage = foliage;
-    const pools: THREE.BufferGeometry[] = [];
     {
       const sl = FORECOURT_SLAB;
       const x0 = sl.x - sl.hx + 0.4, x1 = sl.x + sl.hx - 0.4, z0 = sl.z - sl.hz + 0.4, z1 = sl.z + sl.hz - 0.4;
@@ -208,14 +190,7 @@ export class CasinoForecourtView {
       foliage.ball(t.x, 1.3, t.z, 0.8, 0.85, 0.8);
       foliage.ball(t.x, 2.3, t.z, 0.48, 0.5, 0.48);
     }
-    for (const p of COURTYARD_POOLS) {
-      marble.push(box(p.hx * 2 + 0.5, 0.3, 0.25, p.x, 0.15, p.z - p.hz - 0.12), box(p.hx * 2 + 0.5, 0.3, 0.25, p.x, 0.15, p.z + p.hz + 0.12));
-      marble.push(box(0.25, 0.3, p.hz * 2, p.x - p.hx - 0.12, 0.15, p.z), box(0.25, 0.3, p.hz * 2, p.x + p.hx + 0.12, 0.15, p.z));
-      gold.push(box(p.hx * 2 + 0.2, 0.02, p.hz * 2 + 0.2, p.x, 0.04, p.z));
-      green.push(box(p.hx * 2, 0.02, p.hz * 2, p.x, 0.2, p.z));
-      pools.push(new THREE.PlaneGeometry(p.hx * 2, p.hz * 2).rotateX(-Math.PI / 2).translate(p.x, 0.22, p.z));
-      lamps.push(box(p.hx * 2 + 0.3, 0.04, 0.06, p.x, 0.31, p.z - p.hz - 0.12), box(p.hx * 2 + 0.3, 0.04, 0.06, p.x, 0.31, p.z + p.hz + 0.12));
-    }
+    basinStone(dark, gold, lamps);
 
     for (const p of STATUE_SPOTS) stone.push(box(1.3, 0.5, 1.3, p.x, 0.25, p.z));
     const parts: [THREE.BufferGeometry[], THREE.Material][] = [
@@ -240,10 +215,8 @@ export class CasinoForecourtView {
       this.materials.push(mat);
     }
 
-    const waterMat = new THREE.MeshStandardNodeMaterial({ map: this.water, color: 0xcdeeff, emissive: 0x4a9cc8, emissiveIntensity: 0.5, roughness: 0.1, transparent: true, opacity: 0.8 });
-    this.group.add(new THREE.Mesh(mergeGeometries(pools, false)!, waterMat));
-    for (const g of pools) g.dispose();
-    this.materials.push(waterMat);
+    this.basins = new CasinoBasinsView(!shadows, this.night);
+    this.group.add(this.basins.group);
     this.fountain = new CasinoFountainView(shadows);
     this.group.add(this.fountain.group);
     foliage.build();
@@ -365,11 +338,6 @@ export class CasinoForecourtView {
     this.night.value = night;
   }
 
-  /** Scrolls the water. `dt` is seconds. */
-  update(dt: number): void {
-    this.water.offset.y -= dt * 1.4;
-  }
-
   dispose(): void {
     this.disposed = true;
     this.foliage.dispose();
@@ -380,14 +348,14 @@ export class CasinoForecourtView {
       const mesh = o as THREE.Mesh;
       mesh.geometry?.dispose();
       const map = (mesh.material as THREE.MeshBasicNodeMaterial | undefined)?.map;
-      if (map && map !== this.water) {
+      if (map) {
         map.dispose();
         (mesh.material as THREE.Material).dispose();
       }
     });
     for (const m of this.materials) m.dispose();
     this.fountain.dispose();
-    this.water.dispose();
+    this.basins.dispose();
     this.group.removeFromParent();
   }
 }
