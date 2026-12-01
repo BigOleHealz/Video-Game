@@ -50,6 +50,8 @@ export class TouchState {
   driving = false;
   /** True while driving with a sidearm to shoot out of the window: FIRE shows, and holding it aims and shoots. Set by the game each frame. */
   driveBy = false;
+  /** True in a tank's driver seat: FIRE fires the main gun and MG (the scope button) toggles the coax machine gun. Set by the game each frame. */
+  tank = false;
   /** True while the local player is in the water; set by the game each frame. */
   swimming = false;
   /** True while the local player is on a skateboard or bicycle (and which); set by the game each frame. */
@@ -91,7 +93,10 @@ export class TouchState {
       if (this.brake) moveZ = 1;
       if (this.handbrake) buttons |= Buttons.Handbrake;
       // One thumb at the wheel: holding SHOOT brings the pistol out (aims) and fires; dragging the view aims it.
-      if (this.driveBy && this.fire) buttons |= Buttons.Aim | Buttons.Fire;
+      if (this.tank) {
+        if (this.fire) buttons |= Buttons.Fire;
+        if (this.scope) buttons |= Buttons.Aim;
+      } else if (this.driveBy && this.fire) buttons |= Buttons.Aim | Buttons.Fire;
     } else {
       if (this.sprint) buttons = (buttons & ~Buttons.Walk) | Buttons.Sprint;
       if (this.riding) {

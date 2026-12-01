@@ -37,6 +37,7 @@ export * from './session-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
 import { MAX_PICKUPS_PER_SNAPSHOT, type WeaponPickup } from '../pickups';
 import { MAX_ROCKETS, rocketDirection, type Rocket } from '../rockets';
+import { VehicleModel } from '../boat';
 import { HELI_HEALTH, MAX_HELIS, type HeliSnapshot } from '../heli';
 import { MAX_TREASURES_PER_SNAPSHOT, type Treasure } from '../reef';
 import { MAX_MARINE_PER_SNAPSHOT, type MarinePhase, type MarineSnapshot, type Species } from '../marine';
@@ -185,6 +186,9 @@ export interface VehicleSnapshot {
   dents?: number[];
   /** Shot-out tyres (tyres.ts); left out with none. */
   flats?: number;
+  /** A tank's turret (rad from the hull's heading) and gun elevation (rad); sent for tanks only (armor.ts). */
+  turret?: number;
+  gun?: number;
 }
 
 /** A pedestrian (server NPC). `y` is always 0 on the wire. */
@@ -307,14 +311,16 @@ const DENTED_BIT = 0x80;
 /** A car in the air: its vertical speed follows (after any dents). */
 const AIRBORNE_BIT = 0x40;
 const MODEL_MASK = 0x3f;
+/** A tank's turret yaw and gun elevation, after its other fields. */
+const TURRET_BYTES = 4;
 const FLATS_SHIFT = 12;
 const FUEL_MASK = 0x0fff;
 const dented = (v: { dents?: number[] }): boolean => !!v.dents?.some((d) => d > 0);
 const BLAST_BYTES = 4 * 3;
 /** A bridge's leaf phase and the ticks since it began. */
 const BRIDGE_BYTES = 1 + 2;
-/** A rocket: id, shooter, origin, direction as yaw and pitch, ticks since launch. */
-const ROCKET_BYTES = 2 + 2 + 4 * 3 + 2 + 2 + 2;
+/** A rocket: id, shooter, origin, direction as yaw and pitch, ticks since launch, kind (rockets.ts RocketKind). */
+const ROCKET_BYTES = 2 + 2 + 4 * 3 + 2 + 2 + 2 + 1;
 export const MAX_BRIDGES = 8;
 const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
@@ -438,7 +444,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.BirdState) size += birdSize(message);
   else if (message.type === MessageType.PropState) size += propSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -548,6 +554,10 @@ export function encode(message: Message): ArrayBuffer {
       if (dent) for (let z = 0; z < DENT_BYTES; z++) view.setUint8(o++, Math.max(0, Math.min(255, Math.round(v.dents![z] ?? 0))));
       if (v.vy !== undefined) {
         view.setFloat32(o, v.vy); o += 4;
+      }
+      if (v.model === VehicleModel.Tank) {
+        view.setUint16(o, quantYaw(v.turret ?? 0)); o += 2;
+        view.setInt16(o, quantPitch(v.gun ?? 0)); o += 2;
       }
     }
     if (message.chunks.length > MAX_CHUNKS_PER_SNAPSHOT) throw new ProtocolError('too many chunks in one snapshot');
@@ -675,6 +685,7 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, quantYaw(Math.atan2(-r.dx, -r.dz))); o += 2;
       view.setInt16(o, quantPitch(Math.asin(Math.max(-1, Math.min(1, r.dy))))); o += 2;
       view.setUint16(o, Math.max(0, Math.min(0xffff, message.tick - r.tick))); o += 2;
+      view.setUint8(o++, r.kind ?? 0);
     }
   }
   return buffer;
@@ -813,7 +824,13 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         need(4 + (vehicleCount - 1 - i) * VEHICLE_BYTES);
         vy = view.getFloat32(o); o += 4;
       }
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}) });
+      let aim: { turret: number; gun: number } | undefined;
+      if (model === VehicleModel.Tank) {
+        need(TURRET_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
+        const turret = yawFrom(view.getUint16(o)); o += 2;
+        aim = { turret, gun: view.getInt16(o) / 10000 }; o += 2;
+      }
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}), ...(aim ?? {}) });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;
@@ -988,8 +1005,9 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const yaw = yawFrom(view.getUint16(o)); o += 2;
       const pitch = view.getInt16(o) / 10000; o += 2;
       const age = view.getUint16(o); o += 2;
+      const kind = view.getUint8(o++);
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) throw new ProtocolError('bad rocket position');
-      rockets.push({ id, shooter, x, y, z, ...rocketDirection(yaw, pitch), tick: tick - age });
+      rockets.push({ id, shooter, x, y, z, ...rocketDirection(yaw, pitch), tick: tick - age, ...(kind ? { kind } : {}) });
     }
     return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets };
   }
