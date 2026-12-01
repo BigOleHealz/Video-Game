@@ -120,6 +120,21 @@ export const MARE_LOGGIA = { north: -476.6, south: -473 } as const;
 export const MARE_TOWER = { west: 40, east: 45, north: -473, south: -468, shaftTop: 12.2, arcadeTop: 14.6, cornice: 14.95 } as const;
 /** The portico: four colossal columns before the front door, under a pediment. */
 export const MARE_PORTICO = { west: 25, east: 35, north: -459, south: -455.4, columnZ: -455.95, columns: [25.65, 28.6, 31.4, 34.35], radius: 0.42 } as const;
+/** The four carved urns round the motor court: each on a 0.75 m plinth, holding a boxwood topiary (the client draws both). */
+export const MARE_URNS: readonly { x: number; z: number }[] = [
+  { x: 24.2, z: -454.2 },
+  { x: 35.8, z: -454.2 },
+  { x: 24.2, z: -447.0 },
+  { x: 35.8, z: -447.0 },
+];
+
+/** The parterre's pots (0.5 m terracotta, each holding a boxwood ball), as the layout below places them. */
+export const MARE_PARTERRE_POTS: readonly { x: number; z: number }[] = (() => {
+  const out: { x: number; z: number }[] = [];
+  for (let z = -476; z < -450 - 0.1; z += 4.4) for (const x of [57.4 + 1.5, 64.4 - 1.5]) out.push({ x, z: z + 1.8 });
+  return out;
+})();
+
 /** The motor court: a paved circle round the fountain, and the drive from the gate. */
 export const MARE_COURT = { x: 30, z: -450.6, r: 5.4, fountain: 2.0, gateWest: 27.6, gateEast: 32.4 } as const;
 /**
@@ -643,17 +658,11 @@ function buildGrounds(b: Builder): void {
   b.box('court', MARE_MAIN.west + 0.2, MARE_WING.east + 6, MARE_PORTICO.south - 0.3, MARE_WING.south, 0, 0.05, false);
   b.box('court', MARE_PORTICO.west - 3, MARE_PORTICO.east + 3, MARE_PORTICO.south - 1.6, MARE_PORTICO.south - 0.3, 0, 0.05, false);
   b.box('court', MARE_WING.east, MARE_WING.east + 3.6, MARE_WING.south + 0.2, MARE_PORTICO.north + 0.4, 0, 0.05, false);
-  // The fountain: a round travertine basin, a fluted pedestal with two tiers of bowls, and the water.
+  // The fountain: the round travertine basin (stone, drawn here) and invisible stand-ins for its carved pedestal and
+  // stacked bowls (the client view draws those, with the statue, the falling veils and the water).
   b.add({ mat: 'travertine', shape: 'ring', x: C.x, z: C.z, w: C.fountain * 2, d: C.fountain * 2, bottom: 0, top: 0.6, solid: false, r: C.fountain, r2: C.fountain - 0.32 });
   b.box('none', C.x - 1.45, C.x + 1.45, C.z - 1.45, C.z + 1.45, 0, 0.6, true);
-  b.add({ mat: 'water', shape: 'disc', x: C.x, z: C.z, w: 2 * (C.fountain - 0.3), d: 2 * (C.fountain - 0.3), bottom: 0.4, top: 0.48, solid: false, r: C.fountain - 0.3 });
-  b.add({ mat: 'travertine', shape: 'cyl', x: C.x, z: C.z, w: 0.7, d: 0.7, bottom: 0, top: 1.25, solid: true, r: 0.3, r2: 0.42 });
-  b.add({ mat: 'travertine', shape: 'cyl', x: C.x, z: C.z, w: 2, d: 2, bottom: 1.25, top: 1.45, solid: false, r: 1.0, r2: 0.55 });
-  b.add({ mat: 'water', shape: 'disc', x: C.x, z: C.z, w: 1.8, d: 1.8, bottom: 1.4, top: 1.44, solid: false, r: 0.92 });
-  b.add({ mat: 'travertine', shape: 'cyl', x: C.x, z: C.z, w: 0.4, d: 0.4, bottom: 1.45, top: 2.25, solid: false, r: 0.15, r2: 0.2 });
-  b.add({ mat: 'travertine', shape: 'cyl', x: C.x, z: C.z, w: 1.1, d: 1.1, bottom: 2.25, top: 2.38, solid: false, r: 0.55, r2: 0.3 });
-  b.add({ mat: 'water', shape: 'disc', x: C.x, z: C.z, w: 1.0, d: 1.0, bottom: 2.34, top: 2.37, solid: false, r: 0.5 });
-  b.add({ mat: 'bronze', shape: 'cyl', x: C.x, z: C.z, w: 0.2, d: 0.2, bottom: 2.38, top: 2.75, solid: false, r: 0.05, r2: 0.1 });
+  b.add({ mat: 'none', shape: 'cyl', x: C.x, z: C.z, w: 0.7, d: 0.7, bottom: 0, top: 1.25, solid: true, r: 0.3, r2: 0.42 });
 
   // The street walls: coral stone with travertine caps and piers, the gate's tall piers and its open bronze gates.
   const wallTop = 2.1;
@@ -788,7 +797,6 @@ function buildGrounds(b: Builder): void {
       b.box('hedge', x0, x0 + 0.45, z + 0.45, z + 3.15, 0, 0.6, true);
       b.box('hedge', x1 - 0.45, x1, z + 0.45, z + 3.15, 0, 0.6, true);
       b.add({ mat: 'terracotta', shape: 'cyl', x: (x0 + x1) / 2, z: z + 1.8, w: 0.6, d: 0.6, bottom: 0, top: 0.5, solid: true, r: 0.3, r2: 0.22 });
-      b.add({ mat: 'hedge', shape: 'dome', x: (x0 + x1) / 2, z: z + 1.8, w: 0.9, d: 0.9, bottom: 0.5, top: 1.35, solid: false, r: 0.45 });
     }
   }
   // The pergola: travertine columns with teak beams along the shore, from the parterre up to the tempietto.
@@ -818,15 +826,9 @@ function buildGrounds(b: Builder): void {
     [Lt.west + 1.2, MARE_WING.west - 0.6],
     [MARE_PAVILION.east + 0.6, Pt.west - 1.6],
   ] as const) b.box('hedge', x0, x1, -452.4, -451.6, 0, 1.15, true);
-  for (const [ux, uz] of [
-    [24.2, -454.2],
-    [35.8, -454.2],
-    [24.2, -447.0],
-    [35.8, -447.0],
-  ] as const) {
-    b.box('travertine', ux - 0.4, ux + 0.4, uz - 0.4, uz + 0.4, 0, 0.75, true);
-    b.add({ mat: 'terracotta', shape: 'cyl', x: ux, z: uz, w: 0.7, d: 0.7, bottom: 0.75, top: 1.4, solid: false, r: 0.34, r2: 0.22 });
-    b.add({ mat: 'hedge', shape: 'dome', x: ux, z: uz, w: 0.9, d: 0.9, bottom: 1.3, top: 2.0, solid: false, r: 0.45 });
+  for (const { x: ux, z: uz } of MARE_URNS) {
+    // A carved plinth, an urn and a boxwood topiary stand here: the client view draws them over this collider.
+    b.box('none', ux - 0.4, ux + 0.4, uz - 0.4, uz + 0.4, 0, 0.75, true);
   }
 }
 
