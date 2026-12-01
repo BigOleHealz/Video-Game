@@ -18,7 +18,8 @@ import {
   type HousePart,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { InteriorMaterials, MergeBuilder, metreBox, metreCylinder } from './interior-kit';
+import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder } from './interior-kit';
+import { drawKitchen } from './casa-luma-kitchen';
 import type { Kit } from './kit/kit-view';
 import { shadowProxy, type CasterPart } from './shadow-casters';
 import { FoliageView } from './foliage';
@@ -38,6 +39,12 @@ import { FoliageView } from './foliage';
 
 /** Texture sets download once the camera is this close to the house (m). */
 const WAKE = 260;
+/** The furnishings' models download once the camera is this close to the house (m). */
+const DRESS = 90;
+
+/** Palettes for the bookshelves (spines) and the bar's bottles. */
+const SPINES = [0x6b2f2a, 0x2f4a5c, 0xd9ceb5, 0x3d3a2e, 0x9a7a3c, 0x4f6b4a];
+const BOTTLES = [0x1f4a2e, 0x8a5a1f, 0xd9d2c0, 0x2a3a52];
 
 /** Colours (sRGB). */
 const BRONZE = 0x5a4632;
@@ -50,13 +57,16 @@ export class CasaLumaView {
   private readonly extra: THREE.Material[] = [];
   private readonly night = uniform(0);
   private readonly onyx: THREE.MeshStandardNodeMaterial;
+  private readonly instances: THREE.Group[] = [];
+  private dressed = false;
+  private disposed = false;
   private readonly foliage: FoliageView;
 
   constructor(
     private readonly house: House,
     kit: Kit | null,
-    assets: AssetLibrary | null,
-    opts: { tier: 'low' | 'medium' | 'high' },
+    private readonly assets: AssetLibrary | null,
+    private readonly opts: { tier: 'low' | 'medium' | 'high' },
   ) {
     this.group.name = 'casa-luma';
     const low = opts.tier === 'low';
@@ -79,9 +89,9 @@ export class CasaLumaView {
       paving: m.surface('travertine', 0xb9ab92, { roughness: 0.8, color: 0xc8b9a0 }),
       bronze: m.surface('metal', BRONZE, { reliefOnly: true, color: BRONZE, metalness: 0.6, roughness: 0.42 }),
       hedge: m.surface('grass', 0x335c2c, { color: 0x5d8a4c, roughness: 0.95 }),
-      teak: m.surface('teak', 0x8a5c3a, { roughness: 0.55 }),
-      walnut: m.surface('walnut', 0x4a3020, { roughness: 0.4, color: 0xd8c0a8 }),
-      marble: m.surface('marble-white', 0xece6dc, { roughness: 0.1 }),
+      teak: m.surface('teak', 0x8a5c3a, { roughness: 0.55, color: 0xe9bc86 }),
+      walnut: m.surface('walnut', 0x4a3020, { roughness: 0.4, color: 0xe8c49c }),
+      marble: m.surface('marble-white', 0xf1e8d9, { roughness: 0.2, color: 0xfff4e4 }),
       slab: m.surface('plaster', SLAB, { roughness: 0.8, color: SLAB }),
       poolTile: m.surface('pool-tile', 0x2d7f98, { roughness: 0.25, color: 0x7fb4c2 }),
       linen: m.plain(0xe9e1d2, { roughness: 0.95 }),
@@ -95,6 +105,11 @@ export class CasaLumaView {
       firebox: m.plain(0x090706, { metalness: 0.5, roughness: 0.3 }),
       cove: glowing(0xf4efe6, 0xffd7a8, 1.8, 0.9),
       lamp: glowing(0x2a2622, 0xffe0b0, 3.0, 0.4),
+      brass: m.plain(0xc9a15a, { metalness: 1, roughness: 0.3 }),
+      brushed: m.plain(0xa9a196, { metalness: 0.8, roughness: 0.45 }),
+      bottle: m.plain(0x23402a, { roughness: 0.2, metalness: 0.2 }),
+      fruit: m.plain(0xe0891f, { roughness: 0.5 }),
+      warm: m.plain(0xd9a35c, { roughness: 0.6, emissive: 0xff9f40, emissiveIntensity: 1.1 }),
       soil: m.plain(0x3d2c1f, { roughness: 0.95 }),
       lawn: kit?.materials.get('grass') ?? m.plain(0x6c8f4a, { roughness: 0.95 }),
     };
@@ -174,6 +189,9 @@ export class CasaLumaView {
       }
     }
 
+    // ---- The kitchen's counters, appliances, shelves, pendants and stools -------------------------------------------------
+    drawKitchen(b, { walnut: M.walnut, marble: M.marble, frame: M.frame, linen: M.linen, leather: M.leather, hedge: M.hedge, glass, brass: M.brass, steel: M.brushed, bottle: M.bottle, fruit: M.fruit, warm: M.warm }, CASA_CEILING);
+
     // ---- Lights in the ceilings: cove strips that glow at night, seen through the glass ---------------------------
     const G = CASA_GROUND;
     const U = CASA_UPPER;
@@ -201,11 +219,10 @@ export class CasaLumaView {
       slabBox(M.frame, -33.6, -30.4, z0, z1, R + 0.03, R + 0.2);
       slabBox(glass, -33.45, -30.55, z0 + 0.15, z1 - 0.15, R + 0.2, R + 0.22);
     }
-    // The ground floor's roof terrace: a teak deck between sedum beds along the west and south balustrades.
+    // The ground floor's roof terrace: a teak deck right out to the planters (the furnishing is decor, below).
     const UF = CASA_UPPER_FLOOR;
-    slabBox(M.teak, G.west + 2.2, U.west - 1.2, G.north + 1.6, G.south - 2.2, UF + 0.02, UF + 0.05);
-    slabBox(M.hedge, G.west + 0.2, G.west + 1.4, G.north + 0.4, G.south - 0.4, UF + 0.02, UF + 0.3);
-    slabBox(M.hedge, G.west + 1.4, U.west - 1.2, G.south - 1.4, G.south - 0.2, UF + 0.02, UF + 0.3);
+    slabBox(M.teak, G.west + 0.7, U.west - 0.3, G.north + 0.7, G.south - 0.7, UF + 0.02, UF + 0.05);
+    this.decorate(b, M, glass, slabBox);
 
     // ---- The grounds -----------------------------------------------------------------------------------------------
     const L = CASA_LOT;
@@ -295,7 +312,7 @@ export class CasaLumaView {
       const mesh = child as THREE.Mesh;
       const mat = mesh.material as THREE.Material;
       const g = mesh.geometry;
-      const thin = mat === glass || mat === water || mat === M.lawn || mat === M.paving || mat === M.cove || mat === M.lamp || mat === M.rug || mat === M.rugEdge || mat === M.rugInset;
+      const thin = mat === glass || mat === water || mat === M.lawn || mat === M.paving || mat === M.cove || mat === M.lamp || mat === M.rug || mat === M.rugEdge || mat === M.rugInset || mat === M.warm || mat === M.fruit || mat === M.bottle || mat === M.brass || this.flat.has(mat);
       mesh.name = 'casa-luma';
       mesh.receiveShadow = mat !== glass && mat !== water;
       mesh.castShadow = false;
@@ -311,6 +328,96 @@ export class CasaLumaView {
     } else {
       for (const c of this.group.children) (c as THREE.Mesh).castShadow = true;
     }
+  }
+
+  /** Rugs and other flat things: no shadows cast. */
+  private readonly flat = new Set<THREE.Material>();
+  private readonly colours = new Map<number, THREE.Material>();
+
+  private colour(hex: number, flat: boolean): THREE.Material {
+    const key = hex * 2 + (flat ? 1 : 0);
+    let mat = this.colours.get(key);
+    if (!mat) {
+      mat = this.mats.plain(hex, { roughness: flat ? 0.98 : 0.8 });
+      this.colours.set(key, mat);
+      if (flat) this.flat.add(mat);
+    }
+    return mat;
+  }
+
+  /**
+   * The furnishing the parts and models don't cover (shared/estates/casa-luma-upstairs.ts): rugs, cushions, art,
+   * mirrors, lamps and lanterns, books and bottles, the string lights and the parasol. All merged per material.
+   */
+  private decorate(
+    b: MergeBuilder,
+    M: Record<string, THREE.Material>,
+    glass: THREE.Material,
+    slabBox: (mat: THREE.Material, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number) => void,
+  ): void {
+    const decor = this.house.decor;
+    if (!decor) return;
+    const night = this.night;
+    const m = this.mats;
+    const shade = m.plain(0xf1e6cf, { roughness: 0.85 });
+    shade.emissiveNode = color(0xffd9a0).mul(night).mul(2.4);
+    const bulb = m.plain(0xfff1d6, { roughness: 0.4 });
+    bulb.emissiveNode = color(0xffd9a0).mul(night).mul(4);
+    const mirror = m.plain(0x8fa4ad, { metalness: 1, roughness: 0.04 });
+    for (const x of decor.boxes) b.box(this.colour(x.color, x.h < 0.02), x.w, x.h, x.d, x.x, x.y + x.h / 2, x.z, x.yaw ?? 0);
+    for (const x of decor.mirrors) b.box(mirror, x.w, x.h, x.d, x.x, x.y + x.h / 2, x.z);
+    for (const l of decor.lamps) {
+      if (l.stem > 0) {
+        b.cyl(M.bronze!, 0.018, 0.018, l.stem, l.x, l.y, l.z, 8);
+        b.cyl(M.bronze!, 0.14, 0.14, 0.02, l.x, l.y, l.z, 14);
+        // A drum shade: wider at its foot.
+        b.add(shade, metreCylinder(l.radius * 0.8, l.radius, l.height, 16), l.x, l.y + l.stem + l.height / 2, l.z);
+      } else {
+        // A lantern: a bronze foot and cap round a glowing glass.
+        b.cyl(M.bronze!, l.radius + 0.02, l.radius + 0.02, 0.03, l.x, l.y, l.z, 10);
+        b.add(shade, metreCylinder(l.radius, l.radius, l.height - 0.06, 12), l.x, l.y + 0.03 + (l.height - 0.06) / 2, l.z);
+        b.cyl(M.bronze!, l.radius * 0.3, l.radius + 0.025, 0.03, l.x, l.y + l.height - 0.03, l.z, 10);
+      }
+    }
+    // Books and bottles: a run of narrow blocks along the longer side, heights and colours varied.
+    decor.books.forEach((r, ri) => {
+      const alongX = r.x1 - r.x0 > r.z1 - r.z0;
+      const len = alongX ? r.x1 - r.x0 : r.z1 - r.z0;
+      const depth = alongX ? r.z1 - r.z0 : r.x1 - r.x0;
+      const bottles = depth < 0.2;
+      let at = 0;
+      for (let i = 0; at < len - 0.1; i++) {
+        const n = Math.sin((ri + 1) * 91.7 + i * 12.9898) * 43758.5453;
+        const k = n - Math.floor(n);
+        const w = bottles ? 0.1 : 0.03 + k * 0.045;
+        const h = bottles ? r.h * (0.7 + k * 0.3) : r.h * (0.72 + k * 0.28);
+        const gap = !bottles && k > 0.93 ? 0.2 : 0;
+        const c = (alongX ? r.x0 : r.z0) + at + w / 2;
+        if (bottles) b.cyl(this.colour(BOTTLES[i % BOTTLES.length]!, false), 0.032, 0.032, h, c, r.y, (r.z0 + r.z1) / 2, 8);
+        else {
+          const mat = this.colour(SPINES[Math.floor(k * 97) % SPINES.length]!, false);
+          if (alongX) b.slab(mat, w, r.y, r.y + h, depth, c, (r.z0 + r.z1) / 2);
+          else b.slab(mat, depth, r.y, r.y + h, w, (r.x0 + r.x1) / 2, c);
+        }
+        at += w + (bottles ? 0.04 : 0.002) + gap;
+      }
+    });
+    // String lights under the pergola's slats.
+    const D = CASA_UPPER_FLOOR + 0.05;
+    for (const z of [-404.1, -402.65, -401.2]) {
+      for (let x = -46.7; x < -38.5; x += 0.5) {
+        const sag = 0.12 * Math.sin(((x + 46.7) / 8.2) * Math.PI * 4);
+        b.box(bulb, 0.045, 0.045, 0.045, x, D + 2.28 - Math.abs(sag), z - 0.0);
+        b.box(M.frame!, 0.52, 0.008, 0.008, x + 0.25, D + 2.36 - Math.abs(sag) * 0.8, z);
+      }
+    }
+    // The parasol over the daybeds: a bronze pole, a linen canopy with a darker band.
+    b.cyl(M.bronze!, 0.03, 0.03, 2.3, -59.45, D + 0.4, -406.7, 8);
+    b.add(M.linen!, metreCylinder(0.05, 2.6, 0.62, 28), -59.45, D + 2.3 + 0.31, -406.7);
+    b.add(this.colour(0xb8a37a, false), metreCylinder(2.62, 2.62, 0.05, 28), -59.45, D + 2.3 + 0.03, -406.7);
+    // The fire table's flame glows warmer at night: a hot glass bed.
+    slabBox(M.fire!, -52.95, -52.05, -406.45, -405.55, D + 0.57, D + 0.6);
+    void glass;
   }
 
   /**
@@ -451,6 +558,42 @@ export class CasaLumaView {
     const b = this.house.bounds;
     const d = Math.hypot(Math.max(b.west - camera.x, 0, camera.x - b.east), Math.max(b.north - camera.z, 0, camera.z - b.south));
     if (d < WAKE) this.mats.wake();
+    if (d < DRESS) this.dress();
+  }
+
+  /** Instances the furnishings' models (those flagged `view`): one draw per primitive however many copies. */
+  private dress(): void {
+    if (this.dressed || !this.assets) return;
+    this.dressed = true;
+    const low = this.opts.tier === 'low';
+    const groups = new Map<string, { id: string; h: number; at: { x: number; y: number; z: number; yaw: number }[] }>();
+    let thinning = 0;
+    for (const f of this.house.furniture) {
+      if (!f.view) continue;
+      // Low keeps every other shrub in the planters.
+      if (low && f.kind === 'park/ixora' && thinning++ % 2) continue;
+      const key = `${f.kind}|${f.h}`;
+      const g = groups.get(key) ?? { id: `props/${f.kind}`, h: f.h, at: [] };
+      g.at.push({ x: f.x, y: f.y, z: f.z, yaw: f.yaw });
+      groups.set(key, g);
+    }
+    for (const g of groups.values()) {
+      void instanceModel(this.assets, g.id, g.at, { height: g.h }, low ? 1 : 0)
+        .then((inst) => {
+          if (!inst) return;
+          if (this.disposed) {
+            disposeInstances(inst);
+            return;
+          }
+          inst.traverse((o) => {
+            o.castShadow = this.opts.tier === 'high';
+            o.receiveShadow = true;
+          });
+          this.group.add(inst);
+          this.instances.push(inst);
+        })
+        .catch((e: unknown) => console.warn(`${g.id} failed to load`, e));
+    }
   }
 
   /** 0 by day, 1 at night. */
@@ -460,6 +603,11 @@ export class CasaLumaView {
   }
 
   dispose(): void {
+    this.disposed = true;
+    for (const inst of this.instances) {
+      inst.removeFromParent();
+      disposeInstances(inst);
+    }
     this.foliage.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.extra) m.dispose();
