@@ -1,3 +1,4 @@
+import type { CasaDecor } from './casa-luma-upstairs';
 import type { StaticBox } from '../casino/geometry';
 import { casaLuma } from './casa-luma';
 import { palazzoMare } from './palazzo-mare';
@@ -101,6 +102,8 @@ export interface HouseFurniture {
   solid: boolean;
   /** Stands outside the rooms (a terrace, a court). */
   outdoor?: boolean;
+  /** The house's own view draws it (instanced with its twins) instead of the interior loading a model for it. */
+  view?: boolean;
 }
 
 /** A room-sized box of the ground floor, for "inside" and for the camera's ceiling. */
@@ -131,6 +134,8 @@ export interface House {
   parts: readonly HousePart[];
   doors: readonly HouseDoor[];
   furniture: readonly HouseFurniture[];
+  /** Casa Luma's coloured boxes, mirrors, lamps and bookshelves (casa-luma-upstairs.ts), drawn by its view. */
+  decor?: CasaDecor;
   rooms: readonly HouseRoom[];
   safe: HouseSafe;
   /** Warm lights for the interior: points in the rooms (the client lights a few of them). */
