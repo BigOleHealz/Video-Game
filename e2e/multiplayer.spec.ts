@@ -53,8 +53,7 @@ test('two players see each other move, with no snapback for the mover', async ({
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
 
-  const idA = await join(a);
-  const idB = await join(b);
+  const [idA, idB] = await Promise.all([join(a), join(b)]);
   expect(idA).not.toBe(idB);
 
   // Each sees the other.
@@ -159,8 +158,7 @@ test('a player shoots another: the target loses health and both see the shots', 
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
   await expect.poll(() => game(a, (g) => g.remotes.length)).toBe(1);
 
   // B walks a few metres up the sidewalk, away from A.
@@ -240,8 +238,7 @@ test('at 150 ms round trip the mover never snaps back and the other player still
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a, via);
-  await join(b, via);
+  await Promise.all([join(a, via), join(b, via)]);
   await expect.poll(() => game(b, (g) => g.remotes.length)).toBe(1);
 
   // Walk, turn mid-walk, then stop: the moments a bad reconcile shows as a jump back.
@@ -304,8 +301,7 @@ test('traffic drives the grid and both players see the same cars', async ({ brow
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
   const traffic = (page: Page) => game(page, (g) => (g as unknown as { vehicles: Car[] }).vehicles.filter((v) => v.id >= 100));
   await expect.poll(async () => (await traffic(a)).length, { timeout: 15_000 }).toBeGreaterThanOrEqual(5);
   const before = await traffic(a);
@@ -352,8 +348,7 @@ test('pedestrians walk the sidewalks and both players see the same people', asyn
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
   const peds = (page: Page) => game(page, (g) => (g as unknown as { peds: Ped[] }).peds.filter((p) => p.health > 0));
   await expect.poll(async () => (await peds(a)).length, { timeout: 15_000 }).toBeGreaterThanOrEqual(8);
   await expect.poll(() => game(a, (g) => (g as unknown as { pedsDrawn: number }).pedsDrawn), { timeout: 15_000 }).toBeGreaterThan(0);
@@ -418,8 +413,7 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   // while B loaded (dying clears the stars and stands the police down), leaving A 'clear' with no officers for B to see.
   const server = await startPedServer();
   // A server of its own: a page's first join to it can take longer than to the warm shared one.
-  await join(a, server, 90_000);
-  await join(b, server, 90_000);
+  await Promise.all([join(a, server, 90_000), join(b, server, 90_000)]);
   await expect.poll(() => game(b, (g) => (g as unknown as { pedsDrawn: number }).pedsDrawn), { timeout: 30_000 }).toBeGreaterThan(0);
   // Then B's page is frozen (no scripts, no frames; its socket stays open) while A hunts: even a small second client
   // rendering took enough of the runner that A's rounds missed for the whole 45 s (#260's first runs). B thaws once
@@ -593,8 +587,7 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
 
   // Walk A to the car, parked behind the spawn (back from its wreck by now; wait if not).
   type Car = { id: number; x: number; z: number; wrecked: boolean };
