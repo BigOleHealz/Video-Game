@@ -13,6 +13,9 @@ import {
   CASA_UPPER,
   CASA_UPPER_CEILING,
   CASA_UPPER_FLOOR,
+  LANTERN_AVENUES_X,
+  ROAD_WIDTH,
+  SIDEWALK,
   casaPoolBands,
   type House,
   type HousePart,
@@ -271,6 +274,13 @@ export class CasaLumaView {
     slabBox(M.paving, CASA_GATE.x - CASA_GATE.half, CASA_GATE.x + CASA_GATE.half, L.north + 0.5, U.north - 0.5, PAVE - 0.01, PAVE);
     slabBox(M.paving, G.east, L.east - 0.5, U.north - 0.5, -404, PAVE - 0.01, PAVE);
     slabBox(M.paving, U.west, G.east, U.north - 0.5, G.north, PAVE - 0.01, PAVE);
+    // The public pavement along the lot (the middle street's south side, avenue 0's west side) in the same travertine as
+    // the drive, so the sidewalk reads as part of the estate. Between the street paving (0.01) and the asphalt (0.02),
+    // so it adds no draw call (the paving batch) and no kerb or corner fill is covered.
+    const WALK_TOP = 0.0155;
+    const roadEdge = ROAD_WIDTH / 2;
+    slabBox(M.paving, LANTERN_AVENUES_X[0]! - roadEdge, -roadEdge, L.north - SIDEWALK, L.north, WALK_TOP - 0.01, WALK_TOP);
+    slabBox(M.paving, L.east, -roadEdge, L.north, L.south, WALK_TOP - 0.01, WALK_TOP);
     // A path from the west doors to the dock.
     slabBox(M.paving, L.west, G.west, -404.2, -400.3, PAVE - 0.01, PAVE);
     // The terrace round the pool (four strips, leaving the pool's opening).
