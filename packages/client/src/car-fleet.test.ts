@@ -25,6 +25,21 @@ function quantizedBox(name: string, w: number, h: number, d: number, at: THREE.V
   return mesh;
 }
 
+/** Adds the buffer behind every buffer-attribute node in a node graph, walked through its fields (three's own traverse misses some). */
+function bufferNodes(node: unknown, out: Set<unknown>, seen = new Set<unknown>()): void {
+  if (!node || typeof node !== 'object' || seen.has(node)) return;
+  seen.add(node);
+  if (Array.isArray(node)) {
+    for (const c of node) bufferNodes(c, out, seen);
+    return;
+  }
+  const n = node as { isNode?: boolean; isBufferNode?: boolean; bufferStride?: number; value?: { isInterleavedBuffer?: boolean; array?: unknown } };
+  if (!n.isNode) return;
+  // A buffer attribute node (a vertex buffer), not a uniform buffer node.
+  if (n.isBufferNode && n.bufferStride !== undefined && n.value) out.add(n.value.isInterleavedBuffer ? n.value : (n.value.array ?? n.value));
+  for (const v of Object.values(node)) bufferNodes(v, out, seen);
+}
+
 describe('car fleet', () => {
   it('dequantizes indexed int16 positions to floats', () => {
     const mesh = quantizedBox('x', 4, 1, 2, new THREE.Vector3());
@@ -154,6 +169,27 @@ describe('car fleet', () => {
     // The next frame's car in that slot is untouched: its dents don't carry over.
     fleet.update([pose({ id: 1 }), pose({ id: 3 })]);
     expect(fleet.dentsAt(1)).toEqual([0, 0, 0, 0, 0]);
+    fleet.dispose();
+  });
+
+  it('keeps every part within WebGPU\'s 8 vertex buffers, so no car part fails to draw', () => {
+    // Regression: the carjack door added a door tag and a per-car door buffer, taking the body to 9 vertex buffers. Its
+    // WebGPU pipeline failed and traffic drew as bare wheels and drivers (WebGL2 has no such limit, so it looked fine there).
+    const car = wheeledCar();
+    const body = car.children[0] as THREE.Mesh;
+    body.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(body.geometry.getAttribute('position').count * 2), 2));
+    const fleet = new CarFleet(48, new THREE.MeshBasicMaterial());
+    fleet.setModel(car);
+    for (const mesh of fleet.group.children as THREE.InstancedMesh[]) {
+      const buffers = new Set<unknown>();
+      // Geometry attributes (all of them, as an upper bound): interleaved ones share their buffer.
+      for (const a of Object.values(mesh.geometry.attributes)) buffers.add((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (a as THREE.InterleavedBufferAttribute).data : a);
+      if (mesh.instanceColor) buffers.add(mesh.instanceColor);
+      // Per-instance buffers the material's nodes read (the instance matrix fits a uniform buffer at this capacity).
+      const mat = mesh.material as unknown as Record<string, unknown>;
+      for (const key of ['positionNode', 'opacityNode', 'colorNode', 'normalNode']) bufferNodes(mat[key], buffers);
+      expect(buffers.size, mesh.name).toBeLessThanOrEqual(8);
+    }
     fleet.dispose();
   });
 

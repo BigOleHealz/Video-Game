@@ -1,5 +1,6 @@
 import {
   severs,
+  hasBase,
   jackEject,
   boatSpec,
   stepBridge,
@@ -224,7 +225,7 @@ export class Room {
     this.combat.armory = options.armory ?? 'testing';
     this.glass = new Glass(layout);
     this.combat.glass = this.glass;
-    this.pickups = new WeaponPickups(this.sim, this.combat, this.combat.armory);
+    this.pickups = new WeaponPickups(this.sim, this.combat, this.combat.armory, hasBase(layout));
     this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds, options.police && (options.cruisers ?? true) ? Math.min(PATROL_COUNT, Math.floor((options.traffic ?? 0) / 4)) : 0);
     this.traffic.populate();
     this.police = new Police(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 11));
