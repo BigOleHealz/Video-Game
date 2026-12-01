@@ -61,8 +61,8 @@ describe('drivers view', () => {
     // The second officer is another of the police cast, not the helmsman's twin.
     expect(crew[1]!.occupant).not.toBe(boat.occupant);
     expect(crew[1]!.occupant! - 1).toBeGreaterThanOrEqual(POLICE_LOOK);
-    expect(boatCrewSeat(crew[0]!)).toBe(BOAT_CREW_SEATS[0]);
-    expect(boatCrewSeat(crew[1]!)).toBe(BOAT_CREW_SEATS[1]);
+    expect(boatCrewSeat(crew[0]!).hip).toBe(BOAT_CREW_SEATS[0]);
+    expect(boatCrewSeat(crew[1]!).hip).toBe(BOAT_CREW_SEATS[1]);
     expect(boatCrew([{ ...boat, driver: 3 }])).toEqual([]);
     expect(boatCrew([{ ...boat, wrecked: true }])).toEqual([]);
     expect(boatCrew([{ ...boat, occupant: 0 }])).toEqual([]);

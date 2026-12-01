@@ -23,6 +23,16 @@ const run = (room: Room, ticks: number, each?: () => void) => {
 };
 
 describe('pedestrians', () => {
+  it("stand the room's pedAt civilian at their post, unafraid, where a test can shoot them", () => {
+    const room = new Room(MAINLAND, { peds: 4, pedAt: { x: 20, z: 20, yaw: 1 } });
+    const civilian = [...room.peds.peds.values()].find((p) => p.posted && p.x === 20 && p.z === 20)!;
+    expect(civilian).toMatchObject({ yaw: 1, health: PED_HEALTH });
+    expect(civilian.look).toBeLessThan(128);
+    room.peds.alarm(20, 20, 30, room.tick);
+    run(room, 5 * 30);
+    expect(room.peds.peds.get(civilian.id)).toMatchObject({ x: 20, z: 20, health: PED_HEALTH });
+  });
+
   it('keep posted people (shopkeepers) where they stand, unafraid, and out of the walker count', () => {
     const room = new Room(MAINLAND, { peds: 4 });
     const id = room.peds.post(20, 20, 1, 3);

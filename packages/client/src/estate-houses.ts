@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { DOOR_HEIGHT, furnitureExtent, LUMA_BAY, MARE_ROOF, type Estate, type House, type HouseDoor, type HousePart, type HouseSurface, type SafeView } from '@game/shared';
+import { DOOR_HEIGHT, furnitureExtent, LUMA_BAY, type Estate, type House, type HouseDoor, type HousePart, type HouseSurface, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import type { Kit } from './kit/kit-view';
 import { shadowProxy, type CasterPart } from './shadow-casters';
@@ -154,57 +154,6 @@ function colourOf(house: House, surface: HouseSurface): number {
   }
 }
 
-/** The tiled hip roof over Palazzo Mare's penthouse, with a canvas tile texture (old palazzo-mare-view.js hipRoof). */
-function hipRoof(): { mesh: THREE.Mesh; texture: THREE.Texture } {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const c = canvas.getContext('2d')!;
-  for (let i = 0; i < 128; i++) {
-    const t = Math.sin(((i % 32) / 32) * Math.PI);
-    c.fillStyle = `rgb(${Math.round(128 + 60 * t)},${Math.round(62 + 34 * t)},${Math.round(42 + 24 * t)})`;
-    c.fillRect(i, 0, 1, 128);
-  }
-  for (let row = 0; row < 4; row++) {
-    c.fillStyle = 'rgba(60,28,18,.45)';
-    c.fillRect(0, row * 32 + 28, 128, 4);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  const { x, z, w, d, bottom, pitch } = MARE_ROOF;
-  const y = bottom;
-  const [x0, x1, z0, z1] = [x - w / 2, x + w / 2, z - d / 2, z + d / 2];
-  const half = d / 2;
-  const rise = half * Math.tan(pitch);
-  const ridge = y + rise;
-  const [a0, a1] = [x0 + half, x1 - half];
-  const slope = Math.hypot(half, rise);
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const tri = (...v: [number, number, number, number, number][]) => {
-    for (const [px, py, pz, u, vv] of v) {
-      pos.push(px, py, pz);
-      uv.push(u / 1.15, vv / 1.15);
-    }
-  };
-  tri([x0, y, z0, x0, 0], [a0, ridge, z, a0, slope], [x1, y, z0, x1, 0]);
-  tri([a0, ridge, z, a0, slope], [a1, ridge, z, a1, slope], [x1, y, z0, x1, 0]);
-  tri([x0, y, z1, x0, 0], [x1, y, z1, x1, 0], [a0, ridge, z, a0, slope]);
-  tri([a0, ridge, z, a0, slope], [x1, y, z1, x1, 0], [a1, ridge, z, a1, slope]);
-  tri([x0, y, z1, z1, 0], [a0, ridge, z, z, slope], [x0, y, z0, z0, 0]);
-  tri([x1, y, z0, z0, 0], [a1, ridge, z, z, slope], [x1, y, z1, z1, 0]);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.computeVertexNormals();
-  const mesh = new THREE.Mesh(g, new THREE.MeshStandardNodeMaterial({ map: texture, color: 0xf0d0c0, roughness: 0.8 }));
-  mesh.name = 'estate-houses:roof';
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return { mesh, texture };
-}
-
 /** Facade dressing: Palazzo Mare's keystones, louvred shutters and Juliet rails; Casa Luma's mullions and curtains. */
 function dress(house: House, p: HousePart, buckets: Record<Bucket, Geo>, seed: { n: number }): void {
   const f = p.face!;
@@ -356,11 +305,6 @@ export class EstateHousesView {
       this.shell.add(proxy);
     } else {
       for (const c of this.shell.children) (c as THREE.Mesh).castShadow = true;
-    }
-    if (estates.some((e) => e.house.id === 'palazzo')) {
-      const roof = hipRoof();
-      this.owned.push(roof.mesh.geometry, roof.mesh.material as THREE.Material, roof.texture);
-      this.shell.add(roof.mesh);
     }
 
     // Door leaves: two per opening, all in two instanced draws (frames, glass).

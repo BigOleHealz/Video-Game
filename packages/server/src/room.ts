@@ -52,6 +52,8 @@ import {
   DENT_PER_MS,
   DENT_SPEED,
   isBoat,
+  isTank,
+  TANK_CRUSH_SPEED,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -77,6 +79,7 @@ import { Police, POLICE_LOOKS } from './police';
 import { Marine } from './marine';
 import { Economy } from './economy';
 import { Marina } from './marina';
+import { Showroom } from './showroom';
 import { ReefTreasure } from './treasure';
 import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
@@ -119,6 +122,8 @@ export class Room {
   readonly helis: PoliceHelis;
   /** The East Quay marina's dockmaster and the boats' moorings. */
   readonly marina: Marina;
+  /** The casino terrace's turntable supercars, put back once stolen and left. */
+  readonly showroom: Showroom;
   /** Treasure on the East Quay reef. */
   readonly treasure: ReefTreasure;
   readonly peds: Pedestrians;
@@ -171,7 +176,7 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode } = {}) {
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
     this.props = new Props(this.sim);
@@ -179,6 +184,8 @@ export class Room {
     if (options.carAt) this.sim.parkVehicle(options.carAt);
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0, options.police ? BEAT_SHARE : 0);
     this.peds.populate();
+    // A civilian at a fixed post (end-to-end tests that need someone who stays put to shoot).
+    if (options.pedAt) this.peds.post(options.pedAt.x, options.pedAt.z, options.pedAt.yaw, 0);
     this.mode = options.mode ?? 'free';
     // Zombie Survival starts everyone at the plaza its waves were laid out around.
     this.spawn = options.spawn ?? (this.mode === 'zombies' ? { x: ZOMBIE_ZONE.x, z: ZOMBIE_ZONE.z, yaw: 0 } : undefined);
@@ -226,7 +233,9 @@ export class Room {
       const hard = carHitSeverity(closing, carSpec(other).mass, carSpec(v).mass);
       // The car that was hit dents where it was struck (the hitter dents through its own crash hook).
       if (hard > DENT_SPEED && !isBoat(other)) dentVehicle(other, nx, nz, (hard - DENT_SPEED) * DENT_PER_MS);
-      if (hard > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (hard - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver);
+      if (hard > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (hard - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver, 'crash');
+      // A tank driving into a car rolls up onto it: the roof caves in flat and it's done for.
+      if (isTank(v) && !isTank(other) && !isBoat(other) && !other.wrecked && closing > TANK_CRUSH_SPEED) this.combat.crush(other, this.tick, v.driver);
       // Police cruisers keep driving through contact (ramming is the point); roadblock cars get shunted.
       if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED && (!other.police || this.pursuit.isRoadblock(other.id))) other.ai = false;
     };
@@ -235,7 +244,7 @@ export class Room {
       const prop = this.sim.props.props[id]!;
       const damage = knockDamage(prop.kind, incoming);
       if (damage <= 0) return;
-      this.combat.damageVehicle(v.id, damage, this.tick);
+      this.combat.damageVehicle(v.id, damage, this.tick, 0, 'crash');
       // And a visible dent where it hit (shared/dents.ts), about a 10 m/s wall hit's for a lamp at speed.
       if (!isBoat(v)) dentVehicle(v, prop.x - v.x, prop.z - v.z, damage * KNOCK_DENT_PER_DAMAGE);
     };
@@ -300,6 +309,7 @@ export class Room {
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
       spill: (x, y, z, cash, tick) => this.economy.drop(x, y, z, cash, tick),
     });
+    this.showroom = new Showroom(this.sim);
     this.marina = new Marina(this.sim, {
       post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
       isAlive: (id) => this.peds.isAlive(id),
@@ -524,6 +534,7 @@ export class Room {
     this.props.step(this.tick);
     this.gear.step();
     this.marina.step(this.tick);
+    this.showroom.step(this.tick);
     this.treasure.step(this.tick);
     this.breakFallenGlass();
   }
@@ -720,6 +731,7 @@ export class Room {
       ...(v.dents ? { dents: v.dents } : {}),
       ...(v.flats ? { flats: v.flats } : {}),
       ...(v.vy !== undefined ? { vy: v.vy } : {}),
+      ...(isTank(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
     }));
   }
 }
