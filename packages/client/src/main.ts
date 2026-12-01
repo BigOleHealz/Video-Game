@@ -37,6 +37,7 @@ import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
 import { CellStreamer } from './streaming';
 import { deferShaderBuilds } from './deferred-builds';
+import { PointLightPool } from './light-pool';
 import { FuelView } from './fuel-view';
 import { pedFloor } from './ped-height';
 import { DiveView, divePose, divePrompt } from './dive-view';
@@ -55,7 +56,7 @@ import { EstateGroundsView } from './estate-grounds';
 import { LanternParkView } from './lantern-park';
 import { Hud, type FlightView } from './hud';
 import { CasinoUi } from './casino-ui';
-import { CasinoRoom } from './casino-room';
+import { CASINO_ROOM_FILL, CasinoRoom } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
 import { EstateHousesView } from './estate-houses';
 import { PalazzoMareView } from './palazzo-mare-view';
@@ -345,6 +346,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const lamps = new StreetLights(streetLamps(layout), profile.streetLights, profile.shadowsSoft, CLUB_LAMPS);
   lamps.group.name = 'street-lamps';
   world.scene.add(lamps.group);
+  // Point lights come and go (interiors, light bars, flashes); the scene only ever holds this fixed set (light-pool.ts).
+  const pointLights = new PointLightPool(renderer, world.scene, camera, profile.pointLights);
   /** Low: meshes a few pixels across aren't drawn (see small-cull.ts). */
   const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize);
   const frame = createFrame(renderer, world.scene, camera, profile);
@@ -1554,12 +1557,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         if (!casinoRoom) {
           casinoRoom = new CasinoRoom(profile.tier !== 'low', haveAssets ? assets : null, profile.kitTextureSize);
           world.scene.add(casinoRoom.group);
+          world.setIndoorFill(CASINO_ROOM_FILL);
           world.setIndoors(true);
           // Nothing outside the room can be seen from in it: pull the far plane in so the city isn't drawn behind the walls.
           camera.far = 80;
           camera.updateProjectionMatrix();
           void interiorLight.load('music-hall').then((env) => {
-            if (casinoRoom && env) world.setInteriorEnvironment(env, 0.55);
+            if (casinoRoom && env) casinoRoom.setEnvironment(env, 0.55);
           });
         }
         casinoRoom.showTable(state);
@@ -1567,7 +1571,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         casinoRoom.dispose();
         casinoRoom = null;
         world.setIndoors(false);
-        world.setInteriorEnvironment(null);
+        world.setIndoorFill(null);
         camera.far = profile.drawDistance * 4;
         camera.updateProjectionMatrix();
       }
@@ -2132,6 +2136,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Tests and screenshots: hold every drawbridge open in this client's drawing and physics (the server's schedule aside). */
     openBridges: false,
     /** Shader builds moved off the frame that first drew them: still pending, and the last ones' materials and costs. */
+    /** The fixed light pool: the point lights holding a slot this frame, and every point light it met (by name or parent's name). */
+    get lightPool() {
+      const name = (l: THREE.Object3D): string => l.name || l.parent?.name || '';
+      return { lit: pointLights.lit.map(name), seen: [...pointLights.seen].map(name) };
+    },
+    /** Times the world scene's light set changed mid-game (each rebuilt every lit shader in view); should stay 0. */
+    get lightKeyChanges() { return pointLights.keyChanges; },
     get shaderBuilds() { return { pending: shaderBuilds.pending, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
     fixedDt: null as number | null,
@@ -3449,6 +3460,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     frame.setNight(world.night);
     lamps.update(target);
+    pointLights.update(camera, frameDt);
     diveView.update(camera.position);
     smallCull.update(camera);
     render();
@@ -3568,6 +3580,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     placeholder.dispose();
     for (const d of disposers) d();
     lamps.dispose();
+    pointLights.dispose();
     destructionView.dispose();
     glassView.dispose();
     frame.dispose();
