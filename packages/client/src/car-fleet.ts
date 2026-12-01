@@ -720,8 +720,8 @@ export class CarFleet {
       this.q.setFromEuler(this.e.set(tilt?.pitch ?? 0, car.yaw, tilt?.roll ?? 0, 'YXZ'));
       this.base.compose(this.p.set(car.x, car.y, car.z), this.q, this.one);
       this.bodyMatrix(car, this.m);
-      // Off its wheels (thrown over by a blast) the wheels go round with the body; on them they stay on the road.
-      if (offWheels({ pitch: car.pitch ?? 0, roll: car.roll ?? 0 })) this.base.copy(this.m);
+      // In the air or off its wheels (thrown over by a blast) the wheels go round with the body; on them they stay on the road.
+      if (car.vy !== undefined || offWheels({ pitch: car.pitch ?? 0, roll: car.roll ?? 0 })) this.base.copy(this.m);
       const turns = this.roll(car, dt);
       const paint = car.police ? POLICE_PAINT : this.style.repaint ? paintFor(car.id) : ORIGINAL;
       const d = car.dents;

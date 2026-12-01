@@ -3,6 +3,7 @@ import { aircraftSpec, gearUp, hoverSet, isHelicopter, nozzle, power, VehicleMod
 import type { AssetLibrary } from './assets';
 import { gearPhase, labelTriangles, type BoxCut, type RotorCut } from './airframe-cut';
 import { toFloat } from './heli-view';
+import { JetExhaust, type Exhaust } from './jet-exhaust';
 
 /** How to cut and animate one airframe. Positions are the built model's metres: nose on -Z, wheels at y = 0. */
 interface Airframe {
@@ -78,8 +79,10 @@ const MAIN_GEAR_PIVOT_PITCH = 0.25;
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 /** Seconds the F-35's gear takes to fold away (or come down). */
 const GEAR_TIME = 1.6;
-/** The F-35's exhaust: where the nozzle is (built-model metres) and the flame's length at full power. */
-const NOZZLE = { y: 2.05, z: 7.6, length: 5.5, radius: 0.55 };
+/** The F-35's exhaust: where the nozzle's exit is (built-model metres) and its radius. */
+const NOZZLE = { y: 2.05, z: 7.6, radius: 0.55 };
+/** How far the F-35B's swivelling nozzle turns down for the hover (rad): a little past straight down, as the real one. */
+const NOZZLE_DOWN = (95 * Math.PI) / 180;
 /** Rotor wash reaches the ground from up to this height over it (m). */
 const WASH_HEIGHT = 22;
 /** A wreck's colours at this share (burnt), and its rotor blades at this share of their length (snapped). */
@@ -87,7 +90,7 @@ const CHAR_SHADE = 0.16;
 const ROTOR_STUB = 0.24;
 
 /** One aircraft as drawn this frame: the snapshot's pose (or the predicted one for our own). */
-export type AircraftPose = Pick<VehicleSnapshot, 'id' | 'model' | 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll' | 'steer' | 'shift' | 'siren' | 'wrecked' | 'health'> & { vy?: number | undefined };
+export type AircraftPose = Pick<VehicleSnapshot, 'id' | 'model' | 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll' | 'steer' | 'shift' | 'siren' | 'wrecked' | 'health'> & { vy?: number | undefined; driver?: number | undefined };
 
 interface Built {
   /** Per part (0 body, then rotors, then each gear box, then each door): merged geometry per material. */
@@ -102,7 +105,7 @@ interface Drawn {
   rotors: { group: THREE.Group; axis: 'x' | 'y' | 'z'; rev: number; disc: THREE.Mesh | null }[];
   gear: THREE.Group[];
   doors: { group: THREE.Group; door: Door }[];
-  flame: THREE.Mesh | null;
+  exhaust: Exhaust | null;
   body: THREE.Mesh[];
   spin: number[];
   /** 0 gear down .. 1 stowed, eased toward the snapshot's state. */
@@ -114,7 +117,7 @@ interface Drawn {
 /**
  * The military aircraft: the Apache, the Black Hawk and the F-35B, each a model with its rotors (or the jet's gear)
  * cut out at load time and animated from the snapshot: rotors spin with the rotor rpm, the F-35's gear folds away
- * with the gear flag, and its exhaust burns with the throttle (pointing down in the hover).
+ * with the gear flag, and its exhaust (jet-exhaust.ts) burns with the throttle, turning down with the nozzle for the hover.
  */
 export class AircraftView {
   readonly group = new THREE.Group();
@@ -124,8 +127,7 @@ export class AircraftView {
   private placeholderGeo = new THREE.BoxGeometry(3, 2.6, 14).translate(0, 1.9, 0);
   private discGeo = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
   private discMat = new THREE.MeshBasicMaterial({ color: 0x15171a, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
-  private flameGeo = new THREE.ConeGeometry(1, 1, 16, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
-  private flameMat = new THREE.MeshBasicMaterial({ color: 0xffa24d, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false });
+  private exhaust: JetExhaust;
   /** Burnt copies of the models' materials, shared by every wreck of that model. */
   private charred = new Map<THREE.Material, THREE.Material>();
   private e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -138,8 +140,11 @@ export class AircraftView {
     private assets: AssetLibrary | null,
     private placeholderMaterial: THREE.Material,
     private lod = 0,
+    /** Heat shimmer behind the jet's nozzle (tiers that already copy the frame for the water's refraction). */
+    shimmer = false,
   ) {
     this.group.name = 'aircraft';
+    this.exhaust = new JetExhaust(NOZZLE.radius, shimmer);
   }
 
   /** Aircraft drawn (for tests). */
@@ -207,14 +212,12 @@ export class AircraftView {
         group.scale.y = 1 - (1 - (door.squash ?? 1)) * phase.doors;
         group.position.y = door.hinge[1] - (door.drop ?? 0) * phase.doors;
       }
-      if (d.flame) {
-        const thrust = p.wrecked || p.health <= 0 ? 0 : power(p);
-        const down = hoverSet(p) ? 1 : nozzle(p);
-        d.flame.visible = thrust > 0.15;
-        // Aft along +Z, swivelling down toward -Y as the nozzle turns for the hover.
-        d.flame.rotation.x = (down * Math.PI) / 2;
-        const len = NOZZLE.length * (0.35 + thrust * 0.65);
-        d.flame.scale.set(NOZZLE.radius, NOZZLE.radius, len);
+      if (d.exhaust) {
+        // Running with a pilot aboard (idle shows only shimmer) or with the throttle open; a wreck's is out.
+        const running = !p.wrecked && p.health > 0 && (power(p) > 0 || !!p.driver);
+        // Aft along +Z, swivelling down toward -Y as the nozzle turns for the hover (its real position, not where it's headed).
+        const down = nozzle(p);
+        this.exhaust.set(d.exhaust, power(p), down, running, down * NOZZLE_DOWN);
       }
       // A wreck: burnt black all over (its own detail still showing), the blades snapped off short at the hub.
       const charred = !!p.wrecked;
@@ -237,7 +240,7 @@ export class AircraftView {
   private create(id: number, model: number): Drawn {
     const root = new THREE.Group();
     root.name = `aircraft-${id}`;
-    const d: Drawn = { root, model, rotors: [], gear: [], doors: [], flame: null, body: [], spin: [], stow: 0, built: false, charred: false };
+    const d: Drawn = { root, model, rotors: [], gear: [], doors: [], exhaust: null, body: [], spin: [], stow: 0, built: false, charred: false };
     if (!this.assets?.has(AIRFRAMES[model]!.asset)) {
       const box = new THREE.Mesh(this.placeholderGeo, this.placeholderMaterial);
       box.position.y = -aircraftSpec({ model }).centre;
@@ -295,12 +298,10 @@ export class AircraftView {
       d.doors.push({ group, door });
     }
     if (d.model === VehicleModel.F35B) {
-      const flame = new THREE.Mesh(this.flameGeo, this.flameMat);
-      flame.position.set(0, NOZZLE.y, NOZZLE.z);
-      flame.visible = false;
-      flame.frustumCulled = false;
-      fit.add(flame);
-      d.flame = flame;
+      const exhaust = this.exhaust.create(d.root.id);
+      exhaust.group.position.set(0, NOZZLE.y, NOZZLE.z);
+      fit.add(exhaust.group);
+      d.exhaust = exhaust;
     }
     d.root.add(fit);
     d.built = true;
@@ -308,12 +309,12 @@ export class AircraftView {
 
   /**
    * Burns an aircraft's look on (or puts it back): every mesh's material swapped for a blackened copy, and the rotor
-   * blades cut to stubs. The rotor discs and the jet's flame are left alone (they hide on their own once it's dead).
+   * blades cut to stubs. The rotor discs and the jet's exhaust are left alone (they hide on their own once it's dead).
    */
   private char(d: Drawn, on: boolean): void {
     d.root.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || mesh === d.flame || d.rotors.some((r) => r.disc === mesh)) return;
+      if (!mesh.isMesh || (d.exhaust && mesh.parent === d.exhaust.group) || d.rotors.some((r) => r.disc === mesh)) return;
       const base = (mesh.userData.base ??= mesh.material) as THREE.Material;
       mesh.material = on ? this.burnt(base) : base;
     });
@@ -407,8 +408,7 @@ export class AircraftView {
     this.placeholderGeo.dispose();
     this.discGeo.dispose();
     this.discMat.dispose();
-    this.flameGeo.dispose();
-    this.flameMat.dispose();
+    this.exhaust.dispose();
     for (const m of this.charred.values()) m.dispose();
     this.charred.clear();
     for (const g of this.glass.values()) g.dispose();
