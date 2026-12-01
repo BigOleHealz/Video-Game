@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AIRCRAFT_ID_BASE, Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, RocketKind, type InputCommand } from '@game/shared';
+import { AIRCRAFT_ID_BASE, Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, LOCK_TICKS, RocketKind, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -111,5 +111,65 @@ describe('aircraft in a room', () => {
       // West, along its nose (yaw π/2 faces -X).
       expect(Math.atan2(-dx, -dz)).toBeCloseTo(v.yaw, 1);
     }
+  });
+
+  /**
+   * The jet with the Apache pinned 40 m up well off to its left front, then (once `flee()` is called) flying away
+   * across the jet's line of fire at 40 m/s: the aim's yaw and pitch on where it first was.
+   */
+  function airTarget() {
+    const sc = scene(JET);
+    sc.board();
+    const heli = sc.room.sim.vehicles.get(APACHE)!;
+    const at = { x: sc.v.x - 250, y: 40, z: sc.v.z + 122 };
+    let fleeing = false;
+    const pin = () => {
+      if (fleeing) at.z += 40 * (1 / 30);
+      // Heading +Z (yaw π) at 40 m/s once it flees, so the missile has a lead to take.
+      Object.assign(heli, { x: at.x, y: at.y, z: at.z, vy: 0, yaw: Math.PI, speed: fleeing ? 40 : 0, lateral: 0, pitch: 0, roll: 0 });
+    };
+    pin();
+    const ox = sc.v.x;
+    const oy = sc.v.y + aircraftSpec(sc.v).centre;
+    const oz = sc.v.z;
+    const cy = at.y + aircraftSpec(heli).centre;
+    const yaw = Math.atan2(-(at.x - ox), -(at.z - oz));
+    const pitch = Math.atan2(cy - oy, Math.hypot(at.x - ox, at.z - oz));
+    const hold = (buttons: number, ticks: number) => {
+      for (let i = 0; i < ticks; i++) {
+        pin();
+        sc.send({ yaw, pitch, buttons });
+      }
+    };
+    return { ...sc, heli, hold, flee: () => (fleeing = true) };
+  }
+
+  it("the F-35B's missile locks onto an aircraft held in the aim, chases it as it flees and brings it down", () => {
+    const { room, a, heli, hold, flee } = airTarget();
+    // Held on it long enough to lock, then fired as it breaks away.
+    hold(0, LOCK_TICKS + 2);
+    hold(Buttons.Aim, 1);
+    flee();
+    const missile = room.combat.rocketList().find((r) => r.shooter === a.id)!;
+    expect(missile.kind).toBe(RocketKind.Missile);
+    expect(missile.target).toBe(APACHE);
+    hold(0, 60);
+    expect(room.combat.rocketList().some((r) => r.shooter === a.id)).toBe(false);
+    expect(heli.health ?? VEHICLE_HEALTH).toBeLessThan(VEHICLE_HEALTH / 2);
+  });
+
+  it('fired before the lock is made, the missile flies straight to where it was aimed and misses the fleeing aircraft', () => {
+    const { room, a, heli, hold, flee } = airTarget();
+    hold(0, LOCK_TICKS - 8);
+    hold(Buttons.Aim, 1);
+    flee();
+    const missile = room.combat.rocketList().find((r) => r.shooter === a.id)!;
+    expect(missile.target).toBeUndefined();
+    const dir = [missile.dx, missile.dy, missile.dz];
+    hold(0, 10);
+    const still = room.combat.rocketList().find((r) => r.id === missile.id)!;
+    expect([still.dx, still.dy, still.dz]).toEqual(dir);
+    hold(0, 60);
+    expect(heli.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
   });
 });
