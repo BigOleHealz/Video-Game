@@ -624,6 +624,51 @@ export class PhysicsWorld {
   }
 
   /**
+   * Puts a box anywhere in 3D with a full attitude (an aircraft in the air): `q` from attitudeQuat. Bullets, rockets
+   * and cars meet it where it is drawn. Ground boxes go back on the ground with placeBox.
+   */
+  placeBoxAt(id: number, x: number, y: number, z: number, q: { x: number; y: number; z: number; w: number }): void {
+    const box = this.boxes.get(id);
+    if (!box) return;
+    box.collider.setTranslation({ x, y, z });
+    box.collider.setRotation(q);
+    this.dirty = true;
+  }
+
+  /**
+   * Sweeps a box of `half` extents from (x, y, z) by (dx, dy, dz) in 3D, turned by `q`: what an aircraft flies into.
+   * It meets the static world (not the ground's own slabs: aircraft land on the floor below them) and vehicles other
+   * than `skip`, never people. Returns the fraction of the move to the hit and the hit's normal (facing back at the
+   * box), or null for a clear move.
+   */
+  sweepAir(skip: number, half: { x: number; y: number; z: number }, x: number, y: number, z: number, q: { x: number; y: number; z: number; w: number }, dx: number, dy: number, dz: number): { fraction: number; nx: number; ny: number; nz: number; vehicle?: number; chunk?: number } | null {
+    this.flush();
+    const own = this.boxes.get(skip)?.collider;
+    const shape = new RAPIER.Cuboid(half.x, half.y, half.z);
+    const hit = this.world.castShape({ x, y, z }, q, { x: dx, y: dy, z: dz }, shape, 0.01, 1, false, undefined, undefined, own, undefined, (other) => this.airSolid(other, own));
+    if (!hit) return null;
+    const n = hit.normal1;
+    const length = Math.hypot(n.x, n.y, n.z) || 1;
+    const out: { fraction: number; nx: number; ny: number; nz: number; vehicle?: number; chunk?: number } = { fraction: Math.max(0, hit.time_of_impact), nx: n.x / length, ny: n.y / length, nz: n.z / length };
+    const vehicle = this.boxByHandle.get(hit.collider.handle);
+    if (vehicle !== undefined) out.vehicle = vehicle;
+    const chunk = this.chunkByHandle.get(hit.collider.handle);
+    if (chunk !== undefined) out.chunk = chunk;
+    return out;
+  }
+
+  /** Whether a box of `half` extents at (x, y, z) turned by `q` overlaps the static world or a vehicle other than `skip` (a rotor disc in a wall). */
+  airBlocked(skip: number, half: { x: number; y: number; z: number }, x: number, y: number, z: number, q: { x: number; y: number; z: number; w: number }): boolean {
+    this.flush();
+    const own = this.boxes.get(skip)?.collider;
+    return this.world.intersectionWithShape({ x, y, z }, q, new RAPIER.Cuboid(half.x, half.y, half.z), undefined, undefined, own, undefined, (other) => this.airSolid(other, own)) !== null;
+  }
+
+  private airSolid(other: RAPIER.Collider, own: RAPIER.Collider | undefined): boolean {
+    return other.handle !== own?.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && !this.vehicleWalls.has(other.handle) && !this.bayWalls.has(other.handle) && !this.rails.has(other.handle) && !this.poolFloors.has(other.handle);
+  }
+
+  /**
    * Sweeps a vehicle box by `dx, dz`. Hits only the static world and other
    * vehicles, never characters (running people over is gameplay, not collision).
    */
@@ -743,10 +788,13 @@ export class PhysicsWorld {
    * The first static thing (ground, building, wall chunk, rubble or vehicle) along a unit ray,
    * ignoring characters. Bullets use it to stop at walls; players are traced separately.
    */
-  /** `skip`: a vehicle the ray passes through (the shooter's own, fired from inside it). */
-  raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, skip?: number): RayHit | null {
+  /**
+   * `skip`: a vehicle the ray passes through (the shooter's own, fired from inside it). `air`: a ray from an aircraft,
+   * which the bay's invisible edge walls don't stop (they are there for boats and swimmers).
+   */
+  raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, skip?: number, air = false): RayHit | null {
     this.flush();
-    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && (skip === undefined || this.boxByHandle.get(c.handle) !== skip));
+    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !(air && this.bayWalls.has(c.handle)) && (skip === undefined || this.boxByHandle.get(c.handle) !== skip));
     if (!hit) return null;
     const chunk = this.chunkByHandle.get(hit.collider.handle);
     if (chunk !== undefined) return { t: hit.timeOfImpact, chunk };

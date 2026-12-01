@@ -22,9 +22,10 @@ export const ROCKET_START = 0.7;
 export const ROCKET_HIT_RADIUS = BODY_RADIUS + 0.1;
 
 /**
- * What flew: an RPG rocket or a tank's main-gun shell (tank.ts). Aircraft weapons take 2 and up. One byte on the wire.
+ * What flew: an RPG rocket, a tank's main-gun shell (tank.ts), the Apache's Hydra rockets or the F-35's missiles
+ * (aircraft.ts; unguided, fired along the nose). One byte on the wire.
  */
-export const RocketKind = { Rpg: 0, Shell: 1 } as const;
+export const RocketKind = { Rpg: 0, Shell: 1, Hydra: 2, Missile: 3 } as const;
 /** A tank shell's speed (m/s): far quicker than a rocket (a real one does 1,700), slow enough to see the tracer go. */
 export const SHELL_SPEED = 160;
 /** A shell that meets nothing bursts in the air after this long (600 m). */
@@ -43,11 +44,21 @@ export interface Rocket {
   tick: number;
   /** RocketKind; left out for an RPG rocket. */
   kind?: number;
+  /** Server only: the aircraft it was fired from, which its path doesn't meet. */
+  vehicle?: number;
 }
 
 /** A rocket's speed (m/s) and how many ticks it flies before it bursts in the air. */
-export const rocketSpeed = (r: Pick<Rocket, 'kind'>): number => (r.kind === RocketKind.Shell ? SHELL_SPEED : ROCKET_SPEED);
-export const rocketLife = (r: Pick<Rocket, 'kind'>): number => (r.kind === RocketKind.Shell ? SHELL_LIFE_TICKS : ROCKET_LIFE_TICKS);
+/** Each kind's speed (m/s) and life in ticks, by RocketKind. Aircraft rockets outrun the aircraft. */
+const KINDS: readonly { speed: number; life: number }[] = [
+  { speed: ROCKET_SPEED, life: ROCKET_LIFE_TICKS },
+  { speed: SHELL_SPEED, life: SHELL_LIFE_TICKS },
+  { speed: 160, life: Math.round(700 / 160 / TICK_DT) },
+  { speed: 260, life: Math.round(1000 / 260 / TICK_DT) },
+];
+const kindOf = (r: Pick<Rocket, 'kind'>) => KINDS[r.kind ?? 0] ?? KINDS[0]!;
+export const rocketSpeed = (r: Pick<Rocket, 'kind'>): number => kindOf(r).speed;
+export const rocketLife = (r: Pick<Rocket, 'kind'>): number => kindOf(r).life;
 
 /** The unit direction for a view yaw and pitch (forward is -Z at yaw 0, as aimRay). */
 export function rocketDirection(yaw: number, pitch: number): { dx: number; dy: number; dz: number } {

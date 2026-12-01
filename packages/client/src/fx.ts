@@ -641,6 +641,34 @@ export class Effects {
     }
   }
 
+  /**
+   * Rotor wash (or a jet's downwash in the hover) under an aircraft: dust, or white spray over the bay, blown out
+   * from under it in a ring. `strength` 0..1 (the rotor's lift, fading with height); `id` keys the emission rate.
+   */
+  wash(id: number, x: number, ground: number, z: number, radius: number, strength: number, water: boolean, dt: number): void {
+    if (strength <= 0.02) {
+      this.emit.delete(-1000 - id);
+      return;
+    }
+    let acc = (this.emit.get(-1000 - id) ?? 0) + strength * 34 * this.detail * dt;
+    while (acc >= 1) {
+      acc -= 1;
+      const a = this.r() * Math.PI * 2;
+      const r0 = radius * (0.25 + this.r() * 0.45);
+      const out = 6 + strength * 10 + this.r() * 4;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: x + Math.cos(a) * r0, y: ground + 0.25, z: z + Math.sin(a) * r0,
+        vx: Math.cos(a) * out, vy: 0.4 + this.r() * (water ? 2.2 : 1.2), vz: Math.sin(a) * out,
+        life: 0.9 + this.r() * 0.9, s0: water ? 0.8 : 1.1, s1: water ? 2.6 : 3.6 + strength * 2, alpha: water ? 0.55 : 0.32 + strength * 0.2,
+        lift: water ? -2 : 0.15, drag: 1.4, spin: (this.r() - 0.5) * 1.5, floor: ground,
+      });
+      s.c0.set(water ? 0xf4f8fa : 0xb9ab92);
+      s.c1.set(water ? 0xdde8ee : 0xcfc5b2);
+    }
+    this.emit.set(-1000 - id, acc);
+  }
+
   /** Per frame for every visible car: tyre smoke in a burnout or slide, engine smoke when hurt, flames when burning, a smouldering wreck, and the sea. */
   car(c: CarState, dt: number): void {
     const wheels = wheelEffects(c);
