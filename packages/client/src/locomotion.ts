@@ -343,10 +343,22 @@ export const CROUCH_WALKS = ['crouchWalk', 'crouchBack', 'crouchLeft', 'crouchRi
 /** Easing onto the belly and back up (s, the time constant): about the sim's PRONE_DOWN_TICKS all told. */
 export const PRONE_FADE = 0.18;
 /**
- * How far the crawl clips hold the pelvis over where a body lying on the ground has it (m): the retargeted crawl keeps a
- * standing pelvis height, so the body is lowered by this while prone.
+ * Gives a lying-down idle clip the body height of its moving clip. The crawl idles (the player's and the infected's) come
+ * out of the rig with no track for the root bone's position, so on their own they hold the pelvis at its standing bind
+ * height, about 0.75 m off the ground; the crawls carry it down at the belly. Each position track the idle lacks gets
+ * the moving clip's average, held still. Done once per clip (the clips are shared between bodies), and returns it.
  */
-export const PRONE_DROP = 0.75;
+export function groundIdleClip(idle: THREE.AnimationClip, moving: THREE.AnimationClip): THREE.AnimationClip {
+  const have = new Set(idle.tracks.map((t) => t.name));
+  for (const track of moving.tracks) {
+    if (!track.name.endsWith('.position') || have.has(track.name)) continue;
+    const n = track.times.length;
+    const mean = [0, 0, 0];
+    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) mean[k]! += track.values[i * 3 + k]! / n;
+    idle.tracks.push(new THREE.VectorKeyframeTrack(track.name, [0], mean));
+  }
+  return idle;
+}
 /** Speed (m/s) at which a low body is fully into its moving clip rather than its idle. */
 const LOW_MOVING = 0.4;
 /** The fastest and slowest a low body's moving clip plays against its own pace, so the feet and hands keep up. */
@@ -516,7 +528,7 @@ export class Locomotion {
     }
     const crawl = clips.get('crawl');
     const crawlIdle = clips.get('crawlIdle');
-    if (!this.crawlClips && crawl && crawlIdle) this.crawlClips = { moving: play(crawl), idle: play(crawlIdle), groundSpeed: info.crawl?.groundSpeed || 0.25 };
+    if (!this.crawlClips && crawl && crawlIdle) this.crawlClips = { moving: play(crawl), idle: play(groundIdleClip(crawlIdle, crawl)), groundSpeed: info.crawl?.groundSpeed || 0.25 };
   }
 
   /** True once the stance clips are in. */
@@ -574,8 +586,6 @@ export class Locomotion {
   }
 
   private clipSet: Map<string, THREE.AnimationClip>;
-  /** The avatar's model, lowered onto the ground while prone. */
-  private readonly model: THREE.Object3D;
 
   constructor(
     root: THREE.Object3D,
@@ -583,7 +593,6 @@ export class Locomotion {
     private info: Record<(typeof GAITS)[number], ClipInfo>,
   ) {
     this.mixer = new THREE.AnimationMixer(root);
-    this.model = root;
     const action = (name: string): THREE.AnimationAction => {
       const clip = clips.get(name);
       if (!clip) throw new Error(`animation clip ${name} is missing`);
@@ -952,8 +961,6 @@ export class Locomotion {
       this.swim.timeScale = Math.max(0.6, Math.min(1.8, this.speed / SWIM_CLIP_SPEED));
     }
     this.mixer.update(this.rise && this.rising >= 0 ? 0 : dt);
-    // Down onto the ground with the crawl (only once there are crawl clips to lower).
-    if (this.crawlClips) this.model.position.y = -PRONE_DROP * prone;
   }
 
   /** Forget the last position, e.g. after the avatar was hidden in a car. */

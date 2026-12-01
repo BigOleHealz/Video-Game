@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
 import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infected';
-import { GAITS, Locomotion, type HoopPose } from './locomotion';
+import { GAITS, groundIdleClip, Locomotion, type HoopPose } from './locomotion';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
 import { setCasting, ViewShadowTest } from './shadow-casters';
@@ -90,6 +90,8 @@ export class PedestrianView {
   lift?: (id: number, at: { x: number; z: number }) => { x: number; y: number; z: number } | null;
   private hoopsSets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
   ragdolls?: Ragdolls;
+  /** Full gore: a crawling zombie has really lost its legs below the knee (stumps and all). */
+  legless = false;
 
   constructor(
     private assets: AssetLibrary | null,
@@ -205,7 +207,7 @@ export class PedestrianView {
       if (!set || !inf || this.views.get(id) !== view) return;
       const mixer = new THREE.AnimationMixer(model);
       const moving = mixer.clipAction(set.get('crawl')!);
-      const idle = mixer.clipAction(set.get('crawlIdle')!);
+      const idle = mixer.clipAction(groundIdleClip(set.get('crawlIdle')!, set.get('crawl')!));
       inf.crawl = { mixer, moving, idle };
     });
   }
@@ -292,6 +294,10 @@ export class PedestrianView {
       const mode = this.ragdolls
         ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick }, dt, () => view.loco?.getUp() ?? null)
         : p.health <= 0 ? 'limp' : 'anim';
+      if (this.legless && p.crawl) {
+        this.ragdolls?.sever(key, 'Lcalf', true);
+        this.ragdolls?.sever(key, 'Rcalf', true);
+      }
       if (mode === 'limp') {
         if (!this.ragdolls) {
           // No ragdolls: lie on the back, pivoting about the feet.
@@ -352,7 +358,7 @@ export class PedestrianView {
  * animation frames: under a software GPU one frame can take seconds. A hidden tab draws
  * nothing, so this waits until it is shown.
  */
-function framesDrawn(renderer: THREE.WebGPURenderer, n: number): Promise<void> {
+export function framesDrawn(renderer: THREE.WebGPURenderer, n: number): Promise<void> {
   const until = renderer.info.frame + n;
   return new Promise((resolve) => {
     const check = (): void => { if (renderer.info.frame >= until) resolve(); else requestAnimationFrame(check); };

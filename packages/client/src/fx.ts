@@ -315,6 +315,43 @@ export class Effects {
     }
   }
 
+  /**
+   * Blood pumping from a stump (an arterial spurt) along (dx, dy, dz) (unit): a narrow jet of drops that arcs down to
+   * `floor`. `amount` 1 is a strong beat; it weakens as they bleed out.
+   */
+  gush(x: number, y: number, z: number, dx: number, dy: number, dz: number, amount = 1, floor = y - 1.3): void {
+    for (let i = 0, n = this.count(7 * amount); i < n; i++) {
+      const speed = (1.6 + this.r() * 2.2) * Math.sqrt(amount);
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y, z, vx: dx * speed + (this.r() - 0.5) * 0.5, vy: dy * speed + (this.r() - 0.2) * 0.6, vz: dz * speed + (this.r() - 0.5) * 0.5, life: 0.45 + this.r() * 0.4, s0: 0.03 + this.r() * 0.04, s1: 0.07 + this.r() * 0.08, alpha: 0.97, lift: -9.8, drag: 0.8, spin: 0, floor });
+      s.c0.set(i % 3 ? 0x5e0407 : 0x7a0609);
+      s.c1.set(0x350204);
+    }
+  }
+
+  /**
+   * A head blown apart: a wide burst of drops thrown on along the shot (dx, dz, unit) and up, and a red mist that
+   * hangs a moment and drifts down. The bone and brain chunks are the dismemberment system's.
+   */
+  burst(x: number, y: number, z: number, dx: number, dz: number, amount = 1, floor = y - 1.7): void {
+    for (let i = 0, n = this.count(46 * amount); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const spread = 1 + this.r() * 3.2;
+      const on = 1.5 + this.r() * 5.5;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y, z, vx: dx * on + Math.cos(a) * spread, vy: 0.6 + this.r() * 3.8, vz: dz * on + Math.sin(a) * spread, life: 0.5 + this.r() * 0.6, s0: 0.04 + this.r() * 0.06, s1: 0.1 + this.r() * 0.16, alpha: 0.97, lift: -9.8, drag: 1.1, spin: 0, floor });
+      s.c0.set(i % 4 ? 0x5e0407 : 0x7e0a0c);
+      s.c1.set(0x320204);
+    }
+    for (let i = 0, n = this.count(12 * amount); i < n; i++) {
+      const s = this.smoke.spawn();
+      const k = this.r();
+      Object.assign(s, { x: x + dx * 0.25 * k, y: y + (this.r() - 0.4) * 0.2, z: z + dz * 0.25 * k, vx: dx * (0.8 + this.r() * 1.6) + (this.r() - 0.5), vy: (this.r() - 0.2) * 0.8, vz: dz * (0.8 + this.r() * 1.6) + (this.r() - 0.5), life: 0.9 + this.r() * 0.9, s0: 0.2, s1: 0.8 + this.r() * 0.7, alpha: 0.6, lift: -0.8, drag: 2.4, spin: (this.r() - 0.5) * 2, floor });
+      s.c0.set(i % 3 ? 0x7a0a0c : 0x8a3a38);
+      s.c1.set(0x4a1210);
+    }
+  }
+
   /** A bird hit in the air: a small red mist that drops and thins out in a second (the feathers are the birds' own). */
   spatter(x: number, y: number, z: number): void {
     for (let i = 0, n = this.count(6); i < n; i++) {
