@@ -49,7 +49,7 @@ export interface GameServerOptions {
   /** Where players appear, instead of the layout's spawn (an e2e server that starts everyone on the basketball court). */
   spawn?: { x: number; z: number; yaw: number } | undefined;
   /** One more parked car, here (an e2e server that needs a car where the layout has none). */
-  carAt?: { x: number; z: number; yaw: number } | undefined;
+  carAt?: { x: number; z: number; yaw: number; driver?: number; police?: boolean } | undefined;
   /** Where guns come from (shared combat.ts). Testing, the default, starts everyone armed; street starts them with a bat. */
   armory?: Armory | undefined;
   /** Directory holding the built client. When set, the server also serves the page and assets. */

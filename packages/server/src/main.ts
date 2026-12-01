@@ -19,9 +19,9 @@ const startingHeat = Number(process.env.STARTING_HEAT ?? 0) || 0;
 const policeOn = process.env.POLICE_ON ? process.env.POLICE_ON === '1' : startingHeat > 0;
 // SPAWN=x,z[,yaw] starts players somewhere else (an e2e server that begins on the basketball court).
 const [sx, sz, syaw] = (process.env.SPAWN ?? '').split(',').map(Number);
-// CAR_AT=x,z,yaw parks one more car there (an e2e server that needs a car somewhere the layout has none).
-const [cx, cz, cyaw] = (process.env.CAR_AT ?? '').split(',').map(Number);
-const carAt = Number.isFinite(cx) && Number.isFinite(cz) && process.env.CAR_AT ? { x: cx!, z: cz!, yaw: Number.isFinite(cyaw) ? cyaw! : 0 } : undefined;
+// CAR_AT=x,z[,yaw[,driver[,police]]] parks a car there, with a traffic driver (1 + look) at the wheel if given, in police paint if police is 1.
+const [cx, cz, cyaw, cdriver, cpolice] = (process.env.CAR_AT ?? '').split(',').map(Number);
+const carAt = Number.isFinite(cx) && Number.isFinite(cz) && process.env.CAR_AT ? { x: cx!, z: cz!, yaw: Number.isFinite(cyaw) ? cyaw! : 0, ...(cdriver ? { driver: cdriver } : {}), ...(cpolice === 1 ? { police: true } : {}) } : undefined;
 const spawn = Number.isFinite(sx) && Number.isFinite(sz) && process.env.SPAWN ? { x: sx!, z: sz!, yaw: Number.isFinite(syaw) ? syaw! : 0 } : undefined;
 
 // ARMORY=street: everyone starts with a bat, guns are map pickups and police drops (the planned launch rule; off for now).

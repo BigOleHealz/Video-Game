@@ -155,3 +155,43 @@ export function fitToRoof(seatY: number, rise: number, roofY: number, floor = 0.
   if (rise <= 0) return 1;
   return Math.min(1, Math.max(floor, (roofY - HEADROOM - seatY) / rise));
 }
+
+/**
+ * Slumps a body posed by `seatBody` dead at the wheel: the trunk folds forward off the seatback onto the wheel, the head
+ * drops forward and rolls to one side (`side` +1 or -1), and the arms slide off the rim into the lap. Once only.
+ */
+export function slumpBody(model: THREE.Object3D, side = 1): void {
+  if (model.userData.slumped) return;
+  const get = (name: string): THREE.Object3D | undefined => model.getObjectByName(name) ?? model.getObjectByName(name.replace(/_/g, ' '));
+  const spine = get('Bip01_Spine');
+  const neck = get('Bip01_Neck');
+  const head = get('Bip01_Head');
+  if (!spine || !head) return;
+  const X = new THREE.Vector3(1, 0, 0);
+  const Z = new THREE.Vector3(0, 0, 1);
+  model.updateMatrixWorld(true);
+  turnBone(spine, X, -SLUMP_FORWARD);
+  turnBone(spine, Z, side * 0.12);
+  if (neck) turnBone(neck, X, -0.35);
+  turnBone(head, X, -0.55);
+  turnBone(head, Z, side * 0.45);
+  for (const s of ['L', 'R'] as const) {
+    const upper = get(`Bip01_${s}_UpperArm`);
+    const fore = get(`Bip01_${s}_Forearm`);
+    // Arms hang: the upper arm swings down off the wheel, the forearm drops to the thigh.
+    if (upper) turnBone(upper, X, 0.5);
+    if (fore) turnBone(fore, X, 0.4);
+  }
+  model.updateMatrixWorld(true);
+  model.userData.slumped = true;
+}
+
+/** How far the trunk folds forward when a driver slumps dead, rad (the seated recline is undone and then some). */
+const SLUMP_FORWARD = RECLINE + 0.35;
+
+/** Takes the head off a seated body (a killing headshot): the head bone scaled to nothing. */
+export function beheadBody(model: THREE.Object3D): void {
+  const head = model.getObjectByName('Bip01_Head') ?? model.getObjectByName('Bip01 Head');
+  if (head) head.scale.setScalar(0.001);
+  model.userData.headless = true;
+}

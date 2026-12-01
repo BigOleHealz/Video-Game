@@ -115,9 +115,8 @@ describe('shooting through car glass', () => {
     expect(room.sim.vehicles.get(1)!.glass ?? 0).toBe(0);
   });
 
-  it('kills a traffic driver at the wheel: slumped on the horn, the car left to roll, and the shooter wanted', () => {
-    const { room, a, shoot, head } = scene();
-    room.setPoliceEnabled?.(a.id, true);
+  it('kills a traffic driver at the wheel: slumped on the horn, the car left to roll', () => {
+    const { room, shoot, head } = scene();
     const v = room.sim.vehicles.get(1)!;
     v.occupant = 1 + 3;
     v.ai = true;

@@ -171,12 +171,17 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; driver?: number; police?: boolean }; armory?: Armory; drawbridges?: boolean; mode?: GameMode } = {}) {
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
     this.props = new Props(this.sim);
     this.sim.spawnVehicles();
-    if (options.carAt) this.sim.parkVehicle(options.carAt);
+    if (options.carAt) {
+      const v = this.sim.vehicles.get(this.sim.parkVehicle(options.carAt))!;
+      // Someone sat at its wheel (for screenshots and e2e of shooting through the glass): 1 + a street-cast look.
+      if (options.carAt.driver) v.occupant = options.carAt.driver;
+      if (options.carAt.police) v.police = true;
+    }
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0, options.police ? BEAT_SHARE : 0);
     this.peds.populate();
     this.mode = options.mode ?? 'free';

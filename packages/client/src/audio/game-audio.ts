@@ -504,6 +504,16 @@ export class GameAudio {
     }
   }
 
+  /**
+   * A car window hit: a round holing it is a sharp tick of glass; one going (a pane shattering) is the crunch of
+   * tempered glass falling in, smaller than a shopfront's.
+   */
+  carGlass(at: { x: number; y: number; z: number }, shattered: boolean): void {
+    if (!this.listener) return;
+    this.play('bullet-glass', at, PROFILES.impact, { level: shattered ? 0.8 : 0.65, rate: 1.1 });
+    if (shattered) this.play('plate-glass', at, PROFILES.impact, { level: 0.7, rate: 1.35 });
+  }
+
   /** Other players' shots and every explosion in a snapshot. */
   snapshot(snap: SnapshotAudio, selfId: number): void {
     const listener = this.listener;
