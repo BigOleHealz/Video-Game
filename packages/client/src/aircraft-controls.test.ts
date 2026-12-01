@@ -5,7 +5,7 @@ describe('aircraft control cards', () => {
   it('the Apache lists every key, including the gun and rockets, and both weapons', () => {
     const c = controlsFor('apache');
     const keys = c.rows.map((r) => r[0]);
-    expect(keys).toEqual(expect.arrayContaining(['W / S', 'A / D', 'Mouse', 'Space', 'C', 'LMB', 'RMB', 'E']));
+    expect(keys).toEqual(expect.arrayContaining(['W / S', 'A / D', 'Mouse', 'Space', 'Shift', 'LMB', 'RMB', 'E']));
     expect(c.weapons.map((w) => `${w.key} ${w.name}`)).toEqual(['LMB CHAIN GUN', 'RMB ROCKETS', 'X FLARES']);
   });
   it('the F-35B lists hover, gear, cannon, missile and the lock-on', () => {
