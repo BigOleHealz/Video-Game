@@ -158,11 +158,20 @@ export const BLAST_CHUNK_RADIUS = 3.2;
 /** A burning car caught in a blast goes up this many ticks later, so a row of cars ripples. */
 export const CHAIN_DELAY_TICKS = 8;
 
-/** Blasts shove cars: this much speed (m/s) away from the centre, and this much up, falling off to the edge of BLAST_RADIUS. */
-export const BLAST_CAR_PUSH = 9;
-export const BLAST_CAR_LIFT = 7;
-/** A car that blows up hops this fast (m/s up) off its wheels. */
-export const EXPLODE_HOP = 4.5;
+/**
+ * Blasts throw cars (server combat.ts shove): this much speed (m/s) away from the centre and this much up, at the
+ * centre, falling off to the edge of BLAST_RADIUS. A rocket beside a car rolls it over away from the blast and a few
+ * metres on; at the edge it only rocks.
+ */
+export const BLAST_CAR_PUSH = 11;
+export const BLAST_CAR_LIFT = 10;
+/** Share of the blast's lever on the body that turns the car (tumble.ts throwVehicle): a blast spreads over a side, it doesn't strike a point. */
+export const BLAST_CAR_TWIST = 0.32;
+/** A car's own tank going up throws it this fast (m/s up, and a third of it across), off the tank's corner. */
+export const EXPLODE_PUSH = 8;
+export const EXPLODE_TWIST = 0.3;
+/** A car left lying on its side or roof catches fire after this long (4 s). */
+export const FLIPPED_FIRE_TICKS = 120;
 /** Standing props (sunbeds, bins, lamps) within this share of BLAST_RADIUS are thrown over by a blast. */
 export const BLAST_PROP_FRACTION = 0.8;
 
