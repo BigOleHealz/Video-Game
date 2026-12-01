@@ -15,6 +15,11 @@ import {
   inVault,
   initPhysics,
   TELLER_PAYOUT,
+  DIAL_START,
+  DIAL_STEPS,
+  HOLDUP_ALARM_SECONDS,
+  VAULT_LOCK_SECONDS,
+  Weapon,
   VAULT_DOOR,
   VAULT_DOOR_SPOT,
   VAULT_LOOT,
@@ -274,7 +279,7 @@ describe('Bank', () => {
     expect(room.economy.drops.some((d) => d.cash === bar.value && Math.hypot(d.x - bar.reachX, d.z - bar.reachZ) < 0.5)).toBe(true);
   });
 
-  it('the time lock waits for an empty vault, then locks and reseals', () => {
+  it('the time lock waits for an empty vault, then locks for the ten-minute cooldown and reseals', () => {
     const { room, join, inside, put, run, act } = setup(false);
     const id = join();
     inside(id, VAULT_DOOR_SPOT);
@@ -288,7 +293,9 @@ describe('Bank', () => {
     expect(room.bank.vault).toBe('locked');
     expect(room.sim.physics.vaultOpen).toBe(false);
     expect(room.bank.alarm).toBe(false);
-    run(150 * S);
+    run(VAULT_LOCK_SECONDS * S - 30);
+    expect(room.bank.vault).toBe('locked');
+    run(30);
     expect(room.bank.vault).toBe('sealed');
     expect(room.bank.loot).toBe(0);
   });
@@ -350,11 +357,139 @@ describe('Bank', () => {
     inside(a, { x: cart.reachX, z: cart.reachZ });
     act(a, Action.Grab, cart.id);
     flush();
-    expect(sent).toEqual([{ id: a, message: expect.objectContaining({ you: { bag: 0, bagging: cart.id } }) }]);
+    expect(sent).toEqual([{ id: a, message: expect.objectContaining({ you: { bag: 0, bagging: cart.id, dialTarget: -1 } }) }]);
     run(45);
     sent.length = 0;
     flush();
-    expect(sent.find((s) => s.id === a)?.message.you).toEqual({ bag: CART_CASH, bagging: -1 });
+    expect(sent.find((s) => s.id === a)?.message.you).toEqual({ bag: CART_CASH, bagging: -1, dialTarget: -1 });
     expect(sent.find((s) => s.id === b)?.message.carriers).toEqual([{ id: a, value: CART_CASH }]);
+  });
+
+  describe('the quiet job: hold-up, keycard, dial', () => {
+    const OFFICE = { x: -12.3, z: -182.6 };
+    const LOBBY = { x: -15, z: -174.5 };
+    /** Aims a sidearm for one tick where the player stands. */
+    const aim = (h: ReturnType<typeof setup>, id: number) => {
+      h.room.combat.arms.get(id)!.weapon = Weapon.Sidearm;
+      h.input(id, 0, 0, Buttons.Aim);
+      h.room.step();
+    };
+    /** Tries the dial's current number, as the client does once it clicks. */
+    const crack = (h: ReturnType<typeof setup>, id: number) => {
+      const target = h.room.bank.stateFor(id).you.dialTarget;
+      expect(target).toBeGreaterThanOrEqual(0);
+      h.act(id, Action.Dial, target);
+    };
+
+    it('a gun drawn inside holds the bank up: hostages down, and the silent alarm a little later', () => {
+      const h = setup();
+      const id = h.join();
+      h.inside(id, LOBBY);
+      // Aiming outside does nothing; walking in unarmed does nothing.
+      h.input(id, 0, 0, 0);
+      h.run(1);
+      expect(h.room.bank.holdup).toBe(false);
+      aim(h, id);
+      expect(h.room.bank.holdup).toBe(true);
+      expect(h.room.bank.hostages).toBe('down');
+      expect(h.room.bank.alarm).toBe(false);
+      expect(h.room.police.heat(id)).toBe(0);
+      h.run(HOLDUP_ALARM_SECONDS * S);
+      expect(h.room.bank.alarm).toBe(true);
+      expect(h.room.police.heat(id)).toBe(HEAT_POINTS.bank);
+    });
+
+    it('fists and bats are not a hold-up, and neither is aiming from the street', () => {
+      const h = setup(false);
+      const id = h.join();
+      h.inside(id, LOBBY);
+      h.room.combat.arms.get(id)!.weapon = Weapon.Bat;
+      h.input(id, 0, 0, Buttons.Aim);
+      h.run(1);
+      expect(h.room.bank.holdup).toBe(false);
+      h.put(id, BANK_DOOR.x, BANK_DOOR.z);
+      aim(h, id);
+      expect(h.room.bank.holdup).toBe(false);
+    });
+
+    it('cutting the panel keeps the hold-up silent; the manager hands over the keycard; the dial opens the vault with no alarm', () => {
+      const h = setup();
+      const id = h.join();
+      h.inside(id, ALARM_PANEL);
+      h.act(id, Action.Cut);
+      // No keycard before a hold-up.
+      h.inside(id, OFFICE);
+      h.act(id, Action.Keycard);
+      expect(h.room.bank.keycard).toBe(0);
+      aim(h, id);
+      h.act(id, Action.Keycard);
+      expect(h.room.bank.keycard).toBe(id);
+      h.run(HOLDUP_ALARM_SECONDS * S + 30);
+      expect(h.room.bank.alarm).toBe(false);
+      // Only the keycard holder can dial, at the door.
+      h.act(id, Action.Dial, DIAL_START);
+      expect(h.room.bank.vault).toBe('sealed');
+      h.inside(id, VAULT_DOOR_SPOT);
+      h.act(id, Action.Dial, DIAL_START);
+      expect(h.room.bank.vault).toBe('dialing');
+      for (let i = 0; i < DIAL_STEPS; i++) {
+        expect(h.room.bank.dial).toBe(i);
+        crack(h, id);
+      }
+      expect(h.room.bank.vault).toBe('open');
+      expect(h.room.bank.method).toBe('dial');
+      expect(h.room.sim.physics.vaultOpen).toBe(true);
+      h.run(60 * S);
+      expect(h.room.bank.alarm).toBe(false);
+      expect(h.room.police.heat(id)).toBe(0);
+    });
+
+    it('three wrong numbers trip the alarm', () => {
+      const h = setup();
+      const id = h.join();
+      h.inside(id, OFFICE);
+      aim(h, id);
+      h.act(id, Action.Keycard);
+      h.inside(id, VAULT_DOOR_SPOT);
+      h.act(id, Action.Dial, DIAL_START);
+      const target = h.room.bank.stateFor(id).you.dialTarget;
+      const wrong = (target + 50) % 100;
+      h.act(id, Action.Dial, wrong);
+      h.act(id, Action.Dial, wrong);
+      expect(h.room.bank.alarm).toBe(false);
+      h.act(id, Action.Dial, wrong);
+      expect(h.room.bank.alarm).toBe(true);
+      expect(h.room.bank.dial).toBe(0);
+      expect(h.room.police.heat(id)).toBe(HEAT_POINTS.bank);
+    });
+
+    it('the keycard goes with a robber who dies, and a half-cracked dial resets', () => {
+      const h = setup(false);
+      const id = h.join();
+      h.inside(id, OFFICE);
+      aim(h, id);
+      h.act(id, Action.Keycard);
+      h.inside(id, VAULT_DOOR_SPOT);
+      h.act(id, Action.Dial, DIAL_START);
+      crack(h, id);
+      expect(h.room.bank.dial).toBe(1);
+      h.room.bank.playerDied(id, VAULT_DOOR_SPOT.x, 0, VAULT_DOOR_SPOT.z, h.room.tick);
+      expect(h.room.bank.keycard).toBe(0);
+      expect(h.room.bank.vault).toBe('sealed');
+      expect(h.room.bank.dial).toBe(0);
+    });
+
+    it('the hold-up ends once the robbers have left, and the manager has a new card', () => {
+      const h = setup(false);
+      const id = h.join();
+      h.inside(id, OFFICE);
+      aim(h, id);
+      h.act(id, Action.Keycard);
+      h.put(id, BANK_DOOR.x + 6, BANK_DOOR.z);
+      h.run(11 * S);
+      expect(h.room.bank.holdup).toBe(false);
+      expect(h.room.bank.keycard).toBe(0);
+      expect(h.room.bank.hostages).toBe('calm');
+    });
   });
 });

@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { AIM_HEIGHT, aimHeight, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_BOUNDS, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, type Hostages, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TELLERS, TICK_DT, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, aimHeight, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, type Hostages, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TELLERS, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { LUCERO_DOOR, LUCERO_STAFF } from '@game/shared';
 import { poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
@@ -57,7 +57,7 @@ import { CourtView } from './court-view';
 import { handBallOf, Hoops, liftFor, type HandBall, type Pose } from './hoops';
 import { Volley, VOLLEY_WATCH_RADIUS } from './volley';
 import { VolleyView } from './volley-view';
-import { BeachClubView } from './beach-club-view';
+import { BeachClubView, CLUB_LAMPS } from './beach-club-view';
 import { BeachView } from './beach-view';
 import { PropsView } from './props-view';
 import { placeRig } from './props-mesh';
@@ -276,7 +276,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const world = new World(renderer, profile);
   // Not over a bridge: its own lamp posts stand on its parapets (water/causeway.ts). The same list the knockable
   // lamp props come from, so lamp prop ids index these instances.
-  const lamps = new StreetLights(streetLamps(layout), profile.streetLights, profile.shadowsSoft);
+  const lamps = new StreetLights(streetLamps(layout), profile.streetLights, profile.shadowsSoft, CLUB_LAMPS);
   lamps.group.name = 'street-lamps';
   world.scene.add(lamps.group);
   /** Low: meshes a few pixels across aren't drawn (see small-cull.ts). */
@@ -653,7 +653,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const pedLimit = profile.tier === 'low' ? 6 : profile.tier === 'high' ? 16 : 12;
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
   const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
-  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, profile.tier === 'high' ? 0 : 1, profile.offscreenCharacterShadows);
+  // The Beach Club's party is drawn on top of the street's people: a phone draws the nearest few, without shadows.
+  const partyLimit = profile.tier === 'low' ? 18 : profile.tier === 'high' ? 34 : 24;
+  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, profile.tier === 'high' ? 0 : 1, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low');
   pedView.infectedShadows = profile.tier !== 'low';
   world.scene.add(pedView.group);
   // Officers carry the sidearm, posed like a player's.
@@ -767,7 +769,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     world.scene.add(bankView.group);
     disposers.push(() => bankView.dispose());
   }
-  const bankUi = new BankUi((action, item) => connection.sendBank(action, item), detectTouch(location.search));
+  const bankUi = new BankUi((action, item) => connection.sendBank(action, item), detectTouch(location.search), (strength, found) => audio.dialTick({ x: VAULT_DOOR.x, y: 1.2, z: VAULT_DOOR.z + 0.4 }, strength, found));
   const heistBags = new HeistBags();
   /** Harbor Key Market: counters, your goods and the server's replies. */
   const marketUi = new MarketUi((action, stall, item) => connection.sendMarket(action, stall, item), detectTouch(location.search));
@@ -1249,7 +1251,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       }
     },
     onCasino(state) {
-      if (state.inside !== (casino !== null)) fade.flash();
+      if (state.inside !== (casino !== null)) {
+        fade.flash();
+        // Through a door: the view turns the way the server stood them (into the lobby, or out onto the forecourt), so a
+        // key still held walks them on into the room instead of the way the camera looked outside.
+        input.yaw = state.inside ? CASINO_ARRIVE.yaw : CASINO_DOOR_EXIT.yaw;
+      }
       casino = state.inside ? state : null;
       casinoUi.update(state);
       if (state.inside) {
@@ -1450,6 +1457,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get bank() { return bank; },
     get bankRoom() { return !!bankView?.near; },
     get bankPrompt() { return bankUi.prompting; },
+    get bankDial() { return bankUi.dialing; },
     bankAction: (action: number, item = 0) => connection.sendBank(action, item),
     get heistBags() { return heistBags.count; },
     /** The market as the server last sent it (counters, your goods), the counter panel where we stand, the reply on screen, and its buttons. */
@@ -2680,6 +2688,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const hostagesDown = bank?.hostages === 'down';
     pedView.hoop = (id) => hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.lift = (id, at) => hoops.dunkOffset(id, at, estimatedTick - INTERP_DELAY_TICKS, playerId);
+    pedView.seconds = (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT;
     const nearClub = selfSpace === '' && Math.hypot(camera.position.x - LUCERO_DOOR.x, camera.position.z - LUCERO_DOOR.z) < CLUB_CAST_RANGE;
     const extras = bankView?.near ? bankCast(bank?.hostages ?? 'calm') : nearClub ? clubCast(profile.tier !== 'low') : [];
     pedView.update(holdPeople ? [] : extras.length ? [...peds, ...extras] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));

@@ -1,4 +1,4 @@
-import { ALARM_PANEL, BANK_DESK, DROP_OFFS, DROP_RADIUS, inBankLobby, inVault, VAULT_DOOR_SPOT, VAULT_LOOT, type LootItem } from './geometry';
+import { ALARM_PANEL, BANK_DESK, DROP_OFFS, DROP_RADIUS, inBankLobby, inManagerOffice, inVault, VAULT_DOOR_SPOT, VAULT_LOOT, type LootItem } from './geometry';
 
 /**
  * The bank robbery's rules, ported from the old game (bank-rules.js and bank-vault.js). The server owns every
@@ -8,6 +8,11 @@ import { ALARM_PANEL, BANK_DESK, DROP_OFFS, DROP_RADIUS, inBankLobby, inVault, V
  * then collect it. The vault job: drill the door (it jams twice and needs restarting) or plant a charge, bag cash
  * carts and gold bars, and carry the bag to a drop-off. Cutting the alarm panel first keeps a drill quiet for a
  * while. Hostages crouch while the alarm sounds, and bolt if no robber watches the lobby.
+ *
+ * The quiet way in: aim a gun inside to hold the branch up (everyone gets down, and the silent alarm goes off
+ * HOLDUP_ALARM_SECONDS later unless the panel is cut), take the vault keycard from the manager in the glass office,
+ * then crack the vault door's dial: DIAL_STEPS numbers, each found by turning the dial until it clicks. Too many
+ * misses trip the alarm. Once the vault has been opened it time-locks for VAULT_LOCK_SECONDS, the heist's cooldown.
  */
 export const TELLER_PAYOUT = 150;
 export const TELLER_ALARM_SECONDS = 8;
@@ -21,7 +26,22 @@ export const DRILL_SECONDS = 36;
 export const DRILL_JAMS = [0.34, 0.68] as const;
 export const FUSE_SECONDS = 5;
 export const VAULT_OPEN_SECONDS = 120;
-export const VAULT_LOCK_SECONDS = 150;
+/** The heist's cooldown: the vault stays time-locked this long after it shuts. */
+export const VAULT_LOCK_SECONDS = 600;
+/** A hold-up trips the silent alarm this long after it starts, unless the alarm panel is cut. */
+export const HOLDUP_ALARM_SECONDS = 20;
+/** A hold-up is over once no robber has been inside for this long. */
+export const HOLDUP_CLEAR_SECONDS = 10;
+/** The vault dial: numbers in the combination, the dial's range (0 to DIAL_RANGE - 1), how close a try must be. */
+export const DIAL_STEPS = 3;
+export const DIAL_RANGE = 100;
+export const DIAL_TOLERANCE = 2;
+/** The dial clicks within this many numbers of the next one, louder the closer it is. */
+export const DIAL_FEEL = 7;
+/** Wrong tries before the dial trips the alarm. */
+export const DIAL_MISSES = 3;
+/** A Dial action with this `item` puts the keycard in and starts cracking. */
+export const DIAL_START = 255;
 export const GRAB_SECONDS = 1.5;
 export const BAG_CAPACITY = 2000;
 export const CHARGE_RADIUS = 3.4;
@@ -35,14 +55,14 @@ export const ESCALATE_SECONDS = 30;
 
 export type TellerPhase = 'ready' | 'alarm' | 'handoff' | 'cooldown';
 export type TellerOutcome = 'none' | 'collected' | 'aborted';
-export type VaultPhase = 'sealed' | 'drilling' | 'jammed' | 'fuse' | 'open' | 'locked';
-export type VaultMethod = 'none' | 'drill' | 'charge';
+export type VaultPhase = 'sealed' | 'drilling' | 'jammed' | 'fuse' | 'open' | 'locked' | 'dialing';
+export type VaultMethod = 'none' | 'drill' | 'charge' | 'dial';
 export type Hostages = 'calm' | 'down' | 'fled';
 
 export const TELLER_PHASES: readonly TellerPhase[] = ['ready', 'alarm', 'handoff', 'cooldown'];
 export const TELLER_OUTCOMES: readonly TellerOutcome[] = ['none', 'collected', 'aborted'];
-export const VAULT_PHASES: readonly VaultPhase[] = ['sealed', 'drilling', 'jammed', 'fuse', 'open', 'locked'];
-export const VAULT_METHODS: readonly VaultMethod[] = ['none', 'drill', 'charge'];
+export const VAULT_PHASES: readonly VaultPhase[] = ['sealed', 'drilling', 'jammed', 'fuse', 'open', 'locked', 'dialing'];
+export const VAULT_METHODS: readonly VaultMethod[] = ['none', 'drill', 'charge', 'dial'];
 export const HOSTAGE_STATES: readonly Hostages[] = ['calm', 'down', 'fled'];
 
 /** What the whole branch looks like. Everyone gets the same one; `BankYou` is per player. */
@@ -66,6 +86,12 @@ export interface BankView {
   /** The alarm panel was cut. */
   silent: boolean;
   hostages: Hostages;
+  /** Someone is holding the branch up (a gun drawn inside). */
+  holdup: boolean;
+  /** Player holding the manager's vault keycard, 0 for none. */
+  keycard: number;
+  /** Dial numbers found so far (dialing). */
+  dial: number;
   /** Players carrying a heist bag, and what is in it. */
   carriers: { id: number; value: number }[];
 }
@@ -75,6 +101,14 @@ export interface BankYou {
   bag: number;
   /** The loot id you are bagging, -1 for none. */
   bagging: number;
+  /** The dial's next number while you crack it (0 to DIAL_RANGE - 1), -1 otherwise. The dial clicks near it. */
+  dialTarget: number;
+}
+
+/** How far apart two dial numbers are, the short way round. */
+export function dialDistance(a: number, b: number): number {
+  const d = Math.abs((((a - b) % DIAL_RANGE) + DIAL_RANGE) % DIAL_RANGE);
+  return Math.min(d, DIAL_RANGE - d);
 }
 
 export const DRILL_TICKS = DRILL_SECONDS * 30;
@@ -89,6 +123,7 @@ export const withinReach = (x: number, z: number, spot: { x: number; z: number; 
 export const atBankDesk = (x: number, z: number): boolean => withinReach(x, z, BANK_DESK) && inBankLobby(x, z);
 export const atAlarmPanel = (x: number, z: number): boolean => withinReach(x, z, ALARM_PANEL);
 export const atVaultDoor = (x: number, z: number): boolean => withinReach(x, z, VAULT_DOOR_SPOT);
+export const atManager = (x: number, z: number): boolean => inManagerOffice(x, z);
 
 /** The nearest loot still in the vault within reach of a player at (x, z), if any. */
 export function lootInReach(x: number, z: number, loot: number): LootItem | undefined {
@@ -126,7 +161,7 @@ export function nearestDropOff(x: number, z: number): DropOff {
 }
 
 /** What the player can do where they stand. Each action has a BankActionCode on the wire. */
-export type BankPromptAction = 'rob' | 'collect' | 'drill' | 'charge' | 'restart' | 'cut' | 'grab';
+export type BankPromptAction = 'rob' | 'collect' | 'drill' | 'charge' | 'restart' | 'cut' | 'grab' | 'keycard' | 'dial';
 export interface BankPrompt {
   /** The main action, or null when there's only something to read. */
   action: BankPromptAction | null;
@@ -139,6 +174,8 @@ export interface BankPrompt {
 }
 
 const secondsLeft = (deadline: number, tick: number): number => Math.max(0, Math.ceil((deadline - tick) / 30));
+/** "45s", or "7:05" past a minute. */
+export const clock = (seconds: number): string => (seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
 
 /** The one prompt the branch offers player `self` standing at (x, z), or null. */
 export function bankPrompt(view: BankView, you: BankYou, self: number, x: number, z: number, tick: number): BankPrompt | null {
@@ -148,10 +185,21 @@ export function bankPrompt(view: BankView, you: BankYou, self: number, x: number
     if (view.vault === 'sealed') return { action: 'cut', label: 'Cut alarm', detail: 'Alarm panel · Cut the vault alarm' };
     return null;
   }
+  if (atManager(x, z)) {
+    if (view.keycard === self) return { action: null, label: '', detail: "Manager's office · You have the vault keycard" };
+    if (view.keycard) return { action: null, label: '', detail: "Manager's office · The keycard's been taken" };
+    if (view.vault !== 'sealed') return null;
+    if (!view.holdup) return { action: null, label: '', detail: "Manager's office · Draw a gun to hold the bank up" };
+    return { action: 'keycard', label: 'Take keycard', detail: "Manager · Hand over the vault keycard" };
+  }
   if (atVaultDoor(x, z)) {
     switch (view.vault) {
       case 'sealed':
+        if (view.keycard === self) return { action: 'dial', alt: 'charge', label: 'Crack the dial', detail: 'Vault door · Keycard in, crack the dial quietly' };
         return { action: 'drill', alt: 'charge', label: 'Drill vault', detail: 'Vault door · Drill it, or plant a charge' };
+      case 'dialing':
+        if (view.keycard === self) return { action: 'dial', label: 'Turn the dial', detail: `Vault dial · Number ${Math.min(view.dial + 1, DIAL_STEPS)} of ${DIAL_STEPS}` };
+        return { action: null, label: '', detail: 'Vault dial · Being cracked' };
       case 'jammed':
         return { action: 'restart', label: 'Restart drill', detail: 'Drill jammed · Restart it' };
       case 'drilling':
@@ -159,7 +207,7 @@ export function bankPrompt(view: BankView, you: BankYou, self: number, x: number
       case 'fuse':
         return { action: null, label: '', detail: `Charge armed · Stand clear · ${secondsLeft(view.vaultDeadline, tick)}s` };
       case 'locked':
-        return { action: null, label: '', detail: `Time lock engaged · Vault reopens in ${secondsLeft(view.vaultDeadline, tick)}s` };
+        return { action: null, label: '', detail: `Time lock engaged · Vault reopens in ${clock(secondsLeft(view.vaultDeadline, tick))}` };
       default:
         return null;
     }

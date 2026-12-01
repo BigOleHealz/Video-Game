@@ -1,0 +1,30 @@
+{
+  "twist": {
+    "duration": 2.6333,
+    "groundSpeed": 0.074
+  },
+  "salsa": {
+    "duration": 4.4,
+    "groundSpeed": 0.049
+  },
+  "charleston": {
+    "duration": 1.3333,
+    "groundSpeed": 0.029
+  },
+  "cheer": {
+    "duration": 6.7,
+    "groundSpeed": 0.001
+  },
+  "drink": {
+    "duration": 6.6333,
+    "groundSpeed": 0.001
+  },
+  "chat": {
+    "duration": 7.8,
+    "groundSpeed": 0.001
+  },
+  "sit": {
+    "duration": 1.6667,
+    "groundSpeed": 0.0
+  }
+}
