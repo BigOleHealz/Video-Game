@@ -15,6 +15,18 @@ export const LOAD_STEPS = {
 } as const;
 export type LoadStep = keyof typeof LOAD_STEPS;
 
+/** How full the bar is (0..1) `part` of the way through `step`: the steps before it, by weight, and that share of it. */
+export function loadShare(step: LoadStep, part: number): number {
+  const order = Object.keys(LOAD_STEPS) as LoadStep[];
+  const total = order.reduce((s, k) => s + LOAD_STEPS[k].weight, 0);
+  let before = 0;
+  for (const k of order) {
+    if (k === step) break;
+    before += LOAD_STEPS[k].weight;
+  }
+  return (before + LOAD_STEPS[step].weight * Math.min(1, Math.max(0, part))) / total;
+}
+
 const CSS = `
 .load{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0b0d10;color:#f2f4f0;font:500 15px/1.4 system-ui,-apple-system,sans-serif;transition:opacity .4s}
 .load.done{opacity:0;pointer-events:none}
@@ -32,7 +44,6 @@ export class LoadScreen {
   private readonly fill = document.createElement('div');
   private readonly meta = document.createElement('div');
   private readonly start = performance.now();
-  private readonly order = Object.keys(LOAD_STEPS) as LoadStep[];
   private current: LoadStep | null = null;
   /** Share of the current step done (0..1), where a step can tell. */
   private part = 0;
@@ -115,13 +126,7 @@ export class LoadScreen {
 
   private draw(): void {
     if (this.finished) return;
-    const total = this.order.reduce((s, k) => s + LOAD_STEPS[k].weight, 0);
-    let before = 0;
-    for (const k of this.order) {
-      if (k === this.current) break;
-      before += LOAD_STEPS[k].weight;
-    }
-    const share = this.current ? (before + LOAD_STEPS[this.current].weight * this.part) / total : 0;
+    const share = this.current ? loadShare(this.current, this.part) : 0;
     this.fill.style.width = `${Math.round(share * 100)}%`;
     if (this.current) this.stepEl.textContent = this.noteText ?? `${LOAD_STEPS[this.current].label}…`;
     const seconds = Math.floor((performance.now() - this.start) / 1000);

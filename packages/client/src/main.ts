@@ -1,3 +1,4 @@
+import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
@@ -312,6 +313,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const physicsReady = initPhysics();
   const renderer = new THREE.WebGPURenderer({ antialias: profile.antialias, forceWebGL: params.has('webgl') });
   await renderer.init();
+  // New shaders met mid-game compile in the background instead of freezing the GPU for seconds (async-pipelines.ts).
+  compilePipelinesInBackground(renderer);
   loading.step('download');
   const assets = new AssetLibrary(renderer);
   const assetsReady = assets.init();
@@ -1183,7 +1186,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     onSnapshot(snapshot) {
       snapshotCount++;
-      if (snapshotCount === 1) loading.done();
+      if (snapshotCount === 1 && compiled) loading.done();
       badge.players(snapshot.players.length);
       lastSnapshotAt = performance.now();
       buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles, snapshot.peds, snapshot.marine, snapshot.helis ?? []);
@@ -1449,7 +1452,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }, wait);
     },
   };
-  // Opened once the shaders are compiled (below): compiling holds a slow device for longer than the server waits for our Join.
+  // Opened as the shaders start compiling (below). The loading screen stays until they're compiled and the first snapshot is in.
+  let compiled = false;
   let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume });
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
   const end = (notice?: HomeNotice): void => {
@@ -1875,6 +1879,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // page keeps answering (the loading screen moves) instead of the first frame holding it for seconds. Frustum culling
   // is off for it, so what's behind the spawn camera is ready too and turning round doesn't hitch.
   loading.step('shaders');
+  // The server can have our Join while the shaders compile: the compile yields, so the page answers the Hello and keeps
+  // up with snapshots, and the server holds our player until the first frame's inputs come.
+  connection.connect();
   camera.position.set(layout.spawn.x, 2, layout.spawn.z);
   camera.lookAt(layout.spawn.x + Math.sin(layout.spawn.yaw), 2, layout.spawn.z + Math.cos(layout.spawn.yaw));
   camera.updateMatrixWorld();
@@ -1893,9 +1900,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     for (const o of culled) o.frustumCulled = true;
   }
   if (ended) return { leave: () => {} };
-  // The world's first frame comes next, and with the shaders ready it's quick: the server can have our Join now.
-  loading.step('join');
-  connection.connect();
+  compiled = true;
+  if (snapshotCount > 0) loading.done();
+  else loading.step('join');
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     frameStats.push(now, now - last);
