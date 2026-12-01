@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, mix, sin, smoothstep, uniform, uv, vec3 } from 'three/tsl';
+import { attribute, float, mix, screenUV, sin, smoothstep, uniform, uv, vec2, vec3, viewportSharedTexture } from 'three/tsl';
 import {
   BAR_STOOLS,
   CABANA,
@@ -19,6 +19,9 @@ import {
   TERRACE_PALMS,
   TERRACE_PAVING,
   TERRACE_POOL,
+  TERRACE_PIT,
+  FIRE_WALL,
+  terracePoolBands,
   TERRACE_SOUTH,
   TURNTABLES,
   WATER_LEVEL,
@@ -26,7 +29,6 @@ import {
   type TerraceRect,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { streaks } from './casino-forecourt';
 import { metreUvs } from './block-view';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, type SurfaceOptions } from './interior-kit';
 import { shadowProxy, type CasterPart } from './shadow-casters';
@@ -162,7 +164,6 @@ export class CasinoTerraceView {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly instances: THREE.Group[] = [];
   private readonly turntables: THREE.Object3D[] = [];
-  private readonly water = streaks();
   private readonly clock = uniform(0);
   private readonly night = uniform(0);
   private woken = false;
@@ -170,7 +171,7 @@ export class CasinoTerraceView {
 
   constructor(
     lands: readonly Land[],
-    private readonly options: { shadows: boolean; textureSize: 512 | 1024; models: boolean; lean: boolean },
+    private readonly options: { shadows: boolean; textureSize: 512 | 1024; models: boolean; lean: boolean; shimmer: boolean },
     assets: AssetLibrary | null = null,
     lod = 0,
   ) {
@@ -192,6 +193,7 @@ export class CasinoTerraceView {
       linen: plain(0xf5f0e6, { roughness: 0.88 }),
       accent: plain(0x1c2c48, { roughness: 0.8 }),
       led: plain(0xffe2a8, { emissive: 0xffc070, emissiveIntensity: 2.4 }),
+      ember: plain(0x3a0e02, { emissive: 0xff5a14, emissiveIntensity: 2.2 }),
       bottles: plain(0x24361c, { roughness: 0.12, metalness: 0.2, emissive: 0x6a3a10, emissiveIntensity: 0.5 }),
       tile: plain(0x1891b4, { roughness: 0.3 }),
       pad: plain(0x303338, { roughness: 0.75 }),
@@ -200,7 +202,7 @@ export class CasinoTerraceView {
     if (options.lean) {
       // Low tier: seven materials instead of thirteen (the timber goes black, the onyx travertine, the cushions black),
       // and the floor and the furniture in one set of draws.
-      Object.assign(M, { teak: M.black, onyx: M.trav, accent: M.black, bottles: M.led, pad: M.black });
+      Object.assign(M, { ember: M.led, teak: M.black, onyx: M.trav, accent: M.black, bottles: M.led, pad: M.black });
       const used = new Set<THREE.Material>(Object.values(M));
       for (let i = this.lazy.length - 1; i >= 0; i--) if (!used.has(this.lazy[i]!.material)) this.lazy.splice(i, 1);
     }
@@ -231,7 +233,7 @@ export class CasinoTerraceView {
       // One shadow-only draw for everything that stands up (not the glowing bits or the glass).
       const parts: CasterPart[] = [];
       for (const mesh of solids.children as THREE.Mesh[]) {
-        if (mesh.material === M.led || mesh.material === M.bottles) continue;
+        if (mesh.material === M.led || mesh.material === M.bottles || mesh.material === M.ember || mesh.material === M.tile) continue;
         const g = mesh.geometry;
         const index = g.index ? (g.index.array as Uint32Array) : Uint32Array.from({ length: g.getAttribute('position').count }, (_, i) => i);
         parts.push({ position: g.getAttribute('position').array as Float32Array, index });
@@ -245,6 +247,7 @@ export class CasinoTerraceView {
     this.addWater();
     this.addFlames(flames);
     this.addGlow();
+    if (options.shimmer) this.addShimmer();
     if (assets) this.dress(assets, lod);
   }
 
@@ -255,9 +258,25 @@ export class CasinoTerraceView {
 
   /** Travertine over the area, cut by a diagonal white-marble lattice with black diamonds at its crossings, framed in marble and brass. */
   private pave(b: MergeBuilder, M: Record<string, THREE.Material>, r: TerraceRect): void {
-    const w = r.east - r.west, d = r.south - r.north;
-    const cx = (r.west + r.east) / 2, cz = (r.north + r.south) / 2;
-    b.add(M.trav!, block(w, 0.02, d, cx, Y.slab - 0.01, cz));
+    const w = r.east - r.west;
+    const cx = (r.west + r.east) / 2;
+    // The slab, round the pool's pit where there is one.
+    const pit = TERRACE_PIT;
+    const holed = pit.west >= r.west && pit.east <= r.east && pit.north >= r.north && pit.south <= r.south;
+    const slabs: [number, number, number, number][] = holed
+      ? [[r.west, pit.west, r.north, r.south], [pit.east, r.east, r.north, r.south], [pit.west, pit.east, r.north, pit.north], [pit.west, pit.east, pit.south, r.south]]
+      : [[r.west, r.east, r.north, r.south]];
+    for (const [w0, e0, n0, s0] of slabs) b.add(M.trav!, block(e0 - w0, 0.02, s0 - n0, (w0 + e0) / 2, Y.slab - 0.01, (n0 + s0) / 2));
+    // Nothing inlaid over the pool, its coping or the fire wall.
+    const hole = holed ? { west: pit.west - TERRACE_POOL.coping, east: pit.east + TERRACE_POOL.coping, north: FIRE_WALL.z - FIRE_WALL.hz, south: pit.south + TERRACE_POOL.coping } : null;
+    const strip = (ax: number, az: number, ex: number, ez: number, yaw: number) => {
+      for (const [p0, p1] of hole ? outside(ax, az, ex, ez, hole) : [[0, 1] as [number, number]]) {
+        const len = Math.hypot(ex - ax, ez - az) * (p1 - p0);
+        if (len < 0.05) continue;
+        const t = (p0 + p1) / 2;
+        b.add(M.white!, flat(len, 0.14, ax + (ex - ax) * t, Y.line, az + (ez - az) * t, yaw));
+      }
+    };
     // The lattice stops short of the frame, and of the promenade along the south seawall and the terrace's east one.
     const frame = 0.6;
     const x0 = r.west + frame, z0 = r.north + frame;
@@ -270,21 +289,20 @@ export class CasinoTerraceView {
       const c = k * s;
       const a = Math.max(x0, z0 + c), e = Math.min(x1, z1 + c);
       if (e - a < 0.05) continue;
-      const m = (a + e) / 2;
-      b.add(M.white!, flat((e - a) * Math.SQRT2, 0.14, m, Y.line, m - c, -Math.PI / 4));
+      strip(a, a - c, e, e - c, -Math.PI / 4);
     }
     for (let k = Math.ceil((x0 + z0) / s); k * s <= x1 + z1; k++) {
       const c = k * s;
       const a = Math.max(x0, c - z1), e = Math.min(x1, c - z0);
       if (e - a < 0.05) continue;
-      const m = (a + e) / 2;
-      b.add(M.white!, flat((e - a) * Math.SQRT2, 0.14, m, Y.line, c - m, Math.PI / 4));
+      strip(a, c - a, e, c - e, Math.PI / 4);
     }
     // Black diamonds edged in brass where the lines cross.
     for (let k1 = Math.ceil((x0 - z1) / s); k1 * s <= x1 - z0; k1++) {
       for (let k2 = Math.ceil((x0 + z0) / s); k2 * s <= x1 + z1; k2++) {
         const x = ((k1 + k2) * s) / 2, z = ((k2 - k1) * s) / 2;
         if (x < x0 + 0.4 || x > x1 - 0.4 || z < z0 + 0.4 || z > z1 - 0.4) continue;
+        if (hole && x > hole.west - 0.4 && x < hole.east + 0.4 && z > hole.north - 0.4 && z < hole.south + 0.4) continue;
         b.add(M.gold!, flat(0.5, 0.5, x, Y.diamondBack, z, Math.PI / 4));
         b.add(M.black!, flat(0.4, 0.4, x, Y.diamond, z, Math.PI / 4));
       }
@@ -361,29 +379,39 @@ export class CasinoTerraceView {
     this.group.add(mesh);
   }
 
-  /** The fire-and-water pool: a marble coping, blue tile, a vanishing edge toward the bay falling into a trough, and a black fire line down the middle. */
+  /**
+   * The fire-and-water pool, sunk into the quay (swimmable: shared TERRACE_PIT): tiled walls and a floor that steps down
+   * from the west end, a flush marble coping, and along the north edge a black marble fire wall with an ember bed and
+   * flames, its light strip under the water.
+   */
   private pool(b: MergeBuilder, M: Record<string, THREE.Material>, flames: { x: number; y: number; z: number; h: number; w: number }[]): void {
-    const P = TERRACE_POOL;
+    const P = TERRACE_POOL, pit = TERRACE_PIT, W = FIRE_WALL;
     const c = P.coping;
-    const water = P.height - 0.07;
-    // Tile: the floor and the inside of the walls.
-    b.add(M.tile!, flat(P.hx * 2, P.hz * 2, P.x, 0.08, P.z));
-    // Coping: north and the two ends at full height, with a brass lip; south flush with the water (the vanishing edge).
-    b.add(M.white!, block(P.hx * 2 + c * 2, P.height, c, P.x, P.height / 2, P.z - P.hz - c / 2));
-    for (const s of [-1, 1]) b.add(M.white!, block(c, P.height, P.hz * 2, P.x + s * (P.hx + c / 2), P.height / 2, P.z));
-    b.add(M.white!, block(P.hx * 2 + c * 2, water, c, P.x, water / 2, P.z + P.hz + c / 2));
-    b.add(M.gold!, block(P.hx * 2 + c * 2 + 0.02, 0.025, 0.05, P.x, P.height + 0.01, P.z - P.hz - 0.03));
-    for (const s of [-1, 1]) b.add(M.gold!, block(0.05, 0.025, P.hz * 2, P.x + s * (P.hx + 0.03), P.height + 0.01, P.z));
-    // The catch trough below the vanishing edge: a black marble channel.
-    const tz = P.z + P.hz + c + 0.18;
-    b.add(M.black!, block(P.hx * 2 + c * 2, 0.12, 0.36, P.x, 0.06, tz));
-    b.add(M.white!, block(P.hx * 2 + c * 2 + 0.2, 0.16, 0.08, P.x, 0.08, tz + 0.22));
-    // Lights under the coping, inside the water.
-    b.add(M.led!, block(P.hx * 2 - 0.4, 0.03, 0.02, P.x, water - 0.12, P.z - P.hz + 0.02));
-    // The fire line: a black marble spine down the middle standing just proud of the water, brass-edged, with flames along it.
-    b.add(M.black!, block(P.hx * 2 - 3, water + 0.04, 0.34, P.x, (water + 0.04) / 2, P.z));
-    for (const s of [-1, 1]) b.add(M.gold!, block(P.hx * 2 - 3, 0.02, 0.03, P.x, water + 0.05, P.z + s * 0.17));
-    for (let x = P.x - P.hx + 1.7; x <= P.x + P.hx - 1.7; x += 0.22) flames.push({ x, y: water + 0.06, z: P.z, h: 0.5, w: 0.62 });
+    const top = Y.slab;
+    const depth = top - pit.floor + 0.02;
+    const mid = (top + pit.floor - 0.02) / 2;
+    // The pit's walls.
+    b.add(M.tile!, block(P.hx * 2, depth, 0.04, P.x, mid, pit.north - 0.02));
+    b.add(M.tile!, block(P.hx * 2, depth, 0.04, P.x, mid, pit.south + 0.02));
+    b.add(M.tile!, block(0.04, depth, P.hz * 2, pit.west - 0.02, mid, P.z));
+    b.add(M.tile!, block(0.04, depth, P.hz * 2, pit.east + 0.02, mid, P.z));
+    // The floor, tread by tread, each with a white marble nosing so the steps read under water.
+    for (const band of terracePoolBands()) {
+      const w = band.east - band.west;
+      b.add(M.tile!, block(w, band.top - pit.floor + 0.02, P.hz * 2, (band.west + band.east) / 2, (band.top + pit.floor - 0.02) / 2, P.z));
+      if (band.top > pit.floor) b.add(M.white!, flat(0.08, P.hz * 2, band.east - 0.04, band.top + 0.003, P.z));
+    }
+    // The coping: flush white marble on the south and the ends, with a brass line on its inner edge.
+    b.add(M.white!, block(P.hx * 2 + c * 2, 0.05, c, P.x, top + 0.0, pit.south + c / 2));
+    for (const sx of [-1, 1]) b.add(M.white!, block(c, 0.05, P.hz * 2, P.x + sx * (P.hx + c / 2), top, P.z));
+    b.add(M.gold!, flat(P.hx * 2 + 0.05, 0.04, P.x, top + 0.027, pit.south + 0.03));
+    for (const sx of [-1, 1]) b.add(M.gold!, flat(0.04, P.hz * 2, P.x + sx * (P.hx + 0.03), top + 0.027, P.z));
+    // The fire wall: black marble, brass-edged, an ember bed down its top, and a light strip under the water below it.
+    b.add(M.black!, block(W.hx * 2, W.height, W.hz * 2, W.x, W.height / 2, W.z));
+    for (const sz of [-1, 1]) b.add(M.gold!, block(W.hx * 2 + 0.02, 0.03, 0.03, W.x, W.height + 0.005, W.z + sz * (W.hz - 0.01)));
+    b.add(M.ember!, flat(W.hx * 2 - 0.6, 0.16, W.x, W.height + 0.004, W.z));
+    b.add(M.led!, block(P.hx * 2 - 0.4, 0.03, 0.02, P.x, P.surface - 0.18, pit.north + 0.01));
+    for (let x = W.x - W.hx + 0.5; x <= W.x + W.hx - 0.5; x += 0.2) flames.push({ x, y: W.height + 0.01, z: W.z, h: 0.75, w: 0.6 });
   }
 
   /** Teak daybeds with linen cushions in pairs, facing the water, under cream umbrellas on brass poles. */
@@ -614,24 +642,40 @@ export class CasinoTerraceView {
     }
   }
 
-  /** The water: the pool's surface and the sheet falling over its vanishing edge. */
+  /** The pool's water, seen from above and from under it. */
   private addWater(): void {
     const P = TERRACE_POOL;
-    const water = P.height - 0.07;
-    const surface = this.own(new THREE.MeshStandardNodeMaterial({ color: 0x6fd0e6, roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.62, depthWrite: false }));
-    const g1 = flat(P.hx * 2, P.hz * 2, P.x, water, P.z);
-    const mesh = new THREE.Mesh(g1, surface);
+    const surface = this.own(
+      new THREE.MeshStandardNodeMaterial({ color: 0x4fc3dc, roughness: 0.03, metalness: 0.25, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    const g = flat(P.hx * 2, P.hz * 2, P.x, P.surface, P.z);
+    const mesh = new THREE.Mesh(g, surface);
     mesh.name = 'terrace-pool';
     this.group.add(mesh);
-    this.geometries.push(g1);
-    const sheetMat = this.own(new THREE.MeshStandardNodeMaterial({ map: this.water, color: 0xbfeaf5, emissive: 0x2a9cc8, emissiveIntensity: 0.35, roughness: 0.1, transparent: true, opacity: 0.75, depthWrite: false }));
-    const sheet = new THREE.PlaneGeometry(P.hx * 2 + P.coping * 2, water - 0.1).translate(P.x, 0.1 + (water - 0.1) / 2, P.z + P.hz + P.coping + 0.006);
-    const uvs = sheet.getAttribute('uv') as THREE.BufferAttribute;
-    for (let i = 0; i < uvs.count; i++) uvs.setX(i, uvs.getX(i) * 40);
-    const trough = flat(P.hx * 2 + P.coping * 2, 0.32, P.x, 0.11, P.z + P.hz + P.coping + 0.18);
-    const g2 = mergeAll([sheet, trough]);
-    this.geometries.push(g2);
-    this.group.add(new THREE.Mesh(g2, sheetMat));
+    this.geometries.push(g);
+  }
+
+  /**
+   * Heat shimmer over the fire wall: a band of the frame behind it, wobbled (Medium and High, which already copy the
+   * frame for the water's refraction). It thins out at its top and ends.
+   */
+  private addShimmer(): void {
+    const W = FIRE_WALL;
+    const h = 1.3;
+    const g = new THREE.PlaneGeometry(W.hx * 2 - 0.6, h).translate(W.x, W.height + 0.15 + h / 2, W.z);
+    this.geometries.push(g);
+    const m = this.own(new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    const u = uv();
+    const t = this.clock;
+    const wave = sin(u.y.mul(14).sub(t.mul(6)).add(u.x.mul(48))).add(sin(u.y.mul(27).sub(t.mul(9)).add(u.x.mul(31))).mul(0.5));
+    const fade = smoothstep(0, 0.25, u.y).mul(float(1).sub(smoothstep(0.45, 1, u.y))).mul(smoothstep(0, 0.02, u.x)).mul(float(1).sub(smoothstep(0.98, 1, u.x)));
+    const offset = vec2(wave.mul(0.0012), wave.mul(0.0018)).mul(fade);
+    m.colorNode = viewportSharedTexture(screenUV.add(offset)).rgb;
+    m.opacityNode = fade;
+    const mesh = new THREE.Mesh(g, m);
+    mesh.name = 'terrace-shimmer';
+    mesh.renderOrder = 4;
+    this.group.add(mesh);
   }
 
   /**
@@ -643,6 +687,7 @@ export class CasinoTerraceView {
     const spots: [number, number, number][] = [
       ...LANTERNS.map((l): [number, number, number] => [l.x, l.z, 3.4]),
       [TERRACE_BAR.x, TERRACE_BAR.z, 6.5],
+      ...[-8, 0, 8].map((dx): [number, number, number] => [FIRE_WALL.x + dx, FIRE_WALL.z - 1.6, 3.6]),
       ...FIRE_LOUNGES.map((l): [number, number, number] => [l.x + 0.3, l.z, 3.2]),
       ...CABANAS.map((c): [number, number, number] => [c.x, c.z, 3]),
       ...DAYBED_PAIRS.map((p): [number, number, number] => [p.x, p.z - 1.6, 2.6]),
@@ -707,8 +752,8 @@ export class CasinoTerraceView {
     const tip = float(1).sub(smoothstep(0.35, 1, u.y.add(sin(t.mul(6).add(seed.mul(9))).mul(0.08))));
     const shape = float(1).sub(smoothstep(width.mul(0.25), width, across)).mul(tip).mul(smoothstep(0, 0.08, u.y));
     const hot = mix(vec3(1.0, 0.32, 0.04), vec3(1.0, 0.82, 0.42), float(1).sub(u.y).mul(shape));
-    m.colorNode = hot.mul(2.2);
-    m.opacityNode = shape.mul(1.1).clamp(0, 0.9);
+    m.colorNode = hot.mul(2.6);
+    m.opacityNode = shape.mul(1.5).clamp(0, 0.95);
     const mesh = new THREE.Mesh(g, m);
     mesh.name = 'terrace-flames';
     mesh.renderOrder = 3;
@@ -782,7 +827,6 @@ export class CasinoTerraceView {
   /** Downloads the marble and timber textures once the camera is near; turns the cars and flickers the flames. */
   update(dt: number, camera: THREE.Vector3): void {
     this.clock.value += dt;
-    this.water.offset.y -= dt * 1.4;
     for (const p of this.turntables) p.rotation.y += dt * 0.22;
     if (!this.woken && Math.hypot(camera.x - MIDDLE.x, camera.z - MIDDLE.z) < WAKE_RANGE) {
       this.woken = true;
@@ -802,10 +846,32 @@ export class CasinoTerraceView {
       (o as THREE.Mesh).geometry?.dispose();
     });
     for (const o of this.owned) o.dispose();
-    this.water.dispose();
     this.mats.dispose();
     this.group.removeFromParent();
   }
+}
+
+/**
+ * The parts of the segment from (ax, az) to (ex, ez) outside a rectangle, as parameter ranges (0 at a, 1 at e):
+ * Liang-Barsky clipping finds the part inside, and the rest is what's left either side of it.
+ */
+export function outside(ax: number, az: number, ex: number, ez: number, r: { west: number; east: number; north: number; south: number }): [number, number][] {
+  let t0 = 0, t1 = 1;
+  const dx = ex - ax, dz = ez - az;
+  for (const [p, q] of [[-dx, ax - r.west], [dx, r.east - ax], [-dz, az - r.north], [dz, r.south - az]] as const) {
+    if (p === 0) {
+      if (q < 0) return [[0, 1]];
+      continue;
+    }
+    const t = q / p;
+    if (p < 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    if (t0 > t1) return [[0, 1]];
+  }
+  const out: [number, number][] = [];
+  if (t0 > 0) out.push([0, t0]);
+  if (t1 < 1) out.push([t1, 1]);
+  return out;
 }
 
 /** The quay's seawall edges (where it meets water, not the mainland). */

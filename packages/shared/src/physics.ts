@@ -1,7 +1,8 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { rubbleBox, rubbleHull, type Chunk } from './destruction';
 import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
-import { TERRACE_STATICS } from './casino/terrace';
+import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS } from './casino/terrace';
+import { PALMA_QUAY } from './world/resort';
 import { TOWER_STATICS } from './towers/geometry';
 import { housesIn, houseStatics } from './estates/houses';
 import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
@@ -167,6 +168,9 @@ export class PhysicsWorld {
     // drive through. Swimmers climb out over it and walkers vault it (swim.ts).
     // Where the layout has Harbor Key's beach, the Beach Club's pool is sunk into it: a pit cut out of the sand's slab.
     if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) this.pits.push(CLUB_PIT);
+    // And the casino terrace's pool in the resort quay.
+    const quay = layout.lands.some((l) => l.name === PALMA_QUAY.name);
+    if (quay) this.pits.push(TERRACE_PIT);
     for (const l of layout.lands) {
       if (l.kind === 'bridge') continue;
       const pit = this.pits.find((p) => p.west >= l.west && p.east <= l.east && p.north >= l.north && p.south <= l.south);
@@ -227,6 +231,8 @@ export class PhysicsWorld {
       if (b.ry) desc.setRotation({ x: 0, y: Math.sin(b.ry / 2), z: 0, w: Math.cos(b.ry / 2) });
       this.world.createCollider(desc);
     }
+    // The terrace pool's floor and steps: walkers stand on them, swimmers float over them (stepSwim keeps them off the floor).
+    if (quay) for (const b of TERRACE_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     // Lantern Point's walk-in mansions (where the layout has them): walls, glass, slabs, columns and furniture.
     for (const house of housesIn(layout.buildings)) for (const b of houseStatics(house)) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The bank's pocket room beside it, and its vault door (shut until the vault opens).

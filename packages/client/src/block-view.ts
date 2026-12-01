@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bridgeBounds, bridgesOf, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, EAST_QUAY, edgeOf, shoreEdges, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
+import { bridgeBounds, bridgesOf, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, EAST_QUAY, edgeOf, PALMA_QUAY, TERRACE_PIT, shoreEdges, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { sandParts, shoreMaterial } from './beach-shore';
 import { lawnEdges, lawnRects } from './ground-zones';
@@ -181,7 +181,13 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     group.add(mesh);
   };
   // The East Quay's decking is dock-view.ts's, not paving.
-  add(layout.lands.filter((l) => l.kind !== 'sand' && !EAST_QUAY.includes(l)).map((l) => rect(l.west, l.east, l.north, l.south, 0.01)), materials.sidewalk, 'sidewalk');
+  // The resort quay's paving has the terrace pool's pit cut out of it (casino-terrace.ts draws the pool).
+  const paved = (l: Land): [number, number, number, number][] => {
+    const p = TERRACE_PIT;
+    if (l.name !== PALMA_QUAY.name) return [[l.west, l.east, l.north, l.south]];
+    return [[l.west, p.west, l.north, l.south], [p.east, l.east, l.north, l.south], [p.west, p.east, l.north, p.north], [p.west, p.east, p.south, l.south]];
+  };
+  add(layout.lands.filter((l) => l.kind !== 'sand' && !EAST_QUAY.includes(l)).flatMap(paved).map(([w, e, n, s]) => rect(w, e, n, s, 0.01)), materials.sidewalk, 'sidewalk');
   // Beaches: sand, and the slope walkers wade down into the water (beach-shore.ts).
   const sands = layout.lands.filter((l) => l.kind === 'sand');
   const shore = sands.length ? shoreMaterial(materials.sand) : null;

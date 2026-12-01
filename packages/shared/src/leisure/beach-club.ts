@@ -28,11 +28,6 @@ export const CLUB_DJ = { x: CLUB_STAGE.x, z: -210.85, y: CLUB_DECK.y + CLUB_STAG
 export const CLUB_TEMPO = 118;
 export const CABANA_ROWS = [-196.9, -200.6, -204.3] as const;
 
-/** The pool's water height at (x, z) when that's in the pool, else undefined (walkers wade there: swim.ts wadeSpeed). */
-export function poolSurfaceAt(x: number, z: number): number | undefined {
-  return x > CLUB_PIT.west && x < CLUB_PIT.east && z > CLUB_PIT.north && z < CLUB_PIT.south ? CLUB_POOL_SURFACE : undefined;
-}
-
 /** A hole cut into a land's ground slab, down to `floor` (physics.ts). */
 export interface Pit {
   west: number;
