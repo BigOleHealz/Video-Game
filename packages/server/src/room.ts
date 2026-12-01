@@ -472,7 +472,6 @@ export class Room {
         this.sim.applyInput(player.id, input, TICK_DT);
         if (input.buttons & Buttons.Use && !this.towers.use(player.id) && !this.estates.use(player.id, this.tick)) {
           this.casino.use(player.id, this.tick);
-          this.bank.use(player.id);
           this.basketball?.use(player.id, this.tick);
           this.volleyball?.use(player.id, this.tick);
         }

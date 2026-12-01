@@ -784,7 +784,7 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 | sand | Ground093C | https://ambientcg.com/view?id=Ground093C |
 | deck (East Quay marina deck boards) | Wood059 | https://ambientcg.com/view?id=Wood059 |
 | piling (marina pilings, stringers, fascia) | Wood062 | https://ambientcg.com/view?id=Wood062 |
-| travertine (Palazzo Mare trim, columns, balustrades) | Travertine009 | https://ambientcg.com/view?id=Travertine009 |
+| travertine (Palazzo Mare trim, columns, balustrades; the Harbor Key bank's facades) | Travertine009 | https://ambientcg.com/view?id=Travertine009 |
 | travertine-pavers (Palazzo Mare terraces and pool deck) | Tiles143 | https://ambientcg.com/view?id=Tiles143 |
 | court-pavers (Palazzo Mare drive and motor court) | PavingStones146 | https://ambientcg.com/view?id=PavingStones146 |
 | barrel-tile (Palazzo Mare roofs, relief only) | RoofingTiles008 | https://ambientcg.com/view?id=RoofingTiles008 |
