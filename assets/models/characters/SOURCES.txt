@@ -34,4 +34,5 @@ civilian-22.glb  sports-male-03      (basketball, Nico)
 civilian-23.glb  female-adult-15     (beach club bartender)
 civilian-24.glb  female-party-01     (Vera, Club Lucero VIP)
 civilian-25.glb  security-male-01    (rural county deputies)
+civilian-26.glb  female-party-02     (Club Lucero dancers)
 

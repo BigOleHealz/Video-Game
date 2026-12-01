@@ -58,3 +58,13 @@ for t in 086/86_14 015/15_12 124/124_06; do curl -LO https://raw.githubuserconte
 The dribble's beats and the shot's set point and release (`hoops.ts`) are read off the right hand's height in that take.
 A CMU subject faces wherever the take began, so each span is turned about the vertical to face the way its rest pose does
 (measured on the hip joints at the span's first frame); without that, 86_14's clips played a quarter turn to the side.
+
+Club Lucero's dancers (`female-club.glb`, fetched with the club's interior) are CMU dance spans, and its seated patrons
+(`male-club.glb`) the Quaternius sit on the male rig. The dancer `pole` clip has the left hand raised; the client stands
+each pole dancer so that hand's average position is on her pole (club-interior.ts).
+
+```
+for t in 055/55_02 142/142_18 137/137_37; do curl -LO https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/$t.bvh; done
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-club.glb pole=55_02.bvh@3.50-10.43 sway=142_18.bvh@13.67-18.77 pose=137_37.bvh@7.77-11.93
+.venv/bin/python -I tools/rig/rocketbox.py clips Male_Adult_09.fbx $R/male-club.glb sit=$Q/sitting-idle.glb
+```

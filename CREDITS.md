@@ -376,6 +376,7 @@ civilian-22.glb  sports-male-03      (basketball, Nico)
 civilian-23.glb  female-adult-15     (beach club bartender)
 civilian-24.glb  female-party-01     (Vera, Club Lucero VIP)
 civilian-25.glb  security-male-01    (rural county deputies)
+civilian-26.glb  female-party-02     (Club Lucero dancers)
 
 Pinewatch fitted these assets to its pedestrian animation rig for real-time rendering.
 
@@ -758,6 +759,12 @@ Files are unmodified FBX. `female.glb` is built from them by `tools/rig/rocketbo
 Basketball dribble and jump shot from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu (subject 86, take 86_14: "bouncing basketball, shooting basketball, dribble basketball, two handed dribble"), the chest pass from subject 15, take 15_12 ("basketball - dribble, lay-up shot, pass"), and the lay-up used for the dunk from subject 124, take 124_06 ("Basketball Lay Up"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
 Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/086/86_14.bvh`, `data/015/15_12.bvh`, `data/124/124_06.bvh`).
 `tools/rig/rocketbox.py clips` retargets four spans onto the Rocketbox Bip01 rigs, in place: `dribble` (86_14, 17.20 to 20.75 s, four right-handed beats), `shot` (86_14, 5.5 to 7.1 s, gather, jump shot and landing), `pass` (15_12, 16.8 to 18.0 s, a two-handed chest pass) and `dunk` (124_06, 2.4 to 4.4 s, the last steps, take-off, one-handed lay-up and landing).
+
+## animations/rocketbox/female-club and male-club (CMU Graphics Lab Motion Capture Database, Quaternius)
+
+Club Lucero's dancers, from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu: `pole` from subject 55, take 55_02 ("lambada dance", 3.50 to 10.43 s: hips swaying with one arm raised, the hand the client puts on the pole), `sway` from subject 142, take 142_18 ("Sexy", 13.67 to 18.77 s) and `pose` from subject 137, take 137_37 ("Sexy Lady Wait", 7.77 to 11.93 s). The database was created with funding from NSF EIA-0196217; the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/055/55_02.bvh`, `data/142/142_18.bvh`, `data/137/137_37.bvh`). Loop spans were picked where the first and last poses match.
+`male-club` holds the seated patrons' `sit`: Quaternius `sitting-idle` (CC0, see animations/quaternius) retargeted onto the male Bip01 rig. Both sets are built by `tools/rig/rocketbox.py clips` and loaded only when the club's interior is built.
 
 ## models/characters (Microsoft Rocketbox, MIT)
 

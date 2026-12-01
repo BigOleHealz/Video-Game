@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, pelletRays, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_BUILDING_ID, BANK_DESK, BLACKJACK_DEALER, bankRoomAt, inBankRoom, TELLERS, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, LUCERO_DOOR, LUCERO_STAFF, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye } from '@game/shared';
+import { aimRay, pelletRays, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_BUILDING_ID, BANK_DESK, BLACKJACK_DEALER, bankRoomAt, inBankRoom, TELLERS, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, LUCERO, LUCERO_DOOR, LUCERO_STAFF, luceroRoomAt, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye } from '@game/shared';
 import { poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -32,6 +32,7 @@ import { DockUi, rentalBerths } from './dock-ui';
 import { jumpInPrompt } from './jump-prompt';
 import { CasinoForecourtView } from './casino-forecourt';
 import { ClubLuceroView } from './club-lucero';
+import { ClubInteriorView } from './club-interior';
 import { CasinoGardenView } from './casino-garden';
 import { CasinoTerraceView } from './casino-terrace';
 import { EstateGroundsView } from './estate-grounds';
@@ -199,6 +200,16 @@ function clubCast(withQueue: boolean): PedSnapshot[] {
   if (withQueue) LUCERO_STAFF.queue.forEach((p, i) => cast.push(at(CLUB_CAST_ID - 2 - i, p, -3 - i)));
   return cast;
 }
+
+/** Club Lucero's room as the camera sees it (as the bank's). */
+const clubIndoors = (x: number, z: number): { room: { ceiling: number } } | null => {
+  const room = luceroRoomAt(x, z);
+  return room ? { room } : null;
+};
+/** Inside the club the far plane comes in to this (m): nothing outside can be seen past the vestibule. */
+const CLUB_FAR = 70;
+/** How strongly the hall HDR lights the club: just enough for chrome, gloss and mirrors to catch something. */
+const CLUB_ENV = 0.14;
 
 /** The bank's rooms as the camera sees them: inside, it comes in closer and stays under the room's ceiling. */
 const bankIndoors = (x: number, z: number): { room: { ceiling: number } } | null => {
@@ -393,6 +404,16 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const clubLucero = new ClubLuceroView(profile.tier !== 'low');
   world.scene.add(clubLucero.group);
   disposers.push(() => clubLucero.dispose());
+  // Inside the club (where the layout has it walk-in): the room, its dancers and patrons, built as you come near.
+  const clubInterior = layout.buildings.some((b) => b.id === LUCERO.id && b.open)
+    ? new ClubInteriorView(haveAssets ? assets : null, { lights: profile.tier === 'low' ? 1 : 3, tier: profile.tier === 'low' ? 0 : profile.tier === 'medium' ? 1 : 2, textureSize: profile.kitTextureSize, lod: profile.tier === 'low' ? 1 : 0 })
+    : null;
+  if (clubInterior) {
+    world.scene.add(clubInterior.group);
+    disposers.push(() => clubInterior.dispose());
+  }
+  /** The camera is in the club: the outside light is off, the room lights itself, and the far plane comes in. */
+  let inClub = false;
   const garden = new CasinoGardenView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(garden.group);
   disposers.push(() => garden.dispose());
@@ -1331,6 +1352,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     /** The bank as the server last sent it, whether its interior is built, the prompt where we stand, and its buttons. */
     get bank() { return bank; },
     get bankRoom() { return !!bankView?.near; },
+    /** Club Lucero's interior: built, how many people, the doors' openness; and whether the camera is inside it. */
+    get clubInterior() { return clubInterior ? { ...clubInterior.debug, inside: inClub } : null; },
     get bankPrompt() { return bankUi.prompting; },
     bankAction: (action: number, item = 0) => connection.sendBank(action, item),
     get heistBags() { return heistBags.count; },
@@ -1963,7 +1986,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const body = avatars.get(playerId);
     if (ads?.view === 'scope' && adsK > 0.6 && body) body.visible = false;
     // In a walk-in house (on foot) the camera comes in closer, stays under the ceiling and pulls in off the walls.
-    const indoors = !driving && !(atEye && adsK > 0.5) ? (houseAt(target.x, target.z, predictor?.state?.y ?? 0) ?? bankIndoors(target.x, target.z)) : null;
+    const indoors = !driving && !(atEye && adsK > 0.5) ? (houseAt(target.x, target.z, predictor?.state?.y ?? 0) ?? bankIndoors(target.x, target.z) ?? clubIndoors(target.x, target.z)) : null;
     const inArmor = !!driving && !!predictor?.vehicle && isArmor(predictor.vehicle);
     const inTank = inArmor && isTank(predictor!.vehicle!);
     const baseDistance = onBoat ? 13 : inTank ? 11 : inArmor ? 8.5 : driving ? 7.5 : seatedNow ? 3.2 : casino || indoors ? 3.6 : 5;
@@ -2011,6 +2034,23 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     }
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
     bankView?.update(frameDt, camera.position, estatePeople(self, remotes));
+    clubInterior?.update(frameDt, camera.position, estatePeople(self, remotes));
+    // The club has no windows: inside it, daylight and the sky's light are off and the room's own lights and neon do the work.
+    const nowInClub = !!clubInterior && !casino && ClubInteriorView.inside(camera.position.x, camera.position.z);
+    if (nowInClub !== inClub) {
+      inClub = nowInClub;
+      world.setIndoors(inClub);
+      if (inClub) {
+        camera.far = CLUB_FAR;
+        void interiorLight.load('music-hall').then((env) => {
+          if (inClub && env) world.setInteriorEnvironment(env, CLUB_ENV);
+        });
+      } else {
+        world.setInteriorEnvironment(null);
+        camera.far = profile.drawDistance * 4;
+      }
+      camera.updateProjectionMatrix();
+    }
     palazzo?.update(frameDt, camera.position, estatePeople(self, remotes));
     const wasSubmerged = underwater.submerged;
     const murk = underwater.update(camera, world.sunDir, world.night);

@@ -1,0 +1,121 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer } from 'node:net';
+import { expect as baseExpect, test, type Page } from '@playwright/test';
+
+// Two software-rendered pages on a busy CI runner can stall for seconds between messages.
+const expect = baseExpect.configure({ timeout: 30_000 });
+
+// Club Lucero is walk-in: two players start on the red carpet outside the north door (shared world/club-lucero.ts),
+// walk in through the doors and the vestibule's arch into the main room, and each sees the other inside, with the room
+// built round them, its doors swung open for them and its dancers and patrons drawn. A world of its own, on a free
+// port: no traffic, pedestrians or police in the way.
+let server: ChildProcess | undefined;
+let url = '';
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      probe.close(() => resolve(typeof address === 'object' && address ? address.port : 0));
+    });
+  });
+
+test.beforeAll(async () => {
+  const port = await freePort();
+  url = `http://127.0.0.1:${port}`;
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], {
+    env: { ...process.env, PORT: String(port), TRAFFIC: '0', PEDS: '0', POLICE: '0', SPAWN: '-67,-3.2,3.1416' },
+    stdio: 'ignore',
+    detached: true,
+  });
+  await expect.poll(async () => (await fetch(`${url}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
+});
+
+test.afterAll(() => {
+  if (server?.pid) {
+    try {
+      process.kill(-server.pid, 'SIGKILL');
+    } catch {
+      // already gone
+    }
+  }
+});
+
+interface GameDebug {
+  playerId: number;
+  snapshots: number;
+  self: { x: number; y: number; z: number } | null;
+  remotes: { id: number; x: number; z: number }[];
+  clubInterior: { built: boolean; people: number; doors: number[]; inside: boolean } | null;
+  press(code: string, down: boolean): void;
+  setYaw(yaw: number): void;
+}
+
+const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
+
+async function join(page: Page): Promise<void> {
+  await page.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(url)}`);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
+}
+
+/** Walks to within `reach` of each point in turn at walking pace, re-aiming as it goes (aim, read and keys in one evaluate). */
+async function walk(page: Page, points: [number, number][], reach = 0.6): Promise<void> {
+  for (const [x, z] of points) {
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            ([tx, tz, near]) => {
+              const g = (window as unknown as { __game: GameDebug }).__game;
+              const s = g.self!;
+              const away = Math.hypot(s.x - tx!, s.z - tz!);
+              g.press('AltLeft', true);
+              g.setYaw(Math.atan2(-(tx! - s.x), -(tz! - s.z)));
+              g.press('KeyW', away >= near!);
+              return away;
+            },
+            [x, z, reach],
+          ),
+        { timeout: 60_000, intervals: [100] },
+      )
+      .toBeLessThan(reach)
+      .catch(async (e: Error) => {
+        throw new Error(`${e.message}\nheading for (${x}, ${z}) from ${JSON.stringify(await game(page, (g) => g.self))}`);
+      });
+  }
+  await game(page, (g) => g.press('KeyW', false));
+  await game(page, (g) => g.press('AltLeft', false));
+}
+
+test('two players walk into Club Lucero through the front door and see each other by the stage', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const viewport = { width: 480, height: 270 };
+  const a = await (await browser.newContext({ viewport })).newPage();
+  const b = await (await browser.newContext({ viewport })).newPage();
+  const errors: string[] = [];
+  for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  await join(a);
+  await join(b);
+
+  // Straight in through the doors (x -67, z 2) and the arch (z 5) to the round pole platform's west side.
+  await Promise.all([
+    walk(a, [[-67, 0.5], [-67, 6.5], [-68.6, 8.2]]),
+    walk(b, [[-67, 0.5], [-67, 6.5], [-65.4, 8.2]]),
+  ]);
+  for (const page of [a, b]) {
+    const s = (await game(page, (g) => g.self))!;
+    // Inside the walls (shared world/club-interior.ts LUCERO_IN), past the vestibule.
+    expect(s.x).toBeGreaterThan(-73.75);
+    expect(s.x).toBeLessThan(-60.25);
+    expect(s.z).toBeGreaterThan(5.2);
+    await expect.poll(() => game(page, (g) => g.clubInterior?.built)).toBe(true);
+    await expect.poll(() => game(page, (g) => g.clubInterior?.inside)).toBe(true);
+    // Each sees the other inside, where the server has them.
+    const other = page === a ? b : a;
+    const id = await game(other, (g) => g.playerId);
+    await expect.poll(async () => (await game(page, (g) => g.remotes)).some((r) => r.id === id && r.z > 5.2 && r.x < -60.25)).toBe(true);
+  }
+  // The room's people are drawn (the dancers and the Low tier's patrons): bodies load in the background.
+  await expect.poll(() => game(a, (g) => g.clubInterior?.people ?? 0), { timeout: 120_000 }).toBeGreaterThanOrEqual(4);
+  expect(errors).toEqual([]);
+});
