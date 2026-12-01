@@ -870,6 +870,66 @@ export class Effects {
     }
   }
 
+  /**
+   * A jet ski under way: the rooster tail thrown up and back from its jet and two fans of spray off the bow, all
+   * growing with speed. Airborne, the jet still throws it (a thinner stream) until she lands.
+   */
+  jetSpray(e: { id: number; x: number; y: number; z: number; yaw: number; speed: number; air: boolean }, dt: number): void {
+    const pace = Math.min(1, Math.abs(e.speed) / 36);
+    if (pace < 0.12) return;
+    const key = -1_000_000 - e.id;
+    let acc = (this.wet.get(key) ?? 0) + (70 * pace * pace + 10 * pace) * (e.air ? 0.5 : 1) * this.detail * dt;
+    const n = Math.floor(acc);
+    acc -= n;
+    this.wet.set(key, acc);
+    const [fx, fz] = [-Math.sin(e.yaw), -Math.cos(e.yaw)];
+    const [rx, rz] = [Math.cos(e.yaw), -Math.sin(e.yaw)];
+    for (let i = 0; i < n; i++) {
+      const tail = i % 3 !== 0;
+      const side = this.r() < 0.5 ? -1 : 1;
+      const s = this.smoke.spawn();
+      if (tail) {
+        // From the stern, up and back, with the hull's own speed carried along.
+        const back = 3 + this.r() * 4 * pace;
+        const spread = (this.r() - 0.5) * 1.6;
+        Object.assign(s, {
+          x: e.x - fx * 1.45 + rx * spread * 0.2, y: e.y + 0.3, z: e.z - fz * 1.45 + rz * spread * 0.2,
+          vx: fx * e.speed * 0.55 - fx * back + rx * spread, vy: 2.8 + this.r() * 3.6 * pace, vz: fz * e.speed * 0.55 - fz * back + rz * spread,
+          life: 0.5 + this.r() * 0.5, s0: 0.3, s1: 1 + this.r() * 0.8, alpha: 0.95, lift: -9.8, drag: 0.9, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
+        });
+      } else {
+        // The bow's fans: out to the side and back as she shoulders the water.
+        Object.assign(s, {
+          x: e.x + fx * 1.1 + rx * side * 0.35, y: e.y + 0.2, z: e.z + fz * 1.1 + rz * side * 0.35,
+          vx: fx * e.speed * 0.6 + rx * side * (2 + this.r() * 3 * pace), vy: 1.2 + this.r() * 2 * pace, vz: fz * e.speed * 0.6 + rz * side * (2 + this.r() * 3 * pace),
+          life: 0.4 + this.r() * 0.35, s0: 0.2, s1: 0.7 + this.r() * 0.5, alpha: 0.9, lift: -9.8, drag: 1.4, spin: 0, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
+        });
+      }
+      s.c0.set(0xf4f8fa);
+      s.c1.set(0xdce6ec);
+    }
+  }
+
+  /** A hull coming down hard (`impact` m/s closing speed): a wall of white water to both sides and ahead, a ring spreading out. */
+  hullLanding(e: { x: number; z: number; yaw: number; speed: number; impact: number }): void {
+    const power = Math.min(1, e.impact / 4);
+    const [fx, fz] = [-Math.sin(e.yaw), -Math.cos(e.yaw)];
+    const [rx, rz] = [Math.cos(e.yaw), -Math.sin(e.yaw)];
+    for (let i = 0, n = this.count(12 + 26 * power); i < n; i++) {
+      const side = i % 2 ? 1 : -1;
+      const out = 2 + this.r() * 4 * (0.5 + power);
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: e.x + rx * side * 0.4 + fx * (this.r() - 0.3) * 1.5, y: WATER_LEVEL + 0.1, z: e.z + rz * side * 0.4 + fz * (this.r() - 0.3) * 1.5,
+        vx: rx * side * out + fx * e.speed * 0.5, vy: 2 + this.r() * 4 * (0.6 + power), vz: rz * side * out + fz * e.speed * 0.5,
+        life: 0.7 + this.r() * 0.7, s0: 0.4, s1: 1.2 + this.r() * 1.2 * (0.5 + power), alpha: 0.95, lift: -9.8, drag: 0.8, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
+      });
+      s.c0.set(0xf4f8fa);
+      s.c1.set(0xdce6ec);
+    }
+    this.shock.spawn(e.x, WATER_LEVEL + 0.05, e.z, 1, 2 + 2.5 * power, 0.4, 0.4, true, 0);
+  }
+
   /** Air let go by a sinking hull at (x, y, z), spread across `width`: bubbles that rise to the surface. */
   bubbles(x: number, y: number, z: number, n: number, width: number): void {
     for (let i = 0, m = this.count(n); i < m; i++) {

@@ -43,6 +43,13 @@ export const VAULT = { west: BANK.west + BANK_WALL, east: VAULT_EAST_X - VAULT_W
  */
 export const VAULT_DOOR = { x: -24, y: 1.0, z: BACK_WALL_Z, halfWidth: 0.65, height: 2.0 } as const;
 export const VAULT_DOOR_RADIUS = 1.25;
+/**
+ * The round bore through the vault wall that the door closes into: a machined steel collar (drawn by the client) with
+ * a circular opening of `radius` about the door's centre, its bottom cut off by the floor. The stone wall leaves the
+ * bore's bounding square open (`half` either side, up to `top`); colliders fill the square's corners round the
+ * walkable doorway, so the way in is still the VAULT_DOOR rectangle (which fits inside the circle).
+ */
+export const VAULT_BORE = { radius: 1.2, half: VAULT_DOOR_RADIUS, top: VAULT_DOOR.y + VAULT_DOOR_RADIUS } as const;
 
 /** The main doors on the avenue (east) face, and the staff door onto the alley (west face). */
 export const MAIN_DOOR = { z: -174.5, width: 2.4, height: 3.4 } as const;
@@ -62,6 +69,32 @@ export const TELLER = TELLERS[0]!;
 export const TELLER_WINDOWS: readonly number[] = [-177.5, TELLERS[0]!.z, -173.7, TELLERS[1]!.z];
 /** Where a robber stands to talk to the teller: at their window, on the hall side. */
 export const BANK_DESK = { x: -20.1, z: TELLER.z, reach: 1.05 } as const;
+
+/**
+ * The bank's people: two tellers behind the counter, the manager in the glass office, a guard inside the doors and three
+ * customers in the hall. They are real server pedestrians posted at these spots (ids BANK_PED_ID_BASE + index), so they
+ * can be shot, run over and killed like anyone on the street. `look` is an index into the street cast.
+ */
+export type BankRole = 'teller' | 'manager' | 'guard' | 'customer';
+export const BANK_PEOPLE: readonly { role: BankRole; x: number; z: number; yaw: number; look: number }[] = [
+  { role: 'teller', x: TELLERS[0]!.x, z: TELLERS[0]!.z, yaw: TELLERS[0]!.yaw, look: 4 },
+  { role: 'teller', x: TELLERS[1]!.x, z: TELLERS[1]!.z, yaw: TELLERS[1]!.yaw, look: 2 },
+  // The manager behind the desk, facing the hall; the guard inside the doors, facing the counter.
+  { role: 'manager', x: -13.4, z: -184.75, yaw: Math.PI, look: 7 },
+  { role: 'guard', x: -10.4, z: -177.9, yaw: Math.PI / 2, look: 5 },
+  { role: 'customer', x: -19.2, z: -175.6, yaw: Math.PI / 2, look: 1 },
+  { role: 'customer', x: -18.0, z: -178.8, yaw: Math.PI / 2, look: 6 },
+  { role: 'customer', x: -14.2, z: -175.0, yaw: Math.PI * 0.8, look: 9 },
+];
+/** Index of the teller you rob, and of the manager, in BANK_PEOPLE. */
+export const BANK_TELLER_INDEX = 0;
+export const BANK_MANAGER_INDEX = 2;
+/**
+ * Wire ids of the bank's people: just under the officers' range (0xf000), above the street pedestrians, so a client can
+ * tell who is who from the id alone.
+ */
+export const BANK_PED_ID_BASE = 0xf000 - 16;
+export const bankPersonIndex = (id: number): number => (id >= BANK_PED_ID_BASE && id < BANK_PED_ID_BASE + BANK_PEOPLE.length ? id - BANK_PED_ID_BASE : -1);
 
 /** The alarm panel in the security room, on the vault's east wall. */
 export const ALARM_PANEL = { x: VAULT_EAST_X + VAULT_WALL / 2 + 0.05, z: -183.2, reach: 1 } as const;

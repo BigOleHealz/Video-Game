@@ -18,6 +18,12 @@ export const MAX_DAY_LENGTH_S = 0xffff;
 /** The hour a room starts at when none is given and there is no wall clock to follow (tests). */
 export const DEFAULT_START_HOUR = 16.5;
 
+/**
+ * The hour the world is held at while the day-night cycle is switched off (the default; DAYNIGHT=1 on the server turns
+ * the cycle back on). Bright afternoon, sun well up: the look the daytime colour grade was tuned for.
+ */
+export const FROZEN_DAY_HOUR = 14;
+
 const wrap24 = (h: number): number => ((h % 24) + 24) % 24;
 
 /** The in-game hour (0..24) at a server tick. */

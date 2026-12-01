@@ -24,6 +24,7 @@ import {
   VAULT_DOOR,
   VAULT_EAST_X,
   VAULT_WALL,
+  VAULT_BORE,
 } from './geometry';
 
 /**
@@ -173,9 +174,18 @@ function build(): BankLayout {
   const vs = BACK_WALL_Z;
   const half = VAULT_WALL / 2;
   add(box('stone', VAULT_EAST_X - half, VAULT_EAST_X + half, N + t, vs + half, 0, GROUND_TOP - 0.3));
-  add(box('stone', W + t, VAULT_DOOR.x - VAULT_DOOR.halfWidth, vs - half, vs + half, 0, GROUND_TOP - 0.3));
-  add(box('stone', VAULT_DOOR.x + VAULT_DOOR.halfWidth, VAULT_EAST_X - half, vs - half, vs + half, 0, GROUND_TOP - 0.3));
-  add(box('stone', VAULT_DOOR.x - VAULT_DOOR.halfWidth, VAULT_DOOR.x + VAULT_DOOR.halfWidth, vs - half, vs + half, VAULT_DOOR.height, GROUND_TOP - 0.3));
+  // The stone stops at the round bore's bounding square; the client fills it with the steel collar.
+  const b0 = VAULT_DOOR.x - VAULT_BORE.half;
+  const b1 = VAULT_DOOR.x + VAULT_BORE.half;
+  add(box('stone', W + t, b0, vs - half, vs + half, 0, GROUND_TOP - 0.3));
+  add(box('stone', b1, VAULT_EAST_X - half, vs - half, vs + half, 0, GROUND_TOP - 0.3));
+  add(box('stone', b0, b1, vs - half, vs + half, VAULT_BORE.top, GROUND_TOP - 0.3));
+  // The collar's colliders (`metal`: not drawn by the shell) leave the same walkable doorway as before.
+  const d0 = VAULT_DOOR.x - VAULT_DOOR.halfWidth;
+  const d1 = VAULT_DOOR.x + VAULT_DOOR.halfWidth;
+  add(box('metal', b0, d0, vs - half, vs + half, 0, VAULT_BORE.top));
+  add(box('metal', d1, b1, vs - half, vs + half, 0, VAULT_BORE.top));
+  add(box('metal', d0, d1, vs - half, vs + half, VAULT_DOOR.height, VAULT_BORE.top));
   // Over the vault and the back rooms, a closed mezzanine up to the slab.
   add(box('plaster', W + t, VAULT_EAST_X - half, N + t, vs - half, VAULT_CEILING, GROUND_TOP - 0.3));
   add(box('plaster', VAULT_EAST_X + half, E - t, N + t, vs - PARTITION / 2, ROOM_CEILING, GROUND_TOP - 0.3));
