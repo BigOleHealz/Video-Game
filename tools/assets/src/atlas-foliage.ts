@@ -106,7 +106,7 @@ const flats = [...entries.values()].filter((e) => !e.cell);
 const n = cells.length + (flats.length ? 1 : 0);
 const grid = Math.max(1, Math.ceil(Math.sqrt(n)));
 const cellPx = Math.floor(SIZE / grid);
-const composites: sharp.OverlayOptions[] = [];
+const composites: Parameters<ReturnType<typeof sharp>['composite']>[0] = [];
 const remap = (p: Primitive, u0: number, v0: number, du: number, dv: number, flat: boolean): void => {
   let uv = p.getAttribute('TEXCOORD_0');
   const count = p.getAttribute('POSITION')!.getCount();

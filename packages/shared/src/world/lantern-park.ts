@@ -104,7 +104,7 @@ export interface ParkBench {
 export const BENCH = { length: 1.9, depth: 0.65, height: 0.85 } as const;
 
 /** The white timber pergola on the north lawn: its footprint, post spacing and height. */
-export const PERGOLA = { west: -31, east: -18, north: -473.2, south: -470.4, spacing: 2.6, height: 3.1, post: 0.24 } as const;
+export const PERGOLA = { west: -29.7, east: -19.3, north: -472.2, south: -469.4, spacing: 2.6, height: 3.1, post: 0.24 } as const;
 export const PERGOLA_POSTS: readonly { x: number; z: number }[] = (() => {
   const out: { x: number; z: number }[] = [];
   for (let x = PERGOLA.west; x <= PERGOLA.east + 1e-6; x += PERGOLA.spacing) for (const z of [PERGOLA.north, PERGOLA.south]) out.push({ x, z });
@@ -121,9 +121,9 @@ export const SAILS: readonly (readonly [number, number, number][])[] = [
 ];
 export const MAST_RADIUS = 0.09;
 
-/** The coconut cart by the south-east walk, and where its vendor stands (facing the walk). */
-export const COCONUT_CART = { x: -11.7, z: -452.4, hx: 0.85, hz: 0.5, height: 1.0, yaw: 0 } as const;
-export const VENDOR = { x: -12.9, z: -451.8, yaw: Math.atan2(1, 0.4) } as const;
+/** The coconut cart beside the south-east walk, and where its vendor stands (at its west end, facing along it to the walk). */
+export const COCONUT_CART = { x: -16.5, z: -450.9, hx: 0.85, hz: 0.5, height: 1.0, yaw: 0 } as const;
+export const VENDOR = { x: -17.75, z: -451.1, yaw: -Math.PI / 2 } as const;
 
 export const PARK_BENCHES: readonly ParkBench[] = [
   // Round the plaza, one on each side between the walks, facing the fountain.
@@ -132,19 +132,20 @@ export const PARK_BENCHES: readonly ParkBench[] = [
   { x: C.x - 7.15, z: C.z, yaw: Math.PI / 2 },
   { x: C.x + 7.15, z: C.z, yaw: -Math.PI / 2 },
   // Under the pergola, facing south over the lawn to the fountain.
-  { x: -27.1, z: -471.8, yaw: 0 },
-  { x: -21.9, z: -471.8, yaw: 0 },
+  { x: -25.8, z: -470.8, yaw: 0 },
+  { x: -20.6, z: -470.8, yaw: 0 },
   // Under the sails, facing the plaza.
   { x: -13.4, z: -464.0, yaw: -Math.PI / 2 },
   { x: -13.4, z: -456.9, yaw: -Math.PI / 2 },
 ];
 
-/** Palms: a pair flanking each walk where it meets the plaza, and a cluster in each corner of the block. */
+/** Palms: one beside each walk where it meets the plaza, and a cluster in each corner of the block. */
 export const PARK_PALMS: readonly { x: number; z: number; scale: number }[] = (() => {
   const out: { x: number; z: number; scale: number }[] = [];
   PARK_WALKS.forEach((w, i) => {
     const a = Math.atan2(w.sz, w.sx);
-    for (const side of [-1, 1]) out.push({ x: C.x + Math.cos(a + side * 0.3) * 9.0, z: C.z + Math.sin(a + side * 0.3) * 9.0, scale: 1.15 + ((i + side) & 1) * 0.15 });
+    // One palm on the leading side of each walk's mouth (two per walk crowded the plaza).
+    out.push({ x: C.x + Math.cos(a + 0.3) * 9.2, z: C.z + Math.sin(a + 0.3) * 9.2, scale: 1.2 + (i & 1) * 0.15 });
     out.push({ x: C.x + w.sx * (HALF_X - 1.6), z: C.z + w.sz * (HALF_Z - 4.6), scale: 1.35 });
     out.push({ x: C.x + w.sx * (HALF_X - 4.6), z: C.z + w.sz * (HALF_Z - 1.6), scale: 1.2 });
   });
@@ -297,11 +298,11 @@ export function parkWalks(nodes: WalkNode[]): ParkSpot[] {
   link(sw, sculpture);
   spotAt(sw, sculpture, SCULPTURE.x, SCULPTURE.z, 'sculpture');
   const nw = ringAt(C.x - RING_RADIUS * DIAG, C.z - RING_RADIUS * DIAG);
-  const pergola = add(C.x, PERGOLA.south + 0.2);
+  const pergola = add(C.x - 1.5, PERGOLA.south + 0.2);
   link(nw, pergola);
-  spotAt(nw, pergola, C.x, PERGOLA.north, 'pergola');
+  spotAt(nw, pergola, C.x - 1.5, PERGOLA.north, 'pergola');
   const se = PARK_WALKS.findIndex((w) => w.sx > 0 && w.sz > 0);
-  const cart = add(COCONUT_CART.x - COCONUT_CART.hx - 0.9, COCONUT_CART.z - 0.9);
+  const cart = add(COCONUT_CART.x + 0.4, COCONUT_CART.z - COCONUT_CART.hz - 0.8);
   link(mids[se]!, cart);
   spotAt(mids[se]!, cart, COCONUT_CART.x, COCONUT_CART.z, 'cart');
 

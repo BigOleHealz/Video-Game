@@ -365,10 +365,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // Lantern Park and the Sunset Overlook, where the layout has Lantern Point.
   const lanternPark = layout.lands.some((l) => l.name === LANTERN_POINT.name)
     ? new LanternParkView(
-        kit ? { grass: kit.material('grass'), paving: kit.material('sidewalk'), marble: kit.material('marble-white'), granite: kit.material('marble-black'), stucco: kit.material('stucco'), deck: kit.material('deck') } : null,
+        kit ? { grass: kit.material('grass'), paving: kit.material('sidewalk'), stucco: kit.material('stucco'), deck: kit.material('deck') } : null,
         profile.tier !== 'low',
         haveAssets ? assets : null,
         profile.tier === 'high' ? 0 : 1,
+        kit ? () => kit.wake('deck') : null,
+        profile.tier === 'low',
       )
     : null;
   if (lanternPark) {

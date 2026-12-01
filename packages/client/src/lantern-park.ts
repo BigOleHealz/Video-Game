@@ -21,6 +21,7 @@ import {
   PARK_BOLLARDS,
   PARK_CENTRE,
   PARK_PALMS,
+  PARK_STATICS,
   PARK_WALKS,
   PATH_WIDTH,
   PERGOLA,
@@ -36,14 +37,12 @@ import {
   type Rect,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { disposeInstances, instanceModel, metreBox, metreCylinder, type Placement } from './interior-kit';
+import { disposeInstances, instanceModel, metreBox, type Placement } from './interior-kit';
 
 /** The kit's shared surface materials the park borrows (never disposed here). */
 export interface ParkSurfaces {
   grass: THREE.Material;
   paving: THREE.Material;
-  marble: THREE.Material;
-  granite: THREE.Material;
   stucco: THREE.Material;
   deck: THREE.Material;
 }
@@ -210,7 +209,21 @@ export class LanternParkView {
   private readonly plants: THREE.Object3D[] = [];
   private disposed = false;
 
-  constructor(surfaces: ParkSurfaces | null, shadows: boolean, assets: AssetLibrary | null = null, lod = 0) {
+  /** The teak (benches, the overlook's deck): plain until the kit's timber textures are woken, the first time the camera comes near. */
+  private readonly teak: THREE.MeshStandardNodeMaterial;
+  private wakeDeck: (() => Promise<void>) | null;
+
+  constructor(
+    private readonly surfaces: ParkSurfaces | null,
+    shadows: boolean,
+    assets: AssetLibrary | null = null,
+    lod = 0,
+    /** Loads the kit's lazy deck textures (Kit.wake('deck')). */
+    wakeDeck: (() => Promise<void>) | null = null,
+    /** Fewer, larger plants (the Low tier). */
+    thin = false,
+  ) {
+    this.wakeDeck = wakeDeck;
     this.group.name = 'lantern-park';
     const own = <M extends THREE.Material>(m: M): M => {
       this.materials.push(m);
@@ -227,22 +240,24 @@ export class LanternParkView {
     const grassMat = surfaces?.grass ?? std(0x5d8a3c, 0.95);
     const walkMat = tinted(surfaces?.paving, 0xf4e6cc, 0.85, 0xe8dcc4);
     const plazaMat = tinted(surfaces?.paving, 0xfff3e0, 0.8, 0xf0e6d4);
-    const marbleMat = surfaces?.marble ?? std(0xf1ece2, 0.3);
-    const graniteMat = surfaces?.granite ?? std(0x1d1d1f, 0.35);
+    // Polished stone: the kit doesn't load the marble sets (the casino rooms do, on entry), so these are plain.
+    const marbleMat = std(0xf1ece2, 0.28);
+    const graniteMat = std(0x1f1f22, 0.3);
     const coralMat = tinted(surfaces?.stucco, 0xe6d6b0, 0.9, 0xdccba6);
-    const teakMat = tinted(surfaces?.deck, 0xd9935a, 0.6, 0xa8744a);
-    const soilMat = std(0x3a2a1c, 1);
+    const teakMat = std(0x9a6a44, 0.6);
+    this.teak = teakMat;
+    const soilMat = std(0x3b2516, 1);
     const bronzeMat = std(0x7a5530, 0.32, 1);
     const steelMat = std(0xe6eaee, 0.06, 1);
     const whiteMat = std(0xf6f2ea, 0.62, 0, { side: THREE.DoubleSide });
     const paintedMat = std(0xffffff, 0.55, 0, { vertexColors: true });
-    const glassMat = std(0xbfe3ef, 0.04, 0, { transparent: true, opacity: 0.22, depthWrite: false });
+    const glassMat = std(0xa9d8e6, 0.04, 0, { transparent: true, opacity: 0.32, depthWrite: false });
     // Lamp glass: a soft warm glow by day, lit at dusk.
     const glowMat = own(new THREE.MeshStandardNodeMaterial({ color: 0xfff1d6, roughness: 0.3 }));
     glowMat.emissiveNode = vec3(1.0, 0.72, 0.38).mul(float(0.25).add(this.night.mul(6)));
     // The lantern's frosted glass panels: warm amber light from within, bright by night.
-    const lanternGlassMat = own(new THREE.MeshStandardNodeMaterial({ color: 0xffe9c0, roughness: 0.25, transparent: true, opacity: 0.9 }));
-    lanternGlassMat.emissiveNode = vec3(1.0, 0.68, 0.32).mul(float(0.35).add(this.night.mul(5)));
+    const lanternGlassMat = own(new THREE.MeshStandardNodeMaterial({ color: 0xf2c87e, roughness: 0.2, transparent: true, opacity: 0.8 }));
+    lanternGlassMat.emissiveNode = vec3(1.0, 0.62, 0.26).mul(float(0.55).add(this.night.mul(2.2)));
 
     const G = {
       lawn: [] as THREE.BufferGeometry[], walk: [] as THREE.BufferGeometry[], plaza: [] as THREE.BufferGeometry[], marble: [] as THREE.BufferGeometry[],
@@ -268,7 +283,6 @@ export class LanternParkView {
     }
 
     // Beds: mulch, with a wavy inner edge, and a coral-stone seat wall with a marble cap in front of each.
-    const rng = createRng(0x1a7e);
     PARK_BEDS.forEach(([w, n, e, s], i) => {
       const horizontal = e - w > s - n;
       const pts: [number, number][] = [];
@@ -402,6 +416,18 @@ export class LanternParkView {
       const o = OVERLOOK;
       G.teak.push(flat(rectPts([o.west, o.north, o.east, o.south]), Y_DECK));
       G.walk.push(flat(rectPts(OVERLOOK_APPROACH), Y_WALK + 0.01));
+      // A compass medallion set into the deck: a granite disc, a marble ring and eight marble points.
+      const mxo = (o.west + o.east) / 2 - 0.5;
+      const mzo = (o.north + o.south) / 2;
+      G.granite.push(flat(circlePts(mxo, mzo, 1.7, 48), Y_DECK + 0.004));
+      G.marble.push(flat(circlePts(mxo, mzo, 1.55, 48), Y_DECK + 0.007, [circlePts(mxo, mzo, 1.4, 48)]));
+      for (let k = 0; k < 8; k++) {
+        const ang = (k / 8) * Math.PI * 2;
+        const len = k % 2 ? 0.8 : 1.3;
+        const w = 0.16;
+        const [cx, cz] = [Math.cos(ang), Math.sin(ang)];
+        G.marble.push(flat([[mxo + cx * len, mzo + cz * len], [mxo - cz * w, mzo + cx * w], [mxo + cz * w, mzo - cx * w]], Y_DECK + 0.009));
+      }
       // Marble edging strips down both sides of the approach.
       for (const z of [OVERLOOK_APPROACH[1], OVERLOOK_APPROACH[3]]) G.marble.push(mbox(OVERLOOK_APPROACH[2] - OVERLOOK_APPROACH[0], 0.04, 0.3, (OVERLOOK_APPROACH[0] + OVERLOOK_APPROACH[2]) / 2, Y_WALK + 0.03, z));
       const top = 0.55;
@@ -474,7 +500,7 @@ export class LanternParkView {
 
     this.addWater();
     this.addLightPools();
-    if (assets) void this.addPlants(assets, lod);
+    if (assets) void this.addPlants(assets, lod, thin);
   }
 
   /** The fountain's water: a rippling surface, sixteen arcing jets with racing streaks, and beads flying their arcs. */
@@ -577,22 +603,23 @@ export class LanternParkView {
   }
 
   /** The planting, from the asset library: one instanced draw per kind of plant. */
-  private async addPlants(assets: AssetLibrary, lod: number): Promise<void> {
-    const plan = parkPlanting();
-    for (const [id, places, height] of plan) {
-      const group = await instanceModel(assets, id, places, { height }, lod).catch(() => null);
-      if (!group) continue;
-      if (this.disposed) {
-        disposeInstances(group);
-        return;
-      }
-      group.traverse((o) => {
-        o.castShadow = false;
-        o.receiveShadow = true;
-      });
-      this.plants.push(group);
-      this.group.add(group);
-    }
+  private async addPlants(assets: AssetLibrary, lod: number, thin: boolean): Promise<void> {
+    await Promise.all(
+      parkPlanting(thin).map(async ([id, places, height]) => {
+        const group = await instanceModel(assets, id, places, { height }, lod).catch(() => null);
+        if (!group) return;
+        if (this.disposed) {
+          disposeInstances(group);
+          return;
+        }
+        group.traverse((o) => {
+          o.castShadow = false;
+          o.receiveShadow = true;
+        });
+        this.plants.push(group);
+        this.group.add(group);
+      }),
+    );
   }
 
   /** 0 by day, 1 at full dark. */
@@ -602,7 +629,21 @@ export class LanternParkView {
 
   /** Hides the park beyond its range from the camera. */
   update(camera: THREE.Vector3): void {
-    this.group.visible = Math.hypot(camera.x - C.x, camera.z - C.z) < PARK_RANGE;
+    const d = Math.hypot(camera.x - C.x, camera.z - C.z);
+    this.group.visible = d < PARK_RANGE;
+    if (this.wakeDeck && d < PARK_RANGE * 0.6) {
+      const wake = this.wakeDeck;
+      this.wakeDeck = null;
+      void wake().then(() => {
+        const deck = this.surfaces?.deck as THREE.MeshStandardNodeMaterial | undefined;
+        if (this.disposed || !deck?.map) return;
+        // The deck's grain, warmed to oiled teak.
+        this.teak.map = deck.map;
+        this.teak.normalMap = deck.normalMap;
+        this.teak.color.set(0xe0a070);
+        this.teak.needsUpdate = true;
+      });
+    }
   }
 
   dispose(): void {
@@ -617,8 +658,11 @@ export class LanternParkView {
   }
 }
 
-/** Plant model ids, their placements and their heights: beds, the pergola's posts, the island under the palms and the overlook's planters. */
-export function parkPlanting(): [string, Placement[], number][] {
+/**
+ * Plant model ids, their placements and their heights. `thin` (the Low tier) keeps every other plant in the beds,
+ * a little bigger, which halves the planting's triangles.
+ */
+export function parkPlanting(thin = false): [string, Placement[], number][] {
   const rng = createRng(0x9a2c);
   const ixora: Placement[] = [];
   const hibiscus: Placement[] = [];
@@ -638,16 +682,16 @@ export function parkPlanting(): [string, Placement[], number][] {
       const off = outerIsLow ? d : depth - d;
       return horizontal ? [w + t, n + off] : [w + off, n + t];
     };
-    for (let t = 0.5; t < len - 0.3; t += 0.9) {
+    for (let t = 0.4; t < len - 0.3; t += 0.85) {
       const [x, z] = along(jitter(t, 0.2), 0.55);
-      ixora.push({ x, z, yaw: yaw(), scale: 0.9 + rng.next() * 0.3 });
+      ixora.push({ x, z, yaw: yaw(), scale: 1.0 + rng.next() * 0.35 });
     }
-    for (let t = 1.2; t < len - 0.8; t += 2.3) {
+    for (let t = 1.0; t < len - 0.8; t += 1.7) {
       const [x, z] = along(jitter(t, 0.6), depth * 0.5 + (rng.next() - 0.5) * 0.4);
-      if (((t / 2.3) | 0) % 3 === 1) ear.push({ x, z, yaw: yaw(), scale: 0.8 + rng.next() * 0.35 });
+      if (((t / 1.7) | 0) % 3 === 1) ear.push({ x, z, yaw: yaw(), scale: 0.8 + rng.next() * 0.35 });
       else hibiscus.push({ x, z, yaw: yaw(), scale: 0.9 + rng.next() * 0.35 });
     }
-    for (let t = 0.7; t < len - 0.4; t += 1.15) {
+    for (let t = 0.6; t < len - 0.4; t += 1.25) {
       const [x, z] = along(jitter(t, 0.3), depth - 0.45);
       bromeliad.push({ x, z, yaw: yaw(), scale: 0.85 + rng.next() * 0.3 });
     }
@@ -660,20 +704,23 @@ export function parkPlanting(): [string, Placement[], number][] {
   // Hibiscus at the pergola's posts, like the vines that will climb them.
   for (const p of PERGOLA_POSTS) hibiscus.push({ x: p.x, z: p.z + (p.z < (PERGOLA.north + PERGOLA.south) / 2 ? -0.45 : 0.45), yaw: yaw(), scale: 1.15 });
   // Monstera and bromeliads round the plaza palms' feet.
-  for (const p of PARK_PALMS.slice(0, 8)) {
+  for (const p of PARK_PALMS.filter((q) => Math.hypot(q.x - PARK_CENTRE.x, q.z - PARK_CENTRE.z) < 10)) {
     const a = Math.atan2(p.z - PARK_CENTRE.z, p.x - PARK_CENTRE.x);
     monstera.push({ x: p.x + Math.cos(a) * 0.7, z: p.z + Math.sin(a) * 0.7, yaw: yaw(), scale: 0.9 + rng.next() * 0.3 });
   }
   // Sagos in the overlook's planters, and round the sculpture's plinth.
   for (const p of OVERLOOK_PLANTERS) sago.push({ x: p.x, z: p.z, y: PLANTER.height, yaw: yaw(), scale: 1 });
   for (const [dx, dz] of [[-1.6, -1.4], [-1.7, 1.3]] as const) bromeliad.push({ x: SCULPTURE.x + dx, z: SCULPTURE.z + dz, yaw: yaw(), scale: 1.1 });
+  // Nothing planted inside the furniture (a post, a mast, a seat wall).
+  const clear = (list: Placement[]): Placement[] => list.filter((p) => p.y || !PARK_STATICS.some((b) => Math.abs(p.x - b.x) < b.hx + 0.25 && Math.abs(p.z - b.z) < b.hz + 0.25));
+  const t = (list: Placement[]): Placement[] => clear(thin ? list.filter((_, i) => i % 2 === 0).map((p) => ({ ...p, scale: (p.scale ?? 1) * 1.2 })) : list);
   return [
-    ['props/park/ixora', ixora, 1.0],
-    ['props/park/hibiscus', hibiscus, 1.5],
-    ['props/park/bromeliad', bromeliad, 0.55],
-    ['props/park/elephant-ear', ear, 1.5],
-    ['props/park/sago', sago, 1.6],
-    ['props/park/monstera', monstera, 1.0],
+    ['props/park/ixora', t(ixora), 1.15],
+    ['props/park/hibiscus', t(hibiscus), 1.8],
+    ['props/park/bromeliad', t(bromeliad), 0.55],
+    ['props/park/elephant-ear', clear(ear), 1.7],
+    ['props/park/sago', clear(sago), 1.6],
+    ['props/park/monstera', clear(monstera), 1.0],
   ];
 }
 
