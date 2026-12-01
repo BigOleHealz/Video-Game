@@ -1,4 +1,5 @@
 import {
+  severs,
   boatSpec,
   stepBridge,
   tallBoatAt,
@@ -239,12 +240,11 @@ export class Room {
       if (!isBoat(v)) dentVehicle(v, prop.x - v.x, prop.z - v.z, damage * KNOCK_DENT_PER_DAMAGE);
     };
     this.police.shoot = (_officer, target, shot, damage, tick) => {
-      this.combat.addShot(shot);
       const p = this.sim.players.get(target);
-      if (!p) return;
-      // In a car, the car takes the bullets.
-      if (p.vehicle) this.combat.damageVehicle(p.vehicle, damage, tick);
-      else this.combat.hurt(target, damage, tick);
+      // In a car, the car takes the bullets. A killing round to a limb or the head takes it off.
+      if (p?.vehicle) this.combat.damageVehicle(p.vehicle, damage, tick);
+      else if (p && this.combat.hurt(target, damage, tick) && shot.zone !== undefined && severs(shot.zone)) shot.sever = true;
+      this.combat.addShot(shot);
     };
     // A driver who went for the carjacker lands punches; in a car, the punch reaches through the door.
     // A fighter's punch: the swing goes out as it's thrown, the hit (and the damage) as it lands.
@@ -288,8 +288,8 @@ export class Room {
       // Any officer on the street turns their gun on one of the infected that comes close, before their suspect.
       this.police.threat = (x, y, z) => this.zombies.threat(x, y, z, ZOMBIE_THREAT_RANGE);
       this.police.shootThreat = (_officer, target, shot, hit, tick) => {
+        if (hit && this.combat.hurt(target, ZOMBIE_ALLY_DAMAGE, tick) && shot.zone !== undefined && severs(shot.zone)) shot.sever = true;
         this.combat.addShot(shot);
-        if (hit) this.combat.hurt(target, ZOMBIE_ALLY_DAMAGE, tick);
       };
     }
     this.bank = new Bank(this.sim, {

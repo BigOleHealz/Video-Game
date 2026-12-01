@@ -186,6 +186,8 @@ export class Ragdolls {
   readonly world: RAPIER.World;
   private people = new Map<string, Person>();
   private cache = new Map<string, { poses: Pose[]; scales: THREE.Vector3[]; rootY: number; rootYaw: number; at: number; torn: string[] }>();
+  /** Parts cut off bodies that weren't drawn here when it happened (out of view): cut as soon as they are. */
+  private marks = new Map<string, { parts: string[]; at: number }>();
   /** Told when a blast kills someone drawn, as they go limp: their key, the blast (where, how close) and the tick. */
   onBlastDeath?: (key: string, blast: { x: number; y: number; z: number; strength: number }, tick: number) => void;
   /** Draws the wound on each stump (gore); unset, a cut part just shrinks away. */
@@ -308,6 +310,7 @@ export class Ragdolls {
     while (this.shots.length && this.shots[0]!.tick < oldest) this.shots.shift();
     while (this.blasts.length && this.blasts[0]!.tick < oldest) this.blasts.shift();
     for (const [key, c] of this.cache) if (this.clock - c.at > CACHE_SECONDS) this.cache.delete(key);
+    for (const [key, m] of this.marks) if (this.clock - m.at > CACHE_SECONDS) this.marks.delete(key);
     this.underCars();
     const active = [...this.people.values()].filter((p) => p.limp?.bodies);
     if (!active.length) {
@@ -405,6 +408,11 @@ export class Ragdolls {
     const respawned = !p.alive && s.alive;
     // Back from the dead: whole again (the living keep cuts made while alive: the infected crawl legless).
     if (respawned && p.torn.length) mend(p);
+    // Seen alive: nothing remembered from an earlier death applies to the next one.
+    if (s.alive) {
+      this.cache.delete(key);
+      this.marks.delete(key);
+    }
     p.alive = s.alive;
     p.down = s.down;
     // Someone seen standing goes down under a car: tell the car (a thud, and a jolt if it's ours), rig or not.
@@ -440,6 +448,9 @@ export class Ragdolls {
         const cached = this.cache.get(key);
         if (cached) this.restore(p, cached);
         else this.goLimp(p, s, { kind: 'none' }, true);
+        const marks = this.marks.get(key);
+        this.marks.delete(key);
+        for (const part of marks?.parts ?? []) this.cut(p, part);
       }
     } else if (!falls && p.limp) {
       if (respawned) this.release(p);
@@ -518,6 +529,23 @@ export class Ragdolls {
     this.people.delete(key);
   }
 
+  /**
+   * A body not drawn here lost `part` (a kill out of view, or past the draw limit): it's cut when the body comes into
+   * view. A body that is drawn is cut with `sever` instead.
+   */
+  remember(key: string, part: string): void {
+    if (this.people.get(key)?.rig) return;
+    const cached = this.cache.get(key);
+    if (cached) {
+      if (!cached.torn.includes(part)) cached.torn.push(part);
+      return;
+    }
+    const m = this.marks.get(key) ?? { parts: [], at: this.clock };
+    if (!m.parts.includes(part)) m.parts.push(part);
+    m.at = this.clock;
+    this.marks.set(key, m);
+  }
+
   /** Forgets everyone not tracked since the last call to this (call once a frame after tracking). */
   sweep(): void {
     for (const [key, p] of this.people) if (p.seenAt !== this.clock) this.forget(key);
@@ -526,6 +554,7 @@ export class Ragdolls {
   dispose(): void {
     for (const key of [...this.people.keys()]) this.forget(key);
     this.cache.clear();
+    this.marks.clear();
     this.world.free();
   }
 

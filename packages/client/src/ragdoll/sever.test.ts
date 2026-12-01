@@ -92,7 +92,27 @@ describe('severing', () => {
     r.dispose();
   });
 
-  it('finds the part of a dead body a round passed through', () => {
+  it('a body cut while out of view is drawn without the part, and stays so when it leaves and comes back', () => {
+    const r = new Ragdolls(physics, 8);
+    r.remember('p7', 'Lthigh');
+    r.remember('p7', 'head');
+    const a = avatar(40);
+    run(r, a.root, person({ alive: false }), 1 / 60);
+    expect(r.severed('p7')).toEqual(['Lthigh', 'head']);
+    expect(scaleOf(a.bones.get('L_Foot')!)).toBeLessThan(0.01);
+    r.forget('p7');
+    const b = avatar(41);
+    run(r, b.root, person({ alive: false }), 1 / 60);
+    expect(r.severed('p7')).toEqual(['Lthigh', 'head']);
+    // Alive again (respawned out of view): whole, and nothing carries over to the next death.
+    r.forget('p7');
+    run(r, b.root, person({ x: spawn.x + 10 }), 1 / 60);
+    run(r, b.root, person({ x: spawn.x + 10, alive: false }), 1 / 60);
+    expect(r.severed('p7')).toEqual([]);
+    r.dispose();
+  });
+
+    it('finds the part of a dead body a round passed through', () => {
     const r = new Ragdolls(physics, 8);
     const { root, bones } = avatar(7);
     run(r, root, person(), 0.05);

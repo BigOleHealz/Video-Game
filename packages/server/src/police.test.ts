@@ -18,6 +18,10 @@ import {
   wantedView,
   addHeat,
   coolHeat,
+  HitZone,
+  isDead,
+  severs,
+  type ShotEvent,
 } from '@game/shared';
 import { Room } from './room';
 
@@ -73,7 +77,29 @@ describe('police', () => {
     expect(room.state(a.id)!.health).toBeLessThan(MAX_HEALTH);
   });
 
-  it('officers who can see the suspect fan out instead of stacking on one spot', () => {
+  it('an officer\'s rounds land on a part of the body, and a killing one to a limb or the head takes it off', () => {
+    const { room, a, ped } = scene();
+    // Wanted for a killing: an officer comes and opens fire.
+    room.combat.hurt(ped, 999, room.tick, a.id);
+    const shots: ShotEvent[] = [];
+    let kill: ShotEvent | undefined;
+    run(room, 30 * 20, () => {
+      const mine = room.combat.takeShots().filter((s) => s.target === a.id);
+      shots.push(...mine);
+      if (!kill && isDead(room.state(a.id)!)) kill = mine.at(-1);
+      // Kept whole for a few rounds, then just alive, so the next one kills.
+      else if (!kill) room.state(a.id)!.health = shots.length >= 4 ? 1 : MAX_HEALTH;
+    });
+    expect(shots.length).toBeGreaterThan(4);
+    const zones = new Set(shots.map((s) => s.zone));
+    expect(zones.has(undefined)).toBe(false);
+    expect(zones.size).toBeGreaterThan(1);
+    for (const s of shots) expect(s.head).toBe(s.zone === HitZone.Head);
+    expect(kill).toBeDefined();
+    expect(kill!.sever ?? false).toBe(severs(kill!.zone!));
+  });
+
+    it('officers who can see the suspect fan out instead of stacking on one spot', () => {
     const { room, a } = scene();
     const me = room.state(a.id)!;
     const ids = [0, 1, 2].map((i) => room.police.deploy(a.id, me.x + 14 + i * 0.3, me.z + 0.4 * i, 0, room.tick, i));

@@ -312,15 +312,36 @@ export class Combat {
 
   /** A shot along `ray`: one round, or a shotgun's spread of pellets. `own` is the vehicle it's fired from, which it leaves through the window. */
   private fire(id: number, input: InputCommand, tick: number, weapon: WeaponDef, ray: Ray, own?: number): void {
-    if (!weapon.pellets) return this.round(id, input, tick, weapon, ray, own, true);
+    if (!weapon.pellets) {
+      this.round(id, input, tick, weapon, ray, own, true);
+      return;
+    }
     // Each pellet is its own round, with its own shot event saying what it hit and where (for tracers, hit markers
     // and gore). Only the first raises the alarm: it's one bang.
     const rays = pelletRays(ray, weapon.pellets, weapon.spread ?? 0, tick * 131 + id);
-    for (let i = 0; i < rays.length; i++) this.round(id, input, tick, weapon, rays[i]!, own, i === 0);
+    const rounds: Round[] = [];
+    for (let i = 0; i < rays.length; i++) rounds.push(this.round(id, input, tick, weapon, rays[i]!, own, i === 0));
+    // A close blast that kills tears the body apart: every pellet in a limb or the head takes it off, and one that
+    // found only the torso takes a part anyway.
+    for (const kill of rounds) {
+      if (!kill.killed || kill.t > SHOTGUN_GIB_RANGE) continue;
+      const mine = rounds.filter((r) => r.shot.target === kill.shot.target);
+      let cut = false;
+      for (const r of mine) {
+        if (r.shot.zone === undefined) continue;
+        r.shot.sever = true;
+        cut = true;
+      }
+      if (!cut) {
+        kill.shot.zone = swordCut(id, kill.shot.target, tick);
+        kill.shot.head = kill.shot.zone === HitZone.Head;
+        kill.shot.sever = true;
+      }
+    }
   }
 
   /** One round along `ray`. `loud` raises the alarm (pedestrians, witnesses, birds) for it. */
-  private round(id: number, input: InputCommand, tick: number, weapon: WeaponDef, ray: Ray, own: number | undefined, loud: boolean): void {
+  private round(id: number, input: InputCommand, tick: number, weapon: WeaponDef, ray: Ray, own: number | undefined, loud: boolean): Round {
     const p = this.sim.players.get(id)!;
     const wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, own);
     const reach = wall ? wall.t : weapon.range;
@@ -362,9 +383,10 @@ export class Combat {
     else if (air) this.aircraft!.damage(air.id, damage, tick, id);
     else if (animal) this.marine!.damage(animal.id, damage, tick);
     else if (hit) {
-      if (this.hurt(hit.id, damage * (hit.head ? weapon.headshot : 1), tick, id) && severs(zone)) shot.sever = true;
-    }
-    else if (wall?.vehicle !== undefined) {
+      const killed = this.hurt(hit.id, damage * (hit.head ? weapon.headshot : 1), tick, id);
+      if (killed && severs(zone)) shot.sever = true;
+      return { shot, t, killed };
+    } else if (wall?.vehicle !== undefined) {
       this.damageVehicle(wall.vehicle, damage, tick, id);
       this.shootTyre(wall.vehicle, to);
     } else if (wall && this.glass?.hitAt(...to)) {
@@ -376,6 +398,7 @@ export class Combat {
         this.sim.breakChunks([wall.chunk]);
       } else this.chunkDamage.set(wall.chunk, total);
     }
+    return { shot, t, killed: false };
   }
 
   /** A round that struck a car low by a wheel pops that tyre (boats and wrecks have none to pop). */
@@ -778,6 +801,19 @@ export class Combat {
 }
 
 /** A pedestrian, officer or zombie as a standing target, with its facing when it has one (for hit zones). */
+/** What one round did: its shot event, how far it went, and whether it killed. */
+interface Round {
+  shot: ShotEvent;
+  t: number;
+  killed: boolean;
+}
+
+/** A shotgun kill closer than this (m) tears the body apart (see fire()). */
+export const SHOTGUN_GIB_RANGE = 6;
+
 function standing(t: Target): Target {
-  return t.yaw === undefined ? { id: t.id, x: t.x, y: t.y, z: t.z } : { id: t.id, x: t.x, y: t.y, z: t.z, yaw: t.yaw };
+  const out: Target = { id: t.id, x: t.x, y: t.y, z: t.z };
+  if (t.yaw !== undefined) out.yaw = t.yaw;
+  if (t.stance !== undefined) out.stance = t.stance;
+  return out;
 }

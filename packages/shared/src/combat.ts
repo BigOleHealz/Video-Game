@@ -396,7 +396,7 @@ export const SHOULDER_Y = 1.48;
  */
 export function hitZone(t: Target, x: number, y: number, z: number, head: boolean, ray?: Pick<Ray, 'dx' | 'dz'>): HitZone {
   if (head) return HitZone.Head;
-  if (t.stance === 2) return HitZone.Torso;
+  if (t.stance === 2) return proneZone(t, x - t.x, z - t.z);
   const scale = t.stance === 1 ? (CROUCH_BODY_TOP + BODY_RADIUS) / (BODY_TOP + BODY_RADIUS) : 1;
   const h = (y - t.y) / scale;
   const dx = x - t.x;
@@ -421,8 +421,59 @@ export function hitZone(t: Target, x: number, y: number, z: number, head: boolea
   return HitZone.Torso;
 }
 
+/**
+ * A body lying along its facing (prone, or a crawling zombie): arms reach out past the shoulders, legs trail behind
+ * the hips, the rest is torso.
+ */
+function proneZone(t: Target, dx: number, dz: number): HitZone {
+  const yaw = t.yaw ?? 0;
+  const along = -dx * Math.sin(yaw) - dz * Math.cos(yaw);
+  const right = dx * Math.cos(yaw) - dz * Math.sin(yaw) > 0;
+  if (along < PRONE_HIP) return along < PRONE_KNEE ? (right ? HitZone.RCalf : HitZone.LCalf) : right ? HitZone.RThigh : HitZone.LThigh;
+  if (along > PRONE_ELBOW) return right ? HitZone.RForearm : HitZone.LForearm;
+  if (along > PRONE_SHOULDER) return right ? HitZone.RUpperArm : HitZone.LUpperArm;
+  return HitZone.Torso;
+}
+/** Along a prone body from its position (forward +): knees, hips, shoulders and elbows. */
+export const PRONE_KNEE = -0.5;
+export const PRONE_HIP = -0.12;
+export const PRONE_SHOULDER = 0.3;
+export const PRONE_ELBOW = 0.45;
+
 /** Whether a killing blow to this zone takes the part off (a limb flies, a head bursts). The torso stays whole. */
 export const severs = (zone: HitZone): boolean => zone !== HitZone.Torso;
+
+/**
+ * Where an NPC's round (an officer's, an ally's) lands on a body: picked from the shooter, the target and the tick
+ * so it's the same everywhere. Mostly the torso, often a limb, now and then the head; the damage doesn't change.
+ */
+export function aimedZone(shooter: number, target: number, tick: number): HitZone {
+  const n = ((Math.imul(shooter, 2654435761) ^ Math.imul(target, 40503) ^ Math.imul(tick, 2246822519)) >>> 0) % 100;
+  if (n < 12) return HitZone.Head;
+  if (n < 50) return HitZone.Torso;
+  const limbs = [HitZone.LUpperArm, HitZone.RUpperArm, HitZone.LForearm, HitZone.RForearm, HitZone.LThigh, HitZone.RThigh, HitZone.LCalf, HitZone.RCalf] as const;
+  return limbs[n % limbs.length]!;
+}
+
+/** A point inside `zone` of a body, in the world: what an aimed shot is fired at (hitZone() reads it back). */
+export function zonePoint(t: Target, zone: HitZone): [number, number, number] {
+  const yaw = t.yaw ?? 0;
+  const rx = Math.cos(yaw);
+  const rz = -Math.sin(yaw);
+  const fx = -Math.sin(yaw);
+  const fz = -Math.cos(yaw);
+  const side = zone === HitZone.Head || zone === HitZone.Torso ? 0 : (zone === HitZone.LUpperArm || zone === HitZone.LForearm || zone === HitZone.LThigh || zone === HitZone.LCalf) ? -1 : 1;
+  if (t.stance === 2) {
+    const along = [0, PRONE_HEAD, 0.38, 0.55, 0.38, 0.55, -0.3, -0.7, -0.3, -0.7][zone]!;
+    const out = zone === HitZone.Head ? 0 : 0.12 * side;
+    return [t.x + fx * along + rx * out, t.y + (zone === HitZone.Head ? PRONE_HEAD_Y : PRONE_Y), t.z + fz * along + rz * out];
+  }
+  const scale = t.stance === 1 ? (CROUCH_BODY_TOP + BODY_RADIUS) / (BODY_TOP + BODY_RADIUS) : 1;
+  const arm = zone >= HitZone.LUpperArm && zone <= HitZone.RForearm;
+  const h = zone === HitZone.Head ? (t.stance === 1 ? CROUCH_HEAD_Y : HEAD_Y) : [1.25, 0, 1.3, 1.0, 1.3, 1.0, 0.71, 0.3, 0.71, 0.3][zone]! * scale;
+  const out = arm ? (ARM_OUT + 0.05) * side : side * 0.1;
+  return [t.x + rx * out, t.y + h, t.z + rz * out];
+}
 
 /**
  * A killing sword cut: which part it takes, picked from the attacker, the victim and the tick so every client

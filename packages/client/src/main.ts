@@ -1284,6 +1284,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       fx.spray(x, y, z, dx, dz, (head ? 1.8 : 1) * gore.profile.spray);
       gore.hit([x, y, z], [dx, 0, dz], y - 1.3, head);
     },
+    /** For screenshots: a splat of `size` m at a point on a surface facing (nx, ny, nz). */
+    goreMark: (x: number, y: number, z: number, nx: number, ny: number, nz: number, size = 1) => gore?.mark(x, y, z, nx, ny, nz, size),
     goreBody: (x: number, y: number, z: number, on = true) => {
       debugBodies.length = 0;
       if (on) debugBodies.push({ key: 'debug', x, y, z });

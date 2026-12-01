@@ -1,4 +1,8 @@
 import {
+  aimedZone,
+  HitZone,
+  severs,
+  zonePoint,
   isDead,
   MessageType,
   POLICE_LOOK,
@@ -96,6 +100,8 @@ interface Zombie {
   biteAt: number;
   /** A legless one: it has been hurt below ZOMBIE_CRAWL_BELOW of its health and crawls from now on. */
   crawling: boolean;
+  /** Prone (stance.ts) once crawling: it's hit as a body lying along its facing. */
+  stance?: number;
   maxHealth: number;
   /** Tick it gets up from a knock, 0 when on its feet. */
   downUntil: number;
@@ -286,7 +292,10 @@ export class Zombies {
     if (!z || z.health <= 0) return false;
     z.health = Math.max(0, z.health - amount);
     if (z.health > 0) {
-      if (!z.crawling && z.health < z.maxHealth * ZOMBIE_CRAWL_BELOW) z.crawling = true;
+      if (!z.crawling && z.health < z.maxHealth * ZOMBIE_CRAWL_BELOW) {
+        z.crawling = true;
+        z.stance = 2;
+      }
       return false;
     }
     z.diedAt = tick;
@@ -649,10 +658,18 @@ export class Zombies {
         const hit = this.rng.next() < ZOMBIE_ALLY_ACCURACY;
         const miss = hit ? 0 : 0.6 + this.rng.next() * 0.6;
         const side = this.rng.next() < 0.5 ? -1 : 1;
-        // A miss goes past the shoulder, across the line of fire.
-        const to: [number, number, number] = [target.x + (dz / (d || 1)) * miss * side, target.y + CHEST, target.z - (dx / (d || 1)) * miss * side];
-        this.host.shot({ shooter: a.id, from: [a.x, a.y + EYE, a.z], to, target: hit ? target.id : 0, head: false });
-        if (hit) this.damage(target.id, ZOMBIE_ALLY_DAMAGE, tick);
+        const from: [number, number, number] = [a.x, a.y + EYE, a.z];
+        if (hit) {
+          // A hit lands somewhere on the body; a killing one to a limb or the head takes it off.
+          const zone = aimedZone(a.id, target.id, tick);
+          const shot: ShotEvent = { shooter: a.id, from, to: zonePoint(target, zone), target: target.id, head: zone === HitZone.Head, zone };
+          if (this.damage(target.id, ZOMBIE_ALLY_DAMAGE, tick) && severs(zone)) shot.sever = true;
+          this.host.shot(shot);
+        } else {
+          // A miss goes past the shoulder, across the line of fire.
+          const to: [number, number, number] = [target.x + (dz / (d || 1)) * miss * side, target.y + CHEST, target.z - (dx / (d || 1)) * miss * side];
+          this.host.shot({ shooter: a.id, from, to, target: 0, head: false });
+        }
       }
       return;
     }
