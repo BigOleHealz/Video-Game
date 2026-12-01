@@ -85,7 +85,8 @@ export interface BlockLayout {
   sidewalk: number;
   buildings: Footprint[];
   spawn: Pose;
-  vehicles: Pose[];
+  /** Parked land vehicles; `model` (VehicleModel) for a Humvee or a tank, else a car. */
+  vehicles: (Pose & { model?: number })[];
   /** Boats moored in the bay (water.ts). */
   boats?: Mooring[];
   /** Street lamps on the curbs; yaw points the arm over the road. Visual only until props get collision. */

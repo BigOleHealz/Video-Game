@@ -398,6 +398,11 @@ export class GameAudio {
     if (this.listener) this.play('launch', at, PROFILES.gun, { own, level: 1.1 });
   }
 
+  /** A tank's main gun: the explosion recording pitched down, a deep crack and boom heard across the base. */
+  cannon(at: { x: number; y: number; z: number }, own = false): void {
+    if (this.listener) this.play('explosion', at, PROFILES.blast, { own, level: 1.2, rate: 0.8 });
+  }
+
   /** Our own shot, the moment we fire it (the server's echo of it arrives a round trip later). */
   localShot(weapon: number): void {
     const l = this.listener;

@@ -340,6 +340,56 @@ export class Effects {
   }
 
   /**
+   * The tank's main gun at the muzzle (x, y, z) firing along (dx, dy, dz): a big flash with fire lobes out of the
+   * muzzle brake, a ring of smoke blown forward and sideways off it, and a shake for anyone close.
+   */
+  cannon(x: number, y: number, z: number, dx: number, dy: number, dz: number, camera?: THREE.Camera): void {
+    const core = this.fire.spawn();
+    Object.assign(core, { x, y, z, vx: dx * 8, vy: dy * 8, vz: dz * 8, life: 0.09, s0: 1.6, s1: 3, alpha: 1, lift: 0, drag: 0, spin: 0 });
+    core.c0.set(0xfff4d0);
+    core.c1.set(0xffa040);
+    core.floor = -30;
+    for (let i = 0, n = this.count(8); i < n; i++) {
+      const speed = 10 + this.r() * 10;
+      const f = this.fire.spawn();
+      Object.assign(f, { x, y, z, vx: dx * speed + (this.r() - 0.5) * 4, vy: dy * speed + (this.r() - 0.5) * 3, vz: dz * speed + (this.r() - 0.5) * 4, life: 0.1 + this.r() * 0.1, s0: 0.8, s1: 1.8, alpha: 1, lift: 0, drag: 6, spin: (this.r() - 0.5) * 4 });
+      f.c0.set(0xffe2a0);
+      f.c1.set(0xff6a1a);
+      f.floor = -30;
+    }
+    // The muzzle brake throws the gas out sideways as much as ahead.
+    const sx = -dz;
+    const sz = dx;
+    for (let i = 0, n = this.count(18); i < n; i++) {
+      const side = i % 3 === 0 ? 0 : i % 3 === 1 ? 1 : -1;
+      const speed = 4 + this.r() * 8;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y, z, vx: dx * speed * (side ? 0.4 : 1) + sx * side * speed + (this.r() - 0.5) * 2, vy: dy * speed + this.r() * 1.5, vz: dz * speed * (side ? 0.4 : 1) + sz * side * speed + (this.r() - 0.5) * 2, life: 2.5 + this.r() * 2.5, s0: 0.8, s1: 3.6 + this.r() * 2.4, alpha: 0.6, lift: 0.35, drag: 2, spin: (this.r() - 0.5) * 0.6 });
+      s.c0.set(i % 2 ? 0x9d978e : 0x857f77);
+      s.c1.set(0xc6c1b8);
+      s.floor = -30;
+    }
+    this.flash = Math.max(this.flash, 0.6);
+    if (camera) {
+      const d = camera.position.distanceTo(new THREE.Vector3(x, y, z));
+      this.shake = Math.min(1, Math.max(this.shake, 6 / (d * d * 0.08 + d + 4)));
+    }
+    if (this.light) this.light.position.set(x, y, z);
+  }
+
+  /** A tank shell's tracer between where it was drawn last frame and now: a short white-hot streak, no smoke. */
+  shellTrail(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
+    for (let k = 0; k < 3; k++) {
+      const t = k / 3;
+      const f = this.fire.spawn();
+      Object.assign(f, { x: x1 + (x0 - x1) * t, y: y1 + (y0 - y1) * t, z: z1 + (z0 - z1) * t, vx: 0, vy: 0, vz: 0, life: 0.05, s0: 0.35 - t * 0.15, s1: 0.1, alpha: 1 - t * 0.4, lift: 0, drag: 0, spin: 0 });
+      f.c0.set(0xfff6dc);
+      f.c1.set(0xffb050);
+      f.floor = -30;
+    }
+  }
+
+  /**
    * Blood in the water from a shark bite: a dark red cloud that spreads, drifts up a little and
    * thins out. `amount` 1 is a bite; a kill is bigger. `drift` is a current that carries the cloud along (m/s).
    */

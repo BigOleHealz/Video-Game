@@ -18,6 +18,9 @@ describe('crosshair', () => {
     expect(crosshairShown({ health: 100, swimming: true })).toBe(false);
     expect(crosshairShown({ health: 100, swimming: true, spear: true })).toBe(true);
     expect(crosshairShown({ health: 100, driving: true })).toBe(false);
+    // In a tank the crosshair is where the turret is turning to.
+    expect(crosshairShown({ health: 100, driving: true, tank: 0.5 })).toBe(true);
+    expect(crosshairShown({ health: 0, driving: true, tank: 1 })).toBe(false);
     expect(crosshairShown({ health: 0, swimming: true, spear: true })).toBe(false);
   });
 });

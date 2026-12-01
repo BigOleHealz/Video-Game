@@ -7,6 +7,8 @@ export * from './prediction';
 export * from './net/codec';
 export * from './physics';
 export * from './vehicle';
+export * from './armor';
+export * from './tank';
 export * from './dents';
 export * from './drive-by';
 export * from './tyres';
