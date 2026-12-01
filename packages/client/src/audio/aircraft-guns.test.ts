@@ -8,23 +8,25 @@ describe('aircraft guns', () => {
     expect((60 * TICK_HZ) / gun.weapon.interval).toBeCloseTo(600, -1);
   });
 
-  it('a close round is two layers of the heavy report, pitched down, with no distant take', () => {
+  it('a close chain gun round is the recording plus a quiet lower copy, with no distant take', () => {
     const v = gunVoices('chain', 20, 0, 1);
-    expect(v.map((x) => x.name)).toEqual(['turret', 'turret']);
-    expect(v.every((x) => x.rate < 0.8)).toBe(true);
-    expect(v[1]!.rate).toBeLessThan(v[0]!.rate);
+    expect(v.map((x) => x.name)).toEqual(['chain', 'chain']);
+    expect(v[0]!.rate).toBe(1);
+    expect(v[1]!.rate).toBeLessThan(1);
+    expect(v[1]!.level).toBeLessThan(v[0]!.level);
   });
 
-  it('the cannon is lighter than the chain gun', () => {
-    expect(gunVoices('cannon', 10, 0, 1)[0]!.rate).toBeGreaterThan(gunVoices('chain', 10, 0, 1)[0]!.rate);
+  it('the cannon plays its own recording, unlayered', () => {
+    expect(gunVoices('cannon', 10, 0, 1).map((x) => x.name)).toEqual(['cannon']);
   });
 
   it('gives way to the distant take with range, one round in three', () => {
-    expect(gunVoices('chain', 600, 0, 3).map((x) => x.name)).toEqual(['turret-far']);
+    expect(gunVoices('chain', 600, 0, 3).map((x) => x.name)).toEqual(['chain-far']);
+    expect(gunVoices('cannon', 600, 0, 3).map((x) => x.name)).toEqual(['cannon-far']);
     expect(gunVoices('chain', 600, 0, 1)).toEqual([]);
     const mid = gunVoices('chain', 150, 0, 3);
-    expect(mid.some((x) => x.name === 'turret')).toBe(true);
-    expect(mid.some((x) => x.name === 'turret-far')).toBe(true);
+    expect(mid.some((x) => x.name === 'chain')).toBe(true);
+    expect(mid.some((x) => x.name === 'chain-far')).toBe(true);
   });
 
   it('shifts pitch up as the aircraft closes and down as it recedes', () => {
