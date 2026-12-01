@@ -83,6 +83,12 @@ describe('Gore', () => {
     gore.dispose();
   });
 
+    it('marks discard their clear pixels, so the quad never reaches the normal buffer (dark squares past ledges)', () => {
+    const gore = new Gore(GORE.medium, cast);
+    for (const c of gore.group.children) expect(((c as THREE.Mesh).material as THREE.Material).alphaTest).toBeGreaterThan(0);
+    gore.dispose();
+  });
+
     it('skips wall splats on the low tier', () => {
     const gore = new Gore(GORE.low, cast);
     gore.hit([0, 1.3, 0], [1, 0, 0], 0, false);

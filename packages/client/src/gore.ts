@@ -63,6 +63,9 @@ export function poolRadius(age: number, full = 0.9): number {
 }
 
 /** The oldest-first slot ring both layers use: the next slot to write, wrapping once full. */
+/** Below this opacity a mark's pixel is discarded (see MarkLayer). */
+export const ALPHA_CUT = 0.01;
+
 /** How far a mark on the ground is raised: over road paint (0.03 m, over the ground the physics casts against). */
 export const GROUND_LIFT = 0.025;
 
@@ -113,6 +116,10 @@ class MarkLayer {
     this.material = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     this.material.colorNode = texture(map).rgb;
     this.material.opacityNode = texture(map).a.mul(instancedDynamicBufferAttribute(this.fadeAttr));
+    // Throw away the clear part of the quad. Blending keeps it out of the colour, but not out of the normal buffer the
+    // ambient occlusion reads (that target isn't blended): where a splat's quad hung past a ledge it stamped its own
+    // facing over the wall behind, and the occlusion drew a dark square there.
+    this.material.alphaTest = ALPHA_CUT;
     this.mesh = new THREE.InstancedMesh(geometry, this.material, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.count = 0;
