@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import type { RocketSound } from './audio/rockets';
 import { aimHeight, aimRay, ROCKET_START, rocketAt, TICK_DT, type Rocket } from '@game/shared';
 import type { Effects } from './fx';
 
@@ -105,6 +106,18 @@ export class RocketsView {
       this.drop(f);
       this.flying.delete(id);
     }
+  }
+
+  /** Every rocket drawn, where it was drawn this frame, for the motor's sound (ours is id -1 until the server's takes over). */
+  sounds(): RocketSound[] {
+    const out: RocketSound[] = [];
+    const add = (id: number, f: Flying) => {
+      const p = f.mesh.position;
+      out.push({ id, x: p.x, y: p.y, z: p.z, dx: f.rocket.dx, dy: f.rocket.dy, dz: f.rocket.dz });
+    };
+    for (const [id, f] of this.flying) add(id, f);
+    if (this.predicted) add(-1, this.predicted);
+    return out;
   }
 
   /** Places every rocket at server tick `now` (fractional) and lays its smoke. */
