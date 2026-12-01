@@ -39,6 +39,7 @@ import {
   hitPerson,
   VEHICLE_HEALTH,
   WRECK_RESPAWN_TICKS,
+  BOAT_WRECK_TICKS,
   carSubmerged,
   aircraftSubmerged,
   Buttons,
@@ -1738,7 +1739,8 @@ export class Combat {
   /** Wrecks go back to their spawn once it's clear of people and cars. */
   private respawnWrecks(tick: number): void {
     for (const [id, at] of this.wrecks) {
-      if (tick - at < WRECK_RESPAWN_TICKS) continue;
+      const v = this.sim.vehicles.get(id);
+      if (tick - at < (v && isBoat(v) ? BOAT_WRECK_TICKS : WRECK_RESPAWN_TICKS)) continue;
       const pose = this.sim.spawns.get(id);
       if (!pose) continue;
       let clear = true;

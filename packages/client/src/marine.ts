@@ -4,12 +4,15 @@ import { boatSpec, type BoatSpec, VehicleModel, WATER_LEVEL, type VehicleSnapsho
 import { disposeObject, type AssetLibrary } from './assets';
 import type { HullFootprint } from './water/hull-mask';
 import { chop, chopReach, hopPitch, newHop, stepHop, type Hop } from './jetski-hop';
+import { launchPiece, newFlight, stepPiece, sunk, type PieceFlight, type StepEvent } from './aircraft-breakup';
+import { boatWreckMaterial, HULL_BREAKUP, hullFire, PIECE_FLOAT, slickAt, splitHull, WRECK_AFLOAT, wreckTimeline, type SplitHull } from './boat-wreck';
 
 /**
  * Boats on the bay, client only: each hull (the Paloma cruiser, jet ski, speedboat, RIB) riding the swell with the trim and
- * heel the simulation gives it, a foam wake left on the water behind it, a bow wave, and a slow
- * sinking for wrecks. Ported from the old game's marina-fleet-view.js, boat-wakes.js,
- * boat-wake-view.js and sinking-hull.js; nothing here is synced.
+ * heel the simulation gives it, a foam wake left on the water behind it, a bow wave, and its wreck: burnt black, its
+ * superstructure, engines and arches blown off (boat-wreck.ts), burning afloat and listing, then going down. Ported
+ * from the old game's marina-fleet-view.js, boat-wakes.js, boat-wake-view.js and sinking-hull.js. The wreck's age is
+ * the server's (`wreckAge`), so everyone sees it at the same point; the pieces' throw is seeded by the boat's id.
  */
 
 export const PALOMA_MODEL = 'ss-minnow-iii';
@@ -210,9 +213,6 @@ export function waterlineFootprint(v: { x: number; z: number; yaw: number; model
 /** How far beyond the draw distance a hull's model starts loading (m), so it's in before it shows. */
 const LOAD_MARGIN = 120;
 const hullOf = (model: number | undefined) => HULLS[model ?? VehicleModel.Paloma] ?? HULLS[VehicleModel.Paloma]!;
-/** How far a wreck would go with no floor under it (deeper than the bay is), and how long it takes to go down (s). */
-const SINK_DEPTH = 14;
-const SINK_SECONDS = 9;
 /** How far a wreck presses on past its first touch of the bottom before it has settled to the slope (m), and how it lies once down. */
 const SETTLE_RANGE = 1.5;
 const REST_LEAN = 0.1;
@@ -285,16 +285,6 @@ export class WakeTrail {
 /** How far a wake's outer crest has spread from the centre line after `age` seconds. */
 export const crestSpread = (q: WakeSample, age: number): number => q.beam + age * (0.68 + 0.51 * q.power);
 
-/** The hull settles by the stern, lists, then the bow rears and slides under. The drop never reverses. */
-export function sinkingHull(t: number): { drop: number; list: number; trim: number } {
-  const k = Math.min(1, Math.max(0, t));
-  const settle = k * k * (3 - 2 * k);
-  const flood = Math.min(1, k / 0.84);
-  const roll = flood * flood * (3 - 2 * flood);
-  const rock = k < 0.4 ? Math.sin(k * 31) * 0.07 * (1 - k / 0.4) : 0;
-  return { drop: SINK_DEPTH * (0.12 * k + 0.88 * settle), list: -0.32 * roll + rock, trim: 0.46 * Math.pow(roll, 1.4) + 0.4 * rock };
-}
-
 const scratch = new THREE.Object3D();
 const hullOrder = (o: THREE.Object3D, yaw: number, trim: number, list: number) => {
   o.rotation.set(0, 0, 0);
@@ -304,13 +294,12 @@ const hullOrder = (o: THREE.Object3D, yaw: number, trim: number, list: number) =
 };
 
 /**
- * Where a wreck lies `t` of the way through its sinking (0..1) over `seabed`: the free sink from `sinkingHull`
- * (it settles by the stern, lists, rears and slides under), stopped by the bottom. Once its keel touches it presses on
+ * Where a wreck lies over `seabed`, given where it would be with no floor (`free`: wreckTimeline's, or sinkingHull's;
+ * it settles by the stern, lists, rears and slides under), stopped by the bottom. Once its keel touches it presses on
  * and the hull comes to lie along the slope, a little over on its side, resting with its lowest point just in the sand.
  * `drop` is how far the hull's origin (at the waterline) has gone down. Pure, so a wreck never goes through the floor.
  */
-export function wreckPose(t: number, spec: BoatSpec, x: number, z: number, yaw: number, seabed: (x: number, z: number) => number): { drop: number; trim: number; list: number; settled: number } {
-  const free = sinkingHull(t);
+export function wreckPose(free: { drop: number; trim: number; list: number }, spec: BoatSpec, x: number, z: number, yaw: number, seabed: (x: number, z: number) => number): { drop: number; trim: number; list: number; settled: number } {
   const keel = spec.keel - WATER_LEVEL;
   const hl = spec.halfLength * 0.8;
   const hw = spec.halfWidth * 0.8;
@@ -449,9 +438,74 @@ class WakeMesh {
   }
 }
 
+/** A broken-off piece of a boat wreck as drawn: a group in the world at its pivot, its mesh hung back from it. */
+interface PieceView {
+  group: THREE.Group;
+  flight: PieceFlight;
+  /** How far its lowest point is below its pivot at its attitude now. */
+  bottom: number;
+  corners: THREE.Vector3[];
+  size: number;
+  floats: boolean;
+}
+
+/** A boat going up (Marine.onBreakup): where, which way it lies, how big it is and how fast it was going. */
+export interface BoatBlast {
+  id: number;
+  x: number; z: number;
+  yaw: number;
+  halfLength: number;
+  halfWidth: number;
+  /** Height of its deck over the water (m). */
+  deck: number;
+  vx: number; vz: number;
+}
+
+/** A fire on a boat wreck's deck (Effects.deckFire), one of a few along it. */
+export interface DeckFire {
+  key: number;
+  x: number; y: number; z: number;
+  /** 0..1, how hard it burns. */
+  heat: number;
+  /** Across the hull here (m). */
+  width: number;
+}
+
+/** The burning slick round a boat wreck (Effects.slickFire). */
+export interface Slick {
+  key: number;
+  x: number; z: number;
+  /** Its full radius (m), how far it has spread (0..1), how hard it burns and smokes (0..1), and its age (s). */
+  radius: number;
+  spread: number;
+  fire: number;
+  smoke: number;
+  age: number;
+}
+
+/** A broken-off piece of a boat wreck, for its fire (Effects.burningPiece). */
+export interface BoatWreckPiece {
+  key: number;
+  x: number; y: number; z: number;
+  ground: number;
+  size: number;
+  flying: boolean;
+  age: number;
+}
+
 interface BoatView {
   root: THREE.Group;
   hull: THREE.Group;
+  /** Seen afloat and whole: its going up is news (otherwise it was a wreck already when we got here). */
+  seenWhole: boolean;
+  /** Its blast has been set off (once per wreck). */
+  blasted: boolean;
+  /** Its burnt body (hung in `hull` in place of the model) and pieces, once it has broken up. */
+  wreck: { body: THREE.Mesh; pieces: PieceView[] } | null;
+  /** Its drawn velocity (m/s), for the blast and the pieces' throw, and last frame's position. */
+  vx: number;
+  vz: number;
+  last: { x: number; z: number } | null;
   wake: WakeMesh;
   bow: THREE.Mesh;
   /** Client clock when it was first seen wrecked. */
@@ -504,6 +558,21 @@ export class Marine {
   /** Told of each hard landing and, every frame, of each jet ski under way (for spray and sound). */
   onLanding: ((e: HullSplash) => void) | null = null;
   onSpray: ((e: HullSplash & { air: boolean }, dt: number) => void) | null = null;
+  /** Told once when a boat seen whole goes up: for its fireball and spray. */
+  onBreakup: ((e: BoatBlast) => void) | null = null;
+  /** A wreck's piece came down on something hard, or into the water: for its clang or splash. */
+  onPiece: ((event: StepEvent, x: number, y: number, z: number, size: number) => void) | null = null;
+  /** What's under a falling piece (a dock, a deck) and whether it's open water: by default the bay everywhere. */
+  ground: ((x: number, y: number, z: number) => number) | null = null;
+  water: ((x: number, z: number) => boolean) | null = null;
+  /** Each hull model split into its burnt body and pieces, once its model is in (null if it can't be). */
+  private splits = new Map<number, SplitHull | null>();
+  private wreckMaterial = boatWreckMaterial();
+  /** Drawn tiny for the first frames, so the wreck's shader is compiled long before anything goes up. */
+  private warm: THREE.Mesh | null;
+  private warmFrames = 4;
+  private v3 = new THREE.Vector3();
+  private m4 = new THREE.Matrix4();
   /** Whether a jet ski is clear of the water this frame, for its engine note. */
   airborne(id: number): boolean {
     return this.boats.get(id)?.hop?.air ?? false;
@@ -524,6 +593,28 @@ export class Marine {
     this.assets = assets;
     this.lod = lod;
     this.shadows = shadows;
+    const warm = new THREE.BufferGeometry();
+    warm.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+    warm.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+    warm.setAttribute('color', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
+    this.warm = new THREE.Mesh(warm, this.wreckMaterial);
+    this.warm.scale.setScalar(1e-4);
+    this.warm.frustumCulled = false;
+    this.warm.castShadow = shadows;
+    this.group.add(this.warm);
+  }
+
+  /** Splits a hull model into its wreck the first time it's loaded (a few milliseconds, once per kind). */
+  private split(model: number, m: THREE.Object3D): void {
+    const defs = HULL_BREAKUP[model];
+    if (!defs || this.splits.has(model)) return;
+    const spec = boatSpec({ model });
+    try {
+      this.splits.set(model, splitHull(m, defs, spec.keel - WATER_LEVEL, spec.centre + spec.halfHeight - WATER_LEVEL));
+    } catch (e) {
+      console.warn('boat wreck split failed', model, e);
+      this.splits.set(model, null);
+    }
   }
 
   /** Starts fetching a hull's model the first time a boat of that kind turns up. */
@@ -549,12 +640,14 @@ export class Marine {
           m.add(this.decals.mesh);
         }
         this.models.set(model, m);
+        this.split(model, m);
         for (const b of this.boats.values()) if (b.model === model) this.dress(b);
       })
       .catch((e: unknown) => console.warn('boat failed to load', hull.asset, e));
   }
 
   private dress(b: BoatView): void {
+    if (b.wreck) this.mend(b);
     for (const c of [...b.hull.children]) b.hull.remove(c);
     const model = this.models.get(b.model);
     if (model) {
@@ -570,6 +663,11 @@ export class Marine {
 
   private view(v: VehicleSnapshot): BoatView {
     let b = this.boats.get(v.id);
+    // The same id drawn as another hull now (a patrol boat's id reused for another kind): built afresh.
+    if (b && b.model !== hullModel(v)) {
+      this.drop(v.id, b);
+      b = undefined;
+    }
     if (b) return b;
     const root = new THREE.Group();
     root.name = `boat ${v.id}`;
@@ -581,7 +679,7 @@ export class Marine {
     bow.renderOrder = 1;
     root.add(bow);
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null };
+    b = { root, hull, wake, bow, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
@@ -615,9 +713,27 @@ export class Marine {
       seen.add(v.id);
       const spec = boatSpec(v);
       const b = this.view(v);
-      if (v.wrecked) b.wreckedAt ??= this.time;
-      else b.wreckedAt = null;
-      const sink = b.wreckedAt === null || !this.seabed ? null : wreckPose((this.time - b.wreckedAt) / SINK_SECONDS, spec, v.x, v.z, v.yaw, this.seabed);
+      if (b.last && dt > 0) {
+        const k = 1 - Math.exp(-dt * 8);
+        b.vx += ((v.x - b.last.x) / dt - b.vx) * k;
+        b.vz += ((v.z - b.last.z) / dt - b.vz) * k;
+      }
+      b.last = { x: v.x, z: v.z };
+      if (v.wrecked) {
+        // Its age is the server's: a late joiner sees it as far gone as everyone else.
+        if (b.wreckedAt === null) {
+          b.wreckedAt = this.time - (v.wreckAge ?? 0);
+          b.blasted = (v.wreckAge ?? 0) > 1.5;
+        }
+      } else {
+        if (b.wreck) this.mend(b);
+        b.wreckedAt = null;
+        b.seenWhole = true;
+        b.blasted = false;
+      }
+      const age = b.wreckedAt === null ? 0 : this.time - b.wreckedAt;
+      const free = b.wreckedAt === null ? null : wreckTimeline(age);
+      const sink = !free ? null : this.seabed ? wreckPose(free, spec, v.x, v.z, v.yaw, this.seabed) : { ...free, settled: 0 };
       const sw = this.surface ? this.ride(v, spec.halfLength, spec.halfWidth) : swell(v.x, v.z, this.time);
       // Under way, the hull rides over the swell rather than with it.
       // Aground (her keel up on the sand) she doesn't ride the swell at all.
@@ -642,17 +758,19 @@ export class Marine {
       b.root.rotateX(-(v.pitch + sw.pitch * calm) - (sink?.trim ?? 0) + hopTilt);
       b.root.rotateZ(-(v.roll + sw.roll * calm) + (sink?.list ?? 0));
       const far = Math.hypot(v.x - viewer.x, v.z - viewer.z);
-      b.drop = sink?.drop ?? 0;
+      b.drop = Math.max(0, sink?.drop ?? 0);
+      if (v.wrecked) this.wrecked(b, v, spec, age, dt);
       b.root.visible = far < this.drawDistance + spec.halfLength;
       if (sink && this.bubbles && b.root.visible && far < WAKE_RANGE) {
         // Air escaping the hull as it floods, rising to the surface, until some time after it has come to rest.
-        const age = (this.time - b.wreckedAt!) / SINK_SECONDS;
         if (sink.settled > 0) b.touchedAt ??= this.time;
         const tail = b.touchedAt === null ? 1 : Math.max(0, 1 - (this.time - b.touchedAt) / BUBBLE_TAIL);
-        b.bubbles += BUBBLE_RATE * Math.max(0, tail) * (age < 1 ? 1 : 0.5) * dt;
+        // A trickle while it floods afloat, then the rush as it goes under.
+        const flooding = age < WRECK_AFLOAT ? 0.2 : (free?.sinking ?? 1) < 1 ? 1 : 0.5;
+        b.bubbles += BUBBLE_RATE * Math.max(0, tail) * flooding * dt;
         const n = Math.floor(b.bubbles);
         b.bubbles -= n;
-        if (n > 0) this.bubbles(v.x, WATER_LEVEL - sink.drop, v.z, n, spec.halfWidth);
+        if (n > 0) this.bubbles(v.x, WATER_LEVEL - Math.max(0.3, sink.drop), v.z, n, spec.halfWidth);
       }
       if (!sink) b.touchedAt = null;
       // A hull's model is fetched once one of its kind comes within sight, not with the first download.
@@ -672,13 +790,156 @@ export class Marine {
       b.bow.scale.set(spec.halfWidth * (0.9 + pace), 1, 1.4 + pace * 3.2);
       (b.bow.userData as { pace: number }).pace = pace;
     }
-    for (const [id, b] of this.boats) {
-      if (seen.has(id)) continue;
-      this.group.remove(b.root, b.wake.mesh);
-      disposeObject(b.hull);
-      b.wake.dispose();
-      this.boats.delete(id);
+    if (this.warm && --this.warmFrames <= 0) {
+      this.group.remove(this.warm);
+      this.warm.geometry.dispose();
+      this.warm = null;
     }
+    for (const [id, b] of this.boats) {
+      if (!seen.has(id)) this.drop(id, b);
+    }
+  }
+
+  /**
+   * A wreck this frame: its blast once (seen going up), its model swapped for the burnt body with its pieces let go
+   * as soon as the split is in, and the pieces stepped. Pieces of a wreck we came upon late are run on to where they'd
+   * be now, from the same seeded throw, so they lie where everyone else sees them.
+   */
+  private wrecked(b: BoatView, v: VehicleSnapshot, spec: BoatSpec, age: number, dt: number): void {
+    if (!b.blasted) {
+      b.blasted = true;
+      this.onBreakup?.({ id: v.id, x: v.x, z: v.z, yaw: v.yaw, halfLength: spec.halfLength, halfWidth: spec.halfWidth, deck: spec.centre + spec.halfHeight - WATER_LEVEL, vx: b.vx, vz: b.vz });
+    }
+    if (!b.wreck) {
+      const split = this.splits.get(b.model);
+      if (!split) return;
+      b.root.updateMatrix();
+      for (const c of b.hull.children) c.visible = false;
+      const body = new THREE.Mesh(split.body, this.wreckMaterial);
+      body.castShadow = this.shadows;
+      body.receiveShadow = true;
+      body.name = 'wreck';
+      b.hull.add(body);
+      const centre = this.v3.set(0, 0, 0).applyMatrix4(b.root.matrix).clone();
+      const vel = new THREE.Vector3(b.vx * 0.6, 0, b.vz * 0.6);
+      const quat = b.root.quaternion.clone();
+      const pieces: PieceView[] = split.pieces.map((sp, i) => {
+        const group = new THREE.Group();
+        group.name = `wreck piece ${sp.def.name}`;
+        const mesh = new THREE.Mesh(sp.geometry, this.wreckMaterial);
+        mesh.position.copy(sp.pivot).negate();
+        mesh.castShadow = this.shadows;
+        group.add(mesh);
+        this.group.add(group);
+        const at = sp.pivot.clone().applyMatrix4(b.root.matrix);
+        const flight = launchPiece(v.id, i, centre, at, vel, null, newFlight(at, quat));
+        // A boat's tanks throw its parts less hard than an aircraft's fuel and rounds: engines and masts least.
+        const throwScale = sp.def.floats ? 0.62 : 0.48;
+        flight.v.x = vel.x + (flight.v.x - vel.x) * throwScale;
+        flight.v.z = vel.z + (flight.v.z - vel.z) * throwScale;
+        flight.v.y *= throwScale + 0.1;
+        return { group, flight, bottom: 0, corners: sp.corners, size: sp.size, floats: sp.def.floats };
+      });
+      b.wreck = { body, pieces };
+      for (const p of pieces) p.bottom = this.bottomOf(p);
+      // Come upon late: run the pieces on to where they are now (in 30ths, with no events: they've happened).
+      for (let t = 0; t < Math.min(age, 60); t += 1 / 30) this.stepPieces(b, 1 / 30, false);
+    }
+    this.stepPieces(b, dt, true);
+  }
+
+  private stepPieces(b: BoatView, dt: number, events: boolean): void {
+    for (const p of b.wreck?.pieces ?? []) {
+      const f = p.flight;
+      if (!p.group.visible || f.state === 'resting' || dt <= 0) continue;
+      const water = this.water ? this.water(f.p.x, f.p.z) : true;
+      const ground = water ? WATER_LEVEL : this.ground ? this.ground(f.p.x, f.p.y + 0.5, f.p.z) : WATER_LEVEL;
+      const event = stepPiece(f, dt, p.bottom, ground, water, p.floats ? PIECE_FLOAT : 0);
+      if (f.state === 'flying' || f.state === 'settling') p.bottom = this.bottomOf(p);
+      p.group.position.copy(f.p);
+      p.group.quaternion.copy(f.q);
+      if (events && event !== 'none') this.onPiece?.(event, f.p.x, f.p.y - p.bottom, f.p.z, p.size);
+      if (sunk(f)) p.group.visible = false;
+    }
+  }
+
+  /** How far a piece's lowest point is below its pivot at its attitude now. */
+  private bottomOf(p: PieceView): number {
+    let low = 0;
+    for (const c of p.corners) low = Math.min(low, this.v3.copy(c).applyQuaternion(p.flight.q).y);
+    return -low;
+  }
+
+  private drop(id: number, b: BoatView): void {
+    this.mend(b);
+    this.group.remove(b.root, b.wake.mesh);
+    disposeObject(b.hull);
+    b.wake.dispose();
+    this.boats.delete(id);
+  }
+
+  /** Puts a wreck back together (it's been replaced by a fresh boat, or it's gone): the model shown, its pieces dropped. */
+  private mend(b: BoatView): void {
+    if (!b.wreck) return;
+    b.hull.remove(b.wreck.body);
+    for (const p of b.wreck.pieces) this.group.remove(p.group);
+    for (const c of b.hull.children) c.visible = true;
+    b.wreck = null;
+  }
+
+  /** The fires on each burning wreck's deck this frame, a few along its length, above the water only. */
+  deckFires(out: DeckFire[] = []): DeckFire[] {
+    out.length = 0;
+    for (const [id, b] of this.boats) {
+      if (b.wreckedAt === null || !b.root.visible) continue;
+      const heat = hullFire(this.time - b.wreckedAt);
+      if (heat <= 0) continue;
+      const spec = boatSpec({ model: b.model });
+      const deck = spec.centre + spec.halfHeight - WATER_LEVEL;
+      const n = Math.max(2, Math.min(5, Math.round(spec.halfLength / 1.4)));
+      b.root.updateMatrix();
+      for (let k = 0; k < n; k++) {
+        // Stern to bow, the stern (the engines and tanks) first and fiercest.
+        const along = spec.halfLength * (0.75 - (1.45 * k) / Math.max(1, n - 1));
+        const w = this.v3.set(((k * 0.37) % 0.6) - 0.3, deck * 0.9, along).applyMatrix4(b.root.matrix);
+        if (w.y < WATER_LEVEL + 0.05) continue;
+        out.push({ key: id * 8 + k, x: w.x, y: w.y, z: w.z, heat: heat * (k === 0 ? 1 : 0.75), width: spec.halfWidth });
+      }
+    }
+    return out;
+  }
+
+  /** The burning slick on the water round each wreck. */
+  slicks(out: Slick[] = []): Slick[] {
+    out.length = 0;
+    for (const [id, b] of this.boats) {
+      if (b.wreckedAt === null || !b.root.visible || !b.last) continue;
+      const age = this.time - b.wreckedAt;
+      const s = slickAt(age);
+      if (s.smoke <= 0) continue;
+      const spec = boatSpec({ model: b.model });
+      out.push({ key: id, x: b.last.x, z: b.last.z, radius: spec.halfLength * 1.2 + 1.5, spread: s.spread, fire: s.fire, smoke: s.smoke, age });
+    }
+    return out;
+  }
+
+  /** The broken-off pieces of every boat wreck, where they are, for their fire. */
+  pieces(out: BoatWreckPiece[] = []): BoatWreckPiece[] {
+    out.length = 0;
+    for (const [id, b] of this.boats) {
+      b.wreck?.pieces.forEach((p, i) => {
+        const f = p.flight;
+        if (!p.group.visible || f.state === 'sinking') return;
+        out.push({ key: 600_000 + id * 8 + i, x: f.p.x, y: f.p.y - p.bottom * 0.4, z: f.p.z, ground: f.p.y - p.bottom, size: p.size, flying: f.state === 'flying', age: f.state === 'flying' ? 0 : f.age });
+      });
+    }
+    return out;
+  }
+
+  /** Whether boat `id` is a wreck still afloat (its hull still masks the water inside it). */
+  afloatWreck(id: number): boolean {
+    const b = this.boats.get(id);
+    return !!b && b.wreckedAt !== null && b.drop < 0.6;
   }
 
   /** A drawn boat's frame (the waterline amidships, bow along -Z) as of the last update, or identity if it isn't drawn. */
@@ -691,12 +952,17 @@ export class Marine {
 
   dispose(): void {
     for (const b of this.boats.values()) {
+      this.mend(b);
       disposeObject(b.hull);
       b.wake.dispose();
     }
     this.boats.clear();
     this.group.clear();
     this.foam.dispose();
+    this.warm?.geometry.dispose();
+    this.wreckMaterial.dispose();
+    for (const split of this.splits.values()) split?.dispose();
+    this.splits.clear();
     this.bowGeometry.dispose();
     this.placeholder.dispose();
     this.disposed = true;
