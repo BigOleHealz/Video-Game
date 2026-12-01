@@ -10,6 +10,8 @@ export interface StaticBox {
   hx: number;
   hy: number;
   hz: number;
+  /** Turn about +Y, radians (0 or absent: axis-aligned). */
+  ry?: number;
 }
 
 /**
@@ -30,6 +32,27 @@ export const CASINO_DOOR_EXIT = { x: -111.6, z: 44, yaw: -Math.PI / 2 } as const
  * (16 m across), with the valet drive looping round the pool between 9 and 13.6 m.
  */
 export const FOUNTAIN = { x: -92, z: 44, basin: 2.4, pool: 8, loopInner: 9, loopOuter: 13.6 } as const;
+/**
+ * The great pool is a real, shallow basin you can climb into: a green-marble kerb (inner face at `inner`, coping out to
+ * `outer`, top at `wallTop`) round a floor just above the slab, with clear water to `water`, about shin deep. Too high
+ * to step over: jump in. The bowls' column in the middle (out to `column`) is solid.
+ */
+export const FOUNTAIN_POOL = { inner: 7.8, outer: 8.45, wallTop: 0.52, floor: 0.04, water: 0.36, column: 3.4 } as const;
+
+/** A ring of `n` tangent boxes from radius `r0` to `r1` and height `y0` to `y1`, round (cx, cz): a round wall in boxes. */
+export function ringBoxes(cx: number, cz: number, r0: number, r1: number, y0: number, y1: number, n: number): StaticBox[] {
+  const t = (r1 - r0) / 2;
+  const rc = (r0 + r1) / 2;
+  // Each box's tangent half-length reaches the outer edge's polygon corner, so the ring has no gaps.
+  const half = r1 * Math.tan(Math.PI / n);
+  const out: StaticBox[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = ((i + 0.5) / n) * Math.PI * 2;
+    // Local x runs radially (half-width t), local z tangentially; rotating by -a about +Y points local x along (cos a, sin a).
+    out.push({ x: cx + Math.cos(a) * rc, y: (y0 + y1) / 2, z: cz + Math.sin(a) * rc, hx: t, hy: (y1 - y0) / 2, hz: half, ry: -a });
+  }
+  return out;
+}
 /** The forecourt slab: from the tower face (x -114) 38 m out to the quay's edge, and 44 m along it. */
 export const FORECOURT_SLAB = { x: -95, z: 44, hx: 19, hz: 22 } as const;
 /** The valet stand: a small booth at the loop's south edge, with an awning. */
@@ -86,9 +109,10 @@ export const GARDEN_STATICS: readonly StaticBox[] = [
   ...GARDEN_STATUES.map((p): StaticBox => ({ x: p.x, y: 1.1, z: p.z, hx: 0.7, hy: 1.1, hz: 0.7 })),
 ];
 
-/** Collision for the forecourt: the fountain's pool (a box inside the circle), and the valet booth. */
+/** Collision for the forecourt: the fountain pool's kerb and its central column, and the valet booth. */
 export const FORECOURT_STATICS: readonly StaticBox[] = [
-  { x: FOUNTAIN.x, y: 0.25, z: FOUNTAIN.z, hx: 5.6, hy: 0.25, hz: 5.6 },
+  ...ringBoxes(FOUNTAIN.x, FOUNTAIN.z, FOUNTAIN_POOL.inner - 0.05, FOUNTAIN_POOL.outer, 0, FOUNTAIN_POOL.wallTop, 32),
+  ...ringBoxes(FOUNTAIN.x, FOUNTAIN.z, FOUNTAIN_POOL.column - 1, FOUNTAIN_POOL.column, 0, 1.7, 16),
   ...FORECOURT_STATUES.map((p): StaticBox => ({ x: p.x, y: 1.2, z: p.z, hx: 0.65, hy: 1.2, hz: 0.65 })),
   ...COURTYARD_HEDGES,
   ...COURTYARD_POOLS,

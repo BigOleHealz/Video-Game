@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { bendBone, boneBend, driveByHand, HOLDS, solveElbow } from './weapons';
+import { aimedHold, bendBone, boneBend, driveByHand, HOLDS, type Hold, sightEye, solveElbow } from './weapons';
+import { WEAPONS } from '@game/shared';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -94,5 +95,32 @@ describe('drive-by hand', () => {
     expect(driveByHand(2.6)).toBe(-1);
     expect(driveByHand(-Math.PI / 2)).toBe(1);
     expect(driveByHand(-2.6)).toBe(1);
+  });
+});
+
+describe('aiming down the sights', () => {
+  it('gives every gun a sight, and none to melee', () => {
+    HOLDS.forEach((h, i) => expect(!!h.sight).toBe(WEAPONS[i]!.kind === 'gun'));
+  });
+
+  it('puts each gun\'s sight line straight out from the eye, the hands moving with the gun', () => {
+    const eye = sightEye(1.5);
+    HOLDS.forEach((hold) => {
+      if (!hold.sight) return;
+      const out = { ...hold } as Hold;
+      const shift = aimedHold(hold, 1, eye, out);
+      // The rear sight lands on the root's -Z axis (the aim), `relief` ahead of the pivot, which is the eye.
+      expect(out.pivot).toEqual([eye.x, eye.y, eye.z]);
+      const at = hold.sight.at;
+      expect(at[0] + shift.x).toBeCloseTo(0, 9);
+      expect(at[1] + shift.y).toBeCloseTo(0, 9);
+      expect(at[2] + shift.z).toBeCloseTo(-hold.sight.relief, 9);
+      expect(out.right[2] - hold.right[2]).toBeCloseTo(shift.z, 9);
+      expect(out.muzzle[1] - hold.muzzle[1]).toBeCloseTo(shift.y, 9);
+      // Half way up, half way between.
+      const half = { ...hold } as Hold;
+      aimedHold(hold, 0.5, eye, half);
+      expect(half.pivot[1]).toBeCloseTo((hold.pivot[1] + eye.y) / 2, 9);
+    });
   });
 });

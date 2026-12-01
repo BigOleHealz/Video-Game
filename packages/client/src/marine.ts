@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
-import { boatSpec, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
+import { boatSpec, type BoatSpec, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
 import type { HullFootprint } from './water/hull-mask';
 
@@ -209,9 +209,15 @@ export function waterlineFootprint(v: { x: number; z: number; yaw: number; model
 /** How far beyond the draw distance a hull's model starts loading (m), so it's in before it shows. */
 const LOAD_MARGIN = 120;
 const hullOf = (model: number | undefined) => HULLS[model ?? VehicleModel.Paloma] ?? HULLS[VehicleModel.Paloma]!;
-/** How deep a wreck goes before it's hidden, and how long it takes (s). */
-const SINK_DEPTH = 6;
-const SINK_SECONDS = 6;
+/** How far a wreck would go with no floor under it (deeper than the bay is), and how long it takes to go down (s). */
+const SINK_DEPTH = 14;
+const SINK_SECONDS = 9;
+/** How far a wreck presses on past its first touch of the bottom before it has settled to the slope (m), and how it lies once down. */
+const SETTLE_RANGE = 1.5;
+const REST_LEAN = 0.1;
+/** Bubbles a second a sinking wreck lets go, and for how long after it touches down (s). */
+const BUBBLE_RATE = 16;
+const BUBBLE_TAIL = 5;
 
 /** Wake samples: how many, how long they last (s), and how often one is laid (s). */
 const WAKE_SAMPLES = 28;
@@ -286,6 +292,54 @@ export function sinkingHull(t: number): { drop: number; list: number; trim: numb
   const roll = flood * flood * (3 - 2 * flood);
   const rock = k < 0.4 ? Math.sin(k * 31) * 0.07 * (1 - k / 0.4) : 0;
   return { drop: SINK_DEPTH * (0.12 * k + 0.88 * settle), list: -0.32 * roll + rock, trim: 0.46 * Math.pow(roll, 1.4) + 0.4 * rock };
+}
+
+const scratch = new THREE.Object3D();
+const hullOrder = (o: THREE.Object3D, yaw: number, trim: number, list: number) => {
+  o.rotation.set(0, 0, 0);
+  o.rotateY(yaw);
+  o.rotateX(-trim);
+  o.rotateZ(list);
+};
+
+/**
+ * Where a wreck lies `t` of the way through its sinking (0..1) over `seabed`: the free sink from `sinkingHull`
+ * (it settles by the stern, lists, rears and slides under), stopped by the bottom. Once its keel touches it presses on
+ * and the hull comes to lie along the slope, a little over on its side, resting with its lowest point just in the sand.
+ * `drop` is how far the hull's origin (at the waterline) has gone down. Pure, so a wreck never goes through the floor.
+ */
+export function wreckPose(t: number, spec: BoatSpec, x: number, z: number, yaw: number, seabed: (x: number, z: number) => number): { drop: number; trim: number; list: number; settled: number } {
+  const free = sinkingHull(t);
+  const keel = spec.keel - WATER_LEVEL;
+  const hl = spec.halfLength * 0.8;
+  const hw = spec.halfWidth * 0.8;
+  const sample: [number, number][] = [[0, 0], [hw, hl], [-hw, hl], [hw, -hl], [-hw, -hl], [0, hl], [0, -hl]];
+  // How far the origin can drop, from the waterline, before the lowest of the keel's points is on the sand.
+  const reach = (trim: number, list: number): number => {
+    scratch.position.set(x, WATER_LEVEL, z);
+    hullOrder(scratch, yaw, trim, list);
+    scratch.updateMatrix();
+    let d = Infinity;
+    for (const [lx, lz] of sample) {
+      const p = new THREE.Vector3(lx, keel, lz).applyMatrix4(scratch.matrix);
+      d = Math.min(d, p.y - seabed(p.x, p.z));
+    }
+    return d;
+  };
+  // The attitude that lies the hull along the sand under it.
+  const fx = -Math.sin(yaw) * spec.halfLength;
+  const fz = -Math.cos(yaw) * spec.halfLength;
+  const rx = Math.cos(yaw) * spec.halfWidth;
+  const rz = -Math.sin(yaw) * spec.halfWidth;
+  const restTrim = -Math.atan2(seabed(x + fx, z + fz) - seabed(x - fx, z - fz), 2 * spec.halfLength);
+  const restList = Math.atan2(seabed(x + rx, z + rz) - seabed(x - rx, z - rz), 2 * spec.halfWidth) - REST_LEAN;
+  const down = free.drop;
+  const touch = reach(free.trim, free.list);
+  const settled = Math.min(1, Math.max(0, (down - touch) / SETTLE_RANGE));
+  const k = settled * settled * (3 - 2 * settled);
+  const trim = free.trim + (restTrim - free.trim) * k;
+  const list = free.list + (restList - free.list) * k;
+  return { drop: Math.min(down, reach(trim, list) + 0.05), trim, list, settled: k };
 }
 
 /** The gentle bay swell a hull rides: a slow heave with a little pitch and roll, phased by where it is. */
@@ -401,6 +455,11 @@ interface BoatView {
   bow: THREE.Mesh;
   /** Client clock when it was first seen wrecked. */
   wreckedAt: number | null;
+  /** Bubbles owed to the sea, and the client clock the hull first touched bottom. */
+  bubbles: number;
+  touchedAt: number | null;
+  /** How far a wreck has gone down, from the waterline (m). */
+  drop: number;
   /** The hull model it's drawn with: a VehicleModel, or POLICE_HULL. */
   model: number;
 }
@@ -424,6 +483,10 @@ export class Marine {
   private lod: number;
   private shadows: boolean;
   private disposed = false;
+  /** The seabed's height (shared seabedY): wrecks come to rest on it. */
+  seabed: ((x: number, z: number) => number) | null = null;
+  /** Releases `n` bubbles at a point under the water, spread across `width` (the effects' own). */
+  bubbles: ((x: number, y: number, z: number, n: number, width: number) => void) | null = null;
   /** The police RHIB's side lettering, shared by every clone of its model and freed with the marine view. */
   private decals?: ReturnType<typeof policeDecals>;
 
@@ -497,10 +560,15 @@ export class Marine {
     bow.renderOrder = 1;
     root.add(bow);
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, wreckedAt: null, model: hullModel(v) };
+    b = { root, hull, wake, bow, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v) };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
+  }
+
+  /** How far boat `id` has sunk below the waterline (0 afloat): fire and smoke stay above water. */
+  sunk(id: number): number {
+    return this.boats.get(id)?.drop ?? 0;
   }
 
   /** `boats` are this frame's boat poses (the driven one already from prediction). */
@@ -528,12 +596,13 @@ export class Marine {
       const b = this.view(v);
       if (v.wrecked) b.wreckedAt ??= this.time;
       else b.wreckedAt = null;
-      const sink = b.wreckedAt === null ? null : sinkingHull((this.time - b.wreckedAt) / SINK_SECONDS);
+      const sink = b.wreckedAt === null || !this.seabed ? null : wreckPose((this.time - b.wreckedAt) / SINK_SECONDS, spec, v.x, v.z, v.yaw, this.seabed);
       const sw = this.surface ? this.ride(v, spec.halfLength, spec.halfWidth) : swell(v.x, v.z, this.time);
       // Under way, the hull rides over the swell rather than with it.
       // Aground (her keel up on the sand) she doesn't ride the swell at all.
       const afloat = Math.min(1, Math.max(0, 1 - ((v.y ?? WATER_LEVEL) - WATER_LEVEL) / 0.3));
-      const calm = afloat / (1 + Math.abs(v.speed) * 0.25);
+      // A wreck stops riding the swell as it comes to rest on the bottom.
+      const calm = (afloat / (1 + Math.abs(v.speed) * 0.25)) * (1 - (sink?.settled ?? 0));
       b.root.position.set(v.x, (v.y ?? WATER_LEVEL) + sw.heave * calm - (sink?.drop ?? 0), v.z);
       b.root.rotation.set(0, 0, 0);
       b.root.rotateY(v.yaw);
@@ -541,7 +610,19 @@ export class Marine {
       b.root.rotateX(-(v.pitch + sw.pitch * calm) - (sink?.trim ?? 0));
       b.root.rotateZ(-(v.roll + sw.roll * calm) + (sink?.list ?? 0));
       const far = Math.hypot(v.x - viewer.x, v.z - viewer.z);
-      b.root.visible = (!sink || this.time - b.wreckedAt! < SINK_SECONDS + 1) && far < this.drawDistance + spec.halfLength;
+      b.drop = sink?.drop ?? 0;
+      b.root.visible = far < this.drawDistance + spec.halfLength;
+      if (sink && this.bubbles && b.root.visible && far < WAKE_RANGE) {
+        // Air escaping the hull as it floods, rising to the surface, until some time after it has come to rest.
+        const age = (this.time - b.wreckedAt!) / SINK_SECONDS;
+        if (sink.settled > 0) b.touchedAt ??= this.time;
+        const tail = b.touchedAt === null ? 1 : Math.max(0, 1 - (this.time - b.touchedAt) / BUBBLE_TAIL);
+        b.bubbles += BUBBLE_RATE * Math.max(0, tail) * (age < 1 ? 1 : 0.5) * dt;
+        const n = Math.floor(b.bubbles);
+        b.bubbles -= n;
+        if (n > 0) this.bubbles(v.x, WATER_LEVEL - sink.drop, v.z, n, spec.halfWidth);
+      }
+      if (!sink) b.touchedAt = null;
       // A hull's model is fetched once one of its kind comes within sight, not with the first download.
       if (far < this.drawDistance + LOAD_MARGIN) this.load(b.model);
       const near = far < WAKE_RANGE;

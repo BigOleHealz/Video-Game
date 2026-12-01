@@ -1,0 +1,159 @@
+import * as THREE from 'three/webgpu';
+import type { RocketSound } from './audio/rockets';
+import { aimHeight, aimRay, ROCKET_START, rocketAt, TICK_DT, type Rocket } from '@game/shared';
+import type { Effects } from './fx';
+
+/** How long our own predicted rocket waits for the server's (s) before it's taken as never fired. */
+const PREDICT_WAIT = 0.6;
+/** Where the tube's back end is behind the muzzle (m), for the backblast. */
+const TUBE_LENGTH = 0.95;
+/** The warhead's middle along the launcher model's bore (z), and its length (m); the motor behind it. */
+const WARHEAD_Z = -0.45;
+const WARHEAD_LENGTH = 0.42;
+const MOTOR_LENGTH = 0.4;
+
+interface Flying {
+  rocket: Rocket;
+  mesh: THREE.Object3D;
+  /** Where it was drawn last frame, for the smoke between. */
+  last: { x: number; y: number; z: number } | null;
+}
+
+/**
+ * Rockets in the air (shared rockets.ts), drawn where their launch puts them at the server's present tick, each a
+ * warhead off the launcher model with a motor flame and a smoke trail. Ours shows the moment we fire (a predicted
+ * rocket along the same aim the server uses), and the server's takes over its mesh and trail when it arrives.
+ */
+export class RocketsView {
+  readonly group = new THREE.Group();
+  private flying = new Map<number, Flying>();
+  private predicted: (Flying & { age: number }) | null = null;
+  private seen = new Set<number>();
+  /** Server rockets seen so far (tests). */
+  served = 0;
+  /**
+   * Slows our predicted rocket for screenshots (debug only): below 1 it flies at that share of its speed and doesn't
+   * hand over to (or wait for) the server's.
+   */
+  timeScale = 1;
+  private p = new THREE.Vector3();
+  private q = new THREE.Quaternion();
+  private forward = new THREE.Vector3(0, 0, -1);
+  /** The sustainer motor's body behind the warhead, and its folded fins' sleeve. */
+  private motorGeometry = new THREE.CylinderGeometry(0.02, 0.022, MOTOR_LENGTH, 10).rotateX(Math.PI / 2).translate(0, 0, (WARHEAD_LENGTH + MOTOR_LENGTH) / 2);
+  private motorMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x3b3f36, roughness: 0.55, metalness: 0.4 });
+
+  constructor(private readonly fx: Effects, private readonly model: () => THREE.Group | null, private readonly onLaunch: (r: Rocket) => void) {
+    this.group.name = 'rockets';
+  }
+
+  /** Rockets in the air now. */
+  get count(): number {
+    return this.flying.size + (this.predicted ? 1 : 0);
+  }
+
+  /** The warhead (in the launcher model's frame, its middle WARHEAD_Z down the bore) centred on the rocket, and its motor behind. */
+  private mesh(): THREE.Object3D {
+    const m = new THREE.Group();
+    const head = this.model()?.clone();
+    if (head) {
+      head.position.z = -WARHEAD_Z;
+      m.add(head);
+    }
+    const motor = new THREE.Mesh(this.motorGeometry, this.motorMaterial);
+    m.add(motor);
+    this.group.add(m);
+    return m;
+  }
+
+  /** We fired: our rocket leaves the tube now, along the aim from where we stand (as the server will fire it). */
+  predict(shooter: number, x: number, y: number, z: number, yaw: number, pitch: number, tick: number, stance: Parameters<typeof aimHeight>[0]): void {
+    const ray = aimRay(x, y, z, yaw, pitch, aimHeight(stance));
+    const rocket: Rocket = { id: -1, shooter, x: ray.ox + ray.dx * ROCKET_START, y: ray.oy + ray.dy * ROCKET_START, z: ray.oz + ray.dz * ROCKET_START, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick };
+    if (this.predicted) this.drop(this.predicted);
+    this.predicted = { rocket, mesh: this.mesh(), last: null, age: 0 };
+    // Our own launch is heard through the local shot.
+    this.fx.launch(rocket.x, rocket.y, rocket.z, rocket.dx, rocket.dy, rocket.dz, TUBE_LENGTH);
+  }
+
+  /** The snapshot's rockets. `self` is our id: our rocket takes over the predicted one. */
+  sync(rockets: readonly Rocket[], self: number): void {
+    this.seen.clear();
+    for (const r of rockets) {
+      this.seen.add(r.id);
+      const f = this.flying.get(r.id);
+      if (f) {
+        f.rocket = r;
+        continue;
+      }
+      this.served++;
+      if (r.shooter === self && this.predicted && this.timeScale < 1) continue;
+      if (r.shooter === self && this.predicted) {
+        // Ours: keep the predicted rocket's mesh and trail.
+        this.flying.set(r.id, { rocket: r, mesh: this.predicted.mesh, last: this.predicted.last });
+        this.predicted = null;
+        continue;
+      }
+      this.flying.set(r.id, { rocket: r, mesh: this.mesh(), last: null });
+      if (r.shooter !== self) {
+        this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, TUBE_LENGTH);
+        this.onLaunch(r);
+      }
+    }
+    // Gone from the server's list: it burst (the blast comes in the same snapshot).
+    for (const [id, f] of this.flying) {
+      if (this.seen.has(id)) continue;
+      this.drop(f);
+      this.flying.delete(id);
+    }
+  }
+
+  /** Every rocket drawn, where it was drawn this frame, for the motor's sound (ours is id -1 until the server's takes over). */
+  sounds(): RocketSound[] {
+    const out: RocketSound[] = [];
+    const add = (id: number, f: Flying) => {
+      const p = f.mesh.position;
+      out.push({ id, x: p.x, y: p.y, z: p.z, dx: f.rocket.dx, dy: f.rocket.dy, dz: f.rocket.dz });
+    };
+    for (const [id, f] of this.flying) add(id, f);
+    if (this.predicted) add(-1, this.predicted);
+    return out;
+  }
+
+  /** Places every rocket at server tick `now` (fractional) and lays its smoke. */
+  update(now: number, dt: number): void {
+    for (const f of this.flying.values()) this.place(f, now);
+    const mine = this.predicted;
+    if (mine) {
+      mine.age += dt * this.timeScale;
+      if (mine.age > PREDICT_WAIT && this.timeScale === 1) {
+        this.drop(mine);
+        this.predicted = null;
+      } else this.place(mine, mine.rocket.tick + mine.age / TICK_DT);
+    }
+  }
+
+  private place(f: Flying, tick: number): void {
+    const r = f.rocket;
+    const at = rocketAt(r, Math.max(r.tick, tick));
+    f.mesh.position.set(at.x, at.y, at.z);
+    f.mesh.quaternion.copy(this.q.setFromUnitVectors(this.forward, this.p.set(r.dx, r.dy, r.dz)));
+    const from = f.last ?? { x: r.x, y: r.y, z: r.z };
+    this.fx.rocketTrail(from.x, from.y, from.z, at.x, at.y, at.z, r.dx, r.dy, r.dz);
+    f.last = at;
+  }
+
+  private drop(f: Flying): void {
+    f.mesh.removeFromParent();
+  }
+
+  dispose(): void {
+    for (const f of this.flying.values()) this.drop(f);
+    if (this.predicted) this.drop(this.predicted);
+    this.flying.clear();
+    this.predicted = null;
+    this.motorGeometry.dispose();
+    this.motorMaterial.dispose();
+    this.group.removeFromParent();
+  }
+}

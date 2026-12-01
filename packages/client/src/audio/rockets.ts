@@ -1,0 +1,115 @@
+import { Chain, type Bus } from './chain';
+import type { SoundBank } from './sound-bank';
+import { dopplerFactor, placement, PROFILES, type Listener } from './spatial';
+
+/** A rocket in flight for the audio: where it is and which way it flies (unit), at ROCKET_SPEED. */
+export interface RocketSound {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dy: number;
+  dz: number;
+}
+
+/** The nearest few rockets roar; more would only be noise. */
+const MAX_ROCKETS = 3;
+/** Heard from this far (m). */
+const RANGE = 220;
+
+/**
+ * Closing speed of a rocket flying along (dx, dy, dz) at `speed` on the listener (m/s, positive when it comes
+ * toward them), in three dimensions: a rocket fired up at a tower passes over the listener. Pure, for tests.
+ */
+export function rocketClosing(listener: Listener, r: RocketSound, speed: number): number {
+  const lx = listener.x - r.x;
+  const ly = listener.y - r.y;
+  const lz = listener.z - r.z;
+  const d = Math.hypot(lx, ly, lz);
+  return d < 0.5 ? 0 : (speed * (r.dx * lx + r.dy * ly + r.dz * lz)) / d;
+}
+
+/** Where in the loop a rocket's roar starts, so two rockets don't phase: never negative (our predicted rocket is id -1). */
+export function loopOffset(id: number, duration: number): number {
+  return (((id * 0.61) % duration) + duration) % duration;
+}
+
+class Rocket {
+  private chain: Chain;
+  private src: AudioBufferSourceNode;
+
+  constructor(private bus: Bus, buffer: AudioBuffer, id: number) {
+    this.chain = new Chain(bus, PROFILES.rocket.echo);
+    this.chain.input.gain.value = 0;
+    this.src = bus.ctx.createBufferSource();
+    this.src.buffer = buffer;
+    this.src.loop = true;
+    this.src.start(0, loopOffset(id, buffer.duration));
+    this.src.connect(this.chain.input);
+  }
+
+  update(r: RocketSound, listener: Listener, speed: number, gain: number): void {
+    const p = placement(listener, r, PROFILES.rocket);
+    if (p.distance >= RANGE) {
+      this.chain.place(p, 0, 0.05);
+      return;
+    }
+    this.chain.place(p, gain * (1 - p.distance / RANGE) ** 0.5, 0.03);
+    // The motor's pitch rises as it comes on and drops as it passes: the doppler shift sells the fly-by.
+    this.src.playbackRate.setTargetAtTime(dopplerFactor(rocketClosing(listener, r, speed)), this.bus.ctx.currentTime, 0.04);
+  }
+
+  /** The rocket has burst (its blast takes over) or gone out of range: cut quickly but without a click. */
+  release(): void {
+    this.chain.input.gain.setTargetAtTime(0, this.bus.ctx.currentTime, 0.03);
+    setTimeout(() => this.dispose(), 400);
+  }
+
+  dispose(): void {
+    try { this.src.stop(); } catch { /* already stopped */ }
+    this.src.disconnect();
+    this.chain.dispose();
+  }
+}
+
+/** The roar of the nearest rockets in flight, each with its own doppler shift. */
+export class RocketSounds {
+  private rockets = new Map<number, Rocket>();
+
+  constructor(private bus: Bus, private bank: SoundBank, private speed: number) {}
+
+  get active(): number {
+    return this.rockets.size;
+  }
+
+  update(rockets: readonly RocketSound[], listener: Listener): void {
+    const buffer = this.bank.loop('rocket');
+    if (!buffer) return;
+    const near = rockets
+      .map((r) => ({ r, d: Math.hypot(r.x - listener.x, r.y - listener.y, r.z - listener.z) }))
+      .filter((x) => x.d < RANGE)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, MAX_ROCKETS);
+    const keep = new Set(near.map((x) => x.r.id));
+    for (const [id, r] of this.rockets) {
+      if (!keep.has(id)) {
+        r.release();
+        this.rockets.delete(id);
+      }
+    }
+    for (const { r } of near) {
+      let s = this.rockets.get(r.id);
+      if (!s) {
+        s = new Rocket(this.bus, buffer, r.id);
+        this.rockets.set(r.id, s);
+      }
+      s.update(r, listener, this.speed, this.bank.gain('rocket'));
+    }
+  }
+
+  dispose(): void {
+    for (const r of this.rockets.values()) r.dispose();
+    this.rockets.clear();
+  }
+}
