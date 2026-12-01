@@ -203,10 +203,10 @@ export class Marine {
     return { x: (b.west + b.east) / 2, z: b.north + 10 };
   }
 
-  /** A point just off a seawall, in the shallow shelf where manatees graze: off any land, or one of `from`. */
-  private shorePoint(from: readonly Land[] = this.lands): { x: number; z: number } {
+  /** A point just off a seawall, in the shallow shelf where manatees graze. */
+  private shorePoint(among: readonly Land[] = this.lands): { x: number; z: number } {
     for (let i = 0; i < 400; i++) {
-      const land = from[this.rng.int(0, from.length)];
+      const land = among[this.rng.int(0, among.length)];
       if (!land || land.kind === 'bridge') continue;
       const side = this.rng.int(0, 4);
       const off = 6 + this.rng.next() * 6;
@@ -218,16 +218,16 @@ export class Marine {
     return this.deepPoint(4, 2);
   }
 
-  /**
-   * Of two dozen shore points off the three lands nearest `at`, the one closest to it. Drawn from the nearest lands
-   * only, so adding a dock or an island elsewhere in the bay doesn't send this manatee away from the spawn.
-   */
+  /** Of a dozen shore points, the one closest to `at`. */
   private shorePointNear(at: { x: number; z: number }): { x: number; z: number } {
-    const gap = (l: Land) => Math.hypot(Math.max(l.west - at.x, 0, at.x - l.east), Math.max(l.north - at.z, 0, at.z - l.south));
-    const near = this.lands.filter((l) => l.kind !== 'bridge').sort((a, b) => gap(a) - gap(b)).slice(0, 3);
-    let best = this.shorePoint(near);
-    for (let i = 0; i < 23; i++) {
-      const p = this.shorePoint(near);
+    // Off the land the spawn is on (or the nearest one), so how many other islands and piers the bay has doesn't matter.
+    const away = (l: Land) => Math.hypot(Math.max(l.west - at.x, 0, at.x - l.east), Math.max(l.north - at.z, 0, at.z - l.south));
+    const ground = this.lands.filter((l) => l.kind !== 'bridge' && !l.piled);
+    const home = ground.reduce<Land | undefined>((a, l) => (!a || away(l) < away(a) ? l : a), undefined);
+    const among = home ? [home] : this.lands;
+    let best = this.shorePoint(among);
+    for (let i = 0; i < 11; i++) {
+      const p = this.shorePoint(among);
       if (Math.hypot(p.x - at.x, p.z - at.z) < Math.hypot(best.x - at.x, best.z - at.z)) best = p;
     }
     return best;

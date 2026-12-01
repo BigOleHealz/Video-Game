@@ -1,8 +1,10 @@
 import { CASINO_GARDEN } from '../casino/geometry';
+import { MARE_LOT } from '../estates/palazzo-mare';
 import { PELICAN_PUMPS } from '../fuel';
 import { MARKET_ALLEY } from '../market/index';
 import { createRng } from '../rng';
 import { CUL_DE_SAC_RADIUS, shoreEdges, type BlockLayout, type Road } from './block';
+import { DOCK_LANDS } from './city';
 import { OVERLOOK, OVERLOOK_APPROACH } from './lantern-park';
 import { BASE_LANDS } from './military';
 import { PALMA_QUAY } from './resort';
@@ -17,7 +19,8 @@ const APRON = 1.5;
 /** Lots that are someone else's: the estate gardens (estate-grounds.ts draws them), the market alley, Pelican Fuel's forecourt. */
 const RESERVED: readonly Rect[] = [
   [-41, -476, -8, -445],
-  [8, -476, 41, -445],
+  // Palazzo Mare's whole lot: its lawns, terraces and pool are its own (estates/palazzo-mare.ts).
+  [MARE_LOT.west, MARE_LOT.north, MARE_LOT.east, MARE_LOT.south],
   // Casa Luma's lot lays its own lawns, paving, terrace and palms (casa-luma-view.ts).
   [CASA_LOT.west, CASA_LOT.north, CASA_LOT.east, CASA_LOT.south],
   [MARKET_ALLEY.west - 3, MARKET_ALLEY.north - 3, MARKET_ALLEY.east + 3, MARKET_ALLEY.south + 3],
@@ -59,7 +62,7 @@ const grids = new WeakMap<BlockLayout, Grid>();
 export function openGround(layout: BlockLayout): Grid {
   const cached = grids.get(layout);
   if (cached) return cached;
-  const lands = layout.lands.filter((l) => l.kind === 'land' && !l.piled && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name));
+  const lands = layout.lands.filter((l) => l.kind === 'land' && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name));
   const x0 = Math.floor(Math.min(...lands.map((l) => l.west)));
   const z0 = Math.floor(Math.min(...lands.map((l) => l.north)));
   const cols = Math.ceil(Math.max(...lands.map((l) => l.east)) - x0) / CELL;
@@ -175,7 +178,7 @@ export function groundPalmPoses(layout: BlockLayout, spacing = 14): { x: number;
     const nz = Math.max(1, Math.floor((s - n) / spacing));
     for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) push(w + ((a + 0.5) * (e - w)) / nx, n + ((b + 0.5) * (s - n)) / nz);
   }
-  const lands = layout.lands.filter((l) => l.kind === 'land' && !l.piled && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name));
+  const lands = layout.lands.filter((l) => l.kind === 'land' && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name));
   for (const e of shoreEdges(layout.lands)) {
     // Along this island's own seawalls only (not the beach, the quay or the docks).
     const inward = -e.out * 2;

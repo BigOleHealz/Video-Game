@@ -1,5 +1,6 @@
 import { boatSpec, JET_SKI, VehicleModel } from '../boat';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
+import { MARE_DOCK } from '../estates/palazzo-mare';
 import { PALMA_QUAY, RESORT_BUILDINGS } from './resort';
 import { OVERLOOK } from './lantern-park';
 import { MAINLAND, MAINLAND_BUILDINGS, MAINLAND_LAND, MAINLAND_ROADS, ROAD_WIDTH, SIDEWALK } from './mainland';
@@ -47,7 +48,11 @@ export const EAST_QUAY: Land[] = [
   { name: 'East Quay jetty', kind: 'land', piled: true, west: 67, east: 85, north: -427.5, south: -424.5 },
   { name: 'East Quay jetty head', kind: 'land', piled: true, west: 85, east: 90, north: -428, south: -423 },
 ];
-
+/** Palazzo Mare's private dock off the north lawn: a timber walk out from the gap in its balustrade to a T-head. */
+export const MARE_DOCK_LANDS: Land[] = [
+  { name: 'Palazzo Mare dock', kind: 'land', piled: true, west: MARE_DOCK.west, east: MARE_DOCK.east, north: MARE_DOCK.north, south: LANTERN_NORTH.north },
+  { name: 'Palazzo Mare dock head', kind: 'land', piled: true, west: MARE_DOCK.headWest, east: MARE_DOCK.headEast, north: MARE_DOCK.headNorth, south: MARE_DOCK.north },
+];
 /**
  * Casa Luma's private dock off Lantern Point's west shore (x -70): a teak walk out to a T head, on piles like the
  * marina's, with the estate's boat lying along the head's west face.
@@ -56,6 +61,8 @@ export const CASA_DOCK: Land[] = [
   { name: 'Casa Luma dock', kind: 'land', piled: true, west: -84, east: -70, north: -404, south: -400.5 },
   { name: 'Casa Luma dock head', kind: 'land', piled: true, west: -88, east: -84, north: -411, south: -393 },
 ];
+/** Every timber deck on piles (dock-view.ts draws them; no paving, lawn or seawall on them). */
+export const DOCK_LANDS: Land[] = [...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK];
 
 /** Water left between a moored hull and the stone it lies against (m). */
 const BERTH_GAP = 0.72;
@@ -159,9 +166,9 @@ const LANTERN_ROADS: Road[] = [
  * lantern-buildings-layout.js, palazzo-mare.js and casa-luma.js. The safe heists find the two estates by these ids.
  */
 export const LANTERN_BUILDINGS: Footprint[] = [
-  // Palazzo Mare's limestone body (the old game's ground floor; its upper tiers step back from it). The mansions are
-  // walk-in (`open`): estates/houses.ts has their walls, rooms and furniture.
-  { id: 'estate-palazzo-mare', kind: 'hero', name: 'Palazzo Mare', x: 25, z: -462, w: 29, d: 14, h: 11, open: true },
+  // Palazzo Mare's main block (estates/palazzo-mare.ts has the whole house, its wings, grounds and pool). The mansions
+  // are walk-in (`open`): their walls, rooms and furniture are their own, not this footprint's.
+  { id: 'estate-palazzo-mare', kind: 'hero', name: 'Palazzo Mare', x: 31, z: -466, w: 28, d: 14, h: 12, open: true },
   // Casa Luma: the contemporary villa on the south-west corner (estates/casa-luma.ts): its ground floor and the upper
   // level that overhangs the motor court and cantilevers over the pool.
   { id: 'estate-casa-luma', kind: 'hero', name: 'Casa Luma', x: -43.5, z: -402, w: 37, d: 36, h: 8, open: true },
@@ -174,7 +181,7 @@ const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP
 
 const ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS, ...LANTERN_ROADS];
 const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS];
-const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...CASA_DOCK, PALMA_QUAY];
+const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, PALMA_QUAY];
 
 /** The playable world: the mainland, the causeway, Harbor Key, the Lantern Bridge, Lantern Point and East Quay. */
 export const CITY: BlockLayout = {

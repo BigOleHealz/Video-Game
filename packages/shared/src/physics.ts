@@ -1,16 +1,17 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { rubbleBox, rubbleHull, type Chunk } from './destruction';
 import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
-import { TERRACE_PIT, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turntableAt, TURNTABLES } from './casino/terrace';
+import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turntableAt, TURNTABLES } from './casino/terrace';
 import { PALMA_QUAY } from './world/resort';
 import { TOWER_STATICS } from './towers/geometry';
 import { housesIn, houseStatics } from './estates/houses';
+import { MARE_PIT, MARE_POOL_FLOORS } from './estates/palazzo-mare';
+import { CASA_PIT, CASA_POOL_FLOORS } from './estates/casa-luma';
 import { BANK_STATICS, VAULT_DOOR_BOX } from './bank/geometry';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
-import { beachClubFloor, CLUB_DECK_SLABS, CLUB_STAGE, CLUB_STATICS, type Pit } from './leisure/beach-club';
-import { SWIM_POOLS } from './swim-pools';
+import { beachClubFloor, CLUB_DECK_SLABS, CLUB_PIT, CLUB_POOL_FLOORS, CLUB_STAGE, CLUB_STATICS, type Pit } from './leisure/beach-club';
 import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
@@ -170,23 +171,34 @@ export class PhysicsWorld {
     // A ground slab under each land, and a seawall along every shore (not where lands join, so the
     // causeway connects): from the bay floor up to a parapet people can't step over and cars can't
     // drive through. Swimmers climb out over it and walkers vault it (swim.ts).
-    // The swimming pools (swim-pools.ts) are sunk into their lands: a pit cut out of the land's slab where the layout has it.
-    const pools = SWIM_POOLS.filter((p) => layout.lands.some((l) => l.name === p.land));
-    for (const pool of pools) this.pits.push(pool.pit);
+    // Where the layout has Harbor Key's beach, the Beach Club's pool is sunk into it: a pit cut out of the sand's slab.
+    if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) this.pits.push(CLUB_PIT);
+    // Palazzo Mare's pool is sunk into Lantern Point's ground the same way, where the layout has the estate.
+    const palazzo = housesIn(layout.buildings).some((h) => h.id === 'palazzo');
+    if (palazzo) this.pits.push(MARE_PIT);
+    // And Casa Luma's infinity pool, where the layout has that estate.
+    const casa = housesIn(layout.buildings).some((h) => h.id === 'casa');
+    if (casa) this.pits.push(CASA_PIT);
+    // And the casino terrace's pool in the resort quay.
+    const quay = layout.lands.some((l) => l.name === PALMA_QUAY.name);
+    if (quay) this.pits.push(TERRACE_PIT);
     for (const l of layout.lands) {
       if (l.kind === 'bridge') continue;
-      const pit = this.pits.find((p) => p.west >= l.west && p.east <= l.east && p.north >= l.north && p.south <= l.south);
-      // The slab, as four pieces round the pit when there is one.
-      const pieces: [number, number, number, number][] = pit
-        ? [[l.west, pit.west, l.north, l.south], [pit.east, l.east, l.north, l.south], [pit.west, pit.east, l.north, pit.north], [pit.west, pit.east, pit.south, l.south]]
-        : [[l.west, l.east, l.north, l.south]];
+      // The slab, in pieces round every pit inside it (Lantern Point holds two: Palazzo Mare's and Casa Luma's).
+      let pieces: [number, number, number, number][] = [[l.west, l.east, l.north, l.south]];
+      for (const pit of this.pits.filter((p) => p.west >= l.west && p.east <= l.east && p.north >= l.north && p.south <= l.south)) {
+        pieces = pieces.flatMap(([w, e, n, s]): [number, number, number, number][] => {
+          if (pit.east <= w || pit.west >= e || pit.south <= n || pit.north >= s) return [[w, e, n, s]];
+          const [pw, pe, pn, ps] = [Math.max(w, pit.west), Math.min(e, pit.east), Math.max(n, pit.north), Math.min(s, pit.south)];
+          const out: [number, number, number, number][] = [[w, pw, n, s], [pe, e, n, s], [pw, pe, n, pn], [pw, pe, ps, s]];
+          return out.filter(([a, b, c, d]) => b - a > 1e-6 && d - c > 1e-6);
+        });
+      }
       for (const [w, e, n, s] of pieces) {
         const [cx, cz, hx, hz] = [(w + e) / 2, (n + s) / 2, (e - w) / 2, (s - n) / 2];
         this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz)).handle);
       }
     }
-    // Each pool's floor and steps: swimmers float over them (stepSwim keeps them off the floor).
-    for (const pool of pools) for (const b of pool.floors) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     this.bridges = bridgesOf(layout.lands);
     this.bridges.forEach((b, i) => this.addBridge(b, i));
     for (let i = 0; i < this.bridges.length; i++) this.bridgeAngles.push(0);
@@ -235,17 +247,20 @@ export class PhysicsWorld {
       if (b.ry) desc.setRotation({ x: 0, y: Math.sin(b.ry / 2), z: 0, w: Math.cos(b.ry / 2) });
       this.world.createCollider(desc);
     }
-    // The casino terrace's pool floor is one of SWIM_POOLS (above); the quay also has the supercar turntables.
-    const quay = layout.lands.some((l) => l.name === PALMA_QUAY.name);
+    // The terrace pool's floor and steps: walkers stand on them, swimmers float over them (stepSwim keeps them off the floor).
     // The supercar turntables: low marble drums that are ground (people step up onto them, cars drive over: carGround).
     if (quay) for (const t of TURNTABLES) this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cylinder(TURNTABLE.height / 2, t.radius).setTranslation(t.x, TURNTABLE.height / 2, t.z)).handle);
     this.quay = quay;
+    if (quay) for (const b of TERRACE_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     // Lantern Point's walk-in mansions (where the layout has them): walls, glass, slabs, columns and furniture.
     for (const house of housesIn(layout.buildings)) for (const b of houseStatics(house)) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The bank's pocket room beside it, and its vault door (shut until the vault opens).
     for (const b of BANK_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Harbor Key Market's counters, where the layout has the market halls.
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // Palazzo Mare's pool floor and steps: swimmers float over them.
+    if (palazzo) for (const b of MARE_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
+    if (casa) for (const b of CASA_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots) and Lantern Park (the fountain, seat
     // walls, benches, pergola, masts, cart and the overlook's furniture), where the layout has Lantern Point.
     if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of [...GROUNDS_STATICS, ...PARK_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
@@ -256,6 +271,8 @@ export class PhysicsWorld {
       // The deck's paving is ground a car drives up onto (carGround), not a wall; people step up onto it.
       for (const b of CLUB_DECK_SLABS) this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
       this.club = true;
+      // The club pool's floor and steps: swimmers float over them (stepSwim keeps them off the floor).
+      for (const b of CLUB_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
       // And the skate park's rails.
       for (const b of SKATE_STATICS) this.skateRails.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     }

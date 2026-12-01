@@ -1,15 +1,11 @@
 import type { StaticBox } from '../casino/geometry';
 
 /**
- * Lantern Point's estate grounds: lawns, paved drives, clipped hedges, gate piers, pools and topiary round
- * Palazzo Mare (the north-east block, x 8..41, z -476..-445). (The north-west block is Lantern Park:
- * world/lantern-park.ts; Casa Luma's grounds, on the south-west corner, are part of its plan: estates/casa-luma.ts.)
- * Everything solid here is also a collider (GROUNDS_STATICS), so the server, the client's prediction and bullets all
- * agree on it.
- *
- * Palazzo Mare is entered through a gate in the hedge on its street side, on the house's centre line: its 4 m drive
- * runs north from the south street to the front door (estates/houses.ts) at (25, -455). Rects are
- * [west, north, east, south] in world metres.
+ * Shared estate-grounds furniture for Lantern Point: lawns, paved drives, clipped hedges, gate piers, pools and topiary,
+ * drawn by client/estate-grounds.ts and collided as GROUNDS_STATICS. Both mansions now lay out their own grounds in
+ * their plans (estates/palazzo-mare.ts and estates/casa-luma.ts), and the north-west block is Lantern Park
+ * (world/lantern-park.ts), so the lists are empty; the types and the renderer stay for grounds that aren't a house's.
+ * Rects are [west, north, east, south] in world metres.
  */
 export type Rect = readonly [west: number, north: number, east: number, south: number];
 
@@ -32,13 +28,6 @@ export const COPING = 0.45;
 /** The coping's top: a low wall you walk round, not into. */
 export const POOL_HEIGHT = 0.45;
 
-/** Gate gaps: centre x and half width, on the street-side hedge. */
-const PALAZZO_GATE = { x: 25, half: 2.5 };
-
-/** The street-side hedges sit just inside the sidewalk's inner edge; the side hedges run along the block's edges. */
-const hedgeEW = (west: number, east: number, z: number, height = HEDGE_HEIGHT): Hedge => ({ rect: [west, z - HEDGE_THICKNESS / 2, east, z + HEDGE_THICKNESS / 2], height });
-const hedgeNS = (x: number, north: number, south: number, height = HEDGE_HEIGHT): Hedge => ({ rect: [x - HEDGE_THICKNESS / 2, north, x + HEDGE_THICKNESS / 2, south], height });
-
 export interface EstateGrounds {
   lawns: Rect[];
   paths: Rect[];
@@ -50,39 +39,7 @@ export interface EstateGrounds {
   topiary: { x: number; z: number }[];
 }
 
-export const ESTATE_GROUNDS: EstateGrounds = {
-  lawns: [
-    // Palazzo Mare: the front garden facing the south street, and the strip behind the house.
-    [8, -455, 41, -445],
-    [8, -476, 41, -469],
-  ],
-  paths: [
-    // Palazzo Mare's drive, from the gate to the house.
-    [PALAZZO_GATE.x - 2, -455, PALAZZO_GATE.x + 2, -445],
-  ],
-  hedges: [
-    // Palazzo Mare: the street side with the gate gap, and both sides of the block.
-    hedgeEW(8.4, PALAZZO_GATE.x - PALAZZO_GATE.half, -445.4),
-    hedgeEW(PALAZZO_GATE.x + PALAZZO_GATE.half, 40.6, -445.4),
-    hedgeNS(8.4, -475.6, -445.8),
-    // The east side opens opposite the house's garden door (z -459) onto the avenue's sidewalk.
-    hedgeNS(40.6, -475.6, -460.8),
-    hedgeNS(40.6, -457.2, -445.8),
-  ],
-  piers: [
-    { x: PALAZZO_GATE.x - PALAZZO_GATE.half - PIER_SIZE / 2, z: -445.4 },
-    { x: PALAZZO_GATE.x + PALAZZO_GATE.half + PIER_SIZE / 2, z: -445.4 },
-  ],
-  pools: [
-    // Palazzo Mare's twin reflecting pools either side of the drive.
-    { rect: [12, -452.5, 20, -448] },
-    { rect: [30, -452.5, 38, -448] },
-  ],
-  topiary: [
-    // Palazzo Mare: a pair either side of the drive at the house, and at the pools' outer corners.
-    { x: 21.5, z: -454 }, { x: 28.5, z: -454 }, { x: 11, z: -447 }, { x: 39, z: -447 },
-  ],
-};
+export const ESTATE_GROUNDS: EstateGrounds = { lawns: [], paths: [], hedges: [], piers: [], pools: [], topiary: [] };
 
 /** A topiary pot's collider: the pot only (the cone above it is foliage). */
 export const TOPIARY_POT = { half: 0.35, height: 0.6 } as const;

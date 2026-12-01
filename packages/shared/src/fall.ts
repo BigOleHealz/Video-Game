@@ -1,6 +1,6 @@
 import { MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
-import { poolFloorAt, poolSurfaceAt } from './swim-pools';
+import { poolFloorAt, poolSurfaceAt } from './pools';
 import { startSwimming, swimRestY } from './swim';
 
 /**

@@ -3,7 +3,7 @@ import { Buttons, MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
 import { beachGround, nearestShore, seabedY, SEAWALL_THICKNESS, sideNormal, WATER_LEVEL, type ShoreSide } from './water';
 import type { Land } from './world/block';
-import { poolFloorAt, poolSurfaceAt } from './swim-pools';
+import { poolFloorAt, poolSurfaceAt } from './pools';
 
 /**
  * Swimming and diving, from the old game's world.js and scuba.js: a swimmer floats with the head

@@ -18,8 +18,8 @@ describe('open ground', () => {
 
   it('turns the bare paved lots into lawns, clear of roads, sidewalks, buildings and the water', () => {
     const area = lawns.reduce((a, [w, n, e, s]) => a + (e - w) * (s - n), 0);
-    // Thousands of square metres of what was bare paving.
-    expect(area).toBeGreaterThan(4000);
+    // Thousands of square metres of what was bare paving (Lantern Point's two estate lots lay their own lawns, so they're not counted).
+    expect(area).toBeGreaterThan(3400);
     for (const [w, n, e, s] of lawns) {
       expect(e - w).toBeGreaterThan(0);
       expect(s - n).toBeGreaterThan(0);

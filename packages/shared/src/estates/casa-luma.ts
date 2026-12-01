@@ -1,3 +1,5 @@
+import type { StaticBox } from '../casino/geometry';
+import type { Pit } from '../leisure/beach-club';
 import type { House, HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSurface } from './houses';
 
 /**
@@ -11,7 +13,7 @@ import type { House, HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSurfa
  * Ground floor, west to east: kitchen and dining, the great room round a backlit onyx fireplace wall, the stair hall
  * with its floating stair up the north wall, the foyer (entered from the motor court) and the walnut study, where the
  * safe is. Outside: a gated drive off the middle street into a round motor court with a reflecting basin, the
- * travertine pool terrace under the cantilever, a swimmable infinity pool (swim-pools.ts) facing the bay, a fire
+ * travertine pool terrace under the cantilever, a swimmable infinity pool (pools.ts) facing the bay, a fire
  * lounge, lawns and palms, and a private teak dock on the west shore (city.ts CASA_DOCK) with a boat at it.
  *
  * Everything solid is a collider (houses.ts houseStatics) so the server, prediction, bullets and the camera agree;
@@ -103,6 +105,19 @@ export function casaPoolBands(): { west: number; east: number; top: number }[] {
   return out;
 }
 
+/** The pool's pit, cut out of Lantern Point's ground slab (physics.ts). */
+export const CASA_PIT: Pit = { ...CASA_POOL, floor: -CASA_POOL_DEEP };
+
+/** The pool's floor as colliders: bands along x, from a little under the pit's floor up to each band's top. */
+export const CASA_POOL_FLOORS: readonly StaticBox[] = casaPoolBands().map((b) => ({
+  x: (b.west + b.east) / 2,
+  y: (CASA_PIT.floor - 0.5 + b.top) / 2,
+  z: (CASA_POOL.north + CASA_POOL.south) / 2,
+  hx: (b.east - b.west) / 2,
+  hy: (b.top - (CASA_PIT.floor - 0.5)) / 2,
+  hz: (CASA_POOL.south - CASA_POOL.north) / 2,
+}));
+
 export function casaLuma(): House {
   const parts: HousePart[] = [];
   const doors: HouseDoor[] = [];
@@ -123,7 +138,7 @@ export function casaLuma(): House {
         const mid = (from + to) / 2;
         const h = height ?? DOOR;
         const door: HouseDoor = { x: alongX ? mid : line, z: alongX ? line : mid, alongX, width: to - from, height: h, side, kind: 'slide' };
-        if (bottom > 0) door.y = bottom;
+        if (bottom > 0) door.bottom = bottom;
         doors.push(door);
         if (top - bottom > h + 0.05) addRun(alongX, line, from, to, bottom + h, top, side, 'pane');
       } else if (to > from) addRun(alongX, line, from, to, bottom, top, side, surface);

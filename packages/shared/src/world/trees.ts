@@ -6,6 +6,7 @@ import { createRng } from '../rng';
 import { onLand, type BlockLayout } from './block';
 import { HARBOR_BEACH, LANTERN_POINT } from './city';
 import { parkPalmPoses } from './lantern-park';
+import { MARE_PALMS } from '../estates/palazzo-mare';
 import { groundPalmPoses } from './ground-zones';
 import { onBase } from './military';
 import { CASA_PALMS } from '../estates/casa-luma';
@@ -118,10 +119,20 @@ export function beachPalmPoses(layout: BlockLayout): (StandPose & { scale: numbe
   return BEACH_PALMS.map(([x, z]) => ({ x, z, yaw: rng.next() * Math.PI * 2, scale: 1.2 + rng.next() * 0.5 }));
 }
 
-/** Every palm on the layout, in a fixed order (the prop ids follow it): curbs, the beach, the lawns and seawalls, then Lantern Park and Casa Luma. */
+/** Palazzo Mare's royal palms, where the layout has the house. */
+export function palazzoPalmPoses(layout: BlockLayout): (StandPose & { scale: number })[] {
+  if (!layout.buildings.some((b) => b.id === 'estate-palazzo-mare')) return [];
+  return MARE_PALMS.map(([x, z, scale], i) => ({ x, z, yaw: (i * 2.39996) % (Math.PI * 2), scale }));
+}
+
+/** Every palm on the layout, in a fixed order (the prop ids follow it): curbs, the beach, the lawns and seawalls, Lantern Park, then Palazzo Mare and Casa Luma. */
 export function palmTrees(layout: BlockLayout): (StandPose & { scale: number })[] {
   const park = layout.lands.some((l) => l.name === LANTERN_POINT.name) ? parkPalmPoses() : [];
-  // Casa Luma's palms round its lawns and pool terrace (fixed poses).
-  const casa = park.length ? CASA_PALMS.map((p, i) => ({ x: p.x, z: p.z, yaw: (i * 2.3) % (Math.PI * 2), scale: 1.1 + (i % 4) * 0.08 })) : [];
-  return [...palmPoses(layout), ...beachPalmPoses(layout), ...groundPalmPoses(layout), ...park, ...casa];
+  return [...palmPoses(layout), ...beachPalmPoses(layout), ...groundPalmPoses(layout), ...park, ...palazzoPalmPoses(layout), ...casaPalmPoses(layout)];
+}
+
+/** Casa Luma's palms round its lawns and pool terrace, where the layout has the house. */
+export function casaPalmPoses(layout: BlockLayout): (StandPose & { scale: number })[] {
+  if (!layout.buildings.some((b) => b.id === 'estate-casa-luma')) return [];
+  return CASA_PALMS.map((p, i) => ({ x: p.x, z: p.z, yaw: (i * 2.3) % (Math.PI * 2), scale: 1.1 + (i % 4) * 0.08 }));
 }

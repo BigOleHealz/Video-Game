@@ -1,9 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { furnitureExtent, MARE_ROOF, type Estate, type House, type HouseDoor, type HousePart, type HouseSurface, type SafeView } from '@game/shared';
+import { furnitureExtent, type Estate, type House, type HouseDoor, type HousePart, type HouseSurface, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import type { Kit } from './kit/kit-view';
-import { shadowProxy, type CasterPart } from './shadow-casters';
 import { CasaLumaView } from './casa-luma-view';
+import { shadowProxy, type CasterPart } from './shadow-casters';
 
 /**
  * Lantern Point's walk-in mansions (shared/estates/houses.ts), drawn where they stand: Palazzo Mare in warm stucco with
@@ -44,6 +44,7 @@ const MODELS: Record<string, string> = Object.fromEntries(
     'plant-potted',
   ].map((k) => [k, `props/estate/${k}`]),
 );
+
 /** A furniture kind's model id: Palazzo Mare's are bare names (MODELS), Casa Luma's name their folder ('casa/sofa'). */
 const modelOf = (kind: string): string | undefined => (kind.includes('/') ? `props/${kind}` : MODELS[kind]);
 
@@ -159,57 +160,6 @@ function colourOf(house: House, surface: HouseSurface): number {
   }
 }
 
-/** The tiled hip roof over Palazzo Mare's penthouse, with a canvas tile texture (old palazzo-mare-view.js hipRoof). */
-function hipRoof(): { mesh: THREE.Mesh; texture: THREE.Texture } {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const c = canvas.getContext('2d')!;
-  for (let i = 0; i < 128; i++) {
-    const t = Math.sin(((i % 32) / 32) * Math.PI);
-    c.fillStyle = `rgb(${Math.round(128 + 60 * t)},${Math.round(62 + 34 * t)},${Math.round(42 + 24 * t)})`;
-    c.fillRect(i, 0, 1, 128);
-  }
-  for (let row = 0; row < 4; row++) {
-    c.fillStyle = 'rgba(60,28,18,.45)';
-    c.fillRect(0, row * 32 + 28, 128, 4);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  const { x, z, w, d, bottom, pitch } = MARE_ROOF;
-  const y = bottom;
-  const [x0, x1, z0, z1] = [x - w / 2, x + w / 2, z - d / 2, z + d / 2];
-  const half = d / 2;
-  const rise = half * Math.tan(pitch);
-  const ridge = y + rise;
-  const [a0, a1] = [x0 + half, x1 - half];
-  const slope = Math.hypot(half, rise);
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const tri = (...v: [number, number, number, number, number][]) => {
-    for (const [px, py, pz, u, vv] of v) {
-      pos.push(px, py, pz);
-      uv.push(u / 1.15, vv / 1.15);
-    }
-  };
-  tri([x0, y, z0, x0, 0], [a0, ridge, z, a0, slope], [x1, y, z0, x1, 0]);
-  tri([a0, ridge, z, a0, slope], [a1, ridge, z, a1, slope], [x1, y, z0, x1, 0]);
-  tri([x0, y, z1, x0, 0], [x1, y, z1, x1, 0], [a0, ridge, z, a0, slope]);
-  tri([a0, ridge, z, a0, slope], [x1, y, z1, x1, 0], [a1, ridge, z, a1, slope]);
-  tri([x0, y, z1, z1, 0], [a0, ridge, z, z, slope], [x0, y, z0, z0, 0]);
-  tri([x1, y, z0, z0, 0], [a1, ridge, z, z, slope], [x1, y, z1, z1, 0]);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.computeVertexNormals();
-  const mesh = new THREE.Mesh(g, new THREE.MeshStandardNodeMaterial({ map: texture, color: 0xf0d0c0, roughness: 0.8 }));
-  mesh.name = 'estate-houses:roof';
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return { mesh, texture };
-}
-
 /** Facade dressing: Palazzo Mare's keystones, louvred shutters and Juliet rails. */
 function dress(house: House, p: HousePart, buckets: Record<Bucket, Geo>): void {
   const f = p.face!;
@@ -242,7 +192,6 @@ function dress(house: House, p: HousePart, buckets: Record<Bucket, Geo>): void {
     for (let u = -along / 2; u <= along / 2 + 0.01; u += along / 8) at(u, rail, p.bottom + 0.52, 'metal', 0.022, 0.86, 0.022, MARE.iron);
     return;
   }
-
 }
 
 interface DoorLeaf {
@@ -272,6 +221,7 @@ export class EstateHousesView {
   private readonly glass: THREE.InstancedMesh;
   private readonly interiors = new Map<Estate, Interior>();
   private readonly pending = new Set<Estate>();
+  private readonly casa: CasaLumaView | null = null;
   private disposed = false;
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -279,7 +229,6 @@ export class EstateHousesView {
   private readonly p = new THREE.Vector3();
   private readonly up = new THREE.Vector3(0, 1, 0);
   private safes: readonly SafeView[] = [];
-  private readonly casa: CasaLumaView | null = null;
 
   constructor(
     private readonly estates: readonly Estate[],
@@ -343,11 +292,6 @@ export class EstateHousesView {
     } else {
       for (const c of this.shell.children) (c as THREE.Mesh).castShadow = true;
     }
-    if (estates.some((e) => e.house.id === 'palazzo')) {
-      const roof = hipRoof();
-      this.owned.push(roof.mesh.geometry, roof.mesh.material as THREE.Material, roof.texture);
-      this.shell.add(roof.mesh);
-    }
 
     // Door leaves: two per opening, all in two instanced draws (frames, glass).
     for (const { house } of estates) for (const door of house.doors) for (const half of [-1, 1]) this.leaves.push({ door, half, open: 0 });
@@ -398,7 +342,7 @@ export class EstateHousesView {
     let moved = false;
     for (const leaf of this.leaves) {
       const { door } = leaf;
-      const someone = people.some((p) => (p.y === undefined || Math.abs(p.y - (door.y ?? 0)) < 2) && Math.abs(p.x - door.x) < DOOR_REACH && Math.abs(p.z - door.z) < DOOR_REACH && Math.hypot(p.x - door.x, p.z - door.z) < DOOR_REACH);
+      const someone = people.some((p) => (p.y === undefined || Math.abs(p.y - (door.bottom ?? 0)) < 2) && Math.abs(p.x - door.x) < DOOR_REACH && Math.abs(p.z - door.z) < DOOR_REACH && Math.hypot(p.x - door.x, p.z - door.z) < DOOR_REACH);
       const target = someone ? 1 : 0;
       if (leaf.open === target) continue;
       leaf.open += Math.sign(target - leaf.open) * Math.min(Math.abs(target - leaf.open), dt * DOOR_RATE);
@@ -445,7 +389,7 @@ export class EstateHousesView {
       this.q.setFromAxisAngle(this.up, angle);
       const [sx, sz] = door.alongX ? [width - 0.02, 0.06] : [0.06, width - 0.02];
       const height = door.height;
-      const base = door.y ?? 0;
+      const base = door.bottom ?? 0;
       this.p.set(centre.x, base + height / 2, centre.z);
       this.s.set(sx, height - 0.02, sz);
       // Frames: Palazzo Mare's are walnut with glazing; Casa Luma's are slim bronze edges round a glass panel.
@@ -544,8 +488,8 @@ export class EstateHousesView {
   }
 
   dispose(): void {
-    this.disposed = true;
     this.casa?.dispose();
+    this.disposed = true;
     for (const interior of this.interiors.values()) this.free(interior);
     this.interiors.clear();
     for (const o of this.owned) o.dispose();

@@ -36,9 +36,8 @@ export class InteriorMaterials {
   private readonly loader = new THREE.TextureLoader();
   private disposed = false;
 
-  /** With `deferred`, surfaces draw in their fallback colour until `wake` starts their textures' download. */
-  private readonly pending: (() => void)[] | null;
-  private woke = false;
+  /** Texture loads held back until `wake` (a view drawn from afar that wants its textures only once it's near). */
+  private held: (() => void)[] | null;
 
   constructor(
     private readonly assets: AssetLibrary | null,
@@ -46,14 +45,20 @@ export class InteriorMaterials {
     private readonly anisotropy: number,
     deferred = false,
   ) {
-    this.pending = deferred ? [] : null;
+    this.held = deferred ? [] : null;
   }
 
-  /** Starts the deferred surfaces' texture downloads (once). */
+  /** Starts the texture loads held back by a deferred palette (once; later surfaces load at once). */
   wake(): void {
-    if (!this.pending || this.woke) return;
-    this.woke = true;
-    for (const start of this.pending.splice(0)) start();
+    const held = this.held;
+    this.held = null;
+    for (const load of held ?? []) load();
+  }
+
+  /** Runs `load` now, or at `wake` when deferred. */
+  private when(load: () => void): void {
+    if (this.held) this.held.push(load);
+    else load();
   }
 
   private textures(name: string): Promise<TextureSet | null> {
@@ -91,13 +96,13 @@ export class InteriorMaterials {
    */
   surface(name: string, fallback: number, o: SurfaceOptions = {}): THREE.MeshStandardNodeMaterial {
     const m = this.plain(fallback, o);
-    this.dress(m, name, o);
+    this.when(() => this.dress(m, name, o));
     return m;
   }
 
   /** Gives a material made by `plain` a texture set's maps (as `surface` does), for materials whose download waits until they're near. */
   dress(m: THREE.MeshStandardNodeMaterial, name: string, o: SurfaceOptions = {}): void {
-    const start = () => void this.textures(name).then((set) => {
+    void this.textures(name).then((set) => {
       if (!set || this.disposed) return;
       m.normalMap = set.normal;
       m.normalScale.setScalar(o.normalScale ?? 1);
@@ -111,8 +116,6 @@ export class InteriorMaterials {
       if (o.backlit) m.emissiveMap = set.map;
       m.needsUpdate = true;
     });
-    if (this.pending && !this.woke) this.pending.push(start);
-    else start();
   }
 
   /** A surface with only another set's relief: its normal and roughness under a map of our own (a patterned carpet). */

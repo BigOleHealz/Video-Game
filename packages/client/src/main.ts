@@ -40,6 +40,7 @@ import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
 import { EstateHousesView } from './estate-houses';
+import { PalazzoMareView } from './palazzo-mare-view';
 import { EstateUi } from './estate-ui';
 import { SprintUi, nearSprintStart } from './sprint-ui';
 import { SprintView } from './sprint-view';
@@ -388,13 +389,28 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // Lantern Point's walk-in mansions: the architecture where they stand, interiors built as you come near.
   const housesHere = housesIn(layout.buildings);
   const estateHouses = new EstateHousesView(
-    ESTATES.filter((e) => housesHere.includes(e.house)),
+    ESTATES.filter((e) => housesHere.includes(e.house) && e.id !== 'palazzo'),
     kit,
     haveAssets ? assets : null,
     { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low', tier: profile.tier },
   );
   world.scene.add(estateHouses.group);
   disposers.push(() => estateHouses.dispose());
+  // Palazzo Mare, the house and its grounds, drawn by its own view.
+  const palazzoEstate = ESTATES.find((e) => e.id === 'palazzo' && housesHere.includes(e.house));
+  const palazzo = palazzoEstate
+    ? new PalazzoMareView(palazzoEstate, haveAssets ? assets : null, kit ? kit.shadowCasterMaterial : null, {
+        drawDistance: profile.drawDistance,
+        lights: profile.tier === 'low' ? 1 : profile.tier === 'medium' ? 2 : 3,
+        shadows: profile.tier !== 'low',
+        balusters: profile.tier !== 'low',
+        textureSize: profile.tier === 'high' ? 1024 : 512,
+      })
+    : null;
+  if (palazzo) {
+    world.scene.add(palazzo.group);
+    disposers.push(() => palazzo.dispose());
+  }
   const placeholder = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8).translate(0, 0.9, 0);
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
@@ -1117,6 +1133,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     onEstate(state) {
       estateUi.update(state);
       estateHouses.show(state.safes);
+      palazzo?.show(state.safes);
     },
     onZombie(state) {
       if (zombieRoom) zombieUi.update(state);
@@ -1967,6 +1984,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       camera.lookAt(debug.view[3]!, debug.view[4]!, debug.view[5]!);
     }
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
+    palazzo?.update(frameDt, camera.position, estatePeople(self, remotes));
     const wasSubmerged = underwater.submerged;
     const murk = underwater.update(camera, world.sunDir, world.night);
     reefs.update(camera);
@@ -2011,7 +2029,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     }
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
-    forecourt.update(frameDt);
     lanternPark?.update(camera.position);
     terrace.update(frameDt, camera.position);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
@@ -2399,6 +2416,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     lamps.setNight(world.night);
     kit?.setNight(world.night);
     estateHouses.setNight(world.night);
+    palazzo?.setNight(world.night);
     lanternPark?.setNight(world.night);
     skin?.setNight(world.night);
     skyline.setNight(world.night);

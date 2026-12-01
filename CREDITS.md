@@ -787,6 +787,10 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 | travertine (Casa Luma cladding, terraces, floors) | Travertine009 | https://ambientcg.com/view?id=Travertine009 |
 | teak (Casa Luma soffits, screens, deck furniture) | Wood049 | https://ambientcg.com/view?id=Wood049 |
 | pool-tile (Casa Luma infinity pool) | Tiles132A | https://ambientcg.com/view?id=Tiles132A |
+| travertine (Palazzo Mare trim, columns, balustrades) | Travertine009 | https://ambientcg.com/view?id=Travertine009 |
+| travertine-pavers (Palazzo Mare terraces and pool deck) | Tiles143 | https://ambientcg.com/view?id=Tiles143 |
+| court-pavers (Palazzo Mare drive and motor court) | PavingStones146 | https://ambientcg.com/view?id=PavingStones146 |
+| barrel-tile (Palazzo Mare roofs, relief only) | RoofingTiles008 | https://ambientcg.com/view?id=RoofingTiles008 |
 
 Downloaded as the 1K-JPG sets by `tools/assets/src/import-materials.ts`, which resizes them to 1024 px and packs ambient occlusion, roughness and metalness into one `orm.jpg` per material (`assets/materials/<name>/`). The asset build re-encodes them as WebP at 1024 and 512 px.
 
