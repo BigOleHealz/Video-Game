@@ -614,6 +614,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // Wrecks come to rest on the same seabed the shelf and the diver's floor use.
   marine.seabed = (x, z) => seabedY(layout.lands, x, z);
   marine.bubbles = (x, y, z, n, width) => fx.bubbles(x, y, z, n, width);
+  marine.onSpray = (e, dt) => fx.jetSpray(e, dt);
+  marine.onLanding = (e) => {
+    fx.hullLanding(e);
+    audio.hullSplash(e, e.impact);
+  };
   // Hulls and wakes ride the swell the water draws (it only lifts the surface on tiers with a grid).
   // Its clock is the renderer's node time, the same one the water shader animates on.
   if (bay && profile.water.grid > 0) {
@@ -2654,7 +2659,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       clock: (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
       walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: inside }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
-      cars: vehicles.filter((v) => !isAircraft(v)).map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn, spin: v.spin, ...(v.crushed ? { crushed: true } : {}), ...(v.model !== undefined ? { model: v.model } : {}) })),
+      cars: vehicles.filter((v) => !isAircraft(v)).map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn, spin: v.spin, ...(v.crushed ? { crushed: true } : {}), ...(v.model !== undefined ? { model: v.model } : {}), ...(marine.airborne(v.id) ? { air: true } : {}) })),
       aircraftFires: aircraftPoses.filter((a) => a.wrecked || a.health <= 0).map((a) => ({ id: a.id, x: a.x, y: a.y, z: a.z, yaw: a.yaw, speed: 0, lateral: 0, driver: 0, wrecked: !!a.wrecked, health: a.health })),
       driving,
       helis: helis.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, stopped: h.down && h.y < 0.5 })).concat(aircraftPoses.filter((a) => isHelicopter(a)).map((a) => ({ id: 1000 + a.id, x: a.x, y: a.y, z: a.z, stopped: a.wrecked || a.health <= 0, rpm: power(a), military: true }))),
@@ -2669,7 +2674,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       burning: burnSounds,
       lock: lockHud.state,
       incoming: lockHud.incoming,
-      own: own && ownSnap ? { id: driving, x: own.x, y: own.y, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, wheelspin: own.wheelspin, driver: playerId, wrecked: false, health: ownSnap.health, spin: own.spin, ...(own.model !== undefined ? { model: own.model } : {}) } : undefined,
+      own: own && ownSnap ? { id: driving, x: own.x, y: own.y, z: own.z, yaw: own.yaw, speed: own.speed, lateral: own.lateral, wheelspin: own.wheelspin, driver: playerId, wrecked: false, health: ownSnap.health, spin: own.spin, ...(own.model !== undefined ? { model: own.model } : {}), ...(marine.airborne(driving) ? { air: true } : {}) } : undefined,
     });
     for (const list of fleetCars) list.length = 0;
     // Low draws only the nearest few cars in view, so busy traffic can't push the frame over its triangle budget.

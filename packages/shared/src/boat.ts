@@ -50,6 +50,17 @@ export interface BoatSpec {
   /** Getting aboard: how close to the hull (m), and where the helmsman steps off (to port). */
   boardRange: number;
   exitSide: number;
+  /**
+   * Handling extras a light sport hull has and a cruiser doesn't (left out, a boat behaves as before):
+   * `nose`, extra bow-up under hard acceleration (rad); `coast`, the share of its steering bite and grip it keeps
+   * off the throttle (a jet ski steers by its thrust, so lifting off lets the stern slide and the line go wide);
+   * `lean`, heel from the wheel itself at speed (rad), so she dips into a turn at once instead of after the yaw
+   * catches up; `attitude`, how quickly trim and heel follow (1/s).
+   */
+  nose?: number;
+  coast?: number;
+  lean?: number;
+  attitude?: number;
 }
 
 /**
@@ -106,7 +117,11 @@ export const JET_SKI: BoatSpec = {
   grip: 3.2,
   trim: 0.07,
   heel: 0.03,
-  maxHeel: 0.38,
+  maxHeel: 0.5,
+  nose: 0.2,
+  coast: 0.45,
+  lean: 0.28,
+  attitude: 4.5,
   airDraft: 0.85,
   boardRange: 1.4,
   exitSide: 0.8,
@@ -263,11 +278,14 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
   const hold = GROUND_DRAG * aground * aground * (downhill ? 0.25 : 1) * dt;
   if (aground > 0) v.speed = grid(v.speed - clamp(v.speed, -hold, hold), SPEED_GRID);
 
-  const targetSpin = (v.steer * spec.rudder * v.speed * bite) / (spec.flow + Math.abs(v.speed));
+  // Off the throttle a jet ski has only the water's own bite: steering goes soft and the stern steps out and keeps going.
+  const power = spec.coast === undefined ? 1 : spec.coast + (1 - spec.coast) * Math.abs(throttle);
+  const targetSpin = (v.steer * spec.rudder * power * v.speed * bite) / (spec.flow + Math.abs(v.speed));
   v.spin = approach(v.spin, targetSpin, 1 - Math.exp(-spec.response * dt), SPIN_GRID);
   // The stern swings out: the hull's track points outside its heading.
-  const skid = clamp(-v.spin / spec.grip, -MAX_SKID, MAX_SKID);
-  v.lateral = approach(v.lateral, v.speed * Math.sin(skid), 1 - Math.exp(-spec.grip * dt), SPEED_GRID);
+  const grip = spec.grip * power;
+  const skid = clamp(-v.spin / grip, -MAX_SKID * (spec.coast === undefined ? 1 : 1 + 1.5 * (1 - power)), MAX_SKID * (spec.coast === undefined ? 1 : 1 + 1.5 * (1 - power)));
+  v.lateral = approach(v.lateral, v.speed * Math.sin(skid), 1 - Math.exp(-grip * dt), SPEED_GRID);
 
   const yaw0 = v.yaw;
   v.yaw = wrap(v.yaw - v.spin * dt);
@@ -280,9 +298,11 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
   }
 
   // Trim and heel: bow up as she gets going (a dip when she slows hard), leaning into the turn.
-  const pitchTarget = -spec.trim * clamp(v.speed / spec.ahead, -0.4, 1);
-  const rollTarget = clamp(v.spin * v.speed * spec.heel, -spec.maxHeel, spec.maxHeel);
-  const k = 1 - Math.exp(-ATTITUDE_RATE * dt);
+  // A sport hull also squats and lifts its bow while she's pulling hard, easing off as she planes out.
+  const pull = spec.nose === undefined ? 0 : clamp((target - v.speed) / spec.ahead, 0, 0.4) / 0.4;
+  const pitchTarget = -spec.trim * clamp(v.speed / spec.ahead, -0.4, 1) - (spec.nose ?? 0) * pull * (v.speed > 0 ? 1 : 0);
+  const rollTarget = clamp(v.spin * v.speed * spec.heel + (spec.lean ?? 0) * v.steer * clamp(v.speed / spec.ahead, -0.5, 1), -spec.maxHeel, spec.maxHeel);
+  const k = 1 - Math.exp(-(spec.attitude ?? ATTITUDE_RATE) * dt);
   const ground = physics ? hullGrounding(physics.lands, spec, v.x, v.z, v.yaw) : null;
   if (ground && ground.aground > 0) {
     // On the bottom: she sits on the sand's slope, level across it, and settles there.

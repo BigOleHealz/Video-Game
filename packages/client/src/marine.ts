@@ -3,6 +3,7 @@ import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
 import { boatSpec, type BoatSpec, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
 import type { HullFootprint } from './water/hull-mask';
+import { chop, chopReach, hopPitch, newHop, stepHop, type Hop } from './jetski-hop';
 
 /**
  * Boats on the bay, client only: each hull (the Paloma cruiser, jet ski, speedboat, RIB) riding the swell with the trim and
@@ -462,6 +463,19 @@ interface BoatView {
   drop: number;
   /** The hull model it's drawn with: a VehicleModel, or POLICE_HULL. */
   model: number;
+  /** A jet ski's skipping over the chop (null for every other hull). */
+  hop: Hop | null;
+}
+
+/** A jet ski hitting the water after a hop (impact in m/s), or throwing its rooster tail (per frame). */
+export interface HullSplash {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  impact: number;
 }
 
 export class Marine {
@@ -487,6 +501,13 @@ export class Marine {
   seabed: ((x: number, z: number) => number) | null = null;
   /** Releases `n` bubbles at a point under the water, spread across `width` (the effects' own). */
   bubbles: ((x: number, y: number, z: number, n: number, width: number) => void) | null = null;
+  /** Told of each hard landing and, every frame, of each jet ski under way (for spray and sound). */
+  onLanding: ((e: HullSplash) => void) | null = null;
+  onSpray: ((e: HullSplash & { air: boolean }, dt: number) => void) | null = null;
+  /** Whether a jet ski is clear of the water this frame, for its engine note. */
+  airborne(id: number): boolean {
+    return this.boats.get(id)?.hop?.air ?? false;
+  }
   /** The police RHIB's side lettering, shared by every clone of its model and freed with the marine view. */
   private decals?: ReturnType<typeof policeDecals>;
 
@@ -560,7 +581,7 @@ export class Marine {
     bow.renderOrder = 1;
     root.add(bow);
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v) };
+    b = { root, hull, wake, bow, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
@@ -603,11 +624,22 @@ export class Marine {
       const afloat = Math.min(1, Math.max(0, 1 - ((v.y ?? WATER_LEVEL) - WATER_LEVEL) / 0.3));
       // A wreck stops riding the swell as it comes to rest on the bottom.
       const calm = (afloat / (1 + Math.abs(v.speed) * 0.25)) * (1 - (sink?.settled ?? 0));
-      b.root.position.set(v.x, (v.y ?? WATER_LEVEL) + sw.heave * calm - (sink?.drop ?? 0), v.z);
+      // A jet ski skips over the chop at speed: it leaves the water, hangs there and lands with a splash.
+      let hop = 0;
+      let hopTilt = 0;
+      if (b.hop) {
+        const live = !sink && !v.wrecked && afloat > 0.99;
+        hop = stepHop(b.hop, dt, live ? chop(v.x, v.z, this.time) * chopReach(v.speed) : 0);
+        hopTilt = hopPitch(b.hop);
+        const at = { id: v.id, x: v.x, y: WATER_LEVEL + hop, z: v.z, yaw: v.yaw, speed: v.speed, impact: b.hop.impact };
+        if (b.hop.impact > 0.8 && this.onLanding) this.onLanding(at);
+        if (live && this.onSpray) this.onSpray({ ...at, air: b.hop.air }, dt);
+      }
+      b.root.position.set(v.x, (v.y ?? WATER_LEVEL) + sw.heave * calm + hop - (sink?.drop ?? 0), v.z);
       b.root.rotation.set(0, 0, 0);
       b.root.rotateY(v.yaw);
       // pitch: positive bow down (rotation about +X tips -Z down); roll: positive to starboard.
-      b.root.rotateX(-(v.pitch + sw.pitch * calm) - (sink?.trim ?? 0));
+      b.root.rotateX(-(v.pitch + sw.pitch * calm) - (sink?.trim ?? 0) + hopTilt);
       b.root.rotateZ(-(v.roll + sw.roll * calm) + (sink?.list ?? 0));
       const far = Math.hypot(v.x - viewer.x, v.z - viewer.z);
       b.drop = sink?.drop ?? 0;
