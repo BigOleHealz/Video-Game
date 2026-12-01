@@ -121,6 +121,8 @@ import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
 import { loadPolicePreference, policeSyncPress, savePolicePreference } from './settings';
 import { clearRejoin, rejoinFor, saveRejoin, takeRejoin } from './rejoin';
+import { FrameGuard, type FrameError } from './frame-guard';
+import { SCREEN_ONLY_LAYER } from './screen-only';
 import { InputSampler } from './input';
 import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
@@ -328,6 +330,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   document.body.appendChild(renderer.domElement);
 
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, profile.drawDistance * 4);
+  // Heat shimmer and anything else that reads the frame draws for this camera alone (screen-only.ts).
+  camera.layers.enable(SCREEN_ONLY_LAYER);
   const world = new World(renderer, profile);
   // Not over a bridge: its own lamp posts stand on its parapets (water/causeway.ts). The same list the knockable
   // lamp props come from, so lamp prop ids index these instances.
@@ -2010,6 +2014,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     openBridges: false,
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
     fixedDt: null as number | null,
+    /** Frames the renderer has drawn (moves only while the loop reaches its draw). */
+    get framesDrawn() { return renderer.info.frame; },
+    /** Errors the frame loop caught and skipped (frame-guard.ts), and a message to throw from every frame (tests). */
+    frameErrors: [] as FrameError[],
+    throwInFrame: null as string | null,
+    /** Set when the GPU device was lost (the page then reloads into the same room). */
+    deviceLost: null as string | null,
+    /** The WebGPU device, for perf scripts that listen for its errors (null on WebGL2). */
+    gpuDevice: () => (renderer.backend as { device?: GPUDevice }).device ?? null,
     /** The map: open state, waypoint and route (e2e and screenshots). */
     map: mapUi,
   };
@@ -2054,9 +2067,32 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Frames drawn since the first snapshot, and when it came: the loading screen waits for the view's shaders. */
   let framesSinceSnapshot = 0;
   let firstSnapshotAt = 0;
-  renderer.setAnimationLoop(() => {
+  // A subsystem that throws is logged and skipped for that frame; the frame is still drawn (frame-guard.ts).
+  const frameGuard = new FrameGuard();
+  debug.frameErrors = frameGuard.errors;
+  renderer.setAnimationLoop(() => frameGuard.run(gameFrame, () => frame.render()));
+  // The GPU process can drop the WebGPU device (a driver reset, the GPU out of memory). Nothing draws after that and
+  // three only logs it, so the picture froze with the sound still playing. Reload into the same room instead: the
+  // character waits 30 s for us. Once only per few minutes, so a device that keeps failing lands on the home screen.
+  renderer.onDeviceLost = (info: { api: string; message: string; reason: string | null }) => {
+    console.error(`GPU device lost (${info.api}, ${info.reason ?? 'unknown'}): ${info.message}`);
+    debug.deviceLost = info.message || 'lost';
+    if (ended) return;
+    let last = 0;
+    try { last = Number(sessionStorage.getItem('reloadedForDeviceLoss') ?? 0); } catch { /* storage off */ }
+    if (Date.now() - last < 5 * 60_000) {
+      badge.status('Graphics stopped: reload the page');
+      return;
+    }
+    try { sessionStorage.setItem('reloadedForDeviceLoss', String(Date.now())); } catch { /* storage off */ }
+    saveRejoin({ room: roomId, resume });
+    badge.status('Graphics reset, reloading…');
+    window.setTimeout(() => location.reload(), 500);
+  };
+  function gameFrame(render: () => void): void {
     const now = performance.now();
     frameStats.push(now, now - last);
+    if (debug.throwInFrame) throw new Error(debug.throwInFrame);
     // Allow catching up a few input samples after a slow frame, but not a long stall (tab in background).
     const frameDt = debug.fixedDt ?? Math.min(0.25, (now - last) / 1000);
     last = now;
@@ -3150,7 +3186,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     lamps.update(target);
     diveView.update(camera.position);
     smallCull.update(camera);
-    frame.render();
+    render();
     if (!connection.started) {
       loading.step('join');
       connection.connect();
@@ -3167,7 +3203,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       loading.progress(started > 0 ? 1 - backgroundPipelines.pending / started : 1);
       if ((framesSinceSnapshot > 3 && backgroundPipelines.pending === 0) || now - firstSnapshotAt > 30_000) loading.done();
     }
-  });
+  }
 
   const onOrientation = (): void => void setTimeout(() => dispatchEvent(new Event('resize')), 200);
   const onResize = (): void => {
