@@ -302,7 +302,7 @@ export interface SnapshotMessage {
   treasures?: Treasure[];
   /** Each bridge's leaf cycle by layout index (bridge.ts): phase and the tick it began. Left out when sending means none. */
   bridges?: BridgeState[];
-  /** Panes newly broken that this client hasn't been sent (glass.ts ids; a joiner gets the room's whole log, in pieces). Left out means none. */
+  /** Window panes whose level changed that this client hasn't been sent (glass.ts glassEntry: the id with its level in the top two bits; level 0 is mended). A joiner gets every damaged pane, in pieces. Left out means none. */
   glass?: number[];
   /** Rockets in the air (rockets.ts): each one's launch, from which everyone works out where it is. Left out means none. */
   rockets?: readonly Rocket[];

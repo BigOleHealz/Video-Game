@@ -169,6 +169,8 @@ export class BankBuildingView {
     for (const mesh of this.shell.children as THREE.Mesh[]) {
       mesh.castShadow = opts.shadows && mesh.material !== glass;
       mesh.receiveShadow = true;
+      // The windows' merged glass: glass-view finds its panes by this name and takes out the ones that break.
+      if (mesh.material === glass) mesh.name = 'bank:glass';
     }
     // Lettering: BISCAYNE MUTUAL in bronze-gold on the band over the cornice, avenue and street faces, and over the doors.
     const letters = m.own(bronzeLettering('BISCAYNE MUTUAL', 2048, 192, 138));

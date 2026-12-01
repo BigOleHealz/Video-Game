@@ -2,7 +2,7 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
@@ -355,7 +355,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(destructionView.group);
   // Broken windows: the server's list of panes, drawn into every kit mesh that has them.
   const glassMap = new GlassMap(layout);
-  const glassView = new GlassView(glassMap, layout, profile.tier);
+  const glassView = new GlassView(glassMap, profile.tier);
   world.scene.add(glassView.group);
   // The hour follows the room's clock (its Hello) on the server tick, so everyone in a room shares one sky. ?time= pins
   // it for testing and screenshots, and ?cycle runs a fast local day (an hour every 10 s).
@@ -929,7 +929,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     : null;
   if (bankView) {
     world.scene.add(bankView.group);
-    disposers.push(() => bankView.dispose());
+    // Its street windows break like any others (shared glass.ts gives the bank its own panes).
+    glassView.attach(bankView.group);
+    disposers.push(() => { glassView.detach(bankView.group); bankView.dispose(); });
   }
   const bankUi = new BankUi((action, item) => connection.sendBank(action, item), detectTouch(location.search), (strength, found) => audio.dialTick({ x: VAULT_DOOR.x, y: 1.2, z: VAULT_DOOR.z + 0.4 }, strength, found));
   const heistBags = new HeistBags();
@@ -1347,7 +1349,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Chunk losses first, so replaying our inputs sees the same walls the server did.
       sim.applyDestroyed(snapshot.chunks);
       // The first few snapshots catch a joiner up on windows broken before they came: no shards or sound for those.
-      if (snapshot.glass?.length) audio.glass(glassView.apply(snapshot.glass, snapshotCount > 5));
+      // Rounds that stopped in a window hole it where they hit; then the panes' levels (holed, webbed, gone, mended).
+      glassView.shots(snapshot.shots);
+      if (snapshot.glass?.length) {
+        const heard = glassView.apply(snapshot.glass, snapshotCount > 5);
+        audio.glass(heard.breaks);
+        for (const at of heard.cracks.slice(0, 3)) audio.glassHit(at);
+      }
       lastVehicles = snapshot.vehicles;
       for (const s of carGlass.sync(snapshot.vehicles.filter((v) => !isBoat(v)), snapshot.shots, snapshotCount > 5)) audio.carGlass(s, s.shattered);
       // A shotgun's pellets in someone's torso from close by tear one bloody mess instead of a pattern of holes.
@@ -1916,11 +1924,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get destroyed() { return sim.destruction.destroyedCount; },
     get debris() { return destructionView.debrisCount; },
     /** Broken windows, live shards. */
-    get glass() { return { broken: glassView.brokenCount, shards: glassView.liveShards, panes: glassMap.count }; },
-    /** Breaks panes on this client only (screenshots): every pane within `r` of a point. */
-    breakGlass(x: number, y: number, z: number, r = 2) { return glassView.apply(glassMap.panesNear(x, y, z, r)).length; },
+    get glass() { return { broken: glassView.brokenCount, shards: glassView.liveShards, panes: glassMap.count, ...glassView.drawn }; },
+    /** Breaks panes on this client only (screenshots): every pane within `r` of a point. `level` 1 holes, 2 webs, 0 mends. */
+    breakGlass(x: number, y: number, z: number, r = 2, level = PANE_GONE) { const ids = glassMap.panesNear(x, y, z, r); glassView.apply(ids.map((id) => glassEntry(id, level))); return ids.length; },
+    /** A round landing at a point, on this client only (screenshots): a hole if it's on a standing pane. */
+    shootGlass(x: number, y: number, z: number) { return glassView.shots([{ to: [x, y, z], target: 0 }]); },
     /** Panes with their middle within `r` of a point, with where they sit and which are broken (tests aim at them). */
-    panes(x: number, y: number, z: number, r: number) { return glassMap.panesNear(x, y, z, r).map((id) => ({ id, ...glassMap.rect(id)!, broken: glassView.isBroken(id) })); },
+    panes(x: number, y: number, z: number, r: number) { return glassMap.panesNear(x, y, z, r).map((id) => ({ id, ...glassMap.rect(id)!, broken: glassView.isBroken(id), level: glassView.level(id), glass: glassView.glassOf(id) })); },
     /** Local avatar's animated speed (m/s), or null without baked animations. */
     /** Gore marks alive (splats, pools) and hits seen; null with ?gore=off. */
     /** For screenshots and tuning: a bullet hit at a point (spray and splats), and a still body to pool under. */
@@ -3031,7 +3041,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const own = driving ? sim.vehicles.get(driving) : undefined;
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
     destructionView.update(frameDt, movers);
-    glassView.update(frameDt);
+    glassView.update(frameDt, !loading.finished);
     tracers.update(frameDt);
     gunRounds.update(frameDt * debug.fxSpeed, camera);
     rocketsView.timeScale = debug.fxSpeed;
