@@ -99,7 +99,7 @@ export interface PersonState {
    * tumble along with it, not as if their own car had hit them, and the body is kept near the server's slide so
    * they get up where the server has them.
    */
-  launch?: { vx: number; vz: number } | null;
+  launch?: { vx: number; vz: number; thrown?: boolean } | null;
 }
 
 interface Pose { p: THREE.Vector3; q: THREE.Quaternion }
@@ -468,10 +468,16 @@ export class Ragdolls {
       if (struck.kind === 'car' && struck.car !== undefined) this.onCarHit?.(struck.car, s.x, s.z, Math.hypot(struck.vx, struck.vz));
     }
 
+    // Someone first drawn on the way down with a shove to carry (a driver thrown out of a car) is drawn standing until
+    // their rig is in and has been animated once, so the body is built from a posed skeleton (not tipped over while it
+    // loaded, nor the model's unposed one), and then tumbles out with the shove.
+    const launching = falls && !!s.launch && s.alive && (fresh || rigNew || !p.rig);
+    if (launching) p.down = false;
+
     if (!p.rig) {
       // No ragdoll rig (a dev capsule, or still loading): tip over about the feet.
       p.mode = 'anim';
-      if (falls) {
+      if (falls && !launching) {
         root.rotation.set(-Math.PI / 2, s.yaw, 0, 'YXZ');
         root.position.y = s.y + 0.12;
         p.tipped = true;
@@ -485,7 +491,9 @@ export class Ragdolls {
 
     if (!s.down) p.risen = false;
     if (falls && !p.limp && !(p.risen && s.alive)) {
-      if (!fresh && !rigNew) {
+      if (launching) {
+        // Standing this frame (above).
+      } else if (!fresh && !rigNew) {
         const launch = wasUp && s.launch ? s.launch : null;
         this.goLimp(p, s, wasUp || p.blend ? (struck ?? chooseImpact({ id: s.id, x: s.x, z: s.z }, s.tick, this.shots, this.blasts, this.carList)) : { kind: 'none' }, false, launch);
       } else {
@@ -651,7 +659,7 @@ export class Ragdolls {
     }
   }
 
-  private goLimp(p: Person, s: PersonState, impact: Impact, lying = false, launch: { vx: number; vz: number } | null = null): void {
+  private goLimp(p: Person, s: PersonState, impact: Impact, lying = false, launch: { vx: number; vz: number; thrown?: boolean } | null = null): void {
     const rig = p.rig!;
     p.blend = null;
     // Hit by a car we can see: start at its bumper (or side), out of its body, and let the body meet it at once.
@@ -699,6 +707,12 @@ export class Ragdolls {
     const inherit = lying ? { x: 0, z: 0 } : { x: p.vx, z: p.vz };
     const lift = launch ? BAIL_LIFT : 0;
     for (const b of limp.bodies) b.setLinvel({ x: inherit.x, y: lift, z: inherit.z }, true);
+    // Thrown (a driver shoved out of their car): the top of the body goes first and the feet drag, so they pitch over
+    // onto the road instead of gliding along upright.
+    if (launch?.thrown) limp.bodies.forEach((b, i) => {
+      const k = i >= 2 && i < 6 ? 0.45 : i >= 6 ? 1.2 : 1;
+      b.setLinvel({ x: inherit.x * k, y: lift * 0.5, z: inherit.z * k }, true);
+    });
     applyImpact(limp.bodies, impact, p.key);
     // Started clear of the car that hit them, it meets them now; else it's overlapping them, and starts pushing once they're clear.
     setCarContact(limp.bodies, rig, carNow);

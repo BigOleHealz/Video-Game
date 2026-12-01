@@ -1524,6 +1524,23 @@ export class Effects {
     this.shock.spawn(e.x, WATER_LEVEL + 0.05, e.z, 1, 2 + 2.5 * power, 0.4, 0.4, true, 0);
   }
 
+  /** Something big thrashing at the surface (a shark lunging in a frenzy): low white spray thrown out all round and a ring. */
+  thrash(x: number, z: number, size: number): void {
+    for (let i = 0, n = this.count(10 * size + 4); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const out = (1.5 + this.r() * 2.5) * size;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: x + Math.cos(a) * 0.3, y: WATER_LEVEL + 0.08, z: z + Math.sin(a) * 0.3,
+        vx: Math.cos(a) * out, vy: (1.5 + this.r() * 2.2) * size, vz: Math.sin(a) * out,
+        life: 0.5 + this.r() * 0.5, s0: 0.25 * size, s1: (0.8 + this.r() * 0.6) * size, alpha: 0.95, lift: -9.8, drag: 1.2, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
+      });
+      s.c0.set(0xf4f8fa);
+      s.c1.set(0xe2eaee);
+    }
+    this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 3 * size, 0.35, 0.45, true, 0);
+  }
+
   /** Air let go by a sinking hull at (x, y, z), spread across `width`: bubbles that rise to the surface. */
   bubbles(x: number, y: number, z: number, n: number, width: number): void {
     for (let i = 0, m = this.count(n); i < m; i++) {
