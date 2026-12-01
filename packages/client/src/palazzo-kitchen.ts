@@ -7,7 +7,7 @@ import { MergeBuilder, metreCylinder } from './interior-kit';
  * Riviera kitchen in the house's own language, set apart from Casa Luma's handle-less walnut: inset panelled cabinetry
  * painted the shutters' green with unlacquered brass knobs and latches, glass-fronted uppers showing white china, a
  * cream enamel French range with brass rails under a plaster hood and travertine mantel, a glazed zellige backsplash,
- * a black and cream marble checker floor, a cream island with turned legs and a brass bridge tap, a plate dresser and
+ * a cream and charcoal stone checker floor, a cream island with turned legs and a brass bridge tap, a plate dresser and
  * styling: copper pans, lemons, herbs, olive oil, cookbooks.
  *
  * It all merges per material into the interior's group (built only when you're near the house). The stools, the
@@ -23,10 +23,9 @@ export interface PalazzoKitchenMaterials {
   copper: THREE.Material;
   zellige: THREE.Material;
   marble: THREE.Material;
-  /** The checker floor's cream and near-black marble, honed and warm (the polished house marble reads blue). */
+  /** The checker floor's cream and near-black stone, honed and warm (the polished house marble reads blue). */
   floorLight: THREE.Material;
   floorDark: THREE.Material;
-  marbleCream: THREE.Material;
   plaster: THREE.Material;
   travertine: THREE.Material;
   glass: THREE.Material;
@@ -45,15 +44,18 @@ export interface PalazzoKitchenMaterials {
 
 const sphere = (r: number) => new THREE.SphereGeometry(r, 10, 8);
 
-/** A merge builder that leaves out some materials: the Low tier drops the styling's finishes (seven draws). */
+/** A merge builder that leaves out some materials and draws others in a stand-in (the Low tier: eight fewer draws). */
 class SkipBuilder extends MergeBuilder {
-  constructor(private readonly skip: ReadonlySet<THREE.Material>) {
+  constructor(
+    private readonly skip: ReadonlySet<THREE.Material>,
+    private readonly swap: ReadonlyMap<THREE.Material, THREE.Material>,
+  ) {
     super();
   }
 
   override add(material: THREE.Material, g: THREE.BufferGeometry, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, roll = 0): void {
     if (this.skip.has(material)) g.dispose();
-    else super.add(material, g, x, y, z, yaw, pitch, roll);
+    else super.add(this.swap.get(material) ?? material, g, x, y, z, yaw, pitch, roll);
   }
 }
 
@@ -62,7 +64,7 @@ class SkipBuilder extends MergeBuilder {
  * copper, herb pots, the glass doors and jars, the light strips), which costs a draw per finish for very little.
  */
 export function kitchenBuilder(M: PalazzoKitchenMaterials, lean: boolean): MergeBuilder {
-  return lean ? new SkipBuilder(new Set([M.lemon, M.bottle, M.copper, M.terracotta, M.hedge, M.glow, M.glass])) : new MergeBuilder();
+  return lean ? new SkipBuilder(new Set([M.lemon, M.bottle, M.copper, M.terracotta, M.hedge, M.glow, M.glass]), new Map([[M.zellige, M.china]])) : new MergeBuilder();
 }
 
 /** A box from (x0, y0, z0) to (x1, y1, z1), with the merge builder's metre UVs. */
@@ -291,7 +293,7 @@ export function drawPalazzoKitchen(b: MergeBuilder, M: PalazzoKitchenMaterials):
   }
   // South of the range: a marble mortar, a stack of cookbooks, three pots of herbs on the sill of the backsplash.
   const s0 = R.south;
-  b.cyl(M.marbleCream, 0.09, 0.07, 0.11, W + 0.3, T, s0 + 0.3, 16);
+  b.cyl(M.marble, 0.09, 0.07, 0.11, W + 0.3, T, s0 + 0.3, 16);
   b.add(M.walnut, metreCylinder(0.016, 0.022, 0.18, 8), W + 0.32, T + 0.15, s0 + 0.31, 0, 0, 0.5);
   for (const [i, m] of [M.paint, M.china, M.terracotta, M.china].entries()) box(m, W + 0.03, W + 0.28, s0 + 0.62, s0 + 0.85, T + i * 0.045, T + (i + 1) * 0.045 - 0.004);
   for (let i = 0; i < 3; i++) {

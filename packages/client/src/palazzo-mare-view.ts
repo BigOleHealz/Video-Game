@@ -157,11 +157,10 @@ class Palette {
       copper: lib.plain(0xc0703f, { roughness: 0.3, metalness: 1 }),
       zellige: lib.surface('tile', 0xeee8dc, { color: 0xfbf6ec, roughness: 0.12, normalScale: 1.4 }),
       marble: m.get('marble')!,
-      // Honed (not polished) so the floor doesn't mirror the blue sky: cream travertine, and a warm near-black stone
-      // (the marble maps read navy here, whatever their tint).
-      floorLight: indoors(lib.surface('travertine', 0xeadcc2, { color: 0xf6ead4, roughness: 0.55 })),
+      // Honed (not polished) so the floor doesn't mirror the blue sky: the house's cream travertine, and a warm
+      // near-black stone (the marble maps read navy here, whatever their tint).
+      floorLight: m.get('travertine')!,
       floorDark: indoors(lib.plain(0x2c2723, { roughness: 0.62 })),
-      marbleCream: m.get('marbleCream')!,
       plaster: m.get('plaster')!,
       travertine: m.get('travertine')!,
       glass,
@@ -841,7 +840,7 @@ export class PalazzoMareView {
     const it: Interior = { group, safeDoor: safe.door, painting: safe.painting, cash: safe.cash, open: 0, target: 0, lights, slots, owned, instances: [] };
     this.showSafe(it);
     group.add(buildPaintings(MARE_PAINTINGS, owned));
-    // The kitchen's cabinetry, range, hood, floor and styling: one draw per finish (about 20; 13 on Low), only while
+    // The kitchen's cabinetry, range, hood, floor and styling: one draw per finish (about 18; 11 on Low), only while
     // you're near.
     const kitchen = kitchenBuilder(this.palette.kitchen, this.opts.lean);
     drawPalazzoKitchen(kitchen, this.palette.kitchen);
