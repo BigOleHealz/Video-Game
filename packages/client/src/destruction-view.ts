@@ -54,6 +54,10 @@ export class DestructionView {
   private q = new THREE.Quaternion();
   private skin: Skin | null = null;
 
+  /** Set by the owner: told, once per batch, where chunks just fell (never the rubble already there when the view first updates). */
+  onFall: ((at: { x: number; y: number; z: number }, chunks: number) => void) | null = null;
+  private seenFirst = false;
+
   constructor(private destruction: Destruction, private capacity: number) {
     const chunks = destruction.chunks;
     this.intact = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, chunks.length));
@@ -86,9 +90,19 @@ export class DestructionView {
   /** Picks up chunks that fell since the last frame (predicted or from the server) and moves the debris. */
   update(dt: number, movers: readonly Mover[]): void {
     this.clock += dt;
+    const first = !this.seenFirst;
+    this.seenFirst = true;
     const order = this.destruction.order;
     if (this.cursor < order.length) {
-      for (; this.cursor < order.length; this.cursor++) this.shatter(this.destruction.chunks[order[this.cursor]!]!, movers);
+      const fresh: { x: number; y: number; z: number; chunks: number }[] = [];
+      for (; this.cursor < order.length; this.cursor++) {
+        const c = this.destruction.chunks[order[this.cursor]!]!;
+        this.shatter(c, movers);
+        const near = fresh.find((f) => Math.hypot(f.x - c.x, f.z - c.z) < 8);
+        if (near) near.chunks++;
+        else fresh.push({ x: c.x, y: c.y, z: c.z, chunks: 1 });
+      }
+      if (!first) for (const f of fresh) this.onFall?.(f, f.chunks);
       this.intact.instanceMatrix.needsUpdate = true;
       this.skin?.refresh();
     }

@@ -6,12 +6,17 @@ import { VehicleModel } from './boat';
 import { TANK } from './armor';
 import { CHEETAH, createVehicle } from './vehicle';
 import { CITY } from './world/city';
+import { HOUSES, houseStatics } from './estates/houses';
+import { BANK_LAYOUT, bankStatics } from './bank/building';
+import { CASINO_STATICS } from './casino/geometry';
+import { LUCERO_INTERIOR, LUCERO_LOOSE } from './world/club-interior';
+import { Buttons } from './movement';
 import { MAINLAND } from './world/mainland';
 import { BEACH_SETS } from './leisure/beach';
 import { CLUB_DECK, CLUB_LOOSE } from './leisure/beach-club';
 import { bridgeSurface, bridgesOf } from './bridge';
 import { palmTrees, signalPoses } from './world/trees';
-import { knockableProps, knockDamage, streetLamps, knockPush, propColliders, STREET_MODEL, streetFurniture, PROP_KINDS, PROP_MAX_LAUNCH, PropField, PropKind, propGround, simulateKnock, simulateTumble, tumbleLength, tumblePose, type KnockableProp, type PropPose } from './props';
+import { knockableProps, knockDamage, looseSeats, isSeatKind, streetLamps, knockPush, propColliders, STREET_MODEL, streetFurniture, PROP_KINDS, PROP_MAX_LAUNCH, PropField, PropKind, propGround, simulateKnock, simulateTumble, tumbleLength, tumblePose, type KnockableProp, type PropPose } from './props';
 
 beforeAll(() => initPhysics());
 
@@ -33,16 +38,16 @@ const topOf = (p: PropPose, h: number) => ({ x: p.x + h * 2 * (p.qx * p.qy - p.q
 describe('knockable props', () => {
   it('are the beach sunbeds (two loungers and an umbrella a set), the hoop, the net, the club furniture and every street lamp, ids in order', () => {
     const props = knockableProps(CITY);
-    expect(props).toHaveLength(BEACH_SETS.length * 3 + 2 + CLUB_LOOSE.length + streetLamps(CITY).length + streetFurniture(CITY).length + signalPoses(CITY).length + palmTrees(CITY).length);
+    expect(props).toHaveLength(BEACH_SETS.length * 3 + 2 + CLUB_LOOSE.length + streetLamps(CITY).length + streetFurniture(CITY).length + signalPoses(CITY).length + palmTrees(CITY).length + looseSeats(CITY).length);
     expect(CLUB_LOOSE.length).toBe(4 + 3 + 4 + 1 + 5 + 1 + 2 + 3); // stools, daybeds, sofas, the bar-side table, planters, the DJ booth, its speakers, cabanas
     props.forEach((p, i) => expect(p.id).toBe(i));
     expect(props.filter((p) => p.kind === PropKind.Umbrella)).toHaveLength(BEACH_SETS.length);
     expect(props.filter((p) => p.kind === PropKind.Hoop)).toHaveLength(1);
     expect(props.filter((p) => p.kind === PropKind.VolleyNet)).toHaveLength(1);
     // The mainland has lamps, street furniture, signals and palms but no beach.
-    const street = (k: PropKind) => k === PropKind.LampPost || k === PropKind.Signal || k === PropKind.Palm || !!STREET_MODEL[k];
+    const street = (k: PropKind) => k === PropKind.LampPost || k === PropKind.Signal || k === PropKind.Palm || !!STREET_MODEL[k] || isSeatKind(k);
     expect(knockableProps(MAINLAND).every((p) => street(p.kind))).toBe(true);
-    expect(knockableProps(MAINLAND)).toHaveLength(streetLamps(MAINLAND).length + streetFurniture(MAINLAND).length + signalPoses(MAINLAND).length + palmTrees(MAINLAND).length);
+    expect(knockableProps(MAINLAND)).toHaveLength(streetLamps(MAINLAND).length + streetFurniture(MAINLAND).length + signalPoses(MAINLAND).length + palmTrees(MAINLAND).length + looseSeats(MAINLAND).length);
   });
 
   it('the lamp props are the street lamps the client draws, in its order, with none over a bridge', () => {
@@ -462,7 +467,7 @@ describe('trees and signal poles', () => {
     // Appended after everything else, so the older props keep their wire ids.
     expect(signals[0]!.id).toBe(props.findIndex((p) => p.kind === PropKind.Signal));
     expect(palms[0]!.id).toBe(signals.at(-1)!.id + 1);
-    expect(palms.at(-1)!.id).toBe(props.length - 1);
+    expect(palms.at(-1)!.id + looseSeats(CITY).length).toBe(props.length - 1);
   });
 
   it('a car at speed stops dead at a palm, takes it harder than a wall, and the palm stands', () => {
@@ -621,5 +626,122 @@ describe('the client takes the server state', () => {
     expect(f.isStanding(4)).toBe(false);
     expect(f.isStanding(5)).toBe(true);
     expect(f.knocked.get(7)).toEqual({ at: 90, vx: 1, vz: 1 });
+  });
+});
+
+describe('loose chairs and stools', () => {
+  const seats = () => knockableProps(CITY).filter((p) => isSeatKind(p.kind));
+  /** A walker in the Palazzo Mare dining room, south of the table's south row, facing north at the chair (42.8, -461.85). */
+  const diner = (buttons: number) => {
+    const sim = new Simulation(CITY);
+    const chair = sim.props.props.find((p) => isSeatKind(p.kind) && p.x === 42.8 && p.z === -461.85)!;
+    sim.setPlayer(1, { x: 42.8, y: 0, z: -460.4, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    let seq = 0;
+    const walk = (ticks: number, moveZ = -1) => {
+      for (let i = 0; i < ticks; i++) sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ, yaw: 0, buttons }, TICK_DT);
+      return sim.players.get(1)!;
+    };
+    return { sim, chair, walk };
+  };
+
+  it('are props, in the houses and the bank, and no longer part of their fixed furniture', () => {
+    const palazzo = HOUSES.find((h) => h.id === 'palazzo')!;
+    expect(palazzo.loose.filter((f) => f.kind === 'dining-chair-tufted')).toHaveLength(10);
+    expect(palazzo.furniture.some((f) => f.kind === 'dining-chair-tufted' || f.kind === 'bar-stool-leather')).toBe(false);
+    expect(BANK_LAYOUT.loose.length).toBeGreaterThan(0);
+    const chairs = seats();
+    expect(chairs).toHaveLength(looseSeats(CITY).length);
+    expect(chairs.length).toBeGreaterThanOrEqual(25);
+    // Appended after everything else, and not among the colliders the house keeps (they're the props').
+    expect(chairs[0]!.id).toBe(knockableProps(CITY).findIndex((p) => isSeatKind(p.kind)));
+    const room = (x: number, z: number) => (b: { x: number; z: number; hx: number; hz: number; y: number; hy: number }) => Math.abs(b.x - x) < b.hx && Math.abs(b.z - z) < b.hz && b.y - b.hy < 0.5;
+    expect(houseStatics(palazzo).some(room(38.0, -463.95))).toBe(false);
+    expect(bankStatics().some(room(-17.7, -184.2))).toBe(false);
+  });
+
+  it('knock over when someone walks into them, and the walker carries on through where they stood', () => {
+    const { sim, chair, walk } = diner(Buttons.Walk);
+    expect(sim.props.isStanding(chair.id)).toBe(true);
+    // Still, right beside it: nothing happens.
+    walk(30, 0);
+    expect(sim.props.isStanding(chair.id)).toBe(true);
+    const p = walk(120);
+    expect(sim.props.isStanding(chair.id)).toBe(false);
+    // Pushed off the way they were walking (north), and gone from the collision world: they walk on until the table stops them.
+    expect(sim.props.knocked.get(chair.id)!.vz).toBeLessThan(-1);
+    expect(p.z).toBeLessThan(-461.9);
+  });
+
+  it('a sprint knocks one flying faster than a walk, and the same knock tumbles the same way', () => {
+    const walked = diner(Buttons.Walk);
+    walked.walk(120);
+    const sprinted = diner(Buttons.Sprint);
+    sprinted.walk(120);
+    const a = walked.sim.props.knocked.get(walked.chair.id)!;
+    const b = sprinted.sim.props.knocked.get(sprinted.chair.id)!;
+    expect(Math.abs(b.vz)).toBeGreaterThan(Math.abs(a.vz) * 2);
+    const ground = (x: number, z: number) => propGround(CITY.lands, x, z);
+    const frames = simulateKnock(walked.chair, a, ground);
+    expect([...simulateKnock(walked.chair, a, ground)]).toEqual([...frames]);
+  });
+
+  it('are told to stand again by the server like any prop, and a knocked one is no wall', () => {
+    const { sim, chair, walk } = diner(Buttons.Walk);
+    const knocks: number[] = [];
+    sim.onKnock = (id, _k, v) => knocks.push(v === null ? id : -1);
+    walk(120);
+    expect(knocks).toEqual([chair.id]);
+    expect(sim.restoreProp(chair.id)).toBe(true);
+    expect(sim.props.isStanding(chair.id)).toBe(true);
+  });
+  it('are in the casino (Supper Club chairs, Fan Hall and terrace bar stools) and Club Lucero (stools and empty tub chairs)', () => {
+    const all = looseSeats(CITY);
+    const near = (x: number, z: number, r: number) => all.filter((q) => Math.hypot(q.x - x, q.z - z) < r);
+    expect(all.filter((q) => q.model === 'props/casino/supper-tub-chair' && q.z > 160 && q.z < 168 && q.x < -70)).toHaveLength(12);
+    expect(all.filter((q) => q.model === 'props/casino/bar-stool-leather' && q.h === 1.0 && q.x < -70)).toHaveLength(8);
+    expect(all.filter((q) => q.model === 'props/casino/bar-stool-leather' && q.h === 0.95)).toHaveLength(14);
+    // Lucero: its bar stools, and only the tub chairs nobody sits in (a patron's chair stays under them).
+    expect(all.filter((q) => q.h === 0.82)).toHaveLength(5);
+    expect(LUCERO_LOOSE.filter((p) => p.kind === 'tub-chair')).toHaveLength(LUCERO_INTERIOR.seats.filter((q) => q.seat === 'tub' && q.tier === null).length);
+    expect(near(-86, 163.5, 3).length).toBeGreaterThan(0);
+    // The Supper Club's tables are fixed; their chairs are no longer part of the block.
+    expect(CASINO_STATICS.some((b) => Math.abs(b.x + 86) < 0.01 && Math.abs(b.z - 163.5) < 0.01 && b.hx > 0.7 && b.hx < 1)).toBe(true);
+    expect(CASINO_STATICS.some((b) => Math.abs(b.x + 86) < 0.01 && Math.abs(b.z - 163.5) < 0.01 && b.hx > 1.4)).toBe(false);
+  });
+
+  it('a person walking into a Supper Club chair knocks it over', () => {
+    const sim = new Simulation(CITY);
+    const chair = sim.props.props.find((p) => isSeatKind(p.kind) && p.seat?.model === 'props/casino/supper-tub-chair')!;
+    sim.setPlayer(1, { x: chair.x - 1.6, y: 0, z: chair.z, vx: 0, vz: 0, yaw: -Math.PI / 2, vehicle: 0 });
+    let seq = 0;
+    for (let i = 0; i < 120 && sim.props.isStanding(chair.id); i++) sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: -Math.PI / 2, buttons: Buttons.Walk }, TICK_DT);
+    expect(sim.props.isStanding(chair.id)).toBe(false);
+  });
+
+  it('a seat sent flying stops at its room\'s wall', () => {
+    const chair = knockableProps(CITY).find((p) => isSeatKind(p.kind) && p.seat?.model === 'props/casino/bar-stool-leather' && p.seat.h === 1.0)!;
+    const room = chair.seat!.room!;
+    // Knocked hard to the north, through the Fan Hall's north wall.
+    const frames = simulateKnock(chair, { at: 1, vx: 0, vz: -11 }, ground);
+    let north = Infinity;
+    for (let i = 0; i < frames.length; i += 7) north = Math.min(north, frames[i + 2]!);
+    expect(north).toBeGreaterThan(room.north);
+    // The same knock with no room flies through it.
+    const open = simulateKnock({ ...chair, seat: { model: chair.seat!.model, h: chair.seat!.h } }, { at: 1, vx: 0, vz: -11 }, ground);
+    let far = Infinity;
+    for (let i = 0; i < open.length; i += 7) far = Math.min(far, open[i + 2]!);
+    expect(far).toBeLessThan(room.north);
+  });
+
+  it('the sidewalk café chairs and tables go over when someone runs into them', () => {
+    const sim = new Simulation(MAINLAND);
+    for (const kind of [PropKind.CafeChair, PropKind.CafeTable]) {
+      const prop = sim.props.props.find((p) => p.kind === kind)!;
+      expect(PROP_KINDS[kind].foot).toBeDefined();
+      sim.setPlayer(1, { x: prop.x - 3, y: 0, z: prop.z, vx: 0, vz: 0, yaw: -Math.PI / 2, vehicle: 0 });
+      let seq = 0;
+      for (let i = 0; i < 150 && sim.props.isStanding(prop.id); i++) sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: -Math.PI / 2, buttons: Buttons.Sprint }, TICK_DT);
+      expect(sim.props.isStanding(prop.id), `kind ${kind}`).toBe(false);
+    }
   });
 });

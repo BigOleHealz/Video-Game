@@ -233,6 +233,7 @@ describe('aircraft in a room', () => {
     board();
     const load = flareLoad(v);
     expect(v.flares).toBe(load);
+    const apron = { x: v.x, z: v.z };
     // Up and flying on its wings, gear up.
     Object.assign(v, { y: 250, vy: 0, speed: 100, shift: 0, siren: true, steer: 0.8, pitch: -0.05 });
     room.sim.setVehicle(v);
@@ -251,8 +252,8 @@ describe('aircraft in a room', () => {
     // They burn out and leave the snapshot.
     send({}, 150);
     expect(room.combat.flareList().length).toBeLessThan(2);
-    // Back on the ground: a fresh load.
-    Object.assign(v, { y: 0, speed: 0, shift: 0, siren: false, vy: undefined });
+    // Back on the ground (on the apron: by now it has flown out over the bay): a fresh load.
+    Object.assign(v, { ...apron, y: 0, speed: 0, shift: 0, siren: false, vy: undefined });
     room.sim.setVehicle(v);
     send({}, 16);
     expect(v.flares).toBe(load);

@@ -79,6 +79,7 @@ import { Birds } from './birds';
 import { Props } from './props';
 import { Walls } from './walls';
 import { Gear } from './gear';
+import { Drinks } from './drinks';
 import { Combat } from './combat';
 import { FALL_GLASS_MARGIN, Glass } from './glass';
 import { WeaponPickups } from './pickups';
@@ -184,6 +185,8 @@ export class Room {
   readonly cafe: LanternCafe;
   /** Gear players own and wear (the scuba set). */
   readonly gear: Gear;
+  /** The bars: drinks served, drunkenness, passing out. */
+  readonly drinks: Drinks;
   /** Broken windows on the kit buildings. */
   readonly glass: Glass;
   /** How far into the destruction log glass has been broken for. */
@@ -271,6 +274,8 @@ export class Room {
       const prop = this.sim.props.props[id]!;
       // Smashing the club's furniture scares the party: partiers near it run for the exits.
       if (isClubKind(prop.kind)) this.peds.alarm(prop.x, prop.z, CLUB_ALARM_RADIUS, this.tick);
+      // Someone on foot knocked it over: no damage to anyone.
+      if (!v) return;
       const damage = knockDamage(prop.kind, incoming);
       if (damage <= 0) return;
       this.combat.damageVehicle(v.id, damage, this.tick, 0, 'crash');
@@ -361,6 +366,7 @@ export class Room {
     });
     this.cafe = new LanternCafe(this.sim, { post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look), isAlive: (id) => this.peds.isAlive(id) });
     this.economy.onItems = (id, items) => this.market.give(id, items);
+    this.drinks = new Drinks(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason), passOut: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
     this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) });
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
       ? new Basketball(this.sim, {
@@ -430,6 +436,7 @@ export class Room {
     this.props.join(id);
     this.walls.join(id);
     this.gear.join(id);
+    this.drinks.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
     return player;
@@ -451,6 +458,7 @@ export class Room {
     this.props.remove(id);
     this.walls.remove(id);
     this.gear.remove(id);
+    this.drinks.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
     this.glass.forget(id);
@@ -584,6 +592,7 @@ export class Room {
     this.props.step(this.tick);
     this.walls.step(this.tick);
     this.gear.step();
+    this.drinks.step(this.tick);
     this.marina.step(this.tick);
     this.showroom.step(this.tick);
     this.treasure.step(this.tick);
@@ -761,6 +770,9 @@ export class Room {
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;
       if (s.scuba) snap.scuba = true;
+      const drink = this.drinks.view(id, this.tick);
+      if (drink.drunk) snap.drunk = drink.drunk;
+      if (drink.drinking) snap.drinking = true;
       if (s.move) snap.move = s.move;
       if (s.side !== undefined) snap.side = s.side;
       if (s.push) snap.push = s.push;

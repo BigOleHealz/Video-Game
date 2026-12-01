@@ -279,6 +279,8 @@ test('low: unloading every streaming cell returns GPU resources to baseline, eve
   await game(page, 'g.loadCarStyles()');
   await expect.poll(() => game<boolean>(page, 'return g.carRoofs.every((f) => f.onGpu)'), { timeout: 120_000 }).toBe(true);
   await expect.poll(() => game<boolean>(page, 'return g.props.furnitureReady'), { timeout: 120_000 }).toBe(true);
+  // And the indoor chairs and stools near the spawn (built as the camera nears them).
+  await expect.poll(() => game<boolean>(page, 'return g.props.seatsReady'), { timeout: 120_000 }).toBe(true);
   const memory = () => game<RenderInfo>(page, 'return g.renderInfo()');
   const cells = () => game<string[]>(page, 'return g.cells');
   const settle = async (radius: number) => {

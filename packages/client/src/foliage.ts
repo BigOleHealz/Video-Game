@@ -20,8 +20,13 @@ export interface FoliageOptions {
   assets: AssetLibrary | null;
 }
 
-/** Leaf cards per square metre of hedge surface, by tier. */
-const DENSITY = { low: 26, medium: 62, high: 100 } as const;
+/**
+ * Leaf cards per square metre of hedge surface, by tier. Low has few, a bit larger (CARD_SCALE): at 26 a square metre,
+ * Casa Luma's ~27k alpha-tested cards took Low from 3.8 to 1 fps inside its garden in software rendering.
+ */
+const DENSITY = { low: 10, medium: 62, high: 100 } as const;
+/** Leaf card size, by tier: Low's fewer cards are larger, so the hedge still reads as leafy, not as a bare body. */
+const CARD_SCALE = { low: 1.25, medium: 1, high: 1 } as const;
 /** Boxwood leaf maps repeat once per this many metres (`tile` in materials.json). */
 const LEAF_TILE = 0.6;
 
@@ -147,6 +152,7 @@ export class FoliageView {
   private readonly owned: { dispose(): void }[] = [];
   private readonly rng: () => number;
   private readonly density: number;
+  private readonly cardScale: number;
   private readonly cell: number;
   private disposed = false;
 
@@ -154,6 +160,7 @@ export class FoliageView {
     this.group.name = name;
     this.rng = mulberry32(seed);
     this.density = !o.shadows ? DENSITY.low : o.lod === 0 ? DENSITY.high : DENSITY.medium;
+    this.cardScale = !o.shadows ? CARD_SCALE.low : o.lod === 0 ? CARD_SCALE.high : CARD_SCALE.medium;
     this.cell = !o.shadows ? 0.4 : o.lod === 0 ? 0.2 : 0.28;
   }
 
@@ -271,7 +278,12 @@ export class FoliageView {
 
   private spot(x: number, y: number, z: number, nx: number, ny: number, nz: number, shade: number): void {
     const l = Math.hypot(nx, ny, nz) || 1;
-    this.spots.push({ x, y, z, nx: nx / l, ny: ny / l, nz: nz / l, size: 0.15 + this.rng() * 0.1, shade });
+    this.spots.push({ x, y, z, nx: nx / l, ny: ny / l, nz: nz / l, size: (0.15 + this.rng() * 0.1) * this.cardScale, shade });
+  }
+
+  /** Leaf cards planned so far (each one alpha-tested quad once built). */
+  get cards(): number {
+    return this.spots.length;
   }
 
   /** Starts a piece: everything added until `endPiece` can be hidden and shown again after the build (setHidden). */

@@ -260,7 +260,7 @@ export class ClubInteriorView {
     const assets = this.assets;
     // Props and people load in the background; the room shows at once without them.
     const kinds = new Map<string, typeof LUCERO_INTERIOR.props[number][]>();
-    for (const p of LUCERO_INTERIOR.props) if (PROPS[p.kind]) kinds.set(p.kind, [...(kinds.get(p.kind) ?? []), p]);
+    for (const p of LUCERO_INTERIOR.props) if (PROPS[p.kind] && !p.loose) kinds.set(p.kind, [...(kinds.get(p.kind) ?? []), p]);
     const props = [...kinds].map(async ([kind, list]) => {
       const spec = PROPS[kind]!;
       const g = await instanceModel(assets, spec.id, list.map((p) => ({ x: p.x, y: p.y, z: p.z, yaw: p.yaw })), spec.fit).catch(() => null);
