@@ -985,7 +985,7 @@ export function flyInput(input: { moveX: number; moveZ: number; yaw: number; pit
 /**
  * An aircraft's gun (the pilot's trigger): hitscan rounds like a carbine's, from a muzzle on the airframe. The Apache's
  * 30 mm chin turret swings to the camera's aim within its arc; the F-35B's 25 mm cannon fires along the nose (the HUD
- * draws its pipper there). The Black Hawk's pilot has none.
+ * draws its pipper there). The Black Hawk's pilot has none: its guns are the door gunners' (door-guns.ts).
  */
 export interface AircraftGun {
   weapon: WeaponDef;
@@ -1046,8 +1046,8 @@ export function aircraftGunRay(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | '
   return { ox: v.x + m.x, oy: v.y + m.y, oz: v.z + m.z, dx: d.x, dy: d.y, dz: d.z };
 }
 
-/** Rotates the body-frame vector (x right, y up, z back) by `q`. */
-function rotate(q: { x: number; y: number; z: number; w: number }, x: number, y: number, z: number): { x: number; y: number; z: number } {
+/** Rotates the body-frame vector (x right, y up, z back) by `q` (an attitudeQuat). */
+export function rotate(q: { x: number; y: number; z: number; w: number }, x: number, y: number, z: number): { x: number; y: number; z: number } {
   // v' = q v q*, expanded.
   const ix = q.w * x + q.y * z - q.z * y;
   const iy = q.w * y + q.z * x - q.x * z;
@@ -1058,7 +1058,7 @@ function rotate(q: { x: number; y: number; z: number; w: number }, x: number, y:
 
 /**
  * An aircraft's rockets or missiles (the pilot's right mouse button): rockets.ts projectiles of a faster kind, fired
- * in turn from each station toward the camera's aim within `cone` (rad) of the nose. The Black Hawk carries none.
+ * in turn from each station toward the camera's aim within `cone` (rad) of the nose.
  */
 export interface AircraftLauncher {
   kind: number;
@@ -1085,7 +1085,35 @@ const F35_MISSILES: AircraftLauncher = {
   cone: 0.2,
 };
 
-export const aircraftLauncher = (v: Pick<VehicleState, 'model'>): AircraftLauncher | null => (v.model === VehicleModel.Apache ? APACHE_ROCKETS : v.model === VehicleModel.F35B ? F35_MISSILES : null);
+/**
+ * The Black Hawk's Hellfires: a four-round rack (two by two) under each stub wing's outboard pylon, where an armed
+ * Black Hawk carries them in place of the fuel tanks. Homing missiles like the F-35B's: hold the aim on a target about
+ * a second to lock it. Stations are the missiles' noses (the client draws the racks and missiles from the same numbers).
+ */
+export const BLACK_HAWK_MISSILES: AircraftLauncher = {
+  kind: RocketKind.Missile,
+  interval: 15,
+  // Left and right in turn: the outer missiles of the top row, the inner ones, then the bottom row's.
+  stations: [
+    { right: -3.26, up: 1.74, forward: 3.55 },
+    { right: 3.26, up: 1.74, forward: 3.55 },
+    { right: -2.92, up: 1.74, forward: 3.55 },
+    { right: 2.92, up: 1.74, forward: 3.55 },
+    { right: -3.26, up: 1.5, forward: 3.55 },
+    { right: 3.26, up: 1.5, forward: 3.55 },
+    { right: -2.92, up: 1.5, forward: 3.55 },
+    { right: 2.92, up: 1.5, forward: 3.55 },
+  ],
+  cone: 0.2,
+};
+
+const LAUNCHERS: Record<number, AircraftLauncher> = {
+  [VehicleModel.Apache]: APACHE_ROCKETS,
+  [VehicleModel.F35B]: F35_MISSILES,
+  [VehicleModel.BlackHawk]: BLACK_HAWK_MISSILES,
+};
+
+export const aircraftLauncher = (v: Pick<VehicleState, 'model'>): AircraftLauncher | null => LAUNCHERS[v.model ?? -1] ?? null;
 
 /** Where the `shot`-th rocket leaves and which way it flies, for a camera aim of `yaw`, `pitch`. Pure. */
 export function aircraftLaunch(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll'>, launcher: AircraftLauncher, yaw: number, pitch: number, shot: number): Ray {

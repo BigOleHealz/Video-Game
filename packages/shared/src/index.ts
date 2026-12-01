@@ -74,6 +74,7 @@ export * from './leisure';
 export * from './ride';
 export * from './heli';
 export * from './aircraft';
+export * from './door-guns';
 export * from './homing';
 export * from './flares';
 export * from './bridge';

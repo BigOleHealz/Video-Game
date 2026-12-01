@@ -5,7 +5,8 @@ import { ROTATE_SPEED, TRANSITION_SPEED } from '@game/shared';
  * readout that stays up while flying. DOM only; one dispose().
  */
 
-export type AircraftKind = 'apache' | 'blackhawk' | 'f35';
+/** The aircraft, or for a Black Hawk's passengers their seat: a door gun, or the cabin. */
+export type AircraftKind = 'apache' | 'blackhawk' | 'f35' | 'gunner' | 'cabin';
 
 export interface AircraftWeapon {
   /** The button that fires it. */
@@ -73,7 +74,34 @@ export function controlsFor(kind: AircraftKind, hover = false): ControlsCard {
     ['Shift', 'Descend'],
   ];
   if (kind === 'blackhawk') {
-    return { title: 'BLACK HAWK', rows: [...base, FLARE_ROW, ['E', 'Leave']], weapons: [FLARES], note: 'This helicopter carries no weapons, only flares.' };
+    return {
+      title: 'BLACK HAWK',
+      rows: [...base, ['RMB', 'Fire Hellfire missiles. Keep the crosshair on a target about a second to lock it'], FLARE_ROW, ['E', 'Leave']],
+      weapons: [{ key: 'RMB', name: 'HELLFIRE' }, FLARES],
+      note: 'Two more players can board as door gunners: each mans the minigun in an open cabin door.',
+    };
+  }
+  if (kind === 'gunner') {
+    return {
+      title: 'BLACK HAWK · DOOR GUNNER',
+      rows: [
+        ['Mouse', 'Aim the minigun. It swings as far as its doorway lets it'],
+        ['LMB', 'Fire the minigun (hold)'],
+        ['Scroll', 'Camera in / out'],
+        ['Q', 'Move to the next free seat'],
+        ['E', 'Jump out'],
+      ],
+      weapons: [{ key: 'LMB', name: 'MINIGUN' }],
+      note: 'The pilot flies; you shoot. The ring shows where your rounds go.',
+    };
+  }
+  if (kind === 'cabin') {
+    return {
+      title: 'BLACK HAWK · PASSENGER',
+      rows: [['Q', 'Move to the next free seat: the door guns are the first two'], ['E', 'Jump out']],
+      weapons: [],
+      note: 'Riding in the cabin. Take a door gun with Q when one is free.',
+    };
   }
   return {
     title: 'AH-64 APACHE',
@@ -107,7 +135,7 @@ export interface AircraftPanelState {
   /** Left mouse (gun) and right mouse (rockets) held. */
   gun: boolean;
   rockets: boolean;
-  /** The F-35's seeker: 0 none, 1 acquiring, 2 locked. */
+  /** The missile seeker (the F-35's and the Black Hawk's): 0 none, 1 acquiring, 2 locked. */
   lock: number;
   /** Flares left. */
   flares: number;
@@ -187,9 +215,10 @@ export class AircraftPanel {
       for (const el of this.wpn.querySelectorAll<HTMLElement>('div[data-k]')) {
         const k = el.dataset.k;
         el.classList.toggle('fire', k === 'LMB' ? s.gun : k === 'RMB' ? s.rockets : false);
-        el.classList.toggle('lock', (k === 'RMB' && s.kind === 'f35' && s.lock === 2) || (k === 'X' && s.flares === 0));
+        const seeker = s.kind === 'f35' || s.kind === 'blackhawk';
+        el.classList.toggle('lock', (k === 'RMB' && seeker && s.lock === 2) || (k === 'X' && s.flares === 0));
         const tail = el.querySelector('i')!;
-        const t = k === 'X' ? String(s.flares) : k === 'RMB' && s.kind === 'f35' ? (s.lock === 2 ? 'LOCKED' : s.lock === 1 ? 'SEEKING' : '∞') : '∞';
+        const t = k === 'X' ? String(s.flares) : k === 'RMB' && seeker ? (s.lock === 2 ? 'LOCKED' : s.lock === 1 ? 'SEEKING' : '∞') : '∞';
         if (tail.textContent !== t) tail.textContent = t;
       }
     }

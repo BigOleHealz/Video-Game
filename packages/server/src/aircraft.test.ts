@@ -1,11 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AIRCRAFT_ID_BASE, Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, LOCK_TICKS, RESPAWN_TICKS, RocketKind, FLARE_TARGET, FLARES_PER_SALVO, SALVO_INTERVAL_TICKS, flareLoad, type InputCommand } from '@game/shared';
+import { AIRCRAFT_ID_BASE, Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, LOCK_TICKS, RESPAWN_TICKS, RocketKind, FLARE_TARGET, FLARES_PER_SALVO, SALVO_INTERVAL_TICKS, flareLoad, type InputCommand, VehicleModel, doorGun, doorGunRay, fromCarFrame, toCarFrame, BLACK_HAWK_COPILOT } from '@game/shared';
 import { Room } from './room';
 import { fallTicks } from './combat';
 
 beforeAll(() => initPhysics());
 
 const APACHE = AIRCRAFT_ID_BASE;
+const HAWK = AIRCRAFT_ID_BASE + 1;
 const JET = AIRCRAFT_ID_BASE + 2;
 
 /** A military room with player A beside aircraft `id` (aboard once `board()` runs), and B standing off at `target`. */
@@ -28,6 +29,125 @@ function scene(id = APACHE) {
   };
   return { room, a, v, send, board };
 }
+
+/** The Black Hawk with a pilot at its controls and two more players boarding it from beside its cabin doors. */
+function hawkScene() {
+  const room = new Room(CITY_WITH_BASE, { mode: 'military' });
+  const ids = [room.addPlayer().id, room.addPlayer().id, room.addPlayer().id, room.addPlayer().id];
+  const v = room.sim.vehicles.get(HAWK)!;
+  expect(v.model).toBe(VehicleModel.BlackHawk);
+  room.step();
+  const seqs = new Map<number, number>();
+  const send = (id: number, input: Partial<Omit<InputCommand, 'seq'>>, ticks = 1) => {
+    for (let i = 0; i < ticks; i++) {
+      const seq = (seqs.get(id) ?? 0) + 1;
+      seqs.set(id, seq);
+      room.receiveInputs(id, [{ moveX: 0, moveZ: 0, yaw: v.yaw, buttons: 0, ...input, seq, view: room.tick }]);
+      room.step();
+    }
+  };
+  /** Stands player `id` at (lx, lz) in the helicopter's frame and presses E. */
+  const board = (id: number, lx: number, lz: number) => {
+    const at = fromCarFrame(v, lx, 0, lz);
+    room.sim.setPlayer(id, { x: at[0], y: v.y, z: at[2], vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    send(id, { buttons: Buttons.Use });
+  };
+  const [pilot, gunner, other, rear] = ids as [number, number, number, number];
+  board(pilot, -2.8, -5);
+  expect(v.driver).toBe(pilot);
+  return { room, v, send, board, pilot, gunner, other, rear };
+}
+
+describe('the armed Black Hawk', () => {
+  it('two players boarding take the door gunners\' seats first, whichever side they get in from', () => {
+    const { room, v, board, gunner, other, rear } = hawkScene();
+    // Both from the left, one by the cockpit: the left gun, then the right one (it's free), then the bench.
+    board(gunner, -2.8, -4.5);
+    board(other, -2.8, -1);
+    board(rear, -2.8, -1);
+    expect(room.state(gunner)).toMatchObject({ vehicle: v.id, seat: 1 });
+    expect(room.state(other)).toMatchObject({ vehicle: v.id, seat: 2 });
+    expect(room.state(rear)!.seat).toBeGreaterThanOrEqual(BLACK_HAWK_COPILOT);
+  });
+
+  it('Q moves a passenger along to the next free seat, skipping taken ones', () => {
+    const { room, v, send, board, gunner, other } = hawkScene();
+    board(gunner, -2.8, -2.5);
+    board(other, 2.8, -2.5);
+    expect(room.state(gunner)!.seat).toBe(1);
+    send(gunner, { buttons: Buttons.Switch });
+    // Seat 2 is taken: on to the co-pilot's chair.
+    expect(room.state(gunner)).toMatchObject({ vehicle: v.id, seat: BLACK_HAWK_COPILOT });
+    // Round the bench (seats 4 to 7) and back to the free left gun.
+    send(gunner, { buttons: Buttons.Switch }, 4);
+    expect(room.state(gunner)!.seat).toBe(7);
+    send(gunner, { buttons: Buttons.Switch });
+    expect(room.state(gunner)!.seat).toBe(1);
+  });
+
+  it("a door gunner's minigun shreds a car out of their door; it can't fire across the cabin", () => {
+    const { room, v, send, board, gunner } = hawkScene();
+    board(gunner, -2.8, -2.5);
+    expect(room.state(gunner)!.seat).toBe(1);
+    const gun = doorGun(v, 1)!;
+    // A car 25 m out of the left door.
+    const at = fromCarFrame(v, -25, 0, -2.5);
+    const car = room.sim.parkVehicle({ x: at[0], z: at[2], yaw: 0 });
+    const target = room.sim.vehicles.get(car)!;
+    const r0 = doorGunRay(v, gun, v.yaw + Math.PI / 2, 0);
+    const yaw = Math.atan2(-(target.x - r0.ox), -(target.z - r0.oz));
+    const pitch = Math.atan2(0.7 - r0.oy, Math.hypot(target.x - r0.ox, target.z - r0.oz));
+    room.combat.takeShots();
+    send(gunner, { yaw, pitch, buttons: Buttons.Fire }, 60);
+    const shots = room.combat.takeShots().filter((s) => s.shooter === gunner);
+    // One round every other tick, from the left doorway.
+    expect(shots.length).toBeGreaterThanOrEqual(28);
+    for (const s of shots) expect(toCarFrame(v, s.from[0], 0, s.from[2])[0]).toBeLessThan(-1.2);
+    expect(target.health ?? VEHICLE_HEALTH).toBeLessThan(VEHICLE_HEALTH * 0.8);
+    // Others see the gun swing: the gunner's yaw is their aim.
+    const seen = room.snapshotPlayers().find((p) => p.id === gunner)!.yaw;
+    expect(Math.abs(Math.atan2(Math.sin(seen - yaw), Math.cos(seen - yaw)))).toBeLessThan(0.01);
+    // Aimed out of the right door, the left gun stops at its arc: its rounds still go out of the left side.
+    send(gunner, { yaw: v.yaw - Math.PI / 2, pitch: 0, buttons: Buttons.Fire }, 10);
+    const across = room.combat.takeShots().filter((s) => s.shooter === gunner);
+    expect(across.length).toBeGreaterThan(0);
+    for (const s of across) expect(toCarFrame(v, s.to[0], 0, s.to[2])[0]).toBeLessThan(toCarFrame(v, s.from[0], 0, s.from[2])[0]);
+    // The pilot's own trigger fires nothing: the guns are the gunners'.
+    expect(v.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+  });
+
+  it('a passenger on the rear bench has no gun, and Q does not switch their weapon', () => {
+    const { room, v, send, board, gunner, other, rear } = hawkScene();
+    board(gunner, -2.8, -2.5);
+    board(other, 2.8, -2.5);
+    board(rear, -2.8, -1);
+    const seat = room.state(rear)!.seat!;
+    expect(seat).toBeGreaterThanOrEqual(BLACK_HAWK_COPILOT);
+    const weapon = room.combat.arms.get(rear)!.weapon;
+    room.combat.takeShots();
+    send(rear, { yaw: v.yaw + Math.PI / 2, buttons: Buttons.Fire }, 20);
+    expect(room.combat.takeShots().filter((s) => s.shooter === rear)).toEqual([]);
+    send(rear, { buttons: Buttons.Switch });
+    expect(room.combat.arms.get(rear)!.weapon).toBe(weapon);
+  });
+
+  it("the pilot's right mouse fires Hellfires from the stub-wing racks that blow up a car ahead", () => {
+    const { room, v, send, pilot } = hawkScene();
+    // A car 40 m off the nose.
+    const at = fromCarFrame(v, 0, 0, -40);
+    const car = room.sim.parkVehicle({ x: at[0], z: at[2], yaw: 0 });
+    const target = room.sim.vehicles.get(car)!;
+    send(pilot, { yaw: v.yaw, pitch: -0.04, buttons: Buttons.Aim });
+    const fired = room.combat.rocketList().filter((r) => r.shooter === pilot);
+    expect(fired.length).toBe(1);
+    expect(fired[0]!.kind).toBe(RocketKind.Missile);
+    // Off a rack under a stub wing, well out from the fuselage.
+    expect(Math.abs(toCarFrame(v, fired[0]!.x, 0, fired[0]!.z)[0])).toBeGreaterThan(2);
+    send(pilot, { yaw: v.yaw, pitch: -0.04 }, 30);
+    expect(target.health ?? VEHICLE_HEALTH).toBeLessThan(VEHICLE_HEALTH);
+    expect(v.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+  });
+});
 
 describe('aircraft in a room', () => {
   it('spawns in military rooms and goes out in the snapshot with its model', () => {

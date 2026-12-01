@@ -1,7 +1,7 @@
 import { distantBlend, dopplerFactor } from './spatial';
 
-/** An aircraft's gun as heard: the Apache's 30 mm chain gun, or the F-35B's 25 mm cannon. */
-export type GunKind = 'chain' | 'cannon';
+/** An aircraft's gun as heard: the Apache's 30 mm chain gun, the F-35B's 25 mm cannon, or a Black Hawk's door minigun. */
+export type GunKind = 'chain' | 'cannon' | 'minigun';
 
 /** Who is firing an aircraft's gun, and how fast their aircraft moves (m/s), for the doppler shift. */
 export interface AircraftGunner {
@@ -26,6 +26,8 @@ export interface GunVoice {
 const VOICES: Record<GunKind, { near: 'chain' | 'cannon'; far: 'chain-far' | 'cannon-far'; level: number; body: number }> = {
   chain: { near: 'chain', far: 'chain-far', level: 1.2, body: 0.3 },
   cannon: { near: 'cannon', far: 'cannon-far', level: 1.1, body: 0 },
+  // The M134 is a Gatling too: the cannon's rotary burst, a little quieter for the smaller round.
+  minigun: { near: 'cannon', far: 'cannon-far', level: 0.9, body: 0 },
 };
 
 /**

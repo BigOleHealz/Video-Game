@@ -36,9 +36,21 @@ describe('aircraft control cards', () => {
     expect(hover['Space / Shift']).toMatch(/climb/i);
     expect(hover['Mouse']).toMatch(/nose turns/i);
   });
-  it('the Black Hawk is unarmed (only flares) and lists no fire keys', () => {
+  it("the Black Hawk's pilot fires Hellfires (RMB) and flares; its card no longer says it is unarmed", () => {
     const c = controlsFor('blackhawk');
-    expect(c.weapons.map((w) => w.key)).toEqual(['X']);
-    expect(c.rows.some((r) => r[0] === 'LMB' || r[0] === 'RMB')).toBe(false);
+    expect(c.weapons.map((w) => w.key)).toEqual(['RMB', 'X']);
+    expect(c.weapons[0]!.name).toBe('HELLFIRE');
+    expect(c.rows.some((r) => r[0] === 'LMB')).toBe(false);
+    expect(c.note).not.toMatch(/no weapons/);
+    expect(c.note).toMatch(/door gunners/);
+  });
+
+  it("a Black Hawk's door gunner gets the minigun on LMB and Q to change seats; a cabin passenger only seats and E", () => {
+    const g = controlsFor('gunner');
+    expect(g.weapons.map((w) => w.key)).toEqual(['LMB']);
+    expect(g.rows.map((r) => r[0])).toEqual(expect.arrayContaining(['LMB', 'Q', 'E']));
+    const c = controlsFor('cabin');
+    expect(c.weapons).toEqual([]);
+    expect(c.rows.map((r) => r[0])).toEqual(['Q', 'E']);
   });
 });
