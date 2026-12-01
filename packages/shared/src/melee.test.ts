@@ -41,7 +41,8 @@ describe('weapon switching', () => {
     // Fists are always carried: the unarmed slot comes round after the guns.
     expect(nextWeapon(STARTING_WEAPONS, Weapon.Sidearm)).toBe(Weapon.Fists);
     expect(nextWeapon(STARTING_WEAPONS, Weapon.Fists)).toBe(Weapon.Shotgun);
-    expect(nextWeapon(STARTING_WEAPONS, Weapon.Shotgun)).toBe(Weapon.Carbine);
+    expect(nextWeapon(STARTING_WEAPONS, Weapon.Shotgun)).toBe(Weapon.Launcher);
+    expect(nextWeapon(STARTING_WEAPONS, Weapon.Launcher)).toBe(Weapon.Carbine);
     const all = STARTING_WEAPONS | weaponBit(Weapon.Bat);
     expect(nextWeapon(all, Weapon.Sidearm)).toBe(Weapon.Bat);
     expect(nextWeapon(all, Weapon.Bat)).toBe(Weapon.Fists);

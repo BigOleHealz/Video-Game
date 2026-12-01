@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../constants';
 import { STARTING_WEAPONS } from '../combat';
+import { MAX_ROCKETS, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
 import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
@@ -234,8 +235,22 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.bridges).toEqual([]);
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], bridges: [{ phase: LeafPhase.Open, since: 0 }] }));
-    bad[bad.length - 5] = 9; // the glass count (2 bytes) trails the bridges
+    bad[bad.length - 6] = 9; // the glass count (2 bytes) and the rocket count trail the bridges
     expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+
+  it('round-trips rockets in the air, placed by their launch', () => {
+    const dir = rocketDirection(1.2, 0.15);
+    const rocket = { id: 40001, shooter: 3, x: 12.5, y: 1.75, z: -40.25, ...dir, tick: 4300 };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 4321, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], rockets: [rocket] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    const r = decoded.rockets![0]!;
+    expect(r).toMatchObject({ id: 40001, shooter: 3, x: 12.5, y: 1.75, z: -40.25, tick: 4300 });
+    // The direction comes back from a quantised yaw and pitch.
+    expect(Math.hypot(r.dx - dir.dx, r.dy - dir.dy, r.dz - dir.dz)).toBeLessThan(2e-4);
+    const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    expect(none.type === MessageType.Snapshot && none.rockets).toEqual([]);
+    expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], rockets: Array.from({ length: MAX_ROCKETS + 1 }, (_, i) => ({ ...rocket, id: i })) })).toThrow(ProtocolError);
   });
 
   it('carries a 16-bit inventory, so weapons past the eighth reach the HUD', () => {
