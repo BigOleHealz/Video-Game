@@ -102,6 +102,8 @@ export interface AudioFrame {
   /** The F-35 pilot's seeker (0 searching, 1 acquiring, 2 locked), and whether a missile is coming at us: the cockpit's tones. */
   lock?: 0 | 1 | 2;
   incoming?: boolean;
+  /** Someone's seeker on the vehicle we're in (lock-hud.ts WarnLevel): 1 looking, 2 locked, 3 a missile tracking us. */
+  warning?: 0 | 1 | 2 | 3;
   /** The F-35Bs about, for the engine's roar. */
   jets?: readonly JetSound[];
   /** Rockets in flight, for the motor's roar. */
@@ -396,8 +398,8 @@ export class GameAudio {
     const d = own ? 0 : Math.hypot(from.x - listener.x, from.y - listener.y, from.z - listener.z);
     // The close recording fades into the far one with range.
     const far = distantBlend(d);
-    if (name === 'rpg') {
-      this.launch(from, own);
+    if (name === 'rpg' || name === 'stinger') {
+      this.launch(from, own, name === 'stinger');
       return;
     }
     // The flamethrower's roar is a loop on whoever sprays (flames in the frame), not a report per pulse.
@@ -450,9 +452,18 @@ export class GameAudio {
     if (this.listener) this.play(alarm ? 'gull-alarm' : 'gull', at, PROFILES.bird, { level: alarm ? 1 : 0.8 });
   }
 
-  /** A rocket leaving the tube: the launch's whoosh and bang (ours at once, others' as their rocket appears). */
-  launch(at: { x: number; y: number; z: number }, own = false): void {
-    if (this.listener) this.play('launch', at, PROFILES.gun, { own, level: 1.1 });
+  /**
+   * A rocket leaving the tube: the launch's whoosh and bang (ours at once, others' as their rocket appears). The
+   * Stinger's is the same recording a little higher and sharper: its small eject motor kicks the missile out before the
+   * flight motor lights.
+   */
+  launch(at: { x: number; y: number; z: number }, own = false, stinger = false): void {
+    if (this.listener) this.play('launch', at, PROFILES.gun, { own, level: stinger ? 1 : 1.1, ...(stinger ? { rate: 1.18 } : {}) });
+  }
+
+  /** A tank's smoke dischargers going off: the grenades' pops (the flares' rendered salvo), from the turret. */
+  smokeLaunch(at: { x: number; y: number; z: number }): void {
+    this.flares(at);
   }
 
   /** A tank's main gun: the explosion recording pitched down, a deep crack and boom heard across the base. */
@@ -739,7 +750,7 @@ export class GameAudio {
     this.fires?.update(frame.aircraftFires?.length ? [...frame.cars, ...frame.aircraftFires] : frame.cars, frame.listener);
     this.rotors?.update(frame.helis ?? [], frame.listener);
     this.jets?.update(frame.jets ?? [], frame.listener);
-    this.lockTone?.update(frame.lock ?? 0, !!frame.incoming, frame.dt);
+    this.lockTone?.update(frame.lock ?? 0, frame.warning ?? (frame.incoming ? 3 : 0), frame.dt);
     this.rockets?.update(frame.rockets ?? [], frame.listener);
     this.flames?.update(frame.flames ?? [], frame.listener);
     this.gunBursts?.update(frame.listener);

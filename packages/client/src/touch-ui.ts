@@ -38,7 +38,7 @@ const CSS = `
 .tc-car.tc-fly.tc-armed .tc-sprint{display:flex;font-size:11px}
 .tc-car.tc-fly.tc-jet .tc-switch,.tc-car.tc-fly.tc-jet .tc-reload{display:flex}
 .tc-fly .tc-switch{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 28px)}.tc-fly .tc-reload{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 196px)}
-.tc-flare{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 112px);width:54px;height:54px;font-size:10px}.tc-car.tc-fly .tc-flare{display:flex}
+.tc-flare{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 112px);width:54px;height:54px;font-size:10px}.tc-car.tc-fly .tc-flare,.tc-car.tc-tank .tc-flare{display:flex}.tc-car.tc-tank .tc-flare{right:calc(env(safe-area-inset-right) + 300px);bottom:calc(env(safe-area-inset-bottom) + 112px)}
 .tc-rotate{position:fixed;inset:0;z-index:20;background:#0b0d10;color:#fff;font:600 18px system-ui,sans-serif;display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
 @media (orientation:portrait){.tc-rotate{display:flex}}
 `;
@@ -75,7 +75,7 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   const reload = button('tc-reload', 'RELOAD');
   // AIM toggles aiming down the sights of the gun in hand (any gun that has them).
   const scope = button('tc-scope', 'AIM');
-  // Flying: a salvo of countermeasure flares.
+  // Flying: a salvo of countermeasure flares. In a tank: the smoke dischargers.
   const flare = button('tc-flare', 'FLARE');
   if (onMap) layer.append(map);
   layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, flare, dive, rise, jump, crouch, prone);
@@ -247,6 +247,8 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     if (reload.textContent !== again) reload.textContent = again;
     const sprintLabel = state.flying ? (state.jet ? 'MISSILE' : 'ROCKETS') : 'SPRINT';
     if (sprint.textContent !== sprintLabel) sprint.textContent = sprintLabel;
+    const counter = state.driving && state.tank && !state.flying ? 'SMOKE' : 'FLARE';
+    if (flare.textContent !== counter) flare.textContent = counter;
     const label = state.flying ? 'HOVER' : w.name.toUpperCase() || 'WEAPON';
     if (swap.textContent !== label) swap.textContent = label;
   }, 100);
