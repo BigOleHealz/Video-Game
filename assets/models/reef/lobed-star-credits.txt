@@ -1,0 +1,7 @@
+"Lobed Star Coral / Orbicella annularis" by Patric
+https://sketchfab.com/3d-models/lobed-star-coral-orbicella-annularis-c0cd7232d2d94ffe994fdc2850625fc2
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A lobed star coral head on the bay's reefs. Merged into one mesh, reduced (meshopt simplify), re-centred on its base
+and its texture resized to 1024 px WebP. Tinted for depth in the game shader.

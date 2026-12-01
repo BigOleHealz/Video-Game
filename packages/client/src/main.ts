@@ -105,7 +105,10 @@ import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
 import { GameAudio } from './audio/game-audio';
 import { Marine, waterlineFootprint } from './marine';
-import { Underwater } from './underwater';
+import { Underwater, underwaterQuality } from './underwater';
+import { ReefView, reefQuality } from './reef/reef-view';
+import { grassQuality, Seagrass } from './reef/seagrass';
+import { AmbientFish } from './reef/ambient-fish';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
@@ -504,9 +507,16 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     marine.surface = (x, z) => heightAt(x, z, nodes?.nodeFrame?.time ?? 0);
   }
   // Under the surface: a seabed with caustics, and fog that closes in when the camera dives.
-  const underwater = new Underwater(layout.lands);
+  const underwater = new Underwater(layout.lands, underwaterQuality(profile.tier, profile.water.refraction));
   world.scene.add(underwater.group);
   world.scene.fog = underwater.fog;
+  // The reefs (coral heads, sea fans, sponges, the wreck) and the sea grass meadows: drawn only under water or low over it.
+  const reefs = new ReefView(haveAssets ? assets : null, layout.lands, reefQuality(profile.tier, profile.water.refraction));
+  world.scene.add(reefs.group);
+  const seagrass = new Seagrass(layout.lands, grassQuality(profile.tier, profile.water.refraction));
+  world.scene.add(seagrass.group);
+  const reefLife = new AmbientFish(layout.lands, profile.tier === 'low' ? 0.5 : 1, profile.tier === 'low' ? 30 : 45);
+  world.scene.add(reefLife.group);
   const wetness = new Wetness();
   const boatPoses: VehicleSnapshot[] = [];
   /** How far above its feet a person in the water is drawn: the swim clips put the waterline at the root. */
@@ -1770,12 +1780,26 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     }
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
     const wasSubmerged = underwater.submerged;
-    const murk = underwater.update(camera);
+    const murk = underwater.update(camera, world.sunDir, world.night);
+    reefs.update(camera);
+    seagrass.update(camera);
+    reefLife.update(performance.now() / 1000, frameDt, camera);
+    // Nothing past the murk can be seen: pull the far plane in to it so the city isn't drawn behind the water.
+    const far = underwater.submerged ? underwater.sight : casinoRoom ? 80 : profile.drawDistance * 4;
+    if (Math.abs(camera.far - far) > 1) {
+      camera.far = far;
+      camera.updateProjectionMatrix();
+    }
     if (underwater.submerged !== wasSubmerged) {
       world.setUnderwater(underwater.submerged ? underwater.color : null);
-      // Below the surface our own seabed (with caustics) takes over from the one the water refracts.
-      const refracted = bay?.group.getObjectByName('seabed');
-      if (refracted) refracted.visible = !underwater.submerged;
+      frame.setUnderwater(underwater.submerged);
+    }
+    // Below the surface, and low over it on tiers that see through it, our own seabed (sand, caustics, grass) takes
+    // over from the plain one the water refracts; that one drops just under ours to fill in beyond the bay's bounds.
+    const refracted = bay?.group.getObjectByName('seabed');
+    if (refracted) {
+      refracted.visible = !underwater.submerged;
+      refracted.position.y = underwater.group.visible ? -0.6 : 0;
     }
     world.follow(target, camera);
     if (dockWake && Math.hypot(camera.position.x - dockWake.x, camera.position.z - dockWake.z) - dockWake.r < profile.drawDistance) {
@@ -1784,6 +1808,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     }
     // The distant city is a backdrop: it travels with the player, so no island ever walks into it.
     skyline.mesh.position.set(target.x, 0, target.z);
+    // Its haze shader ignores the fog: under water it would hang in the murk as dark slabs.
+    skyline.mesh.visible = !underwater.submerged;
     // The screenshot camera streams in the cells round what it looks at.
     if (debug.view) streamer?.update(debug.view[3]!, debug.view[5]!);
     else streamer?.update(target.x, target.z);
@@ -2274,6 +2300,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     for (const f of fleets) f.dispose();
     marine.dispose();
     underwater.dispose();
+    reefs.dispose();
+    seagrass.dispose();
+    reefLife.dispose();
     wetness.dispose();
     policeLights.dispose();
     heliView.dispose();

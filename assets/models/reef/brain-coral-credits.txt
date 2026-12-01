@@ -1,0 +1,7 @@
+"Photorealistic Brain Coral" by Patric
+https://sketchfab.com/3d-models/photorealistic-brain-coral-b474815522af41cdb609899d6e520fac
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A brain coral on its rock on the bay's reefs. Merged into one mesh, reduced (meshopt simplify), re-centred on its base
+and its texture resized to 1024 px WebP. Tinted for depth in the game shader.

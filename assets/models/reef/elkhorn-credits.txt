@@ -1,0 +1,7 @@
+"Elkhorn Coral / Acropora palmata" by Patric
+https://sketchfab.com/3d-models/elkhorn-coral-acropora-palmata-ce0fdf05ab8c4a0e94015cf3798cbc45
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+An elkhorn coral stand on the bay's reefs. Merged into one mesh, reduced (meshopt simplify), re-centred on its base
+and its texture resized to 1024 px WebP. Tinted for depth in the game shader.

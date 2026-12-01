@@ -1235,3 +1235,59 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's checkpoint booth, at its real size (2.7 m). Textures resized to 512 px with gltf-transform.
+
+## Reef scans (assets/models/reef)
+
+### reef/barrel-sponge
+
+"Giant Barrel Sponge" by Patric
+https://sketchfab.com/3d-models/giant-barrel-sponge-14302a1d886d415c926476185dc64c85
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A giant barrel sponge on its patch of reef rock. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).
+
+### reef/boulder-star
+
+"Boulder Star Coral / Orbicella franksi" by Patric
+https://sketchfab.com/3d-models/boulder-star-coral-orbicella-franksi-2487c41810fa418595d1331c13aeda85
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A boulder star coral head. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).
+
+### reef/brain-coral
+
+"Photorealistic Brain Coral" by Patric
+https://sketchfab.com/3d-models/photorealistic-brain-coral-b474815522af41cdb609899d6e520fac
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A brain coral on its rock. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).
+
+### reef/elkhorn
+
+"Elkhorn Coral / Acropora palmata" by Patric
+https://sketchfab.com/3d-models/elkhorn-coral-acropora-palmata-ce0fdf05ab8c4a0e94015cf3798cbc45
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+An elkhorn coral stand. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).
+
+### reef/lobed-star
+
+"Lobed Star Coral / Orbicella annularis" by Patric
+https://sketchfab.com/3d-models/lobed-star-coral-orbicella-annularis-c0cd7232d2d94ffe994fdc2850625fc2
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A lobed star coral head. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).
+
+### reef/wooden-wreck
+
+"Shipwreck" by alban
+https://sketchfab.com/3d-models/shipwreck-92b6b5db46fb4c2e91803594423cd18b
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The wooden wreck east of the reefs. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).

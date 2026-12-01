@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { mix, mrt, normalView, output, pass, renderOutput, vec4 } from 'three/tsl';
+import { mix, mrt, normalView, output, pass, renderOutput, uniform, vec4 } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
@@ -14,6 +14,11 @@ export interface Frame {
   render(): void;
   /** 0 by day, 1 at night: moves the bloom threshold so only lights bloom. */
   setNight(night: number): void;
+  /**
+   * Under water there are no contact shadows worth the name (the light is diffuse), and the water's own light shafts
+   * and specks, transparent but in the normal buffer, would be shaded as dark slabs: ambient occlusion is off there.
+   */
+  setUnderwater(under: boolean): void;
   dispose(): void;
 }
 
@@ -23,20 +28,21 @@ export interface Frame {
  */
 export function createFrame(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, profile: QualityProfile): Frame {
   if (!profile.ssao && !profile.bloom && !profile.antialias) {
-    return { render: () => renderer.render(scene, camera), setNight: () => {}, dispose: () => {} };
+    return { render: () => renderer.render(scene, camera), setNight: () => {}, setUnderwater: () => {}, dispose: () => {} };
   }
   const pipeline = new THREE.RenderPipeline(renderer);
   const scenePass = pass(scene, camera);
   const disposables: { dispose(): void }[] = [scenePass];
   let color = scenePass.getTextureNode('output');
   let image: THREE.Node<'vec4'> = color;
+  const aoStrength = uniform(AO_STRENGTH);
   if (profile.ssao) {
     scenePass.setMRT(mrt({ output, normal: normalView }));
     color = scenePass.getTextureNode('output');
     const aoPass = ao(scenePass.getTextureNode('depth'), scenePass.getTextureNode('normal'), camera);
     aoPass.resolutionScale = 0.5;
     disposables.push(aoPass);
-    const occlusion = mix(1, aoPass.getTextureNode().r, AO_STRENGTH);
+    const occlusion = mix(1, aoPass.getTextureNode().r, aoStrength);
     image = vec4(color.rgb.mul(occlusion), color.a);
   }
   let glow: ReturnType<typeof bloom> | null = null;
@@ -58,6 +64,9 @@ export function createFrame(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
   }
   return {
     render: () => pipeline.render(),
+    setUnderwater: (under: boolean) => {
+      aoStrength.value = under ? 0 : AO_STRENGTH;
+    },
     setNight: (night: number) => {
       if (glow) glow.threshold.value = NIGHT_BLOOM_THRESHOLD + (DAY_BLOOM_THRESHOLD - NIGHT_BLOOM_THRESHOLD) * (1 - night);
     },
