@@ -1,6 +1,6 @@
 import type { StaticBox } from '../casino/geometry';
 import type { Pit } from '../leisure/beach-club';
-import type { House, HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSafe } from './houses';
+import type { HouseDraft, HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSafe } from './houses';
 
 /**
  * Palazzo Mare, reimagined: a Mediterranean Revival palazzo on Lantern Point's north-east point, in the spirit of
@@ -1035,7 +1035,7 @@ buildGrounds(builder);
 export const MARE_PIECES: readonly MarePiece[] = builder.pieces;
 
 /** The house as the estates' systems know it: colliders, doorways, furniture, rooms, the safe and lights. */
-export function palazzoMare(): House {
+export function palazzoMare(): HouseDraft {
   const parts: HousePart[] = MARE_PIECES.filter((p) => p.solid).map((p) => {
     const part: HousePart = { surface: 'stone', x: p.x, z: p.z, w: p.w, d: p.d, bottom: p.bottom, top: p.top, solid: true };
     // Glass is drawn thin; give its collider a face so it is made at least 12 cm thick.

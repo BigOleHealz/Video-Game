@@ -132,7 +132,10 @@ export interface House {
   buildings: readonly string[];
   parts: readonly HousePart[];
   doors: readonly HouseDoor[];
+  /** The fixed furniture: collides and is drawn with the house. The loose seats (`loose`) are not in this list. */
   furniture: readonly HouseFurniture[];
+  /** Chairs and stools that knock over (shared/props.ts looseSeats): knockable props, not part of the house's colliders. */
+  loose: readonly HouseFurniture[];
   rooms: readonly HouseRoom[];
   safe: HouseSafe;
   /** Warm lights for the interior: points in the rooms (the client lights a few of them). */
@@ -146,7 +149,32 @@ export const DOOR_HEIGHT = 2.64;
 
 const QUARTER = Math.PI / 2;
 
-export const HOUSES: readonly House[] = [palazzoMare(), casaLuma()];
+/** A house as its file builds it, before its loose seats are told from the fixed furniture. */
+export type HouseDraft = Omit<House, 'loose'>;
+
+/**
+ * The chairs and stools that go over when someone walks or drives into them, by furniture kind: the model each is
+ * drawn with and how heavy a seat it is ('armchair' is an office or lounge chair, 'stool' a bar stool).
+ */
+export const LOOSE_SEATS: Readonly<Record<string, { model: string; seat: 'chair' | 'stool' | 'armchair' }>> = {
+  'dining-chair-tufted': { model: 'props/estate/dining-chair-tufted', seat: 'chair' },
+  'casa/dining-chair': { model: 'props/casa/dining-chair', seat: 'chair' },
+  'bar-stool-leather': { model: 'props/casino/bar-stool-leather', seat: 'stool' },
+  'estate/stool-metal': { model: 'props/estate/stool-metal', seat: 'stool' },
+  'stool-metal': { model: 'props/estate/stool-metal', seat: 'stool' },
+  'estate/armchair-modern': { model: 'props/estate/armchair-modern', seat: 'armchair' },
+  'armchair-modern': { model: 'props/estate/armchair-modern', seat: 'armchair' },
+};
+
+/** Whether a piece is a loose seat: a solid chair or stool standing on a ground floor. */
+export const isLooseSeat = (f: HouseFurniture): boolean => f.solid && !f.outdoor && f.y === 0 && f.kind in LOOSE_SEATS;
+
+/** Splits a house's furniture into what stays put and the seats that knock over. */
+export function withLoose(draft: HouseDraft): House {
+  return { ...draft, furniture: draft.furniture.filter((f) => !isLooseSeat(f)), loose: draft.furniture.filter(isLooseSeat) };
+}
+
+export const HOUSES: readonly House[] = [palazzoMare(), casaLuma()].map(withLoose);
 
 /** The house with this id. */
 export function houseOf(id: HouseId): House {

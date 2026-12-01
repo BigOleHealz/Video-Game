@@ -1,6 +1,6 @@
 import type { StaticBox } from '../casino/geometry';
 import type { Pit } from '../leisure/beach-club';
-import type { House, HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSurface } from './houses';
+import type { HouseDraft, HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSurface } from './houses';
 
 /**
  * Casa Luma: a contemporary waterfront villa on Lantern Point's south-west corner, the bay on its west and south.
@@ -118,7 +118,7 @@ export const CASA_POOL_FLOORS: readonly StaticBox[] = casaPoolBands().map((b) =>
   hz: (CASA_POOL.south - CASA_POOL.north) / 2,
 }));
 
-export function casaLuma(): House {
+export function casaLuma(): HouseDraft {
   const parts: HousePart[] = [];
   const doors: HouseDoor[] = [];
   const add = (p: HousePart) => parts.push(p);

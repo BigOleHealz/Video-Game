@@ -98,8 +98,9 @@ import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock } from '@game/shared';
+import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
+import { SeatsView } from './seats-view';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
@@ -844,9 +845,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     await renderer.compileAsync(group, camera, world.scene).catch((e: unknown) => console.warn('street furniture warm-up failed', e));
     world.scene.add(group);
   };
+  /** The loose chairs and stools in the houses and the bank (built as the camera nears them). */
+  const seatsView = new SeatsView(sim.props.props);
   const propsView = new PropsView(sim, layout.lands, (id, pose) => {
     const prop = sim.props.props[id]!;
-    if (STREET_MODEL[prop.kind]) streetFurniture.place(id, pose);
+    if (isSeatKind(prop.kind)) seatsView.place(id, pose);
+    else if (STREET_MODEL[prop.kind]) streetFurniture.place(id, pose);
     else if (prop.kind === PropKind.LampPost) lamps.place(id - firstLamp, pose);
     else if (prop.kind === PropKind.Signal) props?.placeSignal(id - firstSignal, pose);
     else if (prop.kind === PropKind.Palm) props?.placePalm(id - firstPalm, pose);
@@ -2434,6 +2438,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // The jump clips: on the first jump anyone makes, or once the first download is well over.
     playSeconds += frameDt;
     // The street furniture's models, once the first download is well over (they'd push it over budget).
+    if (haveAssets) seatsView.update(assets, camera.position.x, camera.position.z, showFurniture);
     if (haveAssets && playSeconds > JUMP_CLIPS_AFTER) void streetFurniture.load(assets, showFurniture).catch((e: unknown) => console.warn('street furniture failed to load', e));
     if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || isFalling(predictor?.state ?? {}) || remotes.some((p) => isJumping(p) || isFalling(p)))) {
       jumpAnimsRequested = true;
@@ -2926,6 +2931,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     beachView.dispose();
     propsView.dispose();
     streetFurniture.dispose();
+    seatsView.dispose();
     skateParkView.dispose();
     ridesView.dispose();
     skateUi.dispose();
