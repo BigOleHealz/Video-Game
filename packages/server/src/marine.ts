@@ -40,9 +40,17 @@ import {
 export const SHARK_COUNT = 4;
 export const DOLPHIN_PODS = 2;
 export const DOLPHINS_PER_POD = 3;
-export const MANATEE_COUNT = 3;
-/** The first this many manatees are mothers, each with a calf. */
-export const MANATEE_CALVES = 2;
+/**
+ * Manatees come in loose groups along different shores: each a few adults grazing near one another, the first few of
+ * them mothers with a calf. The first group is off the shore nearest the spawn.
+ */
+export const MANATEE_GROUPS = 4;
+export const GROUP_ADULTS = 3;
+export const GROUP_CALVES = 2;
+/** Group homes are at least this far apart (m), so the groups are spread round the bay. */
+const GROUP_SPACING = 150;
+/** A follower grazes within this distance (m) of where its group's leader is heading. */
+const GROUP_SPREAD = 8;
 
 /** Seconds a swimmer can spend in open water before a shark comes for them. */
 export const SHARK_GRACE = 14;
@@ -195,6 +203,8 @@ const LOOK_OFFSETS = [0.5, 1, 1.6, 2.4] as const;
 export class Marine {
   readonly animals: Animal[] = [];
   private pods: Pod[] = [];
+  /** The tick being stepped. */
+  private tick = 0;
   /** Ticks each player has been swimming out in open water. */
   private exposure = new Map<number, number>();
   /** Blood in the water drawing sharks into a frenzy. */
@@ -203,7 +213,7 @@ export class Marine {
   constructor(
     private sim: Simulation,
     private rng: Rng,
-    counts: { sharks?: number; pods?: number; manatees?: number; calves?: number } = {},
+    counts: { sharks?: number; pods?: number; manateeGroups?: number } = {},
     /** Damage to a player (the shark reads their health after), and keeping a bitten swimmer's wounds open (no regeneration while the shark is still on them). */
     private hooks: { hurt(id: number, amount: number, tick: number): void; wound(id: number, tick: number): void } = { hurt: () => {}, wound: () => {} },
   ) {
@@ -226,14 +236,25 @@ export class Marine {
       }
     }
     const mothers: Animal[] = [];
-    for (let i = 0; i < (counts.manatees ?? MANATEE_COUNT); i++) {
+    const homes: { x: number; z: number }[] = [];
+    for (let g = 0; g < (counts.manateeGroups ?? MANATEE_GROUPS); g++) {
       // The first grazes off the seawall nearest the spawn, so a new player sees sea life from the start; the rest
-      // anywhere along the shores (more islands mean the random ones rarely land by the mainland).
-      const home = i === 0 ? this.shorePointNear(this.sim.layout.spawn) : this.shorePoint();
-      const m = this.create(id++, Species.Manatee, home.x, home.z);
-      m.next = toTicks(this.between(BREATHE_EVERY));
-      this.animals.push(m);
-      if (i < (counts.calves ?? MANATEE_CALVES)) mothers.push(m);
+      // along other shores, spread apart (more islands mean the random ones rarely land by the mainland).
+      let home = g === 0 ? this.shorePointNear(this.sim.layout.spawn) : this.shorePoint();
+      for (let i = 0; g > 0 && i < 30 && homes.some((h) => Math.hypot(h.x - home.x, h.z - home.z) < GROUP_SPACING); i++) home = this.shorePoint();
+      homes.push(home);
+      let leader: Animal | null = null;
+      for (let i = 0; i < GROUP_ADULTS; i++) {
+        const at = i === 0 ? home : this.near(home, 7);
+        const m = this.create(id++, Species.Manatee, at.x, at.z);
+        m.home = { x: home.x, z: home.z };
+        m.pod = g;
+        if (leader) m.yaw = leader.yaw + (this.rng.next() - 0.5) * 0.8;
+        leader ??= m;
+        m.next = toTicks(this.between(BREATHE_EVERY));
+        this.animals.push(m);
+        if (i < GROUP_CALVES) mothers.push(m);
+      }
     }
     for (const mother of mothers) {
       const at = this.calfSlot(mother);
@@ -321,6 +342,7 @@ export class Marine {
   }
 
   step(tick: number): void {
+    this.tick = tick;
     this.trackSwimmers();
     if (tick % 20 === 0) this.assign(tick);
     if (tick % 10 === 5) this.recruit(tick);
@@ -635,13 +657,34 @@ export class Marine {
     this.swim(m, m.goalX, m.goalZ, speed, this.cruiseDepth(Species.Manatee, m.x, m.z), 0.35, 0.3);
   }
 
-  /** A new grazing spot along the shelf near home. */
-  private nextGrazing(m: Animal): void {
+  /** A point in manatee water within `r` of `at` (or `at` itself if none turns up). */
+  private near(at: { x: number; z: number }, r: number): { x: number; z: number } {
     for (let i = 0; i < 12; i++) {
-      const gx = m.home.x + (this.rng.next() - 0.5) * GRAZE_RANGE;
-      const gz = m.home.z + (this.rng.next() - 0.5) * GRAZE_RANGE;
+      const x = at.x + (this.rng.next() - 0.5) * 2 * r;
+      const z = at.z + (this.rng.next() - 0.5) * 2 * r;
+      if (openWater(this.lands, x, z, SPECIES[Species.Manatee].minDepth, 3)) return { x, z };
+    }
+    return { x: at.x, z: at.z };
+  }
+
+  /** The adult that leads `m`'s group (the first in it), or null when `m` leads, has no group, or its leader is dead. */
+  private leaderOf(m: Animal): Animal | null {
+    if (m.pod < 0) return null;
+    const lead = this.animals.find((a) => a.species === Species.Manatee && a.pod === m.pod);
+    return lead && lead !== m && lead.phase !== MarinePhase.Dead ? lead : null;
+  }
+
+  /** A new grazing spot along the shelf near home; the rest of a group graze near where their leader is going. */
+  private nextGrazing(m: Animal): void {
+    const lead = this.leaderOf(m);
+    const cx = lead ? lead.goalX : m.home.x;
+    const cz = lead ? lead.goalZ : m.home.z;
+    const range = lead ? GROUP_SPREAD * 2 : GRAZE_RANGE;
+    for (let i = 0; i < 12; i++) {
+      const gx = cx + (this.rng.next() - 0.5) * range;
+      const gz = cz + (this.rng.next() - 0.5) * range;
       const floor = WATER_LEVEL - seabedY(this.lands, gx, gz);
-      if (floor <= 5 && Math.hypot(gx - m.x, gz - m.z) > 6 && openWater(this.lands, gx, gz, SPECIES[Species.Manatee].minDepth, 3)) {
+      if (floor <= 5 && (lead || Math.hypot(gx - m.x, gz - m.z) > 6) && openWater(this.lands, gx, gz, SPECIES[Species.Manatee].minDepth, 3)) {
         m.goalX = gx;
         m.goalZ = gz;
         return;
@@ -724,7 +767,9 @@ export class Marine {
     }
     const nx = c.x + vx * TICK_DT;
     const nz = c.z + vz * TICK_DT;
-    if (openWater(this.lands, nx, nz, SPECIES[Species.ManateeCalf].minDepth, 0.75)) {
+    if (v < 0.02) {
+      // In place beside her: nothing to check.
+    } else if (openWater(this.lands, nx, nz, SPECIES[Species.ManateeCalf].minDepth, 0.75)) {
       c.x = nx;
       c.z = nz;
     }
@@ -755,13 +800,16 @@ export class Marine {
       a.until = tick + toTicks(5);
       return;
     }
-    const home = mother ? this.calfSlot(mother) : a.species === Species.Manatee ? this.shorePoint() : this.deepPoint(25, 7);
+    let home = mother ? this.calfSlot(mother) : a.species === Species.Manatee ? this.near(a.home, 7) : this.deepPoint(25, 7);
+    // A manatee whose group's shore is watched comes back along another, and swims home from there.
+    if (a.species === Species.Manatee && !this.unseen(home.x, home.z)) home = this.shorePoint();
     if (!this.unseen(home.x, home.z)) {
       a.until = tick + toTicks(5);
       return;
     }
     const fresh = this.create(a.id, a.species, home.x, home.z);
-    Object.assign(a, { ...fresh, pod: a.pod, slotX: a.slotX, slotZ: a.slotZ, mother: a.mother, next: tick + toTicks(10) });
+    // A manatee keeps its group's home.
+    Object.assign(a, { ...fresh, pod: a.pod, slotX: a.slotX, slotZ: a.slotZ, mother: a.mother, home: a.species === Species.Manatee ? a.home : fresh.home, next: tick + toTicks(10) });
     if (a.species === Species.Dolphin) {
       const pod = this.pods[a.pod]!;
       a.x = pod.x + a.slotX;
@@ -781,7 +829,9 @@ export class Marine {
     const pad = hunting ? 1.5 : 3;
     // Look ahead about a body length plus two seconds; if it's closed, find the nearer open side.
     const look = SPECIES[a.species].length * a.scale + a.speed * 2;
-    if (!this.openAhead(a, a.yaw + turn, look, minDepth, pad)) {
+    // Manatees are slow enough to look ahead only every third tick (in turn, by id): the bay's many groups cost a third.
+    const glance = a.species !== Species.Manatee || (this.tick + a.id) % 3 === 0;
+    if (glance && !this.openAhead(a, a.yaw + turn, look, minDepth, pad)) {
       let side = 0;
       for (const off of LOOK_OFFSETS) {
         if (this.openAhead(a, a.yaw + off, look, minDepth, pad)) side = 1;
@@ -795,7 +845,10 @@ export class Marine {
     a.speed += clamp(speed - a.speed, -accel * TICK_DT, accel * TICK_DT);
     const nx = a.x - Math.sin(a.yaw) * a.speed * TICK_DT;
     const nz = a.z - Math.cos(a.yaw) * a.speed * TICK_DT;
-    if (openWater(this.lands, nx, nz, minDepth, pad * 0.5)) {
+    // Holding still (a grazing manatee) needs no check.
+    if (a.speed < 0.01) {
+      // stays put
+    } else if (openWater(this.lands, nx, nz, minDepth, pad * 0.5)) {
       a.x = nx;
       a.z = nz;
     } else a.speed *= 0.5;
