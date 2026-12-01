@@ -79,6 +79,8 @@ export interface ClubProp {
   y: number;
   z: number;
   yaw: number;
+  /** A loose seat: knocked over by anyone who walks into it (props.ts looseSeats), drawn by the seats view. Only empty seats are. */
+  loose?: true;
 }
 
 const QUARTER = Math.PI / 2;
@@ -242,7 +244,7 @@ function build(): LuceroInterior {
   const props: ClubProp[] = [];
   const tub = (x: number, z: number, yaw: number, tier: ClubSeat['tier']) => {
     seats.push({ x, z, yaw, seat: 'tub', tier });
-    props.push({ kind: 'tub-chair', x, y: 0, z, yaw });
+    props.push({ kind: 'tub-chair', x, y: 0, z, yaw, ...(tier === null ? { loose: true as const } : {}) });
   };
   const railX = rw.halfWidth + 0.75;
   tub(LUCERO.x - railX, rw.north + 1.0, QUARTER, 0);
@@ -266,7 +268,7 @@ function build(): LuceroInterior {
   seats.push({ x: v.west + 0.95, z: v.south - 2.2, yaw: QUARTER, seat: 'sofa', tier: 1 });
   props.push({ kind: 'cocktail-table', x: v.west + 1.0, y: v.top, z: v.south - 0.75, yaw: 0 });
   // Bar stools along the counter (empty ones too).
-  for (let i = 0; i < 5; i++) props.push({ kind: 'bar-stool', x: bar.front - 0.45, y: 0, z: bar.north + 0.7 + i * 1.2, yaw: QUARTER });
+  for (let i = 0; i < 5; i++) props.push({ kind: 'bar-stool', x: bar.front - 0.45, y: 0, z: bar.north + 0.7 + i * 1.2, yaw: QUARTER, loose: true });
 
   return {
     parts,
@@ -288,6 +290,9 @@ function build(): LuceroInterior {
 }
 
 export const LUCERO_INTERIOR: LuceroInterior = build();
+
+/** The seats that knock over: the bar stools and the tub chairs nobody sits in (a patron's chair stays put under them). */
+export const LUCERO_LOOSE: readonly ClubProp[] = LUCERO_INTERIOR.props.filter((p) => p.loose);
 
 /** Every solid part as a collider box. */
 export function luceroStatics(): StaticBox[] {

@@ -10,7 +10,12 @@ import { beachGround, WATER_LEVEL } from './water';
 import { createRng } from './rng';
 import { palmTrees, signalPoses } from './world/trees';
 import { TICK_HZ } from './constants';
-import { housesIn, LOOSE_SEATS, type HouseFurniture } from './estates/houses';
+import { housesIn, LOOSE_SEATS } from './estates/houses';
+import { CASINO_WINGS, FAN_HALL_STOOLS, SUPPER_CHAIRS } from './casino/geometry';
+import { BAR_STOOLS } from './casino/terrace';
+import { LUCERO_IN, LUCERO_LOOSE } from './world/club-interior';
+import { LUCERO } from './world/club-lucero';
+import { PALMA_QUAY } from './world/resort';
 import { BANK_BUILDING_ID } from './bank/geometry';
 import { BANK_LAYOUT } from './bank/building';
 
@@ -263,9 +268,9 @@ export const PROP_KINDS: Readonly<Record<PropKind, PropKindSpec>> = {
   [PropKind.Speaker]: furniture(PropKind.Speaker, 0.85, 0.7, { minSpeed: 2, damage: 2 }),
   [PropKind.Cabana]: cabana(),
   // Indoor seats: a person walking into one pushes it over (the boxes are the pieces' footprints).
-  [PropKind.SeatChair]: { ...boxBody(0.5, 0.6, 1.0, 0.97, 1.2), foot: { minSpeed: 1, launch: 1 } },
-  [PropKind.SeatStool]: { ...boxBody(0.45, 0.47, 0.78, 0.97, 1.15), foot: { minSpeed: 1, launch: 1 } },
-  [PropKind.SeatArmchair]: { ...boxBody(0.8, 0.95, 1.0, 0.9, 0.8, { minSpeed: 1.5, damage: 0 }), foot: { minSpeed: 2.5, launch: 0.8 } },
+  [PropKind.SeatChair]: { ...boxBody(0.5, 1.0, 0.6, 0.97, 1.2), foot: { minSpeed: 1, launch: 1 } },
+  [PropKind.SeatStool]: { ...boxBody(0.5, 0.9, 0.5, 0.97, 1.15), foot: { minSpeed: 1, launch: 1 } },
+  [PropKind.SeatArmchair]: { ...boxBody(0.8, 1.0, 0.95, 0.9, 0.8, { minSpeed: 1.5, damage: 0 }), foot: { minSpeed: 2.5, launch: 0.8 } },
   // Street furniture (sourced models, props/street/*: the boxes are their bounds).
   [PropKind.Bin]: boxBody(STREET.bin.w, STREET.bin.h, STREET.bin.d, 0.92, 1.0),
   // A hydrant is cast iron bolted to a main: it takes a real hit, and snaps off low.
@@ -283,8 +288,9 @@ export const PROP_KINDS: Readonly<Record<PropKind, PropKindSpec>> = {
     tip: 1,
     hinge: { minLean: 0.35, maxLean: 1.35, snap: 8 },
   },
-  [PropKind.CafeTable]: boxBody(STREET.cafeTable.w, STREET.cafeTable.h, STREET.cafeTable.d, 0.96, 1.1),
-  [PropKind.CafeChair]: boxBody(STREET.cafeChair.w, STREET.cafeChair.h, STREET.cafeChair.d, 0.97, 1.2),
+  // The sidewalk tables and folding chairs go over for anyone who runs into them (a chair at a walk, a table at a jog).
+  [PropKind.CafeTable]: { ...boxBody(STREET.cafeTable.w, STREET.cafeTable.h, STREET.cafeTable.d, 0.96, 1.1), foot: { minSpeed: 2, launch: 0.9 } },
+  [PropKind.CafeChair]: { ...boxBody(STREET.cafeChair.w, STREET.cafeChair.h, STREET.cafeChair.d, 0.97, 1.2), foot: { minSpeed: 1, launch: 1 } },
   // A traffic signal's mast is a steel pole bolted to a footing, with a heavy arm: it takes a fast hit to fold
   // (about 50 km/h), robs the car of most of its speed and wrecks the front. Slower, it's a pole the car wraps round.
   [PropKind.Signal]: {
@@ -325,8 +331,19 @@ export interface KnockableProp {
   x: number;
   z: number;
   yaw: number;
-  /** An indoor seat: the model it is drawn with and the height it is fitted to (m). */
-  seat?: { model: string; h: number };
+  /**
+   * An indoor seat: the model it is drawn with, the height it is fitted to (m) and, when it stands in a room, the
+   * walls its tumble stays inside (a chair sent flying stops at the wall instead of passing through it).
+   */
+  seat?: { model: string; h: number; room?: SeatRoom | undefined };
+}
+
+/** A room's floor plan (m): the bounds a seat's tumble stays within. */
+export interface SeatRoom {
+  west: number;
+  east: number;
+  north: number;
+  south: number;
 }
 
 /** A knocked prop: the tick it was hit and the horizontal push it took (m/s). */
@@ -370,16 +387,53 @@ export function knockableProps(layout: BlockLayout): KnockableProp[] {
   for (const f of streetFurniture(layout)) add(f.kind, f.x, f.z, f.yaw);
   for (const s of signalPoses(layout)) add(PropKind.Signal, s.x, s.z, s.yaw);
   for (const p of palmTrees(layout)) add(PropKind.Palm, p.x, p.z, p.yaw);
-  for (const f of looseSeats(layout)) out.push({ id: out.length, kind: SEAT_KIND[LOOSE_SEATS[f.kind]!.seat], x: f.x, z: f.z, yaw: f.yaw, seat: { model: LOOSE_SEATS[f.kind]!.model, h: f.h } });
+  for (const f of looseSeats(layout)) out.push({ id: out.length, kind: SEAT_KIND[f.seat], x: f.x, z: f.z, yaw: f.yaw, seat: { model: f.model, h: f.h, room: f.room } });
   return out;
 }
 
 const SEAT_KIND = { chair: PropKind.SeatChair, stool: PropKind.SeatStool, armchair: PropKind.SeatArmchair } as const;
 
-/** The loose chairs and stools in the houses and the bank this layout has, in a fixed order (the end of knockableProps). */
-export function looseSeats(layout: BlockLayout): HouseFurniture[] {
-  const out = housesIn(layout.buildings).flatMap((h) => h.loose);
-  if (layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open)) out.push(...BANK_LAYOUT.loose);
+/** A loose chair or stool where it stands: the model and height it is drawn with, and the room it is in (if walled in). */
+export interface LooseSeat {
+  model: string;
+  seat: 'chair' | 'stool' | 'armchair';
+  x: number;
+  z: number;
+  yaw: number;
+  h: number;
+  room?: SeatRoom | undefined;
+}
+
+const TUB = 'props/casino/supper-tub-chair';
+const STOOL = 'props/casino/bar-stool-leather';
+
+/**
+ * The loose chairs and stools this layout has, in a fixed order (the end of knockableProps): the houses', the bank's,
+ * the casino's (the Supper Club's chairs, the Fan Hall's bar stools and the terrace bar's, with the resort quay) and
+ * Club Lucero's (its bar stools and the tub chairs nobody sits in).
+ */
+export function looseSeats(layout: BlockLayout): LooseSeat[] {
+  const out: LooseSeat[] = [];
+  const inRoom = (rooms: readonly (SeatRoom & { floor?: number })[], x: number, z: number): SeatRoom | undefined => {
+    const r = rooms.find((q) => !q.floor && x > q.west && x < q.east && z > q.north && z < q.south);
+    return r && { west: r.west, east: r.east, north: r.north, south: r.south };
+  };
+  for (const h of housesIn(layout.buildings)) {
+    for (const f of h.loose) out.push({ model: LOOSE_SEATS[f.kind]!.model, seat: LOOSE_SEATS[f.kind]!.seat, x: f.x, z: f.z, yaw: f.yaw, h: f.h, room: inRoom(h.rooms, f.x, f.z) });
+  }
+  if (layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open)) {
+    for (const f of BANK_LAYOUT.loose) out.push({ model: LOOSE_SEATS[f.kind]!.model, seat: LOOSE_SEATS[f.kind]!.seat, x: f.x, z: f.z, yaw: f.yaw, h: f.h, room: inRoom(BANK_LAYOUT.rooms, f.x, f.z) });
+  }
+  if (layout.lands.some((l) => l.name === PALMA_QUAY.name)) {
+    const wing = (w: { x: number; z: number; hx: number; hz: number }): SeatRoom => ({ west: w.x - w.hx, east: w.x + w.hx, north: w.z - w.hz, south: w.z + w.hz });
+    for (const c of SUPPER_CHAIRS) out.push({ model: TUB, seat: 'chair', ...c, h: 0.78, room: wing(CASINO_WINGS.supperClub) });
+    for (const s of FAN_HALL_STOOLS) out.push({ model: STOOL, seat: 'stool', ...s, h: 1.0, room: wing(CASINO_WINGS.fanHall) });
+    for (const s of BAR_STOOLS) out.push({ model: STOOL, seat: 'stool', ...s, h: 0.95 });
+  }
+  if (layout.buildings.some((b) => b.id === LUCERO.id && b.open)) {
+    const room: SeatRoom = { west: LUCERO_IN.west, east: LUCERO_IN.east, north: LUCERO_IN.north, south: LUCERO_IN.south };
+    for (const p of LUCERO_LOOSE) out.push(p.kind === 'bar-stool' ? { model: STOOL, seat: 'stool', x: p.x, z: p.z, yaw: p.yaw, h: 0.82, room } : { model: TUB, seat: 'chair', x: p.x, z: p.z, yaw: p.yaw, h: 0.78, room });
+  }
   return out;
 }
 
@@ -556,6 +610,8 @@ const MAX_TUMBLE = 7;
 const SUBSTEPS = 4;
 const GRAVITY = 9.81;
 const RESTITUTION = 0.25;
+/** How far inside a room's walls a tumbling seat's centre stays (m). */
+const ROOM_MARGIN = 0.3;
 const FRICTION = 0.7;
 
 /**
@@ -566,6 +622,7 @@ const FRICTION = 0.7;
  */
 export function simulateTumble(prop: KnockableProp, knock: Knock, ground: (x: number, z: number) => number): Float32Array {
   const spec = PROP_KINDS[prop.kind];
+  const room = prop.seat?.room;
   const rng = createRng(((prop.id + 1) * 0x9e3779b1) ^ knock.at);
   const speed = Math.hypot(knock.vx, knock.vz);
   const [dx, dz] = speed > 1e-6 ? [knock.vx / speed, knock.vz / speed] : [-Math.sin(prop.yaw), -Math.cos(prop.yaw)];
@@ -646,6 +703,17 @@ export function simulateTumble(prop: KnockableProp, knock: Knock, ground: (x: nu
       px += vx * dt;
       py += vy * dt;
       pz += vz * dt;
+      // A seat in a room stays inside its walls: it hits one and drops (the tumble knows no geometry but the floor).
+      if (room) {
+        if (px < room.west + ROOM_MARGIN || px > room.east - ROOM_MARGIN) {
+          px = Math.max(room.west + ROOM_MARGIN, Math.min(room.east - ROOM_MARGIN, px));
+          vx *= -0.3;
+        }
+        if (pz < room.north + ROOM_MARGIN || pz > room.south - ROOM_MARGIN) {
+          pz = Math.max(room.north + ROOM_MARGIN, Math.min(room.south - ROOM_MARGIN, pz));
+          vz *= -0.3;
+        }
+      }
       // q += 0.5 * (w, 0) * q * dt
       const [ax, ay, az, aw] = [
         0.5 * dt * (wx * qw + wy * qz - wz * qy),
