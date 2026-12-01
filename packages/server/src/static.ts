@@ -25,6 +25,12 @@ const TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.txt', '.wasm']);
+/**
+ * Models and HDR environments go out as Brotli only when the asset build wrote a `.br` copy (tools/assets
+ * precompress.ts), streamed from disk: they are tens of MB in all, too much to hold in the server's 512 MB,
+ * and gzipping them here would cost the tick's half CPU. Without a copy they go out as they are.
+ */
+const PRECOMPRESSED_ONLY = new Set(['.glb', '.hdr']);
 /** Files under these prefixes are content-hashed or versioned by the build, so browsers may keep them. */
 const IMMUTABLE_PREFIXES = ['/assets/', '/game-assets/', '/basis/'];
 /**
@@ -77,6 +83,12 @@ export function createStaticHandler(dir: string): (req: IncomingMessage, res: Se
       }
       res.writeHead(200, { ...headers, 'content-encoding': 'br', vary: 'accept-encoding', 'content-length': body.length });
       res.end(req.method === 'HEAD' ? undefined : body);
+      return true;
+    }
+    if (PRECOMPRESSED_ONLY.has(ext) && /\bbr\b/.test(accepts) && existsSync(file + '.br')) {
+      res.writeHead(200, { ...headers, 'content-encoding': 'br', vary: 'accept-encoding', 'content-length': statSync(file + '.br').size });
+      if (req.method === 'HEAD') res.end();
+      else createReadStream(file + '.br').pipe(res);
       return true;
     }
     const wantsGzip = COMPRESSIBLE.has(ext) && /\bgzip\b/.test(accepts);

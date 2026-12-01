@@ -1,0 +1,115 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { initPhysics } from '../physics';
+import { Simulation } from '../sim';
+import { TICK_DT } from '../constants';
+import { CITY } from '../world/city';
+import { estateAction } from './geometry';
+import { houseAt, houseOf, houseStatics } from './houses';
+import { lawnAround, MARE_GALLERY, MARE_LEVELS, MARE_MAIN, MARE_PIECES, MARE_POOL, MARE_SAFE, MARE_STAIR } from './palazzo-mare';
+
+beforeAll(() => initPhysics());
+
+/** Walks player 1 from `from` through each waypoint in turn (up to `seconds` each); returns where they ended up. */
+function walk(sim: Simulation, from: [number, number], points: [number, number][], seconds = 8): { x: number; y: number; z: number } {
+  const [x, z] = from;
+  sim.setPlayer(1, { x, y: 0, z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+  sim.physics.placeCharacter(1, x, 0, z);
+  let seq = 0;
+  for (const [tx, tz] of points) {
+    for (let i = 0; i < seconds * 30; i++) {
+      const p = sim.players.get(1)!;
+      if (Math.hypot(tx - p.x, tz - p.z) < 0.35) break;
+      sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: Math.atan2(-(tx - p.x), -(tz - p.z)), buttons: 0 }, TICK_DT);
+    }
+  }
+  const p = sim.players.get(1)!;
+  return { x: p.x, y: p.y, z: p.z };
+}
+
+describe('Palazzo Mare', () => {
+  it('lets you walk in from the street: through the gate, round the fountain, under the portico into the hall', () => {
+    const sim = new Simulation(CITY);
+    const end = walk(sim, [30, -442], [[30, -446.5], [26.4, -449], [26.4, -454.2], [30, -456.6], [30, -462.5]]);
+    expect(Math.hypot(end.x - 30, end.z + 462.5)).toBeLessThan(0.5);
+    expect(houseAt(end.x, end.z, end.y)?.house.id).toBe('palazzo');
+    sim.dispose();
+  });
+
+  it('keeps the safe in the library, reached from the hall through the salon', () => {
+    const sim = new Simulation(CITY);
+    const end = walk(sim, [30, -462.5], [[26.6, -461.6], [23.6, -461.6], [18.4, -465.5], [16, -466], [MARE_SAFE.pad.x, MARE_SAFE.pad.z]]);
+    expect(Math.hypot(end.x - MARE_SAFE.pad.x, end.z - MARE_SAFE.pad.z)).toBeLessThan(0.5);
+    expect(estateAction(end.x, end.z)?.estate.id).toBe('palazzo');
+    sim.dispose();
+  });
+
+  it('carries you up the imperial staircase to the gallery and into the primary suite', () => {
+    const sim = new Simulation(CITY);
+    const landingZ = MARE_STAIR.foot - MARE_STAIR.steps * 0.3 - 1.2;
+    const sideX = 25.15 + MARE_STAIR.sideWidth / 2;
+    const atLanding = walk(sim, [30, -463], [[30, landingZ]]);
+    expect(atLanding.y).toBeCloseTo(MARE_STAIR.landing, 1);
+    const sim2 = sim;
+    const end = walk(sim2, [30, -463], [[30, landingZ], [sideX, landingZ], [sideX, MARE_GALLERY.north + 0.6], [sideX, -461.6], [23.2, -461.6], [22, -462.4]]);
+    expect(end.y).toBeCloseTo(MARE_LEVELS.upper, 1);
+    expect(Math.hypot(end.x - 22, end.z + 462.4)).toBeLessThan(0.5);
+    // Upstairs the room is the suite (its ceiling the upper floor's), not the salon under it.
+    expect(houseAt(end.x, end.z, end.y)?.room.ceiling).toBe(MARE_LEVELS.upperCeiling);
+    sim.dispose();
+  });
+
+  it('lays no lawn over the house floors or the pool (the lawn sat over both, so rooms and pool read as grass)', () => {
+    const over = (r: { x0: number; x1: number; z0: number; z1: number }, w: number, e: number, n: number, s: number) => r.x0 < e && r.x1 > w && r.z0 < s && r.z1 > n;
+    const lawns = MARE_PIECES.filter((p) => p.mat === 'lawn').map((p) => ({ x0: p.x - p.w / 2, x1: p.x + p.w / 2, z0: p.z - p.d / 2, z1: p.z + p.d / 2 }));
+    expect(lawns.length).toBeGreaterThan(0);
+    for (const l of lawns) {
+      expect(over(l, MARE_MAIN.west, MARE_MAIN.east, MARE_MAIN.north, MARE_MAIN.south)).toBe(false);
+      expect(over(l, MARE_POOL.west, MARE_POOL.east, MARE_POOL.north, MARE_POOL.south)).toBe(false);
+    }
+    // A hole in the middle leaves four pieces of the area, totalling its area less the hole's.
+    const parts = lawnAround([0, 10, 0, 10], [[4, 6, 4, 6]]);
+    expect(parts.reduce((a, [w, e, n, s]) => a + (e - w) * (s - n), 0)).toBeCloseTo(96, 6);
+  });
+
+  it('keeps the library floor clear (a base course block once filled the wing to 0.55 m, burying its furniture)', () => {
+    const [x, z] = [13.6, -465];
+    const over = MARE_PIECES.filter((p) => p.mat !== 'none' && p.bottom < 0.05 && p.top > 0.1 && Math.abs(p.x - x) < p.w / 2 && Math.abs(p.z - z) < p.d / 2);
+    expect(over).toEqual([]);
+  });
+
+  it('draws every collider it has (nothing invisible but the rails, roofs and fountain stand-ins)', () => {
+    const solids = MARE_PIECES.filter((p) => p.solid);
+    expect(houseStatics(houseOf('palazzo')).length).toBeGreaterThanOrEqual(solids.length);
+    for (const p of solids) expect(p.w > 0 && p.d > 0 && p.top > p.bottom, JSON.stringify(p)).toBe(true);
+  });
+});
+
+describe('Palazzo Mare dock', () => {
+  it('walks from the north lawn through the balustrade gap, out along the dock to its head', () => {
+    const sim = new Simulation(CITY);
+    const end = walk(sim, [29, -496], [[29, -505], [29, -512.4], [35, -512.4]]);
+    expect(Math.hypot(end.x - 35, end.z + 512.4)).toBeLessThan(0.5);
+    expect(end.y).toBeGreaterThan(-0.2);
+    sim.dispose();
+  });
+});
+
+describe('Palazzo Mare pool', () => {
+  it('lets you walk down the steps at the shallow end and swim in the deep end', async () => {
+    const { poolSurfaceAt, poolFloorAt: poolFloor } = await import('../pools');
+    const { MARE_POOL } = await import('./palazzo-mare');
+    expect(poolSurfaceAt(30, -482)).toBe(MARE_POOL.surface);
+    expect(poolSurfaceAt(30, -478)).toBeUndefined();
+    // Steps down from the west end, the shallow end, then the deep end.
+    expect(poolFloor(19.2, -482)).toBeGreaterThan(poolFloor(22, -482));
+    expect(MARE_POOL.surface - poolFloor(25, -482)).toBeCloseTo(MARE_POOL.shallow, 5);
+    expect(MARE_POOL.surface - poolFloor(40, -482)).toBeCloseTo(MARE_POOL.deep, 5);
+    const sim = new Simulation(CITY);
+    // Walk in from the west deck, down the steps, and on toward the deep end.
+    const end = walk(sim, [17.6, -478.4], [[18.6, -482], [26, -482], [38, -482]], 10);
+    expect(end.x).toBeGreaterThan(30);
+    expect(sim.players.get(1)!.mode).toBeDefined();
+    expect(end.y).toBeLessThan(MARE_POOL.surface - 0.5);
+    sim.dispose();
+  });
+});
