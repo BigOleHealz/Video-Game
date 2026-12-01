@@ -27,8 +27,7 @@ test('two players see the same sea life in the same places', async ({ browser })
   const [a, b] = await Promise.all(contexts.map((c) => c.newPage()));
   const errors: string[] = [];
   for (const page of [a!, b!]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a!);
-  await join(b!);
+  await Promise.all([join(a!), join(b!)]);
   // Both spawn on the mainland, within sending range of the same animals (the manatees by its seawalls at least).
   await expect.poll(async () => (await animals(a!)).length, { timeout: 20_000 }).toBeGreaterThan(0);
   await expect.poll(async () => (await animals(b!)).length, { timeout: 20_000 }).toBeGreaterThan(0);

@@ -68,8 +68,7 @@ test('a player goes into Hotel Maravela, rides the lift, and comes back out; the
   const b = await contexts[1]!.newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  const idA = await join(a);
-  await join(b);
+  const [idA] = await Promise.all([join(a), join(b)]);
   await expect.poll(() => game(b, (g) => g.shownRemotes)).toContain(idA);
 
   // The hotel's street door is on avenue 0's sidewalk (shared/towers TOWERS[0].door).

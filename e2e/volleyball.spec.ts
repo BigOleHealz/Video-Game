@@ -88,8 +88,7 @@ test('two players join beach volleyball, one serves, and both see the same ball 
   const b = await (await browser.newContext({ viewport })).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
   const idA = await game(a, (g) => g.playerId);
   const idB = await game(b, (g) => g.playerId);
   // On the sand the prompt offers a game, and the four athletes are playing.

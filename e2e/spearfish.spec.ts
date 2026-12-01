@@ -65,8 +65,7 @@ test('a diver spears a reef fish and is paid; the other diver sees it gone from 
   const b = await open();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
   await dive(a);
   await dive(b);
   // Both see the schools.

@@ -52,8 +52,7 @@ test('a player picks up the bat, switches weapons, and a swing hurts another pla
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
   await expect.poll(() => game(a, (g) => g.remotes.length)).toBeGreaterThan(0);
 
   // Another test may have taken the bat in the last 30 s: wait on the spot until it's back.
@@ -102,8 +101,7 @@ test('aiming down the sights zooms the view, and the other player sees the gun c
   const ctxB = await browser.newContext();
   const a = await ctxA.newPage();
   const b = await ctxB.newPage();
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
   const aId = await game(a, (g) => g.playerId);
   const seen = () => b.evaluate((id) => (window as unknown as { __game: GameDebug }).__game.remotes.find((r) => r.id === id)?.sights ?? false, aId);
   await game(a, (g) => { g.sights = true; });

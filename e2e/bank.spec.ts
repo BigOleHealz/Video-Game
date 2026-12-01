@@ -146,8 +146,7 @@ test('a robber blows the vault, bags a cart and cashes it in at the garage while
   const b = await (await browser.newContext({ viewport })).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
 
   // Through the bronze doors into the banking hall: A to the middle of the hall, B by the lounge.
   await Promise.all(

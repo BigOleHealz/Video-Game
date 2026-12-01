@@ -117,8 +117,7 @@ test('two players walk into Club Lucero through the front door and see each othe
   const b = await (await browser.newContext({ viewport })).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
 
   // The room builds round the carpet (it's within 40 m): let its people load before walking, so their first draws (and
   // Medium's one-time light rebuild) don't land mid-walk on a software renderer.

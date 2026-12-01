@@ -29,8 +29,7 @@ test('a second player\'s gunfire is heard after the first tap', async ({ browser
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
 
   await expect.poll(async () => (await audio(b))?.loaded.length ?? 0, { timeout: 60_000 }).toBeGreaterThanOrEqual(15);
   // Tap to unlock (a click on the page, as on a phone). Real browsers keep the context suspended until then.

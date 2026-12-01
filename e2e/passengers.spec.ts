@@ -64,8 +64,7 @@ test('a player gets in beside a driver, rides along as they drive, and gets out;
   const b = await page();
   const errors: string[] = [];
   for (const p of [a, b]) p.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
 
   // A takes the wheel of the parked car beside the spawn.
   await useUntil(a, async () => (await game(a, (g) => g.driving)) !== 0, 60_000);

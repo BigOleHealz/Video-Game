@@ -27,6 +27,7 @@ async function join(page: Page, server?: string, timeout = 30_000): Promise<numb
 test('two players in a room share one time of day from the room clock', async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
+  // Sequential on purpose: B joins 1.5 s after A, to show a late joiner gets the same clock.
   await join(a);
   await b.waitForTimeout(1500);
   await join(b);
