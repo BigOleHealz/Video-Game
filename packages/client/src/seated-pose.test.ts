@@ -53,20 +53,20 @@ describe('seated pose', () => {
   });
 });
 
-/** Each car's roof top in its own frame, road at y = 0 (measured from the fitted models in the browser). */
-const ROOFS: Record<string, number> = { cheetah: 1.075, sedan: 1.275, wagon: 1.254, compact: 1.394, pickup: 1.778 };
-
 describe('seated heads against each car\'s roof', () => {
-  for (const style of [...STYLES, POLICE_STYLE].filter((s) => ROOFS[s.id] !== undefined)) {
-    for (const torso of [0.55, 0.65, 0.75]) {
+  for (const style of [...STYLES, POLICE_STYLE]) {
+    // Pelvis to head bone: the street cast's run from about 0.6 m to 0.7 (0.5 and 0.6 here, past the spine bone's 0.1).
+    for (const torso of [0.5, 0.6]) {
       it(`a ${torso} m torso in the ${style.id} keeps its head under the roof`, async () => {
         const assets = { has: () => true, instantiate: async () => skeleton(torso) } as unknown as AssetLibrary;
-        const roof = ROOFS[style.id]!;
-        const view = new DriversView(assets, new THREE.MeshBasicMaterial(), 2, 60, 3, 0, (_c, out) => out.identity(), STYLES.length, () => roof);
-        const car: CarPose = { id: style.id === 'cheetah' ? 1 : 77, x: 0, y: 0, z: 0, yaw: 0, wrecked: false, occupant: 1 };
+        // The headliner over the driver's seat (the fleet's roof top is the outside of the roof, or a pickup's light bar).
+        const roof = style.cabin.roof;
+        const view = new DriversView(assets, new THREE.MeshBasicMaterial(), 2, 60, 3, 0, (_c, out) => out.identity(), STYLES.length, () => Infinity);
+        const police = style === POLICE_STYLE;
+        const car: CarPose = { id: style.id === 'cheetah' ? 1 : 77, x: 0, y: 0, z: 0, yaw: 0, wrecked: false, occupant: 1, police };
         // Pick an id whose style is this one.
         let id = car.id;
-        for (let i = 2; i < 5000 && styleFor(id, false, STYLES.length).id !== style.id; i++) id = i;
+        for (let i = 2; i < 5000 && styleFor(id, police, STYLES.length).id !== style.id; i++) id = i;
         view.update([{ ...car, id }], camera);
         await new Promise((r) => setTimeout(r, 0));
         view.update([{ ...car, id }], camera);
@@ -74,9 +74,9 @@ describe('seated heads against each car\'s roof', () => {
         const body = root.children[0]!;
         body.updateMatrixWorld(true);
         const head = body.getObjectByName('Bip01_Head')!;
-        const top = head.getWorldPosition(new THREE.Vector3()).y + 0.2;
-        // Leaning and, past that, shrinking get a head to the roof; a body never ends above it.
-        expect(top).toBeLessThanOrEqual(roof - HEADROOM + 0.02);
+        const top = head.getWorldPosition(new THREE.Vector3()).y + 0.2 * body.scale.x;
+        // Leaning and, past that, shrinking get a head under the headliner.
+        expect(top).toBeLessThanOrEqual(roof - HEADROOM + 0.005);
         expect(MAX_LEAN).toBeGreaterThan(0);
         view.dispose();
       });

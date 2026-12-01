@@ -73,7 +73,7 @@ import { Gibs, KillDirector } from './shark-kill';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { ViewShadowTest } from './shadow-casters';
 import { orbitPosition } from './orbit-camera';
-import { stylesFor, styleIndexFor } from './car-styles';
+import { driverFit, stylesFor, styleIndexFor } from './car-styles';
 import { PED_CAST, POLICE_CAST, PedestrianView } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
@@ -613,7 +613,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Traffic drivers seated in their cars: posed once, no mixer, so cheaper than walkers. */
   const driverLimit = profile.tier === 'low' ? 4 : profile.tier === 'high' ? 10 : 8;
   const driverRange = profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60;
-  const drivers = new DriversView(haveAssets ? assets : null, placeholderMaterial, driverLimit, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (car, out) => fleet.bodyMatrix(car, out), profile.carStyles, (car) => fleets[styleIndexFor(car.id, car.police, profile.carStyles)]?.roof.y ?? Infinity);
+  const drivers = new DriversView(haveAssets ? assets : null, placeholderMaterial, driverLimit, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (car, out) => fleet.bodyMatrix(car, out), profile.carStyles, (car) => fleets[styleIndexFor(car.id, car.police, profile.carStyles)]?.roof.y ?? Infinity, (car) => {
+    // The seat of the fleet the car is drawn in: the first style's until its own model is in (as for players, below).
+    const f = styleIndexFor(car.id, car.police, profile.carStyles);
+    return driverFit(stylesFor(profile.carStyles)[fleets[f]?.loaded ? f : 0]!);
+  });
   world.scene.add(drivers.group);
   // The officers in police boats: two to a boat, carried with the hull marine.ts draws (a crew pose's id is its boat's, or its negation for the second officer).
   const boatCrewView = new DriversView(haveAssets ? assets : null, placeholderMaterial, 6, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (crew, out) => marine.matrixOf(Math.abs(crew.id), out), profile.carStyles, () => Infinity, boatCrewSeat);
@@ -2161,7 +2165,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         // The seat of the fleet the car is drawn in (the first style's until its own model is in).
         const f = styleIndexFor(car.id, car.police, profile.carStyles);
         const drawn = fleets[f]!.loaded ? f : 0;
-        seatings.set(id, { boat: false, car, vid, seat: carSeat(stylesFor(profile.carStyles)[drawn]!.seat), steer, roof: fleets[drawn]!.roof.y });
+        const style = stylesFor(profile.carStyles)[drawn]!;
+        seatings.set(id, { boat: false, car, vid, seat: carSeat(driverFit(style)), steer, roof: style.cabin.roof });
         return;
       }
       const boat = boatPoses.find((b) => b.id === vid);
