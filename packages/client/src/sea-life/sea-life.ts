@@ -38,8 +38,10 @@ const LOOKS: Partial<Record<Species, Look>> = {
 };
 
 export interface SeaLifeOptions {
-  /** Most animals drawn at once, and how far from the camera (m). */
+  /** Most animals drawn at once (manatees aside), and how far from the camera (m). */
   count: number;
+  /** Most manatees and calves drawn at once: they're one instanced draw however many, so a group shows whole. */
+  manatees?: number;
   range: number;
   /** Model LOD to load (dolphins have a lighter LOD1). */
   lod: number;
@@ -105,7 +107,7 @@ export class SeaLife {
     private options: SeaLifeOptions,
   ) {
     this.group.name = 'sea-life';
-    this.herd = new Manatees(Math.max(1, options.count));
+    this.herd = new Manatees(Math.max(1, (options.manatees ?? options.count) + options.count));
     this.group.add(this.herd.mesh);
   }
 
@@ -267,11 +269,14 @@ export class SeaLife {
     camera.getWorldPosition(this.camPos);
     this.time += dt;
     const seconds = tick !== undefined ? tick * TICK_DT : this.time;
-    const near = animals
+    const inRange = animals
       .map((a) => ({ a, d: Math.hypot(a.x - this.camPos.x, a.y - this.camPos.y, a.z - this.camPos.z) }))
       .filter((e) => e.d < this.options.range)
-      .sort((x, y) => x.d - y.d)
-      .slice(0, this.options.count);
+      .sort((x, y) => x.d - y.d);
+    const near = [
+      ...inRange.filter((e) => !isManatee(e.a.species)).slice(0, this.options.count),
+      ...inRange.filter((e) => isManatee(e.a.species)).slice(0, this.options.manatees ?? this.options.count),
+    ];
     const keep = new Set(near.map((e) => e.a.id));
     for (const id of [...this.views.keys()]) if (!keep.has(id)) this.remove(id);
     this.herd.begin();

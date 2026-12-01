@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { aimRay, CITY, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
-import { Marine, SHARK_BITE, SHARK_GRACE } from './marine';
+import { GROUP_ADULTS, GROUP_CALVES, Marine, MANATEE_GROUPS, SHARK_BITE, SHARK_GRACE } from './marine';
 
 beforeAll(() => initPhysics());
 
@@ -20,8 +20,8 @@ describe('sea life', () => {
     const room = new Room(CITY, { marine: true });
     expect(room.marine.animals.filter((a) => a.species === Species.Shark)).toHaveLength(4);
     expect(room.marine.animals.filter((a) => a.species === Species.Dolphin)).toHaveLength(6);
-    expect(room.marine.animals.filter((a) => a.species === Species.Manatee)).toHaveLength(3);
-    expect(room.marine.animals.filter((a) => a.species === Species.ManateeCalf)).toHaveLength(2);
+    expect(room.marine.animals.filter((a) => a.species === Species.Manatee)).toHaveLength(MANATEE_GROUPS * GROUP_ADULTS);
+    expect(room.marine.animals.filter((a) => a.species === Species.ManateeCalf)).toHaveLength(MANATEE_GROUPS * GROUP_CALVES);
     let leapt = false;
     const last = room.marine.animals.map((a) => ({ x: a.x, z: a.z }));
     const travelled = room.marine.animals.map(() => 0);
@@ -89,7 +89,7 @@ describe('sea life', () => {
 
   it('can be shot: the body floats up, then the animal comes back somewhere else', () => {
     const room = new Room(CITY);
-    const marine = new Marine(room.sim, createRng(3), { sharks: 1, pods: 0, manatees: 0 });
+    const marine = new Marine(room.sim, createRng(3), { sharks: 1, pods: 0, manateeGroups: 0 });
     const shark = marine.animals[0]!;
     // Aim from 10 m behind it, down at its middle.
     const fx = -Math.sin(shark.yaw);
@@ -118,7 +118,7 @@ describe('sea life', () => {
 
   it('dolphins come to ride the bow of a boat going past', () => {
     const room = new Room(CITY);
-    const marine = new Marine(room.sim, createRng(5), { sharks: 0, pods: 1, manatees: 0 });
+    const marine = new Marine(room.sim, createRng(5), { sharks: 0, pods: 1, manateeGroups: 0 });
     const pod = marine.animals.filter((a) => a.species === Species.Dolphin);
     const cx = pod.reduce((s, d) => s + d.x, 0) / pod.length;
     const cz = pod.reduce((s, d) => s + d.z, 0) / pod.length;
@@ -187,7 +187,9 @@ describe('sea life', () => {
     expect(breathed.size).toBe(adults.length);
     // Travelling is strokes then glides: the speed rises and falls.
     for (const s of speeds.values()) expect(s.hi - s.lo).toBeGreaterThan(0.3);
-    expect(calves.map((c) => c.mother).sort()).toEqual(adults.slice(0, 2).map((m) => m.id).sort());
+    // The first GROUP_CALVES adults of each group are mothers.
+    const mothers = adults.filter((m) => adults.filter((o) => o.pod === m.pod).indexOf(m) < GROUP_CALVES);
+    expect(calves.map((c) => c.mother).sort()).toEqual(mothers.map((m) => m.id).sort());
     expect(near / samples).toBeGreaterThan(0.95);
   });
 
@@ -206,6 +208,34 @@ describe('sea life', () => {
     for (let i = 0; i < ticks(5); i++) room.step();
     expect(calf.hidden).toBe(false);
     expect(Math.hypot(calf.x - mother.x, calf.z - mother.z)).toBeLessThan(4);
+  });
+
+  it('keeps manatees in groups spread round the bay, each grazing near the rest of its group', () => {
+    const room = new Room(CITY, { marine: true });
+    const adults = room.marine.animals.filter((a) => a.species === Species.Manatee);
+    const groups = [...new Set(adults.map((a) => a.pod))];
+    expect(groups).toHaveLength(MANATEE_GROUPS);
+    const centre = (g: number) => {
+      const m = adults.filter((a) => a.pod === g);
+      return { x: m.reduce((n, a) => n + a.x, 0) / m.length, z: m.reduce((n, a) => n + a.z, 0) / m.length };
+    };
+    let together = 0;
+    let samples = 0;
+    for (let i = 0; i < ticks(240); i++) {
+      room.step();
+      if (i % 30) continue;
+      for (const g of groups) {
+        const c = centre(g);
+        for (const a of adults.filter((m) => m.pod === g)) {
+          samples++;
+          if (Math.hypot(a.x - c.x, a.z - c.z) < 25) together++;
+        }
+      }
+    }
+    expect(together / samples).toBeGreaterThan(0.9);
+    // Apart from one another: no two groups share a shore.
+    const centres = groups.map(centre);
+    for (let i = 0; i < centres.length; i++) for (let j = i + 1; j < centres.length; j++) expect(Math.hypot(centres[i]!.x - centres[j]!.x, centres[i]!.z - centres[j]!.z)).toBeGreaterThan(60);
   });
 
   it('keeps a manatee by the spawn, so a player who just joined is sent some sea life', () => {
