@@ -1,8 +1,9 @@
+/* global process, console, window, document, performance, requestAnimationFrame, PerformanceObserver, getComputedStyle */
 // Walks (sprints) the local player from the mainland spawn up avenue 0, over the causeway, onto Harbor Key and on to
 // its north shore, recording every frame's time against the player's z, and a CPU profile so each long frame can be
 // attributed to the functions that ran in it.
-// usage: node cross.cjs <url> [label] [gpu]   (gpu: use the real GPU via headless Chrome; else SwiftShader)
-const { chromium } = require('playwright');
+// usage: node perf/crossing.mjs <url> [label] [gpu]   (gpu: use the real GPU via headless Chrome; else SwiftShader)
+import { chromium } from '@playwright/test';
 const [, , url, label = 'run', gpu] = process.argv;
 (async () => {
   const args = gpu
@@ -41,16 +42,30 @@ const [, , url, label = 'run', gpu] = process.argv;
   await page.keyboard.down('KeyW');
   const deadline = Date.now() + (gpu ? 120000 : 400000);
   let z = 36;
+  let lastZ = 36;
+  let stuckSince = Date.now();
+  let side = 0;
   while (Date.now() < deadline) {
     await page.waitForTimeout(500);
     z = await page.evaluate(() => window.__game?.self?.z ?? 0);
     if (z < -275) break;
+    // Something in the way (a stopped car, a person): step sideways round it, alternating sides, then carry on.
+    if (z < lastZ - 1) { lastZ = z; stuckSince = Date.now(); }
+    else if (Date.now() - stuckSince > 1500) {
+      const key = side++ % 2 ? 'KeyA' : 'KeyD';
+      await page.keyboard.down(key);
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(700);
+      await page.keyboard.up(key);
+      stuckSince = Date.now();
+    }
   }
   await page.keyboard.up('KeyW');
   await page.keyboard.up('Shift');
   await page.waitForTimeout(2000);
   const { profile } = await cdp.send('Profiler.stop');
   const data = await page.evaluate(() => { window.__cross.stop = true; return window.__cross; });
+  const builds = await page.evaluate(() => window.__game?.shaderBuilds ?? null);
   const frames = data.frames.slice(2);
   const dts = frames.map((f) => f[1]).sort((a, b) => a - b);
   const pct = (p) => dts[Math.min(dts.length - 1, Math.floor(p * dts.length))];
@@ -83,7 +98,7 @@ const [, , url, label = 'run', gpu] = process.argv;
     const fs = frames.filter((f) => f[2] <= a && f[2] > b).map((f) => f[1]);
     return { zone: n, frames: fs.length, max: Math.round(Math.max(0, ...fs)), over50: fs.filter((d) => d > 50).length, over100: fs.filter((d) => d > 100).length, sumOver33: Math.round(fs.filter((d) => d > 33.4).reduce((s, d) => s + d, 0)) };
   });
-  const out = { label, backend, url, endZ: Math.round(z), frames: frames.length, p50: pct(0.5)?.toFixed(1), p95: pct(0.95)?.toFixed(1), p99: pct(0.99)?.toFixed(1), max: Math.round(dts.at(-1)), over50: dts.filter((d) => d > 50).length, over100: dts.filter((d) => d > 100).length, longtasks: data.longtasks.length, longtaskMs: Math.round(data.longtasks.reduce((s, l) => s + l[1], 0)), byZone, whole: attribute(t0, Infinity), spikes };
+  const out = { label, backend, url, endZ: Math.round(z), frames: frames.length, p50: pct(0.5)?.toFixed(1), p95: pct(0.95)?.toFixed(1), p99: pct(0.99)?.toFixed(1), max: Math.round(dts.at(-1)), over50: dts.filter((d) => d > 50).length, over100: dts.filter((d) => d > 100).length, longtasks: data.longtasks.length, longtaskMs: Math.round(data.longtasks.reduce((s, l) => s + l[1], 0)), byZone, whole: attribute(t0, Infinity), spikes, shaderBuilds: builds && { pending: builds.pending, count: builds.log.length, totalMs: Math.round(builds.log.reduce((a, b) => a + b.ms, 0)), worst: [...builds.log].sort((a, b) => b.ms - a.ms).slice(0, 15) } };
   console.log(JSON.stringify(out, null, 1));
   await browser.close();
 })();

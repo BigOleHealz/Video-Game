@@ -30,6 +30,7 @@ import { Signs, signPoses } from './signs';
 import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
 import { CellStreamer } from './streaming';
+import { deferShaderBuilds } from './deferred-builds';
 import { FuelView } from './fuel-view';
 import { pedFloor } from './ped-height';
 import { DiveView, divePose, divePrompt } from './dive-view';
@@ -285,6 +286,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const profile = resolveQuality((params.get('quality') as ReturnType<typeof loadQualitySetting> | null) ?? loadQualitySetting(), deviceHints());
   const renderer = new THREE.WebGPURenderer({ antialias: profile.antialias, forceWebGL: params.has('webgl') });
   await renderer.init();
+  const shaderBuilds = deferShaderBuilds(renderer);
   renderer.setPixelRatio(Math.min(devicePixelRatio, profile.maxPixelRatio));
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.AgXToneMapping;
@@ -1885,6 +1887,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     extraCars: [] as CarPose[],
     /** Tests and screenshots: hold every drawbridge open in this client's drawing and physics (the server's schedule aside). */
     openBridges: false,
+    /** Shader builds moved off the frame that first drew them: still pending, and the last ones' materials and costs. */
+    get shaderBuilds() { return { pending: shaderBuilds.pending, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
     fixedDt: null as number | null,
     /** The map: open state, waypoint and route (e2e and screenshots). */
@@ -1923,9 +1927,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       })
     : undefined;
 
+  let framesDrawn = 0;
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     frameStats.push(now, now - last);
+    // The first frames (under the loading screen) build every shader in view at once, as fast as possible; after that,
+    // a shader met mid-game builds in the background a few ms a frame (deferred-builds.ts).
+    if (++framesDrawn === 120) shaderBuilds.enable();
     // Allow catching up a few input samples after a slow frame, but not a long stall (tab in background).
     const frameDt = debug.fixedDt ?? Math.min(0.25, (now - last) / 1000);
     last = now;
@@ -3090,6 +3098,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     void assets.dispose();
     world.scene.traverse(disposeObject);
     world.dispose();
+    shaderBuilds.dispose();
     renderer.dispose();
   };
   const onPageHide = (event: PageTransitionEvent): void => {
