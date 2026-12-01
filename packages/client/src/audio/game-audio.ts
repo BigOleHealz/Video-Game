@@ -115,10 +115,12 @@ export interface SnapshotAudio {
   shots: readonly ShotEvent[];
   /** Pilots firing an aircraft's gun this snapshot, by player id: their rounds sound like it, not like the carbine in their hands. */
   gunners?: ReadonlyMap<number, AircraftGunner>;
+  /** Players firing a tank's coax machine gun this snapshot: their rounds keep the coax's own sound. */
+  coaxGunners?: ReadonlySet<number>;
   blasts: readonly BlastEvent[];
 }
 
-export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-far', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal'];
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-far', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -383,8 +385,8 @@ export class GameAudio {
     return true;
   }
 
-  private gunshot(weapon: number, from: { x: number; y: number; z: number }, own: boolean): void {
-    const name = WEAPONS[weapon]?.name ?? 'carbine';
+  private gunshot(weapon: number, from: { x: number; y: number; z: number }, own: boolean, sound?: string): void {
+    const name = sound ?? WEAPONS[weapon]?.name ?? 'carbine';
     const listener = this.listener;
     if (!listener) return;
     const d = own ? 0 : Math.hypot(from.x - listener.x, from.y - listener.y, from.z - listener.z);
@@ -486,6 +488,12 @@ export class GameAudio {
   localShot(weapon: number): void {
     const l = this.listener;
     if (l) this.gunshot(weapon, { x: l.x, y: l.y + 1.4, z: l.z }, true);
+  }
+
+  /** The tank's coax machine gun, the moment we fire it. */
+  localCoax(): void {
+    const l = this.listener;
+    if (l) this.gunshot(0, { x: l.x, y: l.y + 1.4, z: l.z }, true, 'coax');
   }
 
   /** A melee weapon whooshing through the air: ours at once, others' as their swing arrives. */
@@ -667,7 +675,7 @@ export class GameAudio {
       // A shotgun's pellets arrive as a run of shots from one shooter: one bang for them all.
       const pellet = !!WEAPONS[weapon]?.pellets && shot.shooter === lastShooter;
       lastShooter = shot.shooter;
-      if (!pellet) this.gunshot(weapon, from, false);
+      if (!pellet) this.gunshot(weapon, from, false, snap.coaxGunners?.has(shot.shooter) ? 'coax' : undefined);
       // A bullet passing close by cracks over you before the report arrives.
       const near = nearestApproach(listener, shot.from, shot.to);
       if (near.distance < 5 && Math.hypot(from.x - listener.x, from.z - listener.z) > 12) {

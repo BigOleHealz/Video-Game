@@ -1358,7 +1358,15 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           (gunners ??= new Map()).set(shot.shooter, { gun: isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
         }
       }
-      audio.snapshot(gunners ? { ...snapshot, gunners } : snapshot, playerId);
+      // Tank crews firing the coax keep its own machine-gun sound, not the carbine's.
+      let coaxGunners: Set<number> | undefined;
+      for (const shot of snapshot.shots) {
+        if (coaxGunners?.has(shot.shooter) || gunners?.has(shot.shooter)) continue;
+        const vid = snapshot.players.find((p) => p.id === shot.shooter)?.vehicle;
+        const car = vid ? snapshot.vehicles.find((v) => v.id === vid) : undefined;
+        if (car && isTank(car)) (coaxGunners ??= new Set()).add(shot.shooter);
+      }
+      audio.snapshot(gunners || coaxGunners ? { ...snapshot, ...(gunners && { gunners }), ...(coaxGunners && { coaxGunners }) } : snapshot, playerId);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
       selfSnap = self;
@@ -2028,7 +2036,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           nextCoax = localTick + COAX_INTERVAL;
           const m = coaxMuzzle(myTank);
           const t = sim.physics.raycast(m.x, m.y, m.z, m.dx, m.dy, m.dz, 220, myTank.id)?.t ?? 220;
-          audio.localShot(Weapon.Carbine);
+          audio.localCoax();
           tracers.add([m.x, m.y, m.z], [m.x + m.dx * t, m.y + m.dy * t, m.z + m.dz * t]);
         }
       } else if (myAircraft && aircraftGun(myAircraft) && myAircraft.health !== 0 && !myAircraft.wrecked && selfSnap && selfSnap.health > 0 && (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot) {
