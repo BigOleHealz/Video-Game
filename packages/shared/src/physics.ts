@@ -119,9 +119,9 @@ export class PhysicsWorld {
   private probe: RAPIER.Collider;
   /**
    * `centre` is the box's height: a car's sits on the ground (`road`: it rides up a bridge's deck or down a beach's slope), a boat's
-   * straddles the waterline.
+   * straddles the waterline. `px, py, pz, pyaw` is where placeBox last put it (NaN once placeBoxAt has moved it).
    */
-  private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid; centre: number; road: boolean; lift: number }>();
+  private boxes = new Map<number, { collider: RAPIER.Collider; shape: RAPIER.Cuboid; centre: number; road: boolean; lift: number; px: number; py: number; pz: number; pyaw: number }>();
   private boxByHandle = new Map<number, number>();
   private chunks = new Map<number, RAPIER.Collider>();
   private chunkData = new Map<number, Chunk>();
@@ -562,7 +562,7 @@ export class PhysicsWorld {
   addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre?: number): void {
     const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
     const collider = this.world.createCollider(desc);
-    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0 });
+    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0, px: NaN, py: NaN, pz: NaN, pyaw: NaN });
     this.boxByHandle.set(collider.handle, id);
     this.placeBox(id, x, z, yaw);
   }
@@ -615,10 +615,18 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  placeBox(id: number, x: number, z: number, yaw: number): void {
+  /** `ground`: roadAt(x, z), when the caller has it already (a road box rides on it; saves looking it up twice). */
+  placeBox(id: number, x: number, z: number, yaw: number, ground?: number): void {
     const box = this.boxes.get(id);
     if (!box) return;
-    box.collider.setTranslation({ x, y: this.boxY(box, x, z), z });
+    const y = ground !== undefined && box.road ? box.centre + box.lift + ground : this.boxY(box, x, z);
+    // Put back exactly where it already is (a car waiting at a light, one parked): nothing for the queries to update.
+    if (box.px === x && box.py === y && box.pz === z && box.pyaw === yaw) return;
+    box.px = x;
+    box.py = y;
+    box.pz = z;
+    box.pyaw = yaw;
+    box.collider.setTranslation({ x, y, z });
     box.collider.setRotation(yawQuat(yaw));
     this.dirty = true;
   }
@@ -632,6 +640,7 @@ export class PhysicsWorld {
     if (!box) return;
     box.collider.setTranslation({ x, y, z });
     box.collider.setRotation(q);
+    box.px = NaN;
     this.dirty = true;
   }
 
