@@ -38,6 +38,8 @@ export type MareMat =
   /** Louvred timber shutters beside the upper windows, painted a deep Riviera green. */
   | 'shutter'
   /** Hand-knotted rugs: a claret field inside an ivory-and-gold border. */
+  /** A lantern's glass: warm light at night. */
+  | 'lantern'
   | 'rug'
   | 'rugBorder'
   /** The pool's own water, clearer than the fountain's so you see the basin. */
@@ -696,6 +698,23 @@ function buildGrounds(b: Builder): void {
   b.rail(false, Lt.notchX + edge, Lt.north + edge, Lt.northEast + edge, 0);
   b.rail(true, Lt.northEast + edge, Lt.notchX + edge, Lt.east - edge, 0);
   b.rail(false, Lt.east - edge, Lt.northEast + edge, wallZ - 0.3, 0);
+  // The dock (its deck is piled land: city.ts MARE_DOCK_LANDS): bronze lantern posts at the head's corners, and
+  // teak benches facing the bay at its ends.
+  const D = MARE_DOCK;
+  for (const [x, z] of [
+    [D.headWest + 0.3, D.headNorth + 0.3],
+    [D.headEast - 0.3, D.headNorth + 0.3],
+    [D.headWest + 0.3, D.north - 0.3],
+    [D.headEast - 0.3, D.north - 0.3],
+  ] as const) {
+    b.box('bronze', x - 0.08, x + 0.08, z - 0.08, z + 0.08, 0, 1.15, true);
+    b.box('lantern', x - 0.13, x + 0.13, z - 0.13, z + 0.13, 1.15, 1.47, false);
+    b.add({ mat: 'bronze', shape: 'pyramid', x, z, w: 0.34, d: 0.34, bottom: 1.47, top: 1.62, solid: false });
+  }
+  for (const x of [D.headWest + 2.2, D.headEast - 2.2]) {
+    b.box('teak', x - 0.9, x + 0.9, D.north - 0.95, D.north - 0.5, 0, 0.45, true);
+    b.box('teak', x - 0.9, x + 0.9, D.north - 0.5, D.north - 0.42, 0.45, 0.9, false);
+  }
   // Steps down to the dock: two travertine piers either side.
   for (const x of [MARE_DOCK.west - 0.3, MARE_DOCK.east + 0.3]) {
     b.box('travertine', x - 0.35, x + 0.35, Lt.north + edge - 0.35, Lt.north + edge + 0.35, 0, 1.25, true);

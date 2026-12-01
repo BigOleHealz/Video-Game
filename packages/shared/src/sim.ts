@@ -1,6 +1,7 @@
 import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
-import { isJumping, stepJump, tryJump } from './jump';
+import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
+import { endLedge, onLedge, stepLedge, tryLedge } from './ledge';
 import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
@@ -375,6 +376,7 @@ export class Simulation {
       delete existing.jack;
       delete existing.jackTicks;
       clearStance(existing);
+      delete existing.ledge;
       Object.assign(existing, state);
     } else {
       this.players.set(id, { ...state });
@@ -419,6 +421,13 @@ export class Simulation {
         delete p.move;
         delete p.side;
       }
+      // Knocked off a wall they were climbing: they drop from where they were.
+      if (onLedge(p)) {
+        endLedge(p);
+        p.mode = MoveMode.Fall;
+        p.move = 0;
+        p.side = 0;
+      }
       // Knocked off a ledge, or down while falling: the fall carries on.
       if (isFalling(p)) return this.fall(id, p, dt);
       const speed = Math.hypot(p.vx, p.vz);
@@ -445,6 +454,8 @@ export class Simulation {
     // In the air: no getting into cars, no new jumps, until the landing.
     if (isJumping(p)) return stepJump(id, p, this.layout.lands, this.physics, dt);
     if (isFalling(p)) return this.fall(id, p, dt);
+    // Climbing or vaulting a ledge: scripted to the end (ledge.ts).
+    if (onLedge(p)) return stepLedge(id, p, this.physics, dt);
     if (input.buttons & Buttons.Use) {
       if (isRiding(p)) {
         // Off only with the wheels on the ground (not in the air, not on a rail).
@@ -510,6 +521,8 @@ export class Simulation {
     // Crouch and prone (C and Z): a jump or sprint from a crouch stands them up instead, and low bodies go slower.
     const low = stepStance(p, input);
     const walk = low.buttons === input.buttons ? input : { ...input, buttons: low.buttons };
+    // Jump facing a ledge in reach grabs it instead (not a seawall over the water: that's the vault in).
+    if (!vaultAhead(p, walk, this.layout.lands) && tryLedge(p, walk, this.physics)) return stepLedge(id, p, this.physics, dt);
     if (tryJump(p, walk, this.layout.lands)) return isJumping(p) ? stepJump(id, p, this.layout.lands, this.physics, dt) : stepVault(id, p, this.water, dt);
     if (!p.stance && !stanceBusy(p) && tryVault(p, walk, this.water)) return stepVault(id, p, this.water, dt);
     breathe(p, dt);

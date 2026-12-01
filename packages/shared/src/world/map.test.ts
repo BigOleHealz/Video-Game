@@ -57,7 +57,9 @@ describe('map places', () => {
 
   it('leaves out places whose land the layout lacks', () => {
     const ids = mapPois(MAINLAND).map((p) => p.id);
-    expect(ids).toContain('bank');
+    // The bank is on Harbor Key.
+    expect(ids).not.toContain('bank');
+    expect(mapPois(CITY).map((p) => p.id)).toContain('bank');
     expect(ids).not.toContain('jetty');
     expect(ids).not.toContain('reef');
   });
