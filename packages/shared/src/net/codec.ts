@@ -326,7 +326,7 @@ const LEDGE_MODE = 7;
 const RIDE_BYTES = 1 + 1 + 2 + 2 + 1 + 1 + 2;
 const RIDING = 0x40;
 const SCUBA = 0x80;
-const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 2 + 1;
+const INPUT_BYTES = 4 + 1 + 1 + 2 + 2 + 4 + 2 + 1 + 1;
 // Positions are float32: centimetre precision across the whole ~600 m map. Velocities are int16 cm/s.
 /** Carjack: the car being pulled open (u16) and ticks left (u8). */
 const JACK_BYTES = 2 + 1;
@@ -530,6 +530,7 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint32(o, (input.view ?? 0) >>> 0); o += 4;
       view.setUint16(o, input.buttons & 0xffff); o += 2;
       view.setUint8(o++, quantSelect(input.select));
+      view.setInt8(o++, quantAxis(input.stick ?? 0));
     }
   } else if (message.type === MessageType.CasinoAction || message.type === MessageType.CasinoState) {
     writeCasino(message, view, o);
@@ -830,8 +831,10 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const viewTick = view.getUint32(o); o += 4;
       const buttons = view.getUint16(o); o += 2;
       const select = view.getUint8(o++);
+      const stick = view.getInt8(o++) / 127;
       const input: InputCommand = { seq, moveX, moveZ, yaw, pitch, view: viewTick, buttons };
       if (select) input.select = select - 1;
+      if (stick) input.stick = stick;
       inputs.push(input);
     }
     return { type, inputs };
@@ -1327,5 +1330,6 @@ export function quantizeInput(input: InputCommand): InputCommand {
     view: (input.view ?? 0) >>> 0,
     buttons: input.buttons & 0xffff,
     ...(input.select !== undefined && quantSelect(input.select) ? { select: quantSelect(input.select) - 1 } : {}),
+    ...(quantAxis(input.stick ?? 0) ? { stick: quantAxis(input.stick ?? 0) / 127 } : {}),
   };
 }

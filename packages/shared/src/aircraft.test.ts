@@ -6,7 +6,7 @@ import { Buttons, MoveMode } from './movement';
 import { isChute } from './chute';
 import type { InputCommand } from './input';
 import { VehicleModel } from './boat';
-import { aircraftCrashDamage, aircraftSpec, createAircraft, stepAircraft, airborne, attitudeQuat, F35B, gearUp, hoverSet, isAircraft, isHelicopter, isJet, nozzle, ROTATE_PITCH, ROTATE_SPEED, STALL_SPEED } from './aircraft';
+import { AIR_CEILING, aircraftCrashDamage, aircraftSpec, createAircraft, stepAircraft, airborne, attitudeQuat, F35B, gearUp, hoverSet, isAircraft, isHelicopter, isJet, nozzle, ROTATE_PITCH, ROTATE_SPEED, STALL_SPEED } from './aircraft';
 import { flareLoad } from './flares';
 import { CITY_WITH_BASE, HELIPADS, RUNWAY, RUNWAY_LINEUP_Z, RUNWAY_X, THRESHOLDS } from './world/military';
 import { CITY } from './world/city';
@@ -43,6 +43,7 @@ function base(id = APACHE_ID) {
   return { sim, v, run, use, crashes };
 }
 
+const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 const fly = (yaw: number, o: Partial<Sample> = {}): Sample => ({ moveX: 0, moveZ: 0, yaw, pitch: 0, buttons: 0, ...o });
 
 describe('aircraft', () => {
@@ -218,7 +219,7 @@ describe('aircraft', () => {
     run(fly(v.yaw, { moveZ: -1 }), 120);
     run(fly(v.yaw, { buttons: Buttons.Switch }), 1);
     expect(hoverSet(v)).toBe(false);
-    run(fly(v.yaw, { moveZ: -1, pitch: 0.05 }), 30 * 5);
+    run(fly(v.yaw, { moveZ: -1, stick: 0.1 }), 30 * 5);
     expect(nozzle(v)).toBe(0);
     expect(v.speed).toBeGreaterThan(STALL_SPEED);
     expect(v.y).toBeGreaterThan(10);
@@ -244,20 +245,111 @@ describe('aircraft', () => {
     expect(jet.y).toBeLessThan(y0 - 20);
   });
 
-  it('the F-35B banks into a turn to follow the camera', () => {
+  it('the F-35B ignores the camera on its wings: A/D roll it, and a bank and a pull turn it', () => {
     const { v, run, use } = base(JET_ID);
     use();
     run(fly(v.yaw, { buttons: Buttons.Rise }), 100);
     run(fly(v.yaw, { moveZ: -1 }), 120);
     run(fly(v.yaw, { buttons: Buttons.Switch }), 1);
-    run(fly(v.yaw, { moveZ: -1, pitch: 0.05 }), 30 * 6);
+    run(fly(v.yaw, { moveZ: -1, stick: 0.1 }), 30 * 6);
+    expect(nozzle(v)).toBe(0);
     const start = v.yaw;
-    // Camera 90 degrees to the right.
-    const right = start - Math.PI / 2;
-    run(fly(right, { pitch: 0.02 }), 20);
-    expect(v.roll).toBeGreaterThan(0.4);
-    run(fly(right, { pitch: 0.02 }), 30 * 8);
-    expect(Math.abs(Math.atan2(Math.sin(v.yaw - right), Math.cos(v.yaw - right)))).toBeLessThan(0.15);
+    // The camera swung 90 degrees right does nothing: it only looks.
+    run(fly(start - Math.PI / 2), 30 * 2);
+    expect(Math.abs(wrap(v.yaw - start))).toBeLessThan(0.05);
+    expect(Math.abs(v.roll)).toBeLessThan(0.05);
+    // D rolls it right, to about 75 degrees.
+    let t = 0;
+    while (v.roll < 1.3 && t++ < 30) run(fly(start, { moveX: 1 }), 1);
+    expect(t).toBeLessThan(25);
+    const y0 = v.y;
+    // Pull: it comes round to the right (yaw falls), holding its height.
+    t = 0;
+    while (wrap(start - v.yaw) < Math.PI / 2 && t++ < 30 * 8) run(fly(start, { stick: 1 }), 1);
+    expect(t).toBeLessThan(30 * 4);
+    expect(Math.abs(v.y - y0)).toBeLessThan(25);
+    // Let go of everything: the wings ease back towards level.
+    const bank = v.roll;
+    run(fly(start), 30 * 3);
+    expect(Math.abs(v.roll)).toBeLessThan(bank - 0.5);
+  });
+
+  it('the F-35B loops and rolls all the way round and comes out the way it went in', () => {
+    const jet = createAircraft(9, 0, 0, 0, VehicleModel.F35B, 200);
+    jet.shift = 0;
+    jet.siren = true;
+    jet.speed = 115;
+    jet.vy = 0;
+    jet.steer = 1;
+    const input = { forward: 1, side: 0, lift: 0, heading: 0, aim: 0, stick: 1 };
+    // A loop: full pull, over the top inverted (heading reversed), and back to level flight the same way.
+    let top = false;
+    let i = 0;
+    for (; i < 30 * 20; i++) {
+      stepAircraft(jet, input, TICK_DT, true);
+      if (Math.abs(wrap(jet.yaw - Math.PI)) < 0.01 && Math.abs(jet.roll) > 3) top = true;
+      if (top && jet.vy! > 0 && Math.abs(jet.pitch) < 0.2 && Math.abs(wrap(jet.yaw)) < 0.01) break;
+    }
+    expect(top).toBe(true);
+    expect(i).toBeLessThan(30 * 12);
+    expect(Math.abs(jet.roll)).toBeLessThan(0.05);
+    expect(jet.y).toBeGreaterThan(150);
+    // A full roll with A held: through inverted and back upright in about three seconds, still flying the same way.
+    const level = { ...input, stick: 0 };
+    for (let k = 0; k < 30 * 3; k++) stepAircraft(jet, level, TICK_DT, true);
+    const yaw = jet.yaw;
+    let inverted = false;
+    for (let k = 0; k < 30 * 4; k++) {
+      stepAircraft(jet, { ...level, side: -1 }, TICK_DT, true);
+      if (Math.abs(jet.roll) > 3) inverted = true;
+      if (inverted && jet.roll < 0 && jet.roll > -0.15) break;
+    }
+    expect(inverted).toBe(true);
+    expect(Math.abs(wrap(jet.yaw - yaw))).toBeLessThan(0.2);
+  });
+
+  it('the F-35B flown at the edge of the airspace is turned back along it at speed, not stopped dead to fall', () => {
+    const b = CITY_WITH_BASE.bounds;
+    const jet = createAircraft(9, (b.west + b.east) / 2, b.north - 500, 0, VehicleModel.F35B, 200);
+    Object.assign(jet, { shift: 0, siren: true, speed: 115, vy: 0, steer: 1 });
+    const hold = { forward: 1, side: 0, lift: 0, heading: 0, aim: 0, stick: 0 };
+    let furthest = 0;
+    for (let i = 0; i < 30 * 6; i++) {
+      stepAircraft(jet, hold, TICK_DT, true, undefined, undefined, b);
+      furthest = Math.max(furthest, b.north - jet.z);
+      expect(Math.hypot(jet.speed, jet.lateral)).toBeGreaterThan(STALL_SPEED);
+    }
+    // It went past the soft edge (600 m out) but was turned before the hard one, and flies along the edge now.
+    expect(furthest).toBeGreaterThan(600);
+    expect(furthest).toBeLessThan(850);
+    expect(Math.abs(Math.cos(jet.yaw))).toBeLessThan(0.3);
+    expect(jet.y).toBeGreaterThan(150);
+  });
+
+  it('the F-35B holds its flight path with the stick centred, and noses over in a stall', () => {
+    const jet = createAircraft(9, 0, 0, 0, VehicleModel.F35B, 300);
+    jet.shift = 0;
+    jet.siren = true;
+    jet.speed = 100;
+    jet.vy = 20;
+    jet.steer = 0.6;
+    const hold = { forward: 0, side: 0, lift: 0, heading: 0, aim: 0, stick: 0 };
+    for (let i = 0; i < 30; i++) stepAircraft(jet, hold, TICK_DT, true);
+    const path = Math.atan2(jet.vy!, jet.speed);
+    for (let i = 0; i < 30 * 3; i++) stepAircraft(jet, hold, TICK_DT, true);
+    expect(Math.abs(Math.atan2(jet.vy!, jet.speed) - path)).toBeLessThan(0.03);
+    // Climbing towards the ceiling with the stick centred, it levels off under it with its speed, rather than stalling.
+    const climb = createAircraft(9, 0, 0, 0, VehicleModel.F35B, 300);
+    Object.assign(climb, { shift: 0, siren: true, speed: 95, vy: 50, steer: 1 });
+    for (let i = 0; i < 30 * 20; i++) stepAircraft(climb, { ...hold, forward: 1 }, TICK_DT, true, undefined, undefined, CITY_WITH_BASE.bounds);
+    expect(climb.y).toBeLessThan(AIR_CEILING + 2);
+    expect(Math.abs(climb.vy!)).toBeLessThan(3);
+    expect(climb.speed).toBeGreaterThan(STALL_SPEED * 1.5);
+    // Throttle closed in a climb: it slows past the stall, and the nose drops through the horizon.
+    const idle = { ...hold, forward: -1, stick: 1 };
+    for (let i = 0; i < 30 * 30; i++) stepAircraft(jet, idle, TICK_DT, true);
+    expect(jet.pitch).toBeGreaterThan(0);
+    expect(jet.vy!).toBeLessThan(-5);
   });
 
   it('the F-35B takes off from the 310 m runway well inside its length, rotating once it has the speed', () => {
@@ -276,7 +368,7 @@ describe('aircraft', () => {
     expect(airborne(v)).toBe(false);
     expect(v.speed).toBeGreaterThan(10);
     let t = 0;
-    while (!airborne(v) && t++ < 30 * 12) run(fly(Math.PI, { moveZ: -1, pitch: 0.2 }), 1);
+    while (!airborne(v) && t++ < 30 * 12) run(fly(Math.PI, { moveZ: -1, stick: 0.5 }), 1);
     expect(airborne(v)).toBe(true);
     expect(v.speed).toBeGreaterThan(ROTATE_SPEED * 0.9);
     // Off the ground within 250 m of a standing start.
@@ -294,7 +386,7 @@ describe('aircraft', () => {
     expect(v.flares).toBeGreaterThan(0);
   });
 
-  it('the runway F-35B takes off with W and the mouse pulled back: the nose comes up near the rotate speed, then it flies', () => {
+  it('the runway F-35B takes off with W and the stick pulled (mouse up): the nose comes up near the rotate speed, then it flies', () => {
     const { v, run, use } = base(RUNWAY_JET_ID);
     use();
     expect(v.driver).toBe(1);
@@ -302,7 +394,7 @@ describe('aircraft', () => {
     let nose = 0;
     let t = 0;
     while (!airborne(v) && t++ < 30 * 15) {
-      run(fly(0, { moveZ: -1, pitch: 0.15 }), 1);
+      run(fly(0, { moveZ: -1, stick: 0.4 }), 1);
       if (!airborne(v)) nose = Math.min(nose, v.pitch);
       // Nose wheel on the runway until close to the rotate speed.
       if (v.speed < ROTATE_SPEED * 0.8) expect(v.pitch).toBe(0);
@@ -315,8 +407,8 @@ describe('aircraft', () => {
     expect(start - v.z).toBeLessThan(250);
     expect(Math.abs(v.x - RUNWAY_X)).toBeLessThan(1);
     // Climbing out, gear up.
-    run(fly(0, { moveZ: -1, pitch: 0.15, buttons: Buttons.Reload }), 1);
-    run(fly(0, { moveZ: -1, pitch: 0.15 }), 30 * 5);
+    run(fly(0, { moveZ: -1, stick: 0.4, buttons: Buttons.Reload }), 1);
+    run(fly(0, { moveZ: -1, stick: 0.2 }), 30 * 5);
     expect(gearUp(v)).toBe(true);
     expect(v.y).toBeGreaterThan(30);
     expect(v.health ?? 1).toBeGreaterThan(0);
@@ -339,28 +431,30 @@ describe('aircraft', () => {
     expect(b.v.pitch).toBe(0);
   });
 
-  it("the F-35B's nose wheel can't turn it standing still, turns it tightly at a crawl and only gently at speed", () => {
+  it("the F-35B's nose wheel steers with A/D: not standing still, tightly at a crawl and only gently at speed", () => {
     const { v, run, use } = base(RUNWAY_JET_ID);
     use();
-    const right = -Math.PI / 2;
-    run(fly(right), 30);
+    const right = { moveX: 1 };
+    run(fly(0, right), 30);
     expect(v.yaw).toBe(0);
-    // A crawl: a little throttle, then let it roll with the camera off to the right.
-    run(fly(right, { moveZ: -1 }), 3);
-    run(fly(right), 1);
+    // A crawl: a little throttle, then let it roll with D held (and the camera swung left, which it ignores).
+    const left = Math.PI / 2;
+    run(fly(left, { moveZ: -1, ...right }), 3);
+    run(fly(left, right), 1);
     let turned = 0;
     for (let i = 0; i < 60; i++) {
-      run(fly(right), 1);
+      run(fly(left, right), 1);
+      expect(v.spin).toBeLessThanOrEqual(0);
       if (v.speed > 0.5) expect(Math.abs(v.spin)).toBeLessThanOrEqual(v.speed / 9 + 1e-3);
       turned = Math.max(turned, Math.abs(v.spin));
     }
     expect(turned).toBeGreaterThan(0.05);
-    // Fast down the runway: the camera swung right turns it only as hard as the tyres grip.
+    // Fast down the runway: D turns it only as hard as the tyres grip.
     v.yaw = 0;
     v.spin = 0;
     v.speed = 50;
     for (let i = 0; i < 30; i++) {
-      run(fly(right, { moveZ: -1 }), 1);
+      run(fly(0, { moveZ: -1, ...right }), 1);
       expect(Math.abs(v.spin)).toBeLessThanOrEqual(3.5 / v.speed + 1e-3);
     }
   });
@@ -409,6 +503,24 @@ describe('aircraft', () => {
     use();
     run(fly(v.yaw, { buttons: Buttons.Reload }), 1);
     expect(gearUp(v)).toBe(false);
+  });
+
+  it('prediction replays a jet flight (rolls and pulls) exactly from the wire grid', () => {
+    const a = base(JET_ID);
+    const b = base(JET_ID);
+    a.use();
+    b.use();
+    const inputs: Sample[] = [];
+    for (let i = 0; i < 100; i++) inputs.push(fly(0, { buttons: Buttons.Rise }));
+    for (let i = 0; i < 120; i++) inputs.push(fly(0, { moveZ: -1 }));
+    inputs.push(fly(0, { buttons: Buttons.Switch }));
+    for (let i = 0; i < 400; i++) inputs.push(fly(0.5, { moveZ: -1, moveX: i % 90 < 20 ? -1 : 0, stick: Math.round(127 * Math.sin(i / 30)) / 127 }));
+    for (const s of inputs) {
+      a.run(s, 1);
+      b.run(s, 1);
+    }
+    expect(nozzle(a.v)).toBe(0);
+    expect(b.v).toEqual(a.v);
   });
 
   it('prediction replays a flight exactly from the wire grid', () => {

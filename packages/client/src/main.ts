@@ -129,7 +129,7 @@ import { GAITS, JUMP_TAKEOFF, Locomotion } from './locomotion';
 import { AirTilt } from './air-tilt';
 import { AIRCRAFT_ROOF, armorSeat, boatSeat, carSeat, pilotSeat, seatAvatar, SeatKind, unseatAvatar, type Seat } from './vehicle-seat';
 import { SnapshotBuffer } from './interpolation';
-import { ChaseYaw } from './chase-camera';
+import { ChaseYaw, JetCamera } from './chase-camera';
 import { loadQualitySetting, resolveQuality, type DeviceHints } from './quality';
 import { World } from './world';
 import { createFrame } from './post';
@@ -150,6 +150,8 @@ import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
 import { BreakableWallsView, type WallLook } from './breakable-walls-view';
 import { downloadWorld, setupOfflineCache } from './offline/register';
+
+const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /** Ragdoll parts that are the trunk: a round through a corpse there bleeds, but takes nothing off. */
 const TORSO_PARTS = new Set(['pelvis', 'abdomen', 'chest']);
 
@@ -1903,6 +1905,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The camera's heading (the orbit yaw), for tests of the free-look camera. */
     get yaw() { return input.yaw; },
     setPitch: (pitch: number) => { input.pitch = pitch; },
+    /** For tests and screenshots: hold the jet's stick at this deflection (-1 push .. 1 pull), or null to let the mouse have it. */
+    holdStick: (stick: number | null) => { input.stickHold = stick; },
     /**
      * For tests: aims at a point (over the shoulder, as the server traces the shot) and reports
      * whether the shot would get there: no wall, car or other player in the way.
@@ -2000,6 +2004,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Riders seen in the air last frame, by player id, for the clack when their wheels come down. */
   const aloft = new Map<number, number>();
   const chaseYaw = new ChaseYaw();
+  const jetCamera = new JetCamera();
   const cameraZoom = new CameraZoom();
   let last = performance.now();
 
@@ -2039,6 +2044,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     input.touch.flying = !!flyingIn;
     input.touch.jet = !!flyingIn && isJet(flyingIn);
     input.touch.gun = !!flyingIn && !!aircraftGun(flyingIn);
+    // The jet on its wings (or rolling down the runway, nozzle aft): the mouse's vertical movement is its stick.
+    input.stickMode = !!flyingIn && isJet(flyingIn) && !hoverSet(flyingIn) && !flyingIn.wrecked && (flyingIn.health ?? 1) > 0;
     input.touch.tank = input.touch.driving && !!predictor?.vehicle && isTank(predictor.vehicle);
     input.touch.driveBy = input.touch.driving && !input.touch.tank && !!selfSnap && ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0;
     input.touch.swimming = !!predictor?.state && inWater(predictor.state);
@@ -2268,7 +2275,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const ownAir = driving ? aircraftPoses.findIndex((a) => a.id === driving) : -1;
       if (ownAir >= 0 && hull) {
         const t = Math.min(1, accumulator / TICK_DT);
-        aircraftPoses[ownAir] = { ...aircraftPoses[ownAir]!, x: visual.x, y: previousY + (hull.y - previousY) * t, z: visual.z, yaw: visual.yaw, pitch: previousBody.pitch + (hull.pitch - previousBody.pitch) * t, roll: previousBody.roll + (hull.roll - previousBody.roll) * t, steer: hull.steer, shift: hull.shift, siren: !!hull.siren, vy: hull.vy };
+        // The short way round (a roll passes ±π); over the top of a loop the angles flip (yaw and roll by π), so no blend.
+        const flip = Math.abs(wrapAngle(hull.roll - previousBody.roll)) > 2;
+        const pitch = flip ? hull.pitch : previousBody.pitch + wrapAngle(hull.pitch - previousBody.pitch) * t;
+        const roll = flip ? hull.roll : previousBody.roll + wrapAngle(hull.roll - previousBody.roll) * t;
+        aircraftPoses[ownAir] = { ...aircraftPoses[ownAir]!, x: visual.x, y: previousY + (hull.y - previousY) * t, z: visual.z, yaw: visual.yaw, pitch, roll, steer: hull.steer, shift: hull.shift, siren: !!hull.siren, vy: hull.vy };
       }
       // Our own Humvee or tank: where prediction puts it, with the predicted turret so it follows the mouse at once.
       const ownArmor = driving ? armorPoses.find((a) => a.id === driving) : undefined;
@@ -2325,8 +2336,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // view stays put in the world while the hull turns under it, so the turret holds its aim through a pivot.
       // An aircraft's nose follows the camera instead, so the camera never turns with it either. Riding along, it
       // turns with the vehicle as it's drawn.
-      const hullTurns = driving && ownAir < 0 && !(predictor.vehicle && isTank(predictor.vehicle));
-      input.yaw = chaseYaw.update(input.yaw, hullTurns ? visual.yaw : carried && !("model" in carried && isTank(carried)) ? carried.yaw : null, input.takeLooked(), frameDt);
+      // The jet on its wings is the exception: it flies where it's pointed, so the camera turns with it (the mouse only
+      // looks around it), and looks along its nose up and down (the mouse's vertical is the stick).
+      const jetChase = ownAir >= 0 && input.stickMode && hull ? jetCamera.update(hull, frameDt) : null;
+      if (!jetChase) jetCamera.reset();
+      const hullTurns = driving && (ownAir < 0 || !!jetChase) && !(predictor.vehicle && isTank(predictor.vehicle));
+      input.yaw = chaseYaw.update(input.yaw, hullTurns ? (jetChase?.heading ?? visual.yaw) : carried && !("model" in carried && isTank(carried)) ? carried.yaw : null, input.takeLooked(), frameDt);
+      if (jetChase) input.pitch = jetChase.pitch;
     }
 
     // Skateboards and bicycles: under their riders (ours where prediction puts us), the rest where they stand. Riders
@@ -2843,7 +2859,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
     }
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
-    if (selfSnap) hud.update({ tank: tankLoad, gunAt, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0 && !drivingBy(), car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, sights: atEye && !scoped && adsK > 0.85, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)) : undefined });
+    if (selfSnap) hud.update({ tank: tankLoad, gunAt, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: driving !== 0 && !drivingBy(), car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, sights: atEye && !scoped && adsK > 0.85, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
         const v = id === driving ? own : vehicles.find((q) => q.id === id);
@@ -3320,6 +3336,6 @@ function flightView(v: VehicleState, altitude: number): FlightView {
     power: power(v),
     gun: !!aircraftGun(v),
     ...(v.flares !== undefined ? { flares: v.flares } : {}),
-    ...(jet ? { nozzle: nozzle(v), hover: hoverSet(v), gearUp: gearUp(v), stall: airborne(v) && !hoverSet(v) && nozzle(v) < 0.5 && Math.abs(v.speed) < STALL_SPEED } : {}),
+    ...(jet ? { nozzle: nozzle(v), hover: hoverSet(v), gearUp: gearUp(v), stall: airborne(v) && !hoverSet(v) && nozzle(v) < 0.5 && speed < STALL_SPEED } : {}),
   };
 }
