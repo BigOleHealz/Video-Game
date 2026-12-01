@@ -17,12 +17,26 @@ interface PalmPart {
   src: THREE.Matrix4;
 }
 
-/** Indices of the palms (bounding spheres) within `range` (m, on the ground plane) of `eye` that `inView` accepts, in order. */
-export function visiblePalms(at: readonly THREE.Sphere[], eye: THREE.Vector3, range: number, inView: (palm: THREE.Sphere) => boolean): number[] {
-  const out: number[] = [];
+/**
+ * Splits the palms (bounding spheres) into those drawn as the full model and as the lighter one, by distance from `eye`
+ * on the ground plane: none past `range`; the full model within `near` (or everywhere, with no lighter model), whether in
+ * view or not when `range` is unlimited, so its shadow can fall into view; the lighter model only in view, since it casts
+ * no shadow. Fills `out` (indices, in order) and returns it.
+ */
+export function palmSets(
+  at: readonly THREE.Sphere[], eye: THREE.Vector3, range: number, near: number, lighter: boolean, inView: (palm: THREE.Sphere) => boolean,
+  out: { near: number[]; far: number[] },
+): { near: number[]; far: number[] } {
+  out.near.length = 0;
+  out.far.length = 0;
+  const limited = Number.isFinite(range);
   for (let i = 0; i < at.length; i++) {
-    const c = at[i]!.center;
-    if (Math.hypot(c.x - eye.x, c.z - eye.z) <= range && inView(at[i]!)) out.push(i);
+    const palm = at[i]!;
+    const d = Math.hypot(palm.center.x - eye.x, palm.center.z - eye.z);
+    if (d > range) continue;
+    if (!lighter || d <= near) {
+      if (!limited || inView(palm)) out.near.push(i);
+    } else if (inView(palm)) out.far.push(i);
   }
   return out;
 }
@@ -43,6 +57,7 @@ export class StreetProps {
   /** Each palm's current pose (standing, or where a fall left it), before a sub-mesh's own transform. */
   private palmBase: THREE.Matrix4[] = [];
   private palmsDirty = true;
+  private sets = { near: [] as number[], far: [] as number[] };
   private readonly lastEye = new THREE.Vector3(1e9, 0, 0);
   private readonly lastView = new THREE.Matrix4();
   /** The signals: one instanced mesh per kit material, and each signal's standing matrix. */
@@ -168,7 +183,7 @@ export class StreetProps {
     this.palmRest = poses.map((p) => new THREE.Matrix4().compose(new THREE.Vector3(p.x, 0, p.z), q.setFromAxisAngle(up, p.yaw), new THREE.Vector3(p.scale, p.scale, p.scale)));
     this.palmBase = this.palmRest.map((m) => m.clone());
     this.palms.scale = poses.map((p) => p.scale);
-    const parts = (model: GLTF, into: PalmPart[]): void => {
+    const parts = (model: GLTF, into: PalmPart[], shadows: boolean): void => {
       model.scene.updateMatrixWorld(true);
       model.scene.traverse((o) => {
         const src = o as THREE.Mesh;
@@ -177,7 +192,7 @@ export class StreetProps {
         inst.name = 'palms';
         inst.count = 0;
         into.push({ mesh: inst, src: src.matrixWorld.clone() });
-        inst.castShadow = this.quality.propShadows;
+        inst.castShadow = shadows;
         inst.receiveShadow = true;
         // Instances move between the two sets as the camera does: bound the whole map, not a stale subset.
         inst.frustumCulled = false;
@@ -186,8 +201,10 @@ export class StreetProps {
         this.disposables.push(inst);
       });
     };
-    parts(gltf, this.palms.near);
-    if (far) parts(far, this.palms.far);
+    parts(gltf, this.palms.near, this.quality.propShadows);
+    // The lighter palms stand past `palmNear` (70 m on Medium, 110 m on High), beyond where a palm's shadow can reach
+    // the sun's shadow box (40 m round the player): drawing them into the shadow map only cost triangles.
+    if (far) parts(far, this.palms.far, false);
     // The palm's bounds, placed and scaled like each palm (yaw only turns it about its trunk, so the sphere holds).
     const bounds = new THREE.Box3().setFromObject(gltf.scene).getBoundingSphere(new THREE.Sphere());
     this.palms.at = poses.map((p) => new THREE.Sphere(new THREE.Vector3(p.x, bounds.center.y * p.scale, p.z), (bounds.radius + Math.hypot(bounds.center.x, bounds.center.z)) * p.scale));
@@ -198,38 +215,30 @@ export class StreetProps {
 
   /**
    * Chooses what each palm is drawn as, from the camera: the full model within the tier's `palmNear`, the lighter one
-   * beyond it, and (Low) nothing past `palmRange` or out of view. Redone when the camera has moved a few metres, a palm
-   * was knocked, or the view turned (Low only, where view matters). Call once a frame.
+   * beyond it, and (Low) nothing past `palmRange`. Lighter palms out of view are never drawn: they cast no shadow, so
+   * off-screen they were all cost (179 of them, 435k triangles, at the spawn). Full palms out of view still are (except
+   * on Low) so their shadows fall into view. Redone when the camera has moved a few metres, a palm was knocked, or the
+   * view turned. Call once a frame.
    */
   cullPalms(camera: THREE.Camera): void {
     if (!this.palms.near.length) return;
     const range = this.quality.palmRange;
     const eye = camera.getWorldPosition(this.eye);
     const limited = Number.isFinite(range);
+    const lighter = this.palms.far.length > 0;
     camera.updateMatrixWorld();
     const view = this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    const turned = limited && !this.lastView.equals(view);
+    const turned = (limited || lighter) && !this.lastView.equals(view);
     if (!this.palmsDirty && !turned && this.lastEye.distanceToSquared(eye) < 4) return;
     this.palmsDirty = false;
     this.lastEye.copy(eye);
     this.lastView.copy(view);
-    if (limited) this.frustum.setFromProjectionMatrix(view, camera.coordinateSystem);
-    const near = this.quality.palmNear;
-    const lighter = this.palms.far.length > 0;
-    let nearCount = 0;
-    let farCount = 0;
-    for (let i = 0; i < this.palms.at.length; i++) {
-      const palm = this.palms.at[i]!;
-      const d = Math.hypot(palm.center.x - eye.x, palm.center.z - eye.z);
-      if (limited && (d > range || !this.frustum.intersectsSphere(palm))) continue;
-      if (!lighter || d <= near) {
-        for (const part of this.palms.near) part.mesh.setMatrixAt(nearCount, this.scratch.copy(this.palmBase[i]!).multiply(part.src));
-        nearCount++;
-      } else {
-        for (const part of this.palms.far) part.mesh.setMatrixAt(farCount, this.scratch.copy(this.palmBase[i]!).multiply(part.src));
-        farCount++;
-      }
-    }
+    this.frustum.setFromProjectionMatrix(view, camera.coordinateSystem);
+    const sets = palmSets(this.palms.at, eye, range, this.quality.palmNear, lighter, (palm) => this.frustum.intersectsSphere(palm), this.sets);
+    sets.near.forEach((i, n) => { for (const part of this.palms.near) part.mesh.setMatrixAt(n, this.scratch.copy(this.palmBase[i]!).multiply(part.src)); });
+    sets.far.forEach((i, n) => { for (const part of this.palms.far) part.mesh.setMatrixAt(n, this.scratch.copy(this.palmBase[i]!).multiply(part.src)); });
+    const nearCount = sets.near.length;
+    const farCount = sets.far.length;
     for (const part of this.palms.near) {
       part.mesh.count = nearCount;
       part.mesh.instanceMatrix.needsUpdate = true;

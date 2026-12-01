@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { beachPalmPoses, BEACH_STATICS, CITY, palmPoses, signalPoses, CLUB_DECK, COURT, HARBOR_BEACH, MAINLAND, SKATE_PARK, VOLLEY_COURT, type BlockLayout } from '@game/shared';
 import * as THREE from 'three/webgpu';
-import { visiblePalms } from './props';
+import { palmSets } from './props';
 
 const inside = (l: BlockLayout, x: number, z: number) => l.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2);
 const onRoad = (l: BlockLayout, x: number, z: number) => l.roads.some((r) => Math.abs((r.axis === 'ns' ? x : z) - r.at) < r.width / 2);
@@ -62,11 +62,22 @@ describe('beach palms', () => {
   });
 });
 
-describe('visiblePalms', () => {
-  it('keeps the palms in range and in view, in order', () => {
-    const palm = (x: number, z: number) => new THREE.Sphere(new THREE.Vector3(x, 4, z), 6);
-    const palms = [palm(0, -10), palm(0, 10), palm(0, -500), palm(30, -40)];
-    const ahead = (p: THREE.Sphere) => p.center.z < 0;
-    expect(visiblePalms(palms, new THREE.Vector3(), 180, ahead)).toEqual([0, 3]);
+describe('palmSets', () => {
+  const palm = (x: number, z: number) => new THREE.Sphere(new THREE.Vector3(x, 4, z), 6);
+  // Near behind, near ahead, far behind, far ahead, out of range ahead.
+  const palms = [palm(0, 10), palm(0, -10), palm(0, 120), palm(30, -120), palm(0, -500)];
+  const ahead = (p: THREE.Sphere) => p.center.z < 0;
+  const sets = () => ({ near: [] as number[], far: [] as number[] });
+
+  it('Low: only palms in range and in view, full close up and lighter further out', () => {
+    expect(palmSets(palms, new THREE.Vector3(), 180, 45, true, ahead, sets())).toEqual({ near: [1], far: [3] });
+  });
+
+  it('unlimited range: every close palm (its shadow can fall into view), but lighter palms only in view (they cast none)', () => {
+    expect(palmSets(palms, new THREE.Vector3(), Infinity, 70, true, ahead, sets())).toEqual({ near: [0, 1], far: [3, 4] });
+  });
+
+  it('without the lighter model, every palm is the full one', () => {
+    expect(palmSets(palms, new THREE.Vector3(), Infinity, 70, false, ahead, sets())).toEqual({ near: [0, 1, 2, 3, 4], far: [] });
   });
 });

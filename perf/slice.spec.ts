@@ -371,10 +371,13 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // Each step is one round trip into the page: under SwiftShader a frame takes seconds and every
   // evaluate waits for the frame in progress, so the debris count after each step is read in the
   // same call that starts the next one instead of a call of its own.
+  // Out at noon, back at night, so every look is seen in both lights. Each change of hour re-bakes the sky's image
+  // lighting, a stall of 20 to 30 s under SwiftShader: switching on every step (12 a lap) took most of the soak's time,
+  // and slow runners ran past the timeout (main at 6709828).
   const lap = async (): Promise<void> => {
     for (let i = 0; i < 12; i++) {
       // Out and back: the same views and looks every lap.
-      const debris = await game<number>(page, `const d = g.debris; ${i === 0 ? `g.press('KeyW', true); ` : ''}g.setYaw(${(i < 6 ? i : 11 - i) * (Math.PI / 3)}); g.setTime(${i % 2 ? 20.5 : 13}); return d`);
+      const debris = await game<number>(page, `const d = g.debris; ${i === 0 ? `g.press('KeyW', true); ` : ''}g.setYaw(${(i < 6 ? i : 11 - i) * (Math.PI / 3)}); g.setTime(${i < 6 ? 13 : 20.5}); return d`);
       peakDebris = Math.max(peakDebris, debris);
       await page.waitForTimeout(1500);
     }
