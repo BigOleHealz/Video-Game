@@ -18,6 +18,8 @@ export interface OfflineState {
   bytes: number;
   /** Why the download is waiting or stopped ('done' when every file is on disk). */
   status: string;
+  /** Files that failed twice, with the reason; the next visit tries them again. */
+  failed: string[];
   persisted?: boolean;
 }
 
@@ -42,7 +44,7 @@ export function setupOfflineCache(href = location.href): OfflineState | null {
       .catch(() => undefined);
     return null;
   }
-  const state: OfflineState = { enabled: true, controlled: !!navigator.serviceWorker.controller, total: 0, cached: 0, bytes: 0, status: 'waiting' };
+  const state: OfflineState = { enabled: true, controlled: !!navigator.serviceWorker.controller, total: 0, cached: 0, bytes: 0, status: 'waiting', failed: [] };
   window.__offline = state;
   navigator.serviceWorker.addEventListener('controllerchange', () => (state.controlled = true));
   void navigator.serviceWorker.register(SW_URL, { scope: '/', updateViaCache: 'none' }).catch((error: unknown) => {
@@ -107,7 +109,14 @@ export async function downloadWorld(state: OfflineState, delayMs = 20_000): Prom
   }
   state.status = 'waiting';
   await wait(delayMs);
-  while (missing.length) {
+  const retry: string[] = [];
+  let retried = false;
+  while (missing.length || (!retried && retry.length)) {
+    if (!missing.length) {
+      // One more try for the files that failed (a dropped connection mid-file).
+      retried = true;
+      missing = retry.splice(0);
+    }
     const need = missing.reduce((sum, f) => sum + (sizes.get(f) ?? 200_000), 0);
     const nav = navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string; type?: string } };
     const storage = await navigator.storage?.estimate?.().catch(() => undefined);
@@ -124,14 +133,16 @@ export async function downloadWorld(state: OfflineState, delayMs = 20_000): Prom
     state.status = 'downloading';
     await idle();
     const batch = missing.slice(0, BATCH);
-    const result = await ask<{ bytes: number; failed: number }>(worker, { kind: 'download', urls: batch }).catch(() => ({ bytes: 0, failed: batch.length }));
+    const result = await ask<{ bytes: number; failed: string[] }>(worker, { kind: 'download', urls: batch }).catch((error: unknown) => ({ bytes: 0, failed: batch.map((u) => `${u}: ${String(error)}`) }));
     state.bytes += result.bytes;
     missing = missing.slice(BATCH);
-    state.cached += batch.length - result.failed;
-    if (result.failed === batch.length) {
+    state.cached += batch.length - result.failed.length;
+    if (retried) state.failed.push(...result.failed);
+    else retry.push(...result.failed.map((f) => f.slice(0, f.indexOf(': '))));
+    if (result.failed.length === batch.length && batch.length > 1) {
       state.status = 'stopped (network)';
       return;
     }
   }
-  state.status = 'done';
+  state.status = state.failed.length ? `done (${state.failed.length} failed)` : 'done';
 }

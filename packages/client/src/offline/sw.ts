@@ -12,6 +12,8 @@ interface ExtendableEvent extends Event {
 interface FetchEvent extends ExtendableEvent {
   request: Request;
   clientId: string;
+  /** For a navigation, the id the new page will have. */
+  resultingClientId: string;
   respondWith(r: Promise<Response>): void;
 }
 interface ExtendableMessageEvent extends ExtendableEvent {
@@ -41,17 +43,21 @@ scope.addEventListener('activate', (e) => {
   );
 });
 
-/** Whether each page (by client id) opted in. A page's URL is fixed for its life, so one lookup is enough. */
+/**
+ * Whether each page (by client id) opted in, recorded as it navigates so a page without the flag gets no answer
+ * at all from the worker (its requests go to the network as if there were none). A page's URL is fixed for its
+ * life. Pages the worker didn't see navigate (it was restarted since) are looked up.
+ */
 const pages = new Map<string, boolean>();
-async function pageOptedIn(clientId: string): Promise<boolean> {
-  if (!clientId) return false;
-  let on = pages.get(clientId);
-  if (on === undefined) {
-    const client = await scope.clients.get(clientId);
-    on = !!client && optedIn(client.url);
-    if (client) pages.set(clientId, on);
-    if (pages.size > 64) pages.delete(pages.keys().next().value!);
-  }
+function remember(clientId: string, on: boolean): void {
+  if (!clientId) return;
+  pages.set(clientId, on);
+  if (pages.size > 64) pages.delete(pages.keys().next().value!);
+}
+async function lookUp(clientId: string): Promise<boolean> {
+  const client = clientId ? await scope.clients.get(clientId) : undefined;
+  const on = !!client && optedIn(client.url);
+  if (client) remember(clientId, on);
   return on;
 }
 
@@ -91,17 +97,24 @@ scope.addEventListener('fetch', (e) => {
   const info: RequestInfo = { url: request.url, method: request.method, navigate: request.mode === 'navigate', range: request.headers.has('range') };
   if (strategyFor(info, origin) === 'bypass') return;
   if (info.navigate) {
+    const on = optedIn(request.url);
+    remember(e.resultingClientId, on);
     // A page without the flag: leave it to the network, and step aside for good (that page unregisters too).
-    if (!optedIn(request.url)) {
+    if (!on) {
       void scope.registration.unregister();
       return;
     }
     e.respondWith(handle(e, info));
     return;
   }
-  // Answer only for pages that opted in. Deciding needs the page's URL, which is async, so this answers
-  // every in-scope request and passes the others straight to the network.
-  e.respondWith(pageOptedIn(e.clientId).then((on) => (on ? handle(e, info) : fetch(request))));
+  const known = pages.get(e.clientId);
+  if (known === false) return;
+  if (known === true) {
+    e.respondWith(handle(e, info));
+    return;
+  }
+  // A page from before a worker restart: its URL is async to read, so answer, and pass it through if it didn't opt in.
+  e.respondWith(lookUp(e.clientId).then((on) => (on ? handle(e, info) : fetch(request))));
 });
 
 /** Messages from the page (register.ts): download a batch, drop files a build no longer uses, or count. */
@@ -120,7 +133,7 @@ scope.addEventListener('message', (e) => {
         port.postMessage({ missing });
       } else if (msg.kind === 'download') {
         let bytes = 0;
-        let failed = 0;
+        const failed: string[] = [];
         for (const url of msg.urls) {
           const key = new URL(url, origin).href;
           if (await cache.match(key)) continue;
@@ -131,8 +144,8 @@ scope.addEventListener('message', (e) => {
             bytes += body.byteLength;
             // Only the type: the body is already decoded, so the wire's encoding and length no longer apply.
             await cache.put(key, new Response(body, { headers: { 'content-type': res.headers.get('content-type') ?? 'application/octet-stream' } }));
-          } catch {
-            failed++;
+          } catch (error) {
+            failed.push(`${url}: ${String(error)}`);
           }
         }
         port.postMessage({ bytes, failed });
