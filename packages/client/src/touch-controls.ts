@@ -74,6 +74,8 @@ export class TouchState {
   stance = 0;
   reloadPressed = false;
   switchPressed = false;
+  /** Flying: the FLARE button went down (a salvo of flares). */
+  flarePressed = false;
   /** Set by the game each frame: what the use and fire buttons do here, when not their usual job ('' for usual). */
   useLabel = '';
   fireLabel = '';

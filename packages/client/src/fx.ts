@@ -492,6 +492,41 @@ export class Effects {
   }
 
   /**
+   * A burning flare at (x, y, z), `age` seconds alight (flares.ts burns them FLARE_BURN s): a flickering white-hot core
+   * inside a warm halo, one frame's worth (call it every frame). It flares up as it lights and shrinks as it burns out.
+   */
+  flareCore(x: number, y: number, z: number, age: number, burn: number): void {
+    const light = Math.min(1, age / 0.12) * Math.min(1, (burn - age) / 0.6);
+    if (light <= 0.02) return;
+    const flicker = 0.8 + 0.4 * this.r();
+    const core = this.fire.spawn();
+    Object.assign(core, { x, y, z, vx: 0, vy: 0, vz: 0, life: 0.05, s0: 1.5 * flicker * light, s1: 1.1 * light, alpha: 1, lift: 0, drag: 0, spin: 4 });
+    core.c0.set(0xffffff);
+    core.c1.set(0xfff2c8);
+    core.floor = -30;
+    const halo = this.fire.spawn();
+    Object.assign(halo, { x, y, z, vx: 0, vy: 0, vz: 0, life: 0.05, s0: 3.4 * flicker * light, s1: 2.6 * light, alpha: 0.45, lift: 0, drag: 0, spin: -2 });
+    halo.c0.set(0xffd27a);
+    halo.c1.set(0xff9d3a);
+    halo.floor = -30;
+  }
+
+  /** One puff of a flare's thick white smoke trail at (x, y, z), left drifting with a little of the flare's velocity. */
+  flareSmoke(x: number, y: number, z: number, vx: number, vy: number, vz: number): void {
+    const s = this.smoke.spawn();
+    Object.assign(s, { x: x + (this.r() - 0.5) * 0.2, y: y + (this.r() - 0.5) * 0.2, z: z + (this.r() - 0.5) * 0.2, vx: vx * 0.08 + (this.r() - 0.5) * 0.6, vy: vy * 0.08 + 0.2 + this.r() * 0.3, vz: vz * 0.08 + (this.r() - 0.5) * 0.6, life: 2.4 + this.r() * 1.4, s0: 0.7, s1: 3.2 + this.r() * 1.4, alpha: 0.62, lift: 0.12, drag: 0.9, spin: (this.r() - 0.5) * 0.6 });
+    s.c0.set(0xf6f4ee);
+    s.c1.set(0xdcd8d0);
+    s.e1 = 0.45;
+    s.floor = -30;
+  }
+
+  /** How far apart (m) a flare lays its smoke puffs: further on the low tier. */
+  get flareSmokeStep(): number {
+    return 2.2 / Math.min(1, this.detail);
+  }
+
+  /**
    * A rocket leaving the tube at (x, y, z) along (dx, dy, dz): a flash and a puff at the muzzle, and the backblast out
    * of the back of the tube `tube` metres behind, a cone of flame and a cloud of grey smoke and dust.
    */

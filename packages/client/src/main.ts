@@ -91,6 +91,7 @@ import { PoliceLights } from './police-lights';
 import { CarLights } from './car-lights';
 import { ADS_TIME, CARBINE_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, Weapons } from './weapons';
 import { RocketsView } from './rockets-view';
+import { FlaresView } from './flares-view';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
@@ -904,6 +905,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     weapons.fire(r.shooter);
   });
   world.scene.add(rocketsView.group);
+  // Countermeasure flares: salvos the server sends, each with the dispensers' pops where it left the aircraft.
+  const flaresView = new FlaresView(fx, (s) => audio.flares({ x: s.x, y: s.y, z: s.z }));
   // Sharks, dolphins and manatees, and the blood a bite leaves in the water.
   const seaLife = new SeaLife(haveAssets ? assets : null, profile.marine);
   world.scene.add(seaLife.group);
@@ -1239,6 +1242,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         }
       }
       rocketsView.sync(snapshot.rockets ?? [], playerId);
+      flaresView.sync(snapshot.flares ?? [], snapshot.tick);
       serverFlaming = new Set(snapshot.flaming ?? []);
       serverBurning = new Set(snapshot.burning ?? []);
       for (const b of snapshot.blasts) {
@@ -1579,6 +1583,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     get trauma() { return fx.trauma; },
     get rockets() { return rocketsView.count; },
     get rocketsServed() { return rocketsView.served; },
+    get flaresServed() { return flaresView.served; },
+    get flaresBurning() { return flaresView.count; },
     get puffs() { return fx.puffs; },
     /** Who is spraying fire and who is drawn burning this frame. */
     flaming: [] as number[],
@@ -2601,6 +2607,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     tracers.update(frameDt);
     rocketsView.timeScale = debug.fxSpeed;
     rocketsView.update(estimatedTick, frameDt);
+    flaresView.update(estimatedTick);
     // The F-35's missile seeker (the server runs the same lock), and a warning for anyone a missile is coming at.
     const seekerJet = own && aircraftLauncher(own)?.kind === RocketKind.Missile && (selfSnap?.health ?? 0) > 0 ? own : null;
     const seeker = seekerJet ? { ...seekerFrame(seekerJet, input.yaw, input.pitch), skip: seekerJet.id } : null;
@@ -2928,6 +2935,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     tracers.dispose();
     spears.dispose();
     rocketsView.dispose();
+    flaresView.dispose();
     bags.dispose();
     fx.dispose();
     gore?.dispose();
@@ -3049,6 +3057,8 @@ function flightView(v: VehicleState, altitude: number): FlightView {
     speed,
     power: power(v),
     gun: !!aircraftGun(v),
+    ...(v.flares !== undefined ? { flares: v.flares } : {}),
+    ground: !airborne(v),
     ...(jet ? { nozzle: nozzle(v), hover: hoverSet(v), gearUp: gearUp(v), stall: airborne(v) && !hoverSet(v) && nozzle(v) < 0.5 && Math.abs(v.speed) < STALL_SPEED } : {}),
   };
 }

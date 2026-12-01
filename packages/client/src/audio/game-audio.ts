@@ -1,4 +1,4 @@
-import { CLUB_DJ, CLUB_TEMPO, ROCKET_SPEED, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
+import { CLUB_DJ, CLUB_TEMPO, FLARE_RIPPLE_TICKS, FLARES_PER_SALVO, ROCKET_SPEED, TICK_DT, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
 import { Chain, type Bus } from './chain';
 import { ClubMusic } from './club-music';
 import { FireSounds } from './fires';
@@ -485,6 +485,18 @@ export class GameAudio {
   }
 
   private landings: (AudioBuffer | undefined)[] = [];
+  private flareSalvo: AudioBuffer | undefined;
+
+  /**
+   * A salvo of flares: the dispenser's cartridges going off one after another (a hard pyrotechnic pop each, in step
+   * with flares.ts's ripple) and the hiss of magnesium burning away behind. Rendered here; no recording yet.
+   */
+  flares(at: { x: number; y: number; z: number }): void {
+    const bus = this.bus;
+    if (!bus) return;
+    this.flareSalvo ??= flareSalvoBuffer(bus.ctx);
+    this.playBuffer(this.flareSalvo, at, PROFILES.gun, 0.9);
+  }
 
   /** One positional sound from a buffer rendered here (no bank entry). */
   private playBuffer(buffer: AudioBuffer, point: { x: number; y?: number; z: number }, profile: Profile, level: number): void {
@@ -723,6 +735,39 @@ export class GameAudio {
     this.health.clear();
     delete (window as unknown as { __audio?: unknown }).__audio;
   }
+}
+
+/**
+ * A flare salvo, rendered once: FLARES_PER_SALVO cartridge pops FLARE_RIPPLE_TICKS apart (a sharp crack over a low
+ * thump, a little different each) and a fizzing hiss that swells as they light and dies away over a second and a half.
+ */
+export function flareSalvoBuffer(ctx: BaseAudioContext): AudioBuffer {
+  const rate = ctx.sampleRate;
+  const gap = FLARE_RIPPLE_TICKS * TICK_DT;
+  const span = 1.9;
+  const buffer = ctx.createBuffer(1, Math.ceil(rate * span), rate);
+  const out = buffer.getChannelData(0);
+  let seed = 90211;
+  let low = 0;
+  let hiss = 0;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / rate;
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const noise = seed / 2147483648 - 1;
+    low += (noise - low) * 0.08;
+    hiss += (noise - hiss) * 0.55;
+    let pops = 0;
+    for (let k = 0; k < FLARES_PER_SALVO; k++) {
+      const u = t - k * gap;
+      if (u < 0 || u > 0.25) continue;
+      const tone = 95 + 18 * k;
+      pops += Math.exp(-u * 60) * (0.75 * (noise - low) + 0.2) + 0.85 * Math.exp(-u * 18) * Math.sin(2 * Math.PI * tone * u * (1 - u * 1.5));
+    }
+    // The burn: bright hiss (noise minus its slow part), up as the flares light and fading as they fall away.
+    const burn = Math.min(1, t / 0.25) * Math.exp(-Math.max(0, t - 0.3) * 1.9) * 0.22 * (noise - hiss * 0.6);
+    out[i] = Math.max(-1, Math.min(1, 0.7 * pops + burn)) * Math.min(1, t * 2000, (span - t) * 40);
+  }
+  return buffer;
 }
 
 /**

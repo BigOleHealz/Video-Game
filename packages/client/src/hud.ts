@@ -1,4 +1,4 @@
-import { FUEL_FULL, LOW_FUEL, MAX_HEALTH, MAX_STARS, STARTING_WEAPONS, weaponBit, WEAPONS, type WantedView } from '@game/shared';
+import { FUEL_FULL, LOW_FUEL, MAX_HEALTH, MAX_STARS, ROTATE_SPEED, STARTING_WEAPONS, weaponBit, WEAPONS, type WantedView } from '@game/shared';
 
 const CSS = `
 .hud{position:fixed;inset:0;pointer-events:none;z-index:5;font:600 14px system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7)}
@@ -103,15 +103,23 @@ export interface FlightView {
   stall?: boolean;
   /** It carries a gun (the crosshair shows). */
   gun: boolean;
+  /** Countermeasure flares left (X dispenses a salvo). */
+  flares?: number;
+  /** On its wheels or skids (the jet's hint then says how to take off). */
+  ground?: boolean;
 }
 
 /** The flight readout's two lines (and the key hints on a desktop). Pure, for tests. */
 export function flightLines(f: FlightView): { top: string; mode: string; keys: string } {
   const top = `${Math.round(Math.max(0, f.altitude))} m · ${Math.round(f.speed * 3.6)} km/h`;
-  if (!f.jet) return { top, mode: `ROTOR ${Math.round(f.power * 100)}%`, keys: `SPACE climb · C descend · W/S/A/D fly${f.gun ? ' · LMB gun · RMB rockets' : ''} · E leave` };
+  const flares = f.flares !== undefined ? ` · FLARES ${f.flares}` : '';
+  const flareKey = f.flares !== undefined ? ' · X flares' : '';
+  if (!f.jet) return { top, mode: `ROTOR ${Math.round(f.power * 100)}%${flares}`, keys: `SPACE climb · C descend · W/S/A/D fly${f.gun ? ' · LMB gun · RMB rockets' : ''}${flareKey} · E leave` };
   const nozzle = f.hover ? 'HOVER' : (f.nozzle ?? 0) < 0.02 ? 'WINGBORNE' : `NOZZLE ${Math.round((f.nozzle ?? 0) * 90)}°`;
-  const mode = `${f.stall ? 'STALL · ' : ''}${nozzle} · THR ${Math.round(f.power * 100)}% · GEAR ${f.gearUp ? 'UP' : 'DOWN'}`;
-  return { top, mode, keys: `${f.hover ? 'SPACE climb · C descend · Q fly on the wings' : 'W/S throttle · mouse climbs and dives · Q hover'} · R gear · LMB cannon · RMB missile` };
+  const mode = `${f.stall ? 'STALL · ' : ''}${nozzle} · THR ${Math.round(f.power * 100)}% · GEAR ${f.gearUp ? 'UP' : 'DOWN'}${flares}`;
+  // On the runway with the nozzle aft: throttle up and pull back at the rotate speed.
+  const fly = f.hover ? 'SPACE climb · C descend · Q fly on the wings' : f.ground ? `W throttle · mouse up or SPACE to rotate at ${Math.round(ROTATE_SPEED * 3.6)} km/h · S brake · Q hover` : 'W/S throttle · mouse or SPACE/C climb and dive · Q hover';
+  return { top, mode, keys: `${fly} · R gear · LMB cannon · RMB missile${flareKey}` };
 }
 
 /** The fuel line over the car's health bar: the tank, or the fill while stopped at a pump. */

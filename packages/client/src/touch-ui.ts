@@ -38,6 +38,7 @@ const CSS = `
 .tc-car.tc-fly.tc-armed .tc-sprint{display:flex;font-size:11px}
 .tc-car.tc-fly.tc-jet .tc-switch,.tc-car.tc-fly.tc-jet .tc-reload{display:flex}
 .tc-fly .tc-switch{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 28px)}.tc-fly .tc-reload{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 196px)}
+.tc-flare{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 112px);width:54px;height:54px;font-size:10px}.tc-car.tc-fly .tc-flare{display:flex}
 .tc-rotate{position:fixed;inset:0;z-index:20;background:#0b0d10;color:#fff;font:600 18px system-ui,sans-serif;display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
 @media (orientation:portrait){.tc-rotate{display:flex}}
 `;
@@ -74,8 +75,10 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   const reload = button('tc-reload', 'RELOAD');
   // AIM toggles aiming down the sights of the gun in hand (any gun that has them).
   const scope = button('tc-scope', 'AIM');
+  // Flying: a salvo of countermeasure flares.
+  const flare = button('tc-flare', 'FLARE');
   if (onMap) layer.append(map);
-  layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, dive, rise, jump, crouch, prone);
+  layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, flare, dive, rise, jump, crouch, prone);
   const rotate = el('div', 'tc-rotate');
   rotate.textContent = 'Rotate your phone to landscape to play';
   document.body.append(layer, rotate);
@@ -167,6 +170,7 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   hold(prone, (d) => { if (d) state.pronePressed = true; });
   hold(swap, (d) => { if (d) state.switchPressed = true; });
   hold(reload, (d) => { if (d) state.reloadPressed = true; });
+  hold(flare, (d) => { if (d) state.flarePressed = true; });
   on(scope, 'pointerdown', (e: PointerEvent) => {
     e.stopPropagation();
     state.scope = !state.scope;

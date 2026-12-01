@@ -5,8 +5,9 @@ import { TICK_DT } from './constants';
 import { Buttons } from './movement';
 import type { InputCommand } from './input';
 import { VehicleModel } from './boat';
-import { aircraftCrashDamage, aircraftSpec, createAircraft, stepAircraft, airborne, attitudeQuat, F35B, gearUp, hoverSet, isAircraft, isHelicopter, isJet, nozzle, ROTATE_SPEED, STALL_SPEED } from './aircraft';
-import { CITY_WITH_BASE, HELIPADS, RUNWAY, RUNWAY_X, THRESHOLDS } from './world/military';
+import { aircraftCrashDamage, aircraftSpec, createAircraft, stepAircraft, airborne, attitudeQuat, F35B, gearUp, hoverSet, isAircraft, isHelicopter, isJet, nozzle, ROTATE_PITCH, ROTATE_SPEED, STALL_SPEED } from './aircraft';
+import { flareLoad } from './flares';
+import { CITY_WITH_BASE, HELIPADS, RUNWAY, RUNWAY_LINEUP_Z, RUNWAY_X, THRESHOLDS } from './world/military';
 import { CITY } from './world/city';
 import { WATER_LEVEL } from './water';
 
@@ -15,6 +16,7 @@ beforeAll(() => initPhysics());
 const APACHE_ID = AIRCRAFT_ID_BASE;
 const HAWK_ID = AIRCRAFT_ID_BASE + 1;
 const JET_ID = AIRCRAFT_ID_BASE + 2;
+const RUNWAY_JET_ID = AIRCRAFT_ID_BASE + 3;
 
 type Sample = Omit<InputCommand, 'seq'>;
 
@@ -233,6 +235,88 @@ describe('aircraft', () => {
     expect(v.speed).toBeGreaterThan(ROTATE_SPEED * 0.9);
     // Off the ground within 250 m of a standing start.
     expect(v.z - start).toBeLessThan(250);
+  });
+
+  it('lines a second F-35B up at the south end of the runway, nozzle aft and full of flares, ready to roll', () => {
+    const { v } = base(RUNWAY_JET_ID);
+    expect(v.model).toBe(VehicleModel.F35B);
+    expect([v.x, v.z, v.yaw]).toEqual([RUNWAY_X, RUNWAY_LINEUP_Z, 0]);
+    // The whole jet on the runway, nose north up it.
+    expect(v.z + F35B.halfLength).toBeLessThanOrEqual(RUNWAY.south);
+    expect(hoverSet(v) || nozzle(v) !== 0 || gearUp(v)).toBe(false);
+    expect(v.flares).toBe(flareLoad(v));
+    expect(v.flares).toBeGreaterThan(0);
+  });
+
+  it('the runway F-35B takes off with W and the mouse pulled back: the nose comes up near the rotate speed, then it flies', () => {
+    const { v, run, use } = base(RUNWAY_JET_ID);
+    use();
+    expect(v.driver).toBe(1);
+    const start = v.z;
+    let nose = 0;
+    let t = 0;
+    while (!airborne(v) && t++ < 30 * 15) {
+      run(fly(0, { moveZ: -1, pitch: 0.15 }), 1);
+      if (!airborne(v)) nose = Math.min(nose, v.pitch);
+      // Nose wheel on the runway until close to the rotate speed.
+      if (v.speed < ROTATE_SPEED * 0.8) expect(v.pitch).toBe(0);
+    }
+    expect(airborne(v)).toBe(true);
+    // It rotated (nose up, short of a tail strike) and lifted off at the rotate speed, well inside the runway.
+    expect(nose).toBeLessThan(-0.08);
+    expect(nose).toBeGreaterThanOrEqual(-ROTATE_PITCH);
+    expect(v.speed).toBeGreaterThanOrEqual(ROTATE_SPEED * 0.95);
+    expect(start - v.z).toBeLessThan(250);
+    expect(Math.abs(v.x - RUNWAY_X)).toBeLessThan(1);
+    // Climbing out, gear up.
+    run(fly(0, { moveZ: -1, pitch: 0.15, buttons: Buttons.Reload }), 1);
+    run(fly(0, { moveZ: -1, pitch: 0.15 }), 30 * 5);
+    expect(gearUp(v)).toBe(true);
+    expect(v.y).toBeGreaterThan(30);
+    expect(v.health ?? 1).toBeGreaterThan(0);
+  });
+
+  it('the runway F-35B also rotates with Space, and stays on its wheels without a pull however fast it rolls', () => {
+    const a = base(RUNWAY_JET_ID);
+    a.use();
+    let t = 0;
+    while (!airborne(a.v) && t++ < 30 * 15) a.run(fly(0, { moveZ: -1, buttons: Buttons.Rise }), 1);
+    expect(airborne(a.v)).toBe(true);
+    expect(RUNWAY_LINEUP_Z - a.v.z).toBeLessThan(260);
+    a.run(fly(0, { moveZ: -1, buttons: Buttons.Rise }), 30 * 4);
+    expect(a.v.y).toBeGreaterThan(15);
+    const b = base(RUNWAY_JET_ID);
+    b.use();
+    b.run(fly(0, { moveZ: -1 }), 30 * 6);
+    expect(b.v.speed).toBeGreaterThan(ROTATE_SPEED);
+    expect(airborne(b.v)).toBe(false);
+    expect(b.v.pitch).toBe(0);
+  });
+
+  it("the F-35B's nose wheel can't turn it standing still, turns it tightly at a crawl and only gently at speed", () => {
+    const { v, run, use } = base(RUNWAY_JET_ID);
+    use();
+    const right = -Math.PI / 2;
+    run(fly(right), 30);
+    expect(v.yaw).toBe(0);
+    // A crawl: a little throttle, then let it roll with the camera off to the right.
+    run(fly(right, { moveZ: -1 }), 3);
+    run(fly(right), 1);
+    let turned = 0;
+    for (let i = 0; i < 60; i++) {
+      run(fly(right), 1);
+      if (v.speed > 0.5) expect(Math.abs(v.spin)).toBeLessThanOrEqual(v.speed / 9 + 1e-3);
+      turned = Math.max(turned, Math.abs(v.spin));
+    }
+    expect(turned).toBeGreaterThan(0.05);
+    // Fast down the runway: the camera swung right turns it only as hard as the tyres grip.
+    v.yaw = 0;
+    v.spin = 0;
+    v.speed = 50;
+    for (let i = 0; i < 30; i++) {
+      run(fly(right, { moveZ: -1 }), 1);
+      expect(Math.abs(v.spin)).toBeLessThanOrEqual(3.5 / v.speed + 1e-3);
+    }
   });
 
   it('the F-35B stops from a wing-borne touchdown inside the runway past its threshold', () => {

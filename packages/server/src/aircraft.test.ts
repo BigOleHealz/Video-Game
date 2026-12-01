@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AIRCRAFT_ID_BASE, Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, LOCK_TICKS, RESPAWN_TICKS, RocketKind, type InputCommand } from '@game/shared';
+import { AIRCRAFT_ID_BASE, Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, LOCK_TICKS, RESPAWN_TICKS, RocketKind, FLARE_TARGET, FLARES_PER_SALVO, SALVO_INTERVAL_TICKS, flareLoad, type InputCommand } from '@game/shared';
 import { Room } from './room';
 import { fallTicks } from './combat';
 
@@ -203,6 +203,58 @@ describe('aircraft in a room', () => {
     hold(0, 60);
     expect(room.combat.rocketList().some((r) => r.shooter === a.id)).toBe(false);
     expect(heli.health ?? VEHICLE_HEALTH).toBeLessThan(VEHICLE_HEALTH / 2);
+  });
+
+  it('a locked missile is pulled off the fleeing aircraft by the flares it drops, and bursts harmlessly behind it', () => {
+    const { room, a, heli, hold, flee } = airTarget();
+    hold(0, LOCK_TICKS + 2);
+    hold(Buttons.Aim, 1);
+    flee();
+    const missile = room.combat.rocketList().find((r) => r.shooter === a.id)!;
+    expect(missile.target).toBe(APACHE);
+    hold(0, 8);
+    // It sees the missile coming and ripples flares out as it breaks away.
+    heli.health = VEHICLE_HEALTH;
+    for (let i = 0; i < 3; i++) {
+      expect(room.combat.dropFlares(heli, room.tick)).toBe(true);
+      hold(0, 2);
+    }
+    const chasing = room.combat.rocketList().find((r) => r.id === missile.id);
+    expect(chasing?.target).toBeGreaterThanOrEqual(FLARE_TARGET);
+    hold(0, 60);
+    expect(room.combat.rocketList().some((r) => r.shooter === a.id)).toBe(false);
+    expect(heli.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+  });
+
+  it('X dispenses flares from the F-35B a salvo at a time, until the load runs out, and the ground fills it again', () => {
+    const { room, v, board, send } = scene(JET);
+    board();
+    const load = flareLoad(v);
+    expect(v.flares).toBe(load);
+    // Up and flying on its wings, gear up.
+    Object.assign(v, { y: 250, vy: 0, speed: 100, shift: 0, siren: true, steer: 0.8, pitch: -0.05 });
+    room.sim.setVehicle(v);
+    send({ buttons: Buttons.Flare });
+    expect(v.flares).toBe(load - FLARES_PER_SALVO);
+    expect(room.combat.flareList()).toHaveLength(1);
+    // Held or pressed again at once, nothing more until the dispensers are ready.
+    send({ buttons: Buttons.Flare }, 3);
+    expect(v.flares).toBe(load - FLARES_PER_SALVO);
+    for (let i = 0; i < load / FLARES_PER_SALVO + 2; i++) {
+      send({}, SALVO_INTERVAL_TICKS);
+      send({ buttons: Buttons.Flare });
+    }
+    expect(v.flares).toBe(0);
+    expect(airborne(v)).toBe(true);
+    // They burn out and leave the snapshot.
+    send({}, 150);
+    expect(room.combat.flareList().length).toBeLessThan(2);
+    // Back on the ground: a fresh load.
+    Object.assign(v, { y: 0, speed: 0, shift: 0, siren: false, vy: undefined });
+    room.sim.setVehicle(v);
+    send({}, 16);
+    expect(v.flares).toBe(load);
+    expect(room.snapshotVehicles().find((s) => s.id === JET)!.flares).toBe(load);
   });
 
   it('fired before the lock is made, the missile flies straight to where it was aimed and misses the fleeing aircraft', () => {

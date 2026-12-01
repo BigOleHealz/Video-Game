@@ -70,6 +70,7 @@ export * from './ride';
 export * from './heli';
 export * from './aircraft';
 export * from './homing';
+export * from './flares';
 export * from './bridge';
 export * from './props';
 export * from './pools';
