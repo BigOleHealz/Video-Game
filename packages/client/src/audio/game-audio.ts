@@ -76,6 +76,7 @@ const BUTTON_CSS = `
 .snd.off{color:#ffd27a;border-color:#ffd27a}
 .snd.radio{top:calc(env(safe-area-inset-top) + 134px)}
 .snd.radio[hidden]{display:none}
+@media (pointer:coarse) and (max-height:500px){.snd{top:calc(env(safe-area-inset-top) + 20px);right:calc(env(safe-area-inset-right) + 80px)}.snd.radio{top:calc(env(safe-area-inset-top) + 52px)}}
 .snd-debug{position:fixed;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 164px);z-index:12;max-width:300px;font:500 10px ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.6);padding:6px;border-radius:6px;white-space:pre-wrap;pointer-events:none}
 `;
 
@@ -115,10 +116,12 @@ export interface SnapshotAudio {
   shots: readonly ShotEvent[];
   /** Pilots firing an aircraft's gun this snapshot, by player id: their rounds sound like it, not like the carbine in their hands. */
   gunners?: ReadonlyMap<number, AircraftGunner>;
+  /** Players firing a tank's coax machine gun this snapshot: their rounds keep the coax's own sound. */
+  coaxGunners?: ReadonlySet<number>;
   blasts: readonly BlastEvent[];
 }
 
-export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-far', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal'];
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-far', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush-metal', 'crush-scream', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'concrete-break', 'concrete-settle', 'rubble'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -171,7 +174,7 @@ export class GameAudio {
   private active = 0;
   private counter = 0;
   private disposed = false;
-  private health = new Map<number, { health: number; speed: number; acc: number; cool: number; crushed: boolean }>();
+  private health = new Map<number, { health: number; speed: number; acc: number; cool: number; crushed: boolean; occupied: boolean }>();
   private played: Record<string, number> = {};
   private unlockEvents = ['pointerup', 'touchend', 'click', 'keydown'] as const;
   private onGesture = (): void => this.unlock();
@@ -383,8 +386,8 @@ export class GameAudio {
     return true;
   }
 
-  private gunshot(weapon: number, from: { x: number; y: number; z: number }, own: boolean): void {
-    const name = WEAPONS[weapon]?.name ?? 'carbine';
+  private gunshot(weapon: number, from: { x: number; y: number; z: number }, own: boolean, sound?: string): void {
+    const name = sound ?? WEAPONS[weapon]?.name ?? 'carbine';
     const listener = this.listener;
     if (!listener) return;
     const d = own ? 0 : Math.hypot(from.x - listener.x, from.y - listener.y, from.z - listener.z);
@@ -488,6 +491,12 @@ export class GameAudio {
     if (l) this.gunshot(weapon, { x: l.x, y: l.y + 1.4, z: l.z }, true);
   }
 
+  /** The tank's coax machine gun, the moment we fire it. */
+  localCoax(): void {
+    const l = this.listener;
+    if (l) this.gunshot(0, { x: l.x, y: l.y + 1.4, z: l.z }, true, 'coax');
+  }
+
   /** A melee weapon whooshing through the air: ours at once, others' as their swing arrives. */
   swing(weapon: number, at: { x: number; y: number; z: number }, own: boolean): void {
     const name = WEAPONS[weapon]?.name;
@@ -584,15 +593,32 @@ export class GameAudio {
   }
 
   /**
-   * A car crushed flat under a tank: a real tank crushing a car (the long crunch and groan), a close metal smash over
-   * its start (the roof and pillars folding), and the windows bursting.
+   * A car crushed flat under a tank: mostly metal. The Chieftain recording (the long crunch and groan) over a deep
+   * layer of folding and scraping steel, and the glass only a faint, late accent. With someone inside (`occupied`)
+   * they scream as it goes.
    */
-  carCrush(at: { x: number; y?: number; z: number }): void {
+  carCrush(at: { x: number; y?: number; z: number }, occupied = false): void {
     if (!this.listener) return;
     this.play('tank-crush', at, PROFILES.impact, { level: 1.3 });
-    this.play('car-crush', at, PROFILES.impact, { level: 1.0, rate: 0.82 });
-    this.play('metal-hit', at, PROFILES.impact, { level: 0.45, rate: 0.5, after: 0.12 });
-    this.play('plate-glass', at, PROFILES.impact, { level: 0.7, rate: 1.1, after: 0.06 });
+    this.play('car-crush-metal', at, PROFILES.impact, { level: 1.2, rate: 0.95 });
+    this.play('metal-hit', at, PROFILES.impact, { level: 0.55, rate: 0.5, after: 0.12 });
+    this.play('plate-glass', at, PROFILES.impact, { level: 0.14, rate: 0.8, after: 0.25 });
+    if (occupied) this.play('crush-scream', { x: at.x, y: (at.y ?? 0) + 1, z: at.z }, PROFILES.voice, { level: 1.3 });
+  }
+
+  /**
+   * Masonry breaking (a wall panel, a pillar, a chunk of building, whatever brought it down): the crack as it goes, the
+   * blocks landing and settling a moment later, and for several panels at once the long rumble of a collapse. `panels`
+   * is how many broke together; `force` (0..1) is how hard they were hit.
+   */
+  masonryBreak(at: { x: number; y?: number; z: number }, panels: number, force: number): void {
+    if (!this.listener) return;
+    const hard = Math.max(0, Math.min(1, force));
+    this.play('concrete-break', at, PROFILES.impact, { level: 0.8 + 0.5 * hard, rate: 1.05 - 0.2 * hard });
+    this.play('concrete-break', at, PROFILES.impact, { level: 0.4 + 0.3 * hard, rate: 0.75, after: 0.09 });
+    this.play('concrete-settle', at, PROFILES.impact, { level: 0.6 + 0.3 * hard, rate: 0.9, after: 0.45 });
+    if (panels > 1) this.play('concrete-settle', at, PROFILES.impact, { level: 0.5, rate: 0.75, after: 0.85 });
+    if (panels > 2) this.play('rubble', at, PROFILES.impact, { level: Math.min(1, 0.5 + panels * 0.1), after: 0.12 });
   }
 
   /** A tyre shot out: a sharp bang and the rim's clank. No dedicated recording yet; a sped-up blast is the stand-in. */
@@ -667,7 +693,7 @@ export class GameAudio {
       // A shotgun's pellets arrive as a run of shots from one shooter: one bang for them all.
       const pellet = !!WEAPONS[weapon]?.pellets && shot.shooter === lastShooter;
       lastShooter = shot.shooter;
-      if (!pellet) this.gunshot(weapon, from, false);
+      if (!pellet) this.gunshot(weapon, from, false, snap.coaxGunners?.has(shot.shooter) ? 'coax' : undefined);
       // A bullet passing close by cracks over you before the report arrives.
       const near = nearestApproach(listener, shot.from, shot.to);
       if (near.distance < 5 && Math.hypot(from.x - listener.x, from.z - listener.z) > 12) {
@@ -720,7 +746,7 @@ export class GameAudio {
       if (v.health === undefined) continue;
       seen.add(c.id);
       const prev = this.health.get(c.id);
-      const state = prev ?? { health: v.health, speed: Math.abs(c.speed), acc: 0, cool: 0, crushed: !!c.crushed };
+      const state = prev ?? { health: v.health, speed: Math.abs(c.speed), acc: 0, cool: 0, crushed: !!c.crushed, occupied: !!c.occupied };
       state.cool = Math.max(0, state.cool - frame.dt);
       const drop = state.health - v.health;
       if (drop > 0 && !c.wrecked) state.acc += drop;
@@ -731,8 +757,10 @@ export class GameAudio {
         state.cool = 0.3;
       }
       // Seen whole and now flat: a tank just rolled onto it.
-      if (c.crushed && !state.crushed) this.carCrush(c);
+      if (c.crushed && !state.crushed) this.carCrush(c, state.occupied);
       state.crushed = !!c.crushed;
+      // The server empties the car as it crushes it, so remember who was in it the frame before.
+      if (!c.crushed) state.occupied = !!c.occupied;
       state.health = v.health;
       state.speed = Math.abs(c.speed);
       this.health.set(c.id, state);

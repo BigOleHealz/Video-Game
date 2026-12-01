@@ -1,3 +1,5 @@
+import { compilePipelinesInBackground } from './async-pipelines';
+import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
@@ -110,8 +112,9 @@ import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock } from '@game/shared';
+import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
+import { SeatsView } from './seats-view';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
@@ -284,6 +287,17 @@ export interface WorldSession {
 const RECONNECT_TRIES = 12;
 
 async function startWorld(join: WorldJoin): Promise<WorldSession> {
+  const loading = new LoadScreen();
+  try {
+    return await buildWorld(join, loading);
+  } catch (error) {
+    loading.dispose();
+    throw error;
+  }
+}
+
+async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSession> {
+  loading.step('renderer');
   // The room's world: the city, or (in a `military` room, ?military) the city with the military island.
   const layout = join.mode === 'military' ? CITY_WITH_BASE : CITY;
   /** Its bridges, in the order the room's bridge states come in (bridge.ts bridgesOf). */
@@ -292,6 +306,18 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const profile = resolveQuality((params.get('quality') as ReturnType<typeof loadQualitySetting> | null) ?? loadQualitySetting(), deviceHints());
   const renderer = new THREE.WebGPURenderer({ antialias: profile.antialias, forceWebGL: params.has('webgl') });
   await renderer.init();
+  // New shaders met mid-game compile in the background instead of freezing the GPU for seconds (async-pipelines.ts).
+  const backgroundPipelines = compilePipelinesInBackground(renderer);
+  loading.step('download');
+  const assets = new AssetLibrary(renderer);
+  const assetsReady = assets.init();
+  // The kit and the player's clips download while physics starts and the world is laid out; each step below waits only
+  // for what it needs. (Physics stays after the renderer: starting both at once let one e2e client's first frame starve
+  // the other's start on CI's shared software GPU.)
+  // Kit-built buildings and textured streets when the asset build has the kit; the greybox otherwise (dev without `pnpm assets`).
+  const kitReady = assetsReady.then((ok) => (ok ? Kit.load(assets, profile).catch((e: unknown) => { console.warn('building kit failed to load', e); return null; }) : null));
+  // The player's clips follow the kit (they're needed before the first frame either way).
+  const animsReady = kitReady.then(() => assetsReady).then((ok) => (ok ? assets.clipSet(PLAYER_CLIPS).catch(() => null) : null));
   renderer.setPixelRatio(Math.min(devicePixelRatio, profile.maxPixelRatio));
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.AgXToneMapping;
@@ -313,6 +339,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const sim = new Simulation(layout);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   destructionView.group.name = 'destruction';
+  destructionView.onFall = (at, chunks) => audio.masonryBreak(at, Math.ceil(chunks / 3), 0.6);
   world.scene.add(destructionView.group);
   // Broken windows: the server's list of panes, drawn into every kit mesh that has them.
   const glassMap = new GlassMap(layout);
@@ -325,11 +352,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   let hour = pinnedHour ?? FROZEN_DAY_HOUR;
   world.setTimeOfDay(hour);
 
-  const assets = new AssetLibrary(renderer);
-  const haveAssets = await assets.init();
-  // Kit-built buildings and textured streets when the asset build has the kit; the greybox otherwise (dev without `pnpm assets`).
-  const kit = haveAssets ? await Kit.load(assets, profile).catch((e: unknown) => { console.warn('building kit failed to load', e); return null; }) : null;
+  const haveAssets = await assetsReady;
+  const kit = await kitReady;
+  loading.step('build');
   const disposers: (() => void)[] = [];
+  disposers.push(() => loading.dispose(), () => backgroundPipelines.dispose());
   const fade = new ScreenFade();
   disposers.push(() => fade.dispose());
   const interiorLight = new InteriorLight(world.pmrem, haveAssets ? assets : null);
@@ -504,7 +531,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const wallViews: BreakableWallsView[] = [];
   const addWalls = (owner: string, parent: THREE.Group, look: WallLook): void => {
     if (!sim.walls.runs.some((r) => r.owner === owner)) return;
-    const walls = new BreakableWallsView(sim.walls, owner, look, { shadows: profile.tier !== 'low', maxBlocks: wallBlocks });
+    const walls = new BreakableWallsView(sim.walls, owner, look, { shadows: profile.tier !== 'low', maxBlocks: wallBlocks, onBreak: (at, panels, force) => audio.masonryBreak(at, panels, force) });
     parent.add(walls.group);
     wallViews.push(walls);
     disposers.push(() => walls.dispose());
@@ -520,7 +547,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const placeholder = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8).translate(0, 0.9, 0);
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
-  const anims = haveAssets ? await assets.clipSet(PLAYER_CLIPS).catch(() => null) : null;
+  loading.step('characters');
+  const anims = await animsReady;
   let diveAnims: Map<string, THREE.AnimationClip> | null = null;
   let diveAnimsRequested = false;
   let jumpAnims: Map<string, THREE.AnimationClip> | null = null;
@@ -761,7 +789,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Police helicopters, with a real searchlight on tiers that have lights. */
   const heliView = new HeliView(haveAssets ? assets : null, placeholderMaterial, profile.tier !== 'low', profile.tier === 'high' ? 0 : 1);
   world.scene.add(heliView.group);
-  const aircraftView = new AircraftView(haveAssets ? assets : null, placeholderMaterial, profile.tier === 'low' ? 1 : 0);
+  const aircraftView = new AircraftView(haveAssets ? assets : null, placeholderMaterial, profile.tier === 'low' ? 1 : 0, profile.water.refraction);
   world.scene.add(aircraftView.group);
   /** The ground, a roof or the bay under (x, y, z), looking down past aircraft `skip`. */
   const groundUnder = (x: number, y: number, z: number, skip: number): number => {
@@ -906,9 +934,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     await renderer.compileAsync(group, camera, world.scene).catch((e: unknown) => console.warn('street furniture warm-up failed', e));
     world.scene.add(group);
   };
+  /** The loose chairs and stools in the houses and the bank (built as the camera nears them). */
+  const seatsView = new SeatsView(sim.props.props);
   const propsView = new PropsView(sim, layout.lands, (id, pose) => {
     const prop = sim.props.props[id]!;
-    if (STREET_MODEL[prop.kind]) streetFurniture.place(id, pose);
+    if (isSeatKind(prop.kind)) seatsView.place(id, pose);
+    else if (STREET_MODEL[prop.kind]) streetFurniture.place(id, pose);
     else if (prop.kind === PropKind.LampPost) lamps.place(id - firstLamp, pose);
     else if (prop.kind === PropKind.Signal) props?.placeSignal(id - firstSignal, pose);
     else if (prop.kind === PropKind.Palm) props?.placePalm(id - firstPalm, pose);
@@ -1373,7 +1404,15 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           (gunners ??= new Map()).set(shot.shooter, { gun: isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
         }
       }
-      audio.snapshot(gunners ? { ...snapshot, gunners } : snapshot, playerId);
+      // Tank crews firing the coax keep its own machine-gun sound, not the carbine's.
+      let coaxGunners: Set<number> | undefined;
+      for (const shot of snapshot.shots) {
+        if (coaxGunners?.has(shot.shooter) || gunners?.has(shot.shooter)) continue;
+        const vid = snapshot.players.find((p) => p.id === shot.shooter)?.vehicle;
+        const car = vid ? snapshot.vehicles.find((v) => v.id === vid) : undefined;
+        if (car && isTank(car)) (coaxGunners ??= new Set()).add(shot.shooter);
+      }
+      audio.snapshot(gunners || coaxGunners ? { ...snapshot, ...(gunners && { gunners }), ...(coaxGunners && { coaxGunners }) } : snapshot, playerId);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
       selfSnap = self;
@@ -1522,8 +1561,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       }, wait);
     },
   };
-  // Opened after the first frame (below): that frame compiles every shader, which can hold the page for longer than
-  // the server waits for our Join on a slow device.
+  // Opened after the first frame (below).
   let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume });
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
   const end = (notice?: HomeNotice): void => {
@@ -1759,7 +1797,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     propIds: () => ({ signal: firstSignal, palm: firstPalm }),
     propAt: (id: number) => sim.props.props[id],
     get walls() { return { broken: [...sim.walls.broken.keys()], panels: sim.walls.panels.length, views: wallViews.map((w) => w.counts) }; },
-    get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
+    get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, seatsReady: seatsView.ready, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
     get reef() { return { drawn: reefFish.drawn, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
@@ -1942,7 +1980,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     /** The map: open state, waypoint and route (e2e and screenshots). */
     map: mapUi,
   };
-  (window as unknown as { __game: typeof debug }).__game = debug;
 
   const target = new THREE.Vector3();
   /** How far over the waterline the swimming camera looks from: the head, or 0 (the spear's line) when diving armed. */
@@ -1975,6 +2012,14 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       })
     : undefined;
 
+  // The first frame starts compiling what's around the spawn (in the background on WebGPU); the Join goes out after it,
+  // as before: on the WebGL fallback that frame compiles every shader at once and can hold a slow device for longer
+  // than the server waits for a Join.
+  (window as unknown as { __game: typeof debug }).__game = debug;
+  loading.step('shaders');
+  /** Frames drawn since the first snapshot, and when it came: the loading screen waits for the view's shaders. */
+  let framesSinceSnapshot = 0;
+  let firstSnapshotAt = 0;
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     frameStats.push(now, now - last);
@@ -2047,7 +2092,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           nextCoax = localTick + COAX_INTERVAL;
           const m = coaxMuzzle(myTank);
           const t = sim.physics.raycast(m.x, m.y, m.z, m.dx, m.dy, m.dz, 220, myTank.id)?.t ?? 220;
-          audio.localShot(Weapon.Carbine);
+          audio.localCoax();
           tracers.add([m.x, m.y, m.z], [m.x + m.dx * t, m.y + m.dy * t, m.z + m.dz * t]);
         }
       } else if (myAircraft && aircraftGun(myAircraft) && myAircraft.health !== 0 && !myAircraft.wrecked && selfSnap && selfSnap.health > 0 && (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot) {
@@ -2504,7 +2549,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       world.stepEnvironment();
     }
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
-    ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
+    ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, y: c.y, z: c.z, yaw: c.yaw, wrecked: c.wrecked, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (c.speed ?? 0) })));
     lanternPark?.update(camera.position);
     terrace.update(frameDt, camera.position);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
@@ -2597,6 +2642,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // The jump clips: on the first jump anyone makes, or once the first download is well over.
     playSeconds += frameDt;
     // The street furniture's models, once the first download is well over (they'd push it over budget).
+    if (haveAssets) seatsView.update(assets, camera.position.x, camera.position.z, showFurniture);
     if (haveAssets && playSeconds > JUMP_CLIPS_AFTER) void streetFurniture.load(assets, showFurniture).catch((e: unknown) => console.warn('street furniture failed to load', e));
     if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || isFalling(predictor?.state ?? {}) || remotes.some((p) => isJumping(p) || isFalling(p)))) {
       jumpAnimsRequested = true;
@@ -2850,7 +2896,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
       indoors: !!indoors || !!casino || inClub,
       walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: inside }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
-      cars: vehicles.filter((v) => !isAircraft(v)).map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, surface: tyreSurface(layout, v.x, v.z), driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn, spin: v.spin, ...(v.crushed ? { crushed: true } : {}), ...(v.model !== undefined ? { model: v.model } : {}), ...(marine.airborne(v.id) ? { air: true } : {}) })),
+      cars: vehicles.filter((v) => !isAircraft(v)).map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, surface: tyreSurface(layout, v.x, v.z), driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn, spin: v.spin, ...(v.crushed ? { crushed: true } : {}), ...(v.driver || v.occupant ? { occupied: true } : {}), ...(v.model !== undefined ? { model: v.model } : {}), ...(marine.airborne(v.id) ? { air: true } : {}) })),
       aircraftFires: aircraftPoses.filter((a) => a.wrecked || a.health <= 0).map((a) => ({ id: a.id, x: a.x, y: a.y, z: a.z, yaw: a.yaw, speed: 0, lateral: 0, driver: 0, wrecked: !!a.wrecked, health: a.health })),
       driving,
       helis: helis.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, stopped: h.down && h.y < 0.5 })).concat(aircraftPoses.filter((a) => isHelicopter(a)).map((a) => {
@@ -3069,7 +3115,22 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     diveView.update(camera.position);
     smallCull.update(camera);
     frame.render();
-    if (!connection.started) connection.connect();
+    if (!connection.started) {
+      loading.step('join');
+      connection.connect();
+    }
+    if (!loading.finished && snapshotCount > 0) {
+      // Playable once the view around us has its shaders: they compile in the background (async-pipelines.ts), and a
+      // mesh without one isn't drawn yet, so the screen stays up until nothing is half-drawn. At most 30 s.
+      if (framesSinceSnapshot++ === 0) {
+        firstSnapshotAt = now;
+        loading.note('Preparing shaders…');
+        backgroundPipelines.reset();
+      }
+      const started = backgroundPipelines.started;
+      loading.progress(started > 0 ? 1 - backgroundPipelines.pending / started : 1);
+      if ((framesSinceSnapshot > 3 && backgroundPipelines.pending === 0) || now - firstSnapshotAt > 30_000) loading.done();
+    }
   });
 
   const onOrientation = (): void => void setTimeout(() => dispatchEvent(new Event('resize')), 200);
@@ -3121,6 +3182,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     beachView.dispose();
     propsView.dispose();
     streetFurniture.dispose();
+    seatsView.dispose();
     skateParkView.dispose();
     ridesView.dispose();
     skateUi.dispose();

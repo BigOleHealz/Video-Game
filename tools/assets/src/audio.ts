@@ -21,6 +21,10 @@ export const SOUNDS: Record<string, SoundSource> = {
   'carbine-far': { files: n('weapons', 'carbine-far', 4), gain: 1.2 },
   'carbine-own': { files: n('weapons', 'carbine-own', 8), gain: 1.4 },
   'carbine-room': { files: n('weapons', 'carbine-room', 3), gain: 0.9 },
+  /** The tank's coax machine gun: the AR-15 (Free Firearms SFX Library, CC0) takes the carbine used before its real-recording rework, kept for the tank. */
+  coax: { files: n('weapons', 'coax', 5), gain: 1.4 },
+  'coax-far': { files: n('weapons', 'coax-far', 4), gain: 1.2 },
+  'coax-own': { files: n('weapons', 'coax-own', 5), gain: 1.4 },
   sidearm: { files: n('weapons', 'sidearm', 7), gain: 1.4 },
   'sidearm-far': { files: n('weapons', 'sidearm-far', 4), gain: 1.3 },
   'sidearm-own': { files: n('weapons', 'sidearm-own', 7), gain: 1.4 },
@@ -75,6 +79,9 @@ export const SOUNDS: Record<string, SoundSource> = {
   'tank-squeal': { files: ['vehicles/tank-squeal'], gain: 2.0 },
   /** A Chieftain tank crushing a car (nicStage, CC BY 4.0; see CREDITS.md). */
   'tank-crush': { files: ['vehicles/tank-crush'], gain: 1.5 },
+  /** Steel folding and scraping under the tank, layered over it (mixed from Freesound recordings, see CREDITS.md), and the scream of whoever was inside. */
+  'car-crush-metal': { files: ['vehicles/car-crush-metal'], gain: 1.6 },
+  'crush-scream': { files: n('voice', 'crush-scream', 2), gain: 1.3 },
   'boat-wash': { files: ['vehicles/wake'], gain: 1.4 },
   'step/concrete': { files: n('footsteps', 'concrete', 8) },
   'amb/neighborhood': { files: ['ambience/neighborhood'] },
@@ -106,8 +113,10 @@ export const SINGLE_FORMAT: Record<string, { file: string; gain?: number }> = {
   'ball-net': { file: 'outdoor-net.mp3', gain: 1.2 },
   /** A window coming out and its shards landing (an MP3 copy of plate-glass.ogg, for Safari). */
   'plate-glass': { file: 'plate-glass.mp3', gain: 1.3 },
-  /** A car crushed flat under the tank: a close metal smash layered over the tank-crush recording (JoelAudio, CC BY 4.0; see CREDITS.md). */
-  'car-crush': { file: 'tank-car-crush.mp3', gain: 1.4 },
+  /** Masonry breaking: a wall panel cracking apart under a vehicle, the blocks landing and settling, and the long rumble of a bigger collapse (MP3 copies of the .ogg files for Safari; see CREDITS.md). */
+  'concrete-break': { file: 'concrete-impact.mp3', gain: 1.5 },
+  'concrete-settle': { file: 'concrete-settle.mp3', gain: 1.3 },
+  rubble: { file: 'building-collapse-567249.mp3', gain: 0.8 },
 };
 
 /** The artist-supplied songs, streamed one at a time (never decoded whole). */
